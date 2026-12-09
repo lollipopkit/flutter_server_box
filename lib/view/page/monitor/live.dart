@@ -71,8 +71,9 @@ class MonitorLiveView extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // Watched so the agent's client lives while this does.
-    ref.watch(monitorOverviewProvider(spi.id));
+    // Watched so the agent's client lives while this does without rebuilding on
+    // every overview status poll.
+    ref.watch(monitorOverviewProvider(spi.id).select((_) => null));
     final liveState = ref.watch(_monitorLiveProvider(spi.id));
     final notifier = ref.read(_monitorLiveProvider(spi.id).notifier);
     return Scaffold(

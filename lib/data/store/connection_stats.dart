@@ -29,12 +29,45 @@ class ConnectionStatsStore {
 
   Database get _db => SqliteDb.instance;
 
+  /// Monotonic generation bumped when external deletes (e.g. `ON DELETE CASCADE`
+  /// from `ServerStore`) remove `conn_stat` rows outside this store.
+  static int _externalGeneration = 0;
+
+  /// Invalidates cached recent attempts across all [ConnectionStatsStore]
+  /// instances (for example after `ServerStore` deletes or replaces a server).
+  static void invalidateCache() => _externalGeneration++;
+
+  /// Cached newest attempts across all servers, keyed against the open [Database]
+  /// instance, [SqliteStore.cacheGeneration] (rollbacks/global invalidation),
+  /// and [_externalGeneration] (`ON DELETE CASCADE`).
+  Database? _recentCacheDb;
+  int _recentCacheSqliteGen = -1;
+  int _recentCacheExtGen = -1;
+  List<ConnectionStat>? _recentCache;
+  static const _recentCacheCap = 20;
+
+  bool _isRecentCacheValid(Database db) =>
+      identical(_recentCacheDb, db) &&
+      _recentCacheSqliteGen == SqliteStore.cacheGeneration &&
+      _recentCacheExtGen == _externalGeneration &&
+      _recentCache != null;
+
+  void _invalidateRecentCache() {
+    _recentCacheDb = null;
+    _recentCacheSqliteGen = -1;
+    _recentCacheExtGen = -1;
+    _recentCache = null;
+  }
+
   /// The table is created with the rest of the schema, so this is only the
   /// per-launch age sweep.
   ///
   /// It *writes*, which is why `Stores.init` only calls it once the stored
   /// schema version says this build may.
-  void init() => _expire();
+  void init() {
+    _invalidateRecentCache();
+    _expire();
+  }
 
   /// Records one attempt, or does nothing if the server is gone.
   ///
@@ -42,15 +75,37 @@ class ConnectionStatsStore {
   /// user deleted the server has nothing to attach the record to, and the row
   /// would only ever have been orphaned statistics.
   void recordConnection(ConnectionStat stat) {
-    try {
-      _insert(ShortId.generate(), stat);
-    } on SqliteException catch (e) {
-      if (e.extendedResultCode == 787 /* SQLITE_CONSTRAINT_FOREIGNKEY */ ) {
-        return;
+    final inserted = SqliteStore.transact(() {
+      try {
+        _insert(ShortId.generate(), stat);
+      } on SqliteException catch (e) {
+        if (e.extendedResultCode == 787 /* SQLITE_CONSTRAINT_FOREIGNKEY */ ) {
+          return false;
+        }
+        rethrow;
       }
-      rethrow;
+      _prune(stat.serverId);
+      return true;
+    });
+    if (!inserted) return;
+    final db = _db;
+    if (_isRecentCacheValid(db)) {
+      final list = List<ConnectionStat>.of(_recentCache!);
+      // Keep newest-first order; usually inserted at index 0.
+      var idx = 0;
+      final ts = stat.timestamp.millisecondsSinceEpoch;
+      while (idx < list.length &&
+          list[idx].timestamp.millisecondsSinceEpoch > ts) {
+        idx++;
+      }
+      list.insert(idx, stat);
+      if (list.length > _recentCacheCap) {
+        list.removeRange(_recentCacheCap, list.length);
+      }
+      _recentCache = list;
+    } else {
+      _invalidateRecentCache();
     }
-    _prune(stat.serverId);
   }
 
   /// Every server's summary, in two queries.
@@ -128,10 +183,33 @@ class ConnectionStatsStore {
     int limit = 3,
     Duration within = const Duration(hours: 24),
   }) {
+    final cutoffMs = DateTime.now().subtract(within).millisecondsSinceEpoch;
+    if (limit <= _recentCacheCap) {
+      final db = _db;
+      var cached = _isRecentCacheValid(db) ? _recentCache : null;
+      if (cached == null) {
+        final rows = db.select(
+          'SELECT * FROM conn_stat ORDER BY timestamp DESC LIMIT ?;',
+          [_recentCacheCap],
+        );
+        cached = [for (final row in rows) _fromRow(row)];
+        _recentCacheDb = db;
+        _recentCacheSqliteGen = SqliteStore.cacheGeneration;
+        _recentCacheExtGen = _externalGeneration;
+        _recentCache = cached;
+      }
+      final out = <ConnectionStat>[];
+      for (final stat in cached) {
+        if (stat.timestamp.millisecondsSinceEpoch < cutoffMs) break;
+        out.add(stat);
+        if (out.length >= limit) break;
+      }
+      return out;
+    }
     final rows = _db.select(
       'SELECT * FROM conn_stat WHERE timestamp >= ? '
       'ORDER BY timestamp DESC LIMIT ?;',
-      [DateTime.now().subtract(within).millisecondsSinceEpoch, limit],
+      [cutoffMs, limit],
     );
     return [for (final row in rows) _fromRow(row)];
   }
@@ -141,10 +219,12 @@ class ConnectionStatsStore {
 
   void clearAll() {
     _db.execute('DELETE FROM conn_stat;');
+    _invalidateRecentCache();
   }
 
   void clearServerStats(String serverId) {
     _db.execute('DELETE FROM conn_stat WHERE server_id = ?;', [serverId]);
+    _invalidateRecentCache();
   }
 
   /// Drops everything past the per-server cap.

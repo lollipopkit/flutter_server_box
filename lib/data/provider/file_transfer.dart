@@ -22,6 +22,13 @@ abstract class FileTransferState with _$FileTransferState {
 /// Every transfer this app has been asked to run, wherever its two ends are.
 @Riverpod(keepAlive: true)
 class FileTransferNotifier extends _$FileTransferNotifier {
+  /// Caps concurrent transfer workers/streams so bulk transfers do not spawn
+  /// dozens of Isolates, RustLib runtimes, and SSH sessions simultaneously.
+  static const maxConcurrent = 4;
+
+  final List<FileTransferStatus> _queue = [];
+  final Set<FileTransferStatus> _active = {};
+
   @override
   FileTransferState build() {
     return const FileTransferState();
@@ -43,12 +50,32 @@ class FileTransferNotifier extends _$FileTransferNotifier {
       notifyListeners: _notifyUpdated,
       completer: completer,
       job: job,
+      autoStart: false,
     );
     _setTransfers([...state.transfers, status]);
+    _queue.add(status);
+    _drainQueue();
     return status.id;
   }
 
+  void _drainQueue() {
+    while (_active.length < maxConcurrent && _queue.isNotEmpty) {
+      final next = _queue.removeAt(0);
+      if (!state.transfers.contains(next)) continue;
+      _active.add(next);
+      next.start();
+      unawaited(
+        next.settled.whenComplete(() {
+          _active.remove(next);
+          if (ref.mounted) _drainQueue();
+        }),
+      );
+    }
+  }
+
   void dispose() {
+    _queue.clear();
+    _active.clear();
     for (final item in state.transfers) {
       item.dispose();
     }
@@ -66,8 +93,11 @@ class FileTransferNotifier extends _$FileTransferNotifier {
     // its row stays so that end, and any error naming where the old tree is,
     // is still shown.
     if (!item.cancel()) return;
+    _queue.remove(item);
+    _active.remove(item);
     final next = List<FileTransferStatus>.from(state.transfers)..removeAt(idx);
     _setTransfers(next);
+    _drainQueue();
   }
 
   /// Returns all Tailscale account IDs referenced by currently active transfers.
@@ -166,10 +196,13 @@ class FileTransferNotifier extends _$FileTransferNotifier {
       }
     }
     if (cancelledIds.isNotEmpty) {
+      _queue.removeWhere((item) => cancelledIds.contains(item.id));
+      _active.removeWhere((item) => cancelledIds.contains(item.id));
       final remaining = state.transfers
           .where((item) => !cancelledIds.contains(item.id))
           .toList();
       _setTransfers(remaining);
+      _drainQueue();
     }
     return pendingCommitting.isEmpty
         ? Future<void>.value()

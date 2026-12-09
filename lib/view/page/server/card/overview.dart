@@ -93,10 +93,12 @@ class _ServerOverviewState extends ConsumerState<ServerOverview> {
       within: _kRecentWindow,
     );
 
-    return switch (style) {
-      StatusLayoutStyle.bento => _buildBento(context, totals, events),
-      StatusLayoutStyle.crisp => _buildCrisp(context, totals, events),
-    };
+    return RepaintBoundary(
+      child: switch (style) {
+        StatusLayoutStyle.bento => _buildBento(context, totals, events),
+        StatusLayoutStyle.crisp => _buildCrisp(context, totals, events),
+      },
+    );
   }
 
   Widget _buildBento(
@@ -585,34 +587,57 @@ class _ServerOverviewState extends ConsumerState<ServerOverview> {
     var diskTotal = 0.0;
     var cpuSum = 0.0;
     var cpuCount = 0;
-    (String, ServerMetric)? over;
+    (String, ServerAlertSummary)? over;
 
     for (final id in widget.ids) {
-      final srv = ref.watch(serverProvider(id));
-      if (srv.conn.index >= ServerConn.connected.index) up++;
-      if (srv.conn != ServerConn.finished) continue;
+      final snap = ref.watch(
+        serverProvider(id).select((srv) {
+          final conn = srv.conn;
+          if (conn != ServerConn.finished) {
+            return (
+              up: conn.index >= ServerConn.connected.index,
+              finished: false,
+              name: srv.spi.name,
+              cpu: null as double?,
+              memUsed: 0.0,
+              memTotal: 0.0,
+              diskUsed: 0.0,
+              diskTotal: 0.0,
+              alert: null as ServerAlertSummary?,
+            );
+          }
+          final ss = srv.status;
+          final usage = ss.diskUsage;
+          return (
+            up: true,
+            finished: true,
+            name: srv.spi.name,
+            cpu: ss.cpu.usedPercent(coreIdx: 0),
+            memUsed: ss.mem.total > 0 ? ss.mem.used.toDouble() : 0.0,
+            memTotal: ss.mem.total > 0 ? ss.mem.total.toDouble() : 0.0,
+            diskUsed: usage?.used.toDouble() ?? 0.0,
+            diskTotal: usage?.size.toDouble() ?? 0.0,
+            alert: serverFirstOverAlert(ss),
+          );
+        }),
+      );
+      if (snap.up) up++;
+      if (!snap.finished) continue;
 
-      final ss = srv.status;
-      if (ss.mem.total > 0) {
-        memTotal += ss.mem.total.toDouble();
-        memUsed += ss.mem.used.toDouble();
+      if (snap.memTotal > 0) {
+        memTotal += snap.memTotal;
+        memUsed += snap.memUsed;
       }
-      if (ss.diskUsage case final usage?) {
-        diskTotal += usage.size.toDouble();
-        diskUsed += usage.used.toDouble();
+      if (snap.diskTotal > 0) {
+        diskTotal += snap.diskTotal;
+        diskUsed += snap.diskUsed;
       }
-      if (ss.cpu.usedPercent(coreIdx: 0) case final used?) {
+      if (snap.cpu case final used?) {
         cpuSum += used;
         cpuCount++;
       }
-
-      if (over == null) {
-        for (final m in serverCardReadings(srv).all) {
-          if (m.over) {
-            over = (srv.spi.name, m);
-            break;
-          }
-        }
+      if (over == null && snap.alert != null) {
+        over = (snap.name, snap.alert!);
       }
     }
 
@@ -665,18 +690,9 @@ class _BentoMeterItem extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, cons) {
         final scaler = MediaQuery.textScalerOf(context);
-        double widthOf(Text t) {
-          final painter = TextPainter(
-            text: TextSpan(text: t.data, style: t.style),
-            textScaler: scaler,
-            textDirection: TextDirection.ltr,
-            maxLines: 1,
-          )..layout();
-          final width = painter.width;
-          painter.dispose();
-          return width;
-        }
-        final words = widthOf(label) + widthOf(value);
+        final words =
+            cachedTabularTextWidth(label.data, label.style, scaler) +
+            cachedTabularTextWidth(value.data, value.style, scaler);
 
         // Label, bar and value on one line while the bar keeps some length.
         if (!compact && words + 14 + 24 <= cons.maxWidth) {
@@ -723,7 +739,7 @@ class _BentoMeterItem extends StatelessWidget {
 
 typedef _Said = ({Color color, String name, String text, String? at});
 
-_Said _saidOver((String, ServerMetric) over) => (
+_Said _saidOver((String, ServerAlertSummary) over) => (
   color: StatePalette.warn,
   name: over.$1,
   text: '${over.$2.label} ${over.$2.value}',
@@ -759,7 +775,7 @@ class _Totals {
   final double? cpu;
   final double? mem;
   final double? disk;
-  final (String, ServerMetric)? over;
+  final (String, ServerAlertSummary)? over;
 
   List<_Share> get shares => [
     for (final (kind, name, pct) in [

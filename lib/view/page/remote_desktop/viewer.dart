@@ -205,7 +205,7 @@ class _RemoteDesktopViewerState extends ConsumerState<RemoteDesktopViewer>
   ui.PointerDeviceKind? _inputKind;
   (int, int)? _serverCursorAt;
   Uint8List? _cursorRgba;
-  ui.Image? _cursorImage;
+  final _cursorImage = ValueNotifier<ui.Image?>(null);
 
   @override
   void initState() {
@@ -264,7 +264,8 @@ class _RemoteDesktopViewerState extends ConsumerState<RemoteDesktopViewer>
     _imeController.dispose();
     _frame.dispose();
     _pointer.dispose();
-    _cursorImage?.dispose();
+    _cursorImage.value?.dispose();
+    _cursorImage.dispose();
     if (widget.fullScreen && isMobile) {
       unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
     }
@@ -315,22 +316,59 @@ class _RemoteDesktopViewerState extends ConsumerState<RemoteDesktopViewer>
     // stale: the picture stayed on the one the old connection left, and the
     // toolbar said connected while nothing moved — for as many frames as the
     // old session had drawn, which on a still desktop is never.
-    ref.listen(
-      remoteDesktopSessionsProvider.select(
-        (state) => state.byId(widget.sessionId)?.connectionState,
-      ),
-      (_, next) {
-        if (next == ffi.RemoteDesktopConnectionState.connecting ||
-            next == ffi.RemoteDesktopConnectionState.reconnecting) {
-          _frame.reset();
-        }
-      },
-    );
-    final session = ref.watch(
+    ref.listen<RemoteDesktopSessionView?>(
       remoteDesktopSessionsProvider.select(
         (state) => state.byId(widget.sessionId),
       ),
+      (prev, next) {
+        if (next == null) return;
+        final settling =
+            next.connectionState == ffi.RemoteDesktopConnectionState.connecting ||
+            next.connectionState ==
+                ffi.RemoteDesktopConnectionState.reconnecting;
+        if (settling && prev?.connectionState != next.connectionState) {
+          _frame.reset();
+        }
+        _syncCursor(next);
+        final pixels = next.frameBgra;
+        if (!settling && pixels != null && next.width > 0 && next.height > 0) {
+          _frame.submit(
+            pixels: pixels,
+            width: next.width,
+            height: next.height,
+            sequence: next.frameSequence,
+          );
+        }
+      },
     );
+    // Watch only low-frequency session metadata so 30–60 FPS video frames and
+    // server cursor moves do not rebuild the entire viewer, toolbar, and keybar.
+    final present = ref.watch(
+      remoteDesktopSessionsProvider.select((state) {
+        final s = state.byId(widget.sessionId);
+        if (s == null) return null;
+        return (
+          s.profile,
+          s.connectionState,
+          s.reconnectAttempt,
+          s.width,
+          s.height,
+          s.error,
+          s.hint,
+          s.endReason,
+          s.failure,
+          s.certificate,
+          s.visible,
+          s.viewOnly,
+          s.cursor.visible,
+          s.cursor.useDefault,
+          s.cursor.hotspotX,
+          s.cursor.hotspotY,
+        );
+      }),
+    );
+    if (present == null) return const SizedBox.shrink();
+    final session = ref.read(remoteDesktopSessionsProvider).byId(widget.sessionId);
     if (session == null) return const SizedBox.shrink();
     _ensureInput(session);
     _syncCursor(session);
@@ -425,7 +463,7 @@ class _RemoteDesktopViewerState extends ConsumerState<RemoteDesktopViewer>
                       pointer: _pointer,
                       transform: transform,
                       cursor: session.cursor,
-                      image: _cursorImage,
+                      imageNotifier: _cursorImage,
                     ),
                   )
                 : null,
@@ -474,25 +512,27 @@ class _RemoteDesktopViewerState extends ConsumerState<RemoteDesktopViewer>
             top: 9,
             left: 13,
             right: 13,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(13),
-                border: Border.all(
-                  color: Theme.of(
-                    context,
-                  ).colorScheme.outlineVariant.withValues(alpha: 0.55),
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.34),
-                    blurRadius: 16,
-                    offset: const Offset(0, 6),
+            child: RepaintBoundary(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(13),
+                  border: Border.all(
+                    color: Theme.of(
+                      context,
+                    ).colorScheme.outlineVariant.withValues(alpha: 0.55),
                   ),
-                ],
-              ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(13),
-                child: toolbar,
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.34),
+                      blurRadius: 16,
+                      offset: const Offset(0, 6),
+                    ),
+                  ],
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(13),
+                  child: toolbar,
+                ),
               ),
             ),
           ),

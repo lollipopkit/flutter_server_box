@@ -910,7 +910,7 @@ class MonitorHttpClient {
       // fired, whatever ends the body is that: a last lease's close drops the
       // connection before Dio reports the cancel.
       return body.stream
-          .map((chunk) => chunk.toList())
+          .cast<List<int>>()
           .transform(
             StreamTransformer<List<int>, List<int>>.fromHandlers(
               handleError: (e, s, sink) => sink.addError(switch (e) {
@@ -1654,6 +1654,8 @@ class MonitorHttpClient {
       }
 
       final WebSocket socket;
+      final client = _httpClient();
+      var connected = false;
       try {
         socket = await WebSocket.connect(
             _wsUrl(_addr, path).toString(),
@@ -1666,7 +1668,7 @@ class MonitorHttpClient {
             headers: {MonitorProtocol.header: '${MonitorProtocol.current}'},
             // The same endpoint the status poll uses, so it trusts the same
             // certificate.
-            customClient: _httpClient(),
+            customClient: client,
           ).timeout(
             timeout ?? const Duration(seconds: 15),
             onTimeout: () => throw MonitorHttpErr(
@@ -1674,6 +1676,7 @@ class MonitorHttpClient {
               message: 'Timed out opening the monitor $purpose',
             ),
           );
+        connected = true;
       } on HandshakeException catch (e) {
         throw _certErr(e) ??
             MonitorHttpErr(type: MonitorHttpErrType.net, message: '$e');
@@ -1685,6 +1688,8 @@ class MonitorHttpClient {
         throw MonitorHttpErr(type: MonitorHttpErrType.net, message: '$e');
       } on HttpException catch (e) {
         throw MonitorHttpErr(type: MonitorHttpErrType.net, message: '$e');
+      } finally {
+        client.close(force: !connected);
       }
       return socket;
     });

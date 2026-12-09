@@ -42,7 +42,9 @@ final class TerminalMetricsBar extends StatelessWidget {
             );
             if (!present) return const SizedBox.shrink();
             final srv = ref.watch(serverProvider(serverId));
-            return TerminalMetricsBarView(srv: srv, bottomInset: bottomInset);
+            return RepaintBoundary(
+              child: TerminalMetricsBarView(srv: srv, bottomInset: bottomInset),
+            );
           },
         );
       },

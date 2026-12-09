@@ -464,10 +464,19 @@ impl EventQueue {
 
 #[derive(Debug)]
 struct Frame {
-    bgra: Arc<Vec<u8>>,
+    bgra: std::sync::Mutex<Option<Arc<Vec<u8>>>>,
     width: u32,
     height: u32,
     sequence: u64,
+}
+
+impl Frame {
+    /// Moves the frame buffer out without cloning when uniquely owned, falling
+    /// back to cloning only if another holder still shares the `Arc`.
+    fn take_bgra(&self) -> Option<Vec<u8>> {
+        let arc = self.bgra.lock().unwrap_or_else(|e| e.into_inner()).take()?;
+        Some(Arc::try_unwrap(arc).unwrap_or_else(|shared| shared.as_ref().clone()))
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -492,7 +501,7 @@ impl EventSender {
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
             .saturating_add(1);
         self.frames.send_replace(Some(Arc::new(Frame {
-            bgra,
+            bgra: std::sync::Mutex::new(Some(bgra)),
             width,
             height,
             sequence,
@@ -633,12 +642,14 @@ impl RemoteDesktopSessionHandle {
                     }
                     let frame = frames.borrow_and_update().clone();
                     if let Some(frame) = frame {
-                        return Some(RemoteDesktopEvent::Frame {
-                            bgra: frame.bgra.as_ref().clone(),
-                            width: frame.width,
-                            height: frame.height,
-                            sequence: frame.sequence,
-                        });
+                        if let Some(bgra) = frame.take_bgra() {
+                            return Some(RemoteDesktopEvent::Frame {
+                                bgra,
+                                width: frame.width,
+                                height: frame.height,
+                                sequence: frame.sequence,
+                            });
+                        }
                     }
                 }
             }
@@ -2509,7 +2520,7 @@ mod tests {
         sender.frame(vec![2; 4], 1, 1);
         frame_rx.changed().await.unwrap();
         let frame = frame_rx.borrow_and_update().clone().unwrap();
-        assert_eq!(frame.bgra.as_ref(), &vec![2; 4]);
+        assert_eq!(frame.take_bgra().unwrap(), vec![2; 4]);
         assert_eq!(frame.sequence, 2);
     }
 
@@ -2537,7 +2548,7 @@ mod tests {
         frame_rx.changed().await.unwrap();
         let latest = frame_rx.borrow_and_update().clone().unwrap();
         assert!(latest.sequence >= 1800);
-        assert_eq!(latest.bgra.len(), 1920 * 1080 * 4);
+        assert_eq!(latest.take_bgra().unwrap().len(), 1920 * 1080 * 4);
     }
 
     /// Opt-in against a real server: `SBM_E2E_RDP_HOST` (and `_PORT`, `_USER`,

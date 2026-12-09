@@ -47,15 +47,11 @@ class ContainerItemsView extends StatelessWidget {
       );
     }
 
-    return ContainerResourceList(
-      children: [
-        _ContainerTable(
-          groups: _groupContainers(items),
-          showGroupHeaders: true,
-          trailingBuilder: trailingBuilder,
-          onQuickAction: onQuickAction,
-        ),
-      ],
+    return _ContainerTable(
+      groups: _groupContainers(items),
+      showGroupHeaders: true,
+      trailingBuilder: trailingBuilder,
+      onQuickAction: onQuickAction,
     );
   }
 }
@@ -67,7 +63,11 @@ class _ContainerGroup {
   const _ContainerGroup({required this.project, required this.items});
 }
 
+final _groupedContainersCache = Expando<List<_ContainerGroup>>();
+
 List<_ContainerGroup> _groupContainers(List<ContainerPs> items) {
+  final cached = _groupedContainersCache[items];
+  if (cached != null) return cached;
   final grouped = <String?, List<ContainerPs>>{};
   for (final item in items) {
     grouped.putIfAbsent(item.project, () => []).add(item);
@@ -80,12 +80,13 @@ List<_ContainerGroup> _groupContainers(List<ContainerPs> items) {
       if (lowerCmp != 0) return lowerCmp;
       return a.compareTo(b);
     });
-  return keys
+  final result = keys
       .map((key) {
         final groupItems = grouped[key]!..sort(_compareContainerItems);
         return _ContainerGroup(project: key, items: groupItems);
       })
       .toList(growable: false);
+  return _groupedContainersCache[items] = result;
 }
 
 int _compareContainerItems(ContainerPs a, ContainerPs b) {
@@ -146,6 +147,27 @@ class _ContainerTable extends ConsumerStatefulWidget {
   ConsumerState<_ContainerTable> createState() => _ContainerTableState();
 }
 
+sealed class _ContainerFlatEntry {
+  const _ContainerFlatEntry();
+}
+
+final class _ColumnHeaderEntry extends _ContainerFlatEntry {
+  const _ColumnHeaderEntry();
+}
+
+final class _GroupHeaderEntry extends _ContainerFlatEntry {
+  final _ContainerGroup group;
+  final bool collapsed;
+
+  const _GroupHeaderEntry(this.group, {required this.collapsed});
+}
+
+final class _ItemRowEntry extends _ContainerFlatEntry {
+  final ContainerPs item;
+
+  const _ItemRowEntry(this.item);
+}
+
 class _ContainerTableState extends ConsumerState<_ContainerTable> {
   final _stateKey = Object();
 
@@ -156,64 +178,64 @@ class _ContainerTableState extends ConsumerState<_ContainerTable> {
     );
     return LayoutBuilder(
       builder: (_, constraints) {
-        final wide = constraints.maxWidth >= kContainerTableWideWidth;
-        final children = <Widget>[];
-        if (wide) children.add(_buildColumnHeader(context));
-
-        for (final group in widget.groups) {
-          final key = group.project;
-          final headed =
-              widget.showGroupHeaders &&
-              (widget.groups.length > 1 || key != null);
-          final collapsed = key != null && collapsedSet.contains(key);
-
-          if (headed) {
-            children.add(
-              _ContainerGroupHeader(
-                project: key ?? context.l10n.dockerProjectOther,
-                items: group.items,
-                collapsible: key != null,
-                expanded: !collapsed,
-                onToggle: key == null
-                    ? null
-                    : () => ref
-                          .read(
-                            _containerCollapsedGroupsProvider(
-                              _stateKey,
-                            ).notifier,
-                          )
-                          .toggle(key),
+        final horizontal = containerResourceGutter(constraints.maxWidth);
+        final contentWidth = constraints.maxWidth - horizontal * 2;
+        final wide = contentWidth >= kContainerTableWideWidth;
+        final entries = <_ContainerFlatEntry>[
+          if (wide) const _ColumnHeaderEntry(),
+          for (final group in widget.groups) ...[
+            if (widget.showGroupHeaders &&
+                (widget.groups.length > 1 || group.project != null))
+              _GroupHeaderEntry(
+                group,
+                collapsed:
+                    group.project != null &&
+                    collapsedSet.contains(group.project),
               ),
+            if (group.project == null || !collapsedSet.contains(group.project))
+              for (final item in group.items) _ItemRowEntry(item),
+          ],
+        ];
+
+        return ContainerResourceBuilderList(
+          itemCount: entries.length,
+          itemBuilder: (context, index) {
+            final child = switch (entries[index]) {
+              _ColumnHeaderEntry() => _buildColumnHeader(context),
+              _GroupHeaderEntry(:final group, :final collapsed) =>
+                _ContainerGroupHeader(
+                  project: group.project ?? context.l10n.dockerProjectOther,
+                  items: group.items,
+                  collapsible: group.project != null,
+                  expanded: !collapsed,
+                  onToggle: group.project == null
+                      ? null
+                      : () => ref
+                            .read(
+                              _containerCollapsedGroupsProvider(
+                                _stateKey,
+                              ).notifier,
+                            )
+                            .toggle(group.project!),
+                ),
+              _ItemRowEntry(:final item) =>
+                wide
+                    ? ContainerTableRow(
+                        item: item,
+                        trailing: widget.trailingBuilder(item),
+                      )
+                    : ContainerCompactRow(
+                        item: item,
+                        trailing: widget.trailingBuilder(item),
+                        onQuickAction: widget.onQuickAction,
+                      ),
+            };
+            return ContainerRowCardSegment(
+              index: index,
+              itemCount: entries.length,
+              child: child,
             );
-          }
-          children.add(
-            _Collapsible(
-              collapsed: collapsed,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (final item in group.items)
-                    wide
-                        ? ContainerTableRow(
-                            item: item,
-                            trailing: widget.trailingBuilder(item),
-                          )
-                        : ContainerCompactRow(
-                            item: item,
-                            trailing: widget.trailingBuilder(item),
-                            onQuickAction: widget.onQuickAction,
-                          ),
-                ],
-              ),
-            ),
-          );
-        }
-
-        return CardX(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: children,
-          ),
+          },
         );
       },
     );
@@ -242,32 +264,6 @@ class _ContainerTableState extends ConsumerState<_ContainerTable> {
         disk: label('Disk R / W'),
         uptime: label(libL10n.uptime),
         menu: const SizedBox.shrink(),
-      ),
-    );
-  }
-}
-
-/// Folds a group's rows away over the same 200ms its chevron turns in.
-///
-/// The rows stay built while folded — this animates the height they are given
-/// rather than whether they exist, which is what keeps the fold smooth in both
-/// directions and is what an ExpansionTile does too. [ClipRect] is what stops
-/// the half-height rows painting past the card's edge on the way.
-class _Collapsible extends StatelessWidget {
-  final bool collapsed;
-  final Widget child;
-
-  const _Collapsible({required this.collapsed, required this.child});
-
-  @override
-  Widget build(BuildContext context) {
-    return ClipRect(
-      child: AnimatedAlign(
-        alignment: Alignment.topCenter,
-        heightFactor: collapsed ? 0 : 1,
-        duration: context.motion(const Duration(milliseconds: 200)),
-        curve: Curves.easeOutCubic,
-        child: child,
       ),
     );
   }

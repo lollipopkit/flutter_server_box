@@ -10,6 +10,7 @@ import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/server/system.dart';
 import 'package:server_box/data/model/server/wol_cfg.dart';
 import 'package:server_box/data/store/bmc_target.dart';
+import 'package:server_box/data/store/connection_stats.dart';
 import 'package:server_box/data/store/entity_store.dart';
 import 'package:server_box/data/store/port_forward.dart';
 import 'package:server_box/data/store/pve.dart';
@@ -931,6 +932,7 @@ class ServerStore extends EntityStore<Spi> {
       _clearAllPendingLinksForServer(id);
       synced.tombstone(id, at: at);
     });
+    ConnectionStatsStore.invalidateCache();
     if (!notify) return;
     invalidate();
     if (pfIds.isNotEmpty) _portForwards?.invalidate();
@@ -1130,6 +1132,7 @@ class ServerStore extends EntityStore<Spi> {
       rethrow;
     }
 
+    ConnectionStatsStore.invalidateCache();
     invalidate();
     if (portForwardIds.isNotEmpty) _portForwards?.invalidate();
     if (remoteDesktopIds.isNotEmpty) _remoteDesktops?.invalidate();

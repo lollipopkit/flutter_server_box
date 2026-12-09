@@ -11,9 +11,11 @@ extension _Pane on _ServerPageState {
     // not repaint every tile on every frame. Keep `heroItem` as the active
     // fallback during the closing animation so a closing BMC detail stays on
     // its single `bmcProvider` session instead of starting `bmcSummaryProvider`.
-    final column = RepaintBoundary(
-      child: _buildServerColumn(filtered, openItem ?? heroItem),
-    );
+    final column = heroItem == null
+        ? const SizedBox.shrink()
+        : RepaintBoundary(
+            child: _buildServerColumn(filtered, openItem ?? heroItem),
+          );
     // Built once per pane build (not inside `surfaceBuilder`), wrapped in a
     // RepaintBoundary so animating the pane width never reconstructs the detail
     // tree or invalidates its cached GPU layer on every frame.
@@ -214,83 +216,94 @@ extension _Pane on _ServerPageState {
       tagRegistryProvider(TagScope.server).select((s) => s.allNames),
     );
     final scheme = Theme.of(context).colorScheme;
+    final entries = <Object>[
+      const Object(), // Header sentinel at index 0
+      for (final group in groupByTag(
+        filtered,
+        (i) => i.tags,
+        tagOrder: tagOrder,
+      )) ...[
+        ?group.label,
+        ...group.items,
+      ],
+    ];
     return ScrollConfiguration(
       behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
-      child: ListView(
-      padding: EdgeInsets.only(
-        top: 6,
-        bottom: 8 + MediaQuery.paddingOf(context).bottom,
-      ),
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 14, 8),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  libL10n.server.toUpperCase(),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.8,
-                    color: scheme.outline,
-                  ),
-                ),
-              ),
-              Consumer(
-                builder: (_, innerRef, _) {
-                  var online = 0;
-                  for (final item in filtered) {
-                    switch (item) {
-                      case ServerCardItem(:final id):
-                        final conn = innerRef.watch(
-                          serverProvider(id).select((s) => s.conn),
-                        );
-                        if (conn == ServerConn.finished) online++;
-                      case BmcCardItem(:final target):
-                        final isOpen = item.cardKey == openItem?.cardKey;
-                        final ok = isOpen
-                            ? innerRef.watch(
-                                bmcProvider(target.id).select(
-                                  (b) => b.hasData && b.failure == null,
-                                ),
-                              )
-                            : innerRef.watch(
-                                bmcSummaryProvider(target.id).select(
-                                  (b) => b.hasData && b.failure == null,
-                                ),
-                              );
-                        if (ok) online++;
-                      case UptimerCardItem(:final monitor):
-                        if (monitor.status == UptimerMonitorStatus.up) online++;
-                    }
-                  }
-                  return Text(
-                    '$online/${filtered.length}',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: scheme.outline,
-                      fontFeatures: kTabularFigures,
-                    ),
-                  );
-                },
-              ),
-            ],
-          ),
+      child: ListView.builder(
+        padding: EdgeInsets.only(
+          top: 6,
+          bottom: 8 + MediaQuery.paddingOf(context).bottom,
         ),
-        for (final group in groupByTag(
-          filtered,
-          (i) => i.tags,
-          tagOrder: tagOrder,
-        )) ...[
-          if (group.label case final label?) SideBarSection(label),
-          for (final item in group.items) tile(item),
-        ],
-      ],
-    ),
+        itemCount: entries.length,
+        itemBuilder: (_, index) {
+          if (index == 0) {
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 14, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      libL10n.server.toUpperCase(),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.8,
+                        color: scheme.outline,
+                      ),
+                    ),
+                  ),
+                  Consumer(
+                    builder: (_, innerRef, _) {
+                      var online = 0;
+                      for (final item in filtered) {
+                        switch (item) {
+                          case ServerCardItem(:final id):
+                            final conn = innerRef.watch(
+                              serverProvider(id).select((s) => s.conn),
+                            );
+                            if (conn == ServerConn.finished) online++;
+                          case BmcCardItem(:final target):
+                            final isOpen = item.cardKey == openItem?.cardKey;
+                            final ok = isOpen
+                                ? innerRef.watch(
+                                    bmcProvider(target.id).select(
+                                      (b) => b.hasData && b.failure == null,
+                                    ),
+                                  )
+                                : innerRef.watch(
+                                    bmcSummaryProvider(target.id).select(
+                                      (b) => b.hasData && b.failure == null,
+                                    ),
+                                  );
+                            if (ok) online++;
+                          case UptimerCardItem(:final monitor):
+                            if (monitor.status == UptimerMonitorStatus.up) {
+                              online++;
+                            }
+                        }
+                      }
+                      return Text(
+                        '$online/${filtered.length}',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: scheme.outline,
+                          fontFeatures: kTabularFigures,
+                        ),
+                      );
+                    },
+                  ),
+                ],
+              ),
+            );
+          }
+          final entry = entries[index];
+          if (entry is String) return SideBarSection(entry);
+          return tile(entry as StatusCardItem);
+        },
+      ),
     );
   }
 

@@ -615,13 +615,21 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // The rows stay in the tree so the fold can animate in both directions;
-    // what changes is the height they are given.
-    final folded = find
-        .ancestor(of: find.text('web'), matching: find.byType(ClipRect))
-        .first;
-    expect(tester.getSize(folded).height, 0);
+    // Collapsed groups omit their rows from the virtualized list.
+    expect(find.text('web'), findsNothing);
+    expect(find.text('db'), findsNothing);
     expect(tester.widget<AnimatedRotation>(arrow).turns, 0.5);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(
+      find.byKey(
+        const ValueKey('container-group-header-production-stack'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('web'), findsOneWidget);
+    expect(find.text('db'), findsOneWidget);
+    expect(tester.widget<AnimatedRotation>(arrow).turns, 0);
     expect(tester.takeException(), isNull);
   });
 

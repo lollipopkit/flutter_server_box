@@ -24,6 +24,7 @@ ironrdp = { path = "../../third_party/ironrdp/crates/ironrdp", default-features 
 # Its certificate-validation types, which the meta crate does not re-export.
 ironrdp-tls = { path = "../../third_party/ironrdp/crates/ironrdp-tls", features = ["rustls-ring"] }
 jpeg-decoder = "0.3"
+log = "0.4"
 md-5 = "0.11"
 ml-dsa = { version = "0.1", default-features = false, features = ["alloc", "getrandom", "zeroize"] }
 ml-kem = { version = "0.3", features = ["getrandom", "zeroize"] }

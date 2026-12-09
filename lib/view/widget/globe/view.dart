@@ -355,14 +355,15 @@ class _GlobeViewState extends State<GlobeView> with TickerProviderStateMixin {
                       // the sphere is wider than the box past about 1.6x zoom,
                       // and unclipped it paints over whatever is beside the
                       // globe: the actions row above it, the pane next to it.
-                      child: ClipRect(
-                        // Scaled about the middle, so the globe opens out of the
-                        // page rather than sliding in from an edge.
-                        child: Transform.scale(
-                          scale: _controller.reduceMotion
-                              ? 1
-                              : 0.86 + 0.14 * t,
-                          child: CustomPaint(
+                      child: RepaintBoundary(
+                        child: ClipRect(
+                          // Scaled about the middle, so the globe opens out of the
+                          // page rather than sliding in from an edge.
+                          child: Transform.scale(
+                            scale: _controller.reduceMotion
+                                ? 1
+                                : 0.86 + 0.14 * t,
+                            child: CustomPaint(
                             painter: GlobePainter(
                               projection: projection,
                               land: _land,
@@ -387,6 +388,7 @@ class _GlobeViewState extends State<GlobeView> with TickerProviderStateMixin {
                               opacity: t,
                             ),
                           ),
+                        ),
                         ),
                       ),
                     ),

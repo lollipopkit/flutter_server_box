@@ -319,6 +319,8 @@ extension on _ServerDetailPageState {
                 (cons.maxWidth - 11.0) * 10 / 26,
               );
               final duration = context.motion(Durations.medium2);
+              Widget? sideCompanion;
+              Widget? fullCompanion;
               return TweenAnimationBuilder<double>(
                 tween: Tween<double>(end: promoteCoresFullWidth ? 1.0 : 0.0),
                 duration: duration,
@@ -326,6 +328,21 @@ extension on _ServerDetailPageState {
                 builder: (_, progress, _) {
                   final sideFactor = (1.0 - progress).clamp(0.0, 1.0);
                   final fullFactor = progress.clamp(0.0, 1.0);
+                  if (sideFactor > 0 && sideCompanion == null) {
+                    final built = companionCard(inHeroSide: true);
+                    if (built != null) {
+                      sideCompanion = RepaintBoundary(child: built);
+                    }
+                  }
+                  if (fullFactor > 0 && fullCompanion == null) {
+                    final built = companionCard(
+                      inHeroSide: false,
+                      promotedFullWidth: true,
+                    );
+                    if (built != null) {
+                      fullCompanion = RepaintBoundary(child: built);
+                    }
+                  }
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -357,9 +374,7 @@ extension on _ServerDetailPageState {
                                           constraints: BoxConstraints(
                                             minHeight: minHeroH,
                                           ),
-                                          child: companionCard(
-                                            inHeroSide: true,
-                                          ),
+                                          child: sideCompanion,
                                         ),
                                       ),
                                     ),
@@ -380,10 +395,7 @@ extension on _ServerDetailPageState {
                                 opacity: fullFactor,
                                 child: Padding(
                                   padding: const EdgeInsets.only(top: 11),
-                                  child: companionCard(
-                                    inHeroSide: false,
-                                    promotedFullWidth: true,
-                                  ),
+                                  child: fullCompanion,
                                 ),
                               ),
                             ),

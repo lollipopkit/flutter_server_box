@@ -321,7 +321,7 @@ class SftpFileBackend implements FileBackend {
         final watchdog = idle == null ? null : SftpIdleWatchdog('write', idle);
         try {
           final writer = file.write(
-            data.map(Uint8List.fromList),
+            data.map((c) => c is Uint8List ? c : Uint8List.fromList(c)),
             onProgress: watchdog == null ? null : (_) => watchdog.beat(),
           );
           await (watchdog == null ? writer.done : watchdog.guard(writer.done));

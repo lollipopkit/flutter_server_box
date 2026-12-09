@@ -116,36 +116,38 @@ extension _FullScreen on _ServerPageState {
       onPageChanged: (idx) => _fullScreen.onPageChanged(idx, order),
       itemBuilder: (_, idx) {
         final id = order[idx];
-        final srv = ref.watch(serverProvider(id));
         return KeyedSubtree(
           key: ValueKey(id),
-          child: Builder(
-            builder: (context) {
-              if (!serverCardHasBody(srv)) {
-                return Center(
-                  child: SingleChildScrollView(
-                    child: SizedBox(
-                      width: 495,
-                      child: _fullScreenCard(context, srv, toOne: false),
+          child: RepaintBoundary(
+            child: Consumer(
+              builder: (context, ref, _) {
+                final srv = ref.watch(serverProvider(id));
+                if (!serverCardHasBody(srv)) {
+                  return Center(
+                    child: SingleChildScrollView(
+                      child: SizedBox(
+                        width: 495,
+                        child: _fullScreenCard(context, srv, toOne: false),
+                      ),
+                    ),
+                  );
+                }
+                return Padding(
+                  padding: const EdgeInsets.all(11),
+                  child: GestureDetector(
+                    onLongPress: () => _onLongPressCard(context, srv),
+                    onSecondaryTapUp: (d) =>
+                        _onLongPressCard(context, srv, at: d.globalPosition),
+                    child: ServerFullScreenOne(
+                      srv: srv,
+                      promoted: _promotedOf(id),
+                      onPromote: (kind) => _promote(id, kind),
+                      onOpen: () => _onTapCard(context, srv, inPlace: false),
                     ),
                   ),
                 );
-              }
-              return Padding(
-                padding: const EdgeInsets.all(11),
-                child: GestureDetector(
-                  onLongPress: () => _onLongPressCard(context, srv),
-                  onSecondaryTapUp: (d) =>
-                      _onLongPressCard(context, srv, at: d.globalPosition),
-                  child: ServerFullScreenOne(
-                    srv: srv,
-                    promoted: _promotedOf(id),
-                    onPromote: (kind) => _promote(id, kind),
-                    onOpen: () => _onTapCard(context, srv, inPlace: false),
-                  ),
-                ),
-              );
-            },
+              },
+            ),
           ),
         );
       },
@@ -166,11 +168,13 @@ extension _FullScreen on _ServerPageState {
                   child: Column(
                     children: [
                       for (var i = c; i < order.length; i += n)
-                        Builder(
-                          builder: (context) => _fullScreenCard(
-                            context,
-                            ref.watch(serverProvider(order[i])),
-                            toOne: true,
+                        RepaintBoundary(
+                          child: Consumer(
+                            builder: (context, ref, _) => _fullScreenCard(
+                              context,
+                              ref.watch(serverProvider(order[i])),
+                              toOne: true,
+                            ),
                           ),
                         ),
                     ],
@@ -209,13 +213,6 @@ extension _FullScreen on _ServerPageState {
     final all = _fullScreen.showsAllFor(context);
     final Widget leading;
     if (all) {
-      final connected = order
-          .where(
-            (id) => ref.watch(
-              serverProvider(id).select((s) => s.conn == ServerConn.finished),
-            ),
-          )
-          .length;
       leading = Row(
         children: [
           Flexible(
@@ -231,9 +228,23 @@ extension _FullScreen on _ServerPageState {
             ),
           ),
           UIs.width13,
-          Text(
-            l10n.fullScreenConnectedFmt(connected, order.length),
-            style: UIs.text13Grey.copyWith(fontFeatures: kTabularFigures),
+          Consumer(
+            builder: (_, ref, _) {
+              var connected = 0;
+              for (final id in order) {
+                if (ref.watch(
+                  serverProvider(
+                    id,
+                  ).select((s) => s.conn == ServerConn.finished),
+                )) {
+                  connected++;
+                }
+              }
+              return Text(
+                l10n.fullScreenConnectedFmt(connected, order.length),
+                style: UIs.text13Grey.copyWith(fontFeatures: kTabularFigures),
+              );
+            },
           ),
         ],
       );

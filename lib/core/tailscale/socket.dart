@@ -138,16 +138,25 @@ Future<Socket> bridgeTailscaleConnToSocket(
       if (tsDone && sockDone) teardown();
     }
 
+    // Apply backpressure only when buffered bytes reach the high-water mark
+    // instead of pausing and flushing on every single TCP chunk.
+    const flushHighWaterBytes = 256 * 1024;
+    var pendingFlushBytes = 0;
+
     fromTs = conn.stream.listen(
       (chunk) {
         try {
           bridged.add(chunk);
-          fromTs.pause(
-            bridged.flush().then<void>(
-              (_) {},
-              onError: (Object _) => teardown(),
-            ),
-          );
+          pendingFlushBytes += chunk.length;
+          if (pendingFlushBytes >= flushHighWaterBytes) {
+            pendingFlushBytes = 0;
+            fromTs.pause(
+              bridged.flush().then<void>(
+                (_) {},
+                onError: (Object _) => teardown(),
+              ),
+            );
+          }
         } catch (_) {
           teardown();
         }

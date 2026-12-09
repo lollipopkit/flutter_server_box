@@ -38,12 +38,20 @@ extension _CursorX on _RemoteDesktopViewerState {
     _pointer.value = _pointerOr(transform);
   }
 
+  void _setCursorImage(ui.Image? next) {
+    final old = _cursorImage.value;
+    if (identical(old, next)) return;
+    _cursorImage.value = next;
+    if (old != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
+    }
+  }
+
   void _resetCursor() {
     _pointer.value = null;
     _serverCursorAt = null;
     _cursorRgba = null;
-    _cursorImage?.dispose();
-    _cursorImage = null;
+    _setCursorImage(null);
   }
 
   /// Follows what the server says about the pointer: a move it made itself,
@@ -68,8 +76,7 @@ extension _CursorX on _RemoteDesktopViewerState {
         width <= 0 ||
         height <= 0 ||
         rgba.length < width * height * 4) {
-      _cursorImage?.dispose();
-      _cursorImage = null;
+      _setCursorImage(null);
       return;
     }
     // Straight alpha from both sources: IronRDP's accelerated target and
@@ -82,10 +89,7 @@ extension _CursorX on _RemoteDesktopViewerState {
         image.dispose();
         return;
       }
-      _update(() {
-        _cursorImage?.dispose();
-        _cursorImage = image;
-      });
+      _setCursorImage(image);
     });
   }
 }
@@ -95,25 +99,42 @@ final class _CursorPainter extends CustomPainter {
     required this.pointer,
     required this.transform,
     required this.cursor,
-    required this.image,
-  }) : super(repaint: pointer);
+    required this.imageNotifier,
+  }) : super(repaint: Listenable.merge([pointer, imageNotifier]));
 
   final ValueNotifier<Offset?> pointer;
   final RemoteDesktopViewportTransform transform;
   final RemoteDesktopCursor cursor;
-  final ui.Image? image;
+  final ValueNotifier<ui.Image?> imageNotifier;
 
   /// The smallest the remote pointer is drawn, as a share of its own pixels.
   /// A phone fits a desktop at a third of its size or less, which made a
   /// 32-pixel pointer about ten points tall — too small to aim with.
   static const _minScale = 0.75;
 
+  static final _imagePaint = Paint()..filterQuality = FilterQuality.medium;
+  static final _arrowPath = Path()
+    ..moveTo(0, 0)
+    ..lineTo(0, 17)
+    ..lineTo(4, 13)
+    ..lineTo(7, 20)
+    ..lineTo(10, 19)
+    ..lineTo(7, 12)
+    ..lineTo(12, 12)
+    ..close();
+  static final _arrowFillPaint = Paint()..color = Colors.white;
+  static final _arrowStrokePaint = Paint()
+    ..color = Colors.black
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 1.2
+    ..strokeJoin = StrokeJoin.round;
+
   @override
   void paint(Canvas canvas, Size size) {
     final at = pointer.value;
     if (at == null || !cursor.visible) return;
     final tip = transform.toLocal(at);
-    final image = this.image;
+    final image = imageNotifier.value;
     if (image == null) {
       _paintArrow(canvas, tip);
       return;
@@ -128,39 +149,25 @@ final class _CursorPainter extends CustomPainter {
         image.width * scale,
         image.height * scale,
       ),
-      Paint()..filterQuality = FilterQuality.medium,
+      _imagePaint,
     );
   }
 
   /// The pointer the desktop would draw by default, for before it has sent
   /// one of its own and for a server that says to use the default.
   static void _paintArrow(Canvas canvas, Offset tip) {
-    final path = Path()
-      ..moveTo(0, 0)
-      ..lineTo(0, 17)
-      ..lineTo(4, 13)
-      ..lineTo(7, 20)
-      ..lineTo(10, 19)
-      ..lineTo(7, 12)
-      ..lineTo(12, 12)
-      ..close();
-    final shifted = path.shift(tip);
     canvas
-      ..drawPath(shifted, Paint()..color = Colors.white)
-      ..drawPath(
-        shifted,
-        Paint()
-          ..color = Colors.black
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.2
-          ..strokeJoin = StrokeJoin.round,
-      );
+      ..save()
+      ..translate(tip.dx, tip.dy)
+      ..drawPath(_arrowPath, _arrowFillPaint)
+      ..drawPath(_arrowPath, _arrowStrokePaint)
+      ..restore();
   }
 
   @override
   bool shouldRepaint(_CursorPainter oldDelegate) =>
       !identical(oldDelegate.cursor, cursor) ||
-      !identical(oldDelegate.image, image) ||
+      !identical(oldDelegate.imageNotifier, imageNotifier) ||
       oldDelegate.pointer != pointer ||
       oldDelegate.transform.destination != transform.destination ||
       oldDelegate.transform.scale != transform.scale;

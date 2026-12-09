@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
 
 typedef RemoteDesktopImageDecoder = Future<ui.Image> Function(
   Uint8List pixels,
@@ -21,20 +22,51 @@ class RemoteDesktopFrameDecoder extends ChangeNotifier {
   bool _disposed = false;
   int _generation = 0;
   ui.Image? _image;
+  final List<ui.Image> _retired = [];
+  bool _retireScheduled = false;
   BigInt _sequence = BigInt.from(-1);
+  BigInt _submittedSequence = BigInt.from(-1);
 
   ui.Image? get image => _image;
   BigInt get sequence => _sequence;
+
+  /// Disposes [old] after the current frame finishes painting so the raster
+  /// thread never reads a disposed texture while swapping frames.
+  void _retireImage(ui.Image? old) {
+    if (old == null) return;
+    _retired.add(old);
+    if (_retireScheduled) return;
+    _retireScheduled = true;
+    try {
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        _retireScheduled = false;
+        _flushRetired();
+      });
+    } catch (_) {
+      _retireScheduled = false;
+      _flushRetired();
+    }
+  }
+
+  void _flushRetired() {
+    if (_retired.isEmpty) return;
+    for (final img in _retired) {
+      img.dispose();
+    }
+    _retired.clear();
+  }
 
   /// Drops all pending and decoded state before a different session is shown.
   void reset() {
     if (_disposed) return;
     _generation++;
     _pending = null;
-    _image?.dispose();
+    final old = _image;
     _image = null;
     _sequence = BigInt.from(-1);
+    _submittedSequence = BigInt.from(-1);
     notifyListeners();
+    _retireImage(old);
   }
 
   void submit({
@@ -44,9 +76,13 @@ class RemoteDesktopFrameDecoder extends ChangeNotifier {
     required BigInt sequence,
     ui.PixelFormat format = ui.PixelFormat.bgra8888,
   }) {
-    if (_disposed || width <= 0 || height <= 0 || sequence <= _sequence) {
+    if (_disposed ||
+        width <= 0 ||
+        height <= 0 ||
+        sequence <= _submittedSequence) {
       return;
     }
+    _submittedSequence = sequence;
     _pending = _PendingFrame(pixels, width, height, sequence, format);
     if (!_decoding) unawaited(_drain());
   }
@@ -82,8 +118,8 @@ class RemoteDesktopFrameDecoder extends ChangeNotifier {
       final old = _image;
       _image = decoded;
       _sequence = frame.sequence;
-      old?.dispose();
       notifyListeners();
+      _retireImage(old);
     }
     _decoding = false;
     if (!_disposed && _pending != null) unawaited(_drain());
@@ -95,6 +131,7 @@ class RemoteDesktopFrameDecoder extends ChangeNotifier {
     _pending = null;
     _image?.dispose();
     _image = null;
+    _flushRetired();
     super.dispose();
   }
 }

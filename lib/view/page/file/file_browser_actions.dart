@@ -111,10 +111,17 @@ extension _Actions on _FileBrowserPageState {
   }
 
   List<FileDragEntry> _dragEntriesFor(FileEntry entry) {
+    if (!_selected.contains(entry.name) || _selected.length <= 1) {
+      return [
+        FileDragEntry(
+          name: entry.name,
+          fullPath: _fullPath(entry),
+          isDir: entry.isDir,
+        ),
+      ];
+    }
     final selected = _selectedEntries;
-    final list = _selected.contains(entry.name) && selected.length > 1
-        ? selected
-        : [entry];
+    final list = selected.length > 1 ? selected : [entry];
     return [
       for (final e in list)
         FileDragEntry(name: e.name, fullPath: _fullPath(e), isDir: e.isDir),

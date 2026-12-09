@@ -1065,19 +1065,17 @@ extension _Widgets on _FileBrowserPageState {
                 : 0.75,
             child: Icon(built.$1, color: built.$2),
           );
-    if (key == ThemeFileIcon.dir || key == ThemeFileIcon.link) {
+    if (key == ThemeFileIcon.dir ||
+        key == ThemeFileIcon.link ||
+        key == ThemeFileIcon.fallback) {
       return ThemeIconAsset(keyName: key, fallback: material);
     }
-    final generic = ThemeIconAsset(
-      keyName: ThemeFileIcon.fallback,
+    final aliased = ThemeFileIcon.aliasOf(key);
+    return ThemeIconAsset(
+      keyName: key,
+      fallbackKeys: [?aliased, ThemeFileIcon.fallback],
       fallback: material,
     );
-    if (key == ThemeFileIcon.fallback) return generic;
-    final aliased = ThemeFileIcon.aliasOf(key);
-    final next = aliased == null
-        ? generic
-        : ThemeIconAsset(keyName: aliased, fallback: generic);
-    return ThemeIconAsset(keyName: key, fallback: next);
   }
 }
 

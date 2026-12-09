@@ -83,11 +83,15 @@ abstract final class LlmHost {
       );
     });
     await LegacyAskAiMigration.run();
-    try {
-      await Skills.syncBuiltin(await builtinSkills());
-    } catch (e, s) {
-      Loggers.app.warning('Built-in skills', e, s);
-    }
+    // Sync built-in skills off the critical launch path: reading the full asset
+    // manifest and loading each skill file is not needed to draw the first frame.
+    unawaited(() async {
+      try {
+        await Skills.syncBuiltin(await builtinSkills());
+      } catch (e, s) {
+        Loggers.app.warning('Built-in skills', e, s);
+      }
+    }());
     // In the background: each server connects on its own, and one that wants
     // a sign-in says so on the tools page.
     if (LlmStores.tool.enabled.get()) unawaited(McpTools.connectStored());
@@ -129,11 +133,17 @@ abstract final class LlmHost {
   @visibleForTesting
   static Future<List<FoundSkill>> builtinSkills() async {
     final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
-    final files = <String, Uint8List>{
-      for (final a in manifest.listAssets())
-        if (a.startsWith(_skillsAsset))
-          a.substring(_skillsAsset.length): (await rootBundle.load(a)).buffer.asUint8List(),
-    };
+    final assetPaths = manifest
+        .listAssets()
+        .where((a) => a.startsWith(_skillsAsset))
+        .toList();
+    final loaded = await Future.wait(
+      assetPaths.map((a) async {
+        final data = await rootBundle.load(a);
+        return MapEntry(a.substring(_skillsAsset.length), data.buffer.asUint8List());
+      }),
+    );
+    final files = Map<String, Uint8List>.fromEntries(loaded);
     final skills = <FoundSkill>[];
     for (final dir in {for (final p in files.keys) p.split('/').first}) {
       skills.addAll(SkillDiscovery.find(files, path: dir).take(1));

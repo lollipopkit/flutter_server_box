@@ -544,19 +544,19 @@ Widget buildHistoryLineChart(
     }
   }
 
-  final chart = LineChart(
-    // Off while the card is growing into the page.
-    //
-    // fl_chart answers new data by lerping from the old to it over 150ms —
-    // every bar, and every spot of every bar. Between two samples that is what
-    // makes the line glide instead of stepping. During the movement this is
-    // handed new data on every frame, because the gutter is widening and the
-    // grid is fading in, so that lerp is restarted 60 times a second: it never
-    // reaches its end and pays for the whole series each time.
-    duration: axis > 0 && axis < 1
-        ? Duration.zero
-        : const Duration(milliseconds: 150),
-    LineChartData(
+  final chart = RepaintBoundary(
+    child: LineChart(
+      // Off on list cards (`axis == 0`) and while morphing (`0 < axis < 1`).
+      //
+      // fl_chart answers new data by lerping from the old to it over 150ms —
+      // every bar, and every spot of every bar. Running that lerp on every
+      // list card on every poll tick spins dozens of concurrent 120fps tickers
+      // and saturates the raster thread. Keep smooth interpolation only for the
+      // open detail chart (`axis >= 1`).
+      duration: axis < 1
+          ? Duration.zero
+          : const Duration(milliseconds: 150),
+      LineChartData(
       // A card is read at a glance and has nothing to hold a tooltip; the
       // page it becomes is where a value under the pointer belongs.
       lineTouchData: LineTouchData(
@@ -657,6 +657,7 @@ Widget buildHistoryLineChart(
       minY: bottom,
       maxY: top,
       lineBarsData: bars,
+    ),
     ),
   );
 

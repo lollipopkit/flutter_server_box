@@ -22,6 +22,11 @@ import 'package:server_box/hive/spi_legacy_adapter.dart';
 /// be on Hive. Keep the frozen adapters until then — reading what a released
 /// build wrote is what [_fromLegacy] needs them for.
 abstract final class HiveImport {
+  /// Optional lazy initializer called only when legacy Hive box files are
+  /// actually present and need importing. Avoids calling `Hive.initFlutter()`
+  /// and registering legacy adapters on every cold start after migration.
+  static Future<void> Function()? ensureHiveReady;
+
   /// Internal, so it stays out of backups and out of `lastUpdateTs`.
   static const _markerKey = '${StoreDefaults.prefixKey}hiveImported';
 
@@ -150,6 +155,9 @@ abstract final class HiveImport {
 
     final done = _doneBoxes(settingStore);
     final pending = present.where((name) => !done.contains(name)).toList();
+    if (pending.isNotEmpty) {
+      await ensureHiveReady?.call();
+    }
     Loggers.app.info(
       'Importing ${pending.length} Hive boxes into SQLite, '
       '${done.length} already copied',
@@ -214,10 +222,12 @@ abstract final class HiveImport {
 
     Loggers.app.info('Imported $copied rows from Hive, every box read');
     if (!_dropPlaintextIndex(dir)) {
+      if (copied > 0) SqliteStore.invalidateAllCaches();
       _setDoneBoxes(settingStore, done);
       return;
     }
 
+    if (copied > 0) SqliteStore.invalidateAllCaches();
     // The copy nests a pre-v3 server record on the way across, which is what
     // the v2 -> v3 step used to do in place. What has landed is the layout of
     // the build that dropped Hive, not the current one — the steps after this

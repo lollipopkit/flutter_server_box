@@ -107,8 +107,9 @@ class MonitorAuditView extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // Watched so the agent's client lives while this does.
-    ref.watch(monitorOverviewProvider(spi.id));
+    // Watched so the agent's client lives while this does without rebuilding on
+    // every overview status poll.
+    ref.watch(monitorOverviewProvider(spi.id).select((_) => null));
     final auditState = ref.watch(_monitorAuditProvider(spi.id));
     final notifier = ref.read(_monitorAuditProvider(spi.id).notifier);
     return Scaffold(
@@ -176,7 +177,7 @@ class MonitorAuditView extends ConsumerWidget {
       MonitorGroup(
         title: spi.name,
         children: [
-          for (final (entry, times) in collapseAuditRuns(auditState.entries))
+          for (final (entry, times) in _collapseAuditRunsCached(auditState.entries))
             _AuditRow(key: ValueKey(entry.id), entry: entry, times: times),
         ],
       ),
@@ -233,6 +234,18 @@ class _Chips extends StatelessWidget {
       ],
     );
   }
+}
+
+final _collapsedAuditCache = Expando<List<(MonitorAuditEntry, int)>>();
+
+List<(MonitorAuditEntry, int)> _collapseAuditRunsCached(
+  List<MonitorAuditEntry> entries,
+) {
+  final cached = _collapsedAuditCache[entries];
+  if (cached != null) return cached;
+  return _collapsedAuditCache[entries] = List.unmodifiable(
+    collapseAuditRuns(entries),
+  );
 }
 
 /// [entries] with each run of rows saying the same thing — a client signing
