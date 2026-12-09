@@ -162,6 +162,7 @@ Future<SSHClient> _connectSsh(
       final result = await RouteDialService.dialGraph(
         graph,
         allowed: const {NodeKind.ssh},
+        mode: creds.dialMode,
         privateKeysByKeyId: creds.privateKeysByKeyId,
         tailscaleStateRoot: creds.tailscaleStateRoot,
         hostCertAuthorities: creds.hostCertAuthorities ?? const [],
@@ -178,9 +179,7 @@ Future<SSHClient> _connectSsh(
         },
       );
       final conn = result.connection as SshConnection;
-      try {
-        unawaited(conn.client.done.catchError((_) {}).whenComplete(conn.release));
-      } catch (_) {}
+      unawaited(conn.client.done.catchError((_) {}).whenComplete(conn.release));
       return conn.client;
     } on RouteDialException catch (e) {
       Error.throwWithStackTrace(e.primaryError, e.primaryStackTrace);

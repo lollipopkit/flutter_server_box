@@ -9,8 +9,10 @@ import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:server_box/core/local/server.dart';
 import 'package:server_box/core/monitor/exec.dart';
+import 'package:server_box/core/route/connection.dart';
+import 'package:server_box/core/route/failures.dart';
+import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/ssh/auth.dart';
-import 'package:server_box/core/ssh/client.dart';
 import 'package:server_box/core/ssh/decoder.dart';
 import 'package:server_box/core/ssh/exec.dart';
 import 'package:server_box/core/ssh/noninteractive.dart';
@@ -41,6 +43,7 @@ import 'package:server_box/data/provider/server/monitor_http_source.dart';
 import 'package:server_box/data/provider/server/script_source.dart';
 import 'package:server_box/data/provider/server/try_limiter.dart';
 import 'package:server_box/data/res/status.dart';
+import 'package:server_box/data/store/node.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/terminal/persistent_shell.dart';
 import 'package:server_box/data/terminal/session_manager.dart';
@@ -197,7 +200,18 @@ mixin _ServerCore on _$ServerNotifier {
   int get _operationGeneration;
   Duration get _timeout;
   DateTime Function() get _clock;
-  SshClientFactory get _sshClientFactory;
+  Future<({SSHClient client, bool alreadyAuthenticated, ServerRoute? route, Node? destination})>
+  _dialSshForServer(
+    Spi spi, {
+    required Duration timeout,
+    SSHKeyboardInteractiveHandler? onKeyboardInteractive,
+  });
+  void recordActiveRoute(
+    Spi spi,
+    ServerRoute route,
+    Node destination, {
+    bool primaryFailed = false,
+  });
   bool _isRefreshCurrent(int operation, Spi spi);
   bool _beginRefresh(Spi spi);
   void updateConnection(ServerConn conn);
@@ -293,7 +307,7 @@ class ServerNotifier extends _$ServerNotifier
   ServerNotifier({
     SshClientFactory? sshClientFactory,
     DateTime Function()? clock,
-  })  : _sshClientFactory = sshClientFactory ?? _defaultSshClientFactory,
+  })  : _customSshClientFactory = sshClientFactory,
         _clock = clock ?? DateTime.now;
 
   /// How long background polls stay on a working fallback transport before
@@ -307,8 +321,7 @@ class ServerNotifier extends _$ServerNotifier
 
   static const _sshProbeTimeout = Duration(seconds: 2);
 
-  @override
-  final SshClientFactory _sshClientFactory;
+  final SshClientFactory? _customSshClientFactory;
 
   @override
   final DateTime Function() _clock;
@@ -328,17 +341,49 @@ class ServerNotifier extends _$ServerNotifier
     return at != null && _clock().difference(at) < sshLivenessWindow;
   }
 
-  static Future<SSHClient> _defaultSshClientFactory(
+  @override
+  Future<({SSHClient client, bool alreadyAuthenticated, ServerRoute? route, Node? destination})>
+  _dialSshForServer(
     Spi spi, {
     required Duration timeout,
     SSHKeyboardInteractiveHandler? onKeyboardInteractive,
     NonInteractiveSsh? unattended,
-  }) => genClient(
-    spi,
-    timeout: timeout,
-    onKeyboardInteractive: onKeyboardInteractive,
-    unattended: unattended,
-  );
+  }) async {
+    if (_customSshClientFactory case final custom?) {
+      final client = await custom(
+        spi,
+        timeout: timeout,
+        onKeyboardInteractive: onKeyboardInteractive,
+        unattended: unattended,
+      );
+      return (
+        client: client,
+        alreadyAuthenticated: false,
+        route: null,
+        destination: null,
+      );
+    }
+    try {
+      final result = await RouteDialService.dialSpi(
+        spi,
+        allowed: const {NodeKind.ssh},
+        preferNodeId: state.activeRouteNodeId,
+        timeout: timeout,
+        onKeyboardInteractive: onKeyboardInteractive,
+        unattended: unattended,
+      );
+      final conn = result.connection as SshConnection;
+      unawaited(conn.client.done.catchError((_) {}).whenComplete(conn.release));
+      return (
+        client: conn.client,
+        alreadyAuthenticated: true,
+        route: conn.route,
+        destination: conn.destination,
+      );
+    } on RouteDialException catch (e) {
+      Error.throwWithStackTrace(e.primaryError, e.primaryStackTrace);
+    }
+  }
 
   @override
   int _operationGeneration = 0;
@@ -701,6 +746,7 @@ class ServerNotifier extends _$ServerNotifier
   /// subsequent operations stick to the working route, label it by destination
   /// kind (marked when it has a `via`), and apply primary retry cooldown when
   /// a lower-priority route won (#2107).
+  @override
   void recordActiveRoute(
     Spi spi,
     ServerRoute route,
@@ -1234,7 +1280,10 @@ class ServerNotifier extends _$ServerNotifier
         if (!ref.mounted || !_isRefreshCurrent(gen, spi)) {
           throw const ServerChangedConcurrently();
         }
-        final source = _monitorSourceFor(credential);
+        final source = await _ensureMonitorSource(credential);
+        if (!ref.mounted || !_isRefreshCurrent(gen, spi)) {
+          throw const ServerChangedConcurrently();
+        }
         // A GET the agent answers only to an authenticated caller, so it
         // covers both halves of "can this reach the machine": the agent is up,
         // the login still works, and the agent actually grants remote access.
@@ -1251,6 +1300,7 @@ class ServerNotifier extends _$ServerNotifier
               message: 'Monitor agent refused remote access',
             );
           }
+          _recordWinningMonitorRoute(spi, source);
         }
         return source.exec;
       case ServerConnectCredentialLocal():
@@ -1395,7 +1445,7 @@ class ServerNotifier extends _$ServerNotifier
     SSHClient? client;
     var userCancelled = false;
     try {
-      client = await _sshClientFactory(
+      final dialed = await _dialSshForServer(
         spi,
         timeout: _timeout,
         unattended: unattended,
@@ -1406,7 +1456,10 @@ class ServerNotifier extends _$ServerNotifier
           onCancelled: () => userCancelled = true,
         ),
       );
-      await client.authenticated;
+      client = dialed.client;
+      if (!dialed.alreadyAuthenticated) {
+        await client.authenticated;
+      }
       // A dismissed prompt ends the attempt even when another method got in.
       if (userCancelled) throw const SshAuthCancelled();
       // Checked after, as every await in the refresh paths already does.
@@ -1422,6 +1475,9 @@ class ServerNotifier extends _$ServerNotifier
         throw const ServerChangedConcurrently();
       }
       TryLimiter.reset(_shellTryId);
+      if (dialed.route != null && dialed.destination != null) {
+        recordActiveRoute(spi, dialed.route!, dialed.destination!);
+      }
       return _adoptConnectedClient(client);
     } catch (err, s) {
       // Authentication is awaited before _setClient, so a failure would leak

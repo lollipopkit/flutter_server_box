@@ -18,16 +18,70 @@ mixin _MonitorStatus on _ScriptStatus {
 
   DateTime? _lastCapabilitiesAt;
 
-  /// The agent's source for [credential], the cached one while it still
-  /// matches — see [_monitorSource].
-  MonitorHttpDataSource _monitorSourceFor(
+  /// Whether [spi] has Monitor routes that require route-layer dialing
+  /// (multiple Monitor routes or any Monitor route traversing a `via` hop).
+  bool _usesRouteMonitorDial(Spi spi) {
+    if (spi.routes.isEmpty || !getIt.isRegistered<NodeStore>()) return false;
+    var monitorCount = 0;
+    for (final r in spi.routes) {
+      if (!r.enabled) continue;
+      final n = Stores.node.fetchOne(r.nodeId);
+      if (n is! MonitorNode) continue;
+      monitorCount++;
+      if (n.via != null || monitorCount > 1) return true;
+    }
+    return false;
+  }
+
+  /// Resolves the live [MonitorHttpDataSource] for [credential], dialing via
+  /// [RouteDialService.dialSpi] when [credential.spi] uses multi-URL or
+  /// via-hop Monitor routes so `MonitorHttpClient.transportOpener` and route
+  /// racing/failover are used (#2107).
+  Future<MonitorHttpDataSource> _ensureMonitorSource(
     ServerConnectCredentialMonitorHttp credential,
-  ) {
+  ) async {
     final existing = _monitorSource;
     if (existing != null && existing.matches(credential)) return existing;
     existing?.close();
+    _monitorSource = null;
     _lastCapabilitiesAt = null;
+    if (_usesRouteMonitorDial(credential.spi)) {
+      try {
+        final result = await RouteDialService.dialSpi(
+          credential.spi,
+          allowed: const {NodeKind.monitor},
+          preferNodeId: state.activeRouteNodeId,
+          timeout: _timeout,
+        );
+        final conn = result.connection as MonitorConnection;
+        final src = MonitorHttpDataSource.fromConnection(
+          conn,
+          credential: credential,
+        );
+        _monitorSource = src;
+        return src;
+      } on RouteDialException catch (e) {
+        Error.throwWithStackTrace(e.primaryError, e.primaryStackTrace);
+      }
+    }
     return _monitorSource = MonitorHttpDataSource(credential);
+  }
+
+  /// Publishes the active Monitor route after a successful status poll or exec.
+  void _recordWinningMonitorRoute(Spi spi, MonitorHttpDataSource source) {
+    if (source.routeConnection case final conn?) {
+      recordActiveRoute(spi, conn.route, conn.destination);
+      return;
+    }
+    if (spi.routes.isEmpty || !getIt.isRegistered<NodeStore>()) return;
+    for (final r in spi.routes) {
+      if (!r.enabled) continue;
+      final n = Stores.node.fetchOne(r.nodeId);
+      if (n is MonitorNode) {
+        recordActiveRoute(spi, r, n);
+        return;
+      }
+    }
   }
 
   /// Status polling via a `monitor` instance's HTTP API (see `Spi.monitorHttp`).
@@ -45,11 +99,11 @@ mixin _MonitorStatus on _ScriptStatus {
       updateConnection(ServerConn.loading);
     }
 
-    final source = _monitorSourceFor(
-      ServerConnectCredentialMonitorHttp(spi: spi, monitor: monitor),
-    );
-
     try {
+      final source = await _ensureMonitorSource(
+        ServerConnectCredentialMonitorHttp(spi: spi, monitor: monitor),
+      );
+      if (!_isRefreshCurrent(operation, spi)) return const _RefreshStopped();
       final status = await source.fetchStatus(_copyStatus(state.status));
       if (!_isRefreshCurrent(operation, spi)) return const _RefreshStopped();
       // Timed by the source, which is the only place that can tell the request
@@ -108,6 +162,7 @@ mixin _MonitorStatus on _ScriptStatus {
       }
 
       if (!_isRefreshCurrent(operation, spi)) return const _RefreshStopped();
+      _recordWinningMonitorRoute(spi, source);
       _finishRefreshOver(ServerTransport.monitorHttp);
       TryLimiter.reset(sid);
       _registerMonitorSession(spi);

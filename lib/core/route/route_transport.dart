@@ -170,11 +170,9 @@ final class SshSocketRouteTransport implements RouteTransport {
                ? _socket.remoteIp
                : null) {
     if (onDestroy != null) {
-      try {
-        unawaited(
-          _socket.done.whenComplete(_releaseOnce).catchError((_) {}),
-        );
-      } catch (_) {}
+      unawaited(
+        _socket.done.whenComplete(_releaseOnce).catchError((_) {}),
+      );
     }
   }
 

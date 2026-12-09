@@ -7,15 +7,21 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:server_box/core/local/server.dart';
 import 'package:server_box/core/monitor/http.dart';
 import 'package:server_box/core/monitor/tunnel.dart';
+import 'package:server_box/core/route/connection.dart';
+import 'package:server_box/core/route/failures.dart';
 import 'package:server_box/core/route/loopback_bridge.dart';
+import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/route/route_transport.dart';
 import 'package:server_box/core/ssh/local_tunnel.dart';
 import 'package:server_box/core/utils/transport_failover.dart';
 import 'package:server_box/data/model/app/error.dart';
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/connect_credential.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
+import 'package:server_box/data/store/node.dart';
+import 'package:server_box/data/store/stores.dart';
 
 /// An open SSH connection, as far as [ServerTcpDialer] needs one: a way to
 /// open a direct-tcpip channel, and the connection's end.
@@ -77,9 +83,11 @@ class ServerTcpDialer {
     required this._ssh,
     MonitorAccess? Function()? relayGrant,
     ServerTransport? Function()? activeTransport,
+    String? Function()? activeRouteNodeId,
     this.transports = const {...ServerTransport.values},
   }) : _relayGrant = relayGrant ?? _notRead,
-       _activeTransport = activeTransport ?? _noActiveTransport;
+       _activeTransport = activeTransport ?? _noActiveTransport,
+       _activeRouteNodeId = activeRouteNodeId ?? _noActiveRoute;
 
   static const openTimeout = Duration(seconds: 15);
 
@@ -92,13 +100,30 @@ class ServerTcpDialer {
   final Future<ServerTcpSsh> Function() _ssh;
   final MonitorAccess? Function() _relayGrant;
   final ServerTransport? Function() _activeTransport;
+  final String? Function() _activeRouteNodeId;
 
-  /// The server's shared client ([MonitorClientLease]), held until [close].
+  /// The server's shared client ([MonitorClientLease] or route-dialed
+  /// [MonitorConnection]), held until [close].
   MonitorClientLease? _monitor;
+  MonitorConnection? _routeMonitor;
   bool _closed = false;
 
   static MonitorAccess? _notRead() => null;
   static ServerTransport? _noActiveTransport() => null;
+  static String? _noActiveRoute() => null;
+
+  /// Opens a forwarded TCP [RouteTransport] to [host]:[port] directly through
+  /// the route dial layer (#2107).
+  Future<RouteTransport> openRoute(String host, int port) {
+    if (_closed) throw StateError('ServerTcpDialer used after close');
+    return RouteDialService.openTcpFromSpi(
+      spi,
+      remoteHost: host,
+      remotePort: port,
+      preferNodeId: _activeRouteNodeId(),
+      timeout: openTimeout,
+    );
+  }
 
   /// A byte stream to [host]:[port].
   Future<ServerTcpChannel> open(String host, int port) =>
@@ -162,6 +187,8 @@ class ServerTcpDialer {
   /// tunnels already open are not affected.
   void close() {
     _closed = true;
+    _routeMonitor?.release();
+    _routeMonitor = null;
     _monitor?.release();
     _monitor = null;
   }
@@ -311,10 +338,12 @@ class ServerTcpDialer {
         final ssh = await _ssh();
         return _opened(ssh.forward(host, port));
       case ServerConnectCredentialMonitorHttp(:final monitor):
+        final client = await _resolveMonitorClient(monitor);
         return MonitorTunnelChannel.dial(
-          client: _monitorClient(monitor),
+          client: client,
           remoteHost: host,
           remotePort: port,
+          halfClose: client.supportsStreamHalfClose,
           timeout: openTimeout,
         );
       case ServerConnectCredentialLocal():
@@ -340,18 +369,26 @@ class ServerTcpDialer {
       case ServerConnectCredentialMonitorHttp(:final monitor):
         // The server's shared client for the tunnel's life rather than one
         // per dial: it holds the login the relay socket is authorised with.
-        final lease = MonitorClientLease(monitor);
-        final client = lease.client;
+        final MonitorHttpClient client;
+        if (_usesRouteMonitorDial()) {
+          final conn = await _dialRouteMonitor();
+          client = conn.client;
+          release = conn.release;
+        } else {
+          final lease = MonitorClientLease(monitor);
+          client = lease.client;
+          release = lease.release;
+        }
         dial = () => MonitorTunnelChannel.dial(
           client: client,
           remoteHost: host,
           remotePort: port,
+          halfClose: client.supportsStreamHalfClose,
           timeout: openTimeout,
         );
         // No SSH connection to outlive: the relay socket is opened per
         // accepted connection, and `MonitorTunnelChannel.close` ends it.
         done = Completer<void>().future;
-        release = lease.release;
       case ServerConnectCredentialLocal():
         dial = () async => _SocketChannel(
           await Socket.connect(host, port, timeout: openTimeout),
@@ -389,9 +426,51 @@ class ServerTcpDialer {
     }
   }
 
-  MonitorHttpClient _monitorClient(MonitorHttpCredential monitor) {
-    // [close] has run: a client made now would never be disposed.
+  bool _usesRouteMonitorDial() {
+    if (spi.routes.isEmpty || !getIt.isRegistered<NodeStore>()) return false;
+    var monitorCount = 0;
+    for (final r in spi.routes) {
+      if (!r.enabled) continue;
+      final n = Stores.node.fetchOne(r.nodeId);
+      if (n is! MonitorNode) continue;
+      monitorCount++;
+      if (n.via != null || monitorCount > 1) return true;
+    }
+    return false;
+  }
+
+  Future<MonitorConnection> _dialRouteMonitor() async {
+    try {
+      final res = await RouteDialService.dialSpi(
+        spi,
+        allowed: const {NodeKind.monitor},
+        preferNodeId: _activeRouteNodeId(),
+        timeout: openTimeout,
+      );
+      return res.connection as MonitorConnection;
+    } on RouteDialException catch (e) {
+      Error.throwWithStackTrace(e.primaryError, e.primaryStackTrace);
+    }
+  }
+
+  Future<MonitorHttpClient> _resolveMonitorClient(
+    MonitorHttpCredential monitor,
+  ) async {
     if (_closed) throw StateError('ServerTcpDialer used after close');
+    if (_usesRouteMonitorDial()) {
+      final held = _routeMonitor;
+      if (held != null && held.client.isAlive) return held.client;
+      held?.release();
+      final conn = await _dialRouteMonitor();
+      if (_closed) {
+        conn.release();
+        throw StateError('ServerTcpDialer used after close');
+      }
+      _routeMonitor = conn;
+      return conn.client;
+    }
+    // TODO(#2107): remove legacy MonitorClientLease fallback once PR 4
+    // migrates all Monitor callers to route-layer MonitorConnection.
     final held = _monitor;
     if (held != null && held.client.monitor == monitor) return held.client;
     held?.release();

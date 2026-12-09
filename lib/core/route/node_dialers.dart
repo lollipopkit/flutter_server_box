@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:dartssh2/dartssh2.dart';
 import 'package:fl_lib/fl_lib.dart';
+import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/monitor/http.dart';
 import 'package:server_box/core/monitor/tunnel.dart';
 import 'package:server_box/core/route/dial_cancel.dart';
@@ -711,15 +712,7 @@ final class SshHopDialer implements NodeDialer {
       tailscaleAccountsById: context.tailscaleAccountsById,
     );
 
-    bool clientAlive(SSHClient c) {
-      try {
-        return !c.isClosed;
-      } catch (_) {
-        // Test stub SSHClients (e.g. dial_baseline_test._Client) may not
-        // implement `isClosed`.
-        return true;
-      }
-    }
+    bool clientAlive(SSHClient c) => !c.isClosed;
 
     // ControlMaster is permitted only on an SshNode with no `via` hop (#2107).
     // Skip probing ControlMaster when we already hold a live pooled SSH
@@ -1040,7 +1033,7 @@ Future<RouteTransport> openTransportChainForNode(
   // and ControlMaster-backed direct SSH hops do not need a pre-opened upstream
   // transport here.
   RouteTransport? upstream;
-  if (hop is ProxyNode && SshDialHooks.current == null) {
+  if (hop is ProxyNode && hop.via != null) {
     upstream = await openTransportChainForNode(
       hop,
       context: context,
@@ -1097,6 +1090,7 @@ Future<VerifiedSshHandle> verifySshOverTransport(
   Future<void> Function()? beforeFirstContactPrompt,
   bool deferAuthentication = true,
   bool awaitHostVerified = true,
+  bool? returnHostKeyMismatchDirectly,
 }) async {
   final cred = context.sshCredentialOf(node);
   if (cred == null) {
@@ -1131,7 +1125,8 @@ Future<VerifiedSshHandle> verifySshOverTransport(
     cache: context.knownHostFingerprints,
     siblingNodeIds: siblingNodeIds,
     persistCallback: context.onHostKeyAccepted ?? persistHostKeyFingerprint,
-    returnMismatchDirectly: context.returnHostKeyMismatchDirectly,
+    returnMismatchDirectly:
+        returnHostKeyMismatchDirectly ?? context.returnHostKeyMismatchDirectly,
     beforeFirstContactPrompt: beforeFirstContactPrompt,
     cancel: cancel,
     promptQueue: context.promptQueue,
@@ -1292,14 +1287,15 @@ Future<VerifiedSshHandle> verifySshOverTransport(
       if (openedKeys.isEmpty &&
           !deferredIdentity &&
           cred.pwd?.isNotEmpty != true &&
-          agent == null &&
-          onKb == null) {
+          agent == null) {
         if (lastKeyErr case final err?) {
           throw err;
         }
         throw SSHErr(
           type: SSHErrType.noPrivateKey,
-          message: 'Private key not found for ${nodeSpi.name}',
+          message: l10n.privateKeyNotFoundFmt(
+            privateKeyDisplayName(keyRefs.first),
+          ),
         );
       }
     } else if (cred.pwd?.isNotEmpty == true) {
@@ -1334,7 +1330,10 @@ Future<VerifiedSshHandle> verifySshOverTransport(
         transport.destroy();
         throw SSHErr(
           type: SSHErrType.noPrivateKey,
-          message: '$e',
+          message: l10n.privateKeyFileUnreadable(
+            privateKeyDisplayName(keyRefs.first),
+            '$e',
+          ),
           cause: e,
         );
       }
@@ -1387,10 +1386,36 @@ Future<VerifiedSshHandle> verifySshOverTransport(
     unawaited(client.authenticated.catchError((_) {}).whenComplete(agent.close));
   }
 
+  // TODO(#2107): remove legacy sequential genClient fast-return shim once all
+  // callers migrate to RouteDialService.dialSpi (PR 4).
   if (!awaitHostVerified && !deferAuthentication) {
     // Callers in legacy sequential `genClient` mode await `client.authenticated`
     // and never inspect `client.hostVerified`; silence unhandled errors on it.
     client.hostVerified.ignore();
+    if (deferredIdentity) {
+      // Unattended poll with an encrypted key: await auth now so an auth
+      // failure surfaces as SshInteractionRequired rather than silently
+      // falling over to Monitor or hiding the locked key.
+      try {
+        await _raceCancel(
+          client.authenticated,
+          cancel,
+          onLateComplete: (_) {
+            client.close();
+            transport.destroy();
+          },
+        );
+        context.unattended?.settle();
+      } on SSHAuthError {
+        client.close();
+        transport.destroy();
+        throw SshInteractionRequired();
+      } catch (_) {
+        client.close();
+        transport.destroy();
+        rethrow;
+      }
+    }
     return VerifiedSshHandle(
       client: client,
       transport: transport,

@@ -257,7 +257,7 @@ abstract final class RouteDialService {
     return dialer.dial(
       candidates,
       context: context,
-      mode: mode ?? graph.dialMode ?? DialMode.sequential,
+      mode: resolveDialMode(mode, graph.dialMode),
       cancel: cancel,
     );
   }
@@ -426,7 +426,8 @@ abstract final class RouteDialService {
       );
     }
 
-    // In-memory / legacy Spi path (e.g. unit tests or unmigrated in-memory Spi).
+    // TODO(#2107): remove in-memory legacy Spi lift fallback once PR 7 drops
+    // legacy Spi connection fields.
     final nodes = <String, Node>{};
     final creds = <String, route.Credential>{};
     final accounts = <String, TailscaleAccount>{...?tailscaleAccountsById};

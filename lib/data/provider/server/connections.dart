@@ -160,6 +160,16 @@ final class ServerConnections {
     _ref.read(serversProvider.notifier).markManualDisconnected(id);
     TermSessionManager.remove(sessionId);
   }
+
+  /// Drops active-route stickiness and primary cooldown on every server when
+  /// device network connectivity changes so the next dial plans from the top
+  /// of `Spi.routes` (#2107).
+  void onNetworkChanged() {
+    final ids = _ref.read(serversProvider).servers.keys.toList();
+    for (final id in ids) {
+      _ref.read(serverProvider(id).notifier).onNetworkChanged();
+    }
+  }
 }
 
 final serverConnectionsProvider = Provider<ServerConnections>((ref) {

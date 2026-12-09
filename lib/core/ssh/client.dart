@@ -14,12 +14,14 @@ import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/core/ssh/noninteractive.dart';
 import 'package:server_box/core/tailscale/errors.dart';
 import 'package:server_box/data/model/app/error.dart';
-import 'package:server_box/data/model/route/node.dart' show NodeKind;
+import 'package:server_box/data/model/route/legacy_spi.dart' show RouteIds;
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/host_cert_authority.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/server/ssh_proxy.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
+import 'package:server_box/data/store/node.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/src/rust/api/control_master.dart' show MuxError;
 
@@ -63,7 +65,8 @@ Future<SSHClient> genClient(
   Future<bool> Function(HostKeyPromptInfo info)? onHostKeyPrompt,
   NonInteractiveSsh? unattended,
 }) async {
-  // Fast validation for legacy/synthetic Spi objects without routes.
+  // TODO(#2107): remove legacy Spi validation and `via` derivation once PR 7
+  // removes legacy Spi connection fields.
   final ssh = spi.ssh;
   if (spi.routes.isEmpty) {
     if (ssh == null) {
@@ -80,17 +83,7 @@ Future<SSHClient> genClient(
     }
   }
 
-  final via = switch (ssh) {
-    _ when spi.resolvedJumpIds.isNotEmpty => 'jump',
-    _ when ssh?.proxyId != null && ssh!.proxyId!.trim().isNotEmpty =>
-      'ssh_proxy',
-    _ when ssh?.tailscaleAccountId != null &&
-        ssh!.tailscaleAccountId!.trim().isNotEmpty =>
-      'tailscale',
-    _ when ssh?.proxyCommand != null => 'proxy',
-    _ when ssh?.hasTailcat == true => 'tailcat',
-    _ => 'direct',
-  };
+  final via = _diagViaForSpi(spi);
 
   if (Diag.enabled) {
     Diag.crumb(
@@ -137,18 +130,12 @@ Future<SSHClient> genClient(
       awaitSshHandshake: effectiveMode == DialMode.race,
     );
     final conn = result.connection as SshConnection;
-    try {
-      unawaited(
-        conn.client.done.catchError((_) {}).whenComplete(() {
-          conn.release();
-          isolatedPool?.dispose();
-        }),
-      );
-    } catch (_) {
-      // Test stub SSHClients (e.g. dial_baseline_test._Client) may not
-      // implement `done`.
-      isolatedPool?.dispose();
-    }
+    unawaited(
+      conn.client.done.catchError((_) {}).whenComplete(() {
+        conn.release();
+        isolatedPool?.dispose();
+      }),
+    );
     return conn.client;
   } on RouteDialException catch (e) {
     isolatedPool?.dispose();
@@ -163,16 +150,28 @@ Future<SSHClient> genClient(
     }
     if (primary is RouteConfigurationException) {
       final proxyId = spi.ssh?.proxyId?.trim();
-      final msg = proxyId != null && proxyId.isNotEmpty
+      final isMissingProxy =
+          proxyId != null &&
+          proxyId.isNotEmpty &&
+          (primary.nodeId == proxyId ||
+              primary.nodeId == RouteIds.proxyNode(proxyId) ||
+              primary.message.contains(proxyId));
+      final msg = isMissingProxy
           ? 'SSH proxy not found ($proxyId): ${primary.message}'
           : primary.message;
-      throw SSHErr(type: SSHErrType.connect, message: msg);
+      throw SSHErr(
+        type: SSHErrType.connect,
+        message: msg,
+        cause: primary,
+        retryable: false,
+      );
     }
     if (primary is ProxyDenialException) {
       throw SSHErr(
         type: SSHErrType.auth,
         message: primary.message,
         cause: primary.cause,
+        retryable: false,
       );
     }
     Error.throwWithStackTrace(primary, e.primaryStackTrace);
@@ -188,6 +187,40 @@ Future<SSHClient> genClient(
     }
     rethrow;
   }
+}
+
+String _diagViaForSpi(Spi spi) {
+  if (spi.routes.isNotEmpty && getIt.isRegistered<NodeStore>()) {
+    for (final r in spi.routes) {
+      if (!r.enabled) continue;
+      final dest = Stores.node.fetchOne(r.nodeId);
+      if (dest is! SshNode) continue;
+      final viaId = dest.via;
+      if (viaId == null) return 'direct';
+      final hop = Stores.node.fetchOne(viaId);
+      return switch (hop) {
+        SshNode() || MonitorNode() => 'jump',
+        ProxyNode() => 'ssh_proxy',
+        TailscaleNode() => 'tailscale',
+        CommandNode() => 'proxy',
+        TailcatNode() => 'tailcat',
+        _ => 'direct',
+      };
+    }
+  }
+  // TODO(#2107): remove legacy Spi `via` inference once PR 7 drops old fields.
+  final ssh = spi.ssh;
+  return switch (ssh) {
+    _ when spi.resolvedJumpIds.isNotEmpty => 'jump',
+    _ when ssh?.proxyId != null && ssh!.proxyId!.trim().isNotEmpty =>
+      'ssh_proxy',
+    _ when ssh?.tailscaleAccountId != null &&
+        ssh!.tailscaleAccountId!.trim().isNotEmpty =>
+      'tailscale',
+    _ when ssh?.proxyCommand != null => 'proxy',
+    _ when ssh?.hasTailcat == true => 'tailcat',
+    _ => 'direct',
+  };
 }
 
 /// Whether [error] is a proxy authentication/authorization denial (such as

@@ -16,6 +16,7 @@ extension ServerTcpDialerRef on Ref {
     ),
     relayGrant: () => read(serverProvider(spi.id)).agentAccess,
     activeTransport: () => read(serverProvider(spi.id)).activeTransport,
+    activeRouteNodeId: () => read(serverProvider(spi.id)).activeRouteNodeId,
     transports: transports,
   );
 }

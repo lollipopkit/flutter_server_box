@@ -1,12 +1,15 @@
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/core/ssh/identities.dart';
 import 'package:server_box/core/ssh/jump_chain.dart';
 import 'package:server_box/core/ssh/key_unlock.dart';
+import 'package:server_box/core/ssh/noninteractive.dart';
 import 'package:server_box/core/tailscale/manager.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/route/credential.dart' as route;
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/route/route_graph.dart';
 import 'package:server_box/data/model/server/host_cert_authority.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
@@ -328,7 +331,9 @@ class SshTransferCreds {
     hostCertAuthorities = loadHostCertAuthorities();
 
     // Build an isolate-safe RouteGraph snapshot for RouteDialService.dialGraph
-    // (#2107 Dial layer).
+    // (#2107 Dial layer), capturing the effective global dialMode on the main
+    // isolate because worker isolates have no SettingStore.
+    dialMode = RouteDialService.resolveDialMode(null, spi.dialMode);
     if (spi.routes.isNotEmpty && getIt.isRegistered<ServerStore>()) {
       final allKeys = getIt.isRegistered<PrivateKeyStore>()
           ? {for (final k in Stores.key.fetch()) k.id: k}
@@ -339,36 +344,69 @@ class SshTransferCreds {
         knownHostFingerprints: knownHostFingerprints ?? const {},
       );
       final mergedKeys = <String, String>{...?privateKeysByKeyId};
-      for (final entry in routeGraph!.privateKeys.entries) {
-        mergedKeys.putIfAbsent(entry.key, () => entry.value.key);
-      }
-      // Also resolve file-backed identityFiles on any SSH credential in the
-      // route graph (including alternate routes or jump hops) while still on
-      // the main isolate where the filesystem is accessible.
-      for (final c in routeGraph!.credentials.values) {
-        if (c is! route.SshCredential || c.identityFiles.isEmpty) continue;
-        final missingFiles = [
-          for (final f in c.identityFiles)
-            if (!mergedKeys.containsKey(f)) f,
-        ];
-        if (missingFiles.isEmpty) continue;
-        try {
-          mergedKeys.addAll(
-            resolvePrivateKeys(
-              SshCredential(
-                ip: spi.ssh?.ip ?? spi.name,
-                user: c.user,
-                identityFiles: missingFiles,
-              ),
-              originalHost: spi.name,
-            ),
-          );
-        } catch (e) {
-          Loggers.app.warning(
-            'Transfer route identity file unavailable for ${spi.name}',
-            e,
-          );
+      // Collect only keys referenced by enabled SSH routes (recording which
+      // belong to the primary enabled route so `unlockKeys` avoids spamming
+      // passphrases for unused fallback routes).
+      final primaryCredIds = <String>{};
+      final enabledCredIds = <String>{};
+      var sawFirstEnabledSsh = false;
+      for (final r in routeGraph!.routes) {
+        if (!r.enabled) continue;
+        final dest = routeGraph!.nodes[r.nodeId];
+        if (dest is! SshNode) continue;
+        final isPrimary = !sawFirstEnabledSsh;
+        sawFirstEnabledSsh = true;
+        final visited = <String>{};
+        Node? cur = dest;
+        while (cur != null && visited.add(cur.id)) {
+          final cid = cur.credentialId;
+          if (cid != null) {
+            enabledCredIds.add(cid);
+            if (isPrimary) primaryCredIds.add(cid);
+          }
+          cur = cur.via == null ? null : routeGraph!.nodes[cur.via!];
         }
+      }
+      final primaryRefs = <String>{};
+      for (final cid in enabledCredIds) {
+        final c = routeGraph!.credentials[cid];
+        if (c is! route.SshCredential) continue;
+        for (final kid in c.keyIds) {
+          if (primaryCredIds.contains(cid)) primaryRefs.add(kid);
+          final stored = routeGraph!.privateKeys[kid];
+          if (stored != null) mergedKeys.putIfAbsent(kid, () => stored.key);
+        }
+        if (c.identityFiles.isNotEmpty) {
+          for (final f in c.identityFiles) {
+            if (primaryCredIds.contains(cid)) primaryRefs.add(f);
+          }
+          final missingFiles = [
+            for (final f in c.identityFiles)
+              if (!mergedKeys.containsKey(f)) f,
+          ];
+          if (missingFiles.isNotEmpty) {
+            try {
+              mergedKeys.addAll(
+                resolvePrivateKeys(
+                  SshCredential(
+                    ip: spi.ssh?.ip ?? spi.name,
+                    user: c.user,
+                    identityFiles: missingFiles,
+                  ),
+                  originalHost: spi.name,
+                ),
+              );
+            } catch (e) {
+              Loggers.app.warning(
+                'Transfer route identity file unavailable for ${spi.name}',
+                e,
+              );
+            }
+          }
+        }
+      }
+      if (primaryRefs.isNotEmpty) {
+        _primaryKeyRefs = primaryRefs;
       }
       if (mergedKeys.isNotEmpty) {
         privateKeysByKeyId = mergedKeys;
@@ -404,6 +442,11 @@ class SshTransferCreds {
   /// Self-contained route snapshot for isolate dialing via `RouteDialService.dialGraph`.
   RouteGraph? routeGraph;
 
+  /// Resolved dial mode captured on the main isolate (where `SettingStore` lives).
+  DialMode? dialMode;
+
+  Set<String>? _primaryKeyRefs;
+
   /// Opens any key in this bundle that is stored encrypted.
   ///
   /// Not in the constructor, for two reasons that point the same way: asking
@@ -422,33 +465,39 @@ class SshTransferCreds {
     }
     final keys = privateKeysByKeyId;
     if (keys == null) return;
-    final total = keys.length;
-    final hasRouteFallback =
-        routeGraph?.credentials.values.any(
-          (c) =>
-              c is route.SshCredential &&
-              (c.pwd?.isNotEmpty == true || c.identityAgent != null),
-        ) ??
-        false;
+    final primaryRefs = _primaryKeyRefs ?? spi.ssh?.keyRefs.toSet() ?? const <String>{};
+    final total = primaryRefs.isNotEmpty
+        ? keys.keys.where(primaryRefs.contains).length
+        : keys.length;
+    // Check fallback strictly against the target server's own SSH credential so
+    // an unrelated jump hop's password never masks a target key unlock failure.
     final hasFallback =
-        spi.ssh?.pwd?.isNotEmpty == true ||
-        spi.ssh?.identityAgent != null ||
-        hasRouteFallback;
+        spi.ssh?.pwd?.isNotEmpty == true || spi.ssh?.identityAgent != null;
     Object? lastUnlockError;
     for (final ref in keys.keys.toList()) {
       final pem = keys[ref]!;
       if (!PrivateKeyUnlock.isLocked(pem)) continue;
+      final isPrimaryKey = primaryRefs.isEmpty || primaryRefs.contains(ref);
       try {
         keys[ref] = await PrivateKeyUnlock.open(
           pem,
           cacheKey: ref,
           keyName: privateKeyDisplayName(ref),
+          // Secondary fallback routes' encrypted keys reuse cached/vault
+          // passphrases without interrupting transfer startup with prompts for
+          // routes that may never be tried.
+          unattended: isPrimaryKey ? null : NonInteractiveSsh(),
         );
+      } on SshInteractionRequired {
+        // Uncached encrypted key on a secondary route: leave it out so the
+        // isolate skips it without failing primary transfer startup.
+        keys.remove(ref);
       } on SSHErr catch (e, s) {
-        if (PrivateKeyUnlock.isCancelled(e) || (total == 1 && !hasFallback)) {
+        if (PrivateKeyUnlock.isCancelled(e) ||
+            (isPrimaryKey && total == 1 && !hasFallback)) {
           rethrow;
         }
-        lastUnlockError ??= e;
+        if (isPrimaryKey) lastUnlockError ??= e;
         keys.remove(ref);
         Loggers.app.warning(
           'Skipping locked transfer SSH key ${privateKeyDisplayName(ref)}',

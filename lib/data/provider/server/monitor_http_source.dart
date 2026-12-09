@@ -1,5 +1,6 @@
 import 'package:server_box/core/monitor/exec.dart';
 import 'package:server_box/core/monitor/http.dart';
+import 'package:server_box/core/route/connection.dart';
 import 'package:server_box/data/model/server/connect_credential.dart';
 import 'package:server_box/data/model/server/monitor/monitor_capabilities.dart';
 import 'package:server_box/data/model/server/monitor/monitor_metrics.dart';
@@ -14,18 +15,37 @@ import 'package:server_box/data/provider/server/data_source.dart';
 /// Transport failover is orchestrated by `ServerNotifier._refreshStatus`; this
 /// data source reports monitor failures directly to its caller.
 class MonitorHttpDataSource implements ServerDataSource {
+  // TODO(#2107): remove legacy MonitorClientLease constructor once PR 4
+  // migrates all Monitor callers to route-layer MonitorConnection.
   MonitorHttpDataSource(this.credential)
-    : _lease = MonitorClientLease(credential.monitor);
+    : _lease = MonitorClientLease(credential.monitor),
+      _connection = null;
+
+  /// Creates a data source backed by a route-dialed [MonitorConnection]
+  /// (supporting `via` hops via `MonitorHttpClient.transportOpener` and
+  /// multi-URL Monitor routes) (#2107).
+  MonitorHttpDataSource.fromConnection(
+    MonitorConnection connection, {
+    required this.credential,
+  }) : _lease = null,
+       _connection = connection;
 
   final ServerConnectCredentialMonitorHttp credential;
-  final MonitorClientLease _lease;
-  MonitorHttpClient get _client => _lease.client;
+  final MonitorClientLease? _lease;
+  final MonitorConnection? _connection;
+  MonitorHttpClient get _client => _connection?.client ?? _lease!.client;
+
+  /// Route metadata when backed by a route-layer [MonitorConnection].
+  MonitorConnection? get routeConnection => _connection;
 
   /// Whether this source was built from the same connection config, i.e.
   /// whether it can be reused across a refresh or must be rebuilt (and
   /// re-logged-in) instead.
-  bool matches(ServerConnectCredentialMonitorHttp other) =>
-      credential.monitor == other.monitor;
+  bool matches(ServerConnectCredentialMonitorHttp other) {
+    if (_connection != null && !_connection.client.isAlive) return false;
+    return credential.monitor == other.monitor &&
+        credential.spi.routes == other.spi.routes;
+  }
 
   /// Runs commands through the agent, on the session the status poll already
   /// authenticated — so the process list does not log in again per command.
@@ -146,7 +166,10 @@ class MonitorHttpDataSource implements ServerDataSource {
   }
 
   @override
-  void close() => _lease.release();
+  void close() {
+    _connection?.release();
+    _lease?.release();
+  }
 
   static int? _epochMs(String iso) =>
       DateTime.tryParse(iso)?.millisecondsSinceEpoch;

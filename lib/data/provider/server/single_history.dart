@@ -29,9 +29,12 @@ mixin _History on _MonitorStatus {
       // Asking for exactly what the buffer holds. Any more is averaged down
       // on the agent's side instead of being carried here and dropped by
       // [StatusHistory.seed] as it walks past the capacity.
-      final samples = await _monitorSourceFor(
-        credential,
-      ).fetchHistory(minutes: minutes, maxPoints: StatusHistory.capacity);
+      final source = await _ensureMonitorSource(credential);
+      if (!_isRefreshCurrent(generation, spi)) return;
+      final samples = await source.fetchHistory(
+        minutes: minutes,
+        maxPoints: StatusHistory.capacity,
+      );
       if (!_isRefreshCurrent(generation, spi)) return;
       if (samples.isEmpty) return;
       state.status.history.seed(samples);
@@ -59,7 +62,8 @@ mixin _History on _MonitorStatus {
   }) async {
     final credential = _historyCredential(state.spi);
     if (credential == null) return const [];
-    return _monitorSourceFor(credential).fetchHistory(
+    final source = await _ensureMonitorSource(credential);
+    return source.fetchHistory(
       minutes: minutes,
       maxPoints: maxPoints,
       from: from,

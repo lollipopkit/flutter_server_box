@@ -1008,6 +1008,9 @@ final class _Socket implements SSHSocket {
   final String desc;
 
   @override
+  Future<void> get done => Future.value();
+
+  @override
   void destroy() {}
 
   @override
@@ -1030,6 +1033,12 @@ final class _Client implements SSHClient {
 
   @override
   Future<void> get authenticated async {}
+
+  @override
+  Future<void> get done => Future.value();
+
+  @override
+  bool get isClosed => false;
 
   @override
   Future<SSHForwardChannel> forwardLocal(

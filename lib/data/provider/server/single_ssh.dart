@@ -155,7 +155,7 @@ mixin _SshStatus on _ScriptStatus {
     final preDialClient = state.client;
     SSHClient? client;
     try {
-      client = await _sshClientFactory(
+      final dialed = await _dialSshForServer(
         spi,
         timeout: _timeout,
         onKeyboardInteractive: (server, request) {
@@ -168,7 +168,10 @@ mixin _SshStatus on _ScriptStatus {
           );
         },
       );
-      await client.authenticated;
+      client = dialed.client;
+      if (!dialed.alreadyAuthenticated) {
+        await client.authenticated;
+      }
       // A dismissed prompt ends the attempt even when another method got in.
       if (userCancelled) throw const SshAuthCancelled();
       if (!_isRefreshCurrent(operation, spi)) {
@@ -176,6 +179,9 @@ mixin _SshStatus on _ScriptStatus {
         return const _RefreshStopped();
       }
       _adoptConnectedClient(client);
+      if (dialed.route != null && dialed.destination != null) {
+        recordActiveRoute(spi, dialed.route!, dialed.destination!);
+      }
 
       final spentTime = elapsed.elapsedMilliseconds;
       if (spi.resolvedJumpIds.isEmpty) {

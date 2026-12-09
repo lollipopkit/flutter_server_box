@@ -697,6 +697,10 @@ class MonitorHttpClient {
   /// Whether this client has not been disposed and can still serve requests.
   bool get isAlive => !_disposed;
 
+  /// Whether this agent has advertised `stream_half_close` in `/capabilities` (#2117).
+  bool get supportsStreamHalfClose => _supportsStreamHalfClose;
+  bool _supportsStreamHalfClose = false;
+
   Future<void> _login() {
     final existing = _loginFuture;
     if (existing != null) return existing;
@@ -1741,9 +1745,12 @@ class MonitorHttpClient {
   /// entry rather than offer one that answers 403.
   Future<MonitorCapabilities> capabilities() {
     return _authed(() async {
-      return MonitorCapabilities.fromJson(
+      final caps = MonitorCapabilities.fromJson(
         await _object('/api/v1/capabilities'),
       );
+      _supportsStreamHalfClose =
+          caps.features.contains(MonitorFeature.streamHalfClose);
+      return caps;
     });
   }
 

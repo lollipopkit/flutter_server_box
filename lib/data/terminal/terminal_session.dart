@@ -14,11 +14,16 @@ import 'package:server_box/core/diag.dart';
 import 'package:server_box/core/local/server.dart';
 import 'package:server_box/core/monitor/http.dart';
 import 'package:server_box/core/monitor/terminal.dart';
+import 'package:server_box/core/route/connection.dart';
+import 'package:server_box/core/route/dial_cancel.dart';
+import 'package:server_box/core/route/failures.dart';
+import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/ssh/auth.dart';
 import 'package:server_box/core/ssh/client.dart';
 import 'package:server_box/core/ssh/mosh.dart';
 import 'package:server_box/core/utils/transport_failover.dart';
 import 'package:server_box/data/model/app/error.dart';
+import 'package:server_box/data/model/route/node.dart' show NodeKind;
 import 'package:server_box/data/model/server/connect_credential.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
 import 'package:server_box/data/model/server/monitor/monitor_capabilities.dart';
@@ -199,6 +204,7 @@ class TerminalSession {
   ShellBackend? get backend => _backend;
   ShellBackend? _backend;
   final Set<SSHClient> _connectingClients = {};
+  final Set<DialCancel> _dialCancels = {};
 
   /// The [ServerTransport] carried by the currently installed [backend], or
   /// null when disconnected or backed by a non-server source.
@@ -506,6 +512,7 @@ class TerminalSession {
     }
 
     final SSHClient client;
+    SshConnection? sshConn;
     if (_sshDialer != null) {
       try {
         client = await _sshDialer(server, onKeyboardInteractive: onKi);
@@ -527,46 +534,43 @@ class TerminalSession {
         final configured = Stores.setting.timeout.fetch();
         if (configured > 0) timeoutSeconds = configured;
       } catch (_) {}
+      final dialCancel = DialCancel();
+      _dialCancels.add(dialCancel);
       try {
-        client = await genClient(
+        final result = await RouteDialService.dialSpi(
           server,
+          allowed: const {NodeKind.ssh},
           timeout: Duration(seconds: timeoutSeconds),
           onKeyboardInteractive: onKi,
+          cancel: dialCancel,
         );
-      } catch (e) {
+        sshConn = result.connection as SshConnection;
+        client = sshConn.client;
+        unawaited(
+          client.done.catchError((_) {}).whenComplete(sshConn.release),
+        );
+      } on RouteDialException catch (e) {
         if (closes != _closes) throw const TerminalSessionClosed();
         if (userCancelledKi) throw const SshAuthCancelled();
-        rethrow;
-      }
-      if (closes != _closes) {
-        try {
-          client.close();
-        } catch (_) {}
-        throw const TerminalSessionClosed();
-      }
-      _connectingClients.add(client);
-      try {
-        await client.authenticated;
+        Error.throwWithStackTrace(e.primaryError, e.primaryStackTrace);
       } catch (e) {
-        try {
-          client.close();
-        } catch (_) {}
         if (closes != _closes) throw const TerminalSessionClosed();
         if (userCancelledKi) throw const SshAuthCancelled();
         rethrow;
       } finally {
-        _connectingClients.remove(client);
+        _dialCancels.remove(dialCancel);
       }
       if (closes != _closes) {
         try {
           client.close();
         } catch (_) {}
+        sshConn.release();
         throw const TerminalSessionClosed();
       }
       checkCancelled(client);
     }
     Diag.crumb(SbDiag.terminal, 'ssh shell ready', data: {'session': session});
-    return _sshOrMoshBackend(client);
+    return _sshOrMoshBackend(client, sshConnection: sshConn);
   }
 
   Future<({MonitorAccess? access, MonitorHttpErr? err})> _probeMonitorAccess(
@@ -585,10 +589,23 @@ class TerminalSession {
     }
   }
 
-  ShellBackend _sshOrMoshBackend(SSHClient client) {
+  ShellBackend _sshOrMoshBackend(
+    SSHClient client, {
+    SshConnection? sshConnection,
+  }) {
     final ssh = spi?.sshOn;
-    if (!bypassMosh && ssh != null && ssh.canUseMosh) {
-      return MoshShellBackend(client, ssh);
+    if (!bypassMosh && ssh != null && ssh.moshEnabled) {
+      if (sshConnection != null) {
+        if (sshConnection.canUseMosh) {
+          return MoshShellBackend.forConnection(sshConnection, ssh);
+        }
+        return SshShellBackend(client);
+      }
+      // TODO(#2107): remove legacy `ssh.canUseMosh` fallback once custom
+      // `_sshDialer` tests pass route connections directly.
+      if (ssh.canUseMosh) {
+        return MoshShellBackend(client, ssh);
+      }
     }
     return SshShellBackend(client);
   }
@@ -978,6 +995,13 @@ class TerminalSession {
       data: {'session': Redact.id(source.id), 'owns': '$_ownsBackend'},
     );
     _closes++;
+    if (_dialCancels.isNotEmpty) {
+      final cancels = List<DialCancel>.of(_dialCancels);
+      _dialCancels.clear();
+      for (final c in cancels) {
+        c.cancel();
+      }
+    }
     if (_connectingClients.isNotEmpty) {
       final pending = List<SSHClient>.of(_connectingClients);
       _connectingClients.clear();

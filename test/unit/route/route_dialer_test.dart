@@ -81,6 +81,9 @@ final class _FakeSshClient implements SSHClient {
 
 final class _FakeSocket implements SSHSocket {
   @override
+  Future<void> get done => Future.value();
+
+  @override
   void destroy() {}
 
   @override
@@ -1104,6 +1107,44 @@ void main() {
       expect(monOnlyCaps.storedHistory, isTrue);
       expect(monOnlyCaps.files, isFalse);
       expect(monOnlyCaps.terminal, isFalse);
+    });
+
+    test('NodeHostKeyVerifier prompts with isMismatch=true when returnMismatchDirectly is false', () async {
+      const spi = Spi(id: 'srv-reinstall', name: 'srv-reinstall');
+      const node = SshNode(
+        id: 'n1',
+        host: '10.0.0.1',
+        port: 22,
+        credentialId: 'c1',
+        ownerServerId: 'srv-reinstall',
+      );
+      final oldFp = fingerprintToOpenSsh(Uint8List.fromList(List.filled(32, 1)));
+      final newBytes = Uint8List.fromList(List.filled(32, 2));
+      final newFp = fingerprintToOpenSsh(newBytes);
+      final cache = <String, String>{'${node.id}::ssh-ed25519': oldFp};
+      final persisted = <String, String>{};
+      HostKeyPromptInfo? seenPrompt;
+
+      final verifier = NodeHostKeyVerifier(
+        node: node,
+        spi: spi,
+        cache: cache,
+        siblingNodeIds: {node.id},
+        returnMismatchDirectly: false,
+        persistCallback: (k, v) async => persisted[k] = v,
+        prompt: (info) async {
+          seenPrompt = info;
+          return true;
+        },
+      );
+
+      final verdict = await verifier.check(SSHHostkeyType.ed25519, newBytes);
+      expect(verdict, SSHHostkeyVerdict.accept);
+      expect(seenPrompt, isNotNull);
+      expect(seenPrompt!.isMismatch, isTrue);
+      expect(seenPrompt!.previousFingerprint, oldFp);
+      expect(seenPrompt!.fingerprint, newFp);
+      expect(persisted['${node.id}::ssh-ed25519'], newFp);
     });
   });
 }
