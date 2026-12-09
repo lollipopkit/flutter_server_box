@@ -75,15 +75,10 @@ enum ProxyType {
     SshProxyType.http => ProxyType.http,
   };
 
-  static ProxyType? tryFromName(Object? raw) {
-    if (raw is! String) return null;
-    for (final v in values) {
-      if (v.name == raw) return v;
-    }
-    return null;
-  }
-
-  static ProxyType fromName(Object? raw) => tryFromName(raw) ?? socks5;
+  static ProxyType fromName(Object? raw) => values.firstWhere(
+    (e) => e.name == raw,
+    orElse: () => socks5,
+  );
 }
 
 /// Somewhere reachable in a connection topology.
@@ -446,29 +441,16 @@ final class ProxyNode extends Node {
   @override
   ProxyNode withId(String id) => copyWith(id: id);
 
-  factory ProxyNode.fromJson(Map<String, dynamic> json) {
-    final rawType = json['type'];
-    final ProxyType type;
-    if (rawType == null) {
-      type = ProxyType.socks5;
-    } else {
-      final parsed = ProxyType.tryFromName(rawType);
-      if (parsed == null) {
-        throw FormatException('Unsupported proxy type: $rawType');
-      }
-      type = parsed;
-    }
-    return ProxyNode(
-      id: json['id'] as String,
-      name: json['name'] as String?,
-      ownerServerId: json['ownerServerId'] as String?,
-      type: type,
-      host: json['host'] as String,
-      port: (json['port'] as num).toInt(),
-      credentialId: json['credentialId'] as String?,
-      via: json['via'] as String?,
-    );
-  }
+  factory ProxyNode.fromJson(Map<String, dynamic> json) => ProxyNode(
+    id: json['id'] as String,
+    name: json['name'] as String?,
+    ownerServerId: json['ownerServerId'] as String?,
+    type: ProxyType.fromName(json['type']),
+    host: json['host'] as String,
+    port: (json['port'] as num).toInt(),
+    credentialId: json['credentialId'] as String?,
+    via: json['via'] as String?,
+  );
 
   @override
   Map<String, dynamic> toJson() => {

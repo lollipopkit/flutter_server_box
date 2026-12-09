@@ -542,19 +542,8 @@ CREATE TABLE IF NOT EXISTS "server_route" (
           }
         }
 
-        // 4h. Migrate `ssh_proxy` tombstones / sync_records to `node`, keeping
-        //     explicit legacy-delete provenance for delayed pre-v53 server ops.
+        // 4h. Migrate `ssh_proxy` tombstones / sync_records to `node`.
         if (existingTables.contains('tombstone')) {
-          if (existingTables.contains('sync_state')) {
-            for (final r in db.select(
-              "SELECT row_id FROM tombstone WHERE tbl = 'ssh_proxy';",
-            )) {
-              final pid = r['row_id'] as String;
-              if (!proxyIds.contains(pid)) {
-                PendingRefs.markLegacyDeletedProxy(db, pid);
-              }
-            }
-          }
           db.execute(
             "UPDATE OR IGNORE tombstone SET tbl = 'node' WHERE tbl = 'ssh_proxy';",
           );
@@ -683,7 +672,6 @@ final class LegacyRouteRows {
   final _nodes = <({Node node, int updatedAt, int rev, String? hlc})>[];
   final _routesByServer = <String, List<ServerRoute>>{};
   final _pendingViaRefs = <PendingViaRef>[];
-  final _pendingJumpRefs = <PendingJumpRef>[];
   final _pendingTailscaleNodes = <String, TailscaleNode>{};
 
   /// Each lifted server's own SSH nodes, where its host keys go.
@@ -726,12 +714,8 @@ final class LegacyRouteRows {
       if (entry == null) continue;
       final lifted = LegacySpi.lift(
         entry.spi,
-        resolveJumpNodes: (jumpId) {
-          // Do not resolve cyclic jump edges (jumpId -> ... -> sid): they must
-          // stay blocked instead of letting DFS order turn one side direct.
-          if (_reaches(jumpId, sid, jumpsByServer)) return const [];
-          return dialable[jumpId] ?? storedJumpNodes?.call(jumpId) ?? const [];
-        },
+        resolveJumpNodes: (jumpId) =>
+            dialable[jumpId] ?? storedJumpNodes?.call(jumpId) ?? const [],
         proxyExists: proxyExists,
         tailscaleAccountName: tailscaleAccountName,
         pendingProxyId: pendingProxies[sid],
@@ -747,7 +731,6 @@ final class LegacyRouteRows {
       _routesByServer[sid] = lifted.spi.routes;
       ownSshNodeIdsByServer[sid] = lifted.ownSshNodeIds;
       _pendingViaRefs.addAll(lifted.pendingViaRefs);
-      _pendingJumpRefs.addAll(lifted.pendingJumpRefs);
       for (final pts in lifted.pendingTailscaleNodes) {
         _pendingTailscaleNodes[pts.id] = pts;
       }
@@ -811,9 +794,6 @@ final class LegacyRouteRows {
     for (final pvr in _pendingViaRefs) {
       PendingRefs.setNodeVia(db, pvr.nodeId, pvr.targetNodeId);
     }
-    for (final pjr in _pendingJumpRefs) {
-      PendingRefs.setNodeJump(db, pjr.nodeId, pjr.jumpServerIds);
-    }
   }
 
   static List<String> _topologicalSort(
@@ -840,25 +820,6 @@ final class LegacyRouteRows {
       dfs(id);
     }
     return order;
-  }
-
-  /// Whether [target] is reachable from [start] along [jumpsByServer].
-  static bool _reaches(
-    String start,
-    String target,
-    Map<String, List<String>> jumpsByServer,
-  ) {
-    if (start == target) return true;
-    final seen = <String>{start};
-    final stack = <String>[start];
-    while (stack.isNotEmpty) {
-      final cur = stack.removeLast();
-      for (final next in jumpsByServer[cur] ?? const <String>[]) {
-        if (next == target) return true;
-        if (seen.add(next)) stack.add(next);
-      }
-    }
-    return false;
   }
 
   static void _insertCredential(

@@ -60,8 +60,6 @@ void main() {
       'ALTER TABLE server DROP COLUMN ssh_allow_legacy_algorithms;',
     );
     await const SshLegacyAlgorithmsMigration().apply();
-    final afterM026 = _serverColumns();
-    expect(afterM026['ssh_allow_legacy_algorithms'], ('INTEGER', true, '0'));
     await const ServerRoutesMigration().apply();
 
     expect(_serverColumns(), fresh);
@@ -92,10 +90,6 @@ void main() {
     );
 
     await const SshLegacyAlgorithmsMigration().apply();
-    final preM052 = SqliteDb.instance
-        .select("SELECT ssh_allow_legacy_algorithms FROM server WHERE id = 's1';")
-        .single;
-    expect(preM052['ssh_allow_legacy_algorithms'], 0);
     await const ServerRoutesMigration().apply();
 
     final spi = ServerStore().fetchOneRaw('s1');

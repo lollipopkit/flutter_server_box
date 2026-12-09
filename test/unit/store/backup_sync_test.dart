@@ -505,16 +505,8 @@ void main() {
     EntityRecords.instance.write([
       (c: 'tailscale_account', id: 'ts-canon-keep', h: opH(5), d: null),
     ]);
-    // Tombstoned while still referenced: account is held & hidden, and the
-    // server keeps its account selector so dialing fails closed (#2107).
-    expect(Stores.tailscaleAccount.fetchOne('ts-canon-keep'), isNull);
-    final afterTsDel = Stores.server.fetchOneRaw('s-ts-keep')!;
-    expect(afterTsDel.ssh!.tailscaleAccountId, 'ts-canon-keep');
-    expect(afterTsDel.monitorHttp!.tailscaleAccountId, 'ts-canon-keep');
-    expect(
-      Stores.server.routePlanner().validate(afterTsDel).hasPendingReference,
-      isTrue,
-    );
+    expect(Stores.server.fetchOneRaw('s-ts-keep')!.ssh!.tailscaleAccountId, isNull);
+    expect(Stores.server.fetchOneRaw('s-ts-keep')!.monitorHttp!.tailscaleAccountId, isNull);
   });
 
   test('BackupV2 export seals every password and secret', () async {

@@ -114,25 +114,11 @@ final class EntityRecords implements SyncTableRecords {
     final entities = Stores.syncedEntities;
     Map<String, Object?>? containers;
     Map<String, Object?>? pves;
-    Map<String, String>? pendingVias;
-    Map<String, String>? pendingCreds;
-    Map<String, PendingNodeJump>? pendingJumps;
     return (c, id) {
       final store = entities[c];
       final item = store?.fetchOneRaw(id);
       if (store == null || item == null) return null;
-      final rawJson = c == Stores.node.table
-          ? Stores.node.exportJson(
-              item as Node,
-              pendingVia:
-                  (pendingVias ??= PendingRefs.allNodeVias(store.db))[id],
-              pendingCred:
-                  (pendingCreds ??= PendingRefs.allNodeCreds(store.db))[id],
-              pendingJump:
-                  (pendingJumps ??= PendingRefs.allNodeJumpEntries(store.db))[id],
-            )
-          : store.toJson(item);
-      final json = SyncRecords.plain(rawJson);
+      final json = SyncRecords.plain(store.toJson(item));
       if (c != Stores.server.table) return json;
       return {
         'spi': json,
@@ -235,7 +221,14 @@ final class EntityRecords implements SyncTableRecords {
       if (isLive) continue;
       final deletedAsLegacyProxy =
           legacyProxyDeleted.contains(target) ||
-          PendingRefs.isLegacyDeletedProxy(db, target);
+          (db.select(
+            "SELECT 1 FROM sync_record WHERE c = 'ssh_proxy' AND id = ? LIMIT 1;",
+            [target],
+          ).isNotEmpty &&
+              db.select(
+                "SELECT 1 FROM tombstone WHERE tbl IN ('node', 'ssh_proxy') AND row_id = ? LIMIT 1;",
+                [target],
+              ).isNotEmpty);
       if (deletedAsLegacyProxy) {
         PendingRefs.clearNodeVia(db, entry.key);
         touched.add(Stores.server.table);
@@ -326,34 +319,18 @@ final class EntityRecords implements SyncTableRecords {
   }) {
     final id = _aliasOf('node', op.id) ?? _aliasOf(_legacyProxyTable, op.id) ?? op.id;
     if (op.d == null) {
-      final db = SqliteDb.instance;
+      legacyProxyDeleted.add(id);
+      legacyProxyDeleted.add(op.id);
+      _deleteOrHold(Stores.node, id);
       final credId = RouteIds.proxyCredential(id);
-      final stamps = SyncRecorder.stampsOf([
-        ('node', id),
-        ('credential', credId),
-      ]);
-      final localNodeStamp = stamps[('node', id)] ?? '';
-      final nodeDeleteWins =
-          localNodeStamp.isEmpty || op.h.compareTo(localNodeStamp) > 0;
-      if (nodeDeleteWins) {
-        legacyProxyDeleted.add(id);
-        legacyProxyDeleted.add(op.id);
-        PendingRefs.markLegacyDeletedProxy(db, id);
-        if (op.id != id) PendingRefs.markLegacyDeletedProxy(db, op.id);
-        _deleteOrHold(Stores.node, id);
-      }
-      final localCredStamp = stamps[('credential', credId)] ?? '';
-      final credDeleteWins =
-          localCredStamp.isEmpty || op.h.compareTo(localCredStamp) > 0;
-      if (credDeleteWins &&
-          db.select(
-            'SELECT 1 FROM credential WHERE id = ? LIMIT 1;',
-            [credId],
-          ).isNotEmpty) {
+      if (SqliteDb.instance.select(
+        'SELECT 1 FROM credential WHERE id = ? LIMIT 1;',
+        [credId],
+      ).isNotEmpty) {
         _deleteOrHold(Stores.credential, credId);
       }
       SyncRecorder.record(op.c, op.id);
-      return nodeDeleteWins || credDeleteWins;
+      return true;
     }
     if (op.d is! Map) return false;
     final map = Map<String, dynamic>.from(SyncRecords.plain(op.d) as Map);
@@ -410,10 +387,6 @@ final class EntityRecords implements SyncTableRecords {
           Stores.node.write(finalNode);
           Stores.node.writeLinks(finalNode);
           Stores.node.synced.stamp(finalNode.id);
-          PendingRefs.clearLegacyDeletedProxy(SqliteDb.instance, finalNode.id);
-          if (op.id != finalNode.id) {
-            PendingRefs.clearLegacyDeletedProxy(SqliteDb.instance, op.id);
-          }
         }
       }
       SyncRecorder.record(op.c, op.id);
@@ -518,10 +491,6 @@ final class EntityRecords implements SyncTableRecords {
         if (id != op.id) SyncRecorder.record(op.c, op.id);
         if (store == Stores.node) {
           PendingRefs.clearPendingNode(store.db, id);
-          PendingRefs.clearLegacyDeletedProxy(store.db, id);
-          if (op.id != id) {
-            PendingRefs.clearLegacyDeletedProxy(store.db, op.id);
-          }
         } else if (store == Stores.credential) {
           PendingRefs.clearPendingCredential(store.db, id);
         }
@@ -626,23 +595,37 @@ final class EntityRecords implements SyncTableRecords {
 
     final lifted = LegacySpi.lift(
       spi,
-      resolveJumpNodes: (jid) => Stores.server.dialableSshNodeIdsOf(
-        _aliasOf('server', jid) ?? jid,
-        forServerId: serverId,
-      ),
+      resolveJumpNodes: Stores.server.dialableSshNodeIdsOf,
       proxyExists: proxyExists,
       tailscaleAccountName: tailscaleName,
     );
 
-    bool canWriteDerived(String table, String objId) => _canWriteDerived(
-      db,
-      table,
-      objId,
-      intentHlc: op.h,
-      intentUpdatedAt: SyncRecorder.msOf(op.h),
-    );
+    bool canWriteDerived(String table, String objId) {
+      // Never overwrite an object promoted to shared.
+      final shared = db.select(
+        'SELECT 1 FROM $table WHERE id = ? AND owner_server_id IS NULL AND held = 0;',
+        [objId],
+      ).isNotEmpty;
+      if (shared) return false;
+      // Respect per-object LWW (including tombstones).
+      final existingHlc =
+          SyncRecorder.stampsOf([(table, objId)])[(table, objId)] ?? '';
+      if (existingHlc.isNotEmpty && op.h.compareTo(existingHlc) <= 0) {
+        return false;
+      }
+      final tombRow = db
+          .select(
+            'SELECT deleted_at FROM tombstone WHERE tbl = ? AND row_id = ?;',
+            [table, objId],
+          )
+          .firstOrNull;
+      if (tombRow != null) {
+        final deletedAt = tombRow['deleted_at'] as int? ?? 0;
+        if (SyncRecorder.msOf(op.h) <= deletedAt) return false;
+      }
+      return true;
+    }
 
-    late Spi filteredCanonicalSpi;
     try {
       SqliteStore.transact(() {
         final sshNodesBefore = Stores.server.sshNodeAddressesOf(serverId);
@@ -688,20 +671,8 @@ final class EntityRecords implements SyncTableRecords {
         }
 
         final writtenNodes = <Node>[];
-        final suppressedNodeIds = <String>{};
         for (final node in lifted.nodes) {
-          if (!canWriteDerived('node', node.id)) {
-            // Exclude derived nodes suppressed by a newer tombstone (no live
-            // row exists) so neither link pass buffers them as pending routes.
-            // Keep routes to live nodes (promoted to shared or newer live stamp).
-            if (db.select(
-              'SELECT 1 FROM node WHERE id = ? AND held = 0;',
-              [node.id],
-            ).isEmpty) {
-              suppressedNodeIds.add(node.id);
-            }
-            continue;
-          }
+          if (!canWriteDerived('node', node.id)) continue;
           Stores.node.write(node);
           writtenNodes.add(node);
           touched.add(Stores.node.table);
@@ -711,15 +682,7 @@ final class EntityRecords implements SyncTableRecords {
           Stores.node.synced.stamp(node.id);
         }
 
-        filteredCanonicalSpi = suppressedNodeIds.isEmpty
-            ? canonicalSpi
-            : canonicalSpi.copyWith(
-                routes: [
-                  for (final r in canonicalSpi.routes)
-                    if (!suppressedNodeIds.contains(r.nodeId)) r,
-                ],
-              );
-        Stores.server.writeLinks(filteredCanonicalSpi);
+        Stores.server.writeLinks(canonicalSpi);
         // What the previous lift wrote and this one no longer routes through:
         // removed at the op's own time, so every device lifting it agrees.
         final cleaned = Stores.server.cleanupOrphanedOwned(
@@ -747,85 +710,46 @@ final class EntityRecords implements SyncTableRecords {
           stamp: false,
         );
 
-        final writtenNodeIds = <String>{
-          for (final node in writtenNodes) node.id,
-        };
         for (final pts in lifted.pendingTailscaleNodes) {
           PendingRefs.setPendingNode(db, pts.id, pts.toJson(), hlc: op.h);
         }
         for (final pvr in lifted.pendingViaRefs) {
-          // Only attach pending links to nodes whose derived update actually
-          // won against local stamps (never re-blocking a newer v53 direct edit).
-          if (!writtenNodeIds.contains(pvr.nodeId)) continue;
-          if (!PendingRefs.isLegacyDeletedProxy(db, pvr.targetNodeId)) {
+          // Do not create a dead pending link for a legacy ssh_proxy that
+          // already carries a winning tombstone on this device.
+          final deletedAsLegacyProxy =
+              db.select(
+                "SELECT 1 FROM sync_record WHERE c = 'ssh_proxy' AND id = ? LIMIT 1;",
+                [pvr.targetNodeId],
+              ).isNotEmpty &&
+              db.select(
+                "SELECT 1 FROM tombstone WHERE tbl IN ('node', 'ssh_proxy') AND row_id = ? LIMIT 1;",
+                [pvr.targetNodeId],
+              ).isNotEmpty;
+          if (!deletedAsLegacyProxy) {
             PendingRefs.setNodeVia(db, pvr.nodeId, pvr.targetNodeId);
           }
         }
-        for (final pjr in lifted.pendingJumpRefs) {
-          if (!writtenNodeIds.contains(pjr.nodeId)) continue;
-          PendingRefs.setNodeJump(
-            db,
-            pjr.nodeId,
-            pjr.jumpServerIds,
-            hlc: op.h,
-            updatedAt: SyncRecorder.msOf(op.h),
+        // Fail closed when a legacy synced server names jump server(s) that
+        // have not arrived locally yet: keep a pending via pointing at the
+        // jump server's primary SSH node ID instead of silently dialing direct.
+        final rawJumpIds = spi.ssh?.resolvedJumpIds ?? const <String>[];
+        if (rawJumpIds.isNotEmpty) {
+          final hasResolvedJump = rawJumpIds.any(
+            (jid) => Stores.server.dialableSshNodeIdsOf(jid).isNotEmpty,
           );
+          if (!hasResolvedJump) {
+            final pendingTarget = RouteIds.sshNode(rawJumpIds.first);
+            for (final sshNodeId in lifted.ownSshNodeIds) {
+              PendingRefs.setNodeVia(db, sshNodeId, pendingTarget);
+            }
+          }
         }
       });
     } on SqliteException catch (e) {
       Loggers.app.warning('Sync skipped legacy server/${op.id}', e);
       return null;
     }
-    return filteredCanonicalSpi;
-  }
-
-  /// Whether a legacy derived write at `(intentHlc, intentUpdatedAt)` may
-  /// create or overwrite `(table, objId)` without clobbering a promoted shared
-  /// object, a newer per-object stamp, or a newer tombstone.
-  static bool _canWriteDerived(
-    Database db,
-    String table,
-    String objId, {
-    required String? intentHlc,
-    required int intentUpdatedAt,
-    bool requireExplicitSupersedeIfHeld = false,
-  }) {
-    final shared = db.select(
-      'SELECT 1 FROM $table WHERE id = ? AND owner_server_id IS NULL AND held = 0;',
-      [objId],
-    ).isNotEmpty;
-    if (shared) return false;
-
-    final existingHlc =
-        SyncRecorder.stampsOf([(table, objId)])[(table, objId)] ?? '';
-    final tombRow = db
-        .select(
-          'SELECT deleted_at FROM tombstone WHERE tbl = ? AND row_id = ?;',
-          [table, objId],
-        )
-        .firstOrNull;
-    final deletedAt = tombRow?['deleted_at'] as int?;
-
-    final hasIntentHlc = intentHlc != null && intentHlc.isNotEmpty;
-    final hasExistingHlc = existingHlc.isNotEmpty;
-    if (hasIntentHlc && hasExistingHlc) {
-      if (intentHlc.compareTo(existingHlc) <= 0) return false;
-      if (deletedAt != null && deletedAt > SyncRecorder.msOf(existingHlc)) {
-        if (SyncRecorder.msOf(intentHlc) <= deletedAt) return false;
-      }
-      return true;
-    }
-
-    if (deletedAt != null) {
-      final intentMs = hasIntentHlc
-          ? SyncRecorder.msOf(intentHlc)
-          : intentUpdatedAt;
-      if (intentMs <= deletedAt) return false;
-      return true;
-    }
-
-    if (requireExplicitSupersedeIfHeld) return false;
-    return true;
+    return lifted.spi.withoutLegacyConnectionFields();
   }
 
   static void _rewriteAliasedIds(String table, Map<String, dynamic> map) {
@@ -842,21 +766,9 @@ final class EntityRecords implements SyncTableRecords {
       if (map['ownerServerId'] case final String sid) {
         map['ownerServerId'] = _aliasOf('server', sid) ?? sid;
       }
-      if (map['pendingJumpIds'] case final List<Object?> rawJumps) {
-        map['pendingJumpIds'] = [
-          for (final j in rawJumps)
-            if (j is String && j.isNotEmpty) _aliasOf('server', j) ?? j,
-        ];
-      }
     } else if (table == 'credential') {
       if (map['ownerServerId'] case final String sid) {
         map['ownerServerId'] = _aliasOf('server', sid) ?? sid;
-      }
-      if (map['pendingJumpIds'] case final List<Object?> rawJumps) {
-        map['pendingJumpIds'] = [
-          for (final j in rawJumps)
-            if (j is String && j.isNotEmpty) _aliasOf('server', j) ?? j,
-        ];
       }
       if (map['keyIds'] case final List<Object?> rawKeys) {
         map['keyIds'] = [
@@ -954,7 +866,6 @@ final class EntityRecords implements SyncTableRecords {
     Map<String, String> extraNodeAliases = const {},
     Map<String, String> extraCredAliases = const {},
     Map<String, String> extraTailscaleAliases = const {},
-    Set<String>? touchedServerIds,
   }) {
     final db = SqliteDb.instance;
     final touched = <String>{};
@@ -1095,666 +1006,9 @@ final class EntityRecords implements SyncTableRecords {
         }
       }
 
-      // 3. Resolve pending `server_route` entries before jump expansion so
-      //    newly materialized targets and bastions carry their true `ord` and
-      //    `enabled` flags.
-      for (final entry in PendingRefs.allServerRoutes(db).entries) {
-        final serverId = entry.key;
-        final serverExists = db.select(
-          'SELECT 1 FROM server WHERE id = ? AND held = 0;',
-          [serverId],
-        ).isNotEmpty;
-        if (!serverExists) {
-          PendingRefs.clearServerRoutes(db, serverId);
-          continue;
-        }
-        final remaining = <PendingServerRoute>[];
-        var serverChanged = false;
-        for (final pr in entry.value) {
-          final resolved = _resolveTargetId(
-            db,
-            'node',
-            pr.nodeId,
-            extraNodeAliases,
-          );
-          if (resolved != null) {
-            final enabledInt = pr.enabled ? 1 : 0;
-            final existingAtOrd = db
-                .select(
-                  'SELECT node_id, enabled FROM server_route '
-                  'WHERE server_id = ? AND ord = ?;',
-                  [serverId, pr.ord],
-                )
-                .firstOrNull;
-            final sameSlot =
-                existingAtOrd != null &&
-                existingAtOrd['node_id'] as String == resolved &&
-                (existingAtOrd['enabled'] as int? ?? 1) == enabledInt;
-            if (!sameSlot) {
-              var targetOrd = pr.ord;
-              if (existingAtOrd != null) {
-                targetOrd =
-                    (db
-                            .select(
-                              'SELECT MAX(ord) AS m FROM server_route WHERE server_id = ?;',
-                              [serverId],
-                            )
-                            .firstOrNull?['m'] as int? ??
-                        -1) +
-                    1;
-              }
-              db.execute(
-                'INSERT INTO server_route (server_id, ord, node_id, enabled) '
-                'VALUES (?, ?, ?, ?);',
-                [serverId, targetOrd, resolved, enabledInt],
-              );
-            }
-            serverChanged = true;
-          } else {
-            remaining.add(pr);
-          }
-        }
-        if (serverChanged) {
-          PendingRefs.setServerRoutes(db, serverId, remaining);
-          touched.add(Stores.server.table);
-          touchedServerIds?.add(serverId);
-          progress = true;
-        }
-      }
-
-      // 4a. Resolve pending legacy jump server references by server ID,
-      //     rebuilding all eligible jump route alternatives in configured order
-      //     while keeping cyclic or still-missing bastions pending.
-      final pendingJumpEntries = PendingRefs.allNodeJumpEntries(db);
-      if (pendingJumpEntries.isNotEmpty) {
-        final pendingViasSnapshot = Map<String, String>.of(
-          PendingRefs.allNodeVias(db),
-        );
-        final baseNodeMap = Stores.node.fetchByIds(pendingJumpEntries.keys);
-        final groupedByOwner =
-            <
-              (String, String),
-              List<
-                ({
-                  String nodeId,
-                  Node node,
-                  PendingNodeJump jump,
-                  int ord,
-                  int enabled,
-                })
-              >
-            >{};
-        final hopOnly =
-            <({String nodeId, Node node, PendingNodeJump jump})>[];
-        for (final entry in pendingJumpEntries.entries) {
-          final nodeId = entry.key;
-          final node = baseNodeMap[nodeId];
-          if (node == null) {
-            PendingRefs.clearNodeJump(db, nodeId);
-            continue;
-          }
-          final owner = node.ownerServerId;
-          if (owner == null) {
-            hopOnly.add((nodeId: nodeId, node: node, jump: entry.value));
-          } else {
-            final routeRow = db
-                .select(
-                  'SELECT ord, enabled FROM server_route '
-                  'WHERE server_id = ? AND node_id = ? LIMIT 1;',
-                  [owner, nodeId],
-                )
-                .firstOrNull;
-            int? ord;
-            int? enabled;
-            if (routeRow != null) {
-              ord = routeRow['ord'] as int? ?? 0;
-              enabled = routeRow['enabled'] as int? ?? 1;
-            } else {
-              for (final pr in PendingRefs.serverRoutesOf(db, owner)) {
-                final resolvedPendingId =
-                    _resolveTargetId(db, 'node', pr.nodeId, extraNodeAliases) ??
-                    _aliasOf('node', pr.nodeId) ??
-                    extraNodeAliases[pr.nodeId] ??
-                    pr.nodeId;
-                if (resolvedPendingId == nodeId) {
-                  ord = pr.ord;
-                  enabled = pr.enabled ? 1 : 0;
-                  break;
-                }
-              }
-            }
-            if (ord == null || enabled == null) {
-              // Owned node retained only as a hop (no physical or pending route
-              // on its owner): still allow link resolution without recreating a
-              // route on the owner server.
-              hopOnly.add((nodeId: nodeId, node: node, jump: entry.value));
-              continue;
-            }
-            final groupKey = (
-              owner,
-              entry.value.jumpServerIds.join('\u0000'),
-            );
-            (groupedByOwner[groupKey] ??= []).add((
-              nodeId: nodeId,
-              node: node,
-              jump: entry.value,
-              ord: ord,
-              enabled: enabled,
-            ));
-          }
-        }
-
-        final dialableCache = <String, List<String>>{};
-        List<String> dialableOf(String serverId) =>
-            dialableCache[serverId] ??= Stores.server.dialableSshNodeIdsOf(
-              serverId,
-            );
-
-        final nodeEdgeCache = <String, ({String? owner, String? via})?>{};
-        ({String? owner, String? via})? nodeEdgeOf(String nid) {
-          if (nodeEdgeCache.containsKey(nid)) return nodeEdgeCache[nid];
-          final r = db
-              .select(
-                'SELECT owner_server_id, via FROM node WHERE id = ? AND held = 0;',
-                [nid],
-              )
-              .firstOrNull;
-          final val = r == null
-              ? null
-              : (
-                  owner: r['owner_server_id'] as String?,
-                  via: r['via'] as String?,
-                );
-          nodeEdgeCache[nid] = val;
-          return val;
-        }
-
-        bool wouldCloseJumpCycle({
-          required String hopId,
-          required Set<String> forbiddenNodeIds,
-          required String? ownerServerId,
-        }) {
-          final visitedNodes = <String>{};
-          final visitedServers = <String>{};
-          final stack = <String>[hopId];
-          while (stack.isNotEmpty) {
-            final cur = stack.removeLast();
-            if (forbiddenNodeIds.contains(cur)) return true;
-            if (!visitedNodes.add(cur)) continue;
-            final edge = nodeEdgeOf(cur);
-            if (edge != null) {
-              if (ownerServerId != null && edge.owner == ownerServerId) {
-                return true;
-              }
-              if (edge.via case final nextVia? when nextVia.isNotEmpty) {
-                stack.add(nextVia);
-              }
-            }
-            if (pendingViasSnapshot[cur] case final pv? when pv.isNotEmpty) {
-              stack.add(pv);
-              final resolvedPv = _aliasOf('node', pv) ?? extraNodeAliases[pv];
-              if (resolvedPv != null && resolvedPv != pv) {
-                stack.add(resolvedPv);
-              }
-            }
-            if (pendingJumpEntries[cur] case final pj?) {
-              for (final rawJid in pj.jumpServerIds) {
-                final jid = _aliasOf('server', rawJid) ?? rawJid;
-                if (ownerServerId != null && jid == ownerServerId) {
-                  return true;
-                }
-                if (visitedServers.add(jid)) {
-                  stack.addAll(dialableOf(jid));
-                  stack.add(RouteIds.sshNode(jid));
-                }
-              }
-            }
-          }
-          return false;
-        }
-
-        ({List<String> hops, Set<String> allKnownHops, bool hasUnresolved})
-        resolveJumpHops(
-          List<String> jumpServerIds, {
-          required Set<String> forbiddenNodeIds,
-          required String? ownerServerId,
-        }) {
-          final hops = <String>[];
-          final allKnownHops = <String>{};
-          var hasUnresolved = false;
-          var anyNonSelf = false;
-          for (final rawJid in jumpServerIds) {
-            final jid = _aliasOf('server', rawJid) ?? rawJid;
-            if (ownerServerId != null && jid == ownerServerId) continue;
-            anyNonSelf = true;
-            final cappedBeforeBastion =
-                hops.length >= LegacySpi.maxLiftedJumpNodes;
-            final candidates = dialableOf(jid);
-            var addedForBastion = 0;
-            var hitCycleForBastion = false;
-            for (final hopId in candidates) {
-              if (wouldCloseJumpCycle(
-                hopId: hopId,
-                forbiddenNodeIds: forbiddenNodeIds,
-                ownerServerId: ownerServerId,
-              )) {
-                hitCycleForBastion = true;
-                continue;
-              }
-              allKnownHops.add(hopId);
-              if (hops.length < LegacySpi.maxLiftedJumpNodes) {
-                if (!hops.contains(hopId)) {
-                  hops.add(hopId);
-                }
-                addedForBastion++;
-              }
-            }
-            // Keep pending intent only for bastions that can still affect the
-            // retained 64-hop prefix; a missing bastion after the cap does not
-            // delay completion.
-            if (!cappedBeforeBastion &&
-                (addedForBastion == 0 || hitCycleForBastion)) {
-              hasUnresolved = true;
-            }
-          }
-          if (!anyNonSelf) {
-            hasUnresolved = true;
-          }
-          return (
-            hops: hops,
-            allKnownHops: allKnownHops,
-            hasUnresolved: hasUnresolved,
-          );
-        }
-
-        for (final entry in hopOnly) {
-          final ownerId = entry.node.ownerServerId;
-          if (entry.node.via != null) {
-            if (ownerId != null) {
-              PendingRefs.clearNodeJump(db, entry.nodeId);
-              touched.add(Stores.node.table);
-              progress = true;
-            } else {
-              final res = resolveJumpHops(
-                entry.jump.jumpServerIds,
-                forbiddenNodeIds: {entry.nodeId},
-                ownerServerId: null,
-              );
-              if (!res.hasUnresolved) {
-                PendingRefs.clearNodeJump(db, entry.nodeId);
-                touched.add(Stores.node.table);
-                progress = true;
-              }
-            }
-            continue;
-          }
-          final res = resolveJumpHops(
-            entry.jump.jumpServerIds,
-            forbiddenNodeIds: {entry.nodeId},
-            ownerServerId: ownerId,
-          );
-          if (res.hops.isEmpty) continue;
-          final targetHop = res.hops.first;
-          var changed = false;
-          if (entry.node.via != targetHop) {
-            db.execute('UPDATE node SET via = ? WHERE id = ?;', [
-              targetHop,
-              entry.nodeId,
-            ]);
-            nodeEdgeCache[entry.nodeId] = (owner: ownerId, via: targetHop);
-            changed = true;
-          }
-          if (pendingViasSnapshot.remove(entry.nodeId) != null) {
-            PendingRefs.clearNodeVia(db, entry.nodeId);
-            changed = true;
-          }
-          if (ownerId != null || !res.hasUnresolved) {
-            PendingRefs.clearNodeJump(db, entry.nodeId);
-            changed = true;
-          }
-          if (changed) {
-            touched.add(Stores.node.table);
-            touched.add(Stores.server.table);
-            touchedServerIds?.addAll(Stores.node.dependantsOf(entry.nodeId));
-            progress = true;
-          }
-        }
-
-        String cloneIdFor(String ownerId, int idx, String hop) => idx == 0
-            ? RouteIds.sshNode(ownerId, via: hop)
-            : idx == 1
-            ? RouteIds.sshNodeAlt(ownerId, via: hop)
-            : RouteIds.sshNode('$ownerId:$idx', via: hop);
-
-        for (final MapEntry(key: (ownerId, _), value: group)
-            in groupedByOwner.entries) {
-          group.sort((a, b) => a.ord.compareTo(b.ord));
-          final groupNodeIds = {for (final item in group) item.nodeId};
-          final res = resolveJumpHops(
-            group.first.jump.jumpServerIds,
-            forbiddenNodeIds: groupNodeIds,
-            ownerServerId: ownerId,
-          );
-          if (res.hops.isEmpty) continue;
-          final hops = res.hops;
-
-          final baseHopForIdx = <int, String>{};
-          for (var idx = 0; idx < group.length; idx++) {
-            final item = group[idx];
-            final currentVia = item.node.via;
-            String? collidingHop;
-            for (final h in hops) {
-              if (cloneIdFor(ownerId, idx, h) == item.nodeId) {
-                collidingHop = h;
-                break;
-              }
-            }
-            if (collidingHop != null) {
-              baseHopForIdx[idx] = collidingHop;
-            } else if (currentVia != null && hops.contains(currentVia)) {
-              baseHopForIdx[idx] = currentVia;
-            } else {
-              baseHopForIdx[idx] = hops.first;
-            }
-          }
-
-          var groupChanged = false;
-          // Compare clone tombstones/stamps against the jump intent's own
-          // version (falling back to the base node's stamp/timestamp, never
-          // the latest unrelated edit to the owner server).
-          final baseNodeMeta = db
-              .select(
-                'SELECT updated_at, rev FROM node WHERE id = ?;',
-                [group.first.nodeId],
-              )
-              .firstOrNull;
-          final baseNodeHlc =
-              SyncRecorder.stampsOf([('node', group.first.nodeId)])[(
-                'node',
-                group.first.nodeId,
-              )];
-          final intentHlc = group.first.jump.hlc ?? baseNodeHlc;
-          final intentUpdatedAt =
-              group.first.jump.updatedAt ??
-              (baseNodeMeta?['updated_at'] as int? ?? 0);
-          final intentRev = baseNodeMeta?['rev'] as int? ?? 0;
-
-          final existingPhysicalRows = db.select(
-            'SELECT ord, node_id, enabled FROM server_route '
-            'WHERE server_id = ? ORDER BY ord;',
-            [ownerId],
-          );
-          final existingPhysicalByNodeId = <String, ({int ord, int enabled})>{
-            for (final r in existingPhysicalRows)
-              r['node_id'] as String: (
-                ord: r['ord'] as int,
-                enabled: r['enabled'] as int? ?? 1,
-              ),
-          };
-          final existingPendingRoutes = PendingRefs.serverRoutesOf(db, ownerId);
-
-          for (var idx = 0; idx < group.length; idx++) {
-            final item = group[idx];
-            final assignedHop = baseHopForIdx[idx]!;
-            if (item.node.via != assignedHop) {
-              db.execute('UPDATE node SET via = ? WHERE id = ?;', [
-                assignedHop,
-                item.nodeId,
-              ]);
-              nodeEdgeCache[item.nodeId] = (owner: ownerId, via: assignedHop);
-              groupChanged = true;
-            }
-            if (pendingViasSnapshot.remove(item.nodeId) != null) {
-              PendingRefs.clearNodeVia(db, item.nodeId);
-              groupChanged = true;
-            }
-            if (!res.hasUnresolved) {
-              PendingRefs.clearNodeJump(db, item.nodeId);
-              groupChanged = true;
-            }
-          }
-
-          final desiredSshRoutes = <({String nodeId, int enabled})>[];
-          final desiredSshNodeIds = <String>{};
-          for (final hop in hops) {
-            for (var idx = 0; idx < group.length; idx++) {
-              final item = group[idx];
-              if (baseHopForIdx[idx] == hop) {
-                if (desiredSshNodeIds.add(item.nodeId)) {
-                  final existing = existingPhysicalByNodeId[item.nodeId];
-                  desiredSshRoutes.add((
-                    nodeId: item.nodeId,
-                    enabled: existing?.enabled ?? item.enabled,
-                  ));
-                }
-                continue;
-              }
-              final base = item.node;
-              if (base is! SshNode) continue;
-              final cloneId = cloneIdFor(ownerId, idx, hop);
-              if (desiredSshNodeIds.contains(cloneId)) continue;
-
-              final alreadyRouted = existingPhysicalByNodeId[cloneId];
-              if (alreadyRouted != null) {
-                desiredSshNodeIds.add(cloneId);
-                desiredSshRoutes.add((
-                  nodeId: cloneId,
-                  enabled: alreadyRouted.enabled,
-                ));
-                continue;
-              }
-
-              final cloneRow = db
-                  .select('SELECT held FROM node WHERE id = ?;', [cloneId])
-                  .firstOrNull;
-              final isHeldClone =
-                  cloneRow != null && (cloneRow['held'] as int? ?? 0) == 1;
-              if (!_canWriteDerived(
-                db,
-                'node',
-                cloneId,
-                intentHlc: intentHlc,
-                intentUpdatedAt: intentUpdatedAt,
-                requireExplicitSupersedeIfHeld: isHeldClone,
-              )) {
-                continue;
-              }
-
-              if (cloneRow == null || isHeldClone) {
-                final cloned = base.copyWith(id: cloneId, via: () => hop);
-                Stores.node.write(cloned);
-                Stores.node.writeLinks(cloned);
-                db.execute(
-                  'UPDATE node SET updated_at = ?, rev = ? WHERE id = ?;',
-                  [intentUpdatedAt, intentRev, cloneId],
-                );
-                if (intentHlc != null && intentHlc.isNotEmpty) {
-                  db.execute(
-                    'INSERT OR REPLACE INTO sync_record (c, id, hlc) VALUES (?, ?, ?);',
-                    ['node', cloneId, intentHlc],
-                  );
-                }
-                db.execute(
-                  "DELETE FROM tombstone WHERE tbl = 'node' AND row_id = ?;",
-                  [cloneId],
-                );
-                nodeEdgeCache[cloneId] = (owner: ownerId, via: hop);
-                groupChanged = true;
-              }
-              desiredSshNodeIds.add(cloneId);
-              desiredSshRoutes.add((nodeId: cloneId, enabled: item.enabled));
-            }
-          }
-
-          // Track every existing route belonging to this legacy jump group
-          // (including alternatives displaced by the 64-hop cap) so we replace
-          // the group cleanly while preserving unrelated routes (e.g. Monitor).
-          final jumpGroupNodeIds = <String>{
-            ...desiredSshNodeIds,
-            ...groupNodeIds,
-            for (final hop in res.allKnownHops)
-              for (var idx = 0; idx < group.length; idx++)
-                cloneIdFor(ownerId, idx, hop),
-          };
-
-          final allExisting =
-              <({int ord, bool isPending, String nodeId, int enabled})>[
-                for (final r in existingPhysicalRows)
-                  (
-                    ord: r['ord'] as int,
-                    isPending: false,
-                    nodeId: r['node_id'] as String,
-                    enabled: r['enabled'] as int? ?? 1,
-                  ),
-                for (final pr in existingPendingRoutes)
-                  (
-                    ord: pr.ord,
-                    isPending: true,
-                    nodeId: pr.nodeId,
-                    enabled: pr.enabled ? 1 : 0,
-                  ),
-              ]..sort((a, b) => a.ord.compareTo(b.ord));
-
-          String resolveEntryId(
-            ({int ord, bool isPending, String nodeId, int enabled}) entry,
-          ) => entry.isPending
-              ? (_resolveTargetId(db, 'node', entry.nodeId, extraNodeAliases) ??
-                    _aliasOf('node', entry.nodeId) ??
-                    extraNodeAliases[entry.nodeId] ??
-                    entry.nodeId)
-              : entry.nodeId;
-
-          int? firstGroupOrd;
-          for (final entry in allExisting) {
-            if (jumpGroupNodeIds.contains(resolveEntryId(entry))) {
-              firstGroupOrd = entry.ord;
-              break;
-            }
-          }
-          final insertionOrd = firstGroupOrd ?? group.first.ord;
-
-          final before = <({bool isPending, String nodeId, int enabled})>[];
-          final after = <({bool isPending, String nodeId, int enabled})>[];
-          for (final entry in allExisting) {
-            if (jumpGroupNodeIds.contains(resolveEntryId(entry))) continue;
-            final routeEntry = (
-              isPending: entry.isPending,
-              nodeId: entry.nodeId,
-              enabled: entry.enabled,
-            );
-            if (entry.ord < insertionOrd) {
-              before.add(routeEntry);
-            } else {
-              after.add(routeEntry);
-            }
-          }
-
-          final combined = <({bool isPending, String nodeId, int enabled})>[
-            ...before,
-            for (final r in desiredSshRoutes)
-              (isPending: false, nodeId: r.nodeId, enabled: r.enabled),
-            ...after,
-          ];
-
-          final nextPhysical = <({int ord, String nodeId, int enabled})>[];
-          final nextPending = <PendingServerRoute>[];
-          for (var i = 0; i < combined.length; i++) {
-            final entry = combined[i];
-            if (entry.isPending) {
-              nextPending.add(
-                PendingServerRoute(
-                  ord: i,
-                  nodeId: entry.nodeId,
-                  enabled: entry.enabled == 1,
-                ),
-              );
-            } else {
-              nextPhysical.add((
-                ord: i,
-                nodeId: entry.nodeId,
-                enabled: entry.enabled,
-              ));
-            }
-          }
-
-          var physicalChanged =
-              nextPhysical.length != existingPhysicalRows.length;
-          if (!physicalChanged) {
-            for (var i = 0; i < nextPhysical.length; i++) {
-              final cur = existingPhysicalRows[i];
-              final nxt = nextPhysical[i];
-              if ((cur['ord'] as int) != nxt.ord ||
-                  (cur['node_id'] as String) != nxt.nodeId ||
-                  (cur['enabled'] as int? ?? 1) != nxt.enabled) {
-                physicalChanged = true;
-                break;
-              }
-            }
-          }
-          if (physicalChanged) {
-            db.execute('DELETE FROM server_route WHERE server_id = ?;', [
-              ownerId,
-            ]);
-            for (final r in nextPhysical) {
-              db.execute(
-                'INSERT INTO server_route (server_id, ord, node_id, enabled) '
-                'VALUES (?, ?, ?, ?);',
-                [ownerId, r.ord, r.nodeId, r.enabled],
-              );
-            }
-            // Remove displaced owned jump clones that are no longer routed or
-            // referenced by any other node/server.
-            for (final oldNodeId in existingPhysicalByNodeId.keys) {
-              if (!jumpGroupNodeIds.contains(oldNodeId) ||
-                  desiredSshNodeIds.contains(oldNodeId)) {
-                continue;
-              }
-              final isOwnedByServer = db.select(
-                'SELECT 1 FROM node WHERE id = ? AND owner_server_id = ?;',
-                [oldNodeId, ownerId],
-              ).isNotEmpty;
-              if (isOwnedByServer && !HeldRows.isReferenced(db, 'node', oldNodeId)) {
-                db.execute('DELETE FROM node WHERE id = ?;', [oldNodeId]);
-                PendingRefs.clearForNode(db, oldNodeId);
-              }
-            }
-            groupChanged = true;
-          }
-
-          var pendingChanged =
-              nextPending.length != existingPendingRoutes.length;
-          if (!pendingChanged) {
-            for (var i = 0; i < nextPending.length; i++) {
-              final cur = existingPendingRoutes[i];
-              final nxt = nextPending[i];
-              if (cur.ord != nxt.ord ||
-                  cur.nodeId != nxt.nodeId ||
-                  cur.enabled != nxt.enabled) {
-                pendingChanged = true;
-                break;
-              }
-            }
-          }
-          if (pendingChanged) {
-            PendingRefs.setServerRoutes(db, ownerId, nextPending);
-            groupChanged = true;
-          }
-
-          if (groupChanged) {
-            touched.add(Stores.node.table);
-            touched.add(Stores.server.table);
-            touchedServerIds?.add(ownerId);
-            progress = true;
-          }
-        }
-      }
-
-      // 4b. Resolve pending `node.via` (skip nodes owned by pending `nodeJump`
-      //     so placeholder IDs never bypass cycle checks or clear jump lists).
-      final remainingPendingJumps = PendingRefs.allNodeJumps(db);
+      // 3. Resolve pending `node.via`.
       for (final entry in PendingRefs.allNodeVias(db).entries) {
         final nodeId = entry.key;
-        if (remainingPendingJumps.containsKey(nodeId)) continue;
         final rawTarget = entry.value;
         final nodeExists = db.select(
           'SELECT 1 FROM node WHERE id = ? AND held = 0;',
@@ -1770,7 +1024,7 @@ final class EntityRecords implements SyncTableRecords {
           rawTarget,
           extraNodeAliases,
         );
-        if (resolved != null && !_viaChainReaches(db, resolved, nodeId)) {
+        if (resolved != null) {
           db.execute('UPDATE node SET via = ? WHERE id = ?;', [
             resolved,
             nodeId,
@@ -1778,12 +1032,11 @@ final class EntityRecords implements SyncTableRecords {
           PendingRefs.clearNodeVia(db, nodeId);
           touched.add(Stores.node.table);
           touched.add(Stores.server.table);
-          touchedServerIds?.addAll(Stores.node.dependantsOf(nodeId));
           progress = true;
         }
       }
 
-      // 5. Resolve pending `ProxyNode.credentialId`.
+      // 4. Resolve pending `ProxyNode.credentialId`.
       for (final entry in PendingRefs.allNodeCreds(db).entries) {
         final nodeId = entry.key;
         final rawTarget = entry.value;
@@ -1812,31 +1065,47 @@ final class EntityRecords implements SyncTableRecords {
           progress = true;
         }
       }
+
+      // 5. Resolve pending `server_route` entries.
+      for (final entry in PendingRefs.allServerRoutes(db).entries) {
+        final serverId = entry.key;
+        final serverExists = db.select(
+          'SELECT 1 FROM server WHERE id = ? AND held = 0;',
+          [serverId],
+        ).isNotEmpty;
+        if (!serverExists) {
+          PendingRefs.clearServerRoutes(db, serverId);
+          continue;
+        }
+        final remaining = <PendingServerRoute>[];
+        var serverChanged = false;
+        for (final pr in entry.value) {
+          final resolved = _resolveTargetId(
+            db,
+            'node',
+            pr.nodeId,
+            extraNodeAliases,
+          );
+          if (resolved != null) {
+            db.execute(
+              'INSERT OR REPLACE INTO server_route (server_id, ord, node_id, enabled) '
+              'VALUES (?, ?, ?, ?);',
+              [serverId, pr.ord, resolved, pr.enabled ? 1 : 0],
+            );
+            serverChanged = true;
+          } else {
+            remaining.add(pr);
+          }
+        }
+        if (serverChanged) {
+          PendingRefs.setServerRoutes(db, serverId, remaining);
+          touched.add(Stores.server.table);
+          progress = true;
+        }
+      }
     }
 
-    if (touched.contains(Stores.node.table)) Stores.node.dropCache();
-    if (touched.contains(Stores.credential.table)) {
-      Stores.credential.dropCache();
-    }
-    if (touched.contains(Stores.server.table)) Stores.server.dropCache();
     return touched;
-  }
-
-  static bool _viaChainReaches(
-    Database db,
-    String startNodeId,
-    String targetNodeId,
-  ) {
-    final visited = <String>{};
-    String? cur = startNodeId;
-    while (cur != null && cur.isNotEmpty) {
-      if (cur == targetNodeId) return true;
-      if (!visited.add(cur)) return false;
-      cur = db
-          .select('SELECT via FROM node WHERE id = ? AND held = 0;', [cur])
-          .firstOrNull?['via'] as String?;
-    }
-    return false;
   }
 
   static String? _resolveTargetId(

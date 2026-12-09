@@ -74,18 +74,6 @@ final class PendingViaRef {
   final String targetNodeId;
 }
 
-/// Unresolved legacy jump-server IDs attached to an owned SSH node when none
-/// of its configured jump servers had dialable SSH nodes at lift time.
-final class PendingJumpRef {
-  const PendingJumpRef({
-    required this.nodeId,
-    required this.jumpServerIds,
-  });
-
-  final String nodeId;
-  final List<String> jumpServerIds;
-}
-
 /// Output of [LegacySpi.lift]: the v53 routes, owned credentials/nodes, any
 /// required shared Tailscale hop nodes, and pending references.
 final class LiftedServer {
@@ -95,7 +83,6 @@ final class LiftedServer {
     required this.nodes,
     this.sharedTailscaleNodes = const [],
     this.pendingViaRefs = const [],
-    this.pendingJumpRefs = const [],
     this.pendingTailscaleNodes = const [],
     this.ownSshNodeIds = const [],
     this.droppedMalformedAlterUrl = false,
@@ -106,7 +93,6 @@ final class LiftedServer {
   final List<Node> nodes;
   final List<TailscaleNode> sharedTailscaleNodes;
   final List<PendingViaRef> pendingViaRefs;
-  final List<PendingJumpRef> pendingJumpRefs;
   final List<TailscaleNode> pendingTailscaleNodes;
   final List<String> ownSshNodeIds;
   final bool droppedMalformedAlterUrl;
@@ -129,10 +115,6 @@ typedef ParsedAlterUrl = ({String host, String user, int port});
 /// PR 7; keep [lift] until old backups and sync ops are no longer supported.
 abstract final class LegacySpi {
   static final _digitsOnly = RegExp(r'^\d+$');
-
-  /// Bounds lifted jump-node fan-out so pathological Fibonacci-like jump DAGs
-  /// cannot explode exponentially during upgrade or sync lift.
-  static const maxLiftedJumpNodes = 64;
 
   /// What v52 dials to reach a jump server, from its SSH routes in order: the
   /// enabled ones, or the first when none is (v52 dialled a jump whatever its
@@ -181,12 +163,8 @@ abstract final class LegacySpi {
       if (colonIdx <= 0) return null;
       host = hostPort.substring(0, colonIdx);
       portStr = hostPort.substring(colonIdx + 1);
-      // Accept v52's unbracketed `user@ipv6:port` form (e.g. `ops@::1:22`)
-      // when the prefix before the last colon is a valid IPv6 literal.
-      if (host.contains(':') &&
-          InternetAddress.tryParse(host)?.type != InternetAddressType.IPv6) {
-        return null;
-      }
+      // Unbracketed multi-colon literal is ambiguous IPv6 with port.
+      if (host.contains(':')) return null;
       if (!SshProxy.isValidHost(host)) return null;
     }
 
@@ -263,7 +241,6 @@ abstract final class LegacySpi {
     final sharedTailscaleNodes = <TailscaleNode>[];
     final sharedTsAdded = <String>{};
     final pendingViaRefs = <PendingViaRef>[];
-    final pendingJumpRefs = <PendingJumpRef>[];
     final pendingTailscaleNodes = <TailscaleNode>[];
     final pendingTsAdded = <String>{};
     final ownSshNodeIds = <String>[];
@@ -463,87 +440,29 @@ abstract final class LegacySpi {
       final hasTailcat = ssh.hasTailcat;
 
       final resolvedJumpNodeIds = <String>[];
-      var hasUnresolvedJump = false;
       if (jumpIds.isNotEmpty && resolveJumpNodes != null) {
         for (final jumpId in jumpIds) {
           if (jumpId == serverId) continue;
-          final hopNodes = resolveJumpNodes(jumpId);
-          if (hopNodes.isEmpty) {
-            hasUnresolvedJump = true;
-            continue;
-          }
-          for (final jn in hopNodes) {
+          for (final jn in resolveJumpNodes(jumpId)) {
             if (!resolvedJumpNodeIds.contains(jn)) {
-              if (resolvedJumpNodeIds.length >= maxLiftedJumpNodes) {
-                Loggers.app.warning(
-                  'Truncated lifted jump routes for server $serverId at '
-                  '$maxLiftedJumpNodes nodes',
-                );
-                break;
-              }
               resolvedJumpNodeIds.add(jn);
             }
           }
-          if (resolvedJumpNodeIds.length >= maxLiftedJumpNodes) break;
         }
       }
 
-      if (jumpIds.isNotEmpty) {
+      if (resolvedJumpNodeIds.isNotEmpty) {
         final primaryHost = ssh.ip.trim();
         if (primaryHost.isNotEmpty) {
-          if (resolvedJumpNodeIds.isNotEmpty) {
-            final countBefore = ownSshNodeIds.length;
-            var firstHopCount = 0;
-            for (final jn in resolvedJumpNodeIds) {
-              addSshPair(
-                primaryHost: primaryHost,
-                primaryPort: ssh.port,
-                primaryVia: jn,
-                altVia: jn,
-                primaryEnabled: sshRouteEnabled,
-                altEnabled: sshRouteEnabled,
-              );
-              if (firstHopCount == 0) {
-                firstHopCount = ownSshNodeIds.length - countBefore;
-              }
-            }
-            // Keep pending intent when any earlier configured bastion was
-            // unresolved before reaching `maxLiftedJumpNodes`; a missing
-            // bastion after the retained 64-hop prefix need not stay pending.
-            if (hasUnresolvedJump) {
-              for (var i = countBefore; i < countBefore + firstHopCount; i++) {
-                pendingJumpRefs.add(
-                  PendingJumpRef(
-                    nodeId: ownSshNodeIds[i],
-                    jumpServerIds: List.unmodifiable(jumpIds),
-                  ),
-                );
-              }
-            }
-          } else {
-            // Never fall through to direct when jumpIds were configured but
-            // yielded no dialable SSH nodes (e.g. Monitor-only jump, cyclic
-            // jump, self-jump, or jump server not yet synced).
-            final pendingTarget = RouteIds.sshNode(jumpIds.first);
-            final countBefore = ownSshNodeIds.length;
+          for (final jn in resolvedJumpNodeIds) {
             addSshPair(
               primaryHost: primaryHost,
               primaryPort: ssh.port,
-              primaryVia: null,
-              altVia: null,
+              primaryVia: jn,
+              altVia: jn,
               primaryEnabled: sshRouteEnabled,
               altEnabled: sshRouteEnabled,
-              pendingPrimaryViaTarget: pendingTarget,
-              pendingAltViaTarget: pendingTarget,
             );
-            for (var i = countBefore; i < ownSshNodeIds.length; i++) {
-              pendingJumpRefs.add(
-                PendingJumpRef(
-                  nodeId: ownSshNodeIds[i],
-                  jumpServerIds: List.unmodifiable(jumpIds),
-                ),
-              );
-            }
           }
         }
       } else if (hasProxy) {
@@ -749,7 +668,6 @@ abstract final class LegacySpi {
       nodes: nodes,
       sharedTailscaleNodes: sharedTailscaleNodes,
       pendingViaRefs: pendingViaRefs,
-      pendingJumpRefs: pendingJumpRefs,
       pendingTailscaleNodes: pendingTailscaleNodes,
       ownSshNodeIds: ownSshNodeIds,
       droppedMalformedAlterUrl: droppedMalformedAlterUrl,
@@ -767,7 +685,6 @@ abstract final class LegacySpi {
     required Map<String, Node> nodesById,
     required Map<String, route.Credential> credentialsById,
     Map<String, String> pendingViaByNodeId = const {},
-    Map<String, List<String>> pendingJumpByNodeId = const {},
     Map<String, String> pendingTailscaleAccountByNodeId = const {},
     Set<String> heldTailscaleAccountIds = const {},
   }) {
@@ -778,7 +695,6 @@ abstract final class LegacySpi {
     final sshEntries = <(ServerRoute, SshNode)>[];
     final monitorEntries = <(ServerRoute, MonitorNode)>[];
     ServerTransport? firstGroup;
-    ServerTransport? firstEnabledGroup;
 
     for (final r in routes) {
       final node = nodesById[r.nodeId];
@@ -789,11 +705,9 @@ abstract final class LegacySpi {
         case SshNode():
           sshEntries.add((r, node));
           firstGroup ??= ServerTransport.ssh;
-          if (r.enabled) firstEnabledGroup ??= ServerTransport.ssh;
         case MonitorNode():
           monitorEntries.add((r, node));
           firstGroup ??= ServerTransport.monitorHttp;
-          if (r.enabled) firstEnabledGroup ??= ServerTransport.monitorHttp;
         case ProxyNode() || TailscaleNode() || TailcatNode() || CommandNode():
           break;
       }
@@ -802,14 +716,8 @@ abstract final class LegacySpi {
     legacy.SshCredential? ssh;
     var sshEnabled = true;
     if (sshEntries.isNotEmpty) {
-      final enabledSshEntries = [
-        for (final e in sshEntries)
-          if (e.$1.enabled) e,
-      ];
-      sshEnabled = isLocal ? true : enabledSshEntries.isNotEmpty;
-      final activeSshEntries =
-          enabledSshEntries.isNotEmpty ? enabledSshEntries : sshEntries;
-      final primaryNode = activeSshEntries.first.$2;
+      sshEnabled = isLocal ? true : sshEntries.any((e) => e.$1.enabled);
+      final primaryNode = sshEntries.first.$2;
       final primaryCred = credentialsById[primaryNode.credentialId];
       final sshCred = primaryCred is route.SshCredential ? primaryCred : null;
 
@@ -820,15 +728,6 @@ abstract final class LegacySpi {
       String? tailcatDerpMapUrl;
       var isTailcat = false;
       final jumpIds = <String>[];
-
-      List<String>? retainedJumpIds;
-      for (final (_, n) in activeSshEntries) {
-        final j = pendingJumpByNodeId[n.id];
-        if (j != null && j.isNotEmpty) {
-          retainedJumpIds = j;
-          break;
-        }
-      }
 
       final pendingVia = pendingViaByNodeId[primaryNode.id];
       if (pendingVia != null) {
@@ -844,10 +743,9 @@ abstract final class LegacySpi {
           case ProxyNode():
             proxyId = viaNode.id;
           case TailscaleNode():
-            // Always carry the Tailscale account ID (even when held) so the
-            // legacy client fails closed on account lookup instead of dialing
-            // direct.
-            tailscaleAccountId = viaNode.accountId;
+            if (!heldTailscaleAccountIds.contains(viaNode.accountId)) {
+              tailscaleAccountId = viaNode.accountId;
+            }
           case CommandNode():
             proxyCommand = viaNode.command;
           case TailcatNode():
@@ -855,48 +753,25 @@ abstract final class LegacySpi {
             tailcatAddress = viaNode.address.isEmpty ? null : viaNode.address;
             tailcatDerpMapUrl = viaNode.derpMapUrl;
           case SshNode():
-            if (retainedJumpIds != null && retainedJumpIds.isNotEmpty) {
-              for (final jid in retainedJumpIds) {
-                if (jid != base.id && !jumpIds.contains(jid)) {
-                  jumpIds.add(jid);
-                }
-              }
-            }
-            for (final (_, n) in activeSshEntries) {
+            for (final (_, n) in sshEntries) {
               final hopId = n.via;
               if (hopId == null) continue;
               final hop = nodesById[hopId];
               if (hop is SshNode &&
                   hop.ownerServerId != null &&
-                  hop.ownerServerId != base.id &&
                   !jumpIds.contains(hop.ownerServerId)) {
                 jumpIds.add(hop.ownerServerId!);
               }
             }
-            // Same-server or shared SSH hop cannot be expressed as a legacy
-            // cross-server jumpId; fail closed rather than self-jumping or
-            // falling back to direct.
-            if (jumpIds.isEmpty) {
-              proxyId = viaId;
-            }
           case MonitorNode() || LocalNode() || null:
-            // Unrepresentable hop (e.g. Monitor relay before PR 3) or held/
-            // missing hop: keep an unresolvable selector so the legacy dialer
-            // fails closed instead of attempting a direct connection.
-            proxyId = viaId;
+            break;
         }
       }
 
       String? alterUrl;
       final primaryUser = sshCred?.user ?? 'root';
-      // When ProxyCommand is set, v52 stored alterUrl as a disabled route
-      // (never dialed by genClient); preserve it in the projected field so
-      // legacy callers see the full record while still excluding disabled
-      // routes from dialable non-ProxyCommand endpoints.
-      final alterSource = proxyCommand != null ? sshEntries : activeSshEntries;
-      for (var i = 0; i < alterSource.length; i++) {
-        final candidate = alterSource[i].$2;
-        if (candidate.id == primaryNode.id) continue;
+      for (var i = 1; i < sshEntries.length; i++) {
+        final candidate = sshEntries[i].$2;
         final candCred = credentialsById[candidate.credentialId];
         final candUser =
             candCred is route.SshCredential ? candCred.user : primaryUser;
@@ -944,14 +819,8 @@ abstract final class LegacySpi {
     MonitorHttpCredential? monitorHttp;
     var monitorEnabled = true;
     if (monitorEntries.isNotEmpty) {
-      final enabledMonEntries = [
-        for (final e in monitorEntries)
-          if (e.$1.enabled) e,
-      ];
-      monitorEnabled = isLocal ? true : enabledMonEntries.isNotEmpty;
-      final activeMonEntries =
-          enabledMonEntries.isNotEmpty ? enabledMonEntries : monitorEntries;
-      final primaryNode = activeMonEntries.first.$2;
+      monitorEnabled = isLocal ? true : monitorEntries.any((e) => e.$1.enabled);
+      final primaryNode = monitorEntries.first.$2;
       final primaryCred = credentialsById[primaryNode.credentialId];
       final monCred =
           primaryCred is route.MonitorCredential ? primaryCred : null;
@@ -959,24 +828,18 @@ abstract final class LegacySpi {
       String? monTailscaleId;
       final pendingVia = pendingViaByNodeId[primaryNode.id];
       if (pendingVia != null) {
-        monTailscaleId = pendingTailscaleAccountByNodeId[pendingVia] ?? pendingVia;
+        monTailscaleId = pendingTailscaleAccountByNodeId[pendingVia];
       } else if (primaryNode.via case final viaId?) {
         final viaNode = nodesById[viaId];
-        if (viaNode is TailscaleNode) {
-          // Always carry the Tailscale account ID (even when held) so the
-          // legacy Monitor client fails closed instead of dialing direct.
+        if (viaNode is TailscaleNode &&
+            !heldTailscaleAccountIds.contains(viaNode.accountId)) {
           monTailscaleId = viaNode.accountId;
-        } else {
-          // Non-Tailscale or held/missing hop: keep an unresolvable account
-          // selector so the legacy Monitor client fails closed instead of
-          // dialing direct.
-          monTailscaleId = viaId;
         }
       }
 
       String? fallbackAddr;
-      if (activeMonEntries.length > 1) {
-        final secondUrl = activeMonEntries[1].$2.url.toString();
+      if (monitorEntries.length > 1) {
+        final secondUrl = monitorEntries[1].$2.url.toString();
         if (secondUrl != primaryNode.url.toString()) {
           fallbackAddr = secondUrl;
         }
@@ -992,11 +855,8 @@ abstract final class LegacySpi {
       );
     }
 
-    final ServerTransport? preferredTransport = (ssh != null && monitorHttp != null)
-        ? ((sshEnabled && monitorEnabled)
-              ? (firstEnabledGroup ?? firstGroup)
-              : firstGroup)
-        : null;
+    final ServerTransport? preferredTransport =
+        (ssh != null && monitorHttp != null) ? firstGroup : null;
 
     return base.copyWith(
       ssh: ssh,

@@ -451,7 +451,7 @@ extension BackupV2Restore on BackupV2 {
           for (final MapEntry(key: id, value: tmpName)
               in parkedProxies.entries) {
             final stuck = Stores.node.db.select(
-              'SELECT 1 FROM node WHERE id = ? AND name = ? AND held = 0;',
+              'SELECT 1 FROM node WHERE id = ? AND name = ?;',
               [id, tmpName],
             ).isNotEmpty;
             if (stuck) {
@@ -897,13 +897,11 @@ extension BackupV2Restore on BackupV2 {
       credentials,
       serverIds: serverIds,
       keyIds: keyIds,
-      force: force,
     );
     final routeNodes = _routeNodesWithRestoredIds(
       nodes,
       serverIds: serverIds,
       tailscaleIds: tailscaleIds,
-      force: force,
     );
 
     return (
@@ -924,28 +922,18 @@ extension BackupV2Restore on BackupV2 {
     Map<String, Object?> raw, {
     required Map<String, String> serverIds,
     required Map<String, String> keyIds,
-    required bool force,
   }) {
     if (raw.isEmpty) return const {};
-    // Reserve shared credential names held by local rows that will survive the
-    // merge (either absent from the backup or winning locally by timestamp) so
-    // incoming shared credentials rename instead of colliding on the unique index.
-    final incomingTs = EntityStore.parseTimestamps(
-      raw[StoreDefaults.defaultLastUpdateTsKey],
-    );
-    final localTs = Stores.credential.timestamps;
-    bool incomingWins(String id) {
-      final present =
-          (!_isInternalStoreKey(id) && raw[id] is Map) ||
-          incomingTs.containsKey(id);
-      if (!present) return false;
-      final local = localTs[id];
-      return force || local == null || (incomingTs[id] ?? 0) > local;
-    }
-
+    // Track occupied shared credential names per kind so different-ID shared
+    // credentials in the backup never collide with surviving local rows or
+    // each other on `idx_credential_shared_name`.
+    final incomingIds = {
+      for (final e in raw.entries)
+        if (!_isInternalStoreKey(e.key) && e.value is Map) e.key,
+    };
     final occupiedByKind = <String, Set<String>>{};
     for (final c in Stores.credential.fetchShared()) {
-      if (incomingWins(c.id)) continue;
+      if (incomingIds.contains(c.id)) continue;
       if (c.name case final name?) {
         (occupiedByKind[c.kind.name] ??= {}).add(name);
       }
@@ -970,8 +958,7 @@ extension BackupV2Restore on BackupV2 {
       }
       if (m['ownerServerId'] == null &&
           m['name'] is String &&
-          m['kind'] is String &&
-          incomingWins(entry.key)) {
+          m['kind'] is String) {
         final kind = m['kind'] as String;
         final taken = occupiedByKind[kind] ??= <String>{};
         var name = m['name'] as String;
@@ -990,25 +977,15 @@ extension BackupV2Restore on BackupV2 {
     Map<String, Object?> raw, {
     required Map<String, String> serverIds,
     required Map<String, String> tailscaleIds,
-    required bool force,
   }) {
     if (raw.isEmpty) return const {};
-    final incomingTs = EntityStore.parseTimestamps(
-      raw[StoreDefaults.defaultLastUpdateTsKey],
-    );
-    final localTs = Stores.node.timestamps;
-    bool incomingWins(String id) {
-      final present =
-          (!_isInternalStoreKey(id) && raw[id] is Map) ||
-          incomingTs.containsKey(id);
-      if (!present) return false;
-      final local = localTs[id];
-      return force || local == null || (incomingTs[id] ?? 0) > local;
-    }
-
+    final incomingIds = {
+      for (final e in raw.entries)
+        if (!_isInternalStoreKey(e.key) && e.value is Map) e.key,
+    };
     final occupiedNames = <String>{
       for (final n in Stores.node.fetchShared())
-        if (!incomingWins(n.id) && n.name != null) n.name!,
+        if (!incomingIds.contains(n.id) && n.name != null) n.name!,
     };
 
     final out = <String, Object?>{};
@@ -1026,16 +1003,7 @@ extension BackupV2Restore on BackupV2 {
       if (accId is String && tailscaleIds.containsKey(accId)) {
         m['accountId'] = tailscaleIds[accId];
       }
-      final pendingJumps = m['pendingJumpIds'];
-      if (pendingJumps is List) {
-        m['pendingJumpIds'] = [
-          for (final jid in pendingJumps)
-            jid is String ? serverIds[jid] ?? jid : jid,
-        ];
-      }
-      if (m['ownerServerId'] == null &&
-          m['name'] is String &&
-          incomingWins(entry.key)) {
+      if (m['ownerServerId'] == null && m['name'] is String) {
         var name = m['name'] as String;
         if (occupiedNames.contains(name)) {
           name = _freeUniqueName(

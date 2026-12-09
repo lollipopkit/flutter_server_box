@@ -15,16 +15,6 @@ class CredentialStore extends EntityStore<Credential> {
   bool get hasHeldColumn => true;
 
   @override
-  Map<String, int> readLiveTimestamps() => {
-    for (final row in db.select(
-      'SELECT c.id, c.updated_at FROM credential c '
-      'LEFT JOIN server s ON s.id = c.owner_server_id '
-      'WHERE c.held = 0 AND (s.id IS NULL OR s.held = 0);',
-    ))
-      row['id'] as String: row['updated_at'] as int? ?? 0,
-  };
-
-  @override
   String idOf(Credential item) => item.id;
 
   @override

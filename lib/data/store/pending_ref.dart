@@ -33,26 +33,6 @@ final class PendingServerRoute {
       );
 }
 
-/// Unresolved legacy jump-server intent attached to a node in `sync_state`.
-final class PendingNodeJump {
-  const PendingNodeJump({
-    required this.jumpServerIds,
-    this.hlc,
-    this.updatedAt,
-  });
-
-  final List<String> jumpServerIds;
-
-  /// HLC of the write that established this jump intent, used to compare
-  /// derived clone writes against tombstones/stamps without letting later
-  /// unrelated edits to the owner server revive deleted clones.
-  final String? hlc;
-
-  /// Wall-clock timestamp (`updated_at`) of the write that established this
-  /// jump intent, used as fallback when no HLC stamp exists.
-  final int? updatedAt;
-}
-
 /// A deferred sync record whose required foreign-key parent (`server`,
 /// `credential`, or `tailscale_account`) has not yet arrived locally.
 final class PendingRecord {
@@ -75,11 +55,9 @@ final class PendingRecord {
 abstract final class PendingRefs {
   static const nodeViaPrefix = 'pending_ref:node_via:';
   static const nodeCredPrefix = 'pending_ref:node_cred:';
-  static const nodeJumpPrefix = 'pending_ref:node_jump:';
   static const serverRoutePrefix = 'pending_ref:server_route:';
   static const pendingNodePrefix = 'pending_record:node:';
   static const pendingCredPrefix = 'pending_record:credential:';
-  static const legacyDeletedProxyPrefix = 'legacy_deleted_proxy:';
 
   static void _put(Database db, String key, Object value) {
     try {
@@ -174,93 +152,13 @@ abstract final class PendingRefs {
   static void clearNodeCred(Database db, String nodeId) =>
       _delete(db, '$nodeCredPrefix$nodeId');
 
-  /// Whether [nodeId] currently holds any pending link (`via`, optional
-  /// `credential_id`, or unresolved legacy jump server) in `sync_state`.
+  /// Whether [nodeId] currently holds any pending link (`via` or optional
+  /// `credential_id`) in `sync_state`.
   static bool hasNodeLinkRef(Database db, String nodeId) {
     try {
       return db.select(
-        'SELECT 1 FROM sync_state WHERE k IN (?, ?, ?) LIMIT 1;',
-        [
-          '$nodeViaPrefix$nodeId',
-          '$nodeCredPrefix$nodeId',
-          '$nodeJumpPrefix$nodeId',
-        ],
-      ).isNotEmpty;
-    } on SqliteException {
-      return false;
-    }
-  }
-
-  // ---- Unresolved legacy jump server IDs (resolved to real SSH node IDs once arrived) ----
-
-  static void setNodeJump(
-    Database db,
-    String nodeId,
-    List<String> jumpServerIds, {
-    String? hlc,
-    int? updatedAt,
-  }) {
-    if (jumpServerIds.isEmpty) {
-      clearNodeJump(db, nodeId);
-      return;
-    }
-    _put(db, '$nodeJumpPrefix$nodeId', {
-      'jumpIds': jumpServerIds,
-      if (hlc != null && hlc.isNotEmpty) 'h': hlc,
-      'at': ?updatedAt,
-    });
-  }
-
-  static void clearNodeJump(Database db, String nodeId) =>
-      _delete(db, '$nodeJumpPrefix$nodeId');
-
-  static Map<String, PendingNodeJump> allNodeJumpEntries(Database db) {
-    final rows = _selectPrefix(db, nodeJumpPrefix);
-    if (rows == null || rows.isEmpty) return const {};
-    final out = <String, PendingNodeJump>{};
-    for (final row in rows) {
-      final key = row['k'] as String;
-      final nodeId = key.substring(nodeJumpPrefix.length);
-      try {
-        final decoded = jsonDecode(row['v'] as String);
-        if (decoded is Map && decoded['jumpIds'] is List) {
-          final ids = [
-            for (final item in decoded['jumpIds'] as List)
-              if (item is String && item.isNotEmpty) item,
-          ];
-          if (ids.isNotEmpty) {
-            final hlc = decoded['h'];
-            final at = decoded['at'];
-            out[nodeId] = PendingNodeJump(
-              jumpServerIds: ids,
-              hlc: hlc is String && hlc.isNotEmpty ? hlc : null,
-              updatedAt: at is num ? at.toInt() : null,
-            );
-          }
-        }
-      } catch (_) {}
-    }
-    return out;
-  }
-
-  static Map<String, List<String>> allNodeJumps(Database db) => {
-    for (final e in allNodeJumpEntries(db).entries)
-      e.key: e.value.jumpServerIds,
-  };
-
-  // ---- Provenance for legacy `ssh_proxy` tombstones ----
-
-  static void markLegacyDeletedProxy(Database db, String proxyId) =>
-      _put(db, '$legacyDeletedProxyPrefix$proxyId', true);
-
-  static void clearLegacyDeletedProxy(Database db, String proxyId) =>
-      _delete(db, '$legacyDeletedProxyPrefix$proxyId');
-
-  static bool isLegacyDeletedProxy(Database db, String proxyId) {
-    try {
-      return db.select(
-        'SELECT 1 FROM sync_state WHERE k = ? LIMIT 1;',
-        ['$legacyDeletedProxyPrefix$proxyId'],
+        'SELECT 1 FROM sync_state WHERE k IN (?, ?) LIMIT 1;',
+        ['$nodeViaPrefix$nodeId', '$nodeCredPrefix$nodeId'],
       ).isNotEmpty;
     } on SqliteException {
       return false;
@@ -420,33 +318,9 @@ abstract final class PendingRefs {
     return out;
   }
 
-  static const _pendingRefPrefix = 'pending_ref:';
-  static const _pendingRecordPrefix = 'pending_record:';
-
-  /// Whether `sync_state` currently holds any pending reference or deferred
-  /// record that `EntityRecords.resolvePendingRefs` could satisfy.
-  static bool hasAnyPending(Database db) {
-    try {
-      return db.select(
-        'SELECT 1 FROM sync_state '
-        'WHERE substr(k, 1, ?) = ? OR substr(k, 1, ?) = ? '
-        'LIMIT 1;',
-        [
-          _pendingRefPrefix.length,
-          _pendingRefPrefix,
-          _pendingRecordPrefix.length,
-          _pendingRecordPrefix,
-        ],
-      ).isNotEmpty;
-    } on SqliteException {
-      return false;
-    }
-  }
-
   static void clearForNode(Database db, String nodeId) {
     clearNodeVia(db, nodeId);
     clearNodeCred(db, nodeId);
-    clearNodeJump(db, nodeId);
     clearPendingNode(db, nodeId);
   }
 
@@ -458,11 +332,9 @@ abstract final class PendingRefs {
     for (final prefix in const [
       nodeViaPrefix,
       nodeCredPrefix,
-      nodeJumpPrefix,
       serverRoutePrefix,
       pendingNodePrefix,
       pendingCredPrefix,
-      legacyDeletedProxyPrefix,
     ]) {
       _deletePrefix(db, prefix);
     }

@@ -287,8 +287,7 @@ void main() {
     expect(Stores.sshProxy.fetchOne('p-sync'), proxy);
     expect(Stores.server.fetchOneRaw('s-sync')!.ssh!.proxyId, 'p-sync');
 
-    // Tombstone hides the proxy and holds it while referenced so dialing fails
-    // closed instead of silently degrading to a direct connection (#2107).
+    // Tombstone deletes proxy and unlinks server.
     EntityRecords.instance.write([
       (
         c: 'ssh_proxy',
@@ -300,9 +299,7 @@ void main() {
     Stores.server.dropCache();
     Stores.sshProxy.dropCache();
     expect(Stores.sshProxy.fetchOne('p-sync'), isNull);
-    final afterDel = Stores.server.fetchOneRaw('s-sync')!;
-    expect(afterDel.ssh!.proxyId, 'p-sync');
-    expect(Stores.server.routePlanner().validate(afterDel).hasPendingReference, isTrue);
+    expect(Stores.server.fetchOneRaw('s-sync')!.ssh!.proxyId, isNull);
   });
 
   test('SshTransferCreds collects proxies for target and jump chain, and genClient refuses missing proxy', () async {
@@ -845,7 +842,7 @@ void main() {
       // Stamp localProxy newer than conflicting so incoming yields its name.
       SyncRecorder.receiving(
         h(20),
-        () => SyncRecorder.record('node', localProxy.id),
+        () => SyncRecorder.record('ssh_proxy', localProxy.id),
       );
       EntityRecords.instance.write([
         (
@@ -1502,19 +1499,13 @@ void main() {
       expect(Stores.server.fetchOneRaw('s-linked-keep')!.ssh!.proxyId, 'p-canon-keep');
       expect(Stores.server.fetchOneRaw('s-linked-changed')!.ssh!.proxyId, isNull);
 
-      // Final tombstone hides the proxy and holds it while s-linked-keep still
-      // references it so dialing fails closed rather than degrading to direct.
+      // Final tombstone with no surviving proxy leaves s-linked-keep cleared
+      // and invalidates the server cache automatically.
       final touchedDel = EntityRecords.instance.write([
         (c: 'ssh_proxy', id: 'p-canon-keep', h: opH(4), d: null),
       ]);
       expect(touchedDel, contains('server'));
-      expect(Stores.sshProxy.fetchOne('p-canon-keep'), isNull);
-      final afterFinalDel = Stores.server.fetchOneRaw('s-linked-keep')!;
-      expect(afterFinalDel.ssh!.proxyId, 'p-canon-keep');
-      expect(
-        Stores.server.routePlanner().validate(afterFinalDel).hasPendingReference,
-        isTrue,
-      );
+      expect(Stores.server.fetchOneRaw('s-linked-keep')!.ssh!.proxyId, isNull);
     },
   );
 

@@ -20,30 +20,11 @@ class NodeStore extends EntityStore<Node> {
   final CredentialStore? _credentials;
   final TailscaleAccountStore? _tailscaleAccounts;
 
-  /// Carries optional `pendingJumpIds` metadata decoded from backup/sync JSON
-  /// into [writeLinks] so unresolved legacy jump server IDs survive round-trips
-  /// without turning an unaccepted guessed `via` into a live link.
-  final Map<
-    String,
-    ({List<String> jumpIds, bool viaGuessed, String? hlc, int? updatedAt})
-  >
-  _pendingJumpsFromJson = {};
-
   @override
   String get table => 'node';
 
   @override
   bool get hasHeldColumn => true;
-
-  @override
-  Map<String, int> readLiveTimestamps() => {
-    for (final row in db.select(
-      'SELECT n.id, n.updated_at FROM node n '
-      'LEFT JOIN server s ON s.id = n.owner_server_id '
-      'WHERE n.held = 0 AND (s.id IS NULL OR s.held = 0);',
-    ))
-      row['id'] as String: row['updated_at'] as int? ?? 0,
-  };
 
   @override
   String idOf(Node item) => item.id;
@@ -66,37 +47,6 @@ class NodeStore extends EntityStore<Node> {
       )
       .map(_fromRow)
       .toList();
-
-  /// Fetches live (non-held) nodes matching [ids] via indexed primary-key
-  /// lookups without reloading the full node table cache.
-  Map<String, Node> fetchByIds(Iterable<String> ids) {
-    final list = ids.toSet().toList();
-    if (list.isEmpty) return const {};
-    final out = <String, Node>{};
-    const chunkSize = 500;
-    for (var start = 0; start < list.length; start += chunkSize) {
-      final end = (start + chunkSize).clamp(0, list.length);
-      final chunk = list.sublist(start, end);
-      final placeholders = List.filled(chunk.length, '?').join(', ');
-      for (final row in db.select(
-        'SELECT n.id, n.kind, n.name, n.owner_server_id, n.via, '
-        'n.credential_id, n.credential_kind, n.account_id, '
-        'n.host, n.port, n.legacy_algorithms, n.control_path, '
-        'n.url, n.cert_sha256, n.allow_insecure, '
-        'n.proxy_type, n.tailcat_address, n.tailcat_derp_map_url, n.command '
-        'FROM node n '
-        'LEFT JOIN server s ON s.id = n.owner_server_id '
-        'WHERE n.id IN ($placeholders) '
-        '  AND n.held = 0 '
-        '  AND (s.id IS NULL OR s.held = 0);',
-        chunk,
-      )) {
-        final node = _fromRow(row);
-        out[node.id] = node;
-      }
-    }
-    return out;
-  }
 
   /// All shared (named, non-owned, non-held) nodes, optionally filtered by [kind].
   List<Node> fetchShared({NodeKind? kind}) => [
@@ -271,27 +221,14 @@ class NodeStore extends EntityStore<Node> {
 
   @override
   void writeLinks(Node item, {bool strict = false}) {
-    final restoredJumps = _pendingJumpsFromJson.remove(item.id);
-    // Clear obsolete legacy jump metadata on every canonical node write; only
-    // re-attach explicitly restored jump metadata on non-strict writes (sync /
-    // backup restore) even if the guessed `via` already exists, so the resolver
-    // still expands any alternate jump servers or bastion endpoints.
-    PendingRefs.clearNodeJump(db, item.id);
     final via = item.via;
     if (via != null && via.isNotEmpty) {
-      // A guessed jump placeholder exported while `item.via` was still null
-      // must stay blocked in `PendingRefs.nodeVia` until the jump resolver
-      // confirms the target bastion actually offers a valid SSH route.
-      final forcePendingGuess =
-          !strict && (restoredJumps?.viaGuessed ?? false);
-      final viaExists =
-          !forcePendingGuess &&
-          db.select(
-            'SELECT 1 FROM node n '
-            'LEFT JOIN server s ON s.id = n.owner_server_id '
-            'WHERE n.id = ? AND n.held = 0 AND (s.id IS NULL OR s.held = 0);',
-            [via],
-          ).isNotEmpty;
+      final viaExists = db.select(
+        'SELECT 1 FROM node n '
+        'LEFT JOIN server s ON s.id = n.owner_server_id '
+        'WHERE n.id = ? AND n.held = 0 AND (s.id IS NULL OR s.held = 0);',
+        [via],
+      ).isNotEmpty;
       if (viaExists || strict) {
         db.execute('UPDATE node SET via = ? WHERE id = ?;', [via, item.id]);
         PendingRefs.clearNodeVia(db, item.id);
@@ -302,15 +239,6 @@ class NodeStore extends EntityStore<Node> {
     } else {
       db.execute('UPDATE node SET via = NULL WHERE id = ?;', [item.id]);
       PendingRefs.clearNodeVia(db, item.id);
-    }
-    if (!strict && restoredJumps != null && restoredJumps.jumpIds.isNotEmpty) {
-      PendingRefs.setNodeJump(
-        db,
-        item.id,
-        restoredJumps.jumpIds,
-        hlc: restoredJumps.hlc,
-        updatedAt: restoredJumps.updatedAt,
-      );
     }
 
     if (item is ProxyNode) {
@@ -437,7 +365,6 @@ class NodeStore extends EntityStore<Node> {
               );
               _credentials!.write(promotedCred);
               _credentials.writeLinks(promotedCred, strict: true);
-              _credentials.dropCache();
               credSync.stamp(cid, at: at);
               credsChanged = true;
             }
@@ -527,90 +454,11 @@ class NodeStore extends EntityStore<Node> {
     for (final id in PendingRefs.allNodeCreds(db).keys) {
       PendingRefs.clearNodeCred(db, id);
     }
-    for (final id in PendingRefs.allNodeJumps(db).keys) {
-      PendingRefs.clearNodeJump(db, id);
-    }
-  }
-
-  @override
-  Map<String, Object?> getAllMap() {
-    final pendingVias = PendingRefs.allNodeVias(db);
-    final pendingCreds = PendingRefs.allNodeCreds(db);
-    final pendingJumps = PendingRefs.allNodeJumpEntries(db);
-    return {
-      for (final item in fetch())
-        idOf(item): exportJson(
-          item,
-          pendingVia: pendingVias[item.id],
-          pendingCred: pendingCreds[item.id],
-          pendingJump: pendingJumps[item.id],
-        ),
-      EntityStore.lastModKey: timestamps,
-    };
-  }
-
-  /// Serializes [item] for backup/sync export, preserving any unresolved
-  /// pending `via`, `pendingJumpIds` (plus whether `via` is still a guessed
-  /// placeholder and its intent version), or `ProxyNode.credentialId`.
-  Map<String, dynamic> exportJson(
-    Node item, {
-    String? pendingVia,
-    String? pendingCred,
-    PendingNodeJump? pendingJump,
-    List<String>? pendingJumpIds,
-  }) {
-    final json = item.toJson();
-    final jumpIds = pendingJump?.jumpServerIds ?? pendingJumpIds;
-    if (item.via == null && pendingVia != null && pendingVia.isNotEmpty) {
-      json['via'] = pendingVia;
-      if (jumpIds != null && jumpIds.isNotEmpty) {
-        json['pendingJumpViaGuessed'] = true;
-      }
-    }
-    if (jumpIds != null && jumpIds.isNotEmpty) {
-      json['pendingJumpIds'] = jumpIds;
-      if (pendingJump?.hlc case final hlc? when hlc.isNotEmpty) {
-        json['pendingJumpHlc'] = hlc;
-      }
-      if (pendingJump?.updatedAt case final at?) {
-        json['pendingJumpAt'] = at;
-      }
-    }
-    if (item is ProxyNode &&
-        item.credentialId == null &&
-        pendingCred != null &&
-        pendingCred.isNotEmpty) {
-      json['credentialId'] = pendingCred;
-    }
-    return json;
   }
 
   @override
   Map<String, dynamic> toJson(Node item) => item.toJson();
 
   @override
-  Node decodeJson(Map<String, dynamic> json) {
-    final node = Node.fromJson(json);
-    if (json['pendingJumpIds'] case final List<Object?> raw) {
-      final jumps = [
-        for (final item in raw)
-          if (item is String && item.isNotEmpty) item,
-      ];
-      if (jumps.isNotEmpty) {
-        final rawHlc = json['pendingJumpHlc'];
-        final rawAt = json['pendingJumpAt'];
-        _pendingJumpsFromJson[node.id] = (
-          jumpIds: jumps,
-          viaGuessed: json['pendingJumpViaGuessed'] == true,
-          hlc: rawHlc is String && rawHlc.isNotEmpty ? rawHlc : null,
-          updatedAt: rawAt is num ? rawAt.toInt() : null,
-        );
-      } else {
-        _pendingJumpsFromJson.remove(node.id);
-      }
-    } else {
-      _pendingJumpsFromJson.remove(node.id);
-    }
-    return node;
-  }
+  Node decodeJson(Map<String, dynamic> json) => Node.fromJson(json);
 }

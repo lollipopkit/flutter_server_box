@@ -2,7 +2,6 @@
 import 'package:fl_lib/fl_lib.dart';
 import 'package:fl_pi_llm_ui/fl_pi_llm_ui.dart' show ChatMeta, LlmStores;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:server_box/data/model/route/legacy_spi.dart';
 import 'package:server_box/data/model/server/port_forward.dart';
 import 'package:server_box/data/model/server/remote_desktop.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
@@ -12,7 +11,6 @@ import 'package:server_box/data/store/port_forward.dart';
 import 'package:server_box/data/store/remote_desktop.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/snippet.dart';
-import 'package:server_box/data/store/stores.dart';
 
 import '../../helpers/test_db.dart';
 
@@ -130,17 +128,6 @@ void main() {
               [remoteDesktop.id],
             ).single['rev']
             as int;
-    final oldNodeRevs = {
-      for (final row in SqliteDb.instance.select(
-        'SELECT id, rev FROM node WHERE owner_server_id = ?;',
-        [original.id],
-      ))
-        row['id'] as String: row['rev'] as int,
-    };
-    const hostKeyFp = 'SHA256:cmVuYW1l';
-    Stores.setting.sshKnownHostFingerprints.put({
-      '${RouteIds.sshNode(original.id)}::ssh-ed25519': hostKeyFp,
-    });
 
     final replacement = original.copyWith(id: 'server-new');
     servers.rename(original, replacement);
@@ -221,23 +208,13 @@ void main() {
       servers.fetchOneRaw(jumpOwner.id)?.ssh?.resolvedJumpIds,
       [replacement.id],
     );
-    final movedNodes = SqliteDb.instance.select(
-      'SELECT id, rev FROM node WHERE owner_server_id = ?;',
-      [replacement.id],
+    expect(
+      SqliteDb.instance.select(
+        'SELECT owner_server_id FROM node WHERE owner_server_id = ?;',
+        [replacement.id],
+      ),
+      isNotEmpty,
     );
-    expect(movedNodes, isNotEmpty);
-    for (final row in movedNodes) {
-      final nid = row['id'] as String;
-      if (oldNodeRevs.containsKey(nid)) {
-        expect(row['rev'] as int, greaterThan(oldNodeRevs[nid]!));
-      }
-    }
-    final newSshNodeIds = servers.sshNodeIdsOf(replacement.id);
-    expect(newSshNodeIds, isNotEmpty);
-    final knownAfter = Stores.setting.sshKnownHostFingerprints.get();
-    for (final nid in newSshNodeIds) {
-      expect(knownAfter['$nid::ssh-ed25519'], hostKeyFp);
-    }
     expect(
       SqliteDb.instance.select(
         "SELECT count(*) AS n FROM tombstone WHERE tbl = 'server' AND row_id = ?;",

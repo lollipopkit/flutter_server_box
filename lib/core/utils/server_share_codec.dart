@@ -366,11 +366,6 @@ abstract final class ServerShareCodec {
         } else {
           share = rawShare;
         }
-        // Validate bundled v5 route records during protected decode so
-        // malformed nodes or credentials fail as unreadable before opening
-        // import confirmation (absent lists remain valid for legacy shares).
-        if (share.nodes.isNotEmpty) share.decodedNodes;
-        if (share.credentials.isNotEmpty) share.decodedCredentials;
       } catch (e) {
         // Wrapped for the same reason the `Spi` branch below is. A truncated
         // or hand-edited payload — `{"version": 1}`, a `version` that is a
@@ -627,15 +622,6 @@ abstract final class ServerShareInstaller {
       existingServers: existing,
     ).first;
 
-    const maxShareEntities = 256;
-    if (share.nodes.length > maxShareEntities ||
-        share.credentials.length > maxShareEntities ||
-        share.spi.routes.length > maxShareEntities) {
-      throw const SpiValidationException(
-        SpiValidationError.noConnectionMethod,
-      );
-    }
-
     final existingCredIds = {
       for (final row in db.select('SELECT id FROM credential;'))
         row['id'] as String,
@@ -647,11 +633,6 @@ abstract final class ServerShareInstaller {
     final credIdMap = <String, String>{};
     final creds = <route.Credential>[];
     for (final rawCred in share.decodedCredentials) {
-      if (credIdMap.containsKey(rawCred.id)) {
-        throw const SpiValidationException(
-          SpiValidationError.noConnectionMethod,
-        );
-      }
       final newId = existingCredIds.contains(rawCred.id)
           ? ShortId.generate()
           : rawCred.id;
@@ -676,11 +657,6 @@ abstract final class ServerShareInstaller {
     final decodedNodes = share.decodedNodes;
     final nodeIdMap = <String, String>{};
     for (final rawNode in decodedNodes) {
-      if (nodeIdMap.containsKey(rawNode.id)) {
-        throw const SpiValidationException(
-          SpiValidationError.noConnectionMethod,
-        );
-      }
       final newId = existingNodeIds.contains(rawNode.id)
           ? ShortId.generate()
           : rawNode.id;
@@ -747,42 +723,13 @@ abstract final class ServerShareInstaller {
 
     final mappedRoutes = [
       for (final r in spi.routes)
-        r.copyWith(nodeId: nodeIdMap[r.nodeId] ?? r.nodeId),
+        if (nodeIdMap[r.nodeId] case final mappedId?)
+          r.copyWith(nodeId: mappedId),
     ];
     spi = spi.copyWith(routes: mappedRoutes);
 
-    final nodesById = {for (final n in nodes) n.id: n};
-    // Collect every node reachable from an enabled route so blank Tailcat
-    // addresses are rejected on enabled chains while disabled placeholders
-    // remain valid.
-    final enabledNodeIds = <String>{};
-    for (final r in spi.routes) {
-      if (!r.enabled) continue;
-      String? curId = r.nodeId;
-      while (curId != null && enabledNodeIds.add(curId)) {
-        curId = nodesById[curId]?.via;
-      }
-    }
-    for (final n in nodes) {
-      if (n is TailcatNode &&
-          enabledNodeIds.contains(n.id) &&
-          n.address.trim().isEmpty) {
-        throw const SpiValidationException(
-          SpiValidationError.noConnectionMethod,
-        );
-      }
-      if (n is SshNode && n.host.trim().isEmpty) {
-        final viaNode = n.via == null ? null : nodesById[n.via!];
-        if (viaNode is! TailcatNode) {
-          throw const SpiValidationException(
-            SpiValidationError.noConnectionMethod,
-          );
-        }
-      }
-    }
-
     final planner = RoutePlanner(
-      nodesById: nodesById,
+      nodesById: {for (final n in nodes) n.id: n},
       credentialsById: {for (final c in creds) c.id: c},
       tailscaleAccountsById: const {},
     );

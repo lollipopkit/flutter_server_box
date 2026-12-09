@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:fl_pi_llm_ui/fl_pi_llm_ui.dart' show LlmStores;
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:server_box/core/route/route_planner.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/data/model/route/credential.dart' as route;
@@ -56,7 +57,6 @@ class ServerStore extends EntityStore<Spi> {
     this._snippets,
     this._pve,
     this._bmcTargets,
-    this._onResolvePendingRefs,
   });
 
   final CredentialStore? _credentials;
@@ -66,19 +66,6 @@ class ServerStore extends EntityStore<Spi> {
   final SnippetStore? _snippets;
   final PveStore? _pve;
   final BmcTargetStore? _bmcTargets;
-  final Set<String> Function({Set<String>? touchedServerIds})?
-  _onResolvePendingRefs;
-  final Set<String> _lastResolvedServerIds = {};
-
-  /// Drains the server IDs whose pending references were resolved by the most
-  /// recent local [put] / [saveWithOwned] call, so callers (such as
-  /// `ServersNotifier`) can refresh affected inventory entries.
-  Set<String> takeResolvedServerIds() {
-    if (_lastResolvedServerIds.isEmpty) return <String>{};
-    final out = Set<String>.of(_lastResolvedServerIds);
-    _lastResolvedServerIds.clear();
-    return out;
-  }
 
   CredentialStore get _credStore => _credentials ?? CredentialStore();
   NodeStore get _nodeStore => _nodes ?? NodeStore();
@@ -132,7 +119,6 @@ class ServerStore extends EntityStore<Spi> {
       for (final c in _credStore.readAll()) c.id: c,
     };
     final pendingVias = PendingRefs.allNodeVias(db);
-    final pendingJumps = PendingRefs.allNodeJumps(db);
     final pendingTsByNodeId = PendingRefs.pendingTailscaleAccountsByNodeId(db);
     final heldTsAccounts = HeldRows.heldIds(db, 'tailscale_account');
 
@@ -149,7 +135,6 @@ class ServerStore extends EntityStore<Spi> {
           nodesById: nodesById,
           credsById: credsById,
           pendingVias: pendingVias,
-          pendingJumps: pendingJumps,
           pendingTsByNodeId: pendingTsByNodeId,
           heldTsAccounts: heldTsAccounts,
         ),
@@ -193,7 +178,6 @@ class ServerStore extends EntityStore<Spi> {
     required Map<String, Node> nodesById,
     required Map<String, route.Credential> credsById,
     required Map<String, String> pendingVias,
-    required Map<String, List<String>> pendingJumps,
     required Map<String, String> pendingTsByNodeId,
     required Set<String> heldTsAccounts,
   }) => LegacySpi.project(
@@ -201,7 +185,6 @@ class ServerStore extends EntityStore<Spi> {
     nodesById: nodesById,
     credentialsById: credsById,
     pendingViaByNodeId: pendingVias,
-    pendingJumpByNodeId: pendingJumps,
     pendingTailscaleAccountByNodeId: pendingTsByNodeId,
     heldTailscaleAccountIds: heldTsAccounts,
   );
@@ -313,15 +296,12 @@ class ServerStore extends EntityStore<Spi> {
     final pendingVias = PendingRefs.allNodeVias(db);
     if (pendingVias.isEmpty) return null;
     final pendingTs = PendingRefs.pendingTailscaleAccountsByNodeId(db);
-    final pendingJumps = PendingRefs.allNodeJumps(db);
     for (final row in db.select(
       'SELECT n.id FROM server_route sr JOIN node n ON n.id = sr.node_id '
       "WHERE sr.server_id = ? AND n.kind = 'ssh' ORDER BY sr.ord;",
       [serverId],
     )) {
-      final nid = row['id'] as String;
-      if (pendingJumps.containsKey(nid)) continue;
-      final target = pendingVias[nid];
+      final target = pendingVias[row['id'] as String];
       if (target != null && !pendingTs.containsKey(target)) {
         return target;
       }
@@ -391,7 +371,6 @@ class ServerStore extends EntityStore<Spi> {
       synced.stamp(spi.id, at: at);
       _scheduleForgetHostKeys(cleaned.sshNodes);
     });
-    _resolvePendingIfAny();
     _credentials?.invalidate();
     _nodes?.invalidate();
     invalidate();
@@ -404,21 +383,8 @@ class ServerStore extends EntityStore<Spi> {
     } finally {
       _pendingLegacyWrites.remove(item.id);
     }
-    final resolved = _resolvePendingIfAny();
     _nodes?.invalidate();
     _credentials?.invalidate();
-    if (resolved.contains(table)) invalidate();
-  }
-
-  Set<String> _resolvePendingIfAny() {
-    final resolver = _onResolvePendingRefs;
-    if (resolver == null || !PendingRefs.hasAnyPending(db)) return const {};
-    final resolvedServers = <String>{};
-    final tables = resolver(touchedServerIds: resolvedServers);
-    if (resolvedServers.isNotEmpty) {
-      _lastResolvedServerIds.addAll(resolvedServers);
-    }
-    return tables;
   }
 
   /// Whether [item] was constructed or edited via legacy `Spi` connection
@@ -426,13 +392,12 @@ class ServerStore extends EntityStore<Spi> {
   bool _needsLegacyLift(Spi item) {
     if (!item.hasLegacyConnectionFields) return false;
     if (item.routes.isEmpty) return true;
-    // If `item` is an edit of an existing stored server whose legacy
-    // connection fields did not change relative to `stored` (e.g. changing
-    // `routes`, `sshUsage`, `dialMode`, or server metadata), treat it as a
-    // canonical write so stale projected legacy fields never overwrite the
-    // canonical fields.
+    // If `item` is an edit of an existing stored server where `routes` changed
+    // while legacy connection fields did not change relative to `stored`, treat
+    // it as a pure route edit so stale projected legacy fields never overwrite
+    // the new `routes`.
     final stored = fetchOneRaw(item.id);
-    if (stored != null) {
+    if (stored != null && !listEquals(item.routes, stored.routes)) {
       final legacyUnchanged =
           stored.ssh == item.ssh &&
           stored.monitorHttp == item.monitorHttp &&
@@ -453,7 +418,6 @@ class ServerStore extends EntityStore<Spi> {
       nodesById: nodesById,
       credentialsById: credsById,
       pendingViaByNodeId: PendingRefs.allNodeVias(db),
-      pendingJumpByNodeId: PendingRefs.allNodeJumps(db),
       pendingTailscaleAccountByNodeId:
           PendingRefs.pendingTailscaleAccountsByNodeId(db),
       heldTailscaleAccountIds: HeldRows.heldIds(db, 'tailscale_account'),
@@ -621,22 +585,13 @@ class ServerStore extends EntityStore<Spi> {
   }
 
   @override
-  void writeLinks(
-    Spi item, {
-    bool strict = false,
-    Set<String> allowPendingNodeIds = const {},
-  }) {
+  void writeLinks(Spi item, {bool strict = false}) {
     final pending = _pendingLegacyWrites.remove(item.id);
     if (pending != null) {
       _applyLegacyLift(pending.item, strict: strict);
       return;
     }
-    _writeServerRoutes(
-      item.id,
-      item.routes,
-      strict: strict,
-      allowPendingNodeIds: allowPendingNodeIds,
-    );
+    _writeServerRoutes(item.id, item.routes, strict: strict);
     if (strict) {
       final cleaned = cleanupOrphanedOwned(item.id, at: SyncClock.now());
       _scheduleForgetHostKeys(cleaned.sshNodes);
@@ -695,8 +650,7 @@ class ServerStore extends EntityStore<Spi> {
     final sshTsId = item.ssh?.tailscaleAccountId?.trim();
     final lifted = LegacySpi.lift(
       item,
-      resolveJumpNodes: (jid) =>
-          dialableSshNodeIdsOf(jid, forServerId: item.id),
+      resolveJumpNodes: dialableSshNodeIdsOf,
       proxyExists: proxyAvailable,
       tailscaleAccountName: (accountId) =>
           tailscaleNameFor(accountId, isSsh: accountId == sshTsId),
@@ -745,23 +699,12 @@ class ServerStore extends EntityStore<Spi> {
       nodeSync.stamp(node.id, at: at);
     }
 
-    // 4. Persist pending via refs, pending jump server IDs & pending Tailscale nodes from the lift.
+    // 4. Persist pending via refs & pending Tailscale nodes from the lift.
     for (final pendingTs in lifted.pendingTailscaleNodes) {
       PendingRefs.setPendingNode(db, pendingTs.id, pendingTs.toJson());
     }
     for (final pvr in lifted.pendingViaRefs) {
       PendingRefs.setNodeVia(db, pvr.nodeId, pvr.targetNodeId);
-    }
-    for (final pjr in lifted.pendingJumpRefs) {
-      final nodeHlc =
-          SyncRecorder.stampsOf([('node', pjr.nodeId)])[('node', pjr.nodeId)];
-      PendingRefs.setNodeJump(
-        db,
-        pjr.nodeId,
-        pjr.jumpServerIds,
-        hlc: nodeHlc,
-        updatedAt: at,
-      );
     }
 
     // 5. Write server_route rows.
@@ -780,70 +723,21 @@ class ServerStore extends EntityStore<Spi> {
   /// The SSH nodes a server going through [jumpServerId] goes via
   /// ([LegacySpi.dialableSshNodeIds]).
   ///
-  /// When [forServerId] is provided, filters out any hop whose transitive
-  /// `via`, pending `nodeVia`, or pending `nodeJump` edges reach [forServerId]
-  /// so cyclic jump graphs remain pending and recover after an edit.
-  ///
   /// TODO(#2107): remove with the legacy `Spi` fields (PR 7).
-  List<String> dialableSshNodeIdsOf(
-    String jumpServerId, {
-    String? forServerId,
-  }) {
-    final ids = LegacySpi.dialableSshNodeIds([
-      for (final r in db.select(
-        'SELECT sr.node_id, sr.enabled FROM server_route sr '
-        'JOIN node n ON n.id = sr.node_id '
-        "WHERE sr.server_id = ? AND n.kind = 'ssh' AND n.held = 0 "
-        'ORDER BY sr.ord;',
-        [jumpServerId],
-      ))
-        ServerRoute(
-          nodeId: r['node_id'] as String,
-          enabled: (r['enabled'] as int? ?? 1) == 1,
-        ),
-    ]);
-    if (forServerId == null || ids.isEmpty) return ids;
-    final pendingVias = PendingRefs.allNodeVias(db);
-    final pendingJumps = PendingRefs.allNodeJumps(db);
-    bool reachesServer(String hopId) {
-      final visitedNodes = <String>{};
-      final visitedServers = <String>{};
-      final stack = <String>[hopId];
-      while (stack.isNotEmpty) {
-        final cur = stack.removeLast();
-        if (!visitedNodes.add(cur)) continue;
-        final row = db
-            .select(
-              'SELECT owner_server_id, via FROM node WHERE id = ? AND held = 0;',
-              [cur],
-            )
-            .firstOrNull;
-        if (row != null) {
-          if ((row['owner_server_id'] as String?) == forServerId) return true;
-          final via = row['via'] as String?;
-          if (via != null && via.isNotEmpty) stack.add(via);
-        }
-        if (pendingVias[cur] case final pv? when pv.isNotEmpty) {
-          stack.add(pv);
-        }
-        if (pendingJumps[cur] case final pj?) {
-          for (final jid in pj) {
-            if (jid == forServerId) return true;
-            if (visitedServers.add(jid)) {
-              stack.addAll(dialableSshNodeIdsOf(jid));
-              stack.add(RouteIds.sshNode(jid));
-            }
-          }
-        }
-      }
-      return false;
-    }
-
-    return [
-      for (final id in ids)
-        if (!reachesServer(id)) id,
-    ];
-  }
+  List<String> dialableSshNodeIdsOf(String jumpServerId) =>
+      LegacySpi.dialableSshNodeIds([
+        for (final r in db.select(
+          'SELECT sr.node_id, sr.enabled FROM server_route sr '
+          'JOIN node n ON n.id = sr.node_id '
+          "WHERE sr.server_id = ? AND n.kind = 'ssh' AND n.held = 0 "
+          'ORDER BY sr.ord;',
+          [jumpServerId],
+        ))
+          ServerRoute(
+            nodeId: r['node_id'] as String,
+            enabled: (r['enabled'] as int? ?? 1) == 1,
+          ),
+      ]);
 
   bool _isSharedRow(String tbl, String id) => db.select(
     'SELECT 1 FROM $tbl WHERE id = ? AND owner_server_id IS NULL AND held = 0;',
@@ -862,15 +756,10 @@ class ServerStore extends EntityStore<Spi> {
     }
   }
 
-  /// Writes `server_route` rows for [serverId]. When [strict] is false (or a
-  /// route's `nodeId` is in [allowPendingNodeIds]), routes targeting nodes not
-  /// yet live locally are buffered in [PendingRefs] so out-of-order sync and
-  /// ID-only renames do not fail foreign keys.
   void _writeServerRoutes(
     String serverId,
     List<ServerRoute> routes, {
     required bool strict,
-    Set<String> allowPendingNodeIds = const {},
   }) {
     db.execute('DELETE FROM server_route WHERE server_id = ?;', [serverId]);
     final pending = <PendingServerRoute>[];
@@ -881,7 +770,7 @@ class ServerStore extends EntityStore<Spi> {
         0;
     for (var i = 0; i < routes.length; i++) {
       final r = routes[i];
-      if (enforceFk && (!strict || allowPendingNodeIds.contains(r.nodeId))) {
+      if (!strict && enforceFk) {
         final exists = db.select(
           'SELECT 1 FROM node WHERE id = ? AND held = 0;',
           [r.nodeId],
@@ -987,16 +876,6 @@ class ServerStore extends EntityStore<Spi> {
   /// where its host keys are filed.
   List<String> sshNodeIdsOf(String serverId) =>
       sshNodeAddressesOf(serverId).keys.toList();
-
-  /// The SSH nodes owned by [serverId] (excluding shared nodes, which belong
-  /// to their own KnownHosts group).
-  List<String> ownedSshNodeIdsOf(String serverId) => [
-    for (final row in db.select(
-      "SELECT id FROM node WHERE owner_server_id = ? AND kind = 'ssh' ORDER BY id;",
-      [serverId],
-    ))
-      row['id'] as String,
-  ];
 
   /// [sshNodeIdsOf], each with the `host:port` it dials.
   Map<String, String> sshNodeAddressesOf(String serverId) => {
@@ -1271,14 +1150,21 @@ class ServerStore extends EntityStore<Spi> {
         }
       }
 
-      // Remove affected routes on other servers without renumbering surviving
-      // ordinals (preserving any pending route positions in PendingRefs) and
-      // stamp each affected server.
+      // Remove affected routes on other servers and stamp each affected server.
       for (final sid in affectedServerIds) {
-        for (final nid in closure) {
+        final kept = db
+            .select(
+              'SELECT node_id, enabled FROM server_route WHERE server_id = ? ORDER BY ord;',
+              [sid],
+            )
+            .where((r) => !closure.contains(r['node_id'] as String))
+            .toList();
+        db.execute('DELETE FROM server_route WHERE server_id = ?;', [sid]);
+        for (var i = 0; i < kept.length; i++) {
           db.execute(
-            'DELETE FROM server_route WHERE server_id = ? AND node_id = ?;',
-            [sid, nid],
+            'INSERT INTO server_route (server_id, ord, node_id, enabled) '
+            'VALUES (?, ?, ?, ?);',
+            [sid, i, kept[i]['node_id'], kept[i]['enabled']],
           );
         }
         synced.stamp(sid, at: at);
@@ -1445,13 +1331,8 @@ class ServerStore extends EntityStore<Spi> {
           nodeSync.stamp(nid, at: at);
         }
 
-        // Carry over pending server routes if any, and allow those already-
-        // pending destination IDs to remain buffered through the strict rename
-        // write while still rejecting newly introduced missing destinations.
+        // Carry over pending server routes if any.
         final oldPendingRoutes = PendingRefs.serverRoutesOf(db, old.id);
-        final carriedPendingIds = <String>{
-          for (final p in oldPendingRoutes) p.nodeId,
-        };
         if (oldPendingRoutes.isNotEmpty) {
           PendingRefs.setServerRoutes(db, replacement.id, oldPendingRoutes);
           PendingRefs.clearServerRoutes(db, old.id);
@@ -1460,11 +1341,7 @@ class ServerStore extends EntityStore<Spi> {
         final sshNodesBeforeWrite = sshNodeAddressesOf(replacement.id);
 
         write(replacement);
-        writeLinks(
-          replacement,
-          strict: true,
-          allowPendingNodeIds: carriedPendingIds,
-        );
+        writeLinks(replacement, strict: true);
 
         rehomeLiftedHostKeys(
           replacement.id,

@@ -465,13 +465,6 @@ class KvToTablesMigration extends SchemaMigration {
 
     _V53HiveServer? v53Pending;
     if (isV53) {
-      final sshPort = hasSsh ? (ssh?['port'] as num?)?.toInt() ?? 22 : null;
-      if (sshPort != null && (sshPort < 1 || sshPort > 65535)) {
-        Loggers.app.warning(
-          'm004: server "$id" has invalid SSH port $sshPort; skipped',
-        );
-        return null;
-      }
       _db.execute(
         'INSERT INTO server ('
         'id, name, auto_connect, system_type, held, '

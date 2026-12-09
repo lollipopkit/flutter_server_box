@@ -37,7 +37,7 @@ abstract final class StoreInvalidation {
         );
       }
     }
-    if (credentials || keys) Stores.credential.invalidate(fromSync: fromSync);
+    if (credentials) Stores.credential.invalidate(fromSync: fromSync);
     if (nodes) Stores.node.invalidate(fromSync: fromSync);
     if (proxies || nodes || credentials) {
       Stores.sshProxy.invalidate(fromSync: fromSync);
@@ -46,9 +46,7 @@ abstract final class StoreInvalidation {
     if (creds) Stores.bmcCredential.invalidate(fromSync: fromSync);
     if (servers) {
       Stores.server.invalidate(fromSync: fromSync);
-      if (!credentials && !keys) {
-        Stores.credential.invalidate(fromSync: fromSync);
-      }
+      if (!credentials) Stores.credential.invalidate(fromSync: fromSync);
       if (!nodes) Stores.node.invalidate(fromSync: fromSync);
       // A server delete cascades or unlinks these rows even when their own
       // pass had no separate write.
