@@ -41,6 +41,8 @@ extension on _ServerDetailPageState {
 
 // --- The CPU's threads ---
 
+const _kCpuCoresFullKey = 'cpu_cores';
+
 extension on _ServerDetailPageState {
   /// Each thread's share, or null where there is nothing to tell apart: one
   /// thread, or Windows, whose WMI reports one load per processor and hands
@@ -126,8 +128,11 @@ extension on _ServerDetailPageState {
 
   /// Complete Bento telemetry cockpit:
   /// - Focus mode: 4-up KPI Bento strip + 2-column Hero (Focus chart card on
-  ///   left, persistent CPU Cores heatmap + Resource Breakdown card on right).
-  /// - 2×2 mode: 2×2 synchronized chart grid + side-by-side Cores & Breakdown.
+  ///   left, persistent CPU Cores heatmap or Resource Breakdown card on right).
+  ///   When high-core threads are expanded on wide viewports, the CPU Cores card
+  ///   promotes to a full-width strip below the Hero with animated sizing so the
+  ///   focus chart never leaves dead space beside a tall grid.
+  /// - 2×2 mode: 2×2 synchronized chart grid + full-width Cores/Breakdown card.
   Widget _buildBentoTelemetry(
     ServerState srv,
     List<DetailMetric> views,
@@ -141,9 +146,13 @@ extension on _ServerDetailPageState {
         _customBusy || (_custom == null && _rangeBusy.contains(_range));
     final cores = _cpuCores(srv.status);
     final hasBreakdown = DetailBreakdownSection.hasData(srv.status);
+    final coresExpanded = _cardsFull.contains(_kCpuCoresFullKey);
 
-    Widget? rightHeroCard() {
-      if (cores == null && !hasBreakdown && srv.status.topProcs.isEmpty) {
+    Widget? companionCard({
+      required bool inHeroSide,
+      bool promotedFullWidth = false,
+    }) {
+      if (cores == null && !hasBreakdown) {
         return null;
       }
       final freqMhz = srv.status.cpuFreqMhz;
@@ -152,9 +161,8 @@ extension on _ServerDetailPageState {
                 ? '${(freqMhz / 1000).toStringAsFixed(2)} GHz'
                 : '${freqMhz.round()} MHz')
           : srv.status.cpu.brandLabel;
-      final topProcs = srv.status.topProcs;
       final scheme = Theme.of(context).colorScheme;
-      return CardX(
+      final card = CardX(
         radius: BorderRadius.circular(14),
         child: DecoratedBox(
           position: DecorationPosition.foreground,
@@ -214,10 +222,21 @@ extension on _ServerDetailPageState {
                   ),
                   const SizedBox(height: 11),
                   ServerCpuCoreBars(
+                    key: ValueKey(
+                      '${srv.spi.id}:${inHeroSide ? 'side' : 'full'}',
+                    ),
                     cores: cores,
                     style: StatusLayoutStyle.bento,
+                    // The hero side slot always stays folded so retiring it
+                    // during promotion never expands the Hero Row vertically.
+                    expanded: inHeroSide ? false : coresExpanded,
+                    collapsedRows: inHeroSide
+                        ? 5
+                        : ServerCpuCoreBars.defaultVisibleRows,
+                    alwaysShowFoldWhenExpanded: promotedFullWidth,
+                    onToggleExpand: _toggleCpuCores,
                   ),
-                  if (topProcs.isEmpty && views.length > 1) ...[
+                  if (inHeroSide && cores.length <= 12 && views.length > 1) ...[
                     const SizedBox(height: 12),
                     DetailHeroResourceTable(
                       metrics: views,
@@ -226,27 +245,25 @@ extension on _ServerDetailPageState {
                     ),
                   ],
                 ],
-                if (topProcs.isNotEmpty) ...[
-                  if (cores != null) const SizedBox(height: 12),
-                  _topProcsTable(srv),
-                ],
-                if (cores == null && hasBreakdown) ...[
-                  if (topProcs.isNotEmpty) const SizedBox(height: 12),
+                if (cores == null && hasBreakdown)
                   DetailBreakdownSection(
                     status: srv.status,
                     style: StatusLayoutStyle.bento,
                     embedded: true,
                   ),
-                ],
               ],
             ),
           ),
         ),
       );
+      if (!inHeroSide && cores != null) {
+        return KeyedSubtree(key: _coresCardKey, child: card);
+      }
+      return card;
     }
 
     if (mode == DetailChartMode.matrix) {
-      final sideCard = rightHeroCard();
+      final sideCard = companionCard(inHeroSide: false);
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -279,7 +296,8 @@ extension on _ServerDetailPageState {
       wide: wide,
       canMatrix: canMatrix,
     );
-    final companion = rightHeroCard();
+    final hasCompanion = cores != null || hasBreakdown;
+    final promoteCoresFullWidth = wide && cores != null && coresExpanded;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -292,33 +310,94 @@ extension on _ServerDetailPageState {
           onSelect: _selectMetric,
         ),
         const SizedBox(height: 11),
-        if (wide && companion != null)
-          () {
-            final minHeroH = widget.barHostsControls ? 324.0 : 356.0;
-            return Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  flex: 16,
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(minHeight: minHeroH),
-                    child: focusCard,
-                  ),
-                ),
-                const SizedBox(width: 11),
-                Expanded(
-                  flex: 10,
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(minHeight: minHeroH),
-                    child: companion,
-                  ),
-                ),
-              ],
-            );
-          }()
+        if (wide && hasCompanion)
+          LayoutBuilder(
+            builder: (context, cons) {
+              final minHeroH = widget.barHostsControls ? 292.0 : 324.0;
+              final sideWidth = math.max(
+                0.0,
+                (cons.maxWidth - 11.0) * 10 / 26,
+              );
+              final duration = context.motion(Durations.medium2);
+              return TweenAnimationBuilder<double>(
+                tween: Tween<double>(end: promoteCoresFullWidth ? 1.0 : 0.0),
+                duration: duration,
+                curve: Curves.easeInOutCubic,
+                builder: (_, progress, _) {
+                  final sideFactor = (1.0 - progress).clamp(0.0, 1.0);
+                  final fullFactor = progress.clamp(0.0, 1.0);
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(minHeight: minHeroH),
+                              child: focusCard,
+                            ),
+                          ),
+                          if (sideFactor > 0)
+                            ClipRect(
+                              child: Align(
+                                alignment: AlignmentDirectional.topStart,
+                                widthFactor: sideFactor,
+                                child: IgnorePointer(
+                                  ignoring: promoteCoresFullWidth,
+                                  child: Opacity(
+                                    opacity: sideFactor,
+                                    child: Padding(
+                                      padding: const EdgeInsetsDirectional.only(
+                                        start: 11,
+                                      ),
+                                      child: SizedBox(
+                                        width: sideWidth,
+                                        child: ConstrainedBox(
+                                          constraints: BoxConstraints(
+                                            minHeight: minHeroH,
+                                          ),
+                                          child: companionCard(
+                                            inHeroSide: true,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      if (fullFactor > 0)
+                        ClipRect(
+                          child: Align(
+                            alignment: Alignment.topCenter,
+                            heightFactor: fullFactor,
+                            child: IgnorePointer(
+                              ignoring: !promoteCoresFullWidth,
+                              child: Opacity(
+                                opacity: fullFactor,
+                                child: Padding(
+                                  padding: const EdgeInsets.only(top: 11),
+                                  child: companionCard(
+                                    inHeroSide: false,
+                                    promotedFullWidth: true,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  );
+                },
+              );
+            },
+          )
         else ...[
           focusCard,
-          if (companion != null) ...[
+          if (companionCard(inHeroSide: false) case final companion?) ...[
             const SizedBox(height: 11),
             companion,
           ],
@@ -429,13 +508,18 @@ extension on _ServerDetailPageState {
         final coreWidget = cores == null
             ? null
             : ServerCpuCoreBars(
+                key: ValueKey(srv.spi.id),
                 cores: cores,
                 style: StatusLayoutStyle.crisp,
+                expanded: _cardsFull.contains(_kCpuCoresFullKey),
+                onToggleExpand: _toggleCpuCores,
               );
 
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
+        return KeyedSubtree(
+          key: cores != null ? _coresCardKey : null,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
             Container(
               padding: const EdgeInsets.fromLTRB(4, 10, 4, 6),
               decoration: BoxDecoration(
@@ -497,18 +581,43 @@ extension on _ServerDetailPageState {
               UIs.height13,
               _topProcsTable(srv),
             ],
-          ],
+            ],
+          ),
         );
       },
     );
   }
 
-  Widget _topProcsTable(ServerState srv) => DetailTopProcsTable(
-    procs: srv.status.topProcs,
-    onOpen: ServerFuncBtn.process.availableOn(srv.spi, srv.agentAccess)
-        ? () => runServerFunc(ServerFuncBtn.process, srv.spi, context, ref)
-        : null,
-  );
+  Widget _topProcsTable(ServerState srv, {bool standalone = false}) =>
+      DetailTopProcsTable(
+        procs: srv.status.topProcs,
+        standalone: standalone,
+        onOpen: ServerFuncBtn.process.availableOn(srv.spi, srv.agentAccess)
+            ? () => runServerFunc(ServerFuncBtn.process, srv.spi, context, ref)
+            : null,
+      );
+
+  Widget? _buildBentoTopProcsCard(ServerState srv) {
+    if (srv.status.topProcs.isEmpty) return null;
+    final scheme = Theme.of(context).colorScheme;
+    return CardX(
+      radius: BorderRadius.circular(14),
+      child: DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: scheme.outlineVariant.withValues(alpha: 0.28),
+            width: 0.9,
+          ),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 13),
+          child: _topProcsTable(srv, standalone: true),
+        ),
+      ),
+    );
+  }
 
   Widget _buildMatrixHeader(
     ServerState srv, {
@@ -801,6 +910,7 @@ extension on _ServerDetailPageState {
         axis,
         wide: wide,
         style: StatusLayoutStyle.bento,
+        heightOverride: wide ? 184.0 : null,
       ),
     );
     final stats = _focusStats(m, w, axis, wide: wide);
@@ -1162,10 +1272,11 @@ extension on _ServerDetailPageState {
     ({({int from, int to})? window, List<ChartBand> bands}) axis, {
     required bool wide,
     StatusLayoutStyle style = StatusLayoutStyle.bento,
+    double? heightOverride,
   }) {
-    final height = wide
-        ? ServerCardSizes.openChart
-        : ServerCardSizes.openChartNarrow;
+    final height =
+        heightOverride ??
+        (wide ? ServerCardSizes.openChart : ServerCardSizes.openChartNarrow);
     if (m.error case final err?) {
       return ServerDetailReadingFailed(label: m.label, error: err, wide: wide);
     }
@@ -1330,6 +1441,55 @@ extension on _ServerDetailPageState {
       final picked = _devicePick.putIfAbsent(kind, () => {...plotted});
       if (!picked.remove(name)) picked.add(name);
     });
+  }
+
+  /// Toggles full CPU core expansion and scrolls the viewport to align with
+  /// the expanded cores card (or back to the focus chart when folding).
+  void _toggleCpuCores() {
+    final expanding = !_cardsFull.contains(_kCpuCoresFullKey);
+    _rebuild(() => _toggleFull(_kCpuCoresFullKey));
+    _coreScrollTimer?.cancel();
+    _coreScrollTimer = null;
+    final targetKey = expanding ? _coresCardKey : _focusCardKey;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _scrollKeyToTop(targetKey);
+      if (context.reduceMotion) return;
+      _coreScrollTimer = Timer(Durations.medium2 + const Duration(milliseconds: 20), () {
+        _coreScrollTimer = null;
+        if (!mounted) return;
+        if (_cardsFull.contains(_kCpuCoresFullKey) == expanding) {
+          _scrollKeyToTop(targetKey);
+        }
+      });
+    });
+  }
+
+  /// Aligns [key]'s top edge flush with the viewport's usable top inset.
+  void _scrollKeyToTop(GlobalKey key) {
+    final ctx = key.currentContext;
+    if (ctx == null || !_scrollCtrl.hasClients) return;
+    final target = ctx.findRenderObject();
+    if (target == null) return;
+    final viewport = RenderAbstractViewport.maybeOf(target);
+    if (viewport == null) return;
+
+    final position = _scrollCtrl.position;
+    final topInset = widget.hostTopFuncStrip
+        ? topFuncStripHeightOf(context) + 10.0
+        : 10.0;
+    final raw = viewport.getOffsetToReveal(target, 0).offset - topInset;
+    final to = raw.clamp(position.minScrollExtent, position.maxScrollExtent);
+    if ((to - position.pixels).abs() < 1) return;
+    if (context.reduceMotion) {
+      _scrollCtrl.jumpTo(to);
+      return;
+    }
+    _scrollCtrl.animateTo(
+      to,
+      duration: Durations.medium2,
+      curve: Curves.easeOutCubic,
+    );
   }
 
   /// Brings the chart back on screen, if tapping a metric promoted it while
