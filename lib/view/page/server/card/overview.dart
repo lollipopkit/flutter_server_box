@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -64,12 +66,32 @@ final class _OverviewExpandedNotifier extends Notifier<bool> {
 
 class _ServerOverviewState extends ConsumerState<ServerOverview> {
   final _stateKey = Object();
+  Timer? _eventsRefreshTimer;
 
   bool get _expanded =>
       !widget.open && ref.watch(_overviewExpandedProvider(_stateKey));
 
   void _toggleExpanded() =>
       ref.read(_overviewExpandedProvider(_stateKey).notifier).toggle();
+
+  @override
+  void initState() {
+    super.initState();
+    // Periodically refresh relative event ages and re-evaluate the 24-hour
+    // `recent()` cutoff even when narrow server metric selectors stay unchanged.
+    _eventsRefreshTimer = Timer.periodic(
+      const Duration(seconds: 30),
+      (_) {
+        if (mounted) setState(() {});
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _eventsRefreshTimer?.cancel();
+    super.dispose();
+  }
 
   @override
   void didUpdateWidget(ServerOverview old) {
@@ -595,6 +617,7 @@ class _ServerOverviewState extends ConsumerState<ServerOverview> {
           final conn = srv.conn;
           if (conn != ServerConn.finished) {
             return (
+              conn: conn,
               up: conn.index >= ServerConn.connected.index,
               finished: false,
               name: srv.spi.name,
@@ -609,6 +632,7 @@ class _ServerOverviewState extends ConsumerState<ServerOverview> {
           final ss = srv.status;
           final usage = ss.diskUsage;
           return (
+            conn: conn,
             up: true,
             finished: true,
             name: srv.spi.name,

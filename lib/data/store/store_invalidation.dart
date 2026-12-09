@@ -2,6 +2,7 @@ import 'package:server_box/core/ssh/identities.dart';
 import 'package:server_box/core/ssh/key_passphrase.dart';
 import 'package:server_box/core/ssh/key_unlock.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
+import 'package:server_box/data/store/connection_stats.dart';
 import 'package:server_box/data/store/store_reload.dart';
 import 'package:server_box/data/store/stores.dart';
 
@@ -46,6 +47,7 @@ abstract final class StoreInvalidation {
       Stores.snippet.invalidate(fromSync: fromSync);
       Stores.pve.invalidate();
       Stores.bmcTarget.invalidate(fromSync: fromSync);
+      ConnectionStatsStore.invalidateCache();
     } else if (keys || proxies || tailscale) {
       // A deleted private key, proxy, or Tailscale account cascades/unlinks
       // `server_key`, `server.ssh_key_id`, `server.ssh_proxy_id`, or

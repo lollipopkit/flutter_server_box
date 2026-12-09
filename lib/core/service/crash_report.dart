@@ -40,6 +40,12 @@ abstract final class CrashReport {
   /// The kept report's filename, beside the logs it is made from.
   static const savedName = 'crash_report.md';
 
+  static final _savedRevision = ValueNotifier<int>(0);
+
+  /// Increments whenever the saved crash report is written or removed so open
+  /// Settings views reload without requiring navigation.
+  static ValueListenable<int> get savedRevision => _savedRevision;
+
   /// Where the previous run's report waits for somebody to go and read it.
   ///
   /// **It has to be kept, because nothing prompts for it any more.** The toast
@@ -149,6 +155,7 @@ abstract final class CrashReport {
       // reporting, and a directory of them is a disclosure risk that grows
       // on its own.
       await File(path).writeAsString(await build());
+      _savedRevision.value++;
     } catch (e, s) {
       Loggers.app.warning('Could not keep the crash report', e, s);
     }
@@ -184,7 +191,10 @@ abstract final class CrashReport {
     if (path == null) return;
     try {
       final file = File(path);
-      if (await file.exists()) await file.delete();
+      if (await file.exists()) {
+        await file.delete();
+        _savedRevision.value++;
+      }
     } catch (e, s) {
       Loggers.app.warning('Could not drop the kept crash report', e, s);
     }

@@ -850,8 +850,8 @@ class SSHPageState extends ConsumerState<SSHPage>
     final size = MediaQuery.maybeSizeOf(context);
     final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
     final targetPx = size != null && size.longestSide > 0
-        ? (((size.longestSide * dpr) / 256).ceil() * 256).clamp(512, 2048)
-        : 2048;
+        ? (((size.longestSide * dpr) / 256).ceil() * 256).clamp(512, 4096)
+        : 4096;
     Widget image = Image(
       key: ValueKey(file.path),
       gaplessPlayback: true,

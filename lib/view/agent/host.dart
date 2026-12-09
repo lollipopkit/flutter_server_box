@@ -85,9 +85,11 @@ abstract final class LlmHost {
     await LegacyAskAiMigration.run();
     // Sync built-in skills off the critical launch path: reading the full asset
     // manifest and loading each skill file is not needed to draw the first frame.
+    // Reconfigure any chats opened while syncing so they receive the updated skills.
     unawaited(() async {
       try {
         await Skills.syncBuiltin(await builtinSkills());
+        await Chats.reconfigure();
       } catch (e, s) {
         Loggers.app.warning('Built-in skills', e, s);
       }
