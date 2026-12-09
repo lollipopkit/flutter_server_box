@@ -23,12 +23,16 @@ Future<HostKeyId?> probeHostKey(
   TailscaleAccount? tailscaleAccount,
   Duration? timeout,
 }) async {
-  final usesTailscale =
+  if (!ssh.hasTailcat && ssh.ip.trim().isEmpty) return null;
+  final usesUserspaceNet =
       tailscaleAccount != null ||
-      (ssh.tailscaleAccountId?.trim().isNotEmpty ?? false);
+      (ssh.tailscaleAccountId?.trim().isNotEmpty ?? false) ||
+      ssh.hasTailcat;
   final effectiveTimeout =
       timeout ??
-      (usesTailscale ? const Duration(seconds: 15) : const Duration(seconds: 4));
+      (usesUserspaceNet
+          ? const Duration(seconds: 15)
+          : const Duration(seconds: 4));
   SSHSocket? socket;
   SSHClient? client;
   final found = Completer<HostKeyId?>();
@@ -69,6 +73,13 @@ Future<HostKeyId?> probeHostKey(
             resolvedTailscale,
             ssh.ip,
             ssh.port,
+            timeout: effectiveTimeout,
+          )
+        : ssh.hasTailcat
+        ? await TailscaleManager.shared.connectTailcatSsh(
+            ssh.tailcatAddress!.trim(),
+            ssh.port,
+            derpMapUrl: ssh.tailcatDerpMapUrl?.trim(),
             timeout: effectiveTimeout,
           )
         : await SSHSocket.connect(

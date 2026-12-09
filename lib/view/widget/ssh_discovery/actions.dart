@@ -152,7 +152,9 @@ extension _Actions on _SshDiscoveryViewState {
       if (h.via.isNotEmpty || ssh == null) continue;
       if (ssh.proxyCommand != null ||
           ssh.resolvedJumpIds.isNotEmpty ||
-          ssh.tailscaleAccountId != null) {
+          ssh.proxyId != null ||
+          ssh.tailscaleAccountId != null ||
+          ssh.hasTailcat) {
         continue;
       }
       direct[key] = ssh;
@@ -304,7 +306,8 @@ extension _Actions on _SshDiscoveryViewState {
     return ssh.tailscaleAccountId == null &&
         ssh.proxyId == null &&
         ssh.proxyCommand == null &&
-        ssh.resolvedJumpIds.isEmpty;
+        ssh.resolvedJumpIds.isEmpty &&
+        !ssh.hasTailcat;
   }
 
   for (final MapEntry(:key, value: (:ids, :user)) in keys.entries) {
@@ -359,9 +362,12 @@ extension _Actions on _SshDiscoveryViewState {
   bool reaches(Spi server, Spi spi, {required bool user}) {
     if (DiscoveredSshHost.sameHost(spi, server, user: user)) return true;
     final ssh = server.ssh, other = spi.ssh;
-    if (ssh?.alterUrl == null || other == null) return false;
+    if (ssh == null || other == null || ssh.hasTailcat || other.hasTailcat) {
+      return false;
+    }
+    if (ssh.alterUrl == null) return false;
     try {
-      final (ip, usr, port) = ssh!.parseAlterUrl();
+      final (ip, usr, port) = ssh.parseAlterUrl();
       return ip == other.ip &&
           port == other.port &&
           ssh.tailscaleAccountId == other.tailscaleAccountId &&

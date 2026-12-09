@@ -13,12 +13,16 @@ import 'package:server_box/core/sync/failure.dart';
 import 'package:server_box/core/sync/sync.dart';
 import 'package:server_box/data/model/app/bak/backup.dart';
 import 'package:server_box/data/model/app/bak/backup2.dart';
+import 'package:server_box/data/model/bmc/bmc_credential.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
+import 'package:server_box/data/model/server/pve_config.dart';
+import 'package:server_box/data/model/server/remote_desktop.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/snippet.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/server/ssh_proxy.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
+import 'package:server_box/data/model/server/wol_cfg.dart';
 import 'package:server_box/data/res/misc.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/store/sync_records.dart';
@@ -539,6 +543,233 @@ void main() {
     ]);
     expect(Stores.server.fetchOneRaw('s-ts-keep')!.ssh!.tailscaleAccountId, isNull);
     expect(Stores.server.fetchOneRaw('s-ts-keep')!.monitorHttp!.tailscaleAccountId, isNull);
+  });
+
+  test('BackupV2 plain restore disables stripped Tailcat on new device and preserves local address on same device', () async {
+    const addr =
+        'tco2FwWCDivNzXCmXJFJTNWGEyzFvTBxEhLpcNwyAppjTOLyI0S2FrWCCBYiRc1wicESP20oKnaespZ2GJ96KMYsycpXMZVEUuRGFpAQ';
+    const derp = 'https://derp.example.com/map.json';
+    const localServer = Spi(
+      id: 'srv-tc-plain',
+      name: 'tc-box',
+      ssh: SshCredential(
+        ip: '',
+        port: 2222,
+        user: 'ops',
+        tailcatAddress: addr,
+        tailcatDerpMapUrl: derp,
+      ),
+    );
+    Stores.server.put(localServer);
+
+    final plain = (await BackupArchive.loadFromStore()).withoutSecrets();
+    final plainJson = plain.toJsonString();
+    expect(plainJson, isNot(contains(addr)));
+
+    // 1. Restoring the unencrypted backup onto the same device keeps the local
+    // Tailcat capability address and sshEnabled intact.
+    final decoded = BackupV2.fromJson(
+      jsonDecode(plainJson) as Map<String, dynamic>,
+    );
+    await decoded.restoreStores(force: true);
+
+    final restoredSame = Stores.server.fetchOneRaw('srv-tc-plain');
+    expect(restoredSame?.sshEnabled, isTrue);
+    expect(restoredSame?.ssh?.hasTailcat, isTrue);
+    expect(restoredSame?.ssh?.ip, '');
+    expect(restoredSame?.ssh?.tailcatAddress, addr);
+    expect(restoredSame?.ssh?.tailcatDerpMapUrl, derp);
+
+    // 2. Restoring the same unencrypted backup onto a fresh device (no local
+    // record) leaves SSH disabled with an empty host so it never dials DNS.
+    await Stores.server.clear();
+    final decodedFresh = BackupV2.fromJson(
+      jsonDecode(plainJson) as Map<String, dynamic>,
+    );
+    await decodedFresh.restoreStores(force: true);
+
+    final restoredFresh = Stores.server.fetchOneRaw('srv-tc-plain');
+    expect(restoredFresh?.sshEnabled, isFalse);
+    expect(restoredFresh?.ssh?.hasTailcat, isFalse);
+    expect(restoredFresh?.ssh?.ip, '');
+    expect(restoredFresh?.ssh?.tailcatAddress, isNull);
+    expect(restoredFresh?.ssh?.tailcatDerpMapUrl, derp);
+  });
+
+  test('BackupV2 plain export strips all passwords and secrets while encrypted export preserves them', () async {
+    const sshPwd = 'ssh-super-secret';
+    const monitorPwd = 'monitor-super-secret';
+    const wolPwd = 'AA:BB:CC:DD:EE:FF';
+    const pvePwd = 'pve-pass-secret';
+    const pveTokenSecret = 'pve-token-secret-xyz';
+    const bmcPwd = 'bmc-super-secret';
+    const rdpPwd = 'rdp-super-secret';
+
+    Stores.server.put(
+      const Spi(
+        id: 'srv-secrets',
+        name: 'secrets-box',
+        ssh: SshCredential(ip: '10.0.0.10', user: 'root', pwd: sshPwd),
+        monitorHttp: MonitorHttpCredential(
+          addr: 'https://10.0.0.10:3770',
+          pwd: monitorPwd,
+        ),
+        wolCfg: WakeOnLanCfg(
+          mac: '00:11:22:33:44:55',
+          ip: '10.0.0.255',
+          pwd: wolPwd,
+        ),
+      ),
+    );
+    Stores.pve.put(
+      'srv-secrets',
+      const PveConfig(
+        addr: 'https://127.0.0.1:8006',
+        auth: PveAuth.token,
+        pwd: pvePwd,
+        tokenId: 'root@pam!sb',
+        tokenSecret: pveTokenSecret,
+      ),
+    );
+    Stores.bmcCredential.put(
+      const BmcCredential(
+        id: 'bmc-cred-1',
+        name: 'rack-bmc',
+        user: 'admin',
+        pwd: bmcPwd,
+      ),
+    );
+    Stores.remoteDesktop.put(
+      const RemoteDesktopProfile(
+        id: 'rdp-1',
+        name: 'win-box',
+        protocol: RemoteDesktopProtocol.rdp,
+        host: '10.0.0.20',
+        port: 3389,
+        username: 'admin',
+        password: rdpPwd,
+      ),
+    );
+
+    final plainPath = await BackupArchive.backup('plain-all-secrets.json', null);
+    final plainRaw = await File(plainPath).readAsString();
+    for (final secret in [
+      sshPwd,
+      monitorPwd,
+      wolPwd,
+      pvePwd,
+      pveTokenSecret,
+      bmcPwd,
+      rdpPwd,
+    ]) {
+      expect(plainRaw, isNot(contains(secret)));
+    }
+
+    // Typed in-memory BackupV2 (including BmcCredential, RemoteDesktopProfile,
+    // PveConfig, and legacy nested server['pve']) must serialize cleanly after
+    // withoutSecrets() with every secret stripped.
+    final typedPlainJson = BackupV2(
+      version: BackupV2.formatVer,
+      date: 1,
+      spis: {
+        'srv-legacy-pve': {
+          'id': 'srv-legacy-pve',
+          'name': 'legacy-pve',
+          'ssh': {'ip': '10.0.0.11', 'pwd': sshPwd},
+          'pve': {
+            'addr': 'https://127.0.0.1:8006',
+            'auth': 'token',
+            'pwd': pvePwd,
+            'tokenId': 'root@pam!sb',
+            'tokenSecret': pveTokenSecret,
+          },
+        },
+      },
+      snippets: const {},
+      keys: const {},
+      container: const {},
+      history: const {},
+      settings: const {},
+      bmcCredentials: {
+        'bmc-typed': const BmcCredential(
+          id: 'bmc-typed',
+          name: 'rack',
+          user: 'admin',
+          pwd: bmcPwd,
+        ),
+      },
+      remoteDesktopProfiles: {
+        'rdp-typed': const RemoteDesktopProfile(
+          id: 'rdp-typed',
+          name: 'win',
+          protocol: RemoteDesktopProtocol.rdp,
+          host: '10.0.0.21',
+          port: 3389,
+          username: 'admin',
+          password: rdpPwd,
+        ),
+      },
+    ).withoutSecrets().toJsonString();
+    for (final secret in [sshPwd, pvePwd, pveTokenSecret, bmcPwd, rdpPwd]) {
+      expect(typedPlainJson, isNot(contains(secret)));
+    }
+
+    final sealedPath = await BackupArchive.backup('sealed-all-secrets.age', 'export-pass');
+    final opened = await BackupV2.open(
+      await File(sealedPath).readAsBytes(),
+      'export-pass',
+    );
+    final openedJson = opened.toJsonString();
+    for (final secret in [
+      sshPwd,
+      monitorPwd,
+      wolPwd,
+      pvePwd,
+      pveTokenSecret,
+      bmcPwd,
+      rdpPwd,
+    ]) {
+      expect(openedJson, contains(secret));
+    }
+  });
+
+  test('BackupV2 plain restore does not treat a direct server literally named host "tailcat" as Tailcat', () async {
+    const addr =
+        'tco2FwWCDivNzXCmXJFJTNWGEyzFvTBxEhLpcNwyAppjTOLyI0S2FrWCCBYiRc1wicESP20oKnaespZ2GJ96KMYsycpXMZVEUuRGFpAQ';
+    Stores.server.put(
+      const Spi(
+        id: 'srv-literal-host',
+        name: 'literal-host',
+        ssh: SshCredential(ip: '', tailcatAddress: addr),
+      ),
+    );
+
+    // Incoming backup explicitly changes the server to a direct host literally
+    // named "tailcat": restore must keep ip="tailcat" and must NOT inject the
+    // old local Tailcat address.
+    final rawIncoming = BackupV2(
+      version: BackupV2.formatVer,
+      date: DateTime.now().millisecondsSinceEpoch,
+      spis: {
+        'srv-literal-host': const Spi(
+          id: 'srv-literal-host',
+          name: 'literal-host',
+          ssh: SshCredential(ip: 'tailcat', port: 22, user: 'root'),
+        ),
+      },
+      snippets: const {},
+      keys: const {},
+      container: const {},
+      history: const {},
+      settings: const {},
+    );
+    final incoming = BackupV2.fromJsonString(rawIncoming.toJsonString());
+    await incoming.restoreStores(force: true);
+
+    final restored = Stores.server.fetchOneRaw('srv-literal-host')!;
+    expect(restored.ssh?.ip, 'tailcat');
+    expect(restored.ssh?.hasTailcat, isFalse);
+    expect(restored.ssh?.tailcatAddress, isNull);
   });
 
   test('a sync nobody waits for handles its own network failure', () async {

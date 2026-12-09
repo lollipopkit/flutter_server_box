@@ -9797,6 +9797,13 @@
   "sshRouteDirect": "Direct",
   "sshRouteJump": "Jump",
   "sshRouteCommand": "Command",
+  "sshRouteTailcat": "Tailcat",
+  "tailcatAddress": "Tailcat address",
+  "tailcatDerpMapUrl": "Custom DERP map URL",
+  "tailcatAddressInvalid": "Invalid Tailcat address (expected tc...)",
+  "tailcatDerpMapUrlInvalid": "Invalid DERP map URL (use https://, or http:// only for loopback/private hosts, with no embedded credentials)",
+  "tailcatConflict": "Tailcat cannot be used together with jump server, proxy, Tailscale, ProxyCommand, or Mosh.",
+  "tailcatScanQr": "Scan Tailcat QR",
   "sshProxyConflict": "Proxy cannot be used together with jump server or ProxyCommand.",
   "sshProxySharedTip": "Editing this proxy changes what all associated servers use.",
   "sshProxyInUse": "{count, plural, =1{1 server uses it. It will switch to direct connection.} other{{count} servers use it. They will switch to direct connection.}}",
@@ -9819,7 +9826,7 @@
   "moshPredictionNever": "Never",
   "moshUdpPort": "UDP port",
   "moshServerPath": "mosh-server path",
-  "moshUnavailableViaProxy": "Unavailable with jump server, proxy, or ProxyCommand.",
+  "moshUnavailableViaProxy": "Unavailable with jump server, proxy, Tailscale, Tailcat, or ProxyCommand.",
   "moshLastContactFmt": "Mosh · Last contact {sec}s ago",
   "@moshLastContactFmt": {
     "placeholders": {

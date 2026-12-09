@@ -7849,6 +7849,30 @@ class AppLocalizationsUk extends AppLocalizations {
   String get sshRouteCommand => 'Команда';
 
   @override
+  String get sshRouteTailcat => 'Tailcat';
+
+  @override
+  String get tailcatAddress => 'Адреса Tailcat';
+
+  @override
+  String get tailcatDerpMapUrl => 'Користувацький URL карти DERP';
+
+  @override
+  String get tailcatAddressInvalid =>
+      'Недійсна адреса Tailcat (очікується tc...)';
+
+  @override
+  String get tailcatDerpMapUrlInvalid =>
+      'Недійсний URL карти DERP (використовуйте https://; http:// дозволено лише для loopback або приватних IP-адрес, без вбудованих облікових даних)';
+
+  @override
+  String get tailcatConflict =>
+      'Tailcat не можна використовувати разом із jump-сервером, проксі, Tailscale, ProxyCommand або Mosh.';
+
+  @override
+  String get tailcatScanQr => 'Сканувати QR Tailcat';
+
+  @override
   String get sshProxyConflict =>
       'Проксі не можна використовувати разом із проміжним сервером або ProxyCommand.';
 
@@ -7913,7 +7937,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get moshUnavailableViaProxy =>
-      'Недоступно за використання проміжного сервера, проксі або ProxyCommand.';
+      'Недоступно за використання проміжного сервера, проксі, Tailscale, Tailcat або ProxyCommand.';
 
   @override
   String moshLastContactFmt(int sec) {

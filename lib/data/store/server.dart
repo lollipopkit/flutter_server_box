@@ -377,6 +377,8 @@ class ServerStore extends EntityStore<Spi> {
                   (row['ssh_tailscale_account_id'] as String?) ??
                   pendingSshTailscaleId,
               proxyCommand: row['ssh_proxy_command'] as String?,
+              tailcatAddress: row['ssh_tailcat_address'] as String?,
+              tailcatDerpMapUrl: row['ssh_tailcat_derp_map_url'] as String?,
               identityAgent: row['ssh_identity_agent'] as String?,
               forwardAgent: (row['ssh_forward_agent'] as int? ?? 0) == 1,
               controlPath: row['ssh_control_path'] as String?,
@@ -525,6 +527,8 @@ class ServerStore extends EntityStore<Spi> {
       'ssh_proxy_id',
       'ssh_tailscale_account_id',
       'monitor_tailscale_account_id',
+      'ssh_tailcat_address',
+      'ssh_tailcat_derp_map_url',
     ];
     upsert(columns, [
       item.id,
@@ -583,6 +587,8 @@ class ServerStore extends EntityStore<Spi> {
       null,
       null,
       null,
+      ssh?.tailcatAddress,
+      ssh?.tailcatDerpMapUrl,
     ]);
 
     // Replaced wholesale rather than diffed: the record arrives as one object,
@@ -704,7 +710,8 @@ class ServerStore extends EntityStore<Spi> {
               item.ssh != null &&
               item.ssh!.resolvedJumpIds.isEmpty &&
               (item.ssh!.tailscaleAccountId?.trim().isEmpty ?? true) &&
-              (item.ssh!.proxyCommand?.trim().isEmpty ?? true);
+              (item.ssh!.proxyCommand?.trim().isEmpty ?? true) &&
+              !item.ssh!.hasTailcat;
           if (samePendingRoute) {
             pendingToPersist = existingPending;
             resolvedProxyId = null;
@@ -747,7 +754,8 @@ class ServerStore extends EntityStore<Spi> {
           item.ssh != null &&
           item.ssh!.resolvedJumpIds.isEmpty &&
           (item.ssh!.proxyId?.trim().isEmpty ?? true) &&
-          (item.ssh!.proxyCommand?.trim().isEmpty ?? true),
+          (item.ssh!.proxyCommand?.trim().isEmpty ?? true) &&
+          !item.ssh!.hasTailcat,
     );
     _writeTailscaleLink(
       serverId: item.id,
@@ -1019,7 +1027,9 @@ class ServerStore extends EntityStore<Spi> {
             replacementProxyId == oldPending &&
             replacement.ssh != null &&
             replacement.ssh!.resolvedJumpIds.isEmpty &&
-            (replacement.ssh!.proxyCommand?.trim().isEmpty ?? true);
+            (replacement.ssh!.tailscaleAccountId?.trim().isEmpty ?? true) &&
+            (replacement.ssh!.proxyCommand?.trim().isEmpty ?? true) &&
+            !replacement.ssh!.hasTailcat;
         if (retainPending) {
           _writePendingProxy(replacement.id, oldPending);
         }
@@ -1030,7 +1040,8 @@ class ServerStore extends EntityStore<Spi> {
             replacement.ssh != null &&
             replacement.ssh!.resolvedJumpIds.isEmpty &&
             (replacement.ssh!.proxyId?.trim().isEmpty ?? true) &&
-            (replacement.ssh!.proxyCommand?.trim().isEmpty ?? true)) {
+            (replacement.ssh!.proxyCommand?.trim().isEmpty ?? true) &&
+            !replacement.ssh!.hasTailcat) {
           _writePendingLink(
             pendingSshTailscaleSyncPrefix,
             'accountId',

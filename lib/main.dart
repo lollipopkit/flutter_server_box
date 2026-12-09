@@ -26,6 +26,7 @@ import 'package:server_box/core/service/watch_sync.dart';
 import 'package:server_box/core/service/widget_sync.dart';
 import 'package:server_box/core/ssh/key_passphrase.dart';
 import 'package:server_box/core/ssh/native_crypto.dart';
+import 'package:server_box/core/ssh/tailcat_license.dart';
 import 'package:server_box/core/sync/category.dart';
 import 'package:server_box/core/sync/file_log.dart';
 import 'package:server_box/core/sync/lkc_log.dart';
@@ -258,6 +259,7 @@ Future<void> initApp(
   // Before anything can open the licence page. Cheap: the callback only runs
   // when that page asks for it.
   registerDistMarkLicenses();
+  registerTailcatLicense();
   await _initData(enableCloudSync: enableCloudSync);
   // After the stores and their migrations, before the first frame: a chat the
   // Agent tab opens at once needs the runtime already there.

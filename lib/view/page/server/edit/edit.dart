@@ -4,6 +4,7 @@ import 'dart:math' as math;
 
 import 'package:choice/choice.dart';
 import 'package:fl_lib/fl_lib.dart';
+import 'package:fl_lib_scan/fl_lib_scan.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icons_plus/icons_plus.dart';
@@ -22,6 +23,7 @@ import 'package:server_box/core/ssh_discovery/ssh_config.dart';
 import 'package:server_box/core/tailscale/errors.dart';
 import 'package:server_box/core/tailscale/manager.dart';
 import 'package:server_box/core/tailscale/peers.dart';
+import 'package:server_box/core/tailscale/tailcat_addr.dart';
 import 'package:server_box/core/utils/app_auth.dart';
 import 'package:server_box/core/utils/cert_fingerprint.dart';
 import 'package:server_box/core/utils/sudo_password.dart';
@@ -76,7 +78,7 @@ enum ServerEditSection {
   pve,
 }
 
-enum _SshRouteMode { direct, jump, proxy, tailscale, command }
+enum _SshRouteMode { direct, jump, proxy, tailscale, command, tailcat }
 
 /// What a new server's form starts with, from outside the app. Nothing
 /// secret: see `AddServerLink`.
@@ -92,18 +94,29 @@ final class ServerEditArgs {
   /// Pre-selects a userspace Tailscale account for SSH when drafting from a peer.
   final String? tailscaleAccountId;
 
+  /// Pre-filled Tailcat peer address (`tc...`), opening the editor in Tailcat mode.
+  final String? tailcatAddress;
+
   /// Opened and scrolled to once the page is laid out.
   final ServerEditSection? section;
 
   const ServerEditArgs(Spi this.spi, {this.section})
     : draft = null,
-      tailscaleAccountId = null;
+      tailscaleAccountId = null,
+      tailcatAddress = null;
 
   const ServerEditArgs.draft(
     ServerDraft this.draft, {
     this.tailscaleAccountId,
   }) : spi = null,
+       tailcatAddress = null,
        section = null;
+
+  const ServerEditArgs.tailcat(String this.tailcatAddress)
+    : spi = null,
+      draft = null,
+      tailscaleAccountId = null,
+      section = null;
 }
 
 class ServerEditPage extends ConsumerStatefulWidget {
@@ -115,6 +128,13 @@ class ServerEditPage extends ConsumerStatefulWidget {
     page: ServerEditPage.new,
     path: '/servers/edit',
   );
+
+  @visibleForTesting
+  static Future<String?> Function(BuildContext context)?
+      tailcatQrScannerOverride;
+
+  @visibleForTesting
+  static bool? tailcatAvailableOverride;
 
   @override
   ConsumerState<ServerEditPage> createState() => _ServerEditPageState();
@@ -128,6 +148,8 @@ class _ServerEditPageState extends ConsumerState<ServerEditPage>
   final _ipController = TextEditingController();
   final _altUrlController = TextEditingController();
   final _proxyCommandCtrl = TextEditingController();
+  final _tailcatAddressCtrl = TextEditingController();
+  final _tailcatDerpMapCtrl = TextEditingController();
   final _controlPathCtrl = TextEditingController();
   final _portController = TextEditingController();
   final _usernameController = TextEditingController();
@@ -184,6 +206,9 @@ class _ServerEditPageState extends ConsumerState<ServerEditPage>
   final _proxyId = ValueNotifier<String?>(null);
   final _sshTailscaleAccountId = ValueNotifier<String?>(null);
   final _monitorTailscaleAccountId = ValueNotifier<String?>(null);
+  late final bool _tailcatAvailable =
+      ServerEditPage.tailcatAvailableOverride ??
+      TailscaleManager.shared.isAvailable;
 
   /// Whether this device has a discovery source at all.
   late final _discoverable = availableSshDiscoveries().then(
@@ -250,6 +275,10 @@ class _ServerEditPageState extends ConsumerState<ServerEditPage>
   void initState() {
     super.initState();
     _serverId = widget.args?.spi?.id ?? ShortId.generate();
+    if (widget.args?.tailcatAddress case final tailcatAddr?) {
+      _tailcatAddressCtrl.text = tailcatAddr;
+      _routeMode.value = _SshRouteMode.tailcat;
+    }
     // The open half of a funnel that `edit saved` closes. Without it, giving
     // up partway through adding a server is indistinguishable from never
     // having started -- neither leaves a record of any kind.
@@ -267,6 +296,8 @@ class _ServerEditPageState extends ConsumerState<ServerEditPage>
     _ipController.dispose();
     _altUrlController.dispose();
     _proxyCommandCtrl.dispose();
+    _tailcatAddressCtrl.dispose();
+    _tailcatDerpMapCtrl.dispose();
     _controlPathCtrl.dispose();
     _portController.dispose();
     _usernameController.dispose();
@@ -498,6 +529,8 @@ class _ServerEditPageState extends ConsumerState<ServerEditPage>
         draft,
         tailscaleAccountId: widget.args?.tailscaleAccountId,
       );
+      _nameFocus.requestFocus();
+    } else if (widget.args?.tailcatAddress != null) {
       _nameFocus.requestFocus();
     } else if (isDesktop && Stores.setting.firstTimeReadSSHCfg.fetch()) {
       _checkSSHConfigImport();

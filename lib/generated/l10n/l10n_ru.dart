@@ -7851,6 +7851,30 @@ class AppLocalizationsRu extends AppLocalizations {
   String get sshRouteCommand => 'Команда';
 
   @override
+  String get sshRouteTailcat => 'Tailcat';
+
+  @override
+  String get tailcatAddress => 'Адрес Tailcat';
+
+  @override
+  String get tailcatDerpMapUrl => 'Пользовательский URL карты DERP';
+
+  @override
+  String get tailcatAddressInvalid =>
+      'Недопустимый адрес Tailcat (ожидается tc...)';
+
+  @override
+  String get tailcatDerpMapUrlInvalid =>
+      'Недопустимый URL карты DERP (используйте https://; http:// разрешён только для loopback и приватных IP-адресов, без встроенных учётных данных)';
+
+  @override
+  String get tailcatConflict =>
+      'Tailcat нельзя использовать вместе с jump-сервером, прокси, Tailscale, ProxyCommand или Mosh.';
+
+  @override
+  String get tailcatScanQr => 'Сканировать QR Tailcat';
+
+  @override
   String get sshProxyConflict =>
       'Прокси нельзя использовать одновременно с промежуточным сервером или ProxyCommand.';
 
@@ -7914,7 +7938,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get moshUnavailableViaProxy =>
-      'Недоступно при использовании промежуточного сервера, прокси или ProxyCommand.';
+      'Недоступно при использовании промежуточного сервера, прокси, Tailscale, Tailcat или ProxyCommand.';
 
   @override
   String moshLastContactFmt(int sec) {

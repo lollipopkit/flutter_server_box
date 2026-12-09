@@ -270,7 +270,7 @@ Map<String, String> resolvePrivateKeys(
   for (final keyPath in keyPaths) {
     final expanded = SSHConfig.expandIdentityFile(
       keyPath,
-      hostname: ssh.ip,
+      hostname: ssh.hasTailcat ? '' : ssh.ip,
       remoteUser: ssh.user,
       originalHost: originalHost,
       port: ssh.port,
@@ -320,7 +320,7 @@ Future<Map<String, String>> resolvePrivateKeysAsync(
   for (final keyPath in keyPaths) {
     final expanded = SSHConfig.expandIdentityFile(
       keyPath,
-      hostname: ssh.ip,
+      hostname: ssh.hasTailcat ? '' : ssh.ip,
       remoteUser: ssh.user,
       originalHost: originalHost,
       port: ssh.port,

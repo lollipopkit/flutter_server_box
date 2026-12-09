@@ -108,6 +108,7 @@ type managedConn struct {
 	id         int32
 	nodeHandle int32
 	conn       net.Conn
+	onClose    func()
 }
 
 var (
@@ -815,6 +816,19 @@ func registerConn(n *managedNode, c net.Conn) int32 {
 	return id
 }
 
+func registerStandaloneConn(c net.Conn, onClose func()) int32 {
+	id := nextConnID.Add(1)
+	if id <= 0 {
+		id = 1
+		nextConnID.Store(1)
+	}
+	mc := &managedConn{id: id, nodeHandle: 0, conn: c, onClose: onClose}
+	connMu.Lock()
+	connsByID[id] = mc
+	connMu.Unlock()
+	return id
+}
+
 func connRead(connID int32, dst []byte, timeout time.Duration) (int32, int32) {
 	mc := getConn(connID)
 	if mc == nil {
@@ -891,12 +905,17 @@ func connClose(connID int32) int32 {
 	if mc == nil {
 		return CodeInvalidHandle
 	}
-	if node := getNode(mc.nodeHandle); node != nil {
-		node.mu.Lock()
-		delete(node.conns, connID)
-		node.mu.Unlock()
+	if mc.nodeHandle > 0 {
+		if node := getNode(mc.nodeHandle); node != nil {
+			node.mu.Lock()
+			delete(node.conns, connID)
+			node.mu.Unlock()
+		}
 	}
 	_ = mc.conn.Close()
+	if mc.onClose != nil {
+		mc.onClose()
+	}
 	return CodeOK
 }
 

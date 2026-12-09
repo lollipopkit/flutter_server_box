@@ -7792,6 +7792,30 @@ class AppLocalizationsAz extends AppLocalizations {
   String get sshRouteCommand => 'Əmr';
 
   @override
+  String get sshRouteTailcat => 'Tailcat';
+
+  @override
+  String get tailcatAddress => 'Tailcat ünvanı';
+
+  @override
+  String get tailcatDerpMapUrl => 'Fərdi DERP xəritə URL-i';
+
+  @override
+  String get tailcatAddressInvalid =>
+      'Yanlış Tailcat ünvanı (tc... gözlənilir)';
+
+  @override
+  String get tailcatDerpMapUrlInvalid =>
+      'Yanlış DERP xəritə URL-i (https:// istifadə edin; http:// yalnız loopback və ya özəl ünvanlar üçün icazəlidir, giriş məlumatları olmamalıdır)';
+
+  @override
+  String get tailcatConflict =>
+      'Tailcat keçid serveri, proksi, Tailscale, ProxyCommand və ya Mosh ilə birlikdə istifadə edilə bilməz.';
+
+  @override
+  String get tailcatScanQr => 'Tailcat QR skan et';
+
+  @override
   String get sshProxyConflict =>
       'Proksi vasitəçi server və ya ProxyCommand ilə birlikdə istifadə edilə bilməz.';
 
@@ -7851,7 +7875,7 @@ class AppLocalizationsAz extends AppLocalizations {
 
   @override
   String get moshUnavailableViaProxy =>
-      'Vasitəçi server, proksi və ya ProxyCommand ilə əlçatan deyil.';
+      'Vasitəçi server, proksi, Tailscale, Tailcat və ya ProxyCommand ilə əlçatan deyil.';
 
   @override
   String moshLastContactFmt(int sec) {

@@ -114,7 +114,8 @@ class ServerOpenFuncBar extends ConsumerWidget {
       }
       return parsed.address;
     }
-    final sshIp = si.spi.sshOn?.ip.trim();
+    final ssh = si.spi.sshOn;
+    final sshIp = ssh == null || ssh.hasTailcat ? null : ssh.ip.trim();
     if (sshIp != null && sshIp.isNotEmpty) return sshIp;
     final monHost = Uri.tryParse(si.spi.monitorOn?.addr ?? '')?.host.trim();
     return monHost != null && monHost.isNotEmpty ? monHost : null;

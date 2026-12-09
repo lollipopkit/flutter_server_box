@@ -275,3 +275,49 @@ func sbm_ts_free_string(ptr *C.char) {
 		C.free(unsafe.Pointer(ptr))
 	}
 }
+
+//export sbm_tc_validate_addr
+func sbm_tc_validate_addr(addr *C.char, outErr **C.char) (ret C.int32_t) {
+	defer recoverCode(&ret)
+	if outErr != nil {
+		*outErr = nil
+	}
+	_, code, errMsg := validateTailcatAddr(goStr(addr))
+	if code != CodeOK && outErr != nil && errMsg != "" {
+		*outErr = C.CString(errMsg)
+	}
+	return C.int32_t(code)
+}
+
+//export sbm_tc_dial_tcp
+func sbm_tc_dial_tcp(
+	addr *C.char,
+	derpMapURL *C.char,
+	port C.int32_t,
+	timeoutMs C.int32_t,
+	outConnID *C.int32_t,
+	outErr **C.char,
+) (ret C.int32_t) {
+	defer recoverCode(&ret)
+	if outErr != nil {
+		*outErr = nil
+	}
+	if outConnID == nil {
+		return C.int32_t(CodeInvalidArg)
+	}
+	*outConnID = 0
+	connID, code, errMsg := tailcatDialTCP(
+		goStr(addr),
+		goStr(derpMapURL),
+		int32(port),
+		time.Duration(timeoutMs)*time.Millisecond,
+	)
+	if code != CodeOK {
+		if outErr != nil && errMsg != "" {
+			*outErr = C.CString(errMsg)
+		}
+		return C.int32_t(code)
+	}
+	*outConnID = C.int32_t(connID)
+	return C.int32_t(CodeOK)
+}

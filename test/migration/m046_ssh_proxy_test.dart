@@ -12,6 +12,7 @@ import 'package:server_box/data/model/server/ssh_proxy.dart';
 import 'package:server_box/data/store/migrations/all.dart';
 import 'package:server_box/data/store/migrations/m046_ssh_proxy.dart';
 import 'package:server_box/data/store/migrations/m050_tailscale_account.dart';
+import 'package:server_box/data/store/migrations/m051_ssh_tailcat.dart';
 import 'package:server_box/data/store/schema.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/ssh_proxy.dart';
@@ -88,6 +89,7 @@ void main() {
     await _v46();
     await const SshProxyMigration().apply();
     await const TailscaleAccountMigration().apply();
+    await const SshTailcatMigration().apply();
 
     final proxyStore = SshProxyStore();
     const proxy = SshProxy(

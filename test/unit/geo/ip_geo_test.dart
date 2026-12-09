@@ -531,5 +531,41 @@ void main() {
       );
       expect(geo.geoHostsOf(monitorDisabled), ['192.168.1.50']);
     });
+
+    test('Tailcat servers skip ssh.ip and fall back to monitor host if present', () {
+      const tcOnly = Spi(
+        name: 'tc-only',
+        id: 'tc-1',
+        ssh: SshCredential(
+          ip: '',
+          tailcatAddress: 'tcAQIDBAUGBwgJCgsMDQ4PEA',
+        ),
+      );
+      expect(geo.geoHostsOf(tcOnly), isEmpty);
+      expect(geo.geoHostOf(tcOnly), isNull);
+
+      const tcStaleIp = Spi(
+        name: 'tc-stale',
+        id: 'tc-2',
+        ssh: SshCredential(
+          ip: '8.8.8.8',
+          tailcatAddress: 'tcAQIDBAUGBwgJCgsMDQ4PEA',
+        ),
+      );
+      expect(geo.geoHostsOf(tcStaleIp), isEmpty);
+      expect(geo.geoHostOf(tcStaleIp), isNull);
+
+      const tcWithMonitor = Spi(
+        name: 'tc-mon',
+        id: 'tc-3',
+        ssh: SshCredential(
+          ip: '',
+          tailcatAddress: 'tcAQIDBAUGBwgJCgsMDQ4PEA',
+        ),
+        monitorHttp: MonitorHttpCredential(addr: 'https://5.6.7.8:3770'),
+      );
+      expect(geo.geoHostsOf(tcWithMonitor), ['5.6.7.8']);
+      expect(geo.geoHostOf(tcWithMonitor), '5.6.7.8');
+    });
   });
 }

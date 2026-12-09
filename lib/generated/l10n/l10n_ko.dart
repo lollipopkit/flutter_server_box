@@ -7507,6 +7507,29 @@ class AppLocalizationsKo extends AppLocalizations {
   String get sshRouteCommand => '명령';
 
   @override
+  String get sshRouteTailcat => 'Tailcat';
+
+  @override
+  String get tailcatAddress => 'Tailcat 주소';
+
+  @override
+  String get tailcatDerpMapUrl => '사용자 지정 DERP 맵 URL';
+
+  @override
+  String get tailcatAddressInvalid => '유효하지 않은 Tailcat 주소입니다 (tc... 형식이어야 함)';
+
+  @override
+  String get tailcatDerpMapUrlInvalid =>
+      '유효하지 않은 DERP 맵 URL입니다 (https://를 사용하세요. http://는 루프백 또는 사설 IP 호스트에서만 허용되며 인증 정보를 포함할 수 없습니다)';
+
+  @override
+  String get tailcatConflict =>
+      'Tailcat은 점프 서버, 프록시, Tailscale, ProxyCommand 또는 Mosh와 함께 사용할 수 없습니다.';
+
+  @override
+  String get tailcatScanQr => 'Tailcat QR 스캔';
+
+  @override
   String get sshProxyConflict => '프록시는 점프 서버나 ProxyCommand와 함께 사용할 수 없습니다.';
 
   @override
@@ -7562,7 +7585,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get moshUnavailableViaProxy =>
-      '점프 서버, 프록시 또는 ProxyCommand와 함께 사용할 수 없습니다.';
+      '점프 서버, 프록시, Tailscale, Tailcat 또는 ProxyCommand와 함께 사용할 수 없습니다.';
 
   @override
   String moshLastContactFmt(int sec) {
