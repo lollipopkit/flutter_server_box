@@ -627,6 +627,15 @@ abstract final class ServerShareInstaller {
       existingServers: existing,
     ).first;
 
+    const maxShareEntities = 256;
+    if (share.nodes.length > maxShareEntities ||
+        share.credentials.length > maxShareEntities ||
+        share.spi.routes.length > maxShareEntities) {
+      throw const SpiValidationException(
+        SpiValidationError.noConnectionMethod,
+      );
+    }
+
     final existingCredIds = {
       for (final row in db.select('SELECT id FROM credential;'))
         row['id'] as String,
@@ -743,10 +752,25 @@ abstract final class ServerShareInstaller {
     spi = spi.copyWith(routes: mappedRoutes);
 
     final nodesById = {for (final n in nodes) n.id: n};
+    // Collect every node reachable from an enabled route so blank Tailcat
+    // addresses are rejected on enabled chains while disabled placeholders
+    // remain valid.
+    final enabledNodeIds = <String>{};
+    for (final r in spi.routes) {
+      if (!r.enabled) continue;
+      String? curId = r.nodeId;
+      while (curId != null && enabledNodeIds.add(curId)) {
+        curId = nodesById[curId]?.via;
+      }
+    }
     for (final n in nodes) {
       if (n is SshNode && n.host.trim().isEmpty) {
         final viaNode = n.via == null ? null : nodesById[n.via!];
-        if (viaNode is! TailcatNode) {
+        final validTailcat =
+            viaNode is TailcatNode &&
+            (viaNode.address.trim().isNotEmpty ||
+                !enabledNodeIds.contains(n.id));
+        if (!validTailcat) {
           throw const SpiValidationException(
             SpiValidationError.noConnectionMethod,
           );

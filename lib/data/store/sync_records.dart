@@ -123,6 +123,7 @@ final class EntityRecords implements SyncTableRecords {
               item as Node,
               pendingVia: PendingRefs.nodeViaOf(store.db, id),
               pendingCred: PendingRefs.allNodeCreds(store.db)[id],
+              pendingJumpIds: PendingRefs.allNodeJumps(store.db)[id],
             )
           : store.toJson(item);
       final json = SyncRecords.plain(rawJson);
@@ -748,23 +749,9 @@ final class EntityRecords implements SyncTableRecords {
             PendingRefs.setNodeVia(db, pvr.nodeId, pvr.targetNodeId);
           }
         }
-        // Fail closed when a legacy synced server names jump server(s) that
-        // have not arrived locally yet: record both a blocking pending via and
-        // the jump server IDs so late bastions reached via a proxy/alt resolve
-        // to their real SSH node ID instead of only guessing direct node IDs.
-        final rawJumpIds = spi.ssh?.resolvedJumpIds ?? const <String>[];
-        if (rawJumpIds.isNotEmpty) {
-          final hasResolvedJump = rawJumpIds.any(
-            (jid) => Stores.server.dialableSshNodeIdsOf(jid).isNotEmpty,
-          );
-          if (!hasResolvedJump) {
-            final pendingTarget = RouteIds.sshNode(rawJumpIds.first);
-            for (final sshNodeId in lifted.ownSshNodeIds) {
-              if (!writtenNodeIds.contains(sshNodeId)) continue;
-              PendingRefs.setNodeVia(db, sshNodeId, pendingTarget);
-              PendingRefs.setNodeJump(db, sshNodeId, rawJumpIds);
-            }
-          }
+        for (final pjr in lifted.pendingJumpRefs) {
+          if (!writtenNodeIds.contains(pjr.nodeId)) continue;
+          PendingRefs.setNodeJump(db, pjr.nodeId, pjr.jumpServerIds);
         }
       });
     } on SqliteException catch (e) {
@@ -788,9 +775,21 @@ final class EntityRecords implements SyncTableRecords {
       if (map['ownerServerId'] case final String sid) {
         map['ownerServerId'] = _aliasOf('server', sid) ?? sid;
       }
+      if (map['pendingJumpIds'] case final List<Object?> rawJumps) {
+        map['pendingJumpIds'] = [
+          for (final j in rawJumps)
+            if (j is String && j.isNotEmpty) _aliasOf('server', j) ?? j,
+        ];
+      }
     } else if (table == 'credential') {
       if (map['ownerServerId'] case final String sid) {
         map['ownerServerId'] = _aliasOf('server', sid) ?? sid;
+      }
+      if (map['pendingJumpIds'] case final List<Object?> rawJumps) {
+        map['pendingJumpIds'] = [
+          for (final j in rawJumps)
+            if (j is String && j.isNotEmpty) _aliasOf('server', j) ?? j,
+        ];
       }
       if (map['keyIds'] case final List<Object?> rawKeys) {
         map['keyIds'] = [
@@ -1028,34 +1027,166 @@ final class EntityRecords implements SyncTableRecords {
         }
       }
 
-      // 3a. Resolve pending legacy jump server references by server ID.
-      for (final entry in PendingRefs.allNodeJumps(db).entries) {
-        final nodeId = entry.key;
-        final jumpServerIds = entry.value;
-        final nodeExists = db.select(
-          'SELECT 1 FROM node WHERE id = ? AND held = 0;',
-          [nodeId],
-        ).isNotEmpty;
-        if (!nodeExists) {
-          PendingRefs.clearNodeJump(db, nodeId);
-          continue;
-        }
-        String? resolvedHop;
-        for (final rawJid in jumpServerIds) {
-          final jid = _aliasOf('server', rawJid) ?? rawJid;
-          final dialable = Stores.server.dialableSshNodeIdsOf(jid);
-          if (dialable.isNotEmpty) {
-            resolvedHop = dialable.first;
-            break;
+      // 3a. Resolve pending legacy jump server references by server ID,
+      //     rebuilding all eligible jump route alternatives (e.g. when a late
+      //     bastion has both primary + alterUrl or multiple jump servers).
+      final pendingJumps = PendingRefs.allNodeJumps(db);
+      if (pendingJumps.isNotEmpty) {
+        Stores.node.dropCache();
+        final groupedByOwner = <String, List<({String nodeId, List<String> jumpIds, int ord, int enabled})>>{};
+        final unowned = <({String nodeId, List<String> jumpIds})>[];
+        for (final entry in pendingJumps.entries) {
+          final nodeId = entry.key;
+          final nodeRow = db
+              .select(
+                'SELECT owner_server_id FROM node WHERE id = ? AND held = 0;',
+                [nodeId],
+              )
+              .firstOrNull;
+          if (nodeRow == null) {
+            PendingRefs.clearNodeJump(db, nodeId);
+            continue;
+          }
+          final owner = nodeRow['owner_server_id'] as String?;
+          if (owner == null) {
+            unowned.add((nodeId: nodeId, jumpIds: entry.value));
+          } else {
+            final routeRow = db
+                .select(
+                  'SELECT ord, enabled FROM server_route WHERE server_id = ? AND node_id = ? LIMIT 1;',
+                  [owner, nodeId],
+                )
+                .firstOrNull;
+            (groupedByOwner[owner] ??= []).add((
+              nodeId: nodeId,
+              jumpIds: entry.value,
+              ord: routeRow?['ord'] as int? ?? 0,
+              enabled: routeRow?['enabled'] as int? ?? 1,
+            ));
           }
         }
-        if (resolvedHop != null) {
+
+        List<String> resolveJumpHops(List<String> jumpServerIds) {
+          final hops = <String>[];
+          for (final rawJid in jumpServerIds) {
+            final jid = _aliasOf('server', rawJid) ?? rawJid;
+            for (final hopId in Stores.server.dialableSshNodeIdsOf(jid)) {
+              if (!hops.contains(hopId)) {
+                hops.add(hopId);
+                if (hops.length >= LegacySpi.maxLiftedJumpNodes) return hops;
+              }
+            }
+          }
+          return hops;
+        }
+
+        for (final entry in unowned) {
+          final hops = resolveJumpHops(entry.jumpIds);
+          if (hops.isEmpty) continue;
           db.execute('UPDATE node SET via = ? WHERE id = ?;', [
-            resolvedHop,
-            nodeId,
+            hops.first,
+            entry.nodeId,
           ]);
-          PendingRefs.clearNodeJump(db, nodeId);
-          PendingRefs.clearNodeVia(db, nodeId);
+          PendingRefs.clearNodeJump(db, entry.nodeId);
+          PendingRefs.clearNodeVia(db, entry.nodeId);
+          touched.add(Stores.node.table);
+          touched.add(Stores.server.table);
+          progress = true;
+        }
+
+        for (final MapEntry(key: ownerId, value: group)
+            in groupedByOwner.entries) {
+          group.sort((a, b) => a.ord.compareTo(b.ord));
+          final hops = resolveJumpHops(group.first.jumpIds);
+          if (hops.isEmpty) continue;
+
+          // Update existing pending node(s) to point at the first resolved hop.
+          final firstHop = hops.first;
+          for (final item in group) {
+            db.execute('UPDATE node SET via = ? WHERE id = ?;', [
+              firstHop,
+              item.nodeId,
+            ]);
+            PendingRefs.clearNodeJump(db, item.nodeId);
+            PendingRefs.clearNodeVia(db, item.nodeId);
+          }
+
+          // For any additional resolved hops (e.g. bastion's alterUrl or a
+          // second jump server), clone each pending SshNode and append its
+          // `server_route` row in matching `(primary, alt)` order per hop.
+          if (hops.length > 1) {
+            Stores.node.dropCache();
+            var nextOrd =
+                (db
+                        .select(
+                          'SELECT MAX(ord) AS m FROM server_route WHERE server_id = ?;',
+                          [ownerId],
+                        )
+                        .firstOrNull?['m'] as int? ??
+                    -1) +
+                1;
+            for (final pr in PendingRefs.serverRoutesOf(db, ownerId)) {
+              if (pr.ord >= nextOrd) nextOrd = pr.ord + 1;
+            }
+            final baseNodes = [
+              for (final item in group)
+                (item: item, node: Stores.node.fetchOneRaw(item.nodeId)),
+            ];
+            final ownerMeta = db
+                .select(
+                  'SELECT updated_at, rev FROM server WHERE id = ?;',
+                  [ownerId],
+                )
+                .firstOrNull;
+            final ownerHlc =
+                SyncRecorder.stampsOf([('server', ownerId)])[(
+                  'server',
+                  ownerId,
+                )];
+
+            for (final hop in hops.skip(1)) {
+              for (var idx = 0; idx < baseNodes.length; idx++) {
+                final base = baseNodes[idx].node;
+                if (base is! SshNode) continue;
+                final cloneId = idx == 0
+                    ? RouteIds.sshNode(ownerId, via: hop)
+                    : idx == 1
+                    ? RouteIds.sshNodeAlt(ownerId, via: hop)
+                    : RouteIds.sshNode('$ownerId:$idx', via: hop);
+                final cloned = base.copyWith(id: cloneId, via: () => hop);
+                if (db.select(
+                  'SELECT 1 FROM node WHERE id = ?;',
+                  [cloneId],
+                ).isEmpty) {
+                  Stores.node.write(cloned);
+                  Stores.node.writeLinks(cloned);
+                  if (ownerMeta != null) {
+                    db.execute(
+                      'UPDATE node SET updated_at = ?, rev = ? WHERE id = ?;',
+                      [ownerMeta['updated_at'], ownerMeta['rev'], cloneId],
+                    );
+                  }
+                  if (ownerHlc != null && ownerHlc.isNotEmpty) {
+                    db.execute(
+                      'INSERT OR IGNORE INTO sync_record (c, id, hlc) VALUES (?, ?, ?);',
+                      ['node', cloneId, ownerHlc],
+                    );
+                  }
+                }
+                if (db.select(
+                  'SELECT 1 FROM server_route WHERE server_id = ? AND node_id = ?;',
+                  [ownerId, cloneId],
+                ).isEmpty) {
+                  db.execute(
+                    'INSERT INTO server_route (server_id, ord, node_id, enabled) '
+                    'VALUES (?, ?, ?, ?);',
+                    [ownerId, nextOrd++, cloneId, baseNodes[idx].item.enabled],
+                  );
+                }
+              }
+            }
+          }
+
           touched.add(Stores.node.table);
           touched.add(Stores.server.table);
           progress = true;

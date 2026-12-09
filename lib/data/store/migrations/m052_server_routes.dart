@@ -683,6 +683,7 @@ final class LegacyRouteRows {
   final _nodes = <({Node node, int updatedAt, int rev, String? hlc})>[];
   final _routesByServer = <String, List<ServerRoute>>{};
   final _pendingViaRefs = <PendingViaRef>[];
+  final _pendingJumpRefs = <PendingJumpRef>[];
   final _pendingTailscaleNodes = <String, TailscaleNode>{};
 
   /// Each lifted server's own SSH nodes, where its host keys go.
@@ -746,6 +747,7 @@ final class LegacyRouteRows {
       _routesByServer[sid] = lifted.spi.routes;
       ownSshNodeIdsByServer[sid] = lifted.ownSshNodeIds;
       _pendingViaRefs.addAll(lifted.pendingViaRefs);
+      _pendingJumpRefs.addAll(lifted.pendingJumpRefs);
       for (final pts in lifted.pendingTailscaleNodes) {
         _pendingTailscaleNodes[pts.id] = pts;
       }
@@ -808,6 +810,9 @@ final class LegacyRouteRows {
     }
     for (final pvr in _pendingViaRefs) {
       PendingRefs.setNodeVia(db, pvr.nodeId, pvr.targetNodeId);
+    }
+    for (final pjr in _pendingJumpRefs) {
+      PendingRefs.setNodeJump(db, pjr.nodeId, pjr.jumpServerIds);
     }
   }
 

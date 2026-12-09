@@ -342,13 +342,27 @@ abstract class EntityStore<T extends Object> {
       row['id'] as String: row['updated_at'] as int? ?? 0,
   };
 
-  /// When each record last changed, deletions included.
-  ///
-  /// A tombstone's id is in here with the time it was deleted and *not* in
-  /// [getAllMap], which is what tells a merging peer the record was removed
-  /// rather than never seen.
+  /// When each exported record last changed, deletions included (used by
+  /// [getAllMap] so exported bodies and timestamps agree).
   Map<String, int> get timestamps => {
     ...readLiveTimestamps(),
+    for (final row in db.select(
+      'SELECT row_id, deleted_at FROM tombstone WHERE tbl = ?;',
+      [table],
+    ))
+      row['row_id'] as String: row['deleted_at'] as int? ?? 0,
+  };
+
+  /// Physical timestamps for every non-held row in this table (including rows
+  /// hidden from snapshot export because their owning server is held) plus
+  /// tombstones, used by [merge] for LWW conflict checks so hidden rows are
+  /// never mistaken for unknown and overwritten by an older backup.
+  Map<String, int> get mergeTimestamps => {
+    for (final row in db.select(
+      'SELECT $idColumn AS id, updated_at FROM $table'
+      '${hasHeldColumn ? ' WHERE held = 0' : ''};',
+    ))
+      row['id'] as String: row['updated_at'] as int? ?? 0,
     for (final row in db.select(
       'SELECT row_id, deleted_at FROM tombstone WHERE tbl = ?;',
       [table],
@@ -407,7 +421,7 @@ abstract class EntityStore<T extends Object> {
     bool byName = true,
   }) {
     final incoming = parseTimestamps(backupData[lastModKey]);
-    final current = timestamps;
+    final current = mergeTimestamps;
     final records = backupData.keys
         .where((k) => !k.startsWith(StoreDefaults.prefixKey))
         .toSet();

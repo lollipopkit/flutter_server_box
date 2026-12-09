@@ -852,5 +852,185 @@ void main() {
       expect(b, isNotNull);
       expect(b!.name, isNot('Alpha'));
     });
+
+    test('non-forced merge keeps newer owned node of a held server over older backup', () async {
+      Stores.server.saveWithOwned(
+        const Spi(id: 's-hs', name: 'HeldOwner', routes: [ServerRoute(nodeId: 'n-hs')]),
+        credentials: const [route.SshCredential(id: 'c-hs', ownerServerId: 's-hs', user: 'newuser')],
+        nodes: const [
+          SshNode(id: 'n-hs', ownerServerId: 's-hs', host: '10.0.0.99', credentialId: 'c-hs'),
+        ],
+      );
+      // Another live server depends on `n-hs` so `s-hs` remains held.
+      Stores.server.saveWithOwned(
+        const Spi(id: 's-dep-hs', name: 'Dep', routes: [ServerRoute(nodeId: 'n-dep-hs')]),
+        credentials: const [route.SshCredential(id: 'c-dep-hs', ownerServerId: 's-dep-hs', user: 'root')],
+        nodes: const [
+          SshNode(id: 'n-dep-hs', ownerServerId: 's-dep-hs', host: '10.0.0.50', credentialId: 'c-dep-hs', via: 'n-hs'),
+        ],
+      );
+      SqliteDb.instance.execute("UPDATE node SET updated_at = 2000 WHERE id = 'n-hs';");
+      SqliteDb.instance.execute("UPDATE credential SET updated_at = 2000 WHERE id = 'c-hs';");
+      HeldRows.markHeld(SqliteDb.instance, 'server', 's-hs');
+      Stores.node.dropCache();
+      Stores.credential.dropCache();
+
+      final olderBackup = BackupV2(
+        version: BackupV2.formatVer,
+        date: 1000,
+        spis: const {},
+        snippets: const {},
+        keys: const {},
+        container: const {},
+        history: const {},
+        settings: const {},
+        nodes: {
+          'n-hs': const SshNode(
+            id: 'n-hs',
+            ownerServerId: 's-hs',
+            host: '10.0.0.1',
+            credentialId: 'c-hs',
+          ).toJson(),
+          StoreDefaults.defaultLastUpdateTsKey: {'n-hs': 1000},
+        },
+        credentials: {
+          'c-hs': const route.SshCredential(
+            id: 'c-hs',
+            ownerServerId: 's-hs',
+            user: 'olduser',
+          ).toJson(),
+          StoreDefaults.defaultLastUpdateTsKey: {'c-hs': 1000},
+        },
+      );
+      await olderBackup.restoreStores(force: false);
+      final hostRow = SqliteDb.instance
+          .select("SELECT host FROM node WHERE id = 'n-hs';")
+          .single;
+      expect(hostRow['host'], '10.0.0.99');
+    });
+
+    test('late bastion with alterUrl rebuilds all target jump alternatives and canonical edit clears nodeJump', () async {
+      final t1 = syncStampOf(ms: BigInt.from(baseMs + 100), device: BigInt.from(3));
+      final t2 = syncStampOf(ms: BigInt.from(baseMs + 200), device: BigInt.from(3));
+      EntityRecords.instance.write([
+        (
+          h: t1,
+          c: 'server',
+          id: 'target-alt',
+          d: {
+            'spi': const Spi(
+              id: 'target-alt',
+              name: 'TargetAlt',
+              ssh: legacy.SshCredential(ip: '10.0.0.5', jumpIds: ['bastion-alt']),
+            ).toJson(),
+            'container': const <String, Object?>{},
+            'pve': null,
+          },
+        ),
+      ]);
+      // Export + restore to verify `pendingJumpIds` survives BackupV2 round-trip.
+      final bak = await BackupArchive.loadFromStore();
+      await closeTestDb();
+      await openTestDb();
+      await Stores.setting.init();
+      await Stores.history.init();
+      ServerSyncRecords.install();
+      await bak.restoreStores(force: true);
+
+      final pendingNodeId = Stores.server.fetchOneRaw('target-alt')!.routes.single.nodeId;
+      expect(PendingRefs.allNodeJumps(SqliteDb.instance)[pendingNodeId], ['bastion-alt']);
+
+      // Bastion arrives with both primary IP and alterUrl -> target gets both routes!
+      EntityRecords.instance.write([
+        (
+          h: t2,
+          c: 'server',
+          id: 'bastion-alt',
+          d: {
+            'spi': const Spi(
+              id: 'bastion-alt',
+              name: 'BastionAlt',
+              ssh: legacy.SshCredential(
+                ip: '10.0.0.2',
+                alterUrl: 'root@bastion-alt.example.com:22',
+              ),
+            ).toJson(),
+            'container': const <String, Object?>{},
+            'pve': null,
+          },
+        ),
+      ]);
+      final resolvedTarget = Stores.server.fetchOneRaw('target-alt')!;
+      expect(resolvedTarget.routes, hasLength(2));
+      final vias = [
+        for (final r in resolvedTarget.routes)
+          Stores.node.fetchOneRaw(r.nodeId)?.via,
+      ];
+      expect(vias, [
+        RouteIds.sshNode('bastion-alt'),
+        RouteIds.sshNodeAlt('bastion-alt'),
+      ]);
+
+      // Canonical direct node write must clear any pending nodeJump metadata.
+      PendingRefs.setNodeJump(SqliteDb.instance, pendingNodeId, ['other-bastion']);
+      final currentNode = Stores.node.fetchOneRaw(pendingNodeId)! as SshNode;
+      Stores.node.put(currentNode.copyWith(via: () => null));
+      expect(PendingRefs.allNodeJumps(SqliteDb.instance)[pendingNodeId], isNull);
+    });
+
+    test('ServerShareInstaller rejects enabled SSH node via blank TailcatNode and deep chains validate fast', () {
+      final blankTcShare = ServerShare(
+        version: ServerShare.formatVer,
+        spi: const Spi(
+          id: 's-blank-tc',
+          name: 'BlankTc',
+          routes: [ServerRoute(nodeId: 'n-ssh')],
+        ),
+        credentials: [
+          const route.SshCredential(id: 'c-ssh', ownerServerId: 's-blank-tc', user: 'root').toJson(),
+        ],
+        nodes: [
+          const TailcatNode(id: 'n-tc', ownerServerId: 's-blank-tc', address: '').toJson(),
+          const SshNode(
+            id: 'n-ssh',
+            ownerServerId: 's-blank-tc',
+            host: '',
+            credentialId: 'c-ssh',
+            via: 'n-tc',
+          ).toJson(),
+        ],
+      );
+      expect(
+        () => ServerShareInstaller.install(blankTcShare),
+        throwsA(isA<SpiValidationException>()),
+      );
+
+      // Verify O(V+R) RoutePlanner validation on a 250-node chain with 250 routes.
+      final nodes = <String, Node>{};
+      final routes = <ServerRoute>[];
+      for (var i = 0; i < 250; i++) {
+        final id = 'n-$i';
+        nodes[id] = SshNode(
+          id: id,
+          ownerServerId: 's-deep',
+          host: '10.0.0.1',
+          credentialId: 'c-deep',
+          via: i == 0 ? null : 'n-${i - 1}',
+        );
+        routes.add(ServerRoute(nodeId: id));
+      }
+      final planner = RoutePlanner(
+        nodesById: nodes,
+        credentialsById: const {
+          'c-deep': route.SshCredential(id: 'c-deep', ownerServerId: 's-deep', user: 'root'),
+        },
+        tailscaleAccountsById: const {},
+      );
+      final res = planner.validate(
+        Spi(id: 's-deep', name: 'Deep', routes: routes),
+      );
+      expect(res.isValid, isTrue);
+      expect(res.warnings, isNotEmpty);
+    });
   });
 }

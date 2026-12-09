@@ -74,6 +74,18 @@ final class PendingViaRef {
   final String targetNodeId;
 }
 
+/// Unresolved legacy jump-server IDs attached to an owned SSH node when none
+/// of its configured jump servers had dialable SSH nodes at lift time.
+final class PendingJumpRef {
+  const PendingJumpRef({
+    required this.nodeId,
+    required this.jumpServerIds,
+  });
+
+  final String nodeId;
+  final List<String> jumpServerIds;
+}
+
 /// Output of [LegacySpi.lift]: the v53 routes, owned credentials/nodes, any
 /// required shared Tailscale hop nodes, and pending references.
 final class LiftedServer {
@@ -83,6 +95,7 @@ final class LiftedServer {
     required this.nodes,
     this.sharedTailscaleNodes = const [],
     this.pendingViaRefs = const [],
+    this.pendingJumpRefs = const [],
     this.pendingTailscaleNodes = const [],
     this.ownSshNodeIds = const [],
     this.droppedMalformedAlterUrl = false,
@@ -93,6 +106,7 @@ final class LiftedServer {
   final List<Node> nodes;
   final List<TailscaleNode> sharedTailscaleNodes;
   final List<PendingViaRef> pendingViaRefs;
+  final List<PendingJumpRef> pendingJumpRefs;
   final List<TailscaleNode> pendingTailscaleNodes;
   final List<String> ownSshNodeIds;
   final bool droppedMalformedAlterUrl;
@@ -115,6 +129,10 @@ typedef ParsedAlterUrl = ({String host, String user, int port});
 /// PR 7; keep [lift] until old backups and sync ops are no longer supported.
 abstract final class LegacySpi {
   static final _digitsOnly = RegExp(r'^\d+$');
+
+  /// Bounds lifted jump-node fan-out so pathological Fibonacci-like jump DAGs
+  /// cannot explode exponentially during upgrade or sync lift.
+  static const maxLiftedJumpNodes = 64;
 
   /// What v52 dials to reach a jump server, from its SSH routes in order: the
   /// enabled ones, or the first when none is (v52 dialled a jump whatever its
@@ -245,6 +263,7 @@ abstract final class LegacySpi {
     final sharedTailscaleNodes = <TailscaleNode>[];
     final sharedTsAdded = <String>{};
     final pendingViaRefs = <PendingViaRef>[];
+    final pendingJumpRefs = <PendingJumpRef>[];
     final pendingTailscaleNodes = <TailscaleNode>[];
     final pendingTsAdded = <String>{};
     final ownSshNodeIds = <String>[];
@@ -443,9 +462,6 @@ abstract final class LegacySpi {
       final hasCmd = trimmedCmd != null && trimmedCmd.isNotEmpty;
       final hasTailcat = ssh.hasTailcat;
 
-      /// Bounds lifted jump-node fan-out so pathological Fibonacci-like jump
-      /// DAGs cannot explode exponentially during upgrade or sync lift.
-      const maxLiftedJumpNodes = 64;
       final resolvedJumpNodeIds = <String>[];
       if (jumpIds.isNotEmpty && resolveJumpNodes != null) {
         for (final jumpId in jumpIds) {
@@ -485,6 +501,7 @@ abstract final class LegacySpi {
             // yielded no dialable SSH nodes (e.g. Monitor-only jump, cyclic
             // jump, self-jump, or jump server not yet synced).
             final pendingTarget = RouteIds.sshNode(jumpIds.first);
+            final countBefore = ownSshNodeIds.length;
             addSshPair(
               primaryHost: primaryHost,
               primaryPort: ssh.port,
@@ -495,6 +512,14 @@ abstract final class LegacySpi {
               pendingPrimaryViaTarget: pendingTarget,
               pendingAltViaTarget: pendingTarget,
             );
+            for (var i = countBefore; i < ownSshNodeIds.length; i++) {
+              pendingJumpRefs.add(
+                PendingJumpRef(
+                  nodeId: ownSshNodeIds[i],
+                  jumpServerIds: List.unmodifiable(jumpIds),
+                ),
+              );
+            }
           }
         }
       } else if (hasProxy) {
@@ -700,6 +725,7 @@ abstract final class LegacySpi {
       nodes: nodes,
       sharedTailscaleNodes: sharedTailscaleNodes,
       pendingViaRefs: pendingViaRefs,
+      pendingJumpRefs: pendingJumpRefs,
       pendingTailscaleNodes: pendingTailscaleNodes,
       ownSshNodeIds: ownSshNodeIds,
       droppedMalformedAlterUrl: droppedMalformedAlterUrl,

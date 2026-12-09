@@ -280,6 +280,9 @@ Future<void> forgetHostKeysWhere(
 }) => _enqueueHostKeyWrite('Forget SSH host keys', () {
   final ids = resolveIds();
   if (ids.isEmpty) return;
+  final normalizedTarget = fingerprint == null
+      ? null
+      : normalizeStoredFingerprint(fingerprint);
   final prop = Stores.setting.sshKnownHostFingerprints;
   final known = prop.get();
   final updated = {
@@ -287,7 +290,8 @@ Future<void> forgetHostKeysWhere(
       if (splitHostKeyStorageKey(e.key) case (final id, final type)
           when !ids.contains(id) ||
               (keyType != null && type != keyType) ||
-              (fingerprint != null && e.value != fingerprint))
+              (normalizedTarget != null &&
+                  normalizeStoredFingerprint(e.value) != normalizedTarget))
         e.key: e.value,
   };
   if (updated.length != known.length) prop.put(updated);

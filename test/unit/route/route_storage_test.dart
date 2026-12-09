@@ -679,6 +679,25 @@ void main() {
     PendingRefs.setNodeCred(SqliteDb.instance, 'p-auth', 'missing-cred');
     expect(Stores.sshProxy.fetch().where((p) => p.id == 'p-auth'), isEmpty);
     expect(Stores.sshProxy.fetchOneRaw('p-auth'), isNull);
+
+    // Held credential hides the proxy from both `fetch()` and `fetchOneRaw()`.
+    Stores.credential.put(
+      const ProxyCredential(id: 'c-held-p', name: 'HeldCred', user: 'u', pwd: 'p'),
+    );
+    Stores.node.put(
+      const ProxyNode(
+        id: 'p-held-cred',
+        name: 'HeldAuthProxy',
+        type: ProxyType.socks5,
+        host: '10.0.0.12',
+        port: 1080,
+        credentialId: 'c-held-p',
+      ),
+    );
+    expect(Stores.sshProxy.fetchOneRaw('p-held-cred')?.user, 'u');
+    HeldRows.markHeld(SqliteDb.instance, 'credential', 'c-held-p');
+    expect(Stores.sshProxy.fetch().where((p) => p.id == 'p-held-cred'), isEmpty);
+    expect(Stores.sshProxy.fetchOneRaw('p-held-cred'), isNull);
   });
 
   test('NodeStore.promoteToShared promotes shared owned credential once across two nodes', () {

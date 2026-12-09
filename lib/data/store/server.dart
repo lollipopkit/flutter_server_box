@@ -708,12 +708,15 @@ class ServerStore extends EntityStore<Spi> {
       nodeSync.stamp(node.id, at: at);
     }
 
-    // 4. Persist pending via refs & pending Tailscale nodes from the lift.
+    // 4. Persist pending via refs, pending jump server IDs & pending Tailscale nodes from the lift.
     for (final pendingTs in lifted.pendingTailscaleNodes) {
       PendingRefs.setPendingNode(db, pendingTs.id, pendingTs.toJson());
     }
     for (final pvr in lifted.pendingViaRefs) {
       PendingRefs.setNodeVia(db, pvr.nodeId, pvr.targetNodeId);
+    }
+    for (final pjr in lifted.pendingJumpRefs) {
+      PendingRefs.setNodeJump(db, pjr.nodeId, pjr.jumpServerIds);
     }
 
     // 5. Write server_route rows.
@@ -890,6 +893,16 @@ class ServerStore extends EntityStore<Spi> {
   /// where its host keys are filed.
   List<String> sshNodeIdsOf(String serverId) =>
       sshNodeAddressesOf(serverId).keys.toList();
+
+  /// The SSH nodes owned by [serverId] (excluding shared nodes, which belong
+  /// to their own KnownHosts group).
+  List<String> ownedSshNodeIdsOf(String serverId) => [
+    for (final row in db.select(
+      "SELECT id FROM node WHERE owner_server_id = ? AND kind = 'ssh' ORDER BY id;",
+      [serverId],
+    ))
+      row['id'] as String,
+  ];
 
   /// [sshNodeIdsOf], each with the `host:port` it dials.
   Map<String, String> sshNodeAddressesOf(String serverId) => {

@@ -1026,6 +1026,13 @@ extension BackupV2Restore on BackupV2 {
       if (accId is String && tailscaleIds.containsKey(accId)) {
         m['accountId'] = tailscaleIds[accId];
       }
+      final pendingJumps = m['pendingJumpIds'];
+      if (pendingJumps is List) {
+        m['pendingJumpIds'] = [
+          for (final jid in pendingJumps)
+            jid is String ? serverIds[jid] ?? jid : jid,
+        ];
+      }
       if (m['ownerServerId'] == null &&
           m['name'] is String &&
           incomingWins(entry.key)) {

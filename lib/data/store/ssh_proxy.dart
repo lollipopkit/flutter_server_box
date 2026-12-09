@@ -48,7 +48,9 @@ class SshProxyStore {
       '       c.user AS cred_user, c.pwd AS cred_pwd '
       'FROM node n '
       'LEFT JOIN credential c ON c.id = n.credential_id AND c.held = 0 '
+      'LEFT JOIN server cs ON cs.id = c.owner_server_id '
       "WHERE n.kind = 'proxy' AND n.name IS NOT NULL AND n.held = 0 "
+      '  AND (n.credential_id IS NULL OR (c.id IS NOT NULL AND (cs.id IS NULL OR cs.held = 0))) '
       'ORDER BY n.name;',
     );
     return [
@@ -61,7 +63,7 @@ class SshProxyStore {
 
   /// Resolves a live proxy node by [id] for dialing (both shared named proxies
   /// and server-owned proxies installed by v5 shares), returning `null` if the
-  /// proxy is held, its owner server is held, or its credential is pending.
+  /// proxy is held, its owner server is held, or its credential is pending/held.
   SshProxy? fetchOneRaw(String id) {
     if (PendingRefs.allNodeCreds(db).containsKey(id)) return null;
     final row = db
@@ -71,8 +73,10 @@ class SshProxyStore {
           'FROM node n '
           'LEFT JOIN server s ON s.id = n.owner_server_id '
           'LEFT JOIN credential c ON c.id = n.credential_id AND c.held = 0 '
+          'LEFT JOIN server cs ON cs.id = c.owner_server_id '
           "WHERE n.id = ? AND n.kind = 'proxy' AND n.held = 0 "
-          '  AND (s.id IS NULL OR s.held = 0);',
+          '  AND (s.id IS NULL OR s.held = 0) '
+          '  AND (n.credential_id IS NULL OR (c.id IS NOT NULL AND (cs.id IS NULL OR cs.held = 0)));',
           [id],
         )
         .firstOrNull;

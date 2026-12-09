@@ -96,6 +96,7 @@ final class RoutePlanner {
     }
 
     final checkedNodes = <String>{};
+    final suffixDepth = <String, int>{};
 
     for (final r in spi.routes) {
       final destId = r.nodeId;
@@ -145,6 +146,7 @@ final class RoutePlanner {
         errors: errors,
         warnings: warnings,
         checkedNodes: checkedNodes,
+        suffixDepth: suffixDepth,
       );
     }
 
@@ -157,13 +159,17 @@ final class RoutePlanner {
     required List<RouteValidationError> errors,
     required List<RouteValidationWarning> warnings,
     required Set<String> checkedNodes,
+    required Map<String, int> suffixDepth,
   }) {
     final chain = <Node>[];
     final visited = <String>[];
+    final visitedIndex = <String, int>{};
     Node? current = destination;
     var depth = 0;
+    var hitCycle = false;
 
     while (current != null) {
+      visitedIndex[current.id] = visited.length;
       chain.add(current);
       visited.add(current.id);
 
@@ -197,8 +203,9 @@ final class RoutePlanner {
         break;
       }
 
-      final cycleStart = visited.indexOf(viaId);
-      if (cycleStart >= 0) {
+      final cycleStart = visitedIndex[viaId];
+      if (cycleStart != null) {
+        hitCycle = true;
         errors.add(
           RouteValidationError(
             kind: RouteValidationErrorKind.viaCycle,
@@ -296,8 +303,37 @@ final class RoutePlanner {
         );
       }
 
+      if (suffixDepth[hop.id] case final cachedDepth?) {
+        // Reuse already-validated suffix instead of re-walking deep chains.
+        // Still check the immediate Tailscale peer warning if `hop` itself is
+        // the TailscaleNode carrying `current`.
+        if (hop is TailscaleNode) {
+          final peers = tailscalePeersByAccountId?[hop.accountId];
+          if (peers != null) {
+            final host = _hostOf(current);
+            if (host != null && !_matchesPeer(host, peers)) {
+              warnings.add(
+                RouteValidationWarning(
+                  kind: RouteValidationWarningKind.tailscaleTargetNotInPeers,
+                  nodeId: current.id,
+                  relatedId: hop.accountId,
+                ),
+              );
+            }
+          }
+        }
+        depth += 1 + cachedDepth;
+        break;
+      }
+
       depth++;
       current = hop;
+    }
+
+    if (!hitCycle) {
+      for (var i = 0; i < visited.length; i++) {
+        suffixDepth.putIfAbsent(visited[i], () => depth - i);
+      }
     }
 
     if (depth > maxRecommendedViaDepth) {

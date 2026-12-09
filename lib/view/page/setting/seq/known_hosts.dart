@@ -127,7 +127,9 @@ class KnownHostsPage extends ConsumerWidget {
       () => {
         ...snapshotIds,
         group,
-        ...Stores.server.sshNodeIdsOf(group),
+        // Only owned SSH nodes of `group` (not shared nodes that have their own
+        // group on this page).
+        ...Stores.server.ownedSshNodeIdsOf(group),
       },
       keyType: key?.keyType,
       fingerprint: key?.fingerprint,

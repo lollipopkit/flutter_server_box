@@ -20,6 +20,10 @@ class NodeStore extends EntityStore<Node> {
   final CredentialStore? _credentials;
   final TailscaleAccountStore? _tailscaleAccounts;
 
+  /// Carries optional `pendingJumpIds` metadata decoded from backup/sync JSON
+  /// into [writeLinks] so unresolved legacy jump server IDs survive round-trips.
+  final Map<String, List<String>> _pendingJumpsFromJson = {};
+
   @override
   String get table => 'node';
 
@@ -231,6 +235,10 @@ class NodeStore extends EntityStore<Node> {
 
   @override
   void writeLinks(Node item, {bool strict = false}) {
+    final restoredJumps = _pendingJumpsFromJson.remove(item.id);
+    // Clear obsolete legacy jump metadata on every canonical node write; only
+    // re-attach restored jump metadata if `via` remains pending below.
+    PendingRefs.clearNodeJump(db, item.id);
     final via = item.via;
     if (via != null && via.isNotEmpty) {
       final viaExists = db.select(
@@ -245,6 +253,9 @@ class NodeStore extends EntityStore<Node> {
       } else {
         db.execute('UPDATE node SET via = NULL WHERE id = ?;', [item.id]);
         PendingRefs.setNodeVia(db, item.id, via);
+        if (restoredJumps != null && restoredJumps.isNotEmpty) {
+          PendingRefs.setNodeJump(db, item.id, restoredJumps);
+        }
       }
     } else {
       db.execute('UPDATE node SET via = NULL WHERE id = ?;', [item.id]);
@@ -471,28 +482,36 @@ class NodeStore extends EntityStore<Node> {
   Map<String, Object?> getAllMap() {
     final pendingVias = PendingRefs.allNodeVias(db);
     final pendingCreds = PendingRefs.allNodeCreds(db);
+    final pendingJumps = PendingRefs.allNodeJumps(db);
     return {
       for (final item in fetch())
         idOf(item): exportJson(
           item,
           pendingVia: pendingVias[item.id],
           pendingCred: pendingCreds[item.id],
+          pendingJumpIds: pendingJumps[item.id],
         ),
       EntityStore.lastModKey: timestamps,
     };
   }
 
   /// Serializes [item] for backup/sync export, preserving any unresolved
-  /// pending `via` or `ProxyNode.credentialId` so restore/sync keeps it
-  /// fail-closed instead of silently degrading to direct/no-auth.
+  /// pending `via`, `pendingJumpIds`, or `ProxyNode.credentialId` so restore
+  /// and sync keep routes fail-closed and resolvable across devices.
   Map<String, dynamic> exportJson(
     Node item, {
     String? pendingVia,
     String? pendingCred,
+    List<String>? pendingJumpIds,
   }) {
     final json = item.toJson();
     if (item.via == null && pendingVia != null && pendingVia.isNotEmpty) {
       json['via'] = pendingVia;
+    }
+    if (item.via == null &&
+        pendingJumpIds != null &&
+        pendingJumpIds.isNotEmpty) {
+      json['pendingJumpIds'] = pendingJumpIds;
     }
     if (item is ProxyNode &&
         item.credentialId == null &&
@@ -507,5 +526,21 @@ class NodeStore extends EntityStore<Node> {
   Map<String, dynamic> toJson(Node item) => item.toJson();
 
   @override
-  Node decodeJson(Map<String, dynamic> json) => Node.fromJson(json);
+  Node decodeJson(Map<String, dynamic> json) {
+    final node = Node.fromJson(json);
+    if (json['pendingJumpIds'] case final List<Object?> raw) {
+      final jumps = [
+        for (final item in raw)
+          if (item is String && item.isNotEmpty) item,
+      ];
+      if (jumps.isNotEmpty) {
+        _pendingJumpsFromJson[node.id] = jumps;
+      } else {
+        _pendingJumpsFromJson.remove(node.id);
+      }
+    } else {
+      _pendingJumpsFromJson.remove(node.id);
+    }
+    return node;
+  }
 }
