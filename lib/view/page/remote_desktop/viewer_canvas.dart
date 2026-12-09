@@ -285,10 +285,12 @@ class _RemoteDesktopViewerCanvasState extends State<RemoteDesktopViewerCanvas> {
                         if (widget.frame.image case final image?)
                           Positioned.fromRect(
                             rect: transform.destination,
-                            child: RawImage(
-                              image: image,
-                              fit: BoxFit.fill,
-                              filterQuality: FilterQuality.low,
+                            child: RepaintBoundary(
+                              child: RawImage(
+                                image: image,
+                                fit: BoxFit.fill,
+                                filterQuality: FilterQuality.low,
+                              ),
                             ),
                           )
                         else
@@ -299,7 +301,9 @@ class _RemoteDesktopViewerCanvasState extends State<RemoteDesktopViewerCanvas> {
                           ),
                         if (cursor != null)
                           Positioned.fill(
-                            child: IgnorePointer(child: cursor),
+                            child: IgnorePointer(
+                              child: RepaintBoundary(child: cursor),
+                            ),
                           ),
                       ],
                     );

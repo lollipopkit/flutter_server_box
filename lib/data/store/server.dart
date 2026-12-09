@@ -16,6 +16,7 @@ import 'package:server_box/data/model/server/ssh_credential.dart'
 import 'package:server_box/data/model/server/system.dart';
 import 'package:server_box/data/model/server/wol_cfg.dart';
 import 'package:server_box/data/store/bmc_target.dart';
+import 'package:server_box/data/store/connection_stats.dart';
 import 'package:server_box/data/store/credential.dart';
 import 'package:server_box/data/store/entity_store.dart';
 import 'package:server_box/data/store/node.dart';
@@ -1205,13 +1206,12 @@ class ServerStore extends EntityStore<Spi> {
       PendingRefs.clearForServer(db, id);
       synced.tombstone(id, at: at);
     });
-
     if (sshNodeIdsToForget.isNotEmpty && getIt.isRegistered<SettingStore>()) {
       for (final nid in sshNodeIdsToForget) {
         forgetHostKeyFingerprints(nid);
       }
     }
-
+    ConnectionStatsStore.invalidateCache();
     if (!notify) return;
     _nodes?.invalidate();
     _credentials?.invalidate();
@@ -1403,6 +1403,7 @@ class ServerStore extends EntityStore<Spi> {
 
     _nodes?.invalidate();
     _credentials?.invalidate();
+    ConnectionStatsStore.invalidateCache();
     invalidate();
     if (portForwardIds.isNotEmpty) _portForwards?.invalidate();
     if (remoteDesktopIds.isNotEmpty) _remoteDesktops?.invalidate();

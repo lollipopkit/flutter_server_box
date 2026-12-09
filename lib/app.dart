@@ -51,11 +51,37 @@ Widget _buildHomeWithWindowFrame() {
   return VirtualWindowFrame(title: BuildData.name, child: const HomePage());
 }
 
-ThemeData _theme({Color? seed, Brightness? brightness}) => buildAppTheme(
-  AppThemeSource.current(),
-  seed: seed,
-  brightness: brightness,
-);
+final _themeCache = <Object, ThemeData>{};
+const _kThemeCacheLimit = 4;
+
+ThemeData _theme({Color? seed, Brightness? brightness}) {
+  final source = AppThemeSource.current();
+  final palette = brightness == Brightness.dark
+      ? source.paletteDark
+      : source.paletteLight;
+  final key = (
+    source.seed,
+    source.cardRadius,
+    source.tileRadius,
+    source.buttonRadius,
+    source.hasBackground,
+    palette,
+    source.components,
+    AppFont.families.join('\x00'),
+    seed?.toARGB32(),
+    brightness,
+  );
+  if (_themeCache[key] case final cached?) return cached;
+  final built = buildAppTheme(
+    source,
+    seed: seed,
+    brightness: brightness,
+  );
+  if (_themeCache.length >= _kThemeCacheLimit) {
+    _themeCache.remove(_themeCache.keys.first);
+  }
+  return _themeCache[key] = built;
+}
 
 class MyApp extends StatefulWidget {
   const MyApp({super.key});
@@ -65,7 +91,9 @@ class MyApp extends StatefulWidget {
 }
 
 class _MyAppState extends State<MyApp> {
-  late final Future<List<IntroPageBuilder>> _introFuture = _IntroPage.builders;
+  late final bool _needsIntro = _IntroPage.needsIntroSync;
+  late final Future<List<IntroPageBuilder>>? _introFuture =
+      _needsIntro ? _IntroPage.builders : null;
   bool _transparentNavBarConfigured = false;
 
   @override
@@ -232,34 +260,44 @@ class _MyAppState extends State<MyApp> {
       themeMode: themeMode,
       theme: light,
       darkTheme: dark,
-      home: FutureBuilder<List<IntroPageBuilder>>(
-        future: _introFuture,
-        builder: (context, snapshot) {
-          context.setLibL10n();
-          context.setLlmL10n();
-          final appL10n = AppLocalizations.of(context);
-          if (appL10n != null) l10n = appL10n;
+      home: _introFuture == null
+          ? Builder(
+              builder: (context) {
+                context.setLibL10n();
+                context.setLlmL10n();
+                final appL10n = AppLocalizations.of(context);
+                if (appL10n != null) l10n = appL10n;
+                return _buildHomeWithWindowFrame();
+              },
+            )
+          : FutureBuilder<List<IntroPageBuilder>>(
+              future: _introFuture,
+              builder: (context, snapshot) {
+                context.setLibL10n();
+                context.setLlmL10n();
+                final appL10n = AppLocalizations.of(context);
+                if (appL10n != null) l10n = appL10n;
 
-          Widget child;
-          var hasWindowFrame = false;
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            child = const Scaffold(
-              body: Center(child: CircularProgressIndicator()),
-            );
-          } else {
-            final intros = snapshot.data ?? [];
-            if (intros.isNotEmpty) {
-              child = _IntroPage(intros);
-            } else {
-              child = _buildHomeWithWindowFrame();
-              hasWindowFrame = true;
-            }
-          }
+                Widget child;
+                var hasWindowFrame = false;
+                if (snapshot.connectionState == ConnectionState.waiting) {
+                  child = const Scaffold(
+                    body: Center(child: CircularProgressIndicator()),
+                  );
+                } else {
+                  final intros = snapshot.data ?? [];
+                  if (intros.isNotEmpty) {
+                    child = _IntroPage(intros);
+                  } else {
+                    child = _buildHomeWithWindowFrame();
+                    hasWindowFrame = true;
+                  }
+                }
 
-          if (hasWindowFrame) return child;
-          return VirtualWindowFrame(title: BuildData.name, child: child);
-        },
-      ),
+                if (hasWindowFrame) return child;
+                return VirtualWindowFrame(title: BuildData.name, child: child);
+              },
+            ),
     );
   }
 }

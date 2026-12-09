@@ -124,6 +124,41 @@ class ContainerResourceBuilderList extends StatelessWidget {
   }
 }
 
+/// Renders one virtualized slice of a shared card container so lazy
+/// [ContainerResourceBuilderList] lists keep the single-card look.
+class ContainerRowCardSegment extends StatelessWidget {
+  final int index;
+  final int itemCount;
+  final Widget child;
+
+  const ContainerRowCardSegment({
+    required this.index,
+    required this.itemCount,
+    required this.child,
+    super.key,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final first = index == 0;
+    final last = index == itemCount - 1;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(4, first ? 4 : 0, 4, last ? 4 : 0),
+      child: Material(
+        color:
+            context.theme.cardTheme.color ??
+            context.theme.colorScheme.surfaceContainerLow,
+        borderRadius: BorderRadius.vertical(
+          top: first ? const Radius.circular(13) : Radius.zero,
+          bottom: last ? const Radius.circular(13) : Radius.zero,
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: child,
+      ),
+    );
+  }
+}
+
 /// The runtime and its totals, above whatever tab is showing: one line where
 /// there is room, two where there is not.
 ///

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
 import 'package:server_box/data/model/server/system.dart';
 
@@ -71,6 +72,27 @@ class MonitorCapabilities {
       },
     );
   }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MonitorCapabilities &&
+          other.access == access &&
+          other.platform == platform &&
+          other.version == version &&
+          other.retention == retention &&
+          other.oldestSample == oldestSample &&
+          setEquals(other.features, features);
+
+  @override
+  int get hashCode => Object.hash(
+    access,
+    platform,
+    version,
+    retention,
+    oldestSample,
+    Object.hashAllUnordered(features),
+  );
 
   @override
   String toString() =>

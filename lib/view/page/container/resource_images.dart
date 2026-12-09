@@ -48,7 +48,7 @@ class ContainerImagesView extends StatelessWidget {
         final headerCount = wide ? 1 : 0;
         return ContainerResourceBuilderList(
           itemCount: images.length + headerCount,
-          itemBuilder: (context, index) => _ImageRowCardSegment(
+          itemBuilder: (context, index) => ContainerRowCardSegment(
             index: index,
             itemCount: images.length + headerCount,
             child: wide && index == 0
@@ -62,38 +62,6 @@ class ContainerImagesView extends StatelessWidget {
           ),
         );
       },
-    );
-  }
-}
-
-class _ImageRowCardSegment extends StatelessWidget {
-  final int index;
-  final int itemCount;
-  final Widget child;
-
-  const _ImageRowCardSegment({
-    required this.index,
-    required this.itemCount,
-    required this.child,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final first = index == 0;
-    final last = index == itemCount - 1;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(4, first ? 4 : 0, 4, last ? 4 : 0),
-      child: Material(
-        color:
-            context.theme.cardTheme.color ??
-            context.theme.colorScheme.surfaceContainerLow,
-        borderRadius: BorderRadius.vertical(
-          top: first ? const Radius.circular(13) : Radius.zero,
-          bottom: last ? const Radius.circular(13) : Radius.zero,
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: child,
-      ),
     );
   }
 }
@@ -288,11 +256,15 @@ String? _shortId(String? id) {
 String? _imageCreatedLabel(ContainerImg image, Locale locale) =>
     image.createdAt ?? _formatUnixDate(image.created, locale);
 
+final _imageDateFormats = <String, DateFormat>{};
+
 String? _formatUnixDate(int? seconds, Locale locale) {
   if (seconds == null || seconds <= 0) return null;
   final date = DateTime.fromMillisecondsSinceEpoch(
     seconds * 1000,
     isUtc: true,
   ).toLocal();
-  return DateFormat.yMd(locale.toLanguageTag()).format(date);
+  final tag = locale.toLanguageTag();
+  final fmt = _imageDateFormats.putIfAbsent(tag, () => DateFormat.yMd(tag));
+  return fmt.format(date);
 }

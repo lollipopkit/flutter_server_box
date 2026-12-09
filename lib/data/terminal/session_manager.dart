@@ -270,9 +270,6 @@ abstract final class TermSessionManager {
       Stores.setting.bgRun.listenable().addListener(_pushKeepAlive);
     }
     if (isIOS) {
-      // A Live Activity can outlive a killed process. Clear any orphan left
-      // by the previous app run before new sessions can be registered.
-      await MethodChans.stopLiveActivity();
       // Turning the switch off has to take the activity off the lock screen
       // now, not at the next five-second tick — it is a switch about what is
       // readable without unlocking the phone.
@@ -282,6 +279,10 @@ abstract final class TermSessionManager {
       // anything reading the setting from there reads the old one. A store
       // listener fires on the write.
       Stores.setting.liveActivity.listenable().addListener(syncLiveActivity);
+      // A Live Activity can outlive a killed process. Queue cleanup through
+      // `_syncs()` so an orphan from the previous run is stopped when no
+      // sessions are open, without racing a new session that connected first.
+      await _syncs();
     }
   }
 

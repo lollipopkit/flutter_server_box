@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -787,7 +788,7 @@ class TerminalSession {
     _flushTimer?.cancel();
     _flushTimer = null;
     _buffer.clear();
-    _tail = '';
+    clearOutputTail();
 
     // Whatever ran in the terminal before has exited; a tmux pane has not.
     status.shell.processExited();
@@ -1025,15 +1026,36 @@ class TerminalSession {
   final _buffer = TerminalOutputBuffer();
   Timer? _flushTimer;
   final List<StreamSubscription<ShellOutput>> _subscriptions = [];
-  String _tail = '';
+  final _tailChunks = ListQueue<String>();
+  int _tailLength = 0;
 
   /// The last of what the shell printed, as text.
   ///
   /// Read rather than the terminal's own buffer where the *raw* bytes matter:
   /// a prompt that ends without a newline has not been laid out yet.
-  String get outputTail => _tail;
+  String get outputTail {
+    if (_tailChunks.isEmpty) return '';
+    if (_tailChunks.length == 1) {
+      final only = _tailChunks.first;
+      return only.length <= _tailCharLimit
+          ? only
+          : only.substring(only.length - _tailCharLimit);
+    }
+    final joined = _tailChunks.join();
+    final trimmed = joined.length <= _tailCharLimit
+        ? joined
+        : joined.substring(joined.length - _tailCharLimit);
+    _tailChunks
+      ..clear()
+      ..add(trimmed);
+    _tailLength = trimmed.length;
+    return trimmed;
+  }
 
-  void clearOutputTail() => _tail = '';
+  void clearOutputTail() {
+    _tailChunks.clear();
+    _tailLength = 0;
+  }
 
   /// The end of what the terminal shows, as the emulator laid it out.
   ///
@@ -1158,9 +1180,18 @@ class TerminalSession {
 
   void _appendTail(String data) {
     if (data.isEmpty) return;
-    _tail += data;
-    if (_tail.length > _tailCharLimit) {
-      _tail = _tail.substring(_tail.length - _tailCharLimit);
+    if (data.length >= _tailCharLimit) {
+      _tailChunks
+        ..clear()
+        ..add(data.substring(data.length - _tailCharLimit));
+      _tailLength = _tailCharLimit;
+      return;
+    }
+    _tailChunks.addLast(data);
+    _tailLength += data.length;
+    while (_tailChunks.length > 1 &&
+        _tailLength - _tailChunks.first.length >= _tailCharLimit) {
+      _tailLength -= _tailChunks.removeFirst().length;
     }
   }
 

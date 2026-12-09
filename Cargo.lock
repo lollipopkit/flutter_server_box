@@ -5715,6 +5715,7 @@ dependencies = [
  "ironrdp-tls",
  "jpeg-decoder",
  "libc",
+ "log",
  "md-5 0.11.0",
  "ml-dsa",
  "ml-kem",

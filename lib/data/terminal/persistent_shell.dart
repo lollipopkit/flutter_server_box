@@ -214,6 +214,7 @@ final class PersistentShell {
       final completer = Completer<PersistentShellCommandResult>();
       _pending = completer;
       _buffer.clear();
+      _tailHint = '';
       _stderrBuffer.clear();
       final commandId = (++_commandId).toString();
       _pendingCommandId = commandId;
@@ -322,6 +323,8 @@ printf '\\n$_donePrefix$commandId:%s\\n' "\$__server_box_exit"
 ''';
   }
 
+  String _tailHint = '';
+
   void _handleStdout(String data) {
     final pending = _pending;
     final pendingCommandId = _pendingCommandId;
@@ -330,6 +333,21 @@ printf '\\n$_donePrefix$commandId:%s\\n' "\$__server_box_exit"
     }
 
     _buffer.write(data);
+    // Only materialize the full buffer and run the completion regex once the
+    // sentinel prefix appears in the newly arrived window (preserving overlap
+    // across chunk boundaries). Avoids O(K^2) buffer copies for large outputs.
+    final marker = '$_donePrefix$pendingCommandId:';
+    final keepOverlap = marker.length + 16;
+    final probe = _tailHint.isEmpty ? data : '$_tailHint$data';
+    if (probe.length > keepOverlap) {
+      _tailHint = probe.substring(probe.length - keepOverlap);
+    } else {
+      _tailHint = probe;
+    }
+    if (!probe.contains(marker)) {
+      return;
+    }
+
     final raw = _buffer.toString();
     final parsed = _parseCompletedOutput(
       raw,
@@ -351,10 +369,14 @@ printf '\\n$_donePrefix$commandId:%s\\n' "\$__server_box_exit"
       ),
     );
     _buffer.clear();
+    _tailHint = '';
     _stderrBuffer.clear();
     final remaining = raw.substring(parsed.consumedLength);
     if (remaining.isNotEmpty) {
       _buffer.write(remaining);
+      _tailHint = remaining.length > keepOverlap
+          ? remaining.substring(remaining.length - keepOverlap)
+          : remaining;
     }
   }
 
@@ -404,6 +426,7 @@ printf '\\n$_donePrefix$commandId:%s\\n' "\$__server_box_exit"
       );
     }
     _buffer.clear();
+    _tailHint = '';
 
     await stdoutSub?.cancel();
     await stderrSub?.cancel();

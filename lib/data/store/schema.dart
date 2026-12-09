@@ -236,6 +236,7 @@ abstract final class SchemaVersion {
       }
       Loggers.app.info('Schema migration v$v -> v${v + 1}');
       await step.apply();
+      SqliteStore.invalidateAllCaches();
       // Recorded per step, so an interrupted run resumes rather than restarts
       _store(v + 1);
     }

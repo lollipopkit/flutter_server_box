@@ -655,6 +655,7 @@ CREATE TABLE IF NOT EXISTS "server_route" (
       "UPDATE kv SET value = ? WHERE store = 'setting' AND key = 'sshKnownHostFingerprints';",
       [jsonEncode(remapped)],
     );
+    SqliteStore.invalidateAllCaches();
   }
 }
 

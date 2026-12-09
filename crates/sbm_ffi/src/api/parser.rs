@@ -445,5 +445,14 @@ pub fn command_specs(system: SystemType) -> Vec<CommandSpec> {
 #[flutter_rust_bridge::frb(init)]
 pub fn init_app() {
     static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(flutter_rust_bridge::setup_default_user_utils);
+    ONCE.call_once(|| {
+        flutter_rust_bridge::setup_default_user_utils();
+        // `setup_default_user_utils` initializes `android_logger` with
+        // `LevelFilter::Trace` on Android, flooding logcat with verbose
+        // rustls/hyper/reqwest traces on every poll.
+        #[cfg(not(debug_assertions))]
+        log::set_max_level(log::LevelFilter::Warn);
+        #[cfg(debug_assertions)]
+        log::set_max_level(log::LevelFilter::Info);
+    });
 }

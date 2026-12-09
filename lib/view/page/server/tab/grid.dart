@@ -59,7 +59,10 @@ extension _Grid on _ServerPageState {
         }
       }
     }
-    final uptimer = ref.watch(uptimerProvider);
+    ref.watch(
+      uptimerProvider.select((s) => (s.signedIn, s.error, s.isLoading, s.page)),
+    );
+    final uptimer = ref.read(uptimerProvider);
 
     final spec = _GridSpec(
       filtered: filtered,
@@ -395,7 +398,7 @@ extension _Grid on _ServerPageState {
       if (!hasBody) return 'compact';
       final stale = serverCardStaleSince(srv) != null;
       final expanded = !folded && unfolded(id);
-      final foot = serverCardReadings(srv).all.any((m) => m.over);
+      final foot = serverHasOverMetric(srv.status);
       return ('body', stale, expanded, foot);
     }(),
     BmcCardItem(:final target) => () {
@@ -604,7 +607,7 @@ extension _Grid on _ServerPageState {
       enabled: density == ServerListDensity.cards && !manuallyUnfolded,
       epoch: _heightCache.epoch,
       onHeight: (h) => _recordCardHeight(item, h),
-      child: child,
+      child: RepaintBoundary(child: child),
     );
   }
 

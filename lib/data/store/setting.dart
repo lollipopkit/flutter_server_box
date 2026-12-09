@@ -1307,77 +1307,80 @@ class SettingStore extends SqliteStore with ThemeSettings {
   /// installs are cleaned without another migration flag becoming permanent
   /// state of its own.
   void removeRetiredKeys() {
-    migrateLegacyServerSort();
+    SqliteStore.transact(() {
+      migrateLegacyServerSort();
 
-    // Only ever after `Stores.init` has refused storage a newer build wrote.
-    for (final key in const [
-      'moveOutServerTabFuncBtns',
-      'forceSinglePane',
-      // These settings were removed without a schema step. They have no
-      // reader now, so keeping them only inflates backups and raw dumps.
-      'fgService',
-      'featureIntroVer',
-      'serverPageSortBy',
-      'serverPageSortAsc',
-      'noNotiPerm',
-      'showDistIcon',
-      // The platform now selects launcher icon appearances automatically.
-      'appIconPreset',
-      // The detail page no longer has a user-defined card order. Its remaining
-      // optional cards follow the declaration order, so this row has no reader.
-      'detailCardOrder',
-      // The plain-key schema version. It moved to an internal key so that a
-      // backup stops carrying it; this drops the copy a Hive import brought
-      // across, which nothing reads and a backup would still export.
-      'schemaVersion',
-      // The three settings the sharded geo data needed. `geoShards` was
-      // consent to a request per lookup, `geoShardEndpoint` sent those
-      // requests elsewhere, and `geoCacheLimit` capped what they piled up.
-      // One download answers all three, so all three are dead — and a backup
-      // taken before this release would otherwise keep restoring them.
-      'geoShards',
-      'geoShardEndpoint',
-      'geoCacheLimit',
-      // Server page options the current cards and detail page no longer read
-      // (the per-core CPU bars went with the last two).
-      'netViewType',
-      'serverTabPreferDiskAmount',
-      'doubleColumnServersPage',
-      'cpuViewAsProgress',
-      'displayCpuIndex',
-      // Opening a terminal in the system's own `ssh` instead of this app's:
-      // the switch, the password copied for it, and the Linux emulator it ran
-      // in. `SettingsFixupsMigration` still converts the first from an int,
-      // which is harmless once this has dropped it.
-      'sshConnectionMode',
-      'desktopSshAutoCopyPassword',
-      'desktopTerminal',
-    ]) {
-      remove(key, updateLastUpdateTsOnRemove: false);
-    }
+      // Only ever after `Stores.init` has refused storage a newer build wrote.
+      for (final key in const [
+        'moveOutServerTabFuncBtns',
+        'forceSinglePane',
+        // These settings were removed without a schema step. They have no
+        // reader now, so keeping them only inflates backups and raw dumps.
+        'fgService',
+        'featureIntroVer',
+        'serverPageSortBy',
+        'serverPageSortAsc',
+        'noNotiPerm',
+        'showDistIcon',
+        // The platform now selects launcher icon appearances automatically.
+        'appIconPreset',
+        // The detail page no longer has a user-defined card order. Its remaining
+        // optional cards follow the declaration order, so this row has no reader.
+        'detailCardOrder',
+        // The plain-key schema version. It moved to an internal key so that a
+        // backup stops carrying it; this drops the copy a Hive import brought
+        // across, which nothing reads and a backup would still export.
+        'schemaVersion',
+        // The three settings the sharded geo data needed. `geoShards` was
+        // consent to a request per lookup, `geoShardEndpoint` sent those
+        // requests elsewhere, and `geoCacheLimit` capped what they piled up.
+        // One download answers all three, so all three are dead — and a backup
+        // taken before this release would otherwise keep restoring them.
+        'geoShards',
+        'geoShardEndpoint',
+        'geoCacheLimit',
+        // Server page options the current cards and detail page no longer read
+        // (the per-core CPU bars went with the last two).
+        'netViewType',
+        'serverTabPreferDiskAmount',
+        'doubleColumnServersPage',
+        'cpuViewAsProgress',
+        'displayCpuIndex',
+        // Opening a terminal in the system's own `ssh` instead of this app's:
+        // the switch, the password copied for it, and the Linux emulator it ran
+        // in. `SettingsFixupsMigration` still converts the first from an int,
+        // which is harmless once this has dropped it.
+        'sshConnectionMode',
+        'desktopSshAutoCopyPassword',
+        'desktopTerminal',
+      ]) {
+        remove(key, updateLastUpdateTsOnRemove: false);
+      }
 
-    // The flags `SettingsFixupsMigration` reads, dropped once it has had its
-    // pass. The version is what says so: this runs from `Stores.init`, before
-    // `SchemaVersion.migrate`, so removing them unconditionally would delete
-    // them in the very launch that has to read them. Past that version they
-    // have no reader, and a restore of an older backup writes them back long
-    // after the step could run again — which is why this is here rather than
-    // at the end of the step.
-    //
-    // TODO: delete with the flag reads in `SettingsFixupsMigration` (appliedAt = 8).
-    if (schemaVersion.fetch() > 8) {
-      remove('sshConnectionModeMigrated', updateLastUpdateTsOnRemove: false);
-      remove('homeTabsAgentMigrated', updateLastUpdateTsOnRemove: false);
-    }
+      // The flags `SettingsFixupsMigration` reads, dropped once it has had its
+      // pass. The version is what says so: this runs from `Stores.init`, before
+      // `SchemaVersion.migrate`, so removing them unconditionally would delete
+      // them in the very launch that has to read them. Past that version they
+      // have no reader, and a restore of an older backup writes them back long
+      // after the step could run again — which is why this is here rather than
+      // at the end of the step.
+      //
+      // TODO: delete with the flag reads in `SettingsFixupsMigration` (appliedAt = 8).
+      final currentSchema = schemaVersion.fetch();
+      if (currentSchema > 8) {
+        remove('sshConnectionModeMigrated', updateLastUpdateTsOnRemove: false);
+        remove('homeTabsAgentMigrated', updateLastUpdateTsOnRemove: false);
+      }
 
-    // The switch `virtualKeyRows` replaced, for the same reason and on the same
-    // terms: the step that reads it runs after this does, and a restore of an
-    // older backup writes it back long after that step can run again.
-    //
-    // TODO: delete with the read in `VirtKeyRowsMigration` (appliedAt = 11).
-    if (schemaVersion.fetch() > 11) {
-      remove('horizonVirtKey', updateLastUpdateTsOnRemove: false);
-    }
+      // The switch `virtualKeyRows` replaced, for the same reason and on the same
+      // terms: the step that reads it runs after this does, and a restore of an
+      // older backup writes it back long after that step can run again.
+      //
+      // TODO: delete with the read in `VirtKeyRowsMigration` (appliedAt = 11).
+      if (currentSchema > 11) {
+        remove('horizonVirtKey', updateLastUpdateTsOnRemove: false);
+      }
+    });
   }
 }
 
