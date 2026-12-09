@@ -240,6 +240,10 @@ class AppLocalizationsIt extends AppLocalizations {
       'Cifra i backup e i dati sincronizzati. Tutti i dispositivi devono usare la stessa password: se la modifichi su un dispositivo, inserisci quella nuova anche sugli altri.';
 
   @override
+  String get backupPasswordRequired =>
+      'I backup richiedono una password di backup';
+
+  @override
   String get backupPasswordWrong => 'Password di backup errata';
 
   @override

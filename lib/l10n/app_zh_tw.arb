@@ -69,6 +69,7 @@
   "backupPasswordRemoved": "備份密碼已移除",
   "backupPasswordSet": "備份密碼已設定",
   "backupPasswordTip": "用於加密備份與同步資料。各裝置需使用相同密碼，在一台裝置上修改後，請在其他裝置上輸入新密碼。",
+  "backupPasswordRequired": "備份需要設定備份密碼",
   "backupPasswordWrong": "備份密碼錯誤",
   "connectAll": "全部連線",
   "disconnectAll": "全部斷開",

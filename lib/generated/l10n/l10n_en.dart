@@ -240,6 +240,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'Used to encrypt backups and synced data. All synced devices must use the same password—if you change it on one device, enter the new password on the others.';
 
   @override
+  String get backupPasswordRequired => 'Backups require a backup password';
+
+  @override
   String get backupPasswordWrong => 'Incorrect backup password';
 
   @override

@@ -41,7 +41,7 @@ void main() {
   late MemoryKeyFile keyFile;
 
   /// The backup as the sync writes it, sealed to the remote's key.
-  Future<String> write(String name) async => BackupArchive.backup(name, null, key: await keyOf(keyFile));
+  Future<String> write(String name) async => BackupArchive.backup(name, SealToKey(await keyOf(keyFile)));
 
   /// [remote] opened as a device holding the key does.
   Future<BackupV2> uploaded() async =>
@@ -212,7 +212,7 @@ void main() {
     expect(LlmStores.memory.read('MEMORY.md'), 'note');
   });
 
-  test('secrets go only into an encrypted backup', () async {
+  test('every backup is sealed; a legacy plain export keeps the local authKey', () async {
     Stores.sudoPassword.set('s1', 'pw');
     Stores.sshProxy.put(
       const SshProxy(
@@ -245,56 +245,10 @@ void main() {
         ),
       ),
     );
-    final plain = await BackupArchive.backup('plain.json', null);
-    final unencrypted = BackupV2.fromJsonString(await File(plain).readAsString());
-    expect(unencrypted.stores.keys, isNot(contains(Stores.sudoPassword.name)));
-    expect(unencrypted.stores.keys, contains('tool'));
-    final plainProxy = unencrypted.sshProxies['p-bak-auth'] as Map<String, dynamic>;
-    expect(plainProxy['host'], 'proxy.example.com');
-    expect(plainProxy['port'], 1080);
-    expect(plainProxy['user'], isNull);
-    expect(plainProxy['pwd'], isNull);
-    final plainTs =
-        unencrypted.tailscaleAccounts['ts-bak-auth'] as Map<String, dynamic>;
-    expect(plainTs['name'], 'corp-tailnet');
-    expect(plainTs['controlUrl'], 'https://headscale.example.com');
-    expect(plainTs['authKey'], isNull);
+    expect(() => SealWithPassword(''), throwsArgumentError);
 
-    // Also verify `withoutSecrets()` strips `authKey` when `tailscaleAccounts`
-    // holds typed `TailscaleAccount` instances rather than decoded JSON maps.
-    final typedStripped = BackupV2(
-      version: BackupV2.formatVer,
-      date: 1,
-      spis: const {},
-      snippets: const {},
-      keys: const {},
-      container: const {},
-      history: const {},
-      settings: const {},
-      tailscaleAccounts: {
-        'ts-obj': const TailscaleAccount(
-          id: 'ts-obj',
-          name: 'typed-net',
-          authMode: TailscaleAuthMode.authKey,
-          authKey: 'tskey-auth-typed-secret',
-        ),
-      },
-    ).withoutSecrets();
-    expect(
-      (typedStripped.tailscaleAccounts['ts-obj'] as TailscaleAccount).authKey,
-      isNull,
-    );
-    expect(
-      ((unencrypted.spis['s-bak-proxy'] as Map)['ssh'] as Map)['proxyId'],
-      'p-bak-auth',
-    );
-    expect(
-      ((unencrypted.spis['s-bak-proxy'] as Map)['monitorHttp']
-          as Map)['tailscaleAccountId'],
-      'ts-bak-auth',
-    );
-
-    final sealed = await BackupArchive.backup('sealed.age', 'remote-password');
+    final sealed = await BackupArchive.backup('sealed.age', SealWithPassword('remote-password'));
+    expect(await File(sealed).readAsString(), isNot(contains('proxy-secret')));
     final opened = await BackupV2.open(await File(sealed).readAsBytes(), 'remote-password');
     final synced = await write('synced.age');
     final key = await keyOf(keyFile);
@@ -314,20 +268,20 @@ void main() {
         fromSync.tailscaleAccounts['ts-bak-auth'] as Map<String, dynamic>;
     expect(syncedTs['authKey'], 'tskey-auth-secret-123');
 
-    // Nor carried into one from another device's.
-    final carried = await BackupArchive.backup('carried.json', null, only: {SyncCategory.ai}, carry: opened);
-    final clear = BackupV2.fromJsonString(await File(carried).readAsString());
-    expect(clear.stores.keys, isNot(contains(Stores.sudoPassword.name)));
-    final carriedProxy = clear.sshProxies['p-bak-auth'] as Map<String, dynamic>;
-    expect(carriedProxy['host'], 'proxy.example.com');
-    expect(carriedProxy['user'], isNull);
-    expect(carriedProxy['pwd'], isNull);
-    final carriedTs =
-        clear.tailscaleAccounts['ts-bak-auth'] as Map<String, dynamic>;
-    expect(carriedTs['name'], 'corp-tailnet');
-    expect(carriedTs['authKey'], isNull);
+    // What builds before this one exported without a password: no secrets.
+    // TODO: remove with the legacy plain export restore.
+    final unencrypted = opened.copyWith(
+      stores: {...opened.stores}..remove(Stores.sudoPassword.name),
+      sshProxies: {
+        'p-bak-auth': {...sealedProxy}
+          ..remove('user')
+          ..remove('pwd'),
+      },
+      tailscaleAccounts: {'ts-bak-auth': {...sealedTs}..remove('authKey')},
+    );
+    final plainTs = unencrypted.tailscaleAccounts['ts-bak-auth'] as Map<String, dynamic>;
 
-    // Restoring a plain backup (`withoutSecrets()`) over an existing local
+    // Restoring a legacy plain backup over an existing local
     // account must preserve the saved local authKey for the same control server
     // even when `force: true` or the backup has a newer timestamp.
     await unencrypted.merge(force: true);

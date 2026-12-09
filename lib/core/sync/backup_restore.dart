@@ -81,45 +81,30 @@ abstract final class BackupArchive {
   }
 
   /// [only] and [blobs] as [loadFromStore]; what [only] leaves out is
-  /// taken from [carry] when given ([BackupV2Restore.carrying]). Sealed to
-  /// [key] (the sync's, `Miscs.bakFileName`), else with [password] (an export
-  /// `age -d` opens, `Miscs.exportBakFileName`); with neither, the secrets are
-  /// left out: the file is readable by whoever holds it.
+  /// taken from [carry] when given ([BackupV2Restore.carrying]). Never
+  /// written unsealed: it holds private keys and credentials.
   static Future<String> backup(
     String? name,
-    String? password, {
-    SyncKeyHandle? key,
+    BackupSeal seal, {
     Set<SyncCategory>? only,
     ThemeBlobStore? blobs,
     BackupV2? carry,
   }) async {
-    final encrypted = key != null || (password != null && password.isNotEmpty);
-    if (!encrypted) {
-      only = {...only ?? SyncCategory.values}
-        ..remove(SyncCategory.secrets)
-        ..remove(SyncCategory.passphrases);
-    }
     var bak = await loadFromStore(only: only, blobs: blobs);
     if (carry != null && only != null) bak = bak.carrying(carry, only);
-    if (!encrypted) bak = bak.withoutSecrets();
     final json = utf8.encode(bak.toJsonString());
-    List<int> compressed() => BackupV2.compressBackups ? gzip.encode(json) : json;
-    final Uint8List bytes;
-    if (key != null) {
-      bytes = await key.seal(plain: Uint8List.fromList(compressed()));
-    } else if (encrypted) {
-      bytes = utf8.encode(await AgeCryptor.encrypt(compressed(), password!));
-    } else {
-      bytes = json;
-    }
+    final plain = BackupV2.compressBackups ? gzip.encode(json) : json;
+    final Uint8List bytes = switch (seal) {
+      SealToKey(:final key) => await key.seal(plain: Uint8List.fromList(plain)),
+      SealWithPassword(:final password) => utf8.encode(await AgeCryptor.encrypt(plain, password)),
+    };
 
     final path = Paths.doc.joinPath(
       name ??
-          (key != null
-              ? Miscs.bakFileName
-              : encrypted
-              ? Miscs.exportBakFileName
-              : Miscs.plainBakFileName),
+          switch (seal) {
+            SealToKey() => Miscs.bakFileName,
+            SealWithPassword() => Miscs.exportBakFileName,
+          },
     );
     await const LocalFileBackend().write(
       path,
@@ -128,6 +113,28 @@ abstract final class BackupArchive {
     );
     return path;
   }
+}
+
+/// What [BackupArchive.backup] seals a file with.
+sealed class BackupSeal {
+  const BackupSeal();
+}
+
+/// The synced backup (`Miscs.bakFileName`): sealed to the remote's sync key.
+final class SealToKey extends BackupSeal {
+  const SealToKey(this.key);
+
+  final SyncKeyHandle key;
+}
+
+/// An export (`Miscs.exportBakFileName`): age with the backup password,
+/// which `age -d` opens.
+final class SealWithPassword extends BackupSeal {
+  SealWithPassword(this.password) {
+    if (password.isEmpty) throw ArgumentError.value(password, 'password', 'empty');
+  }
+
+  final String password;
 }
 
 /// Restoring a legacy [BackupV1] into this device's stores.
@@ -250,20 +257,6 @@ extension BackupV2Restore on BackupV2 {
       },
     );
   }
-
-  /// This backup without the stores of [SyncCategory.secrets] and
-  /// [SyncCategory.passphrases], proxy credentials, or Tailscale auth keys:
-  /// what a file without a password holds.
-  BackupV2 withoutSecrets() => copyWith(
-    sshProxies: _stripProxyCredentials(sshProxies),
-    tailscaleAccounts: _stripTailscaleSecrets(tailscaleAccounts),
-    stores: {
-      for (final e in stores.entries)
-        if (!const {SyncCategory.secrets, SyncCategory.passphrases}
-            .contains(SyncCategory.of('kv:${e.key}')))
-          e.key: e.value,
-    },
-  );
 
   /// Whether this file lacks a record this device holds, or holds one older
   /// than this device's, a delete included — see `SyncIface.lacks`.
@@ -802,7 +795,7 @@ extension BackupV2Restore on BackupV2 {
 
   /// Resolves every backup Tailscale account to one distinct destination id
   /// before the restore transaction starts, avoiding UNIQUE(name) collisions
-  /// without requiring secrets (`authKey` may be stripped in unencrypted backups).
+  /// without requiring secrets (`authKey` may be absent in a legacy plain export).
   ({
     Map<String, Object?> tailscaleAccounts,
     Map<String, String> tailscaleIds,
@@ -819,7 +812,8 @@ extension BackupV2Restore on BackupV2 {
       fetchByName: Stores.tailscaleAccount.fetchByName,
       force: force,
     );
-    // Plain exports (`withoutSecrets()`) strip `authKey` while keeping
+    // TODO: remove once legacy plain exports (`srvbox_bak_v4.json`, no longer
+    // written) are gone: they lack `authKey` while keeping
     // `authMode == authKey`. Preserve a saved local auth key for the same
     // account and control server rather than silently overwriting it with NULL.
     final preserved = <String, Object?>{};
@@ -1734,37 +1728,6 @@ bool _covers(Set<SyncCategory> categories, String name) =>
       null => true,
       final c => categories.contains(c),
     };
-
-Map<String, Object?> _stripProxyCredentials(Map<String, Object?> proxies) => {
-  for (final e in proxies.entries)
-    if (_isInternalStoreKey(e.key))
-      e.key: e.value
-    else if (e.value is SshProxy)
-      e.key: (e.value as SshProxy).copyWith(user: () => null, pwd: () => null)
-    else if (e.value is Map)
-      e.key: {
-        for (final field in (e.value as Map).entries)
-          if (field.key != 'user' && field.key != 'pwd')
-            '${field.key}': field.value,
-      }
-    else
-      e.key: e.value,
-};
-
-Map<String, Object?> _stripTailscaleSecrets(Map<String, Object?> accounts) => {
-  for (final e in accounts.entries)
-    if (_isInternalStoreKey(e.key))
-      e.key: e.value
-    else if (e.value is TailscaleAccount)
-      e.key: (e.value as TailscaleAccount).copyWith(authKey: () => null)
-    else if (e.value is Map)
-      e.key: {
-        for (final field in (e.value as Map).entries)
-          if (field.key != 'authKey') '${field.key}': field.value,
-      }
-    else
-      e.key: e.value,
-};
 
 bool _lacks(Map<String, Object?> local, Map<String, Object?> remote) {
   const tsKey = StoreDefaults.defaultLastUpdateTsKey;

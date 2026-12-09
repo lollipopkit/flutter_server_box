@@ -29,6 +29,7 @@
   "backupPasswordRemoved": "Backup-Passwort entfernt",
   "backupPasswordSet": "Backup-Passwort gesetzt",
   "backupPasswordTip": "Verschlüsselt Backups und synchronisierte Daten. Alle Geräte müssen dasselbe Passwort verwenden – wenn du es auf einem Gerät änderst, gib das neue Passwort auch auf den anderen ein.",
+  "backupPasswordRequired": "Backups erfordern ein Backup-Passwort",
   "backupPasswordWrong": "Falsches Backup-Passwort",
   "connectAll": "Alle verbinden",
   "disconnectAll": "Alle trennen",

@@ -240,6 +240,10 @@ class AppLocalizationsUk extends AppLocalizations {
       'Використовується для шифрування резервних копій і синхронізованих даних. На всіх пристроях має бути однаковий пароль: після його зміни на одному пристрої введіть новий пароль на інших.';
 
   @override
+  String get backupPasswordRequired =>
+      'Для резервних копій потрібен пароль резервного копіювання';
+
+  @override
   String get backupPasswordWrong => 'Неправильний пароль резервного копіювання';
 
   @override

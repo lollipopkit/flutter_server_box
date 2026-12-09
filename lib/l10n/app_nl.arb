@@ -29,6 +29,7 @@
   "backupPasswordRemoved": "Back-up wachtwoord verwijderd",
   "backupPasswordSet": "Back-up wachtwoord ingesteld",
   "backupPasswordTip": "Versleutelt back-ups en gesynchroniseerde gegevens. Alle apparaten moeten hetzelfde wachtwoord gebruiken; als je het op één apparaat wijzigt, voer dan op de andere het nieuwe wachtwoord in.",
+  "backupPasswordRequired": "Back-ups vereisen een back-upwachtwoord",
   "backupPasswordWrong": "Onjuist back-up wachtwoord",
   "connectAll": "Alles verbinden",
   "disconnectAll": "Alles verbreken",

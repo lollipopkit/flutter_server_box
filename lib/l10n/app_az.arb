@@ -69,6 +69,7 @@
   "backupPasswordRemoved": "Ehtiyat nüsxə parolu silindi",
   "backupPasswordSet": "Ehtiyat nüsxə parolu təyin edildi",
   "backupPasswordTip": "Ehtiyat nüsxələri və sinxronlaşdırılan məlumatları şifrələyir. Bütün cihazlarda eyni parol istifadə olunmalıdır; bir cihazda dəyişdirdikdə digər cihazlarda da yeni parolu daxil edin.",
+  "backupPasswordRequired": "Ehtiyat nüsxələr üçün ehtiyat nüsxə parolu tələb olunur",
   "backupPasswordWrong": "Ehtiyat nüsxə parolu yanlışdır",
   "connectAll": "Hamısı ilə əlaqə qur",
   "disconnectAll": "Bütün əlaqələri kəs",

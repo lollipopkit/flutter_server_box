@@ -29,6 +29,7 @@
   "backupPasswordRemoved": "Mot de passe de sauvegarde supprimé",
   "backupPasswordSet": "Mot de passe de sauvegarde défini",
   "backupPasswordTip": "Chiffre les sauvegardes et les données synchronisées. Tous les appareils doivent utiliser le même mot de passe ; si vous le modifiez sur l'un d'eux, saisissez le nouveau sur les autres.",
+  "backupPasswordRequired": "Les sauvegardes nécessitent un mot de passe de sauvegarde",
   "backupPasswordWrong": "Mot de passe de sauvegarde incorrect",
   "connectAll": "Tout connecter",
   "disconnectAll": "Tout déconnecter",

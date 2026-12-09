@@ -57,9 +57,9 @@ reaches every server. More: <https://serverbox.lollipopkit.com/docs/advanced/age
   **Run in background** (keeps connections alive; also allow notifications and
   exempt the app from battery optimisation): **Settings → App → General**.
 - **Backups**: the Backup page — a file, WebDAV or iCloud. A backup includes servers with their SSH passwords, private keys,
-  snippets, remote desktop profiles with their passwords, app settings and Agent settings (encrypted or
-  not); sudo passwords, API keys, MCP headers, WebDAV settings and key passphrases are included only when
-  encrypted. Chats are not included. **Synced
+  snippets, remote desktop profiles with their passwords, app settings, Agent settings, sudo passwords,
+  API keys, MCP headers, WebDAV settings and key passphrases; it is always encrypted with the backup
+  password, which exporting asks for when none is set. Chats are not included. **Synced
   data** on that page lets you toggle each category on or off; fonts,
   images, skills and benchmarks sync only through iCloud, WebDAV and LK Cloud.
   Versions from before the current sync format continue syncing to the legacy

@@ -240,6 +240,10 @@ class AppLocalizationsNl extends AppLocalizations {
       'Versleutelt back-ups en gesynchroniseerde gegevens. Alle apparaten moeten hetzelfde wachtwoord gebruiken; als je het op één apparaat wijzigt, voer dan op de andere het nieuwe wachtwoord in.';
 
   @override
+  String get backupPasswordRequired =>
+      'Back-ups vereisen een back-upwachtwoord';
+
+  @override
   String get backupPasswordWrong => 'Onjuist back-up wachtwoord';
 
   @override

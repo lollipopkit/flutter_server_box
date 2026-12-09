@@ -1218,7 +1218,7 @@ void main() {
   );
 
   test(
-    'BackupV2 resolves pending server proxies through restore ID mapping, clears pending links on backup deletion stamps, handles non-int stamps uniformly, and strips proxy creds in plaintext exports',
+    'BackupV2 resolves pending server proxies through restore ID mapping, clears pending links on backup deletion stamps, handles non-int stamps uniformly, and keeps proxy creds in backups',
     () async {
       // 1. Pending server referencing remote proxy ID resolves through the
       //    restore's name-reconciled ID mapping when the mapped proxy exists.
@@ -1387,8 +1387,7 @@ void main() {
       expect(Stores.sshProxy.fetchOne('p-local')?.name, 'alpha');
       expect(Stores.sshProxy.fetchOne('p-new')?.name, 'alpha (p-new)');
 
-      // 4. Plaintext export via withoutSecrets strips proxy credentials while
-      //    preserving proxy routes; encrypted export keeps credentials.
+      // 4. A backup keeps proxy credentials and routes: it is always sealed.
       await Stores.sshProxy.clear();
       await Stores.server.clear();
       Stores.sshProxy.put(
@@ -1411,54 +1410,13 @@ void main() {
       );
 
       final loaded = await BackupArchive.loadFromStore(only: const {});
-      // Plaintext export strips proxy credentials via withoutSecrets() while
-      // preserving the proxy host/port and server proxyId route.
-      final plainBak = BackupV2.fromJsonString(
-        loaded.withoutSecrets().toJsonString(),
-      );
-      final plainProxy = plainBak.sshProxies['p-secret'] as Map<String, dynamic>;
-      expect(plainProxy['host'], 'proxy.corp.local');
-      expect(plainProxy['port'], 1080);
-      expect(plainProxy['user'], isNull);
-      expect(plainProxy['pwd'], isNull);
-      expect(
-        ((plainBak.spis['s-secret-route'] as Map)['ssh'] as Map)['proxyId'],
-        'p-secret',
-      );
-
-      // Encrypted export does not call withoutSecrets(), preserving credentials.
       final encProxy = loaded.sshProxies['p-secret'] as Map<String, dynamic>;
       expect(encProxy['user'], 'alice');
       expect(encProxy['pwd'], 'top-secret-password');
-
-      // In-memory SshProxy instances inside sshProxies are also stripped by withoutSecrets().
-      final inMemoryBak = BackupV2(
-        version: BackupV2.formatVer,
-        date: DateTime.now().millisecondsSinceEpoch,
-        spis: const {},
-        snippets: const {},
-        keys: const {},
-        container: const {},
-        history: const {},
-        settings: const {},
-        sshProxies: {
-          'p-obj': const SshProxy(
-            id: 'p-obj',
-            name: 'obj-proxy',
-            host: '10.0.0.7',
-            port: 1080,
-            user: 'bob',
-            pwd: 'obj-secret',
-          ),
-        },
+      expect(
+        ((loaded.spis['s-secret-route'] as Map)['ssh'] as SshCredential).proxyId,
+        'p-secret',
       );
-      final strippedObj = BackupV2.fromJsonString(
-        inMemoryBak.withoutSecrets().toJsonString(),
-      );
-      final strippedObjMap = strippedObj.sshProxies['p-obj'] as Map<String, dynamic>;
-      expect(strippedObjMap['host'], '10.0.0.7');
-      expect(strippedObjMap['user'], isNull);
-      expect(strippedObjMap['pwd'], isNull);
     },
   );
 

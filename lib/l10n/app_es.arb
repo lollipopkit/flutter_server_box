@@ -29,6 +29,7 @@
   "backupPasswordRemoved": "Contraseña de respaldo eliminada",
   "backupPasswordSet": "Contraseña de respaldo establecida",
   "backupPasswordTip": "Cifra las copias de seguridad y los datos sincronizados. Todos los dispositivos deben usar la misma contraseña; si la cambias en uno, introduce la nueva en los demás.",
+  "backupPasswordRequired": "Las copias de seguridad requieren una contraseña de copia",
   "backupPasswordWrong": "Contraseña de respaldo incorrecta",
   "connectAll": "Conectar todo",
   "disconnectAll": "Desconectar todo",

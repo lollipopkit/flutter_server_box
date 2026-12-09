@@ -230,6 +230,9 @@ class AppLocalizationsJa extends AppLocalizations {
       'バックアップと同期データの暗号化に使用します。すべての端末で同じパスワードを使用するため、変更した場合は他の端末でも新しいパスワードを入力してください。';
 
   @override
+  String get backupPasswordRequired => 'バックアップにはバックアップパスワードが必要です';
+
+  @override
   String get backupPasswordWrong => 'バックアップパスワードが間違っています';
 
   @override

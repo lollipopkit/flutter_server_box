@@ -237,6 +237,10 @@ class AppLocalizationsFa extends AppLocalizations {
       'برای رمزگذاری فایل‌های پشتیبان و داده‌های همگام‌سازی استفاده می‌شود. همهٔ دستگاه‌ها باید از یک گذرواژه استفاده کنند؛ در صورت تغییر آن روی یک دستگاه، گذرواژهٔ جدید را در سایر دستگاه‌ها نیز وارد کنید.';
 
   @override
+  String get backupPasswordRequired =>
+      'پشتیبان‌گیری نیازمند گذرواژه پشتیبان‌گیری است';
+
+  @override
   String get backupPasswordWrong => 'گذرواژه پشتیبان‌گیری نادرست است';
 
   @override

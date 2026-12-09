@@ -239,6 +239,10 @@ class AppLocalizationsTr extends AppLocalizations {
       'Yedekleri ve eşitlenen verileri şifreler. Tüm cihazlarda aynı parola kullanılmalıdır; bir cihazda değiştirdiğinizde diğer cihazlarda da yeni parolayı girin.';
 
   @override
+  String get backupPasswordRequired =>
+      'Yedekler için bir yedekleme parolası gerekir';
+
+  @override
   String get backupPasswordWrong => 'Yanlış yedekleme parolası';
 
   @override

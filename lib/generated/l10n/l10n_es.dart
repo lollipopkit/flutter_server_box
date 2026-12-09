@@ -241,6 +241,10 @@ class AppLocalizationsEs extends AppLocalizations {
       'Cifra las copias de seguridad y los datos sincronizados. Todos los dispositivos deben usar la misma contraseña; si la cambias en uno, introduce la nueva en los demás.';
 
   @override
+  String get backupPasswordRequired =>
+      'Las copias de seguridad requieren una contraseña de copia';
+
+  @override
   String get backupPasswordWrong => 'Contraseña de respaldo incorrecta';
 
   @override

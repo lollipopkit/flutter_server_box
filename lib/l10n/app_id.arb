@@ -29,6 +29,7 @@
   "backupPasswordRemoved": "Kata sandi cadangan dihapus",
   "backupPasswordSet": "Kata sandi cadangan ditetapkan",
   "backupPasswordTip": "Mengenkripsi cadangan dan data yang disinkronkan. Semua perangkat harus menggunakan kata sandi yang sama—jika diubah di satu perangkat, masukkan kata sandi baru di perangkat lainnya.",
+  "backupPasswordRequired": "Cadangan memerlukan kata sandi cadangan",
   "backupPasswordWrong": "Kata sandi cadangan salah",
   "connectAll": "Hubungkan semua",
   "disconnectAll": "Putuskan semua",

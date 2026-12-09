@@ -29,6 +29,7 @@
   "backupPasswordRemoved": "バックアップパスワードが削除されました",
   "backupPasswordSet": "バックアップパスワードが設定されました",
   "backupPasswordTip": "バックアップと同期データの暗号化に使用します。すべての端末で同じパスワードを使用するため、変更した場合は他の端末でも新しいパスワードを入力してください。",
+  "backupPasswordRequired": "バックアップにはバックアップパスワードが必要です",
   "backupPasswordWrong": "バックアップパスワードが間違っています",
   "connectAll": "すべて接続",
   "disconnectAll": "すべて切断",

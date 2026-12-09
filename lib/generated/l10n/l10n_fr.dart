@@ -242,6 +242,10 @@ class AppLocalizationsFr extends AppLocalizations {
       'Chiffre les sauvegardes et les données synchronisées. Tous les appareils doivent utiliser le même mot de passe ; si vous le modifiez sur l\'un d\'eux, saisissez le nouveau sur les autres.';
 
   @override
+  String get backupPasswordRequired =>
+      'Les sauvegardes nécessitent un mot de passe de sauvegarde';
+
+  @override
   String get backupPasswordWrong => 'Mot de passe de sauvegarde incorrect';
 
   @override

@@ -241,6 +241,9 @@ class AppLocalizationsPt extends AppLocalizations {
       'Criptografa backups e dados sincronizados. Todos os dispositivos devem usar a mesma senha; se você alterá-la em um dispositivo, insira a nova senha nos demais.';
 
   @override
+  String get backupPasswordRequired => 'Backups exigem uma senha de backup';
+
+  @override
   String get backupPasswordWrong => 'Senha de backup incorreta';
 
   @override

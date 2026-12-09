@@ -227,6 +227,9 @@ class AppLocalizationsZh extends AppLocalizations {
       '用于加密备份与同步数据。各设备需使用相同密码，在一台设备上修改后，请在其他设备上输入新密码。';
 
   @override
+  String get backupPasswordRequired => '备份需要设置备份密码';
+
+  @override
   String get backupPasswordWrong => '备份密码错误';
 
   @override
@@ -7952,6 +7955,9 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   @override
   String get backupPasswordTip =>
       '用於加密備份與同步資料。各裝置需使用相同密碼，在一台裝置上修改後，請在其他裝置上輸入新密碼。';
+
+  @override
+  String get backupPasswordRequired => '備份需要設定備份密碼';
 
   @override
   String get backupPasswordWrong => '備份密碼錯誤';

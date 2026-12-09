@@ -285,6 +285,10 @@
   "@backupPasswordTip": {
     "description": "Help text for the backup password setting or action."
   },
+  "backupPasswordRequired": "Backups require a backup password",
+  "@backupPasswordRequired": {
+    "description": "Shown when a backup is exported, uploaded or synced without a backup password set."
+  },
   "backupPasswordWrong": "Incorrect backup password",
   "@backupPasswordWrong": {
     "description": "User-facing label or message for backup password wrong."

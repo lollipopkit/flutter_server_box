@@ -29,6 +29,7 @@
   "backupPasswordRemoved": "Password di backup rimossa",
   "backupPasswordSet": "Password di backup impostata",
   "backupPasswordTip": "Cifra i backup e i dati sincronizzati. Tutti i dispositivi devono usare la stessa password: se la modifichi su un dispositivo, inserisci quella nuova anche sugli altri.",
+  "backupPasswordRequired": "I backup richiedono una password di backup",
   "backupPasswordWrong": "Password di backup errata",
   "connectAll": "Connetti tutti",
   "disconnectAll": "Disconnetti tutti",

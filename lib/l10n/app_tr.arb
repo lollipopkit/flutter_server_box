@@ -29,6 +29,7 @@
   "backupPasswordRemoved": "Yedekleme parolası kaldırıldı",
   "backupPasswordSet": "Yedekleme parolası ayarlandı",
   "backupPasswordTip": "Yedekleri ve eşitlenen verileri şifreler. Tüm cihazlarda aynı parola kullanılmalıdır; bir cihazda değiştirdiğinizde diğer cihazlarda da yeni parolayı girin.",
+  "backupPasswordRequired": "Yedekler için bir yedekleme parolası gerekir",
   "backupPasswordWrong": "Yanlış yedekleme parolası",
   "connectAll": "Tümünü bağla",
   "disconnectAll": "Tümünün bağlantısını kes",

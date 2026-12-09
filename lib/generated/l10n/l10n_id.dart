@@ -239,6 +239,10 @@ class AppLocalizationsId extends AppLocalizations {
       'Mengenkripsi cadangan dan data yang disinkronkan. Semua perangkat harus menggunakan kata sandi yang sama—jika diubah di satu perangkat, masukkan kata sandi baru di perangkat lainnya.';
 
   @override
+  String get backupPasswordRequired =>
+      'Cadangan memerlukan kata sandi cadangan';
+
+  @override
   String get backupPasswordWrong => 'Kata sandi cadangan salah';
 
   @override

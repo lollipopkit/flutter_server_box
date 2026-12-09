@@ -240,6 +240,10 @@ class AppLocalizationsAz extends AppLocalizations {
       'Ehtiyat nüsxələri və sinxronlaşdırılan məlumatları şifrələyir. Bütün cihazlarda eyni parol istifadə olunmalıdır; bir cihazda dəyişdirdikdə digər cihazlarda da yeni parolu daxil edin.';
 
   @override
+  String get backupPasswordRequired =>
+      'Ehtiyat nüsxələr üçün ehtiyat nüsxə parolu tələb olunur';
+
+  @override
   String get backupPasswordWrong => 'Ehtiyat nüsxə parolu yanlışdır';
 
   @override

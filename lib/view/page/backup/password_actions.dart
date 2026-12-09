@@ -180,11 +180,10 @@ abstract final class BackupPasswordActions {
     if (saved != null && saved.isNotEmpty) return true;
     if (!context.mounted) return false;
 
-    // Remote backups contain credentials and private keys, so encryption is
-    // mandatory rather than an optional warning.
+    // Backups hold private keys and credentials: never written unsealed.
     final result = await context.showSheet<bool>(
       title: l10n.backupPassword,
-      child: Text(l10n.remoteBackupPasswordRequired, style: UIs.textGrey),
+      child: Text(l10n.backupPasswordRequired, style: UIs.textGrey),
       actions: [
         TextButton(
           onPressed: () => context.popSheet(false),
@@ -200,8 +199,8 @@ abstract final class BackupPasswordActions {
     if (result == true && context.mounted) {
       final changed = await setBakPwd(
         context,
-        hint: l10n.remoteBackupPasswordRequired,
-        emptyMessage: l10n.remoteBackupPasswordRequired,
+        hint: l10n.backupPasswordRequired,
+        emptyMessage: l10n.backupPasswordRequired,
         resync: resync,
         onDeleted: onDeleted,
       );

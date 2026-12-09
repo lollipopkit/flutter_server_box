@@ -231,6 +231,9 @@ class AppLocalizationsKo extends AppLocalizations {
       '백업 및 동기화 데이터를 암호화합니다. 모든 기기에서 동일한 비밀번호를 사용하므로, 한 기기에서 변경하면 다른 기기에서도 새 비밀번호를 입력해 주세요.';
 
   @override
+  String get backupPasswordRequired => '백업에는 백업 비밀번호가 필요합니다';
+
+  @override
   String get backupPasswordWrong => '백업 비밀번호가 올바르지 않습니다';
 
   @override

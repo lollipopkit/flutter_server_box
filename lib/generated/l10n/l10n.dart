@@ -547,6 +547,12 @@ abstract class AppLocalizations {
   /// **'Used to encrypt backups and synced data. All synced devices must use the same password—if you change it on one device, enter the new password on the others.'**
   String get backupPasswordTip;
 
+  /// Shown when a backup is exported, uploaded or synced without a backup password set.
+  ///
+  /// In en, this message translates to:
+  /// **'Backups require a backup password'**
+  String get backupPasswordRequired;
+
   /// User-facing label or message for backup password wrong.
   ///
   /// In en, this message translates to:

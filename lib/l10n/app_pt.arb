@@ -29,6 +29,7 @@
   "backupPasswordRemoved": "Senha de backup removida",
   "backupPasswordSet": "Senha de backup definida",
   "backupPasswordTip": "Criptografa backups e dados sincronizados. Todos os dispositivos devem usar a mesma senha; se você alterá-la em um dispositivo, insira a nova senha nos demais.",
+  "backupPasswordRequired": "Backups exigem uma senha de backup",
   "backupPasswordWrong": "Senha de backup incorreta",
   "connectAll": "Conectar tudo",
   "disconnectAll": "Desconectar tudo",

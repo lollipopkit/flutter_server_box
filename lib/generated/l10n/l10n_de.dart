@@ -241,6 +241,9 @@ class AppLocalizationsDe extends AppLocalizations {
       'Verschlüsselt Backups und synchronisierte Daten. Alle Geräte müssen dasselbe Passwort verwenden – wenn du es auf einem Gerät änderst, gib das neue Passwort auch auf den anderen ein.';
 
   @override
+  String get backupPasswordRequired => 'Backups erfordern ein Backup-Passwort';
+
+  @override
   String get backupPasswordWrong => 'Falsches Backup-Passwort';
 
   @override

@@ -15,22 +15,22 @@ import 'package:server_box/view/page/backup/source.dart';
 
 /// Coordinates backup and restore operations with their UI feedback.
 class BackupService {
-  /// Creates a backup and writes it to [source].
-  static Future<void> backup(BuildContext context, BackupSource source) async {
+  /// Creates a backup sealed with the backup password and writes it to
+  /// [source]; [ensurePassword] asks for one when none is set.
+  static Future<void> backup(
+    BuildContext context,
+    BackupSource source, {
+    required Future<bool> Function(BuildContext) ensurePassword,
+  }) async {
     if (!await AppAuth.confirm()) return;
-    if (!context.mounted) return;
+    if (!context.mounted || !await ensurePassword(context)) return;
+    final password = await SecureStoreProps.bakPwd.read();
+    if (password == null || password.isEmpty || !context.mounted) return;
     final kind = source.diagKind;
     try {
-      final saved = await SecureStoreProps.bakPwd.read();
-      final password = saved?.isEmpty == true ? null : saved;
+      Diag.crumb(SbDiag.backup, 'save', data: {'to': kind});
 
-      Diag.crumb(
-        SbDiag.backup,
-        'save',
-        data: {'to': kind, 'encrypted': password == null ? 'no' : 'yes'},
-      );
-
-      final path = await BackupArchive.backup(null, password);
+      final path = await BackupArchive.backup(null, SealWithPassword(password));
       await source.saveContent(path);
 
       if (source.toastsOnSave) {
@@ -80,8 +80,11 @@ class BackupService {
         fn: () => SyncKeyring.openKept(Uint8List.fromList(data)),
       );
       if (plain == null || err != null || !context.mounted) return;
-      data = plain;
+      await _open(context, plain, null);
+      return;
     }
+    // TODO: remove once legacy plain exports (`srvbox_bak_v4.json`, no longer
+    // written) and pastes of them are gone.
     if (!AgeCryptor.isEncrypted(data)) {
       await _open(context, data, null);
       return;

@@ -38,18 +38,18 @@ conversation can still be sent to the AI provider you configured; see
 Backups are created only when you request one. Depending on the options and the
 backup format, a backup can contain server settings with their SSH passwords,
 private keys, snippets, port forwards, remote desktop profiles with their saved
-passwords, container settings, connection history, app settings and AI
-settings, encrypted or not. Only an encrypted backup also holds saved sudo
-passwords, API keys, MCP headers, the WebDAV settings, and key
+passwords, container settings, connection history, app settings, AI settings,
+saved sudo passwords, API keys, MCP headers, the WebDAV settings, and key
 passphrases. Agent conversations, sign-ins to AI providers and MCP
 servers, and device-local state are not included. Fonts, images, skills and
 benchmarks are synced through iCloud, WebDAV and LK Cloud, not in a backup
 file.
 
-A local backup may be unencrypted when no backup password is set. When you set a
-backup password, an exported backup is encrypted before it is written or
-uploaded, as an [age](https://age-encryption.org) file in passphrase mode:
-`age -d` and the backup password open it without ServerBox.
+Every backup is encrypted: exporting or uploading one asks for a backup
+password first, and the backup is encrypted before it is written or uploaded,
+as an [age](https://age-encryption.org) file in passphrase mode: `age -d` and the backup password open it without ServerBox. The page shown
+when the data was written by a newer version of the app can also export the
+database without a password, and that copy is unencrypted.
 Automatic sync requires a non-empty backup password. Synced data is encrypted
 with a sync key, while the sync key itself is stored alongside it as
 `identity.age` and is the only file encrypted directly with the backup password
@@ -237,7 +237,7 @@ automatic diagnostic payload described above.
 | Request | Destination | When and what it carries |
 |---|---|---|
 | AI request | The endpoint configured by you | When you send an Agent message; see [AI requests](#ai-requests) |
-| Backup or sync | iCloud or your WebDAV server | When you upload, download or sync a backup; an uploaded backup file, which may be encrypted. Sync sends the backup and each device's changes, encrypted to a sync key, and that key, encrypted with the backup password |
+| Backup or sync | iCloud or your WebDAV server | When you upload, download or sync a backup; an uploaded backup file, encrypted with the backup password. Sync sends the backup and each device's changes, encrypted to a sync key, and that key, encrypted with the backup password |
 | Update check | `api.github.com` | On launch when automatic update checks are enabled |
 | Linux userland manifest | `github.com` | When the app checks for a newer local Linux release; it contains release metadata and signatures |
 | Linux userland image | The distribution mirror or source URL selected by the verified manifest | When you install or update a local Linux environment; the image is checked against the manifest's digest |
