@@ -21,8 +21,13 @@ class NodeStore extends EntityStore<Node> {
   final TailscaleAccountStore? _tailscaleAccounts;
 
   /// Carries optional `pendingJumpIds` metadata decoded from backup/sync JSON
-  /// into [writeLinks] so unresolved legacy jump server IDs survive round-trips.
-  final Map<String, List<String>> _pendingJumpsFromJson = {};
+  /// into [writeLinks] so unresolved legacy jump server IDs survive round-trips
+  /// without turning an unaccepted guessed `via` into a live link.
+  final Map<
+    String,
+    ({List<String> jumpIds, bool viaGuessed, String? hlc, int? updatedAt})
+  >
+  _pendingJumpsFromJson = {};
 
   @override
   String get table => 'node';
@@ -274,12 +279,19 @@ class NodeStore extends EntityStore<Node> {
     PendingRefs.clearNodeJump(db, item.id);
     final via = item.via;
     if (via != null && via.isNotEmpty) {
-      final viaExists = db.select(
-        'SELECT 1 FROM node n '
-        'LEFT JOIN server s ON s.id = n.owner_server_id '
-        'WHERE n.id = ? AND n.held = 0 AND (s.id IS NULL OR s.held = 0);',
-        [via],
-      ).isNotEmpty;
+      // A guessed jump placeholder exported while `item.via` was still null
+      // must stay blocked in `PendingRefs.nodeVia` until the jump resolver
+      // confirms the target bastion actually offers a valid SSH route.
+      final forcePendingGuess =
+          !strict && (restoredJumps?.viaGuessed ?? false);
+      final viaExists =
+          !forcePendingGuess &&
+          db.select(
+            'SELECT 1 FROM node n '
+            'LEFT JOIN server s ON s.id = n.owner_server_id '
+            'WHERE n.id = ? AND n.held = 0 AND (s.id IS NULL OR s.held = 0);',
+            [via],
+          ).isNotEmpty;
       if (viaExists || strict) {
         db.execute('UPDATE node SET via = ? WHERE id = ?;', [via, item.id]);
         PendingRefs.clearNodeVia(db, item.id);
@@ -291,8 +303,14 @@ class NodeStore extends EntityStore<Node> {
       db.execute('UPDATE node SET via = NULL WHERE id = ?;', [item.id]);
       PendingRefs.clearNodeVia(db, item.id);
     }
-    if (!strict && restoredJumps != null && restoredJumps.isNotEmpty) {
-      PendingRefs.setNodeJump(db, item.id, restoredJumps);
+    if (!strict && restoredJumps != null && restoredJumps.jumpIds.isNotEmpty) {
+      PendingRefs.setNodeJump(
+        db,
+        item.id,
+        restoredJumps.jumpIds,
+        hlc: restoredJumps.hlc,
+        updatedAt: restoredJumps.updatedAt,
+      );
     }
 
     if (item is ProxyNode) {
@@ -518,34 +536,45 @@ class NodeStore extends EntityStore<Node> {
   Map<String, Object?> getAllMap() {
     final pendingVias = PendingRefs.allNodeVias(db);
     final pendingCreds = PendingRefs.allNodeCreds(db);
-    final pendingJumps = PendingRefs.allNodeJumps(db);
+    final pendingJumps = PendingRefs.allNodeJumpEntries(db);
     return {
       for (final item in fetch())
         idOf(item): exportJson(
           item,
           pendingVia: pendingVias[item.id],
           pendingCred: pendingCreds[item.id],
-          pendingJumpIds: pendingJumps[item.id],
+          pendingJump: pendingJumps[item.id],
         ),
       EntityStore.lastModKey: timestamps,
     };
   }
 
   /// Serializes [item] for backup/sync export, preserving any unresolved
-  /// pending `via`, `pendingJumpIds`, or `ProxyNode.credentialId` so restore
-  /// and sync keep routes fail-closed and resolvable across devices.
+  /// pending `via`, `pendingJumpIds` (plus whether `via` is still a guessed
+  /// placeholder and its intent version), or `ProxyNode.credentialId`.
   Map<String, dynamic> exportJson(
     Node item, {
     String? pendingVia,
     String? pendingCred,
+    PendingNodeJump? pendingJump,
     List<String>? pendingJumpIds,
   }) {
     final json = item.toJson();
+    final jumpIds = pendingJump?.jumpServerIds ?? pendingJumpIds;
     if (item.via == null && pendingVia != null && pendingVia.isNotEmpty) {
       json['via'] = pendingVia;
+      if (jumpIds != null && jumpIds.isNotEmpty) {
+        json['pendingJumpViaGuessed'] = true;
+      }
     }
-    if (pendingJumpIds != null && pendingJumpIds.isNotEmpty) {
-      json['pendingJumpIds'] = pendingJumpIds;
+    if (jumpIds != null && jumpIds.isNotEmpty) {
+      json['pendingJumpIds'] = jumpIds;
+      if (pendingJump?.hlc case final hlc? when hlc.isNotEmpty) {
+        json['pendingJumpHlc'] = hlc;
+      }
+      if (pendingJump?.updatedAt case final at?) {
+        json['pendingJumpAt'] = at;
+      }
     }
     if (item is ProxyNode &&
         item.credentialId == null &&
@@ -568,7 +597,14 @@ class NodeStore extends EntityStore<Node> {
           if (item is String && item.isNotEmpty) item,
       ];
       if (jumps.isNotEmpty) {
-        _pendingJumpsFromJson[node.id] = jumps;
+        final rawHlc = json['pendingJumpHlc'];
+        final rawAt = json['pendingJumpAt'];
+        _pendingJumpsFromJson[node.id] = (
+          jumpIds: jumps,
+          viaGuessed: json['pendingJumpViaGuessed'] == true,
+          hlc: rawHlc is String && rawHlc.isNotEmpty ? rawHlc : null,
+          updatedAt: rawAt is num ? rawAt.toInt() : null,
+        );
       } else {
         _pendingJumpsFromJson.remove(node.id);
       }

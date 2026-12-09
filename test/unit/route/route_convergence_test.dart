@@ -1151,6 +1151,7 @@ void main() {
       expect(PendingRefs.allNodeJumps(SqliteDb.instance), isNotEmpty);
 
       // User edits mon-bastion locally to enable SSH (no sync involved).
+      Stores.server.takeResolvedServerIds();
       final storedBastion = Stores.server.fetchOneRaw('mon-bastion')!;
       Stores.server.update(
         storedBastion,
@@ -1159,6 +1160,7 @@ void main() {
           ssh: const legacy.SshCredential(ip: '10.0.0.2', port: 22),
         ),
       );
+      expect(Stores.server.takeResolvedServerIds(), contains('target-local'));
 
       final afterTarget = Stores.server.fetchOneRaw('target-local')!;
       expect(PendingRefs.allNodeJumps(SqliteDb.instance), isEmpty);
@@ -1339,6 +1341,8 @@ void main() {
       expect(midTarget.routes, hasLength(2));
       expect(Stores.node.fetchOneRaw(midTarget.routes[0].nodeId)?.via, RouteIds.sshNode('bast-c'));
       expect(Stores.node.fetchOneRaw(midTarget.routes[1].nodeId), isA<MonitorNode>());
+      final midCandidates = Stores.server.routePlanner().candidates(midTarget);
+      expect(midCandidates.first.isPending, isFalse);
       expect(PendingRefs.allNodeJumps(db), isNotEmpty);
 
       // B arrives second with primary + alterUrl: target expands to
@@ -1440,6 +1444,456 @@ void main() {
         Stores.node.fetchOneRaw(target.routes.single.nodeId)?.via,
         RouteIds.sshNode('tomb-bastion'),
       );
+
+      // Reverse arrival order (bastion already present before older target):
+      // tombstone-suppressed alternate clone must not be enqueued as pending.
+      final altClone2Id = RouteIds.sshNode('tomb-target-2', via: altHopId);
+      db.execute(
+        "INSERT OR REPLACE INTO tombstone (tbl, row_id, deleted_at) VALUES ('node', ?, ?);",
+        [altClone2Id, SyncRecorder.msOf(tNew)],
+      );
+      EntityRecords.instance.write([
+        (
+          h: tOld,
+          c: 'server',
+          id: 'tomb-target-2',
+          d: {
+            'spi': const Spi(
+              id: 'tomb-target-2',
+              name: 'TombTarget2',
+              ssh: legacy.SshCredential(ip: '10.0.0.9', jumpIds: ['tomb-bastion']),
+            ).toJson(),
+            'container': const <String, Object?>{},
+            'pve': null,
+          },
+        ),
+      ]);
+      expect(Stores.node.fetchOneRaw(altClone2Id), isNull);
+      expect(PendingRefs.serverRoutesOf(db, 'tomb-target-2'), isEmpty);
+      expect(Stores.server.fetchOneRaw('tomb-target-2')!.routes, hasLength(1));
+
+      // Same-millisecond tombstone with lower HLC (device 6 < device 7) must
+      // NOT block a newer target op from writing the alternate clone.
+      final tSameMsDel = syncStampOf(ms: BigInt.from(baseMs + 700), device: BigInt.from(6));
+      final tSameMsTarget = syncStampOf(ms: BigInt.from(baseMs + 700), device: BigInt.from(7));
+      final tSameMsBastion = syncStampOf(ms: BigInt.from(baseMs + 800), device: BigInt.from(7));
+      final altHopSameId = RouteIds.sshNodeAlt('same-ms-bastion');
+      final altCloneSameId = RouteIds.sshNode('same-ms-target', via: altHopSameId);
+      db.execute(
+        "INSERT OR REPLACE INTO tombstone (tbl, row_id, deleted_at) VALUES ('node', ?, ?);",
+        [altCloneSameId, SyncRecorder.msOf(tSameMsDel)],
+      );
+      db.execute(
+        "INSERT OR REPLACE INTO sync_record (c, id, hlc) VALUES ('node', ?, ?);",
+        [altCloneSameId, tSameMsDel],
+      );
+      EntityRecords.instance.write([
+        (
+          h: tSameMsTarget,
+          c: 'server',
+          id: 'same-ms-target',
+          d: {
+            'spi': const Spi(
+              id: 'same-ms-target',
+              name: 'SameMsTarget',
+              ssh: legacy.SshCredential(ip: '10.0.0.9', jumpIds: ['same-ms-bastion']),
+            ).toJson(),
+            'container': const <String, Object?>{},
+            'pve': null,
+          },
+        ),
+      ]);
+      EntityRecords.instance.write([
+        (
+          h: tSameMsBastion,
+          c: 'server',
+          id: 'same-ms-bastion',
+          d: {
+            'spi': const Spi(
+              id: 'same-ms-bastion',
+              name: 'SameMsBastion',
+              ssh: legacy.SshCredential(
+                ip: '10.0.0.2',
+                alterUrl: 'root@10.0.0.3:22',
+              ),
+            ).toJson(),
+            'container': const <String, Object?>{},
+            'pve': null,
+          },
+        ),
+      ]);
+      expect(Stores.node.fetchOneRaw(altCloneSameId), isNotNull);
+      expect(Stores.server.fetchOneRaw('same-ms-target')!.routes, hasLength(2));
+    });
+
+    test('partially resolved jump list projects configured jumpIds and preserves intent across address edits', () {
+      Stores.server.put(
+        const Spi(
+          id: 'proj-b',
+          name: 'ProjB',
+          ssh: legacy.SshCredential(ip: '10.0.0.2'),
+        ),
+      );
+      Stores.server.put(
+        const Spi(
+          id: 'proj-a',
+          name: 'ProjA',
+          ssh: legacy.SshCredential(ip: '10.0.0.10', jumpIds: ['proj-b', 'proj-c']),
+        ),
+      );
+
+      final loadedA = Stores.server.fetchOneRaw('proj-a')!;
+      expect(loadedA.ssh!.jumpIds, ['proj-b', 'proj-c']);
+
+      // User changes SSH address without touching jumpIds -> retains [proj-b, proj-c].
+      Stores.server.update(
+        loadedA,
+        loadedA.copyWith(ssh: loadedA.ssh!.copyWith(ip: '10.0.0.11')),
+      );
+      expect(Stores.server.fetchOneRaw('proj-a')!.ssh!.jumpIds, ['proj-b', 'proj-c']);
+
+      // When proj-c arrives, proj-a expands both bastions in configured order.
+      Stores.server.put(
+        const Spi(
+          id: 'proj-c',
+          name: 'ProjC',
+          ssh: legacy.SshCredential(ip: '10.0.0.3'),
+        ),
+      );
+      final afterC = Stores.server.fetchOneRaw('proj-a')!;
+      expect(afterC.routes, hasLength(2));
+      expect(
+        [for (final r in afterC.routes) Stores.node.fetchOneRaw(r.nodeId)?.via],
+        [RouteIds.sshNode('proj-b'), RouteIds.sshNode('proj-c')],
+      );
+      expect(PendingRefs.allNodeJumps(SqliteDb.instance), isEmpty);
+    });
+
+    test('restored guessed jump placeholder stays blocked when bastion switched to Monitor-only', () async {
+      // B starts with SSH, D hops through B's direct SSH node, then B switches
+      // to Monitor-only (keeping B's old SSH node alive because D references it).
+      Stores.server.put(
+        const Spi(
+          id: 'guess-b',
+          name: 'GuessB',
+          ssh: legacy.SshCredential(ip: '10.0.0.2'),
+        ),
+      );
+      Stores.server.put(
+        const Spi(
+          id: 'guess-d',
+          name: 'GuessD',
+          ssh: legacy.SshCredential(ip: '10.0.0.4', jumpIds: ['guess-b']),
+        ),
+      );
+      final storedB = Stores.server.fetchOneRaw('guess-b')!;
+      Stores.server.update(
+        storedB,
+        const Spi(
+          id: 'guess-b',
+          name: 'GuessB',
+          sshEnabled: false,
+          monitorEnabled: true,
+          monitorHttp: MonitorHttpCredential(
+            addr: 'https://10.0.0.2:8443',
+            pwd: 'tok',
+          ),
+        ),
+      );
+      // B's old direct SSH node still exists physically (referenced by D).
+      expect(Stores.node.fetchOneRaw(RouteIds.sshNode('guess-b')), isNotNull);
+
+      // New legacy server A jumps through B -> stays pending.
+      Stores.server.put(
+        const Spi(
+          id: 'guess-a',
+          name: 'GuessA',
+          ssh: legacy.SshCredential(ip: '10.0.0.9', jumpIds: ['guess-b']),
+        ),
+      );
+      expect(
+        Stores.server.routePlanner().candidates(Stores.server.fetchOneRaw('guess-a')!).single.isPending,
+        isTrue,
+      );
+
+      // Backup & restore: A's guessed placeholder must NOT become a live link.
+      final bak = await BackupArchive.loadFromStore();
+      await closeTestDb();
+      await openTestDb();
+      await Stores.setting.init();
+      await Stores.history.init();
+      ServerSyncRecords.install();
+      await bak.restoreStores(force: true);
+
+      final restoredA = Stores.server.fetchOneRaw('guess-a')!;
+      expect(Stores.node.fetchOneRaw(restoredA.routes.single.nodeId)?.via, isNull);
+      expect(
+        Stores.server.routePlanner().candidates(restoredA).single.isPending,
+        isTrue,
+      );
+    });
+
+    test('pending server_route materializes duplicate destinations at distinct ordinals', () {
+      final db = SqliteDb.instance;
+      Stores.server.put(const Spi(id: 'dup-srv', name: 'DupSrv'));
+      PendingRefs.setServerRoutes(db, 'dup-srv', const [
+        PendingServerRoute(ord: 0, nodeId: 'dup-node', enabled: false),
+        PendingServerRoute(ord: 1, nodeId: 'dup-node', enabled: true),
+      ]);
+      Stores.credential.put(
+        const route.SshCredential(
+          id: 'dup-cred',
+          ownerServerId: 'dup-srv',
+          user: 'root',
+        ),
+      );
+      Stores.node.put(
+        const SshNode(
+          id: 'dup-node',
+          ownerServerId: 'dup-srv',
+          host: '10.0.0.7',
+          credentialId: 'dup-cred',
+        ),
+      );
+      EntityRecords.resolvePendingRefs();
+
+      final srv = Stores.server.fetchOneRaw('dup-srv')!;
+      expect(srv.routes, hasLength(2));
+      expect(srv.routes[0].enabled, isFalse);
+      expect(srv.routes[1].enabled, isTrue);
+    });
+
+    test('node retained only as hop does not recreate route on owner server', () {
+      Stores.server.put(
+        const Spi(
+          id: 'hop-b',
+          name: 'HopB',
+          ssh: legacy.SshCredential(ip: '10.0.0.2'),
+        ),
+      );
+      Stores.server.put(
+        const Spi(
+          id: 'hop-a',
+          name: 'HopA',
+          ssh: legacy.SshCredential(ip: '10.0.0.10', jumpIds: ['hop-b', 'hop-c']),
+        ),
+      );
+      final hopANodeId = Stores.server.fetchOneRaw('hop-a')!.routes.single.nodeId;
+      // D uses hop-a's SSH node as a hop.
+      Stores.server.put(
+        const Spi(
+          id: 'hop-d',
+          name: 'HopD',
+          ssh: legacy.SshCredential(ip: '10.0.0.20', jumpIds: ['hop-a']),
+        ),
+      );
+      // A switches to Monitor-only; hopANodeId is kept because D references it.
+      final storedA = Stores.server.fetchOneRaw('hop-a')!;
+      Stores.server.update(
+        storedA,
+        const Spi(
+          id: 'hop-a',
+          name: 'HopA',
+          sshEnabled: false,
+          monitorEnabled: true,
+          monitorHttp: MonitorHttpCredential(
+            addr: 'https://10.0.0.10:8443',
+            pwd: 'tok',
+          ),
+        ),
+      );
+      expect(Stores.node.fetchOneRaw(hopANodeId), isNotNull);
+      expect(Stores.server.fetchOneRaw('hop-a')!.routes, hasLength(1));
+
+      // C arrives: A must NOT regain SSH routes from hopANodeId.
+      Stores.server.put(
+        const Spi(
+          id: 'hop-c',
+          name: 'HopC',
+          ssh: legacy.SshCredential(ip: '10.0.0.3'),
+        ),
+      );
+      final finalA = Stores.server.fetchOneRaw('hop-a')!;
+      expect(finalA.routes, hasLength(1));
+      expect(Stores.node.fetchOneRaw(finalA.routes.single.nodeId), isA<MonitorNode>());
+      expect(PendingRefs.allNodeJumps(SqliteDb.instance)[hopANodeId], isNull);
+    });
+
+    test('later server stamp does not revive a held deleted clone during pending jump expansion', () {
+      final db = SqliteDb.instance;
+      final t1 = syncStampOf(ms: BigInt.from(baseMs + 100), device: BigInt.from(8));
+      final t2 = syncStampOf(ms: BigInt.from(baseMs + 200), device: BigInt.from(8));
+      final t3 = syncStampOf(ms: BigInt.from(baseMs + 300), device: BigInt.from(8));
+      final t4 = syncStampOf(ms: BigInt.from(baseMs + 400), device: BigInt.from(8));
+
+      // B exists with primary + alterUrl; A arrives with jumpIds=[B, C] (C missing).
+      EntityRecords.instance.write([
+        (
+          h: t1,
+          c: 'server',
+          id: 'held-b',
+          d: {
+            'spi': const Spi(
+              id: 'held-b',
+              name: 'HeldB',
+              ssh: legacy.SshCredential(ip: '10.0.0.2', alterUrl: 'root@10.0.0.22:22'),
+            ).toJson(),
+            'container': const <String, Object?>{},
+            'pve': null,
+          },
+        ),
+        (
+          h: t1,
+          c: 'server',
+          id: 'held-a',
+          d: {
+            'spi': const Spi(
+              id: 'held-a',
+              name: 'HeldA',
+              ssh: legacy.SshCredential(ip: '10.0.0.9', jumpIds: ['held-b', 'held-c']),
+            ).toJson(),
+            'container': const <String, Object?>{},
+            'pve': null,
+          },
+        ),
+      ]);
+
+      final b2Hop = RouteIds.sshNodeAlt('held-b');
+      final cloneB2Id = RouteIds.sshNode('held-a', via: b2Hop);
+      expect(Stores.node.fetchOneRaw(cloneB2Id), isNotNull);
+
+      // Server D references cloneB2Id as its hop, then cloneB2Id is tombstoned
+      // at t2 -> marked held = 1.
+      Stores.server.put(const Spi(id: 'held-d', name: 'HeldD'));
+      Stores.credential.put(
+        const route.SshCredential(id: 'held-d-cred', ownerServerId: 'held-d', user: 'root'),
+      );
+      Stores.node.put(
+        SshNode(
+          id: 'held-d-node',
+          ownerServerId: 'held-d',
+          host: '10.0.0.50',
+          credentialId: 'held-d-cred',
+          via: cloneB2Id,
+        ),
+      );
+      EntityRecords.instance.write([
+        (h: t2, c: 'node', id: cloneB2Id, d: null),
+      ]);
+      expect(
+        db.select('SELECT held FROM node WHERE id = ?;', [cloneB2Id]).single['held'],
+        1,
+      );
+
+      // Later canonical edit on held-a at t3 removes cloneB2Id from held-a's
+      // routes while leaving held-a's base node and t1 jump intent intact.
+      final aBaseRoute = Stores.server.fetchOneRaw('held-a')!.routes.first;
+      EntityRecords.instance.write([
+        (
+          h: t3,
+          c: 'server',
+          id: 'held-a',
+          d: {
+            'spi': Spi(
+              id: 'held-a',
+              name: 'HeldA-Renamed',
+              routes: [aBaseRoute],
+            ).toJson(),
+            'container': const <String, Object?>{},
+            'pve': null,
+          },
+        ),
+      ]);
+
+      // C arrives at t4: cloneB2Id MUST stay held (not revived by held-a's t3
+      // server stamp), while C's route is added cleanly.
+      EntityRecords.instance.write([
+        (
+          h: t4,
+          c: 'server',
+          id: 'held-c',
+          d: {
+            'spi': const Spi(
+              id: 'held-c',
+              name: 'HeldC',
+              ssh: legacy.SshCredential(ip: '10.0.0.3'),
+            ).toJson(),
+            'container': const <String, Object?>{},
+            'pve': null,
+          },
+        ),
+      ]);
+
+      expect(
+        db.select('SELECT held FROM node WHERE id = ?;', [cloneB2Id]).single['held'],
+        1,
+      );
+      final finalA = Stores.server.fetchOneRaw('held-a')!;
+      expect(finalA.routes.map((r) => r.nodeId), isNot(contains(cloneB2Id)));
+      expect(
+        [for (final r in finalA.routes) Stores.node.fetchOneRaw(r.nodeId)?.via],
+        [RouteIds.sshNode('held-b'), RouteIds.sshNode('held-c')],
+      );
+    });
+
+    test('64-hop cap keeps earlier missing bastion pending and displaces tail hops on arrival', () {
+      // Bastion C has 64 enabled SSH routes.
+      const cap = LegacySpi.maxLiftedJumpNodes;
+      final cNodes = <Node>[
+        for (var i = 0; i < cap; i++)
+          SshNode(
+            id: 'cap-c-$i',
+            ownerServerId: 'cap-c',
+            host: '10.1.0.${i + 1}',
+            credentialId: 'cap-c-cred',
+          ),
+      ];
+      Stores.server.saveWithOwned(
+        Spi(
+          id: 'cap-c',
+          name: 'CapC',
+          routes: [for (final n in cNodes) ServerRoute(nodeId: n.id)],
+        ),
+        credentials: const [
+          route.SshCredential(id: 'cap-c-cred', ownerServerId: 'cap-c', user: 'root'),
+        ],
+        nodes: cNodes,
+      );
+
+      // Target A lists [cap-b, cap-c] with Monitor enabled while cap-b is missing.
+      Stores.server.put(
+        const Spi(
+          id: 'cap-a',
+          name: 'CapA',
+          sshEnabled: true,
+          monitorEnabled: true,
+          preferredTransport: ServerTransport.ssh,
+          ssh: legacy.SshCredential(ip: '10.2.0.1', jumpIds: ['cap-b', 'cap-c']),
+          monitorHttp: MonitorHttpCredential(addr: 'https://10.2.0.1:8443', pwd: 'p'),
+        ),
+      );
+      final beforeB = Stores.server.fetchOneRaw('cap-a')!;
+      expect(beforeB.routes, hasLength(cap + 1)); // 64 SSH + 1 Monitor
+      expect(PendingRefs.allNodeJumps(SqliteDb.instance), isNotEmpty);
+
+      // Now cap-b arrives with 2 SSH endpoints -> cap-a rebuilds to
+      // [B1, B2, C0..C61, Monitor] (still 64 SSH + 1 Monitor) and clears pending.
+      Stores.server.put(
+        const Spi(
+          id: 'cap-b',
+          name: 'CapB',
+          ssh: legacy.SshCredential(ip: '10.0.0.2', alterUrl: 'root@10.0.0.3:22'),
+        ),
+      );
+      final afterB = Stores.server.fetchOneRaw('cap-a')!;
+      expect(afterB.routes, hasLength(cap + 1));
+      final sshRoutes = afterB.routes.take(cap).toList();
+      expect(Stores.node.fetchOneRaw(sshRoutes[0].nodeId)?.via, RouteIds.sshNode('cap-b'));
+      expect(Stores.node.fetchOneRaw(sshRoutes[1].nodeId)?.via, RouteIds.sshNodeAlt('cap-b'));
+      expect(Stores.node.fetchOneRaw(sshRoutes[2].nodeId)?.via, 'cap-c-0');
+      expect(Stores.node.fetchOneRaw(sshRoutes[cap - 1].nodeId)?.via, 'cap-c-${cap - 3}');
+      expect(Stores.node.fetchOneRaw(afterB.routes.last.nodeId), isA<MonitorNode>());
+      expect(PendingRefs.allNodeJumps(SqliteDb.instance), isEmpty);
     });
   });
 }

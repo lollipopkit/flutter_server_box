@@ -225,6 +225,7 @@ class ServersNotifier extends _$ServersNotifier {
     }
 
     final newOrder = _nextOrderForSave(old, spi);
+    Stores.server.takeResolvedServerIds();
     try {
       SqliteStore.transact(() {
         if (old == null) {
@@ -245,10 +246,13 @@ class ServersNotifier extends _$ServersNotifier {
         }
       });
     } catch (_) {
+      Stores.server.takeResolvedServerIds();
       Stores.server.dropCache();
       Stores.bmcTarget.dropCache();
       rethrow;
     }
+    final resolvedOtherIds = Stores.server.takeResolvedServerIds()
+      ..remove(spi.id);
     if (updateSudoPassword) {
       SudoPassword.forget(spi.id);
     }
@@ -258,6 +262,7 @@ class ServersNotifier extends _$ServersNotifier {
     } else if (old != spi) {
       await _applyUpdatedState(old, _committed(spi), newOrder);
     }
+    _refreshResolvedServers(resolvedOtherIds);
 
     // Committed: a failed refresh of what derives from it is not a failed save.
     try {
@@ -389,6 +394,30 @@ class ServersNotifier extends _$ServersNotifier {
     }
   }
 
+  void _refreshResolvedServers(Set<String> resolvedIds) {
+    if (resolvedIds.isEmpty) return;
+    final newServers = Map<String, Spi>.from(state.servers);
+    final toReconnect = <Spi>[];
+    var changed = false;
+    for (final id in resolvedIds) {
+      final prev = newServers[id];
+      if (prev == null) continue;
+      final fresh = Stores.server.fetchOne(id);
+      if (fresh == null || fresh == prev) continue;
+      newServers[id] = fresh;
+      changed = true;
+      if (fresh.shouldReconnect(prev)) {
+        toReconnect.add(fresh);
+      }
+    }
+    if (!changed) return;
+    state = state.copyWith(servers: newServers);
+    for (final s in toReconnect) {
+      TryLimiter.reset(s.id);
+      unawaited(ref.read(serverLifecycleProvider).requestRefresh(spi: s));
+    }
+  }
+
   Future<void> addServer(Spi spi) => _mutate(() => _addServer(spi));
 
   /// Adds [spi] unless another configured server with a different id already
@@ -418,16 +447,21 @@ class ServersNotifier extends _$ServersNotifier {
       );
     }
 
+    Stores.server.takeResolvedServerIds();
     try {
       SqliteStore.transact(() {
         Stores.server.put(spi);
         Stores.setting.serverOrder.putSync(newOrder);
       });
     } catch (_) {
+      Stores.server.takeResolvedServerIds();
       Stores.server.dropCache();
       rethrow;
     }
+    final resolvedOtherIds = Stores.server.takeResolvedServerIds()
+      ..remove(spi.id);
     _applyAddedState(_committed(spi), newOrder);
+    _refreshResolvedServers(resolvedOtherIds);
   }
 
   Future<void> delServer(String id) => _mutate(() => _delServer(id));

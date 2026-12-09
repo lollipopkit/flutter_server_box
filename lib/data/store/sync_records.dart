@@ -116,7 +116,7 @@ final class EntityRecords implements SyncTableRecords {
     Map<String, Object?>? pves;
     Map<String, String>? pendingVias;
     Map<String, String>? pendingCreds;
-    Map<String, List<String>>? pendingJumps;
+    Map<String, PendingNodeJump>? pendingJumps;
     return (c, id) {
       final store = entities[c];
       final item = store?.fetchOneRaw(id);
@@ -128,8 +128,8 @@ final class EntityRecords implements SyncTableRecords {
                   (pendingVias ??= PendingRefs.allNodeVias(store.db))[id],
               pendingCred:
                   (pendingCreds ??= PendingRefs.allNodeCreds(store.db))[id],
-              pendingJumpIds:
-                  (pendingJumps ??= PendingRefs.allNodeJumps(store.db))[id],
+              pendingJump:
+                  (pendingJumps ??= PendingRefs.allNodeJumpEntries(store.db))[id],
             )
           : store.toJson(item);
       final json = SyncRecords.plain(rawJson);
@@ -634,32 +634,15 @@ final class EntityRecords implements SyncTableRecords {
       tailscaleAccountName: tailscaleName,
     );
 
-    bool canWriteDerived(String table, String objId) {
-      // Never overwrite an object promoted to shared.
-      final shared = db.select(
-        'SELECT 1 FROM $table WHERE id = ? AND owner_server_id IS NULL AND held = 0;',
-        [objId],
-      ).isNotEmpty;
-      if (shared) return false;
-      // Respect per-object LWW (including tombstones).
-      final existingHlc =
-          SyncRecorder.stampsOf([(table, objId)])[(table, objId)] ?? '';
-      if (existingHlc.isNotEmpty && op.h.compareTo(existingHlc) <= 0) {
-        return false;
-      }
-      final tombRow = db
-          .select(
-            'SELECT deleted_at FROM tombstone WHERE tbl = ? AND row_id = ?;',
-            [table, objId],
-          )
-          .firstOrNull;
-      if (tombRow != null) {
-        final deletedAt = tombRow['deleted_at'] as int? ?? 0;
-        if (SyncRecorder.msOf(op.h) <= deletedAt) return false;
-      }
-      return true;
-    }
+    bool canWriteDerived(String table, String objId) => _canWriteDerived(
+      db,
+      table,
+      objId,
+      intentHlc: op.h,
+      intentUpdatedAt: SyncRecorder.msOf(op.h),
+    );
 
+    late Spi filteredCanonicalSpi;
     try {
       SqliteStore.transact(() {
         final sshNodesBefore = Stores.server.sshNodeAddressesOf(serverId);
@@ -705,8 +688,20 @@ final class EntityRecords implements SyncTableRecords {
         }
 
         final writtenNodes = <Node>[];
+        final suppressedNodeIds = <String>{};
         for (final node in lifted.nodes) {
-          if (!canWriteDerived('node', node.id)) continue;
+          if (!canWriteDerived('node', node.id)) {
+            // Exclude derived nodes suppressed by a newer tombstone (no live
+            // row exists) so neither link pass buffers them as pending routes.
+            // Keep routes to live nodes (promoted to shared or newer live stamp).
+            if (db.select(
+              'SELECT 1 FROM node WHERE id = ? AND held = 0;',
+              [node.id],
+            ).isEmpty) {
+              suppressedNodeIds.add(node.id);
+            }
+            continue;
+          }
           Stores.node.write(node);
           writtenNodes.add(node);
           touched.add(Stores.node.table);
@@ -716,7 +711,15 @@ final class EntityRecords implements SyncTableRecords {
           Stores.node.synced.stamp(node.id);
         }
 
-        Stores.server.writeLinks(canonicalSpi);
+        filteredCanonicalSpi = suppressedNodeIds.isEmpty
+            ? canonicalSpi
+            : canonicalSpi.copyWith(
+                routes: [
+                  for (final r in canonicalSpi.routes)
+                    if (!suppressedNodeIds.contains(r.nodeId)) r,
+                ],
+              );
+        Stores.server.writeLinks(filteredCanonicalSpi);
         // What the previous lift wrote and this one no longer routes through:
         // removed at the op's own time, so every device lifting it agrees.
         final cleaned = Stores.server.cleanupOrphanedOwned(
@@ -760,14 +763,69 @@ final class EntityRecords implements SyncTableRecords {
         }
         for (final pjr in lifted.pendingJumpRefs) {
           if (!writtenNodeIds.contains(pjr.nodeId)) continue;
-          PendingRefs.setNodeJump(db, pjr.nodeId, pjr.jumpServerIds);
+          PendingRefs.setNodeJump(
+            db,
+            pjr.nodeId,
+            pjr.jumpServerIds,
+            hlc: op.h,
+            updatedAt: SyncRecorder.msOf(op.h),
+          );
         }
       });
     } on SqliteException catch (e) {
       Loggers.app.warning('Sync skipped legacy server/${op.id}', e);
       return null;
     }
-    return lifted.spi.withoutLegacyConnectionFields();
+    return filteredCanonicalSpi;
+  }
+
+  /// Whether a legacy derived write at `(intentHlc, intentUpdatedAt)` may
+  /// create or overwrite `(table, objId)` without clobbering a promoted shared
+  /// object, a newer per-object stamp, or a newer tombstone.
+  static bool _canWriteDerived(
+    Database db,
+    String table,
+    String objId, {
+    required String? intentHlc,
+    required int intentUpdatedAt,
+    bool requireExplicitSupersedeIfHeld = false,
+  }) {
+    final shared = db.select(
+      'SELECT 1 FROM $table WHERE id = ? AND owner_server_id IS NULL AND held = 0;',
+      [objId],
+    ).isNotEmpty;
+    if (shared) return false;
+
+    final existingHlc =
+        SyncRecorder.stampsOf([(table, objId)])[(table, objId)] ?? '';
+    final tombRow = db
+        .select(
+          'SELECT deleted_at FROM tombstone WHERE tbl = ? AND row_id = ?;',
+          [table, objId],
+        )
+        .firstOrNull;
+    final deletedAt = tombRow?['deleted_at'] as int?;
+
+    final hasIntentHlc = intentHlc != null && intentHlc.isNotEmpty;
+    final hasExistingHlc = existingHlc.isNotEmpty;
+    if (hasIntentHlc && hasExistingHlc) {
+      if (intentHlc.compareTo(existingHlc) <= 0) return false;
+      if (deletedAt != null && deletedAt > SyncRecorder.msOf(existingHlc)) {
+        if (SyncRecorder.msOf(intentHlc) <= deletedAt) return false;
+      }
+      return true;
+    }
+
+    if (deletedAt != null) {
+      final intentMs = hasIntentHlc
+          ? SyncRecorder.msOf(intentHlc)
+          : intentUpdatedAt;
+      if (intentMs <= deletedAt) return false;
+      return true;
+    }
+
+    if (requireExplicitSupersedeIfHeld) return false;
+    return true;
   }
 
   static void _rewriteAliasedIds(String table, Map<String, dynamic> map) {
@@ -896,6 +954,7 @@ final class EntityRecords implements SyncTableRecords {
     Map<String, String> extraNodeAliases = const {},
     Map<String, String> extraCredAliases = const {},
     Map<String, String> extraTailscaleAliases = const {},
+    Set<String>? touchedServerIds,
   }) {
     final db = SqliteDb.instance;
     final touched = <String>{};
@@ -1059,16 +1118,21 @@ final class EntityRecords implements SyncTableRecords {
             extraNodeAliases,
           );
           if (resolved != null) {
-            final alreadyHas = db.select(
-              'SELECT 1 FROM server_route WHERE server_id = ? AND node_id = ?;',
-              [serverId, resolved],
-            ).isNotEmpty;
-            if (!alreadyHas) {
+            final enabledInt = pr.enabled ? 1 : 0;
+            final existingAtOrd = db
+                .select(
+                  'SELECT node_id, enabled FROM server_route '
+                  'WHERE server_id = ? AND ord = ?;',
+                  [serverId, pr.ord],
+                )
+                .firstOrNull;
+            final sameSlot =
+                existingAtOrd != null &&
+                existingAtOrd['node_id'] as String == resolved &&
+                (existingAtOrd['enabled'] as int? ?? 1) == enabledInt;
+            if (!sameSlot) {
               var targetOrd = pr.ord;
-              if (db.select(
-                'SELECT 1 FROM server_route WHERE server_id = ? AND ord = ?;',
-                [serverId, targetOrd],
-              ).isNotEmpty) {
+              if (existingAtOrd != null) {
                 targetOrd =
                     (db
                             .select(
@@ -1082,7 +1146,7 @@ final class EntityRecords implements SyncTableRecords {
               db.execute(
                 'INSERT INTO server_route (server_id, ord, node_id, enabled) '
                 'VALUES (?, ?, ?, ?);',
-                [serverId, targetOrd, resolved, pr.enabled ? 1 : 0],
+                [serverId, targetOrd, resolved, enabledInt],
               );
             }
             serverChanged = true;
@@ -1093,6 +1157,7 @@ final class EntityRecords implements SyncTableRecords {
         if (serverChanged) {
           PendingRefs.setServerRoutes(db, serverId, remaining);
           touched.add(Stores.server.table);
+          touchedServerIds?.add(serverId);
           progress = true;
         }
       }
@@ -1100,12 +1165,12 @@ final class EntityRecords implements SyncTableRecords {
       // 4a. Resolve pending legacy jump server references by server ID,
       //     rebuilding all eligible jump route alternatives in configured order
       //     while keeping cyclic or still-missing bastions pending.
-      final pendingJumps = PendingRefs.allNodeJumps(db);
-      if (pendingJumps.isNotEmpty) {
+      final pendingJumpEntries = PendingRefs.allNodeJumpEntries(db);
+      if (pendingJumpEntries.isNotEmpty) {
         final pendingViasSnapshot = Map<String, String>.of(
           PendingRefs.allNodeVias(db),
         );
-        final baseNodeMap = Stores.node.fetchByIds(pendingJumps.keys);
+        final baseNodeMap = Stores.node.fetchByIds(pendingJumpEntries.keys);
         final groupedByOwner =
             <
               (String, String),
@@ -1113,14 +1178,15 @@ final class EntityRecords implements SyncTableRecords {
                 ({
                   String nodeId,
                   Node node,
-                  List<String> jumpIds,
+                  PendingNodeJump jump,
                   int ord,
                   int enabled,
                 })
               >
             >{};
-        final unowned = <({String nodeId, Node node, List<String> jumpIds})>[];
-        for (final entry in pendingJumps.entries) {
+        final hopOnly =
+            <({String nodeId, Node node, PendingNodeJump jump})>[];
+        for (final entry in pendingJumpEntries.entries) {
           final nodeId = entry.key;
           final node = baseNodeMap[nodeId];
           if (node == null) {
@@ -1129,7 +1195,7 @@ final class EntityRecords implements SyncTableRecords {
           }
           final owner = node.ownerServerId;
           if (owner == null) {
-            unowned.add((nodeId: nodeId, node: node, jumpIds: entry.value));
+            hopOnly.add((nodeId: nodeId, node: node, jump: entry.value));
           } else {
             final routeRow = db
                 .select(
@@ -1138,13 +1204,12 @@ final class EntityRecords implements SyncTableRecords {
                   [owner, nodeId],
                 )
                 .firstOrNull;
-            int ord;
-            int enabled;
+            int? ord;
+            int? enabled;
             if (routeRow != null) {
               ord = routeRow['ord'] as int? ?? 0;
               enabled = routeRow['enabled'] as int? ?? 1;
             } else {
-              PendingServerRoute? matchedPending;
               for (final pr in PendingRefs.serverRoutesOf(db, owner)) {
                 final resolvedPendingId =
                     _resolveTargetId(db, 'node', pr.nodeId, extraNodeAliases) ??
@@ -1152,18 +1217,27 @@ final class EntityRecords implements SyncTableRecords {
                     extraNodeAliases[pr.nodeId] ??
                     pr.nodeId;
                 if (resolvedPendingId == nodeId) {
-                  matchedPending = pr;
+                  ord = pr.ord;
+                  enabled = pr.enabled ? 1 : 0;
                   break;
                 }
               }
-              ord = matchedPending?.ord ?? 0;
-              enabled = (matchedPending?.enabled ?? true) ? 1 : 0;
             }
-            final groupKey = (owner, entry.value.join('\u0000'));
+            if (ord == null || enabled == null) {
+              // Owned node retained only as a hop (no physical or pending route
+              // on its owner): still allow link resolution without recreating a
+              // route on the owner server.
+              hopOnly.add((nodeId: nodeId, node: node, jump: entry.value));
+              continue;
+            }
+            final groupKey = (
+              owner,
+              entry.value.jumpServerIds.join('\u0000'),
+            );
             (groupedByOwner[groupKey] ??= []).add((
               nodeId: nodeId,
               node: node,
-              jumpIds: entry.value,
+              jump: entry.value,
               ord: ord,
               enabled: enabled,
             ));
@@ -1223,8 +1297,8 @@ final class EntityRecords implements SyncTableRecords {
                 stack.add(resolvedPv);
               }
             }
-            if (pendingJumps[cur] case final pj?) {
-              for (final rawJid in pj) {
+            if (pendingJumpEntries[cur] case final pj?) {
+              for (final rawJid in pj.jumpServerIds) {
                 final jid = _aliasOf('server', rawJid) ?? rawJid;
                 if (ownerServerId != null && jid == ownerServerId) {
                   return true;
@@ -1239,18 +1313,22 @@ final class EntityRecords implements SyncTableRecords {
           return false;
         }
 
-        ({List<String> hops, bool hasUnresolved}) resolveJumpHops(
+        ({List<String> hops, Set<String> allKnownHops, bool hasUnresolved})
+        resolveJumpHops(
           List<String> jumpServerIds, {
           required Set<String> forbiddenNodeIds,
           required String? ownerServerId,
         }) {
           final hops = <String>[];
+          final allKnownHops = <String>{};
           var hasUnresolved = false;
           var anyNonSelf = false;
           for (final rawJid in jumpServerIds) {
             final jid = _aliasOf('server', rawJid) ?? rawJid;
             if (ownerServerId != null && jid == ownerServerId) continue;
             anyNonSelf = true;
+            final cappedBeforeBastion =
+                hops.length >= LegacySpi.maxLiftedJumpNodes;
             final candidates = dialableOf(jid);
             var addedForBastion = 0;
             var hitCycleForBastion = false;
@@ -1263,31 +1341,57 @@ final class EntityRecords implements SyncTableRecords {
                 hitCycleForBastion = true;
                 continue;
               }
-              if (!hops.contains(hopId)) {
-                hops.add(hopId);
-                addedForBastion++;
-                if (hops.length >= LegacySpi.maxLiftedJumpNodes) {
-                  return (hops: hops, hasUnresolved: false);
+              allKnownHops.add(hopId);
+              if (hops.length < LegacySpi.maxLiftedJumpNodes) {
+                if (!hops.contains(hopId)) {
+                  hops.add(hopId);
                 }
-              } else {
                 addedForBastion++;
               }
             }
-            if (addedForBastion == 0 || hitCycleForBastion) {
+            // Keep pending intent only for bastions that can still affect the
+            // retained 64-hop prefix; a missing bastion after the cap does not
+            // delay completion.
+            if (!cappedBeforeBastion &&
+                (addedForBastion == 0 || hitCycleForBastion)) {
               hasUnresolved = true;
             }
           }
           if (!anyNonSelf) {
             hasUnresolved = true;
           }
-          return (hops: hops, hasUnresolved: hasUnresolved);
+          return (
+            hops: hops,
+            allKnownHops: allKnownHops,
+            hasUnresolved: hasUnresolved,
+          );
         }
 
-        for (final entry in unowned) {
+        for (final entry in hopOnly) {
+          final ownerId = entry.node.ownerServerId;
+          if (entry.node.via != null) {
+            if (ownerId != null) {
+              PendingRefs.clearNodeJump(db, entry.nodeId);
+              touched.add(Stores.node.table);
+              progress = true;
+            } else {
+              final res = resolveJumpHops(
+                entry.jump.jumpServerIds,
+                forbiddenNodeIds: {entry.nodeId},
+                ownerServerId: null,
+              );
+              if (!res.hasUnresolved) {
+                PendingRefs.clearNodeJump(db, entry.nodeId);
+                touched.add(Stores.node.table);
+                progress = true;
+              }
+            }
+            continue;
+          }
           final res = resolveJumpHops(
-            entry.jumpIds,
+            entry.jump.jumpServerIds,
             forbiddenNodeIds: {entry.nodeId},
-            ownerServerId: null,
+            ownerServerId: ownerId,
           );
           if (res.hops.isEmpty) continue;
           final targetHop = res.hops.first;
@@ -1297,20 +1401,21 @@ final class EntityRecords implements SyncTableRecords {
               targetHop,
               entry.nodeId,
             ]);
-            nodeEdgeCache[entry.nodeId] = (owner: null, via: targetHop);
+            nodeEdgeCache[entry.nodeId] = (owner: ownerId, via: targetHop);
             changed = true;
           }
           if (pendingViasSnapshot.remove(entry.nodeId) != null) {
             PendingRefs.clearNodeVia(db, entry.nodeId);
             changed = true;
           }
-          if (!res.hasUnresolved) {
+          if (ownerId != null || !res.hasUnresolved) {
             PendingRefs.clearNodeJump(db, entry.nodeId);
             changed = true;
           }
           if (changed) {
             touched.add(Stores.node.table);
             touched.add(Stores.server.table);
+            touchedServerIds?.addAll(Stores.node.dependantsOf(entry.nodeId));
             progress = true;
           }
         }
@@ -1321,46 +1426,12 @@ final class EntityRecords implements SyncTableRecords {
             ? RouteIds.sshNodeAlt(ownerId, via: hop)
             : RouteIds.sshNode('$ownerId:$idx', via: hop);
 
-        bool canWriteDerivedClone(
-          String cloneId, {
-          required String? ownerHlc,
-          required int ownerUpdatedAt,
-        }) {
-          final shared = db.select(
-            'SELECT 1 FROM node WHERE id = ? AND owner_server_id IS NULL AND held = 0;',
-            [cloneId],
-          ).isNotEmpty;
-          if (shared) return false;
-          if (ownerHlc != null && ownerHlc.isNotEmpty) {
-            final existingHlc =
-                SyncRecorder.stampsOf([('node', cloneId)])[('node', cloneId)] ??
-                '';
-            if (existingHlc.isNotEmpty && ownerHlc.compareTo(existingHlc) <= 0) {
-              return false;
-            }
-          }
-          final tombRow = db
-              .select(
-                'SELECT deleted_at FROM tombstone WHERE tbl = ? AND row_id = ?;',
-                ['node', cloneId],
-              )
-              .firstOrNull;
-          if (tombRow != null) {
-            final deletedAt = tombRow['deleted_at'] as int? ?? 0;
-            final ownerMs = (ownerHlc != null && ownerHlc.isNotEmpty)
-                ? SyncRecorder.msOf(ownerHlc)
-                : ownerUpdatedAt;
-            if (ownerMs <= deletedAt) return false;
-          }
-          return true;
-        }
-
         for (final MapEntry(key: (ownerId, _), value: group)
             in groupedByOwner.entries) {
           group.sort((a, b) => a.ord.compareTo(b.ord));
           final groupNodeIds = {for (final item in group) item.nodeId};
           final res = resolveJumpHops(
-            group.first.jumpIds,
+            group.first.jump.jumpServerIds,
             forbiddenNodeIds: groupNodeIds,
             ownerServerId: ownerId,
           );
@@ -1388,18 +1459,25 @@ final class EntityRecords implements SyncTableRecords {
           }
 
           var groupChanged = false;
-          final ownerMeta = db
+          // Compare clone tombstones/stamps against the jump intent's own
+          // version (falling back to the base node's stamp/timestamp, never
+          // the latest unrelated edit to the owner server).
+          final baseNodeMeta = db
               .select(
-                'SELECT updated_at, rev FROM server WHERE id = ?;',
-                [ownerId],
+                'SELECT updated_at, rev FROM node WHERE id = ?;',
+                [group.first.nodeId],
               )
               .firstOrNull;
-          final ownerUpdatedAt = ownerMeta?['updated_at'] as int? ?? 0;
-          final ownerHlc =
-              SyncRecorder.stampsOf([('server', ownerId)])[(
-                'server',
-                ownerId,
+          final baseNodeHlc =
+              SyncRecorder.stampsOf([('node', group.first.nodeId)])[(
+                'node',
+                group.first.nodeId,
               )];
+          final intentHlc = group.first.jump.hlc ?? baseNodeHlc;
+          final intentUpdatedAt =
+              group.first.jump.updatedAt ??
+              (baseNodeMeta?['updated_at'] as int? ?? 0);
+          final intentRev = baseNodeMeta?['rev'] as int? ?? 0;
 
           final existingPhysicalRows = db.select(
             'SELECT ord, node_id, enabled FROM server_route '
@@ -1466,32 +1544,34 @@ final class EntityRecords implements SyncTableRecords {
                 continue;
               }
 
-              if (!canWriteDerivedClone(
+              final cloneRow = db
+                  .select('SELECT held FROM node WHERE id = ?;', [cloneId])
+                  .firstOrNull;
+              final isHeldClone =
+                  cloneRow != null && (cloneRow['held'] as int? ?? 0) == 1;
+              if (!_canWriteDerived(
+                db,
+                'node',
                 cloneId,
-                ownerHlc: ownerHlc,
-                ownerUpdatedAt: ownerUpdatedAt,
+                intentHlc: intentHlc,
+                intentUpdatedAt: intentUpdatedAt,
+                requireExplicitSupersedeIfHeld: isHeldClone,
               )) {
                 continue;
               }
 
-              final cloneExists = db.select(
-                'SELECT 1 FROM node WHERE id = ? AND held = 0;',
-                [cloneId],
-              ).isNotEmpty;
-              if (!cloneExists) {
+              if (cloneRow == null || isHeldClone) {
                 final cloned = base.copyWith(id: cloneId, via: () => hop);
                 Stores.node.write(cloned);
                 Stores.node.writeLinks(cloned);
-                if (ownerMeta != null) {
-                  db.execute(
-                    'UPDATE node SET updated_at = ?, rev = ? WHERE id = ?;',
-                    [ownerMeta['updated_at'], ownerMeta['rev'], cloneId],
-                  );
-                }
-                if (ownerHlc != null && ownerHlc.isNotEmpty) {
+                db.execute(
+                  'UPDATE node SET updated_at = ?, rev = ? WHERE id = ?;',
+                  [intentUpdatedAt, intentRev, cloneId],
+                );
+                if (intentHlc != null && intentHlc.isNotEmpty) {
                   db.execute(
                     'INSERT OR REPLACE INTO sync_record (c, id, hlc) VALUES (?, ?, ?);',
-                    ['node', cloneId, ownerHlc],
+                    ['node', cloneId, intentHlc],
                   );
                 }
                 db.execute(
@@ -1505,6 +1585,17 @@ final class EntityRecords implements SyncTableRecords {
               desiredSshRoutes.add((nodeId: cloneId, enabled: item.enabled));
             }
           }
+
+          // Track every existing route belonging to this legacy jump group
+          // (including alternatives displaced by the 64-hop cap) so we replace
+          // the group cleanly while preserving unrelated routes (e.g. Monitor).
+          final jumpGroupNodeIds = <String>{
+            ...desiredSshNodeIds,
+            ...groupNodeIds,
+            for (final hop in res.allKnownHops)
+              for (var idx = 0; idx < group.length; idx++)
+                cloneIdFor(ownerId, idx, hop),
+          };
 
           final allExisting =
               <({int ord, bool isPending, String nodeId, int enabled})>[
@@ -1535,7 +1626,7 @@ final class EntityRecords implements SyncTableRecords {
 
           int? firstGroupOrd;
           for (final entry in allExisting) {
-            if (desiredSshNodeIds.contains(resolveEntryId(entry))) {
+            if (jumpGroupNodeIds.contains(resolveEntryId(entry))) {
               firstGroupOrd = entry.ord;
               break;
             }
@@ -1545,7 +1636,7 @@ final class EntityRecords implements SyncTableRecords {
           final before = <({bool isPending, String nodeId, int enabled})>[];
           final after = <({bool isPending, String nodeId, int enabled})>[];
           for (final entry in allExisting) {
-            if (desiredSshNodeIds.contains(resolveEntryId(entry))) continue;
+            if (jumpGroupNodeIds.contains(resolveEntryId(entry))) continue;
             final routeEntry = (
               isPending: entry.isPending,
               nodeId: entry.nodeId,
@@ -1611,6 +1702,22 @@ final class EntityRecords implements SyncTableRecords {
                 [ownerId, r.ord, r.nodeId, r.enabled],
               );
             }
+            // Remove displaced owned jump clones that are no longer routed or
+            // referenced by any other node/server.
+            for (final oldNodeId in existingPhysicalByNodeId.keys) {
+              if (!jumpGroupNodeIds.contains(oldNodeId) ||
+                  desiredSshNodeIds.contains(oldNodeId)) {
+                continue;
+              }
+              final isOwnedByServer = db.select(
+                'SELECT 1 FROM node WHERE id = ? AND owner_server_id = ?;',
+                [oldNodeId, ownerId],
+              ).isNotEmpty;
+              if (isOwnedByServer && !HeldRows.isReferenced(db, 'node', oldNodeId)) {
+                db.execute('DELETE FROM node WHERE id = ?;', [oldNodeId]);
+                PendingRefs.clearForNode(db, oldNodeId);
+              }
+            }
             groupChanged = true;
           }
 
@@ -1636,6 +1743,7 @@ final class EntityRecords implements SyncTableRecords {
           if (groupChanged) {
             touched.add(Stores.node.table);
             touched.add(Stores.server.table);
+            touchedServerIds?.add(ownerId);
             progress = true;
           }
         }
@@ -1670,6 +1778,7 @@ final class EntityRecords implements SyncTableRecords {
           PendingRefs.clearNodeVia(db, nodeId);
           touched.add(Stores.node.table);
           touched.add(Stores.server.table);
+          touchedServerIds?.addAll(Stores.node.dependantsOf(nodeId));
           progress = true;
         }
       }

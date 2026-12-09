@@ -507,8 +507,10 @@ abstract final class LegacySpi {
                 firstHopCount = ownSshNodeIds.length - countBefore;
               }
             }
-            if (hasUnresolvedJump &&
-                resolvedJumpNodeIds.length < maxLiftedJumpNodes) {
+            // Keep pending intent when any earlier configured bastion was
+            // unresolved before reaching `maxLiftedJumpNodes`; a missing
+            // bastion after the retained 64-hop prefix need not stay pending.
+            if (hasUnresolvedJump) {
               for (var i = countBefore; i < countBefore + firstHopCount; i++) {
                 pendingJumpRefs.add(
                   PendingJumpRef(
@@ -765,6 +767,7 @@ abstract final class LegacySpi {
     required Map<String, Node> nodesById,
     required Map<String, route.Credential> credentialsById,
     Map<String, String> pendingViaByNodeId = const {},
+    Map<String, List<String>> pendingJumpByNodeId = const {},
     Map<String, String> pendingTailscaleAccountByNodeId = const {},
     Set<String> heldTailscaleAccountIds = const {},
   }) {
@@ -818,6 +821,15 @@ abstract final class LegacySpi {
       var isTailcat = false;
       final jumpIds = <String>[];
 
+      List<String>? retainedJumpIds;
+      for (final (_, n) in activeSshEntries) {
+        final j = pendingJumpByNodeId[n.id];
+        if (j != null && j.isNotEmpty) {
+          retainedJumpIds = j;
+          break;
+        }
+      }
+
       final pendingVia = pendingViaByNodeId[primaryNode.id];
       if (pendingVia != null) {
         final pendingTsAcc = pendingTailscaleAccountByNodeId[pendingVia];
@@ -843,6 +855,13 @@ abstract final class LegacySpi {
             tailcatAddress = viaNode.address.isEmpty ? null : viaNode.address;
             tailcatDerpMapUrl = viaNode.derpMapUrl;
           case SshNode():
+            if (retainedJumpIds != null && retainedJumpIds.isNotEmpty) {
+              for (final jid in retainedJumpIds) {
+                if (jid != base.id && !jumpIds.contains(jid)) {
+                  jumpIds.add(jid);
+                }
+              }
+            }
             for (final (_, n) in activeSshEntries) {
               final hopId = n.via;
               if (hopId == null) continue;

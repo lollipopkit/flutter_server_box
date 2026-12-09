@@ -142,7 +142,10 @@ abstract final class Stores {
         snippets: snippet,
         pve: pve,
         bmcTargets: bmcTarget,
-        onResolvePendingRefs: EntityRecords.resolvePendingRefs,
+        onResolvePendingRefs: ({touchedServerIds}) =>
+            EntityRecords.resolvePendingRefs(
+              touchedServerIds: touchedServerIds,
+            ),
       ),
     );
     getIt.registerLazySingleton<ContainerStore>(

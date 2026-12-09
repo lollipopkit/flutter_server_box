@@ -33,6 +33,26 @@ final class PendingServerRoute {
       );
 }
 
+/// Unresolved legacy jump-server intent attached to a node in `sync_state`.
+final class PendingNodeJump {
+  const PendingNodeJump({
+    required this.jumpServerIds,
+    this.hlc,
+    this.updatedAt,
+  });
+
+  final List<String> jumpServerIds;
+
+  /// HLC of the write that established this jump intent, used to compare
+  /// derived clone writes against tombstones/stamps without letting later
+  /// unrelated edits to the owner server revive deleted clones.
+  final String? hlc;
+
+  /// Wall-clock timestamp (`updated_at`) of the write that established this
+  /// jump intent, used as fallback when no HLC stamp exists.
+  final int? updatedAt;
+}
+
 /// A deferred sync record whose required foreign-key parent (`server`,
 /// `credential`, or `tailscale_account`) has not yet arrived locally.
 final class PendingRecord {
@@ -173,21 +193,31 @@ abstract final class PendingRefs {
 
   // ---- Unresolved legacy jump server IDs (resolved to real SSH node IDs once arrived) ----
 
-  static void setNodeJump(Database db, String nodeId, List<String> jumpServerIds) {
+  static void setNodeJump(
+    Database db,
+    String nodeId,
+    List<String> jumpServerIds, {
+    String? hlc,
+    int? updatedAt,
+  }) {
     if (jumpServerIds.isEmpty) {
       clearNodeJump(db, nodeId);
       return;
     }
-    _put(db, '$nodeJumpPrefix$nodeId', {'jumpIds': jumpServerIds});
+    _put(db, '$nodeJumpPrefix$nodeId', {
+      'jumpIds': jumpServerIds,
+      if (hlc != null && hlc.isNotEmpty) 'h': hlc,
+      'at': ?updatedAt,
+    });
   }
 
   static void clearNodeJump(Database db, String nodeId) =>
       _delete(db, '$nodeJumpPrefix$nodeId');
 
-  static Map<String, List<String>> allNodeJumps(Database db) {
+  static Map<String, PendingNodeJump> allNodeJumpEntries(Database db) {
     final rows = _selectPrefix(db, nodeJumpPrefix);
     if (rows == null || rows.isEmpty) return const {};
-    final out = <String, List<String>>{};
+    final out = <String, PendingNodeJump>{};
     for (final row in rows) {
       final key = row['k'] as String;
       final nodeId = key.substring(nodeJumpPrefix.length);
@@ -198,12 +228,25 @@ abstract final class PendingRefs {
             for (final item in decoded['jumpIds'] as List)
               if (item is String && item.isNotEmpty) item,
           ];
-          if (ids.isNotEmpty) out[nodeId] = ids;
+          if (ids.isNotEmpty) {
+            final hlc = decoded['h'];
+            final at = decoded['at'];
+            out[nodeId] = PendingNodeJump(
+              jumpServerIds: ids,
+              hlc: hlc is String && hlc.isNotEmpty ? hlc : null,
+              updatedAt: at is num ? at.toInt() : null,
+            );
+          }
         }
       } catch (_) {}
     }
     return out;
   }
+
+  static Map<String, List<String>> allNodeJumps(Database db) => {
+    for (final e in allNodeJumpEntries(db).entries)
+      e.key: e.value.jumpServerIds,
+  };
 
   // ---- Provenance for legacy `ssh_proxy` tombstones ----
 

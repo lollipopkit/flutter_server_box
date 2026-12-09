@@ -66,7 +66,19 @@ class ServerStore extends EntityStore<Spi> {
   final SnippetStore? _snippets;
   final PveStore? _pve;
   final BmcTargetStore? _bmcTargets;
-  final Set<String> Function()? _onResolvePendingRefs;
+  final Set<String> Function({Set<String>? touchedServerIds})?
+  _onResolvePendingRefs;
+  final Set<String> _lastResolvedServerIds = {};
+
+  /// Drains the server IDs whose pending references were resolved by the most
+  /// recent local [put] / [saveWithOwned] call, so callers (such as
+  /// `ServersNotifier`) can refresh affected inventory entries.
+  Set<String> takeResolvedServerIds() {
+    if (_lastResolvedServerIds.isEmpty) return <String>{};
+    final out = Set<String>.of(_lastResolvedServerIds);
+    _lastResolvedServerIds.clear();
+    return out;
+  }
 
   CredentialStore get _credStore => _credentials ?? CredentialStore();
   NodeStore get _nodeStore => _nodes ?? NodeStore();
@@ -120,6 +132,7 @@ class ServerStore extends EntityStore<Spi> {
       for (final c in _credStore.readAll()) c.id: c,
     };
     final pendingVias = PendingRefs.allNodeVias(db);
+    final pendingJumps = PendingRefs.allNodeJumps(db);
     final pendingTsByNodeId = PendingRefs.pendingTailscaleAccountsByNodeId(db);
     final heldTsAccounts = HeldRows.heldIds(db, 'tailscale_account');
 
@@ -136,6 +149,7 @@ class ServerStore extends EntityStore<Spi> {
           nodesById: nodesById,
           credsById: credsById,
           pendingVias: pendingVias,
+          pendingJumps: pendingJumps,
           pendingTsByNodeId: pendingTsByNodeId,
           heldTsAccounts: heldTsAccounts,
         ),
@@ -179,6 +193,7 @@ class ServerStore extends EntityStore<Spi> {
     required Map<String, Node> nodesById,
     required Map<String, route.Credential> credsById,
     required Map<String, String> pendingVias,
+    required Map<String, List<String>> pendingJumps,
     required Map<String, String> pendingTsByNodeId,
     required Set<String> heldTsAccounts,
   }) => LegacySpi.project(
@@ -186,6 +201,7 @@ class ServerStore extends EntityStore<Spi> {
     nodesById: nodesById,
     credentialsById: credsById,
     pendingViaByNodeId: pendingVias,
+    pendingJumpByNodeId: pendingJumps,
     pendingTailscaleAccountByNodeId: pendingTsByNodeId,
     heldTailscaleAccountIds: heldTsAccounts,
   );
@@ -297,12 +313,15 @@ class ServerStore extends EntityStore<Spi> {
     final pendingVias = PendingRefs.allNodeVias(db);
     if (pendingVias.isEmpty) return null;
     final pendingTs = PendingRefs.pendingTailscaleAccountsByNodeId(db);
+    final pendingJumps = PendingRefs.allNodeJumps(db);
     for (final row in db.select(
       'SELECT n.id FROM server_route sr JOIN node n ON n.id = sr.node_id '
       "WHERE sr.server_id = ? AND n.kind = 'ssh' ORDER BY sr.ord;",
       [serverId],
     )) {
-      final target = pendingVias[row['id'] as String];
+      final nid = row['id'] as String;
+      if (pendingJumps.containsKey(nid)) continue;
+      final target = pendingVias[nid];
       if (target != null && !pendingTs.containsKey(target)) {
         return target;
       }
@@ -394,7 +413,12 @@ class ServerStore extends EntityStore<Spi> {
   Set<String> _resolvePendingIfAny() {
     final resolver = _onResolvePendingRefs;
     if (resolver == null || !PendingRefs.hasAnyPending(db)) return const {};
-    return resolver();
+    final resolvedServers = <String>{};
+    final tables = resolver(touchedServerIds: resolvedServers);
+    if (resolvedServers.isNotEmpty) {
+      _lastResolvedServerIds.addAll(resolvedServers);
+    }
+    return tables;
   }
 
   /// Whether [item] was constructed or edited via legacy `Spi` connection
@@ -429,6 +453,7 @@ class ServerStore extends EntityStore<Spi> {
       nodesById: nodesById,
       credentialsById: credsById,
       pendingViaByNodeId: PendingRefs.allNodeVias(db),
+      pendingJumpByNodeId: PendingRefs.allNodeJumps(db),
       pendingTailscaleAccountByNodeId:
           PendingRefs.pendingTailscaleAccountsByNodeId(db),
       heldTailscaleAccountIds: HeldRows.heldIds(db, 'tailscale_account'),
@@ -728,7 +753,15 @@ class ServerStore extends EntityStore<Spi> {
       PendingRefs.setNodeVia(db, pvr.nodeId, pvr.targetNodeId);
     }
     for (final pjr in lifted.pendingJumpRefs) {
-      PendingRefs.setNodeJump(db, pjr.nodeId, pjr.jumpServerIds);
+      final nodeHlc =
+          SyncRecorder.stampsOf([('node', pjr.nodeId)])[('node', pjr.nodeId)];
+      PendingRefs.setNodeJump(
+        db,
+        pjr.nodeId,
+        pjr.jumpServerIds,
+        hlc: nodeHlc,
+        updatedAt: at,
+      );
     }
 
     // 5. Write server_route rows.
