@@ -27,6 +27,8 @@ import 'package:sqlite3/sqlite3.dart';
 
 import '../../helpers/test_db.dart';
 
+const _pwd = 'correct horse';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -93,12 +95,25 @@ void main() {
 
   String out(String name) => '${dbDir.path}/$name';
 
+  /// An export, opened with its cipher and password.
+  Database openCopy(String path) {
+    final db = sqlite3.open(path);
+    try {
+      db.execute("PRAGMA cipher = 'chacha20';");
+      db.execute("PRAGMA key = '$_pwd';");
+      return db;
+    } catch (_) {
+      db.close();
+      rethrow;
+    }
+  }
+
   test('exports quoted table and column names without changing rows', () async {
     final db = SqliteDb.instance;
     db.execute('CREATE TABLE "quoted""table" ("quoted""column" TEXT);');
     db.execute('INSERT INTO "quoted""table" VALUES (?);', ['preserved']);
-    await DbRescue.exportTo(out('quoted.db'));
-    final copy = sqlite3.open(out('quoted.db'));
+    await DbRescue.exportTo(out('quoted.db'), password: _pwd);
+    final copy = openCopy(out('quoted.db'));
     addTearDown(copy.close);
     expect(
       copy.select('SELECT "quoted""column" FROM "quoted""table";').single.values,
@@ -113,31 +128,19 @@ void main() {
     // fails the moment that stops being something sqlite3mc works out itself.
     seedFutureSchema();
 
-    await DbRescue.exportTo(out('opened.db'));
+    await DbRescue.exportTo(out('opened.db'), password: _pwd);
 
-    final copy = sqlite3.open(out('opened.db'));
+    final copy = openCopy(out('opened.db'));
     addTearDown(copy.close);
     expect(copy.select('SELECT id FROM plugin_install;').length, 2);
-  });
-
-  test('a plain export opens with no key at all', () async {
-    seedFutureSchema();
-
-    await DbRescue.exportTo(out('plain.db'));
-
-    final copy = sqlite3.open(out('plain.db'));
-    addTearDown(copy.close);
-    final rows = copy.select('SELECT id, name FROM plugin_install ORDER BY id;');
-    expect(rows.map((r) => r['id']), ['p1', 'p2']);
-    expect(rows.first['name'], 'from the future');
   });
 
   test('including the blobs and the nulls', () async {
     seedFutureSchema();
 
-    await DbRescue.exportTo(out('blob.db'));
+    await DbRescue.exportTo(out('blob.db'), password: _pwd);
 
-    final copy = sqlite3.open(out('blob.db'));
+    final copy = openCopy(out('blob.db'));
     addTearDown(copy.close);
     final rows = copy.select('SELECT payload FROM plugin_install ORDER BY id;');
     expect(rows.first['payload'], [0x00, 0x11, 0xff]);
@@ -147,9 +150,9 @@ void main() {
   test('and the indexes, so the copy is a database and not a dump', () async {
     seedFutureSchema();
 
-    await DbRescue.exportTo(out('idx.db'));
+    await DbRescue.exportTo(out('idx.db'), password: _pwd);
 
-    final copy = sqlite3.open(out('idx.db'));
+    final copy = openCopy(out('idx.db'));
     addTearDown(copy.close);
     // Still unique, which a `CREATE INDEX` losing its `UNIQUE` would not be.
     expect(
@@ -165,9 +168,9 @@ void main() {
       r"""INSERT INTO kv (store, key, value, updated_at) VALUES ('setting', 'timeOut', '5', 1);""",
     );
 
-    await DbRescue.exportTo(out('known.db'));
+    await DbRescue.exportTo(out('known.db'), password: _pwd);
 
-    final copy = sqlite3.open(out('known.db'));
+    final copy = openCopy(out('known.db'));
     addTearDown(copy.close);
     expect(
       copy.select("SELECT value FROM kv WHERE key = 'timeOut';").single['value'],
@@ -184,9 +187,9 @@ void main() {
       "INSERT INTO plugin_install VALUES ('p3', 'written last', NULL);",
     );
 
-    await DbRescue.exportTo(out('wal.db'));
+    await DbRescue.exportTo(out('wal.db'), password: _pwd);
 
-    final copy = sqlite3.open(out('wal.db'));
+    final copy = openCopy(out('wal.db'));
     addTearDown(copy.close);
     expect(
       copy.select("SELECT name FROM plugin_install WHERE id = 'p3';").length,
@@ -197,9 +200,9 @@ void main() {
   test('a child listed before its parent still copies', () async {
     seedChildBeforeParent();
 
-    await DbRescue.exportTo(out('fk.db'));
+    await DbRescue.exportTo(out('fk.db'), password: _pwd);
 
-    final copy = sqlite3.open(out('fk.db'));
+    final copy = openCopy(out('fk.db'));
     addTearDown(copy.close);
     expect(copy.select('SELECT id FROM child_thing;').single['id'], 'c');
     expect(copy.select('SELECT id FROM parent_thing;').single['id'], 'p');
@@ -210,9 +213,9 @@ void main() {
     // verbatim, so the copy enforces what the original did.
     seedChildBeforeParent();
 
-    await DbRescue.exportTo(out('fk2.db'));
+    await DbRescue.exportTo(out('fk2.db'), password: _pwd);
 
-    final copy = sqlite3.open(out('fk2.db'));
+    final copy = openCopy(out('fk2.db'));
     addTearDown(copy.close);
     copy.execute('PRAGMA foreign_keys = ON;');
     expect(
@@ -227,7 +230,7 @@ void main() {
     // leaving it off would disarm every cascade for the rest of the app's life.
     seedChildBeforeParent();
 
-    await DbRescue.exportTo(out('fk3.db'));
+    await DbRescue.exportTo(out('fk3.db'), password: _pwd);
 
     expect(
       SqliteDb.instance.select('PRAGMA foreign_keys;').single.values.first,
@@ -243,9 +246,9 @@ void main() {
     db.execute("INSERT INTO dupes VALUES ('same'), ('same');");
     db.execute('CREATE INDEX idx_unique_name ON dupes(name);');
 
-    await DbRescue.exportTo(out('dupes.db'));
+    await DbRescue.exportTo(out('dupes.db'), password: _pwd);
 
-    final copy = sqlite3.open(out('dupes.db'));
+    final copy = openCopy(out('dupes.db'));
     addTearDown(copy.close);
     expect(copy.select('SELECT name FROM dupes;').length, 2);
   });
@@ -266,9 +269,9 @@ void main() {
         's INTEGER GENERATED ALWAYS AS (a * 3) STORED);');
     db.execute('INSERT INTO gen(a) VALUES (7);');
 
-    await DbRescue.exportTo(out('gen.db'));
+    await DbRescue.exportTo(out('gen.db'), password: _pwd);
 
-    final copy = sqlite3.open(out('gen.db'));
+    final copy = openCopy(out('gen.db'));
     addTearDown(copy.close);
     final row = copy.select('SELECT a, v, s FROM gen;').single;
     expect(row['a'], 7);
@@ -291,7 +294,7 @@ void main() {
     }
 
     await expectLater(
-      DbRescue.exportTo(out('virt.db')),
+      DbRescue.exportTo(out('virt.db'), password: _pwd),
       throwsA(isA<UnsupportedError>()),
     );
     // And the source is untouched: one virtual table, not two.
@@ -303,14 +306,21 @@ void main() {
     );
   });
 
-  group('an encrypted export', () {
+  test('an empty password is refused', () async {
+    await expectLater(DbRescue.exportTo(out('empty.db'), password: ''), throwsArgumentError);
+    expect(File(out('empty.db')).existsSync(), isFalse);
+  });
+
+  group('an export', () {
     test('needs its password, and refuses another', () async {
       seedFutureSchema();
 
-      await DbRescue.exportTo(out('keyed.db'), password: 'correct horse');
+      await DbRescue.exportTo(out('keyed.db'), password: _pwd);
 
+      // As the troubleshooting docs say to open it.
       final right = sqlite3.open(out('keyed.db'));
-      right.execute("PRAGMA key = 'correct horse';");
+      right.execute("PRAGMA cipher = 'chacha20';");
+      right.execute("PRAGMA key = '$_pwd';");
       expect(right.select('SELECT id FROM plugin_install;').length, 2);
       right.close();
 
@@ -326,7 +336,7 @@ void main() {
     test('and is not readable without one', () async {
       seedFutureSchema();
 
-      await DbRescue.exportTo(out('keyed2.db'), password: 'correct horse');
+      await DbRescue.exportTo(out('keyed2.db'), password: _pwd);
 
       final plain = sqlite3.open(out('keyed2.db'));
       addTearDown(plain.close);
@@ -342,10 +352,10 @@ void main() {
     // interrupted attempt would come back as a second copy of every table.
     seedFutureSchema();
 
-    await DbRescue.exportTo(out('twice.db'));
-    await DbRescue.exportTo(out('twice.db'));
+    await DbRescue.exportTo(out('twice.db'), password: _pwd);
+    await DbRescue.exportTo(out('twice.db'), password: _pwd);
 
-    final copy = sqlite3.open(out('twice.db'));
+    final copy = openCopy(out('twice.db'));
     addTearDown(copy.close);
     expect(copy.select('SELECT id FROM plugin_install;').length, 2);
   });
@@ -354,12 +364,12 @@ void main() {
     seedFutureSchema();
 
     await expectLater(
-      DbRescue.exportTo('${dbDir.path}/nope/deep.db'),
+      DbRescue.exportTo('${dbDir.path}/nope/deep.db', password: _pwd),
       throwsA(anything),
     );
 
-    await DbRescue.exportTo(out('after.db'));
-    final copy = sqlite3.open(out('after.db'));
+    await DbRescue.exportTo(out('after.db'), password: _pwd);
+    final copy = openCopy(out('after.db'));
     addTearDown(copy.close);
     expect(copy.select('SELECT id FROM plugin_install;').length, 2);
   });

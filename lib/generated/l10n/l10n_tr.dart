@@ -239,6 +239,10 @@ class AppLocalizationsTr extends AppLocalizations {
       'Yedekleri ve eşitlenen verileri şifreler. Tüm cihazlarda aynı parola kullanılmalıdır; bir cihazda değiştirdiğinizde diğer cihazlarda da yeni parolayı girin.';
 
   @override
+  String get backupPasswordRequired =>
+      'Yedekler için bir yedekleme parolası gerekir';
+
+  @override
   String get backupPasswordWrong => 'Yanlış yedekleme parolası';
 
   @override
@@ -1980,11 +1984,10 @@ class AppLocalizationsTr extends AppLocalizations {
       'Daha yeni sürümü yeniden yükleyin; her şey eskisi gibi açılır.';
 
   @override
-  String get schemaTooNewExportPlain => 'Parolasız dışa aktar';
+  String get schemaTooNewPwdRepeat => 'Parolayı tekrarlayın';
 
   @override
-  String get schemaTooNewPlainWarn =>
-      'Dosya tüm SSH özel anahtarlarını, sunucu parolalarını ve API anahtarlarını düz metin olarak içerecek. Dosyayı alan kişi bunların tamamına erişebilir.';
+  String get schemaTooNewPwdMismatch => 'Parolalar eşleşmiyor';
 
   @override
   String get schemaTooNewWipe => 'Tüm verileri sil';
@@ -2928,7 +2931,7 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get remoteDesktopSavePasswordTip =>
-      'Şifrelenmiş veritabanında saklanır. Yedekler kaydedilmiş parolaları içerir ve yalnızca bir yedek parolası ayarlandığında şifrelenir.';
+      'Şifrelenmiş veritabanında saklanır. Yedekler kaydedilmiş parolaları içerir ve her zaman şifrelenir.';
 
   @override
   String get remoteDesktopShareSession => 'Oturumu paylaş';

@@ -240,6 +240,10 @@ class AppLocalizationsIt extends AppLocalizations {
       'Cifra i backup e i dati sincronizzati. Tutti i dispositivi devono usare la stessa password: se la modifichi su un dispositivo, inserisci quella nuova anche sugli altri.';
 
   @override
+  String get backupPasswordRequired =>
+      'I backup richiedono una password di backup';
+
+  @override
   String get backupPasswordWrong => 'Password di backup errata';
 
   @override
@@ -2003,11 +2007,10 @@ class AppLocalizationsIt extends AppLocalizations {
       'Reinstalla la versione più recente per aprire tutto come prima.';
 
   @override
-  String get schemaTooNewExportPlain => 'Esporta senza password';
+  String get schemaTooNewPwdRepeat => 'Ripeti la password';
 
   @override
-  String get schemaTooNewPlainWarn =>
-      'Il file conterrà in chiaro tutte le chiavi private SSH, le password dei server e le chiavi API. Chiunque ottenga il file avrà accesso a tutto.';
+  String get schemaTooNewPwdMismatch => 'Le password non coincidono';
 
   @override
   String get schemaTooNewWipe => 'Elimina tutti i dati';
@@ -2964,7 +2967,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get remoteDesktopSavePasswordTip =>
-      'Salvata nel database cifrato. I backup includono le password salvate e sono cifrati solo se è impostata una password di backup.';
+      'Salvata nel database cifrato. I backup includono le password salvate e sono sempre cifrati.';
 
   @override
   String get remoteDesktopShareSession => 'Condividi sessione';

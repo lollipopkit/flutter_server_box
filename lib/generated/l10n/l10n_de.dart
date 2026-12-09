@@ -241,6 +241,9 @@ class AppLocalizationsDe extends AppLocalizations {
       'Verschlüsselt Backups und synchronisierte Daten. Alle Geräte müssen dasselbe Passwort verwenden – wenn du es auf einem Gerät änderst, gib das neue Passwort auch auf den anderen ein.';
 
   @override
+  String get backupPasswordRequired => 'Backups erfordern ein Backup-Passwort';
+
+  @override
   String get backupPasswordWrong => 'Falsches Backup-Passwort';
 
   @override
@@ -2006,11 +2009,10 @@ class AppLocalizationsDe extends AppLocalizations {
       'Installiere die neuere Version erneut, dann werden alle Daten wie zuvor geöffnet.';
 
   @override
-  String get schemaTooNewExportPlain => 'Ohne Passwort exportieren';
+  String get schemaTooNewPwdRepeat => 'Passwort wiederholen';
 
   @override
-  String get schemaTooNewPlainWarn =>
-      'Die Datei enthält alle privaten SSH-Schlüssel, Serverpasswörter und API-Schlüssel im Klartext. Wer die Datei erhält, erhält Zugriff auf alle diese Daten.';
+  String get schemaTooNewPwdMismatch => 'Die Passwörter stimmen nicht überein';
 
   @override
   String get schemaTooNewWipe => 'Alle Daten löschen';
@@ -2968,7 +2970,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get remoteDesktopSavePasswordTip =>
-      'Wird in der verschlüsselten Datenbank gespeichert. Backups enthalten gespeicherte Passwörter und sind nur verschlüsselt, wenn ein Backup-Passwort gesetzt ist.';
+      'Wird in der verschlüsselten Datenbank gespeichert. Backups enthalten gespeicherte Passwörter und sind stets verschlüsselt.';
 
   @override
   String get remoteDesktopShareSession => 'Sitzung teilen';

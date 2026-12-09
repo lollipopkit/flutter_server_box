@@ -77,7 +77,6 @@ void main() {
   test('the sync file is v5; the older names are read, never written', () {
     expect(Miscs.bakFileName, 'srvbox_bak_v5.age');
     expect(Miscs.exportBakFileName, 'srvbox_bak_v4.age');
-    expect(Miscs.plainBakFileName, 'srvbox_bak_v4.json');
     expect(Miscs.legacyBakFileNames, ['srvbox_bak_v4.age', 'srvbox_bak_v3.json', 'srvbox_bak.json']);
   });
 }

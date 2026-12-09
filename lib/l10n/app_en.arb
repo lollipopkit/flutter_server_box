@@ -285,6 +285,10 @@
   "@backupPasswordTip": {
     "description": "Help text for the backup password setting or action."
   },
+  "backupPasswordRequired": "Backups require a backup password",
+  "@backupPasswordRequired": {
+    "description": "Shown when a backup is exported, uploaded or synced without a backup password set."
+  },
   "backupPasswordWrong": "Incorrect backup password",
   "@backupPasswordWrong": {
     "description": "User-facing label or message for backup password wrong."
@@ -2512,13 +2516,13 @@
   "@schemaTooNewReinstall": {
     "description": "User-facing label or message for schema too new reinstall."
   },
-  "schemaTooNewExportPlain": "Export without a password",
-  "@schemaTooNewExportPlain": {
-    "description": "User-facing label or message for schema too new export plain."
+  "schemaTooNewPwdRepeat": "Repeat the password",
+  "@schemaTooNewPwdRepeat": {
+    "description": "Title of the second password entry for the rescue export."
   },
-  "schemaTooNewPlainWarn": "The file will contain every SSH private key, server password and API key in plain text. Anyone who gets the file can access them all.",
-  "@schemaTooNewPlainWarn": {
-    "description": "User-facing label or message for schema too new plain warn."
+  "schemaTooNewPwdMismatch": "The passwords do not match",
+  "@schemaTooNewPwdMismatch": {
+    "description": "Shown when the two passwords entered for the rescue export differ."
   },
   "schemaTooNewWipe": "Delete all data",
   "@schemaTooNewWipe": {
@@ -3804,7 +3808,7 @@
   "remoteDesktopDomain": "Domain (optional)",
   "remoteDesktopPassword": "Password (optional)",
   "remoteDesktopSavePassword": "Save password",
-  "remoteDesktopSavePasswordTip": "Stored in the encrypted database. Backups include saved passwords, and are encrypted only when a backup password is set.",
+  "remoteDesktopSavePasswordTip": "Stored in the encrypted database. Backups include saved passwords and are always encrypted.",
   "remoteDesktopShareSession": "Share session",
   "remoteDesktopProtocol": "Protocol",
   "remoteDesktopUniqueName": "Profile names must be unique for this server.",

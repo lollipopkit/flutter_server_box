@@ -242,6 +242,10 @@ class AppLocalizationsFr extends AppLocalizations {
       'Chiffre les sauvegardes et les données synchronisées. Tous les appareils doivent utiliser le même mot de passe ; si vous le modifiez sur l\'un d\'eux, saisissez le nouveau sur les autres.';
 
   @override
+  String get backupPasswordRequired =>
+      'Les sauvegardes nécessitent un mot de passe de sauvegarde';
+
+  @override
   String get backupPasswordWrong => 'Mot de passe de sauvegarde incorrect';
 
   @override
@@ -2008,11 +2012,11 @@ class AppLocalizationsFr extends AppLocalizations {
       'Réinstallez cette version plus récente pour retrouver toutes vos données.';
 
   @override
-  String get schemaTooNewExportPlain => 'Exporter sans mot de passe';
+  String get schemaTooNewPwdRepeat => 'Répétez le mot de passe';
 
   @override
-  String get schemaTooNewPlainWarn =>
-      'Le fichier contiendra en clair toutes les clés privées SSH, les mots de passe des serveurs et les clés API. Toute personne qui obtient le fichier y aura accès.';
+  String get schemaTooNewPwdMismatch =>
+      'Les mots de passe ne correspondent pas';
 
   @override
   String get schemaTooNewWipe => 'Supprimer toutes les données';
@@ -2984,7 +2988,7 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get remoteDesktopSavePasswordTip =>
-      'Stocké dans la base chiffrée. Les sauvegardes incluent les mots de passe enregistrés et ne sont chiffrées que si un mot de passe de sauvegarde est défini.';
+      'Stocké dans la base chiffrée. Les sauvegardes incluent les mots de passe enregistrés et sont toujours chiffrées.';
 
   @override
   String get remoteDesktopShareSession => 'Partager la session';

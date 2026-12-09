@@ -53,6 +53,18 @@ An invalid value in the JSON settings editor can stop the App from starting.
 
 Clearing app data or reinstalling removes anything that was not backed up. Use these steps only if you cannot recover another way.
 
+### The App says the data is newer than the App
+
+The data was written by a newer version of ServerBox. Reinstall that version to open it again.
+
+**Backup** on that screen exports the whole database, encrypted with the password you enter. To read it without ServerBox, use an [SQLite3 Multiple Ciphers](https://utelle.github.io/SQLite3MultipleCiphers/) shell:
+
+```sql
+PRAGMA cipher = 'chacha20';
+PRAGMA key = 'your password';
+SELECT name FROM sqlite_master;
+```
+
 ### Backup or restore fails
 
 **Backup fails:**

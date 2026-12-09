@@ -46,12 +46,12 @@ void main() {
     });
     final key = await keyOf(MemoryKeyFile());
 
-    final synced = await File(await BackupArchive.backup(null, null, key: key)).readAsBytes();
+    final synced = await File(await BackupArchive.backup(null, SealToKey(key))).readAsBytes();
     expect(SyncKeyring.sealedToKey(synced), isTrue);
     await expectLater(BackupV2.unlock(synced, 'remote-password'), throwsA(isA<Object>()));
     expect(BackupV2.fromPlainBytes(await key.open(sealed: synced)).version, BackupV2.formatVer);
 
-    final export = await BackupArchive.backup(null, 'remote-password');
+    final export = await BackupArchive.backup(null, SealWithPassword('remote-password'));
     expect(export, endsWith(Miscs.exportBakFileName));
     final content = await File(export).readAsString();
     // Armored age, as `age -p -a` writes it.

@@ -74,7 +74,7 @@ final class BakSyncer extends SyncIface<MergeableBackup, Object?> {
       _themeBlobs?.keep(LkcThemeBlobs.namedBy(remote));
     }
     final key = _key ?? (throw StateError('Written outside a sync'));
-    await BackupArchive.backup(null, null, key: key, only: only, blobs: _themeBlobs, carry: remote);
+    await BackupArchive.backup(null, SealToKey(key), only: only, blobs: _themeBlobs, carry: remote);
   }
 
   /// The sync an edit starts, which nobody waits for.
@@ -110,9 +110,8 @@ final class BakSyncer extends SyncIface<MergeableBackup, Object?> {
   ///
   /// Syncs are started on every edit and nobody awaits them, so each attempt
   /// ended as an unhandled [RemoteBackupPasswordMissing] — hundreds per install
-  /// — after downloading and trying to merge a remote it had no key for. The
-  /// backup page already says the backup is unencrypted, which is the state
-  /// to fix.
+  /// — after downloading and trying to merge a remote it had no key for.
+  /// Setting the password on the backup page is the fix.
   ///
   /// Nor while the password does not open the remote's key: nothing syncs
   /// there then ([SyncPasswordMismatch], as [lastFailure]).

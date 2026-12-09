@@ -91,6 +91,9 @@ pub const FEATURES: &[&str] = &[
     // `no_replace` on `/fs/write` and `/fs/rename`: an older agent ignores the
     // field and replaces whatever is there.
     "fs_no_replace",
+    // `halfClose` on the stream relay's `open` / `accept` (`api::ws::stream`):
+    // an older agent ignores the field and ends the relay at the first EOF.
+    "stream_half_close",
 ];
 
 /// [`FEATURES`], as `/capabilities` lists them: `lkc` only while it is on

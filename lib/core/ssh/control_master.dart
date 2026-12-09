@@ -8,6 +8,7 @@ import 'package:dartssh2/dartssh2.dart';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:server_box/core/ssh/config.dart';
+import 'package:server_box/core/ssh/dial_hooks.dart';
 import 'package:server_box/core/ssh/owning_socket.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
@@ -60,6 +61,12 @@ Future<SSHSocket?> openThroughMaster(
   if (path == null) {
     Loggers.app.info('ControlPath $template of ${jump.name} names nothing');
     return null;
+  }
+  if (SshDialHooks.current case final hooks?) {
+    return hooks.master(
+      // The template, not [path]: that names this machine's home directory.
+      SshDialAttempt(via: SshDialVia.master, server: jump, host: host, port: port, through: template),
+    );
   }
   if (await FileSystemEntity.type(path) != FileSystemEntityType.unixDomainSock) {
     return null;

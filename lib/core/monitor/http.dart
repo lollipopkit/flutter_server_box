@@ -8,6 +8,7 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:fl_pi_llm/fl_pi_llm.dart' show LlmPermissionMode, LlmPermissions, LlmPermissionsView;
 import 'package:meta/meta.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/monitor/dial_hooks.dart';
 import 'package:server_box/core/monitor/monitor_login_devices.dart';
 import 'package:server_box/core/tailscale/errors.dart';
 import 'package:server_box/core/tailscale/manager.dart';
@@ -267,6 +268,9 @@ class MonitorHttpClient {
   /// [_probeEvery] while requests are made, and never in a request's way.
   void _probePrimary(Dio dio) {
     if (_route == 0 || _probing || _disposed) return;
+    // Under a test's network ([MonitorDialHooks]) only [probePrimary] dials:
+    // one started by the clock would land in the record at a time of its own.
+    if (MonitorDialHooks.current != null) return;
     final now = DateTime.now();
     if (_probedAt case final at? when now.difference(at) < _probeEvery) return;
     _probedAt = now;
@@ -290,7 +294,16 @@ class MonitorHttpClient {
     _probing = true;
     try {
       final tsAccount = _resolveTailscaleAccount();
-      if (tsAccount != null) {
+      if (MonitorDialHooks.current case final hooks?) {
+        final port = uri.hasPort ? uri.port : (uri.isScheme('https') ? 443 : 80);
+        final socket = await hooks.connect(
+          MonitorDialAttempt(
+            uri: uri.replace(port: port),
+            tailscaleAccountId: tsAccount?.id,
+          ),
+        );
+        socket.destroy();
+      } else if (tsAccount != null) {
         final useTls = uri.isScheme('https') || uri.isScheme('wss');
         final port = uri.hasPort ? uri.port : (useTls ? 443 : 80);
         final (:socket, :abort) = await TailscaleManager.shared
@@ -433,6 +446,18 @@ class MonitorHttpClient {
         _refusedCert = cert;
         return false;
       };
+    if (MonitorDialHooks.current case final hooks?) {
+      client.findProxy = (_) => 'DIRECT';
+      client.connectionFactory = (uri, _, _) async {
+        // Resolved as the real dial does: a missing account fails here.
+        final account = _resolveTailscaleAccount();
+        final socket = await hooks.connect(
+          MonitorDialAttempt(uri: uri, tailscaleAccountId: account?.id),
+        );
+        return ConnectionTask.fromSocket(Future.value(socket), () {});
+      };
+      return client;
+    }
     if (_tailscaleAccountId != null) {
       client.findProxy = (_) => 'DIRECT';
       client.connectionFactory = (uri, proxyHost, proxyPort) async {

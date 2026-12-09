@@ -240,6 +240,10 @@ class AppLocalizationsAz extends AppLocalizations {
       'Ehtiyat nüsxələri və sinxronlaşdırılan məlumatları şifrələyir. Bütün cihazlarda eyni parol istifadə olunmalıdır; bir cihazda dəyişdirdikdə digər cihazlarda da yeni parolu daxil edin.';
 
   @override
+  String get backupPasswordRequired =>
+      'Ehtiyat nüsxələr üçün ehtiyat nüsxə parolu tələb olunur';
+
+  @override
   String get backupPasswordWrong => 'Ehtiyat nüsxə parolu yanlışdır';
 
   @override
@@ -1991,11 +1995,10 @@ class AppLocalizationsAz extends AppLocalizations {
       'Bütün məlumatları yenidən açmaq üçün daha yeni versiyanı quraşdır.';
 
   @override
-  String get schemaTooNewExportPlain => 'Şifrəsiz ixrac et';
+  String get schemaTooNewPwdRepeat => 'Parolu təkrar daxil edin';
 
   @override
-  String get schemaTooNewPlainWarn =>
-      'Faylda bütün SSH məxfi açarları, server parolları və API açarları açıq mətn kimi saxlanacaq. Faylı əldə edən şəxs bunların hamısına giriş əldə edə bilər.';
+  String get schemaTooNewPwdMismatch => 'Parollar uyğun gəlmir';
 
   @override
   String get schemaTooNewWipe => 'Bütün məlumatları sil';
@@ -2943,7 +2946,7 @@ class AppLocalizationsAz extends AppLocalizations {
 
   @override
   String get remoteDesktopSavePasswordTip =>
-      'Şifrələnmiş verilənlər bazasında saxlanılır. Ehtiyat nüsxələr saxlanılmış parolları ehtiva edir və yalnız ehtiyat parolu təyin edildikdə şifrələnir.';
+      'Şifrələnmiş verilənlər bazasında saxlanılır. Ehtiyat nüsxələr saxlanılmış parolları ehtiva edir və həmişə şifrələnir.';
 
   @override
   String get remoteDesktopShareSession => 'Sessiyanı paylaş';

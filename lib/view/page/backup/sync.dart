@@ -82,7 +82,7 @@ extension _SyncWidgets on _BackupPageState {
                 libL10n.file,
                 onRestore: () => BackupService.restore(context, const FileBackupSource()),
                 action: libL10n.export,
-                onAction: () => BackupService.backup(context, const FileBackupSource()),
+                onAction: () => BackupService.backup(context, const FileBackupSource(), ensurePassword: _ensureBakPwd),
               ),
             ),
             SettingsRow(
@@ -92,7 +92,7 @@ extension _SyncWidgets on _BackupPageState {
                 libL10n.clipboard,
                 onRestore: () => BackupService.restore(context, const ClipboardBackupSource()),
                 action: libL10n.copy,
-                onAction: () => BackupService.backup(context, const ClipboardBackupSource()),
+                onAction: () => BackupService.backup(context, const ClipboardBackupSource(), ensurePassword: _ensureBakPwd),
               ),
             ),
             if (isICloudSupported && channel != SyncDestination.icloud)

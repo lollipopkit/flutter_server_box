@@ -248,3 +248,51 @@ async fn a_password_change_closes_the_listener() {
 
     assert_eq!(next_control(&io, &codec).await["code"], "password_changed");
 }
+
+#[ntex::test]
+async fn an_accepted_connection_half_closes_each_way() {
+    let state = app_state().await;
+    let srv = test_server(state.clone()).await;
+    let (control, control_codec, port) = listen(&srv, &state).await;
+
+    let mut client = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    let incoming = next_control(&control, &control_codec).await;
+    let id = incoming["id"].as_str().unwrap().to_string();
+
+    let ticket = state.tickets.issue(Purpose::Stream).unwrap();
+    let (io, codec) = connect(&srv, "/api/v1/stream/ws", &ticket).await;
+    send_text(&io, &codec, format!(r#"{{"type":"accept","id":"{id}","halfClose":true}}"#)).await;
+    assert_eq!(next_control(&io, &codec).await["type"], "ready");
+
+    // The peer says its piece and shuts down its write half.
+    client.write_all(b"hello").await.unwrap();
+    client.shutdown().await.unwrap();
+    let mut got = Vec::new();
+    let eof = loop {
+        let frame = timeout(Duration::from_secs(5), io.recv(&codec))
+            .await
+            .expect("a frame should arrive")
+            .unwrap()
+            .unwrap();
+        match frame {
+            ws::Frame::Binary(data) => got.extend_from_slice(&data),
+            ws::Frame::Text(data) => break serde_json::from_slice::<serde_json::Value>(&data).unwrap(),
+            other => panic!("unexpected frame {other:?}"),
+        }
+    };
+    assert_eq!(got, b"hello");
+    assert_eq!(eof["type"], "eof");
+
+    // The app answers after it, then ends its own half.
+    io.send(ws::Message::Binary(Bytes::from_static(b"world")), &codec)
+        .await
+        .unwrap();
+    send_text(&io, &codec, r#"{"type":"eof"}"#.into()).await;
+    let mut back = Vec::new();
+    tokio::time::timeout(Duration::from_secs(5), client.read_to_end(&mut back))
+        .await
+        .expect("the answer and its EOF should arrive")
+        .unwrap();
+    assert_eq!(back, b"world");
+    assert_eq!(next_control(&io, &codec).await["type"], "exit");
+}

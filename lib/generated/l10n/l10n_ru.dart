@@ -242,6 +242,10 @@ class AppLocalizationsRu extends AppLocalizations {
       'Используется для шифрования резервных копий и синхронизируемых данных. На всех устройствах должен быть указан один и тот же пароль: после его смены на одном устройстве введите новый пароль на остальных.';
 
   @override
+  String get backupPasswordRequired =>
+      'Для резервных копий требуется пароль резервного копирования';
+
+  @override
   String get backupPasswordWrong => 'Неверный пароль резервной копии';
 
   @override
@@ -2001,11 +2005,10 @@ class AppLocalizationsRu extends AppLocalizations {
       'Переустановите более новую версию, и все данные снова откроются как прежде.';
 
   @override
-  String get schemaTooNewExportPlain => 'Экспортировать без пароля';
+  String get schemaTooNewPwdRepeat => 'Повторите пароль';
 
   @override
-  String get schemaTooNewPlainWarn =>
-      'Файл будет содержать в открытом виде все закрытые SSH-ключи, пароли серверов и ключи API. Получивший файл получит доступ ко всему этому.';
+  String get schemaTooNewPwdMismatch => 'Пароли не совпадают';
 
   @override
   String get schemaTooNewWipe => 'Удалить все данные';
@@ -2951,7 +2954,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get remoteDesktopSavePasswordTip =>
-      'Хранится в зашифрованной базе данных. Резервные копии включают сохранённые пароли и шифруются только при заданном пароле резервной копии.';
+      'Хранится в зашифрованной базе данных. Резервные копии включают сохранённые пароли и всегда зашифрованы.';
 
   @override
   String get remoteDesktopShareSession => 'Поделиться сеансом';

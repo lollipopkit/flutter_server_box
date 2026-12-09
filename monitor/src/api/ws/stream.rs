@@ -19,7 +19,12 @@
 //!   [`ClientMsg`] and [`ServerMsg`].
 //! - **Binary** — the bytes of that connection, both directions.
 //!
-//! One socket is one connection, and it ends when either side ends it. Unlike
+//! One socket is one connection, and it ends when either side ends it — or,
+//! opened with `"halfClose": true` (feature `stream_half_close`), when both
+//! have: `{"type":"eof"}` from the client shuts down the write half towards
+//! the target while its answer keeps coming back, and the target's own EOF is
+//! said as `{"type":"eof"}` while the client may still write. `exit` and Close
+//! follow once both directions are done. Unlike
 //! the terminal there is no session store and no replay: RDP and VNC have
 //! their own reconnect above this, and a resumed byte stream is not something
 //! a protocol like VNC can make sense of anyway — a gap is a corrupted stream,
@@ -45,7 +50,7 @@ use ntex::ws::Item;
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
-use tokio::sync::{broadcast, mpsc};
+use tokio::sync::{broadcast, mpsc, oneshot};
 
 use super::audit::{Action, Event, Kind, Outcome};
 use super::live::{Ending, LiveKind};
@@ -66,11 +71,25 @@ const READ_BUFFER: usize = 32 * 1024;
 #[serde(tag = "type", rename_all = "lowercase")]
 enum ClientMsg {
     /// Dial this address and start relaying.
-    Open { host: String, port: u16 },
+    Open {
+        host: String,
+        port: u16,
+        /// Each direction ends on its own (`eof`) rather than the first end
+        /// closing both.
+        #[serde(default, rename = "halfClose")]
+        half_close: bool,
+    },
     /// Relay a connection a remote forward accepted, by the id its listener
     /// announced. The other way round from `open`: the connection came in
     /// rather than going out, and everything after it is the same.
-    Accept { id: String },
+    Accept {
+        id: String,
+        #[serde(default, rename = "halfClose")]
+        half_close: bool,
+    },
+    /// The client has nothing more to send: the write half towards the target
+    /// is shut down once what is queued is written. Half-close relays only.
+    Eof,
     /// Ask the agent to say whether it is still there.
     ///
     /// The app has its own watchdog; this is for a caller that would rather
@@ -83,6 +102,9 @@ enum ClientMsg {
 enum ServerMsg<'a> {
     /// The connection is up and bytes may flow.
     Ready,
+    /// The target has nothing more to send; the client may still write.
+    /// Half-close relays only.
+    Eof,
     Error {
         code: &'a str,
         message: &'a str,
@@ -126,8 +148,17 @@ pub async fn stream_ws(
 enum Phase {
     Idle,
     Opening,
-    Running(mpsc::Sender<Vec<u8>>),
+    Running { input: mpsc::Sender<Input>, half_close: bool },
+    /// The client said `eof`: nothing more is taken from it.
+    WriteClosed,
     Done,
+}
+
+/// What the client sends towards the target, in order: an `eof` is written
+/// after the bytes queued before it.
+enum Input {
+    Data(Vec<u8>),
+    Eof,
 }
 
 fn handler(ctx: Rc<WsCallerCtx>, sink: WsSink) -> Relay {
@@ -176,7 +207,9 @@ impl Service<WsSink, Frame> for Relay {
     ) -> Result<Self::Res, Self::Error> {
         let phase = &self.phase;
         match frame {
-            Frame::Text(data) => Ok(on_control(&self.ctx, &self.sink, phase, &data).await),
+            Frame::Text(data) => {
+                Ok(on_control(&self.ctx, &self.sink, &self.gate, phase, &data).await)
+            }
             Frame::Binary(data) => Ok(on_input(&self.gate, phase, data.to_vec()).await),
             Frame::Continuation(
                 Item::FirstBinary(data) | Item::Continue(data) | Item::Last(data),
@@ -195,9 +228,9 @@ impl Service<WsSink, Frame> for Relay {
 }
 
 /// The queue towards the target, while one is open.
-fn running(phase: &RefCell<Phase>) -> Option<mpsc::Sender<Vec<u8>>> {
+fn running(phase: &RefCell<Phase>) -> Option<mpsc::Sender<Input>> {
     match &*phase.borrow() {
-        Phase::Running(sender) => Some(sender.clone()),
+        Phase::Running { input, .. } => Some(input.clone()),
         _ => None,
     }
 }
@@ -209,7 +242,7 @@ async fn on_input(gate: &QueueGate, phase: &Rc<RefCell<Phase>>, data: Vec<u8>) -
     match running(phase) {
         Some(sender) => {
             // Room is what `ready` waited for; a failure is the target gone.
-            if gate.send(&sender, data).await.is_err() {
+            if gate.send(&sender, Input::Data(data)).await.is_err() {
                 return Some(ServerMsg::Error {
                     code: "closed",
                     message: "The connection ended",
@@ -218,13 +251,35 @@ async fn on_input(gate: &QueueGate, phase: &Rc<RefCell<Phase>>, data: Vec<u8>) -
             }
             None
         }
+        None if matches!(*phase.borrow(), Phase::WriteClosed) => {
+            Some(error_frame("bad_request", "Nothing is taken after eof"))
+        }
         None => Some(error_frame("bad_request", "No connection is open")),
     }
+}
+
+/// The client's `eof`: queued behind its bytes, and nothing taken after it.
+async fn on_eof(gate: &QueueGate, phase: &Rc<RefCell<Phase>>) -> Option<Message> {
+    let input = match &*phase.borrow() {
+        Phase::Running { input, half_close: true } => input.clone(),
+        Phase::Running { half_close: false, .. } => {
+            return Some(error_frame("bad_request", "This relay was not opened with halfClose"));
+        }
+        _ => return Some(error_frame("bad_request", "No connection is open")),
+    };
+    *phase.borrow_mut() = Phase::WriteClosed;
+    // Ordered behind the bytes before it as those are behind each other: calls
+    // start in frame order and the queue's waiters are served first come.
+    if gate.send(&input, Input::Eof).await.is_err() {
+        return Some(error_frame("closed", "The connection ended"));
+    }
+    None
 }
 
 async fn on_control(
     ctx: &Rc<WsCallerCtx>,
     sink: &WsSink,
+    gate: &QueueGate,
     phase: &Rc<RefCell<Phase>>,
     raw: &[u8],
 ) -> Option<Message> {
@@ -234,18 +289,19 @@ async fn on_control(
 
     match msg {
         ClientMsg::Ping => Some(super::pong_frame()),
-        ClientMsg::Open { host, port } => {
+        ClientMsg::Open { host, port, half_close } => {
             if !claim_idle(phase) {
                 return Some(error_frame("bad_request", "A connection is already open"));
             }
-            open(ctx, sink, phase, &host, port).await
+            open(ctx, sink, phase, &host, port, half_close).await
         }
-        ClientMsg::Accept { id } => {
+        ClientMsg::Accept { id, half_close } => {
             if !claim_idle(phase) {
                 return Some(error_frame("bad_request", "A connection is already open"));
             }
-            accept(ctx, sink, phase, &id).await
+            accept(ctx, sink, phase, &id, half_close).await
         }
+        ClientMsg::Eof => on_eof(gate, phase).await,
     }
 }
 
@@ -265,6 +321,7 @@ async fn open(
     phase: &Rc<RefCell<Phase>>,
     host: &str,
     port: u16,
+    half_close: bool,
 ) -> Option<Message> {
     // Subscribed before anything else, so a password change landing anywhere
     // between this line and the relay task is still delivered: the broadcast
@@ -321,12 +378,22 @@ async fn open(
     };
 
     let ending = ctx.state.live.register(changes, LiveKind::Stream, target.clone(), ctx.remote_ip.clone());
-    *phase.borrow_mut() = relay(ctx, sink, stream, ending);
+    let (running, start) = relay(ctx, sink, stream, ending, half_close);
+    *phase.borrow_mut() = running;
+    // Before the audit's await, which an ending could otherwise slip into and
+    // close the socket ahead of `ready`.
+    ready(sink, start).await;
     audit_connect(ctx, &target, Outcome::Ok).await;
-    // The caller waits for this before treating the connection as usable: a
-    // relay that answers `error` must not be raced by bytes the client already
-    // wrote into it.
-    Some(ServerMsg::Ready.frame())
+    None
+}
+
+/// Says `ready`, then lets the target's bytes through: the caller waits for
+/// `ready` before treating the connection as usable (a relay that answers
+/// `error` must not be raced by bytes the client already wrote into it), so a
+/// target that speaks first — an sshd's banner — is not read before it.
+async fn ready(sink: &WsSink, start: oneshot::Sender<()>) {
+    let _ = sink.send(ServerMsg::Ready.frame()).await;
+    let _ = start.send(());
 }
 
 /// Takes the connection a listener is holding under [id] and relays it.
@@ -339,6 +406,7 @@ async fn accept(
     sink: &WsSink,
     phase: &Rc<RefCell<Phase>>,
     id: &str,
+    half_close: bool,
 ) -> Option<Message> {
     // Before the check, for the reason `open` gives.
     let changes = ctx.state.password_changed.subscribe();
@@ -351,55 +419,87 @@ async fn accept(
         return Some(error_frame("not_found", "No such connection is waiting"));
     };
     let ending = ctx.state.live.register(changes, LiveKind::Accepted, peer.to_string(), ctx.remote_ip.clone());
-    *phase.borrow_mut() = relay(ctx, sink, stream, ending);
+    let (running, start) = relay(ctx, sink, stream, ending, half_close);
+    *phase.borrow_mut() = running;
+    ready(sink, start).await;
     audit_connect(ctx, &peer.to_string(), Outcome::Ok).await;
-    Some(ServerMsg::Ready.frame())
+    None
 }
 
-/// Carries [stream] both ways over [sink] until either end closes, the
-/// password changes or it is ended (`api::ws::live`), and answers the phase
-/// the socket is now in.
+/// How the write half towards the target ended.
+enum Written {
+    /// The client's `eof`: the target was told with a shutdown.
+    Eof,
+    /// A write failed: the target is gone.
+    Failed,
+    /// The queue closed: the socket went away.
+    Gone,
+}
+
+/// How the read half from the target ended.
+enum Read {
+    /// The target's EOF.
+    Eof,
+    /// A read failed: the target is gone.
+    Failed,
+    /// The socket went away.
+    Gone,
+}
+
+/// Carries [stream] both ways over [sink] until either end closes — with
+/// [half_close], until both have — the password changes or it is ended
+/// (`api::ws::live`), and answers the phase the socket is now in. Nothing is
+/// read from the target before the answered sender fires (see [`ready`]).
 fn relay(
     ctx: &Rc<WsCallerCtx>,
     sink: &WsSink,
     stream: TcpStream,
     mut ending: Ending,
-) -> Phase {
+    half_close: bool,
+) -> (Phase, oneshot::Sender<()>) {
+    let (start, started) = oneshot::channel::<()>();
     let _ = stream.set_nodelay(true);
     let (mut reader, mut writer) = stream.into_split();
-    let (tx, mut rx) = mpsc::channel::<Vec<u8>>(TARGET_QUEUE);
+    let (tx, mut rx) = mpsc::channel::<Input>(TARGET_QUEUE);
 
     // Towards the target.
     let writing = async move {
-        while let Some(data) = rx.recv().await {
-            if writer.write_all(&data).await.is_err() {
-                break;
+        while let Some(input) = rx.recv().await {
+            match input {
+                Input::Data(data) => {
+                    if writer.write_all(&data).await.is_err() {
+                        return Written::Failed;
+                    }
+                }
+                Input::Eof => {
+                    let _ = writer.shutdown().await;
+                    return Written::Eof;
+                }
             }
         }
         let _ = writer.shutdown().await;
+        Written::Gone
     };
 
-    // Back from it. A send failure means the socket is gone, which the
-    // disconnect handler above has already read as the end.
+    // Back from it.
     let reading_sink = sink.clone();
     let reading = async move {
+        if started.await.is_err() {
+            return Read::Gone;
+        }
         let mut buffer = vec![0u8; READ_BUFFER];
         loop {
             match reader.read(&mut buffer).await {
-                Ok(0) => break,
+                Ok(0) => return Read::Eof,
                 Ok(read) => {
                     let frame = Message::Binary(Bytes::copy_from_slice(&buffer[..read]));
                     if reading_sink.send(frame).await.is_err() {
-                        break;
+                        return Read::Gone;
                     }
                 }
-                Err(_) => break,
+                Err(_) => return Read::Failed,
             }
         }
-        let _ = reading_sink.send(ServerMsg::Exit.frame()).await;
-        let _ = reading_sink
-            .send(Message::Close(Some(CloseCode::Normal.into())))
-            .await;
     };
 
     // The password this connection was opened under, which can change while
@@ -407,15 +507,51 @@ fn relay(
     // password change — the account is only consulted when something is
     // *started*. The receiver was taken by the caller before its own check,
     // so a change racing the connect is delivered rather than missed.
-    let revocation_sink = sink.clone();
+    let control_sink = sink.clone();
+    // Watched here too: a half-closed relay whose client has gone would
+    // otherwise wait on its target for as long as the target stays silent.
+    let disconnect = sink.on_disconnect();
     let ctx = ctx.clone();
 
     spawn(async move {
-        tokio::pin!(writing, reading);
+        tokio::pin!(writing, reading, disconnect);
+        let (mut written, mut read) = (false, false);
         loop {
             tokio::select! {
-                _ = &mut writing => break,
-                _ = &mut reading => break,
+                end = &mut writing, if !written => match end {
+                    Written::Eof if half_close => {
+                        written = true;
+                        if read {
+                            finish(&control_sink).await;
+                            break;
+                        }
+                    }
+                    Written::Eof | Written::Gone => break,
+                    Written::Failed => {
+                        broken(&control_sink).await;
+                        break;
+                    }
+                },
+                end = &mut reading, if !read => match end {
+                    Read::Eof if half_close => {
+                        read = true;
+                        let _ = control_sink.send(ServerMsg::Eof.frame()).await;
+                        if written {
+                            finish(&control_sink).await;
+                            break;
+                        }
+                    }
+                    Read::Eof => {
+                        finish(&control_sink).await;
+                        break;
+                    }
+                    Read::Failed => {
+                        broken(&control_sink).await;
+                        break;
+                    }
+                    Read::Gone => break,
+                },
+                _ = &mut disconnect => break,
                 signal = ending.next() => {
                     // A notice that left this connection what it needs: carry on.
                     if signal.rechecks() && ctx.still_admitted().await {
@@ -423,7 +559,7 @@ fn relay(
                     }
                     // Said before closing, so the app reports why rather than
                     // reconnecting into a refusal it cannot see.
-                    let _ = revocation_sink
+                    let _ = control_sink
                         .send(
                             ServerMsg::Error {
                                 code: signal.code(),
@@ -432,7 +568,7 @@ fn relay(
                             .frame(),
                         )
                         .await;
-                    let _ = revocation_sink
+                    let _ = control_sink
                         .send(Message::Close(Some(CloseCode::Normal.into())))
                         .await;
                     break;
@@ -440,7 +576,21 @@ fn relay(
             }
         }
     });
-    Phase::Running(tx)
+    (Phase::Running { input: tx, half_close }, start)
+}
+
+/// Both directions are over: `exit`, then Close. A send failure means the
+/// socket is already gone.
+async fn finish(sink: &WsSink) {
+    let _ = sink.send(ServerMsg::Exit.frame()).await;
+    let _ = sink.send(Message::Close(Some(CloseCode::Normal.into()))).await;
+}
+
+/// The target failed mid-stream: said as such, never as `exit`, so a client
+/// waiting on an answer does not take a cut one for the whole.
+async fn broken(sink: &WsSink) {
+    let _ = sink.send(error_frame("closed", "The connection ended")).await;
+    let _ = sink.send(Message::Close(Some(CloseCode::Normal.into()))).await;
 }
 
 /// The next password change, as the code a client it ends is told — or never.

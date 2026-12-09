@@ -72,7 +72,7 @@ void main() {
         );
       }
 
-      final path = await BackupArchive.backup('gz.age', 'remote-password');
+      final path = await BackupArchive.backup('gz.age', SealWithPassword('remote-password'));
       final content = await File(path).readAsBytes();
 
       expect(AgeCryptor.isEncrypted(content), isTrue);
@@ -120,7 +120,7 @@ void main() {
       }
 
       final plainLen = (await BackupArchive.loadFromStore()).toJsonString().length;
-      final path = await BackupArchive.backup('size.age', 'remote-password');
+      final path = await BackupArchive.backup('size.age', SealWithPassword('remote-password'));
       final wireLen = (await File(path).readAsString()).length;
 
       // Before compression the wire form was base64 of the raw JSON, which is
