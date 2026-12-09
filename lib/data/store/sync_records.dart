@@ -118,7 +118,14 @@ final class EntityRecords implements SyncTableRecords {
       final store = entities[c];
       final item = store?.fetchOneRaw(id);
       if (store == null || item == null) return null;
-      final json = SyncRecords.plain(store.toJson(item));
+      final rawJson = c == Stores.node.table
+          ? Stores.node.exportJson(
+              item as Node,
+              pendingVia: PendingRefs.nodeViaOf(store.db, id),
+              pendingCred: PendingRefs.allNodeCreds(store.db)[id],
+            )
+          : store.toJson(item);
+      final json = SyncRecords.plain(rawJson);
       if (c != Stores.server.table) return json;
       return {
         'spi': json,
@@ -221,14 +228,7 @@ final class EntityRecords implements SyncTableRecords {
       if (isLive) continue;
       final deletedAsLegacyProxy =
           legacyProxyDeleted.contains(target) ||
-          (db.select(
-            "SELECT 1 FROM sync_record WHERE c = 'ssh_proxy' AND id = ? LIMIT 1;",
-            [target],
-          ).isNotEmpty &&
-              db.select(
-                "SELECT 1 FROM tombstone WHERE tbl IN ('node', 'ssh_proxy') AND row_id = ? LIMIT 1;",
-                [target],
-              ).isNotEmpty);
+          PendingRefs.isLegacyDeletedProxy(db, target);
       if (deletedAsLegacyProxy) {
         PendingRefs.clearNodeVia(db, entry.key);
         touched.add(Stores.server.table);
@@ -319,18 +319,34 @@ final class EntityRecords implements SyncTableRecords {
   }) {
     final id = _aliasOf('node', op.id) ?? _aliasOf(_legacyProxyTable, op.id) ?? op.id;
     if (op.d == null) {
-      legacyProxyDeleted.add(id);
-      legacyProxyDeleted.add(op.id);
-      _deleteOrHold(Stores.node, id);
+      final db = SqliteDb.instance;
       final credId = RouteIds.proxyCredential(id);
-      if (SqliteDb.instance.select(
-        'SELECT 1 FROM credential WHERE id = ? LIMIT 1;',
-        [credId],
-      ).isNotEmpty) {
+      final stamps = SyncRecorder.stampsOf([
+        ('node', id),
+        ('credential', credId),
+      ]);
+      final localNodeStamp = stamps[('node', id)] ?? '';
+      final nodeDeleteWins =
+          localNodeStamp.isEmpty || op.h.compareTo(localNodeStamp) > 0;
+      if (nodeDeleteWins) {
+        legacyProxyDeleted.add(id);
+        legacyProxyDeleted.add(op.id);
+        PendingRefs.markLegacyDeletedProxy(db, id);
+        if (op.id != id) PendingRefs.markLegacyDeletedProxy(db, op.id);
+        _deleteOrHold(Stores.node, id);
+      }
+      final localCredStamp = stamps[('credential', credId)] ?? '';
+      final credDeleteWins =
+          localCredStamp.isEmpty || op.h.compareTo(localCredStamp) > 0;
+      if (credDeleteWins &&
+          db.select(
+            'SELECT 1 FROM credential WHERE id = ? LIMIT 1;',
+            [credId],
+          ).isNotEmpty) {
         _deleteOrHold(Stores.credential, credId);
       }
       SyncRecorder.record(op.c, op.id);
-      return true;
+      return nodeDeleteWins || credDeleteWins;
     }
     if (op.d is! Map) return false;
     final map = Map<String, dynamic>.from(SyncRecords.plain(op.d) as Map);
@@ -387,6 +403,10 @@ final class EntityRecords implements SyncTableRecords {
           Stores.node.write(finalNode);
           Stores.node.writeLinks(finalNode);
           Stores.node.synced.stamp(finalNode.id);
+          PendingRefs.clearLegacyDeletedProxy(SqliteDb.instance, finalNode.id);
+          if (op.id != finalNode.id) {
+            PendingRefs.clearLegacyDeletedProxy(SqliteDb.instance, op.id);
+          }
         }
       }
       SyncRecorder.record(op.c, op.id);
@@ -491,6 +511,10 @@ final class EntityRecords implements SyncTableRecords {
         if (id != op.id) SyncRecorder.record(op.c, op.id);
         if (store == Stores.node) {
           PendingRefs.clearPendingNode(store.db, id);
+          PendingRefs.clearLegacyDeletedProxy(store.db, id);
+          if (op.id != id) {
+            PendingRefs.clearLegacyDeletedProxy(store.db, op.id);
+          }
         } else if (store == Stores.credential) {
           PendingRefs.clearPendingCredential(store.db, id);
         }
@@ -710,28 +734,24 @@ final class EntityRecords implements SyncTableRecords {
           stamp: false,
         );
 
+        final writtenNodeIds = <String>{
+          for (final node in writtenNodes) node.id,
+        };
         for (final pts in lifted.pendingTailscaleNodes) {
           PendingRefs.setPendingNode(db, pts.id, pts.toJson(), hlc: op.h);
         }
         for (final pvr in lifted.pendingViaRefs) {
-          // Do not create a dead pending link for a legacy ssh_proxy that
-          // already carries a winning tombstone on this device.
-          final deletedAsLegacyProxy =
-              db.select(
-                "SELECT 1 FROM sync_record WHERE c = 'ssh_proxy' AND id = ? LIMIT 1;",
-                [pvr.targetNodeId],
-              ).isNotEmpty &&
-              db.select(
-                "SELECT 1 FROM tombstone WHERE tbl IN ('node', 'ssh_proxy') AND row_id = ? LIMIT 1;",
-                [pvr.targetNodeId],
-              ).isNotEmpty;
-          if (!deletedAsLegacyProxy) {
+          // Only attach pending links to nodes whose derived update actually
+          // won against local stamps (never re-blocking a newer v53 direct edit).
+          if (!writtenNodeIds.contains(pvr.nodeId)) continue;
+          if (!PendingRefs.isLegacyDeletedProxy(db, pvr.targetNodeId)) {
             PendingRefs.setNodeVia(db, pvr.nodeId, pvr.targetNodeId);
           }
         }
         // Fail closed when a legacy synced server names jump server(s) that
-        // have not arrived locally yet: keep a pending via pointing at the
-        // jump server's primary SSH node ID instead of silently dialing direct.
+        // have not arrived locally yet: record both a blocking pending via and
+        // the jump server IDs so late bastions reached via a proxy/alt resolve
+        // to their real SSH node ID instead of only guessing direct node IDs.
         final rawJumpIds = spi.ssh?.resolvedJumpIds ?? const <String>[];
         if (rawJumpIds.isNotEmpty) {
           final hasResolvedJump = rawJumpIds.any(
@@ -740,7 +760,9 @@ final class EntityRecords implements SyncTableRecords {
           if (!hasResolvedJump) {
             final pendingTarget = RouteIds.sshNode(rawJumpIds.first);
             for (final sshNodeId in lifted.ownSshNodeIds) {
+              if (!writtenNodeIds.contains(sshNodeId)) continue;
               PendingRefs.setNodeVia(db, sshNodeId, pendingTarget);
+              PendingRefs.setNodeJump(db, sshNodeId, rawJumpIds);
             }
           }
         }
@@ -1006,7 +1028,41 @@ final class EntityRecords implements SyncTableRecords {
         }
       }
 
-      // 3. Resolve pending `node.via`.
+      // 3a. Resolve pending legacy jump server references by server ID.
+      for (final entry in PendingRefs.allNodeJumps(db).entries) {
+        final nodeId = entry.key;
+        final jumpServerIds = entry.value;
+        final nodeExists = db.select(
+          'SELECT 1 FROM node WHERE id = ? AND held = 0;',
+          [nodeId],
+        ).isNotEmpty;
+        if (!nodeExists) {
+          PendingRefs.clearNodeJump(db, nodeId);
+          continue;
+        }
+        String? resolvedHop;
+        for (final rawJid in jumpServerIds) {
+          final jid = _aliasOf('server', rawJid) ?? rawJid;
+          final dialable = Stores.server.dialableSshNodeIdsOf(jid);
+          if (dialable.isNotEmpty) {
+            resolvedHop = dialable.first;
+            break;
+          }
+        }
+        if (resolvedHop != null) {
+          db.execute('UPDATE node SET via = ? WHERE id = ?;', [
+            resolvedHop,
+            nodeId,
+          ]);
+          PendingRefs.clearNodeJump(db, nodeId);
+          PendingRefs.clearNodeVia(db, nodeId);
+          touched.add(Stores.node.table);
+          touched.add(Stores.server.table);
+          progress = true;
+        }
+      }
+
+      // 3b. Resolve pending `node.via`.
       for (final entry in PendingRefs.allNodeVias(db).entries) {
         final nodeId = entry.key;
         final rawTarget = entry.value;
@@ -1030,6 +1086,7 @@ final class EntityRecords implements SyncTableRecords {
             nodeId,
           ]);
           PendingRefs.clearNodeVia(db, nodeId);
+          PendingRefs.clearNodeJump(db, nodeId);
           touched.add(Stores.node.table);
           touched.add(Stores.server.table);
           progress = true;

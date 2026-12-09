@@ -697,5 +697,160 @@ void main() {
           )];
       expect(settingStampAfter, settingStampBefore);
     });
+
+    test('ServerShareCodec.decode rejects malformed bundled nodes and unknown proxy types before install', () {
+      final badNodeShare = ServerShare(
+        version: ServerShare.formatVer,
+        spi: const Spi(id: 's1', name: 'Bad', routes: [ServerRoute(nodeId: 'n1')]),
+        nodes: const [<String, dynamic>{}],
+      );
+      final encodedBad = ServerShareCodec.encode(badNodeShare, '123456', ShareCarrier.file);
+      expect(
+        () => ServerShareCodec.decode(encodedBad, password: '123456'),
+        throwsA(isA<ServerShareUnreadableException>()),
+      );
+
+      final socks4Share = ServerShare(
+        version: ServerShare.formatVer,
+        spi: const Spi(id: 's1', name: 'Socks4', routes: [ServerRoute(nodeId: 'n1')]),
+        nodes: const [
+          {
+            'id': 'p1',
+            'kind': 'proxy',
+            'type': 'socks4',
+            'host': '10.0.0.1',
+            'port': 1080,
+          },
+        ],
+      );
+      final encodedSocks4 = ServerShareCodec.encode(socks4Share, '123456', ShareCarrier.file);
+      expect(
+        () => ServerShareCodec.decode(encodedSocks4, password: '123456'),
+        throwsA(isA<ServerShareUnreadableException>()),
+      );
+    });
+
+    test('late proxy-backed bastion resolves pending legacy jump by server ID', () {
+      // Target arrives before bastion; bastion itself goes via a shared proxy.
+      Stores.node.put(
+        const ProxyNode(
+          id: 'p-corp',
+          name: 'Corp',
+          type: ProxyType.socks5,
+          host: '10.0.0.99',
+          port: 1080,
+        ),
+      );
+      final t1 = syncStampOf(ms: BigInt.from(baseMs + 100), device: BigInt.from(2));
+      final t2 = syncStampOf(ms: BigInt.from(baseMs + 200), device: BigInt.from(2));
+      EntityRecords.instance.write([
+        (
+          h: t1,
+          c: 'server',
+          id: 'target',
+          d: {
+            'spi': const Spi(
+              id: 'target',
+              name: 'Target',
+              ssh: legacy.SshCredential(ip: '10.0.0.5', jumpIds: ['bastion']),
+            ).toJson(),
+            'container': const <String, Object?>{},
+            'pve': null,
+          },
+        ),
+      ]);
+      // Target is currently blocked on the missing bastion.
+      final targetNodeId = Stores.server.fetchOneRaw('target')!.routes.single.nodeId;
+      expect(PendingRefs.nodeViaOf(SqliteDb.instance, targetNodeId), isNotNull);
+
+      // Now bastion arrives, routed through `p-corp` (non-direct SSH node ID!).
+      EntityRecords.instance.write([
+        (
+          h: t2,
+          c: 'server',
+          id: 'bastion',
+          d: {
+            'spi': const Spi(
+              id: 'bastion',
+              name: 'Bastion',
+              ssh: legacy.SshCredential(ip: '10.0.0.2', proxyId: 'p-corp'),
+            ).toJson(),
+            'container': const <String, Object?>{},
+            'pve': null,
+          },
+        ),
+      ]);
+      final bastionNodeId = RouteIds.sshNode('bastion', via: 'p-corp');
+      expect(PendingRefs.nodeViaOf(SqliteDb.instance, targetNodeId), isNull);
+      expect(Stores.node.fetchOneRaw(targetNodeId)?.via, bastionNodeId);
+    });
+
+    test('BackupV2 export preserves unresolved pending node via across restore', () async {
+      Stores.server.saveWithOwned(
+        const Spi(id: 's-pend', name: 'Pending', routes: [ServerRoute(nodeId: 'n-ssh')]),
+        credentials: const [route.SshCredential(id: 'c-ssh', ownerServerId: 's-pend', user: 'root')],
+        nodes: const [
+          SshNode(id: 'n-ssh', ownerServerId: 's-pend', host: '10.0.0.5', credentialId: 'c-ssh'),
+        ],
+      );
+      PendingRefs.setNodeVia(SqliteDb.instance, 'n-ssh', 'p-missing');
+
+      final bak = await BackupArchive.loadFromStore();
+      final exportedNode = bak.nodes['n-ssh'] as Map;
+      expect(exportedNode['via'], 'p-missing');
+
+      // Restore onto a fresh DB -> pending via stays fail-closed, not direct!
+      await closeTestDb();
+      await openTestDb();
+      await Stores.setting.init();
+      await Stores.history.init();
+      await bak.restoreStores(force: true);
+      expect(Stores.node.fetchOneRaw('n-ssh')?.via, isNull);
+      expect(PendingRefs.nodeViaOf(SqliteDb.instance, 'n-ssh'), 'p-missing');
+    });
+
+    test('BackupV2 merge reserves names of local-winning shared nodes', () async {
+      Stores.node.put(
+        const ProxyNode(id: 'p-a', name: 'Alpha', type: ProxyType.socks5, host: '10.0.0.1', port: 1080),
+      );
+      SqliteDb.instance.execute(
+        "UPDATE node SET updated_at = 3000 WHERE id = 'p-a';",
+      );
+      Stores.node.dropCache();
+
+      final incoming = BackupV2(
+        version: BackupV2.formatVer,
+        date: 2500,
+        spis: const {},
+        snippets: const {},
+        keys: const {},
+        container: const {},
+        history: const {},
+        settings: const {},
+        nodes: {
+          'p-a': const ProxyNode(
+            id: 'p-a',
+            name: 'Gamma',
+            type: ProxyType.socks5,
+            host: '10.0.0.1',
+            port: 1080,
+          ).toJson(),
+          'p-b': const ProxyNode(
+            id: 'p-b',
+            name: 'Alpha',
+            type: ProxyType.socks5,
+            host: '10.0.0.2',
+            port: 1080,
+          ).toJson(),
+          StoreDefaults.defaultLastUpdateTsKey: {'p-a': 2000, 'p-b': 2500},
+        },
+      );
+
+      await incoming.restoreStores(force: false);
+      expect(Stores.node.fetchOneRaw('p-a')?.name, 'Alpha');
+      final b = Stores.node.fetchOneRaw('p-b');
+      expect(b, isNotNull);
+      expect(b!.name, isNot('Alpha'));
+    });
   });
 }

@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:fl_pi_llm_ui/fl_pi_llm_ui.dart' show LlmStores;
-import 'package:flutter/foundation.dart' show listEquals;
 import 'package:server_box/core/route/route_planner.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/data/model/route/credential.dart' as route;
@@ -392,12 +391,13 @@ class ServerStore extends EntityStore<Spi> {
   bool _needsLegacyLift(Spi item) {
     if (!item.hasLegacyConnectionFields) return false;
     if (item.routes.isEmpty) return true;
-    // If `item` is an edit of an existing stored server where `routes` changed
-    // while legacy connection fields did not change relative to `stored`, treat
-    // it as a pure route edit so stale projected legacy fields never overwrite
-    // the new `routes`.
+    // If `item` is an edit of an existing stored server whose legacy
+    // connection fields did not change relative to `stored` (e.g. changing
+    // `routes`, `sshUsage`, `dialMode`, or server metadata), treat it as a
+    // canonical write so stale projected legacy fields never overwrite the
+    // canonical fields.
     final stored = fetchOneRaw(item.id);
-    if (stored != null && !listEquals(item.routes, stored.routes)) {
+    if (stored != null) {
       final legacyUnchanged =
           stored.ssh == item.ssh &&
           stored.monitorHttp == item.monitorHttp &&
@@ -585,13 +585,22 @@ class ServerStore extends EntityStore<Spi> {
   }
 
   @override
-  void writeLinks(Spi item, {bool strict = false}) {
+  void writeLinks(
+    Spi item, {
+    bool strict = false,
+    Set<String> allowPendingNodeIds = const {},
+  }) {
     final pending = _pendingLegacyWrites.remove(item.id);
     if (pending != null) {
       _applyLegacyLift(pending.item, strict: strict);
       return;
     }
-    _writeServerRoutes(item.id, item.routes, strict: strict);
+    _writeServerRoutes(
+      item.id,
+      item.routes,
+      strict: strict,
+      allowPendingNodeIds: allowPendingNodeIds,
+    );
     if (strict) {
       final cleaned = cleanupOrphanedOwned(item.id, at: SyncClock.now());
       _scheduleForgetHostKeys(cleaned.sshNodes);
@@ -756,10 +765,15 @@ class ServerStore extends EntityStore<Spi> {
     }
   }
 
+  /// Writes `server_route` rows for [serverId]. When [strict] is false (or a
+  /// route's `nodeId` is in [allowPendingNodeIds]), routes targeting nodes not
+  /// yet live locally are buffered in [PendingRefs] so out-of-order sync and
+  /// ID-only renames do not fail foreign keys.
   void _writeServerRoutes(
     String serverId,
     List<ServerRoute> routes, {
     required bool strict,
+    Set<String> allowPendingNodeIds = const {},
   }) {
     db.execute('DELETE FROM server_route WHERE server_id = ?;', [serverId]);
     final pending = <PendingServerRoute>[];
@@ -770,7 +784,7 @@ class ServerStore extends EntityStore<Spi> {
         0;
     for (var i = 0; i < routes.length; i++) {
       final r = routes[i];
-      if (!strict && enforceFk) {
+      if (enforceFk && (!strict || allowPendingNodeIds.contains(r.nodeId))) {
         final exists = db.select(
           'SELECT 1 FROM node WHERE id = ? AND held = 0;',
           [r.nodeId],
@@ -1150,21 +1164,14 @@ class ServerStore extends EntityStore<Spi> {
         }
       }
 
-      // Remove affected routes on other servers and stamp each affected server.
+      // Remove affected routes on other servers without renumbering surviving
+      // ordinals (preserving any pending route positions in PendingRefs) and
+      // stamp each affected server.
       for (final sid in affectedServerIds) {
-        final kept = db
-            .select(
-              'SELECT node_id, enabled FROM server_route WHERE server_id = ? ORDER BY ord;',
-              [sid],
-            )
-            .where((r) => !closure.contains(r['node_id'] as String))
-            .toList();
-        db.execute('DELETE FROM server_route WHERE server_id = ?;', [sid]);
-        for (var i = 0; i < kept.length; i++) {
+        for (final nid in closure) {
           db.execute(
-            'INSERT INTO server_route (server_id, ord, node_id, enabled) '
-            'VALUES (?, ?, ?, ?);',
-            [sid, i, kept[i]['node_id'], kept[i]['enabled']],
+            'DELETE FROM server_route WHERE server_id = ? AND node_id = ?;',
+            [sid, nid],
           );
         }
         synced.stamp(sid, at: at);
@@ -1331,8 +1338,13 @@ class ServerStore extends EntityStore<Spi> {
           nodeSync.stamp(nid, at: at);
         }
 
-        // Carry over pending server routes if any.
+        // Carry over pending server routes if any, and allow those already-
+        // pending destination IDs to remain buffered through the strict rename
+        // write while still rejecting newly introduced missing destinations.
         final oldPendingRoutes = PendingRefs.serverRoutesOf(db, old.id);
+        final carriedPendingIds = <String>{
+          for (final p in oldPendingRoutes) p.nodeId,
+        };
         if (oldPendingRoutes.isNotEmpty) {
           PendingRefs.setServerRoutes(db, replacement.id, oldPendingRoutes);
           PendingRefs.clearServerRoutes(db, old.id);
@@ -1341,7 +1353,11 @@ class ServerStore extends EntityStore<Spi> {
         final sshNodesBeforeWrite = sshNodeAddressesOf(replacement.id);
 
         write(replacement);
-        writeLinks(replacement, strict: true);
+        writeLinks(
+          replacement,
+          strict: true,
+          allowPendingNodeIds: carriedPendingIds,
+        );
 
         rehomeLiftedHostKeys(
           replacement.id,

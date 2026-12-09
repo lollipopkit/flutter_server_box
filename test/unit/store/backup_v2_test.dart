@@ -1124,15 +1124,13 @@ void main() {
           settings: const {},
         );
 
+        final beforeMerge = Stores.server.fetchOneRaw('srv-atomic')!;
         await expectLater(
           backup.merge(force: true),
           throwsA(isA<UnsupportedError>()),
         );
         Stores.server.dropCache();
-        expect(
-          Stores.server.fetchOneRaw('srv-atomic')!.sameConfigAs(original),
-          isTrue,
-        );
+        expect(Stores.server.fetchOneRaw('srv-atomic'), beforeMerge);
         expect(Stores.history.get<Object>('cannot-encode'), isNull);
       },
     );
@@ -1172,12 +1170,10 @@ void main() {
         settings: const {'sshConnectionMode': 0},
       );
 
+      final beforeMerge = Stores.server.fetchOneRaw(original.id)!;
       await expectLater(backup.merge(force: true), throwsStateError);
       Stores.server.dropCache();
-      expect(
-        Stores.server.fetchOneRaw(original.id)!.sameConfigAs(original),
-        isTrue,
-      );
+      expect(Stores.server.fetchOneRaw(original.id), beforeMerge);
       expect(
         SqliteDb.instance
             .select(

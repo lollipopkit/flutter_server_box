@@ -303,7 +303,6 @@ abstract class Spi with _$Spi {
     return copyWith(
       ssh: normSsh,
       routes: const <ServerRoute>[],
-      dialMode: null,
       sshUsage: null,
     );
   }

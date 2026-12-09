@@ -61,6 +61,9 @@ void main() {
       'ALTER TABLE server DROP COLUMN monitor_enabled;',
     );
     await const TransportSwitchesMigration().apply();
+    final afterM025 = _serverColumns();
+    expect(afterM025['ssh_enabled'], ('INTEGER', true, '1'));
+    expect(afterM025['monitor_enabled'], ('INTEGER', true, '1'));
     await const ServerRoutesMigration().apply();
 
     expect(_serverColumns(), fresh);
@@ -91,6 +94,11 @@ void main() {
     );
 
     await const TransportSwitchesMigration().apply();
+    final preM052 = SqliteDb.instance
+        .select("SELECT ssh_enabled, monitor_enabled FROM server WHERE id = 's1';")
+        .single;
+    expect(preM052['ssh_enabled'], 1);
+    expect(preM052['monitor_enabled'], 1);
     await const ServerRoutesMigration().apply();
 
     final spi = ServerStore().fetchOneRaw('s1');

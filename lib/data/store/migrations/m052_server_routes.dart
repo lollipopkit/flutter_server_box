@@ -542,8 +542,19 @@ CREATE TABLE IF NOT EXISTS "server_route" (
           }
         }
 
-        // 4h. Migrate `ssh_proxy` tombstones / sync_records to `node`.
+        // 4h. Migrate `ssh_proxy` tombstones / sync_records to `node`, keeping
+        //     explicit legacy-delete provenance for delayed pre-v53 server ops.
         if (existingTables.contains('tombstone')) {
+          if (existingTables.contains('sync_state')) {
+            for (final r in db.select(
+              "SELECT row_id FROM tombstone WHERE tbl = 'ssh_proxy';",
+            )) {
+              final pid = r['row_id'] as String;
+              if (!proxyIds.contains(pid)) {
+                PendingRefs.markLegacyDeletedProxy(db, pid);
+              }
+            }
+          }
           db.execute(
             "UPDATE OR IGNORE tombstone SET tbl = 'node' WHERE tbl = 'ssh_proxy';",
           );
@@ -714,8 +725,12 @@ final class LegacyRouteRows {
       if (entry == null) continue;
       final lifted = LegacySpi.lift(
         entry.spi,
-        resolveJumpNodes: (jumpId) =>
-            dialable[jumpId] ?? storedJumpNodes?.call(jumpId) ?? const [],
+        resolveJumpNodes: (jumpId) {
+          // Do not resolve cyclic jump edges (jumpId -> ... -> sid): they must
+          // stay blocked instead of letting DFS order turn one side direct.
+          if (_reaches(jumpId, sid, jumpsByServer)) return const [];
+          return dialable[jumpId] ?? storedJumpNodes?.call(jumpId) ?? const [];
+        },
         proxyExists: proxyExists,
         tailscaleAccountName: tailscaleAccountName,
         pendingProxyId: pendingProxies[sid],
@@ -820,6 +835,25 @@ final class LegacyRouteRows {
       dfs(id);
     }
     return order;
+  }
+
+  /// Whether [target] is reachable from [start] along [jumpsByServer].
+  static bool _reaches(
+    String start,
+    String target,
+    Map<String, List<String>> jumpsByServer,
+  ) {
+    if (start == target) return true;
+    final seen = <String>{start};
+    final stack = <String>[start];
+    while (stack.isNotEmpty) {
+      final cur = stack.removeLast();
+      for (final next in jumpsByServer[cur] ?? const <String>[]) {
+        if (next == target) return true;
+        if (seen.add(next)) stack.add(next);
+      }
+    }
+    return false;
   }
 
   static void _insertCredential(

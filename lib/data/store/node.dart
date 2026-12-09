@@ -27,6 +27,16 @@ class NodeStore extends EntityStore<Node> {
   bool get hasHeldColumn => true;
 
   @override
+  Map<String, int> readLiveTimestamps() => {
+    for (final row in db.select(
+      'SELECT n.id, n.updated_at FROM node n '
+      'LEFT JOIN server s ON s.id = n.owner_server_id '
+      'WHERE n.held = 0 AND (s.id IS NULL OR s.held = 0);',
+    ))
+      row['id'] as String: row['updated_at'] as int? ?? 0,
+  };
+
+  @override
   String idOf(Node item) => item.id;
 
   @override
@@ -365,6 +375,7 @@ class NodeStore extends EntityStore<Node> {
               );
               _credentials!.write(promotedCred);
               _credentials.writeLinks(promotedCred, strict: true);
+              _credentials.dropCache();
               credSync.stamp(cid, at: at);
               credsChanged = true;
             }
@@ -454,6 +465,42 @@ class NodeStore extends EntityStore<Node> {
     for (final id in PendingRefs.allNodeCreds(db).keys) {
       PendingRefs.clearNodeCred(db, id);
     }
+  }
+
+  @override
+  Map<String, Object?> getAllMap() {
+    final pendingVias = PendingRefs.allNodeVias(db);
+    final pendingCreds = PendingRefs.allNodeCreds(db);
+    return {
+      for (final item in fetch())
+        idOf(item): exportJson(
+          item,
+          pendingVia: pendingVias[item.id],
+          pendingCred: pendingCreds[item.id],
+        ),
+      EntityStore.lastModKey: timestamps,
+    };
+  }
+
+  /// Serializes [item] for backup/sync export, preserving any unresolved
+  /// pending `via` or `ProxyNode.credentialId` so restore/sync keeps it
+  /// fail-closed instead of silently degrading to direct/no-auth.
+  Map<String, dynamic> exportJson(
+    Node item, {
+    String? pendingVia,
+    String? pendingCred,
+  }) {
+    final json = item.toJson();
+    if (item.via == null && pendingVia != null && pendingVia.isNotEmpty) {
+      json['via'] = pendingVia;
+    }
+    if (item is ProxyNode &&
+        item.credentialId == null &&
+        pendingCred != null &&
+        pendingCred.isNotEmpty) {
+      json['credentialId'] = pendingCred;
+    }
+    return json;
   }
 
   @override

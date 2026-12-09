@@ -366,6 +366,11 @@ abstract final class ServerShareCodec {
         } else {
           share = rawShare;
         }
+        // Validate bundled v5 route records during protected decode so
+        // malformed nodes or credentials fail as unreadable before opening
+        // import confirmation (absent lists remain valid for legacy shares).
+        if (share.nodes.isNotEmpty) share.decodedNodes;
+        if (share.credentials.isNotEmpty) share.decodedCredentials;
       } catch (e) {
         // Wrapped for the same reason the `Spi` branch below is. A truncated
         // or hand-edited payload — `{"version": 1}`, a `version` that is a
@@ -633,6 +638,11 @@ abstract final class ServerShareInstaller {
     final credIdMap = <String, String>{};
     final creds = <route.Credential>[];
     for (final rawCred in share.decodedCredentials) {
+      if (credIdMap.containsKey(rawCred.id)) {
+        throw const SpiValidationException(
+          SpiValidationError.noConnectionMethod,
+        );
+      }
       final newId = existingCredIds.contains(rawCred.id)
           ? ShortId.generate()
           : rawCred.id;
@@ -657,6 +667,11 @@ abstract final class ServerShareInstaller {
     final decodedNodes = share.decodedNodes;
     final nodeIdMap = <String, String>{};
     for (final rawNode in decodedNodes) {
+      if (nodeIdMap.containsKey(rawNode.id)) {
+        throw const SpiValidationException(
+          SpiValidationError.noConnectionMethod,
+        );
+      }
       final newId = existingNodeIds.contains(rawNode.id)
           ? ShortId.generate()
           : rawNode.id;
@@ -723,13 +738,24 @@ abstract final class ServerShareInstaller {
 
     final mappedRoutes = [
       for (final r in spi.routes)
-        if (nodeIdMap[r.nodeId] case final mappedId?)
-          r.copyWith(nodeId: mappedId),
+        r.copyWith(nodeId: nodeIdMap[r.nodeId] ?? r.nodeId),
     ];
     spi = spi.copyWith(routes: mappedRoutes);
 
+    final nodesById = {for (final n in nodes) n.id: n};
+    for (final n in nodes) {
+      if (n is SshNode && n.host.trim().isEmpty) {
+        final viaNode = n.via == null ? null : nodesById[n.via!];
+        if (viaNode is! TailcatNode) {
+          throw const SpiValidationException(
+            SpiValidationError.noConnectionMethod,
+          );
+        }
+      }
+    }
+
     final planner = RoutePlanner(
-      nodesById: {for (final n in nodes) n.id: n},
+      nodesById: nodesById,
       credentialsById: {for (final c in creds) c.id: c},
       tailscaleAccountsById: const {},
     );

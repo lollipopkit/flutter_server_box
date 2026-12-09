@@ -259,19 +259,39 @@ void rehomeHostKeys(
 }
 
 /// Forgets every entry of [known] under one of [ids] whose type is [keyType]
-/// (every type when null).
-Future<void> forgetHostKeysOf(Set<String> ids, {String? keyType}) =>
-    _enqueueHostKeyWrite('Forget SSH host keys', () {
-      final prop = Stores.setting.sshKnownHostFingerprints;
-      final known = prop.get();
-      final updated = {
-        for (final e in known.entries)
-          if (splitHostKeyStorageKey(e.key) case (final id, final type)
-              when !ids.contains(id) || (keyType != null && type != keyType))
-            e.key: e.value,
-      };
-      if (updated.length != known.length) prop.put(updated);
-    });
+/// (every type when null) and whose normalized fingerprint matches
+/// [fingerprint] (every fingerprint when null).
+Future<void> forgetHostKeysOf(
+  Set<String> ids, {
+  String? keyType,
+  String? fingerprint,
+}) => forgetHostKeysWhere(
+  () => ids,
+  keyType: keyType,
+  fingerprint: fingerprint,
+);
+
+/// Like [forgetHostKeysOf], but resolves the target storage IDs inside the
+/// serialized host-key queue so IDs created by a recent rehome are included.
+Future<void> forgetHostKeysWhere(
+  Set<String> Function() resolveIds, {
+  String? keyType,
+  String? fingerprint,
+}) => _enqueueHostKeyWrite('Forget SSH host keys', () {
+  final ids = resolveIds();
+  if (ids.isEmpty) return;
+  final prop = Stores.setting.sshKnownHostFingerprints;
+  final known = prop.get();
+  final updated = {
+    for (final e in known.entries)
+      if (splitHostKeyStorageKey(e.key) case (final id, final type)
+          when !ids.contains(id) ||
+              (keyType != null && type != keyType) ||
+              (fingerprint != null && e.value != fingerprint))
+        e.key: e.value,
+  };
+  if (updated.length != known.length) prop.put(updated);
+});
 
 /// [known] with each entry under an id in [homes] filed under that id's homes
 /// instead; an entry already under a home wins.

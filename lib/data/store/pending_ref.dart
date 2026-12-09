@@ -55,9 +55,11 @@ final class PendingRecord {
 abstract final class PendingRefs {
   static const nodeViaPrefix = 'pending_ref:node_via:';
   static const nodeCredPrefix = 'pending_ref:node_cred:';
+  static const nodeJumpPrefix = 'pending_ref:node_jump:';
   static const serverRoutePrefix = 'pending_ref:server_route:';
   static const pendingNodePrefix = 'pending_record:node:';
   static const pendingCredPrefix = 'pending_record:credential:';
+  static const legacyDeletedProxyPrefix = 'legacy_deleted_proxy:';
 
   static void _put(Database db, String key, Object value) {
     try {
@@ -152,13 +154,70 @@ abstract final class PendingRefs {
   static void clearNodeCred(Database db, String nodeId) =>
       _delete(db, '$nodeCredPrefix$nodeId');
 
-  /// Whether [nodeId] currently holds any pending link (`via` or optional
-  /// `credential_id`) in `sync_state`.
+  /// Whether [nodeId] currently holds any pending link (`via`, optional
+  /// `credential_id`, or unresolved legacy jump server) in `sync_state`.
   static bool hasNodeLinkRef(Database db, String nodeId) {
     try {
       return db.select(
-        'SELECT 1 FROM sync_state WHERE k IN (?, ?) LIMIT 1;',
-        ['$nodeViaPrefix$nodeId', '$nodeCredPrefix$nodeId'],
+        'SELECT 1 FROM sync_state WHERE k IN (?, ?, ?) LIMIT 1;',
+        [
+          '$nodeViaPrefix$nodeId',
+          '$nodeCredPrefix$nodeId',
+          '$nodeJumpPrefix$nodeId',
+        ],
+      ).isNotEmpty;
+    } on SqliteException {
+      return false;
+    }
+  }
+
+  // ---- Unresolved legacy jump server IDs (resolved to real SSH node IDs once arrived) ----
+
+  static void setNodeJump(Database db, String nodeId, List<String> jumpServerIds) {
+    if (jumpServerIds.isEmpty) {
+      clearNodeJump(db, nodeId);
+      return;
+    }
+    _put(db, '$nodeJumpPrefix$nodeId', {'jumpIds': jumpServerIds});
+  }
+
+  static void clearNodeJump(Database db, String nodeId) =>
+      _delete(db, '$nodeJumpPrefix$nodeId');
+
+  static Map<String, List<String>> allNodeJumps(Database db) {
+    final rows = _selectPrefix(db, nodeJumpPrefix);
+    if (rows == null || rows.isEmpty) return const {};
+    final out = <String, List<String>>{};
+    for (final row in rows) {
+      final key = row['k'] as String;
+      final nodeId = key.substring(nodeJumpPrefix.length);
+      try {
+        final decoded = jsonDecode(row['v'] as String);
+        if (decoded is Map && decoded['jumpIds'] is List) {
+          final ids = [
+            for (final item in decoded['jumpIds'] as List)
+              if (item is String && item.isNotEmpty) item,
+          ];
+          if (ids.isNotEmpty) out[nodeId] = ids;
+        }
+      } catch (_) {}
+    }
+    return out;
+  }
+
+  // ---- Provenance for legacy `ssh_proxy` tombstones ----
+
+  static void markLegacyDeletedProxy(Database db, String proxyId) =>
+      _put(db, '$legacyDeletedProxyPrefix$proxyId', true);
+
+  static void clearLegacyDeletedProxy(Database db, String proxyId) =>
+      _delete(db, '$legacyDeletedProxyPrefix$proxyId');
+
+  static bool isLegacyDeletedProxy(Database db, String proxyId) {
+    try {
+      return db.select(
+        'SELECT 1 FROM sync_state WHERE k = ? LIMIT 1;',
+        ['$legacyDeletedProxyPrefix$proxyId'],
       ).isNotEmpty;
     } on SqliteException {
       return false;
@@ -321,6 +380,7 @@ abstract final class PendingRefs {
   static void clearForNode(Database db, String nodeId) {
     clearNodeVia(db, nodeId);
     clearNodeCred(db, nodeId);
+    clearNodeJump(db, nodeId);
     clearPendingNode(db, nodeId);
   }
 
@@ -332,9 +392,11 @@ abstract final class PendingRefs {
     for (final prefix in const [
       nodeViaPrefix,
       nodeCredPrefix,
+      nodeJumpPrefix,
       serverRoutePrefix,
       pendingNodePrefix,
       pendingCredPrefix,
+      legacyDeletedProxyPrefix,
     ]) {
       _deletePrefix(db, prefix);
     }

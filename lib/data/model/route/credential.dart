@@ -340,9 +340,10 @@ final class ProxyCredential extends Credential {
 
 List<String> _stringList(Object? raw) {
   if (raw is! List) return const [];
+  final seen = <String>{};
   final out = <String>[];
   for (final item in raw) {
-    if (item is String && item.isNotEmpty && !out.contains(item)) {
+    if (item is String && item.isNotEmpty && seen.add(item)) {
       out.add(item);
     }
   }

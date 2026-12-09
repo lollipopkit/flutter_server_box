@@ -329,17 +329,26 @@ abstract class EntityStore<T extends Object> {
 
   int get lastModTime => synced.lastModTime;
 
+  /// Live rows and their `updated_at` timestamps included in [getAllMap].
+  ///
+  /// Subclasses whose [readAll] filters additional rows (for example owned
+  /// nodes/credentials belonging to a held server) override this so [timestamps]
+  /// and [getAllMap] agree on which records are exported.
+  Map<String, int> readLiveTimestamps() => {
+    for (final row in db.select(
+      'SELECT $idColumn AS id, updated_at FROM $table'
+      '${hasHeldColumn ? ' WHERE held = 0' : ''};',
+    ))
+      row['id'] as String: row['updated_at'] as int? ?? 0,
+  };
+
   /// When each record last changed, deletions included.
   ///
   /// A tombstone's id is in here with the time it was deleted and *not* in
   /// [getAllMap], which is what tells a merging peer the record was removed
   /// rather than never seen.
   Map<String, int> get timestamps => {
-    for (final row in db.select(
-      'SELECT $idColumn AS id, updated_at FROM $table'
-      '${hasHeldColumn ? ' WHERE held = 0' : ''};',
-    ))
-      row['id'] as String: row['updated_at'] as int? ?? 0,
+    ...readLiveTimestamps(),
     for (final row in db.select(
       'SELECT row_id, deleted_at FROM tombstone WHERE tbl = ?;',
       [table],

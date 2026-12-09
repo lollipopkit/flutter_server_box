@@ -103,15 +103,15 @@ class TailscaleAccountStore extends EntityStore<TailscaleAccount> {
       final at = SyncClock.now();
       final nodeSync = SyncedTable('node');
       for (final nid in tsNodeIds) {
-        final downstream = db
-            .select('SELECT id FROM node WHERE via = ?;', [nid])
+        final liveDownstream = db
+            .select('SELECT id FROM node WHERE via = ? AND held = 0;', [nid])
             .map((r) => r['id'] as String)
             .toList();
-        if (downstream.isNotEmpty) {
-          db.execute('UPDATE node SET via = NULL WHERE via = ?;', [nid]);
-          for (final dep in downstream) {
-            nodeSync.stamp(dep, at: at);
-          }
+        // Detach all downstream rows (including held rows) to satisfy the FK,
+        // while stamping only live rows so held-node tombstones stay intact.
+        db.execute('UPDATE node SET via = NULL WHERE via = ?;', [nid]);
+        for (final dep in liveDownstream) {
+          nodeSync.stamp(dep, at: at);
         }
         db.execute('DELETE FROM node WHERE id = ?;', [nid]);
         PendingRefs.clearForNode(db, nid);

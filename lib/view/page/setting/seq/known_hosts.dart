@@ -111,15 +111,27 @@ class KnownHostsPage extends ConsumerWidget {
     // Awaited: the forget is queued behind any acceptance still being written,
     // so reloading without waiting would read the map as it was before the
     // pruning and put the row straight back on screen.
-    // Every matching id of the group: a key left on another of the server's
-    // nodes would still be trusted, while a distinct fingerprint for the same
-    // key type on another node is left alone.
-    final targets = key == null
-        ? keys
-        : keys.where(
-            (k) => k.keyType == key.keyType && k.fingerprint == key.fingerprint,
-          );
-    await forgetHostKeysOf(_idsOf(targets), keyType: key?.keyType);
+    // Resolve the group's current storage IDs at execution time inside the
+    // host-key queue so a recent save that rehomed keys onto replacement SSH
+    // nodes is still forgotten, while a distinct fingerprint for the same key
+    // type on another node is left alone.
+    final snapshotIds = _idsOf(
+      key == null
+          ? keys
+          : keys.where(
+              (k) =>
+                  k.keyType == key.keyType && k.fingerprint == key.fingerprint,
+            ),
+    );
+    await forgetHostKeysWhere(
+      () => {
+        ...snapshotIds,
+        group,
+        ...Stores.server.sshNodeIdsOf(group),
+      },
+      keyType: key?.keyType,
+      fingerprint: key?.fingerprint,
+    );
     if (!context.mounted) return;
     ref.read(_knownHostsProvider.notifier).reload();
   }

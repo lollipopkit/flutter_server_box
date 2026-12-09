@@ -555,4 +555,163 @@ void main() {
       greaterThan(credsBefore[RouteIds.monitorCredential('s')]!),
     );
   });
+
+  test('LegacySpi.project fails closed on Monitor hop, held hop, held Tailscale, and same-server SSH hop', () {
+    const sshCred = SshCredential(id: 'c-ssh', ownerServerId: 's1', user: 'root');
+    const monCred = MonitorCredential(id: 'c-mon', ownerServerId: 's1');
+    final monNode = MonitorNode(
+      id: 'n-mon',
+      ownerServerId: 's1',
+      url: Uri.parse('https://10.0.0.1:3770'),
+      credentialId: 'c-mon',
+    );
+    const sshViaMon = SshNode(
+      id: 'n-ssh-mon',
+      ownerServerId: 's1',
+      host: '10.0.0.2',
+      credentialId: 'c-ssh',
+      via: 'n-mon',
+    );
+    final projMonHop = LegacySpi.project(
+      base: const Spi(id: 's1', name: 's1', routes: [ServerRoute(nodeId: 'n-ssh-mon')]),
+      nodesById: {'n-mon': monNode, 'n-ssh-mon': sshViaMon},
+      credentialsById: {'c-ssh': sshCred, 'c-mon': monCred},
+    );
+    expect(projMonHop.ssh!.proxyId, 'n-mon');
+
+    // Held/missing hop -> fails closed via non-null unresolvable proxyId.
+    const sshViaHeld = SshNode(
+      id: 'n-ssh-held',
+      ownerServerId: 's1',
+      host: '10.0.0.2',
+      credentialId: 'c-ssh',
+      via: 'n-missing-proxy',
+    );
+    final projHeldHop = LegacySpi.project(
+      base: const Spi(id: 's1', name: 's1', routes: [ServerRoute(nodeId: 'n-ssh-held')]),
+      nodesById: {'n-ssh-held': sshViaHeld},
+      credentialsById: {'c-ssh': sshCred},
+    );
+    expect(projHeldHop.ssh!.proxyId, 'n-missing-proxy');
+
+    // Held Tailscale account -> preserves accountId so client fails closed.
+    const tsNode = TailscaleNode(id: 'n-ts', name: 'TS', accountId: 'acc-held');
+    const sshViaTs = SshNode(
+      id: 'n-ssh-ts',
+      ownerServerId: 's1',
+      host: '100.64.0.1',
+      credentialId: 'c-ssh',
+      via: 'n-ts',
+    );
+    final projHeldTs = LegacySpi.project(
+      base: const Spi(id: 's1', name: 's1', routes: [ServerRoute(nodeId: 'n-ssh-ts')]),
+      nodesById: {'n-ts': tsNode, 'n-ssh-ts': sshViaTs},
+      credentialsById: {'c-ssh': sshCred},
+      heldTailscaleAccountIds: const {'acc-held'},
+    );
+    expect(projHeldTs.ssh!.tailscaleAccountId, 'acc-held');
+
+    // Same-server SSH hop -> never emits self-jump, fails closed via proxyId.
+    const hopSame = SshNode(id: 'n-hop', ownerServerId: 's1', host: '10.0.0.9', credentialId: 'c-ssh');
+    const destSame = SshNode(id: 'n-dest', ownerServerId: 's1', host: '10.0.0.2', credentialId: 'c-ssh', via: 'n-hop');
+    final projSame = LegacySpi.project(
+      base: const Spi(id: 's1', name: 's1', routes: [ServerRoute(nodeId: 'n-dest')]),
+      nodesById: {'n-hop': hopSame, 'n-dest': destSame},
+      credentialsById: {'c-ssh': sshCred},
+    );
+    expect(projSame.ssh!.jumpIds, isNull);
+    expect(projSame.ssh!.proxyId, 'n-hop');
+
+    // Unbracketed valid IPv6 alterUrl `ops@::1:22` is preserved.
+    final parsedV6 = LegacySpi.parseAlterUrlStrict('ops@::1:22');
+    expect(parsedV6, (host: '::1', user: 'ops', port: 22));
+    expect(LegacySpi.parseAlterUrlStrict('ops@[::1'), isNull);
+  });
+
+  test('LegacySpi.lift keeps unresolved Monitor-only jump blocked instead of direct', () {
+    final lifted = LegacySpi.lift(
+      const Spi(
+        id: 's-jump-mon',
+        name: 's-jump-mon',
+        ssh: legacy.SshCredential(ip: '10.0.0.5', jumpIds: ['mon-only']),
+      ),
+      resolveJumpNodes: (_) => const [],
+    );
+    expect(lifted.pendingViaRefs, isNotEmpty);
+    expect(lifted.nodes.whereType<SshNode>().single.via, isNull);
+  });
+
+  test('owned nodes and credentials of a held server are excluded from timestamps', () {
+    Stores.server.put(
+      const Spi(id: 's-held', name: 'HeldSrv', ssh: legacy.SshCredential(ip: '10.0.0.7')),
+    );
+    final nid = RouteIds.sshNode('s-held');
+    final cid = RouteIds.sshCredential('s-held');
+    expect(Stores.node.timestamps.containsKey(nid), isTrue);
+    expect(Stores.credential.timestamps.containsKey(cid), isTrue);
+
+    HeldRows.markHeld(SqliteDb.instance, 'server', 's-held');
+    Stores.node.dropCache();
+    Stores.credential.dropCache();
+    expect(Stores.node.fetchOneRaw(nid), isNull);
+    expect(Stores.node.timestamps.containsKey(nid), isFalse);
+    expect(Stores.credential.fetchOneRaw(cid), isNull);
+    expect(Stores.credential.timestamps.containsKey(cid), isFalse);
+  });
+
+  test('SshProxyStore resolves owned share proxies and hides proxies with pending credentials', () {
+    Stores.server.saveWithOwned(
+      const Spi(id: 's-p', name: 'SP', routes: [ServerRoute(nodeId: 'n-ssh')]),
+      credentials: const [SshCredential(id: 'c-ssh', ownerServerId: 's-p', user: 'root')],
+      nodes: const [
+        ProxyNode(id: 'n-owned-proxy', ownerServerId: 's-p', type: ProxyType.socks5, host: '10.0.0.9', port: 1080),
+        SshNode(id: 'n-ssh', ownerServerId: 's-p', host: '10.0.0.1', credentialId: 'c-ssh', via: 'n-owned-proxy'),
+      ],
+    );
+    // Owned proxy is hidden from shared picker `fetch()` but dialable via `fetchOneRaw()`.
+    expect(Stores.sshProxy.fetch(), isEmpty);
+    expect(Stores.sshProxy.fetchOneRaw('n-owned-proxy')?.host, '10.0.0.9');
+
+    // Pending credential hides the proxy from both `fetch()` and `fetchOneRaw()`.
+    Stores.node.put(
+      const ProxyNode(id: 'p-auth', name: 'Corp', type: ProxyType.socks5, host: '10.0.0.8', port: 1080),
+    );
+    PendingRefs.setNodeCred(SqliteDb.instance, 'p-auth', 'missing-cred');
+    expect(Stores.sshProxy.fetch().where((p) => p.id == 'p-auth'), isEmpty);
+    expect(Stores.sshProxy.fetchOneRaw('p-auth'), isNull);
+  });
+
+  test('NodeStore.promoteToShared promotes shared owned credential once across two nodes', () {
+    Stores.server.saveWithOwned(
+      const Spi(id: 's-prom', name: 'Prom', routes: [ServerRoute(nodeId: 'n-dest')]),
+      credentials: const [SshCredential(id: 'c-shared', ownerServerId: 's-prom', user: 'ops')],
+      nodes: const [
+        SshNode(id: 'n-hop', ownerServerId: 's-prom', host: '10.0.0.1', credentialId: 'c-shared'),
+        SshNode(id: 'n-dest', ownerServerId: 's-prom', host: '10.0.0.2', credentialId: 'c-shared', via: 'n-hop'),
+      ],
+    );
+    Stores.node.promoteToShared(
+      'n-dest',
+      names: {'n-dest': 'Dest', 'n-hop': 'Hop', 'c-shared': 'OpsCred'},
+    );
+    expect(Stores.credential.fetchOneRaw('c-shared')?.name, 'OpsCred');
+  });
+
+  test('canonical sshUsage edit on fetched Spi is preserved and dialMode change is guarded by sameConfigAs', () {
+    Stores.server.put(
+      const Spi(id: 's-usage', name: 'Usage', ssh: legacy.SshCredential(ip: '10.0.0.1')),
+    );
+    final fetched = Stores.server.fetchOneRaw('s-usage')!;
+    Stores.server.put(fetched.copyWith(sshUsage: const SshUsage(moshEnabled: true)));
+    expect(Stores.server.fetchOneRaw('s-usage')!.sshUsage?.moshEnabled, isTrue);
+
+    final legacyOld = const Spi(
+      id: 's-usage',
+      name: 'Usage',
+      ssh: legacy.SshCredential(ip: '10.0.0.1'),
+    );
+    final withRace = Stores.server.fetchOneRaw('s-usage')!.copyWith(dialMode: DialMode.race);
+    Stores.server.put(withRace);
+    expect(Stores.server.fetchOneRaw('s-usage')!.sameConfigAs(legacyOld), isFalse);
+  });
 }

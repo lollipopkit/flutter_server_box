@@ -8,6 +8,7 @@ import 'package:server_box/data/model/server/ssh_proxy.dart';
 import 'package:server_box/data/store/credential.dart';
 import 'package:server_box/data/store/entity_store.dart';
 import 'package:server_box/data/store/node.dart';
+import 'package:server_box/data/store/pending_ref.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/stores.dart' show getIt;
 import 'package:sqlite3/sqlite3.dart';
@@ -41,6 +42,7 @@ class SshProxyStore {
   Stream<void> watchEdits() => _edits.stream;
 
   List<SshProxy> fetch() {
+    final pendingCreds = PendingRefs.allNodeCreds(db);
     final rows = db.select(
       'SELECT n.id, n.name, n.proxy_type, n.host, n.port, '
       '       c.user AS cred_user, c.pwd AS cred_pwd '
@@ -49,19 +51,28 @@ class SshProxyStore {
       "WHERE n.kind = 'proxy' AND n.name IS NOT NULL AND n.held = 0 "
       'ORDER BY n.name;',
     );
-    return [for (final row in rows) _fromRow(row)];
+    return [
+      for (final row in rows)
+        if (!pendingCreds.containsKey(row['id'] as String)) _fromRow(row),
+    ];
   }
 
   SshProxy? fetchOne(String? id) => id == null ? null : fetchOneRaw(id);
 
+  /// Resolves a live proxy node by [id] for dialing (both shared named proxies
+  /// and server-owned proxies installed by v5 shares), returning `null` if the
+  /// proxy is held, its owner server is held, or its credential is pending.
   SshProxy? fetchOneRaw(String id) {
+    if (PendingRefs.allNodeCreds(db).containsKey(id)) return null;
     final row = db
         .select(
           'SELECT n.id, n.name, n.proxy_type, n.host, n.port, '
           '       c.user AS cred_user, c.pwd AS cred_pwd '
           'FROM node n '
+          'LEFT JOIN server s ON s.id = n.owner_server_id '
           'LEFT JOIN credential c ON c.id = n.credential_id AND c.held = 0 '
-          "WHERE n.id = ? AND n.kind = 'proxy' AND n.name IS NOT NULL AND n.held = 0;",
+          "WHERE n.id = ? AND n.kind = 'proxy' AND n.held = 0 "
+          '  AND (s.id IS NULL OR s.held = 0);',
           [id],
         )
         .firstOrNull;
@@ -81,7 +92,7 @@ class SshProxyStore {
 
   static SshProxy _fromRow(Row row) => SshProxy(
     id: row['id'] as String,
-    name: row['name'] as String,
+    name: (row['name'] as String?) ?? (row['id'] as String),
     type: SshProxyType.fromName(row['proxy_type']),
     host: row['host'] as String,
     port: row['port'] as int,
@@ -157,15 +168,15 @@ class SshProxyStore {
       // Detach nodes that went through this proxy so legacy callers expecting
       // proxy deletion to turn those servers direct still succeed until PR 5
       // introduces explicit delete-confirmation UI.
-      final dependentNodes = db
-          .select('SELECT id FROM node WHERE via = ?;', [id])
+      final liveDependents = db
+          .select('SELECT id FROM node WHERE via = ? AND held = 0;', [id])
           .map((r) => r['id'] as String)
           .toList();
-      if (dependentNodes.isNotEmpty) {
-        db.execute('UPDATE node SET via = NULL WHERE via = ?;', [id]);
-        for (final nid in dependentNodes) {
-          nodeSync.stamp(nid, at: at);
-        }
+      // Detach all rows (including held rows) to satisfy the FK, but only
+      // stamp live rows so held-node tombstones stay intact.
+      db.execute('UPDATE node SET via = NULL WHERE via = ?;', [id]);
+      for (final nid in liveDependents) {
+        nodeSync.stamp(nid, at: at);
       }
 
       db.execute('DELETE FROM node WHERE id = ?;', [id]);

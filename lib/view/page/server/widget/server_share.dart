@@ -10,6 +10,7 @@ import 'package:server_box/core/tailscale/tailcat_addr.dart';
 import 'package:server_box/core/utils/app_auth.dart';
 import 'package:server_box/core/utils/server_share_codec.dart';
 import 'package:server_box/data/model/app/share/server_share.dart';
+import 'package:server_box/data/model/route/legacy_spi.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/provider/bmc/targets.dart';
@@ -37,11 +38,16 @@ abstract final class ServerShareUi {
 
   static Future<void> send(BuildContext context, Spi spi) async {
     final omissions = ServerShare.omissionsOf(spi);
-    // Built once to measure, and again per carrier — `expiresAt` differs, and
-    // a payload is cheap next to the key derivation.
-    final probe = ServerShare.of(spi, ttl: ShareCarrier.qr.ttl);
-    final fits = ServerShareCodec.fitsInQr(probe);
-    if (probe.carriesSecret && !await AppAuth.confirm()) return;
+    // Pack once before biometric confirmation and reuse the exact packed
+    // payload when sending (only adjusting `expiresAt` per carrier), so a
+    // concurrent sync write cannot inject a password after `AppAuth.confirm`.
+    final packed = ServerShare.of(spi, ttl: ShareCarrier.qr.ttl);
+    final canExport =
+        packed.spi.routes.any((r) => r.enabled) ||
+        packed.spi.ssh != null ||
+        packed.spi.monitorHttp != null;
+    final fits = canExport && ServerShareCodec.fitsInQr(packed);
+    if (canExport && packed.carriesSecret && !await AppAuth.confirm()) return;
     if (!context.mounted) return;
 
     final carrier = await context.showSheet<ShareCarrier>(
@@ -50,7 +56,7 @@ abstract final class ServerShareUi {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (probe.keys.isNotEmpty)
+          if (canExport && packed.keys.isNotEmpty)
             Text(l10n.shareIncludesKey, style: UIs.text13Grey),
           if (omissions.isNotEmpty) ...[
             UIs.height13,
@@ -63,7 +69,7 @@ abstract final class ServerShareUi {
             contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.qr_code),
             title: const Text('QR'),
-            subtitle: fits ? null : Text(l10n.shareTooBigForQr),
+            subtitle: !canExport || fits ? null : Text(l10n.shareTooBigForQr),
             enabled: fits,
             onTap: () => context.popSheet(ShareCarrier.qr),
           ),
@@ -71,6 +77,7 @@ abstract final class ServerShareUi {
             contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.file_present),
             title: Text(libL10n.file),
+            enabled: canExport,
             onTap: () => context.popSheet(ShareCarrier.file),
           ),
         ],
@@ -81,15 +88,24 @@ abstract final class ServerShareUi {
 
     switch (carrier) {
       case ShareCarrier.qr:
-        await _sendQr(context, spi);
+        final qrShare = packed.copyWith(
+          expiresAt: DateTime.now()
+              .add(ShareCarrier.qr.ttl!)
+              .millisecondsSinceEpoch,
+        );
+        await _sendQr(context, spi, qrShare);
       case ShareCarrier.file:
-        await _sendFile(context, spi);
+        final fileShare = packed.copyWith(expiresAt: null);
+        await _sendFile(context, spi, fileShare);
     }
   }
 
-  static Future<void> _sendQr(BuildContext context, Spi spi) async {
+  static Future<void> _sendQr(
+    BuildContext context,
+    Spi spi,
+    ServerShare share,
+  ) async {
     final code = ServerShareCodec.generateCode();
-    final share = ServerShare.of(spi, ttl: ShareCarrier.qr.ttl);
 
     final (text, err) = await context.showLoadingSheet(
       fn: () => ServerShareCodec.encodeAsync(share, code, ShareCarrier.qr),
@@ -145,11 +161,14 @@ abstract final class ServerShareUi {
     );
   }
 
-  static Future<void> _sendFile(BuildContext context, Spi spi) async {
+  static Future<void> _sendFile(
+    BuildContext context,
+    Spi spi,
+    ServerShare share,
+  ) async {
     final pwd = await _askSecret(context, digitsOnly: false);
     if (pwd == null || !context.mounted) return;
 
-    final share = ServerShare.of(spi);
     final (text, err) = await context.showLoadingSheet(
       fn: () => ServerShareCodec.encodeAsync(share, pwd, ShareCarrier.file),
     );
@@ -295,7 +314,7 @@ abstract final class ServerShareUi {
       return;
     }
 
-    final existing = ServerShareInstaller.findExisting(share.spi);
+    final existing = ServerShareInstaller.findExistingShare(share);
     final confirmed = await context.showSheet<bool>(
       title: l10n.shareImportTitle,
       child: Column(
@@ -303,7 +322,7 @@ abstract final class ServerShareUi {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(share.spi.name, style: UIs.text15Bold),
-          Text(_addrOf(share.spi), style: UIs.text13Grey),
+          Text(_addrOf(share), style: UIs.text13Grey),
           if (share.keys.isNotEmpty) ...[
             UIs.height13,
             Text(l10n.shareIncludesKey, style: UIs.text13Grey),
@@ -339,7 +358,17 @@ abstract final class ServerShareUi {
     }
   }
 
-  static String _addrOf(Spi spi) {
+  static String _addrOf(ServerShare share) {
+    final spi =
+        share.spi.routes.isNotEmpty && !share.spi.hasLegacyConnectionFields
+        ? LegacySpi.project(
+            base: share.spi,
+            nodesById: {for (final n in share.decodedNodes) n.id: n},
+            credentialsById: {
+              for (final c in share.decodedCredentials) c.id: c,
+            },
+          )
+        : share.spi;
     final ssh = spi.ssh;
     if (ssh != null) {
       final host = (ssh.hasTailcat || ssh.ip.trim().isEmpty)
