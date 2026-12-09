@@ -853,6 +853,8 @@ class SSHPageState extends ConsumerState<SSHPage>
         ? (((size.longestSide * dpr) / 256).ceil() * 256).clamp(512, 2048)
         : 2048;
     Widget image = Image(
+      key: ValueKey(file.path),
+      gaplessPlayback: true,
       image: ResizeImage(
         FileImage(file),
         width: targetPx,
