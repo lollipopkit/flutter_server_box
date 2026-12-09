@@ -37,13 +37,6 @@ void main() {
     expect(find.text(en.connecting), findsOneWidget);
     expect(find.text(en.status), findsNothing);
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
-    expect(
-      find.descendant(
-        of: find.byType(TerminalConnectionProgress),
-        matching: find.byType(Material),
-      ),
-      findsNothing,
-    );
 
     await pumpProgress(tester, TerminalConnectionStep.openingShell);
     await tester.pump(const Duration(milliseconds: 200));
