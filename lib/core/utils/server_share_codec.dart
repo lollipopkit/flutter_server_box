@@ -764,13 +764,16 @@ abstract final class ServerShareInstaller {
       }
     }
     for (final n in nodes) {
+      if (n is TailcatNode &&
+          enabledNodeIds.contains(n.id) &&
+          n.address.trim().isEmpty) {
+        throw const SpiValidationException(
+          SpiValidationError.noConnectionMethod,
+        );
+      }
       if (n is SshNode && n.host.trim().isEmpty) {
         final viaNode = n.via == null ? null : nodesById[n.via!];
-        final validTailcat =
-            viaNode is TailcatNode &&
-            (viaNode.address.trim().isNotEmpty ||
-                !enabledNodeIds.contains(n.id));
-        if (!validTailcat) {
+        if (viaNode is! TailcatNode) {
           throw const SpiValidationException(
             SpiValidationError.noConnectionMethod,
           );

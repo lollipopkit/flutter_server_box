@@ -10,6 +10,7 @@ import 'package:server_box/data/model/app/share/server_share.dart';
 import 'package:server_box/data/model/route/credential.dart' as route;
 import 'package:server_box/data/model/route/legacy_spi.dart';
 import 'package:server_box/data/model/route/node.dart';
+import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart' as legacy;
 import 'package:server_box/data/model/server/ssh_proxy.dart';
@@ -1005,6 +1006,34 @@ void main() {
         throwsA(isA<SpiValidationException>()),
       );
 
+      // Nonblank display host ('tailcat') with blank enabled TailcatNode must
+      // also be rejected.
+      final displayHostBlankTcShare = ServerShare(
+        version: ServerShare.formatVer,
+        spi: const Spi(
+          id: 's-blank-tc-host',
+          name: 'BlankTcHost',
+          routes: [ServerRoute(nodeId: 'n-ssh')],
+        ),
+        credentials: [
+          const route.SshCredential(id: 'c-ssh', ownerServerId: 's-blank-tc-host', user: 'root').toJson(),
+        ],
+        nodes: [
+          const TailcatNode(id: 'n-tc', ownerServerId: 's-blank-tc-host', address: '').toJson(),
+          const SshNode(
+            id: 'n-ssh',
+            ownerServerId: 's-blank-tc-host',
+            host: 'tailcat',
+            credentialId: 'c-ssh',
+            via: 'n-tc',
+          ).toJson(),
+        ],
+      );
+      expect(
+        () => ServerShareInstaller.install(displayHostBlankTcShare),
+        throwsA(isA<SpiValidationException>()),
+      );
+
       // Verify O(V+R) RoutePlanner validation on a 250-node chain with 250 routes.
       final nodes = <String, Node>{};
       final routes = <ServerRoute>[];
@@ -1031,6 +1060,386 @@ void main() {
       );
       expect(res.isValid, isTrue);
       expect(res.warnings, isNotEmpty);
+    });
+
+    test('restored pendingJumpIds expands alternate bastion even when guessed via already exists', () async {
+      // Save target A with jumpIds=[B, C] while both are missing, then export
+      // A while B and C already exist in the archive with A still carrying
+      // pendingJumpIds=[B, C] and guessed via=RouteIds.sshNode(B).
+      Stores.server.put(
+        const Spi(
+          id: 'srv-a',
+          name: 'SrvA',
+          ssh: legacy.SshCredential(ip: '10.0.0.10', jumpIds: ['srv-b', 'srv-c']),
+        ),
+      );
+      final pendingAId = Stores.server.fetchOneRaw('srv-a')!.routes.single.nodeId;
+      expect(PendingRefs.allNodeJumps(SqliteDb.instance)[pendingAId], ['srv-b', 'srv-c']);
+
+      // Add B and C directly to a backup where A still has pendingJumpIds=[srv-b, srv-c].
+      final bakBefore = await BackupArchive.loadFromStore();
+      Stores.server.put(
+        const Spi(
+          id: 'srv-b',
+          name: 'SrvB',
+          ssh: legacy.SshCredential(ip: '10.0.0.2'),
+        ),
+      );
+      Stores.server.put(
+        const Spi(
+          id: 'srv-c',
+          name: 'SrvC',
+          ssh: legacy.SshCredential(ip: '10.0.0.3'),
+        ),
+      );
+      final bakFull = await BackupArchive.loadFromStore();
+      // Inject A's pre-resolution node (with pendingJumpIds=[srv-b, srv-c] and
+      // guessed via=RouteIds.sshNode('srv-b')) into bakFull and drop C's route
+      // from A so restore has both B and C present before writeLinks runs.
+      final nodeMap = Map<String, Object?>.from(bakFull.nodes);
+      nodeMap[pendingAId] = bakBefore.nodes[pendingAId];
+      nodeMap.remove(RouteIds.sshNode('srv-a', via: RouteIds.sshNode('srv-c')));
+      final serverMap = Map<String, Object?>.from(bakFull.spis);
+      serverMap['srv-a'] = bakBefore.spis['srv-a'];
+      final tampered = bakFull.copyWith(nodes: nodeMap, spis: serverMap);
+
+      await closeTestDb();
+      await openTestDb();
+      await Stores.setting.init();
+      await Stores.history.init();
+      ServerSyncRecords.install();
+      await tampered.restoreStores(force: true);
+
+      final restoredA = Stores.server.fetchOneRaw('srv-a')!;
+      expect(restoredA.routes, hasLength(2));
+      expect(
+        [for (final r in restoredA.routes) Stores.node.fetchOneRaw(r.nodeId)?.via],
+        [RouteIds.sshNode('srv-b'), RouteIds.sshNode('srv-c')],
+      );
+      expect(PendingRefs.allNodeJumps(SqliteDb.instance), isEmpty);
+    });
+
+    test('local edit adding SSH to Monitor-only bastion immediately resolves pending target', () {
+      const monitorOnly = Spi(
+        id: 'mon-bastion',
+        name: 'MonBastion',
+        sshEnabled: false,
+        monitorEnabled: true,
+        monitorHttp: MonitorHttpCredential(
+          addr: 'https://10.0.0.2:8443',
+          pwd: 'tok',
+        ),
+      );
+      Stores.server.put(monitorOnly);
+      Stores.server.put(
+        const Spi(
+          id: 'target-local',
+          name: 'TargetLocal',
+          ssh: legacy.SshCredential(ip: '10.0.0.9', jumpIds: ['mon-bastion']),
+        ),
+      );
+
+      // Initially pending because bastion has no SSH route.
+      RoutePlanner buildPlanner() => RoutePlanner(
+        nodesById: {for (final n in Stores.node.fetch()) n.id: n},
+        credentialsById: {for (final c in Stores.credential.fetch()) c.id: c},
+        tailscaleAccountsById: const {},
+        pendingNodeVias: PendingRefs.allNodeVias(SqliteDb.instance),
+      );
+      final beforeTarget = Stores.server.fetchOneRaw('target-local')!;
+      expect(buildPlanner().candidates(beforeTarget).single.isPending, isTrue);
+      expect(PendingRefs.allNodeJumps(SqliteDb.instance), isNotEmpty);
+
+      // User edits mon-bastion locally to enable SSH (no sync involved).
+      final storedBastion = Stores.server.fetchOneRaw('mon-bastion')!;
+      Stores.server.update(
+        storedBastion,
+        storedBastion.copyWith(
+          sshEnabled: true,
+          ssh: const legacy.SshCredential(ip: '10.0.0.2', port: 22),
+        ),
+      );
+
+      final afterTarget = Stores.server.fetchOneRaw('target-local')!;
+      expect(PendingRefs.allNodeJumps(SqliteDb.instance), isEmpty);
+      expect(PendingRefs.allNodeVias(SqliteDb.instance), isEmpty);
+      final candidates = buildPlanner().candidates(afterTarget);
+      expect(candidates, hasLength(1));
+      expect(candidates.single.isPending, isFalse);
+      expect(
+        Stores.node.fetchOneRaw(afterTarget.routes.single.nodeId)?.via,
+        RouteIds.sshNode('mon-bastion'),
+      );
+    });
+
+    test('buffered disabled SSH route produces disabled alternate hop', () {
+      // Bastion with two SSH endpoints arrives first.
+      Stores.server.put(
+        const Spi(
+          id: 'b-dual',
+          name: 'BDual',
+          ssh: legacy.SshCredential(
+            ip: '10.0.0.2',
+            alterUrl: 'root@10.0.0.3:22',
+          ),
+        ),
+      );
+
+      // Target server arrives with a buffered disabled server_route and a
+      // pending node whose credential has not yet arrived.
+      final db = SqliteDb.instance;
+      const targetId = 'target-disabled-buf';
+      final nodeId = RouteIds.sshNode(targetId, via: RouteIds.sshNode('b-dual'));
+      final credId = RouteIds.sshCredential(targetId);
+      Stores.server.put(const Spi(id: targetId, name: 'TargetDisabledBuf'));
+      PendingRefs.setServerRoutes(db, targetId, [
+        PendingServerRoute(ord: 0, nodeId: nodeId, enabled: false),
+      ]);
+      PendingRefs.setPendingNode(db, nodeId, {
+        ...SshNode(
+          id: nodeId,
+          ownerServerId: targetId,
+          host: '10.0.0.8',
+          credentialId: credId,
+        ).toJson(),
+        'via': RouteIds.sshNode('b-dual'),
+        'pendingJumpIds': ['b-dual'],
+      });
+      PendingRefs.setPendingCredential(
+        db,
+        credId,
+        route.SshCredential(
+          id: credId,
+          ownerServerId: targetId,
+          user: 'root',
+        ).toJson(),
+      );
+
+      EntityRecords.resolvePendingRefs();
+
+      final target = Stores.server.fetchOneRaw(targetId)!;
+      expect(target.routes, hasLength(2));
+      expect(target.routes.every((r) => !r.enabled), isTrue);
+    });
+
+    test('cyclic jump edges stay pending across resolution and recover after direct edit', () {
+      final db = SqliteDb.instance;
+      final t1 = syncStampOf(ms: BigInt.from(baseMs + 100), device: BigInt.from(4));
+      final t2 = syncStampOf(ms: BigInt.from(baseMs + 200), device: BigInt.from(4));
+      // Sync A -> B and B -> A in the same batch.
+      EntityRecords.instance.write([
+        (
+          h: t1,
+          c: 'server',
+          id: 'cyc-a',
+          d: {
+            'spi': const Spi(
+              id: 'cyc-a',
+              name: 'CycA',
+              ssh: legacy.SshCredential(ip: '10.0.0.1', jumpIds: ['cyc-b']),
+            ).toJson(),
+            'container': const <String, Object?>{},
+            'pve': null,
+          },
+        ),
+        (
+          h: t2,
+          c: 'server',
+          id: 'cyc-b',
+          d: {
+            'spi': const Spi(
+              id: 'cyc-b',
+              name: 'CycB',
+              ssh: legacy.SshCredential(ip: '10.0.0.2', jumpIds: ['cyc-a']),
+            ).toJson(),
+            'container': const <String, Object?>{},
+            'pve': null,
+          },
+        ),
+      ]);
+
+      final nodeAId = Stores.server.fetchOneRaw('cyc-a')!.routes.single.nodeId;
+      final nodeBId = Stores.server.fetchOneRaw('cyc-b')!.routes.single.nodeId;
+      // Neither edge should link into a physical cycle; both remain pending.
+      expect(Stores.node.fetchOneRaw(nodeAId)?.via, isNull);
+      expect(Stores.node.fetchOneRaw(nodeBId)?.via, isNull);
+      expect(PendingRefs.allNodeJumps(db)[nodeAId], ['cyc-b']);
+      expect(PendingRefs.allNodeJumps(db)[nodeBId], ['cyc-a']);
+
+      // Re-running resolvePendingRefs must still keep both pending.
+      EntityRecords.resolvePendingRefs();
+      expect(Stores.node.fetchOneRaw(nodeAId)?.via, isNull);
+      expect(Stores.node.fetchOneRaw(nodeBId)?.via, isNull);
+      expect(PendingRefs.allNodeJumps(db)[nodeAId], ['cyc-b']);
+      expect(PendingRefs.allNodeJumps(db)[nodeBId], ['cyc-a']);
+
+      // User edits cyc-b to be direct -> cyc-b's old cyclic node is cleaned up
+      // and cyc-a immediately recovers to jump through cyc-b's new direct node.
+      final storedB = Stores.server.fetchOneRaw('cyc-b')!;
+      Stores.server.update(
+        storedB,
+        storedB.copyWith(
+          ssh: const legacy.SshCredential(ip: '10.0.0.2', port: 22),
+        ),
+      );
+
+      expect(Stores.node.fetchOneRaw(nodeBId), isNull);
+      final directBId = RouteIds.sshNode('cyc-b');
+      expect(Stores.node.fetchOneRaw(nodeAId)?.via, directBId);
+      expect(PendingRefs.allNodeJumps(db), isEmpty);
+      expect(PendingRefs.allNodeVias(db), isEmpty);
+    });
+
+    test('multi-bastion late arrivals preserve configured order and stay before Monitor', () {
+      final db = SqliteDb.instance;
+      final t1 = syncStampOf(ms: BigInt.from(baseMs + 100), device: BigInt.from(5));
+      final t2 = syncStampOf(ms: BigInt.from(baseMs + 200), device: BigInt.from(5));
+      final t3 = syncStampOf(ms: BigInt.from(baseMs + 300), device: BigInt.from(5));
+
+      // Order 1: target arrives first, then C arrives, then B (with alterUrl) arrives.
+      EntityRecords.instance.write([
+        (
+          h: t1,
+          c: 'server',
+          id: 'multi-t',
+          d: {
+            'spi': const Spi(
+              id: 'multi-t',
+              name: 'MultiT',
+              sshEnabled: true,
+              monitorEnabled: true,
+              preferredTransport: ServerTransport.ssh,
+              ssh: legacy.SshCredential(ip: '10.0.0.9', jumpIds: ['bast-b', 'bast-c']),
+              monitorHttp: MonitorHttpCredential(addr: 'https://10.0.0.9:8443', pwd: 't'),
+            ).toJson(),
+            'container': const <String, Object?>{},
+            'pve': null,
+          },
+        ),
+      ]);
+
+      // C arrives first: target dials C immediately while keeping [bast-b, bast-c] pending.
+      EntityRecords.instance.write([
+        (
+          h: t2,
+          c: 'server',
+          id: 'bast-c',
+          d: {
+            'spi': const Spi(
+              id: 'bast-c',
+              name: 'BastC',
+              ssh: legacy.SshCredential(ip: '10.0.0.3'),
+            ).toJson(),
+            'container': const <String, Object?>{},
+            'pve': null,
+          },
+        ),
+      ]);
+      final midTarget = Stores.server.fetchOneRaw('multi-t')!;
+      expect(midTarget.routes, hasLength(2));
+      expect(Stores.node.fetchOneRaw(midTarget.routes[0].nodeId)?.via, RouteIds.sshNode('bast-c'));
+      expect(Stores.node.fetchOneRaw(midTarget.routes[1].nodeId), isA<MonitorNode>());
+      expect(PendingRefs.allNodeJumps(db), isNotEmpty);
+
+      // B arrives second with primary + alterUrl: target expands to
+      // [via B1, via B2, via C, Monitor] and clears pending nodeJump.
+      EntityRecords.instance.write([
+        (
+          h: t3,
+          c: 'server',
+          id: 'bast-b',
+          d: {
+            'spi': const Spi(
+              id: 'bast-b',
+              name: 'BastB',
+              ssh: legacy.SshCredential(
+                ip: '10.0.0.2',
+                alterUrl: 'root@10.0.0.22:22',
+              ),
+            ).toJson(),
+            'container': const <String, Object?>{},
+            'pve': null,
+          },
+        ),
+      ]);
+
+      final finalTarget = Stores.server.fetchOneRaw('multi-t')!;
+      expect(finalTarget.routes, hasLength(4));
+      final kinds = [for (final r in finalTarget.routes) Stores.node.fetchOneRaw(r.nodeId)?.kind];
+      expect(kinds, [NodeKind.ssh, NodeKind.ssh, NodeKind.ssh, NodeKind.monitor]);
+      final vias = [
+        for (final r in finalTarget.routes.take(3))
+          Stores.node.fetchOneRaw(r.nodeId)?.via,
+      ];
+      expect(vias, [
+        RouteIds.sshNode('bast-b'),
+        RouteIds.sshNodeAlt('bast-b'),
+        RouteIds.sshNode('bast-c'),
+      ]);
+      expect(PendingRefs.allNodeJumps(db), isEmpty);
+    });
+
+    test('newer tombstone blocks late bastion arrival from resurrecting derived clone', () {
+      final db = SqliteDb.instance;
+      final tOld = syncStampOf(ms: BigInt.from(baseMs + 100), device: BigInt.from(6));
+      final tNew = syncStampOf(ms: BigInt.from(baseMs + 500), device: BigInt.from(7));
+      final tBastion = syncStampOf(ms: BigInt.from(baseMs + 600), device: BigInt.from(6));
+
+      // Older legacy target arrives before bastion.
+      EntityRecords.instance.write([
+        (
+          h: tOld,
+          c: 'server',
+          id: 'tomb-target',
+          d: {
+            'spi': const Spi(
+              id: 'tomb-target',
+              name: 'TombTarget',
+              ssh: legacy.SshCredential(ip: '10.0.0.9', jumpIds: ['tomb-bastion']),
+            ).toJson(),
+            'container': const <String, Object?>{},
+            'pve': null,
+          },
+        ),
+      ]);
+
+      // A newer tombstone already exists for the alternate bastion clone.
+      final altHopId = RouteIds.sshNodeAlt('tomb-bastion');
+      final altCloneId = RouteIds.sshNode('tomb-target', via: altHopId);
+      db.execute(
+        "INSERT OR REPLACE INTO tombstone (tbl, row_id, deleted_at) VALUES ('node', ?, ?);",
+        [altCloneId, SyncRecorder.msOf(tNew)],
+      );
+
+      // Bastion arrives with primary + alterUrl.
+      EntityRecords.instance.write([
+        (
+          h: tBastion,
+          c: 'server',
+          id: 'tomb-bastion',
+          d: {
+            'spi': const Spi(
+              id: 'tomb-bastion',
+              name: 'TombBastion',
+              ssh: legacy.SshCredential(
+                ip: '10.0.0.2',
+                alterUrl: 'root@10.0.0.3:22',
+              ),
+            ).toJson(),
+            'container': const <String, Object?>{},
+            'pve': null,
+          },
+        ),
+      ]);
+
+      // Primary hop resolves, but tombstoned alternate clone is NOT resurrected or routed.
+      expect(Stores.node.fetchOneRaw(altCloneId), isNull);
+      final target = Stores.server.fetchOneRaw('tomb-target')!;
+      expect(target.routes, hasLength(1));
+      expect(
+        Stores.node.fetchOneRaw(target.routes.single.nodeId)?.via,
+        RouteIds.sshNode('tomb-bastion'),
+      );
     });
   });
 }

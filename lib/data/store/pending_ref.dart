@@ -377,6 +377,29 @@ abstract final class PendingRefs {
     return out;
   }
 
+  static const _pendingRefPrefix = 'pending_ref:';
+  static const _pendingRecordPrefix = 'pending_record:';
+
+  /// Whether `sync_state` currently holds any pending reference or deferred
+  /// record that `EntityRecords.resolvePendingRefs` could satisfy.
+  static bool hasAnyPending(Database db) {
+    try {
+      return db.select(
+        'SELECT 1 FROM sync_state '
+        'WHERE substr(k, 1, ?) = ? OR substr(k, 1, ?) = ? '
+        'LIMIT 1;',
+        [
+          _pendingRefPrefix.length,
+          _pendingRefPrefix,
+          _pendingRecordPrefix.length,
+          _pendingRecordPrefix,
+        ],
+      ).isNotEmpty;
+    } on SqliteException {
+      return false;
+    }
+  }
+
   static void clearForNode(Database db, String nodeId) {
     clearNodeVia(db, nodeId);
     clearNodeCred(db, nodeId);

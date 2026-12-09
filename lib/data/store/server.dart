@@ -56,6 +56,7 @@ class ServerStore extends EntityStore<Spi> {
     this._snippets,
     this._pve,
     this._bmcTargets,
+    this._onResolvePendingRefs,
   });
 
   final CredentialStore? _credentials;
@@ -65,6 +66,7 @@ class ServerStore extends EntityStore<Spi> {
   final SnippetStore? _snippets;
   final PveStore? _pve;
   final BmcTargetStore? _bmcTargets;
+  final Set<String> Function()? _onResolvePendingRefs;
 
   CredentialStore get _credStore => _credentials ?? CredentialStore();
   NodeStore get _nodeStore => _nodes ?? NodeStore();
@@ -370,6 +372,7 @@ class ServerStore extends EntityStore<Spi> {
       synced.stamp(spi.id, at: at);
       _scheduleForgetHostKeys(cleaned.sshNodes);
     });
+    _resolvePendingIfAny();
     _credentials?.invalidate();
     _nodes?.invalidate();
     invalidate();
@@ -382,8 +385,16 @@ class ServerStore extends EntityStore<Spi> {
     } finally {
       _pendingLegacyWrites.remove(item.id);
     }
+    final resolved = _resolvePendingIfAny();
     _nodes?.invalidate();
     _credentials?.invalidate();
+    if (resolved.contains(table)) invalidate();
+  }
+
+  Set<String> _resolvePendingIfAny() {
+    final resolver = _onResolvePendingRefs;
+    if (resolver == null || !PendingRefs.hasAnyPending(db)) return const {};
+    return resolver();
   }
 
   /// Whether [item] was constructed or edited via legacy `Spi` connection
@@ -659,7 +670,8 @@ class ServerStore extends EntityStore<Spi> {
     final sshTsId = item.ssh?.tailscaleAccountId?.trim();
     final lifted = LegacySpi.lift(
       item,
-      resolveJumpNodes: dialableSshNodeIdsOf,
+      resolveJumpNodes: (jid) =>
+          dialableSshNodeIdsOf(jid, forServerId: item.id),
       proxyExists: proxyAvailable,
       tailscaleAccountName: (accountId) =>
           tailscaleNameFor(accountId, isSsh: accountId == sshTsId),
@@ -735,21 +747,70 @@ class ServerStore extends EntityStore<Spi> {
   /// The SSH nodes a server going through [jumpServerId] goes via
   /// ([LegacySpi.dialableSshNodeIds]).
   ///
+  /// When [forServerId] is provided, filters out any hop whose transitive
+  /// `via`, pending `nodeVia`, or pending `nodeJump` edges reach [forServerId]
+  /// so cyclic jump graphs remain pending and recover after an edit.
+  ///
   /// TODO(#2107): remove with the legacy `Spi` fields (PR 7).
-  List<String> dialableSshNodeIdsOf(String jumpServerId) =>
-      LegacySpi.dialableSshNodeIds([
-        for (final r in db.select(
-          'SELECT sr.node_id, sr.enabled FROM server_route sr '
-          'JOIN node n ON n.id = sr.node_id '
-          "WHERE sr.server_id = ? AND n.kind = 'ssh' AND n.held = 0 "
-          'ORDER BY sr.ord;',
-          [jumpServerId],
-        ))
-          ServerRoute(
-            nodeId: r['node_id'] as String,
-            enabled: (r['enabled'] as int? ?? 1) == 1,
-          ),
-      ]);
+  List<String> dialableSshNodeIdsOf(
+    String jumpServerId, {
+    String? forServerId,
+  }) {
+    final ids = LegacySpi.dialableSshNodeIds([
+      for (final r in db.select(
+        'SELECT sr.node_id, sr.enabled FROM server_route sr '
+        'JOIN node n ON n.id = sr.node_id '
+        "WHERE sr.server_id = ? AND n.kind = 'ssh' AND n.held = 0 "
+        'ORDER BY sr.ord;',
+        [jumpServerId],
+      ))
+        ServerRoute(
+          nodeId: r['node_id'] as String,
+          enabled: (r['enabled'] as int? ?? 1) == 1,
+        ),
+    ]);
+    if (forServerId == null || ids.isEmpty) return ids;
+    final pendingVias = PendingRefs.allNodeVias(db);
+    final pendingJumps = PendingRefs.allNodeJumps(db);
+    bool reachesServer(String hopId) {
+      final visitedNodes = <String>{};
+      final visitedServers = <String>{};
+      final stack = <String>[hopId];
+      while (stack.isNotEmpty) {
+        final cur = stack.removeLast();
+        if (!visitedNodes.add(cur)) continue;
+        final row = db
+            .select(
+              'SELECT owner_server_id, via FROM node WHERE id = ? AND held = 0;',
+              [cur],
+            )
+            .firstOrNull;
+        if (row != null) {
+          if ((row['owner_server_id'] as String?) == forServerId) return true;
+          final via = row['via'] as String?;
+          if (via != null && via.isNotEmpty) stack.add(via);
+        }
+        if (pendingVias[cur] case final pv? when pv.isNotEmpty) {
+          stack.add(pv);
+        }
+        if (pendingJumps[cur] case final pj?) {
+          for (final jid in pj) {
+            if (jid == forServerId) return true;
+            if (visitedServers.add(jid)) {
+              stack.addAll(dialableSshNodeIdsOf(jid));
+              stack.add(RouteIds.sshNode(jid));
+            }
+          }
+        }
+      }
+      return false;
+    }
+
+    return [
+      for (final id in ids)
+        if (!reachesServer(id)) id,
+    ];
+  }
 
   bool _isSharedRow(String tbl, String id) => db.select(
     'SELECT 1 FROM $tbl WHERE id = ? AND owner_server_id IS NULL AND held = 0;',

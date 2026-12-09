@@ -463,10 +463,16 @@ abstract final class LegacySpi {
       final hasTailcat = ssh.hasTailcat;
 
       final resolvedJumpNodeIds = <String>[];
+      var hasUnresolvedJump = false;
       if (jumpIds.isNotEmpty && resolveJumpNodes != null) {
         for (final jumpId in jumpIds) {
           if (jumpId == serverId) continue;
-          for (final jn in resolveJumpNodes(jumpId)) {
+          final hopNodes = resolveJumpNodes(jumpId);
+          if (hopNodes.isEmpty) {
+            hasUnresolvedJump = true;
+            continue;
+          }
+          for (final jn in hopNodes) {
             if (!resolvedJumpNodeIds.contains(jn)) {
               if (resolvedJumpNodeIds.length >= maxLiftedJumpNodes) {
                 Loggers.app.warning(
@@ -486,6 +492,8 @@ abstract final class LegacySpi {
         final primaryHost = ssh.ip.trim();
         if (primaryHost.isNotEmpty) {
           if (resolvedJumpNodeIds.isNotEmpty) {
+            final countBefore = ownSshNodeIds.length;
+            var firstHopCount = 0;
             for (final jn in resolvedJumpNodeIds) {
               addSshPair(
                 primaryHost: primaryHost,
@@ -495,6 +503,20 @@ abstract final class LegacySpi {
                 primaryEnabled: sshRouteEnabled,
                 altEnabled: sshRouteEnabled,
               );
+              if (firstHopCount == 0) {
+                firstHopCount = ownSshNodeIds.length - countBefore;
+              }
+            }
+            if (hasUnresolvedJump &&
+                resolvedJumpNodeIds.length < maxLiftedJumpNodes) {
+              for (var i = countBefore; i < countBefore + firstHopCount; i++) {
+                pendingJumpRefs.add(
+                  PendingJumpRef(
+                    nodeId: ownSshNodeIds[i],
+                    jumpServerIds: List.unmodifiable(jumpIds),
+                  ),
+                );
+              }
             }
           } else {
             // Never fall through to direct when jumpIds were configured but

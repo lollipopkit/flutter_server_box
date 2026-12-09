@@ -62,6 +62,37 @@ class NodeStore extends EntityStore<Node> {
       .map(_fromRow)
       .toList();
 
+  /// Fetches live (non-held) nodes matching [ids] via indexed primary-key
+  /// lookups without reloading the full node table cache.
+  Map<String, Node> fetchByIds(Iterable<String> ids) {
+    final list = ids.toSet().toList();
+    if (list.isEmpty) return const {};
+    final out = <String, Node>{};
+    const chunkSize = 500;
+    for (var start = 0; start < list.length; start += chunkSize) {
+      final end = (start + chunkSize).clamp(0, list.length);
+      final chunk = list.sublist(start, end);
+      final placeholders = List.filled(chunk.length, '?').join(', ');
+      for (final row in db.select(
+        'SELECT n.id, n.kind, n.name, n.owner_server_id, n.via, '
+        'n.credential_id, n.credential_kind, n.account_id, '
+        'n.host, n.port, n.legacy_algorithms, n.control_path, '
+        'n.url, n.cert_sha256, n.allow_insecure, '
+        'n.proxy_type, n.tailcat_address, n.tailcat_derp_map_url, n.command '
+        'FROM node n '
+        'LEFT JOIN server s ON s.id = n.owner_server_id '
+        'WHERE n.id IN ($placeholders) '
+        '  AND n.held = 0 '
+        '  AND (s.id IS NULL OR s.held = 0);',
+        chunk,
+      )) {
+        final node = _fromRow(row);
+        out[node.id] = node;
+      }
+    }
+    return out;
+  }
+
   /// All shared (named, non-owned, non-held) nodes, optionally filtered by [kind].
   List<Node> fetchShared({NodeKind? kind}) => [
     for (final n in fetch())
@@ -237,7 +268,9 @@ class NodeStore extends EntityStore<Node> {
   void writeLinks(Node item, {bool strict = false}) {
     final restoredJumps = _pendingJumpsFromJson.remove(item.id);
     // Clear obsolete legacy jump metadata on every canonical node write; only
-    // re-attach restored jump metadata if `via` remains pending below.
+    // re-attach explicitly restored jump metadata on non-strict writes (sync /
+    // backup restore) even if the guessed `via` already exists, so the resolver
+    // still expands any alternate jump servers or bastion endpoints.
     PendingRefs.clearNodeJump(db, item.id);
     final via = item.via;
     if (via != null && via.isNotEmpty) {
@@ -253,13 +286,13 @@ class NodeStore extends EntityStore<Node> {
       } else {
         db.execute('UPDATE node SET via = NULL WHERE id = ?;', [item.id]);
         PendingRefs.setNodeVia(db, item.id, via);
-        if (restoredJumps != null && restoredJumps.isNotEmpty) {
-          PendingRefs.setNodeJump(db, item.id, restoredJumps);
-        }
       }
     } else {
       db.execute('UPDATE node SET via = NULL WHERE id = ?;', [item.id]);
       PendingRefs.clearNodeVia(db, item.id);
+    }
+    if (!strict && restoredJumps != null && restoredJumps.isNotEmpty) {
+      PendingRefs.setNodeJump(db, item.id, restoredJumps);
     }
 
     if (item is ProxyNode) {
@@ -476,6 +509,9 @@ class NodeStore extends EntityStore<Node> {
     for (final id in PendingRefs.allNodeCreds(db).keys) {
       PendingRefs.clearNodeCred(db, id);
     }
+    for (final id in PendingRefs.allNodeJumps(db).keys) {
+      PendingRefs.clearNodeJump(db, id);
+    }
   }
 
   @override
@@ -508,9 +544,7 @@ class NodeStore extends EntityStore<Node> {
     if (item.via == null && pendingVia != null && pendingVia.isNotEmpty) {
       json['via'] = pendingVia;
     }
-    if (item.via == null &&
-        pendingJumpIds != null &&
-        pendingJumpIds.isNotEmpty) {
+    if (pendingJumpIds != null && pendingJumpIds.isNotEmpty) {
       json['pendingJumpIds'] = pendingJumpIds;
     }
     if (item is ProxyNode &&

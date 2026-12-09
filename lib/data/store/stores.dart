@@ -24,6 +24,7 @@ import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/snippet.dart';
 import 'package:server_box/data/store/ssh_proxy.dart';
 import 'package:server_box/data/store/sync_recorder.dart';
+import 'package:server_box/data/store/sync_records.dart' show EntityRecords;
 import 'package:server_box/data/store/tables.dart';
 import 'package:server_box/data/store/tailscale_account.dart';
 
@@ -141,6 +142,7 @@ abstract final class Stores {
         snippets: snippet,
         pve: pve,
         bmcTargets: bmcTarget,
+        onResolvePendingRefs: EntityRecords.resolvePendingRefs,
       ),
     );
     getIt.registerLazySingleton<ContainerStore>(
