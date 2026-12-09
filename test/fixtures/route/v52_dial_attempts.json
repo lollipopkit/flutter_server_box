@@ -1,0 +1,1185 @@
+{
+  "direct": {
+    "transports": [
+      "ssh"
+    ],
+    "ssh": {
+      "none": [
+        "open direct: direct 10.0.0.1:22",
+        "= failed: SocketException"
+      ],
+      "all": [
+        "open direct: direct 10.0.0.1:22",
+        "client direct: root over [direct 10.0.0.1:22] keys [direct::ssh-ed25519=SHA256:ZGlyZWN0] ca 10.0.0.1",
+        "= connected"
+      ],
+      "hops": [
+        "open direct: direct 10.0.0.1:22",
+        "= failed: SocketException"
+      ],
+      "primaryDown": [
+        "open direct: direct 10.0.0.1:22",
+        "= failed: SocketException"
+      ],
+      "hopsPrimaryDown": [
+        "open direct: direct 10.0.0.1:22",
+        "client direct: root over [direct 10.0.0.1:22] keys [direct::ssh-ed25519=SHA256:ZGlyZWN0] ca 10.0.0.1",
+        "= connected"
+      ],
+      "denied": [
+        "open direct: direct 10.0.0.1:22",
+        "= failed: SocketException"
+      ]
+    },
+    "monitor": {
+      "none": [
+        "not dialled over the Monitor"
+      ],
+      "all": [
+        "not dialled over the Monitor"
+      ],
+      "hops": [
+        "not dialled over the Monitor"
+      ],
+      "primaryDown": [
+        "not dialled over the Monitor"
+      ],
+      "hopsPrimaryDown": [
+        "not dialled over the Monitor"
+      ],
+      "denied": [
+        "not dialled over the Monitor"
+      ]
+    }
+  },
+  "alter-same-user": {
+    "transports": [
+      "ssh"
+    ],
+    "ssh": {
+      "none": [
+        "open alter-same-user: direct 10.0.0.2:22",
+        "open alter-same-user: direct alt2.example.com:22",
+        "= failed: SocketException"
+      ],
+      "all": [
+        "open alter-same-user: direct 10.0.0.2:22",
+        "client alter-same-user: root over [direct 10.0.0.2:22] keys [] ca 10.0.0.2",
+        "= connected"
+      ],
+      "hops": [
+        "open alter-same-user: direct 10.0.0.2:22",
+        "open alter-same-user: direct alt2.example.com:22",
+        "= failed: SocketException"
+      ],
+      "primaryDown": [
+        "open alter-same-user: direct 10.0.0.2:22",
+        "open alter-same-user: direct alt2.example.com:22",
+        "client alter-same-user: root over [direct alt2.example.com:22] keys [] ca alt2.example.com 10.0.0.2",
+        "= connected"
+      ],
+      "hopsPrimaryDown": [
+        "open alter-same-user: direct 10.0.0.2:22",
+        "client alter-same-user: root over [direct 10.0.0.2:22] keys [] ca 10.0.0.2",
+        "= connected"
+      ],
+      "denied": [
+        "open alter-same-user: direct 10.0.0.2:22",
+        "open alter-same-user: direct alt2.example.com:22",
+        "= failed: SocketException"
+      ]
+    },
+    "monitor": {
+      "none": [
+        "not dialled over the Monitor"
+      ],
+      "all": [
+        "not dialled over the Monitor"
+      ],
+      "hops": [
+        "not dialled over the Monitor"
+      ],
+      "primaryDown": [
+        "not dialled over the Monitor"
+      ],
+      "hopsPrimaryDown": [
+        "not dialled over the Monitor"
+      ],
+      "denied": [
+        "not dialled over the Monitor"
+      ]
+    }
+  },
+  "alter-other-user": {
+    "transports": [
+      "ssh"
+    ],
+    "ssh": {
+      "none": [
+        "open alter-other-user: direct 10.0.0.3:22",
+        "open alter-other-user: direct pub.example.com:2222",
+        "= failed: SocketException"
+      ],
+      "all": [
+        "open alter-other-user: direct 10.0.0.3:22",
+        "client alter-other-user: root over [direct 10.0.0.3:22] keys [] ca 10.0.0.3",
+        "= connected"
+      ],
+      "hops": [
+        "open alter-other-user: direct 10.0.0.3:22",
+        "open alter-other-user: direct pub.example.com:2222",
+        "= failed: SocketException"
+      ],
+      "primaryDown": [
+        "open alter-other-user: direct 10.0.0.3:22",
+        "open alter-other-user: direct pub.example.com:2222",
+        "client alter-other-user: ops over [direct pub.example.com:2222] keys [] ca pub.example.com 10.0.0.3",
+        "= connected"
+      ],
+      "hopsPrimaryDown": [
+        "open alter-other-user: direct 10.0.0.3:22",
+        "client alter-other-user: root over [direct 10.0.0.3:22] keys [] ca 10.0.0.3",
+        "= connected"
+      ],
+      "denied": [
+        "open alter-other-user: direct 10.0.0.3:22",
+        "open alter-other-user: direct pub.example.com:2222",
+        "= failed: SocketException"
+      ]
+    },
+    "monitor": {
+      "none": [
+        "not dialled over the Monitor"
+      ],
+      "all": [
+        "not dialled over the Monitor"
+      ],
+      "hops": [
+        "not dialled over the Monitor"
+      ],
+      "primaryDown": [
+        "not dialled over the Monitor"
+      ],
+      "hopsPrimaryDown": [
+        "not dialled over the Monitor"
+      ],
+      "denied": [
+        "not dialled over the Monitor"
+      ]
+    }
+  },
+  "jump-alter-both-ends": {
+    "transports": [
+      "ssh"
+    ],
+    "ssh": {
+      "none": [
+        "open jump-p: direct 10.9.0.1:22",
+        "open jump-b: direct 10.7.0.1:22",
+        "= failed: SocketException"
+      ],
+      "all": [
+        "open jump-p: direct 10.9.0.1:22",
+        "client jump-p: pjump over [direct 10.9.0.1:22] keys [] ca 10.9.0.1",
+        "forward jump-p: 10.8.0.1:22",
+        "client jump-a: ajump over [direct 10.9.0.1:22 > 10.8.0.1:22] keys [jump-a::ssh-ed25519=SHA256:anVtcC1h] ca 10.8.0.1",
+        "forward jump-a: 10.0.0.4:22",
+        "client jump-alter-both-ends: root over [direct 10.9.0.1:22 > 10.8.0.1:22 > 10.0.0.4:22] keys [] ca 10.0.0.4",
+        "= connected"
+      ],
+      "hops": [
+        "open jump-p: direct 10.9.0.1:22",
+        "client jump-p: pjump over [direct 10.9.0.1:22] keys [] ca 10.9.0.1",
+        "forward jump-p: 10.8.0.1:22",
+        "client jump-a: ajump over [direct 10.9.0.1:22 > 10.8.0.1:22] keys [jump-a::ssh-ed25519=SHA256:anVtcC1h] ca 10.8.0.1",
+        "forward jump-a: 10.0.0.4:22",
+        "forward jump-a: t4.example.com:2222",
+        "open jump-b: direct 10.7.0.1:22",
+        "client jump-b: bjump over [direct 10.7.0.1:22] keys [jump-b::ssh-ed25519=SHA256:anVtcC1i] ca 10.7.0.1",
+        "forward jump-b: 10.0.0.4:22",
+        "forward jump-b: t4.example.com:2222",
+        "= failed: TimeoutException"
+      ],
+      "primaryDown": [
+        "open jump-p: direct 10.9.0.1:22",
+        "client jump-p: pjump over [direct 10.9.0.1:22] keys [] ca 10.9.0.1",
+        "forward jump-p: 10.8.0.1:22",
+        "client jump-a: ajump over [direct 10.9.0.1:22 > 10.8.0.1:22] keys [jump-a::ssh-ed25519=SHA256:anVtcC1h] ca 10.8.0.1",
+        "forward jump-a: 10.0.0.4:22",
+        "forward jump-a: t4.example.com:2222",
+        "client jump-alter-both-ends: ops over [direct 10.9.0.1:22 > 10.8.0.1:22 > t4.example.com:2222] keys [] ca t4.example.com 10.0.0.4",
+        "= connected"
+      ],
+      "hopsPrimaryDown": [
+        "open jump-p: direct 10.9.0.1:22",
+        "client jump-p: pjump over [direct 10.9.0.1:22] keys [] ca 10.9.0.1",
+        "forward jump-p: 10.8.0.1:22",
+        "forward jump-p: a.example.com:22",
+        "client jump-a: ajump over [direct 10.9.0.1:22 > a.example.com:22] keys [jump-a::ssh-ed25519=SHA256:anVtcC1h] ca a.example.com 10.8.0.1",
+        "forward jump-a: 10.0.0.4:22",
+        "client jump-alter-both-ends: root over [direct 10.9.0.1:22 > a.example.com:22 > 10.0.0.4:22] keys [] ca 10.0.0.4",
+        "= connected"
+      ],
+      "denied": [
+        "open jump-p: direct 10.9.0.1:22",
+        "open jump-b: direct 10.7.0.1:22",
+        "= failed: SocketException"
+      ]
+    },
+    "monitor": {
+      "none": [
+        "not dialled over the Monitor"
+      ],
+      "all": [
+        "not dialled over the Monitor"
+      ],
+      "hops": [
+        "not dialled over the Monitor"
+      ],
+      "primaryDown": [
+        "not dialled over the Monitor"
+      ],
+      "hopsPrimaryDown": [
+        "not dialled over the Monitor"
+      ],
+      "denied": [
+        "not dialled over the Monitor"
+      ]
+    }
+  },
+  "chain-b": {
+    "transports": [
+      "ssh"
+    ],
+    "ssh": {
+      "none": [
+        "open jump-p: direct 10.9.0.1:22",
+        "= failed: SocketException"
+      ],
+      "all": [
+        "open jump-p: direct 10.9.0.1:22",
+        "client jump-p: pjump over [direct 10.9.0.1:22] keys [] ca 10.9.0.1",
+        "forward jump-p: 10.8.0.1:22",
+        "client jump-a: ajump over [direct 10.9.0.1:22 > 10.8.0.1:22] keys [jump-a::ssh-ed25519=SHA256:anVtcC1h] ca 10.8.0.1",
+        "forward jump-a: 10.0.0.5:22",
+        "client chain-b: root over [direct 10.9.0.1:22 > 10.8.0.1:22 > 10.0.0.5:22] keys [chain-b::ssh-ed25519=SHA256:Y2hhaW4tYg] ca 10.0.0.5",
+        "= connected"
+      ],
+      "hops": [
+        "open jump-p: direct 10.9.0.1:22",
+        "client jump-p: pjump over [direct 10.9.0.1:22] keys [] ca 10.9.0.1",
+        "forward jump-p: 10.8.0.1:22",
+        "client jump-a: ajump over [direct 10.9.0.1:22 > 10.8.0.1:22] keys [jump-a::ssh-ed25519=SHA256:anVtcC1h] ca 10.8.0.1",
+        "forward jump-a: 10.0.0.5:22",
+        "= failed: TimeoutException"
+      ],
+      "primaryDown": [
+        "open jump-p: direct 10.9.0.1:22",
+        "client jump-p: pjump over [direct 10.9.0.1:22] keys [] ca 10.9.0.1",
+        "forward jump-p: 10.8.0.1:22",
+        "client jump-a: ajump over [direct 10.9.0.1:22 > 10.8.0.1:22] keys [jump-a::ssh-ed25519=SHA256:anVtcC1h] ca 10.8.0.1",
+        "forward jump-a: 10.0.0.5:22",
+        "= failed: TimeoutException"
+      ],
+      "hopsPrimaryDown": [
+        "open jump-p: direct 10.9.0.1:22",
+        "client jump-p: pjump over [direct 10.9.0.1:22] keys [] ca 10.9.0.1",
+        "forward jump-p: 10.8.0.1:22",
+        "forward jump-p: a.example.com:22",
+        "client jump-a: ajump over [direct 10.9.0.1:22 > a.example.com:22] keys [jump-a::ssh-ed25519=SHA256:anVtcC1h] ca a.example.com 10.8.0.1",
+        "forward jump-a: 10.0.0.5:22",
+        "client chain-b: root over [direct 10.9.0.1:22 > a.example.com:22 > 10.0.0.5:22] keys [chain-b::ssh-ed25519=SHA256:Y2hhaW4tYg] ca 10.0.0.5",
+        "= connected"
+      ],
+      "denied": [
+        "open jump-p: direct 10.9.0.1:22",
+        "= failed: SocketException"
+      ]
+    },
+    "monitor": {
+      "none": [
+        "not dialled over the Monitor"
+      ],
+      "all": [
+        "not dialled over the Monitor"
+      ],
+      "hops": [
+        "not dialled over the Monitor"
+      ],
+      "primaryDown": [
+        "not dialled over the Monitor"
+      ],
+      "hopsPrimaryDown": [
+        "not dialled over the Monitor"
+      ],
+      "denied": [
+        "not dialled over the Monitor"
+      ]
+    }
+  },
+  "chain-c": {
+    "transports": [
+      "ssh"
+    ],
+    "ssh": {
+      "none": [
+        "open jump-p: direct 10.9.0.1:22",
+        "= failed: SocketException"
+      ],
+      "all": [
+        "open jump-p: direct 10.9.0.1:22",
+        "client jump-p: pjump over [direct 10.9.0.1:22] keys [] ca 10.9.0.1",
+        "forward jump-p: 10.8.0.1:22",
+        "client jump-a: ajump over [direct 10.9.0.1:22 > 10.8.0.1:22] keys [jump-a::ssh-ed25519=SHA256:anVtcC1h] ca 10.8.0.1",
+        "forward jump-a: 10.0.0.6:22",
+        "client chain-c: root over [direct 10.9.0.1:22 > 10.8.0.1:22 > 10.0.0.6:22] keys [] ca 10.0.0.6",
+        "= connected"
+      ],
+      "hops": [
+        "open jump-p: direct 10.9.0.1:22",
+        "client jump-p: pjump over [direct 10.9.0.1:22] keys [] ca 10.9.0.1",
+        "forward jump-p: 10.8.0.1:22",
+        "client jump-a: ajump over [direct 10.9.0.1:22 > 10.8.0.1:22] keys [jump-a::ssh-ed25519=SHA256:anVtcC1h] ca 10.8.0.1",
+        "forward jump-a: 10.0.0.6:22",
+        "= failed: TimeoutException"
+      ],
+      "primaryDown": [
+        "open jump-p: direct 10.9.0.1:22",
+        "client jump-p: pjump over [direct 10.9.0.1:22] keys [] ca 10.9.0.1",
+        "forward jump-p: 10.8.0.1:22",
+        "client jump-a: ajump over [direct 10.9.0.1:22 > 10.8.0.1:22] keys [jump-a::ssh-ed25519=SHA256:anVtcC1h] ca 10.8.0.1",
+        "forward jump-a: 10.0.0.6:22",
+        "= failed: TimeoutException"
+      ],
+      "hopsPrimaryDown": [
+        "open jump-p: direct 10.9.0.1:22",
+        "client jump-p: pjump over [direct 10.9.0.1:22] keys [] ca 10.9.0.1",
+        "forward jump-p: 10.8.0.1:22",
+        "forward jump-p: a.example.com:22",
+        "client jump-a: ajump over [direct 10.9.0.1:22 > a.example.com:22] keys [jump-a::ssh-ed25519=SHA256:anVtcC1h] ca a.example.com 10.8.0.1",
+        "forward jump-a: 10.0.0.6:22",
+        "client chain-c: root over [direct 10.9.0.1:22 > a.example.com:22 > 10.0.0.6:22] keys [] ca 10.0.0.6",
+        "= connected"
+      ],
+      "denied": [
+        "open jump-p: direct 10.9.0.1:22",
+        "= failed: SocketException"
+      ]
+    },
+    "monitor": {
+      "none": [
+        "not dialled over the Monitor"
+      ],
+      "all": [
+        "not dialled over the Monitor"
+      ],
+      "hops": [
+        "not dialled over the Monitor"
+      ],
+      "primaryDown": [
+        "not dialled over the Monitor"
+      ],
+      "hopsPrimaryDown": [
+        "not dialled over the Monitor"
+      ],
+      "denied": [
+        "not dialled over the Monitor"
+      ]
+    }
+  },
+  "proxy-alter": {
+    "transports": [
+      "ssh"
+    ],
+    "ssh": {
+      "none": [
+        "open proxy-alter: proxy 10.0.0.7:22 through p1",
+        "open proxy-alter: proxy t7.example.com:2222 through p1",
+        "= failed: SocketException"
+      ],
+      "all": [
+        "open proxy-alter: proxy 10.0.0.7:22 through p1",
+        "client proxy-alter: root over [proxy 10.0.0.7:22 through p1] keys [] ca 10.0.0.7",
+        "= connected"
+      ],
+      "hops": [
+        "open proxy-alter: proxy 10.0.0.7:22 through p1",
+        "open proxy-alter: proxy t7.example.com:2222 through p1",
+        "= failed: SocketException"
+      ],
+      "primaryDown": [
+        "open proxy-alter: proxy 10.0.0.7:22 through p1",
+        "open proxy-alter: proxy t7.example.com:2222 through p1",
+        "client proxy-alter: ops over [proxy t7.example.com:2222 through p1] keys [] ca t7.example.com 10.0.0.7",
+        "= connected"
+      ],
+      "hopsPrimaryDown": [
+        "open proxy-alter: proxy 10.0.0.7:22 through p1",
+        "client proxy-alter: root over [proxy 10.0.0.7:22 through p1] keys [] ca 10.0.0.7",
+        "= connected"
+      ],
+      "denied": [
+        "open proxy-alter: proxy 10.0.0.7:22 through p1",
+        "= failed: SSHErr"
+      ]
+    },
+    "monitor": {
+      "none": [
+        "not dialled over the Monitor"
+      ],
+      "all": [
+        "not dialled over the Monitor"
+      ],
+      "hops": [
+        "not dialled over the Monitor"
+      ],
+      "primaryDown": [
+        "not dialled over the Monitor"
+      ],
+      "hopsPrimaryDown": [
+        "not dialled over the Monitor"
+      ],
+      "denied": [
+        "not dialled over the Monitor"
+      ]
+    }
+  },
+  "tailscale-alter": {
+    "transports": [
+      "ssh",
+      "monitorHttp"
+    ],
+    "ssh": {
+      "none": [
+        "open tailscale-alter: tailscale 100.64.0.8:22 through t1",
+        "open tailscale-alter: tailscale t8.example.com:2222 through t1",
+        "= failed: SSHErr"
+      ],
+      "all": [
+        "open tailscale-alter: tailscale 100.64.0.8:22 through t1",
+        "client tailscale-alter: root over [tailscale 100.64.0.8:22 through t1] keys [] ca 100.64.0.8",
+        "= connected"
+      ],
+      "hops": [
+        "open tailscale-alter: tailscale 100.64.0.8:22 through t1",
+        "open tailscale-alter: tailscale t8.example.com:2222 through t1",
+        "= failed: SSHErr"
+      ],
+      "primaryDown": [
+        "open tailscale-alter: tailscale 100.64.0.8:22 through t1",
+        "open tailscale-alter: tailscale t8.example.com:2222 through t1",
+        "client tailscale-alter: ops over [tailscale t8.example.com:2222 through t1] keys [] ca t8.example.com 100.64.0.8",
+        "= connected"
+      ],
+      "hopsPrimaryDown": [
+        "open tailscale-alter: tailscale 100.64.0.8:22 through t1",
+        "client tailscale-alter: root over [tailscale 100.64.0.8:22 through t1] keys [] ca 100.64.0.8",
+        "= connected"
+      ],
+      "denied": [
+        "open tailscale-alter: tailscale 100.64.0.8:22 through t1",
+        "= failed: SSHErr"
+      ]
+    },
+    "monitor": {
+      "none": [
+        "connect 100.64.0.8:3770 through t1",
+        "connect t8m.example.com:3770 through t1",
+        "= net"
+      ],
+      "all": [
+        "connect 100.64.0.8:3770 through t1",
+        "= unknown"
+      ],
+      "hops": [
+        "connect 100.64.0.8:3770 through t1",
+        "connect t8m.example.com:3770 through t1",
+        "= net"
+      ],
+      "primaryDown": [
+        "connect 100.64.0.8:3770 through t1",
+        "connect t8m.example.com:3770 through t1",
+        "= unknown",
+        "-- primary back",
+        "connect 100.64.0.8:3770 through t1",
+        "connect 100.64.0.8:3770 through t1",
+        "= unknown"
+      ],
+      "hopsPrimaryDown": [
+        "connect 100.64.0.8:3770 through t1",
+        "= unknown"
+      ],
+      "denied": [
+        "connect 100.64.0.8:3770 through t1",
+        "= net"
+      ]
+    }
+  },
+  "command-alter": {
+    "transports": [
+      "ssh"
+    ],
+    "ssh": {
+      "none": [
+        "open command-alter: command 10.0.0.9:22 through cloudflared access ssh --hostname %h",
+        "= failed: SocketException"
+      ],
+      "all": [
+        "open command-alter: command 10.0.0.9:22 through cloudflared access ssh --hostname %h",
+        "client command-alter: root over [command 10.0.0.9:22 through cloudflared access ssh --hostname %h] keys [] ca 10.0.0.9",
+        "= connected"
+      ],
+      "hops": [
+        "open command-alter: command 10.0.0.9:22 through cloudflared access ssh --hostname %h",
+        "= failed: SocketException"
+      ],
+      "primaryDown": [
+        "open command-alter: command 10.0.0.9:22 through cloudflared access ssh --hostname %h",
+        "= failed: SocketException"
+      ],
+      "hopsPrimaryDown": [
+        "open command-alter: command 10.0.0.9:22 through cloudflared access ssh --hostname %h",
+        "client command-alter: root over [command 10.0.0.9:22 through cloudflared access ssh --hostname %h] keys [] ca 10.0.0.9",
+        "= connected"
+      ],
+      "denied": [
+        "open command-alter: command 10.0.0.9:22 through cloudflared access ssh --hostname %h",
+        "= failed: SocketException"
+      ]
+    },
+    "monitor": {
+      "none": [
+        "not dialled over the Monitor"
+      ],
+      "all": [
+        "not dialled over the Monitor"
+      ],
+      "hops": [
+        "not dialled over the Monitor"
+      ],
+      "primaryDown": [
+        "not dialled over the Monitor"
+      ],
+      "hopsPrimaryDown": [
+        "not dialled over the Monitor"
+      ],
+      "denied": [
+        "not dialled over the Monitor"
+      ]
+    }
+  },
+  "tailcat": {
+    "transports": [
+      "ssh"
+    ],
+    "ssh": {
+      "none": [
+        "open tailcat: tailcat tcAQIDBAUGBwgJCgsMDQ4PEA:2222 through https://derp.example.com/derpmap.json",
+        "= failed: SSHErr"
+      ],
+      "all": [
+        "open tailcat: tailcat tcAQIDBAUGBwgJCgsMDQ4PEA:2222 through https://derp.example.com/derpmap.json",
+        "client tailcat: ops over [tailcat tcAQIDBAUGBwgJCgsMDQ4PEA:2222 through https://derp.example.com/derpmap.json] keys [] ca none",
+        "= connected"
+      ],
+      "hops": [
+        "open tailcat: tailcat tcAQIDBAUGBwgJCgsMDQ4PEA:2222 through https://derp.example.com/derpmap.json",
+        "= failed: SSHErr"
+      ],
+      "primaryDown": [
+        "open tailcat: tailcat tcAQIDBAUGBwgJCgsMDQ4PEA:2222 through https://derp.example.com/derpmap.json",
+        "= failed: SSHErr"
+      ],
+      "hopsPrimaryDown": [
+        "open tailcat: tailcat tcAQIDBAUGBwgJCgsMDQ4PEA:2222 through https://derp.example.com/derpmap.json",
+        "client tailcat: ops over [tailcat tcAQIDBAUGBwgJCgsMDQ4PEA:2222 through https://derp.example.com/derpmap.json] keys [] ca none",
+        "= connected"
+      ],
+      "denied": [
+        "open tailcat: tailcat tcAQIDBAUGBwgJCgsMDQ4PEA:2222 through https://derp.example.com/derpmap.json",
+        "= failed: SSHErr"
+      ]
+    },
+    "monitor": {
+      "none": [
+        "not dialled over the Monitor"
+      ],
+      "all": [
+        "not dialled over the Monitor"
+      ],
+      "hops": [
+        "not dialled over the Monitor"
+      ],
+      "primaryDown": [
+        "not dialled over the Monitor"
+      ],
+      "hopsPrimaryDown": [
+        "not dialled over the Monitor"
+      ],
+      "denied": [
+        "not dialled over the Monitor"
+      ]
+    }
+  },
+  "tailcat-alter": {
+    "transports": [
+      "ssh"
+    ],
+    "ssh": {
+      "none": [
+        "open tailcat-alter: tailcat tcEBESExQVFhcYGRobHB0eHw:2222",
+        "open tailcat-alter: direct t11.example.com:22",
+        "= failed: SocketException"
+      ],
+      "all": [
+        "open tailcat-alter: tailcat tcEBESExQVFhcYGRobHB0eHw:2222",
+        "client tailcat-alter: ops over [tailcat tcEBESExQVFhcYGRobHB0eHw:2222] keys [] ca none",
+        "= connected"
+      ],
+      "hops": [
+        "open tailcat-alter: tailcat tcEBESExQVFhcYGRobHB0eHw:2222",
+        "open tailcat-alter: direct t11.example.com:22",
+        "= failed: SocketException"
+      ],
+      "primaryDown": [
+        "open tailcat-alter: tailcat tcEBESExQVFhcYGRobHB0eHw:2222",
+        "open tailcat-alter: direct t11.example.com:22",
+        "client tailcat-alter: root over [direct t11.example.com:22] keys [] ca t11.example.com",
+        "= connected"
+      ],
+      "hopsPrimaryDown": [
+        "open tailcat-alter: tailcat tcEBESExQVFhcYGRobHB0eHw:2222",
+        "client tailcat-alter: ops over [tailcat tcEBESExQVFhcYGRobHB0eHw:2222] keys [] ca none",
+        "= connected"
+      ],
+      "denied": [
+        "open tailcat-alter: tailcat tcEBESExQVFhcYGRobHB0eHw:2222",
+        "open tailcat-alter: direct t11.example.com:22",
+        "= failed: SocketException"
+      ]
+    },
+    "monitor": {
+      "none": [
+        "not dialled over the Monitor"
+      ],
+      "all": [
+        "not dialled over the Monitor"
+      ],
+      "hops": [
+        "not dialled over the Monitor"
+      ],
+      "primaryDown": [
+        "not dialled over the Monitor"
+      ],
+      "hopsPrimaryDown": [
+        "not dialled over the Monitor"
+      ],
+      "denied": [
+        "not dialled over the Monitor"
+      ]
+    }
+  },
+  "master-jump": {
+    "transports": [
+      "ssh"
+    ],
+    "ssh": {
+      "none": [
+        "master jump-m: 10.0.0.12:22 at ~/.ssh/cm-%r@%h:%p",
+        "open jump-m: direct 10.6.0.1:22",
+        "= failed: SocketException"
+      ],
+      "all": [
+        "master jump-m: 10.0.0.12:22 at ~/.ssh/cm-%r@%h:%p",
+        "client master-jump: root over [master of jump-m > 10.0.0.12:22] keys [] ca 10.0.0.12",
+        "= connected"
+      ],
+      "hops": [
+        "master jump-m: 10.0.0.12:22 at ~/.ssh/cm-%r@%h:%p",
+        "open jump-m: direct 10.6.0.1:22",
+        "client jump-m: mjump over [direct 10.6.0.1:22] keys [] ca 10.6.0.1",
+        "forward jump-m: 10.0.0.12:22",
+        "forward jump-m: t12.example.com:2222",
+        "= failed: TimeoutException"
+      ],
+      "primaryDown": [
+        "master jump-m: 10.0.0.12:22 at ~/.ssh/cm-%r@%h:%p",
+        "master jump-m: t12.example.com:2222 at ~/.ssh/cm-%r@%h:%p",
+        "client master-jump: ops over [master of jump-m > t12.example.com:2222] keys [] ca t12.example.com 10.0.0.12",
+        "= connected"
+      ],
+      "hopsPrimaryDown": [
+        "master jump-m: 10.0.0.12:22 at ~/.ssh/cm-%r@%h:%p",
+        "open jump-m: direct 10.6.0.1:22",
+        "client jump-m: mjump over [direct 10.6.0.1:22] keys [] ca 10.6.0.1",
+        "forward jump-m: 10.0.0.12:22",
+        "client master-jump: root over [direct 10.6.0.1:22 > 10.0.0.12:22] keys [] ca 10.0.0.12",
+        "= connected"
+      ],
+      "denied": [
+        "master jump-m: 10.0.0.12:22 at ~/.ssh/cm-%r@%h:%p",
+        "open jump-m: direct 10.6.0.1:22",
+        "= failed: SocketException"
+      ]
+    },
+    "monitor": {
+      "none": [
+        "not dialled over the Monitor"
+      ],
+      "all": [
+        "not dialled over the Monitor"
+      ],
+      "hops": [
+        "not dialled over the Monitor"
+      ],
+      "primaryDown": [
+        "not dialled over the Monitor"
+      ],
+      "hopsPrimaryDown": [
+        "not dialled over the Monitor"
+      ],
+      "denied": [
+        "not dialled over the Monitor"
+      ]
+    }
+  },
+  "through-command-jump": {
+    "transports": [
+      "ssh"
+    ],
+    "ssh": {
+      "none": [
+        "open jump-cmd: command 10.5.0.1:22 through nc -X 5 -x 192.0.2.60:1080 %h %p",
+        "= failed: SocketException"
+      ],
+      "all": [
+        "open jump-cmd: command 10.5.0.1:22 through nc -X 5 -x 192.0.2.60:1080 %h %p",
+        "client jump-cmd: qjump over [command 10.5.0.1:22 through nc -X 5 -x 192.0.2.60:1080 %h %p] keys [] ca 10.5.0.1",
+        "forward jump-cmd: 10.0.0.13:22",
+        "client through-command-jump: root over [command 10.5.0.1:22 through nc -X 5 -x 192.0.2.60:1080 %h %p > 10.0.0.13:22] keys [] ca 10.0.0.13",
+        "= connected"
+      ],
+      "hops": [
+        "open jump-cmd: command 10.5.0.1:22 through nc -X 5 -x 192.0.2.60:1080 %h %p",
+        "client jump-cmd: qjump over [command 10.5.0.1:22 through nc -X 5 -x 192.0.2.60:1080 %h %p] keys [] ca 10.5.0.1",
+        "forward jump-cmd: 10.0.0.13:22",
+        "= failed: TimeoutException"
+      ],
+      "primaryDown": [
+        "open jump-cmd: command 10.5.0.1:22 through nc -X 5 -x 192.0.2.60:1080 %h %p",
+        "client jump-cmd: qjump over [command 10.5.0.1:22 through nc -X 5 -x 192.0.2.60:1080 %h %p] keys [] ca 10.5.0.1",
+        "forward jump-cmd: 10.0.0.13:22",
+        "= failed: TimeoutException"
+      ],
+      "hopsPrimaryDown": [
+        "open jump-cmd: command 10.5.0.1:22 through nc -X 5 -x 192.0.2.60:1080 %h %p",
+        "= failed: SocketException"
+      ],
+      "denied": [
+        "open jump-cmd: command 10.5.0.1:22 through nc -X 5 -x 192.0.2.60:1080 %h %p",
+        "= failed: SocketException"
+      ]
+    },
+    "monitor": {
+      "none": [
+        "not dialled over the Monitor"
+      ],
+      "all": [
+        "not dialled over the Monitor"
+      ],
+      "hops": [
+        "not dialled over the Monitor"
+      ],
+      "primaryDown": [
+        "not dialled over the Monitor"
+      ],
+      "hopsPrimaryDown": [
+        "not dialled over the Monitor"
+      ],
+      "denied": [
+        "not dialled over the Monitor"
+      ]
+    }
+  },
+  "ssh-off": {
+    "transports": [
+      "monitorHttp"
+    ],
+    "ssh": {
+      "none": [
+        "not dialled over SSH"
+      ],
+      "all": [
+        "not dialled over SSH"
+      ],
+      "hops": [
+        "not dialled over SSH"
+      ],
+      "primaryDown": [
+        "not dialled over SSH"
+      ],
+      "hopsPrimaryDown": [
+        "not dialled over SSH"
+      ],
+      "denied": [
+        "not dialled over SSH"
+      ]
+    },
+    "monitor": {
+      "none": [
+        "connect 10.0.0.14:3770",
+        "connect m14.example.com:443",
+        "= net"
+      ],
+      "all": [
+        "connect 10.0.0.14:3770",
+        "= unknown"
+      ],
+      "hops": [
+        "connect 10.0.0.14:3770",
+        "connect m14.example.com:443",
+        "= net"
+      ],
+      "primaryDown": [
+        "connect 10.0.0.14:3770",
+        "connect m14.example.com:443",
+        "= unknown",
+        "-- primary back",
+        "connect 10.0.0.14:3770",
+        "connect 10.0.0.14:3770",
+        "= unknown"
+      ],
+      "hopsPrimaryDown": [
+        "connect 10.0.0.14:3770",
+        "= unknown"
+      ],
+      "denied": [
+        "connect 10.0.0.14:3770",
+        "connect m14.example.com:443",
+        "= net"
+      ]
+    }
+  },
+  "monitor-off": {
+    "transports": [
+      "ssh"
+    ],
+    "ssh": {
+      "none": [
+        "open monitor-off: direct 10.0.0.15:22",
+        "= failed: SocketException"
+      ],
+      "all": [
+        "open monitor-off: direct 10.0.0.15:22",
+        "client monitor-off: root over [direct 10.0.0.15:22] keys [] ca 10.0.0.15",
+        "= connected"
+      ],
+      "hops": [
+        "open monitor-off: direct 10.0.0.15:22",
+        "= failed: SocketException"
+      ],
+      "primaryDown": [
+        "open monitor-off: direct 10.0.0.15:22",
+        "= failed: SocketException"
+      ],
+      "hopsPrimaryDown": [
+        "open monitor-off: direct 10.0.0.15:22",
+        "client monitor-off: root over [direct 10.0.0.15:22] keys [] ca 10.0.0.15",
+        "= connected"
+      ],
+      "denied": [
+        "open monitor-off: direct 10.0.0.15:22",
+        "= failed: SocketException"
+      ]
+    },
+    "monitor": {
+      "none": [
+        "not dialled over the Monitor"
+      ],
+      "all": [
+        "not dialled over the Monitor"
+      ],
+      "hops": [
+        "not dialled over the Monitor"
+      ],
+      "primaryDown": [
+        "not dialled over the Monitor"
+      ],
+      "hopsPrimaryDown": [
+        "not dialled over the Monitor"
+      ],
+      "denied": [
+        "not dialled over the Monitor"
+      ]
+    }
+  },
+  "monitor-first": {
+    "transports": [
+      "monitorHttp",
+      "ssh"
+    ],
+    "ssh": {
+      "none": [
+        "open monitor-first: direct 10.0.0.16:22",
+        "open monitor-first: direct pub16.example.com:2222",
+        "= failed: SocketException"
+      ],
+      "all": [
+        "open monitor-first: direct 10.0.0.16:22",
+        "client monitor-first: root over [direct 10.0.0.16:22] keys [] ca 10.0.0.16",
+        "= connected"
+      ],
+      "hops": [
+        "open monitor-first: direct 10.0.0.16:22",
+        "open monitor-first: direct pub16.example.com:2222",
+        "= failed: SocketException"
+      ],
+      "primaryDown": [
+        "open monitor-first: direct 10.0.0.16:22",
+        "open monitor-first: direct pub16.example.com:2222",
+        "client monitor-first: ops over [direct pub16.example.com:2222] keys [] ca pub16.example.com 10.0.0.16",
+        "= connected"
+      ],
+      "hopsPrimaryDown": [
+        "open monitor-first: direct 10.0.0.16:22",
+        "client monitor-first: root over [direct 10.0.0.16:22] keys [] ca 10.0.0.16",
+        "= connected"
+      ],
+      "denied": [
+        "open monitor-first: direct 10.0.0.16:22",
+        "open monitor-first: direct pub16.example.com:2222",
+        "= failed: SocketException"
+      ]
+    },
+    "monitor": {
+      "none": [
+        "connect mon16.example.com:443",
+        "connect 10.0.0.16:3770",
+        "= net"
+      ],
+      "all": [
+        "connect mon16.example.com:443",
+        "= unknown"
+      ],
+      "hops": [
+        "connect mon16.example.com:443",
+        "connect 10.0.0.16:3770",
+        "= net"
+      ],
+      "primaryDown": [
+        "connect mon16.example.com:443",
+        "connect 10.0.0.16:3770",
+        "= unknown",
+        "-- primary back",
+        "connect mon16.example.com:443",
+        "connect mon16.example.com:443",
+        "= unknown"
+      ],
+      "hopsPrimaryDown": [
+        "connect mon16.example.com:443",
+        "= unknown"
+      ],
+      "denied": [
+        "connect mon16.example.com:443",
+        "connect 10.0.0.16:3770",
+        "= net"
+      ]
+    }
+  },
+  "local": {
+    "transports": [
+      "local"
+    ],
+    "ssh": {
+      "none": [
+        "not dialled over SSH"
+      ],
+      "all": [
+        "not dialled over SSH"
+      ],
+      "hops": [
+        "not dialled over SSH"
+      ],
+      "primaryDown": [
+        "not dialled over SSH"
+      ],
+      "hopsPrimaryDown": [
+        "not dialled over SSH"
+      ],
+      "denied": [
+        "not dialled over SSH"
+      ]
+    },
+    "monitor": {
+      "none": [
+        "not dialled over the Monitor"
+      ],
+      "all": [
+        "not dialled over the Monitor"
+      ],
+      "hops": [
+        "not dialled over the Monitor"
+      ],
+      "primaryDown": [
+        "not dialled over the Monitor"
+      ],
+      "hopsPrimaryDown": [
+        "not dialled over the Monitor"
+      ],
+      "denied": [
+        "not dialled over the Monitor"
+      ]
+    }
+  },
+  "pending-proxy": {
+    "transports": [
+      "ssh"
+    ],
+    "ssh": {
+      "none": [
+        "= failed: SSHErr"
+      ],
+      "all": [
+        "= failed: SSHErr"
+      ],
+      "hops": [
+        "= failed: SSHErr"
+      ],
+      "primaryDown": [
+        "= failed: SSHErr"
+      ],
+      "hopsPrimaryDown": [
+        "= failed: SSHErr"
+      ],
+      "denied": [
+        "= failed: SSHErr"
+      ]
+    },
+    "monitor": {
+      "none": [
+        "not dialled over the Monitor"
+      ],
+      "all": [
+        "not dialled over the Monitor"
+      ],
+      "hops": [
+        "not dialled over the Monitor"
+      ],
+      "primaryDown": [
+        "not dialled over the Monitor"
+      ],
+      "hopsPrimaryDown": [
+        "not dialled over the Monitor"
+      ],
+      "denied": [
+        "not dialled over the Monitor"
+      ]
+    }
+  },
+  "pending-tailscale": {
+    "transports": [
+      "ssh",
+      "monitorHttp"
+    ],
+    "ssh": {
+      "none": [
+        "= failed: SSHErr"
+      ],
+      "all": [
+        "= failed: SSHErr"
+      ],
+      "hops": [
+        "= failed: SSHErr"
+      ],
+      "primaryDown": [
+        "= failed: SSHErr"
+      ],
+      "hopsPrimaryDown": [
+        "= failed: SSHErr"
+      ],
+      "denied": [
+        "= failed: SSHErr"
+      ]
+    },
+    "monitor": {
+      "none": [
+        "= net"
+      ],
+      "all": [
+        "= net"
+      ],
+      "hops": [
+        "= net"
+      ],
+      "primaryDown": [
+        "= net",
+        "-- primary back",
+        "= net"
+      ],
+      "hopsPrimaryDown": [
+        "= net"
+      ],
+      "denied": [
+        "= net"
+      ]
+    }
+  },
+  "bad-alter": {
+    "transports": [
+      "ssh"
+    ],
+    "ssh": {
+      "none": [
+        "open bad-alter: direct 10.0.0.20:22",
+        "open bad-alter: direct [::1",
+        "= failed: SocketException"
+      ],
+      "all": [
+        "open bad-alter: direct 10.0.0.20:22",
+        "client bad-alter: root over [direct 10.0.0.20:22] keys [] ca 10.0.0.20",
+        "= connected"
+      ],
+      "hops": [
+        "open bad-alter: direct 10.0.0.20:22",
+        "open bad-alter: direct [::1",
+        "= failed: SocketException"
+      ],
+      "primaryDown": [
+        "open bad-alter: direct 10.0.0.20:22",
+        "open bad-alter: direct [::1",
+        "client bad-alter: ops over [direct [::1] keys [] ca [: 10.0.0.20",
+        "= connected"
+      ],
+      "hopsPrimaryDown": [
+        "open bad-alter: direct 10.0.0.20:22",
+        "client bad-alter: root over [direct 10.0.0.20:22] keys [] ca 10.0.0.20",
+        "= connected"
+      ],
+      "denied": [
+        "open bad-alter: direct 10.0.0.20:22",
+        "open bad-alter: direct [::1",
+        "= failed: SocketException"
+      ]
+    },
+    "monitor": {
+      "none": [
+        "not dialled over the Monitor"
+      ],
+      "all": [
+        "not dialled over the Monitor"
+      ],
+      "hops": [
+        "not dialled over the Monitor"
+      ],
+      "primaryDown": [
+        "not dialled over the Monitor"
+      ],
+      "hopsPrimaryDown": [
+        "not dialled over the Monitor"
+      ],
+      "denied": [
+        "not dialled over the Monitor"
+      ]
+    }
+  }
+}

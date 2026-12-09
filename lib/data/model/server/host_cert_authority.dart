@@ -156,11 +156,16 @@ final class HostCertAuthority {
     if (keys.isEmpty) return null;
     return SSHHostCertificateTrust(
       authorities: keys,
-      principals: {
-        for (final name in [host, ...alsoKnownAs]) name.toLowerCase(),
-      }.toList(),
+      principals: principalsFor(host: host, alsoKnownAs: alsoKnownAs),
     );
   }
+
+  /// The names a host certificate must be issued for, reached as [host] and
+  /// known as [alsoKnownAs].
+  static List<String> principalsFor({
+    required String host,
+    Iterable<String> alsoKnownAs = const [],
+  }) => {for (final name in [host, ...alsoKnownAs]) name.toLowerCase()}.toList();
 
   factory HostCertAuthority.fromJson(Map<String, dynamic> json) =>
       HostCertAuthority(
