@@ -796,7 +796,7 @@
   "remoteDesktopDomain": "Etki alanı (isteğe bağlı)",
   "remoteDesktopPassword": "Parola (isteğe bağlı)",
   "remoteDesktopSavePassword": "Parolayı kaydet",
-  "remoteDesktopSavePasswordTip": "Şifrelenmiş veritabanında saklanır. Yedekler kaydedilmiş parolaları içerir ve yalnızca bir yedek parolası ayarlandığında şifrelenir.",
+  "remoteDesktopSavePasswordTip": "Şifrelenmiş veritabanında saklanır. Yedekler kaydedilmiş parolaları içerir ve her zaman şifrelenir.",
   "remoteDesktopShareSession": "Oturumu paylaş",
   "remoteDesktopProtocol": "Protokol",
   "remoteDesktopUniqueName": "Profil adları bu sunucuda benzersiz olmalıdır.",

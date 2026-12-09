@@ -796,7 +796,7 @@
   "remoteDesktopDomain": "Domínio (opcional)",
   "remoteDesktopPassword": "Senha (opcional)",
   "remoteDesktopSavePassword": "Salvar senha",
-  "remoteDesktopSavePasswordTip": "Armazenada no banco de dados criptografado. Os backups incluem senhas salvas e só são criptografados quando uma senha de backup é definida.",
+  "remoteDesktopSavePasswordTip": "Armazenada no banco de dados criptografado. Os backups incluem senhas salvas e são sempre criptografados.",
   "remoteDesktopShareSession": "Compartilhar sessão",
   "remoteDesktopProtocol": "Protocolo",
   "remoteDesktopUniqueName": "Os nomes de perfil devem ser únicos para este servidor.",

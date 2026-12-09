@@ -2938,7 +2938,7 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get remoteDesktopSavePasswordTip =>
-      'Disimpan di basis data terenkripsi. Cadangan menyertakan kata sandi tersimpan, dan hanya dienkripsi bila kata sandi cadangan ditetapkan.';
+      'Disimpan di basis data terenkripsi. Cadangan menyertakan kata sandi tersimpan dan selalu dienkripsi.';
 
   @override
   String get remoteDesktopShareSession => 'Bagikan sesi';

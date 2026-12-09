@@ -796,7 +796,7 @@
   "remoteDesktopDomain": "ドメイン（任意）",
   "remoteDesktopPassword": "パスワード（任意）",
   "remoteDesktopSavePassword": "パスワードを保存",
-  "remoteDesktopSavePasswordTip": "暗号化データベースに保存されます。バックアップには保存済みのパスワードが含まれ、バックアップパスワードを設定した場合にのみ暗号化されます。",
+  "remoteDesktopSavePasswordTip": "暗号化データベースに保存されます。バックアップには保存済みのパスワードが含まれ、常に暗号化されます。",
   "remoteDesktopShareSession": "セッションを共有",
   "remoteDesktopProtocol": "プロトコル",
   "remoteDesktopUniqueName": "このサーバーではプロファイル名を重複させられません。",

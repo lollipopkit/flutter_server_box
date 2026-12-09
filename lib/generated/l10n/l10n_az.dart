@@ -2946,7 +2946,7 @@ class AppLocalizationsAz extends AppLocalizations {
 
   @override
   String get remoteDesktopSavePasswordTip =>
-      'Şifrələnmiş verilənlər bazasında saxlanılır. Ehtiyat nüsxələr saxlanılmış parolları ehtiva edir və yalnız ehtiyat parolu təyin edildikdə şifrələnir.';
+      'Şifrələnmiş verilənlər bazasında saxlanılır. Ehtiyat nüsxələr saxlanılmış parolları ehtiva edir və həmişə şifrələnir.';
 
   @override
   String get remoteDesktopShareSession => 'Sessiyanı paylaş';

@@ -2981,7 +2981,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get remoteDesktopSavePasswordTip =>
-      'Se guarda en la base de datos cifrada. Las copias de seguridad incluyen las contraseñas guardadas y solo se cifran si se define una contraseña de copia.';
+      'Se guarda en la base de datos cifrada. Las copias de seguridad incluyen las contraseñas guardadas y siempre están cifradas.';
 
   @override
   String get remoteDesktopShareSession => 'Compartir sesión';

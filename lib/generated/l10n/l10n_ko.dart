@@ -2802,7 +2802,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get remoteDesktopSavePasswordTip =>
-      '암호화된 데이터베이스에 저장됩니다. 백업에는 저장된 비밀번호가 포함되며, 백업 비밀번호를 설정한 경우에만 암호화됩니다.';
+      '암호화된 데이터베이스에 저장됩니다. 백업에는 저장된 비밀번호가 포함되며 항상 암호화됩니다.';
 
   @override
   String get remoteDesktopShareSession => '세션 공유';

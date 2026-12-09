@@ -45,10 +45,11 @@ servers, and device-local state are not included. Fonts, images, skills and
 benchmarks are synced through iCloud, WebDAV and LK Cloud, not in a backup
 file.
 
-Every backup is encrypted: exporting or uploading one asks for a backup
-password first, and the backup is encrypted before it is written or uploaded,
-as an [age](https://age-encryption.org) file in passphrase mode: `age -d` and
-the backup password open it without ServerBox. The page shown when the data
+Every backup is encrypted. Exporting or uploading one by hand asks for a
+backup password first, and that backup is written as an
+[age](https://age-encryption.org) file in passphrase mode: `age -d` and the
+backup password open it without ServerBox. Synced backups are encrypted with the
+sync key instead, as described below. The page shown when the data
 was written by a newer version exports the database instead, encrypted with the
 password entered there; opening it takes an SQLite3 Multiple Ciphers build (see
 [Troubleshooting](/docs/advanced/troubleshooting/)).

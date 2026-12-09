@@ -2970,7 +2970,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get remoteDesktopSavePasswordTip =>
-      'Wird in der verschlüsselten Datenbank gespeichert. Backups enthalten gespeicherte Passwörter und sind nur verschlüsselt, wenn ein Backup-Passwort gesetzt ist.';
+      'Wird in der verschlüsselten Datenbank gespeichert. Backups enthalten gespeicherte Passwörter und sind stets verschlüsselt.';
 
   @override
   String get remoteDesktopShareSession => 'Sitzung teilen';

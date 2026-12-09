@@ -2740,8 +2740,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get remoteDesktopSavePassword => '保存密码';
 
   @override
-  String get remoteDesktopSavePasswordTip =>
-      '保存在加密数据库中。备份会包含已保存的密码，只有设置备份密码时才会加密。';
+  String get remoteDesktopSavePasswordTip => '保存在加密数据库中。备份会包含已保存的密码，并始终加密。';
 
   @override
   String get remoteDesktopShareSession => '共享会话';
@@ -10468,8 +10467,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get remoteDesktopSavePassword => '儲存密碼';
 
   @override
-  String get remoteDesktopSavePasswordTip =>
-      '儲存於加密資料庫。備份會包含已儲存的密碼，只有在設定備份密碼時才會加密。';
+  String get remoteDesktopSavePasswordTip => '儲存於加密資料庫。備份會包含已儲存的密碼，並一律加密。';
 
   @override
   String get remoteDesktopShareSession => '共用工作階段';

@@ -796,7 +796,7 @@
   "remoteDesktopDomain": "Dominio (facoltativo)",
   "remoteDesktopPassword": "Password (facoltativa)",
   "remoteDesktopSavePassword": "Salva password",
-  "remoteDesktopSavePasswordTip": "Salvata nel database cifrato. I backup includono le password salvate e sono cifrati solo se è impostata una password di backup.",
+  "remoteDesktopSavePasswordTip": "Salvata nel database cifrato. I backup includono le password salvate e sono sempre cifrati.",
   "remoteDesktopShareSession": "Condividi sessione",
   "remoteDesktopProtocol": "Protocollo",
   "remoteDesktopUniqueName": "I nomi dei profili devono essere univoci per questo server.",

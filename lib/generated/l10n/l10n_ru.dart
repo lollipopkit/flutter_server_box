@@ -2954,7 +2954,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get remoteDesktopSavePasswordTip =>
-      'Хранится в зашифрованной базе данных. Резервные копии включают сохранённые пароли и шифруются только при заданном пароле резервной копии.';
+      'Хранится в зашифрованной базе данных. Резервные копии включают сохранённые пароли и всегда зашифрованы.';
 
   @override
   String get remoteDesktopShareSession => 'Поделиться сеансом';

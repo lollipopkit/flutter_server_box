@@ -2934,7 +2934,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get remoteDesktopSavePasswordTip =>
-      'Stored in the encrypted database. Backups include saved passwords, and are encrypted only when a backup password is set.';
+      'Stored in the encrypted database. Backups include saved passwords and are always encrypted.';
 
   @override
   String get remoteDesktopShareSession => 'Share session';

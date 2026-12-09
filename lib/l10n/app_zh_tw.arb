@@ -831,7 +831,7 @@
   "remoteDesktopDomain": "網域（選填）",
   "remoteDesktopPassword": "密碼（選填）",
   "remoteDesktopSavePassword": "儲存密碼",
-  "remoteDesktopSavePasswordTip": "儲存於加密資料庫。備份會包含已儲存的密碼，只有在設定備份密碼時才會加密。",
+  "remoteDesktopSavePasswordTip": "儲存於加密資料庫。備份會包含已儲存的密碼，並一律加密。",
   "remoteDesktopShareSession": "共用工作階段",
   "remoteDesktopProtocol": "通訊協定",
   "remoteDesktopUniqueName": "此伺服器的設定檔名稱不可重複。",

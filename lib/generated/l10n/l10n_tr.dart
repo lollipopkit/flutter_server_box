@@ -2931,7 +2931,7 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get remoteDesktopSavePasswordTip =>
-      'Şifrelenmiş veritabanında saklanır. Yedekler kaydedilmiş parolaları içerir ve yalnızca bir yedek parolası ayarlandığında şifrelenir.';
+      'Şifrelenmiş veritabanında saklanır. Yedekler kaydedilmiş parolaları içerir ve her zaman şifrelenir.';
 
   @override
   String get remoteDesktopShareSession => 'Oturumu paylaş';

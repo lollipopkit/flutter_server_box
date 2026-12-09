@@ -796,7 +796,7 @@
   "remoteDesktopDomain": "도메인(선택)",
   "remoteDesktopPassword": "비밀번호(선택)",
   "remoteDesktopSavePassword": "비밀번호 저장",
-  "remoteDesktopSavePasswordTip": "암호화된 데이터베이스에 저장됩니다. 백업에는 저장된 비밀번호가 포함되며, 백업 비밀번호를 설정한 경우에만 암호화됩니다.",
+  "remoteDesktopSavePasswordTip": "암호화된 데이터베이스에 저장됩니다. 백업에는 저장된 비밀번호가 포함되며 항상 암호화됩니다.",
   "remoteDesktopShareSession": "세션 공유",
   "remoteDesktopProtocol": "프로토콜",
   "remoteDesktopUniqueName": "이 서버에서는 프로필 이름이 중복될 수 없습니다.",

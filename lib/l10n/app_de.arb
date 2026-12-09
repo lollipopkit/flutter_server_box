@@ -796,7 +796,7 @@
   "remoteDesktopDomain": "Domäne (optional)",
   "remoteDesktopPassword": "Passwort (optional)",
   "remoteDesktopSavePassword": "Passwort speichern",
-  "remoteDesktopSavePasswordTip": "Wird in der verschlüsselten Datenbank gespeichert. Backups enthalten gespeicherte Passwörter und sind nur verschlüsselt, wenn ein Backup-Passwort gesetzt ist.",
+  "remoteDesktopSavePasswordTip": "Wird in der verschlüsselten Datenbank gespeichert. Backups enthalten gespeicherte Passwörter und sind stets verschlüsselt.",
   "remoteDesktopShareSession": "Sitzung teilen",
   "remoteDesktopProtocol": "Protokoll",
   "remoteDesktopUniqueName": "Profilnamen müssen für diesen Server eindeutig sein.",

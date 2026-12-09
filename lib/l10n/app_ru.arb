@@ -796,7 +796,7 @@
   "remoteDesktopDomain": "Домен (необязательно)",
   "remoteDesktopPassword": "Пароль (необязательно)",
   "remoteDesktopSavePassword": "Сохранить пароль",
-  "remoteDesktopSavePasswordTip": "Хранится в зашифрованной базе данных. Резервные копии включают сохранённые пароли и шифруются только при заданном пароле резервной копии.",
+  "remoteDesktopSavePasswordTip": "Хранится в зашифрованной базе данных. Резервные копии включают сохранённые пароли и всегда зашифрованы.",
   "remoteDesktopShareSession": "Поделиться сеансом",
   "remoteDesktopProtocol": "Протокол",
   "remoteDesktopUniqueName": "Имена профилей должны быть уникальными для этого сервера.",

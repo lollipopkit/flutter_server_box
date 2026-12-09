@@ -208,6 +208,18 @@ void main() {
     );
   });
 
+  testWidgets('an empty password says one is needed', (tester) async {
+    await pump(tester);
+
+    await tester.tap(find.text(libL10n.backup));
+    await enterPwd(tester, '');
+    await settle(tester);
+
+    expect(find.text(l10n.backupPasswordRequired), findsOneWidget);
+    expect(picker.asked, 0);
+    expect(saved(), isEmpty);
+  });
+
   testWidgets('a repeat that differs exports nothing', (tester) async {
     await pump(tester);
 

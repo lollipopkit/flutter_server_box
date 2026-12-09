@@ -95,9 +95,18 @@ void main() {
 
   String out(String name) => '${dbDir.path}/$name';
 
-  /// An export, opened with its password.
-  Database openCopy(String path) =>
-      sqlite3.open(path)..execute("PRAGMA key = '$_pwd';");
+  /// An export, opened with its cipher and password.
+  Database openCopy(String path) {
+    final db = sqlite3.open(path);
+    try {
+      db.execute("PRAGMA cipher = 'chacha20';");
+      db.execute("PRAGMA key = '$_pwd';");
+      return db;
+    } catch (_) {
+      db.close();
+      rethrow;
+    }
+  }
 
   test('exports quoted table and column names without changing rows', () async {
     final db = SqliteDb.instance;

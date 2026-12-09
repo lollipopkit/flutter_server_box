@@ -796,7 +796,7 @@
   "remoteDesktopDomain": "Domein (optioneel)",
   "remoteDesktopPassword": "Wachtwoord (optioneel)",
   "remoteDesktopSavePassword": "Wachtwoord opslaan",
-  "remoteDesktopSavePasswordTip": "Opgeslagen in de versleutelde database. Back-ups bevatten opgeslagen wachtwoorden en worden alleen versleuteld als er een back-upwachtwoord is ingesteld.",
+  "remoteDesktopSavePasswordTip": "Opgeslagen in de versleutelde database. Back-ups bevatten opgeslagen wachtwoorden en zijn altijd versleuteld.",
   "remoteDesktopShareSession": "Sessie delen",
   "remoteDesktopProtocol": "Protocol",
   "remoteDesktopUniqueName": "Profielnamen moeten uniek zijn voor deze server.",

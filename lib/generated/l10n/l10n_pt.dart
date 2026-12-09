@@ -2966,7 +2966,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get remoteDesktopSavePasswordTip =>
-      'Armazenada no banco de dados criptografado. Os backups incluem senhas salvas e só são criptografados quando uma senha de backup é definida.';
+      'Armazenada no banco de dados criptografado. Os backups incluem senhas salvas e são sempre criptografados.';
 
   @override
   String get remoteDesktopShareSession => 'Compartilhar sessão';

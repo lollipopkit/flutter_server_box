@@ -828,7 +828,7 @@
   "remoteDesktopDomain": "Domen (istəyə bağlı)",
   "remoteDesktopPassword": "Parol (istəyə bağlı)",
   "remoteDesktopSavePassword": "Parolu yadda saxla",
-  "remoteDesktopSavePasswordTip": "Şifrələnmiş verilənlər bazasında saxlanılır. Ehtiyat nüsxələr saxlanılmış parolları ehtiva edir və yalnız ehtiyat parolu təyin edildikdə şifrələnir.",
+  "remoteDesktopSavePasswordTip": "Şifrələnmiş verilənlər bazasında saxlanılır. Ehtiyat nüsxələr saxlanılmış parolları ehtiva edir və həmişə şifrələnir.",
   "remoteDesktopShareSession": "Sessiyanı paylaş",
   "remoteDesktopProtocol": "Protokol",
   "remoteDesktopUniqueName": "Bu server üçün profil adları unikal olmalıdır.",

@@ -58,8 +58,10 @@ reaches every server. More: <https://serverbox.lollipopkit.com/docs/advanced/age
   exempt the app from battery optimisation): **Settings → App → General**.
 - **Backups**: the Backup page — a file, WebDAV or iCloud. A backup includes servers with their SSH passwords, private keys,
   snippets, remote desktop profiles with their passwords, app settings, Agent settings, sudo passwords,
-  API keys, MCP headers, WebDAV settings and key passphrases; it is always encrypted with the backup
-  password, which exporting asks for when none is set. Chats are not included. **Synced
+  API keys, MCP headers, WebDAV settings and key passphrases, and is always encrypted. An exported
+  backup (file, clipboard, WebDAV upload) is sealed with the backup password, which exporting asks
+  for when none is set; the synced backup is sealed to a sync key, kept beside it as `identity.age`
+  and sealed with that password. Chats are not included. **Synced
   data** on that page lets you toggle each category on or off; fonts,
   images, skills and benchmarks sync only through iCloud, WebDAV and LK Cloud.
   Versions from before the current sync format continue syncing to the legacy

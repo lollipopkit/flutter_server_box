@@ -2988,7 +2988,7 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get remoteDesktopSavePasswordTip =>
-      'Stocké dans la base chiffrée. Les sauvegardes incluent les mots de passe enregistrés et ne sont chiffrées que si un mot de passe de sauvegarde est défini.';
+      'Stocké dans la base chiffrée. Les sauvegardes incluent les mots de passe enregistrés et sont toujours chiffrées.';
 
   @override
   String get remoteDesktopShareSession => 'Partager la session';

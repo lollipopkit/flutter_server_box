@@ -2960,7 +2960,7 @@ class AppLocalizationsNl extends AppLocalizations {
 
   @override
   String get remoteDesktopSavePasswordTip =>
-      'Opgeslagen in de versleutelde database. Back-ups bevatten opgeslagen wachtwoorden en worden alleen versleuteld als er een back-upwachtwoord is ingesteld.';
+      'Opgeslagen in de versleutelde database. Back-ups bevatten opgeslagen wachtwoorden en zijn altijd versleuteld.';
 
   @override
   String get remoteDesktopShareSession => 'Sessie delen';

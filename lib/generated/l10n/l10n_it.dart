@@ -2967,7 +2967,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get remoteDesktopSavePasswordTip =>
-      'Salvata nel database cifrato. I backup includono le password salvate e sono cifrati solo se è impostata una password di backup.';
+      'Salvata nel database cifrato. I backup includono le password salvate e sono sempre cifrati.';
 
   @override
   String get remoteDesktopShareSession => 'Condividi sessione';

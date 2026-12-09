@@ -813,7 +813,7 @@
   "remoteDesktopDomain": "دامنه (اختیاری)",
   "remoteDesktopPassword": "گذرواژه (اختیاری)",
   "remoteDesktopSavePassword": "ذخیره گذرواژه",
-  "remoteDesktopSavePasswordTip": "در پایگاه داده رمزگذاری‌شده ذخیره می‌شود. پشتیبان‌گیری‌ها شامل گذرواژه‌های ذخیره‌شده هستند و فقط زمانی رمزگذاری می‌شوند که گذرواژه پشتیبان‌گیری تعیین شده باشد.",
+  "remoteDesktopSavePasswordTip": "در پایگاه داده رمزگذاری‌شده ذخیره می‌شود. پشتیبان‌ها شامل گذرواژه‌های ذخیره‌شده هستند و همیشه رمزگذاری می‌شوند.",
   "remoteDesktopShareSession": "اشتراک‌گذاری جلسه",
   "remoteDesktopProtocol": "پروتکل",
   "remoteDesktopUniqueName": "نام‌های پروفایل باید برای این سرور یکتا باشند.",

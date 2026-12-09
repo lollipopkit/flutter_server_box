@@ -796,7 +796,7 @@
   "remoteDesktopDomain": "Domaine (facultatif)",
   "remoteDesktopPassword": "Mot de passe (facultatif)",
   "remoteDesktopSavePassword": "Enregistrer le mot de passe",
-  "remoteDesktopSavePasswordTip": "Stocké dans la base chiffrée. Les sauvegardes incluent les mots de passe enregistrés et ne sont chiffrées que si un mot de passe de sauvegarde est défini.",
+  "remoteDesktopSavePasswordTip": "Stocké dans la base chiffrée. Les sauvegardes incluent les mots de passe enregistrés et sont toujours chiffrées.",
   "remoteDesktopShareSession": "Partager la session",
   "remoteDesktopProtocol": "Protocole",
   "remoteDesktopUniqueName": "Les noms de profil doivent être uniques pour ce serveur.",

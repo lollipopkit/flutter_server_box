@@ -2948,7 +2948,7 @@ class AppLocalizationsFa extends AppLocalizations {
 
   @override
   String get remoteDesktopSavePasswordTip =>
-      'در پایگاه داده رمزگذاری‌شده ذخیره می‌شود. پشتیبان‌گیری‌ها شامل گذرواژه‌های ذخیره‌شده هستند و فقط زمانی رمزگذاری می‌شوند که گذرواژه پشتیبان‌گیری تعیین شده باشد.';
+      'در پایگاه داده رمزگذاری‌شده ذخیره می‌شود. پشتیبان‌ها شامل گذرواژه‌های ذخیره‌شده هستند و همیشه رمزگذاری می‌شوند.';
 
   @override
   String get remoteDesktopShareSession => 'اشتراک‌گذاری جلسه';

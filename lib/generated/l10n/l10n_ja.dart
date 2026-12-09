@@ -2800,7 +2800,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get remoteDesktopSavePasswordTip =>
-      '暗号化データベースに保存されます。バックアップには保存済みのパスワードが含まれ、バックアップパスワードを設定した場合にのみ暗号化されます。';
+      '暗号化データベースに保存されます。バックアップには保存済みのパスワードが含まれ、常に暗号化されます。';
 
   @override
   String get remoteDesktopShareSession => 'セッションを共有';

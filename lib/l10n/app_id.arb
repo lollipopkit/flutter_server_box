@@ -796,7 +796,7 @@
   "remoteDesktopDomain": "Domain (opsional)",
   "remoteDesktopPassword": "Kata sandi (opsional)",
   "remoteDesktopSavePassword": "Simpan kata sandi",
-  "remoteDesktopSavePasswordTip": "Disimpan di basis data terenkripsi. Cadangan menyertakan kata sandi tersimpan, dan hanya dienkripsi bila kata sandi cadangan ditetapkan.",
+  "remoteDesktopSavePasswordTip": "Disimpan di basis data terenkripsi. Cadangan menyertakan kata sandi tersimpan dan selalu dienkripsi.",
   "remoteDesktopShareSession": "Bagikan sesi",
   "remoteDesktopProtocol": "Protokol",
   "remoteDesktopUniqueName": "Nama profil harus unik untuk server ini.",

@@ -204,7 +204,15 @@ extension _Actions on _SchemaTooNewBody {
   /// knows.
   Future<void> _onExport(BuildContext context, WidgetRef ref) async {
     final pwd = await context.showPwdSheet(title: libL10n.pwd);
-    if (pwd == null || pwd.isEmpty || !context.mounted) return;
+    if (pwd == null || !context.mounted) return;
+    if (pwd.isEmpty) {
+      await context.showSheet(
+        title: libL10n.fail,
+        child: Text(context.l10n.backupPasswordRequired),
+        actions: Btnx.oks,
+      );
+      return;
+    }
     final again = await context.showPwdSheet(title: context.l10n.schemaTooNewPwdRepeat);
     if (again == null || !context.mounted) return;
     if (again != pwd) {
