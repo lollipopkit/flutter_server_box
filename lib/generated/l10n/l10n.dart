@@ -13394,7 +13394,7 @@ abstract class AppLocalizations {
   /// No description provided for @tailcatDerpMapUrlInvalid.
   ///
   /// In en, this message translates to:
-  /// **'Invalid DERP map URL (expected http:// or https://)'**
+  /// **'Invalid DERP map URL (use https://, or http:// only for loopback/private hosts, with no embedded credentials)'**
   String get tailcatDerpMapUrlInvalid;
 
   /// No description provided for @tailcatConflict.
@@ -13502,7 +13502,7 @@ abstract class AppLocalizations {
   /// No description provided for @moshUnavailableViaProxy.
   ///
   /// In en, this message translates to:
-  /// **'Unavailable with jump server, proxy, or ProxyCommand.'**
+  /// **'Unavailable with jump server, proxy, Tailscale, Tailcat, or ProxyCommand.'**
   String get moshUnavailableViaProxy;
 
   /// No description provided for @moshLastContactFmt.

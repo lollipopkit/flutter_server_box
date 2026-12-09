@@ -7866,7 +7866,7 @@ class AppLocalizationsFa extends AppLocalizations {
 
   @override
   String get tailcatDerpMapUrlInvalid =>
-      'نشانی نقشه DERP نامعتبر است (باید با http:// یا https:// شروع شود)';
+      'نشانی نقشه DERP نامعتبر است (از https:// استفاده کنید؛ http:// فقط برای نشانی‌های loopback یا شبکه خصوصی مجاز است و نباید شامل اطلاعات احراز هویت باشد)';
 
   @override
   String get tailcatConflict =>
@@ -7935,7 +7935,7 @@ class AppLocalizationsFa extends AppLocalizations {
 
   @override
   String get moshUnavailableViaProxy =>
-      'با سرور واسط، پراکسی یا ProxyCommand در دسترس نیست.';
+      'با سرور واسط، پراکسی، Tailscale، Tailcat یا ProxyCommand در دسترس نیست.';
 
   @override
   String moshLastContactFmt(int sec) {

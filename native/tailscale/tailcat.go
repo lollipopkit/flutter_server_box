@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"net/http"
 	"net/netip"
 	"net/url"
 	"strings"
@@ -16,6 +17,71 @@ import (
 	"github.com/tailscale/tailcat"
 	"tailscale.com/types/logger"
 )
+
+func init() {
+	installTailcatRedirectPolicy()
+}
+
+var tailcatRedirectOnce sync.Once
+
+// installTailcatRedirectPolicy enforces DERP map URL scheme/host/credential
+// validation on every HTTP redirect followed by tailcat.FetchDERPMap, which
+// uses http.DefaultClient.
+func installTailcatRedirectPolicy() {
+	tailcatRedirectOnce.Do(func() {
+		prev := http.DefaultClient.CheckRedirect
+		http.DefaultClient.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+			if isTailcatDerpMapRequest(req, via) {
+				if err := checkTailcatDerpRedirect(req, via); err != nil {
+					return err
+				}
+			}
+			if prev != nil {
+				return prev(req, via)
+			}
+			if len(via) >= 10 {
+				return errors.New("stopped after 10 redirects")
+			}
+			return nil
+		}
+	})
+}
+
+func isTailcatDerpMapRequest(req *http.Request, via []*http.Request) bool {
+	if req != nil && req.Header.Get("Tailcat-Mode") != "" {
+		return true
+	}
+	for _, r := range via {
+		if r != nil && r.Header.Get("Tailcat-Mode") != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func checkTailcatDerpRedirect(req *http.Request, via []*http.Request) error {
+	if req == nil || req.URL == nil {
+		return errors.New("rejected DERP map redirect: empty target URL")
+	}
+	target := strings.TrimSpace(req.URL.String())
+	if target == "" {
+		return errors.New("rejected DERP map redirect: empty target URL")
+	}
+	if req.URL.User != nil {
+		return errors.New("rejected DERP map redirect: DERP map URL must not include credentials")
+	}
+	if _, code, msg := validateTailcatDerpMapURL(target); code != CodeOK {
+		return errors.New("rejected DERP map redirect: " + msg)
+	}
+	for _, prev := range via {
+		if prev != nil && prev.URL != nil &&
+			strings.EqualFold(prev.URL.Scheme, "https") &&
+			!strings.EqualFold(req.URL.Scheme, "https") {
+			return errors.New("rejected DERP map redirect: cannot downgrade from https:// to http://")
+		}
+	}
+	return nil
+}
 
 const (
 	tailcatDrainTimeout        = 250 * time.Millisecond
@@ -296,6 +362,7 @@ func tailcatDialTCPWithPool(
 	timeout time.Duration,
 ) (int32, int32, string) {
 	initHostinfo()
+	installTailcatRedirectPolicy()
 
 	addr, code, errMsg := validateTailcatAddr(rawAddr)
 	if code != CodeOK {

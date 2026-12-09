@@ -365,5 +365,30 @@ void main() {
     expect(formatted, contains('<derp-1>'));
     expect(formatted, contains('libtailcat'));
     expect(formatted, contains('tailcat socket'));
+
+    // If a Tailcat record still carries a retained non-empty ssh.ip, it must
+    // still be redacted rather than leaked in diagnostics.
+    final retainedIpIdentifiers = KnownIdentifiers.of([
+      const Spi(
+        id: 'tc-2',
+        name: 'retained-ip-tc',
+        ssh: SshCredential(
+          ip: '198.51.100.77',
+          user: 'tcops',
+          tailcatAddress: tcAddr,
+        ),
+      ),
+    ]);
+    final retainedEvent = DiagnosticsUpload.scrub(
+      sentry.SentryEvent(
+        message: sentry.SentryMessage(
+          'fallback dial to 198.51.100.77 after $tcAddr timeout',
+        ),
+      ),
+      retainedIpIdentifiers,
+    );
+    expect(retainedEvent.message!.formatted, isNot(contains('198.51.100.77')));
+    expect(retainedEvent.message!.formatted, contains('<host-1>'));
+    expect(retainedEvent.message!.formatted, contains('<tailcat-1>'));
   });
 }

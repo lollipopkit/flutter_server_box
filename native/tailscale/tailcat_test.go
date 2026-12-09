@@ -5,8 +5,12 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -339,5 +343,116 @@ func TestTailcatClientPoolColdStartFailureSkipsDrainTCP(t *testing.T) {
 	}
 	if client.closeCount.Load() != 1 {
 		t.Fatalf("expected 1 Close call, got %d", client.closeCount.Load())
+	}
+}
+
+func TestTailcatDerpMapRedirectValidation(t *testing.T) {
+	installTailcatRedirectPolicy()
+
+	// Target server returning a valid minimal DERPMap JSON on loopback.
+	validDM := &tailcfg.DERPMap{
+		Regions: map[tailcfg.DERPRegionID]*tailcfg.DERPRegion{
+			900: {
+				RegionID:   900,
+				RegionCode: "local",
+				RegionName: "Local Test",
+				Nodes: []*tailcfg.DERPNode{
+					{Name: "900a", RegionID: 900, HostName: "127.0.0.1"},
+				},
+			},
+		},
+	}
+	targetSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(validDM)
+	}))
+	defer targetSrv.Close()
+
+	// Redirecting from loopback HTTP to another loopback HTTP target is allowed.
+	goodRedirect := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, targetSrv.URL+"/ok.json", http.StatusFound)
+	}))
+	defer goodRedirect.Close()
+
+	dm, err := tailcat.FetchDERPMap(context.Background(), tailcat.DERPMapURL(goodRedirect.URL+"/good"))
+	if err != nil {
+		t.Fatalf("allowed loopback redirect failed: %v", err)
+	}
+	if dm == nil || dm.Regions[900] == nil {
+		t.Fatalf("expected region 900 from redirected DERP map, got %+v", dm)
+	}
+
+	// Relative redirect on the same loopback server is also allowed.
+	relSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/rel-start" {
+			http.Redirect(w, r, "/rel-final", http.StatusFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(validDM)
+	}))
+	defer relSrv.Close()
+
+	relDM, err := tailcat.FetchDERPMap(context.Background(), tailcat.DERPMapURL(relSrv.URL+"/rel-start"))
+	if err != nil || relDM == nil || relDM.Regions[900] == nil {
+		t.Fatalf("allowed relative loopback redirect failed: dm=%+v err=%v", relDM, err)
+	}
+
+	// Redirects to public HTTP, embedded credentials, or non-HTTP schemes must
+	// be explicitly rejected by our CheckRedirect hook (not by network/DNS).
+	for _, tc := range []struct {
+		name   string
+		target string
+	}{
+		{"public-http", "http://public.example.com/derpmap.json"},
+		{"public-ipv4-http", "http://1.1.1.1/derpmap.json"},
+		{"credentials", "https://user:pass@derp.example.com/derpmap.json"},
+		{"empty-userinfo", "https://@derp.example.com/derpmap.json"},
+		{"ftp-scheme", "ftp://127.0.0.1/derpmap.json"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			badRedirect := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				http.Redirect(w, r, tc.target, http.StatusFound)
+			}))
+			defer badRedirect.Close()
+
+			_, err := tailcat.FetchDERPMap(context.Background(), tailcat.DERPMapURL(badRedirect.URL+"/"+tc.name))
+			if err == nil {
+				t.Fatalf("expected redirect to %q to be rejected", tc.target)
+			}
+			if !strings.Contains(err.Error(), "rejected DERP map redirect") {
+				t.Fatalf("expected rejection from redirect policy for %q, got: %v", tc.target, err)
+			}
+		})
+	}
+
+	// Empty non-nil URL struct must also be rejected.
+	if err := checkTailcatDerpRedirect(&http.Request{URL: &url.URL{}}, nil); err == nil ||
+		!strings.Contains(err.Error(), "rejected DERP map redirect") {
+		t.Fatalf("expected empty URL struct to be rejected, got: %v", err)
+	}
+
+	// Downgrading from https:// to http:// (single-hop or multi-hop http -> https -> http) must be rejected.
+	httpOrigin, _ := url.Parse("http://127.0.0.1:8080/start")
+	httpsHop, _ := url.Parse("https://derp.example.com/map.json")
+	httpLoopback, _ := url.Parse("http://127.0.0.1:8080/map.json")
+	if err := checkTailcatDerpRedirect(
+		&http.Request{URL: httpLoopback},
+		[]*http.Request{{URL: httpsHop}},
+	); err == nil || !strings.Contains(err.Error(), "rejected DERP map redirect") {
+		t.Fatalf("expected single-hop https -> http redirect downgrade to be rejected, got: %v", err)
+	}
+	if err := checkTailcatDerpRedirect(
+		&http.Request{URL: httpLoopback},
+		[]*http.Request{{URL: httpOrigin}, {URL: httpsHop}},
+	); err == nil || !strings.Contains(err.Error(), "rejected DERP map redirect") {
+		t.Fatalf("expected multi-hop http -> https -> http downgrade to be rejected, got: %v", err)
+	}
+
+	// Non-Tailcat requests on http.DefaultClient must not be blocked by the Tailcat redirect policy.
+	nonTcReq, _ := http.NewRequest("GET", "http://public.example.com/ok", nil)
+	nonTcPrev, _ := http.NewRequest("GET", "https://origin.example.com/start", nil)
+	if err := http.DefaultClient.CheckRedirect(nonTcReq, []*http.Request{nonTcPrev}); err != nil {
+		t.Fatalf("non-Tailcat redirect should not be blocked, got: %v", err)
 	}
 }

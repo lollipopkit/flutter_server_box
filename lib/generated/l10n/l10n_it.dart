@@ -7889,7 +7889,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get tailcatDerpMapUrlInvalid =>
-      'URL mappa DERP non valido (previsto http:// o https://)';
+      'URL mappa DERP non valido (usa https://, oppure http:// solo per host loopback o privati, senza credenziali incorporate)';
 
   @override
   String get tailcatConflict =>
@@ -7958,7 +7958,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get moshUnavailableViaProxy =>
-      'Non disponibile con jump server, proxy o ProxyCommand.';
+      'Non disponibile con jump server, proxy, Tailscale, Tailcat o ProxyCommand.';
 
   @override
   String moshLastContactFmt(int sec) {

@@ -7863,7 +7863,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get tailcatDerpMapUrlInvalid =>
-      'Недійсний URL карти DERP (очікується http:// або https://)';
+      'Недійсний URL карти DERP (використовуйте https://; http:// дозволено лише для loopback або приватних IP-адрес, без вбудованих облікових даних)';
 
   @override
   String get tailcatConflict =>
@@ -7937,7 +7937,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get moshUnavailableViaProxy =>
-      'Недоступно за використання проміжного сервера, проксі або ProxyCommand.';
+      'Недоступно за використання проміжного сервера, проксі, Tailscale, Tailcat або ProxyCommand.';
 
   @override
   String moshLastContactFmt(int sec) {

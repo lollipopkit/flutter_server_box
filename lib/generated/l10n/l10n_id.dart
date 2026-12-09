@@ -7813,7 +7813,7 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get tailcatDerpMapUrlInvalid =>
-      'URL peta DERP tidak valid (diharapkan http:// atau https://)';
+      'URL peta DERP tidak valid (gunakan https://, atau http:// hanya untuk host loopback atau privat, tanpa kredensial tertanam)';
 
   @override
   String get tailcatConflict =>
@@ -7882,7 +7882,7 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get moshUnavailableViaProxy =>
-      'Tidak tersedia dengan server jump, proksi, atau ProxyCommand.';
+      'Tidak tersedia dengan server jump, proksi, Tailscale, Tailcat, atau ProxyCommand.';
 
   @override
   String moshLastContactFmt(int sec) {

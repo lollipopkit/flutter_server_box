@@ -7798,7 +7798,7 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get tailcatDerpMapUrlInvalid =>
-      'Geçersiz DERP harita URL’si (http:// veya https:// bekleniyor)';
+      'Geçersiz DERP harita URL’si (https:// kullanın; http:// yalnızca loopback veya özel IP adresleri için izinlidir ve gömülü kimlik bilgisi içeremez)';
 
   @override
   String get tailcatConflict =>
@@ -7866,7 +7866,7 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get moshUnavailableViaProxy =>
-      'Atlama sunucusu, vekil sunucu veya ProxyCommand ile kullanılamaz.';
+      'Atlama sunucusu, vekil sunucu, Tailscale, Tailcat veya ProxyCommand ile kullanılamaz.';
 
   @override
   String moshLastContactFmt(int sec) {

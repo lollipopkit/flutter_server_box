@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart' as app_locale;
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
+import 'package:server_box/data/model/server/private_key_info.dart';
 import 'package:server_box/data/model/server/pve_config.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
@@ -49,6 +50,7 @@ void main() {
     WidgetTester tester, {
     Spi? server,
     List<Spi> extraServers = const [],
+    List<PrivateKeyInfo> keys = const [],
   }) async {
     final all = <Spi>[
       ?server,
@@ -62,7 +64,7 @@ void main() {
         key: UniqueKey(),
         overrides: [
           serversProvider.overrideWith(() => _StoreServers(all)),
-          privateKeyProvider.overrideWithValue(const PrivateKeyState()),
+          privateKeyProvider.overrideWithValue(PrivateKeyState(keys: keys)),
         ],
         child: MaterialApp(
           builder: ResponsivePoints.builder,
@@ -833,6 +835,102 @@ void main() {
       expect(saved.name, 'parked-pve-edited');
       expect(saved.ssh?.user, 'ops');
       expect(Stores.pve.fetch('srv-parked-pve-pwd')?.auth, PveAuth.password);
+    },
+  );
+
+  testWidgets(
+    'keepExisting SSH key preserves PVE password ownership when switching to Tailcat tab and disabling SSH',
+    (tester) async {
+      const keyInfo = PrivateKeyInfo(
+        id: 'key-keep-1',
+        name: 'ops-key',
+        key: '-----BEGIN OPENSSH PRIVATE KEY-----\ntest\n-----END OPENSSH PRIVATE KEY-----',
+      );
+      Stores.key.put(keyInfo);
+      const existing = Spi(
+        id: 'srv-direct-key-pve',
+        name: 'direct-key-pve',
+        sshEnabled: true,
+        monitorEnabled: true,
+        preferredTransport: ServerTransport.ssh,
+        ssh: SshCredential(
+          ip: '10.0.0.50',
+          port: 22,
+          user: 'root',
+          keyId: 'key-keep-1',
+        ),
+        monitorHttp: MonitorHttpCredential(addr: 'https://10.0.0.50:3770'),
+      );
+      Stores.server.put(existing);
+      Stores.pve.put(
+        existing.id,
+        const PveConfig(
+          addr: 'https://127.0.0.1:8006',
+          auth: PveAuth.password,
+          pwd: 'pve-owned-secret',
+        ),
+      );
+
+      await openEditor(tester, server: existing, keys: const [keyInfo]);
+
+      // Turn off key auth in the form (clearing selectedKeys) then switch to
+      // Tailcat tab without an address and turn SSH off: keepExisting retains
+      // spi!.ssh (including keyId), so PVE password ownership stays intact.
+      final keyAuthSwitch = find.descendant(
+        of: find.ancestor(
+          of: find.text(app_locale.l10n.keyAuth),
+          matching: find.byType(ListTile),
+        ).first,
+        matching: find.byType(SwitchX),
+      );
+      await tester.scrollUntilVisible(
+        keyAuthSwitch,
+        200,
+        scrollable: verticalScrollable(),
+      );
+      await tester.tap(keyAuthSwitch);
+      await tester.pumpAndSettle();
+
+      final sshAdv = find.text(app_locale.l10n.sshAdvanced);
+      await tester.scrollUntilVisible(
+        sshAdv,
+        300,
+        scrollable: verticalScrollable(),
+      );
+      await tester.tap(sshAdv);
+      await tester.pumpAndSettle();
+
+      final tcSeg = find.text(app_locale.l10n.sshRouteTailcat).first;
+      await tester.scrollUntilVisible(
+        tcSeg,
+        200,
+        scrollable: verticalScrollable(),
+      );
+      await tester.tap(tcSeg);
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(
+        find.widgetWithText(Input, libL10n.name),
+        -300,
+        scrollable: verticalScrollable(),
+      );
+      final sshSwitch = find.descendant(
+        of: find.ancestor(
+          of: find.text('SSH'),
+          matching: find.byType(CardX),
+        ).first,
+        matching: find.byType(SwitchX),
+      );
+      await tester.tap(sshSwitch);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.widgetWithText(FilledButton, libL10n.save));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('open')), findsOneWidget);
+
+      final savedSpi = Stores.server.fetchOneRaw(existing.id)!;
+      expect(savedSpi.ssh?.resolvedKeyIds, ['key-keep-1']);
+      expect(Stores.pve.fetch(existing.id)?.pwd, 'pve-owned-secret');
     },
   );
 }

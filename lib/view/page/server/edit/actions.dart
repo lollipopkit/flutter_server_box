@@ -513,8 +513,8 @@ extension _Actions on _ServerEditPageState {
   }
 
   /// Decides how SSH credentials will be persisted on save. Shared by
-  /// [_hasPveLoginUser] and [_buildSpi] so validation and persistence never
-  /// disagree.
+  /// [_hasPveLoginUser] and [_buildEffectiveSsh] so validation and persistence
+  /// never disagree.
   _SshSaveMode _sshSaveMode({required bool useSsh}) {
     if (_routeMode.value != _SshRouteMode.tailcat) {
       return _ipController.text.trim().isNotEmpty
@@ -879,9 +879,15 @@ extension _Actions on _ServerEditPageState {
       Toast.show('${libL10n.invalid}: ${libL10n.location}');
       return null;
     }
+    final liveSelectedKeyIds = [for (final k in selectedKeys) k.id];
+    final (:ssh, mode: sshMode) = _buildEffectiveSsh(
+      useSsh: useSsh,
+      selectedKeyIds: liveSelectedKeyIds,
+      sshTailscaleAccountId: validatedSshTailscaleId,
+    );
     final pve = switch (_pve.validate(
-      hasSshUser: _hasPveLoginUser,
-      sshKeyId: selectedKeys.firstOrNull?.id,
+      hasSshUser: ssh != null,
+      sshKeyId: ssh?.resolvedKeyIds.firstOrNull,
       stored: Stores.pve.fetch(spi?.id),
     )) {
       SectionValid(:final value) => value,
@@ -973,13 +979,14 @@ extension _Actions on _ServerEditPageState {
       local: local,
       useSsh: useSsh,
       useMonitorHttp: useMonitorHttp,
-      selectedKeyIds: [for (final k in selectedKeys) k.id],
+      selectedKeyIds: liveSelectedKeyIds,
+      ssh: ssh,
+      sshMode: sshMode,
       geo: geo,
       monitorHttp: monitorHttp,
       pve: pve,
       wol: wol,
       bmc: bmc,
-      sshTailscaleAccountId: validatedSshTailscaleId,
     );
   }
 
@@ -1005,32 +1012,15 @@ extension _Actions on _ServerEditPageState {
     }
   }
 
-  /// The server the form describes, defaults applied once. Pure: nothing on
-  /// the form is written.
-  Spi _buildSpi(_SaveForm form) {
-    final (
-      :local,
-      :selectedKeyIds,
-      :geo,
-      :monitorHttp,
-      :wol,
-      :sshTailscaleAccountId,
-      :useSsh,
-      bmc: _,
-      useMonitorHttp: _,
-      pve: _,
-    ) = form;
+  /// Builds the effective SSH credential and persistence mode for the current
+  /// form state. Shared by [_validateForm] (for PVE password ownership) and
+  /// [_buildSpi] so validation and persistence always inspect the same record.
+  ({SshCredential? ssh, _SshSaveMode mode}) _buildEffectiveSsh({
+    required bool useSsh,
+    required List<String> selectedKeyIds,
+    required String? sshTailscaleAccountId,
+  }) {
     final proxyCommandText = _proxyCommandCtrl.text.trim();
-    final custom = ServerCustom(
-      preferTempDev: _preferTempDevCtrl.text.selfNotEmptyOrNull,
-      tempIsCelsius: _tempIsCelsius.value,
-      logoUrl: _logoUrlCtrl.text.selfNotEmptyOrNull,
-      netDev: _netDevCtrl.text.selfNotEmptyOrNull,
-      scriptDir: _scriptDirCtrl.text.selfNotEmptyOrNull,
-      geo: geo,
-      diskCountsNetwork: _diskCountsNetwork.value,
-    );
-
     // Same rule as the agent above: kept when switched off, and absent only
     // when there is no host (or Tailcat peer) to keep. In Tailcat mode, never
     // read the hidden `_ipController` and always store an empty `ip`.
@@ -1112,6 +1102,36 @@ extension _Actions on _ServerEditPageState {
         moshPrediction: _moshPrediction.value,
       ),
     };
+    return (ssh: ssh, mode: sshMode);
+  }
+
+  /// The server the form describes, defaults applied once. Pure: nothing on
+  /// the form is written.
+  Spi _buildSpi(_SaveForm form) {
+    final (
+      :local,
+      :ssh,
+      :sshMode,
+      :geo,
+      :monitorHttp,
+      :wol,
+      selectedKeyIds: _,
+      useSsh: _,
+      bmc: _,
+      useMonitorHttp: _,
+      pve: _,
+    ) = form;
+    final custom = ServerCustom(
+      preferTempDev: _preferTempDevCtrl.text.selfNotEmptyOrNull,
+      tempIsCelsius: _tempIsCelsius.value,
+      logoUrl: _logoUrlCtrl.text.selfNotEmptyOrNull,
+      netDev: _netDevCtrl.text.selfNotEmptyOrNull,
+      scriptDir: _scriptDirCtrl.text.selfNotEmptyOrNull,
+      geo: geo,
+      diskCountsNetwork: _diskCountsNetwork.value,
+    );
+    final isTailcat = sshMode == _SshSaveMode.tailcatForm;
+    final isParkedTailcat = sshMode == _SshSaveMode.parkedTailcatForm;
 
     return Spi(
       name: _nameController.text.isNotEmpty
@@ -1198,7 +1218,8 @@ extension _Actions on _ServerEditPageState {
       pve: _,
       wol: _,
       bmc: _,
-      sshTailscaleAccountId: _,
+      ssh: _,
+      sshMode: _,
     ) = form;
     String auth() {
       if (selectedKeyIds.isNotEmpty || _keyPath.value != null) return 'key';
@@ -1255,12 +1276,13 @@ typedef _SaveForm = ({
   bool useSsh,
   bool useMonitorHttp,
   List<String> selectedKeyIds,
+  SshCredential? ssh,
+  _SshSaveMode sshMode,
   GeoCoord? geo,
   MonitorHttpCredential? monitorHttp,
   PveConfig? pve,
   WakeOnLanCfg? wol,
   BmcCfg? bmc,
-  String? sshTailscaleAccountId,
 });
 
 extension _Utils on _ServerEditPageState {

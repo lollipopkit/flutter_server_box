@@ -7400,7 +7400,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get tailcatDerpMapUrlInvalid =>
-      '无效的 DERP 映射 URL（应以 http:// 或 https:// 开头）';
+      '无效的 DERP 映射 URL（请使用 https://，仅环回或内网地址允许 http://，且不能包含凭据）';
 
   @override
   String get tailcatConflict =>
@@ -7458,7 +7458,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get moshServerPath => 'mosh-server 路径';
 
   @override
-  String get moshUnavailableViaProxy => '使用跳板机、代理或 ProxyCommand 时不可用。';
+  String get moshUnavailableViaProxy =>
+      '使用跳板机、代理、Tailscale、Tailcat 或 ProxyCommand 时不可用。';
 
   @override
   String moshLastContactFmt(int sec) {
@@ -15154,7 +15155,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get tailcatDerpMapUrlInvalid =>
-      '無效的 DERP 對應 URL（應以 http:// 或 https:// 開頭）';
+      '無效的 DERP 對應 URL（請使用 https://，僅環回或區域網路位址允許 http://，且不可包含憑證）';
 
   @override
   String get tailcatConflict =>
@@ -15212,7 +15213,8 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get moshServerPath => 'mosh-server 路徑';
 
   @override
-  String get moshUnavailableViaProxy => '使用跳板伺服器、代理或 ProxyCommand 時無法使用。';
+  String get moshUnavailableViaProxy =>
+      '使用跳板伺服器、代理、Tailscale、Tailcat 或 ProxyCommand 時無法使用。';
 
   @override
   String moshLastContactFmt(int sec) {

@@ -7520,7 +7520,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get tailcatDerpMapUrlInvalid =>
-      '유효하지 않은 DERP 맵 URL입니다 (http:// 또는 https:// 형식이어야 함)';
+      '유효하지 않은 DERP 맵 URL입니다 (https://를 사용하세요. http://는 루프백 또는 사설 IP 호스트에서만 허용되며 인증 정보를 포함할 수 없습니다)';
 
   @override
   String get tailcatConflict =>
@@ -7585,7 +7585,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get moshUnavailableViaProxy =>
-      '점프 서버, 프록시 또는 ProxyCommand와 함께 사용할 수 없습니다.';
+      '점프 서버, 프록시, Tailscale, Tailcat 또는 ProxyCommand와 함께 사용할 수 없습니다.';
 
   @override
   String moshLastContactFmt(int sec) {

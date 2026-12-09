@@ -7928,7 +7928,7 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get tailcatDerpMapUrlInvalid =>
-      'URL de carte DERP invalide (http:// ou https:// attendu)';
+      'URL de carte DERP invalide (utilisez https://, ou http:// uniquement pour les hôtes loopback ou privés, sans identifiants intégrés)';
 
   @override
   String get tailcatConflict =>
@@ -7997,7 +7997,7 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get moshUnavailableViaProxy =>
-      'Indisponible avec un serveur de rebond, un proxy ou ProxyCommand.';
+      'Indisponible avec un serveur de rebond, un proxy, Tailscale, Tailcat ou ProxyCommand.';
 
   @override
   String moshLastContactFmt(int sec) {

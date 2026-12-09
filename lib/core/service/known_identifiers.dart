@@ -35,9 +35,7 @@ abstract final class KnownIdentifiers {
       serverNumbers[spi.id] = n;
       _add(out, spi.name, '<server-$n>');
       final ssh = spi.ssh;
-      if (ssh != null && !ssh.hasTailcat) {
-        _add(out, ssh.ip, '<host-$n>');
-      }
+      _add(out, ssh?.ip, '<host-$n>');
       _add(out, ssh?.tailcatAddress, '<tailcat-$n>');
       _add(out, ssh?.tailcatDerpMapUrl, '<derp-$n>');
       _add(out, _hostOf(ssh?.tailcatDerpMapUrl), '<derp-$n>');

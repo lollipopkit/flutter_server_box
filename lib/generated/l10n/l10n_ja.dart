@@ -7520,7 +7520,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get tailcatDerpMapUrlInvalid =>
-      '無効な DERP マップ URL です（http:// または https:// が必要です）';
+      '無効な DERP マップ URL です（https:// を使用してください。http:// はループバックまたはプライベート IP のみ許可され、認証情報は含められません）';
 
   @override
   String get tailcatConflict =>
@@ -7585,7 +7585,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get moshUnavailableViaProxy =>
-      'ジャンプサーバー、プロキシ、または ProxyCommand の使用時は利用できません。';
+      'ジャンプサーバー、プロキシ、Tailscale、Tailcat、または ProxyCommand の使用時は利用できません。';
 
   @override
   String moshLastContactFmt(int sec) {

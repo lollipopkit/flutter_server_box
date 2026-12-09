@@ -7806,7 +7806,7 @@ class AppLocalizationsAz extends AppLocalizations {
 
   @override
   String get tailcatDerpMapUrlInvalid =>
-      'Yanlış DERP xəritə URL-i (http:// və ya https:// gözlənilir)';
+      'Yanlış DERP xəritə URL-i (https:// istifadə edin; http:// yalnız loopback və ya özəl ünvanlar üçün icazəlidir, giriş məlumatları olmamalıdır)';
 
   @override
   String get tailcatConflict =>
@@ -7875,7 +7875,7 @@ class AppLocalizationsAz extends AppLocalizations {
 
   @override
   String get moshUnavailableViaProxy =>
-      'Vasitəçi server, proksi və ya ProxyCommand ilə əlçatan deyil.';
+      'Vasitəçi server, proksi, Tailscale, Tailcat və ya ProxyCommand ilə əlçatan deyil.';
 
   @override
   String moshLastContactFmt(int sec) {
