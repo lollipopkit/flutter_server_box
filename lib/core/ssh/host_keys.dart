@@ -1,10 +1,14 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:dartssh2/dartssh2.dart' show SSHHostkeyType, SSHHostkeyVerdict;
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:server_box/core/route/dial_cancel.dart';
 import 'package:server_box/core/ssh/algorithms.dart';
+import 'package:server_box/data/file/prompt_queue.dart';
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/host_cert_authority.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/store/server.dart';
@@ -133,6 +137,186 @@ class HostKeyVerifier {
       'Updated stored SSH host key for ${spi.name} ($keyType) after user confirmation.',
     );
     return true;
+  }
+}
+
+/// Per-`SshNode` host-key verifier returning typed [SSHHostkeyVerdict]
+/// (`accept` / `reject` / `mismatch`) for `dartssh2`'s `onCheckHostKey` (#2107).
+class NodeHostKeyVerifier {
+  NodeHostKeyVerifier({
+    required this.node,
+    required this.spi,
+    required this.cache,
+    required this.prompt,
+    this.siblingNodeIds = const {},
+    this.persistCallback,
+    this.returnMismatchDirectly = true,
+    this.beforeFirstContactPrompt,
+    this.cancel,
+    PromptQueue? promptQueue,
+  }) : _promptQueue = promptQueue ?? PromptQueue.shared;
+
+  final SshNode node;
+  final Spi spi;
+  final Map<String, String> cache;
+  final Set<String> siblingNodeIds;
+  final HostKeyPersistCallback? persistCallback;
+  final Future<bool> Function(HostKeyPromptInfo info) prompt;
+  final bool returnMismatchDirectly;
+  final Future<void> Function()? beforeFirstContactPrompt;
+  final DialCancel? cancel;
+  final PromptQueue _promptQueue;
+
+  /// Whether this node (or a sibling destination node of the same server, or
+  /// the legacy server id) already has at least one recorded host key.
+  bool get hasRecordedKey => pinnedKeyTypes.isNotEmpty;
+
+  /// Key types already recorded for this node or its sibling destination nodes.
+  Set<String> get pinnedKeyTypes {
+    final ids = <String>{node.id, ...siblingNodeIds, spi.id};
+    return {
+      for (final key in cache.keys)
+        if (splitHostKeyStorageKey(key) case (final id, final type)
+            when ids.contains(id) && type.isNotEmpty)
+          type,
+    };
+  }
+
+  /// Callback compatible with `SSHClient.onCheckHostKey`.
+  Future<SSHHostkeyVerdict> check(
+    SSHHostkeyType type,
+    Uint8List fingerprintBytes,
+  ) => call(type.name, fingerprintBytes);
+
+  Future<SSHHostkeyVerdict> call(
+    String keyType,
+    Uint8List fingerprintBytes,
+  ) async {
+    if (cancel != null && cancel!.isCancelled) {
+      return SSHHostkeyVerdict.reject;
+    }
+    final storageKey = '${node.id}::$keyType';
+    final fingerprint = fingerprintToOpenSsh(fingerprintBytes);
+
+    // 1. Check this node's own recorded fingerprint first.
+    final ownRaw = cache[storageKey];
+    if (ownRaw != null) {
+      final own = normalizeStoredFingerprint(ownRaw);
+      if (own != ownRaw) {
+        cache[storageKey] = own;
+        await persistCallback?.call(storageKey, own);
+      }
+      if (own == fingerprint) {
+        return SSHHostkeyVerdict.accept;
+      }
+      return _handleMismatch(storageKey, keyType, fingerprint, own);
+    }
+
+    // 2. Check sibling destination nodes of the same server (KEX proves same
+    //    private key) and legacy serverId key.
+    String? siblingMismatch;
+    for (final otherId in <String>{...siblingNodeIds, spi.id}) {
+      if (otherId == node.id) continue;
+      final otherKey = '$otherId::$keyType';
+      final raw = cache[otherKey];
+      if (raw == null) continue;
+      final normalized = normalizeStoredFingerprint(raw);
+      if (normalized == fingerprint) {
+        cache[storageKey] = fingerprint;
+        await persistCallback?.call(storageKey, fingerprint);
+        return SSHHostkeyVerdict.accept;
+      }
+      if (otherId == spi.id) {
+        siblingMismatch ??= normalized;
+      }
+    }
+
+    if (siblingMismatch != null) {
+      return _handleMismatch(storageKey, keyType, fingerprint, siblingMismatch);
+    }
+
+    // 3. First contact: wait for any recorded-key race candidates first.
+    if (beforeFirstContactPrompt case final gate?) {
+      try {
+        await gate();
+      } on DialCancelledException {
+        return SSHHostkeyVerdict.reject;
+      }
+    }
+    if (cancel != null && cancel!.isCancelled) {
+      return SSHHostkeyVerdict.reject;
+    }
+
+    final bool accepted;
+    try {
+      accepted = await _promptQueue.add(
+        () => prompt(
+          HostKeyPromptInfo(
+            spi: spi,
+            keyType: keyType,
+            fingerprint: fingerprint,
+            isMismatch: false,
+          ),
+        ),
+        cancel: cancel,
+      );
+    } on DialCancelledException {
+      return SSHHostkeyVerdict.reject;
+    }
+
+    if (!accepted) {
+      Loggers.app.warning(
+        'User rejected new SSH host key for ${spi.name} (${node.id}, $keyType).',
+      );
+      return SSHHostkeyVerdict.reject;
+    }
+    cache[storageKey] = fingerprint;
+    await persistCallback?.call(storageKey, fingerprint);
+    Loggers.app.info(
+      'Trusted SSH host key for ${spi.name} (${node.id}, $keyType).',
+    );
+    return SSHHostkeyVerdict.accept;
+  }
+
+  Future<SSHHostkeyVerdict> _handleMismatch(
+    String storageKey,
+    String keyType,
+    String fingerprint,
+    String previous,
+  ) async {
+    if (returnMismatchDirectly) {
+      Loggers.app.warning(
+        'SSH host key mismatch for ${spi.name} (${node.id})',
+        'expected $previous but received $fingerprint ($keyType)',
+      );
+      return SSHHostkeyVerdict.mismatch;
+    }
+    if (cancel != null && cancel!.isCancelled) {
+      return SSHHostkeyVerdict.reject;
+    }
+    final bool accepted;
+    try {
+      accepted = await _promptQueue.add(
+        () => prompt(
+          HostKeyPromptInfo(
+            spi: spi,
+            keyType: keyType,
+            fingerprint: fingerprint,
+            isMismatch: true,
+            previousFingerprint: previous,
+          ),
+        ),
+        cancel: cancel,
+      );
+    } on DialCancelledException {
+      return SSHHostkeyVerdict.reject;
+    }
+    if (!accepted) {
+      return SSHHostkeyVerdict.reject;
+    }
+    cache[storageKey] = fingerprint;
+    await persistCallback?.call(storageKey, fingerprint);
+    return SSHHostkeyVerdict.accept;
   }
 }
 

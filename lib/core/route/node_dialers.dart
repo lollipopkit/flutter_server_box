@@ -1,0 +1,1535 @@
+import 'dart:async';
+
+import 'package:dartssh2/dartssh2.dart';
+import 'package:fl_lib/fl_lib.dart';
+import 'package:server_box/core/monitor/http.dart';
+import 'package:server_box/core/monitor/tunnel.dart';
+import 'package:server_box/core/route/dial_cancel.dart';
+import 'package:server_box/core/route/failures.dart';
+import 'package:server_box/core/route/hop_pool.dart';
+import 'package:server_box/core/route/route_transport.dart';
+import 'package:server_box/core/ssh/agent.dart';
+import 'package:server_box/core/ssh/algorithms.dart';
+import 'package:server_box/core/ssh/auth.dart';
+import 'package:server_box/core/ssh/client.dart' show GenSSHClientStatus;
+import 'package:server_box/core/ssh/control_master.dart';
+import 'package:server_box/core/ssh/dial_hooks.dart';
+import 'package:server_box/core/ssh/direct_socket.dart';
+import 'package:server_box/core/ssh/host_keys.dart';
+import 'package:server_box/core/ssh/identities.dart';
+import 'package:server_box/core/ssh/key_unlock.dart';
+import 'package:server_box/core/ssh/noninteractive.dart';
+import 'package:server_box/core/ssh/proxy_command_socket.dart';
+import 'package:server_box/core/ssh/proxy_socket.dart';
+import 'package:server_box/core/tailscale/errors.dart';
+import 'package:server_box/core/tailscale/manager.dart';
+import 'package:server_box/core/utils/transport_failover.dart'
+    show isSshAuthCancelled;
+import 'package:server_box/data/file/prompt_queue.dart';
+import 'package:server_box/data/model/app/error.dart';
+import 'package:server_box/data/model/route/credential.dart' as route;
+import 'package:server_box/data/model/route/node.dart';
+import 'package:server_box/data/model/server/host_cert_authority.dart';
+import 'package:server_box/data/model/server/monitor/monitor_capabilities.dart';
+import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
+import 'package:server_box/data/model/server/ssh_credential.dart' as legacy;
+import 'package:server_box/data/model/server/ssh_proxy.dart';
+import 'package:server_box/data/model/server/tailscale_account.dart';
+import 'package:server_box/data/store/private_key.dart';
+import 'package:server_box/data/store/stores.dart';
+
+/// Address and identity metadata of the next node a hop dialer must carry.
+final class DialTarget {
+  const DialTarget({
+    required this.host,
+    required this.port,
+    this.nodeId,
+    this.user,
+    this.originalHost,
+    this.hookServer,
+  });
+
+  final String host;
+  final int port;
+  final String? nodeId;
+  final String? user;
+  final String? originalHost;
+  final Spi? hookServer;
+
+  factory DialTarget.forNode(
+    Node node, {
+    required RouteDialContext context,
+  }) {
+    switch (node) {
+      case SshNode():
+        final cred = context.sshCredentialOf(node);
+        final serverName = node.ownerServerId != null
+            ? (context.serverNamesById[node.ownerServerId!] ??
+                  (node.ownerServerId == context.spi.id
+                      ? context.spi.name
+                      : node.name ?? node.host))
+            : (node.name ?? node.host);
+        return DialTarget(
+          host: node.host,
+          port: node.port,
+          nodeId: node.id,
+          user: cred?.user,
+          originalHost: serverName,
+          hookServer: node.ownerServerId != null
+              ? context.hookServersById[node.ownerServerId!]
+              : null,
+        );
+      case MonitorNode():
+        final useTls =
+            node.url.isScheme('https') || node.url.isScheme('wss');
+        final port = node.url.hasPort ? node.url.port : (useTls ? 443 : 80);
+        return DialTarget(
+          host: node.url.host,
+          port: port,
+          nodeId: node.id,
+          originalHost: node.name ?? node.url.host,
+        );
+      case ProxyNode():
+        return DialTarget(
+          host: node.host,
+          port: node.port,
+          nodeId: node.id,
+          originalHost: node.name ?? node.host,
+        );
+      case TailscaleNode() || TailcatNode() || CommandNode() || LocalNode():
+        throw RouteConfigurationException(
+          'Node ${node.id} (${node.kind.name}) has no network host:port target',
+          nodeId: node.id,
+        );
+    }
+  }
+}
+
+/// Self-contained context for dialing a server's routes — works identically in
+/// the main isolate (backed by `Stores`) and in worker isolates (backed by a
+/// `RouteGraph` snapshot) (#2107).
+final class RouteDialContext {
+  RouteDialContext({
+    required this.spi,
+    required this.nodesById,
+    required this.credentialsById,
+    this.tailscaleAccountsById = const {},
+    this.privateKeysByKeyId,
+    Map<String, String>? knownHostFingerprints,
+    this.hostCertAuthorities = const [],
+    this.serverNamesById = const {},
+    this.hookServersById = const {},
+    this.tailscaleStateRoot,
+    this.timeout = const Duration(seconds: 5),
+    this.onStatus,
+    this.onKeyboardInteractive,
+    this.onHostKeyAccepted,
+    this.onHostKeyPrompt,
+    this.unattended,
+    PromptQueue? promptQueue,
+    HopPool<SSHClient>? sshHopPool,
+    HopPool<MonitorHttpClient>? monitorHopPool,
+    this.dialers,
+    this.returnHostKeyMismatchDirectly = true,
+    this.awaitSshHandshake = true,
+  }) : knownHostFingerprints =
+           knownHostFingerprints ?? <String, String>{},
+       promptQueue = promptQueue ?? PromptQueue.shared,
+       sshHopPool = sshHopPool ?? sharedSshHopPool,
+       monitorHopPool = monitorHopPool ?? sharedMonitorHopPool;
+
+  static final sharedSshHopPool = HopPool<SSHClient>();
+  static final sharedMonitorHopPool = HopPool<MonitorHttpClient>();
+
+  final Spi spi;
+  final Map<String, Node> nodesById;
+  final Map<String, route.Credential> credentialsById;
+  final Map<String, TailscaleAccount> tailscaleAccountsById;
+  final Map<String, String>? privateKeysByKeyId;
+  final Map<String, String> knownHostFingerprints;
+  final List<HostCertAuthority> hostCertAuthorities;
+  final Map<String, String> serverNamesById;
+  final Map<String, Spi> hookServersById;
+  final String? tailscaleStateRoot;
+  final Duration timeout;
+  final void Function(GenSSHClientStatus)? onStatus;
+  final SSHKeyboardInteractiveHandler? onKeyboardInteractive;
+  final HostKeyPersistCallback? onHostKeyAccepted;
+  final Future<bool> Function(HostKeyPromptInfo info)? onHostKeyPrompt;
+  final NonInteractiveSsh? unattended;
+  final PromptQueue promptQueue;
+  final HopPool<SSHClient> sshHopPool;
+  final HopPool<MonitorHttpClient> monitorHopPool;
+  final NodeDialerRegistry? dialers;
+
+  /// When true, a host key mismatch returns `SSHHostkeyVerdict.mismatch`
+  /// directly so multi-route failover/race excludes the mismatched candidate
+  /// without sending credentials. When false (single-route interactive prompt),
+  /// prompts the user to confirm key replacement.
+  final bool returnHostKeyMismatchDirectly;
+
+  /// When true (the default for `RouteDialer` / `RouteDialService`), SSH
+  /// destinations await `client.hostVerified` and `client.authenticate()`.
+  /// When false (used by legacy sequential `genClient`), returns the constructed
+  /// `SSHClient` immediately so callers await `client.authenticated` themselves.
+  final bool awaitSshHandshake;
+
+  route.SshCredential? sshCredentialOf(SshNode node) {
+    final c = credentialsById[node.credentialId];
+    return c is route.SshCredential ? c : null;
+  }
+
+  route.MonitorCredential? monitorCredentialOf(MonitorNode node) {
+    final c = credentialsById[node.credentialId];
+    return c is route.MonitorCredential ? c : null;
+  }
+
+  route.ProxyCredential? proxyCredentialOf(ProxyNode node) {
+    final cid = node.credentialId;
+    if (cid == null) return null;
+    final c = credentialsById[cid];
+    return c is route.ProxyCredential ? c : null;
+  }
+
+  Spi spiForNode(Node node) {
+    if (node.ownerServerId case final oid?) {
+      if (oid == spi.id) return spi;
+      if (hookServersById[oid] case final s?) return s;
+      return Spi(id: oid, name: serverNamesById[oid] ?? node.name ?? oid);
+    }
+    return Spi(id: node.id, name: node.name ?? node.id);
+  }
+
+  /// Whether authenticating [node] as an SSH hop is likely to require user
+  /// interaction (no password, no key/identity file, no agent) — such hops are
+  /// never launched in parallel during a race (#2107 Dial layer).
+  bool sshHopRequiresInteraction(SshNode node) {
+    final cred = sshCredentialOf(node);
+    if (cred == null) return true;
+    final hasPwd = cred.pwd != null && cred.pwd!.isNotEmpty;
+    if (hasPwd) return false;
+    final hasAgent = cred.identityAgent != null && cred.identityAgent!.isNotEmpty;
+    if (hasAgent) return false;
+    if (cred.keyIds.isNotEmpty) {
+      for (final kid in cred.keyIds) {
+        final raw = privateKeysByKeyId != null
+            ? privateKeysByKeyId![kid]
+            : (getIt.isRegistered<PrivateKeyStore>()
+                  ? Stores.key.fetchOne(kid)?.key
+                  : null);
+        if (raw != null && !PrivateKeyUnlock.isLocked(raw)) {
+          return false;
+        }
+      }
+      // All configured keys are encrypted (may prompt for passphrase).
+      return true;
+    }
+    if (cred.identityFiles.isNotEmpty) return false;
+    return true;
+  }
+}
+
+/// Opens a [RouteTransport] carrying [next] through [node] (optionally riding
+/// on top of an already-opened [via] transport) (#2107).
+abstract interface class NodeDialer {
+  Future<RouteTransport> open(
+    Node node, {
+    required DialTarget next,
+    required RouteDialContext context,
+    RouteTransport? via,
+    required DialCancel cancel,
+  });
+}
+
+/// Registry mapping each hop [NodeKind] (plus direct TCP) to its [NodeDialer].
+///
+/// Inject a custom instance in tests to exercise race, pooling, cancellation,
+/// and failure pruning without opening real sockets.
+class NodeDialerRegistry {
+  NodeDialerRegistry({
+    NodeDialer? directTcp,
+    NodeDialer? sshHop,
+    NodeDialer? monitorHop,
+    NodeDialer? proxy,
+    NodeDialer? tailscale,
+    NodeDialer? tailcat,
+    NodeDialer? command,
+    bool Function(TailscaleAccount account)? isTailscaleRunning,
+  }) : directTcp = directTcp ?? const DirectTcpDialer(),
+       sshHop = sshHop ?? const SshHopDialer(),
+       monitorHop = monitorHop ?? const MonitorHopDialer(),
+       proxy = proxy ?? const ProxyNodeDialer(),
+       tailscale = tailscale ?? const TailscaleNodeDialer(),
+       tailcat = tailcat ?? const TailcatNodeDialer(),
+       command = command ?? const CommandNodeDialer(),
+       isTailscaleRunning =
+           isTailscaleRunning ?? _defaultIsTailscaleRunning;
+
+  static final shared = NodeDialerRegistry();
+
+  final NodeDialer directTcp;
+  final NodeDialer sshHop;
+  final NodeDialer monitorHop;
+  final NodeDialer proxy;
+  final NodeDialer tailscale;
+  final NodeDialer tailcat;
+  final NodeDialer command;
+  final bool Function(TailscaleAccount account) isTailscaleRunning;
+
+  static bool _defaultIsTailscaleRunning(TailscaleAccount account) {
+    try {
+      return TailscaleManager.shared.stateOf(account.id).isRunning;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  NodeDialer dialerForHop(Node hop) => switch (hop) {
+    SshNode() => sshHop,
+    MonitorNode() => monitorHop,
+    ProxyNode() => proxy,
+    TailscaleNode() => tailscale,
+    TailcatNode() => tailcat,
+    CommandNode() => command,
+    LocalNode() => throw RouteConfigurationException(
+      'LocalNode ${hop.id} cannot be used as a hop',
+      nodeId: hop.id,
+    ),
+  };
+}
+
+/// Direct TCP base dialer (when a node has `via == null`).
+final class DirectTcpDialer implements NodeDialer {
+  const DirectTcpDialer();
+
+  @override
+  Future<RouteTransport> open(
+    Node node, {
+    required DialTarget next,
+    required RouteDialContext context,
+    RouteTransport? via,
+    required DialCancel cancel,
+  }) async {
+    cancel.throwIfCancelled();
+    final host = SshProxy.stripBrackets(next.host);
+    if (host.isEmpty || next.port < 1 || next.port > 65535) {
+      throw RouteConfigurationException(
+        'Invalid direct target ${next.host}:${next.port}',
+        nodeId: node.id,
+      );
+    }
+
+    if (SshDialHooks.current case final hooks? when node is SshNode) {
+      final server = next.hookServer ?? context.spiForNode(node);
+      final sock = await hooks.open(
+        SshDialAttempt(
+          via: SshDialVia.direct,
+          server: server,
+          host: host,
+          port: next.port,
+        ),
+      );
+      if (cancel.isCancelled) {
+        sock.destroy();
+        throw const DialCancelledException();
+      }
+      return SshSocketRouteTransport(sock);
+    }
+
+    final future = DirectSshSocket.connect(
+      host,
+      next.port,
+      timeout: context.timeout,
+    );
+    final result = await _raceCancel(
+      future,
+      cancel,
+      onLateComplete: (sock) => sock.destroy(),
+    );
+    return SshSocketRouteTransport(result, remoteIp: result.remoteIp);
+  }
+}
+
+/// Opens a `ProxyNode` (SOCKS5 / HTTP CONNECT) hop directly over TCP or over an
+/// upstream [via] transport.
+final class ProxyNodeDialer implements NodeDialer {
+  const ProxyNodeDialer();
+
+  @override
+  Future<RouteTransport> open(
+    Node node, {
+    required DialTarget next,
+    required RouteDialContext context,
+    RouteTransport? via,
+    required DialCancel cancel,
+  }) async {
+    if (node is! ProxyNode) {
+      throw RouteConfigurationException(
+        'Expected ProxyNode, got ${node.kind.name}',
+        nodeId: node.id,
+      );
+    }
+    cancel.throwIfCancelled();
+    final cred = context.proxyCredentialOf(node);
+
+    if (via == null) {
+      if (SshDialHooks.current case final hooks?) {
+        final server = next.hookServer ?? context.spi;
+        final sock = await hooks.open(
+          SshDialAttempt(
+            via: SshDialVia.proxy,
+            server: server,
+            host: next.host,
+            port: next.port,
+            through: node.id,
+          ),
+        );
+        if (cancel.isCancelled) {
+          sock.destroy();
+          throw const DialCancelledException();
+        }
+        return SshSocketRouteTransport(sock);
+      }
+    }
+
+    final underlying =
+        via ??
+        await (context.dialers ?? NodeDialerRegistry.shared).directTcp.open(
+          node,
+          next: DialTarget(host: node.host, port: node.port),
+          context: context,
+          cancel: cancel,
+        );
+    try {
+      return await ProxySocket.connectOverTransport(
+        underlying,
+        type: node.type,
+        user: cred?.user,
+        pwd: cred?.pwd,
+        host: next.host,
+        port: next.port,
+        timeout: context.timeout,
+        cancel: cancel,
+      );
+    } catch (e, s) {
+      underlying.destroy();
+      final cls = classifyDialFailure(e, fromProxy: true);
+      throw NodeDialFailure(
+        nodeId: node.id,
+        failureClass: cls,
+        error: e,
+        stackTrace: s,
+        credentialId: node.credentialId,
+      );
+    }
+  }
+}
+
+/// Opens a `TailscaleNode` hop on this device via userspace tsnet (#2053).
+final class TailscaleNodeDialer implements NodeDialer {
+  const TailscaleNodeDialer();
+
+  @override
+  Future<RouteTransport> open(
+    Node node, {
+    required DialTarget next,
+    required RouteDialContext context,
+    RouteTransport? via,
+    required DialCancel cancel,
+  }) async {
+    if (node is! TailscaleNode) {
+      throw RouteConfigurationException(
+        'Expected TailscaleNode, got ${node.kind.name}',
+        nodeId: node.id,
+      );
+    }
+    cancel.throwIfCancelled();
+    final account = context.tailscaleAccountsById[node.accountId];
+    if (account == null) {
+      throw RouteConfigurationException(
+        'Tailscale account not found: ${node.accountId}',
+        nodeId: node.id,
+      );
+    }
+
+    if (SshDialHooks.current case final hooks?) {
+      final server = next.hookServer ?? context.spi;
+      try {
+        final sock = await hooks.open(
+          SshDialAttempt(
+            via: SshDialVia.tailscale,
+            server: server,
+            host: next.host,
+            port: next.port,
+            through: account.id,
+          ),
+        );
+        if (cancel.isCancelled) {
+          sock.destroy();
+          throw const DialCancelledException();
+        }
+        return SshSocketRouteTransport(sock);
+      } on TailscaleErr catch (e, s) {
+        throw NodeDialFailure(
+          nodeId: e.isAuthDenial ? node.id : (next.nodeId ?? node.id),
+          failureClass: classifyDialFailure(e),
+          error: SSHErr(
+            type: e.isAuthDenial ? SSHErrType.auth : SSHErrType.connect,
+            message: e.message,
+            cause: e,
+            retryable: e.isRetryable,
+          ),
+          stackTrace: s,
+          excludeNode: e.isAuthDenial,
+        );
+      }
+    }
+
+    final dialTimeout = context.timeout < const Duration(seconds: 15)
+        ? const Duration(seconds: 15)
+        : context.timeout;
+    try {
+      final sockFuture = TailscaleManager.shared.connectSsh(
+        account,
+        next.host,
+        next.port,
+        timeout: dialTimeout,
+        stateRoot: context.tailscaleStateRoot,
+      );
+      final sock = await _raceCancel(
+        sockFuture,
+        cancel,
+        onLateComplete: (s) => s.destroy(),
+      );
+      return SshSocketRouteTransport(sock);
+    } on TailscaleErr catch (e, s) {
+      throw NodeDialFailure(
+        nodeId: e.isAuthDenial ? node.id : (next.nodeId ?? node.id),
+        failureClass: classifyDialFailure(e),
+        error: SSHErr(
+          type: e.isAuthDenial ? SSHErrType.auth : SSHErrType.connect,
+          message: e.message,
+          cause: e,
+          retryable: e.isRetryable,
+        ),
+        stackTrace: s,
+        excludeNode: e.isAuthDenial,
+      );
+    }
+  }
+}
+
+/// Opens a `TailcatNode` hop on this device via libtailcat (#2052).
+final class TailcatNodeDialer implements NodeDialer {
+  const TailcatNodeDialer();
+
+  @override
+  Future<RouteTransport> open(
+    Node node, {
+    required DialTarget next,
+    required RouteDialContext context,
+    RouteTransport? via,
+    required DialCancel cancel,
+  }) async {
+    if (node is! TailcatNode) {
+      throw RouteConfigurationException(
+        'Expected TailcatNode, got ${node.kind.name}',
+        nodeId: node.id,
+      );
+    }
+    cancel.throwIfCancelled();
+
+    if (SshDialHooks.current case final hooks?) {
+      final server = next.hookServer ?? context.spi;
+      try {
+        final sock = await hooks.open(
+          SshDialAttempt(
+            via: SshDialVia.tailcat,
+            server: server,
+            host: node.address,
+            port: next.port,
+            through: node.derpMapUrl,
+          ),
+        );
+        if (cancel.isCancelled) {
+          sock.destroy();
+          throw const DialCancelledException();
+        }
+        return SshSocketRouteTransport(sock);
+      } on TailscaleErr catch (e, s) {
+        throw NodeDialFailure(
+          nodeId: node.id,
+          failureClass: classifyDialFailure(e),
+          error: SSHErr(
+            type: e.isAuthDenial ? SSHErrType.auth : SSHErrType.connect,
+            message: e.message,
+            cause: e,
+            retryable: e.isRetryable || e.type == TailscaleErrType.unavailable,
+          ),
+          stackTrace: s,
+        );
+      }
+    }
+
+    final dialTimeout = context.timeout < const Duration(seconds: 15)
+        ? const Duration(seconds: 15)
+        : context.timeout;
+    try {
+      final sockFuture = TailscaleManager.shared.connectTailcatSsh(
+        node.address,
+        next.port,
+        derpMapUrl: node.derpMapUrl,
+        timeout: dialTimeout,
+      );
+      final sock = await _raceCancel(
+        sockFuture,
+        cancel,
+        onLateComplete: (s) => s.destroy(),
+      );
+      return SshSocketRouteTransport(sock);
+    } on TailscaleErr catch (e, s) {
+      throw NodeDialFailure(
+        nodeId: node.id,
+        failureClass: classifyDialFailure(e),
+        error: SSHErr(
+          type: e.isAuthDenial ? SSHErrType.auth : SSHErrType.connect,
+          message: e.message,
+          cause: e,
+          retryable: e.isRetryable || e.type == TailscaleErrType.unavailable,
+        ),
+        stackTrace: s,
+      );
+    }
+  }
+}
+
+/// Opens a `CommandNode` (ProxyCommand) hop on this device (#2107 Other).
+final class CommandNodeDialer implements NodeDialer {
+  const CommandNodeDialer();
+
+  /// Expands ProxyCommand tokens per #2107 Other:
+  /// `%h`, `%p`, `%r`, `%n`, `%j` (always empty), `%%`.
+  static String expandCommand(
+    CommandNode node, {
+    required DialTarget next,
+    required RouteDialContext context,
+  }) => ProxyCommandSocket.resolveCommand(
+    command: node.command,
+    host: next.host,
+    port: next.port,
+    user: next.user ?? 'root',
+    originalHost: next.originalHost ?? context.spi.name,
+    jump: '',
+  );
+
+  @override
+  Future<RouteTransport> open(
+    Node node, {
+    required DialTarget next,
+    required RouteDialContext context,
+    RouteTransport? via,
+    required DialCancel cancel,
+  }) async {
+    if (node is! CommandNode) {
+      throw RouteConfigurationException(
+        'Expected CommandNode, got ${node.kind.name}',
+        nodeId: node.id,
+      );
+    }
+    cancel.throwIfCancelled();
+
+    if (SshDialHooks.current case final hooks?) {
+      final server = next.hookServer ?? context.spi;
+      final sock = await hooks.open(
+        SshDialAttempt(
+          via: SshDialVia.command,
+          server: server,
+          host: next.host,
+          port: next.port,
+          through: node.command,
+        ),
+      );
+      if (cancel.isCancelled) {
+        sock.destroy();
+        throw const DialCancelledException();
+      }
+      return SshSocketRouteTransport(sock);
+    }
+
+    final sockFuture = ProxyCommandSocket.connect(
+      command: node.command,
+      host: next.host,
+      port: next.port,
+      user: next.user ?? 'root',
+      originalHost: next.originalHost ?? context.spi.name,
+      jump: '',
+      timeout: context.timeout,
+    );
+    final sock = await _raceCancel(
+      sockFuture,
+      cancel,
+      onLateComplete: (s) => s.destroy(),
+    );
+    return SshSocketRouteTransport(sock);
+  }
+}
+
+/// Opens a `direct-tcpip` channel through an `SshNode` hop (using an external
+/// ControlMaster when `node.via == null && node.controlPath != null`, or a
+/// pooled authenticated `SSHClient` lease from [RouteDialContext.sshHopPool]).
+final class SshHopDialer implements NodeDialer {
+  const SshHopDialer();
+
+  @override
+  Future<RouteTransport> open(
+    Node node, {
+    required DialTarget next,
+    required RouteDialContext context,
+    RouteTransport? via,
+    required DialCancel cancel,
+  }) async {
+    if (node is! SshNode) {
+      throw RouteConfigurationException(
+        'Expected SshNode, got ${node.kind.name}',
+        nodeId: node.id,
+      );
+    }
+    cancel.throwIfCancelled();
+    final cred = context.sshCredentialOf(node);
+    if (cred == null) {
+      throw RouteConfigurationException(
+        'Missing SSH credential ${node.credentialId} for hop ${node.id}',
+        nodeId: node.id,
+      );
+    }
+
+    final key = HopPoolKey.forNode(
+      node,
+      nodesById: context.nodesById,
+      credentialsById: context.credentialsById,
+      tailscaleAccountsById: context.tailscaleAccountsById,
+    );
+
+    bool clientAlive(SSHClient c) {
+      try {
+        return !c.isClosed;
+      } catch (_) {
+        // Test stub SSHClients (e.g. dial_baseline_test._Client) may not
+        // implement `isClosed`.
+        return true;
+      }
+    }
+
+    // ControlMaster is permitted only on an SshNode with no `via` hop (#2107).
+    // Skip probing ControlMaster when we already hold a live pooled SSH
+    // connection to this hop.
+    if (node.via == null &&
+        node.controlPath != null &&
+        controlMasterSupported &&
+        !context.sshHopPool.hasLive(key, isAlive: clientAlive)) {
+      try {
+        final masterSock = await _raceCancel(
+          openThroughMasterNode(
+            node,
+            user: cred.user,
+            originalHost: context.spiForNode(node).name,
+            host: next.host,
+            port: next.port,
+            timeout: context.timeout,
+            hookServer: context.spiForNode(node),
+          ),
+          cancel,
+          onLateComplete: (s) => s?.destroy(),
+        );
+        if (masterSock != null) {
+          // ControlMaster bypassed the upstream `via` (which was null anyway).
+          return SshSocketRouteTransport(masterSock);
+        }
+      } catch (e, s) {
+        if (e is NodeDialFailure) rethrow;
+        // Master is alive but could not forward to `next`: attribute to `next`
+        // so other targets through this master can still be tried.
+        throw NodeDialFailure(
+          nodeId: next.nodeId ?? node.id,
+          failureClass: classifyDialFailure(e),
+          error: e,
+          stackTrace: s,
+        );
+      }
+    }
+
+    final HopLease<SSHClient> lease;
+    var dialTookVia = false;
+    try {
+      lease = await context.sshHopPool.acquire(
+        key,
+        dial: (flightCancel) {
+          dialTookVia = true;
+          return dialAuthenticatedSshNode(
+            node,
+            context: context,
+            via: via,
+            cancel: flightCancel,
+          );
+        },
+        isAlive: clientAlive,
+        close: (c) => c.close(),
+        cancel: cancel,
+      );
+    } catch (e, s) {
+      if (!dialTookVia) via?.destroy();
+      if (e is NodeDialFailure) {
+        if (e.excludeNode) rethrow;
+        throw NodeDialFailure(
+          nodeId: e.nodeId,
+          failureClass: e.failureClass,
+          error: e.error,
+          stackTrace: e.stackTrace,
+          credentialId: e.credentialId,
+          excludeNode: true,
+        );
+      }
+      throw NodeDialFailure(
+        nodeId: node.id,
+        failureClass: classifyDialFailure(e),
+        error: e,
+        stackTrace: s,
+        credentialId: node.credentialId,
+        excludeNode: true,
+      );
+    }
+
+    // If a cached hop was reused, any freshly opened `via` passed in is unused.
+    if (!dialTookVia) via?.destroy();
+    try {
+      final forwardFuture = lease.value
+          .forwardLocal(next.host, next.port)
+          .timeout(context.timeout);
+      final channel = await _raceCancel(
+        forwardFuture,
+        cancel,
+        onLateComplete: (ch) => ch.destroy(),
+      );
+      return SshSocketRouteTransport(
+        channel,
+        halfClose: true,
+        onDestroy: lease.release,
+      );
+    } catch (e, s) {
+      lease.release();
+      if (e is NodeDialFailure) rethrow;
+      // The jump hop itself is alive; forwarding to `next` failed. Attribute to
+      // `next.nodeId` without excluding the jump hop.
+      throw NodeDialFailure(
+        nodeId: next.nodeId ?? node.id,
+        failureClass: classifyDialFailure(e),
+        error: e,
+        stackTrace: s,
+      );
+    }
+  }
+}
+
+/// Opens a `/api/v1/stream/ws` TCP relay channel through a `MonitorNode` hop
+/// using a pooled `MonitorHttpClient` lease and negotiating `stream_half_close`
+/// when advertised by `/capabilities` (#2117 / #2107).
+final class MonitorHopDialer implements NodeDialer {
+  const MonitorHopDialer();
+
+  @override
+  Future<RouteTransport> open(
+    Node node, {
+    required DialTarget next,
+    required RouteDialContext context,
+    RouteTransport? via,
+    required DialCancel cancel,
+  }) async {
+    if (node is! MonitorNode) {
+      throw RouteConfigurationException(
+        'Expected MonitorNode, got ${node.kind.name}',
+        nodeId: node.id,
+      );
+    }
+    cancel.throwIfCancelled();
+
+    final key = HopPoolKey.forNode(
+      node,
+      nodesById: context.nodesById,
+      credentialsById: context.credentialsById,
+      tailscaleAccountsById: context.tailscaleAccountsById,
+    );
+
+    final HopLease<MonitorHttpClient> lease;
+    try {
+      lease = await context.monitorHopPool.acquire(
+        key,
+        dial: (flightCancel) => dialAuthenticatedMonitorNode(
+          node,
+          context: context,
+          cancel: flightCancel,
+        ),
+        isAlive: (c) => c.isAlive,
+        close: (c) => c.dispose(),
+        cancel: cancel,
+      );
+    } catch (e, s) {
+      via?.destroy();
+      if (e is NodeDialFailure) {
+        if (e.excludeNode) rethrow;
+        throw NodeDialFailure(
+          nodeId: e.nodeId,
+          failureClass: e.failureClass,
+          error: e.error,
+          stackTrace: e.stackTrace,
+          credentialId: e.credentialId,
+          excludeNode: true,
+        );
+      }
+      throw NodeDialFailure(
+        nodeId: node.id,
+        failureClass: classifyDialFailure(e),
+        error: e,
+        stackTrace: s,
+        credentialId: node.credentialId,
+        excludeNode: true,
+      );
+    }
+
+    // MonitorHttpClient opens its own transports per connection via its
+    // `transportOpener`; destroy any unused `via` if one was passed.
+    via?.destroy();
+
+    try {
+      var supportsHalfClose = false;
+      try {
+        final caps = await _raceCancel(
+          lease.value.capabilities(),
+          cancel,
+          onLateComplete: (_) {},
+        );
+        supportsHalfClose =
+            caps.features.contains(MonitorFeature.streamHalfClose);
+      } on DialCancelledException {
+        rethrow;
+      } catch (_) {
+        // Older agent or capability read error: fall back to non-half-close.
+      }
+      cancel.throwIfCancelled();
+      final channel = await _raceCancel(
+        MonitorTunnelChannel.dial(
+          client: lease.value,
+          remoteHost: next.host,
+          remotePort: next.port,
+          halfClose: supportsHalfClose,
+          timeout: context.timeout,
+        ),
+        cancel,
+        onLateComplete: (ch) => unawaited(ch.close()),
+      );
+      return MonitorTunnelRouteTransport(
+        channel,
+        onDestroy: lease.release,
+      );
+    } catch (e, s) {
+      lease.release();
+      if (e is NodeDialFailure) rethrow;
+      throw NodeDialFailure(
+        nodeId: next.nodeId ?? node.id,
+        failureClass: classifyDialFailure(e),
+        error: e,
+        stackTrace: s,
+      );
+    }
+  }
+}
+
+/// Opens an authenticated [SSHClient] to [node] (recursively traversing any
+/// `node.via` chain when [via] is not already supplied).
+Future<SSHClient> dialAuthenticatedSshNode(
+  SshNode node, {
+  required RouteDialContext context,
+  RouteTransport? via,
+  required DialCancel cancel,
+}) async {
+  final transport =
+      via ??
+      await openTransportChainForNode(
+        node,
+        context: context,
+        cancel: cancel,
+      );
+  final verified = await verifySshOverTransport(
+    node,
+    transport: transport,
+    context: context,
+    siblingNodeIds: const {},
+    cancel: cancel,
+    deferAuthentication: true,
+  );
+  try {
+    if (!verified.alreadyAuthenticated) {
+      verified.client.authenticate();
+    }
+    await _raceCancel(
+      verified.client.authenticated,
+      cancel,
+      onLateComplete: (_) => verified.client.close(),
+    );
+    context.unattended?.settle();
+    return verified.client;
+  } catch (e) {
+    verified.client.close();
+    if (verified.deferredIdentity && e is SSHAuthError) {
+      throw SshInteractionRequired();
+    }
+    rethrow;
+  }
+}
+
+/// Opens a [RouteTransport] to [destination] by traversing its `via` chain from
+/// this device outward toward [destination].
+Future<RouteTransport> openTransportChainForNode(
+  Node destination, {
+  required RouteDialContext context,
+  required DialCancel cancel,
+  Set<String> visited = const {},
+}) async {
+  cancel.throwIfCancelled();
+  if (visited.contains(destination.id)) {
+    throw RouteConfigurationException(
+      'Cycle detected at node ${destination.id}',
+      nodeId: destination.id,
+    );
+  }
+  final nextVisited = {...visited, destination.id};
+  final registry = context.dialers ?? NodeDialerRegistry.shared;
+  final target = DialTarget.forNode(destination, context: context);
+
+  final viaId = destination.via;
+  if (viaId == null) {
+    try {
+      return await registry.directTcp.open(
+        destination,
+        next: target,
+        context: context,
+        cancel: cancel,
+      );
+    } catch (e, s) {
+      if (e is NodeDialFailure) rethrow;
+      throw NodeDialFailure(
+        nodeId: destination.id,
+        failureClass: classifyDialFailure(e),
+        error: e,
+        stackTrace: s,
+        credentialId: destination.credentialId,
+      );
+    }
+  }
+
+  final hop = context.nodesById[viaId];
+  if (hop == null) {
+    throw RouteConfigurationException(
+      'Missing hop node $viaId referenced by ${destination.id}',
+      nodeId: viaId,
+    );
+  }
+
+  // Device-local hops (Tailscale, Tailcat, Command) and Monitor hops (which
+  // open connections through their own `MonitorHttpClient.transportOpener`)
+  // and ControlMaster-backed direct SSH hops do not need a pre-opened upstream
+  // transport here.
+  RouteTransport? upstream;
+  if (hop is ProxyNode && SshDialHooks.current == null) {
+    upstream = await openTransportChainForNode(
+      hop,
+      context: context,
+      cancel: cancel,
+      visited: nextVisited,
+    );
+  }
+
+  try {
+    return await registry.dialerForHop(hop).open(
+      hop,
+      next: target,
+      context: context,
+      via: upstream,
+      cancel: cancel,
+    );
+  } catch (e, s) {
+    upstream?.destroy();
+    if (e is NodeDialFailure) rethrow;
+    throw NodeDialFailure(
+      nodeId: hop.id,
+      failureClass: classifyDialFailure(e, fromProxy: hop is ProxyNode),
+      error: e,
+      stackTrace: s,
+      credentialId: hop.credentialId,
+    );
+  }
+}
+
+/// Verified (KEX + host key checked) SSH client awaiting [SSHClient.authenticate].
+final class VerifiedSshHandle {
+  const VerifiedSshHandle({
+    required this.client,
+    required this.transport,
+    required this.deferredIdentity,
+    this.alreadyAuthenticated = false,
+  });
+
+  final SSHClient client;
+  final RouteTransport transport;
+  final bool deferredIdentity;
+  final bool alreadyAuthenticated;
+}
+
+/// Performs TCP/transport KEX + host-key / host-certificate verification on
+/// [node] over [transport], stopping BEFORE authentication when
+/// [deferAuthentication] is true (#2107 Strategy / Race).
+Future<VerifiedSshHandle> verifySshOverTransport(
+  SshNode node, {
+  required RouteTransport transport,
+  required RouteDialContext context,
+  required Set<String> siblingNodeIds,
+  required DialCancel cancel,
+  Future<void> Function()? beforeFirstContactPrompt,
+  bool deferAuthentication = true,
+  bool awaitHostVerified = true,
+}) async {
+  final cred = context.sshCredentialOf(node);
+  if (cred == null) {
+    transport.destroy();
+    throw RouteConfigurationException(
+      'Missing SSH credential ${node.credentialId} for ${node.id}',
+      nodeId: node.id,
+    );
+  }
+
+  final nodeSpi = context.spiForNode(node);
+  final lastHop = node.via == null ? null : context.nodesById[node.via!];
+  // Host certificates are trusted only when the last hop is NOT a TailcatNode (#2107 Other).
+  final allowHostCert = lastHop is! TailcatNode;
+  final primaryHost = nodeSpi.ssh?.ip.trim();
+  final alsoKnownAs =
+      (primaryHost != null && primaryHost.isNotEmpty && primaryHost != node.host)
+      ? [primaryHost]
+      : const <String>[];
+  final hostCertificateTrust = allowHostCert && context.hostCertAuthorities.isNotEmpty
+      ? HostCertAuthority.trustFor(
+          context.hostCertAuthorities,
+          host: node.host,
+          port: node.port,
+          alsoKnownAs: alsoKnownAs,
+        )
+      : null;
+
+  final verifier = NodeHostKeyVerifier(
+    node: node,
+    spi: nodeSpi,
+    cache: context.knownHostFingerprints,
+    siblingNodeIds: siblingNodeIds,
+    persistCallback: context.onHostKeyAccepted ?? persistHostKeyFingerprint,
+    returnMismatchDirectly: context.returnHostKeyMismatchDirectly,
+    beforeFirstContactPrompt: beforeFirstContactPrompt,
+    cancel: cancel,
+    promptQueue: context.promptQueue,
+    prompt: context.onHostKeyPrompt ??
+        (info) {
+          if (context.unattended case final gate?) {
+            gate.decline();
+            return Future.value(false);
+          }
+          return showHostKeyPrompt(info);
+        },
+  );
+
+  // When debug dial hooks are active, delegate client creation directly to the
+  // hook so baseline dial tests record the exact user, host keys, and
+  // certificate principals without requiring a live sshd.
+  if (SshDialHooks.current case final hooks?) {
+    final sshSocket = RouteTransportSshSocket(
+      transport,
+      label: 'Route(${node.id})',
+    );
+    final nodeKeys = <String, String>{
+      for (final e in context.knownHostFingerprints.entries)
+        if (splitHostKeyStorageKey(e.key).$1 == node.id ||
+            siblingNodeIds.contains(splitHostKeyStorageKey(e.key).$1) ||
+            splitHostKeyStorageKey(e.key).$1 == nodeSpi.id)
+          e.key: e.value,
+    };
+    final hookClient = await hooks.client(
+      SshClientAttempt(
+        server: nodeSpi,
+        socket: sshSocket,
+        user: cred.user,
+        hostKeys: nodeKeys,
+        certifiedAs: allowHostCert
+            ? HostCertAuthority.principalsFor(
+                host: node.host,
+                alsoKnownAs: alsoKnownAs,
+              )
+            : null,
+      ),
+    );
+    return VerifiedSshHandle(
+      client: hookClient,
+      transport: transport,
+      deferredIdentity: false,
+      alreadyAuthenticated: true,
+    );
+  }
+
+  final legacyShape = legacy.SshCredential(
+    ip: node.host,
+    port: node.port,
+    user: cred.user,
+    pwd: cred.pwd,
+    keyIds: cred.keyIds.isEmpty ? null : cred.keyIds,
+    identityFiles: cred.identityFiles.isEmpty ? null : cred.identityFiles,
+    identityAgent: cred.identityAgent,
+    forwardAgent: cred.forwardAgent,
+    allowLegacyAlgorithms: node.legacyAlgorithms,
+  );
+
+  if (cancel.isCancelled) {
+    transport.destroy();
+    throw const DialCancelledException();
+  }
+
+  final onKb = context.onKeyboardInteractive;
+  final keyRefs = legacyShape.keyRefs;
+  final SSHAgentClient? agent;
+  try {
+    agent = await openSshAgent(
+      legacyShape,
+      hasOtherAuth:
+          (cred.pwd?.isNotEmpty == true) ||
+          keyRefs.isNotEmpty ||
+          onKb != null,
+      originalHost: nodeSpi.name,
+    );
+    cancel.throwIfCancelled();
+  } catch (_) {
+    transport.destroy();
+    rethrow;
+  }
+
+  // Prepare auth material (keys) ahead of client construction, matching
+  // `genClient` invariants (user cancelling passphrase unlock stops immediately;
+  // unattended locked key sets `deferredIdentity` so agent/pwd may still work;
+  // interactive passphrase prompts go through `context.promptQueue`).
+  final openedKeys = <String>[];
+  var deferredIdentity = false;
+  Object? lastKeyErr;
+  Future<void> openKey(String cacheKey, String label, String raw) async {
+    cancel.throwIfCancelled();
+    final needsPrompt = PrivateKeyUnlock.isLocked(raw);
+    Future<String> unlock() => PrivateKeyUnlock.open(
+      raw,
+      cacheKey: cacheKey,
+      keyName: label,
+      unattended: context.unattended,
+    );
+    try {
+      final pem = needsPrompt && context.unattended == null
+          ? await context.promptQueue.add(unlock, cancel: cancel)
+          : await unlock();
+      openedKeys.add(pem);
+    } on SshInteractionRequired {
+      deferredIdentity = true;
+    } on DialCancelledException {
+      rethrow;
+    } catch (e, s) {
+      if (isSshAuthCancelled(e)) rethrow;
+      lastKeyErr ??= e;
+      Loggers.app.warning(
+        'SSH key $label unavailable for ${nodeSpi.name}; trying remaining auth',
+        e,
+        s,
+      );
+    }
+  }
+
+  try {
+    if (keyRefs.isNotEmpty) {
+      context.onStatus?.call(GenSSHClientStatus.key);
+      if (context.privateKeysByKeyId case final preloaded?) {
+        for (final ref in keyRefs) {
+          cancel.throwIfCancelled();
+          final pem = preloaded[ref];
+          if (pem != null && pem.isNotEmpty) {
+            await openKey(ref, ref, pem);
+          }
+        }
+      } else {
+        try {
+          final resolved = await resolvePrivateKeysAsync(
+            legacyShape,
+            originalHost: nodeSpi.name,
+          );
+          cancel.throwIfCancelled();
+          for (final entry in resolved.entries) {
+            if (entry.value.isNotEmpty) {
+              await openKey(entry.key, entry.key, entry.value);
+            }
+          }
+        } catch (e, s) {
+          if (e is DialCancelledException || isSshAuthCancelled(e)) rethrow;
+          lastKeyErr ??= e;
+          if (cred.pwd?.isNotEmpty != true && agent == null) {
+            rethrow;
+          }
+          Loggers.app.warning(
+            'SSH key unavailable for ${nodeSpi.name}; falling back to other auth',
+            e,
+            s,
+          );
+        }
+      }
+      if (openedKeys.isEmpty &&
+          !deferredIdentity &&
+          cred.pwd?.isNotEmpty != true &&
+          agent == null &&
+          onKb == null) {
+        if (lastKeyErr case final err?) {
+          throw err;
+        }
+        throw SSHErr(
+          type: SSHErrType.noPrivateKey,
+          message: 'Private key not found for ${nodeSpi.name}',
+        );
+      }
+    } else if (cred.pwd?.isNotEmpty == true) {
+      context.onStatus?.call(GenSSHClientStatus.pwd);
+    }
+    cancel.throwIfCancelled();
+  } catch (_) {
+    await agent?.close();
+    transport.destroy();
+    rethrow;
+  }
+
+  List<SSHKeyPair> identities = const <SSHKeyPair>[];
+  if (openedKeys.isNotEmpty) {
+    try {
+      identities = await identitiesOf(openedKeys);
+      cancel.throwIfCancelled();
+    } catch (e, s) {
+      if (e is DialCancelledException) {
+        await agent?.close();
+        transport.destroy();
+        rethrow;
+      }
+      if (cred.pwd?.isNotEmpty == true || agent != null || deferredIdentity) {
+        Loggers.app.warning(
+          'SSH key for ${nodeSpi.name} does not parse; continuing with other auth',
+          e,
+          s,
+        );
+      } else {
+        await agent?.close();
+        transport.destroy();
+        throw SSHErr(
+          type: SSHErrType.noPrivateKey,
+          message: '$e',
+          cause: e,
+        );
+      }
+    }
+  }
+
+  final forwardAgent = cred.forwardAgent
+      ? sshAgentConnector(legacyShape, originalHost: nodeSpi.name)
+      : null;
+
+  final algorithms = SshAlgorithms.of(
+    legacyShape,
+    preferCertificates: hostCertificateTrust != null,
+    pinnedKeyTypes: verifier.pinnedKeyTypes,
+  );
+
+  final sshSocket = RouteTransportSshSocket(
+    transport,
+    label: 'Route(${node.id})',
+  );
+
+  final client = SSHClient(
+    sshSocket,
+    username: cred.user,
+    identities: identities.isEmpty ? null : identities,
+    identityAgent: agent,
+    forwardAgent: forwardAgent,
+    algorithms: algorithms,
+    hostCertificateTrust: hostCertificateTrust,
+    onCheckHostKey: verifier.check,
+    onPasswordRequest:
+        (cred.pwd == null || cred.pwd!.isEmpty) ? null : () => cred.pwd!,
+    onUserInfoRequest: onKb == null
+        ? null
+        : (request) async {
+            try {
+              return await context.promptQueue.add(
+                () async => await onKb(nodeSpi, request),
+                cancel: cancel,
+              );
+            } on DialCancelledException {
+              return null;
+            }
+          },
+    deferAuthentication: deferAuthentication,
+    handshakeTimeout: context.timeout,
+    authTimeout: context.timeout,
+  );
+  if (agent != null) {
+    unawaited(client.authenticated.catchError((_) {}).whenComplete(agent.close));
+  }
+
+  if (!awaitHostVerified && !deferAuthentication) {
+    // Callers in legacy sequential `genClient` mode await `client.authenticated`
+    // and never inspect `client.hostVerified`; silence unhandled errors on it.
+    client.hostVerified.ignore();
+    return VerifiedSshHandle(
+      client: client,
+      transport: transport,
+      deferredIdentity: deferredIdentity,
+      alreadyAuthenticated: true,
+    );
+  }
+
+  final disposeCancel = cancel.listen(() {
+    client.close();
+    transport.destroy();
+  });
+
+  try {
+    await _raceCancel(
+      client.hostVerified,
+      cancel,
+      onLateComplete: (_) {
+        client.close();
+        transport.destroy();
+      },
+    );
+    return VerifiedSshHandle(
+      client: client,
+      transport: transport,
+      deferredIdentity: deferredIdentity,
+    );
+  } catch (e, s) {
+    client.close();
+    transport.destroy();
+    if (e is NodeDialFailure) rethrow;
+    throw NodeDialFailure(
+      nodeId: node.id,
+      failureClass: classifyDialFailure(e),
+      error: e,
+      stackTrace: s,
+      credentialId: node.credentialId,
+    );
+  } finally {
+    disposeCancel();
+  }
+}
+
+/// Builds a [MonitorHttpClient] configured for [node] (using [transportOpener]
+/// whenever `node.via != null`) without authenticating yet.
+MonitorHttpClient buildMonitorClientForNode(
+  MonitorNode node, {
+  required RouteDialContext context,
+}) {
+  final cred = context.monitorCredentialOf(node);
+  final viaNode = node.via == null ? null : context.nodesById[node.via!];
+  final tailscaleAccount = viaNode is TailscaleNode
+      ? context.tailscaleAccountsById[viaNode.accountId]
+      : null;
+
+  final legacyMonitor = MonitorHttpCredential(
+    addr: node.url.toString(),
+    pwd: cred?.pwd,
+    certSha256: node.certSha256,
+    allowInsecure: node.allowInsecure,
+    tailscaleAccountId: viaNode is TailscaleNode ? viaNode.accountId : null,
+  );
+
+  // When `node.via` is a non-Tailscale hop (e.g. SSH bastion, SOCKS5/HTTP
+  // proxy, or another Monitor relay), connect through the route layer's
+  // transport opener + LoopbackSocketBridge.
+  final MonitorTransportOpener? opener =
+      (node.via != null && viaNode is! TailscaleNode)
+      ? (uri, timeout, cancel) => openTransportChainForNode(
+          node,
+          context: context,
+          cancel: cancel ?? DialCancel(),
+        )
+      : null;
+
+  return MonitorHttpClient(
+    legacyMonitor,
+    tailscaleAccount: tailscaleAccount,
+    tailscaleStateRoot: context.tailscaleStateRoot,
+    transportOpener: opener,
+  );
+}
+
+/// Opens and authenticates a [MonitorHttpClient] for [node].
+Future<MonitorHttpClient> dialAuthenticatedMonitorNode(
+  MonitorNode node, {
+  required RouteDialContext context,
+  required DialCancel cancel,
+}) async {
+  final client = buildMonitorClientForNode(node, context: context);
+  final disposeCancel = cancel.listen(client.dispose);
+  try {
+    await client.probeHealth(cancel: cancel);
+    cancel.throwIfCancelled();
+    await client.authenticate();
+    cancel.throwIfCancelled();
+    return client;
+  } catch (_) {
+    client.dispose();
+    rethrow;
+  } finally {
+    disposeCancel();
+  }
+}
+
+/// Races [future] against [cancel], running [onLateComplete] if [future]
+/// resolves after cancellation so no socket/transport is ever leaked (#2107).
+Future<T> _raceCancel<T>(
+  Future<T> future,
+  DialCancel cancel, {
+  required void Function(T value) onLateComplete,
+}) {
+  if (cancel.isCancelled) {
+    unawaited(future.then<void>(onLateComplete, onError: (Object _) {}));
+    return Future<T>.error(const DialCancelledException());
+  }
+  final completer = Completer<T>();
+  final dispose = cancel.listen(() {
+    if (!completer.isCompleted) {
+      completer.completeError(const DialCancelledException());
+    }
+  });
+  unawaited(
+    future.then<void>(
+      (value) {
+        dispose();
+        if (cancel.isCancelled || completer.isCompleted) {
+          onLateComplete(value);
+          return;
+        }
+        completer.complete(value);
+      },
+      onError: (Object e, StackTrace s) {
+        dispose();
+        if (!completer.isCompleted) {
+          completer.completeError(e, s);
+        }
+      },
+    ),
+  );
+  return completer.future;
+}

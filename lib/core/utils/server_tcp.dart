@@ -1,11 +1,14 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:dartssh2/dartssh2.dart';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:server_box/core/local/server.dart';
 import 'package:server_box/core/monitor/http.dart';
 import 'package:server_box/core/monitor/tunnel.dart';
+import 'package:server_box/core/route/loopback_bridge.dart';
+import 'package:server_box/core/route/route_transport.dart';
 import 'package:server_box/core/ssh/local_tunnel.dart';
 import 'package:server_box/core/utils/transport_failover.dart';
 import 'package:server_box/data/model/app/error.dart';
@@ -410,46 +413,15 @@ class ServerTcpDialer {
     }
   }
 
-  /// A connected loopback socket whose peer is bridged to [channel].
-  ///
-  /// The listener accepts only the socket this side connected — matched by
-  /// its port — and closes at once, so no other local process can take the
-  /// connection in between.
+  /// A connected loopback socket whose peer is bridged to [channel] via the
+  /// unified [LoopbackSocketBridge] (#2107).
   static Future<Socket> _socketPair(SshTunnelChannel channel) async {
-    ServerSocket? listener;
-    StreamIterator<Socket>? accepted;
-    Socket? near;
-    try {
-      listener = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
-      accepted = StreamIterator(listener);
-      final firstAccept = accepted.moveNext();
-      near = await Socket.connect(listener.address, listener.port);
-      Socket? far;
-      var next = firstAccept;
-      while (far == null) {
-        if (!await next.timeout(openTimeout)) {
-          throw const SocketException('Loopback listener closed');
-        }
-        final socket = accepted.current;
-        if (socket.remotePort == near.port &&
-            socket.remoteAddress.isLoopback) {
-          far = socket;
-        } else {
-          socket.destroy();
-          next = accepted.moveNext();
-        }
-      }
-      final bridge = SshTunnelBridge(far, channel);
-      unawaited(bridge.pipe().whenComplete(bridge.close));
-      return near;
-    } catch (_) {
-      near?.destroy();
-      await channel.close().catchError((_) {});
-      rethrow;
-    } finally {
-      await accepted?.cancel();
-      await listener?.close();
-    }
+    final transport = _TunnelChannelRouteTransport(channel);
+    final (:socket, abort: _) = await LoopbackSocketBridge.bridge(
+      transport,
+      timeout: openTimeout,
+    );
+    return socket;
   }
 
   static ServerTcpErr _withOther(ServerTcpErr err, ServerTcpErr other) =>
@@ -460,6 +432,60 @@ class ServerTcpDialer {
         cause: err.cause,
         other: other,
       );
+}
+
+final class _TunnelChannelRouteTransport implements RouteTransport {
+  _TunnelChannelRouteTransport(this._channel) {
+    _stream = _channel.stream.map(
+      (chunk) => chunk is Uint8List ? chunk : Uint8List.fromList(chunk),
+    );
+  }
+
+  final SshTunnelChannel _channel;
+  late final Stream<Uint8List> _stream;
+  final _done = Completer<void>();
+  var _closed = false;
+
+  @override
+  String? get remoteIp => null;
+
+  @override
+  bool get halfClose =>
+      _channel is MonitorTunnelChannel ? _channel.halfClose : true;
+
+  @override
+  Stream<Uint8List> get stream => _stream;
+
+  @override
+  StreamSink<List<int>> get sink => _channel.sink;
+
+  @override
+  Future<void> get done => _done.future;
+
+  @override
+  Future<void> closeWrite() async {
+    if (_channel case final MonitorTunnelChannel mon) {
+      await mon.closeWrite();
+    } else {
+      await _channel.sink.close();
+    }
+  }
+
+  @override
+  Future<void> flush() async {}
+
+  @override
+  void destroy() {
+    if (_closed) return;
+    _closed = true;
+    unawaited(
+      _channel.close().whenComplete(() {
+        if (!_done.isCompleted) _done.complete();
+      }).catchError((_) {
+        if (!_done.isCompleted) _done.complete();
+      }),
+    );
+  }
 }
 
 /// A plain socket as a tunnel channel: the local case, where this device is

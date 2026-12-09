@@ -1,0 +1,269 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:dartssh2/dartssh2.dart';
+import 'package:server_box/core/route/dial_cancel.dart';
+import 'package:server_box/core/ssh/noninteractive.dart';
+import 'package:server_box/core/tailscale/errors.dart';
+import 'package:server_box/core/utils/transport_failover.dart';
+import 'package:server_box/data/model/app/error.dart';
+import 'package:server_box/data/model/route/server_route.dart';
+import 'package:server_box/data/store/server.dart' show ServerChangedConcurrently;
+
+/// Failure classification table for route dialing (#2107 Failures).
+///
+/// Every dial failure is classified strictly by typed exception — never by
+/// string matching — and attributed to the failing node (destination or hop).
+enum DialFailureClass {
+  /// Network, timeout, forwardLocal timeout, relay refused, Tailscale signed
+  /// out / peer offline, or retryable/unavailable Tailcat error -> try next.
+  unreachable,
+
+  /// `SSHHostkeyMismatch` or `MonitorHttpErrType.certChanged` -> exclude this
+  /// node (and all candidates traversing it) without sending credentials.
+  verificationMismatch,
+
+  /// Unknown host key or `MonitorHttpErrType.certUnconfirmed` -> deferred
+  /// until all recorded-key candidates fail, then confirmed one at a time.
+  firstContact,
+
+  /// SSH auth failure after a verified host key, `passwordChangeRequired`, or
+  /// Monitor `/login` refused -> exclude every remaining candidate presenting
+  /// the same credential to avoid lockouts.
+  authentication,
+
+  /// SOCKS5 auth failure or HTTP 407 / 403 from a proxy -> exclude every
+  /// remaining candidate traversing that proxy node.
+  proxyDenial,
+
+  /// Explicit user refusal or cancellation (`SSHHostkeyRejected`,
+  /// `SshAuthCancelled`, `SshInteractionRequired`, `MonitorHttpErrType.cancelled`,
+  /// `DialCancelledException`) -> stop the entire dial immediately.
+  userDecision,
+
+  /// Missing/pending reference, `ServerChangedConcurrently`, or incompatible
+  /// agent protocol -> stop, never fall back.
+  configuration,
+}
+
+/// Typed exception thrown by `ProxySocket` / `ProxyNodeDialer` when the proxy
+/// explicitly denies authentication or forbids tunneling (SOCKS5 auth failure,
+/// HTTP 407 / 403).
+final class ProxyDenialException implements Exception {
+  const ProxyDenialException(this.message, {this.cause});
+
+  final String message;
+  final Object? cause;
+
+  @override
+  String toString() => 'ProxyDenialException: $message';
+}
+
+/// Typed exception thrown when a route has a missing, held, cyclic, or
+/// otherwise invalid configuration reference.
+final class RouteConfigurationException implements Exception {
+  const RouteConfigurationException(
+    this.message, {
+    this.nodeId,
+  });
+
+  final String message;
+  final String? nodeId;
+
+  @override
+  String toString() => 'RouteConfigurationException: $message';
+}
+
+/// Typed failure attributed to a single candidate attempt.
+final class RouteAttemptFailure {
+  const RouteAttemptFailure({
+    required this.route,
+    required this.failureClass,
+    required this.error,
+    required this.stackTrace,
+    this.failingNodeId,
+  });
+
+  final ServerRoute route;
+
+  /// Node that failed (the destination node or an upstream hop node).
+  final String? failingNodeId;
+  final DialFailureClass failureClass;
+  final Object error;
+  final StackTrace stackTrace;
+
+  @override
+  String toString() =>
+      'RouteAttemptFailure(route=${route.nodeId}, node=$failingNodeId, '
+      'class=${failureClass.name}, error=$error)';
+}
+
+/// Thrown when every candidate route in a dial attempt fails, carrying the
+/// complete per-candidate typed failure list (#2107 Failures).
+final class RouteDialException implements Exception {
+  RouteDialException(List<RouteAttemptFailure> failures)
+    : failures = List.unmodifiable(failures);
+
+  final List<RouteAttemptFailure> failures;
+
+  /// Representative underlying error for callers that surface a single error
+  /// (prioritizes stopping/security/first-contact errors, otherwise the final
+  /// attempt error).
+  Object get primaryError {
+    if (failures.isEmpty) return const DialCancelledException();
+    for (final f in failures) {
+      if (f.failureClass == DialFailureClass.userDecision ||
+          f.failureClass == DialFailureClass.configuration ||
+          f.failureClass == DialFailureClass.authentication ||
+          f.failureClass == DialFailureClass.verificationMismatch) {
+        return f.error;
+      }
+    }
+    for (final f in failures) {
+      if (f.failureClass == DialFailureClass.firstContact) {
+        return f.error;
+      }
+    }
+    return failures.last.error;
+  }
+
+  StackTrace get primaryStackTrace {
+    if (failures.isEmpty) return StackTrace.current;
+    for (final f in failures) {
+      if (f.failureClass == DialFailureClass.userDecision ||
+          f.failureClass == DialFailureClass.configuration ||
+          f.failureClass == DialFailureClass.authentication ||
+          f.failureClass == DialFailureClass.verificationMismatch) {
+        return f.stackTrace;
+      }
+    }
+    for (final f in failures) {
+      if (f.failureClass == DialFailureClass.firstContact) {
+        return f.stackTrace;
+      }
+    }
+    return failures.last.stackTrace;
+  }
+
+  @override
+  String toString() =>
+      'RouteDialException(${failures.length} attempts failed: '
+      '${failures.map((f) => '${f.failingNodeId ?? f.route.nodeId}:${f.failureClass.name}').join(', ')})';
+}
+
+/// Internal wrapper attributing a failure to the exact hop or destination node
+/// that raised it while traversing a candidate chain.
+final class NodeDialFailure implements Exception {
+  const NodeDialFailure({
+    required this.nodeId,
+    required this.failureClass,
+    required this.error,
+    required this.stackTrace,
+    this.credentialId,
+    this.excludeNode = false,
+  });
+
+  final String nodeId;
+  final DialFailureClass failureClass;
+  final Object error;
+  final StackTrace stackTrace;
+  final String? credentialId;
+
+  /// When true (e.g. establishing a hop failed or a Tailscale account is signed
+  /// out), [RouteDialer] excludes every remaining candidate traversing [nodeId]
+  /// in this dial attempt even when [failureClass] is [DialFailureClass.unreachable].
+  final bool excludeNode;
+
+  @override
+  String toString() =>
+      'NodeDialFailure(node=$nodeId, class=${failureClass.name}, error=$error)';
+}
+
+/// Classifies [error] according to #2107's typed failure table.
+///
+/// Set [fromProxy] to true when [error] originated from a `ProxyNode`
+/// handshake (so `SSHErr(type: auth)` maps to [DialFailureClass.proxyDenial]).
+DialFailureClass classifyDialFailure(
+  Object error, {
+  bool fromProxy = false,
+}) {
+  switch (error) {
+    case NodeDialFailure(:final failureClass):
+      return failureClass;
+    case ProxyDenialException():
+      return DialFailureClass.proxyDenial;
+    case RouteConfigurationException() || ServerChangedConcurrently():
+      return DialFailureClass.configuration;
+    case DialCancelledException() ||
+        SshAuthCancelled() ||
+        SshInteractionRequired() ||
+        SSHHostkeyRejected():
+      return DialFailureClass.userDecision;
+    case SSHHostkeyMismatch():
+      return DialFailureClass.verificationMismatch;
+    case SSHHostkeyError():
+      return DialFailureClass.userDecision;
+    case SSHAuthAbortError(:final reason):
+      if (reason != null) {
+        return classifyDialFailure(reason, fromProxy: fromProxy);
+      }
+      return DialFailureClass.authentication;
+    case SSHAuthFailError() || SSHAuthError():
+      return DialFailureClass.authentication;
+    case SSHSocketError(:final error):
+      return classifyDialFailure(error, fromProxy: fromProxy);
+    case SSHErr(:final type, :final cause):
+      if (cause != null) {
+        final inner = classifyDialFailure(cause, fromProxy: fromProxy);
+        if (inner != DialFailureClass.unreachable) return inner;
+      }
+      if (type == SSHErrType.passwordChangeRequired) {
+        return DialFailureClass.authentication;
+      }
+      if (type == SSHErrType.auth) {
+        return fromProxy
+            ? DialFailureClass.proxyDenial
+            : DialFailureClass.authentication;
+      }
+      if (type == SSHErrType.agent || type == SSHErrType.noPrivateKey) {
+        return DialFailureClass.configuration;
+      }
+      return DialFailureClass.unreachable;
+    case MonitorHttpErr(:final type):
+      return switch (type) {
+        MonitorHttpErrType.certChanged =>
+          DialFailureClass.verificationMismatch,
+        MonitorHttpErrType.certUnconfirmed => DialFailureClass.firstContact,
+        MonitorHttpErrType.cancelled => DialFailureClass.userDecision,
+        MonitorHttpErrType.loginFailed ||
+        MonitorHttpErrType.auth ||
+        MonitorHttpErrType.reauth => DialFailureClass.authentication,
+        MonitorHttpErrType.agentTooOld ||
+        MonitorHttpErrType.clientTooOld => DialFailureClass.configuration,
+        MonitorHttpErrType.net ||
+        MonitorHttpErrType.targetUnreachable ||
+        MonitorHttpErrType.relayForbidden ||
+        MonitorHttpErrType.notGranted ||
+        MonitorHttpErrType.forbidden ||
+        MonitorHttpErrType.sudoRefused ||
+        MonitorHttpErrType.notFound ||
+        MonitorHttpErrType.badRequest ||
+        MonitorHttpErrType.conflict ||
+        MonitorHttpErrType.modified ||
+        MonitorHttpErrType.invalidResponse ||
+        MonitorHttpErrType.unknown => DialFailureClass.unreachable,
+      };
+    case TailscaleErr(:final type):
+      // Invalid Tailcat/Tailscale arguments are configuration errors and must
+      // not silently fall back to an alternate route; signed out / peer
+      // offline / timeout / dialFailed / unavailable try the next candidate.
+      if (type == TailscaleErrType.invalidArg) {
+        return DialFailureClass.configuration;
+      }
+      return DialFailureClass.unreachable;
+    case SocketException() || TimeoutException() || HandshakeException() || HttpException():
+      return DialFailureClass.unreachable;
+    default:
+      return DialFailureClass.unreachable;
+  }
+}

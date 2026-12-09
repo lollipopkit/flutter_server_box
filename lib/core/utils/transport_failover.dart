@@ -27,8 +27,15 @@ bool isSshAuthCancelled(Object error) => switch (error) {
 /// Whether [error] represents a security/verification rejection, explicit
 /// cancellation, interaction gate, or superseded server change that must not
 /// trigger silent failover to another transport.
+///
+/// Note (#2107 Failures): `SSHHostkeyMismatch` is no longer globally blocked
+/// here — with multiple routes per server, a stale LAN address reaching a
+/// different sshd excludes only that candidate without sending credentials.
+/// Explicit user rejection (`SSHHostkeyRejected`) and untyped `SSHHostkeyError`
+/// still stop failover.
 bool isTransportFailoverBlocked(Object error) => switch (error) {
   ServerChangedConcurrently() => true,
+  SSHHostkeyMismatch() => false,
   SSHHostkeyError() => true,
   SshInteractionRequired() => true,
   SshAuthCancelled() => true,

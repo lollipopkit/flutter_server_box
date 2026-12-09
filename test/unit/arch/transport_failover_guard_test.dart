@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -112,9 +113,10 @@ void main() {
       );
     });
 
-    test('direct MonitorHttpClient construction stays confined to lease/sync layers', () {
+    test('direct MonitorHttpClient construction stays confined to route/lease/sync layers', () {
       const allowed = <String>{
         'lib/core/monitor/http.dart',
+        'lib/core/route/node_dialers.dart',
         'lib/view/page/monitor/update_agent.dart',
         'lib/core/service/watch_sync.dart',
         'lib/core/service/widget_sync.dart',
@@ -284,8 +286,9 @@ void main() {
       );
       for (final blocked in <Object>[
         const ServerChangedConcurrently(),
-        SSHHostkeyError('mismatch'),
-        SSHAuthAbortError('hostkey', SSHHostkeyError('mismatch')),
+        SSHHostkeyRejected('user declined'),
+        SSHHostkeyError('untyped hostkey error'),
+        SSHAuthAbortError('hostkey', SSHHostkeyRejected('user declined')),
         const SSHErr(type: SSHErrType.passwordChangeRequired),
         const MonitorHttpErr(type: MonitorHttpErrType.certChanged),
         const MonitorHttpErr(type: MonitorHttpErrType.certUnconfirmed),
@@ -304,6 +307,25 @@ void main() {
         );
         expect(calls, 1, reason: 'must not fail over on $blocked');
       }
+
+      // Per #2107 Failures: typed SSHHostkeyMismatch happens before any
+      // credential is sent, so failover to the next route/transport is allowed.
+      var mismatchCalls = 0;
+      final mismatchResult = await tryTransports<String>(
+        ServerConnectCredential.orderedOf(dual),
+        run: (cred, {required hasNext}) async {
+          mismatchCalls++;
+          if (hasNext) {
+            throw SSHHostkeyMismatch(
+              SSHHostkeyType.ed25519,
+              Uint8List.fromList([1, 2, 3]),
+            );
+          }
+          return 'ok:${cred.transport.name}';
+        },
+      );
+      expect(mismatchCalls, 2);
+      expect(mismatchResult.credential.transport, ServerTransport.monitorHttp);
     });
   });
 }

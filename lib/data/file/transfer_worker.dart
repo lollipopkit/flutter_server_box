@@ -6,6 +6,9 @@ import 'dart:typed_data';
 import 'package:dartssh2/dartssh2.dart';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:server_box/core/route/connection.dart';
+import 'package:server_box/core/route/failures.dart';
+import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/ssh/auth.dart';
 import 'package:server_box/core/ssh/client.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
@@ -23,6 +26,7 @@ import 'package:server_box/data/file/prompt_queue.dart';
 import 'package:server_box/data/file/transfer.dart';
 import 'package:server_box/data/model/file/file_backend.dart';
 import 'package:server_box/data/model/file/file_ref.dart';
+import 'package:server_box/data/model/route/node.dart' show NodeKind;
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/src/rust/frb_generated.dart';
@@ -153,6 +157,35 @@ Future<SSHClient> _connectSsh(
   SshTransferCreds creds,
   SendPort mainSendPort,
 ) async {
+  if (creds.routeGraph case final graph?) {
+    try {
+      final result = await RouteDialService.dialGraph(
+        graph,
+        allowed: const {NodeKind.ssh},
+        privateKeysByKeyId: creds.privateKeysByKeyId,
+        tailscaleStateRoot: creds.tailscaleStateRoot,
+        hostCertAuthorities: creds.hostCertAuthorities ?? const [],
+        onKeyboardInteractive: (server, request) =>
+            _requestKeyboardInteractive(mainSendPort, server, request),
+        onHostKeyPrompt: (info) => _requestHostKey(mainSendPort, info),
+        onHostKeyAccepted: (storageKey, fingerprint) {
+          mainSendPort.send(
+            TransferHostKeyAccepted(
+              storageKey: storageKey,
+              fingerprint: fingerprint,
+            ),
+          );
+        },
+      );
+      final conn = result.connection as SshConnection;
+      try {
+        unawaited(conn.client.done.catchError((_) {}).whenComplete(conn.release));
+      } catch (_) {}
+      return conn.client;
+    } on RouteDialException catch (e) {
+      Error.throwWithStackTrace(e.primaryError, e.primaryStackTrace);
+    }
+  }
   final client = await genClient(
     creds.spi,
     privateKeysByKeyId: creds.privateKeysByKeyId,

@@ -1,0 +1,359 @@
+import 'dart:async';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/route/dial_cancel.dart';
+import 'package:server_box/core/route/hop_pool.dart';
+import 'package:server_box/data/model/route/credential.dart';
+import 'package:server_box/data/model/route/node.dart';
+import 'package:server_box/data/model/server/tailscale_account.dart';
+
+import '../../helpers/rust_lib_helper.dart';
+
+final class _FakeHopConn {
+  _FakeHopConn(this.id);
+
+  final int id;
+  var closed = false;
+
+  void close() => closed = true;
+}
+
+void main() {
+  setUpAll(() async {
+    await initRustLibForTest();
+  });
+
+  group('HopPoolKey', () {
+    test('BLAKE3 digest changes on node, credential, via, or Tailscale edit', () {
+      const cred1 = SshCredential(id: 'c1', user: 'root', pwd: 'pw1');
+      const cred2 = SshCredential(id: 'c1', user: 'root', pwd: 'pw2');
+      const ts1 = TailscaleAccount(id: 'ts1', name: 'home', authKey: 'k1');
+      const ts2 = TailscaleAccount(id: 'ts1', name: 'home', authKey: 'k2');
+      const tsNode = TailscaleNode(id: 'n-ts', accountId: 'ts1');
+      const hop1 = SshNode(
+        id: 'n-hop',
+        host: '10.0.0.1',
+        port: 22,
+        credentialId: 'c1',
+        via: 'n-ts',
+      );
+      const hop2 = SshNode(
+        id: 'n-hop',
+        host: '10.0.0.2',
+        port: 22,
+        credentialId: 'c1',
+        via: 'n-ts',
+      );
+
+      final kBase = HopPoolKey.forNode(
+        hop1,
+        nodesById: {'n-hop': hop1, 'n-ts': tsNode},
+        credentialsById: {'c1': cred1},
+        tailscaleAccountsById: {'ts1': ts1},
+      );
+      final kSame = HopPoolKey.forNode(
+        hop1,
+        nodesById: {'n-hop': hop1, 'n-ts': tsNode},
+        credentialsById: {'c1': cred1},
+        tailscaleAccountsById: {'ts1': ts1},
+      );
+      final kHostEdit = HopPoolKey.forNode(
+        hop2,
+        nodesById: {'n-hop': hop2, 'n-ts': tsNode},
+        credentialsById: {'c1': cred1},
+        tailscaleAccountsById: {'ts1': ts1},
+      );
+      final kCredEdit = HopPoolKey.forNode(
+        hop1,
+        nodesById: {'n-hop': hop1, 'n-ts': tsNode},
+        credentialsById: {'c1': cred2},
+        tailscaleAccountsById: {'ts1': ts1},
+      );
+      final kTsEdit = HopPoolKey.forNode(
+        hop1,
+        nodesById: {'n-hop': hop1, 'n-ts': tsNode},
+        credentialsById: {'c1': cred1},
+        tailscaleAccountsById: {'ts1': ts2},
+      );
+      final kNoVia = HopPoolKey.forNode(
+        const SshNode(id: 'n-hop', host: '10.0.0.1', port: 22, credentialId: 'c1'),
+        nodesById: {
+          'n-hop': const SshNode(
+            id: 'n-hop',
+            host: '10.0.0.1',
+            port: 22,
+            credentialId: 'c1',
+          ),
+        },
+        credentialsById: {'c1': cred1},
+        tailscaleAccountsById: const {},
+      );
+
+      expect(kBase, equals(kSame));
+      expect(kBase.configDigest, hasLength(64));
+      expect(kHostEdit, isNot(equals(kBase)));
+      expect(kCredEdit, isNot(equals(kBase)));
+      expect(kTsEdit, isNot(equals(kBase)));
+      expect(kNoVia, isNot(equals(kBase)));
+    });
+  });
+
+  group('HopPool', () {
+    test('deduplicates concurrent dials and shares ref-counted leases', () async {
+      final pool = HopPool<_FakeHopConn>(
+        idleTimeout: const Duration(seconds: 5),
+      );
+      addTearDown(pool.dispose);
+
+      const key = HopPoolKey(nodeId: 'bastion', configDigest: 'd1');
+      var dialCount = 0;
+      final gate = Completer<_FakeHopConn>();
+
+      final f1 = pool.acquire(
+        key,
+        dial: (_) {
+          dialCount++;
+          return gate.future;
+        },
+        isAlive: (c) => !c.closed,
+        close: (c) => c.close(),
+        cancel: DialCancel(),
+      );
+      final f2 = pool.acquire(
+        key,
+        dial: (_) {
+          dialCount++;
+          return gate.future;
+        },
+        isAlive: (c) => !c.closed,
+        close: (c) => c.close(),
+        cancel: DialCancel(),
+      );
+
+      expect(dialCount, 1);
+      final conn = _FakeHopConn(1);
+      gate.complete(conn);
+
+      final l1 = await f1;
+      final l2 = await f2;
+      expect(identical(l1.value, conn), isTrue);
+      expect(identical(l2.value, conn), isTrue);
+      expect(pool.refCountOf(key), 2);
+
+      // Releasing only one lease keeps the shared hop alive for the other.
+      l1.release();
+      expect(pool.refCountOf(key), 1);
+      expect(conn.closed, isFalse);
+
+      // Releasing an already-released lease is idempotent.
+      l1.release();
+      expect(pool.refCountOf(key), 1);
+
+      l2.release();
+      expect(pool.refCountOf(key), 0);
+      expect(conn.closed, isFalse, reason: 'retained during idle timeout');
+    });
+
+    test('partial waiter cancel keeps dial alive; full cancel aborts and closes late value', () async {
+      final pool = HopPool<_FakeHopConn>(
+        idleTimeout: const Duration(milliseconds: 50),
+      );
+      addTearDown(pool.dispose);
+
+      const key1 = HopPoolKey(nodeId: 'b1', configDigest: 'd1');
+      final gate1 = Completer<_FakeHopConn>();
+      var flight1Cancelled = false;
+
+      final cA = DialCancel();
+      final cB = DialCancel();
+      final fA = pool.acquire(
+        key1,
+        dial: (fc) {
+          fc.listen(() => flight1Cancelled = true);
+          return gate1.future;
+        },
+        isAlive: (c) => !c.closed,
+        close: (c) => c.close(),
+        cancel: cA,
+      );
+      final fB = pool.acquire(
+        key1,
+        dial: (_) => fail('must join in-flight dial'),
+        isAlive: (c) => !c.closed,
+        close: (c) => c.close(),
+        cancel: cB,
+      );
+
+      cA.cancel();
+      await expectLater(fA, throwsA(isA<DialCancelledException>()));
+      expect(flight1Cancelled, isFalse, reason: 'waiter B still needs the dial');
+
+      final conn1 = _FakeHopConn(1);
+      gate1.complete(conn1);
+      final leaseB = await fB;
+      expect(identical(leaseB.value, conn1), isTrue);
+      expect(pool.refCountOf(key1), 1);
+      leaseB.release();
+
+      // Now cancel ALL waiters and resolve late: connection must close immediately.
+      const key2 = HopPoolKey(nodeId: 'b2', configDigest: 'd2');
+      final gate2 = Completer<_FakeHopConn>();
+      var flight2Cancelled = false;
+      final cOnly = DialCancel();
+      final fOnly = pool.acquire(
+        key2,
+        dial: (fc) {
+          fc.listen(() => flight2Cancelled = true);
+          return gate2.future;
+        },
+        isAlive: (c) => !c.closed,
+        close: (c) => c.close(),
+        cancel: cOnly,
+      );
+
+      cOnly.cancel();
+      await expectLater(fOnly, throwsA(isA<DialCancelledException>()));
+      expect(flight2Cancelled, isTrue);
+
+      final lateConn = _FakeHopConn(2);
+      gate2.complete(lateConn);
+      await Future<void>.delayed(Duration.zero);
+      expect(lateConn.closed, isTrue);
+      expect(pool.hasLive(key2), isFalse);
+    });
+
+    test('superseded digest keeps active lease alive and closes immediately on final release', () async {
+      final pool = HopPool<_FakeHopConn>(
+        idleTimeout: const Duration(seconds: 30),
+      );
+      addTearDown(pool.dispose);
+
+      const oldKey = HopPoolKey(nodeId: 'bastion', configDigest: 'v1');
+      const newKey = HopPoolKey(nodeId: 'bastion', configDigest: 'v2');
+
+      final conn1 = _FakeHopConn(1);
+      final conn2 = _FakeHopConn(2);
+
+      final lease1 = await pool.acquire(
+        oldKey,
+        dial: (_) async => conn1,
+        isAlive: (c) => !c.closed,
+        close: (c) => c.close(),
+        cancel: DialCancel(),
+      );
+      final lease2 = await pool.acquire(
+        newKey,
+        dial: (_) async => conn2,
+        isAlive: (c) => !c.closed,
+        close: (c) => c.close(),
+        cancel: DialCancel(),
+      );
+
+      expect(conn1.closed, isFalse, reason: 'active session must keep running');
+      expect(conn2.closed, isFalse);
+
+      // Releasing the superseded lease closes it immediately (no 30s idle wait).
+      lease1.release();
+      expect(conn1.closed, isTrue);
+      expect(conn2.closed, isFalse);
+
+      lease2.release();
+      expect(conn2.closed, isFalse, reason: 'current config stays idle-pooled');
+    });
+
+    test('idle timer evicts and closes unreferenced entry after idleTimeout', () async {
+      final pool = HopPool<_FakeHopConn>(
+        idleTimeout: const Duration(milliseconds: 40),
+      );
+      addTearDown(pool.dispose);
+
+      const key = HopPoolKey(nodeId: 'idle-hop', configDigest: 'd1');
+      final conn = _FakeHopConn(1);
+      final lease = await pool.acquire(
+        key,
+        dial: (_) async => conn,
+        isAlive: (c) => !c.closed,
+        close: (c) => c.close(),
+        cancel: DialCancel(),
+      );
+      lease.release();
+      expect(conn.closed, isFalse);
+
+      await Future<void>.delayed(const Duration(milliseconds: 90));
+      expect(conn.closed, isTrue);
+      expect(pool.liveEntryCount, 0);
+    });
+
+    test('partial cancel with zero idleTimeout still hands live lease to remaining waiter', () async {
+      final pool = HopPool<_FakeHopConn>(idleTimeout: Duration.zero);
+      addTearDown(pool.dispose);
+
+      const key = HopPoolKey(nodeId: 'zero-idle', configDigest: 'd1');
+      final gate = Completer<_FakeHopConn>();
+      final cancelA = DialCancel();
+
+      final fA = pool.acquire(
+        key,
+        dial: (_) => gate.future,
+        isAlive: (c) => !c.closed,
+        close: (c) => c.close(),
+        cancel: cancelA,
+      );
+      final fB = pool.acquire(
+        key,
+        dial: (_) => fail('must reuse flight'),
+        isAlive: (c) => !c.closed,
+        close: (c) => c.close(),
+        cancel: DialCancel(),
+      );
+      final aExpect = expectLater(fA, throwsA(isA<DialCancelledException>()));
+      cancelA.cancel();
+      await aExpect;
+
+      final conn = _FakeHopConn(1);
+      gate.complete(conn);
+
+      final leaseB = await fB;
+      expect(conn.closed, isFalse);
+      expect(identical(leaseB.value, conn), isTrue);
+      leaseB.release();
+      expect(conn.closed, isTrue);
+    });
+
+    test('superseded in-flight dial closes immediately once its active lease releases', () async {
+      final pool = HopPool<_FakeHopConn>(
+        idleTimeout: const Duration(seconds: 30),
+      );
+      addTearDown(pool.dispose);
+
+      const oldKey = HopPoolKey(nodeId: 'b-edit', configDigest: 'v1');
+      const newKey = HopPoolKey(nodeId: 'b-edit', configDigest: 'v2');
+      final oldGate = Completer<_FakeHopConn>();
+      final oldConn = _FakeHopConn(1);
+      final newConn = _FakeHopConn(2);
+
+      final fOld = pool.acquire(
+        oldKey,
+        dial: (_) => oldGate.future,
+        isAlive: (c) => !c.closed,
+        close: (c) => c.close(),
+        cancel: DialCancel(),
+      );
+      final leaseNew = await pool.acquire(
+        newKey,
+        dial: (_) async => newConn,
+        isAlive: (c) => !c.closed,
+        close: (c) => c.close(),
+        cancel: DialCancel(),
+      );
+      oldGate.complete(oldConn);
+      final leaseOld = await fOld;
+
+      expect(oldConn.closed, isFalse);
+      leaseOld.release();
+      expect(oldConn.closed, isTrue, reason: 'superseded in-flight entry closes immediately on release');
+      expect(newConn.closed, isFalse);
+      leaseNew.release();
+    });
+  });
+}

@@ -6,12 +6,17 @@ import 'package:server_box/core/ssh/jump_chain.dart';
 import 'package:server_box/core/ssh/key_unlock.dart';
 import 'package:server_box/core/tailscale/manager.dart';
 import 'package:server_box/data/model/app/error.dart';
+import 'package:server_box/data/model/route/credential.dart' as route;
+import 'package:server_box/data/model/route/route_graph.dart';
 import 'package:server_box/data/model/server/host_cert_authority.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
+import 'package:server_box/data/model/server/private_key_info.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/server/ssh_proxy.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
+import 'package:server_box/data/store/private_key.dart';
+import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/store/tailscale_account.dart';
 
@@ -321,6 +326,54 @@ class SshTransferCreds {
     // Read here, where the stores are: the isolate has none to read them from.
     knownHostFingerprints = loadKnownHostFingerprints();
     hostCertAuthorities = loadHostCertAuthorities();
+
+    // Build an isolate-safe RouteGraph snapshot for RouteDialService.dialGraph
+    // (#2107 Dial layer).
+    if (spi.routes.isNotEmpty && getIt.isRegistered<ServerStore>()) {
+      final allKeys = getIt.isRegistered<PrivateKeyStore>()
+          ? {for (final k in Stores.key.fetch()) k.id: k}
+          : const <String, PrivateKeyInfo>{};
+      routeGraph = Stores.server.routePlanner().snapshot(
+        spi,
+        privateKeysById: allKeys,
+        knownHostFingerprints: knownHostFingerprints ?? const {},
+      );
+      final mergedKeys = <String, String>{...?privateKeysByKeyId};
+      for (final entry in routeGraph!.privateKeys.entries) {
+        mergedKeys.putIfAbsent(entry.key, () => entry.value.key);
+      }
+      // Also resolve file-backed identityFiles on any SSH credential in the
+      // route graph (including alternate routes or jump hops) while still on
+      // the main isolate where the filesystem is accessible.
+      for (final c in routeGraph!.credentials.values) {
+        if (c is! route.SshCredential || c.identityFiles.isEmpty) continue;
+        final missingFiles = [
+          for (final f in c.identityFiles)
+            if (!mergedKeys.containsKey(f)) f,
+        ];
+        if (missingFiles.isEmpty) continue;
+        try {
+          mergedKeys.addAll(
+            resolvePrivateKeys(
+              SshCredential(
+                ip: spi.ssh?.ip ?? spi.name,
+                user: c.user,
+                identityFiles: missingFiles,
+              ),
+              originalHost: spi.name,
+            ),
+          );
+        } catch (e) {
+          Loggers.app.warning(
+            'Transfer route identity file unavailable for ${spi.name}',
+            e,
+          );
+        }
+      }
+      if (mergedKeys.isNotEmpty) {
+        privateKeysByKeyId = mergedKeys;
+      }
+    }
   }
 
   /// [resolvePrivateKeys] for a hop, or null if it could not be had.
@@ -348,6 +401,9 @@ class SshTransferCreds {
 
   List<HostCertAuthority>? hostCertAuthorities;
 
+  /// Self-contained route snapshot for isolate dialing via `RouteDialService.dialGraph`.
+  RouteGraph? routeGraph;
+
   /// Opens any key in this bundle that is stored encrypted.
   ///
   /// Not in the constructor, for two reasons that point the same way: asking
@@ -358,14 +414,26 @@ class SshTransferCreds {
   /// Awaited once, where the transfer starts. A key already opened this run
   /// costs nothing here.
   Future<void> unlockKeys() async {
-    if (tailscaleAccountsById != null && tailscaleAccountsById!.isNotEmpty) {
+    final hasTailscale =
+        (tailscaleAccountsById != null && tailscaleAccountsById!.isNotEmpty) ||
+        (routeGraph != null && routeGraph!.tailscaleAccounts.isNotEmpty);
+    if (hasTailscale) {
       tailscaleStateRoot ??= await TailscaleManager.shared.stateRootDir();
     }
     final keys = privateKeysByKeyId;
     if (keys == null) return;
     final total = keys.length;
+    final hasRouteFallback =
+        routeGraph?.credentials.values.any(
+          (c) =>
+              c is route.SshCredential &&
+              (c.pwd?.isNotEmpty == true || c.identityAgent != null),
+        ) ??
+        false;
     final hasFallback =
-        spi.ssh?.pwd?.isNotEmpty == true || spi.ssh?.identityAgent != null;
+        spi.ssh?.pwd?.isNotEmpty == true ||
+        spi.ssh?.identityAgent != null ||
+        hasRouteFallback;
     Object? lastUnlockError;
     for (final ref in keys.keys.toList()) {
       final pem = keys[ref]!;

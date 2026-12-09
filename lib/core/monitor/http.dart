@@ -10,6 +10,10 @@ import 'package:meta/meta.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/monitor/dial_hooks.dart';
 import 'package:server_box/core/monitor/monitor_login_devices.dart';
+import 'package:server_box/core/route/dial_cancel.dart';
+import 'package:server_box/core/route/failures.dart';
+import 'package:server_box/core/route/loopback_bridge.dart';
+import 'package:server_box/core/route/route_transport.dart';
 import 'package:server_box/core/tailscale/errors.dart';
 import 'package:server_box/core/tailscale/manager.dart';
 import 'package:server_box/core/utils/cert_fingerprint.dart';
@@ -114,11 +118,22 @@ final class _SharedClient {
 /// Holds the [MonitorHttpCredential] rather than the full
 /// `ServerConnectCredentialMonitorHttp`: nothing here needs the `Spi`, and a
 /// bare credential is all a caller has to carry to reach one agent.
+/// Opens a [RouteTransport] to [uri] for [MonitorHttpClient] when reaching a
+/// Monitor through a route hop chain (SSH, proxy, Tailscale, or another
+/// Monitor relay) (#2107).
+typedef MonitorTransportOpener =
+    Future<RouteTransport> Function(
+      Uri uri,
+      Duration timeout,
+      DialCancel? cancel,
+    );
+
 class MonitorHttpClient {
   MonitorHttpClient(
     this.monitor, {
     this.tailscaleAccount,
     this.tailscaleStateRoot,
+    this.transportOpener,
   });
 
   /// For updating an agent too old for this app, which refuses it otherwise:
@@ -129,6 +144,7 @@ class MonitorHttpClient {
     this.monitor, {
     this.tailscaleAccount,
     this.tailscaleStateRoot,
+    this.transportOpener,
   }) : _protocolChecked = true;
 
   static const _connectTimeout = Duration(seconds: 10);
@@ -138,6 +154,9 @@ class MonitorHttpClient {
   final MonitorHttpCredential monitor;
   final TailscaleAccount? tailscaleAccount;
   final String? tailscaleStateRoot;
+
+  /// Optional route-layer transport opener for Monitor nodes reached via hops.
+  final MonitorTransportOpener? transportOpener;
 
   Dio? _dio;
   String? _token;
@@ -446,6 +465,91 @@ class MonitorHttpClient {
         _refusedCert = cert;
         return false;
       };
+    if (transportOpener case final opener?) {
+      client.findProxy = (_) => 'DIRECT';
+      client.connectionFactory = (uri, _, _) async {
+        final useTls = uri.isScheme('https') || uri.isScheme('wss');
+        if (!useTls) {
+          return LoopbackSocketBridge.startConnect(
+            (cancel) => opener(uri, _connectTimeout, cancel),
+            bridgeTimeout: _connectTimeout,
+          );
+        }
+        final cancel = DialCancel();
+        void Function()? abortTransport;
+        SecureSocket? secureSock;
+        final secureFuture = () async {
+          final transport = await opener(uri, _connectTimeout, cancel);
+          if (cancel.isCancelled) {
+            transport.destroy();
+            throw const DialCancelledException();
+          }
+          final (:socket, :abort) = await LoopbackSocketBridge.bridge(
+            transport,
+            timeout: _connectTimeout,
+            cancel: cancel,
+          );
+          abortTransport = abort;
+          if (cancel.isCancelled) {
+            abort();
+            socket.destroy();
+            throw const DialCancelledException();
+          }
+          final handshake = SecureSocket.secure(
+            socket,
+            host: uri.host,
+            onBadCertificate: (cert) {
+              if (certPinAccepts(pin: monitor.certSha256, der: cert.der)) {
+                return true;
+              }
+              _refusedCert = cert;
+              return false;
+            },
+          );
+          unawaited(
+            handshake.then<void>(
+              (lateSock) {
+                if (cancel.isCancelled) lateSock.destroy();
+              },
+              onError: (Object _) {},
+            ),
+          );
+          try {
+            final secure = await handshake.timeout(
+              _connectTimeout,
+              onTimeout: () {
+                cancel.cancel();
+                abort();
+                throw TimeoutException(
+                  'Route TLS handshake timed out',
+                  _connectTimeout,
+                );
+              },
+            );
+            secureSock = secure;
+            if (cancel.isCancelled) {
+              secure.destroy();
+              abort();
+              throw const DialCancelledException();
+            }
+            return secure;
+          } catch (_) {
+            abort();
+            rethrow;
+          }
+        }();
+        secureFuture.ignore();
+        return ConnectionTask.fromSocket(
+          secureFuture,
+          () {
+            cancel.cancel();
+            abortTransport?.call();
+            secureSock?.destroy();
+          },
+        );
+      };
+      return client;
+    }
     if (MonitorDialHooks.current case final hooks?) {
       client.findProxy = (_) => 'DIRECT';
       client.connectionFactory = (uri, _, _) async {
@@ -563,6 +667,36 @@ class MonitorHttpClient {
     );
   }
 
+  /// Performs unauthenticated TCP + TLS + `certSha256` + `/api/v1/health`
+  /// verification without sending `/login` credentials — used by `RouteDialer`
+  /// so Monitor races verify candidates before authenticating the winner (#2107).
+  Future<void> probeHealth({DialCancel? cancel}) async {
+    cancel?.throwIfCancelled();
+    final cancelToken = CancelToken();
+    final disposeCancel = cancel?.listen(() {
+      if (!cancelToken.isCancelled) cancelToken.cancel('Dial cancelled');
+    });
+    try {
+      await _checkProtocol(cancelToken: cancelToken);
+      cancel?.throwIfCancelled();
+    } on DioException catch (e) {
+      if (cancel != null && cancel.isCancelled) {
+        throw const DialCancelledException();
+      }
+      _rethrowRouteDialError(e);
+      throw _toMonitorHttpErr(e);
+    } finally {
+      disposeCancel?.call();
+    }
+  }
+
+  /// Signs into the agent once (called on the winning Monitor candidate after
+  /// [probeHealth] succeeds).
+  Future<void> authenticate() => _login();
+
+  /// Whether this client has not been disposed and can still serve requests.
+  bool get isAlive => !_disposed;
+
   Future<void> _login() {
     final existing = _loginFuture;
     if (existing != null) return existing;
@@ -606,6 +740,7 @@ class MonitorHttpClient {
       _session().options.headers['Authorization'] = 'Bearer $token';
     } on DioException catch (e) {
       if (_disposed) return;
+      _rethrowRouteDialError(e);
       // An agent from before it had one account wants a user name, and its
       // JSON extractor refuses a body without one before anything else.
       // TODO: remove with `MonitorHttpCredential.legacyUser`.
@@ -619,11 +754,11 @@ class MonitorHttpClient {
 
   /// Refuses an agent this app cannot talk to, before signing in to it —
   /// `sbm_parser::protocol::compat` on what `/health` says.
-  Future<void> _checkProtocol() async {
+  Future<void> _checkProtocol({CancelToken? cancelToken}) async {
     if (_protocolChecked) return;
     Map<String, dynamic> health = const {};
     try {
-      health = await _object('/api/v1/health');
+      health = await _object('/api/v1/health', cancelToken: cancelToken);
     } on DioException catch (e) {
       // An agent from before `/health` has no such route: too old. Anything
       // else — a proxy's error page, a link that failed — is that error, not
@@ -660,12 +795,27 @@ class MonitorHttpClient {
     Object? post,
     Object? put,
     Map<String, dynamic>? query,
+    CancelToken? cancelToken,
   }) async {
     final dio = _session();
     final resp = switch ((post, put)) {
-      (final Object post, _) => await dio.post<dynamic>(path, data: post, queryParameters: query),
-      (_, final Object put) => await dio.put<dynamic>(path, data: put, queryParameters: query),
-      _ => await dio.get<dynamic>(path, queryParameters: query),
+      (final Object post, _) => await dio.post<dynamic>(
+        path,
+        data: post,
+        queryParameters: query,
+        cancelToken: cancelToken,
+      ),
+      (_, final Object put) => await dio.put<dynamic>(
+        path,
+        data: put,
+        queryParameters: query,
+        cancelToken: cancelToken,
+      ),
+      _ => await dio.get<dynamic>(
+        path,
+        queryParameters: query,
+        cancelToken: cancelToken,
+      ),
     };
     final data = resp.data;
     if (data is Map<String, dynamic>) return data;
@@ -1744,6 +1894,16 @@ class MonitorHttpClient {
       monitor == other &&
       this.tailscaleAccount == tailscaleAccount &&
       this.tailscaleStateRoot == tailscaleStateRoot;
+
+  static void _rethrowRouteDialError(DioException e) {
+    final err = e.error;
+    if (err is NodeDialFailure ||
+        err is RouteConfigurationException ||
+        err is ProxyDenialException ||
+        err is DialCancelledException) {
+      Error.throwWithStackTrace(err!, e.stackTrace);
+    }
+  }
 
   MonitorHttpErr _toMonitorHttpErr(DioException e) {
     if (_certErr(e.error) case final err?) return err;

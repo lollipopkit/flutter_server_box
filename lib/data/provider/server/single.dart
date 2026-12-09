@@ -20,6 +20,7 @@ import 'package:server_box/core/utils/transport_failover.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/app/scripts/cmd_types.dart';
 import 'package:server_box/data/model/app/scripts/shell_func.dart';
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/capabilities.dart';
 import 'package:server_box/data/model/server/connect_credential.dart';
 import 'package:server_box/data/model/server/connection_stat.dart';
@@ -114,6 +115,13 @@ abstract class ServerState with _$ServerState {
     /// Used so dual-transport features (terminal, files, exec) can follow an
     /// active failover without paying the dead primary's connect timeout again.
     ServerTransport? activeTransport,
+
+    /// Destination node id of the active winning route, or null before any
+    /// route has answered or after disconnect / network change (#2107).
+    String? activeRouteNodeId,
+
+    /// Whether the active winning route traverses a hop (`destination.via != null`).
+    @Default(false) bool activeRouteHasVia,
   }) = _ServerState;
 
   const ServerState._();
@@ -132,12 +140,16 @@ abstract class ServerState with _$ServerState {
   /// configured primary before any poll has answered.
   ServerTransport get effectiveTransport => activeTransport ?? spi.transport;
 
-  /// Short display name for [effectiveTransport] (`monitor` / `SSH` / `localhost`).
-  String get transportLabel => switch (effectiveTransport) {
-    ServerTransport.monitorHttp => 'monitor',
-    ServerTransport.ssh => 'SSH',
-    ServerTransport.local => 'localhost',
-  };
+  /// Short display name for [effectiveTransport] (`monitor` / `SSH` / `localhost`),
+  /// marked when the active winning route traverses a `via` hop (#2107).
+  String get transportLabel {
+    final base = switch (effectiveTransport) {
+      ServerTransport.monitorHttp => 'monitor',
+      ServerTransport.ssh => 'SSH',
+      ServerTransport.local => 'localhost',
+    };
+    return activeRouteHasVia ? '$base (via)' : base;
+  }
 
   /// [transportLabel] with the agent version appended only when the effective
   /// transport is actually Monitor (never `SSH v1.x.x` after a failover).
@@ -391,6 +403,8 @@ class ServerNotifier extends _$ServerNotifier
         client: null,
         latencyMs: null,
         activeTransport: null,
+        activeRouteNodeId: null,
+        activeRouteHasVia: false,
       );
     }
 
@@ -622,6 +636,8 @@ class ServerNotifier extends _$ServerNotifier
       // The edit may have pointed this server at another machine entirely.
       latencyMs: null,
       activeTransport: null,
+      activeRouteNodeId: null,
+      activeRouteHasVia: false,
       // Including at another agent, whose retention and oldest reading are
       // not this one's. Kept, they decide which windows the range picker
       // offers until the next capabilities fetch lands.
@@ -681,6 +697,67 @@ class ServerNotifier extends _$ServerNotifier
     }
   }
 
+  /// Records the winning [route] and [destination] from a route-layer dial so
+  /// subsequent operations stick to the working route, label it by destination
+  /// kind (marked when it has a `via`), and apply primary retry cooldown when
+  /// a lower-priority route won (#2107).
+  void recordActiveRoute(
+    Spi spi,
+    ServerRoute route,
+    Node destination, {
+    bool primaryFailed = false,
+  }) {
+    if (!ref.mounted || !state.spi.sameConfigAs(spi)) return;
+    final transport = switch (destination.kind) {
+      NodeKind.monitor => ServerTransport.monitorHttp,
+      NodeKind.local => ServerTransport.local,
+      _ => ServerTransport.ssh,
+    };
+    final firstEnabledId =
+        spi.routes.where((r) => r.enabled).firstOrNull?.nodeId;
+    final isPrimaryRoute =
+        firstEnabledId == null || route.nodeId == firstEnabledId;
+    if (!isPrimaryRoute) {
+      final now = _clock();
+      final until = _primaryCooldownUntil;
+      final enteringFallback = state.activeRouteNodeId != route.nodeId;
+      if (primaryFailed ||
+          (enteringFallback && (until == null || !now.isBefore(until)))) {
+        _primaryCooldownUntil = now.add(primaryRetryCooldown);
+      }
+    } else {
+      _primaryCooldownUntil = null;
+    }
+    final hasVia = destination.via != null;
+    final switchingTransport = state.activeTransport != transport;
+    if (switchingTransport ||
+        state.activeRouteNodeId != route.nodeId ||
+        state.activeRouteHasVia != hasVia) {
+      state = state.copyWith(
+        activeTransport: transport,
+        activeRouteNodeId: route.nodeId,
+        activeRouteHasVia: hasVia,
+        latencyMs: switchingTransport ? null : state.latencyMs,
+      );
+    }
+  }
+
+  /// Clears active-route stickiness and primary cooldown on a device network
+  /// change so the next dial plans again from the top of `spi.routes` (#2107).
+  void onNetworkChanged() {
+    if (!ref.mounted) return;
+    _primaryCooldownUntil = null;
+    if (state.activeTransport != null ||
+        state.activeRouteNodeId != null ||
+        state.activeRouteHasVia) {
+      state = state.copyWith(
+        activeTransport: null,
+        activeRouteNodeId: null,
+        activeRouteHasVia: false,
+      );
+    }
+  }
+
   void _closeMonitorSource() {
     _monitorSource?.close();
     _monitorSource = null;
@@ -724,6 +801,8 @@ class ServerNotifier extends _$ServerNotifier
       conn: ServerConn.failed,
       latencyMs: null,
       activeTransport: null,
+      activeRouteNodeId: null,
+      activeRouteHasVia: false,
     );
   }
 
@@ -741,6 +820,8 @@ class ServerNotifier extends _$ServerNotifier
       conn: ServerConn.disconnected,
       latencyMs: null,
       activeTransport: null,
+      activeRouteNodeId: null,
+      activeRouteHasVia: false,
     );
   }
 

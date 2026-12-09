@@ -3,6 +3,8 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dartssh2/dartssh2.dart';
+import 'package:server_box/core/route/loopback_bridge.dart';
+import 'package:server_box/core/route/route_transport.dart';
 import 'package:server_box/core/tailscale/engine.dart';
 
 /// An [SSHSocket] tunnelled over a userspace Tailscale [TailscaleConn].
@@ -75,133 +77,46 @@ final class _TailscaleSink implements StreamSink<List<int>> {
 /// `HttpClient.connectionFactory` and `SecureSocket.secure` (which only wrap
 /// `dart:io` sockets) can talk to a Monitor HTTP agent over userspace Tailscale.
 ///
-/// The ephemeral loopback listener accepts only the socket this side connected
-/// (matched by local port) and closes immediately, mirroring
-/// `ServerTcpDialer._socketPair`.
+/// Delegates to [LoopbackSocketBridge.bridge] so loopback bridging lives in one
+/// place (#2107).
 Future<Socket> bridgeTailscaleConnToSocket(
   TailscaleConn conn, {
   Duration timeout = const Duration(seconds: 15),
 }) async {
-  ServerSocket? listener;
-  StreamIterator<Socket>? accepted;
-  Socket? near;
-  try {
-    final deadline = DateTime.now().add(timeout);
-    Duration remaining() {
-      final left = deadline.difference(DateTime.now());
-      return left.isNegative ? Duration.zero : left;
-    }
+  final bridged = await LoopbackSocketBridge.bridge(
+    _TailscaleConnRouteTransport(conn),
+    timeout: timeout,
+  );
+  return bridged.socket;
+}
 
-    listener = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
-    accepted = StreamIterator(listener);
-    final firstAccept = accepted.moveNext()..ignore();
-    near = await Socket.connect(
-      listener.address,
-      listener.port,
-      timeout: remaining(),
-    );
-    Socket? far;
-    var next = firstAccept;
-    while (far == null) {
-      if (!await next.timeout(remaining())) {
-        throw const SocketException('Loopback listener closed');
-      }
-      final candidate = accepted.current;
-      if (candidate.remotePort == near.port &&
-          candidate.remoteAddress.isLoopback) {
-        far = candidate;
-      } else {
-        candidate.destroy();
-        next = accepted.moveNext()..ignore();
-      }
-    }
+final class _TailscaleConnRouteTransport implements RouteTransport {
+  _TailscaleConnRouteTransport(this._conn) : _sink = _TailscaleSink(_conn);
 
-    final bridged = far;
-    bridged.setOption(SocketOption.tcpNoDelay, true);
-    near.setOption(SocketOption.tcpNoDelay, true);
+  final TailscaleConn _conn;
+  final _TailscaleSink _sink;
 
-    late final StreamSubscription<Uint8List> fromTs;
-    late final StreamSubscription<Uint8List> fromSock;
-    var tornDown = false;
-    var tsDone = false;
-    var sockDone = false;
-    void teardown() {
-      if (tornDown) return;
-      tornDown = true;
-      unawaited(fromTs.cancel());
-      unawaited(fromSock.cancel());
-      bridged.destroy();
-      conn.destroy();
-    }
+  @override
+  Stream<Uint8List> get stream => _conn.stream;
 
-    void maybeTeardown() {
-      if (tsDone && sockDone) teardown();
-    }
+  @override
+  StreamSink<List<int>> get sink => _sink;
 
-    // Apply backpressure only when buffered bytes reach the high-water mark
-    // instead of pausing and flushing on every single TCP chunk.
-    const flushHighWaterBytes = 256 * 1024;
-    var pendingFlushBytes = 0;
+  @override
+  Future<void> get done => _conn.done;
 
-    fromTs = conn.stream.listen(
-      (chunk) {
-        try {
-          bridged.add(chunk);
-          pendingFlushBytes += chunk.length;
-          if (pendingFlushBytes >= flushHighWaterBytes) {
-            pendingFlushBytes = 0;
-            fromTs.pause(
-              bridged.flush().then<void>(
-                (_) {},
-                onError: (Object _) => teardown(),
-              ),
-            );
-          }
-        } catch (_) {
-          teardown();
-        }
-      },
-      onError: (_) => teardown(),
-      onDone: () {
-        tsDone = true;
-        unawaited(
-          bridged.close().catchError((Object _) {}).whenComplete(maybeTeardown),
-        );
-      },
-      cancelOnError: true,
-    );
+  @override
+  bool get halfClose => true;
 
-    fromSock = bridged.listen(
-      (chunk) {
-        fromSock.pause(
-          conn.write(chunk).then<void>(
-            (_) {},
-            onError: (Object _) => teardown(),
-          ),
-        );
-      },
-      onError: (_) => teardown(),
-      onDone: () {
-        sockDone = true;
-        unawaited(
-          conn.closeWrite().then<void>(
-            (_) => maybeTeardown(),
-            onError: (Object _) => teardown(),
-          ),
-        );
-      },
-      cancelOnError: true,
-    );
+  @override
+  Future<void> closeWrite() => _conn.closeWrite();
 
-    unawaited(conn.done.catchError((Object _) => teardown()));
-    unawaited(bridged.done.catchError((Object _) => teardown()));
-    return near;
-  } catch (_) {
-    near?.destroy();
-    conn.destroy();
-    rethrow;
-  } finally {
-    await accepted?.cancel();
-    await listener?.close();
-  }
+  @override
+  Future<void> flush() => _conn.flush();
+
+  @override
+  void destroy() => _conn.destroy();
+
+  @override
+  String? get remoteIp => null;
 }

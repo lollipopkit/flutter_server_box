@@ -4,6 +4,8 @@ import 'dart:convert';
 import 'package:dartssh2/dartssh2.dart';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/foundation.dart';
+import 'package:server_box/core/route/connection.dart';
+import 'package:server_box/core/route/route_transport.dart';
 import 'package:server_box/core/ssh/direct_socket.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/terminal/shell_backend.dart';
@@ -134,6 +136,10 @@ String extractMoshRemoteHost(SSHClient client, String fallbackHost) {
   final socket = client.socket;
   if (socket is DirectSshSocket) {
     return socket.remoteIp;
+  }
+  if (socket is RouteTransportSshSocket) {
+    final ip = socket.remoteIp;
+    if (ip != null && ip.isNotEmpty) return ip;
   }
   try {
     final extracted = parseNativeSocketHost(socket.toString());
@@ -294,7 +300,26 @@ class MoshShellBackend implements ShellBackend {
     this.ssh, {
     this.bootstrapTimeout = const Duration(seconds: 10),
     this.handshakeTimeout = const Duration(seconds: 10),
+    this.canUseMoshOverride,
+    this.fallbackHostOverride,
   });
+
+  /// Constructs a [MoshShellBackend] for an established route-layer
+  /// [SshConnection], allowing Mosh only when the winning route is a single
+  /// `SshNode` without `via` (#2107).
+  factory MoshShellBackend.forConnection(
+    SshConnection connection,
+    SshCredential ssh, {
+    Duration bootstrapTimeout = const Duration(seconds: 10),
+    Duration handshakeTimeout = const Duration(seconds: 10),
+  }) => MoshShellBackend(
+    connection.client,
+    ssh,
+    bootstrapTimeout: bootstrapTimeout,
+    handshakeTimeout: handshakeTimeout,
+    canUseMoshOverride: connection.canUseMosh,
+    fallbackHostOverride: connection.destination.host,
+  );
 
   static const _maxBootstrapOutputChars = 64 * 1024;
 
@@ -302,6 +327,8 @@ class MoshShellBackend implements ShellBackend {
   final SshCredential ssh;
   final Duration bootstrapTimeout;
   final Duration handshakeTimeout;
+  final bool? canUseMoshOverride;
+  final String? fallbackHostOverride;
 
   MoshShellSession? _activeSession;
   MoshCloseReason _lastCloseReason = MoshCloseReason.none;
@@ -336,7 +363,7 @@ class MoshShellBackend implements ShellBackend {
     required int height,
     Map<String, String>? environment,
   }) async {
-    if (!ssh.canUseMosh) {
+    if (!(canUseMoshOverride ?? ssh.canUseMosh)) {
       throw const MoshException(
         MoshErrType.invalidConfig,
         'Mosh requires direct UDP connectivity and cannot be used with jump hosts, proxies, or ProxyCommand.',
@@ -406,7 +433,10 @@ class MoshShellBackend implements ShellBackend {
       );
     }
 
-    final targetHost = extractMoshRemoteHost(client, ssh.ip);
+    final targetHost = extractMoshRemoteHost(
+      client,
+      fallbackHostOverride ?? ssh.ip,
+    );
     final mosh_ffi.MoshBridgeSession bridge;
     try {
       bridge = await mosh_ffi.MoshBridgeSession.connect(
