@@ -231,6 +231,9 @@ class AppLocalizationsKo extends AppLocalizations {
       '백업 및 동기화 데이터를 암호화합니다. 모든 기기에서 동일한 비밀번호를 사용하므로, 한 기기에서 변경하면 다른 기기에서도 새 비밀번호를 입력해 주세요.';
 
   @override
+  String get backupPasswordRequired => '백업에는 백업 비밀번호가 필요합니다';
+
+  @override
   String get backupPasswordWrong => '백업 비밀번호가 올바르지 않습니다';
 
   @override
@@ -1879,11 +1882,10 @@ class AppLocalizationsKo extends AppLocalizations {
   String get schemaTooNewReinstall => '최신 버전을 다시 설치하면 모든 데이터를 이전처럼 열 수 있습니다.';
 
   @override
-  String get schemaTooNewExportPlain => '암호 없이 내보내기';
+  String get schemaTooNewPwdRepeat => '비밀번호 다시 입력';
 
   @override
-  String get schemaTooNewPlainWarn =>
-      '파일에 모든 SSH 개인 키, 서버 비밀번호 및 API 키가 평문으로 저장됩니다. 이 파일을 얻은 사람은 모든 정보에 접근할 수 있습니다.';
+  String get schemaTooNewPwdMismatch => '비밀번호가 일치하지 않습니다';
 
   @override
   String get schemaTooNewWipe => '모든 데이터 삭제';
@@ -2800,7 +2802,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get remoteDesktopSavePasswordTip =>
-      '암호화된 데이터베이스에 저장됩니다. 백업에는 저장된 비밀번호가 포함되며, 백업 비밀번호를 설정한 경우에만 암호화됩니다.';
+      '암호화된 데이터베이스에 저장됩니다. 백업에는 저장된 비밀번호가 포함되며 항상 암호화됩니다.';
 
   @override
   String get remoteDesktopShareSession => '세션 공유';

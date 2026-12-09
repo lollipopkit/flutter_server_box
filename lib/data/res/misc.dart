@@ -17,9 +17,6 @@ abstract final class Miscs {
   /// `age -d` opens.
   static const exportBakFileName = 'srvbox_bak_v4.age';
 
-  /// What an export without a password is named: plain JSON.
-  static const plainBakFileName = 'srvbox_bak_v4.json';
-
   /// The names every build before this one synced to, newest first: age with
   /// the backup password under v4, the `LKFL_ENC` envelope under v3, and
   /// unversioned before that. Read once to inherit existing sync history,

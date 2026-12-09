@@ -240,6 +240,10 @@ class AppLocalizationsNl extends AppLocalizations {
       'Versleutelt back-ups en gesynchroniseerde gegevens. Alle apparaten moeten hetzelfde wachtwoord gebruiken; als je het op één apparaat wijzigt, voer dan op de andere het nieuwe wachtwoord in.';
 
   @override
+  String get backupPasswordRequired =>
+      'Back-ups vereisen een back-upwachtwoord';
+
+  @override
   String get backupPasswordWrong => 'Onjuist back-up wachtwoord';
 
   @override
@@ -1996,11 +2000,10 @@ class AppLocalizationsNl extends AppLocalizations {
       'Installeer die nieuwere versie opnieuw; alles wordt dan weer geopend zoals voorheen.';
 
   @override
-  String get schemaTooNewExportPlain => 'Exporteren zonder wachtwoord';
+  String get schemaTooNewPwdRepeat => 'Herhaal het wachtwoord';
 
   @override
-  String get schemaTooNewPlainWarn =>
-      'Het bestand bevat alle privésleutels voor SSH, serverwachtwoorden en API-sleutels als platte tekst. Iedereen die het bestand krijgt, krijgt toegang tot al deze gegevens.';
+  String get schemaTooNewPwdMismatch => 'De wachtwoorden komen niet overeen';
 
   @override
   String get schemaTooNewWipe => 'Alle gegevens verwijderen';
@@ -2957,7 +2960,7 @@ class AppLocalizationsNl extends AppLocalizations {
 
   @override
   String get remoteDesktopSavePasswordTip =>
-      'Opgeslagen in de versleutelde database. Back-ups bevatten opgeslagen wachtwoorden en worden alleen versleuteld als er een back-upwachtwoord is ingesteld.';
+      'Opgeslagen in de versleutelde database. Back-ups bevatten opgeslagen wachtwoorden en zijn altijd versleuteld.';
 
   @override
   String get remoteDesktopShareSession => 'Sessie delen';

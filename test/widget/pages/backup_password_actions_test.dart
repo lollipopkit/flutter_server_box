@@ -196,7 +196,7 @@ void main() {
     );
     await pumpSheet(tester);
     expect(
-      find.text(app_locale.l10n.remoteBackupPasswordRequired),
+      find.text(app_locale.l10n.backupPasswordRequired),
       findsOneWidget,
     );
     await tester.tap(find.text(libL10n.cancel));

@@ -243,7 +243,7 @@ void main() {
     ('v4', _password, (String path) async {
       Stores.setting.timeout.put(17);
       Stores.server.put(Spi(id: 'srv-fixture', name: 'fixture', ssh: SshCredential(ip: '10.0.0.9', user: 'root')));
-      await File(await BackupArchive.backup(null, _password)).copy(path);
+      await File(await BackupArchive.backup(null, SealWithPassword(_password))).copy(path);
     }),
     ('v3', _fixturePassword, (String path) async {
       await File(path).writeAsString(await File('test/fixtures/backup/lkfl_enc_v02.txt').readAsString());

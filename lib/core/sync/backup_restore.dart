@@ -14,15 +14,10 @@ import 'package:server_box/data/file/backend/local.dart';
 import 'package:server_box/data/model/app/bak/backup.dart';
 import 'package:server_box/data/model/app/bak/backup2.dart';
 import 'package:server_box/data/model/bmc/bmc_credential.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/private_key_info.dart';
-import 'package:server_box/data/model/server/pve_config.dart';
-import 'package:server_box/data/model/server/remote_desktop.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/server/ssh_proxy.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
-import 'package:server_box/data/model/server/wol_cfg.dart';
 import 'package:server_box/data/res/misc.dart';
 import 'package:server_box/data/store/entity_store.dart';
 import 'package:server_box/data/store/migrations/all.dart';
@@ -86,45 +81,30 @@ abstract final class BackupArchive {
   }
 
   /// [only] and [blobs] as [loadFromStore]; what [only] leaves out is
-  /// taken from [carry] when given ([BackupV2Restore.carrying]). Sealed to
-  /// [key] (the sync's, `Miscs.bakFileName`), else with [password] (an export
-  /// `age -d` opens, `Miscs.exportBakFileName`); with neither, the secrets are
-  /// left out: the file is readable by whoever holds it.
+  /// taken from [carry] when given ([BackupV2Restore.carrying]). Never
+  /// written unsealed: it holds private keys and credentials.
   static Future<String> backup(
     String? name,
-    String? password, {
-    SyncKeyHandle? key,
+    BackupSeal seal, {
     Set<SyncCategory>? only,
     ThemeBlobStore? blobs,
     BackupV2? carry,
   }) async {
-    final encrypted = key != null || (password != null && password.isNotEmpty);
-    if (!encrypted) {
-      only = {...only ?? SyncCategory.values}
-        ..remove(SyncCategory.secrets)
-        ..remove(SyncCategory.passphrases);
-    }
     var bak = await loadFromStore(only: only, blobs: blobs);
     if (carry != null && only != null) bak = bak.carrying(carry, only);
-    if (!encrypted) bak = bak.withoutSecrets();
     final json = utf8.encode(bak.toJsonString());
-    List<int> compressed() => BackupV2.compressBackups ? gzip.encode(json) : json;
-    final Uint8List bytes;
-    if (key != null) {
-      bytes = await key.seal(plain: Uint8List.fromList(compressed()));
-    } else if (encrypted) {
-      bytes = utf8.encode(await AgeCryptor.encrypt(compressed(), password!));
-    } else {
-      bytes = json;
-    }
+    final plain = BackupV2.compressBackups ? gzip.encode(json) : json;
+    final Uint8List bytes = switch (seal) {
+      SealToKey(:final key) => await key.seal(plain: Uint8List.fromList(plain)),
+      SealWithPassword(:final password) => utf8.encode(await AgeCryptor.encrypt(plain, password)),
+    };
 
     final path = Paths.doc.joinPath(
       name ??
-          (key != null
-              ? Miscs.bakFileName
-              : encrypted
-              ? Miscs.exportBakFileName
-              : Miscs.plainBakFileName),
+          switch (seal) {
+            SealToKey() => Miscs.bakFileName,
+            SealWithPassword() => Miscs.exportBakFileName,
+          },
     );
     await const LocalFileBackend().write(
       path,
@@ -133,6 +113,28 @@ abstract final class BackupArchive {
     );
     return path;
   }
+}
+
+/// What [BackupArchive.backup] seals a file with.
+sealed class BackupSeal {
+  const BackupSeal();
+}
+
+/// The synced backup (`Miscs.bakFileName`): sealed to the remote's sync key.
+final class SealToKey extends BackupSeal {
+  const SealToKey(this.key);
+
+  final SyncKeyHandle key;
+}
+
+/// An export (`Miscs.exportBakFileName`): age with the backup password,
+/// which `age -d` opens.
+final class SealWithPassword extends BackupSeal {
+  SealWithPassword(this.password) {
+    if (password.isEmpty) throw ArgumentError.value(password, 'password', 'empty');
+  }
+
+  final String password;
 }
 
 /// Restoring a legacy [BackupV1] into this device's stores.
@@ -255,25 +257,6 @@ extension BackupV2Restore on BackupV2 {
       },
     );
   }
-
-  /// This backup without the stores of [SyncCategory.secrets] and
-  /// [SyncCategory.passphrases], server/monitor/WoL/PVE/BMC/remote-desktop
-  /// passwords and tokens, proxy credentials, Tailscale auth keys, or Tailcat
-  /// secret addresses: what a file without a password holds.
-  BackupV2 withoutSecrets() => copyWith(
-    spis: _stripServerSecrets(spis),
-    pve: _stripPveSecrets(pve),
-    bmcCredentials: _stripBmcCredentialSecrets(bmcCredentials),
-    remoteDesktopProfiles: _stripRemoteDesktopSecrets(remoteDesktopProfiles),
-    sshProxies: _stripProxyCredentials(sshProxies),
-    tailscaleAccounts: _stripTailscaleSecrets(tailscaleAccounts),
-    stores: {
-      for (final e in stores.entries)
-        if (!const {SyncCategory.secrets, SyncCategory.passphrases}
-            .contains(SyncCategory.of('kv:${e.key}')))
-          e.key: e.value,
-    },
-  );
 
   /// Whether this file lacks a record this device holds, or holds one older
   /// than this device's, a delete included — see `SyncIface.lacks`.
@@ -708,51 +691,6 @@ extension BackupV2Restore on BackupV2 {
       serverIds[entry.key] = restoredId;
       serverIds[backupId] = restoredId;
       server['id'] = restoredId;
-      // Plain exports (`withoutSecrets()`) strip `ssh.tailcatAddress`, clear
-      // `ssh.ip` to empty, and disable SSH. Preserve a saved local Tailcat
-      // address (and its enabled state) for the same server when no conflicting
-      // route was introduced.
-      final rawSsh = server['ssh'];
-      final Map<String, Object?>? sshMap = switch (rawSsh) {
-        final SshCredential cred => cred.toJson(),
-        final Map<Object?, Object?> map => <String, Object?>{
-          for (final f in map.entries) '${f.key}': f.value,
-        },
-        _ => null,
-      };
-      if (sshMap != null) {
-        final incomingAddr = sshMap['tailcatAddress'];
-        final hasIncomingAddr =
-            incomingAddr is String && incomingAddr.trim().isNotEmpty;
-        final rawIp = sshMap['ip'] is String ? (sshMap['ip'] as String).trim() : '';
-        if (!hasIncomingAddr &&
-            rawIp.isEmpty &&
-            (sshMap['jumpIds'] is! List || (sshMap['jumpIds'] as List).isEmpty) &&
-            (sshMap['proxyId'] is! String ||
-                (sshMap['proxyId'] as String).trim().isEmpty) &&
-            (sshMap['tailscaleAccountId'] is! String ||
-                (sshMap['tailscaleAccountId'] as String).trim().isEmpty) &&
-            (sshMap['proxyCommand'] is! String ||
-                (sshMap['proxyCommand'] as String).trim().isEmpty)) {
-          final local = Stores.server.fetchOneRaw(restoredId);
-          final localSsh = local?.ssh;
-          final incomingDerp = sshMap['tailcatDerpMapUrl'] is String
-              ? (sshMap['tailcatDerpMapUrl'] as String).trim()
-              : '';
-          final localDerp = localSsh?.tailcatDerpMapUrl?.trim() ?? '';
-          if (local != null &&
-              localSsh != null &&
-              localSsh.hasTailcat &&
-              localDerp == incomingDerp) {
-            sshMap['ip'] = '';
-            sshMap['tailcatAddress'] = localSsh.tailcatAddress;
-            server['ssh'] = sshMap;
-            if (server['sshEnabled'] == false) {
-              server['sshEnabled'] = local.sshEnabled;
-            }
-          }
-        }
-      }
       decoded[restoredId] = server;
     }
 
@@ -857,7 +795,7 @@ extension BackupV2Restore on BackupV2 {
 
   /// Resolves every backup Tailscale account to one distinct destination id
   /// before the restore transaction starts, avoiding UNIQUE(name) collisions
-  /// without requiring secrets (`authKey` may be stripped in unencrypted backups).
+  /// without requiring secrets (`authKey` may be absent in a legacy plain export).
   ({
     Map<String, Object?> tailscaleAccounts,
     Map<String, String> tailscaleIds,
@@ -874,7 +812,8 @@ extension BackupV2Restore on BackupV2 {
       fetchByName: Stores.tailscaleAccount.fetchByName,
       force: force,
     );
-    // Plain exports (`withoutSecrets()`) strip `authKey` while keeping
+    // TODO: remove once legacy plain exports (`srvbox_bak_v4.json`, no longer
+    // written) are gone: they lack `authKey` while keeping
     // `authMode == authKey`. Preserve a saved local auth key for the same
     // account and control server rather than silently overwriting it with NULL.
     final preserved = <String, Object?>{};
@@ -1789,188 +1728,6 @@ bool _covers(Set<SyncCategory> categories, String name) =>
       null => true,
       final c => categories.contains(c),
     };
-
-Map<String, Object?> _stripServerSecrets(Map<String, Object?> spis) => {
-  for (final e in spis.entries)
-    if (_isInternalStoreKey(e.key))
-      e.key: e.value
-    else if (e.value is Spi)
-      e.key: _stripSpiSecrets(e.value as Spi)
-    else if (e.value is Map)
-      e.key: _stripServerMapSecrets(e.value as Map)
-    else
-      e.key: e.value,
-};
-
-Spi _stripSpiSecrets(Spi spi) {
-  final ssh = spi.ssh;
-  final hadTailcat = ssh?.hasTailcat == true;
-  final strippedSsh = ssh?.copyWith(
-    ip: hadTailcat ? '' : null,
-    pwd: () => null,
-    tailcatAddress: hadTailcat ? () => null : null,
-  );
-  return spi.copyWith(
-    sshEnabled: hadTailcat ? false : spi.sshEnabled,
-    ssh: strippedSsh,
-    monitorHttp: spi.monitorHttp?.withoutPwd(),
-    wolCfg: spi.wolCfg?.withoutPwd(),
-  );
-}
-
-Map<String, Object?> _stripServerMapSecrets(Map<Object?, Object?> server) {
-  final out = <String, Object?>{
-    for (final field in server.entries)
-      if (field.key != 'pwd') '${field.key}': field.value,
-  };
-  final rawSsh = out['ssh'];
-  if (rawSsh is SshCredential) {
-    if (rawSsh.hasTailcat) {
-      out['sshEnabled'] = false;
-      out['ssh'] = rawSsh.copyWith(
-        ip: '',
-        pwd: () => null,
-        tailcatAddress: () => null,
-      );
-    } else if (rawSsh.pwd != null) {
-      out['ssh'] = rawSsh.copyWith(pwd: () => null);
-    }
-  } else if (rawSsh is Map) {
-    final addr = rawSsh['tailcatAddress'];
-    final hadTailcat = addr is String && addr.trim().isNotEmpty;
-    if (hadTailcat) {
-      out['sshEnabled'] = false;
-    }
-    out['ssh'] = <String, Object?>{
-      for (final field in rawSsh.entries)
-        if (field.key != 'tailcatAddress' && field.key != 'pwd')
-          '${field.key}': hadTailcat && field.key == 'ip' ? '' : field.value,
-      if (hadTailcat) 'ip': '',
-    };
-  }
-  final rawMonitor = out['monitorHttp'];
-  if (rawMonitor is MonitorHttpCredential) {
-    out['monitorHttp'] = rawMonitor.withoutPwd();
-  } else if (rawMonitor is Map) {
-    out['monitorHttp'] = <String, Object?>{
-      for (final field in rawMonitor.entries)
-        if (field.key != 'pwd') '${field.key}': field.value,
-    };
-  }
-  final rawWol = out['wolCfg'];
-  if (rawWol is WakeOnLanCfg) {
-    out['wolCfg'] = rawWol.withoutPwd();
-  } else if (rawWol is Map) {
-    out['wolCfg'] = <String, Object?>{
-      for (final field in rawWol.entries)
-        if (field.key != 'pwd') '${field.key}': field.value,
-    };
-  }
-  final rawCustom = out['custom'];
-  if (rawCustom is Map && rawCustom.containsKey('pvePwd')) {
-    out['custom'] = <String, Object?>{
-      for (final field in rawCustom.entries)
-        if (field.key != 'pvePwd') '${field.key}': field.value,
-    };
-  }
-  final rawBmc = out['bmc'];
-  if (rawBmc is Map && rawBmc.containsKey('pwd')) {
-    out['bmc'] = <String, Object?>{
-      for (final field in rawBmc.entries)
-        if (field.key != 'pwd') '${field.key}': field.value,
-    };
-  }
-  final rawPve = out['pve'];
-  if (rawPve is PveConfig) {
-    out['pve'] = rawPve.copyWith(pwd: null, tokenSecret: null);
-  } else if (rawPve is Map) {
-    out['pve'] = <String, Object?>{
-      for (final field in rawPve.entries)
-        if (field.key != 'pwd' && field.key != 'tokenSecret')
-          '${field.key}': field.value,
-    };
-  }
-  return out;
-}
-
-Map<String, Object?> _stripPveSecrets(Map<String, Object?> pve) => {
-  for (final e in pve.entries)
-    if (_isInternalStoreKey(e.key))
-      e.key: e.value
-    else if (e.value is PveConfig)
-      e.key: (e.value as PveConfig).copyWith(pwd: null, tokenSecret: null)
-    else if (e.value is Map)
-      e.key: <String, Object?>{
-        for (final field in (e.value as Map).entries)
-          if (field.key != 'pwd' && field.key != 'tokenSecret')
-            '${field.key}': field.value,
-      }
-    else
-      e.key: e.value,
-};
-
-Map<String, Object?> _stripBmcCredentialSecrets(Map<String, Object?> creds) => {
-  for (final e in creds.entries)
-    if (_isInternalStoreKey(e.key))
-      e.key: e.value
-    else if (e.value is BmcCredential)
-      e.key: (e.value as BmcCredential).copyWith(pwd: () => null)
-    else if (e.value is Map)
-      e.key: <String, Object?>{
-        for (final field in (e.value as Map).entries)
-          if (field.key != 'pwd') '${field.key}': field.value,
-      }
-    else
-      e.key: e.value,
-};
-
-Map<String, Object?> _stripRemoteDesktopSecrets(
-  Map<String, Object?> profiles,
-) => {
-  for (final e in profiles.entries)
-    if (_isInternalStoreKey(e.key))
-      e.key: e.value
-    else if (e.value is RemoteDesktopProfile)
-      e.key: (e.value as RemoteDesktopProfile).copyWith(password: null)
-    else if (e.value is Map)
-      e.key: <String, Object?>{
-        for (final field in (e.value as Map).entries)
-          if (field.key != 'password') '${field.key}': field.value,
-      }
-    else
-      e.key: e.value,
-};
-
-Map<String, Object?> _stripProxyCredentials(Map<String, Object?> proxies) => {
-  for (final e in proxies.entries)
-    if (_isInternalStoreKey(e.key))
-      e.key: e.value
-    else if (e.value is SshProxy)
-      e.key: (e.value as SshProxy).copyWith(user: () => null, pwd: () => null)
-    else if (e.value is Map)
-      e.key: {
-        for (final field in (e.value as Map).entries)
-          if (field.key != 'user' && field.key != 'pwd')
-            '${field.key}': field.value,
-      }
-    else
-      e.key: e.value,
-};
-
-Map<String, Object?> _stripTailscaleSecrets(Map<String, Object?> accounts) => {
-  for (final e in accounts.entries)
-    if (_isInternalStoreKey(e.key))
-      e.key: e.value
-    else if (e.value is TailscaleAccount)
-      e.key: (e.value as TailscaleAccount).copyWith(authKey: () => null)
-    else if (e.value is Map)
-      e.key: {
-        for (final field in (e.value as Map).entries)
-          if (field.key != 'authKey') '${field.key}': field.value,
-      }
-    else
-      e.key: e.value,
-};
 
 bool _lacks(Map<String, Object?> local, Map<String, Object?> remote) {
   const tsKey = StoreDefaults.defaultLastUpdateTsKey;

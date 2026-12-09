@@ -241,6 +241,9 @@ class AppLocalizationsPt extends AppLocalizations {
       'Criptografa backups e dados sincronizados. Todos os dispositivos devem usar a mesma senha; se você alterá-la em um dispositivo, insira a nova senha nos demais.';
 
   @override
+  String get backupPasswordRequired => 'Backups exigem uma senha de backup';
+
+  @override
   String get backupPasswordWrong => 'Senha de backup incorreta';
 
   @override
@@ -1993,11 +1996,10 @@ class AppLocalizationsPt extends AppLocalizations {
       'Reinstale a versão mais recente para abrir tudo como antes.';
 
   @override
-  String get schemaTooNewExportPlain => 'Exportar sem senha';
+  String get schemaTooNewPwdRepeat => 'Repita a senha';
 
   @override
-  String get schemaTooNewPlainWarn =>
-      'O arquivo conterá, em texto simples, todas as chaves privadas SSH, senhas de servidores e chaves de API. Quem obtiver o arquivo terá acesso a tudo isso.';
+  String get schemaTooNewPwdMismatch => 'As senhas não coincidem';
 
   @override
   String get schemaTooNewWipe => 'Excluir todos os dados';
@@ -2964,7 +2966,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get remoteDesktopSavePasswordTip =>
-      'Armazenada no banco de dados criptografado. Os backups incluem senhas salvas e só são criptografados quando uma senha de backup é definida.';
+      'Armazenada no banco de dados criptografado. Os backups incluem senhas salvas e são sempre criptografados.';
 
   @override
   String get remoteDesktopShareSession => 'Compartilhar sessão';

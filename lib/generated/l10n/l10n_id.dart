@@ -239,6 +239,10 @@ class AppLocalizationsId extends AppLocalizations {
       'Mengenkripsi cadangan dan data yang disinkronkan. Semua perangkat harus menggunakan kata sandi yang sama—jika diubah di satu perangkat, masukkan kata sandi baru di perangkat lainnya.';
 
   @override
+  String get backupPasswordRequired =>
+      'Cadangan memerlukan kata sandi cadangan';
+
+  @override
   String get backupPasswordWrong => 'Kata sandi cadangan salah';
 
   @override
@@ -1986,11 +1990,10 @@ class AppLocalizationsId extends AppLocalizations {
       'Instal kembali versi yang lebih baru itu agar semua data dapat dibuka seperti semula.';
 
   @override
-  String get schemaTooNewExportPlain => 'Ekspor tanpa kata sandi';
+  String get schemaTooNewPwdRepeat => 'Ulangi kata sandi';
 
   @override
-  String get schemaTooNewPlainWarn =>
-      'File ini akan menyimpan semua kunci privat SSH, kata sandi server, dan kunci API dalam teks biasa. Siapa pun yang mendapatkan file ini akan mendapatkan semuanya.';
+  String get schemaTooNewPwdMismatch => 'Kata sandi tidak cocok';
 
   @override
   String get schemaTooNewWipe => 'Hapus semua data';
@@ -2935,7 +2938,7 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get remoteDesktopSavePasswordTip =>
-      'Disimpan di basis data terenkripsi. Cadangan menyertakan kata sandi tersimpan, dan hanya dienkripsi bila kata sandi cadangan ditetapkan.';
+      'Disimpan di basis data terenkripsi. Cadangan menyertakan kata sandi tersimpan dan selalu dienkripsi.';
 
   @override
   String get remoteDesktopShareSession => 'Bagikan sesi';

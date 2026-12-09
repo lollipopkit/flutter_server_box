@@ -240,6 +240,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'Used to encrypt backups and synced data. All synced devices must use the same password—if you change it on one device, enter the new password on the others.';
 
   @override
+  String get backupPasswordRequired => 'Backups require a backup password';
+
+  @override
   String get backupPasswordWrong => 'Incorrect backup password';
 
   @override
@@ -1976,11 +1979,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Reinstall the newer version to open all your data again.';
 
   @override
-  String get schemaTooNewExportPlain => 'Export without a password';
+  String get schemaTooNewPwdRepeat => 'Repeat the password';
 
   @override
-  String get schemaTooNewPlainWarn =>
-      'The file will contain every SSH private key, server password and API key in plain text. Anyone who gets the file can access them all.';
+  String get schemaTooNewPwdMismatch => 'The passwords do not match';
 
   @override
   String get schemaTooNewWipe => 'Delete all data';
@@ -2932,7 +2934,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get remoteDesktopSavePasswordTip =>
-      'Stored in the encrypted database. Backups include saved passwords, and are encrypted only when a backup password is set.';
+      'Stored in the encrypted database. Backups include saved passwords and are always encrypted.';
 
   @override
   String get remoteDesktopShareSession => 'Share session';

@@ -547,6 +547,12 @@ abstract class AppLocalizations {
   /// **'Used to encrypt backups and synced data. All synced devices must use the same password—if you change it on one device, enter the new password on the others.'**
   String get backupPasswordTip;
 
+  /// Shown when a backup is exported, uploaded or synced without a backup password set.
+  ///
+  /// In en, this message translates to:
+  /// **'Backups require a backup password'**
+  String get backupPasswordRequired;
+
   /// User-facing label or message for backup password wrong.
   ///
   /// In en, this message translates to:
@@ -3474,17 +3480,17 @@ abstract class AppLocalizations {
   /// **'Reinstall the newer version to open all your data again.'**
   String get schemaTooNewReinstall;
 
-  /// User-facing label or message for schema too new export plain.
+  /// Title of the second password entry for the rescue export.
   ///
   /// In en, this message translates to:
-  /// **'Export without a password'**
-  String get schemaTooNewExportPlain;
+  /// **'Repeat the password'**
+  String get schemaTooNewPwdRepeat;
 
-  /// User-facing label or message for schema too new plain warn.
+  /// Shown when the two passwords entered for the rescue export differ.
   ///
   /// In en, this message translates to:
-  /// **'The file will contain every SSH private key, server password and API key in plain text. Anyone who gets the file can access them all.'**
-  String get schemaTooNewPlainWarn;
+  /// **'The passwords do not match'**
+  String get schemaTooNewPwdMismatch;
 
   /// User-facing label or message for schema too new wipe.
   ///
@@ -5115,7 +5121,7 @@ abstract class AppLocalizations {
   /// No description provided for @remoteDesktopSavePasswordTip.
   ///
   /// In en, this message translates to:
-  /// **'Stored in the encrypted database. Backups include saved passwords, and are encrypted only when a backup password is set.'**
+  /// **'Stored in the encrypted database. Backups include saved passwords and are always encrypted.'**
   String get remoteDesktopSavePasswordTip;
 
   /// No description provided for @remoteDesktopShareSession.

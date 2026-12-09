@@ -230,6 +230,9 @@ class AppLocalizationsJa extends AppLocalizations {
       'バックアップと同期データの暗号化に使用します。すべての端末で同じパスワードを使用するため、変更した場合は他の端末でも新しいパスワードを入力してください。';
 
   @override
+  String get backupPasswordRequired => 'バックアップにはバックアップパスワードが必要です';
+
+  @override
   String get backupPasswordWrong => 'バックアップパスワードが間違っています';
 
   @override
@@ -1875,11 +1878,10 @@ class AppLocalizationsJa extends AppLocalizations {
   String get schemaTooNewReinstall => '新しいバージョンを再インストールすれば、すべて元どおり開けます。';
 
   @override
-  String get schemaTooNewExportPlain => 'パスワードなしで書き出す';
+  String get schemaTooNewPwdRepeat => 'パスワードをもう一度入力';
 
   @override
-  String get schemaTooNewPlainWarn =>
-      'ファイルにはすべての SSH 秘密鍵、サーバーのパスワード、API キーが平文で保存されます。このファイルを入手した人は、すべての情報を取得できます。';
+  String get schemaTooNewPwdMismatch => 'パスワードが一致しません';
 
   @override
   String get schemaTooNewWipe => 'すべてのデータを削除';
@@ -2798,7 +2800,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get remoteDesktopSavePasswordTip =>
-      '暗号化データベースに保存されます。バックアップには保存済みのパスワードが含まれ、バックアップパスワードを設定した場合にのみ暗号化されます。';
+      '暗号化データベースに保存されます。バックアップには保存済みのパスワードが含まれ、常に暗号化されます。';
 
   @override
   String get remoteDesktopShareSession => 'セッションを共有';

@@ -227,6 +227,9 @@ class AppLocalizationsZh extends AppLocalizations {
       '用于加密备份与同步数据。各设备需使用相同密码，在一台设备上修改后，请在其他设备上输入新密码。';
 
   @override
+  String get backupPasswordRequired => '备份需要设置备份密码';
+
+  @override
   String get backupPasswordWrong => '备份密码错误';
 
   @override
@@ -1831,11 +1834,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get schemaTooNewReinstall => '请升级到最新版本的 ServerBox 以正常读取全部数据。';
 
   @override
-  String get schemaTooNewExportPlain => '导出无密码副本';
+  String get schemaTooNewPwdRepeat => '再次输入密码';
 
   @override
-  String get schemaTooNewPlainWarn =>
-      '文件将以明文包含所有 SSH 私钥、服务器密码和 API key。任何拿到文件的人都能访问这些内容。';
+  String get schemaTooNewPwdMismatch => '两次输入的密码不一致';
 
   @override
   String get schemaTooNewWipe => '删除所有数据';
@@ -2738,8 +2740,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get remoteDesktopSavePassword => '保存密码';
 
   @override
-  String get remoteDesktopSavePasswordTip =>
-      '保存在加密数据库中。备份会包含已保存的密码，只有设置备份密码时才会加密。';
+  String get remoteDesktopSavePasswordTip => '保存在加密数据库中。备份会包含已保存的密码，并始终加密。';
 
   @override
   String get remoteDesktopShareSession => '共享会话';
@@ -7978,6 +7979,9 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
       '用於加密備份與同步資料。各裝置需使用相同密碼，在一台裝置上修改後，請在其他裝置上輸入新密碼。';
 
   @override
+  String get backupPasswordRequired => '備份需要設定備份密碼';
+
+  @override
   String get backupPasswordWrong => '備份密碼錯誤';
 
   @override
@@ -9581,11 +9585,10 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get schemaTooNewReinstall => '請重新安裝較新版本，即可再次開啟所有資料。';
 
   @override
-  String get schemaTooNewExportPlain => '匯出無密碼副本';
+  String get schemaTooNewPwdRepeat => '再次輸入密碼';
 
   @override
-  String get schemaTooNewPlainWarn =>
-      '檔案將以明文包含所有 SSH 私鑰、伺服器密碼與 API key。任何取得檔案的人都能存取這些內容。';
+  String get schemaTooNewPwdMismatch => '兩次輸入的密碼不一致';
 
   @override
   String get schemaTooNewWipe => '刪除所有資料';
@@ -10488,8 +10491,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get remoteDesktopSavePassword => '儲存密碼';
 
   @override
-  String get remoteDesktopSavePasswordTip =>
-      '儲存於加密資料庫。備份會包含已儲存的密碼，只有在設定備份密碼時才會加密。';
+  String get remoteDesktopSavePasswordTip => '儲存於加密資料庫。備份會包含已儲存的密碼，並一律加密。';
 
   @override
   String get remoteDesktopShareSession => '共用工作階段';

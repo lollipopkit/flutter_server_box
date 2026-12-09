@@ -237,6 +237,10 @@ class AppLocalizationsFa extends AppLocalizations {
       'برای رمزگذاری فایل‌های پشتیبان و داده‌های همگام‌سازی استفاده می‌شود. همهٔ دستگاه‌ها باید از یک گذرواژه استفاده کنند؛ در صورت تغییر آن روی یک دستگاه، گذرواژهٔ جدید را در سایر دستگاه‌ها نیز وارد کنید.';
 
   @override
+  String get backupPasswordRequired =>
+      'پشتیبان‌گیری نیازمند گذرواژه پشتیبان‌گیری است';
+
+  @override
   String get backupPasswordWrong => 'گذرواژه پشتیبان‌گیری نادرست است';
 
   @override
@@ -1985,11 +1989,10 @@ class AppLocalizationsFa extends AppLocalizations {
       'برای دسترسی دوباره به همه داده‌های خود، نسخه جدیدتر را دوباره نصب کنید.';
 
   @override
-  String get schemaTooNewExportPlain => 'خروجی گرفتن بدون گذرواژه';
+  String get schemaTooNewPwdRepeat => 'گذرواژه را دوباره وارد کنید';
 
   @override
-  String get schemaTooNewPlainWarn =>
-      'این فایل شامل تمام کلیدهای خصوصی SSH، گذرواژه‌های سرور و کلیدهای API به صورت متن ساده خواهد بود. هر کسی به این فایل دسترسی یابد می‌تواند به همه آن‌ها دسترسی داشته باشد.';
+  String get schemaTooNewPwdMismatch => 'گذرواژه‌ها یکسان نیستند';
 
   @override
   String get schemaTooNewWipe => 'حذف همه داده‌ها';
@@ -2945,7 +2948,7 @@ class AppLocalizationsFa extends AppLocalizations {
 
   @override
   String get remoteDesktopSavePasswordTip =>
-      'در پایگاه داده رمزگذاری‌شده ذخیره می‌شود. پشتیبان‌گیری‌ها شامل گذرواژه‌های ذخیره‌شده هستند و فقط زمانی رمزگذاری می‌شوند که گذرواژه پشتیبان‌گیری تعیین شده باشد.';
+      'در پایگاه داده رمزگذاری‌شده ذخیره می‌شود. پشتیبان‌ها شامل گذرواژه‌های ذخیره‌شده هستند و همیشه رمزگذاری می‌شوند.';
 
   @override
   String get remoteDesktopShareSession => 'اشتراک‌گذاری جلسه';

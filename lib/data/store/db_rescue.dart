@@ -23,10 +23,9 @@ import 'package:sqlite3/sqlite3.dart';
 abstract final class DbRescue {
   /// Writes a copy of the live database to [outPath], off the UI isolate.
   ///
-  /// [password] null gives a plain SQLite file that any tool opens, and any
-  /// tool can therefore read the private keys and server passwords in it.
-  /// Non-null encrypts the copy, so it takes that password and an sqlite3mc
-  /// build to read — and losing the password loses the backup.
+  /// Encrypted with [password]: the copy holds every private key and server
+  /// password, so it takes that password and an sqlite3mc build to read — and
+  /// losing the password loses the backup.
   ///
   /// The copy is a *file*, not a `BackupV2` document: this build cannot
   /// serialize records whose shape it does not understand, and a rescue that
@@ -39,7 +38,8 @@ abstract final class DbRescue {
   /// a server, each carrying a log and a result document, is tens of megabytes
   /// to read, decrypt and write, and doing that on the isolate drawing frames
   /// freezes the screen for as long as it takes.
-  static Future<void> exportTo(String outPath, {String? password}) async {
+  static Future<void> exportTo(String outPath, {required String password}) async {
+    if (password.isEmpty) throw ArgumentError.value(password, 'password', 'empty');
     final dbPath = SqliteDb.path;
     if (dbPath == null) {
       throw StateError('The database is not open');
@@ -102,7 +102,7 @@ abstract final class DbRescue {
     required String dbPath,
     required String keyB64,
     required String outPath,
-    required String? password,
+    required String password,
   }) {
     final db = sqlite3.open(dbPath);
     try {
@@ -128,10 +128,7 @@ abstract final class DbRescue {
       // DDL comes over verbatim.
       db.execute('PRAGMA foreign_keys = OFF;');
 
-      // `KEY ''` means no encryption in sqlite3mc, which is what makes the
-      // plain export plain.
-      //
-      // An encrypted one names its cipher, and that is not the same decision as
+      // The export names its cipher, and that is not the same decision as
       // the read above. Reading may leave it out because the file says what it
       // was written with; *writing* without it takes whatever sqlite3mc has as
       // its default that month, so a bump could hand a user a backup readable
@@ -144,13 +141,8 @@ abstract final class DbRescue {
       // the schema to exist, and after the attach the file has already been
       // created with a cipher. `main` is open and keyed by now, so changing the
       // default cannot affect reading it.
-      if (password != null) {
-        db.execute("PRAGMA cipher = '$_exportCipher';");
-      }
-      db.execute(
-        'ATTACH DATABASE ? AS $_alias KEY ?;',
-        [outPath, password ?? ''],
-      );
+      db.execute("PRAGMA cipher = '$_exportCipher';");
+      db.execute('ATTACH DATABASE ? AS $_alias KEY ?;', [outPath, password]);
       try {
         _copySchemaAndRows(db);
       } finally {

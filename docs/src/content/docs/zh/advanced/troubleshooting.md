@@ -53,6 +53,18 @@ description: 常见问题及处理方法
 
 清除应用数据或重新安装会删除所有未备份的数据。只有其他恢复方式都不可用时再尝试。
 
+### App 提示数据比 App 新
+
+数据由更新版本的 ServerBox 写入，重新安装该版本即可再次打开。
+
+该页面上的 **备份** 会导出整个数据库，并用你输入的密码加密。不借助 ServerBox 读取时，使用 [SQLite3 Multiple Ciphers](https://utelle.github.io/SQLite3MultipleCiphers/) 命令行：
+
+```sql
+PRAGMA cipher = 'chacha20';
+PRAGMA key = '你的密码';
+SELECT name FROM sqlite_master;
+```
+
 ### 备份或恢复失败
 
 **备份失败：**

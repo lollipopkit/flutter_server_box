@@ -241,6 +241,10 @@ class AppLocalizationsEs extends AppLocalizations {
       'Cifra las copias de seguridad y los datos sincronizados. Todos los dispositivos deben usar la misma contraseña; si la cambias en uno, introduce la nueva en los demás.';
 
   @override
+  String get backupPasswordRequired =>
+      'Las copias de seguridad requieren una contraseña de copia';
+
+  @override
   String get backupPasswordWrong => 'Contraseña de respaldo incorrecta';
 
   @override
@@ -2009,11 +2013,10 @@ class AppLocalizationsEs extends AppLocalizations {
       'Vuelve a instalar esa versión más reciente y todo se abrirá como antes.';
 
   @override
-  String get schemaTooNewExportPlain => 'Exportar sin contraseña';
+  String get schemaTooNewPwdRepeat => 'Repite la contraseña';
 
   @override
-  String get schemaTooNewPlainWarn =>
-      'El archivo contendrá en texto sin cifrar todas las claves privadas SSH, contraseñas de servidores y claves API. Quien obtenga el archivo tendrá acceso a todo ello.';
+  String get schemaTooNewPwdMismatch => 'Las contraseñas no coinciden';
 
   @override
   String get schemaTooNewWipe => 'Eliminar todos los datos';
@@ -2978,7 +2981,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get remoteDesktopSavePasswordTip =>
-      'Se guarda en la base de datos cifrada. Las copias de seguridad incluyen las contraseñas guardadas y solo se cifran si se define una contraseña de copia.';
+      'Se guarda en la base de datos cifrada. Las copias de seguridad incluyen las contraseñas guardadas y siempre están cifradas.';
 
   @override
   String get remoteDesktopShareSession => 'Compartir sesión';
