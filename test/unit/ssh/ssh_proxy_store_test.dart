@@ -845,7 +845,7 @@ void main() {
       // Stamp localProxy newer than conflicting so incoming yields its name.
       SyncRecorder.receiving(
         h(20),
-        () => SyncRecorder.record('ssh_proxy', localProxy.id),
+        () => SyncRecorder.record('node', localProxy.id),
       );
       EntityRecords.instance.write([
         (
