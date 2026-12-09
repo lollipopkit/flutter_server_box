@@ -1,7 +1,12 @@
 import 'dart:convert';
 
 import 'package:fl_lib/fl_lib.dart';
+import 'package:server_box/data/model/route/legacy_spi.dart';
+import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
+import 'package:server_box/data/model/server/ssh_credential.dart' as legacy;
 import 'package:server_box/data/store/migrations/m034_identity_files.dart';
+import 'package:server_box/data/store/migrations/m052_server_routes.dart';
 import 'package:server_box/data/store/schema.dart';
 import 'package:sqlite3/sqlite3.dart';
 
@@ -231,6 +236,7 @@ class KvToTablesMigration extends SchemaMigration {
     }
     final usedIds = ids.values.toSet();
     final jumps = <String, List<String>>{};
+    final v53Pending = <String, _V53HiveServer>{};
 
     for (final row in _rows('server')) {
       try {
@@ -266,6 +272,9 @@ class KvToTablesMigration extends SchemaMigration {
         if (migrated.jumps.isNotEmpty) {
           jumps[migrated.id] = migrated.jumps;
         }
+        if (migrated.v53 case final pending?) {
+          v53Pending[migrated.id] = pending;
+        }
       } catch (e, s) {
         Loggers.app.warning(
           'm004: malformed server "${row.key}" was skipped',
@@ -275,28 +284,99 @@ class KvToTablesMigration extends SchemaMigration {
       }
     }
 
-    jumps.forEach((serverId, targets) {
-      var ord = 0;
+    if (v53Pending.isNotEmpty) {
+      _writeV53Routes(v53Pending, jumps, ids);
+    } else {
+      jumps.forEach((serverId, targets) {
+        var ord = 0;
+        for (final target in targets) {
+          // A jump host that no longer exists is a dead reference the old shape
+          // could hold and this one cannot.
+          final resolved = ids[target];
+          if (resolved == null) {
+            Loggers.app.warning(
+              'm004: server "$serverId" jumps via "$target", which does not '
+              'exist; dropped',
+            );
+            continue;
+          }
+          _db.execute('INSERT INTO server_jump VALUES (?, ?, ?);', [
+            serverId,
+            ord++,
+            resolved,
+          ]);
+        }
+      });
+    }
+
+    return ids;
+  }
+
+  /// The Hive import's servers written as routes ([LegacyRouteRows]): the
+  /// tables it meets are at today's shape.
+  ///
+  /// TODO: remove with `HiveImport`.
+  void _writeV53Routes(
+    Map<String, _V53HiveServer> pending,
+    Map<String, List<String>> rawJumps,
+    Map<String, String> ids,
+  ) {
+    final jumps = <String, List<String>>{};
+    rawJumps.forEach((serverId, targets) {
+      final resolved = <String>[];
       for (final target in targets) {
-        // A jump host that no longer exists is a dead reference the old shape
-        // could hold and this one cannot.
-        final resolved = ids[target];
-        if (resolved == null) {
+        final id = ids[target];
+        if (id == null) {
           Loggers.app.warning(
             'm004: server "$serverId" jumps via "$target", which does not '
             'exist; dropped',
           );
           continue;
         }
-        _db.execute('INSERT INTO server_jump VALUES (?, ?, ?);', [
-          serverId,
-          ord++,
-          resolved,
-        ]);
+        if (!resolved.contains(id)) resolved.add(id);
       }
+      if (resolved.isNotEmpty) jumps[serverId] = resolved;
     });
 
-    return ids;
+    final rows = LegacyRouteRows()
+      ..liftServers(
+        {
+          for (final MapEntry(key: id, value: entry) in pending.entries)
+            id: (
+              spi: entry.spi.copyWith(
+                ssh: entry.spi.ssh?.copyWith(jumpIds: () => jumps[id]),
+              ),
+              updatedAt: entry.updatedAt,
+              rev: 0,
+              hlc: null,
+            ),
+        },
+        order: pending.keys.toList(),
+        jumpsByServer: jumps,
+        proxyExists: (_) => false,
+        tailscaleAccountName: (_) => null,
+        // A jump an earlier, interrupted run of this step already wrote.
+        storedJumpNodes: (jumpId) => LegacySpi.dialableSshNodeIds([
+          for (final r in _db.select(
+            'SELECT sr.node_id, sr.enabled FROM server_route sr '
+            'JOIN node n ON n.id = sr.node_id '
+            "WHERE sr.server_id = ? AND n.kind = 'ssh' ORDER BY sr.ord;",
+            [jumpId],
+          ))
+            ServerRoute(
+              nodeId: r['node_id'] as String,
+              enabled: (r['enabled'] as int? ?? 1) == 1,
+            ),
+        ]),
+      );
+    rows.insert(
+      _db,
+      existingKeyIds: {
+        for (final r in _db.select('SELECT id FROM private_key;'))
+          r['id'] as String,
+      },
+      hasSyncRecord: false,
+    );
   }
 
   /// Whether `server` still has the PVE columns m030 moves out — see the
@@ -324,7 +404,13 @@ class KvToTablesMigration extends SchemaMigration {
       )
       .isNotEmpty;
 
-  ({String id, String? storedId, List<String> jumps})? _migrateServerRow(
+  ({
+    String id,
+    String? storedId,
+    List<String> jumps,
+    _V53HiveServer? v53,
+  })?
+  _migrateServerRow(
     ({String key, Map<String, dynamic> value, int updatedAt}) row,
     Map<String, String> keyIds,
     Set<String> usedIds,
@@ -372,74 +458,135 @@ class KvToTablesMigration extends SchemaMigration {
         ? oldKeyId
         : ssh?['keyPath'] as String?;
 
-    // Which table PVE goes into depends on the shape this runs against. The
-    // tables are created at today's shape before any step runs, so a Hive
-    // import meets `server_pve` and a `server` without PVE columns; a database
-    // an older build created and left before this step finished still has the
-    // columns, and m030 moves them out afterwards.
-    final pveInServer = _serverHasPveColumns;
-    final ignoreCertInServer = _serverHasMonitorIgnoreCert;
-    final keyPathInServer = _serverHasSshKeyPath;
-    final identityTableReady = _hasServerIdentityFileTable;
+    final isV53 = SchemaVersion.routesInPlace(_db);
+    final pveInServer = !isV53 && _serverHasPveColumns;
     final pveAddr = custom['pveAddr'] as String?;
     final pvePwd = custom['pvePwd'] as String?;
-    _db.execute(
-      'INSERT INTO server ('
-      'id, name, auto_connect, system_type, '
-      'ssh_ip, ssh_port, ssh_user, ssh_pwd, ssh_key_id, '
-      '${keyPathInServer ? 'ssh_key_path, ' : ''}'
-      'ssh_alter_url, ssh_proxy_command, '
-      'monitor_addr, monitor_user, monitor_pwd, '
-      '${ignoreCertInServer ? 'monitor_ignore_cert, ' : ''}'
-      'monitor_allow_insecure, '
-      'wol_mac, wol_ip, wol_pwd, '
-      '${pveInServer ? 'pve_addr, pve_ignore_cert, pve_pwd, ' : ''}'
-      'prefer_temp_dev, '
-      'temp_is_celsius, logo_url, net_dev, script_dir, updated_at'
-      ') VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '
-      '${keyPathInServer ? '?, ' : ''}?, ?, ?, ?, ?, '
-      '${ignoreCertInServer ? '?, ' : ''}?, ?, ?, '
-      '?, ${pveInServer ? '?, ?, ?, ' : ''}?, ?, ?, ?, ?, ?);',
-      [
-        id,
-        v['name'] as String? ?? id,
-        _bool(v['autoConnect'], fallback: true),
-        v['customSystemType'] as String?,
-        hasSsh ? sshIp : null,
-        hasSsh ? ((ssh?['port'] as num?)?.toInt() ?? 22) : null,
-        hasSsh ? ((ssh?['user'] as String?) ?? 'root') : null,
-        ssh?['pwd'] as String?,
-        newKeyId,
-        if (keyPathInServer) identityTableReady ? null : keyPath,
-        ssh?['alterUrl'] as String?,
-        ssh?['proxyCommand'] as String?,
-        hasMonitor ? monitorAddr : null,
-        monitor?['user'] as String?,
-        monitor?['pwd'] as String?,
-        if (ignoreCertInServer) hasMonitor ? _bool(monitor?['ignoreCert']) : null,
-        hasMonitor ? _bool(monitor?['allowInsecure']) : null,
-        wol?['mac'] as String?,
-        wol?['ip'] as String?,
-        wol?['pwd'] as String?,
-        if (pveInServer) ...[
-          pveAddr,
-          _bool(custom['pveIgnoreCert']),
-          pvePwd,
+
+    _V53HiveServer? v53Pending;
+    if (isV53) {
+      _db.execute(
+        'INSERT INTO server ('
+        'id, name, auto_connect, system_type, held, '
+        'wol_mac, wol_ip, wol_pwd, '
+        'prefer_temp_dev, temp_is_celsius, logo_url, net_dev, script_dir, '
+        'updated_at'
+        ') VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?);',
+        [
+          id,
+          v['name'] as String? ?? id,
+          _bool(v['autoConnect'], fallback: true),
+          v['customSystemType'] as String?,
+          wol?['mac'] as String?,
+          wol?['ip'] as String?,
+          wol?['pwd'] as String?,
+          custom['preferTempDev'] as String?,
+          _bool(custom['tempIsCelsius'], fallback: true),
+          custom['logoUrl'] as String?,
+          custom['netDev'] as String?,
+          custom['scriptDir'] as String?,
+          row.updatedAt,
         ],
-        custom['preferTempDev'] as String?,
-        _bool(custom['tempIsCelsius'], fallback: true),
-        custom['logoUrl'] as String?,
-        custom['netDev'] as String?,
-        custom['scriptDir'] as String?,
-        row.updatedAt,
-      ],
-    );
-    if (identityTableReady && keyPath != null && keyPath.isNotEmpty) {
-      for (final (ord, path) in IdentityFilesMigration.decode(keyPath).indexed) {
-        _db.execute(
-          'INSERT OR IGNORE INTO server_identity_file VALUES (?, ?, ?);',
-          [id, ord, path],
-        );
+      );
+      final idFiles = keyPath != null && keyPath.isNotEmpty
+          ? IdentityFilesMigration.decode(keyPath)
+          : const <String>[];
+      v53Pending = _V53HiveServer(
+        updatedAt: row.updatedAt,
+        spi: Spi(
+          id: id,
+          name: v['name'] as String? ?? id,
+          ssh: hasSsh
+              ? legacy.SshCredential(
+                  ip: sshIp,
+                  port: (ssh?['port'] as num?)?.toInt() ?? 22,
+                  user: (ssh?['user'] as String?) ?? 'root',
+                  pwd: ssh?['pwd'] as String?,
+                  keyId: newKeyId,
+                  keyIds: newKeyId == null ? null : [newKeyId],
+                  identityFiles: idFiles.isEmpty ? null : idFiles,
+                  alterUrl: ssh?['alterUrl'] as String?,
+                  proxyCommand: ssh?['proxyCommand'] as String?,
+                )
+              : null,
+          monitorHttp: hasMonitor
+              ? MonitorHttpCredential(
+                  addr: monitorAddr,
+                  pwd: monitor?['pwd'] as String?,
+                  allowInsecure: _bool(monitor?['allowInsecure']) == 1,
+                )
+              : null,
+        ),
+      );
+    } else {
+      // Which table PVE goes into depends on the shape this runs against. The
+      // tables are created at today's shape before any step runs, so a Hive
+      // import meets `server_pve` and a `server` without PVE columns; a
+      // database an older build created and left before this step finished
+      // still has the columns, and m030 moves them out afterwards.
+      final ignoreCertInServer = _serverHasMonitorIgnoreCert;
+      final keyPathInServer = _serverHasSshKeyPath;
+      final identityTableReady = _hasServerIdentityFileTable;
+      _db.execute(
+        'INSERT INTO server ('
+        'id, name, auto_connect, system_type, '
+        'ssh_ip, ssh_port, ssh_user, ssh_pwd, ssh_key_id, '
+        '${keyPathInServer ? 'ssh_key_path, ' : ''}'
+        'ssh_alter_url, ssh_proxy_command, '
+        'monitor_addr, monitor_user, monitor_pwd, '
+        '${ignoreCertInServer ? 'monitor_ignore_cert, ' : ''}'
+        'monitor_allow_insecure, '
+        'wol_mac, wol_ip, wol_pwd, '
+        '${pveInServer ? 'pve_addr, pve_ignore_cert, pve_pwd, ' : ''}'
+        'prefer_temp_dev, '
+        'temp_is_celsius, logo_url, net_dev, script_dir, updated_at'
+        ') VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '
+        '${keyPathInServer ? '?, ' : ''}?, ?, ?, ?, ?, '
+        '${ignoreCertInServer ? '?, ' : ''}?, ?, ?, '
+        '?, ${pveInServer ? '?, ?, ?, ' : ''}?, ?, ?, ?, ?, ?);',
+        [
+          id,
+          v['name'] as String? ?? id,
+          _bool(v['autoConnect'], fallback: true),
+          v['customSystemType'] as String?,
+          hasSsh ? sshIp : null,
+          hasSsh ? ((ssh?['port'] as num?)?.toInt() ?? 22) : null,
+          hasSsh ? ((ssh?['user'] as String?) ?? 'root') : null,
+          ssh?['pwd'] as String?,
+          newKeyId,
+          if (keyPathInServer) identityTableReady ? null : keyPath,
+          ssh?['alterUrl'] as String?,
+          ssh?['proxyCommand'] as String?,
+          hasMonitor ? monitorAddr : null,
+          monitor?['user'] as String?,
+          monitor?['pwd'] as String?,
+          if (ignoreCertInServer)
+            hasMonitor ? _bool(monitor?['ignoreCert']) : null,
+          hasMonitor ? _bool(monitor?['allowInsecure']) : null,
+          wol?['mac'] as String?,
+          wol?['ip'] as String?,
+          wol?['pwd'] as String?,
+          if (pveInServer) ...[
+            pveAddr,
+            _bool(custom['pveIgnoreCert']),
+            pvePwd,
+          ],
+          custom['preferTempDev'] as String?,
+          _bool(custom['tempIsCelsius'], fallback: true),
+          custom['logoUrl'] as String?,
+          custom['netDev'] as String?,
+          custom['scriptDir'] as String?,
+          row.updatedAt,
+        ],
+      );
+      if (identityTableReady && keyPath != null && keyPath.isNotEmpty) {
+        for (final (ord, path)
+            in IdentityFilesMigration.decode(keyPath).indexed) {
+          _db.execute(
+            'INSERT OR IGNORE INTO server_identity_file VALUES (?, ?, ?);',
+            [id, ord, path],
+          );
+        }
       }
     }
     // m030's copy, for the shape that has no columns to copy from: a password
@@ -487,6 +634,7 @@ class KvToTablesMigration extends SchemaMigration {
         for (final jump in ordered)
           if (seen.add(jump)) jump,
       ],
+      v53: v53Pending,
     );
   }
 
@@ -806,4 +954,11 @@ class KvToTablesMigration extends SchemaMigration {
       [json.encode(rewritten), key],
     );
   }
+}
+
+final class _V53HiveServer {
+  const _V53HiveServer({required this.spi, required this.updatedAt});
+
+  final Spi spi;
+  final int updatedAt;
 }

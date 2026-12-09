@@ -159,7 +159,7 @@ extension _Actions on _SshDiscoveryViewState {
       }
       direct[key] = ssh;
     }
-    final known = loadKnownHostFingerprints();
+    final known = hostKeysByServer(loadKnownHostFingerprints());
     final storedTypes = hostKeyTypesOf(known, servers.keys.toSet());
     // Nothing to compare one key with.
     if (direct.length < 2 && storedTypes.isEmpty) {

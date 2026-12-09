@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:server_box/data/model/app/error.dart';
+import 'package:server_box/data/model/route/server_route.dart';
 import 'package:server_box/data/model/server/custom.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
@@ -10,6 +11,7 @@ import 'package:server_box/data/model/server/system.dart';
 import 'package:server_box/data/model/server/transport.dart';
 import 'package:server_box/data/model/server/wol_cfg.dart';
 
+export 'package:server_box/data/model/route/server_route.dart';
 export 'package:server_box/data/model/server/transport.dart';
 
 part 'server_private_info.freezed.dart';
@@ -64,7 +66,7 @@ class SpiValidationException implements Exception {
 abstract class Spi with _$Spi {
   const Spi._();
 
-  @JsonSerializable(includeIfNull: false)
+  @JsonSerializable(includeIfNull: false, explicitToJson: true)
   const factory Spi({
     required String name,
 
@@ -146,6 +148,20 @@ abstract class Spi with _$Spi {
 
     /// Disabled command types for this server
     @JsonKey(includeIfNull: false) List<String>? disabledCmdTypes,
+
+    /// Ordered destination nodes used to reach this server (#2107).
+    @Default(<ServerRoute>[]) List<ServerRoute> routes,
+
+    /// Per-server dial strategy override; null defers to the global setting.
+    @JsonKey(
+      includeIfNull: false,
+      unknownEnumValue: JsonKey.nullForUndefinedEnumValue,
+    )
+    DialMode? dialMode,
+
+    /// SSH session preferences independent of how the connection is routed
+    /// (file transport and Mosh settings).
+    @JsonKey(includeIfNull: false) SshUsage? sshUsage,
   }) = _Spi;
 
   /// Accepts both the nested layout and the pre-v3 flat one, so old backups,
@@ -203,6 +219,94 @@ abstract class Spi with _$Spi {
   /// machine, which is all an identifier here is for.
   @override
   String toString() => 'Spi<${Redact.id(id)}>';
+
+  /// Canonical v53 JSON without legacy connection fields (`ssh`, `monitorHttp`,
+  /// `sshEnabled`, `monitorEnabled`, `local`, `preferredTransport`).
+  ///
+  /// Used by `ServerStore.toJson` for sync ops and v53 backups so legacy
+  /// compatibility projections are never serialized onto the wire.
+  ///
+  /// TODO(#2107): remove once legacy fields are deleted in PR 7.
+  Map<String, dynamic> toRouteJson() {
+    final json = toJson();
+    json.remove('ssh');
+    json.remove('monitorHttp');
+    json.remove('sshEnabled');
+    json.remove('monitorEnabled');
+    json.remove('local');
+    json.remove('preferredTransport');
+    if (sshUsage == null || sshUsage!.isDefault) {
+      json.remove('sshUsage');
+    }
+    return json;
+  }
+
+  /// Whether any legacy v52 connection field is populated on this instance.
+  ///
+  /// TODO(#2107): remove in PR 7.
+  bool get hasLegacyConnectionFields =>
+      ssh != null || monitorHttp != null || local;
+
+  /// Copy with all legacy compatibility connection fields cleared.
+  ///
+  /// TODO(#2107): remove in PR 7.
+  Spi withoutLegacyConnectionFields() => copyWith(
+    ssh: null,
+    monitorHttp: null,
+    sshEnabled: true,
+    monitorEnabled: true,
+    local: false,
+    preferredTransport: null,
+  );
+
+  /// Transitional configuration equality between a stored (route + projected
+  /// legacy fields) [Spi] and either a pure legacy-shaped or pure route-shaped
+  /// [Spi].
+  ///
+  /// Used by optimistic-concurrency guards (`ServerStore._requireStored`,
+  /// `ServersNotifier._updateServer`, `ServerNotifier.recordActiveTransport`)
+  /// while unmigrated callers still construct legacy-shaped [Spi] instances.
+  ///
+  /// TODO(#2107): remove in PR 7 once legacy connection fields are deleted.
+  bool sameConfigAs(Spi other) {
+    if (this == other) return true;
+    // Pure route-shaped vs stored (routes + legacy projection).
+    if (routes.isNotEmpty && other.routes.isNotEmpty) {
+      if (!hasLegacyConnectionFields || !other.hasLegacyConnectionFields) {
+        return withoutLegacyConnectionFields() ==
+            other.withoutLegacyConnectionFields();
+      }
+      return false;
+    }
+    // One side is legacy-only (routes empty) and the other is stored (routes
+    // populated + legacy projection). Compare on normalized legacy shape.
+    if (routes.isEmpty != other.routes.isEmpty &&
+        hasLegacyConnectionFields &&
+        other.hasLegacyConnectionFields) {
+      return _normalizeLegacyForCompare() ==
+          other._normalizeLegacyForCompare();
+    }
+    return false;
+  }
+
+  Spi _normalizeLegacyForCompare() {
+    final normSsh = ssh?.copyWith(
+      keyId: () => ssh!.resolvedKeyIds.firstOrNull,
+      keyIds: () =>
+          ssh!.resolvedKeyIds.isEmpty ? null : ssh!.resolvedKeyIds,
+      identityFiles: () => ssh!.resolvedIdentityFiles.isEmpty
+          ? null
+          : ssh!.resolvedIdentityFiles,
+      jumpIds: () =>
+          ssh!.resolvedJumpIds.isEmpty ? null : ssh!.resolvedJumpIds,
+    );
+    return copyWith(
+      ssh: normSsh,
+      routes: const <ServerRoute>[],
+      dialMode: null,
+      sshUsage: null,
+    );
+  }
 
   /// Returns [id] when valid, or generates one when it is null or empty.
   static String parseId(Object? id) {

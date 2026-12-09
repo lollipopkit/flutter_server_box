@@ -17,6 +17,7 @@ class ServerKeysMigration extends SchemaMigration {
   @override
   Future<void> apply() async {
     final db = SqliteDb.instance;
+    if (SchemaVersion.routesInPlace(db)) return;
     db.execute(
       'CREATE TABLE IF NOT EXISTS server_key ('
       '"server_id" TEXT NOT NULL REFERENCES server (id) ON DELETE CASCADE, '

@@ -209,6 +209,8 @@ final class BakSyncer extends SyncIface<MergeableBackup, Object?> {
         portForwards: const {},
         remoteDesktopProfiles: const {},
         sshProxies: const {},
+        credentials: const {},
+        nodes: const {},
         tailscaleAccounts: const {},
         bmcCredentials: const {},
         bmcTargets: const {},

@@ -10,6 +10,7 @@ import 'package:server_box/data/store/migrations/m046_ssh_proxy.dart';
 import 'package:server_box/data/store/migrations/m047_drop_ssh_key_path.dart';
 import 'package:server_box/data/store/migrations/m050_tailscale_account.dart';
 import 'package:server_box/data/store/migrations/m051_ssh_tailcat.dart';
+import 'package:server_box/data/store/migrations/m052_server_routes.dart';
 import 'package:server_box/data/store/schema.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/tables.dart';
@@ -69,6 +70,7 @@ void main() {
     await const DropSshKeyPathMigration().apply();
     await const TailscaleAccountMigration().apply();
     await const SshTailcatMigration().apply();
+    await const ServerRoutesMigration().apply();
 
     expect(_xinfo('server'), freshServer);
     expect(_xinfo('bmc_target'), freshTarget);
@@ -122,6 +124,7 @@ void main() {
     expect(serverCols, isNot(contains('bmc_addr')));
     expect(serverCols, isNot(contains('bmc_cert_sha256')));
     expect(serverCols, isNot(contains('bmc_cred_id')));
+    await const ServerRoutesMigration().apply();
     expect(ServerStore().fetchOneRaw('s1')?.name, 'web-01');
     expect(ServerStore().fetchOneRaw('s2')?.name, 'plain');
   });

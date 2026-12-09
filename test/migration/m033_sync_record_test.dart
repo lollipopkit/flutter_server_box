@@ -62,8 +62,8 @@ void main() {
     await _v33();
     final db = SqliteDb.instance;
     db.execute(
-      'INSERT INTO server (id, name, ssh_ip, ssh_port, ssh_user, updated_at) '
-      "VALUES ('s1', 'web', '10.0.0.1', 22, 'root', 1762000000000);",
+      'INSERT INTO server (id, name, updated_at) '
+      "VALUES ('s1', 'web', 1762000000000);",
     );
     db.execute(
       "INSERT INTO tombstone (tbl, row_id, deleted_at) VALUES ('snippet', 'gone', 1762000000500);",
@@ -94,8 +94,8 @@ void main() {
   test('is safe to run again, and keeps a newer stamp', () async {
     await _v33();
     SqliteDb.instance.execute(
-      'INSERT INTO server (id, name, ssh_ip, ssh_port, ssh_user, updated_at) '
-      "VALUES ('s1', 'web', '10.0.0.1', 22, 'root', 1762000000000);",
+      'INSERT INTO server (id, name, updated_at) '
+      "VALUES ('s1', 'web', 1762000000000);",
     );
     await const SyncRecordMigration().apply();
     SyncRecorder.record('server', 's1');

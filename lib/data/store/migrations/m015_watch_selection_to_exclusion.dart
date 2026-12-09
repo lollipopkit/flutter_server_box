@@ -44,12 +44,18 @@ class WatchSelectionToExclusionMigration extends SchemaMigration {
     // name a server with a monitor agent, and excluding an SSH-only one would
     // be a row of noise that means nothing — until that server gains an agent
     // one day and is mysteriously the only one missing.
-    final excluded = SqliteDb.instance
-        .select(
-          'SELECT id FROM server '
-          "WHERE monitor_addr IS NOT NULL AND trim(monitor_addr) != '' "
-          'ORDER BY id;',
-        )
+    final db = SqliteDb.instance;
+    final query = SchemaVersion.routesInPlace(db)
+        ? 'SELECT DISTINCT s.id FROM server s '
+              'JOIN server_route sr ON sr.server_id = s.id '
+              'JOIN node n ON n.id = sr.node_id '
+              "WHERE s.held = 0 AND n.kind = 'monitor' AND n.held = 0 "
+              'ORDER BY s.id;'
+        : 'SELECT id FROM server '
+              "WHERE monitor_addr IS NOT NULL AND trim(monitor_addr) != '' "
+              'ORDER BY id;';
+    final excluded = db
+        .select(query)
         .map((row) => row['id'] as String)
         .where((id) => !selected.contains(id))
         .toList();

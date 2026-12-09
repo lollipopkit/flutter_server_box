@@ -32,24 +32,10 @@ void main() {
     await appDb.close();
   });
 
-  void addServer(
-    String id, {
-    String? sshIp = '10.0.0.1',
-    String? monitorAddr,
-    String? keyId,
-  }) {
+  void addServer(String id) {
     db.execute(
-      'INSERT INTO server (id, name, ssh_ip, ssh_port, ssh_user, ssh_key_id, '
-      'monitor_addr) VALUES (?, ?, ?, ?, ?, ?, ?);',
-      [
-        id,
-        'srv $id',
-        sshIp,
-        sshIp == null ? null : 22,
-        sshIp == null ? null : 'root',
-        keyId,
-        monitorAddr,
-      ],
+      'INSERT INTO server (id, name) VALUES (?, ?);',
+      [id, 'srv $id'],
     );
   }
 
@@ -61,44 +47,60 @@ void main() {
     expect(tables.toSet(), Tables.names.toSet());
   });
 
-  group('a server is reached somehow', () {
-    test('SSH alone is accepted', () {
-      expect(() => addServer('a'), returnsNormally);
-    });
-
-    test('a monitor agent alone is accepted', () {
-      expect(
-        () => addServer('b', sshIp: null, monitorAddr: 'https://h:3770'),
-        returnsNormally,
+  group('route table constraints', () {
+    test('credential ownership and per-kind checks are enforced in SQL', () {
+      addServer('s1');
+      // Owned SSH credential succeeds.
+      db.execute(
+        'INSERT INTO credential (id, kind, owner_server_id, user) '
+        "VALUES ('c1', 'ssh', 's1', 'root');",
       );
-    });
-
-    test('both at once is accepted', () {
-      // It used to be refused — the constraint was an exclusive or. Both is
-      // now a configuration someone can ask for: an agent for status without
-      // holding a shell open, and sshd for what the agent has no endpoint
-      // for, with `server.preferred_transport` saying which leads.
-      expect(
-        () => addServer('c', monitorAddr: 'https://h:3770'),
-        returnsNormally,
+      // Shared monitor credential succeeds.
+      db.execute(
+        'INSERT INTO credential (id, kind, name, pwd) '
+        "VALUES ('c2', 'monitor', 'Mon', 'pw');",
       );
-    });
-
-    test('neither is still refused', () {
-      // The half of the constraint that stays. A row with no way in is not a
-      // server, it is a name.
+      // Both name and owner_server_id set is refused.
       expect(
-        () => addServer('d', sshIp: null),
+        () => db.execute(
+          'INSERT INTO credential (id, kind, name, owner_server_id, user) '
+          "VALUES ('c-bad', 'ssh', 'Both', 's1', 'root');",
+        ),
+        throwsA(isA<SqliteException>()),
+      );
+      // SSH credential without user is refused.
+      expect(
+        () => db.execute(
+          'INSERT INTO credential (id, kind, owner_server_id) '
+          "VALUES ('c-nouser', 'ssh', 's1');",
+        ),
         throwsA(isA<SqliteException>()),
       );
     });
 
-    test('this device needs neither', () {
+    test('node kind, port range, and composite credential FK are enforced in SQL', () {
+      addServer('s1');
+      db.execute(
+        'INSERT INTO credential (id, kind, owner_server_id, user) '
+        "VALUES ('c-ssh', 'ssh', 's1', 'root');",
+      );
+      db.execute(
+        'INSERT INTO credential (id, kind, owner_server_id, pwd) '
+        "VALUES ('c-mon', 'monitor', 's1', 'pw');",
+      );
       expect(
         () => db.execute(
-          "INSERT INTO server (id, name, is_local) VALUES ('me', 'me', 1);",
+          'INSERT INTO node (id, kind, owner_server_id, host, port, credential_id, credential_kind) '
+          "VALUES ('bad-port', 'ssh', 's1', '10.0.0.1', 70000, 'c-ssh', 'ssh');",
         ),
-        returnsNormally,
+        throwsA(isA<SqliteException>()),
+      );
+      expect(
+        () => db.execute(
+          'INSERT INTO node (id, kind, owner_server_id, host, port, credential_id, credential_kind) '
+          "VALUES ('wrong-cred', 'ssh', 's1', '10.0.0.1', 22, 'c-mon', 'ssh');",
+        ),
+        throwsA(isA<SqliteException>()),
       );
     });
   });
@@ -107,14 +109,20 @@ void main() {
     db.execute(
       "INSERT INTO private_key (id, name, key) VALUES ('k_del', 'k_del', 'PEM');",
     );
-    addServer('srv', keyId: 'k_del');
-    db.execute("INSERT INTO server_key VALUES ('srv', 0, 'k_del');");
+    addServer('srv');
+    db.execute(
+      'INSERT INTO credential (id, kind, owner_server_id, user) '
+      "VALUES ('c_del', 'ssh', 'srv', 'root');",
+    );
+    db.execute("INSERT INTO credential_key VALUES ('c_del', 0, 'k_del');");
+    db.execute(
+      'INSERT INTO node (id, kind, owner_server_id, host, port, credential_id, credential_kind) '
+      "VALUES ('n_del', 'ssh', 'srv', '10.0.0.1', 22, 'c_del', 'ssh');",
+    );
+    db.execute("INSERT INTO server_route VALUES ('srv', 0, 'n_del', 1);");
     db.execute("INSERT INTO server_tag VALUES ('srv', 'prod');");
     db.execute("INSERT INTO server_env VALUES ('srv', 'TERM', 'xterm');");
     db.execute("INSERT INTO server_disabled_cmd VALUES ('srv', 'sensors');");
-    db.execute(
-      "INSERT INTO known_host VALUES ('srv', 'ssh-ed25519', 'SHA256:x');",
-    );
     db.execute(
       'INSERT INTO port_forward (id, server_id, name, type, local_port) '
       "VALUES ('pf', 'srv', 'pg', 'local', 15432);",
@@ -132,17 +140,16 @@ void main() {
     db.execute("DELETE FROM server WHERE id = 'srv';");
 
     for (final t in const [
-      'server_key',
+      'credential',
+      'credential_key',
+      'node',
+      'server_route',
       'server_tag',
       'server_env',
       'server_disabled_cmd',
-      'known_host',
       'port_forward',
       'remote_desktop_profile',
       'conn_stat',
-      // The cache of what each server was last seen running: keyed by the
-      // server and cascading with it, so a deleted server leaves no reading
-      // nothing can read.
       'server_dist',
     ]) {
       expect(
@@ -153,35 +160,30 @@ void main() {
     }
   });
 
-  test('deleting a private key keeps the servers that used it', () {
+  test('deleting a private key keeps the credentials and servers that used it', () {
     db.execute(
       'INSERT INTO private_key (id, name, key) '
       "VALUES ('k1', 'work', 'PRIVATE');",
     );
-    addServer('srv', keyId: 'k1');
-    db.execute("INSERT INTO server_key VALUES ('srv', 0, 'k1');");
+    addServer('srv');
+    db.execute(
+      'INSERT INTO credential (id, kind, owner_server_id, user) '
+      "VALUES ('c1', 'ssh', 'srv', 'root');",
+    );
+    db.execute("INSERT INTO credential_key VALUES ('c1', 0, 'k1');");
 
     db.execute("DELETE FROM private_key WHERE id = 'k1';");
 
-    final row = db.select("SELECT ssh_key_id FROM server WHERE id = 'srv';");
     expect(
-      db.select("SELECT count(*) AS n FROM server_key WHERE server_id = 'srv';").single['n'],
+      db.select("SELECT count(*) AS n FROM credential_key WHERE credential_id = 'c1';").single['n'],
       0,
     );
-    expect(row.length, 1, reason: 'the server must survive');
-    expect(row.single['ssh_key_id'], isNull, reason: 'and ask for a new key');
-  });
-
-  test('a jump host that is deleted stops being one', () {
-    addServer('a');
-    addServer('b');
-    db.execute("INSERT INTO server_jump VALUES ('a', 0, 'b');");
-
-    db.execute("DELETE FROM server WHERE id = 'b';");
-
-    expect(db.select('SELECT count(*) AS n FROM server_jump;').single['n'], 0);
     expect(
-      db.select("SELECT count(*) AS n FROM server WHERE id = 'a';").single['n'],
+      db.select("SELECT count(*) AS n FROM credential WHERE id = 'c1';").single['n'],
+      1,
+    );
+    expect(
+      db.select("SELECT count(*) AS n FROM server WHERE id = 'srv';").single['n'],
       1,
     );
   });
@@ -249,16 +251,6 @@ void main() {
     );
   });
 
-  test('a port number has to be one', () {
-    expect(
-      () => db.execute(
-        'INSERT INTO server (id, name, ssh_ip, ssh_port, ssh_user) '
-        "VALUES ('x', 'x', '10.0.0.1', 70000, 'root');",
-      ),
-      throwsA(isA<SqliteException>()),
-    );
-  });
-
   test(
     'a remote desktop profile has a valid protocol, port, and local name',
     () {
@@ -308,7 +300,13 @@ void main() {
     });
 
     test('a child table has neither: it moves with its parent', () {
-      for (final t in const ['server_tag', 'server_env', 'server_jump']) {
+      for (final t in const [
+        'server_tag',
+        'server_env',
+        'server_route',
+        'credential_key',
+        'credential_identity_file',
+      ]) {
         final cols = db
             .select('PRAGMA table_info($t);')
             .map((r) => r['name'] as String)

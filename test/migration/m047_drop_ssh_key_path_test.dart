@@ -9,6 +9,7 @@ import 'package:server_box/data/store/migrations/m034_identity_files.dart';
 import 'package:server_box/data/store/migrations/m047_drop_ssh_key_path.dart';
 import 'package:server_box/data/store/migrations/m050_tailscale_account.dart';
 import 'package:server_box/data/store/migrations/m051_ssh_tailcat.dart';
+import 'package:server_box/data/store/migrations/m052_server_routes.dart';
 import 'package:server_box/data/store/schema.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/tables.dart';
@@ -26,6 +27,7 @@ Map<String, (String, bool, Object?)> _serverColumns() => {
 
 Future<void> _createV47Server() async {
   await createTables(SqliteDb.instance);
+  createV52LegacyTables();
   replaceServerTable(
     File('test/fixtures/schema/server_v47.sql').readAsStringSync(),
   );
@@ -62,6 +64,7 @@ void main() {
     await const DropSshKeyPathMigration().apply();
     await const TailscaleAccountMigration().apply();
     await const SshTailcatMigration().apply();
+    await const ServerRoutesMigration().apply();
 
     expect(_serverColumns(), fresh);
   });
@@ -79,6 +82,7 @@ void main() {
     await const DropSshKeyPathMigration().apply();
     await const TailscaleAccountMigration().apply();
     await const SshTailcatMigration().apply();
+    await const ServerRoutesMigration().apply();
 
     final loaded = ServerStore().fetchOneRaw('s1')!;
     expect(loaded.name, 'host');
@@ -106,6 +110,7 @@ void main() {
       await const DropSshKeyPathMigration().apply();
       await const TailscaleAccountMigration().apply();
     await const SshTailcatMigration().apply();
+    await const ServerRoutesMigration().apply();
 
       expect(_serverColumns().containsKey('ssh_key_path'), isFalse);
       expect(
@@ -148,6 +153,7 @@ void main() {
       await const DropSshKeyPathMigration().apply();
       await const TailscaleAccountMigration().apply();
     await const SshTailcatMigration().apply();
+    await const ServerRoutesMigration().apply();
 
       expect(_serverColumns().containsKey('ssh_key_path'), isFalse);
       final loaded = ServerStore().fetchOneRaw('late-srv');

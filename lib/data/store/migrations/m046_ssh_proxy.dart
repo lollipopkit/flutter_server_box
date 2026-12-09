@@ -13,6 +13,7 @@ class SshProxyMigration extends SchemaMigration {
   @override
   Future<void> apply() async {
     final db = SqliteDb.instance;
+    if (SchemaVersion.routesInPlace(db)) return;
     db.execute('''
 CREATE TABLE IF NOT EXISTS ssh_proxy (
   "updated_at" INTEGER NOT NULL DEFAULT 0,

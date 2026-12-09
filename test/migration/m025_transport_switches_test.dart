@@ -5,9 +5,12 @@ import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/store/migrations/all.dart';
 import 'package:server_box/data/store/migrations/m025_transport_switches.dart';
+import 'package:server_box/data/store/migrations/m052_server_routes.dart';
 import 'package:server_box/data/store/schema.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/tables.dart';
+
+import '../helpers/server_ddl.dart';
 
 /// By name, not in order: `ADD COLUMN` appends, and a fresh table declares
 /// these two in the middle. Nothing reads this table by position — the store
@@ -50,18 +53,23 @@ void main() {
     await SqliteDb.close();
     SqliteDb.openInMemory();
     await createTables(SqliteDb.instance);
+    createV52LegacyTables();
+    replaceServerTable(v52ServerDdl);
     // What a v25 database looks like: the table without the two switches.
     SqliteDb.instance.execute('ALTER TABLE server DROP COLUMN ssh_enabled;');
     SqliteDb.instance.execute(
       'ALTER TABLE server DROP COLUMN monitor_enabled;',
     );
     await const TransportSwitchesMigration().apply();
+    await const ServerRoutesMigration().apply();
 
     expect(_serverColumns(), fresh);
   });
 
   test('is safe to run again', () async {
     await createTables(SqliteDb.instance);
+    createV52LegacyTables();
+    replaceServerTable(v52ServerDdl);
     final before = _serverColumns();
     await const TransportSwitchesMigration().apply();
     expect(_serverColumns(), before);
@@ -71,6 +79,8 @@ void main() {
   /// that dialled everything it had configured, and it has to go on doing that.
   test('a server written before the switches keeps both ways in', () async {
     await createTables(SqliteDb.instance);
+    createV52LegacyTables();
+    replaceServerTable(v52ServerDdl);
     SqliteDb.instance.execute('ALTER TABLE server DROP COLUMN ssh_enabled;');
     SqliteDb.instance.execute(
       'ALTER TABLE server DROP COLUMN monitor_enabled;',
@@ -81,6 +91,7 @@ void main() {
     );
 
     await const TransportSwitchesMigration().apply();
+    await const ServerRoutesMigration().apply();
 
     final spi = ServerStore().fetchOneRaw('s1');
     expect(spi, isNotNull);

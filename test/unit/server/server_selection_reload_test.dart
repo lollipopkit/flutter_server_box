@@ -68,14 +68,20 @@ void main() {
       final container = ProviderContainer();
       addTearDown(container.dispose);
       container.read(serversProvider);
-      expect(container.read(serverProvider(original.id)).spi, original);
+      expect(
+        container.read(serverProvider(original.id)).spi.sameConfigAs(original),
+        isTrue,
+      );
 
       Stores.server.put(updated);
       await container
           .read(serversProvider.notifier)
           .reload(refreshConnections: false);
 
-      expect(container.read(serverProvider(original.id)).spi, updated);
+      expect(
+        container.read(serverProvider(original.id)).spi.sameConfigAs(updated),
+        isTrue,
+      );
       expect(
         container.read(serverProvider(original.id)).conn,
         ServerConn.disconnected,
@@ -116,7 +122,13 @@ void main() {
       ),
     );
 
-    expect(container.read(serversProvider).servers[original.id], newer);
-    expect(Stores.server.fetchOneRaw(original.id), newer);
+    expect(
+      container.read(serversProvider).servers[original.id]!.sameConfigAs(newer),
+      isTrue,
+    );
+    expect(
+      Stores.server.fetchOneRaw(original.id)!.sameConfigAs(newer),
+      isTrue,
+    );
   });
 }

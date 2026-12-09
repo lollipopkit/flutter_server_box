@@ -14,6 +14,7 @@ import 'package:server_box/data/store/migrations/m046_ssh_proxy.dart';
 import 'package:server_box/data/store/migrations/m047_drop_ssh_key_path.dart';
 import 'package:server_box/data/store/migrations/m050_tailscale_account.dart';
 import 'package:server_box/data/store/migrations/m051_ssh_tailcat.dart';
+import 'package:server_box/data/store/migrations/m052_server_routes.dart';
 import 'package:server_box/data/store/schema.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/tables.dart';
@@ -74,6 +75,7 @@ void main() {
     await const DropSshKeyPathMigration().apply();
     await const TailscaleAccountMigration().apply();
     await const SshTailcatMigration().apply();
+    await const ServerRoutesMigration().apply();
 
     expect(_serverColumns(), fresh);
   });
@@ -94,6 +96,7 @@ void main() {
     );
 
     await const SshForwardAgentMigration().apply();
+    await const ServerRoutesMigration().apply();
 
     final ssh = ServerStore().fetchOneRaw('s1')!.ssh!;
     expect(ssh.identityAgent, SshCredential.authSock);

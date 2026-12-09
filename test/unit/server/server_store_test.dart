@@ -223,13 +223,15 @@ void main() {
 
   test('deleting takes the child rows with it', () {
     store.put(rich);
-    SqliteDb.instance.execute(
-      'INSERT INTO known_host (server_id, key_type, fingerprint) VALUES (?, ?, ?);',
-      ['srv-1', 'ssh-ed25519', 'SHA256:x'],
-    );
     store.deleteById('srv-1');
 
-    for (final t in const ['server_tag', 'server_env', 'known_host']) {
+    for (final t in const [
+      'server_tag',
+      'server_env',
+      'server_route',
+      'node',
+      'credential',
+    ]) {
       expect(
         SqliteDb.instance.select('SELECT count(*) AS n FROM $t;').single['n'],
         0,
@@ -372,11 +374,6 @@ void main() {
                 'snippet-1',
               ]).single['rev']
               as int;
-      final oldOwnerRev =
-          SqliteDb.instance.select('SELECT rev FROM server WHERE id = ?;', [
-                'srv-a',
-              ]).single['rev']
-              as int;
       final deletedAt =
           store.timestamps.values.reduce((a, b) => a > b ? a : b) + 1;
 
@@ -386,6 +383,9 @@ void main() {
       store.invalidate();
       snippets.invalidate();
 
+      // In v53 (#2107), a tombstone for a server whose owned nodes another
+      // server still routes through holds the server row locally instead of
+      // mutating the dependent server on the receiving side.
       expect(store.fetchOneRaw('srv-b'), isNull);
       expect(store.fetchOneRaw('srv-a')?.ssh?.resolvedJumpIds, isEmpty);
       expect(snippets.fetch().single.autoRunOn, anyOf(isNull, isEmpty));
@@ -396,10 +396,10 @@ void main() {
         greaterThan(oldSnippetRev),
       );
       expect(
-        SqliteDb.instance.select('SELECT rev FROM server WHERE id = ?;', [
-          'srv-a',
-        ]).single['rev'],
-        greaterThan(oldOwnerRev),
+        SqliteDb.instance
+            .select("SELECT held FROM server WHERE id = 'srv-b';")
+            .single['held'],
+        1,
       );
     });
   });

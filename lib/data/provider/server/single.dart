@@ -634,7 +634,7 @@ class ServerNotifier extends _$ServerNotifier
   /// Publishes [caps] fetched outside the status poller (for example by a
   /// terminal or file browser fallback) when [spi] is still current.
   void recordAgentCapabilities(Spi spi, MonitorCapabilities caps) {
-    if (!ref.mounted || state.spi != spi) return;
+    if (!ref.mounted || !state.spi.sameConfigAs(spi)) return;
     _lastCapabilitiesAt = _clock();
     state = state.copyWith(
       agentAccess: caps.access,
@@ -661,7 +661,7 @@ class ServerNotifier extends _$ServerNotifier
     ServerTransport transport, {
     bool primaryFailed = false,
   }) {
-    if (!ref.mounted || state.spi != spi) return;
+    if (!ref.mounted || !state.spi.sameConfigAs(spi)) return;
     if (transport == spi.fallbackTransport) {
       final now = _clock();
       final until = _primaryCooldownUntil;

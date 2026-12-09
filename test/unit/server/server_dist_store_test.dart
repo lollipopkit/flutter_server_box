@@ -114,10 +114,10 @@ void main() {
       // A server is reached over SSH or over a monitor agent, never both and
       // never neither — the schema enforces it, so a row needs one of them.
       SqliteDb.instance.execute(
-        "INSERT INTO server (id, name, ssh_ip) VALUES ('srv', 'prod', '10.0.0.1');",
+        "INSERT INTO server (id, name) VALUES ('srv', 'prod');",
       );
       SqliteDb.instance.execute(
-        "INSERT INTO server (id, name, ssh_ip) VALUES ('srv2', 'web', '10.0.0.2');",
+        "INSERT INTO server (id, name) VALUES ('srv2', 'web');",
       );
       store = ServerDistStore();
     });
@@ -231,7 +231,7 @@ void main() {
       await createTables(SqliteDb.instance);
       SqliteDb.instance.execute('PRAGMA foreign_keys = ON;');
       SqliteDb.instance.execute(
-        "INSERT INTO server (id, name, ssh_ip) VALUES ('a', 'prod', '10.0.0.1');",
+        "INSERT INTO server (id, name) VALUES ('a', 'prod');",
       );
       store = ServerDistStore();
     });

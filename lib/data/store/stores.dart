@@ -6,9 +6,11 @@ import 'package:server_box/data/store/bmc_credential.dart';
 import 'package:server_box/data/store/bmc_target.dart';
 import 'package:server_box/data/store/connection_stats.dart';
 import 'package:server_box/data/store/container.dart';
+import 'package:server_box/data/store/credential.dart';
 import 'package:server_box/data/store/entity_store.dart';
 import 'package:server_box/data/store/history.dart';
 import 'package:server_box/data/store/migrations/m003_hive_to_sqlite.dart';
+import 'package:server_box/data/store/node.dart';
 import 'package:server_box/data/store/port_forward.dart';
 import 'package:server_box/data/store/private_key.dart';
 import 'package:server_box/data/store/pve.dart';
@@ -47,6 +49,8 @@ extension SyncSqlitePropWrite<T extends Object> on StoreProp<T> {
 abstract final class Stores {
   static SettingStore get setting => getIt<SettingStore>();
   static ServerStore get server => getIt<ServerStore>();
+  static CredentialStore get credential => getIt<CredentialStore>();
+  static NodeStore get node => getIt<NodeStore>();
   static ContainerStore get container => getIt<ContainerStore>();
 
   /// Each server's PVE configuration — a child of `server`, see [PveStore].
@@ -100,8 +104,9 @@ abstract final class Stores {
   /// `server`: changing one stamps the server that owns it.
   static List<EntityStore> get _entityStores => [
     server,
+    credential,
+    node,
     key,
-    sshProxy,
     tailscaleAccount,
     bmcCredential,
     bmcTarget,
@@ -120,8 +125,17 @@ abstract final class Stores {
   /// running migrations. Shared between [init] and tests (`openTestDb`).
   static void register() {
     getIt.registerLazySingleton<SettingStore>(SettingStore.new);
+    getIt.registerLazySingleton<CredentialStore>(CredentialStore.new);
+    getIt.registerLazySingleton<NodeStore>(
+      () => NodeStore(
+        credentials: credential,
+        tailscaleAccounts: tailscaleAccount,
+      ),
+    );
     getIt.registerLazySingleton<ServerStore>(
       () => ServerStore(
+        credentials: credential,
+        nodes: node,
         portForwards: portForward,
         remoteDesktops: remoteDesktop,
         snippets: snippet,
@@ -139,7 +153,9 @@ abstract final class Stores {
       () => PveStore(onServerChanged: () => server.invalidate()),
     );
     getIt.registerLazySingleton<PrivateKeyStore>(PrivateKeyStore.new);
-    getIt.registerLazySingleton<SshProxyStore>(SshProxyStore.new);
+    getIt.registerLazySingleton<SshProxyStore>(
+      () => SshProxyStore(nodes: node, credentials: credential),
+    );
     getIt.registerLazySingleton<TailscaleAccountStore>(
       TailscaleAccountStore.new,
     );

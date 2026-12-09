@@ -20,8 +20,8 @@ void _seedV36(String id) {
   final db = SqliteDb.instance;
   createServerCustomCmdTable();
   db.execute(
-    'INSERT INTO server (updated_at, rev, id, name, ssh_ip, ssh_port, '
-    "ssh_user) VALUES (1700000000, 3, ?, 'router', '10.0.0.1', 22, 'root');",
+    'INSERT INTO server (updated_at, rev, id, name) '
+    "VALUES (1700000000, 3, ?, 'router');",
     [id],
   );
   db.execute("INSERT INTO server_tag VALUES (?, 'prod');", [id]);

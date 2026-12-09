@@ -13,12 +13,15 @@ import 'package:server_box/data/store/migrations/all.dart';
 import 'package:server_box/data/store/migrations/m046_ssh_proxy.dart';
 import 'package:server_box/data/store/migrations/m050_tailscale_account.dart';
 import 'package:server_box/data/store/migrations/m051_ssh_tailcat.dart';
+import 'package:server_box/data/store/migrations/m052_server_routes.dart';
 import 'package:server_box/data/store/schema.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/ssh_proxy.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/store/tables.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../helpers/server_ddl.dart';
 
 String _proxyTableShape() => '${(
   [
@@ -38,6 +41,8 @@ String _proxyTableShape() => '${(
 
 Future<void> _v46() async {
   await createTables(SqliteDb.instance);
+  createV52LegacyTables();
+  replaceServerTable(v52ServerDdl);
   final db = SqliteDb.instance;
   db.execute('PRAGMA foreign_keys = OFF;');
   db.execute('DROP INDEX IF EXISTS idx_server_ssh_tailscale;');
@@ -67,6 +72,8 @@ void main() {
 
   test('creates the same table and server column shape as a fresh database', () async {
     await createTables(SqliteDb.instance);
+    createV52LegacyTables();
+    replaceServerTable(v52ServerDdl);
     final fresh = _proxyTableShape();
     await closeTables();
     await SqliteDb.close();
@@ -90,6 +97,7 @@ void main() {
     await const SshProxyMigration().apply();
     await const TailscaleAccountMigration().apply();
     await const SshTailcatMigration().apply();
+    await const ServerRoutesMigration().apply();
 
     final proxyStore = SshProxyStore();
     const proxy = SshProxy(
@@ -112,12 +120,16 @@ void main() {
     expect(serverStore.fetchOneRaw('s1')!.ssh!.proxyId, 'p1');
     expect(proxyStore.serversUsing('p1'), 1);
 
-    // ON DELETE SET NULL clears the server reference in SQLite when the proxy is deleted.
+    // Deleting the proxy detaches dependent nodes so the server falls back to direct.
     proxyStore.delete(proxy);
-    final raw = SqliteDb.instance
-        .select("SELECT ssh_proxy_id FROM server WHERE id = 's1';")
-        .single['ssh_proxy_id'];
-    expect(raw, isNull);
+    final rawVia = SqliteDb.instance
+        .select(
+          'SELECT n.via FROM server_route sr '
+          'JOIN node n ON n.id = sr.node_id '
+          "WHERE sr.server_id = 's1' LIMIT 1;",
+        )
+        .single['via'];
+    expect(rawVia, isNull);
     expect(ServerStore().fetchOneRaw('s1')!.ssh!.proxyId, isNull);
     expect(proxyStore.serversUsing('p1'), 0);
   });

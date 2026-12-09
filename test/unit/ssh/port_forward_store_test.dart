@@ -19,9 +19,9 @@ void main() {
     await openTestDb();
     // Both forwards below name a server, and `server_id` is a foreign key now.
     SqliteDb.instance.execute(
-      'INSERT INTO server (id, name, ssh_ip) VALUES '
-      "('srv-1', 'one', '10.0.0.1'), ('srv-2', 'two', '10.0.0.2'), "
-      "('srv-other', 'other', '10.0.0.3');",
+      'INSERT INTO server (id, name) VALUES '
+      "('srv-1', 'one'), ('srv-2', 'two'), "
+      "('srv-other', 'other');",
     );
     store = PortForwardStore();
   });

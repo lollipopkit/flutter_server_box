@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:fl_lib/fl_lib.dart';
+import 'package:server_box/data/store/pending_ref.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 /// Raised when a write would collide with a `UNIQUE` column.
@@ -135,6 +136,10 @@ abstract class EntityStore<T extends Object> {
   /// The column a row is addressed by.
   String get idColumn => 'id';
 
+  /// Whether [table] carries a local `held` column for tombstoned rows kept
+  /// around while still referenced by another record (#2107).
+  bool get hasHeldColumn => false;
+
   late final SyncedTable synced = SyncedTable(table, idColumn: idColumn);
 
   Database get db => SqliteDb.instance;
@@ -255,6 +260,16 @@ abstract class EntityStore<T extends Object> {
   /// When [strict] is true (interactive [put] / rename), missing targets are
   /// not filtered out so foreign keys reject stale references instead of
   /// silently dropping them.
+  /// Batch entry point for [writeLinks], called once all rows of [merge] or
+  /// [replaceAll] have been written. Subclasses with inter-record dependencies
+  /// (such as [ServerStore] lifting legacy jump chains) may override this to
+  /// order [items] topologically before writing links.
+  void writeLinksBatch(List<T> items, {bool strict = false}) {
+    for (final item in items) {
+      writeLinks(item, strict: strict);
+    }
+  }
+
   void writeLinks(T item, {bool strict = false}) {}
 
   void upsert(
@@ -321,7 +336,8 @@ abstract class EntityStore<T extends Object> {
   /// rather than never seen.
   Map<String, int> get timestamps => {
     for (final row in db.select(
-      'SELECT $idColumn AS id, updated_at FROM $table;',
+      'SELECT $idColumn AS id, updated_at FROM $table'
+      '${hasHeldColumn ? ' WHERE held = 0' : ''};',
     ))
       row['id'] as String: row['updated_at'] as int? ?? 0,
     for (final row in db.select(
@@ -414,13 +430,6 @@ abstract class EntityStore<T extends Object> {
                 )
                 .map((row) => row['id'] as String)
                 .toSet();
-            final jumpOwnerIds = db
-                .select(
-                  'SELECT server_id AS id FROM server_jump WHERE jump_id = ?;',
-                  [id],
-                )
-                .map((row) => row['id'] as String)
-                .toSet();
             final linkedBmcs = [
               for (final row in db.select(
                 'SELECT id, updated_at FROM bmc_target WHERE server_id = ?;',
@@ -445,9 +454,6 @@ abstract class EntityStore<T extends Object> {
             for (final snippetId in snippetIds) {
               snippetSync.stamp(snippetId, at: at);
             }
-            for (final ownerId in jumpOwnerIds) {
-              if (ownerId != id) synced.stamp(ownerId, at: at);
-            }
             if (linkedBmcs.isNotEmpty) {
               final bmcSync = SyncedTable('bmc_target');
               for (final bmc in linkedBmcs) {
@@ -458,28 +464,15 @@ abstract class EntityStore<T extends Object> {
               }
             }
           }
-          db.execute('DELETE FROM $table WHERE $idColumn = ?;', [id]);
-          if (table == 'server') {
-            for (final key in [
-              'pending_link:server_proxy:$id',
-              'pending_link:server_ssh_tailscale:$id',
-              'pending_link:server_monitor_tailscale:$id',
-            ]) {
-              try {
-                db.execute('DELETE FROM sync_state WHERE k = ?;', [key]);
-              } on SqliteException {
-                // Older migration fixtures may not have `sync_state` yet.
-              }
+          if (hasHeldColumn && HeldRows.isReferenced(db, table, id)) {
+            HeldRows.markHeld(db, table, id);
+          } else {
+            db.execute('DELETE FROM $table WHERE $idColumn = ?;', [id]);
+            if (table == 'server') {
+              PendingRefs.clearForServer(db, id);
+            } else if (table == 'node') {
+              PendingRefs.clearForNode(db, id);
             }
-          }
-          if (table == 'private_key') {
-            db.execute(
-              'UPDATE server SET ssh_key_id = ('
-              '  SELECT key_id FROM server_key'
-              '  WHERE server_id = server.id ORDER BY ord LIMIT 1'
-              ') WHERE ssh_key_id IS NULL'
-              '  AND EXISTS (SELECT 1 FROM server_key WHERE server_id = server.id);',
-            );
           }
           synced.tombstone(id, at: at);
           appliedIds?.add(id);
@@ -525,9 +518,7 @@ abstract class EntityStore<T extends Object> {
         }
       }
       // Once every row exists, so a reference to one written later still lands.
-      for (final item in written) {
-        writeLinks(item);
-      }
+      writeLinksBatch(written);
     });
     if (changed) {
       _cache = null;
@@ -567,9 +558,7 @@ abstract class EntityStore<T extends Object> {
         synced.stamp(idOf(resolved));
       }
       // Once every row exists — see [writeLinks].
-      for (final item in written) {
-        writeLinks(item);
-      }
+      writeLinksBatch(written);
     });
     if (notify) invalidate(fromSync: fromSync);
     return true;

@@ -790,530 +790,6 @@ class BmcCredentialsCompanion extends UpdateCompanion<BmcCredentialRow> {
   }
 }
 
-class $SshProxiesTable extends SshProxies
-    with TableInfo<$SshProxiesTable, SshProxyRow> {
-  @override
-  final GeneratedDatabase attachedDatabase;
-  final String? _alias;
-  $SshProxiesTable(this.attachedDatabase, [this._alias]);
-  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
-    'updatedAt',
-  );
-  @override
-  late final GeneratedColumn<int> updatedAt = GeneratedColumn<int>(
-    'updated_at',
-    aliasedName,
-    false,
-    type: DriftSqlType.int,
-    requiredDuringInsert: false,
-    defaultValue: const Constant(0),
-  );
-  static const VerificationMeta _revMeta = const VerificationMeta('rev');
-  @override
-  late final GeneratedColumn<int> rev = GeneratedColumn<int>(
-    'rev',
-    aliasedName,
-    false,
-    type: DriftSqlType.int,
-    requiredDuringInsert: false,
-    defaultValue: const Constant(0),
-  );
-  static const VerificationMeta _idMeta = const VerificationMeta('id');
-  @override
-  late final GeneratedColumn<String> id = GeneratedColumn<String>(
-    'id',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: true,
-  );
-  static const VerificationMeta _nameMeta = const VerificationMeta('name');
-  @override
-  late final GeneratedColumn<String> name = GeneratedColumn<String>(
-    'name',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: true,
-    defaultConstraints: GeneratedColumn.constraintIsAlways('UNIQUE'),
-  );
-  static const VerificationMeta _typeMeta = const VerificationMeta('type');
-  @override
-  late final GeneratedColumn<String> type = GeneratedColumn<String>(
-    'type',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: true,
-  );
-  static const VerificationMeta _hostMeta = const VerificationMeta('host');
-  @override
-  late final GeneratedColumn<String> host = GeneratedColumn<String>(
-    'host',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: true,
-  );
-  static const VerificationMeta _portMeta = const VerificationMeta('port');
-  @override
-  late final GeneratedColumn<int> port = GeneratedColumn<int>(
-    'port',
-    aliasedName,
-    false,
-    type: DriftSqlType.int,
-    requiredDuringInsert: true,
-  );
-  static const VerificationMeta _userMeta = const VerificationMeta('user');
-  @override
-  late final GeneratedColumn<String> user = GeneratedColumn<String>(
-    'user',
-    aliasedName,
-    true,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-  );
-  static const VerificationMeta _pwdMeta = const VerificationMeta('pwd');
-  @override
-  late final GeneratedColumn<String> pwd = GeneratedColumn<String>(
-    'pwd',
-    aliasedName,
-    true,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-  );
-  @override
-  List<GeneratedColumn> get $columns => [
-    updatedAt,
-    rev,
-    id,
-    name,
-    type,
-    host,
-    port,
-    user,
-    pwd,
-  ];
-  @override
-  String get aliasedName => _alias ?? actualTableName;
-  @override
-  String get actualTableName => $name;
-  static const String $name = 'ssh_proxy';
-  @override
-  VerificationContext validateIntegrity(
-    Insertable<SshProxyRow> instance, {
-    bool isInserting = false,
-  }) {
-    final context = VerificationContext();
-    final data = instance.toColumns(true);
-    if (data.containsKey('updated_at')) {
-      context.handle(
-        _updatedAtMeta,
-        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
-      );
-    }
-    if (data.containsKey('rev')) {
-      context.handle(
-        _revMeta,
-        rev.isAcceptableOrUnknown(data['rev']!, _revMeta),
-      );
-    }
-    if (data.containsKey('id')) {
-      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
-    } else if (isInserting) {
-      context.missing(_idMeta);
-    }
-    if (data.containsKey('name')) {
-      context.handle(
-        _nameMeta,
-        name.isAcceptableOrUnknown(data['name']!, _nameMeta),
-      );
-    } else if (isInserting) {
-      context.missing(_nameMeta);
-    }
-    if (data.containsKey('type')) {
-      context.handle(
-        _typeMeta,
-        type.isAcceptableOrUnknown(data['type']!, _typeMeta),
-      );
-    } else if (isInserting) {
-      context.missing(_typeMeta);
-    }
-    if (data.containsKey('host')) {
-      context.handle(
-        _hostMeta,
-        host.isAcceptableOrUnknown(data['host']!, _hostMeta),
-      );
-    } else if (isInserting) {
-      context.missing(_hostMeta);
-    }
-    if (data.containsKey('port')) {
-      context.handle(
-        _portMeta,
-        port.isAcceptableOrUnknown(data['port']!, _portMeta),
-      );
-    } else if (isInserting) {
-      context.missing(_portMeta);
-    }
-    if (data.containsKey('user')) {
-      context.handle(
-        _userMeta,
-        user.isAcceptableOrUnknown(data['user']!, _userMeta),
-      );
-    }
-    if (data.containsKey('pwd')) {
-      context.handle(
-        _pwdMeta,
-        pwd.isAcceptableOrUnknown(data['pwd']!, _pwdMeta),
-      );
-    }
-    return context;
-  }
-
-  @override
-  Set<GeneratedColumn> get $primaryKey => {id};
-  @override
-  SshProxyRow map(Map<String, dynamic> data, {String? tablePrefix}) {
-    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
-    return SshProxyRow(
-      updatedAt: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}updated_at'],
-      )!,
-      rev: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}rev'],
-      )!,
-      id: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}id'],
-      )!,
-      name: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}name'],
-      )!,
-      type: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}type'],
-      )!,
-      host: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}host'],
-      )!,
-      port: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}port'],
-      )!,
-      user: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}user'],
-      ),
-      pwd: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}pwd'],
-      ),
-    );
-  }
-
-  @override
-  $SshProxiesTable createAlias(String alias) {
-    return $SshProxiesTable(attachedDatabase, alias);
-  }
-
-  @override
-  bool get withoutRowId => true;
-}
-
-class SshProxyRow extends DataClass implements Insertable<SshProxyRow> {
-  final int updatedAt;
-  final int rev;
-  final String id;
-  final String name;
-  final String type;
-  final String host;
-  final int port;
-  final String? user;
-  final String? pwd;
-  const SshProxyRow({
-    required this.updatedAt,
-    required this.rev,
-    required this.id,
-    required this.name,
-    required this.type,
-    required this.host,
-    required this.port,
-    this.user,
-    this.pwd,
-  });
-  @override
-  Map<String, Expression> toColumns(bool nullToAbsent) {
-    final map = <String, Expression>{};
-    map['updated_at'] = Variable<int>(updatedAt);
-    map['rev'] = Variable<int>(rev);
-    map['id'] = Variable<String>(id);
-    map['name'] = Variable<String>(name);
-    map['type'] = Variable<String>(type);
-    map['host'] = Variable<String>(host);
-    map['port'] = Variable<int>(port);
-    if (!nullToAbsent || user != null) {
-      map['user'] = Variable<String>(user);
-    }
-    if (!nullToAbsent || pwd != null) {
-      map['pwd'] = Variable<String>(pwd);
-    }
-    return map;
-  }
-
-  SshProxiesCompanion toCompanion(bool nullToAbsent) {
-    return SshProxiesCompanion(
-      updatedAt: Value(updatedAt),
-      rev: Value(rev),
-      id: Value(id),
-      name: Value(name),
-      type: Value(type),
-      host: Value(host),
-      port: Value(port),
-      user: user == null && nullToAbsent ? const Value.absent() : Value(user),
-      pwd: pwd == null && nullToAbsent ? const Value.absent() : Value(pwd),
-    );
-  }
-
-  factory SshProxyRow.fromJson(
-    Map<String, dynamic> json, {
-    ValueSerializer? serializer,
-  }) {
-    serializer ??= driftRuntimeOptions.defaultSerializer;
-    return SshProxyRow(
-      updatedAt: serializer.fromJson<int>(json['updatedAt']),
-      rev: serializer.fromJson<int>(json['rev']),
-      id: serializer.fromJson<String>(json['id']),
-      name: serializer.fromJson<String>(json['name']),
-      type: serializer.fromJson<String>(json['type']),
-      host: serializer.fromJson<String>(json['host']),
-      port: serializer.fromJson<int>(json['port']),
-      user: serializer.fromJson<String?>(json['user']),
-      pwd: serializer.fromJson<String?>(json['pwd']),
-    );
-  }
-  @override
-  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
-    serializer ??= driftRuntimeOptions.defaultSerializer;
-    return <String, dynamic>{
-      'updatedAt': serializer.toJson<int>(updatedAt),
-      'rev': serializer.toJson<int>(rev),
-      'id': serializer.toJson<String>(id),
-      'name': serializer.toJson<String>(name),
-      'type': serializer.toJson<String>(type),
-      'host': serializer.toJson<String>(host),
-      'port': serializer.toJson<int>(port),
-      'user': serializer.toJson<String?>(user),
-      'pwd': serializer.toJson<String?>(pwd),
-    };
-  }
-
-  SshProxyRow copyWith({
-    int? updatedAt,
-    int? rev,
-    String? id,
-    String? name,
-    String? type,
-    String? host,
-    int? port,
-    Value<String?> user = const Value.absent(),
-    Value<String?> pwd = const Value.absent(),
-  }) => SshProxyRow(
-    updatedAt: updatedAt ?? this.updatedAt,
-    rev: rev ?? this.rev,
-    id: id ?? this.id,
-    name: name ?? this.name,
-    type: type ?? this.type,
-    host: host ?? this.host,
-    port: port ?? this.port,
-    user: user.present ? user.value : this.user,
-    pwd: pwd.present ? pwd.value : this.pwd,
-  );
-  SshProxyRow copyWithCompanion(SshProxiesCompanion data) {
-    return SshProxyRow(
-      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
-      rev: data.rev.present ? data.rev.value : this.rev,
-      id: data.id.present ? data.id.value : this.id,
-      name: data.name.present ? data.name.value : this.name,
-      type: data.type.present ? data.type.value : this.type,
-      host: data.host.present ? data.host.value : this.host,
-      port: data.port.present ? data.port.value : this.port,
-      user: data.user.present ? data.user.value : this.user,
-      pwd: data.pwd.present ? data.pwd.value : this.pwd,
-    );
-  }
-
-  @override
-  String toString() {
-    return (StringBuffer('SshProxyRow(')
-          ..write('updatedAt: $updatedAt, ')
-          ..write('rev: $rev, ')
-          ..write('id: $id, ')
-          ..write('name: $name, ')
-          ..write('type: $type, ')
-          ..write('host: $host, ')
-          ..write('port: $port, ')
-          ..write('user: $user, ')
-          ..write('pwd: $pwd')
-          ..write(')'))
-        .toString();
-  }
-
-  @override
-  int get hashCode =>
-      Object.hash(updatedAt, rev, id, name, type, host, port, user, pwd);
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      (other is SshProxyRow &&
-          other.updatedAt == this.updatedAt &&
-          other.rev == this.rev &&
-          other.id == this.id &&
-          other.name == this.name &&
-          other.type == this.type &&
-          other.host == this.host &&
-          other.port == this.port &&
-          other.user == this.user &&
-          other.pwd == this.pwd);
-}
-
-class SshProxiesCompanion extends UpdateCompanion<SshProxyRow> {
-  final Value<int> updatedAt;
-  final Value<int> rev;
-  final Value<String> id;
-  final Value<String> name;
-  final Value<String> type;
-  final Value<String> host;
-  final Value<int> port;
-  final Value<String?> user;
-  final Value<String?> pwd;
-  const SshProxiesCompanion({
-    this.updatedAt = const Value.absent(),
-    this.rev = const Value.absent(),
-    this.id = const Value.absent(),
-    this.name = const Value.absent(),
-    this.type = const Value.absent(),
-    this.host = const Value.absent(),
-    this.port = const Value.absent(),
-    this.user = const Value.absent(),
-    this.pwd = const Value.absent(),
-  });
-  SshProxiesCompanion.insert({
-    this.updatedAt = const Value.absent(),
-    this.rev = const Value.absent(),
-    required String id,
-    required String name,
-    required String type,
-    required String host,
-    required int port,
-    this.user = const Value.absent(),
-    this.pwd = const Value.absent(),
-  }) : id = Value(id),
-       name = Value(name),
-       type = Value(type),
-       host = Value(host),
-       port = Value(port);
-  static Insertable<SshProxyRow> custom({
-    Expression<int>? updatedAt,
-    Expression<int>? rev,
-    Expression<String>? id,
-    Expression<String>? name,
-    Expression<String>? type,
-    Expression<String>? host,
-    Expression<int>? port,
-    Expression<String>? user,
-    Expression<String>? pwd,
-  }) {
-    return RawValuesInsertable({
-      if (updatedAt != null) 'updated_at': updatedAt,
-      if (rev != null) 'rev': rev,
-      if (id != null) 'id': id,
-      if (name != null) 'name': name,
-      if (type != null) 'type': type,
-      if (host != null) 'host': host,
-      if (port != null) 'port': port,
-      if (user != null) 'user': user,
-      if (pwd != null) 'pwd': pwd,
-    });
-  }
-
-  SshProxiesCompanion copyWith({
-    Value<int>? updatedAt,
-    Value<int>? rev,
-    Value<String>? id,
-    Value<String>? name,
-    Value<String>? type,
-    Value<String>? host,
-    Value<int>? port,
-    Value<String?>? user,
-    Value<String?>? pwd,
-  }) {
-    return SshProxiesCompanion(
-      updatedAt: updatedAt ?? this.updatedAt,
-      rev: rev ?? this.rev,
-      id: id ?? this.id,
-      name: name ?? this.name,
-      type: type ?? this.type,
-      host: host ?? this.host,
-      port: port ?? this.port,
-      user: user ?? this.user,
-      pwd: pwd ?? this.pwd,
-    );
-  }
-
-  @override
-  Map<String, Expression> toColumns(bool nullToAbsent) {
-    final map = <String, Expression>{};
-    if (updatedAt.present) {
-      map['updated_at'] = Variable<int>(updatedAt.value);
-    }
-    if (rev.present) {
-      map['rev'] = Variable<int>(rev.value);
-    }
-    if (id.present) {
-      map['id'] = Variable<String>(id.value);
-    }
-    if (name.present) {
-      map['name'] = Variable<String>(name.value);
-    }
-    if (type.present) {
-      map['type'] = Variable<String>(type.value);
-    }
-    if (host.present) {
-      map['host'] = Variable<String>(host.value);
-    }
-    if (port.present) {
-      map['port'] = Variable<int>(port.value);
-    }
-    if (user.present) {
-      map['user'] = Variable<String>(user.value);
-    }
-    if (pwd.present) {
-      map['pwd'] = Variable<String>(pwd.value);
-    }
-    return map;
-  }
-
-  @override
-  String toString() {
-    return (StringBuffer('SshProxiesCompanion(')
-          ..write('updatedAt: $updatedAt, ')
-          ..write('rev: $rev, ')
-          ..write('id: $id, ')
-          ..write('name: $name, ')
-          ..write('type: $type, ')
-          ..write('host: $host, ')
-          ..write('port: $port, ')
-          ..write('user: $user, ')
-          ..write('pwd: $pwd')
-          ..write(')'))
-        .toString();
-  }
-}
-
 class $TailscaleAccountsTable extends TailscaleAccounts
     with TableInfo<$TailscaleAccountsTable, TailscaleAccountRow> {
   @override
@@ -1359,7 +835,6 @@ class $TailscaleAccountsTable extends TailscaleAccounts
     false,
     type: DriftSqlType.string,
     requiredDuringInsert: true,
-    defaultConstraints: GeneratedColumn.constraintIsAlways('UNIQUE'),
   );
   static const VerificationMeta _controlUrlMeta = const VerificationMeta(
     'controlUrl',
@@ -1421,6 +896,19 @@ class $TailscaleAccountsTable extends TailscaleAccounts
     ),
     defaultValue: const Constant(false),
   );
+  static const VerificationMeta _heldMeta = const VerificationMeta('held');
+  @override
+  late final GeneratedColumn<bool> held = GeneratedColumn<bool>(
+    'held',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("held" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     updatedAt,
@@ -1432,6 +920,7 @@ class $TailscaleAccountsTable extends TailscaleAccounts
     authMode,
     authKey,
     ephemeral,
+    held,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -1500,6 +989,12 @@ class $TailscaleAccountsTable extends TailscaleAccounts
         ephemeral.isAcceptableOrUnknown(data['ephemeral']!, _ephemeralMeta),
       );
     }
+    if (data.containsKey('held')) {
+      context.handle(
+        _heldMeta,
+        held.isAcceptableOrUnknown(data['held']!, _heldMeta),
+      );
+    }
     return context;
   }
 
@@ -1545,6 +1040,10 @@ class $TailscaleAccountsTable extends TailscaleAccounts
         DriftSqlType.bool,
         data['${effectivePrefix}ephemeral'],
       )!,
+      held: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}held'],
+      )!,
     );
   }
 
@@ -1568,6 +1067,7 @@ class TailscaleAccountRow extends DataClass
   final String authMode;
   final String? authKey;
   final bool ephemeral;
+  final bool held;
   const TailscaleAccountRow({
     required this.updatedAt,
     required this.rev,
@@ -1578,6 +1078,7 @@ class TailscaleAccountRow extends DataClass
     required this.authMode,
     this.authKey,
     required this.ephemeral,
+    required this.held,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1597,6 +1098,7 @@ class TailscaleAccountRow extends DataClass
       map['auth_key'] = Variable<String>(authKey);
     }
     map['ephemeral'] = Variable<bool>(ephemeral);
+    map['held'] = Variable<bool>(held);
     return map;
   }
 
@@ -1617,6 +1119,7 @@ class TailscaleAccountRow extends DataClass
           ? const Value.absent()
           : Value(authKey),
       ephemeral: Value(ephemeral),
+      held: Value(held),
     );
   }
 
@@ -1635,6 +1138,7 @@ class TailscaleAccountRow extends DataClass
       authMode: serializer.fromJson<String>(json['authMode']),
       authKey: serializer.fromJson<String?>(json['authKey']),
       ephemeral: serializer.fromJson<bool>(json['ephemeral']),
+      held: serializer.fromJson<bool>(json['held']),
     );
   }
   @override
@@ -1650,6 +1154,7 @@ class TailscaleAccountRow extends DataClass
       'authMode': serializer.toJson<String>(authMode),
       'authKey': serializer.toJson<String?>(authKey),
       'ephemeral': serializer.toJson<bool>(ephemeral),
+      'held': serializer.toJson<bool>(held),
     };
   }
 
@@ -1663,6 +1168,7 @@ class TailscaleAccountRow extends DataClass
     String? authMode,
     Value<String?> authKey = const Value.absent(),
     bool? ephemeral,
+    bool? held,
   }) => TailscaleAccountRow(
     updatedAt: updatedAt ?? this.updatedAt,
     rev: rev ?? this.rev,
@@ -1673,6 +1179,7 @@ class TailscaleAccountRow extends DataClass
     authMode: authMode ?? this.authMode,
     authKey: authKey.present ? authKey.value : this.authKey,
     ephemeral: ephemeral ?? this.ephemeral,
+    held: held ?? this.held,
   );
   TailscaleAccountRow copyWithCompanion(TailscaleAccountsCompanion data) {
     return TailscaleAccountRow(
@@ -1687,6 +1194,7 @@ class TailscaleAccountRow extends DataClass
       authMode: data.authMode.present ? data.authMode.value : this.authMode,
       authKey: data.authKey.present ? data.authKey.value : this.authKey,
       ephemeral: data.ephemeral.present ? data.ephemeral.value : this.ephemeral,
+      held: data.held.present ? data.held.value : this.held,
     );
   }
 
@@ -1701,7 +1209,8 @@ class TailscaleAccountRow extends DataClass
           ..write('hostname: $hostname, ')
           ..write('authMode: $authMode, ')
           ..write('authKey: $authKey, ')
-          ..write('ephemeral: $ephemeral')
+          ..write('ephemeral: $ephemeral, ')
+          ..write('held: $held')
           ..write(')'))
         .toString();
   }
@@ -1717,6 +1226,7 @@ class TailscaleAccountRow extends DataClass
     authMode,
     authKey,
     ephemeral,
+    held,
   );
   @override
   bool operator ==(Object other) =>
@@ -1730,7 +1240,8 @@ class TailscaleAccountRow extends DataClass
           other.hostname == this.hostname &&
           other.authMode == this.authMode &&
           other.authKey == this.authKey &&
-          other.ephemeral == this.ephemeral);
+          other.ephemeral == this.ephemeral &&
+          other.held == this.held);
 }
 
 class TailscaleAccountsCompanion extends UpdateCompanion<TailscaleAccountRow> {
@@ -1743,6 +1254,7 @@ class TailscaleAccountsCompanion extends UpdateCompanion<TailscaleAccountRow> {
   final Value<String> authMode;
   final Value<String?> authKey;
   final Value<bool> ephemeral;
+  final Value<bool> held;
   const TailscaleAccountsCompanion({
     this.updatedAt = const Value.absent(),
     this.rev = const Value.absent(),
@@ -1753,6 +1265,7 @@ class TailscaleAccountsCompanion extends UpdateCompanion<TailscaleAccountRow> {
     this.authMode = const Value.absent(),
     this.authKey = const Value.absent(),
     this.ephemeral = const Value.absent(),
+    this.held = const Value.absent(),
   });
   TailscaleAccountsCompanion.insert({
     this.updatedAt = const Value.absent(),
@@ -1764,6 +1277,7 @@ class TailscaleAccountsCompanion extends UpdateCompanion<TailscaleAccountRow> {
     this.authMode = const Value.absent(),
     this.authKey = const Value.absent(),
     this.ephemeral = const Value.absent(),
+    this.held = const Value.absent(),
   }) : id = Value(id),
        name = Value(name);
   static Insertable<TailscaleAccountRow> custom({
@@ -1776,6 +1290,7 @@ class TailscaleAccountsCompanion extends UpdateCompanion<TailscaleAccountRow> {
     Expression<String>? authMode,
     Expression<String>? authKey,
     Expression<bool>? ephemeral,
+    Expression<bool>? held,
   }) {
     return RawValuesInsertable({
       if (updatedAt != null) 'updated_at': updatedAt,
@@ -1787,6 +1302,7 @@ class TailscaleAccountsCompanion extends UpdateCompanion<TailscaleAccountRow> {
       if (authMode != null) 'auth_mode': authMode,
       if (authKey != null) 'auth_key': authKey,
       if (ephemeral != null) 'ephemeral': ephemeral,
+      if (held != null) 'held': held,
     });
   }
 
@@ -1800,6 +1316,7 @@ class TailscaleAccountsCompanion extends UpdateCompanion<TailscaleAccountRow> {
     Value<String>? authMode,
     Value<String?>? authKey,
     Value<bool>? ephemeral,
+    Value<bool>? held,
   }) {
     return TailscaleAccountsCompanion(
       updatedAt: updatedAt ?? this.updatedAt,
@@ -1811,6 +1328,7 @@ class TailscaleAccountsCompanion extends UpdateCompanion<TailscaleAccountRow> {
       authMode: authMode ?? this.authMode,
       authKey: authKey ?? this.authKey,
       ephemeral: ephemeral ?? this.ephemeral,
+      held: held ?? this.held,
     );
   }
 
@@ -1844,6 +1362,9 @@ class TailscaleAccountsCompanion extends UpdateCompanion<TailscaleAccountRow> {
     if (ephemeral.present) {
       map['ephemeral'] = Variable<bool>(ephemeral.value);
     }
+    if (held.present) {
+      map['held'] = Variable<bool>(held.value);
+    }
     return map;
   }
 
@@ -1858,7 +1379,8 @@ class TailscaleAccountsCompanion extends UpdateCompanion<TailscaleAccountRow> {
           ..write('hostname: $hostname, ')
           ..write('authMode: $authMode, ')
           ..write('authKey: $authKey, ')
-          ..write('ephemeral: $ephemeral')
+          ..write('ephemeral: $ephemeral, ')
+          ..write('held: $held')
           ..write(')'))
         .toString();
   }
@@ -1935,77 +1457,25 @@ class $ServersTable extends Servers with TableInfo<$ServersTable, ServerRow> {
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
-  static const VerificationMeta _sshIpMeta = const VerificationMeta('sshIp');
+  static const VerificationMeta _heldMeta = const VerificationMeta('held');
   @override
-  late final GeneratedColumn<String> sshIp = GeneratedColumn<String>(
-    'ssh_ip',
+  late final GeneratedColumn<bool> held = GeneratedColumn<bool>(
+    'held',
     aliasedName,
-    true,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-  );
-  static const VerificationMeta _sshPortMeta = const VerificationMeta(
-    'sshPort',
-  );
-  @override
-  late final GeneratedColumn<int> sshPort = GeneratedColumn<int>(
-    'ssh_port',
-    aliasedName,
-    true,
-    type: DriftSqlType.int,
-    requiredDuringInsert: false,
-  );
-  static const VerificationMeta _sshUserMeta = const VerificationMeta(
-    'sshUser',
-  );
-  @override
-  late final GeneratedColumn<String> sshUser = GeneratedColumn<String>(
-    'ssh_user',
-    aliasedName,
-    true,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-  );
-  static const VerificationMeta _sshPwdMeta = const VerificationMeta('sshPwd');
-  @override
-  late final GeneratedColumn<String> sshPwd = GeneratedColumn<String>(
-    'ssh_pwd',
-    aliasedName,
-    true,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-  );
-  static const VerificationMeta _sshKeyIdMeta = const VerificationMeta(
-    'sshKeyId',
-  );
-  @override
-  late final GeneratedColumn<String> sshKeyId = GeneratedColumn<String>(
-    'ssh_key_id',
-    aliasedName,
-    true,
-    type: DriftSqlType.string,
+    false,
+    type: DriftSqlType.bool,
     requiredDuringInsert: false,
     defaultConstraints: GeneratedColumn.constraintIsAlways(
-      'REFERENCES private_key (id) ON DELETE SET NULL',
+      'CHECK ("held" IN (0, 1))',
     ),
+    defaultValue: const Constant(false),
   );
-  static const VerificationMeta _sshAlterUrlMeta = const VerificationMeta(
-    'sshAlterUrl',
-  );
-  @override
-  late final GeneratedColumn<String> sshAlterUrl = GeneratedColumn<String>(
-    'ssh_alter_url',
-    aliasedName,
-    true,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-  );
-  static const VerificationMeta _sshProxyCommandMeta = const VerificationMeta(
-    'sshProxyCommand',
+  static const VerificationMeta _dialModeMeta = const VerificationMeta(
+    'dialMode',
   );
   @override
-  late final GeneratedColumn<String> sshProxyCommand = GeneratedColumn<String>(
-    'ssh_proxy_command',
+  late final GeneratedColumn<String> dialMode = GeneratedColumn<String>(
+    'dial_mode',
     aliasedName,
     true,
     type: DriftSqlType.string,
@@ -2022,135 +1492,56 @@ class $ServersTable extends Servers with TableInfo<$ServersTable, ServerRow> {
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
-  static const VerificationMeta _sshAllowLegacyAlgorithmsMeta =
-      const VerificationMeta('sshAllowLegacyAlgorithms');
-  @override
-  late final GeneratedColumn<bool> sshAllowLegacyAlgorithms =
-      GeneratedColumn<bool>(
-        'ssh_allow_legacy_algorithms',
-        aliasedName,
-        false,
-        type: DriftSqlType.bool,
-        requiredDuringInsert: false,
-        defaultConstraints: GeneratedColumn.constraintIsAlways(
-          'CHECK ("ssh_allow_legacy_algorithms" IN (0, 1))',
-        ),
-        defaultValue: const Constant(false),
-      );
-  static const VerificationMeta _preferredTransportMeta =
-      const VerificationMeta('preferredTransport');
-  @override
-  late final GeneratedColumn<String> preferredTransport =
-      GeneratedColumn<String>(
-        'preferred_transport',
-        aliasedName,
-        true,
-        type: DriftSqlType.string,
-        requiredDuringInsert: false,
-      );
-  static const VerificationMeta _sshEnabledMeta = const VerificationMeta(
-    'sshEnabled',
+  static const VerificationMeta _sshMoshEnabledMeta = const VerificationMeta(
+    'sshMoshEnabled',
   );
   @override
-  late final GeneratedColumn<bool> sshEnabled = GeneratedColumn<bool>(
-    'ssh_enabled',
+  late final GeneratedColumn<bool> sshMoshEnabled = GeneratedColumn<bool>(
+    'ssh_mosh_enabled',
     aliasedName,
     false,
     type: DriftSqlType.bool,
     requiredDuringInsert: false,
     defaultConstraints: GeneratedColumn.constraintIsAlways(
-      'CHECK ("ssh_enabled" IN (0, 1))',
-    ),
-    defaultValue: const Constant(true),
-  );
-  static const VerificationMeta _monitorEnabledMeta = const VerificationMeta(
-    'monitorEnabled',
-  );
-  @override
-  late final GeneratedColumn<bool> monitorEnabled = GeneratedColumn<bool>(
-    'monitor_enabled',
-    aliasedName,
-    false,
-    type: DriftSqlType.bool,
-    requiredDuringInsert: false,
-    defaultConstraints: GeneratedColumn.constraintIsAlways(
-      'CHECK ("monitor_enabled" IN (0, 1))',
-    ),
-    defaultValue: const Constant(true),
-  );
-  static const VerificationMeta _isLocalMeta = const VerificationMeta(
-    'isLocal',
-  );
-  @override
-  late final GeneratedColumn<bool> isLocal = GeneratedColumn<bool>(
-    'is_local',
-    aliasedName,
-    false,
-    type: DriftSqlType.bool,
-    requiredDuringInsert: false,
-    defaultConstraints: GeneratedColumn.constraintIsAlways(
-      'CHECK ("is_local" IN (0, 1))',
+      'CHECK ("ssh_mosh_enabled" IN (0, 1))',
     ),
     defaultValue: const Constant(false),
   );
-  static const VerificationMeta _monitorAddrMeta = const VerificationMeta(
-    'monitorAddr',
+  static const VerificationMeta _sshMoshPortMeta = const VerificationMeta(
+    'sshMoshPort',
   );
   @override
-  late final GeneratedColumn<String> monitorAddr = GeneratedColumn<String>(
-    'monitor_addr',
+  late final GeneratedColumn<String> sshMoshPort = GeneratedColumn<String>(
+    'ssh_mosh_port',
     aliasedName,
     true,
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
-  static const VerificationMeta _monitorUserMeta = const VerificationMeta(
-    'monitorUser',
+  static const VerificationMeta _sshMoshServerPathMeta = const VerificationMeta(
+    'sshMoshServerPath',
   );
   @override
-  late final GeneratedColumn<String> monitorUser = GeneratedColumn<String>(
-    'monitor_user',
-    aliasedName,
-    true,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-  );
-  static const VerificationMeta _monitorPwdMeta = const VerificationMeta(
-    'monitorPwd',
-  );
-  @override
-  late final GeneratedColumn<String> monitorPwd = GeneratedColumn<String>(
-    'monitor_pwd',
-    aliasedName,
-    true,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-  );
-  static const VerificationMeta _monitorCertSha256Meta = const VerificationMeta(
-    'monitorCertSha256',
-  );
-  @override
-  late final GeneratedColumn<String> monitorCertSha256 =
+  late final GeneratedColumn<String> sshMoshServerPath =
       GeneratedColumn<String>(
-        'monitor_cert_sha256',
+        'ssh_mosh_server_path',
         aliasedName,
         true,
         type: DriftSqlType.string,
         requiredDuringInsert: false,
       );
-  static const VerificationMeta _monitorAllowInsecureMeta =
-      const VerificationMeta('monitorAllowInsecure');
-  @override
-  late final GeneratedColumn<bool> monitorAllowInsecure = GeneratedColumn<bool>(
-    'monitor_allow_insecure',
-    aliasedName,
-    true,
-    type: DriftSqlType.bool,
-    requiredDuringInsert: false,
-    defaultConstraints: GeneratedColumn.constraintIsAlways(
-      'CHECK ("monitor_allow_insecure" IN (0, 1))',
-    ),
+  static const VerificationMeta _sshMoshPredictionMeta = const VerificationMeta(
+    'sshMoshPrediction',
   );
+  @override
+  late final GeneratedColumn<String> sshMoshPrediction =
+      GeneratedColumn<String>(
+        'ssh_mosh_prediction',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
   static const VerificationMeta _wolMacMeta = const VerificationMeta('wolMac');
   @override
   late final GeneratedColumn<String> wolMac = GeneratedColumn<String>(
@@ -2268,169 +1659,6 @@ class $ServersTable extends Servers with TableInfo<$ServersTable, ServerRow> {
     ),
     defaultValue: const Constant(false),
   );
-  static const VerificationMeta _sshIdentityAgentMeta = const VerificationMeta(
-    'sshIdentityAgent',
-  );
-  @override
-  late final GeneratedColumn<String> sshIdentityAgent = GeneratedColumn<String>(
-    'ssh_identity_agent',
-    aliasedName,
-    true,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-  );
-  static const VerificationMeta _sshForwardAgentMeta = const VerificationMeta(
-    'sshForwardAgent',
-  );
-  @override
-  late final GeneratedColumn<bool> sshForwardAgent = GeneratedColumn<bool>(
-    'ssh_forward_agent',
-    aliasedName,
-    false,
-    type: DriftSqlType.bool,
-    requiredDuringInsert: false,
-    defaultConstraints: GeneratedColumn.constraintIsAlways(
-      'CHECK ("ssh_forward_agent" IN (0, 1))',
-    ),
-    defaultValue: const Constant(false),
-  );
-  static const VerificationMeta _sshControlPathMeta = const VerificationMeta(
-    'sshControlPath',
-  );
-  @override
-  late final GeneratedColumn<String> sshControlPath = GeneratedColumn<String>(
-    'ssh_control_path',
-    aliasedName,
-    true,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-  );
-  static const VerificationMeta _monitorFallbackAddrMeta =
-      const VerificationMeta('monitorFallbackAddr');
-  @override
-  late final GeneratedColumn<String> monitorFallbackAddr =
-      GeneratedColumn<String>(
-        'monitor_fallback_addr',
-        aliasedName,
-        true,
-        type: DriftSqlType.string,
-        requiredDuringInsert: false,
-      );
-  static const VerificationMeta _sshMoshEnabledMeta = const VerificationMeta(
-    'sshMoshEnabled',
-  );
-  @override
-  late final GeneratedColumn<bool> sshMoshEnabled = GeneratedColumn<bool>(
-    'ssh_mosh_enabled',
-    aliasedName,
-    false,
-    type: DriftSqlType.bool,
-    requiredDuringInsert: false,
-    defaultConstraints: GeneratedColumn.constraintIsAlways(
-      'CHECK ("ssh_mosh_enabled" IN (0, 1))',
-    ),
-    defaultValue: const Constant(false),
-  );
-  static const VerificationMeta _sshMoshPortMeta = const VerificationMeta(
-    'sshMoshPort',
-  );
-  @override
-  late final GeneratedColumn<String> sshMoshPort = GeneratedColumn<String>(
-    'ssh_mosh_port',
-    aliasedName,
-    true,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-  );
-  static const VerificationMeta _sshMoshServerPathMeta = const VerificationMeta(
-    'sshMoshServerPath',
-  );
-  @override
-  late final GeneratedColumn<String> sshMoshServerPath =
-      GeneratedColumn<String>(
-        'ssh_mosh_server_path',
-        aliasedName,
-        true,
-        type: DriftSqlType.string,
-        requiredDuringInsert: false,
-      );
-  static const VerificationMeta _sshMoshPredictionMeta = const VerificationMeta(
-    'sshMoshPrediction',
-  );
-  @override
-  late final GeneratedColumn<String> sshMoshPrediction =
-      GeneratedColumn<String>(
-        'ssh_mosh_prediction',
-        aliasedName,
-        true,
-        type: DriftSqlType.string,
-        requiredDuringInsert: false,
-      );
-  static const VerificationMeta _sshProxyIdMeta = const VerificationMeta(
-    'sshProxyId',
-  );
-  @override
-  late final GeneratedColumn<String> sshProxyId = GeneratedColumn<String>(
-    'ssh_proxy_id',
-    aliasedName,
-    true,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-    defaultConstraints: GeneratedColumn.constraintIsAlways(
-      'REFERENCES ssh_proxy (id) ON DELETE SET NULL',
-    ),
-  );
-  static const VerificationMeta _sshTailscaleAccountIdMeta =
-      const VerificationMeta('sshTailscaleAccountId');
-  @override
-  late final GeneratedColumn<String> sshTailscaleAccountId =
-      GeneratedColumn<String>(
-        'ssh_tailscale_account_id',
-        aliasedName,
-        true,
-        type: DriftSqlType.string,
-        requiredDuringInsert: false,
-        defaultConstraints: GeneratedColumn.constraintIsAlways(
-          'REFERENCES tailscale_account (id) ON DELETE SET NULL',
-        ),
-      );
-  static const VerificationMeta _monitorTailscaleAccountIdMeta =
-      const VerificationMeta('monitorTailscaleAccountId');
-  @override
-  late final GeneratedColumn<String> monitorTailscaleAccountId =
-      GeneratedColumn<String>(
-        'monitor_tailscale_account_id',
-        aliasedName,
-        true,
-        type: DriftSqlType.string,
-        requiredDuringInsert: false,
-        defaultConstraints: GeneratedColumn.constraintIsAlways(
-          'REFERENCES tailscale_account (id) ON DELETE SET NULL',
-        ),
-      );
-  static const VerificationMeta _sshTailcatAddressMeta = const VerificationMeta(
-    'sshTailcatAddress',
-  );
-  @override
-  late final GeneratedColumn<String> sshTailcatAddress =
-      GeneratedColumn<String>(
-        'ssh_tailcat_address',
-        aliasedName,
-        true,
-        type: DriftSqlType.string,
-        requiredDuringInsert: false,
-      );
-  static const VerificationMeta _sshTailcatDerpMapUrlMeta =
-      const VerificationMeta('sshTailcatDerpMapUrl');
-  @override
-  late final GeneratedColumn<String> sshTailcatDerpMapUrl =
-      GeneratedColumn<String>(
-        'ssh_tailcat_derp_map_url',
-        aliasedName,
-        true,
-        type: DriftSqlType.string,
-        requiredDuringInsert: false,
-      );
   @override
   List<GeneratedColumn> get $columns => [
     updatedAt,
@@ -2439,24 +1667,13 @@ class $ServersTable extends Servers with TableInfo<$ServersTable, ServerRow> {
     name,
     autoConnect,
     systemType,
-    sshIp,
-    sshPort,
-    sshUser,
-    sshPwd,
-    sshKeyId,
-    sshAlterUrl,
-    sshProxyCommand,
+    held,
+    dialMode,
     sshFileTransport,
-    sshAllowLegacyAlgorithms,
-    preferredTransport,
-    sshEnabled,
-    monitorEnabled,
-    isLocal,
-    monitorAddr,
-    monitorUser,
-    monitorPwd,
-    monitorCertSha256,
-    monitorAllowInsecure,
+    sshMoshEnabled,
+    sshMoshPort,
+    sshMoshServerPath,
+    sshMoshPrediction,
     wolMac,
     wolIp,
     wolPwd,
@@ -2468,19 +1685,6 @@ class $ServersTable extends Servers with TableInfo<$ServersTable, ServerRow> {
     geoLat,
     geoLon,
     diskCountsNetwork,
-    sshIdentityAgent,
-    sshForwardAgent,
-    sshControlPath,
-    monitorFallbackAddr,
-    sshMoshEnabled,
-    sshMoshPort,
-    sshMoshServerPath,
-    sshMoshPrediction,
-    sshProxyId,
-    sshTailscaleAccountId,
-    monitorTailscaleAccountId,
-    sshTailcatAddress,
-    sshTailcatDerpMapUrl,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -2534,52 +1738,16 @@ class $ServersTable extends Servers with TableInfo<$ServersTable, ServerRow> {
         systemType.isAcceptableOrUnknown(data['system_type']!, _systemTypeMeta),
       );
     }
-    if (data.containsKey('ssh_ip')) {
+    if (data.containsKey('held')) {
       context.handle(
-        _sshIpMeta,
-        sshIp.isAcceptableOrUnknown(data['ssh_ip']!, _sshIpMeta),
+        _heldMeta,
+        held.isAcceptableOrUnknown(data['held']!, _heldMeta),
       );
     }
-    if (data.containsKey('ssh_port')) {
+    if (data.containsKey('dial_mode')) {
       context.handle(
-        _sshPortMeta,
-        sshPort.isAcceptableOrUnknown(data['ssh_port']!, _sshPortMeta),
-      );
-    }
-    if (data.containsKey('ssh_user')) {
-      context.handle(
-        _sshUserMeta,
-        sshUser.isAcceptableOrUnknown(data['ssh_user']!, _sshUserMeta),
-      );
-    }
-    if (data.containsKey('ssh_pwd')) {
-      context.handle(
-        _sshPwdMeta,
-        sshPwd.isAcceptableOrUnknown(data['ssh_pwd']!, _sshPwdMeta),
-      );
-    }
-    if (data.containsKey('ssh_key_id')) {
-      context.handle(
-        _sshKeyIdMeta,
-        sshKeyId.isAcceptableOrUnknown(data['ssh_key_id']!, _sshKeyIdMeta),
-      );
-    }
-    if (data.containsKey('ssh_alter_url')) {
-      context.handle(
-        _sshAlterUrlMeta,
-        sshAlterUrl.isAcceptableOrUnknown(
-          data['ssh_alter_url']!,
-          _sshAlterUrlMeta,
-        ),
-      );
-    }
-    if (data.containsKey('ssh_proxy_command')) {
-      context.handle(
-        _sshProxyCommandMeta,
-        sshProxyCommand.isAcceptableOrUnknown(
-          data['ssh_proxy_command']!,
-          _sshProxyCommandMeta,
-        ),
+        _dialModeMeta,
+        dialMode.isAcceptableOrUnknown(data['dial_mode']!, _dialModeMeta),
       );
     }
     if (data.containsKey('ssh_file_transport')) {
@@ -2591,84 +1759,39 @@ class $ServersTable extends Servers with TableInfo<$ServersTable, ServerRow> {
         ),
       );
     }
-    if (data.containsKey('ssh_allow_legacy_algorithms')) {
+    if (data.containsKey('ssh_mosh_enabled')) {
       context.handle(
-        _sshAllowLegacyAlgorithmsMeta,
-        sshAllowLegacyAlgorithms.isAcceptableOrUnknown(
-          data['ssh_allow_legacy_algorithms']!,
-          _sshAllowLegacyAlgorithmsMeta,
+        _sshMoshEnabledMeta,
+        sshMoshEnabled.isAcceptableOrUnknown(
+          data['ssh_mosh_enabled']!,
+          _sshMoshEnabledMeta,
         ),
       );
     }
-    if (data.containsKey('preferred_transport')) {
+    if (data.containsKey('ssh_mosh_port')) {
       context.handle(
-        _preferredTransportMeta,
-        preferredTransport.isAcceptableOrUnknown(
-          data['preferred_transport']!,
-          _preferredTransportMeta,
+        _sshMoshPortMeta,
+        sshMoshPort.isAcceptableOrUnknown(
+          data['ssh_mosh_port']!,
+          _sshMoshPortMeta,
         ),
       );
     }
-    if (data.containsKey('ssh_enabled')) {
+    if (data.containsKey('ssh_mosh_server_path')) {
       context.handle(
-        _sshEnabledMeta,
-        sshEnabled.isAcceptableOrUnknown(data['ssh_enabled']!, _sshEnabledMeta),
-      );
-    }
-    if (data.containsKey('monitor_enabled')) {
-      context.handle(
-        _monitorEnabledMeta,
-        monitorEnabled.isAcceptableOrUnknown(
-          data['monitor_enabled']!,
-          _monitorEnabledMeta,
+        _sshMoshServerPathMeta,
+        sshMoshServerPath.isAcceptableOrUnknown(
+          data['ssh_mosh_server_path']!,
+          _sshMoshServerPathMeta,
         ),
       );
     }
-    if (data.containsKey('is_local')) {
+    if (data.containsKey('ssh_mosh_prediction')) {
       context.handle(
-        _isLocalMeta,
-        isLocal.isAcceptableOrUnknown(data['is_local']!, _isLocalMeta),
-      );
-    }
-    if (data.containsKey('monitor_addr')) {
-      context.handle(
-        _monitorAddrMeta,
-        monitorAddr.isAcceptableOrUnknown(
-          data['monitor_addr']!,
-          _monitorAddrMeta,
-        ),
-      );
-    }
-    if (data.containsKey('monitor_user')) {
-      context.handle(
-        _monitorUserMeta,
-        monitorUser.isAcceptableOrUnknown(
-          data['monitor_user']!,
-          _monitorUserMeta,
-        ),
-      );
-    }
-    if (data.containsKey('monitor_pwd')) {
-      context.handle(
-        _monitorPwdMeta,
-        monitorPwd.isAcceptableOrUnknown(data['monitor_pwd']!, _monitorPwdMeta),
-      );
-    }
-    if (data.containsKey('monitor_cert_sha256')) {
-      context.handle(
-        _monitorCertSha256Meta,
-        monitorCertSha256.isAcceptableOrUnknown(
-          data['monitor_cert_sha256']!,
-          _monitorCertSha256Meta,
-        ),
-      );
-    }
-    if (data.containsKey('monitor_allow_insecure')) {
-      context.handle(
-        _monitorAllowInsecureMeta,
-        monitorAllowInsecure.isAcceptableOrUnknown(
-          data['monitor_allow_insecure']!,
-          _monitorAllowInsecureMeta,
+        _sshMoshPredictionMeta,
+        sshMoshPrediction.isAcceptableOrUnknown(
+          data['ssh_mosh_prediction']!,
+          _sshMoshPredictionMeta,
         ),
       );
     }
@@ -2747,123 +1870,6 @@ class $ServersTable extends Servers with TableInfo<$ServersTable, ServerRow> {
         ),
       );
     }
-    if (data.containsKey('ssh_identity_agent')) {
-      context.handle(
-        _sshIdentityAgentMeta,
-        sshIdentityAgent.isAcceptableOrUnknown(
-          data['ssh_identity_agent']!,
-          _sshIdentityAgentMeta,
-        ),
-      );
-    }
-    if (data.containsKey('ssh_forward_agent')) {
-      context.handle(
-        _sshForwardAgentMeta,
-        sshForwardAgent.isAcceptableOrUnknown(
-          data['ssh_forward_agent']!,
-          _sshForwardAgentMeta,
-        ),
-      );
-    }
-    if (data.containsKey('ssh_control_path')) {
-      context.handle(
-        _sshControlPathMeta,
-        sshControlPath.isAcceptableOrUnknown(
-          data['ssh_control_path']!,
-          _sshControlPathMeta,
-        ),
-      );
-    }
-    if (data.containsKey('monitor_fallback_addr')) {
-      context.handle(
-        _monitorFallbackAddrMeta,
-        monitorFallbackAddr.isAcceptableOrUnknown(
-          data['monitor_fallback_addr']!,
-          _monitorFallbackAddrMeta,
-        ),
-      );
-    }
-    if (data.containsKey('ssh_mosh_enabled')) {
-      context.handle(
-        _sshMoshEnabledMeta,
-        sshMoshEnabled.isAcceptableOrUnknown(
-          data['ssh_mosh_enabled']!,
-          _sshMoshEnabledMeta,
-        ),
-      );
-    }
-    if (data.containsKey('ssh_mosh_port')) {
-      context.handle(
-        _sshMoshPortMeta,
-        sshMoshPort.isAcceptableOrUnknown(
-          data['ssh_mosh_port']!,
-          _sshMoshPortMeta,
-        ),
-      );
-    }
-    if (data.containsKey('ssh_mosh_server_path')) {
-      context.handle(
-        _sshMoshServerPathMeta,
-        sshMoshServerPath.isAcceptableOrUnknown(
-          data['ssh_mosh_server_path']!,
-          _sshMoshServerPathMeta,
-        ),
-      );
-    }
-    if (data.containsKey('ssh_mosh_prediction')) {
-      context.handle(
-        _sshMoshPredictionMeta,
-        sshMoshPrediction.isAcceptableOrUnknown(
-          data['ssh_mosh_prediction']!,
-          _sshMoshPredictionMeta,
-        ),
-      );
-    }
-    if (data.containsKey('ssh_proxy_id')) {
-      context.handle(
-        _sshProxyIdMeta,
-        sshProxyId.isAcceptableOrUnknown(
-          data['ssh_proxy_id']!,
-          _sshProxyIdMeta,
-        ),
-      );
-    }
-    if (data.containsKey('ssh_tailscale_account_id')) {
-      context.handle(
-        _sshTailscaleAccountIdMeta,
-        sshTailscaleAccountId.isAcceptableOrUnknown(
-          data['ssh_tailscale_account_id']!,
-          _sshTailscaleAccountIdMeta,
-        ),
-      );
-    }
-    if (data.containsKey('monitor_tailscale_account_id')) {
-      context.handle(
-        _monitorTailscaleAccountIdMeta,
-        monitorTailscaleAccountId.isAcceptableOrUnknown(
-          data['monitor_tailscale_account_id']!,
-          _monitorTailscaleAccountIdMeta,
-        ),
-      );
-    }
-    if (data.containsKey('ssh_tailcat_address')) {
-      context.handle(
-        _sshTailcatAddressMeta,
-        sshTailcatAddress.isAcceptableOrUnknown(
-          data['ssh_tailcat_address']!,
-          _sshTailcatAddressMeta,
-        ),
-      );
-    }
-    if (data.containsKey('ssh_tailcat_derp_map_url')) {
-      context.handle(
-        _sshTailcatDerpMapUrlMeta,
-        sshTailcatDerpMapUrl.isAcceptableOrUnknown(
-          data['ssh_tailcat_derp_map_url']!,
-          _sshTailcatDerpMapUrlMeta,
-        ),
-      );
-    }
     return context;
   }
 
@@ -2897,77 +1903,33 @@ class $ServersTable extends Servers with TableInfo<$ServersTable, ServerRow> {
         DriftSqlType.string,
         data['${effectivePrefix}system_type'],
       ),
-      sshIp: attachedDatabase.typeMapping.read(
+      held: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}held'],
+      )!,
+      dialMode: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
-        data['${effectivePrefix}ssh_ip'],
-      ),
-      sshPort: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}ssh_port'],
-      ),
-      sshUser: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}ssh_user'],
-      ),
-      sshPwd: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}ssh_pwd'],
-      ),
-      sshKeyId: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}ssh_key_id'],
-      ),
-      sshAlterUrl: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}ssh_alter_url'],
-      ),
-      sshProxyCommand: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}ssh_proxy_command'],
+        data['${effectivePrefix}dial_mode'],
       ),
       sshFileTransport: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}ssh_file_transport'],
       ),
-      sshAllowLegacyAlgorithms: attachedDatabase.typeMapping.read(
+      sshMoshEnabled: attachedDatabase.typeMapping.read(
         DriftSqlType.bool,
-        data['${effectivePrefix}ssh_allow_legacy_algorithms'],
+        data['${effectivePrefix}ssh_mosh_enabled'],
       )!,
-      preferredTransport: attachedDatabase.typeMapping.read(
+      sshMoshPort: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
-        data['${effectivePrefix}preferred_transport'],
+        data['${effectivePrefix}ssh_mosh_port'],
       ),
-      sshEnabled: attachedDatabase.typeMapping.read(
-        DriftSqlType.bool,
-        data['${effectivePrefix}ssh_enabled'],
-      )!,
-      monitorEnabled: attachedDatabase.typeMapping.read(
-        DriftSqlType.bool,
-        data['${effectivePrefix}monitor_enabled'],
-      )!,
-      isLocal: attachedDatabase.typeMapping.read(
-        DriftSqlType.bool,
-        data['${effectivePrefix}is_local'],
-      )!,
-      monitorAddr: attachedDatabase.typeMapping.read(
+      sshMoshServerPath: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
-        data['${effectivePrefix}monitor_addr'],
+        data['${effectivePrefix}ssh_mosh_server_path'],
       ),
-      monitorUser: attachedDatabase.typeMapping.read(
+      sshMoshPrediction: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
-        data['${effectivePrefix}monitor_user'],
-      ),
-      monitorPwd: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}monitor_pwd'],
-      ),
-      monitorCertSha256: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}monitor_cert_sha256'],
-      ),
-      monitorAllowInsecure: attachedDatabase.typeMapping.read(
-        DriftSqlType.bool,
-        data['${effectivePrefix}monitor_allow_insecure'],
+        data['${effectivePrefix}ssh_mosh_prediction'],
       ),
       wolMac: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
@@ -3013,58 +1975,6 @@ class $ServersTable extends Servers with TableInfo<$ServersTable, ServerRow> {
         DriftSqlType.bool,
         data['${effectivePrefix}disk_counts_network'],
       )!,
-      sshIdentityAgent: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}ssh_identity_agent'],
-      ),
-      sshForwardAgent: attachedDatabase.typeMapping.read(
-        DriftSqlType.bool,
-        data['${effectivePrefix}ssh_forward_agent'],
-      )!,
-      sshControlPath: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}ssh_control_path'],
-      ),
-      monitorFallbackAddr: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}monitor_fallback_addr'],
-      ),
-      sshMoshEnabled: attachedDatabase.typeMapping.read(
-        DriftSqlType.bool,
-        data['${effectivePrefix}ssh_mosh_enabled'],
-      )!,
-      sshMoshPort: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}ssh_mosh_port'],
-      ),
-      sshMoshServerPath: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}ssh_mosh_server_path'],
-      ),
-      sshMoshPrediction: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}ssh_mosh_prediction'],
-      ),
-      sshProxyId: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}ssh_proxy_id'],
-      ),
-      sshTailscaleAccountId: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}ssh_tailscale_account_id'],
-      ),
-      monitorTailscaleAccountId: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}monitor_tailscale_account_id'],
-      ),
-      sshTailcatAddress: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}ssh_tailcat_address'],
-      ),
-      sshTailcatDerpMapUrl: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}ssh_tailcat_derp_map_url'],
-      ),
     );
   }
 
@@ -3084,59 +1994,18 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
   final String name;
   final bool autoConnect;
   final String? systemType;
-  final String? sshIp;
-  final int? sshPort;
-  final String? sshUser;
-  final String? sshPwd;
+  final bool held;
 
-  /// Deleting a key must not delete the servers that used it; it must leave
-  /// them asking for a new one.
-  final String? sshKeyId;
-  final String? sshAlterUrl;
-  final String? sshProxyCommand;
+  /// Per-server `DialMode` (`sequential` | `race`); null defers to the global
+  /// setting.
+  final String? dialMode;
 
-  /// `SshFileTransport`, by name. Null is `sftp`, which is what every row
-  /// written before the column existed meant — see `m014`.
+  /// `SshUsage`: how the machine is used once connected over SSH.
   final String? sshFileTransport;
-
-  /// Whether this host may negotiate the algorithms SSH has retired — the
-  /// SHA-1 `ssh-rsa` host key spelling and its neighbours. False for every row
-  /// written before the column, which is what those builds proposed; see
-  /// [SshCredential.allowLegacyAlgorithms].
-  final bool sshAllowLegacyAlgorithms;
-
-  /// Which way of reaching this server is tried first, by
-  /// `ServerTransport.name`. Null means "whichever is configured", which is
-  /// the only answer for a server that has just one — and the only shape rows
-  /// written before v18 are in, when carrying both was not possible.
-  final String? preferredTransport;
-
-  /// Whether each way in is dialled at all.
-  ///
-  /// The columns beside them are the *configuration*, which survives being
-  /// switched off — that is the whole reason these exist. So the CHECK below
-  /// still asks only that a row carry an address, and "both switched off" is
-  /// refused by `Spix.validate` rather than by SQL: a row can be edited into
-  /// that state field by field, and a constraint that fired mid-edit would
-  /// fail the write instead of the form.
-  ///
-  /// True for every row written before they existed, which is what those
-  /// servers were doing.
-  final bool sshEnabled;
-  final bool monitorEnabled;
-
-  /// Whether this server is the device reading the row — `Spi.local`. The
-  /// third way a row satisfies the CHECK below, and the one that needs no
-  /// address. False for every row written before it.
-  final bool isLocal;
-  final String? monitorAddr;
-  final String? monitorUser;
-  final String? monitorPwd;
-
-  /// `MonitorHttpCredential.certSha256`: the certificate accepted for an
-  /// agent the system does not trust, lowercase hex.
-  final String? monitorCertSha256;
-  final bool? monitorAllowInsecure;
+  final bool sshMoshEnabled;
+  final String? sshMoshPort;
+  final String? sshMoshServerPath;
+  final String? sshMoshPrediction;
   final String? wolMac;
   final String? wolIp;
   final String? wolPwd;
@@ -3145,61 +2014,9 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
   final String? logoUrl;
   final String? netDev;
   final String? scriptDir;
-
-  /// Where this server is drawn on the globe, said by hand.
-  ///
-  /// Both or neither: half a coordinate is not a place. Nothing in SQL
-  /// enforces that, and nothing checks the ranges either — a CHECK here would
-  /// make a restore carrying one bad value fail the whole insert, losing the
-  /// server over a field nothing else reads. The pair is made whole on the way
-  /// out instead, by `GeoCoord.tryNew` in `ServerStore._customOf`.
   final double? geoLat;
   final double? geoLon;
-
-  /// Whether NFS, SMB and the like count in the disk total when status comes
-  /// over SSH; see [ServerCustom.diskCountsNetwork]. False for every row
-  /// written before the column (#1669).
-  ///
-  /// Last, where `ALTER TABLE ... ADD COLUMN` puts it on an install that was
-  /// already past v32, so both have one shape.
   final bool diskCountsNetwork;
-
-  /// [SshCredential.identityAgent]. Last, for the reason [diskCountsNetwork]
-  /// is.
-  final String? sshIdentityAgent;
-
-  /// [SshCredential.forwardAgent]. Last, for the reason [diskCountsNetwork]
-  /// is.
-  final bool sshForwardAgent;
-
-  /// [SshCredential.controlPath]. Last, for the reason [diskCountsNetwork]
-  /// is.
-  final String? sshControlPath;
-
-  /// [MonitorHttpCredential.fallbackAddr]. Last, for the reason
-  /// [diskCountsNetwork] is.
-  final String? monitorFallbackAddr;
-
-  /// [SshCredential.moshEnabled], [SshCredential.moshPort],
-  /// [SshCredential.moshServerPath], and [SshCredential.moshPrediction].
-  final bool sshMoshEnabled;
-  final String? sshMoshPort;
-  final String? sshMoshServerPath;
-  final String? sshMoshPrediction;
-
-  /// [SshCredential.proxyId]. Last, for the reason [diskCountsNetwork] is.
-  final String? sshProxyId;
-
-  /// [SshCredential.tailscaleAccountId] and
-  /// [MonitorHttpCredential.tailscaleAccountId]. Last, for the reason
-  /// [diskCountsNetwork] is.
-  final String? sshTailscaleAccountId;
-  final String? monitorTailscaleAccountId;
-
-  /// [SshCredential.tailcatAddress] and [SshCredential.tailcatDerpMapUrl].
-  /// Last, for the reason [diskCountsNetwork] is.
-  final String? sshTailcatAddress;
-  final String? sshTailcatDerpMapUrl;
   const ServerRow({
     required this.updatedAt,
     required this.rev,
@@ -3207,24 +2024,13 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
     required this.name,
     required this.autoConnect,
     this.systemType,
-    this.sshIp,
-    this.sshPort,
-    this.sshUser,
-    this.sshPwd,
-    this.sshKeyId,
-    this.sshAlterUrl,
-    this.sshProxyCommand,
+    required this.held,
+    this.dialMode,
     this.sshFileTransport,
-    required this.sshAllowLegacyAlgorithms,
-    this.preferredTransport,
-    required this.sshEnabled,
-    required this.monitorEnabled,
-    required this.isLocal,
-    this.monitorAddr,
-    this.monitorUser,
-    this.monitorPwd,
-    this.monitorCertSha256,
-    this.monitorAllowInsecure,
+    required this.sshMoshEnabled,
+    this.sshMoshPort,
+    this.sshMoshServerPath,
+    this.sshMoshPrediction,
     this.wolMac,
     this.wolIp,
     this.wolPwd,
@@ -3236,19 +2042,6 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
     this.geoLat,
     this.geoLon,
     required this.diskCountsNetwork,
-    this.sshIdentityAgent,
-    required this.sshForwardAgent,
-    this.sshControlPath,
-    this.monitorFallbackAddr,
-    required this.sshMoshEnabled,
-    this.sshMoshPort,
-    this.sshMoshServerPath,
-    this.sshMoshPrediction,
-    this.sshProxyId,
-    this.sshTailscaleAccountId,
-    this.monitorTailscaleAccountId,
-    this.sshTailcatAddress,
-    this.sshTailcatDerpMapUrl,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -3261,53 +2054,22 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
     if (!nullToAbsent || systemType != null) {
       map['system_type'] = Variable<String>(systemType);
     }
-    if (!nullToAbsent || sshIp != null) {
-      map['ssh_ip'] = Variable<String>(sshIp);
-    }
-    if (!nullToAbsent || sshPort != null) {
-      map['ssh_port'] = Variable<int>(sshPort);
-    }
-    if (!nullToAbsent || sshUser != null) {
-      map['ssh_user'] = Variable<String>(sshUser);
-    }
-    if (!nullToAbsent || sshPwd != null) {
-      map['ssh_pwd'] = Variable<String>(sshPwd);
-    }
-    if (!nullToAbsent || sshKeyId != null) {
-      map['ssh_key_id'] = Variable<String>(sshKeyId);
-    }
-    if (!nullToAbsent || sshAlterUrl != null) {
-      map['ssh_alter_url'] = Variable<String>(sshAlterUrl);
-    }
-    if (!nullToAbsent || sshProxyCommand != null) {
-      map['ssh_proxy_command'] = Variable<String>(sshProxyCommand);
+    map['held'] = Variable<bool>(held);
+    if (!nullToAbsent || dialMode != null) {
+      map['dial_mode'] = Variable<String>(dialMode);
     }
     if (!nullToAbsent || sshFileTransport != null) {
       map['ssh_file_transport'] = Variable<String>(sshFileTransport);
     }
-    map['ssh_allow_legacy_algorithms'] = Variable<bool>(
-      sshAllowLegacyAlgorithms,
-    );
-    if (!nullToAbsent || preferredTransport != null) {
-      map['preferred_transport'] = Variable<String>(preferredTransport);
+    map['ssh_mosh_enabled'] = Variable<bool>(sshMoshEnabled);
+    if (!nullToAbsent || sshMoshPort != null) {
+      map['ssh_mosh_port'] = Variable<String>(sshMoshPort);
     }
-    map['ssh_enabled'] = Variable<bool>(sshEnabled);
-    map['monitor_enabled'] = Variable<bool>(monitorEnabled);
-    map['is_local'] = Variable<bool>(isLocal);
-    if (!nullToAbsent || monitorAddr != null) {
-      map['monitor_addr'] = Variable<String>(monitorAddr);
+    if (!nullToAbsent || sshMoshServerPath != null) {
+      map['ssh_mosh_server_path'] = Variable<String>(sshMoshServerPath);
     }
-    if (!nullToAbsent || monitorUser != null) {
-      map['monitor_user'] = Variable<String>(monitorUser);
-    }
-    if (!nullToAbsent || monitorPwd != null) {
-      map['monitor_pwd'] = Variable<String>(monitorPwd);
-    }
-    if (!nullToAbsent || monitorCertSha256 != null) {
-      map['monitor_cert_sha256'] = Variable<String>(monitorCertSha256);
-    }
-    if (!nullToAbsent || monitorAllowInsecure != null) {
-      map['monitor_allow_insecure'] = Variable<bool>(monitorAllowInsecure);
+    if (!nullToAbsent || sshMoshPrediction != null) {
+      map['ssh_mosh_prediction'] = Variable<String>(sshMoshPrediction);
     }
     if (!nullToAbsent || wolMac != null) {
       map['wol_mac'] = Variable<String>(wolMac);
@@ -3338,43 +2100,6 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
       map['geo_lon'] = Variable<double>(geoLon);
     }
     map['disk_counts_network'] = Variable<bool>(diskCountsNetwork);
-    if (!nullToAbsent || sshIdentityAgent != null) {
-      map['ssh_identity_agent'] = Variable<String>(sshIdentityAgent);
-    }
-    map['ssh_forward_agent'] = Variable<bool>(sshForwardAgent);
-    if (!nullToAbsent || sshControlPath != null) {
-      map['ssh_control_path'] = Variable<String>(sshControlPath);
-    }
-    if (!nullToAbsent || monitorFallbackAddr != null) {
-      map['monitor_fallback_addr'] = Variable<String>(monitorFallbackAddr);
-    }
-    map['ssh_mosh_enabled'] = Variable<bool>(sshMoshEnabled);
-    if (!nullToAbsent || sshMoshPort != null) {
-      map['ssh_mosh_port'] = Variable<String>(sshMoshPort);
-    }
-    if (!nullToAbsent || sshMoshServerPath != null) {
-      map['ssh_mosh_server_path'] = Variable<String>(sshMoshServerPath);
-    }
-    if (!nullToAbsent || sshMoshPrediction != null) {
-      map['ssh_mosh_prediction'] = Variable<String>(sshMoshPrediction);
-    }
-    if (!nullToAbsent || sshProxyId != null) {
-      map['ssh_proxy_id'] = Variable<String>(sshProxyId);
-    }
-    if (!nullToAbsent || sshTailscaleAccountId != null) {
-      map['ssh_tailscale_account_id'] = Variable<String>(sshTailscaleAccountId);
-    }
-    if (!nullToAbsent || monitorTailscaleAccountId != null) {
-      map['monitor_tailscale_account_id'] = Variable<String>(
-        monitorTailscaleAccountId,
-      );
-    }
-    if (!nullToAbsent || sshTailcatAddress != null) {
-      map['ssh_tailcat_address'] = Variable<String>(sshTailcatAddress);
-    }
-    if (!nullToAbsent || sshTailcatDerpMapUrl != null) {
-      map['ssh_tailcat_derp_map_url'] = Variable<String>(sshTailcatDerpMapUrl);
-    }
     return map;
   }
 
@@ -3388,52 +2113,23 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
       systemType: systemType == null && nullToAbsent
           ? const Value.absent()
           : Value(systemType),
-      sshIp: sshIp == null && nullToAbsent
+      held: Value(held),
+      dialMode: dialMode == null && nullToAbsent
           ? const Value.absent()
-          : Value(sshIp),
-      sshPort: sshPort == null && nullToAbsent
-          ? const Value.absent()
-          : Value(sshPort),
-      sshUser: sshUser == null && nullToAbsent
-          ? const Value.absent()
-          : Value(sshUser),
-      sshPwd: sshPwd == null && nullToAbsent
-          ? const Value.absent()
-          : Value(sshPwd),
-      sshKeyId: sshKeyId == null && nullToAbsent
-          ? const Value.absent()
-          : Value(sshKeyId),
-      sshAlterUrl: sshAlterUrl == null && nullToAbsent
-          ? const Value.absent()
-          : Value(sshAlterUrl),
-      sshProxyCommand: sshProxyCommand == null && nullToAbsent
-          ? const Value.absent()
-          : Value(sshProxyCommand),
+          : Value(dialMode),
       sshFileTransport: sshFileTransport == null && nullToAbsent
           ? const Value.absent()
           : Value(sshFileTransport),
-      sshAllowLegacyAlgorithms: Value(sshAllowLegacyAlgorithms),
-      preferredTransport: preferredTransport == null && nullToAbsent
+      sshMoshEnabled: Value(sshMoshEnabled),
+      sshMoshPort: sshMoshPort == null && nullToAbsent
           ? const Value.absent()
-          : Value(preferredTransport),
-      sshEnabled: Value(sshEnabled),
-      monitorEnabled: Value(monitorEnabled),
-      isLocal: Value(isLocal),
-      monitorAddr: monitorAddr == null && nullToAbsent
+          : Value(sshMoshPort),
+      sshMoshServerPath: sshMoshServerPath == null && nullToAbsent
           ? const Value.absent()
-          : Value(monitorAddr),
-      monitorUser: monitorUser == null && nullToAbsent
+          : Value(sshMoshServerPath),
+      sshMoshPrediction: sshMoshPrediction == null && nullToAbsent
           ? const Value.absent()
-          : Value(monitorUser),
-      monitorPwd: monitorPwd == null && nullToAbsent
-          ? const Value.absent()
-          : Value(monitorPwd),
-      monitorCertSha256: monitorCertSha256 == null && nullToAbsent
-          ? const Value.absent()
-          : Value(monitorCertSha256),
-      monitorAllowInsecure: monitorAllowInsecure == null && nullToAbsent
-          ? const Value.absent()
-          : Value(monitorAllowInsecure),
+          : Value(sshMoshPrediction),
       wolMac: wolMac == null && nullToAbsent
           ? const Value.absent()
           : Value(wolMac),
@@ -3463,42 +2159,6 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
           ? const Value.absent()
           : Value(geoLon),
       diskCountsNetwork: Value(diskCountsNetwork),
-      sshIdentityAgent: sshIdentityAgent == null && nullToAbsent
-          ? const Value.absent()
-          : Value(sshIdentityAgent),
-      sshForwardAgent: Value(sshForwardAgent),
-      sshControlPath: sshControlPath == null && nullToAbsent
-          ? const Value.absent()
-          : Value(sshControlPath),
-      monitorFallbackAddr: monitorFallbackAddr == null && nullToAbsent
-          ? const Value.absent()
-          : Value(monitorFallbackAddr),
-      sshMoshEnabled: Value(sshMoshEnabled),
-      sshMoshPort: sshMoshPort == null && nullToAbsent
-          ? const Value.absent()
-          : Value(sshMoshPort),
-      sshMoshServerPath: sshMoshServerPath == null && nullToAbsent
-          ? const Value.absent()
-          : Value(sshMoshServerPath),
-      sshMoshPrediction: sshMoshPrediction == null && nullToAbsent
-          ? const Value.absent()
-          : Value(sshMoshPrediction),
-      sshProxyId: sshProxyId == null && nullToAbsent
-          ? const Value.absent()
-          : Value(sshProxyId),
-      sshTailscaleAccountId: sshTailscaleAccountId == null && nullToAbsent
-          ? const Value.absent()
-          : Value(sshTailscaleAccountId),
-      monitorTailscaleAccountId:
-          monitorTailscaleAccountId == null && nullToAbsent
-          ? const Value.absent()
-          : Value(monitorTailscaleAccountId),
-      sshTailcatAddress: sshTailcatAddress == null && nullToAbsent
-          ? const Value.absent()
-          : Value(sshTailcatAddress),
-      sshTailcatDerpMapUrl: sshTailcatDerpMapUrl == null && nullToAbsent
-          ? const Value.absent()
-          : Value(sshTailcatDerpMapUrl),
     );
   }
 
@@ -3514,31 +2174,16 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
       name: serializer.fromJson<String>(json['name']),
       autoConnect: serializer.fromJson<bool>(json['autoConnect']),
       systemType: serializer.fromJson<String?>(json['systemType']),
-      sshIp: serializer.fromJson<String?>(json['sshIp']),
-      sshPort: serializer.fromJson<int?>(json['sshPort']),
-      sshUser: serializer.fromJson<String?>(json['sshUser']),
-      sshPwd: serializer.fromJson<String?>(json['sshPwd']),
-      sshKeyId: serializer.fromJson<String?>(json['sshKeyId']),
-      sshAlterUrl: serializer.fromJson<String?>(json['sshAlterUrl']),
-      sshProxyCommand: serializer.fromJson<String?>(json['sshProxyCommand']),
+      held: serializer.fromJson<bool>(json['held']),
+      dialMode: serializer.fromJson<String?>(json['dialMode']),
       sshFileTransport: serializer.fromJson<String?>(json['sshFileTransport']),
-      sshAllowLegacyAlgorithms: serializer.fromJson<bool>(
-        json['sshAllowLegacyAlgorithms'],
+      sshMoshEnabled: serializer.fromJson<bool>(json['sshMoshEnabled']),
+      sshMoshPort: serializer.fromJson<String?>(json['sshMoshPort']),
+      sshMoshServerPath: serializer.fromJson<String?>(
+        json['sshMoshServerPath'],
       ),
-      preferredTransport: serializer.fromJson<String?>(
-        json['preferredTransport'],
-      ),
-      sshEnabled: serializer.fromJson<bool>(json['sshEnabled']),
-      monitorEnabled: serializer.fromJson<bool>(json['monitorEnabled']),
-      isLocal: serializer.fromJson<bool>(json['isLocal']),
-      monitorAddr: serializer.fromJson<String?>(json['monitorAddr']),
-      monitorUser: serializer.fromJson<String?>(json['monitorUser']),
-      monitorPwd: serializer.fromJson<String?>(json['monitorPwd']),
-      monitorCertSha256: serializer.fromJson<String?>(
-        json['monitorCertSha256'],
-      ),
-      monitorAllowInsecure: serializer.fromJson<bool?>(
-        json['monitorAllowInsecure'],
+      sshMoshPrediction: serializer.fromJson<String?>(
+        json['sshMoshPrediction'],
       ),
       wolMac: serializer.fromJson<String?>(json['wolMac']),
       wolIp: serializer.fromJson<String?>(json['wolIp']),
@@ -3551,33 +2196,6 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
       geoLat: serializer.fromJson<double?>(json['geoLat']),
       geoLon: serializer.fromJson<double?>(json['geoLon']),
       diskCountsNetwork: serializer.fromJson<bool>(json['diskCountsNetwork']),
-      sshIdentityAgent: serializer.fromJson<String?>(json['sshIdentityAgent']),
-      sshForwardAgent: serializer.fromJson<bool>(json['sshForwardAgent']),
-      sshControlPath: serializer.fromJson<String?>(json['sshControlPath']),
-      monitorFallbackAddr: serializer.fromJson<String?>(
-        json['monitorFallbackAddr'],
-      ),
-      sshMoshEnabled: serializer.fromJson<bool>(json['sshMoshEnabled']),
-      sshMoshPort: serializer.fromJson<String?>(json['sshMoshPort']),
-      sshMoshServerPath: serializer.fromJson<String?>(
-        json['sshMoshServerPath'],
-      ),
-      sshMoshPrediction: serializer.fromJson<String?>(
-        json['sshMoshPrediction'],
-      ),
-      sshProxyId: serializer.fromJson<String?>(json['sshProxyId']),
-      sshTailscaleAccountId: serializer.fromJson<String?>(
-        json['sshTailscaleAccountId'],
-      ),
-      monitorTailscaleAccountId: serializer.fromJson<String?>(
-        json['monitorTailscaleAccountId'],
-      ),
-      sshTailcatAddress: serializer.fromJson<String?>(
-        json['sshTailcatAddress'],
-      ),
-      sshTailcatDerpMapUrl: serializer.fromJson<String?>(
-        json['sshTailcatDerpMapUrl'],
-      ),
     );
   }
   @override
@@ -3590,26 +2208,13 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
       'name': serializer.toJson<String>(name),
       'autoConnect': serializer.toJson<bool>(autoConnect),
       'systemType': serializer.toJson<String?>(systemType),
-      'sshIp': serializer.toJson<String?>(sshIp),
-      'sshPort': serializer.toJson<int?>(sshPort),
-      'sshUser': serializer.toJson<String?>(sshUser),
-      'sshPwd': serializer.toJson<String?>(sshPwd),
-      'sshKeyId': serializer.toJson<String?>(sshKeyId),
-      'sshAlterUrl': serializer.toJson<String?>(sshAlterUrl),
-      'sshProxyCommand': serializer.toJson<String?>(sshProxyCommand),
+      'held': serializer.toJson<bool>(held),
+      'dialMode': serializer.toJson<String?>(dialMode),
       'sshFileTransport': serializer.toJson<String?>(sshFileTransport),
-      'sshAllowLegacyAlgorithms': serializer.toJson<bool>(
-        sshAllowLegacyAlgorithms,
-      ),
-      'preferredTransport': serializer.toJson<String?>(preferredTransport),
-      'sshEnabled': serializer.toJson<bool>(sshEnabled),
-      'monitorEnabled': serializer.toJson<bool>(monitorEnabled),
-      'isLocal': serializer.toJson<bool>(isLocal),
-      'monitorAddr': serializer.toJson<String?>(monitorAddr),
-      'monitorUser': serializer.toJson<String?>(monitorUser),
-      'monitorPwd': serializer.toJson<String?>(monitorPwd),
-      'monitorCertSha256': serializer.toJson<String?>(monitorCertSha256),
-      'monitorAllowInsecure': serializer.toJson<bool?>(monitorAllowInsecure),
+      'sshMoshEnabled': serializer.toJson<bool>(sshMoshEnabled),
+      'sshMoshPort': serializer.toJson<String?>(sshMoshPort),
+      'sshMoshServerPath': serializer.toJson<String?>(sshMoshServerPath),
+      'sshMoshPrediction': serializer.toJson<String?>(sshMoshPrediction),
       'wolMac': serializer.toJson<String?>(wolMac),
       'wolIp': serializer.toJson<String?>(wolIp),
       'wolPwd': serializer.toJson<String?>(wolPwd),
@@ -3621,23 +2226,6 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
       'geoLat': serializer.toJson<double?>(geoLat),
       'geoLon': serializer.toJson<double?>(geoLon),
       'diskCountsNetwork': serializer.toJson<bool>(diskCountsNetwork),
-      'sshIdentityAgent': serializer.toJson<String?>(sshIdentityAgent),
-      'sshForwardAgent': serializer.toJson<bool>(sshForwardAgent),
-      'sshControlPath': serializer.toJson<String?>(sshControlPath),
-      'monitorFallbackAddr': serializer.toJson<String?>(monitorFallbackAddr),
-      'sshMoshEnabled': serializer.toJson<bool>(sshMoshEnabled),
-      'sshMoshPort': serializer.toJson<String?>(sshMoshPort),
-      'sshMoshServerPath': serializer.toJson<String?>(sshMoshServerPath),
-      'sshMoshPrediction': serializer.toJson<String?>(sshMoshPrediction),
-      'sshProxyId': serializer.toJson<String?>(sshProxyId),
-      'sshTailscaleAccountId': serializer.toJson<String?>(
-        sshTailscaleAccountId,
-      ),
-      'monitorTailscaleAccountId': serializer.toJson<String?>(
-        monitorTailscaleAccountId,
-      ),
-      'sshTailcatAddress': serializer.toJson<String?>(sshTailcatAddress),
-      'sshTailcatDerpMapUrl': serializer.toJson<String?>(sshTailcatDerpMapUrl),
     };
   }
 
@@ -3648,24 +2236,13 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
     String? name,
     bool? autoConnect,
     Value<String?> systemType = const Value.absent(),
-    Value<String?> sshIp = const Value.absent(),
-    Value<int?> sshPort = const Value.absent(),
-    Value<String?> sshUser = const Value.absent(),
-    Value<String?> sshPwd = const Value.absent(),
-    Value<String?> sshKeyId = const Value.absent(),
-    Value<String?> sshAlterUrl = const Value.absent(),
-    Value<String?> sshProxyCommand = const Value.absent(),
+    bool? held,
+    Value<String?> dialMode = const Value.absent(),
     Value<String?> sshFileTransport = const Value.absent(),
-    bool? sshAllowLegacyAlgorithms,
-    Value<String?> preferredTransport = const Value.absent(),
-    bool? sshEnabled,
-    bool? monitorEnabled,
-    bool? isLocal,
-    Value<String?> monitorAddr = const Value.absent(),
-    Value<String?> monitorUser = const Value.absent(),
-    Value<String?> monitorPwd = const Value.absent(),
-    Value<String?> monitorCertSha256 = const Value.absent(),
-    Value<bool?> monitorAllowInsecure = const Value.absent(),
+    bool? sshMoshEnabled,
+    Value<String?> sshMoshPort = const Value.absent(),
+    Value<String?> sshMoshServerPath = const Value.absent(),
+    Value<String?> sshMoshPrediction = const Value.absent(),
     Value<String?> wolMac = const Value.absent(),
     Value<String?> wolIp = const Value.absent(),
     Value<String?> wolPwd = const Value.absent(),
@@ -3677,19 +2254,6 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
     Value<double?> geoLat = const Value.absent(),
     Value<double?> geoLon = const Value.absent(),
     bool? diskCountsNetwork,
-    Value<String?> sshIdentityAgent = const Value.absent(),
-    bool? sshForwardAgent,
-    Value<String?> sshControlPath = const Value.absent(),
-    Value<String?> monitorFallbackAddr = const Value.absent(),
-    bool? sshMoshEnabled,
-    Value<String?> sshMoshPort = const Value.absent(),
-    Value<String?> sshMoshServerPath = const Value.absent(),
-    Value<String?> sshMoshPrediction = const Value.absent(),
-    Value<String?> sshProxyId = const Value.absent(),
-    Value<String?> sshTailscaleAccountId = const Value.absent(),
-    Value<String?> monitorTailscaleAccountId = const Value.absent(),
-    Value<String?> sshTailcatAddress = const Value.absent(),
-    Value<String?> sshTailcatDerpMapUrl = const Value.absent(),
   }) => ServerRow(
     updatedAt: updatedAt ?? this.updatedAt,
     rev: rev ?? this.rev,
@@ -3697,35 +2261,19 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
     name: name ?? this.name,
     autoConnect: autoConnect ?? this.autoConnect,
     systemType: systemType.present ? systemType.value : this.systemType,
-    sshIp: sshIp.present ? sshIp.value : this.sshIp,
-    sshPort: sshPort.present ? sshPort.value : this.sshPort,
-    sshUser: sshUser.present ? sshUser.value : this.sshUser,
-    sshPwd: sshPwd.present ? sshPwd.value : this.sshPwd,
-    sshKeyId: sshKeyId.present ? sshKeyId.value : this.sshKeyId,
-    sshAlterUrl: sshAlterUrl.present ? sshAlterUrl.value : this.sshAlterUrl,
-    sshProxyCommand: sshProxyCommand.present
-        ? sshProxyCommand.value
-        : this.sshProxyCommand,
+    held: held ?? this.held,
+    dialMode: dialMode.present ? dialMode.value : this.dialMode,
     sshFileTransport: sshFileTransport.present
         ? sshFileTransport.value
         : this.sshFileTransport,
-    sshAllowLegacyAlgorithms:
-        sshAllowLegacyAlgorithms ?? this.sshAllowLegacyAlgorithms,
-    preferredTransport: preferredTransport.present
-        ? preferredTransport.value
-        : this.preferredTransport,
-    sshEnabled: sshEnabled ?? this.sshEnabled,
-    monitorEnabled: monitorEnabled ?? this.monitorEnabled,
-    isLocal: isLocal ?? this.isLocal,
-    monitorAddr: monitorAddr.present ? monitorAddr.value : this.monitorAddr,
-    monitorUser: monitorUser.present ? monitorUser.value : this.monitorUser,
-    monitorPwd: monitorPwd.present ? monitorPwd.value : this.monitorPwd,
-    monitorCertSha256: monitorCertSha256.present
-        ? monitorCertSha256.value
-        : this.monitorCertSha256,
-    monitorAllowInsecure: monitorAllowInsecure.present
-        ? monitorAllowInsecure.value
-        : this.monitorAllowInsecure,
+    sshMoshEnabled: sshMoshEnabled ?? this.sshMoshEnabled,
+    sshMoshPort: sshMoshPort.present ? sshMoshPort.value : this.sshMoshPort,
+    sshMoshServerPath: sshMoshServerPath.present
+        ? sshMoshServerPath.value
+        : this.sshMoshServerPath,
+    sshMoshPrediction: sshMoshPrediction.present
+        ? sshMoshPrediction.value
+        : this.sshMoshPrediction,
     wolMac: wolMac.present ? wolMac.value : this.wolMac,
     wolIp: wolIp.present ? wolIp.value : this.wolIp,
     wolPwd: wolPwd.present ? wolPwd.value : this.wolPwd,
@@ -3739,37 +2287,6 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
     geoLat: geoLat.present ? geoLat.value : this.geoLat,
     geoLon: geoLon.present ? geoLon.value : this.geoLon,
     diskCountsNetwork: diskCountsNetwork ?? this.diskCountsNetwork,
-    sshIdentityAgent: sshIdentityAgent.present
-        ? sshIdentityAgent.value
-        : this.sshIdentityAgent,
-    sshForwardAgent: sshForwardAgent ?? this.sshForwardAgent,
-    sshControlPath: sshControlPath.present
-        ? sshControlPath.value
-        : this.sshControlPath,
-    monitorFallbackAddr: monitorFallbackAddr.present
-        ? monitorFallbackAddr.value
-        : this.monitorFallbackAddr,
-    sshMoshEnabled: sshMoshEnabled ?? this.sshMoshEnabled,
-    sshMoshPort: sshMoshPort.present ? sshMoshPort.value : this.sshMoshPort,
-    sshMoshServerPath: sshMoshServerPath.present
-        ? sshMoshServerPath.value
-        : this.sshMoshServerPath,
-    sshMoshPrediction: sshMoshPrediction.present
-        ? sshMoshPrediction.value
-        : this.sshMoshPrediction,
-    sshProxyId: sshProxyId.present ? sshProxyId.value : this.sshProxyId,
-    sshTailscaleAccountId: sshTailscaleAccountId.present
-        ? sshTailscaleAccountId.value
-        : this.sshTailscaleAccountId,
-    monitorTailscaleAccountId: monitorTailscaleAccountId.present
-        ? monitorTailscaleAccountId.value
-        : this.monitorTailscaleAccountId,
-    sshTailcatAddress: sshTailcatAddress.present
-        ? sshTailcatAddress.value
-        : this.sshTailcatAddress,
-    sshTailcatDerpMapUrl: sshTailcatDerpMapUrl.present
-        ? sshTailcatDerpMapUrl.value
-        : this.sshTailcatDerpMapUrl,
   );
   ServerRow copyWithCompanion(ServersCompanion data) {
     return ServerRow(
@@ -3783,48 +2300,23 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
       systemType: data.systemType.present
           ? data.systemType.value
           : this.systemType,
-      sshIp: data.sshIp.present ? data.sshIp.value : this.sshIp,
-      sshPort: data.sshPort.present ? data.sshPort.value : this.sshPort,
-      sshUser: data.sshUser.present ? data.sshUser.value : this.sshUser,
-      sshPwd: data.sshPwd.present ? data.sshPwd.value : this.sshPwd,
-      sshKeyId: data.sshKeyId.present ? data.sshKeyId.value : this.sshKeyId,
-      sshAlterUrl: data.sshAlterUrl.present
-          ? data.sshAlterUrl.value
-          : this.sshAlterUrl,
-      sshProxyCommand: data.sshProxyCommand.present
-          ? data.sshProxyCommand.value
-          : this.sshProxyCommand,
+      held: data.held.present ? data.held.value : this.held,
+      dialMode: data.dialMode.present ? data.dialMode.value : this.dialMode,
       sshFileTransport: data.sshFileTransport.present
           ? data.sshFileTransport.value
           : this.sshFileTransport,
-      sshAllowLegacyAlgorithms: data.sshAllowLegacyAlgorithms.present
-          ? data.sshAllowLegacyAlgorithms.value
-          : this.sshAllowLegacyAlgorithms,
-      preferredTransport: data.preferredTransport.present
-          ? data.preferredTransport.value
-          : this.preferredTransport,
-      sshEnabled: data.sshEnabled.present
-          ? data.sshEnabled.value
-          : this.sshEnabled,
-      monitorEnabled: data.monitorEnabled.present
-          ? data.monitorEnabled.value
-          : this.monitorEnabled,
-      isLocal: data.isLocal.present ? data.isLocal.value : this.isLocal,
-      monitorAddr: data.monitorAddr.present
-          ? data.monitorAddr.value
-          : this.monitorAddr,
-      monitorUser: data.monitorUser.present
-          ? data.monitorUser.value
-          : this.monitorUser,
-      monitorPwd: data.monitorPwd.present
-          ? data.monitorPwd.value
-          : this.monitorPwd,
-      monitorCertSha256: data.monitorCertSha256.present
-          ? data.monitorCertSha256.value
-          : this.monitorCertSha256,
-      monitorAllowInsecure: data.monitorAllowInsecure.present
-          ? data.monitorAllowInsecure.value
-          : this.monitorAllowInsecure,
+      sshMoshEnabled: data.sshMoshEnabled.present
+          ? data.sshMoshEnabled.value
+          : this.sshMoshEnabled,
+      sshMoshPort: data.sshMoshPort.present
+          ? data.sshMoshPort.value
+          : this.sshMoshPort,
+      sshMoshServerPath: data.sshMoshServerPath.present
+          ? data.sshMoshServerPath.value
+          : this.sshMoshServerPath,
+      sshMoshPrediction: data.sshMoshPrediction.present
+          ? data.sshMoshPrediction.value
+          : this.sshMoshPrediction,
       wolMac: data.wolMac.present ? data.wolMac.value : this.wolMac,
       wolIp: data.wolIp.present ? data.wolIp.value : this.wolIp,
       wolPwd: data.wolPwd.present ? data.wolPwd.value : this.wolPwd,
@@ -3842,45 +2334,6 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
       diskCountsNetwork: data.diskCountsNetwork.present
           ? data.diskCountsNetwork.value
           : this.diskCountsNetwork,
-      sshIdentityAgent: data.sshIdentityAgent.present
-          ? data.sshIdentityAgent.value
-          : this.sshIdentityAgent,
-      sshForwardAgent: data.sshForwardAgent.present
-          ? data.sshForwardAgent.value
-          : this.sshForwardAgent,
-      sshControlPath: data.sshControlPath.present
-          ? data.sshControlPath.value
-          : this.sshControlPath,
-      monitorFallbackAddr: data.monitorFallbackAddr.present
-          ? data.monitorFallbackAddr.value
-          : this.monitorFallbackAddr,
-      sshMoshEnabled: data.sshMoshEnabled.present
-          ? data.sshMoshEnabled.value
-          : this.sshMoshEnabled,
-      sshMoshPort: data.sshMoshPort.present
-          ? data.sshMoshPort.value
-          : this.sshMoshPort,
-      sshMoshServerPath: data.sshMoshServerPath.present
-          ? data.sshMoshServerPath.value
-          : this.sshMoshServerPath,
-      sshMoshPrediction: data.sshMoshPrediction.present
-          ? data.sshMoshPrediction.value
-          : this.sshMoshPrediction,
-      sshProxyId: data.sshProxyId.present
-          ? data.sshProxyId.value
-          : this.sshProxyId,
-      sshTailscaleAccountId: data.sshTailscaleAccountId.present
-          ? data.sshTailscaleAccountId.value
-          : this.sshTailscaleAccountId,
-      monitorTailscaleAccountId: data.monitorTailscaleAccountId.present
-          ? data.monitorTailscaleAccountId.value
-          : this.monitorTailscaleAccountId,
-      sshTailcatAddress: data.sshTailcatAddress.present
-          ? data.sshTailcatAddress.value
-          : this.sshTailcatAddress,
-      sshTailcatDerpMapUrl: data.sshTailcatDerpMapUrl.present
-          ? data.sshTailcatDerpMapUrl.value
-          : this.sshTailcatDerpMapUrl,
     );
   }
 
@@ -3893,24 +2346,13 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
           ..write('name: $name, ')
           ..write('autoConnect: $autoConnect, ')
           ..write('systemType: $systemType, ')
-          ..write('sshIp: $sshIp, ')
-          ..write('sshPort: $sshPort, ')
-          ..write('sshUser: $sshUser, ')
-          ..write('sshPwd: $sshPwd, ')
-          ..write('sshKeyId: $sshKeyId, ')
-          ..write('sshAlterUrl: $sshAlterUrl, ')
-          ..write('sshProxyCommand: $sshProxyCommand, ')
+          ..write('held: $held, ')
+          ..write('dialMode: $dialMode, ')
           ..write('sshFileTransport: $sshFileTransport, ')
-          ..write('sshAllowLegacyAlgorithms: $sshAllowLegacyAlgorithms, ')
-          ..write('preferredTransport: $preferredTransport, ')
-          ..write('sshEnabled: $sshEnabled, ')
-          ..write('monitorEnabled: $monitorEnabled, ')
-          ..write('isLocal: $isLocal, ')
-          ..write('monitorAddr: $monitorAddr, ')
-          ..write('monitorUser: $monitorUser, ')
-          ..write('monitorPwd: $monitorPwd, ')
-          ..write('monitorCertSha256: $monitorCertSha256, ')
-          ..write('monitorAllowInsecure: $monitorAllowInsecure, ')
+          ..write('sshMoshEnabled: $sshMoshEnabled, ')
+          ..write('sshMoshPort: $sshMoshPort, ')
+          ..write('sshMoshServerPath: $sshMoshServerPath, ')
+          ..write('sshMoshPrediction: $sshMoshPrediction, ')
           ..write('wolMac: $wolMac, ')
           ..write('wolIp: $wolIp, ')
           ..write('wolPwd: $wolPwd, ')
@@ -3921,20 +2363,7 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
           ..write('scriptDir: $scriptDir, ')
           ..write('geoLat: $geoLat, ')
           ..write('geoLon: $geoLon, ')
-          ..write('diskCountsNetwork: $diskCountsNetwork, ')
-          ..write('sshIdentityAgent: $sshIdentityAgent, ')
-          ..write('sshForwardAgent: $sshForwardAgent, ')
-          ..write('sshControlPath: $sshControlPath, ')
-          ..write('monitorFallbackAddr: $monitorFallbackAddr, ')
-          ..write('sshMoshEnabled: $sshMoshEnabled, ')
-          ..write('sshMoshPort: $sshMoshPort, ')
-          ..write('sshMoshServerPath: $sshMoshServerPath, ')
-          ..write('sshMoshPrediction: $sshMoshPrediction, ')
-          ..write('sshProxyId: $sshProxyId, ')
-          ..write('sshTailscaleAccountId: $sshTailscaleAccountId, ')
-          ..write('monitorTailscaleAccountId: $monitorTailscaleAccountId, ')
-          ..write('sshTailcatAddress: $sshTailcatAddress, ')
-          ..write('sshTailcatDerpMapUrl: $sshTailcatDerpMapUrl')
+          ..write('diskCountsNetwork: $diskCountsNetwork')
           ..write(')'))
         .toString();
   }
@@ -3947,24 +2376,13 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
     name,
     autoConnect,
     systemType,
-    sshIp,
-    sshPort,
-    sshUser,
-    sshPwd,
-    sshKeyId,
-    sshAlterUrl,
-    sshProxyCommand,
+    held,
+    dialMode,
     sshFileTransport,
-    sshAllowLegacyAlgorithms,
-    preferredTransport,
-    sshEnabled,
-    monitorEnabled,
-    isLocal,
-    monitorAddr,
-    monitorUser,
-    monitorPwd,
-    monitorCertSha256,
-    monitorAllowInsecure,
+    sshMoshEnabled,
+    sshMoshPort,
+    sshMoshServerPath,
+    sshMoshPrediction,
     wolMac,
     wolIp,
     wolPwd,
@@ -3976,19 +2394,6 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
     geoLat,
     geoLon,
     diskCountsNetwork,
-    sshIdentityAgent,
-    sshForwardAgent,
-    sshControlPath,
-    monitorFallbackAddr,
-    sshMoshEnabled,
-    sshMoshPort,
-    sshMoshServerPath,
-    sshMoshPrediction,
-    sshProxyId,
-    sshTailscaleAccountId,
-    monitorTailscaleAccountId,
-    sshTailcatAddress,
-    sshTailcatDerpMapUrl,
   ]);
   @override
   bool operator ==(Object other) =>
@@ -4000,24 +2405,13 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
           other.name == this.name &&
           other.autoConnect == this.autoConnect &&
           other.systemType == this.systemType &&
-          other.sshIp == this.sshIp &&
-          other.sshPort == this.sshPort &&
-          other.sshUser == this.sshUser &&
-          other.sshPwd == this.sshPwd &&
-          other.sshKeyId == this.sshKeyId &&
-          other.sshAlterUrl == this.sshAlterUrl &&
-          other.sshProxyCommand == this.sshProxyCommand &&
+          other.held == this.held &&
+          other.dialMode == this.dialMode &&
           other.sshFileTransport == this.sshFileTransport &&
-          other.sshAllowLegacyAlgorithms == this.sshAllowLegacyAlgorithms &&
-          other.preferredTransport == this.preferredTransport &&
-          other.sshEnabled == this.sshEnabled &&
-          other.monitorEnabled == this.monitorEnabled &&
-          other.isLocal == this.isLocal &&
-          other.monitorAddr == this.monitorAddr &&
-          other.monitorUser == this.monitorUser &&
-          other.monitorPwd == this.monitorPwd &&
-          other.monitorCertSha256 == this.monitorCertSha256 &&
-          other.monitorAllowInsecure == this.monitorAllowInsecure &&
+          other.sshMoshEnabled == this.sshMoshEnabled &&
+          other.sshMoshPort == this.sshMoshPort &&
+          other.sshMoshServerPath == this.sshMoshServerPath &&
+          other.sshMoshPrediction == this.sshMoshPrediction &&
           other.wolMac == this.wolMac &&
           other.wolIp == this.wolIp &&
           other.wolPwd == this.wolPwd &&
@@ -4028,20 +2422,7 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
           other.scriptDir == this.scriptDir &&
           other.geoLat == this.geoLat &&
           other.geoLon == this.geoLon &&
-          other.diskCountsNetwork == this.diskCountsNetwork &&
-          other.sshIdentityAgent == this.sshIdentityAgent &&
-          other.sshForwardAgent == this.sshForwardAgent &&
-          other.sshControlPath == this.sshControlPath &&
-          other.monitorFallbackAddr == this.monitorFallbackAddr &&
-          other.sshMoshEnabled == this.sshMoshEnabled &&
-          other.sshMoshPort == this.sshMoshPort &&
-          other.sshMoshServerPath == this.sshMoshServerPath &&
-          other.sshMoshPrediction == this.sshMoshPrediction &&
-          other.sshProxyId == this.sshProxyId &&
-          other.sshTailscaleAccountId == this.sshTailscaleAccountId &&
-          other.monitorTailscaleAccountId == this.monitorTailscaleAccountId &&
-          other.sshTailcatAddress == this.sshTailcatAddress &&
-          other.sshTailcatDerpMapUrl == this.sshTailcatDerpMapUrl);
+          other.diskCountsNetwork == this.diskCountsNetwork);
 }
 
 class ServersCompanion extends UpdateCompanion<ServerRow> {
@@ -4051,24 +2432,13 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
   final Value<String> name;
   final Value<bool> autoConnect;
   final Value<String?> systemType;
-  final Value<String?> sshIp;
-  final Value<int?> sshPort;
-  final Value<String?> sshUser;
-  final Value<String?> sshPwd;
-  final Value<String?> sshKeyId;
-  final Value<String?> sshAlterUrl;
-  final Value<String?> sshProxyCommand;
+  final Value<bool> held;
+  final Value<String?> dialMode;
   final Value<String?> sshFileTransport;
-  final Value<bool> sshAllowLegacyAlgorithms;
-  final Value<String?> preferredTransport;
-  final Value<bool> sshEnabled;
-  final Value<bool> monitorEnabled;
-  final Value<bool> isLocal;
-  final Value<String?> monitorAddr;
-  final Value<String?> monitorUser;
-  final Value<String?> monitorPwd;
-  final Value<String?> monitorCertSha256;
-  final Value<bool?> monitorAllowInsecure;
+  final Value<bool> sshMoshEnabled;
+  final Value<String?> sshMoshPort;
+  final Value<String?> sshMoshServerPath;
+  final Value<String?> sshMoshPrediction;
   final Value<String?> wolMac;
   final Value<String?> wolIp;
   final Value<String?> wolPwd;
@@ -4080,19 +2450,6 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
   final Value<double?> geoLat;
   final Value<double?> geoLon;
   final Value<bool> diskCountsNetwork;
-  final Value<String?> sshIdentityAgent;
-  final Value<bool> sshForwardAgent;
-  final Value<String?> sshControlPath;
-  final Value<String?> monitorFallbackAddr;
-  final Value<bool> sshMoshEnabled;
-  final Value<String?> sshMoshPort;
-  final Value<String?> sshMoshServerPath;
-  final Value<String?> sshMoshPrediction;
-  final Value<String?> sshProxyId;
-  final Value<String?> sshTailscaleAccountId;
-  final Value<String?> monitorTailscaleAccountId;
-  final Value<String?> sshTailcatAddress;
-  final Value<String?> sshTailcatDerpMapUrl;
   const ServersCompanion({
     this.updatedAt = const Value.absent(),
     this.rev = const Value.absent(),
@@ -4100,24 +2457,13 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
     this.name = const Value.absent(),
     this.autoConnect = const Value.absent(),
     this.systemType = const Value.absent(),
-    this.sshIp = const Value.absent(),
-    this.sshPort = const Value.absent(),
-    this.sshUser = const Value.absent(),
-    this.sshPwd = const Value.absent(),
-    this.sshKeyId = const Value.absent(),
-    this.sshAlterUrl = const Value.absent(),
-    this.sshProxyCommand = const Value.absent(),
+    this.held = const Value.absent(),
+    this.dialMode = const Value.absent(),
     this.sshFileTransport = const Value.absent(),
-    this.sshAllowLegacyAlgorithms = const Value.absent(),
-    this.preferredTransport = const Value.absent(),
-    this.sshEnabled = const Value.absent(),
-    this.monitorEnabled = const Value.absent(),
-    this.isLocal = const Value.absent(),
-    this.monitorAddr = const Value.absent(),
-    this.monitorUser = const Value.absent(),
-    this.monitorPwd = const Value.absent(),
-    this.monitorCertSha256 = const Value.absent(),
-    this.monitorAllowInsecure = const Value.absent(),
+    this.sshMoshEnabled = const Value.absent(),
+    this.sshMoshPort = const Value.absent(),
+    this.sshMoshServerPath = const Value.absent(),
+    this.sshMoshPrediction = const Value.absent(),
     this.wolMac = const Value.absent(),
     this.wolIp = const Value.absent(),
     this.wolPwd = const Value.absent(),
@@ -4129,19 +2475,6 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
     this.geoLat = const Value.absent(),
     this.geoLon = const Value.absent(),
     this.diskCountsNetwork = const Value.absent(),
-    this.sshIdentityAgent = const Value.absent(),
-    this.sshForwardAgent = const Value.absent(),
-    this.sshControlPath = const Value.absent(),
-    this.monitorFallbackAddr = const Value.absent(),
-    this.sshMoshEnabled = const Value.absent(),
-    this.sshMoshPort = const Value.absent(),
-    this.sshMoshServerPath = const Value.absent(),
-    this.sshMoshPrediction = const Value.absent(),
-    this.sshProxyId = const Value.absent(),
-    this.sshTailscaleAccountId = const Value.absent(),
-    this.monitorTailscaleAccountId = const Value.absent(),
-    this.sshTailcatAddress = const Value.absent(),
-    this.sshTailcatDerpMapUrl = const Value.absent(),
   });
   ServersCompanion.insert({
     this.updatedAt = const Value.absent(),
@@ -4150,24 +2483,13 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
     required String name,
     this.autoConnect = const Value.absent(),
     this.systemType = const Value.absent(),
-    this.sshIp = const Value.absent(),
-    this.sshPort = const Value.absent(),
-    this.sshUser = const Value.absent(),
-    this.sshPwd = const Value.absent(),
-    this.sshKeyId = const Value.absent(),
-    this.sshAlterUrl = const Value.absent(),
-    this.sshProxyCommand = const Value.absent(),
+    this.held = const Value.absent(),
+    this.dialMode = const Value.absent(),
     this.sshFileTransport = const Value.absent(),
-    this.sshAllowLegacyAlgorithms = const Value.absent(),
-    this.preferredTransport = const Value.absent(),
-    this.sshEnabled = const Value.absent(),
-    this.monitorEnabled = const Value.absent(),
-    this.isLocal = const Value.absent(),
-    this.monitorAddr = const Value.absent(),
-    this.monitorUser = const Value.absent(),
-    this.monitorPwd = const Value.absent(),
-    this.monitorCertSha256 = const Value.absent(),
-    this.monitorAllowInsecure = const Value.absent(),
+    this.sshMoshEnabled = const Value.absent(),
+    this.sshMoshPort = const Value.absent(),
+    this.sshMoshServerPath = const Value.absent(),
+    this.sshMoshPrediction = const Value.absent(),
     this.wolMac = const Value.absent(),
     this.wolIp = const Value.absent(),
     this.wolPwd = const Value.absent(),
@@ -4179,19 +2501,6 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
     this.geoLat = const Value.absent(),
     this.geoLon = const Value.absent(),
     this.diskCountsNetwork = const Value.absent(),
-    this.sshIdentityAgent = const Value.absent(),
-    this.sshForwardAgent = const Value.absent(),
-    this.sshControlPath = const Value.absent(),
-    this.monitorFallbackAddr = const Value.absent(),
-    this.sshMoshEnabled = const Value.absent(),
-    this.sshMoshPort = const Value.absent(),
-    this.sshMoshServerPath = const Value.absent(),
-    this.sshMoshPrediction = const Value.absent(),
-    this.sshProxyId = const Value.absent(),
-    this.sshTailscaleAccountId = const Value.absent(),
-    this.monitorTailscaleAccountId = const Value.absent(),
-    this.sshTailcatAddress = const Value.absent(),
-    this.sshTailcatDerpMapUrl = const Value.absent(),
   }) : id = Value(id),
        name = Value(name);
   static Insertable<ServerRow> custom({
@@ -4201,24 +2510,13 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
     Expression<String>? name,
     Expression<bool>? autoConnect,
     Expression<String>? systemType,
-    Expression<String>? sshIp,
-    Expression<int>? sshPort,
-    Expression<String>? sshUser,
-    Expression<String>? sshPwd,
-    Expression<String>? sshKeyId,
-    Expression<String>? sshAlterUrl,
-    Expression<String>? sshProxyCommand,
+    Expression<bool>? held,
+    Expression<String>? dialMode,
     Expression<String>? sshFileTransport,
-    Expression<bool>? sshAllowLegacyAlgorithms,
-    Expression<String>? preferredTransport,
-    Expression<bool>? sshEnabled,
-    Expression<bool>? monitorEnabled,
-    Expression<bool>? isLocal,
-    Expression<String>? monitorAddr,
-    Expression<String>? monitorUser,
-    Expression<String>? monitorPwd,
-    Expression<String>? monitorCertSha256,
-    Expression<bool>? monitorAllowInsecure,
+    Expression<bool>? sshMoshEnabled,
+    Expression<String>? sshMoshPort,
+    Expression<String>? sshMoshServerPath,
+    Expression<String>? sshMoshPrediction,
     Expression<String>? wolMac,
     Expression<String>? wolIp,
     Expression<String>? wolPwd,
@@ -4230,19 +2528,6 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
     Expression<double>? geoLat,
     Expression<double>? geoLon,
     Expression<bool>? diskCountsNetwork,
-    Expression<String>? sshIdentityAgent,
-    Expression<bool>? sshForwardAgent,
-    Expression<String>? sshControlPath,
-    Expression<String>? monitorFallbackAddr,
-    Expression<bool>? sshMoshEnabled,
-    Expression<String>? sshMoshPort,
-    Expression<String>? sshMoshServerPath,
-    Expression<String>? sshMoshPrediction,
-    Expression<String>? sshProxyId,
-    Expression<String>? sshTailscaleAccountId,
-    Expression<String>? monitorTailscaleAccountId,
-    Expression<String>? sshTailcatAddress,
-    Expression<String>? sshTailcatDerpMapUrl,
   }) {
     return RawValuesInsertable({
       if (updatedAt != null) 'updated_at': updatedAt,
@@ -4251,26 +2536,13 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
       if (name != null) 'name': name,
       if (autoConnect != null) 'auto_connect': autoConnect,
       if (systemType != null) 'system_type': systemType,
-      if (sshIp != null) 'ssh_ip': sshIp,
-      if (sshPort != null) 'ssh_port': sshPort,
-      if (sshUser != null) 'ssh_user': sshUser,
-      if (sshPwd != null) 'ssh_pwd': sshPwd,
-      if (sshKeyId != null) 'ssh_key_id': sshKeyId,
-      if (sshAlterUrl != null) 'ssh_alter_url': sshAlterUrl,
-      if (sshProxyCommand != null) 'ssh_proxy_command': sshProxyCommand,
+      if (held != null) 'held': held,
+      if (dialMode != null) 'dial_mode': dialMode,
       if (sshFileTransport != null) 'ssh_file_transport': sshFileTransport,
-      if (sshAllowLegacyAlgorithms != null)
-        'ssh_allow_legacy_algorithms': sshAllowLegacyAlgorithms,
-      if (preferredTransport != null) 'preferred_transport': preferredTransport,
-      if (sshEnabled != null) 'ssh_enabled': sshEnabled,
-      if (monitorEnabled != null) 'monitor_enabled': monitorEnabled,
-      if (isLocal != null) 'is_local': isLocal,
-      if (monitorAddr != null) 'monitor_addr': monitorAddr,
-      if (monitorUser != null) 'monitor_user': monitorUser,
-      if (monitorPwd != null) 'monitor_pwd': monitorPwd,
-      if (monitorCertSha256 != null) 'monitor_cert_sha256': monitorCertSha256,
-      if (monitorAllowInsecure != null)
-        'monitor_allow_insecure': monitorAllowInsecure,
+      if (sshMoshEnabled != null) 'ssh_mosh_enabled': sshMoshEnabled,
+      if (sshMoshPort != null) 'ssh_mosh_port': sshMoshPort,
+      if (sshMoshServerPath != null) 'ssh_mosh_server_path': sshMoshServerPath,
+      if (sshMoshPrediction != null) 'ssh_mosh_prediction': sshMoshPrediction,
       if (wolMac != null) 'wol_mac': wolMac,
       if (wolIp != null) 'wol_ip': wolIp,
       if (wolPwd != null) 'wol_pwd': wolPwd,
@@ -4282,23 +2554,6 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
       if (geoLat != null) 'geo_lat': geoLat,
       if (geoLon != null) 'geo_lon': geoLon,
       if (diskCountsNetwork != null) 'disk_counts_network': diskCountsNetwork,
-      if (sshIdentityAgent != null) 'ssh_identity_agent': sshIdentityAgent,
-      if (sshForwardAgent != null) 'ssh_forward_agent': sshForwardAgent,
-      if (sshControlPath != null) 'ssh_control_path': sshControlPath,
-      if (monitorFallbackAddr != null)
-        'monitor_fallback_addr': monitorFallbackAddr,
-      if (sshMoshEnabled != null) 'ssh_mosh_enabled': sshMoshEnabled,
-      if (sshMoshPort != null) 'ssh_mosh_port': sshMoshPort,
-      if (sshMoshServerPath != null) 'ssh_mosh_server_path': sshMoshServerPath,
-      if (sshMoshPrediction != null) 'ssh_mosh_prediction': sshMoshPrediction,
-      if (sshProxyId != null) 'ssh_proxy_id': sshProxyId,
-      if (sshTailscaleAccountId != null)
-        'ssh_tailscale_account_id': sshTailscaleAccountId,
-      if (monitorTailscaleAccountId != null)
-        'monitor_tailscale_account_id': monitorTailscaleAccountId,
-      if (sshTailcatAddress != null) 'ssh_tailcat_address': sshTailcatAddress,
-      if (sshTailcatDerpMapUrl != null)
-        'ssh_tailcat_derp_map_url': sshTailcatDerpMapUrl,
     });
   }
 
@@ -4309,24 +2564,13 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
     Value<String>? name,
     Value<bool>? autoConnect,
     Value<String?>? systemType,
-    Value<String?>? sshIp,
-    Value<int?>? sshPort,
-    Value<String?>? sshUser,
-    Value<String?>? sshPwd,
-    Value<String?>? sshKeyId,
-    Value<String?>? sshAlterUrl,
-    Value<String?>? sshProxyCommand,
+    Value<bool>? held,
+    Value<String?>? dialMode,
     Value<String?>? sshFileTransport,
-    Value<bool>? sshAllowLegacyAlgorithms,
-    Value<String?>? preferredTransport,
-    Value<bool>? sshEnabled,
-    Value<bool>? monitorEnabled,
-    Value<bool>? isLocal,
-    Value<String?>? monitorAddr,
-    Value<String?>? monitorUser,
-    Value<String?>? monitorPwd,
-    Value<String?>? monitorCertSha256,
-    Value<bool?>? monitorAllowInsecure,
+    Value<bool>? sshMoshEnabled,
+    Value<String?>? sshMoshPort,
+    Value<String?>? sshMoshServerPath,
+    Value<String?>? sshMoshPrediction,
     Value<String?>? wolMac,
     Value<String?>? wolIp,
     Value<String?>? wolPwd,
@@ -4338,19 +2582,6 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
     Value<double?>? geoLat,
     Value<double?>? geoLon,
     Value<bool>? diskCountsNetwork,
-    Value<String?>? sshIdentityAgent,
-    Value<bool>? sshForwardAgent,
-    Value<String?>? sshControlPath,
-    Value<String?>? monitorFallbackAddr,
-    Value<bool>? sshMoshEnabled,
-    Value<String?>? sshMoshPort,
-    Value<String?>? sshMoshServerPath,
-    Value<String?>? sshMoshPrediction,
-    Value<String?>? sshProxyId,
-    Value<String?>? sshTailscaleAccountId,
-    Value<String?>? monitorTailscaleAccountId,
-    Value<String?>? sshTailcatAddress,
-    Value<String?>? sshTailcatDerpMapUrl,
   }) {
     return ServersCompanion(
       updatedAt: updatedAt ?? this.updatedAt,
@@ -4359,25 +2590,13 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
       name: name ?? this.name,
       autoConnect: autoConnect ?? this.autoConnect,
       systemType: systemType ?? this.systemType,
-      sshIp: sshIp ?? this.sshIp,
-      sshPort: sshPort ?? this.sshPort,
-      sshUser: sshUser ?? this.sshUser,
-      sshPwd: sshPwd ?? this.sshPwd,
-      sshKeyId: sshKeyId ?? this.sshKeyId,
-      sshAlterUrl: sshAlterUrl ?? this.sshAlterUrl,
-      sshProxyCommand: sshProxyCommand ?? this.sshProxyCommand,
+      held: held ?? this.held,
+      dialMode: dialMode ?? this.dialMode,
       sshFileTransport: sshFileTransport ?? this.sshFileTransport,
-      sshAllowLegacyAlgorithms:
-          sshAllowLegacyAlgorithms ?? this.sshAllowLegacyAlgorithms,
-      preferredTransport: preferredTransport ?? this.preferredTransport,
-      sshEnabled: sshEnabled ?? this.sshEnabled,
-      monitorEnabled: monitorEnabled ?? this.monitorEnabled,
-      isLocal: isLocal ?? this.isLocal,
-      monitorAddr: monitorAddr ?? this.monitorAddr,
-      monitorUser: monitorUser ?? this.monitorUser,
-      monitorPwd: monitorPwd ?? this.monitorPwd,
-      monitorCertSha256: monitorCertSha256 ?? this.monitorCertSha256,
-      monitorAllowInsecure: monitorAllowInsecure ?? this.monitorAllowInsecure,
+      sshMoshEnabled: sshMoshEnabled ?? this.sshMoshEnabled,
+      sshMoshPort: sshMoshPort ?? this.sshMoshPort,
+      sshMoshServerPath: sshMoshServerPath ?? this.sshMoshServerPath,
+      sshMoshPrediction: sshMoshPrediction ?? this.sshMoshPrediction,
       wolMac: wolMac ?? this.wolMac,
       wolIp: wolIp ?? this.wolIp,
       wolPwd: wolPwd ?? this.wolPwd,
@@ -4389,21 +2608,6 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
       geoLat: geoLat ?? this.geoLat,
       geoLon: geoLon ?? this.geoLon,
       diskCountsNetwork: diskCountsNetwork ?? this.diskCountsNetwork,
-      sshIdentityAgent: sshIdentityAgent ?? this.sshIdentityAgent,
-      sshForwardAgent: sshForwardAgent ?? this.sshForwardAgent,
-      sshControlPath: sshControlPath ?? this.sshControlPath,
-      monitorFallbackAddr: monitorFallbackAddr ?? this.monitorFallbackAddr,
-      sshMoshEnabled: sshMoshEnabled ?? this.sshMoshEnabled,
-      sshMoshPort: sshMoshPort ?? this.sshMoshPort,
-      sshMoshServerPath: sshMoshServerPath ?? this.sshMoshServerPath,
-      sshMoshPrediction: sshMoshPrediction ?? this.sshMoshPrediction,
-      sshProxyId: sshProxyId ?? this.sshProxyId,
-      sshTailscaleAccountId:
-          sshTailscaleAccountId ?? this.sshTailscaleAccountId,
-      monitorTailscaleAccountId:
-          monitorTailscaleAccountId ?? this.monitorTailscaleAccountId,
-      sshTailcatAddress: sshTailcatAddress ?? this.sshTailcatAddress,
-      sshTailcatDerpMapUrl: sshTailcatDerpMapUrl ?? this.sshTailcatDerpMapUrl,
     );
   }
 
@@ -4428,63 +2632,26 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
     if (systemType.present) {
       map['system_type'] = Variable<String>(systemType.value);
     }
-    if (sshIp.present) {
-      map['ssh_ip'] = Variable<String>(sshIp.value);
+    if (held.present) {
+      map['held'] = Variable<bool>(held.value);
     }
-    if (sshPort.present) {
-      map['ssh_port'] = Variable<int>(sshPort.value);
-    }
-    if (sshUser.present) {
-      map['ssh_user'] = Variable<String>(sshUser.value);
-    }
-    if (sshPwd.present) {
-      map['ssh_pwd'] = Variable<String>(sshPwd.value);
-    }
-    if (sshKeyId.present) {
-      map['ssh_key_id'] = Variable<String>(sshKeyId.value);
-    }
-    if (sshAlterUrl.present) {
-      map['ssh_alter_url'] = Variable<String>(sshAlterUrl.value);
-    }
-    if (sshProxyCommand.present) {
-      map['ssh_proxy_command'] = Variable<String>(sshProxyCommand.value);
+    if (dialMode.present) {
+      map['dial_mode'] = Variable<String>(dialMode.value);
     }
     if (sshFileTransport.present) {
       map['ssh_file_transport'] = Variable<String>(sshFileTransport.value);
     }
-    if (sshAllowLegacyAlgorithms.present) {
-      map['ssh_allow_legacy_algorithms'] = Variable<bool>(
-        sshAllowLegacyAlgorithms.value,
-      );
+    if (sshMoshEnabled.present) {
+      map['ssh_mosh_enabled'] = Variable<bool>(sshMoshEnabled.value);
     }
-    if (preferredTransport.present) {
-      map['preferred_transport'] = Variable<String>(preferredTransport.value);
+    if (sshMoshPort.present) {
+      map['ssh_mosh_port'] = Variable<String>(sshMoshPort.value);
     }
-    if (sshEnabled.present) {
-      map['ssh_enabled'] = Variable<bool>(sshEnabled.value);
+    if (sshMoshServerPath.present) {
+      map['ssh_mosh_server_path'] = Variable<String>(sshMoshServerPath.value);
     }
-    if (monitorEnabled.present) {
-      map['monitor_enabled'] = Variable<bool>(monitorEnabled.value);
-    }
-    if (isLocal.present) {
-      map['is_local'] = Variable<bool>(isLocal.value);
-    }
-    if (monitorAddr.present) {
-      map['monitor_addr'] = Variable<String>(monitorAddr.value);
-    }
-    if (monitorUser.present) {
-      map['monitor_user'] = Variable<String>(monitorUser.value);
-    }
-    if (monitorPwd.present) {
-      map['monitor_pwd'] = Variable<String>(monitorPwd.value);
-    }
-    if (monitorCertSha256.present) {
-      map['monitor_cert_sha256'] = Variable<String>(monitorCertSha256.value);
-    }
-    if (monitorAllowInsecure.present) {
-      map['monitor_allow_insecure'] = Variable<bool>(
-        monitorAllowInsecure.value,
-      );
+    if (sshMoshPrediction.present) {
+      map['ssh_mosh_prediction'] = Variable<String>(sshMoshPrediction.value);
     }
     if (wolMac.present) {
       map['wol_mac'] = Variable<String>(wolMac.value);
@@ -4519,53 +2686,6 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
     if (diskCountsNetwork.present) {
       map['disk_counts_network'] = Variable<bool>(diskCountsNetwork.value);
     }
-    if (sshIdentityAgent.present) {
-      map['ssh_identity_agent'] = Variable<String>(sshIdentityAgent.value);
-    }
-    if (sshForwardAgent.present) {
-      map['ssh_forward_agent'] = Variable<bool>(sshForwardAgent.value);
-    }
-    if (sshControlPath.present) {
-      map['ssh_control_path'] = Variable<String>(sshControlPath.value);
-    }
-    if (monitorFallbackAddr.present) {
-      map['monitor_fallback_addr'] = Variable<String>(
-        monitorFallbackAddr.value,
-      );
-    }
-    if (sshMoshEnabled.present) {
-      map['ssh_mosh_enabled'] = Variable<bool>(sshMoshEnabled.value);
-    }
-    if (sshMoshPort.present) {
-      map['ssh_mosh_port'] = Variable<String>(sshMoshPort.value);
-    }
-    if (sshMoshServerPath.present) {
-      map['ssh_mosh_server_path'] = Variable<String>(sshMoshServerPath.value);
-    }
-    if (sshMoshPrediction.present) {
-      map['ssh_mosh_prediction'] = Variable<String>(sshMoshPrediction.value);
-    }
-    if (sshProxyId.present) {
-      map['ssh_proxy_id'] = Variable<String>(sshProxyId.value);
-    }
-    if (sshTailscaleAccountId.present) {
-      map['ssh_tailscale_account_id'] = Variable<String>(
-        sshTailscaleAccountId.value,
-      );
-    }
-    if (monitorTailscaleAccountId.present) {
-      map['monitor_tailscale_account_id'] = Variable<String>(
-        monitorTailscaleAccountId.value,
-      );
-    }
-    if (sshTailcatAddress.present) {
-      map['ssh_tailcat_address'] = Variable<String>(sshTailcatAddress.value);
-    }
-    if (sshTailcatDerpMapUrl.present) {
-      map['ssh_tailcat_derp_map_url'] = Variable<String>(
-        sshTailcatDerpMapUrl.value,
-      );
-    }
     return map;
   }
 
@@ -4578,24 +2698,13 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
           ..write('name: $name, ')
           ..write('autoConnect: $autoConnect, ')
           ..write('systemType: $systemType, ')
-          ..write('sshIp: $sshIp, ')
-          ..write('sshPort: $sshPort, ')
-          ..write('sshUser: $sshUser, ')
-          ..write('sshPwd: $sshPwd, ')
-          ..write('sshKeyId: $sshKeyId, ')
-          ..write('sshAlterUrl: $sshAlterUrl, ')
-          ..write('sshProxyCommand: $sshProxyCommand, ')
+          ..write('held: $held, ')
+          ..write('dialMode: $dialMode, ')
           ..write('sshFileTransport: $sshFileTransport, ')
-          ..write('sshAllowLegacyAlgorithms: $sshAllowLegacyAlgorithms, ')
-          ..write('preferredTransport: $preferredTransport, ')
-          ..write('sshEnabled: $sshEnabled, ')
-          ..write('monitorEnabled: $monitorEnabled, ')
-          ..write('isLocal: $isLocal, ')
-          ..write('monitorAddr: $monitorAddr, ')
-          ..write('monitorUser: $monitorUser, ')
-          ..write('monitorPwd: $monitorPwd, ')
-          ..write('monitorCertSha256: $monitorCertSha256, ')
-          ..write('monitorAllowInsecure: $monitorAllowInsecure, ')
+          ..write('sshMoshEnabled: $sshMoshEnabled, ')
+          ..write('sshMoshPort: $sshMoshPort, ')
+          ..write('sshMoshServerPath: $sshMoshServerPath, ')
+          ..write('sshMoshPrediction: $sshMoshPrediction, ')
           ..write('wolMac: $wolMac, ')
           ..write('wolIp: $wolIp, ')
           ..write('wolPwd: $wolPwd, ')
@@ -4606,20 +2715,2726 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
           ..write('scriptDir: $scriptDir, ')
           ..write('geoLat: $geoLat, ')
           ..write('geoLon: $geoLon, ')
-          ..write('diskCountsNetwork: $diskCountsNetwork, ')
-          ..write('sshIdentityAgent: $sshIdentityAgent, ')
-          ..write('sshForwardAgent: $sshForwardAgent, ')
-          ..write('sshControlPath: $sshControlPath, ')
-          ..write('monitorFallbackAddr: $monitorFallbackAddr, ')
-          ..write('sshMoshEnabled: $sshMoshEnabled, ')
-          ..write('sshMoshPort: $sshMoshPort, ')
-          ..write('sshMoshServerPath: $sshMoshServerPath, ')
-          ..write('sshMoshPrediction: $sshMoshPrediction, ')
-          ..write('sshProxyId: $sshProxyId, ')
-          ..write('sshTailscaleAccountId: $sshTailscaleAccountId, ')
-          ..write('monitorTailscaleAccountId: $monitorTailscaleAccountId, ')
-          ..write('sshTailcatAddress: $sshTailcatAddress, ')
-          ..write('sshTailcatDerpMapUrl: $sshTailcatDerpMapUrl')
+          ..write('diskCountsNetwork: $diskCountsNetwork')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $CredentialsTable extends Credentials
+    with TableInfo<$CredentialsTable, CredentialRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $CredentialsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<int> updatedAt = GeneratedColumn<int>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _revMeta = const VerificationMeta('rev');
+  @override
+  late final GeneratedColumn<int> rev = GeneratedColumn<int>(
+    'rev',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _kindMeta = const VerificationMeta('kind');
+  @override
+  late final GeneratedColumn<String> kind = GeneratedColumn<String>(
+    'kind',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _nameMeta = const VerificationMeta('name');
+  @override
+  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+    'name',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _ownerServerIdMeta = const VerificationMeta(
+    'ownerServerId',
+  );
+  @override
+  late final GeneratedColumn<String> ownerServerId = GeneratedColumn<String>(
+    'owner_server_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES server (id) ON DELETE CASCADE',
+    ),
+  );
+  static const VerificationMeta _heldMeta = const VerificationMeta('held');
+  @override
+  late final GeneratedColumn<bool> held = GeneratedColumn<bool>(
+    'held',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("held" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _userMeta = const VerificationMeta('user');
+  @override
+  late final GeneratedColumn<String> user = GeneratedColumn<String>(
+    'user',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _pwdMeta = const VerificationMeta('pwd');
+  @override
+  late final GeneratedColumn<String> pwd = GeneratedColumn<String>(
+    'pwd',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _identityAgentMeta = const VerificationMeta(
+    'identityAgent',
+  );
+  @override
+  late final GeneratedColumn<String> identityAgent = GeneratedColumn<String>(
+    'identity_agent',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _forwardAgentMeta = const VerificationMeta(
+    'forwardAgent',
+  );
+  @override
+  late final GeneratedColumn<bool> forwardAgent = GeneratedColumn<bool>(
+    'forward_agent',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("forward_agent" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    updatedAt,
+    rev,
+    id,
+    kind,
+    name,
+    ownerServerId,
+    held,
+    user,
+    pwd,
+    identityAgent,
+    forwardAgent,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'credential';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<CredentialRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    }
+    if (data.containsKey('rev')) {
+      context.handle(
+        _revMeta,
+        rev.isAcceptableOrUnknown(data['rev']!, _revMeta),
+      );
+    }
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('kind')) {
+      context.handle(
+        _kindMeta,
+        kind.isAcceptableOrUnknown(data['kind']!, _kindMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_kindMeta);
+    }
+    if (data.containsKey('name')) {
+      context.handle(
+        _nameMeta,
+        name.isAcceptableOrUnknown(data['name']!, _nameMeta),
+      );
+    }
+    if (data.containsKey('owner_server_id')) {
+      context.handle(
+        _ownerServerIdMeta,
+        ownerServerId.isAcceptableOrUnknown(
+          data['owner_server_id']!,
+          _ownerServerIdMeta,
+        ),
+      );
+    }
+    if (data.containsKey('held')) {
+      context.handle(
+        _heldMeta,
+        held.isAcceptableOrUnknown(data['held']!, _heldMeta),
+      );
+    }
+    if (data.containsKey('user')) {
+      context.handle(
+        _userMeta,
+        user.isAcceptableOrUnknown(data['user']!, _userMeta),
+      );
+    }
+    if (data.containsKey('pwd')) {
+      context.handle(
+        _pwdMeta,
+        pwd.isAcceptableOrUnknown(data['pwd']!, _pwdMeta),
+      );
+    }
+    if (data.containsKey('identity_agent')) {
+      context.handle(
+        _identityAgentMeta,
+        identityAgent.isAcceptableOrUnknown(
+          data['identity_agent']!,
+          _identityAgentMeta,
+        ),
+      );
+    }
+    if (data.containsKey('forward_agent')) {
+      context.handle(
+        _forwardAgentMeta,
+        forwardAgent.isAcceptableOrUnknown(
+          data['forward_agent']!,
+          _forwardAgentMeta,
+        ),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  CredentialRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return CredentialRow(
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}updated_at'],
+      )!,
+      rev: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}rev'],
+      )!,
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      kind: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}kind'],
+      )!,
+      name: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name'],
+      ),
+      ownerServerId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}owner_server_id'],
+      ),
+      held: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}held'],
+      )!,
+      user: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}user'],
+      ),
+      pwd: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}pwd'],
+      ),
+      identityAgent: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}identity_agent'],
+      ),
+      forwardAgent: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}forward_agent'],
+      )!,
+    );
+  }
+
+  @override
+  $CredentialsTable createAlias(String alias) {
+    return $CredentialsTable(attachedDatabase, alias);
+  }
+
+  @override
+  bool get withoutRowId => true;
+}
+
+class CredentialRow extends DataClass implements Insertable<CredentialRow> {
+  final int updatedAt;
+  final int rev;
+  final String id;
+  final String kind;
+  final String? name;
+  final String? ownerServerId;
+  final bool held;
+  final String? user;
+  final String? pwd;
+  final String? identityAgent;
+  final bool forwardAgent;
+  const CredentialRow({
+    required this.updatedAt,
+    required this.rev,
+    required this.id,
+    required this.kind,
+    this.name,
+    this.ownerServerId,
+    required this.held,
+    this.user,
+    this.pwd,
+    this.identityAgent,
+    required this.forwardAgent,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['updated_at'] = Variable<int>(updatedAt);
+    map['rev'] = Variable<int>(rev);
+    map['id'] = Variable<String>(id);
+    map['kind'] = Variable<String>(kind);
+    if (!nullToAbsent || name != null) {
+      map['name'] = Variable<String>(name);
+    }
+    if (!nullToAbsent || ownerServerId != null) {
+      map['owner_server_id'] = Variable<String>(ownerServerId);
+    }
+    map['held'] = Variable<bool>(held);
+    if (!nullToAbsent || user != null) {
+      map['user'] = Variable<String>(user);
+    }
+    if (!nullToAbsent || pwd != null) {
+      map['pwd'] = Variable<String>(pwd);
+    }
+    if (!nullToAbsent || identityAgent != null) {
+      map['identity_agent'] = Variable<String>(identityAgent);
+    }
+    map['forward_agent'] = Variable<bool>(forwardAgent);
+    return map;
+  }
+
+  CredentialsCompanion toCompanion(bool nullToAbsent) {
+    return CredentialsCompanion(
+      updatedAt: Value(updatedAt),
+      rev: Value(rev),
+      id: Value(id),
+      kind: Value(kind),
+      name: name == null && nullToAbsent ? const Value.absent() : Value(name),
+      ownerServerId: ownerServerId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(ownerServerId),
+      held: Value(held),
+      user: user == null && nullToAbsent ? const Value.absent() : Value(user),
+      pwd: pwd == null && nullToAbsent ? const Value.absent() : Value(pwd),
+      identityAgent: identityAgent == null && nullToAbsent
+          ? const Value.absent()
+          : Value(identityAgent),
+      forwardAgent: Value(forwardAgent),
+    );
+  }
+
+  factory CredentialRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return CredentialRow(
+      updatedAt: serializer.fromJson<int>(json['updatedAt']),
+      rev: serializer.fromJson<int>(json['rev']),
+      id: serializer.fromJson<String>(json['id']),
+      kind: serializer.fromJson<String>(json['kind']),
+      name: serializer.fromJson<String?>(json['name']),
+      ownerServerId: serializer.fromJson<String?>(json['ownerServerId']),
+      held: serializer.fromJson<bool>(json['held']),
+      user: serializer.fromJson<String?>(json['user']),
+      pwd: serializer.fromJson<String?>(json['pwd']),
+      identityAgent: serializer.fromJson<String?>(json['identityAgent']),
+      forwardAgent: serializer.fromJson<bool>(json['forwardAgent']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'updatedAt': serializer.toJson<int>(updatedAt),
+      'rev': serializer.toJson<int>(rev),
+      'id': serializer.toJson<String>(id),
+      'kind': serializer.toJson<String>(kind),
+      'name': serializer.toJson<String?>(name),
+      'ownerServerId': serializer.toJson<String?>(ownerServerId),
+      'held': serializer.toJson<bool>(held),
+      'user': serializer.toJson<String?>(user),
+      'pwd': serializer.toJson<String?>(pwd),
+      'identityAgent': serializer.toJson<String?>(identityAgent),
+      'forwardAgent': serializer.toJson<bool>(forwardAgent),
+    };
+  }
+
+  CredentialRow copyWith({
+    int? updatedAt,
+    int? rev,
+    String? id,
+    String? kind,
+    Value<String?> name = const Value.absent(),
+    Value<String?> ownerServerId = const Value.absent(),
+    bool? held,
+    Value<String?> user = const Value.absent(),
+    Value<String?> pwd = const Value.absent(),
+    Value<String?> identityAgent = const Value.absent(),
+    bool? forwardAgent,
+  }) => CredentialRow(
+    updatedAt: updatedAt ?? this.updatedAt,
+    rev: rev ?? this.rev,
+    id: id ?? this.id,
+    kind: kind ?? this.kind,
+    name: name.present ? name.value : this.name,
+    ownerServerId: ownerServerId.present
+        ? ownerServerId.value
+        : this.ownerServerId,
+    held: held ?? this.held,
+    user: user.present ? user.value : this.user,
+    pwd: pwd.present ? pwd.value : this.pwd,
+    identityAgent: identityAgent.present
+        ? identityAgent.value
+        : this.identityAgent,
+    forwardAgent: forwardAgent ?? this.forwardAgent,
+  );
+  CredentialRow copyWithCompanion(CredentialsCompanion data) {
+    return CredentialRow(
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+      rev: data.rev.present ? data.rev.value : this.rev,
+      id: data.id.present ? data.id.value : this.id,
+      kind: data.kind.present ? data.kind.value : this.kind,
+      name: data.name.present ? data.name.value : this.name,
+      ownerServerId: data.ownerServerId.present
+          ? data.ownerServerId.value
+          : this.ownerServerId,
+      held: data.held.present ? data.held.value : this.held,
+      user: data.user.present ? data.user.value : this.user,
+      pwd: data.pwd.present ? data.pwd.value : this.pwd,
+      identityAgent: data.identityAgent.present
+          ? data.identityAgent.value
+          : this.identityAgent,
+      forwardAgent: data.forwardAgent.present
+          ? data.forwardAgent.value
+          : this.forwardAgent,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('CredentialRow(')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('rev: $rev, ')
+          ..write('id: $id, ')
+          ..write('kind: $kind, ')
+          ..write('name: $name, ')
+          ..write('ownerServerId: $ownerServerId, ')
+          ..write('held: $held, ')
+          ..write('user: $user, ')
+          ..write('pwd: $pwd, ')
+          ..write('identityAgent: $identityAgent, ')
+          ..write('forwardAgent: $forwardAgent')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    updatedAt,
+    rev,
+    id,
+    kind,
+    name,
+    ownerServerId,
+    held,
+    user,
+    pwd,
+    identityAgent,
+    forwardAgent,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is CredentialRow &&
+          other.updatedAt == this.updatedAt &&
+          other.rev == this.rev &&
+          other.id == this.id &&
+          other.kind == this.kind &&
+          other.name == this.name &&
+          other.ownerServerId == this.ownerServerId &&
+          other.held == this.held &&
+          other.user == this.user &&
+          other.pwd == this.pwd &&
+          other.identityAgent == this.identityAgent &&
+          other.forwardAgent == this.forwardAgent);
+}
+
+class CredentialsCompanion extends UpdateCompanion<CredentialRow> {
+  final Value<int> updatedAt;
+  final Value<int> rev;
+  final Value<String> id;
+  final Value<String> kind;
+  final Value<String?> name;
+  final Value<String?> ownerServerId;
+  final Value<bool> held;
+  final Value<String?> user;
+  final Value<String?> pwd;
+  final Value<String?> identityAgent;
+  final Value<bool> forwardAgent;
+  const CredentialsCompanion({
+    this.updatedAt = const Value.absent(),
+    this.rev = const Value.absent(),
+    this.id = const Value.absent(),
+    this.kind = const Value.absent(),
+    this.name = const Value.absent(),
+    this.ownerServerId = const Value.absent(),
+    this.held = const Value.absent(),
+    this.user = const Value.absent(),
+    this.pwd = const Value.absent(),
+    this.identityAgent = const Value.absent(),
+    this.forwardAgent = const Value.absent(),
+  });
+  CredentialsCompanion.insert({
+    this.updatedAt = const Value.absent(),
+    this.rev = const Value.absent(),
+    required String id,
+    required String kind,
+    this.name = const Value.absent(),
+    this.ownerServerId = const Value.absent(),
+    this.held = const Value.absent(),
+    this.user = const Value.absent(),
+    this.pwd = const Value.absent(),
+    this.identityAgent = const Value.absent(),
+    this.forwardAgent = const Value.absent(),
+  }) : id = Value(id),
+       kind = Value(kind);
+  static Insertable<CredentialRow> custom({
+    Expression<int>? updatedAt,
+    Expression<int>? rev,
+    Expression<String>? id,
+    Expression<String>? kind,
+    Expression<String>? name,
+    Expression<String>? ownerServerId,
+    Expression<bool>? held,
+    Expression<String>? user,
+    Expression<String>? pwd,
+    Expression<String>? identityAgent,
+    Expression<bool>? forwardAgent,
+  }) {
+    return RawValuesInsertable({
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (rev != null) 'rev': rev,
+      if (id != null) 'id': id,
+      if (kind != null) 'kind': kind,
+      if (name != null) 'name': name,
+      if (ownerServerId != null) 'owner_server_id': ownerServerId,
+      if (held != null) 'held': held,
+      if (user != null) 'user': user,
+      if (pwd != null) 'pwd': pwd,
+      if (identityAgent != null) 'identity_agent': identityAgent,
+      if (forwardAgent != null) 'forward_agent': forwardAgent,
+    });
+  }
+
+  CredentialsCompanion copyWith({
+    Value<int>? updatedAt,
+    Value<int>? rev,
+    Value<String>? id,
+    Value<String>? kind,
+    Value<String?>? name,
+    Value<String?>? ownerServerId,
+    Value<bool>? held,
+    Value<String?>? user,
+    Value<String?>? pwd,
+    Value<String?>? identityAgent,
+    Value<bool>? forwardAgent,
+  }) {
+    return CredentialsCompanion(
+      updatedAt: updatedAt ?? this.updatedAt,
+      rev: rev ?? this.rev,
+      id: id ?? this.id,
+      kind: kind ?? this.kind,
+      name: name ?? this.name,
+      ownerServerId: ownerServerId ?? this.ownerServerId,
+      held: held ?? this.held,
+      user: user ?? this.user,
+      pwd: pwd ?? this.pwd,
+      identityAgent: identityAgent ?? this.identityAgent,
+      forwardAgent: forwardAgent ?? this.forwardAgent,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<int>(updatedAt.value);
+    }
+    if (rev.present) {
+      map['rev'] = Variable<int>(rev.value);
+    }
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (kind.present) {
+      map['kind'] = Variable<String>(kind.value);
+    }
+    if (name.present) {
+      map['name'] = Variable<String>(name.value);
+    }
+    if (ownerServerId.present) {
+      map['owner_server_id'] = Variable<String>(ownerServerId.value);
+    }
+    if (held.present) {
+      map['held'] = Variable<bool>(held.value);
+    }
+    if (user.present) {
+      map['user'] = Variable<String>(user.value);
+    }
+    if (pwd.present) {
+      map['pwd'] = Variable<String>(pwd.value);
+    }
+    if (identityAgent.present) {
+      map['identity_agent'] = Variable<String>(identityAgent.value);
+    }
+    if (forwardAgent.present) {
+      map['forward_agent'] = Variable<bool>(forwardAgent.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('CredentialsCompanion(')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('rev: $rev, ')
+          ..write('id: $id, ')
+          ..write('kind: $kind, ')
+          ..write('name: $name, ')
+          ..write('ownerServerId: $ownerServerId, ')
+          ..write('held: $held, ')
+          ..write('user: $user, ')
+          ..write('pwd: $pwd, ')
+          ..write('identityAgent: $identityAgent, ')
+          ..write('forwardAgent: $forwardAgent')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $CredentialKeysTable extends CredentialKeys
+    with TableInfo<$CredentialKeysTable, CredentialKeyRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $CredentialKeysTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _credentialIdMeta = const VerificationMeta(
+    'credentialId',
+  );
+  @override
+  late final GeneratedColumn<String> credentialId = GeneratedColumn<String>(
+    'credential_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES credential (id) ON DELETE CASCADE',
+    ),
+  );
+  static const VerificationMeta _ordMeta = const VerificationMeta('ord');
+  @override
+  late final GeneratedColumn<int> ord = GeneratedColumn<int>(
+    'ord',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _keyIdMeta = const VerificationMeta('keyId');
+  @override
+  late final GeneratedColumn<String> keyId = GeneratedColumn<String>(
+    'key_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES private_key (id) ON DELETE CASCADE',
+    ),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [credentialId, ord, keyId];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'credential_key';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<CredentialKeyRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('credential_id')) {
+      context.handle(
+        _credentialIdMeta,
+        credentialId.isAcceptableOrUnknown(
+          data['credential_id']!,
+          _credentialIdMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_credentialIdMeta);
+    }
+    if (data.containsKey('ord')) {
+      context.handle(
+        _ordMeta,
+        ord.isAcceptableOrUnknown(data['ord']!, _ordMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_ordMeta);
+    }
+    if (data.containsKey('key_id')) {
+      context.handle(
+        _keyIdMeta,
+        keyId.isAcceptableOrUnknown(data['key_id']!, _keyIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_keyIdMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {credentialId, ord};
+  @override
+  CredentialKeyRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return CredentialKeyRow(
+      credentialId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}credential_id'],
+      )!,
+      ord: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}ord'],
+      )!,
+      keyId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}key_id'],
+      )!,
+    );
+  }
+
+  @override
+  $CredentialKeysTable createAlias(String alias) {
+    return $CredentialKeysTable(attachedDatabase, alias);
+  }
+
+  @override
+  bool get withoutRowId => true;
+}
+
+class CredentialKeyRow extends DataClass
+    implements Insertable<CredentialKeyRow> {
+  final String credentialId;
+  final int ord;
+  final String keyId;
+  const CredentialKeyRow({
+    required this.credentialId,
+    required this.ord,
+    required this.keyId,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['credential_id'] = Variable<String>(credentialId);
+    map['ord'] = Variable<int>(ord);
+    map['key_id'] = Variable<String>(keyId);
+    return map;
+  }
+
+  CredentialKeysCompanion toCompanion(bool nullToAbsent) {
+    return CredentialKeysCompanion(
+      credentialId: Value(credentialId),
+      ord: Value(ord),
+      keyId: Value(keyId),
+    );
+  }
+
+  factory CredentialKeyRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return CredentialKeyRow(
+      credentialId: serializer.fromJson<String>(json['credentialId']),
+      ord: serializer.fromJson<int>(json['ord']),
+      keyId: serializer.fromJson<String>(json['keyId']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'credentialId': serializer.toJson<String>(credentialId),
+      'ord': serializer.toJson<int>(ord),
+      'keyId': serializer.toJson<String>(keyId),
+    };
+  }
+
+  CredentialKeyRow copyWith({String? credentialId, int? ord, String? keyId}) =>
+      CredentialKeyRow(
+        credentialId: credentialId ?? this.credentialId,
+        ord: ord ?? this.ord,
+        keyId: keyId ?? this.keyId,
+      );
+  CredentialKeyRow copyWithCompanion(CredentialKeysCompanion data) {
+    return CredentialKeyRow(
+      credentialId: data.credentialId.present
+          ? data.credentialId.value
+          : this.credentialId,
+      ord: data.ord.present ? data.ord.value : this.ord,
+      keyId: data.keyId.present ? data.keyId.value : this.keyId,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('CredentialKeyRow(')
+          ..write('credentialId: $credentialId, ')
+          ..write('ord: $ord, ')
+          ..write('keyId: $keyId')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(credentialId, ord, keyId);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is CredentialKeyRow &&
+          other.credentialId == this.credentialId &&
+          other.ord == this.ord &&
+          other.keyId == this.keyId);
+}
+
+class CredentialKeysCompanion extends UpdateCompanion<CredentialKeyRow> {
+  final Value<String> credentialId;
+  final Value<int> ord;
+  final Value<String> keyId;
+  const CredentialKeysCompanion({
+    this.credentialId = const Value.absent(),
+    this.ord = const Value.absent(),
+    this.keyId = const Value.absent(),
+  });
+  CredentialKeysCompanion.insert({
+    required String credentialId,
+    required int ord,
+    required String keyId,
+  }) : credentialId = Value(credentialId),
+       ord = Value(ord),
+       keyId = Value(keyId);
+  static Insertable<CredentialKeyRow> custom({
+    Expression<String>? credentialId,
+    Expression<int>? ord,
+    Expression<String>? keyId,
+  }) {
+    return RawValuesInsertable({
+      if (credentialId != null) 'credential_id': credentialId,
+      if (ord != null) 'ord': ord,
+      if (keyId != null) 'key_id': keyId,
+    });
+  }
+
+  CredentialKeysCompanion copyWith({
+    Value<String>? credentialId,
+    Value<int>? ord,
+    Value<String>? keyId,
+  }) {
+    return CredentialKeysCompanion(
+      credentialId: credentialId ?? this.credentialId,
+      ord: ord ?? this.ord,
+      keyId: keyId ?? this.keyId,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (credentialId.present) {
+      map['credential_id'] = Variable<String>(credentialId.value);
+    }
+    if (ord.present) {
+      map['ord'] = Variable<int>(ord.value);
+    }
+    if (keyId.present) {
+      map['key_id'] = Variable<String>(keyId.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('CredentialKeysCompanion(')
+          ..write('credentialId: $credentialId, ')
+          ..write('ord: $ord, ')
+          ..write('keyId: $keyId')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $CredentialIdentityFilesTable extends CredentialIdentityFiles
+    with TableInfo<$CredentialIdentityFilesTable, CredentialIdentityFileRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $CredentialIdentityFilesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _credentialIdMeta = const VerificationMeta(
+    'credentialId',
+  );
+  @override
+  late final GeneratedColumn<String> credentialId = GeneratedColumn<String>(
+    'credential_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES credential (id) ON DELETE CASCADE',
+    ),
+  );
+  static const VerificationMeta _ordMeta = const VerificationMeta('ord');
+  @override
+  late final GeneratedColumn<int> ord = GeneratedColumn<int>(
+    'ord',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _pathMeta = const VerificationMeta('path');
+  @override
+  late final GeneratedColumn<String> path = GeneratedColumn<String>(
+    'path',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [credentialId, ord, path];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'credential_identity_file';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<CredentialIdentityFileRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('credential_id')) {
+      context.handle(
+        _credentialIdMeta,
+        credentialId.isAcceptableOrUnknown(
+          data['credential_id']!,
+          _credentialIdMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_credentialIdMeta);
+    }
+    if (data.containsKey('ord')) {
+      context.handle(
+        _ordMeta,
+        ord.isAcceptableOrUnknown(data['ord']!, _ordMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_ordMeta);
+    }
+    if (data.containsKey('path')) {
+      context.handle(
+        _pathMeta,
+        path.isAcceptableOrUnknown(data['path']!, _pathMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_pathMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {credentialId, ord};
+  @override
+  CredentialIdentityFileRow map(
+    Map<String, dynamic> data, {
+    String? tablePrefix,
+  }) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return CredentialIdentityFileRow(
+      credentialId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}credential_id'],
+      )!,
+      ord: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}ord'],
+      )!,
+      path: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}path'],
+      )!,
+    );
+  }
+
+  @override
+  $CredentialIdentityFilesTable createAlias(String alias) {
+    return $CredentialIdentityFilesTable(attachedDatabase, alias);
+  }
+
+  @override
+  bool get withoutRowId => true;
+}
+
+class CredentialIdentityFileRow extends DataClass
+    implements Insertable<CredentialIdentityFileRow> {
+  final String credentialId;
+  final int ord;
+  final String path;
+  const CredentialIdentityFileRow({
+    required this.credentialId,
+    required this.ord,
+    required this.path,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['credential_id'] = Variable<String>(credentialId);
+    map['ord'] = Variable<int>(ord);
+    map['path'] = Variable<String>(path);
+    return map;
+  }
+
+  CredentialIdentityFilesCompanion toCompanion(bool nullToAbsent) {
+    return CredentialIdentityFilesCompanion(
+      credentialId: Value(credentialId),
+      ord: Value(ord),
+      path: Value(path),
+    );
+  }
+
+  factory CredentialIdentityFileRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return CredentialIdentityFileRow(
+      credentialId: serializer.fromJson<String>(json['credentialId']),
+      ord: serializer.fromJson<int>(json['ord']),
+      path: serializer.fromJson<String>(json['path']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'credentialId': serializer.toJson<String>(credentialId),
+      'ord': serializer.toJson<int>(ord),
+      'path': serializer.toJson<String>(path),
+    };
+  }
+
+  CredentialIdentityFileRow copyWith({
+    String? credentialId,
+    int? ord,
+    String? path,
+  }) => CredentialIdentityFileRow(
+    credentialId: credentialId ?? this.credentialId,
+    ord: ord ?? this.ord,
+    path: path ?? this.path,
+  );
+  CredentialIdentityFileRow copyWithCompanion(
+    CredentialIdentityFilesCompanion data,
+  ) {
+    return CredentialIdentityFileRow(
+      credentialId: data.credentialId.present
+          ? data.credentialId.value
+          : this.credentialId,
+      ord: data.ord.present ? data.ord.value : this.ord,
+      path: data.path.present ? data.path.value : this.path,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('CredentialIdentityFileRow(')
+          ..write('credentialId: $credentialId, ')
+          ..write('ord: $ord, ')
+          ..write('path: $path')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(credentialId, ord, path);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is CredentialIdentityFileRow &&
+          other.credentialId == this.credentialId &&
+          other.ord == this.ord &&
+          other.path == this.path);
+}
+
+class CredentialIdentityFilesCompanion
+    extends UpdateCompanion<CredentialIdentityFileRow> {
+  final Value<String> credentialId;
+  final Value<int> ord;
+  final Value<String> path;
+  const CredentialIdentityFilesCompanion({
+    this.credentialId = const Value.absent(),
+    this.ord = const Value.absent(),
+    this.path = const Value.absent(),
+  });
+  CredentialIdentityFilesCompanion.insert({
+    required String credentialId,
+    required int ord,
+    required String path,
+  }) : credentialId = Value(credentialId),
+       ord = Value(ord),
+       path = Value(path);
+  static Insertable<CredentialIdentityFileRow> custom({
+    Expression<String>? credentialId,
+    Expression<int>? ord,
+    Expression<String>? path,
+  }) {
+    return RawValuesInsertable({
+      if (credentialId != null) 'credential_id': credentialId,
+      if (ord != null) 'ord': ord,
+      if (path != null) 'path': path,
+    });
+  }
+
+  CredentialIdentityFilesCompanion copyWith({
+    Value<String>? credentialId,
+    Value<int>? ord,
+    Value<String>? path,
+  }) {
+    return CredentialIdentityFilesCompanion(
+      credentialId: credentialId ?? this.credentialId,
+      ord: ord ?? this.ord,
+      path: path ?? this.path,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (credentialId.present) {
+      map['credential_id'] = Variable<String>(credentialId.value);
+    }
+    if (ord.present) {
+      map['ord'] = Variable<int>(ord.value);
+    }
+    if (path.present) {
+      map['path'] = Variable<String>(path.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('CredentialIdentityFilesCompanion(')
+          ..write('credentialId: $credentialId, ')
+          ..write('ord: $ord, ')
+          ..write('path: $path')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $NodesTable extends Nodes with TableInfo<$NodesTable, NodeRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $NodesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<int> updatedAt = GeneratedColumn<int>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _revMeta = const VerificationMeta('rev');
+  @override
+  late final GeneratedColumn<int> rev = GeneratedColumn<int>(
+    'rev',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _kindMeta = const VerificationMeta('kind');
+  @override
+  late final GeneratedColumn<String> kind = GeneratedColumn<String>(
+    'kind',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _nameMeta = const VerificationMeta('name');
+  @override
+  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+    'name',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _ownerServerIdMeta = const VerificationMeta(
+    'ownerServerId',
+  );
+  @override
+  late final GeneratedColumn<String> ownerServerId = GeneratedColumn<String>(
+    'owner_server_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES server (id) ON DELETE CASCADE',
+    ),
+  );
+  static const VerificationMeta _heldMeta = const VerificationMeta('held');
+  @override
+  late final GeneratedColumn<bool> held = GeneratedColumn<bool>(
+    'held',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("held" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _viaMeta = const VerificationMeta('via');
+  @override
+  late final GeneratedColumn<String> via = GeneratedColumn<String>(
+    'via',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _credentialIdMeta = const VerificationMeta(
+    'credentialId',
+  );
+  @override
+  late final GeneratedColumn<String> credentialId = GeneratedColumn<String>(
+    'credential_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _credentialKindMeta = const VerificationMeta(
+    'credentialKind',
+  );
+  @override
+  late final GeneratedColumn<String> credentialKind = GeneratedColumn<String>(
+    'credential_kind',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _accountIdMeta = const VerificationMeta(
+    'accountId',
+  );
+  @override
+  late final GeneratedColumn<String> accountId = GeneratedColumn<String>(
+    'account_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _hostMeta = const VerificationMeta('host');
+  @override
+  late final GeneratedColumn<String> host = GeneratedColumn<String>(
+    'host',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _portMeta = const VerificationMeta('port');
+  @override
+  late final GeneratedColumn<int> port = GeneratedColumn<int>(
+    'port',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _legacyAlgorithmsMeta = const VerificationMeta(
+    'legacyAlgorithms',
+  );
+  @override
+  late final GeneratedColumn<bool> legacyAlgorithms = GeneratedColumn<bool>(
+    'legacy_algorithms',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("legacy_algorithms" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _controlPathMeta = const VerificationMeta(
+    'controlPath',
+  );
+  @override
+  late final GeneratedColumn<String> controlPath = GeneratedColumn<String>(
+    'control_path',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _urlMeta = const VerificationMeta('url');
+  @override
+  late final GeneratedColumn<String> url = GeneratedColumn<String>(
+    'url',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _certSha256Meta = const VerificationMeta(
+    'certSha256',
+  );
+  @override
+  late final GeneratedColumn<String> certSha256 = GeneratedColumn<String>(
+    'cert_sha256',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _allowInsecureMeta = const VerificationMeta(
+    'allowInsecure',
+  );
+  @override
+  late final GeneratedColumn<bool> allowInsecure = GeneratedColumn<bool>(
+    'allow_insecure',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("allow_insecure" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _proxyTypeMeta = const VerificationMeta(
+    'proxyType',
+  );
+  @override
+  late final GeneratedColumn<String> proxyType = GeneratedColumn<String>(
+    'proxy_type',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _tailcatAddressMeta = const VerificationMeta(
+    'tailcatAddress',
+  );
+  @override
+  late final GeneratedColumn<String> tailcatAddress = GeneratedColumn<String>(
+    'tailcat_address',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _tailcatDerpMapUrlMeta = const VerificationMeta(
+    'tailcatDerpMapUrl',
+  );
+  @override
+  late final GeneratedColumn<String> tailcatDerpMapUrl =
+      GeneratedColumn<String>(
+        'tailcat_derp_map_url',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
+  static const VerificationMeta _commandMeta = const VerificationMeta(
+    'command',
+  );
+  @override
+  late final GeneratedColumn<String> command = GeneratedColumn<String>(
+    'command',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    updatedAt,
+    rev,
+    id,
+    kind,
+    name,
+    ownerServerId,
+    held,
+    via,
+    credentialId,
+    credentialKind,
+    accountId,
+    host,
+    port,
+    legacyAlgorithms,
+    controlPath,
+    url,
+    certSha256,
+    allowInsecure,
+    proxyType,
+    tailcatAddress,
+    tailcatDerpMapUrl,
+    command,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'node';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<NodeRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    }
+    if (data.containsKey('rev')) {
+      context.handle(
+        _revMeta,
+        rev.isAcceptableOrUnknown(data['rev']!, _revMeta),
+      );
+    }
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('kind')) {
+      context.handle(
+        _kindMeta,
+        kind.isAcceptableOrUnknown(data['kind']!, _kindMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_kindMeta);
+    }
+    if (data.containsKey('name')) {
+      context.handle(
+        _nameMeta,
+        name.isAcceptableOrUnknown(data['name']!, _nameMeta),
+      );
+    }
+    if (data.containsKey('owner_server_id')) {
+      context.handle(
+        _ownerServerIdMeta,
+        ownerServerId.isAcceptableOrUnknown(
+          data['owner_server_id']!,
+          _ownerServerIdMeta,
+        ),
+      );
+    }
+    if (data.containsKey('held')) {
+      context.handle(
+        _heldMeta,
+        held.isAcceptableOrUnknown(data['held']!, _heldMeta),
+      );
+    }
+    if (data.containsKey('via')) {
+      context.handle(
+        _viaMeta,
+        via.isAcceptableOrUnknown(data['via']!, _viaMeta),
+      );
+    }
+    if (data.containsKey('credential_id')) {
+      context.handle(
+        _credentialIdMeta,
+        credentialId.isAcceptableOrUnknown(
+          data['credential_id']!,
+          _credentialIdMeta,
+        ),
+      );
+    }
+    if (data.containsKey('credential_kind')) {
+      context.handle(
+        _credentialKindMeta,
+        credentialKind.isAcceptableOrUnknown(
+          data['credential_kind']!,
+          _credentialKindMeta,
+        ),
+      );
+    }
+    if (data.containsKey('account_id')) {
+      context.handle(
+        _accountIdMeta,
+        accountId.isAcceptableOrUnknown(data['account_id']!, _accountIdMeta),
+      );
+    }
+    if (data.containsKey('host')) {
+      context.handle(
+        _hostMeta,
+        host.isAcceptableOrUnknown(data['host']!, _hostMeta),
+      );
+    }
+    if (data.containsKey('port')) {
+      context.handle(
+        _portMeta,
+        port.isAcceptableOrUnknown(data['port']!, _portMeta),
+      );
+    }
+    if (data.containsKey('legacy_algorithms')) {
+      context.handle(
+        _legacyAlgorithmsMeta,
+        legacyAlgorithms.isAcceptableOrUnknown(
+          data['legacy_algorithms']!,
+          _legacyAlgorithmsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('control_path')) {
+      context.handle(
+        _controlPathMeta,
+        controlPath.isAcceptableOrUnknown(
+          data['control_path']!,
+          _controlPathMeta,
+        ),
+      );
+    }
+    if (data.containsKey('url')) {
+      context.handle(
+        _urlMeta,
+        url.isAcceptableOrUnknown(data['url']!, _urlMeta),
+      );
+    }
+    if (data.containsKey('cert_sha256')) {
+      context.handle(
+        _certSha256Meta,
+        certSha256.isAcceptableOrUnknown(data['cert_sha256']!, _certSha256Meta),
+      );
+    }
+    if (data.containsKey('allow_insecure')) {
+      context.handle(
+        _allowInsecureMeta,
+        allowInsecure.isAcceptableOrUnknown(
+          data['allow_insecure']!,
+          _allowInsecureMeta,
+        ),
+      );
+    }
+    if (data.containsKey('proxy_type')) {
+      context.handle(
+        _proxyTypeMeta,
+        proxyType.isAcceptableOrUnknown(data['proxy_type']!, _proxyTypeMeta),
+      );
+    }
+    if (data.containsKey('tailcat_address')) {
+      context.handle(
+        _tailcatAddressMeta,
+        tailcatAddress.isAcceptableOrUnknown(
+          data['tailcat_address']!,
+          _tailcatAddressMeta,
+        ),
+      );
+    }
+    if (data.containsKey('tailcat_derp_map_url')) {
+      context.handle(
+        _tailcatDerpMapUrlMeta,
+        tailcatDerpMapUrl.isAcceptableOrUnknown(
+          data['tailcat_derp_map_url']!,
+          _tailcatDerpMapUrlMeta,
+        ),
+      );
+    }
+    if (data.containsKey('command')) {
+      context.handle(
+        _commandMeta,
+        command.isAcceptableOrUnknown(data['command']!, _commandMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  NodeRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return NodeRow(
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}updated_at'],
+      )!,
+      rev: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}rev'],
+      )!,
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      kind: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}kind'],
+      )!,
+      name: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name'],
+      ),
+      ownerServerId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}owner_server_id'],
+      ),
+      held: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}held'],
+      )!,
+      via: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}via'],
+      ),
+      credentialId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}credential_id'],
+      ),
+      credentialKind: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}credential_kind'],
+      ),
+      accountId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}account_id'],
+      ),
+      host: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}host'],
+      ),
+      port: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}port'],
+      ),
+      legacyAlgorithms: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}legacy_algorithms'],
+      )!,
+      controlPath: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}control_path'],
+      ),
+      url: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}url'],
+      ),
+      certSha256: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}cert_sha256'],
+      ),
+      allowInsecure: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}allow_insecure'],
+      )!,
+      proxyType: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}proxy_type'],
+      ),
+      tailcatAddress: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}tailcat_address'],
+      ),
+      tailcatDerpMapUrl: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}tailcat_derp_map_url'],
+      ),
+      command: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}command'],
+      ),
+    );
+  }
+
+  @override
+  $NodesTable createAlias(String alias) {
+    return $NodesTable(attachedDatabase, alias);
+  }
+
+  @override
+  bool get withoutRowId => true;
+}
+
+class NodeRow extends DataClass implements Insertable<NodeRow> {
+  final int updatedAt;
+  final int rev;
+  final String id;
+  final String kind;
+  final String? name;
+  final String? ownerServerId;
+  final bool held;
+  final String? via;
+  final String? credentialId;
+  final String? credentialKind;
+  final String? accountId;
+  final String? host;
+  final int? port;
+  final bool legacyAlgorithms;
+  final String? controlPath;
+  final String? url;
+  final String? certSha256;
+  final bool allowInsecure;
+  final String? proxyType;
+  final String? tailcatAddress;
+  final String? tailcatDerpMapUrl;
+  final String? command;
+  const NodeRow({
+    required this.updatedAt,
+    required this.rev,
+    required this.id,
+    required this.kind,
+    this.name,
+    this.ownerServerId,
+    required this.held,
+    this.via,
+    this.credentialId,
+    this.credentialKind,
+    this.accountId,
+    this.host,
+    this.port,
+    required this.legacyAlgorithms,
+    this.controlPath,
+    this.url,
+    this.certSha256,
+    required this.allowInsecure,
+    this.proxyType,
+    this.tailcatAddress,
+    this.tailcatDerpMapUrl,
+    this.command,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['updated_at'] = Variable<int>(updatedAt);
+    map['rev'] = Variable<int>(rev);
+    map['id'] = Variable<String>(id);
+    map['kind'] = Variable<String>(kind);
+    if (!nullToAbsent || name != null) {
+      map['name'] = Variable<String>(name);
+    }
+    if (!nullToAbsent || ownerServerId != null) {
+      map['owner_server_id'] = Variable<String>(ownerServerId);
+    }
+    map['held'] = Variable<bool>(held);
+    if (!nullToAbsent || via != null) {
+      map['via'] = Variable<String>(via);
+    }
+    if (!nullToAbsent || credentialId != null) {
+      map['credential_id'] = Variable<String>(credentialId);
+    }
+    if (!nullToAbsent || credentialKind != null) {
+      map['credential_kind'] = Variable<String>(credentialKind);
+    }
+    if (!nullToAbsent || accountId != null) {
+      map['account_id'] = Variable<String>(accountId);
+    }
+    if (!nullToAbsent || host != null) {
+      map['host'] = Variable<String>(host);
+    }
+    if (!nullToAbsent || port != null) {
+      map['port'] = Variable<int>(port);
+    }
+    map['legacy_algorithms'] = Variable<bool>(legacyAlgorithms);
+    if (!nullToAbsent || controlPath != null) {
+      map['control_path'] = Variable<String>(controlPath);
+    }
+    if (!nullToAbsent || url != null) {
+      map['url'] = Variable<String>(url);
+    }
+    if (!nullToAbsent || certSha256 != null) {
+      map['cert_sha256'] = Variable<String>(certSha256);
+    }
+    map['allow_insecure'] = Variable<bool>(allowInsecure);
+    if (!nullToAbsent || proxyType != null) {
+      map['proxy_type'] = Variable<String>(proxyType);
+    }
+    if (!nullToAbsent || tailcatAddress != null) {
+      map['tailcat_address'] = Variable<String>(tailcatAddress);
+    }
+    if (!nullToAbsent || tailcatDerpMapUrl != null) {
+      map['tailcat_derp_map_url'] = Variable<String>(tailcatDerpMapUrl);
+    }
+    if (!nullToAbsent || command != null) {
+      map['command'] = Variable<String>(command);
+    }
+    return map;
+  }
+
+  NodesCompanion toCompanion(bool nullToAbsent) {
+    return NodesCompanion(
+      updatedAt: Value(updatedAt),
+      rev: Value(rev),
+      id: Value(id),
+      kind: Value(kind),
+      name: name == null && nullToAbsent ? const Value.absent() : Value(name),
+      ownerServerId: ownerServerId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(ownerServerId),
+      held: Value(held),
+      via: via == null && nullToAbsent ? const Value.absent() : Value(via),
+      credentialId: credentialId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(credentialId),
+      credentialKind: credentialKind == null && nullToAbsent
+          ? const Value.absent()
+          : Value(credentialKind),
+      accountId: accountId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(accountId),
+      host: host == null && nullToAbsent ? const Value.absent() : Value(host),
+      port: port == null && nullToAbsent ? const Value.absent() : Value(port),
+      legacyAlgorithms: Value(legacyAlgorithms),
+      controlPath: controlPath == null && nullToAbsent
+          ? const Value.absent()
+          : Value(controlPath),
+      url: url == null && nullToAbsent ? const Value.absent() : Value(url),
+      certSha256: certSha256 == null && nullToAbsent
+          ? const Value.absent()
+          : Value(certSha256),
+      allowInsecure: Value(allowInsecure),
+      proxyType: proxyType == null && nullToAbsent
+          ? const Value.absent()
+          : Value(proxyType),
+      tailcatAddress: tailcatAddress == null && nullToAbsent
+          ? const Value.absent()
+          : Value(tailcatAddress),
+      tailcatDerpMapUrl: tailcatDerpMapUrl == null && nullToAbsent
+          ? const Value.absent()
+          : Value(tailcatDerpMapUrl),
+      command: command == null && nullToAbsent
+          ? const Value.absent()
+          : Value(command),
+    );
+  }
+
+  factory NodeRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return NodeRow(
+      updatedAt: serializer.fromJson<int>(json['updatedAt']),
+      rev: serializer.fromJson<int>(json['rev']),
+      id: serializer.fromJson<String>(json['id']),
+      kind: serializer.fromJson<String>(json['kind']),
+      name: serializer.fromJson<String?>(json['name']),
+      ownerServerId: serializer.fromJson<String?>(json['ownerServerId']),
+      held: serializer.fromJson<bool>(json['held']),
+      via: serializer.fromJson<String?>(json['via']),
+      credentialId: serializer.fromJson<String?>(json['credentialId']),
+      credentialKind: serializer.fromJson<String?>(json['credentialKind']),
+      accountId: serializer.fromJson<String?>(json['accountId']),
+      host: serializer.fromJson<String?>(json['host']),
+      port: serializer.fromJson<int?>(json['port']),
+      legacyAlgorithms: serializer.fromJson<bool>(json['legacyAlgorithms']),
+      controlPath: serializer.fromJson<String?>(json['controlPath']),
+      url: serializer.fromJson<String?>(json['url']),
+      certSha256: serializer.fromJson<String?>(json['certSha256']),
+      allowInsecure: serializer.fromJson<bool>(json['allowInsecure']),
+      proxyType: serializer.fromJson<String?>(json['proxyType']),
+      tailcatAddress: serializer.fromJson<String?>(json['tailcatAddress']),
+      tailcatDerpMapUrl: serializer.fromJson<String?>(
+        json['tailcatDerpMapUrl'],
+      ),
+      command: serializer.fromJson<String?>(json['command']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'updatedAt': serializer.toJson<int>(updatedAt),
+      'rev': serializer.toJson<int>(rev),
+      'id': serializer.toJson<String>(id),
+      'kind': serializer.toJson<String>(kind),
+      'name': serializer.toJson<String?>(name),
+      'ownerServerId': serializer.toJson<String?>(ownerServerId),
+      'held': serializer.toJson<bool>(held),
+      'via': serializer.toJson<String?>(via),
+      'credentialId': serializer.toJson<String?>(credentialId),
+      'credentialKind': serializer.toJson<String?>(credentialKind),
+      'accountId': serializer.toJson<String?>(accountId),
+      'host': serializer.toJson<String?>(host),
+      'port': serializer.toJson<int?>(port),
+      'legacyAlgorithms': serializer.toJson<bool>(legacyAlgorithms),
+      'controlPath': serializer.toJson<String?>(controlPath),
+      'url': serializer.toJson<String?>(url),
+      'certSha256': serializer.toJson<String?>(certSha256),
+      'allowInsecure': serializer.toJson<bool>(allowInsecure),
+      'proxyType': serializer.toJson<String?>(proxyType),
+      'tailcatAddress': serializer.toJson<String?>(tailcatAddress),
+      'tailcatDerpMapUrl': serializer.toJson<String?>(tailcatDerpMapUrl),
+      'command': serializer.toJson<String?>(command),
+    };
+  }
+
+  NodeRow copyWith({
+    int? updatedAt,
+    int? rev,
+    String? id,
+    String? kind,
+    Value<String?> name = const Value.absent(),
+    Value<String?> ownerServerId = const Value.absent(),
+    bool? held,
+    Value<String?> via = const Value.absent(),
+    Value<String?> credentialId = const Value.absent(),
+    Value<String?> credentialKind = const Value.absent(),
+    Value<String?> accountId = const Value.absent(),
+    Value<String?> host = const Value.absent(),
+    Value<int?> port = const Value.absent(),
+    bool? legacyAlgorithms,
+    Value<String?> controlPath = const Value.absent(),
+    Value<String?> url = const Value.absent(),
+    Value<String?> certSha256 = const Value.absent(),
+    bool? allowInsecure,
+    Value<String?> proxyType = const Value.absent(),
+    Value<String?> tailcatAddress = const Value.absent(),
+    Value<String?> tailcatDerpMapUrl = const Value.absent(),
+    Value<String?> command = const Value.absent(),
+  }) => NodeRow(
+    updatedAt: updatedAt ?? this.updatedAt,
+    rev: rev ?? this.rev,
+    id: id ?? this.id,
+    kind: kind ?? this.kind,
+    name: name.present ? name.value : this.name,
+    ownerServerId: ownerServerId.present
+        ? ownerServerId.value
+        : this.ownerServerId,
+    held: held ?? this.held,
+    via: via.present ? via.value : this.via,
+    credentialId: credentialId.present ? credentialId.value : this.credentialId,
+    credentialKind: credentialKind.present
+        ? credentialKind.value
+        : this.credentialKind,
+    accountId: accountId.present ? accountId.value : this.accountId,
+    host: host.present ? host.value : this.host,
+    port: port.present ? port.value : this.port,
+    legacyAlgorithms: legacyAlgorithms ?? this.legacyAlgorithms,
+    controlPath: controlPath.present ? controlPath.value : this.controlPath,
+    url: url.present ? url.value : this.url,
+    certSha256: certSha256.present ? certSha256.value : this.certSha256,
+    allowInsecure: allowInsecure ?? this.allowInsecure,
+    proxyType: proxyType.present ? proxyType.value : this.proxyType,
+    tailcatAddress: tailcatAddress.present
+        ? tailcatAddress.value
+        : this.tailcatAddress,
+    tailcatDerpMapUrl: tailcatDerpMapUrl.present
+        ? tailcatDerpMapUrl.value
+        : this.tailcatDerpMapUrl,
+    command: command.present ? command.value : this.command,
+  );
+  NodeRow copyWithCompanion(NodesCompanion data) {
+    return NodeRow(
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+      rev: data.rev.present ? data.rev.value : this.rev,
+      id: data.id.present ? data.id.value : this.id,
+      kind: data.kind.present ? data.kind.value : this.kind,
+      name: data.name.present ? data.name.value : this.name,
+      ownerServerId: data.ownerServerId.present
+          ? data.ownerServerId.value
+          : this.ownerServerId,
+      held: data.held.present ? data.held.value : this.held,
+      via: data.via.present ? data.via.value : this.via,
+      credentialId: data.credentialId.present
+          ? data.credentialId.value
+          : this.credentialId,
+      credentialKind: data.credentialKind.present
+          ? data.credentialKind.value
+          : this.credentialKind,
+      accountId: data.accountId.present ? data.accountId.value : this.accountId,
+      host: data.host.present ? data.host.value : this.host,
+      port: data.port.present ? data.port.value : this.port,
+      legacyAlgorithms: data.legacyAlgorithms.present
+          ? data.legacyAlgorithms.value
+          : this.legacyAlgorithms,
+      controlPath: data.controlPath.present
+          ? data.controlPath.value
+          : this.controlPath,
+      url: data.url.present ? data.url.value : this.url,
+      certSha256: data.certSha256.present
+          ? data.certSha256.value
+          : this.certSha256,
+      allowInsecure: data.allowInsecure.present
+          ? data.allowInsecure.value
+          : this.allowInsecure,
+      proxyType: data.proxyType.present ? data.proxyType.value : this.proxyType,
+      tailcatAddress: data.tailcatAddress.present
+          ? data.tailcatAddress.value
+          : this.tailcatAddress,
+      tailcatDerpMapUrl: data.tailcatDerpMapUrl.present
+          ? data.tailcatDerpMapUrl.value
+          : this.tailcatDerpMapUrl,
+      command: data.command.present ? data.command.value : this.command,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('NodeRow(')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('rev: $rev, ')
+          ..write('id: $id, ')
+          ..write('kind: $kind, ')
+          ..write('name: $name, ')
+          ..write('ownerServerId: $ownerServerId, ')
+          ..write('held: $held, ')
+          ..write('via: $via, ')
+          ..write('credentialId: $credentialId, ')
+          ..write('credentialKind: $credentialKind, ')
+          ..write('accountId: $accountId, ')
+          ..write('host: $host, ')
+          ..write('port: $port, ')
+          ..write('legacyAlgorithms: $legacyAlgorithms, ')
+          ..write('controlPath: $controlPath, ')
+          ..write('url: $url, ')
+          ..write('certSha256: $certSha256, ')
+          ..write('allowInsecure: $allowInsecure, ')
+          ..write('proxyType: $proxyType, ')
+          ..write('tailcatAddress: $tailcatAddress, ')
+          ..write('tailcatDerpMapUrl: $tailcatDerpMapUrl, ')
+          ..write('command: $command')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hashAll([
+    updatedAt,
+    rev,
+    id,
+    kind,
+    name,
+    ownerServerId,
+    held,
+    via,
+    credentialId,
+    credentialKind,
+    accountId,
+    host,
+    port,
+    legacyAlgorithms,
+    controlPath,
+    url,
+    certSha256,
+    allowInsecure,
+    proxyType,
+    tailcatAddress,
+    tailcatDerpMapUrl,
+    command,
+  ]);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is NodeRow &&
+          other.updatedAt == this.updatedAt &&
+          other.rev == this.rev &&
+          other.id == this.id &&
+          other.kind == this.kind &&
+          other.name == this.name &&
+          other.ownerServerId == this.ownerServerId &&
+          other.held == this.held &&
+          other.via == this.via &&
+          other.credentialId == this.credentialId &&
+          other.credentialKind == this.credentialKind &&
+          other.accountId == this.accountId &&
+          other.host == this.host &&
+          other.port == this.port &&
+          other.legacyAlgorithms == this.legacyAlgorithms &&
+          other.controlPath == this.controlPath &&
+          other.url == this.url &&
+          other.certSha256 == this.certSha256 &&
+          other.allowInsecure == this.allowInsecure &&
+          other.proxyType == this.proxyType &&
+          other.tailcatAddress == this.tailcatAddress &&
+          other.tailcatDerpMapUrl == this.tailcatDerpMapUrl &&
+          other.command == this.command);
+}
+
+class NodesCompanion extends UpdateCompanion<NodeRow> {
+  final Value<int> updatedAt;
+  final Value<int> rev;
+  final Value<String> id;
+  final Value<String> kind;
+  final Value<String?> name;
+  final Value<String?> ownerServerId;
+  final Value<bool> held;
+  final Value<String?> via;
+  final Value<String?> credentialId;
+  final Value<String?> credentialKind;
+  final Value<String?> accountId;
+  final Value<String?> host;
+  final Value<int?> port;
+  final Value<bool> legacyAlgorithms;
+  final Value<String?> controlPath;
+  final Value<String?> url;
+  final Value<String?> certSha256;
+  final Value<bool> allowInsecure;
+  final Value<String?> proxyType;
+  final Value<String?> tailcatAddress;
+  final Value<String?> tailcatDerpMapUrl;
+  final Value<String?> command;
+  const NodesCompanion({
+    this.updatedAt = const Value.absent(),
+    this.rev = const Value.absent(),
+    this.id = const Value.absent(),
+    this.kind = const Value.absent(),
+    this.name = const Value.absent(),
+    this.ownerServerId = const Value.absent(),
+    this.held = const Value.absent(),
+    this.via = const Value.absent(),
+    this.credentialId = const Value.absent(),
+    this.credentialKind = const Value.absent(),
+    this.accountId = const Value.absent(),
+    this.host = const Value.absent(),
+    this.port = const Value.absent(),
+    this.legacyAlgorithms = const Value.absent(),
+    this.controlPath = const Value.absent(),
+    this.url = const Value.absent(),
+    this.certSha256 = const Value.absent(),
+    this.allowInsecure = const Value.absent(),
+    this.proxyType = const Value.absent(),
+    this.tailcatAddress = const Value.absent(),
+    this.tailcatDerpMapUrl = const Value.absent(),
+    this.command = const Value.absent(),
+  });
+  NodesCompanion.insert({
+    this.updatedAt = const Value.absent(),
+    this.rev = const Value.absent(),
+    required String id,
+    required String kind,
+    this.name = const Value.absent(),
+    this.ownerServerId = const Value.absent(),
+    this.held = const Value.absent(),
+    this.via = const Value.absent(),
+    this.credentialId = const Value.absent(),
+    this.credentialKind = const Value.absent(),
+    this.accountId = const Value.absent(),
+    this.host = const Value.absent(),
+    this.port = const Value.absent(),
+    this.legacyAlgorithms = const Value.absent(),
+    this.controlPath = const Value.absent(),
+    this.url = const Value.absent(),
+    this.certSha256 = const Value.absent(),
+    this.allowInsecure = const Value.absent(),
+    this.proxyType = const Value.absent(),
+    this.tailcatAddress = const Value.absent(),
+    this.tailcatDerpMapUrl = const Value.absent(),
+    this.command = const Value.absent(),
+  }) : id = Value(id),
+       kind = Value(kind);
+  static Insertable<NodeRow> custom({
+    Expression<int>? updatedAt,
+    Expression<int>? rev,
+    Expression<String>? id,
+    Expression<String>? kind,
+    Expression<String>? name,
+    Expression<String>? ownerServerId,
+    Expression<bool>? held,
+    Expression<String>? via,
+    Expression<String>? credentialId,
+    Expression<String>? credentialKind,
+    Expression<String>? accountId,
+    Expression<String>? host,
+    Expression<int>? port,
+    Expression<bool>? legacyAlgorithms,
+    Expression<String>? controlPath,
+    Expression<String>? url,
+    Expression<String>? certSha256,
+    Expression<bool>? allowInsecure,
+    Expression<String>? proxyType,
+    Expression<String>? tailcatAddress,
+    Expression<String>? tailcatDerpMapUrl,
+    Expression<String>? command,
+  }) {
+    return RawValuesInsertable({
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (rev != null) 'rev': rev,
+      if (id != null) 'id': id,
+      if (kind != null) 'kind': kind,
+      if (name != null) 'name': name,
+      if (ownerServerId != null) 'owner_server_id': ownerServerId,
+      if (held != null) 'held': held,
+      if (via != null) 'via': via,
+      if (credentialId != null) 'credential_id': credentialId,
+      if (credentialKind != null) 'credential_kind': credentialKind,
+      if (accountId != null) 'account_id': accountId,
+      if (host != null) 'host': host,
+      if (port != null) 'port': port,
+      if (legacyAlgorithms != null) 'legacy_algorithms': legacyAlgorithms,
+      if (controlPath != null) 'control_path': controlPath,
+      if (url != null) 'url': url,
+      if (certSha256 != null) 'cert_sha256': certSha256,
+      if (allowInsecure != null) 'allow_insecure': allowInsecure,
+      if (proxyType != null) 'proxy_type': proxyType,
+      if (tailcatAddress != null) 'tailcat_address': tailcatAddress,
+      if (tailcatDerpMapUrl != null) 'tailcat_derp_map_url': tailcatDerpMapUrl,
+      if (command != null) 'command': command,
+    });
+  }
+
+  NodesCompanion copyWith({
+    Value<int>? updatedAt,
+    Value<int>? rev,
+    Value<String>? id,
+    Value<String>? kind,
+    Value<String?>? name,
+    Value<String?>? ownerServerId,
+    Value<bool>? held,
+    Value<String?>? via,
+    Value<String?>? credentialId,
+    Value<String?>? credentialKind,
+    Value<String?>? accountId,
+    Value<String?>? host,
+    Value<int?>? port,
+    Value<bool>? legacyAlgorithms,
+    Value<String?>? controlPath,
+    Value<String?>? url,
+    Value<String?>? certSha256,
+    Value<bool>? allowInsecure,
+    Value<String?>? proxyType,
+    Value<String?>? tailcatAddress,
+    Value<String?>? tailcatDerpMapUrl,
+    Value<String?>? command,
+  }) {
+    return NodesCompanion(
+      updatedAt: updatedAt ?? this.updatedAt,
+      rev: rev ?? this.rev,
+      id: id ?? this.id,
+      kind: kind ?? this.kind,
+      name: name ?? this.name,
+      ownerServerId: ownerServerId ?? this.ownerServerId,
+      held: held ?? this.held,
+      via: via ?? this.via,
+      credentialId: credentialId ?? this.credentialId,
+      credentialKind: credentialKind ?? this.credentialKind,
+      accountId: accountId ?? this.accountId,
+      host: host ?? this.host,
+      port: port ?? this.port,
+      legacyAlgorithms: legacyAlgorithms ?? this.legacyAlgorithms,
+      controlPath: controlPath ?? this.controlPath,
+      url: url ?? this.url,
+      certSha256: certSha256 ?? this.certSha256,
+      allowInsecure: allowInsecure ?? this.allowInsecure,
+      proxyType: proxyType ?? this.proxyType,
+      tailcatAddress: tailcatAddress ?? this.tailcatAddress,
+      tailcatDerpMapUrl: tailcatDerpMapUrl ?? this.tailcatDerpMapUrl,
+      command: command ?? this.command,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<int>(updatedAt.value);
+    }
+    if (rev.present) {
+      map['rev'] = Variable<int>(rev.value);
+    }
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (kind.present) {
+      map['kind'] = Variable<String>(kind.value);
+    }
+    if (name.present) {
+      map['name'] = Variable<String>(name.value);
+    }
+    if (ownerServerId.present) {
+      map['owner_server_id'] = Variable<String>(ownerServerId.value);
+    }
+    if (held.present) {
+      map['held'] = Variable<bool>(held.value);
+    }
+    if (via.present) {
+      map['via'] = Variable<String>(via.value);
+    }
+    if (credentialId.present) {
+      map['credential_id'] = Variable<String>(credentialId.value);
+    }
+    if (credentialKind.present) {
+      map['credential_kind'] = Variable<String>(credentialKind.value);
+    }
+    if (accountId.present) {
+      map['account_id'] = Variable<String>(accountId.value);
+    }
+    if (host.present) {
+      map['host'] = Variable<String>(host.value);
+    }
+    if (port.present) {
+      map['port'] = Variable<int>(port.value);
+    }
+    if (legacyAlgorithms.present) {
+      map['legacy_algorithms'] = Variable<bool>(legacyAlgorithms.value);
+    }
+    if (controlPath.present) {
+      map['control_path'] = Variable<String>(controlPath.value);
+    }
+    if (url.present) {
+      map['url'] = Variable<String>(url.value);
+    }
+    if (certSha256.present) {
+      map['cert_sha256'] = Variable<String>(certSha256.value);
+    }
+    if (allowInsecure.present) {
+      map['allow_insecure'] = Variable<bool>(allowInsecure.value);
+    }
+    if (proxyType.present) {
+      map['proxy_type'] = Variable<String>(proxyType.value);
+    }
+    if (tailcatAddress.present) {
+      map['tailcat_address'] = Variable<String>(tailcatAddress.value);
+    }
+    if (tailcatDerpMapUrl.present) {
+      map['tailcat_derp_map_url'] = Variable<String>(tailcatDerpMapUrl.value);
+    }
+    if (command.present) {
+      map['command'] = Variable<String>(command.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('NodesCompanion(')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('rev: $rev, ')
+          ..write('id: $id, ')
+          ..write('kind: $kind, ')
+          ..write('name: $name, ')
+          ..write('ownerServerId: $ownerServerId, ')
+          ..write('held: $held, ')
+          ..write('via: $via, ')
+          ..write('credentialId: $credentialId, ')
+          ..write('credentialKind: $credentialKind, ')
+          ..write('accountId: $accountId, ')
+          ..write('host: $host, ')
+          ..write('port: $port, ')
+          ..write('legacyAlgorithms: $legacyAlgorithms, ')
+          ..write('controlPath: $controlPath, ')
+          ..write('url: $url, ')
+          ..write('certSha256: $certSha256, ')
+          ..write('allowInsecure: $allowInsecure, ')
+          ..write('proxyType: $proxyType, ')
+          ..write('tailcatAddress: $tailcatAddress, ')
+          ..write('tailcatDerpMapUrl: $tailcatDerpMapUrl, ')
+          ..write('command: $command')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $ServerRoutesTable extends ServerRoutes
+    with TableInfo<$ServerRoutesTable, ServerRouteRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $ServerRoutesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _serverIdMeta = const VerificationMeta(
+    'serverId',
+  );
+  @override
+  late final GeneratedColumn<String> serverId = GeneratedColumn<String>(
+    'server_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES server (id) ON DELETE CASCADE',
+    ),
+  );
+  static const VerificationMeta _ordMeta = const VerificationMeta('ord');
+  @override
+  late final GeneratedColumn<int> ord = GeneratedColumn<int>(
+    'ord',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _nodeIdMeta = const VerificationMeta('nodeId');
+  @override
+  late final GeneratedColumn<String> nodeId = GeneratedColumn<String>(
+    'node_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _enabledMeta = const VerificationMeta(
+    'enabled',
+  );
+  @override
+  late final GeneratedColumn<bool> enabled = GeneratedColumn<bool>(
+    'enabled',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("enabled" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [serverId, ord, nodeId, enabled];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'server_route';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<ServerRouteRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('server_id')) {
+      context.handle(
+        _serverIdMeta,
+        serverId.isAcceptableOrUnknown(data['server_id']!, _serverIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_serverIdMeta);
+    }
+    if (data.containsKey('ord')) {
+      context.handle(
+        _ordMeta,
+        ord.isAcceptableOrUnknown(data['ord']!, _ordMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_ordMeta);
+    }
+    if (data.containsKey('node_id')) {
+      context.handle(
+        _nodeIdMeta,
+        nodeId.isAcceptableOrUnknown(data['node_id']!, _nodeIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_nodeIdMeta);
+    }
+    if (data.containsKey('enabled')) {
+      context.handle(
+        _enabledMeta,
+        enabled.isAcceptableOrUnknown(data['enabled']!, _enabledMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {serverId, ord};
+  @override
+  ServerRouteRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return ServerRouteRow(
+      serverId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}server_id'],
+      )!,
+      ord: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}ord'],
+      )!,
+      nodeId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}node_id'],
+      )!,
+      enabled: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}enabled'],
+      )!,
+    );
+  }
+
+  @override
+  $ServerRoutesTable createAlias(String alias) {
+    return $ServerRoutesTable(attachedDatabase, alias);
+  }
+
+  @override
+  bool get withoutRowId => true;
+}
+
+class ServerRouteRow extends DataClass implements Insertable<ServerRouteRow> {
+  final String serverId;
+  final int ord;
+  final String nodeId;
+  final bool enabled;
+  const ServerRouteRow({
+    required this.serverId,
+    required this.ord,
+    required this.nodeId,
+    required this.enabled,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['server_id'] = Variable<String>(serverId);
+    map['ord'] = Variable<int>(ord);
+    map['node_id'] = Variable<String>(nodeId);
+    map['enabled'] = Variable<bool>(enabled);
+    return map;
+  }
+
+  ServerRoutesCompanion toCompanion(bool nullToAbsent) {
+    return ServerRoutesCompanion(
+      serverId: Value(serverId),
+      ord: Value(ord),
+      nodeId: Value(nodeId),
+      enabled: Value(enabled),
+    );
+  }
+
+  factory ServerRouteRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return ServerRouteRow(
+      serverId: serializer.fromJson<String>(json['serverId']),
+      ord: serializer.fromJson<int>(json['ord']),
+      nodeId: serializer.fromJson<String>(json['nodeId']),
+      enabled: serializer.fromJson<bool>(json['enabled']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'serverId': serializer.toJson<String>(serverId),
+      'ord': serializer.toJson<int>(ord),
+      'nodeId': serializer.toJson<String>(nodeId),
+      'enabled': serializer.toJson<bool>(enabled),
+    };
+  }
+
+  ServerRouteRow copyWith({
+    String? serverId,
+    int? ord,
+    String? nodeId,
+    bool? enabled,
+  }) => ServerRouteRow(
+    serverId: serverId ?? this.serverId,
+    ord: ord ?? this.ord,
+    nodeId: nodeId ?? this.nodeId,
+    enabled: enabled ?? this.enabled,
+  );
+  ServerRouteRow copyWithCompanion(ServerRoutesCompanion data) {
+    return ServerRouteRow(
+      serverId: data.serverId.present ? data.serverId.value : this.serverId,
+      ord: data.ord.present ? data.ord.value : this.ord,
+      nodeId: data.nodeId.present ? data.nodeId.value : this.nodeId,
+      enabled: data.enabled.present ? data.enabled.value : this.enabled,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ServerRouteRow(')
+          ..write('serverId: $serverId, ')
+          ..write('ord: $ord, ')
+          ..write('nodeId: $nodeId, ')
+          ..write('enabled: $enabled')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(serverId, ord, nodeId, enabled);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is ServerRouteRow &&
+          other.serverId == this.serverId &&
+          other.ord == this.ord &&
+          other.nodeId == this.nodeId &&
+          other.enabled == this.enabled);
+}
+
+class ServerRoutesCompanion extends UpdateCompanion<ServerRouteRow> {
+  final Value<String> serverId;
+  final Value<int> ord;
+  final Value<String> nodeId;
+  final Value<bool> enabled;
+  const ServerRoutesCompanion({
+    this.serverId = const Value.absent(),
+    this.ord = const Value.absent(),
+    this.nodeId = const Value.absent(),
+    this.enabled = const Value.absent(),
+  });
+  ServerRoutesCompanion.insert({
+    required String serverId,
+    required int ord,
+    required String nodeId,
+    this.enabled = const Value.absent(),
+  }) : serverId = Value(serverId),
+       ord = Value(ord),
+       nodeId = Value(nodeId);
+  static Insertable<ServerRouteRow> custom({
+    Expression<String>? serverId,
+    Expression<int>? ord,
+    Expression<String>? nodeId,
+    Expression<bool>? enabled,
+  }) {
+    return RawValuesInsertable({
+      if (serverId != null) 'server_id': serverId,
+      if (ord != null) 'ord': ord,
+      if (nodeId != null) 'node_id': nodeId,
+      if (enabled != null) 'enabled': enabled,
+    });
+  }
+
+  ServerRoutesCompanion copyWith({
+    Value<String>? serverId,
+    Value<int>? ord,
+    Value<String>? nodeId,
+    Value<bool>? enabled,
+  }) {
+    return ServerRoutesCompanion(
+      serverId: serverId ?? this.serverId,
+      ord: ord ?? this.ord,
+      nodeId: nodeId ?? this.nodeId,
+      enabled: enabled ?? this.enabled,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (serverId.present) {
+      map['server_id'] = Variable<String>(serverId.value);
+    }
+    if (ord.present) {
+      map['ord'] = Variable<int>(ord.value);
+    }
+    if (nodeId.present) {
+      map['node_id'] = Variable<String>(nodeId.value);
+    }
+    if (enabled.present) {
+      map['enabled'] = Variable<bool>(enabled.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ServerRoutesCompanion(')
+          ..write('serverId: $serverId, ')
+          ..write('ord: $ord, ')
+          ..write('nodeId: $nodeId, ')
+          ..write('enabled: $enabled')
           ..write(')'))
         .toString();
   }
@@ -5077,785 +5892,6 @@ class ServerEnvsCompanion extends UpdateCompanion<ServerEnvRow> {
           ..write('serverId: $serverId, ')
           ..write('key: $key, ')
           ..write('value: $value')
-          ..write(')'))
-        .toString();
-  }
-}
-
-class $ServerJumpsTable extends ServerJumps
-    with TableInfo<$ServerJumpsTable, ServerJumpRow> {
-  @override
-  final GeneratedDatabase attachedDatabase;
-  final String? _alias;
-  $ServerJumpsTable(this.attachedDatabase, [this._alias]);
-  static const VerificationMeta _serverIdMeta = const VerificationMeta(
-    'serverId',
-  );
-  @override
-  late final GeneratedColumn<String> serverId = GeneratedColumn<String>(
-    'server_id',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: true,
-    defaultConstraints: GeneratedColumn.constraintIsAlways(
-      'REFERENCES server (id) ON DELETE CASCADE',
-    ),
-  );
-  static const VerificationMeta _ordMeta = const VerificationMeta('ord');
-  @override
-  late final GeneratedColumn<int> ord = GeneratedColumn<int>(
-    'ord',
-    aliasedName,
-    false,
-    type: DriftSqlType.int,
-    requiredDuringInsert: true,
-  );
-  static const VerificationMeta _jumpIdMeta = const VerificationMeta('jumpId');
-  @override
-  late final GeneratedColumn<String> jumpId = GeneratedColumn<String>(
-    'jump_id',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: true,
-    defaultConstraints: GeneratedColumn.constraintIsAlways(
-      'REFERENCES server (id) ON DELETE CASCADE',
-    ),
-  );
-  @override
-  List<GeneratedColumn> get $columns => [serverId, ord, jumpId];
-  @override
-  String get aliasedName => _alias ?? actualTableName;
-  @override
-  String get actualTableName => $name;
-  static const String $name = 'server_jump';
-  @override
-  VerificationContext validateIntegrity(
-    Insertable<ServerJumpRow> instance, {
-    bool isInserting = false,
-  }) {
-    final context = VerificationContext();
-    final data = instance.toColumns(true);
-    if (data.containsKey('server_id')) {
-      context.handle(
-        _serverIdMeta,
-        serverId.isAcceptableOrUnknown(data['server_id']!, _serverIdMeta),
-      );
-    } else if (isInserting) {
-      context.missing(_serverIdMeta);
-    }
-    if (data.containsKey('ord')) {
-      context.handle(
-        _ordMeta,
-        ord.isAcceptableOrUnknown(data['ord']!, _ordMeta),
-      );
-    } else if (isInserting) {
-      context.missing(_ordMeta);
-    }
-    if (data.containsKey('jump_id')) {
-      context.handle(
-        _jumpIdMeta,
-        jumpId.isAcceptableOrUnknown(data['jump_id']!, _jumpIdMeta),
-      );
-    } else if (isInserting) {
-      context.missing(_jumpIdMeta);
-    }
-    return context;
-  }
-
-  @override
-  Set<GeneratedColumn> get $primaryKey => {serverId, ord};
-  @override
-  ServerJumpRow map(Map<String, dynamic> data, {String? tablePrefix}) {
-    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
-    return ServerJumpRow(
-      serverId: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}server_id'],
-      )!,
-      ord: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}ord'],
-      )!,
-      jumpId: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}jump_id'],
-      )!,
-    );
-  }
-
-  @override
-  $ServerJumpsTable createAlias(String alias) {
-    return $ServerJumpsTable(attachedDatabase, alias);
-  }
-
-  @override
-  bool get withoutRowId => true;
-}
-
-class ServerJumpRow extends DataClass implements Insertable<ServerJumpRow> {
-  final String serverId;
-  final int ord;
-  final String jumpId;
-  const ServerJumpRow({
-    required this.serverId,
-    required this.ord,
-    required this.jumpId,
-  });
-  @override
-  Map<String, Expression> toColumns(bool nullToAbsent) {
-    final map = <String, Expression>{};
-    map['server_id'] = Variable<String>(serverId);
-    map['ord'] = Variable<int>(ord);
-    map['jump_id'] = Variable<String>(jumpId);
-    return map;
-  }
-
-  ServerJumpsCompanion toCompanion(bool nullToAbsent) {
-    return ServerJumpsCompanion(
-      serverId: Value(serverId),
-      ord: Value(ord),
-      jumpId: Value(jumpId),
-    );
-  }
-
-  factory ServerJumpRow.fromJson(
-    Map<String, dynamic> json, {
-    ValueSerializer? serializer,
-  }) {
-    serializer ??= driftRuntimeOptions.defaultSerializer;
-    return ServerJumpRow(
-      serverId: serializer.fromJson<String>(json['serverId']),
-      ord: serializer.fromJson<int>(json['ord']),
-      jumpId: serializer.fromJson<String>(json['jumpId']),
-    );
-  }
-  @override
-  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
-    serializer ??= driftRuntimeOptions.defaultSerializer;
-    return <String, dynamic>{
-      'serverId': serializer.toJson<String>(serverId),
-      'ord': serializer.toJson<int>(ord),
-      'jumpId': serializer.toJson<String>(jumpId),
-    };
-  }
-
-  ServerJumpRow copyWith({String? serverId, int? ord, String? jumpId}) =>
-      ServerJumpRow(
-        serverId: serverId ?? this.serverId,
-        ord: ord ?? this.ord,
-        jumpId: jumpId ?? this.jumpId,
-      );
-  ServerJumpRow copyWithCompanion(ServerJumpsCompanion data) {
-    return ServerJumpRow(
-      serverId: data.serverId.present ? data.serverId.value : this.serverId,
-      ord: data.ord.present ? data.ord.value : this.ord,
-      jumpId: data.jumpId.present ? data.jumpId.value : this.jumpId,
-    );
-  }
-
-  @override
-  String toString() {
-    return (StringBuffer('ServerJumpRow(')
-          ..write('serverId: $serverId, ')
-          ..write('ord: $ord, ')
-          ..write('jumpId: $jumpId')
-          ..write(')'))
-        .toString();
-  }
-
-  @override
-  int get hashCode => Object.hash(serverId, ord, jumpId);
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      (other is ServerJumpRow &&
-          other.serverId == this.serverId &&
-          other.ord == this.ord &&
-          other.jumpId == this.jumpId);
-}
-
-class ServerJumpsCompanion extends UpdateCompanion<ServerJumpRow> {
-  final Value<String> serverId;
-  final Value<int> ord;
-  final Value<String> jumpId;
-  const ServerJumpsCompanion({
-    this.serverId = const Value.absent(),
-    this.ord = const Value.absent(),
-    this.jumpId = const Value.absent(),
-  });
-  ServerJumpsCompanion.insert({
-    required String serverId,
-    required int ord,
-    required String jumpId,
-  }) : serverId = Value(serverId),
-       ord = Value(ord),
-       jumpId = Value(jumpId);
-  static Insertable<ServerJumpRow> custom({
-    Expression<String>? serverId,
-    Expression<int>? ord,
-    Expression<String>? jumpId,
-  }) {
-    return RawValuesInsertable({
-      if (serverId != null) 'server_id': serverId,
-      if (ord != null) 'ord': ord,
-      if (jumpId != null) 'jump_id': jumpId,
-    });
-  }
-
-  ServerJumpsCompanion copyWith({
-    Value<String>? serverId,
-    Value<int>? ord,
-    Value<String>? jumpId,
-  }) {
-    return ServerJumpsCompanion(
-      serverId: serverId ?? this.serverId,
-      ord: ord ?? this.ord,
-      jumpId: jumpId ?? this.jumpId,
-    );
-  }
-
-  @override
-  Map<String, Expression> toColumns(bool nullToAbsent) {
-    final map = <String, Expression>{};
-    if (serverId.present) {
-      map['server_id'] = Variable<String>(serverId.value);
-    }
-    if (ord.present) {
-      map['ord'] = Variable<int>(ord.value);
-    }
-    if (jumpId.present) {
-      map['jump_id'] = Variable<String>(jumpId.value);
-    }
-    return map;
-  }
-
-  @override
-  String toString() {
-    return (StringBuffer('ServerJumpsCompanion(')
-          ..write('serverId: $serverId, ')
-          ..write('ord: $ord, ')
-          ..write('jumpId: $jumpId')
-          ..write(')'))
-        .toString();
-  }
-}
-
-class $ServerIdentityFilesTable extends ServerIdentityFiles
-    with TableInfo<$ServerIdentityFilesTable, ServerIdentityFileRow> {
-  @override
-  final GeneratedDatabase attachedDatabase;
-  final String? _alias;
-  $ServerIdentityFilesTable(this.attachedDatabase, [this._alias]);
-  static const VerificationMeta _serverIdMeta = const VerificationMeta(
-    'serverId',
-  );
-  @override
-  late final GeneratedColumn<String> serverId = GeneratedColumn<String>(
-    'server_id',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: true,
-    defaultConstraints: GeneratedColumn.constraintIsAlways(
-      'REFERENCES server (id) ON DELETE CASCADE',
-    ),
-  );
-  static const VerificationMeta _ordMeta = const VerificationMeta('ord');
-  @override
-  late final GeneratedColumn<int> ord = GeneratedColumn<int>(
-    'ord',
-    aliasedName,
-    false,
-    type: DriftSqlType.int,
-    requiredDuringInsert: true,
-  );
-  static const VerificationMeta _pathMeta = const VerificationMeta('path');
-  @override
-  late final GeneratedColumn<String> path = GeneratedColumn<String>(
-    'path',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: true,
-  );
-  @override
-  List<GeneratedColumn> get $columns => [serverId, ord, path];
-  @override
-  String get aliasedName => _alias ?? actualTableName;
-  @override
-  String get actualTableName => $name;
-  static const String $name = 'server_identity_file';
-  @override
-  VerificationContext validateIntegrity(
-    Insertable<ServerIdentityFileRow> instance, {
-    bool isInserting = false,
-  }) {
-    final context = VerificationContext();
-    final data = instance.toColumns(true);
-    if (data.containsKey('server_id')) {
-      context.handle(
-        _serverIdMeta,
-        serverId.isAcceptableOrUnknown(data['server_id']!, _serverIdMeta),
-      );
-    } else if (isInserting) {
-      context.missing(_serverIdMeta);
-    }
-    if (data.containsKey('ord')) {
-      context.handle(
-        _ordMeta,
-        ord.isAcceptableOrUnknown(data['ord']!, _ordMeta),
-      );
-    } else if (isInserting) {
-      context.missing(_ordMeta);
-    }
-    if (data.containsKey('path')) {
-      context.handle(
-        _pathMeta,
-        path.isAcceptableOrUnknown(data['path']!, _pathMeta),
-      );
-    } else if (isInserting) {
-      context.missing(_pathMeta);
-    }
-    return context;
-  }
-
-  @override
-  Set<GeneratedColumn> get $primaryKey => {serverId, ord};
-  @override
-  ServerIdentityFileRow map(Map<String, dynamic> data, {String? tablePrefix}) {
-    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
-    return ServerIdentityFileRow(
-      serverId: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}server_id'],
-      )!,
-      ord: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}ord'],
-      )!,
-      path: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}path'],
-      )!,
-    );
-  }
-
-  @override
-  $ServerIdentityFilesTable createAlias(String alias) {
-    return $ServerIdentityFilesTable(attachedDatabase, alias);
-  }
-
-  @override
-  bool get withoutRowId => true;
-}
-
-class ServerIdentityFileRow extends DataClass
-    implements Insertable<ServerIdentityFileRow> {
-  final String serverId;
-  final int ord;
-  final String path;
-  const ServerIdentityFileRow({
-    required this.serverId,
-    required this.ord,
-    required this.path,
-  });
-  @override
-  Map<String, Expression> toColumns(bool nullToAbsent) {
-    final map = <String, Expression>{};
-    map['server_id'] = Variable<String>(serverId);
-    map['ord'] = Variable<int>(ord);
-    map['path'] = Variable<String>(path);
-    return map;
-  }
-
-  ServerIdentityFilesCompanion toCompanion(bool nullToAbsent) {
-    return ServerIdentityFilesCompanion(
-      serverId: Value(serverId),
-      ord: Value(ord),
-      path: Value(path),
-    );
-  }
-
-  factory ServerIdentityFileRow.fromJson(
-    Map<String, dynamic> json, {
-    ValueSerializer? serializer,
-  }) {
-    serializer ??= driftRuntimeOptions.defaultSerializer;
-    return ServerIdentityFileRow(
-      serverId: serializer.fromJson<String>(json['serverId']),
-      ord: serializer.fromJson<int>(json['ord']),
-      path: serializer.fromJson<String>(json['path']),
-    );
-  }
-  @override
-  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
-    serializer ??= driftRuntimeOptions.defaultSerializer;
-    return <String, dynamic>{
-      'serverId': serializer.toJson<String>(serverId),
-      'ord': serializer.toJson<int>(ord),
-      'path': serializer.toJson<String>(path),
-    };
-  }
-
-  ServerIdentityFileRow copyWith({String? serverId, int? ord, String? path}) =>
-      ServerIdentityFileRow(
-        serverId: serverId ?? this.serverId,
-        ord: ord ?? this.ord,
-        path: path ?? this.path,
-      );
-  ServerIdentityFileRow copyWithCompanion(ServerIdentityFilesCompanion data) {
-    return ServerIdentityFileRow(
-      serverId: data.serverId.present ? data.serverId.value : this.serverId,
-      ord: data.ord.present ? data.ord.value : this.ord,
-      path: data.path.present ? data.path.value : this.path,
-    );
-  }
-
-  @override
-  String toString() {
-    return (StringBuffer('ServerIdentityFileRow(')
-          ..write('serverId: $serverId, ')
-          ..write('ord: $ord, ')
-          ..write('path: $path')
-          ..write(')'))
-        .toString();
-  }
-
-  @override
-  int get hashCode => Object.hash(serverId, ord, path);
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      (other is ServerIdentityFileRow &&
-          other.serverId == this.serverId &&
-          other.ord == this.ord &&
-          other.path == this.path);
-}
-
-class ServerIdentityFilesCompanion
-    extends UpdateCompanion<ServerIdentityFileRow> {
-  final Value<String> serverId;
-  final Value<int> ord;
-  final Value<String> path;
-  const ServerIdentityFilesCompanion({
-    this.serverId = const Value.absent(),
-    this.ord = const Value.absent(),
-    this.path = const Value.absent(),
-  });
-  ServerIdentityFilesCompanion.insert({
-    required String serverId,
-    required int ord,
-    required String path,
-  }) : serverId = Value(serverId),
-       ord = Value(ord),
-       path = Value(path);
-  static Insertable<ServerIdentityFileRow> custom({
-    Expression<String>? serverId,
-    Expression<int>? ord,
-    Expression<String>? path,
-  }) {
-    return RawValuesInsertable({
-      if (serverId != null) 'server_id': serverId,
-      if (ord != null) 'ord': ord,
-      if (path != null) 'path': path,
-    });
-  }
-
-  ServerIdentityFilesCompanion copyWith({
-    Value<String>? serverId,
-    Value<int>? ord,
-    Value<String>? path,
-  }) {
-    return ServerIdentityFilesCompanion(
-      serverId: serverId ?? this.serverId,
-      ord: ord ?? this.ord,
-      path: path ?? this.path,
-    );
-  }
-
-  @override
-  Map<String, Expression> toColumns(bool nullToAbsent) {
-    final map = <String, Expression>{};
-    if (serverId.present) {
-      map['server_id'] = Variable<String>(serverId.value);
-    }
-    if (ord.present) {
-      map['ord'] = Variable<int>(ord.value);
-    }
-    if (path.present) {
-      map['path'] = Variable<String>(path.value);
-    }
-    return map;
-  }
-
-  @override
-  String toString() {
-    return (StringBuffer('ServerIdentityFilesCompanion(')
-          ..write('serverId: $serverId, ')
-          ..write('ord: $ord, ')
-          ..write('path: $path')
-          ..write(')'))
-        .toString();
-  }
-}
-
-class $ServerKeysTable extends ServerKeys
-    with TableInfo<$ServerKeysTable, ServerKeyRow> {
-  @override
-  final GeneratedDatabase attachedDatabase;
-  final String? _alias;
-  $ServerKeysTable(this.attachedDatabase, [this._alias]);
-  static const VerificationMeta _serverIdMeta = const VerificationMeta(
-    'serverId',
-  );
-  @override
-  late final GeneratedColumn<String> serverId = GeneratedColumn<String>(
-    'server_id',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: true,
-    defaultConstraints: GeneratedColumn.constraintIsAlways(
-      'REFERENCES server (id) ON DELETE CASCADE',
-    ),
-  );
-  static const VerificationMeta _ordMeta = const VerificationMeta('ord');
-  @override
-  late final GeneratedColumn<int> ord = GeneratedColumn<int>(
-    'ord',
-    aliasedName,
-    false,
-    type: DriftSqlType.int,
-    requiredDuringInsert: true,
-  );
-  static const VerificationMeta _keyIdMeta = const VerificationMeta('keyId');
-  @override
-  late final GeneratedColumn<String> keyId = GeneratedColumn<String>(
-    'key_id',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: true,
-    defaultConstraints: GeneratedColumn.constraintIsAlways(
-      'REFERENCES private_key (id) ON DELETE CASCADE',
-    ),
-  );
-  @override
-  List<GeneratedColumn> get $columns => [serverId, ord, keyId];
-  @override
-  String get aliasedName => _alias ?? actualTableName;
-  @override
-  String get actualTableName => $name;
-  static const String $name = 'server_key';
-  @override
-  VerificationContext validateIntegrity(
-    Insertable<ServerKeyRow> instance, {
-    bool isInserting = false,
-  }) {
-    final context = VerificationContext();
-    final data = instance.toColumns(true);
-    if (data.containsKey('server_id')) {
-      context.handle(
-        _serverIdMeta,
-        serverId.isAcceptableOrUnknown(data['server_id']!, _serverIdMeta),
-      );
-    } else if (isInserting) {
-      context.missing(_serverIdMeta);
-    }
-    if (data.containsKey('ord')) {
-      context.handle(
-        _ordMeta,
-        ord.isAcceptableOrUnknown(data['ord']!, _ordMeta),
-      );
-    } else if (isInserting) {
-      context.missing(_ordMeta);
-    }
-    if (data.containsKey('key_id')) {
-      context.handle(
-        _keyIdMeta,
-        keyId.isAcceptableOrUnknown(data['key_id']!, _keyIdMeta),
-      );
-    } else if (isInserting) {
-      context.missing(_keyIdMeta);
-    }
-    return context;
-  }
-
-  @override
-  Set<GeneratedColumn> get $primaryKey => {serverId, ord};
-  @override
-  ServerKeyRow map(Map<String, dynamic> data, {String? tablePrefix}) {
-    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
-    return ServerKeyRow(
-      serverId: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}server_id'],
-      )!,
-      ord: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}ord'],
-      )!,
-      keyId: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}key_id'],
-      )!,
-    );
-  }
-
-  @override
-  $ServerKeysTable createAlias(String alias) {
-    return $ServerKeysTable(attachedDatabase, alias);
-  }
-
-  @override
-  bool get withoutRowId => true;
-}
-
-class ServerKeyRow extends DataClass implements Insertable<ServerKeyRow> {
-  final String serverId;
-  final int ord;
-  final String keyId;
-  const ServerKeyRow({
-    required this.serverId,
-    required this.ord,
-    required this.keyId,
-  });
-  @override
-  Map<String, Expression> toColumns(bool nullToAbsent) {
-    final map = <String, Expression>{};
-    map['server_id'] = Variable<String>(serverId);
-    map['ord'] = Variable<int>(ord);
-    map['key_id'] = Variable<String>(keyId);
-    return map;
-  }
-
-  ServerKeysCompanion toCompanion(bool nullToAbsent) {
-    return ServerKeysCompanion(
-      serverId: Value(serverId),
-      ord: Value(ord),
-      keyId: Value(keyId),
-    );
-  }
-
-  factory ServerKeyRow.fromJson(
-    Map<String, dynamic> json, {
-    ValueSerializer? serializer,
-  }) {
-    serializer ??= driftRuntimeOptions.defaultSerializer;
-    return ServerKeyRow(
-      serverId: serializer.fromJson<String>(json['serverId']),
-      ord: serializer.fromJson<int>(json['ord']),
-      keyId: serializer.fromJson<String>(json['keyId']),
-    );
-  }
-  @override
-  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
-    serializer ??= driftRuntimeOptions.defaultSerializer;
-    return <String, dynamic>{
-      'serverId': serializer.toJson<String>(serverId),
-      'ord': serializer.toJson<int>(ord),
-      'keyId': serializer.toJson<String>(keyId),
-    };
-  }
-
-  ServerKeyRow copyWith({String? serverId, int? ord, String? keyId}) =>
-      ServerKeyRow(
-        serverId: serverId ?? this.serverId,
-        ord: ord ?? this.ord,
-        keyId: keyId ?? this.keyId,
-      );
-  ServerKeyRow copyWithCompanion(ServerKeysCompanion data) {
-    return ServerKeyRow(
-      serverId: data.serverId.present ? data.serverId.value : this.serverId,
-      ord: data.ord.present ? data.ord.value : this.ord,
-      keyId: data.keyId.present ? data.keyId.value : this.keyId,
-    );
-  }
-
-  @override
-  String toString() {
-    return (StringBuffer('ServerKeyRow(')
-          ..write('serverId: $serverId, ')
-          ..write('ord: $ord, ')
-          ..write('keyId: $keyId')
-          ..write(')'))
-        .toString();
-  }
-
-  @override
-  int get hashCode => Object.hash(serverId, ord, keyId);
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      (other is ServerKeyRow &&
-          other.serverId == this.serverId &&
-          other.ord == this.ord &&
-          other.keyId == this.keyId);
-}
-
-class ServerKeysCompanion extends UpdateCompanion<ServerKeyRow> {
-  final Value<String> serverId;
-  final Value<int> ord;
-  final Value<String> keyId;
-  const ServerKeysCompanion({
-    this.serverId = const Value.absent(),
-    this.ord = const Value.absent(),
-    this.keyId = const Value.absent(),
-  });
-  ServerKeysCompanion.insert({
-    required String serverId,
-    required int ord,
-    required String keyId,
-  }) : serverId = Value(serverId),
-       ord = Value(ord),
-       keyId = Value(keyId);
-  static Insertable<ServerKeyRow> custom({
-    Expression<String>? serverId,
-    Expression<int>? ord,
-    Expression<String>? keyId,
-  }) {
-    return RawValuesInsertable({
-      if (serverId != null) 'server_id': serverId,
-      if (ord != null) 'ord': ord,
-      if (keyId != null) 'key_id': keyId,
-    });
-  }
-
-  ServerKeysCompanion copyWith({
-    Value<String>? serverId,
-    Value<int>? ord,
-    Value<String>? keyId,
-  }) {
-    return ServerKeysCompanion(
-      serverId: serverId ?? this.serverId,
-      ord: ord ?? this.ord,
-      keyId: keyId ?? this.keyId,
-    );
-  }
-
-  @override
-  Map<String, Expression> toColumns(bool nullToAbsent) {
-    final map = <String, Expression>{};
-    if (serverId.present) {
-      map['server_id'] = Variable<String>(serverId.value);
-    }
-    if (ord.present) {
-      map['ord'] = Variable<int>(ord.value);
-    }
-    if (keyId.present) {
-      map['key_id'] = Variable<String>(keyId.value);
-    }
-    return map;
-  }
-
-  @override
-  String toString() {
-    return (StringBuffer('ServerKeysCompanion(')
-          ..write('serverId: $serverId, ')
-          ..write('ord: $ord, ')
-          ..write('keyId: $keyId')
           ..write(')'))
         .toString();
   }
@@ -6771,275 +6807,6 @@ class BmcTargetTagsCompanion extends UpdateCompanion<BmcTargetTagRow> {
     return (StringBuffer('BmcTargetTagsCompanion(')
           ..write('targetId: $targetId, ')
           ..write('tag: $tag')
-          ..write(')'))
-        .toString();
-  }
-}
-
-class $KnownHostsTable extends KnownHosts
-    with TableInfo<$KnownHostsTable, KnownHostRow> {
-  @override
-  final GeneratedDatabase attachedDatabase;
-  final String? _alias;
-  $KnownHostsTable(this.attachedDatabase, [this._alias]);
-  static const VerificationMeta _serverIdMeta = const VerificationMeta(
-    'serverId',
-  );
-  @override
-  late final GeneratedColumn<String> serverId = GeneratedColumn<String>(
-    'server_id',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: true,
-    defaultConstraints: GeneratedColumn.constraintIsAlways(
-      'REFERENCES server (id) ON DELETE CASCADE',
-    ),
-  );
-  static const VerificationMeta _keyTypeMeta = const VerificationMeta(
-    'keyType',
-  );
-  @override
-  late final GeneratedColumn<String> keyType = GeneratedColumn<String>(
-    'key_type',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: true,
-  );
-  static const VerificationMeta _fingerprintMeta = const VerificationMeta(
-    'fingerprint',
-  );
-  @override
-  late final GeneratedColumn<String> fingerprint = GeneratedColumn<String>(
-    'fingerprint',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: true,
-  );
-  @override
-  List<GeneratedColumn> get $columns => [serverId, keyType, fingerprint];
-  @override
-  String get aliasedName => _alias ?? actualTableName;
-  @override
-  String get actualTableName => $name;
-  static const String $name = 'known_host';
-  @override
-  VerificationContext validateIntegrity(
-    Insertable<KnownHostRow> instance, {
-    bool isInserting = false,
-  }) {
-    final context = VerificationContext();
-    final data = instance.toColumns(true);
-    if (data.containsKey('server_id')) {
-      context.handle(
-        _serverIdMeta,
-        serverId.isAcceptableOrUnknown(data['server_id']!, _serverIdMeta),
-      );
-    } else if (isInserting) {
-      context.missing(_serverIdMeta);
-    }
-    if (data.containsKey('key_type')) {
-      context.handle(
-        _keyTypeMeta,
-        keyType.isAcceptableOrUnknown(data['key_type']!, _keyTypeMeta),
-      );
-    } else if (isInserting) {
-      context.missing(_keyTypeMeta);
-    }
-    if (data.containsKey('fingerprint')) {
-      context.handle(
-        _fingerprintMeta,
-        fingerprint.isAcceptableOrUnknown(
-          data['fingerprint']!,
-          _fingerprintMeta,
-        ),
-      );
-    } else if (isInserting) {
-      context.missing(_fingerprintMeta);
-    }
-    return context;
-  }
-
-  @override
-  Set<GeneratedColumn> get $primaryKey => {serverId, keyType};
-  @override
-  KnownHostRow map(Map<String, dynamic> data, {String? tablePrefix}) {
-    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
-    return KnownHostRow(
-      serverId: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}server_id'],
-      )!,
-      keyType: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}key_type'],
-      )!,
-      fingerprint: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}fingerprint'],
-      )!,
-    );
-  }
-
-  @override
-  $KnownHostsTable createAlias(String alias) {
-    return $KnownHostsTable(attachedDatabase, alias);
-  }
-
-  @override
-  bool get withoutRowId => true;
-}
-
-class KnownHostRow extends DataClass implements Insertable<KnownHostRow> {
-  final String serverId;
-  final String keyType;
-  final String fingerprint;
-  const KnownHostRow({
-    required this.serverId,
-    required this.keyType,
-    required this.fingerprint,
-  });
-  @override
-  Map<String, Expression> toColumns(bool nullToAbsent) {
-    final map = <String, Expression>{};
-    map['server_id'] = Variable<String>(serverId);
-    map['key_type'] = Variable<String>(keyType);
-    map['fingerprint'] = Variable<String>(fingerprint);
-    return map;
-  }
-
-  KnownHostsCompanion toCompanion(bool nullToAbsent) {
-    return KnownHostsCompanion(
-      serverId: Value(serverId),
-      keyType: Value(keyType),
-      fingerprint: Value(fingerprint),
-    );
-  }
-
-  factory KnownHostRow.fromJson(
-    Map<String, dynamic> json, {
-    ValueSerializer? serializer,
-  }) {
-    serializer ??= driftRuntimeOptions.defaultSerializer;
-    return KnownHostRow(
-      serverId: serializer.fromJson<String>(json['serverId']),
-      keyType: serializer.fromJson<String>(json['keyType']),
-      fingerprint: serializer.fromJson<String>(json['fingerprint']),
-    );
-  }
-  @override
-  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
-    serializer ??= driftRuntimeOptions.defaultSerializer;
-    return <String, dynamic>{
-      'serverId': serializer.toJson<String>(serverId),
-      'keyType': serializer.toJson<String>(keyType),
-      'fingerprint': serializer.toJson<String>(fingerprint),
-    };
-  }
-
-  KnownHostRow copyWith({
-    String? serverId,
-    String? keyType,
-    String? fingerprint,
-  }) => KnownHostRow(
-    serverId: serverId ?? this.serverId,
-    keyType: keyType ?? this.keyType,
-    fingerprint: fingerprint ?? this.fingerprint,
-  );
-  KnownHostRow copyWithCompanion(KnownHostsCompanion data) {
-    return KnownHostRow(
-      serverId: data.serverId.present ? data.serverId.value : this.serverId,
-      keyType: data.keyType.present ? data.keyType.value : this.keyType,
-      fingerprint: data.fingerprint.present
-          ? data.fingerprint.value
-          : this.fingerprint,
-    );
-  }
-
-  @override
-  String toString() {
-    return (StringBuffer('KnownHostRow(')
-          ..write('serverId: $serverId, ')
-          ..write('keyType: $keyType, ')
-          ..write('fingerprint: $fingerprint')
-          ..write(')'))
-        .toString();
-  }
-
-  @override
-  int get hashCode => Object.hash(serverId, keyType, fingerprint);
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      (other is KnownHostRow &&
-          other.serverId == this.serverId &&
-          other.keyType == this.keyType &&
-          other.fingerprint == this.fingerprint);
-}
-
-class KnownHostsCompanion extends UpdateCompanion<KnownHostRow> {
-  final Value<String> serverId;
-  final Value<String> keyType;
-  final Value<String> fingerprint;
-  const KnownHostsCompanion({
-    this.serverId = const Value.absent(),
-    this.keyType = const Value.absent(),
-    this.fingerprint = const Value.absent(),
-  });
-  KnownHostsCompanion.insert({
-    required String serverId,
-    required String keyType,
-    required String fingerprint,
-  }) : serverId = Value(serverId),
-       keyType = Value(keyType),
-       fingerprint = Value(fingerprint);
-  static Insertable<KnownHostRow> custom({
-    Expression<String>? serverId,
-    Expression<String>? keyType,
-    Expression<String>? fingerprint,
-  }) {
-    return RawValuesInsertable({
-      if (serverId != null) 'server_id': serverId,
-      if (keyType != null) 'key_type': keyType,
-      if (fingerprint != null) 'fingerprint': fingerprint,
-    });
-  }
-
-  KnownHostsCompanion copyWith({
-    Value<String>? serverId,
-    Value<String>? keyType,
-    Value<String>? fingerprint,
-  }) {
-    return KnownHostsCompanion(
-      serverId: serverId ?? this.serverId,
-      keyType: keyType ?? this.keyType,
-      fingerprint: fingerprint ?? this.fingerprint,
-    );
-  }
-
-  @override
-  Map<String, Expression> toColumns(bool nullToAbsent) {
-    final map = <String, Expression>{};
-    if (serverId.present) {
-      map['server_id'] = Variable<String>(serverId.value);
-    }
-    if (keyType.present) {
-      map['key_type'] = Variable<String>(keyType.value);
-    }
-    if (fingerprint.present) {
-      map['fingerprint'] = Variable<String>(fingerprint.value);
-    }
-    return map;
-  }
-
-  @override
-  String toString() {
-    return (StringBuffer('KnownHostsCompanion(')
-          ..write('serverId: $serverId, ')
-          ..write('keyType: $keyType, ')
-          ..write('fingerprint: $fingerprint')
           ..write(')'))
         .toString();
   }
@@ -12579,21 +12346,21 @@ abstract class _$AppDb extends GeneratedDatabase {
   $AppDbManager get managers => $AppDbManager(this);
   late final $PrivateKeysTable privateKeys = $PrivateKeysTable(this);
   late final $BmcCredentialsTable bmcCredentials = $BmcCredentialsTable(this);
-  late final $SshProxiesTable sshProxies = $SshProxiesTable(this);
   late final $TailscaleAccountsTable tailscaleAccounts =
       $TailscaleAccountsTable(this);
   late final $ServersTable servers = $ServersTable(this);
+  late final $CredentialsTable credentials = $CredentialsTable(this);
+  late final $CredentialKeysTable credentialKeys = $CredentialKeysTable(this);
+  late final $CredentialIdentityFilesTable credentialIdentityFiles =
+      $CredentialIdentityFilesTable(this);
+  late final $NodesTable nodes = $NodesTable(this);
+  late final $ServerRoutesTable serverRoutes = $ServerRoutesTable(this);
   late final $ServerTagsTable serverTags = $ServerTagsTable(this);
   late final $ServerEnvsTable serverEnvs = $ServerEnvsTable(this);
-  late final $ServerJumpsTable serverJumps = $ServerJumpsTable(this);
-  late final $ServerIdentityFilesTable serverIdentityFiles =
-      $ServerIdentityFilesTable(this);
-  late final $ServerKeysTable serverKeys = $ServerKeysTable(this);
   late final $ServerDisabledCmdsTable serverDisabledCmds =
       $ServerDisabledCmdsTable(this);
   late final $BmcTargetsTable bmcTargets = $BmcTargetsTable(this);
   late final $BmcTargetTagsTable bmcTargetTags = $BmcTargetTagsTable(this);
-  late final $KnownHostsTable knownHosts = $KnownHostsTable(this);
   late final $SnippetsTable snippets = $SnippetsTable(this);
   late final $SnippetTagsTable snippetTags = $SnippetTagsTable(this);
   late final $SnippetAutoRunOnTable snippetAutoRunOn = $SnippetAutoRunOnTable(
@@ -12620,18 +12387,18 @@ abstract class _$AppDb extends GeneratedDatabase {
   List<DatabaseSchemaEntity> get allSchemaEntities => [
     privateKeys,
     bmcCredentials,
-    sshProxies,
     tailscaleAccounts,
     servers,
+    credentials,
+    credentialKeys,
+    credentialIdentityFiles,
+    nodes,
+    serverRoutes,
     serverTags,
     serverEnvs,
-    serverJumps,
-    serverIdentityFiles,
-    serverKeys,
     serverDisabledCmds,
     bmcTargets,
     bmcTargetTags,
-    knownHosts,
     snippets,
     snippetTags,
     snippetAutoRunOn,
@@ -12652,31 +12419,47 @@ abstract class _$AppDb extends GeneratedDatabase {
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
     WritePropagation(
       on: TableUpdateQuery.onTableName(
+        'server',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('credential', kind: UpdateKind.delete)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'credential',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('credential_key', kind: UpdateKind.delete)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
         'private_key',
         limitUpdateKind: UpdateKind.delete,
       ),
-      result: [TableUpdate('server', kind: UpdateKind.update)],
+      result: [TableUpdate('credential_key', kind: UpdateKind.delete)],
     ),
     WritePropagation(
       on: TableUpdateQuery.onTableName(
-        'ssh_proxy',
+        'credential',
         limitUpdateKind: UpdateKind.delete,
       ),
-      result: [TableUpdate('server', kind: UpdateKind.update)],
+      result: [
+        TableUpdate('credential_identity_file', kind: UpdateKind.delete),
+      ],
     ),
     WritePropagation(
       on: TableUpdateQuery.onTableName(
-        'tailscale_account',
+        'server',
         limitUpdateKind: UpdateKind.delete,
       ),
-      result: [TableUpdate('server', kind: UpdateKind.update)],
+      result: [TableUpdate('node', kind: UpdateKind.delete)],
     ),
     WritePropagation(
       on: TableUpdateQuery.onTableName(
-        'tailscale_account',
+        'server',
         limitUpdateKind: UpdateKind.delete,
       ),
-      result: [TableUpdate('server', kind: UpdateKind.update)],
+      result: [TableUpdate('server_route', kind: UpdateKind.delete)],
     ),
     WritePropagation(
       on: TableUpdateQuery.onTableName(
@@ -12691,41 +12474,6 @@ abstract class _$AppDb extends GeneratedDatabase {
         limitUpdateKind: UpdateKind.delete,
       ),
       result: [TableUpdate('server_env', kind: UpdateKind.delete)],
-    ),
-    WritePropagation(
-      on: TableUpdateQuery.onTableName(
-        'server',
-        limitUpdateKind: UpdateKind.delete,
-      ),
-      result: [TableUpdate('server_jump', kind: UpdateKind.delete)],
-    ),
-    WritePropagation(
-      on: TableUpdateQuery.onTableName(
-        'server',
-        limitUpdateKind: UpdateKind.delete,
-      ),
-      result: [TableUpdate('server_jump', kind: UpdateKind.delete)],
-    ),
-    WritePropagation(
-      on: TableUpdateQuery.onTableName(
-        'server',
-        limitUpdateKind: UpdateKind.delete,
-      ),
-      result: [TableUpdate('server_identity_file', kind: UpdateKind.delete)],
-    ),
-    WritePropagation(
-      on: TableUpdateQuery.onTableName(
-        'server',
-        limitUpdateKind: UpdateKind.delete,
-      ),
-      result: [TableUpdate('server_key', kind: UpdateKind.delete)],
-    ),
-    WritePropagation(
-      on: TableUpdateQuery.onTableName(
-        'private_key',
-        limitUpdateKind: UpdateKind.delete,
-      ),
-      result: [TableUpdate('server_key', kind: UpdateKind.delete)],
     ),
     WritePropagation(
       on: TableUpdateQuery.onTableName(
@@ -12754,13 +12502,6 @@ abstract class _$AppDb extends GeneratedDatabase {
         limitUpdateKind: UpdateKind.delete,
       ),
       result: [TableUpdate('bmc_target_tag', kind: UpdateKind.delete)],
-    ),
-    WritePropagation(
-      on: TableUpdateQuery.onTableName(
-        'server',
-        limitUpdateKind: UpdateKind.delete,
-      ),
-      result: [TableUpdate('known_host', kind: UpdateKind.delete)],
     ),
     WritePropagation(
       on: TableUpdateQuery.onTableName(
@@ -12865,38 +12606,19 @@ final class $$PrivateKeysTableReferences
     extends BaseReferences<_$AppDb, $PrivateKeysTable, PrivateKeyRow> {
   $$PrivateKeysTableReferences(super.$_db, super.$_table, super.$_typedResult);
 
-  static MultiTypedResultKey<$ServersTable, List<ServerRow>> _serversRefsTable(
-    _$AppDb db,
-  ) => MultiTypedResultKey.fromTable(
-    db.servers,
-    aliasName: 'private_key__id__server__ssh_key_id',
+  static MultiTypedResultKey<$CredentialKeysTable, List<CredentialKeyRow>>
+  _credentialKeysRefsTable(_$AppDb db) => MultiTypedResultKey.fromTable(
+    db.credentialKeys,
+    aliasName: 'private_key__id__credential_key__key_id',
   );
 
-  $$ServersTableProcessedTableManager get serversRefs {
-    final manager = $$ServersTableTableManager(
+  $$CredentialKeysTableProcessedTableManager get credentialKeysRefs {
+    final manager = $$CredentialKeysTableTableManager(
       $_db,
-      $_db.servers,
-    ).filter((f) => f.sshKeyId.id.sqlEquals($_itemColumn<String>('id')!));
-
-    final cache = $_typedResult.readTableOrNull(_serversRefsTable($_db));
-    return ProcessedTableManager(
-      manager.$state.copyWith(prefetchedData: cache),
-    );
-  }
-
-  static MultiTypedResultKey<$ServerKeysTable, List<ServerKeyRow>>
-  _serverKeysRefsTable(_$AppDb db) => MultiTypedResultKey.fromTable(
-    db.serverKeys,
-    aliasName: 'private_key__id__server_key__key_id',
-  );
-
-  $$ServerKeysTableProcessedTableManager get serverKeysRefs {
-    final manager = $$ServerKeysTableTableManager(
-      $_db,
-      $_db.serverKeys,
+      $_db.credentialKeys,
     ).filter((f) => f.keyId.id.sqlEquals($_itemColumn<String>('id')!));
 
-    final cache = $_typedResult.readTableOrNull(_serverKeysRefsTable($_db));
+    final cache = $_typedResult.readTableOrNull(_credentialKeysRefsTable($_db));
     return ProcessedTableManager(
       manager.$state.copyWith(prefetchedData: cache),
     );
@@ -12942,47 +12664,22 @@ class $$PrivateKeysTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
-  Expression<bool> serversRefs(
-    Expression<bool> Function($$ServersTableFilterComposer f) f,
+  Expression<bool> credentialKeysRefs(
+    Expression<bool> Function($$CredentialKeysTableFilterComposer f) f,
   ) {
-    final $$ServersTableFilterComposer composer = $composerBuilder(
+    final $$CredentialKeysTableFilterComposer composer = $composerBuilder(
       composer: this,
       getCurrentColumn: (t) => t.id,
-      referencedTable: $db.servers,
-      getReferencedColumn: (t) => t.sshKeyId,
-      builder:
-          (
-            joinBuilder, {
-            $addJoinBuilderToRootComposer,
-            $removeJoinBuilderFromRootComposer,
-          }) => $$ServersTableFilterComposer(
-            $db: $db,
-            $table: $db.servers,
-            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
-            joinBuilder: joinBuilder,
-            $removeJoinBuilderFromRootComposer:
-                $removeJoinBuilderFromRootComposer,
-          ),
-    );
-    return f(composer);
-  }
-
-  Expression<bool> serverKeysRefs(
-    Expression<bool> Function($$ServerKeysTableFilterComposer f) f,
-  ) {
-    final $$ServerKeysTableFilterComposer composer = $composerBuilder(
-      composer: this,
-      getCurrentColumn: (t) => t.id,
-      referencedTable: $db.serverKeys,
+      referencedTable: $db.credentialKeys,
       getReferencedColumn: (t) => t.keyId,
       builder:
           (
             joinBuilder, {
             $addJoinBuilderToRootComposer,
             $removeJoinBuilderFromRootComposer,
-          }) => $$ServerKeysTableFilterComposer(
+          }) => $$CredentialKeysTableFilterComposer(
             $db: $db,
-            $table: $db.serverKeys,
+            $table: $db.credentialKeys,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
@@ -13060,47 +12757,22 @@ class $$PrivateKeysTableAnnotationComposer
   GeneratedColumn<String> get comment =>
       $composableBuilder(column: $table.comment, builder: (column) => column);
 
-  Expression<T> serversRefs<T extends Object>(
-    Expression<T> Function($$ServersTableAnnotationComposer a) f,
+  Expression<T> credentialKeysRefs<T extends Object>(
+    Expression<T> Function($$CredentialKeysTableAnnotationComposer a) f,
   ) {
-    final $$ServersTableAnnotationComposer composer = $composerBuilder(
+    final $$CredentialKeysTableAnnotationComposer composer = $composerBuilder(
       composer: this,
       getCurrentColumn: (t) => t.id,
-      referencedTable: $db.servers,
-      getReferencedColumn: (t) => t.sshKeyId,
-      builder:
-          (
-            joinBuilder, {
-            $addJoinBuilderToRootComposer,
-            $removeJoinBuilderFromRootComposer,
-          }) => $$ServersTableAnnotationComposer(
-            $db: $db,
-            $table: $db.servers,
-            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
-            joinBuilder: joinBuilder,
-            $removeJoinBuilderFromRootComposer:
-                $removeJoinBuilderFromRootComposer,
-          ),
-    );
-    return f(composer);
-  }
-
-  Expression<T> serverKeysRefs<T extends Object>(
-    Expression<T> Function($$ServerKeysTableAnnotationComposer a) f,
-  ) {
-    final $$ServerKeysTableAnnotationComposer composer = $composerBuilder(
-      composer: this,
-      getCurrentColumn: (t) => t.id,
-      referencedTable: $db.serverKeys,
+      referencedTable: $db.credentialKeys,
       getReferencedColumn: (t) => t.keyId,
       builder:
           (
             joinBuilder, {
             $addJoinBuilderToRootComposer,
             $removeJoinBuilderFromRootComposer,
-          }) => $$ServerKeysTableAnnotationComposer(
+          }) => $$CredentialKeysTableAnnotationComposer(
             $db: $db,
-            $table: $db.serverKeys,
+            $table: $db.credentialKeys,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
@@ -13124,7 +12796,7 @@ class $$PrivateKeysTableTableManager
           $$PrivateKeysTableUpdateCompanionBuilder,
           (PrivateKeyRow, $$PrivateKeysTableReferences),
           PrivateKeyRow,
-          PrefetchHooks Function({bool serversRefs, bool serverKeysRefs})
+          PrefetchHooks Function({bool credentialKeysRefs})
         > {
   $$PrivateKeysTableTableManager(_$AppDb db, $PrivateKeysTable table)
     : super(
@@ -13177,61 +12849,39 @@ class $$PrivateKeysTableTableManager
                 ),
               )
               .toList(),
-          prefetchHooksCallback:
-              ({serversRefs = false, serverKeysRefs = false}) {
-                return PrefetchHooks(
-                  db: db,
-                  explicitlyWatchedTables: [
-                    if (serversRefs) db.servers,
-                    if (serverKeysRefs) db.serverKeys,
-                  ],
-                  addJoins: null,
-                  getPrefetchedDataCallback: (items) async {
-                    return [
-                      if (serversRefs)
-                        await $_getPrefetchedDataByColumns<
-                          PrivateKeyRow,
-                          $PrivateKeysTable,
-                          ServerRow,
-                          $ServersTable
-                        >(
-                          currentTable: table,
-                          referencedTable: $$PrivateKeysTableReferences
-                              ._serversRefsTable(db),
-                          managerFromTypedResult: (p0) =>
-                              $$PrivateKeysTableReferences(
-                                db,
-                                table,
-                                p0,
-                              ).serversRefs,
-                          currentColumn: 'id',
-                          referencedColumn: 'ssh_key_id',
-                          typedResults: items,
-                        ),
-                      if (serverKeysRefs)
-                        await $_getPrefetchedDataByColumns<
-                          PrivateKeyRow,
-                          $PrivateKeysTable,
-                          ServerKeyRow,
-                          $ServerKeysTable
-                        >(
-                          currentTable: table,
-                          referencedTable: $$PrivateKeysTableReferences
-                              ._serverKeysRefsTable(db),
-                          managerFromTypedResult: (p0) =>
-                              $$PrivateKeysTableReferences(
-                                db,
-                                table,
-                                p0,
-                              ).serverKeysRefs,
-                          currentColumn: 'id',
-                          referencedColumn: 'key_id',
-                          typedResults: items,
-                        ),
-                    ];
-                  },
-                );
+          prefetchHooksCallback: ({credentialKeysRefs = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [
+                if (credentialKeysRefs) db.credentialKeys,
+              ],
+              addJoins: null,
+              getPrefetchedDataCallback: (items) async {
+                return [
+                  if (credentialKeysRefs)
+                    await $_getPrefetchedDataByColumns<
+                      PrivateKeyRow,
+                      $PrivateKeysTable,
+                      CredentialKeyRow,
+                      $CredentialKeysTable
+                    >(
+                      currentTable: table,
+                      referencedTable: $$PrivateKeysTableReferences
+                          ._credentialKeysRefsTable(db),
+                      managerFromTypedResult: (p0) =>
+                          $$PrivateKeysTableReferences(
+                            db,
+                            table,
+                            p0,
+                          ).credentialKeysRefs,
+                      currentColumn: 'id',
+                      referencedColumn: 'key_id',
+                      typedResults: items,
+                    ),
+                ];
               },
+            );
+          },
         ),
       );
 }
@@ -13248,7 +12898,7 @@ typedef $$PrivateKeysTableProcessedTableManager =
       $$PrivateKeysTableUpdateCompanionBuilder,
       (PrivateKeyRow, $$PrivateKeysTableReferences),
       PrivateKeyRow,
-      PrefetchHooks Function({bool serversRefs, bool serverKeysRefs})
+      PrefetchHooks Function({bool credentialKeysRefs})
     >;
 typedef $$BmcCredentialsTableCreateCompanionBuilder =
     BmcCredentialsCompanion Function({
@@ -13569,377 +13219,6 @@ typedef $$BmcCredentialsTableProcessedTableManager =
       BmcCredentialRow,
       PrefetchHooks Function({bool bmcTargetsRefs})
     >;
-typedef $$SshProxiesTableCreateCompanionBuilder = SshProxiesCompanion Function({
-  Value<int> updatedAt,
-  Value<int> rev,
-  required String id,
-  required String name,
-  required String type,
-  required String host,
-  required int port,
-  Value<String?> user,
-  Value<String?> pwd,
-});
-typedef $$SshProxiesTableUpdateCompanionBuilder = SshProxiesCompanion Function({
-  Value<int> updatedAt,
-  Value<int> rev,
-  Value<String> id,
-  Value<String> name,
-  Value<String> type,
-  Value<String> host,
-  Value<int> port,
-  Value<String?> user,
-  Value<String?> pwd,
-});
-
-final class $$SshProxiesTableReferences
-    extends BaseReferences<_$AppDb, $SshProxiesTable, SshProxyRow> {
-  $$SshProxiesTableReferences(super.$_db, super.$_table, super.$_typedResult);
-
-  static MultiTypedResultKey<$ServersTable, List<ServerRow>> _serversRefsTable(
-    _$AppDb db,
-  ) => MultiTypedResultKey.fromTable(
-    db.servers,
-    aliasName: 'ssh_proxy__id__server__ssh_proxy_id',
-  );
-
-  $$ServersTableProcessedTableManager get serversRefs {
-    final manager = $$ServersTableTableManager(
-      $_db,
-      $_db.servers,
-    ).filter((f) => f.sshProxyId.id.sqlEquals($_itemColumn<String>('id')!));
-
-    final cache = $_typedResult.readTableOrNull(_serversRefsTable($_db));
-    return ProcessedTableManager(
-      manager.$state.copyWith(prefetchedData: cache),
-    );
-  }
-}
-
-class $$SshProxiesTableFilterComposer
-    extends Composer<_$AppDb, $SshProxiesTable> {
-  $$SshProxiesTableFilterComposer({
-    required super.$db,
-    required super.$table,
-    super.joinBuilder,
-    super.$addJoinBuilderToRootComposer,
-    super.$removeJoinBuilderFromRootComposer,
-  });
-  ColumnFilters<int> get updatedAt => $composableBuilder(
-    column: $table.updatedAt,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<int> get rev => $composableBuilder(
-    column: $table.rev,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get id => $composableBuilder(
-    column: $table.id,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get name => $composableBuilder(
-    column: $table.name,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get type => $composableBuilder(
-    column: $table.type,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get host => $composableBuilder(
-    column: $table.host,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<int> get port => $composableBuilder(
-    column: $table.port,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get user => $composableBuilder(
-    column: $table.user,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get pwd => $composableBuilder(
-    column: $table.pwd,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  Expression<bool> serversRefs(
-    Expression<bool> Function($$ServersTableFilterComposer f) f,
-  ) {
-    final $$ServersTableFilterComposer composer = $composerBuilder(
-      composer: this,
-      getCurrentColumn: (t) => t.id,
-      referencedTable: $db.servers,
-      getReferencedColumn: (t) => t.sshProxyId,
-      builder:
-          (
-            joinBuilder, {
-            $addJoinBuilderToRootComposer,
-            $removeJoinBuilderFromRootComposer,
-          }) => $$ServersTableFilterComposer(
-            $db: $db,
-            $table: $db.servers,
-            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
-            joinBuilder: joinBuilder,
-            $removeJoinBuilderFromRootComposer:
-                $removeJoinBuilderFromRootComposer,
-          ),
-    );
-    return f(composer);
-  }
-}
-
-class $$SshProxiesTableOrderingComposer
-    extends Composer<_$AppDb, $SshProxiesTable> {
-  $$SshProxiesTableOrderingComposer({
-    required super.$db,
-    required super.$table,
-    super.joinBuilder,
-    super.$addJoinBuilderToRootComposer,
-    super.$removeJoinBuilderFromRootComposer,
-  });
-  ColumnOrderings<int> get updatedAt => $composableBuilder(
-    column: $table.updatedAt,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<int> get rev => $composableBuilder(
-    column: $table.rev,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get id => $composableBuilder(
-    column: $table.id,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get name => $composableBuilder(
-    column: $table.name,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get type => $composableBuilder(
-    column: $table.type,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get host => $composableBuilder(
-    column: $table.host,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<int> get port => $composableBuilder(
-    column: $table.port,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get user => $composableBuilder(
-    column: $table.user,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get pwd => $composableBuilder(
-    column: $table.pwd,
-    builder: (column) => ColumnOrderings(column),
-  );
-}
-
-class $$SshProxiesTableAnnotationComposer
-    extends Composer<_$AppDb, $SshProxiesTable> {
-  $$SshProxiesTableAnnotationComposer({
-    required super.$db,
-    required super.$table,
-    super.joinBuilder,
-    super.$addJoinBuilderToRootComposer,
-    super.$removeJoinBuilderFromRootComposer,
-  });
-  GeneratedColumn<int> get updatedAt =>
-      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
-
-  GeneratedColumn<int> get rev =>
-      $composableBuilder(column: $table.rev, builder: (column) => column);
-
-  GeneratedColumn<String> get id =>
-      $composableBuilder(column: $table.id, builder: (column) => column);
-
-  GeneratedColumn<String> get name =>
-      $composableBuilder(column: $table.name, builder: (column) => column);
-
-  GeneratedColumn<String> get type =>
-      $composableBuilder(column: $table.type, builder: (column) => column);
-
-  GeneratedColumn<String> get host =>
-      $composableBuilder(column: $table.host, builder: (column) => column);
-
-  GeneratedColumn<int> get port =>
-      $composableBuilder(column: $table.port, builder: (column) => column);
-
-  GeneratedColumn<String> get user =>
-      $composableBuilder(column: $table.user, builder: (column) => column);
-
-  GeneratedColumn<String> get pwd =>
-      $composableBuilder(column: $table.pwd, builder: (column) => column);
-
-  Expression<T> serversRefs<T extends Object>(
-    Expression<T> Function($$ServersTableAnnotationComposer a) f,
-  ) {
-    final $$ServersTableAnnotationComposer composer = $composerBuilder(
-      composer: this,
-      getCurrentColumn: (t) => t.id,
-      referencedTable: $db.servers,
-      getReferencedColumn: (t) => t.sshProxyId,
-      builder:
-          (
-            joinBuilder, {
-            $addJoinBuilderToRootComposer,
-            $removeJoinBuilderFromRootComposer,
-          }) => $$ServersTableAnnotationComposer(
-            $db: $db,
-            $table: $db.servers,
-            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
-            joinBuilder: joinBuilder,
-            $removeJoinBuilderFromRootComposer:
-                $removeJoinBuilderFromRootComposer,
-          ),
-    );
-    return f(composer);
-  }
-}
-
-class $$SshProxiesTableTableManager
-    extends
-        RootTableManager<
-          _$AppDb,
-          $SshProxiesTable,
-          SshProxyRow,
-          $$SshProxiesTableFilterComposer,
-          $$SshProxiesTableOrderingComposer,
-          $$SshProxiesTableAnnotationComposer,
-          $$SshProxiesTableCreateCompanionBuilder,
-          $$SshProxiesTableUpdateCompanionBuilder,
-          (SshProxyRow, $$SshProxiesTableReferences),
-          SshProxyRow,
-          PrefetchHooks Function({bool serversRefs})
-        > {
-  $$SshProxiesTableTableManager(_$AppDb db, $SshProxiesTable table)
-    : super(
-        TableManagerState(
-          db: db,
-          table: table,
-          createFilteringComposer: () =>
-              $$SshProxiesTableFilterComposer($db: db, $table: table),
-          createOrderingComposer: () =>
-              $$SshProxiesTableOrderingComposer($db: db, $table: table),
-          createComputedFieldComposer: () =>
-              $$SshProxiesTableAnnotationComposer($db: db, $table: table),
-          updateCompanionCallback:
-              ({
-                Value<int> updatedAt = const Value.absent(),
-                Value<int> rev = const Value.absent(),
-                Value<String> id = const Value.absent(),
-                Value<String> name = const Value.absent(),
-                Value<String> type = const Value.absent(),
-                Value<String> host = const Value.absent(),
-                Value<int> port = const Value.absent(),
-                Value<String?> user = const Value.absent(),
-                Value<String?> pwd = const Value.absent(),
-              }) => SshProxiesCompanion(
-                updatedAt: updatedAt,
-                rev: rev,
-                id: id,
-                name: name,
-                type: type,
-                host: host,
-                port: port,
-                user: user,
-                pwd: pwd,
-              ),
-          createCompanionCallback:
-              ({
-                Value<int> updatedAt = const Value.absent(),
-                Value<int> rev = const Value.absent(),
-                required String id,
-                required String name,
-                required String type,
-                required String host,
-                required int port,
-                Value<String?> user = const Value.absent(),
-                Value<String?> pwd = const Value.absent(),
-              }) => SshProxiesCompanion.insert(
-                updatedAt: updatedAt,
-                rev: rev,
-                id: id,
-                name: name,
-                type: type,
-                host: host,
-                port: port,
-                user: user,
-                pwd: pwd,
-              ),
-          withReferenceMapper: (p0) => p0
-              .map(
-                (e) => (
-                  e.readTable<$SshProxiesTable, SshProxyRow>(table),
-                  $$SshProxiesTableReferences(db, table, e),
-                ),
-              )
-              .toList(),
-          prefetchHooksCallback: ({serversRefs = false}) {
-            return PrefetchHooks(
-              db: db,
-              explicitlyWatchedTables: [if (serversRefs) db.servers],
-              addJoins: null,
-              getPrefetchedDataCallback: (items) async {
-                return [
-                  if (serversRefs)
-                    await $_getPrefetchedDataByColumns<
-                      SshProxyRow,
-                      $SshProxiesTable,
-                      ServerRow,
-                      $ServersTable
-                    >(
-                      currentTable: table,
-                      referencedTable: $$SshProxiesTableReferences
-                          ._serversRefsTable(db),
-                      managerFromTypedResult: (p0) =>
-                          $$SshProxiesTableReferences(
-                            db,
-                            table,
-                            p0,
-                          ).serversRefs,
-                      currentColumn: 'id',
-                      referencedColumn: 'ssh_proxy_id',
-                      typedResults: items,
-                    ),
-                ];
-              },
-            );
-          },
-        ),
-      );
-}
-
-typedef $$SshProxiesTableProcessedTableManager =
-    ProcessedTableManager<
-      _$AppDb,
-      $SshProxiesTable,
-      SshProxyRow,
-      $$SshProxiesTableFilterComposer,
-      $$SshProxiesTableOrderingComposer,
-      $$SshProxiesTableAnnotationComposer,
-      $$SshProxiesTableCreateCompanionBuilder,
-      $$SshProxiesTableUpdateCompanionBuilder,
-      (SshProxyRow, $$SshProxiesTableReferences),
-      SshProxyRow,
-      PrefetchHooks Function({bool serversRefs})
-    >;
 typedef $$TailscaleAccountsTableCreateCompanionBuilder =
     TailscaleAccountsCompanion Function({
       Value<int> updatedAt,
@@ -13951,6 +13230,7 @@ typedef $$TailscaleAccountsTableCreateCompanionBuilder =
       Value<String> authMode,
       Value<String?> authKey,
       Value<bool> ephemeral,
+      Value<bool> held,
     });
 typedef $$TailscaleAccountsTableUpdateCompanionBuilder =
     TailscaleAccountsCompanion Function({
@@ -13963,6 +13243,7 @@ typedef $$TailscaleAccountsTableUpdateCompanionBuilder =
       Value<String> authMode,
       Value<String?> authKey,
       Value<bool> ephemeral,
+      Value<bool> held,
     });
 
 class $$TailscaleAccountsTableFilterComposer
@@ -14016,6 +13297,11 @@ class $$TailscaleAccountsTableFilterComposer
 
   ColumnFilters<bool> get ephemeral => $composableBuilder(
     column: $table.ephemeral,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get held => $composableBuilder(
+    column: $table.held,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -14073,6 +13359,11 @@ class $$TailscaleAccountsTableOrderingComposer
     column: $table.ephemeral,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<bool> get held => $composableBuilder(
+    column: $table.held,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$TailscaleAccountsTableAnnotationComposer
@@ -14112,6 +13403,9 @@ class $$TailscaleAccountsTableAnnotationComposer
 
   GeneratedColumn<bool> get ephemeral =>
       $composableBuilder(column: $table.ephemeral, builder: (column) => column);
+
+  GeneratedColumn<bool> get held =>
+      $composableBuilder(column: $table.held, builder: (column) => column);
 }
 
 class $$TailscaleAccountsTableTableManager
@@ -14163,6 +13457,7 @@ class $$TailscaleAccountsTableTableManager
                 Value<String> authMode = const Value.absent(),
                 Value<String?> authKey = const Value.absent(),
                 Value<bool> ephemeral = const Value.absent(),
+                Value<bool> held = const Value.absent(),
               }) => TailscaleAccountsCompanion(
                 updatedAt: updatedAt,
                 rev: rev,
@@ -14173,6 +13468,7 @@ class $$TailscaleAccountsTableTableManager
                 authMode: authMode,
                 authKey: authKey,
                 ephemeral: ephemeral,
+                held: held,
               ),
           createCompanionCallback:
               ({
@@ -14185,6 +13481,7 @@ class $$TailscaleAccountsTableTableManager
                 Value<String> authMode = const Value.absent(),
                 Value<String?> authKey = const Value.absent(),
                 Value<bool> ephemeral = const Value.absent(),
+                Value<bool> held = const Value.absent(),
               }) => TailscaleAccountsCompanion.insert(
                 updatedAt: updatedAt,
                 rev: rev,
@@ -14195,6 +13492,7 @@ class $$TailscaleAccountsTableTableManager
                 authMode: authMode,
                 authKey: authKey,
                 ephemeral: ephemeral,
+                held: held,
               ),
           withReferenceMapper: (p0) => p0
               .map(
@@ -14239,24 +13537,13 @@ typedef $$ServersTableCreateCompanionBuilder = ServersCompanion Function({
   required String name,
   Value<bool> autoConnect,
   Value<String?> systemType,
-  Value<String?> sshIp,
-  Value<int?> sshPort,
-  Value<String?> sshUser,
-  Value<String?> sshPwd,
-  Value<String?> sshKeyId,
-  Value<String?> sshAlterUrl,
-  Value<String?> sshProxyCommand,
+  Value<bool> held,
+  Value<String?> dialMode,
   Value<String?> sshFileTransport,
-  Value<bool> sshAllowLegacyAlgorithms,
-  Value<String?> preferredTransport,
-  Value<bool> sshEnabled,
-  Value<bool> monitorEnabled,
-  Value<bool> isLocal,
-  Value<String?> monitorAddr,
-  Value<String?> monitorUser,
-  Value<String?> monitorPwd,
-  Value<String?> monitorCertSha256,
-  Value<bool?> monitorAllowInsecure,
+  Value<bool> sshMoshEnabled,
+  Value<String?> sshMoshPort,
+  Value<String?> sshMoshServerPath,
+  Value<String?> sshMoshPrediction,
   Value<String?> wolMac,
   Value<String?> wolIp,
   Value<String?> wolPwd,
@@ -14268,19 +13555,6 @@ typedef $$ServersTableCreateCompanionBuilder = ServersCompanion Function({
   Value<double?> geoLat,
   Value<double?> geoLon,
   Value<bool> diskCountsNetwork,
-  Value<String?> sshIdentityAgent,
-  Value<bool> sshForwardAgent,
-  Value<String?> sshControlPath,
-  Value<String?> monitorFallbackAddr,
-  Value<bool> sshMoshEnabled,
-  Value<String?> sshMoshPort,
-  Value<String?> sshMoshServerPath,
-  Value<String?> sshMoshPrediction,
-  Value<String?> sshProxyId,
-  Value<String?> sshTailscaleAccountId,
-  Value<String?> monitorTailscaleAccountId,
-  Value<String?> sshTailcatAddress,
-  Value<String?> sshTailcatDerpMapUrl,
 });
 typedef $$ServersTableUpdateCompanionBuilder = ServersCompanion Function({
   Value<int> updatedAt,
@@ -14289,24 +13563,13 @@ typedef $$ServersTableUpdateCompanionBuilder = ServersCompanion Function({
   Value<String> name,
   Value<bool> autoConnect,
   Value<String?> systemType,
-  Value<String?> sshIp,
-  Value<int?> sshPort,
-  Value<String?> sshUser,
-  Value<String?> sshPwd,
-  Value<String?> sshKeyId,
-  Value<String?> sshAlterUrl,
-  Value<String?> sshProxyCommand,
+  Value<bool> held,
+  Value<String?> dialMode,
   Value<String?> sshFileTransport,
-  Value<bool> sshAllowLegacyAlgorithms,
-  Value<String?> preferredTransport,
-  Value<bool> sshEnabled,
-  Value<bool> monitorEnabled,
-  Value<bool> isLocal,
-  Value<String?> monitorAddr,
-  Value<String?> monitorUser,
-  Value<String?> monitorPwd,
-  Value<String?> monitorCertSha256,
-  Value<bool?> monitorAllowInsecure,
+  Value<bool> sshMoshEnabled,
+  Value<String?> sshMoshPort,
+  Value<String?> sshMoshServerPath,
+  Value<String?> sshMoshPrediction,
   Value<String?> wolMac,
   Value<String?> wolIp,
   Value<String?> wolPwd,
@@ -14318,97 +13581,64 @@ typedef $$ServersTableUpdateCompanionBuilder = ServersCompanion Function({
   Value<double?> geoLat,
   Value<double?> geoLon,
   Value<bool> diskCountsNetwork,
-  Value<String?> sshIdentityAgent,
-  Value<bool> sshForwardAgent,
-  Value<String?> sshControlPath,
-  Value<String?> monitorFallbackAddr,
-  Value<bool> sshMoshEnabled,
-  Value<String?> sshMoshPort,
-  Value<String?> sshMoshServerPath,
-  Value<String?> sshMoshPrediction,
-  Value<String?> sshProxyId,
-  Value<String?> sshTailscaleAccountId,
-  Value<String?> monitorTailscaleAccountId,
-  Value<String?> sshTailcatAddress,
-  Value<String?> sshTailcatDerpMapUrl,
 });
 
 final class $$ServersTableReferences
     extends BaseReferences<_$AppDb, $ServersTable, ServerRow> {
   $$ServersTableReferences(super.$_db, super.$_table, super.$_typedResult);
 
-  static $PrivateKeysTable _sshKeyIdTable(_$AppDb db) =>
-      db.privateKeys.createAlias('server__ssh_key_id__private_key__id');
+  static MultiTypedResultKey<$CredentialsTable, List<CredentialRow>>
+  _credentialsRefsTable(_$AppDb db) => MultiTypedResultKey.fromTable(
+    db.credentials,
+    aliasName: 'server__id__credential__owner_server_id',
+  );
 
-  $$PrivateKeysTableProcessedTableManager? get sshKeyId {
-    final $_column = $_itemColumn<String>('ssh_key_id');
-    if ($_column == null) return null;
-    final manager = $$PrivateKeysTableTableManager(
+  $$CredentialsTableProcessedTableManager get credentialsRefs {
+    final manager = $$CredentialsTableTableManager(
       $_db,
-      $_db.privateKeys,
-    ).filter((f) => f.id.sqlEquals($_column));
-    final item = $_typedResult.readTableOrNull(_sshKeyIdTable($_db));
-    if (item == null) return manager;
+      $_db.credentials,
+    ).filter((f) => f.ownerServerId.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_credentialsRefsTable($_db));
     return ProcessedTableManager(
-      manager.$state.copyWith(prefetchedData: [item]),
+      manager.$state.copyWith(prefetchedData: cache),
     );
   }
 
-  static $SshProxiesTable _sshProxyIdTable(_$AppDb db) =>
-      db.sshProxies.createAlias('server__ssh_proxy_id__ssh_proxy__id');
+  static MultiTypedResultKey<$NodesTable, List<NodeRow>> _nodesRefsTable(
+    _$AppDb db,
+  ) => MultiTypedResultKey.fromTable(
+    db.nodes,
+    aliasName: 'server__id__node__owner_server_id',
+  );
 
-  $$SshProxiesTableProcessedTableManager? get sshProxyId {
-    final $_column = $_itemColumn<String>('ssh_proxy_id');
-    if ($_column == null) return null;
-    final manager = $$SshProxiesTableTableManager(
+  $$NodesTableProcessedTableManager get nodesRefs {
+    final manager = $$NodesTableTableManager(
       $_db,
-      $_db.sshProxies,
-    ).filter((f) => f.id.sqlEquals($_column));
-    final item = $_typedResult.readTableOrNull(_sshProxyIdTable($_db));
-    if (item == null) return manager;
+      $_db.nodes,
+    ).filter((f) => f.ownerServerId.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_nodesRefsTable($_db));
     return ProcessedTableManager(
-      manager.$state.copyWith(prefetchedData: [item]),
+      manager.$state.copyWith(prefetchedData: cache),
     );
   }
 
-  static $TailscaleAccountsTable _sshTailscaleAccountIdTable(_$AppDb db) => db
-      .tailscaleAccounts
-      .createAlias('server__ssh_tailscale_account_id__tailscale_account__id');
+  static MultiTypedResultKey<$ServerRoutesTable, List<ServerRouteRow>>
+  _serverRoutesRefsTable(_$AppDb db) => MultiTypedResultKey.fromTable(
+    db.serverRoutes,
+    aliasName: 'server__id__server_route__server_id',
+  );
 
-  $$TailscaleAccountsTableProcessedTableManager? get sshTailscaleAccountId {
-    final $_column = $_itemColumn<String>('ssh_tailscale_account_id');
-    if ($_column == null) return null;
-    final manager = $$TailscaleAccountsTableTableManager(
+  $$ServerRoutesTableProcessedTableManager get serverRoutesRefs {
+    final manager = $$ServerRoutesTableTableManager(
       $_db,
-      $_db.tailscaleAccounts,
-    ).filter((f) => f.id.sqlEquals($_column));
-    final item = $_typedResult.readTableOrNull(
-      _sshTailscaleAccountIdTable($_db),
-    );
-    if (item == null) return manager;
-    return ProcessedTableManager(
-      manager.$state.copyWith(prefetchedData: [item]),
-    );
-  }
+      $_db.serverRoutes,
+    ).filter((f) => f.serverId.id.sqlEquals($_itemColumn<String>('id')!));
 
-  static $TailscaleAccountsTable _monitorTailscaleAccountIdTable(_$AppDb db) =>
-      db.tailscaleAccounts.createAlias(
-        'server__monitor_tailscale_account_id__tailscale_account__id',
-      );
-
-  $$TailscaleAccountsTableProcessedTableManager? get monitorTailscaleAccountId {
-    final $_column = $_itemColumn<String>('monitor_tailscale_account_id');
-    if ($_column == null) return null;
-    final manager = $$TailscaleAccountsTableTableManager(
-      $_db,
-      $_db.tailscaleAccounts,
-    ).filter((f) => f.id.sqlEquals($_column));
-    final item = $_typedResult.readTableOrNull(
-      _monitorTailscaleAccountIdTable($_db),
-    );
-    if (item == null) return manager;
+    final cache = $_typedResult.readTableOrNull(_serverRoutesRefsTable($_db));
     return ProcessedTableManager(
-      manager.$state.copyWith(prefetchedData: [item]),
+      manager.$state.copyWith(prefetchedData: cache),
     );
   }
 
@@ -14443,47 +13673,6 @@ final class $$ServersTableReferences
     ).filter((f) => f.serverId.id.sqlEquals($_itemColumn<String>('id')!));
 
     final cache = $_typedResult.readTableOrNull(_serverEnvsRefsTable($_db));
-    return ProcessedTableManager(
-      manager.$state.copyWith(prefetchedData: cache),
-    );
-  }
-
-  static MultiTypedResultKey<
-    $ServerIdentityFilesTable,
-    List<ServerIdentityFileRow>
-  >
-  _serverIdentityFilesRefsTable(_$AppDb db) => MultiTypedResultKey.fromTable(
-    db.serverIdentityFiles,
-    aliasName: 'server__id__server_identity_file__server_id',
-  );
-
-  $$ServerIdentityFilesTableProcessedTableManager get serverIdentityFilesRefs {
-    final manager = $$ServerIdentityFilesTableTableManager(
-      $_db,
-      $_db.serverIdentityFiles,
-    ).filter((f) => f.serverId.id.sqlEquals($_itemColumn<String>('id')!));
-
-    final cache = $_typedResult.readTableOrNull(
-      _serverIdentityFilesRefsTable($_db),
-    );
-    return ProcessedTableManager(
-      manager.$state.copyWith(prefetchedData: cache),
-    );
-  }
-
-  static MultiTypedResultKey<$ServerKeysTable, List<ServerKeyRow>>
-  _serverKeysRefsTable(_$AppDb db) => MultiTypedResultKey.fromTable(
-    db.serverKeys,
-    aliasName: 'server__id__server_key__server_id',
-  );
-
-  $$ServerKeysTableProcessedTableManager get serverKeysRefs {
-    final manager = $$ServerKeysTableTableManager(
-      $_db,
-      $_db.serverKeys,
-    ).filter((f) => f.serverId.id.sqlEquals($_itemColumn<String>('id')!));
-
-    final cache = $_typedResult.readTableOrNull(_serverKeysRefsTable($_db));
     return ProcessedTableManager(
       manager.$state.copyWith(prefetchedData: cache),
     );
@@ -14525,24 +13714,6 @@ final class $$ServersTableReferences
     ).filter((f) => f.serverId.id.sqlEquals($_itemColumn<String>('id')!));
 
     final cache = $_typedResult.readTableOrNull(_bmcTargetsRefsTable($_db));
-    return ProcessedTableManager(
-      manager.$state.copyWith(prefetchedData: cache),
-    );
-  }
-
-  static MultiTypedResultKey<$KnownHostsTable, List<KnownHostRow>>
-  _knownHostsRefsTable(_$AppDb db) => MultiTypedResultKey.fromTable(
-    db.knownHosts,
-    aliasName: 'server__id__known_host__server_id',
-  );
-
-  $$KnownHostsTableProcessedTableManager get knownHostsRefs {
-    final manager = $$KnownHostsTableTableManager(
-      $_db,
-      $_db.knownHosts,
-    ).filter((f) => f.serverId.id.sqlEquals($_itemColumn<String>('id')!));
-
-    final cache = $_typedResult.readTableOrNull(_knownHostsRefsTable($_db));
     return ProcessedTableManager(
       manager.$state.copyWith(prefetchedData: cache),
     );
@@ -14759,33 +13930,13 @@ class $$ServersTableFilterComposer extends Composer<_$AppDb, $ServersTable> {
     builder: (column) => ColumnFilters(column),
   );
 
-  ColumnFilters<String> get sshIp => $composableBuilder(
-    column: $table.sshIp,
+  ColumnFilters<bool> get held => $composableBuilder(
+    column: $table.held,
     builder: (column) => ColumnFilters(column),
   );
 
-  ColumnFilters<int> get sshPort => $composableBuilder(
-    column: $table.sshPort,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get sshUser => $composableBuilder(
-    column: $table.sshUser,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get sshPwd => $composableBuilder(
-    column: $table.sshPwd,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get sshAlterUrl => $composableBuilder(
-    column: $table.sshAlterUrl,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get sshProxyCommand => $composableBuilder(
-    column: $table.sshProxyCommand,
+  ColumnFilters<String> get dialMode => $composableBuilder(
+    column: $table.dialMode,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -14794,53 +13945,23 @@ class $$ServersTableFilterComposer extends Composer<_$AppDb, $ServersTable> {
     builder: (column) => ColumnFilters(column),
   );
 
-  ColumnFilters<bool> get sshAllowLegacyAlgorithms => $composableBuilder(
-    column: $table.sshAllowLegacyAlgorithms,
+  ColumnFilters<bool> get sshMoshEnabled => $composableBuilder(
+    column: $table.sshMoshEnabled,
     builder: (column) => ColumnFilters(column),
   );
 
-  ColumnFilters<String> get preferredTransport => $composableBuilder(
-    column: $table.preferredTransport,
+  ColumnFilters<String> get sshMoshPort => $composableBuilder(
+    column: $table.sshMoshPort,
     builder: (column) => ColumnFilters(column),
   );
 
-  ColumnFilters<bool> get sshEnabled => $composableBuilder(
-    column: $table.sshEnabled,
+  ColumnFilters<String> get sshMoshServerPath => $composableBuilder(
+    column: $table.sshMoshServerPath,
     builder: (column) => ColumnFilters(column),
   );
 
-  ColumnFilters<bool> get monitorEnabled => $composableBuilder(
-    column: $table.monitorEnabled,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<bool> get isLocal => $composableBuilder(
-    column: $table.isLocal,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get monitorAddr => $composableBuilder(
-    column: $table.monitorAddr,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get monitorUser => $composableBuilder(
-    column: $table.monitorUser,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get monitorPwd => $composableBuilder(
-    column: $table.monitorPwd,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get monitorCertSha256 => $composableBuilder(
-    column: $table.monitorCertSha256,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<bool> get monitorAllowInsecure => $composableBuilder(
-    column: $table.monitorAllowInsecure,
+  ColumnFilters<String> get sshMoshPrediction => $composableBuilder(
+    column: $table.sshMoshPrediction,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -14899,146 +14020,79 @@ class $$ServersTableFilterComposer extends Composer<_$AppDb, $ServersTable> {
     builder: (column) => ColumnFilters(column),
   );
 
-  ColumnFilters<String> get sshIdentityAgent => $composableBuilder(
-    column: $table.sshIdentityAgent,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<bool> get sshForwardAgent => $composableBuilder(
-    column: $table.sshForwardAgent,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get sshControlPath => $composableBuilder(
-    column: $table.sshControlPath,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get monitorFallbackAddr => $composableBuilder(
-    column: $table.monitorFallbackAddr,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<bool> get sshMoshEnabled => $composableBuilder(
-    column: $table.sshMoshEnabled,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get sshMoshPort => $composableBuilder(
-    column: $table.sshMoshPort,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get sshMoshServerPath => $composableBuilder(
-    column: $table.sshMoshServerPath,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get sshMoshPrediction => $composableBuilder(
-    column: $table.sshMoshPrediction,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get sshTailcatAddress => $composableBuilder(
-    column: $table.sshTailcatAddress,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get sshTailcatDerpMapUrl => $composableBuilder(
-    column: $table.sshTailcatDerpMapUrl,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  $$PrivateKeysTableFilterComposer get sshKeyId {
-    final $$PrivateKeysTableFilterComposer composer = $composerBuilder(
+  Expression<bool> credentialsRefs(
+    Expression<bool> Function($$CredentialsTableFilterComposer f) f,
+  ) {
+    final $$CredentialsTableFilterComposer composer = $composerBuilder(
       composer: this,
-      getCurrentColumn: (t) => t.sshKeyId,
-      referencedTable: $db.privateKeys,
-      getReferencedColumn: (t) => t.id,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.credentials,
+      getReferencedColumn: (t) => t.ownerServerId,
       builder:
           (
             joinBuilder, {
             $addJoinBuilderToRootComposer,
             $removeJoinBuilderFromRootComposer,
-          }) => $$PrivateKeysTableFilterComposer(
+          }) => $$CredentialsTableFilterComposer(
             $db: $db,
-            $table: $db.privateKeys,
+            $table: $db.credentials,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
                 $removeJoinBuilderFromRootComposer,
           ),
     );
-    return composer;
+    return f(composer);
   }
 
-  $$SshProxiesTableFilterComposer get sshProxyId {
-    final $$SshProxiesTableFilterComposer composer = $composerBuilder(
+  Expression<bool> nodesRefs(
+    Expression<bool> Function($$NodesTableFilterComposer f) f,
+  ) {
+    final $$NodesTableFilterComposer composer = $composerBuilder(
       composer: this,
-      getCurrentColumn: (t) => t.sshProxyId,
-      referencedTable: $db.sshProxies,
-      getReferencedColumn: (t) => t.id,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.nodes,
+      getReferencedColumn: (t) => t.ownerServerId,
       builder:
           (
             joinBuilder, {
             $addJoinBuilderToRootComposer,
             $removeJoinBuilderFromRootComposer,
-          }) => $$SshProxiesTableFilterComposer(
+          }) => $$NodesTableFilterComposer(
             $db: $db,
-            $table: $db.sshProxies,
+            $table: $db.nodes,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
                 $removeJoinBuilderFromRootComposer,
           ),
     );
-    return composer;
+    return f(composer);
   }
 
-  $$TailscaleAccountsTableFilterComposer get sshTailscaleAccountId {
-    final $$TailscaleAccountsTableFilterComposer composer = $composerBuilder(
+  Expression<bool> serverRoutesRefs(
+    Expression<bool> Function($$ServerRoutesTableFilterComposer f) f,
+  ) {
+    final $$ServerRoutesTableFilterComposer composer = $composerBuilder(
       composer: this,
-      getCurrentColumn: (t) => t.sshTailscaleAccountId,
-      referencedTable: $db.tailscaleAccounts,
-      getReferencedColumn: (t) => t.id,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.serverRoutes,
+      getReferencedColumn: (t) => t.serverId,
       builder:
           (
             joinBuilder, {
             $addJoinBuilderToRootComposer,
             $removeJoinBuilderFromRootComposer,
-          }) => $$TailscaleAccountsTableFilterComposer(
+          }) => $$ServerRoutesTableFilterComposer(
             $db: $db,
-            $table: $db.tailscaleAccounts,
+            $table: $db.serverRoutes,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
                 $removeJoinBuilderFromRootComposer,
           ),
     );
-    return composer;
-  }
-
-  $$TailscaleAccountsTableFilterComposer get monitorTailscaleAccountId {
-    final $$TailscaleAccountsTableFilterComposer composer = $composerBuilder(
-      composer: this,
-      getCurrentColumn: (t) => t.monitorTailscaleAccountId,
-      referencedTable: $db.tailscaleAccounts,
-      getReferencedColumn: (t) => t.id,
-      builder:
-          (
-            joinBuilder, {
-            $addJoinBuilderToRootComposer,
-            $removeJoinBuilderFromRootComposer,
-          }) => $$TailscaleAccountsTableFilterComposer(
-            $db: $db,
-            $table: $db.tailscaleAccounts,
-            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
-            joinBuilder: joinBuilder,
-            $removeJoinBuilderFromRootComposer:
-                $removeJoinBuilderFromRootComposer,
-          ),
-    );
-    return composer;
+    return f(composer);
   }
 
   Expression<bool> serverTagsRefs(
@@ -15091,56 +14145,6 @@ class $$ServersTableFilterComposer extends Composer<_$AppDb, $ServersTable> {
     return f(composer);
   }
 
-  Expression<bool> serverIdentityFilesRefs(
-    Expression<bool> Function($$ServerIdentityFilesTableFilterComposer f) f,
-  ) {
-    final $$ServerIdentityFilesTableFilterComposer composer = $composerBuilder(
-      composer: this,
-      getCurrentColumn: (t) => t.id,
-      referencedTable: $db.serverIdentityFiles,
-      getReferencedColumn: (t) => t.serverId,
-      builder:
-          (
-            joinBuilder, {
-            $addJoinBuilderToRootComposer,
-            $removeJoinBuilderFromRootComposer,
-          }) => $$ServerIdentityFilesTableFilterComposer(
-            $db: $db,
-            $table: $db.serverIdentityFiles,
-            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
-            joinBuilder: joinBuilder,
-            $removeJoinBuilderFromRootComposer:
-                $removeJoinBuilderFromRootComposer,
-          ),
-    );
-    return f(composer);
-  }
-
-  Expression<bool> serverKeysRefs(
-    Expression<bool> Function($$ServerKeysTableFilterComposer f) f,
-  ) {
-    final $$ServerKeysTableFilterComposer composer = $composerBuilder(
-      composer: this,
-      getCurrentColumn: (t) => t.id,
-      referencedTable: $db.serverKeys,
-      getReferencedColumn: (t) => t.serverId,
-      builder:
-          (
-            joinBuilder, {
-            $addJoinBuilderToRootComposer,
-            $removeJoinBuilderFromRootComposer,
-          }) => $$ServerKeysTableFilterComposer(
-            $db: $db,
-            $table: $db.serverKeys,
-            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
-            joinBuilder: joinBuilder,
-            $removeJoinBuilderFromRootComposer:
-                $removeJoinBuilderFromRootComposer,
-          ),
-    );
-    return f(composer);
-  }
-
   Expression<bool> serverDisabledCmdsRefs(
     Expression<bool> Function($$ServerDisabledCmdsTableFilterComposer f) f,
   ) {
@@ -15182,31 +14186,6 @@ class $$ServersTableFilterComposer extends Composer<_$AppDb, $ServersTable> {
           }) => $$BmcTargetsTableFilterComposer(
             $db: $db,
             $table: $db.bmcTargets,
-            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
-            joinBuilder: joinBuilder,
-            $removeJoinBuilderFromRootComposer:
-                $removeJoinBuilderFromRootComposer,
-          ),
-    );
-    return f(composer);
-  }
-
-  Expression<bool> knownHostsRefs(
-    Expression<bool> Function($$KnownHostsTableFilterComposer f) f,
-  ) {
-    final $$KnownHostsTableFilterComposer composer = $composerBuilder(
-      composer: this,
-      getCurrentColumn: (t) => t.id,
-      referencedTable: $db.knownHosts,
-      getReferencedColumn: (t) => t.serverId,
-      builder:
-          (
-            joinBuilder, {
-            $addJoinBuilderToRootComposer,
-            $removeJoinBuilderFromRootComposer,
-          }) => $$KnownHostsTableFilterComposer(
-            $db: $db,
-            $table: $db.knownHosts,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
@@ -15481,33 +14460,13 @@ class $$ServersTableOrderingComposer extends Composer<_$AppDb, $ServersTable> {
     builder: (column) => ColumnOrderings(column),
   );
 
-  ColumnOrderings<String> get sshIp => $composableBuilder(
-    column: $table.sshIp,
+  ColumnOrderings<bool> get held => $composableBuilder(
+    column: $table.held,
     builder: (column) => ColumnOrderings(column),
   );
 
-  ColumnOrderings<int> get sshPort => $composableBuilder(
-    column: $table.sshPort,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get sshUser => $composableBuilder(
-    column: $table.sshUser,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get sshPwd => $composableBuilder(
-    column: $table.sshPwd,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get sshAlterUrl => $composableBuilder(
-    column: $table.sshAlterUrl,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get sshProxyCommand => $composableBuilder(
-    column: $table.sshProxyCommand,
+  ColumnOrderings<String> get dialMode => $composableBuilder(
+    column: $table.dialMode,
     builder: (column) => ColumnOrderings(column),
   );
 
@@ -15516,53 +14475,23 @@ class $$ServersTableOrderingComposer extends Composer<_$AppDb, $ServersTable> {
     builder: (column) => ColumnOrderings(column),
   );
 
-  ColumnOrderings<bool> get sshAllowLegacyAlgorithms => $composableBuilder(
-    column: $table.sshAllowLegacyAlgorithms,
+  ColumnOrderings<bool> get sshMoshEnabled => $composableBuilder(
+    column: $table.sshMoshEnabled,
     builder: (column) => ColumnOrderings(column),
   );
 
-  ColumnOrderings<String> get preferredTransport => $composableBuilder(
-    column: $table.preferredTransport,
+  ColumnOrderings<String> get sshMoshPort => $composableBuilder(
+    column: $table.sshMoshPort,
     builder: (column) => ColumnOrderings(column),
   );
 
-  ColumnOrderings<bool> get sshEnabled => $composableBuilder(
-    column: $table.sshEnabled,
+  ColumnOrderings<String> get sshMoshServerPath => $composableBuilder(
+    column: $table.sshMoshServerPath,
     builder: (column) => ColumnOrderings(column),
   );
 
-  ColumnOrderings<bool> get monitorEnabled => $composableBuilder(
-    column: $table.monitorEnabled,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<bool> get isLocal => $composableBuilder(
-    column: $table.isLocal,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get monitorAddr => $composableBuilder(
-    column: $table.monitorAddr,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get monitorUser => $composableBuilder(
-    column: $table.monitorUser,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get monitorPwd => $composableBuilder(
-    column: $table.monitorPwd,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get monitorCertSha256 => $composableBuilder(
-    column: $table.monitorCertSha256,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<bool> get monitorAllowInsecure => $composableBuilder(
-    column: $table.monitorAllowInsecure,
+  ColumnOrderings<String> get sshMoshPrediction => $composableBuilder(
+    column: $table.sshMoshPrediction,
     builder: (column) => ColumnOrderings(column),
   );
 
@@ -15620,148 +14549,6 @@ class $$ServersTableOrderingComposer extends Composer<_$AppDb, $ServersTable> {
     column: $table.diskCountsNetwork,
     builder: (column) => ColumnOrderings(column),
   );
-
-  ColumnOrderings<String> get sshIdentityAgent => $composableBuilder(
-    column: $table.sshIdentityAgent,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<bool> get sshForwardAgent => $composableBuilder(
-    column: $table.sshForwardAgent,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get sshControlPath => $composableBuilder(
-    column: $table.sshControlPath,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get monitorFallbackAddr => $composableBuilder(
-    column: $table.monitorFallbackAddr,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<bool> get sshMoshEnabled => $composableBuilder(
-    column: $table.sshMoshEnabled,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get sshMoshPort => $composableBuilder(
-    column: $table.sshMoshPort,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get sshMoshServerPath => $composableBuilder(
-    column: $table.sshMoshServerPath,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get sshMoshPrediction => $composableBuilder(
-    column: $table.sshMoshPrediction,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get sshTailcatAddress => $composableBuilder(
-    column: $table.sshTailcatAddress,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get sshTailcatDerpMapUrl => $composableBuilder(
-    column: $table.sshTailcatDerpMapUrl,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  $$PrivateKeysTableOrderingComposer get sshKeyId {
-    final $$PrivateKeysTableOrderingComposer composer = $composerBuilder(
-      composer: this,
-      getCurrentColumn: (t) => t.sshKeyId,
-      referencedTable: $db.privateKeys,
-      getReferencedColumn: (t) => t.id,
-      builder:
-          (
-            joinBuilder, {
-            $addJoinBuilderToRootComposer,
-            $removeJoinBuilderFromRootComposer,
-          }) => $$PrivateKeysTableOrderingComposer(
-            $db: $db,
-            $table: $db.privateKeys,
-            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
-            joinBuilder: joinBuilder,
-            $removeJoinBuilderFromRootComposer:
-                $removeJoinBuilderFromRootComposer,
-          ),
-    );
-    return composer;
-  }
-
-  $$SshProxiesTableOrderingComposer get sshProxyId {
-    final $$SshProxiesTableOrderingComposer composer = $composerBuilder(
-      composer: this,
-      getCurrentColumn: (t) => t.sshProxyId,
-      referencedTable: $db.sshProxies,
-      getReferencedColumn: (t) => t.id,
-      builder:
-          (
-            joinBuilder, {
-            $addJoinBuilderToRootComposer,
-            $removeJoinBuilderFromRootComposer,
-          }) => $$SshProxiesTableOrderingComposer(
-            $db: $db,
-            $table: $db.sshProxies,
-            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
-            joinBuilder: joinBuilder,
-            $removeJoinBuilderFromRootComposer:
-                $removeJoinBuilderFromRootComposer,
-          ),
-    );
-    return composer;
-  }
-
-  $$TailscaleAccountsTableOrderingComposer get sshTailscaleAccountId {
-    final $$TailscaleAccountsTableOrderingComposer composer = $composerBuilder(
-      composer: this,
-      getCurrentColumn: (t) => t.sshTailscaleAccountId,
-      referencedTable: $db.tailscaleAccounts,
-      getReferencedColumn: (t) => t.id,
-      builder:
-          (
-            joinBuilder, {
-            $addJoinBuilderToRootComposer,
-            $removeJoinBuilderFromRootComposer,
-          }) => $$TailscaleAccountsTableOrderingComposer(
-            $db: $db,
-            $table: $db.tailscaleAccounts,
-            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
-            joinBuilder: joinBuilder,
-            $removeJoinBuilderFromRootComposer:
-                $removeJoinBuilderFromRootComposer,
-          ),
-    );
-    return composer;
-  }
-
-  $$TailscaleAccountsTableOrderingComposer get monitorTailscaleAccountId {
-    final $$TailscaleAccountsTableOrderingComposer composer = $composerBuilder(
-      composer: this,
-      getCurrentColumn: (t) => t.monitorTailscaleAccountId,
-      referencedTable: $db.tailscaleAccounts,
-      getReferencedColumn: (t) => t.id,
-      builder:
-          (
-            joinBuilder, {
-            $addJoinBuilderToRootComposer,
-            $removeJoinBuilderFromRootComposer,
-          }) => $$TailscaleAccountsTableOrderingComposer(
-            $db: $db,
-            $table: $db.tailscaleAccounts,
-            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
-            joinBuilder: joinBuilder,
-            $removeJoinBuilderFromRootComposer:
-                $removeJoinBuilderFromRootComposer,
-          ),
-    );
-    return composer;
-  }
 }
 
 class $$ServersTableAnnotationComposer
@@ -15795,78 +14582,34 @@ class $$ServersTableAnnotationComposer
     builder: (column) => column,
   );
 
-  GeneratedColumn<String> get sshIp =>
-      $composableBuilder(column: $table.sshIp, builder: (column) => column);
+  GeneratedColumn<bool> get held =>
+      $composableBuilder(column: $table.held, builder: (column) => column);
 
-  GeneratedColumn<int> get sshPort =>
-      $composableBuilder(column: $table.sshPort, builder: (column) => column);
-
-  GeneratedColumn<String> get sshUser =>
-      $composableBuilder(column: $table.sshUser, builder: (column) => column);
-
-  GeneratedColumn<String> get sshPwd =>
-      $composableBuilder(column: $table.sshPwd, builder: (column) => column);
-
-  GeneratedColumn<String> get sshAlterUrl => $composableBuilder(
-    column: $table.sshAlterUrl,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<String> get sshProxyCommand => $composableBuilder(
-    column: $table.sshProxyCommand,
-    builder: (column) => column,
-  );
+  GeneratedColumn<String> get dialMode =>
+      $composableBuilder(column: $table.dialMode, builder: (column) => column);
 
   GeneratedColumn<String> get sshFileTransport => $composableBuilder(
     column: $table.sshFileTransport,
     builder: (column) => column,
   );
 
-  GeneratedColumn<bool> get sshAllowLegacyAlgorithms => $composableBuilder(
-    column: $table.sshAllowLegacyAlgorithms,
+  GeneratedColumn<bool> get sshMoshEnabled => $composableBuilder(
+    column: $table.sshMoshEnabled,
     builder: (column) => column,
   );
 
-  GeneratedColumn<String> get preferredTransport => $composableBuilder(
-    column: $table.preferredTransport,
+  GeneratedColumn<String> get sshMoshPort => $composableBuilder(
+    column: $table.sshMoshPort,
     builder: (column) => column,
   );
 
-  GeneratedColumn<bool> get sshEnabled => $composableBuilder(
-    column: $table.sshEnabled,
+  GeneratedColumn<String> get sshMoshServerPath => $composableBuilder(
+    column: $table.sshMoshServerPath,
     builder: (column) => column,
   );
 
-  GeneratedColumn<bool> get monitorEnabled => $composableBuilder(
-    column: $table.monitorEnabled,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<bool> get isLocal =>
-      $composableBuilder(column: $table.isLocal, builder: (column) => column);
-
-  GeneratedColumn<String> get monitorAddr => $composableBuilder(
-    column: $table.monitorAddr,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<String> get monitorUser => $composableBuilder(
-    column: $table.monitorUser,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<String> get monitorPwd => $composableBuilder(
-    column: $table.monitorPwd,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<String> get monitorCertSha256 => $composableBuilder(
-    column: $table.monitorCertSha256,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<bool> get monitorAllowInsecure => $composableBuilder(
-    column: $table.monitorAllowInsecure,
+  GeneratedColumn<String> get sshMoshPrediction => $composableBuilder(
+    column: $table.sshMoshPrediction,
     builder: (column) => column,
   );
 
@@ -15909,148 +14652,79 @@ class $$ServersTableAnnotationComposer
     builder: (column) => column,
   );
 
-  GeneratedColumn<String> get sshIdentityAgent => $composableBuilder(
-    column: $table.sshIdentityAgent,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<bool> get sshForwardAgent => $composableBuilder(
-    column: $table.sshForwardAgent,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<String> get sshControlPath => $composableBuilder(
-    column: $table.sshControlPath,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<String> get monitorFallbackAddr => $composableBuilder(
-    column: $table.monitorFallbackAddr,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<bool> get sshMoshEnabled => $composableBuilder(
-    column: $table.sshMoshEnabled,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<String> get sshMoshPort => $composableBuilder(
-    column: $table.sshMoshPort,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<String> get sshMoshServerPath => $composableBuilder(
-    column: $table.sshMoshServerPath,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<String> get sshMoshPrediction => $composableBuilder(
-    column: $table.sshMoshPrediction,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<String> get sshTailcatAddress => $composableBuilder(
-    column: $table.sshTailcatAddress,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<String> get sshTailcatDerpMapUrl => $composableBuilder(
-    column: $table.sshTailcatDerpMapUrl,
-    builder: (column) => column,
-  );
-
-  $$PrivateKeysTableAnnotationComposer get sshKeyId {
-    final $$PrivateKeysTableAnnotationComposer composer = $composerBuilder(
+  Expression<T> credentialsRefs<T extends Object>(
+    Expression<T> Function($$CredentialsTableAnnotationComposer a) f,
+  ) {
+    final $$CredentialsTableAnnotationComposer composer = $composerBuilder(
       composer: this,
-      getCurrentColumn: (t) => t.sshKeyId,
-      referencedTable: $db.privateKeys,
-      getReferencedColumn: (t) => t.id,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.credentials,
+      getReferencedColumn: (t) => t.ownerServerId,
       builder:
           (
             joinBuilder, {
             $addJoinBuilderToRootComposer,
             $removeJoinBuilderFromRootComposer,
-          }) => $$PrivateKeysTableAnnotationComposer(
+          }) => $$CredentialsTableAnnotationComposer(
             $db: $db,
-            $table: $db.privateKeys,
+            $table: $db.credentials,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
                 $removeJoinBuilderFromRootComposer,
           ),
     );
-    return composer;
+    return f(composer);
   }
 
-  $$SshProxiesTableAnnotationComposer get sshProxyId {
-    final $$SshProxiesTableAnnotationComposer composer = $composerBuilder(
+  Expression<T> nodesRefs<T extends Object>(
+    Expression<T> Function($$NodesTableAnnotationComposer a) f,
+  ) {
+    final $$NodesTableAnnotationComposer composer = $composerBuilder(
       composer: this,
-      getCurrentColumn: (t) => t.sshProxyId,
-      referencedTable: $db.sshProxies,
-      getReferencedColumn: (t) => t.id,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.nodes,
+      getReferencedColumn: (t) => t.ownerServerId,
       builder:
           (
             joinBuilder, {
             $addJoinBuilderToRootComposer,
             $removeJoinBuilderFromRootComposer,
-          }) => $$SshProxiesTableAnnotationComposer(
+          }) => $$NodesTableAnnotationComposer(
             $db: $db,
-            $table: $db.sshProxies,
+            $table: $db.nodes,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
                 $removeJoinBuilderFromRootComposer,
           ),
     );
-    return composer;
+    return f(composer);
   }
 
-  $$TailscaleAccountsTableAnnotationComposer get sshTailscaleAccountId {
-    final $$TailscaleAccountsTableAnnotationComposer composer =
-        $composerBuilder(
-          composer: this,
-          getCurrentColumn: (t) => t.sshTailscaleAccountId,
-          referencedTable: $db.tailscaleAccounts,
-          getReferencedColumn: (t) => t.id,
-          builder:
-              (
-                joinBuilder, {
-                $addJoinBuilderToRootComposer,
+  Expression<T> serverRoutesRefs<T extends Object>(
+    Expression<T> Function($$ServerRoutesTableAnnotationComposer a) f,
+  ) {
+    final $$ServerRoutesTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.serverRoutes,
+      getReferencedColumn: (t) => t.serverId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ServerRoutesTableAnnotationComposer(
+            $db: $db,
+            $table: $db.serverRoutes,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
                 $removeJoinBuilderFromRootComposer,
-              }) => $$TailscaleAccountsTableAnnotationComposer(
-                $db: $db,
-                $table: $db.tailscaleAccounts,
-                $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
-                joinBuilder: joinBuilder,
-                $removeJoinBuilderFromRootComposer:
-                    $removeJoinBuilderFromRootComposer,
-              ),
-        );
-    return composer;
-  }
-
-  $$TailscaleAccountsTableAnnotationComposer get monitorTailscaleAccountId {
-    final $$TailscaleAccountsTableAnnotationComposer composer =
-        $composerBuilder(
-          composer: this,
-          getCurrentColumn: (t) => t.monitorTailscaleAccountId,
-          referencedTable: $db.tailscaleAccounts,
-          getReferencedColumn: (t) => t.id,
-          builder:
-              (
-                joinBuilder, {
-                $addJoinBuilderToRootComposer,
-                $removeJoinBuilderFromRootComposer,
-              }) => $$TailscaleAccountsTableAnnotationComposer(
-                $db: $db,
-                $table: $db.tailscaleAccounts,
-                $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
-                joinBuilder: joinBuilder,
-                $removeJoinBuilderFromRootComposer:
-                    $removeJoinBuilderFromRootComposer,
-              ),
-        );
-    return composer;
+          ),
+    );
+    return f(composer);
   }
 
   Expression<T> serverTagsRefs<T extends Object>(
@@ -16103,57 +14777,6 @@ class $$ServersTableAnnotationComposer
     return f(composer);
   }
 
-  Expression<T> serverIdentityFilesRefs<T extends Object>(
-    Expression<T> Function($$ServerIdentityFilesTableAnnotationComposer a) f,
-  ) {
-    final $$ServerIdentityFilesTableAnnotationComposer composer =
-        $composerBuilder(
-          composer: this,
-          getCurrentColumn: (t) => t.id,
-          referencedTable: $db.serverIdentityFiles,
-          getReferencedColumn: (t) => t.serverId,
-          builder:
-              (
-                joinBuilder, {
-                $addJoinBuilderToRootComposer,
-                $removeJoinBuilderFromRootComposer,
-              }) => $$ServerIdentityFilesTableAnnotationComposer(
-                $db: $db,
-                $table: $db.serverIdentityFiles,
-                $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
-                joinBuilder: joinBuilder,
-                $removeJoinBuilderFromRootComposer:
-                    $removeJoinBuilderFromRootComposer,
-              ),
-        );
-    return f(composer);
-  }
-
-  Expression<T> serverKeysRefs<T extends Object>(
-    Expression<T> Function($$ServerKeysTableAnnotationComposer a) f,
-  ) {
-    final $$ServerKeysTableAnnotationComposer composer = $composerBuilder(
-      composer: this,
-      getCurrentColumn: (t) => t.id,
-      referencedTable: $db.serverKeys,
-      getReferencedColumn: (t) => t.serverId,
-      builder:
-          (
-            joinBuilder, {
-            $addJoinBuilderToRootComposer,
-            $removeJoinBuilderFromRootComposer,
-          }) => $$ServerKeysTableAnnotationComposer(
-            $db: $db,
-            $table: $db.serverKeys,
-            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
-            joinBuilder: joinBuilder,
-            $removeJoinBuilderFromRootComposer:
-                $removeJoinBuilderFromRootComposer,
-          ),
-    );
-    return f(composer);
-  }
-
   Expression<T> serverDisabledCmdsRefs<T extends Object>(
     Expression<T> Function($$ServerDisabledCmdsTableAnnotationComposer a) f,
   ) {
@@ -16196,31 +14819,6 @@ class $$ServersTableAnnotationComposer
           }) => $$BmcTargetsTableAnnotationComposer(
             $db: $db,
             $table: $db.bmcTargets,
-            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
-            joinBuilder: joinBuilder,
-            $removeJoinBuilderFromRootComposer:
-                $removeJoinBuilderFromRootComposer,
-          ),
-    );
-    return f(composer);
-  }
-
-  Expression<T> knownHostsRefs<T extends Object>(
-    Expression<T> Function($$KnownHostsTableAnnotationComposer a) f,
-  ) {
-    final $$KnownHostsTableAnnotationComposer composer = $composerBuilder(
-      composer: this,
-      getCurrentColumn: (t) => t.id,
-      referencedTable: $db.knownHosts,
-      getReferencedColumn: (t) => t.serverId,
-      builder:
-          (
-            joinBuilder, {
-            $addJoinBuilderToRootComposer,
-            $removeJoinBuilderFromRootComposer,
-          }) => $$KnownHostsTableAnnotationComposer(
-            $db: $db,
-            $table: $db.knownHosts,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
@@ -16472,17 +15070,13 @@ class $$ServersTableTableManager
           (ServerRow, $$ServersTableReferences),
           ServerRow,
           PrefetchHooks Function({
-            bool sshKeyId,
-            bool sshProxyId,
-            bool sshTailscaleAccountId,
-            bool monitorTailscaleAccountId,
+            bool credentialsRefs,
+            bool nodesRefs,
+            bool serverRoutesRefs,
             bool serverTagsRefs,
             bool serverEnvsRefs,
-            bool serverIdentityFilesRefs,
-            bool serverKeysRefs,
             bool serverDisabledCmdsRefs,
             bool bmcTargetsRefs,
-            bool knownHostsRefs,
             bool snippetAutoRunOnRefs,
             bool portForwardsRefs,
             bool remoteDesktopProfilesRefs,
@@ -16513,24 +15107,13 @@ class $$ServersTableTableManager
                 Value<String> name = const Value.absent(),
                 Value<bool> autoConnect = const Value.absent(),
                 Value<String?> systemType = const Value.absent(),
-                Value<String?> sshIp = const Value.absent(),
-                Value<int?> sshPort = const Value.absent(),
-                Value<String?> sshUser = const Value.absent(),
-                Value<String?> sshPwd = const Value.absent(),
-                Value<String?> sshKeyId = const Value.absent(),
-                Value<String?> sshAlterUrl = const Value.absent(),
-                Value<String?> sshProxyCommand = const Value.absent(),
+                Value<bool> held = const Value.absent(),
+                Value<String?> dialMode = const Value.absent(),
                 Value<String?> sshFileTransport = const Value.absent(),
-                Value<bool> sshAllowLegacyAlgorithms = const Value.absent(),
-                Value<String?> preferredTransport = const Value.absent(),
-                Value<bool> sshEnabled = const Value.absent(),
-                Value<bool> monitorEnabled = const Value.absent(),
-                Value<bool> isLocal = const Value.absent(),
-                Value<String?> monitorAddr = const Value.absent(),
-                Value<String?> monitorUser = const Value.absent(),
-                Value<String?> monitorPwd = const Value.absent(),
-                Value<String?> monitorCertSha256 = const Value.absent(),
-                Value<bool?> monitorAllowInsecure = const Value.absent(),
+                Value<bool> sshMoshEnabled = const Value.absent(),
+                Value<String?> sshMoshPort = const Value.absent(),
+                Value<String?> sshMoshServerPath = const Value.absent(),
+                Value<String?> sshMoshPrediction = const Value.absent(),
                 Value<String?> wolMac = const Value.absent(),
                 Value<String?> wolIp = const Value.absent(),
                 Value<String?> wolPwd = const Value.absent(),
@@ -16542,19 +15125,6 @@ class $$ServersTableTableManager
                 Value<double?> geoLat = const Value.absent(),
                 Value<double?> geoLon = const Value.absent(),
                 Value<bool> diskCountsNetwork = const Value.absent(),
-                Value<String?> sshIdentityAgent = const Value.absent(),
-                Value<bool> sshForwardAgent = const Value.absent(),
-                Value<String?> sshControlPath = const Value.absent(),
-                Value<String?> monitorFallbackAddr = const Value.absent(),
-                Value<bool> sshMoshEnabled = const Value.absent(),
-                Value<String?> sshMoshPort = const Value.absent(),
-                Value<String?> sshMoshServerPath = const Value.absent(),
-                Value<String?> sshMoshPrediction = const Value.absent(),
-                Value<String?> sshProxyId = const Value.absent(),
-                Value<String?> sshTailscaleAccountId = const Value.absent(),
-                Value<String?> monitorTailscaleAccountId = const Value.absent(),
-                Value<String?> sshTailcatAddress = const Value.absent(),
-                Value<String?> sshTailcatDerpMapUrl = const Value.absent(),
               }) => ServersCompanion(
                 updatedAt: updatedAt,
                 rev: rev,
@@ -16562,24 +15132,13 @@ class $$ServersTableTableManager
                 name: name,
                 autoConnect: autoConnect,
                 systemType: systemType,
-                sshIp: sshIp,
-                sshPort: sshPort,
-                sshUser: sshUser,
-                sshPwd: sshPwd,
-                sshKeyId: sshKeyId,
-                sshAlterUrl: sshAlterUrl,
-                sshProxyCommand: sshProxyCommand,
+                held: held,
+                dialMode: dialMode,
                 sshFileTransport: sshFileTransport,
-                sshAllowLegacyAlgorithms: sshAllowLegacyAlgorithms,
-                preferredTransport: preferredTransport,
-                sshEnabled: sshEnabled,
-                monitorEnabled: monitorEnabled,
-                isLocal: isLocal,
-                monitorAddr: monitorAddr,
-                monitorUser: monitorUser,
-                monitorPwd: monitorPwd,
-                monitorCertSha256: monitorCertSha256,
-                monitorAllowInsecure: monitorAllowInsecure,
+                sshMoshEnabled: sshMoshEnabled,
+                sshMoshPort: sshMoshPort,
+                sshMoshServerPath: sshMoshServerPath,
+                sshMoshPrediction: sshMoshPrediction,
                 wolMac: wolMac,
                 wolIp: wolIp,
                 wolPwd: wolPwd,
@@ -16591,19 +15150,6 @@ class $$ServersTableTableManager
                 geoLat: geoLat,
                 geoLon: geoLon,
                 diskCountsNetwork: diskCountsNetwork,
-                sshIdentityAgent: sshIdentityAgent,
-                sshForwardAgent: sshForwardAgent,
-                sshControlPath: sshControlPath,
-                monitorFallbackAddr: monitorFallbackAddr,
-                sshMoshEnabled: sshMoshEnabled,
-                sshMoshPort: sshMoshPort,
-                sshMoshServerPath: sshMoshServerPath,
-                sshMoshPrediction: sshMoshPrediction,
-                sshProxyId: sshProxyId,
-                sshTailscaleAccountId: sshTailscaleAccountId,
-                monitorTailscaleAccountId: monitorTailscaleAccountId,
-                sshTailcatAddress: sshTailcatAddress,
-                sshTailcatDerpMapUrl: sshTailcatDerpMapUrl,
               ),
           createCompanionCallback:
               ({
@@ -16613,24 +15159,13 @@ class $$ServersTableTableManager
                 required String name,
                 Value<bool> autoConnect = const Value.absent(),
                 Value<String?> systemType = const Value.absent(),
-                Value<String?> sshIp = const Value.absent(),
-                Value<int?> sshPort = const Value.absent(),
-                Value<String?> sshUser = const Value.absent(),
-                Value<String?> sshPwd = const Value.absent(),
-                Value<String?> sshKeyId = const Value.absent(),
-                Value<String?> sshAlterUrl = const Value.absent(),
-                Value<String?> sshProxyCommand = const Value.absent(),
+                Value<bool> held = const Value.absent(),
+                Value<String?> dialMode = const Value.absent(),
                 Value<String?> sshFileTransport = const Value.absent(),
-                Value<bool> sshAllowLegacyAlgorithms = const Value.absent(),
-                Value<String?> preferredTransport = const Value.absent(),
-                Value<bool> sshEnabled = const Value.absent(),
-                Value<bool> monitorEnabled = const Value.absent(),
-                Value<bool> isLocal = const Value.absent(),
-                Value<String?> monitorAddr = const Value.absent(),
-                Value<String?> monitorUser = const Value.absent(),
-                Value<String?> monitorPwd = const Value.absent(),
-                Value<String?> monitorCertSha256 = const Value.absent(),
-                Value<bool?> monitorAllowInsecure = const Value.absent(),
+                Value<bool> sshMoshEnabled = const Value.absent(),
+                Value<String?> sshMoshPort = const Value.absent(),
+                Value<String?> sshMoshServerPath = const Value.absent(),
+                Value<String?> sshMoshPrediction = const Value.absent(),
                 Value<String?> wolMac = const Value.absent(),
                 Value<String?> wolIp = const Value.absent(),
                 Value<String?> wolPwd = const Value.absent(),
@@ -16642,19 +15177,6 @@ class $$ServersTableTableManager
                 Value<double?> geoLat = const Value.absent(),
                 Value<double?> geoLon = const Value.absent(),
                 Value<bool> diskCountsNetwork = const Value.absent(),
-                Value<String?> sshIdentityAgent = const Value.absent(),
-                Value<bool> sshForwardAgent = const Value.absent(),
-                Value<String?> sshControlPath = const Value.absent(),
-                Value<String?> monitorFallbackAddr = const Value.absent(),
-                Value<bool> sshMoshEnabled = const Value.absent(),
-                Value<String?> sshMoshPort = const Value.absent(),
-                Value<String?> sshMoshServerPath = const Value.absent(),
-                Value<String?> sshMoshPrediction = const Value.absent(),
-                Value<String?> sshProxyId = const Value.absent(),
-                Value<String?> sshTailscaleAccountId = const Value.absent(),
-                Value<String?> monitorTailscaleAccountId = const Value.absent(),
-                Value<String?> sshTailcatAddress = const Value.absent(),
-                Value<String?> sshTailcatDerpMapUrl = const Value.absent(),
               }) => ServersCompanion.insert(
                 updatedAt: updatedAt,
                 rev: rev,
@@ -16662,24 +15184,13 @@ class $$ServersTableTableManager
                 name: name,
                 autoConnect: autoConnect,
                 systemType: systemType,
-                sshIp: sshIp,
-                sshPort: sshPort,
-                sshUser: sshUser,
-                sshPwd: sshPwd,
-                sshKeyId: sshKeyId,
-                sshAlterUrl: sshAlterUrl,
-                sshProxyCommand: sshProxyCommand,
+                held: held,
+                dialMode: dialMode,
                 sshFileTransport: sshFileTransport,
-                sshAllowLegacyAlgorithms: sshAllowLegacyAlgorithms,
-                preferredTransport: preferredTransport,
-                sshEnabled: sshEnabled,
-                monitorEnabled: monitorEnabled,
-                isLocal: isLocal,
-                monitorAddr: monitorAddr,
-                monitorUser: monitorUser,
-                monitorPwd: monitorPwd,
-                monitorCertSha256: monitorCertSha256,
-                monitorAllowInsecure: monitorAllowInsecure,
+                sshMoshEnabled: sshMoshEnabled,
+                sshMoshPort: sshMoshPort,
+                sshMoshServerPath: sshMoshServerPath,
+                sshMoshPrediction: sshMoshPrediction,
                 wolMac: wolMac,
                 wolIp: wolIp,
                 wolPwd: wolPwd,
@@ -16691,19 +15202,6 @@ class $$ServersTableTableManager
                 geoLat: geoLat,
                 geoLon: geoLon,
                 diskCountsNetwork: diskCountsNetwork,
-                sshIdentityAgent: sshIdentityAgent,
-                sshForwardAgent: sshForwardAgent,
-                sshControlPath: sshControlPath,
-                monitorFallbackAddr: monitorFallbackAddr,
-                sshMoshEnabled: sshMoshEnabled,
-                sshMoshPort: sshMoshPort,
-                sshMoshServerPath: sshMoshServerPath,
-                sshMoshPrediction: sshMoshPrediction,
-                sshProxyId: sshProxyId,
-                sshTailscaleAccountId: sshTailscaleAccountId,
-                monitorTailscaleAccountId: monitorTailscaleAccountId,
-                sshTailcatAddress: sshTailcatAddress,
-                sshTailcatDerpMapUrl: sshTailcatDerpMapUrl,
               ),
           withReferenceMapper: (p0) => p0
               .map(
@@ -16715,17 +15213,13 @@ class $$ServersTableTableManager
               .toList(),
           prefetchHooksCallback:
               ({
-                sshKeyId = false,
-                sshProxyId = false,
-                sshTailscaleAccountId = false,
-                monitorTailscaleAccountId = false,
+                credentialsRefs = false,
+                nodesRefs = false,
+                serverRoutesRefs = false,
                 serverTagsRefs = false,
                 serverEnvsRefs = false,
-                serverIdentityFilesRefs = false,
-                serverKeysRefs = false,
                 serverDisabledCmdsRefs = false,
                 bmcTargetsRefs = false,
-                knownHostsRefs = false,
                 snippetAutoRunOnRefs = false,
                 portForwardsRefs = false,
                 remoteDesktopProfilesRefs = false,
@@ -16739,13 +15233,13 @@ class $$ServersTableTableManager
                 return PrefetchHooks(
                   db: db,
                   explicitlyWatchedTables: [
+                    if (credentialsRefs) db.credentials,
+                    if (nodesRefs) db.nodes,
+                    if (serverRoutesRefs) db.serverRoutes,
                     if (serverTagsRefs) db.serverTags,
                     if (serverEnvsRefs) db.serverEnvs,
-                    if (serverIdentityFilesRefs) db.serverIdentityFiles,
-                    if (serverKeysRefs) db.serverKeys,
                     if (serverDisabledCmdsRefs) db.serverDisabledCmds,
                     if (bmcTargetsRefs) db.bmcTargets,
-                    if (knownHostsRefs) db.knownHosts,
                     if (snippetAutoRunOnRefs) db.snippetAutoRunOn,
                     if (portForwardsRefs) db.portForwards,
                     if (remoteDesktopProfilesRefs) db.remoteDesktopProfiles,
@@ -16756,71 +15250,65 @@ class $$ServersTableTableManager
                     if (serverDistsRefs) db.serverDists,
                     if (benchmarkRunsRefs) db.benchmarkRuns,
                   ],
-                  addJoins:
-                      <
-                        T extends TableManagerState<
-                          dynamic,
-                          dynamic,
-                          dynamic,
-                          dynamic,
-                          dynamic,
-                          dynamic,
-                          dynamic,
-                          dynamic,
-                          dynamic,
-                          dynamic,
-                          dynamic
-                        >
-                      >(state) {
-                        if (sshKeyId) {
-                          state = state.withJoin(
-                            currentTable: table,
-                            currentColumn: table.sshKeyId,
-                            referencedTable: $$ServersTableReferences
-                                ._sshKeyIdTable(db),
-                            referencedColumn: $$ServersTableReferences
-                                ._sshKeyIdTable(db)
-                                .id,
-                          ) as T;
-                        }
-                        if (sshProxyId) {
-                          state = state.withJoin(
-                            currentTable: table,
-                            currentColumn: table.sshProxyId,
-                            referencedTable: $$ServersTableReferences
-                                ._sshProxyIdTable(db),
-                            referencedColumn: $$ServersTableReferences
-                                ._sshProxyIdTable(db)
-                                .id,
-                          ) as T;
-                        }
-                        if (sshTailscaleAccountId) {
-                          state = state.withJoin(
-                            currentTable: table,
-                            currentColumn: table.sshTailscaleAccountId,
-                            referencedTable: $$ServersTableReferences
-                                ._sshTailscaleAccountIdTable(db),
-                            referencedColumn: $$ServersTableReferences
-                                ._sshTailscaleAccountIdTable(db)
-                                .id,
-                          ) as T;
-                        }
-                        if (monitorTailscaleAccountId) {
-                          state = state.withJoin(
-                            currentTable: table,
-                            currentColumn: table.monitorTailscaleAccountId,
-                            referencedTable: $$ServersTableReferences
-                                ._monitorTailscaleAccountIdTable(db),
-                            referencedColumn: $$ServersTableReferences
-                                ._monitorTailscaleAccountIdTable(db)
-                                .id,
-                          ) as T;
-                        }
-
-                        return state;
-                      },
+                  addJoins: null,
                   getPrefetchedDataCallback: (items) async {
                     return [
+                      if (credentialsRefs)
+                        await $_getPrefetchedDataByColumns<
+                          ServerRow,
+                          $ServersTable,
+                          CredentialRow,
+                          $CredentialsTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$ServersTableReferences
+                              ._credentialsRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$ServersTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).credentialsRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'owner_server_id',
+                          typedResults: items,
+                        ),
+                      if (nodesRefs)
+                        await $_getPrefetchedDataByColumns<
+                          ServerRow,
+                          $ServersTable,
+                          NodeRow,
+                          $NodesTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$ServersTableReferences
+                              ._nodesRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$ServersTableReferences(db, table, p0).nodesRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'owner_server_id',
+                          typedResults: items,
+                        ),
+                      if (serverRoutesRefs)
+                        await $_getPrefetchedDataByColumns<
+                          ServerRow,
+                          $ServersTable,
+                          ServerRouteRow,
+                          $ServerRoutesTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$ServersTableReferences
+                              ._serverRoutesRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$ServersTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).serverRoutesRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'server_id',
+                          typedResults: items,
+                        ),
                       if (serverTagsRefs)
                         await $_getPrefetchedDataByColumns<
                           ServerRow,
@@ -16861,46 +15349,6 @@ class $$ServersTableTableManager
                           referencedColumn: 'server_id',
                           typedResults: items,
                         ),
-                      if (serverIdentityFilesRefs)
-                        await $_getPrefetchedDataByColumns<
-                          ServerRow,
-                          $ServersTable,
-                          ServerIdentityFileRow,
-                          $ServerIdentityFilesTable
-                        >(
-                          currentTable: table,
-                          referencedTable: $$ServersTableReferences
-                              ._serverIdentityFilesRefsTable(db),
-                          managerFromTypedResult: (p0) =>
-                              $$ServersTableReferences(
-                                db,
-                                table,
-                                p0,
-                              ).serverIdentityFilesRefs,
-                          currentColumn: 'id',
-                          referencedColumn: 'server_id',
-                          typedResults: items,
-                        ),
-                      if (serverKeysRefs)
-                        await $_getPrefetchedDataByColumns<
-                          ServerRow,
-                          $ServersTable,
-                          ServerKeyRow,
-                          $ServerKeysTable
-                        >(
-                          currentTable: table,
-                          referencedTable: $$ServersTableReferences
-                              ._serverKeysRefsTable(db),
-                          managerFromTypedResult: (p0) =>
-                              $$ServersTableReferences(
-                                db,
-                                table,
-                                p0,
-                              ).serverKeysRefs,
-                          currentColumn: 'id',
-                          referencedColumn: 'server_id',
-                          typedResults: items,
-                        ),
                       if (serverDisabledCmdsRefs)
                         await $_getPrefetchedDataByColumns<
                           ServerRow,
@@ -16937,26 +15385,6 @@ class $$ServersTableTableManager
                                 table,
                                 p0,
                               ).bmcTargetsRefs,
-                          currentColumn: 'id',
-                          referencedColumn: 'server_id',
-                          typedResults: items,
-                        ),
-                      if (knownHostsRefs)
-                        await $_getPrefetchedDataByColumns<
-                          ServerRow,
-                          $ServersTable,
-                          KnownHostRow,
-                          $KnownHostsTable
-                        >(
-                          currentTable: table,
-                          referencedTable: $$ServersTableReferences
-                              ._knownHostsRefsTable(db),
-                          managerFromTypedResult: (p0) =>
-                              $$ServersTableReferences(
-                                db,
-                                table,
-                                p0,
-                              ).knownHostsRefs,
                           currentColumn: 'id',
                           referencedColumn: 'server_id',
                           typedResults: items,
@@ -17162,17 +15590,13 @@ typedef $$ServersTableProcessedTableManager =
       (ServerRow, $$ServersTableReferences),
       ServerRow,
       PrefetchHooks Function({
-        bool sshKeyId,
-        bool sshProxyId,
-        bool sshTailscaleAccountId,
-        bool monitorTailscaleAccountId,
+        bool credentialsRefs,
+        bool nodesRefs,
+        bool serverRoutesRefs,
         bool serverTagsRefs,
         bool serverEnvsRefs,
-        bool serverIdentityFilesRefs,
-        bool serverKeysRefs,
         bool serverDisabledCmdsRefs,
         bool bmcTargetsRefs,
-        bool knownHostsRefs,
         bool snippetAutoRunOnRefs,
         bool portForwardsRefs,
         bool remoteDesktopProfilesRefs,
@@ -17183,6 +15607,2224 @@ typedef $$ServersTableProcessedTableManager =
         bool serverDistsRefs,
         bool benchmarkRunsRefs,
       })
+    >;
+typedef $$CredentialsTableCreateCompanionBuilder =
+    CredentialsCompanion Function({
+      Value<int> updatedAt,
+      Value<int> rev,
+      required String id,
+      required String kind,
+      Value<String?> name,
+      Value<String?> ownerServerId,
+      Value<bool> held,
+      Value<String?> user,
+      Value<String?> pwd,
+      Value<String?> identityAgent,
+      Value<bool> forwardAgent,
+    });
+typedef $$CredentialsTableUpdateCompanionBuilder =
+    CredentialsCompanion Function({
+      Value<int> updatedAt,
+      Value<int> rev,
+      Value<String> id,
+      Value<String> kind,
+      Value<String?> name,
+      Value<String?> ownerServerId,
+      Value<bool> held,
+      Value<String?> user,
+      Value<String?> pwd,
+      Value<String?> identityAgent,
+      Value<bool> forwardAgent,
+    });
+
+final class $$CredentialsTableReferences
+    extends BaseReferences<_$AppDb, $CredentialsTable, CredentialRow> {
+  $$CredentialsTableReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static $ServersTable _ownerServerIdTable(_$AppDb db) =>
+      db.servers.createAlias('credential__owner_server_id__server__id');
+
+  $$ServersTableProcessedTableManager? get ownerServerId {
+    final $_column = $_itemColumn<String>('owner_server_id');
+    if ($_column == null) return null;
+    final manager = $$ServersTableTableManager(
+      $_db,
+      $_db.servers,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_ownerServerIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+
+  static MultiTypedResultKey<$CredentialKeysTable, List<CredentialKeyRow>>
+  _credentialKeysRefsTable(_$AppDb db) => MultiTypedResultKey.fromTable(
+    db.credentialKeys,
+    aliasName: 'credential__id__credential_key__credential_id',
+  );
+
+  $$CredentialKeysTableProcessedTableManager get credentialKeysRefs {
+    final manager = $$CredentialKeysTableTableManager(
+      $_db,
+      $_db.credentialKeys,
+    ).filter((f) => f.credentialId.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_credentialKeysRefsTable($_db));
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+
+  static MultiTypedResultKey<
+    $CredentialIdentityFilesTable,
+    List<CredentialIdentityFileRow>
+  >
+  _credentialIdentityFilesRefsTable(_$AppDb db) =>
+      MultiTypedResultKey.fromTable(
+        db.credentialIdentityFiles,
+        aliasName: 'credential__id__credential_identity_file__credential_id',
+      );
+
+  $$CredentialIdentityFilesTableProcessedTableManager
+  get credentialIdentityFilesRefs {
+    final manager = $$CredentialIdentityFilesTableTableManager(
+      $_db,
+      $_db.credentialIdentityFiles,
+    ).filter((f) => f.credentialId.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(
+      _credentialIdentityFilesRefsTable($_db),
+    );
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+}
+
+class $$CredentialsTableFilterComposer
+    extends Composer<_$AppDb, $CredentialsTable> {
+  $$CredentialsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get rev => $composableBuilder(
+    column: $table.rev,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get held => $composableBuilder(
+    column: $table.held,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get user => $composableBuilder(
+    column: $table.user,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get pwd => $composableBuilder(
+    column: $table.pwd,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get identityAgent => $composableBuilder(
+    column: $table.identityAgent,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get forwardAgent => $composableBuilder(
+    column: $table.forwardAgent,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $$ServersTableFilterComposer get ownerServerId {
+    final $$ServersTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.ownerServerId,
+      referencedTable: $db.servers,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ServersTableFilterComposer(
+            $db: $db,
+            $table: $db.servers,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  Expression<bool> credentialKeysRefs(
+    Expression<bool> Function($$CredentialKeysTableFilterComposer f) f,
+  ) {
+    final $$CredentialKeysTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.credentialKeys,
+      getReferencedColumn: (t) => t.credentialId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$CredentialKeysTableFilterComposer(
+            $db: $db,
+            $table: $db.credentialKeys,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<bool> credentialIdentityFilesRefs(
+    Expression<bool> Function($$CredentialIdentityFilesTableFilterComposer f) f,
+  ) {
+    final $$CredentialIdentityFilesTableFilterComposer composer =
+        $composerBuilder(
+          composer: this,
+          getCurrentColumn: (t) => t.id,
+          referencedTable: $db.credentialIdentityFiles,
+          getReferencedColumn: (t) => t.credentialId,
+          builder:
+              (
+                joinBuilder, {
+                $addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer,
+              }) => $$CredentialIdentityFilesTableFilterComposer(
+                $db: $db,
+                $table: $db.credentialIdentityFiles,
+                $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+                joinBuilder: joinBuilder,
+                $removeJoinBuilderFromRootComposer:
+                    $removeJoinBuilderFromRootComposer,
+              ),
+        );
+    return f(composer);
+  }
+}
+
+class $$CredentialsTableOrderingComposer
+    extends Composer<_$AppDb, $CredentialsTable> {
+  $$CredentialsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get rev => $composableBuilder(
+    column: $table.rev,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get held => $composableBuilder(
+    column: $table.held,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get user => $composableBuilder(
+    column: $table.user,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get pwd => $composableBuilder(
+    column: $table.pwd,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get identityAgent => $composableBuilder(
+    column: $table.identityAgent,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get forwardAgent => $composableBuilder(
+    column: $table.forwardAgent,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $$ServersTableOrderingComposer get ownerServerId {
+    final $$ServersTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.ownerServerId,
+      referencedTable: $db.servers,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ServersTableOrderingComposer(
+            $db: $db,
+            $table: $db.servers,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$CredentialsTableAnnotationComposer
+    extends Composer<_$AppDb, $CredentialsTable> {
+  $$CredentialsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  GeneratedColumn<int> get rev =>
+      $composableBuilder(column: $table.rev, builder: (column) => column);
+
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get kind =>
+      $composableBuilder(column: $table.kind, builder: (column) => column);
+
+  GeneratedColumn<String> get name =>
+      $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<bool> get held =>
+      $composableBuilder(column: $table.held, builder: (column) => column);
+
+  GeneratedColumn<String> get user =>
+      $composableBuilder(column: $table.user, builder: (column) => column);
+
+  GeneratedColumn<String> get pwd =>
+      $composableBuilder(column: $table.pwd, builder: (column) => column);
+
+  GeneratedColumn<String> get identityAgent => $composableBuilder(
+    column: $table.identityAgent,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get forwardAgent => $composableBuilder(
+    column: $table.forwardAgent,
+    builder: (column) => column,
+  );
+
+  $$ServersTableAnnotationComposer get ownerServerId {
+    final $$ServersTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.ownerServerId,
+      referencedTable: $db.servers,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ServersTableAnnotationComposer(
+            $db: $db,
+            $table: $db.servers,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  Expression<T> credentialKeysRefs<T extends Object>(
+    Expression<T> Function($$CredentialKeysTableAnnotationComposer a) f,
+  ) {
+    final $$CredentialKeysTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.credentialKeys,
+      getReferencedColumn: (t) => t.credentialId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$CredentialKeysTableAnnotationComposer(
+            $db: $db,
+            $table: $db.credentialKeys,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<T> credentialIdentityFilesRefs<T extends Object>(
+    Expression<T> Function($$CredentialIdentityFilesTableAnnotationComposer a)
+    f,
+  ) {
+    final $$CredentialIdentityFilesTableAnnotationComposer composer =
+        $composerBuilder(
+          composer: this,
+          getCurrentColumn: (t) => t.id,
+          referencedTable: $db.credentialIdentityFiles,
+          getReferencedColumn: (t) => t.credentialId,
+          builder:
+              (
+                joinBuilder, {
+                $addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer,
+              }) => $$CredentialIdentityFilesTableAnnotationComposer(
+                $db: $db,
+                $table: $db.credentialIdentityFiles,
+                $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+                joinBuilder: joinBuilder,
+                $removeJoinBuilderFromRootComposer:
+                    $removeJoinBuilderFromRootComposer,
+              ),
+        );
+    return f(composer);
+  }
+}
+
+class $$CredentialsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDb,
+          $CredentialsTable,
+          CredentialRow,
+          $$CredentialsTableFilterComposer,
+          $$CredentialsTableOrderingComposer,
+          $$CredentialsTableAnnotationComposer,
+          $$CredentialsTableCreateCompanionBuilder,
+          $$CredentialsTableUpdateCompanionBuilder,
+          (CredentialRow, $$CredentialsTableReferences),
+          CredentialRow,
+          PrefetchHooks Function({
+            bool ownerServerId,
+            bool credentialKeysRefs,
+            bool credentialIdentityFilesRefs,
+          })
+        > {
+  $$CredentialsTableTableManager(_$AppDb db, $CredentialsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$CredentialsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$CredentialsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$CredentialsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<int> updatedAt = const Value.absent(),
+                Value<int> rev = const Value.absent(),
+                Value<String> id = const Value.absent(),
+                Value<String> kind = const Value.absent(),
+                Value<String?> name = const Value.absent(),
+                Value<String?> ownerServerId = const Value.absent(),
+                Value<bool> held = const Value.absent(),
+                Value<String?> user = const Value.absent(),
+                Value<String?> pwd = const Value.absent(),
+                Value<String?> identityAgent = const Value.absent(),
+                Value<bool> forwardAgent = const Value.absent(),
+              }) => CredentialsCompanion(
+                updatedAt: updatedAt,
+                rev: rev,
+                id: id,
+                kind: kind,
+                name: name,
+                ownerServerId: ownerServerId,
+                held: held,
+                user: user,
+                pwd: pwd,
+                identityAgent: identityAgent,
+                forwardAgent: forwardAgent,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> updatedAt = const Value.absent(),
+                Value<int> rev = const Value.absent(),
+                required String id,
+                required String kind,
+                Value<String?> name = const Value.absent(),
+                Value<String?> ownerServerId = const Value.absent(),
+                Value<bool> held = const Value.absent(),
+                Value<String?> user = const Value.absent(),
+                Value<String?> pwd = const Value.absent(),
+                Value<String?> identityAgent = const Value.absent(),
+                Value<bool> forwardAgent = const Value.absent(),
+              }) => CredentialsCompanion.insert(
+                updatedAt: updatedAt,
+                rev: rev,
+                id: id,
+                kind: kind,
+                name: name,
+                ownerServerId: ownerServerId,
+                held: held,
+                user: user,
+                pwd: pwd,
+                identityAgent: identityAgent,
+                forwardAgent: forwardAgent,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$CredentialsTable, CredentialRow>(table),
+                  $$CredentialsTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback:
+              ({
+                ownerServerId = false,
+                credentialKeysRefs = false,
+                credentialIdentityFilesRefs = false,
+              }) {
+                return PrefetchHooks(
+                  db: db,
+                  explicitlyWatchedTables: [
+                    if (credentialKeysRefs) db.credentialKeys,
+                    if (credentialIdentityFilesRefs) db.credentialIdentityFiles,
+                  ],
+                  addJoins:
+                      <
+                        T extends TableManagerState<
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic
+                        >
+                      >(state) {
+                        if (ownerServerId) {
+                          state = state.withJoin(
+                            currentTable: table,
+                            currentColumn: table.ownerServerId,
+                            referencedTable: $$CredentialsTableReferences
+                                ._ownerServerIdTable(db),
+                            referencedColumn: $$CredentialsTableReferences
+                                ._ownerServerIdTable(db)
+                                .id,
+                          ) as T;
+                        }
+
+                        return state;
+                      },
+                  getPrefetchedDataCallback: (items) async {
+                    return [
+                      if (credentialKeysRefs)
+                        await $_getPrefetchedDataByColumns<
+                          CredentialRow,
+                          $CredentialsTable,
+                          CredentialKeyRow,
+                          $CredentialKeysTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$CredentialsTableReferences
+                              ._credentialKeysRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$CredentialsTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).credentialKeysRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'credential_id',
+                          typedResults: items,
+                        ),
+                      if (credentialIdentityFilesRefs)
+                        await $_getPrefetchedDataByColumns<
+                          CredentialRow,
+                          $CredentialsTable,
+                          CredentialIdentityFileRow,
+                          $CredentialIdentityFilesTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$CredentialsTableReferences
+                              ._credentialIdentityFilesRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$CredentialsTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).credentialIdentityFilesRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'credential_id',
+                          typedResults: items,
+                        ),
+                    ];
+                  },
+                );
+              },
+        ),
+      );
+}
+
+typedef $$CredentialsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDb,
+      $CredentialsTable,
+      CredentialRow,
+      $$CredentialsTableFilterComposer,
+      $$CredentialsTableOrderingComposer,
+      $$CredentialsTableAnnotationComposer,
+      $$CredentialsTableCreateCompanionBuilder,
+      $$CredentialsTableUpdateCompanionBuilder,
+      (CredentialRow, $$CredentialsTableReferences),
+      CredentialRow,
+      PrefetchHooks Function({
+        bool ownerServerId,
+        bool credentialKeysRefs,
+        bool credentialIdentityFilesRefs,
+      })
+    >;
+typedef $$CredentialKeysTableCreateCompanionBuilder =
+    CredentialKeysCompanion Function({
+      required String credentialId,
+      required int ord,
+      required String keyId,
+    });
+typedef $$CredentialKeysTableUpdateCompanionBuilder =
+    CredentialKeysCompanion Function({
+      Value<String> credentialId,
+      Value<int> ord,
+      Value<String> keyId,
+    });
+
+final class $$CredentialKeysTableReferences
+    extends BaseReferences<_$AppDb, $CredentialKeysTable, CredentialKeyRow> {
+  $$CredentialKeysTableReferences(
+    super.$_db,
+    super.$_table,
+    super.$_typedResult,
+  );
+
+  static $CredentialsTable _credentialIdTable(_$AppDb db) => db.credentials
+      .createAlias('credential_key__credential_id__credential__id');
+
+  $$CredentialsTableProcessedTableManager get credentialId {
+    final $_column = $_itemColumn<String>('credential_id')!;
+
+    final manager = $$CredentialsTableTableManager(
+      $_db,
+      $_db.credentials,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_credentialIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+
+  static $PrivateKeysTable _keyIdTable(_$AppDb db) =>
+      db.privateKeys.createAlias('credential_key__key_id__private_key__id');
+
+  $$PrivateKeysTableProcessedTableManager get keyId {
+    final $_column = $_itemColumn<String>('key_id')!;
+
+    final manager = $$PrivateKeysTableTableManager(
+      $_db,
+      $_db.privateKeys,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_keyIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $$CredentialKeysTableFilterComposer
+    extends Composer<_$AppDb, $CredentialKeysTable> {
+  $$CredentialKeysTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get ord => $composableBuilder(
+    column: $table.ord,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $$CredentialsTableFilterComposer get credentialId {
+    final $$CredentialsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.credentialId,
+      referencedTable: $db.credentials,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$CredentialsTableFilterComposer(
+            $db: $db,
+            $table: $db.credentials,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$PrivateKeysTableFilterComposer get keyId {
+    final $$PrivateKeysTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.keyId,
+      referencedTable: $db.privateKeys,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$PrivateKeysTableFilterComposer(
+            $db: $db,
+            $table: $db.privateKeys,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$CredentialKeysTableOrderingComposer
+    extends Composer<_$AppDb, $CredentialKeysTable> {
+  $$CredentialKeysTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get ord => $composableBuilder(
+    column: $table.ord,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $$CredentialsTableOrderingComposer get credentialId {
+    final $$CredentialsTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.credentialId,
+      referencedTable: $db.credentials,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$CredentialsTableOrderingComposer(
+            $db: $db,
+            $table: $db.credentials,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$PrivateKeysTableOrderingComposer get keyId {
+    final $$PrivateKeysTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.keyId,
+      referencedTable: $db.privateKeys,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$PrivateKeysTableOrderingComposer(
+            $db: $db,
+            $table: $db.privateKeys,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$CredentialKeysTableAnnotationComposer
+    extends Composer<_$AppDb, $CredentialKeysTable> {
+  $$CredentialKeysTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get ord =>
+      $composableBuilder(column: $table.ord, builder: (column) => column);
+
+  $$CredentialsTableAnnotationComposer get credentialId {
+    final $$CredentialsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.credentialId,
+      referencedTable: $db.credentials,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$CredentialsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.credentials,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$PrivateKeysTableAnnotationComposer get keyId {
+    final $$PrivateKeysTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.keyId,
+      referencedTable: $db.privateKeys,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$PrivateKeysTableAnnotationComposer(
+            $db: $db,
+            $table: $db.privateKeys,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$CredentialKeysTableTableManager
+    extends
+        RootTableManager<
+          _$AppDb,
+          $CredentialKeysTable,
+          CredentialKeyRow,
+          $$CredentialKeysTableFilterComposer,
+          $$CredentialKeysTableOrderingComposer,
+          $$CredentialKeysTableAnnotationComposer,
+          $$CredentialKeysTableCreateCompanionBuilder,
+          $$CredentialKeysTableUpdateCompanionBuilder,
+          (CredentialKeyRow, $$CredentialKeysTableReferences),
+          CredentialKeyRow,
+          PrefetchHooks Function({bool credentialId, bool keyId})
+        > {
+  $$CredentialKeysTableTableManager(_$AppDb db, $CredentialKeysTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$CredentialKeysTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$CredentialKeysTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$CredentialKeysTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> credentialId = const Value.absent(),
+                Value<int> ord = const Value.absent(),
+                Value<String> keyId = const Value.absent(),
+              }) => CredentialKeysCompanion(
+                credentialId: credentialId,
+                ord: ord,
+                keyId: keyId,
+              ),
+          createCompanionCallback:
+              ({
+                required String credentialId,
+                required int ord,
+                required String keyId,
+              }) => CredentialKeysCompanion.insert(
+                credentialId: credentialId,
+                ord: ord,
+                keyId: keyId,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$CredentialKeysTable, CredentialKeyRow>(table),
+                  $$CredentialKeysTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({credentialId = false, keyId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (credentialId) {
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.credentialId,
+                        referencedTable: $$CredentialKeysTableReferences
+                            ._credentialIdTable(db),
+                        referencedColumn: $$CredentialKeysTableReferences
+                            ._credentialIdTable(db)
+                            .id,
+                      ) as T;
+                    }
+                    if (keyId) {
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.keyId,
+                        referencedTable: $$CredentialKeysTableReferences
+                            ._keyIdTable(db),
+                        referencedColumn: $$CredentialKeysTableReferences
+                            ._keyIdTable(db)
+                            .id,
+                      ) as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$CredentialKeysTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDb,
+      $CredentialKeysTable,
+      CredentialKeyRow,
+      $$CredentialKeysTableFilterComposer,
+      $$CredentialKeysTableOrderingComposer,
+      $$CredentialKeysTableAnnotationComposer,
+      $$CredentialKeysTableCreateCompanionBuilder,
+      $$CredentialKeysTableUpdateCompanionBuilder,
+      (CredentialKeyRow, $$CredentialKeysTableReferences),
+      CredentialKeyRow,
+      PrefetchHooks Function({bool credentialId, bool keyId})
+    >;
+typedef $$CredentialIdentityFilesTableCreateCompanionBuilder =
+    CredentialIdentityFilesCompanion Function({
+      required String credentialId,
+      required int ord,
+      required String path,
+    });
+typedef $$CredentialIdentityFilesTableUpdateCompanionBuilder =
+    CredentialIdentityFilesCompanion Function({
+      Value<String> credentialId,
+      Value<int> ord,
+      Value<String> path,
+    });
+
+final class $$CredentialIdentityFilesTableReferences
+    extends
+        BaseReferences<
+          _$AppDb,
+          $CredentialIdentityFilesTable,
+          CredentialIdentityFileRow
+        > {
+  $$CredentialIdentityFilesTableReferences(
+    super.$_db,
+    super.$_table,
+    super.$_typedResult,
+  );
+
+  static $CredentialsTable _credentialIdTable(_$AppDb db) => db.credentials
+      .createAlias('credential_identity_file__credential_id__credential__id');
+
+  $$CredentialsTableProcessedTableManager get credentialId {
+    final $_column = $_itemColumn<String>('credential_id')!;
+
+    final manager = $$CredentialsTableTableManager(
+      $_db,
+      $_db.credentials,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_credentialIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $$CredentialIdentityFilesTableFilterComposer
+    extends Composer<_$AppDb, $CredentialIdentityFilesTable> {
+  $$CredentialIdentityFilesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get ord => $composableBuilder(
+    column: $table.ord,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get path => $composableBuilder(
+    column: $table.path,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $$CredentialsTableFilterComposer get credentialId {
+    final $$CredentialsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.credentialId,
+      referencedTable: $db.credentials,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$CredentialsTableFilterComposer(
+            $db: $db,
+            $table: $db.credentials,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$CredentialIdentityFilesTableOrderingComposer
+    extends Composer<_$AppDb, $CredentialIdentityFilesTable> {
+  $$CredentialIdentityFilesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get ord => $composableBuilder(
+    column: $table.ord,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get path => $composableBuilder(
+    column: $table.path,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $$CredentialsTableOrderingComposer get credentialId {
+    final $$CredentialsTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.credentialId,
+      referencedTable: $db.credentials,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$CredentialsTableOrderingComposer(
+            $db: $db,
+            $table: $db.credentials,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$CredentialIdentityFilesTableAnnotationComposer
+    extends Composer<_$AppDb, $CredentialIdentityFilesTable> {
+  $$CredentialIdentityFilesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get ord =>
+      $composableBuilder(column: $table.ord, builder: (column) => column);
+
+  GeneratedColumn<String> get path =>
+      $composableBuilder(column: $table.path, builder: (column) => column);
+
+  $$CredentialsTableAnnotationComposer get credentialId {
+    final $$CredentialsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.credentialId,
+      referencedTable: $db.credentials,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$CredentialsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.credentials,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$CredentialIdentityFilesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDb,
+          $CredentialIdentityFilesTable,
+          CredentialIdentityFileRow,
+          $$CredentialIdentityFilesTableFilterComposer,
+          $$CredentialIdentityFilesTableOrderingComposer,
+          $$CredentialIdentityFilesTableAnnotationComposer,
+          $$CredentialIdentityFilesTableCreateCompanionBuilder,
+          $$CredentialIdentityFilesTableUpdateCompanionBuilder,
+          (CredentialIdentityFileRow, $$CredentialIdentityFilesTableReferences),
+          CredentialIdentityFileRow,
+          PrefetchHooks Function({bool credentialId})
+        > {
+  $$CredentialIdentityFilesTableTableManager(
+    _$AppDb db,
+    $CredentialIdentityFilesTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$CredentialIdentityFilesTableFilterComposer(
+                $db: db,
+                $table: table,
+              ),
+          createOrderingComposer: () =>
+              $$CredentialIdentityFilesTableOrderingComposer(
+                $db: db,
+                $table: table,
+              ),
+          createComputedFieldComposer: () =>
+              $$CredentialIdentityFilesTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> credentialId = const Value.absent(),
+                Value<int> ord = const Value.absent(),
+                Value<String> path = const Value.absent(),
+              }) => CredentialIdentityFilesCompanion(
+                credentialId: credentialId,
+                ord: ord,
+                path: path,
+              ),
+          createCompanionCallback:
+              ({
+                required String credentialId,
+                required int ord,
+                required String path,
+              }) => CredentialIdentityFilesCompanion.insert(
+                credentialId: credentialId,
+                ord: ord,
+                path: path,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<
+                    $CredentialIdentityFilesTable,
+                    CredentialIdentityFileRow
+                  >(table),
+                  $$CredentialIdentityFilesTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({credentialId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (credentialId) {
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.credentialId,
+                        referencedTable:
+                            $$CredentialIdentityFilesTableReferences
+                                ._credentialIdTable(db),
+                        referencedColumn:
+                            $$CredentialIdentityFilesTableReferences
+                                ._credentialIdTable(db)
+                                .id,
+                      ) as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$CredentialIdentityFilesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDb,
+      $CredentialIdentityFilesTable,
+      CredentialIdentityFileRow,
+      $$CredentialIdentityFilesTableFilterComposer,
+      $$CredentialIdentityFilesTableOrderingComposer,
+      $$CredentialIdentityFilesTableAnnotationComposer,
+      $$CredentialIdentityFilesTableCreateCompanionBuilder,
+      $$CredentialIdentityFilesTableUpdateCompanionBuilder,
+      (CredentialIdentityFileRow, $$CredentialIdentityFilesTableReferences),
+      CredentialIdentityFileRow,
+      PrefetchHooks Function({bool credentialId})
+    >;
+typedef $$NodesTableCreateCompanionBuilder = NodesCompanion Function({
+  Value<int> updatedAt,
+  Value<int> rev,
+  required String id,
+  required String kind,
+  Value<String?> name,
+  Value<String?> ownerServerId,
+  Value<bool> held,
+  Value<String?> via,
+  Value<String?> credentialId,
+  Value<String?> credentialKind,
+  Value<String?> accountId,
+  Value<String?> host,
+  Value<int?> port,
+  Value<bool> legacyAlgorithms,
+  Value<String?> controlPath,
+  Value<String?> url,
+  Value<String?> certSha256,
+  Value<bool> allowInsecure,
+  Value<String?> proxyType,
+  Value<String?> tailcatAddress,
+  Value<String?> tailcatDerpMapUrl,
+  Value<String?> command,
+});
+typedef $$NodesTableUpdateCompanionBuilder = NodesCompanion Function({
+  Value<int> updatedAt,
+  Value<int> rev,
+  Value<String> id,
+  Value<String> kind,
+  Value<String?> name,
+  Value<String?> ownerServerId,
+  Value<bool> held,
+  Value<String?> via,
+  Value<String?> credentialId,
+  Value<String?> credentialKind,
+  Value<String?> accountId,
+  Value<String?> host,
+  Value<int?> port,
+  Value<bool> legacyAlgorithms,
+  Value<String?> controlPath,
+  Value<String?> url,
+  Value<String?> certSha256,
+  Value<bool> allowInsecure,
+  Value<String?> proxyType,
+  Value<String?> tailcatAddress,
+  Value<String?> tailcatDerpMapUrl,
+  Value<String?> command,
+});
+
+final class $$NodesTableReferences
+    extends BaseReferences<_$AppDb, $NodesTable, NodeRow> {
+  $$NodesTableReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static $ServersTable _ownerServerIdTable(_$AppDb db) =>
+      db.servers.createAlias('node__owner_server_id__server__id');
+
+  $$ServersTableProcessedTableManager? get ownerServerId {
+    final $_column = $_itemColumn<String>('owner_server_id');
+    if ($_column == null) return null;
+    final manager = $$ServersTableTableManager(
+      $_db,
+      $_db.servers,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_ownerServerIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $$NodesTableFilterComposer extends Composer<_$AppDb, $NodesTable> {
+  $$NodesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get rev => $composableBuilder(
+    column: $table.rev,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get held => $composableBuilder(
+    column: $table.held,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get via => $composableBuilder(
+    column: $table.via,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get credentialId => $composableBuilder(
+    column: $table.credentialId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get credentialKind => $composableBuilder(
+    column: $table.credentialKind,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get accountId => $composableBuilder(
+    column: $table.accountId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get host => $composableBuilder(
+    column: $table.host,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get port => $composableBuilder(
+    column: $table.port,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get legacyAlgorithms => $composableBuilder(
+    column: $table.legacyAlgorithms,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get controlPath => $composableBuilder(
+    column: $table.controlPath,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get url => $composableBuilder(
+    column: $table.url,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get certSha256 => $composableBuilder(
+    column: $table.certSha256,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get allowInsecure => $composableBuilder(
+    column: $table.allowInsecure,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get proxyType => $composableBuilder(
+    column: $table.proxyType,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get tailcatAddress => $composableBuilder(
+    column: $table.tailcatAddress,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get tailcatDerpMapUrl => $composableBuilder(
+    column: $table.tailcatDerpMapUrl,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get command => $composableBuilder(
+    column: $table.command,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $$ServersTableFilterComposer get ownerServerId {
+    final $$ServersTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.ownerServerId,
+      referencedTable: $db.servers,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ServersTableFilterComposer(
+            $db: $db,
+            $table: $db.servers,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$NodesTableOrderingComposer extends Composer<_$AppDb, $NodesTable> {
+  $$NodesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get rev => $composableBuilder(
+    column: $table.rev,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get held => $composableBuilder(
+    column: $table.held,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get via => $composableBuilder(
+    column: $table.via,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get credentialId => $composableBuilder(
+    column: $table.credentialId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get credentialKind => $composableBuilder(
+    column: $table.credentialKind,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get accountId => $composableBuilder(
+    column: $table.accountId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get host => $composableBuilder(
+    column: $table.host,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get port => $composableBuilder(
+    column: $table.port,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get legacyAlgorithms => $composableBuilder(
+    column: $table.legacyAlgorithms,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get controlPath => $composableBuilder(
+    column: $table.controlPath,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get url => $composableBuilder(
+    column: $table.url,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get certSha256 => $composableBuilder(
+    column: $table.certSha256,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get allowInsecure => $composableBuilder(
+    column: $table.allowInsecure,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get proxyType => $composableBuilder(
+    column: $table.proxyType,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get tailcatAddress => $composableBuilder(
+    column: $table.tailcatAddress,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get tailcatDerpMapUrl => $composableBuilder(
+    column: $table.tailcatDerpMapUrl,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get command => $composableBuilder(
+    column: $table.command,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $$ServersTableOrderingComposer get ownerServerId {
+    final $$ServersTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.ownerServerId,
+      referencedTable: $db.servers,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ServersTableOrderingComposer(
+            $db: $db,
+            $table: $db.servers,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$NodesTableAnnotationComposer extends Composer<_$AppDb, $NodesTable> {
+  $$NodesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  GeneratedColumn<int> get rev =>
+      $composableBuilder(column: $table.rev, builder: (column) => column);
+
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get kind =>
+      $composableBuilder(column: $table.kind, builder: (column) => column);
+
+  GeneratedColumn<String> get name =>
+      $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<bool> get held =>
+      $composableBuilder(column: $table.held, builder: (column) => column);
+
+  GeneratedColumn<String> get via =>
+      $composableBuilder(column: $table.via, builder: (column) => column);
+
+  GeneratedColumn<String> get credentialId => $composableBuilder(
+    column: $table.credentialId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get credentialKind => $composableBuilder(
+    column: $table.credentialKind,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get accountId =>
+      $composableBuilder(column: $table.accountId, builder: (column) => column);
+
+  GeneratedColumn<String> get host =>
+      $composableBuilder(column: $table.host, builder: (column) => column);
+
+  GeneratedColumn<int> get port =>
+      $composableBuilder(column: $table.port, builder: (column) => column);
+
+  GeneratedColumn<bool> get legacyAlgorithms => $composableBuilder(
+    column: $table.legacyAlgorithms,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get controlPath => $composableBuilder(
+    column: $table.controlPath,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get url =>
+      $composableBuilder(column: $table.url, builder: (column) => column);
+
+  GeneratedColumn<String> get certSha256 => $composableBuilder(
+    column: $table.certSha256,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get allowInsecure => $composableBuilder(
+    column: $table.allowInsecure,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get proxyType =>
+      $composableBuilder(column: $table.proxyType, builder: (column) => column);
+
+  GeneratedColumn<String> get tailcatAddress => $composableBuilder(
+    column: $table.tailcatAddress,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get tailcatDerpMapUrl => $composableBuilder(
+    column: $table.tailcatDerpMapUrl,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get command =>
+      $composableBuilder(column: $table.command, builder: (column) => column);
+
+  $$ServersTableAnnotationComposer get ownerServerId {
+    final $$ServersTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.ownerServerId,
+      referencedTable: $db.servers,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ServersTableAnnotationComposer(
+            $db: $db,
+            $table: $db.servers,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$NodesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDb,
+          $NodesTable,
+          NodeRow,
+          $$NodesTableFilterComposer,
+          $$NodesTableOrderingComposer,
+          $$NodesTableAnnotationComposer,
+          $$NodesTableCreateCompanionBuilder,
+          $$NodesTableUpdateCompanionBuilder,
+          (NodeRow, $$NodesTableReferences),
+          NodeRow,
+          PrefetchHooks Function({bool ownerServerId})
+        > {
+  $$NodesTableTableManager(_$AppDb db, $NodesTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$NodesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$NodesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$NodesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<int> updatedAt = const Value.absent(),
+                Value<int> rev = const Value.absent(),
+                Value<String> id = const Value.absent(),
+                Value<String> kind = const Value.absent(),
+                Value<String?> name = const Value.absent(),
+                Value<String?> ownerServerId = const Value.absent(),
+                Value<bool> held = const Value.absent(),
+                Value<String?> via = const Value.absent(),
+                Value<String?> credentialId = const Value.absent(),
+                Value<String?> credentialKind = const Value.absent(),
+                Value<String?> accountId = const Value.absent(),
+                Value<String?> host = const Value.absent(),
+                Value<int?> port = const Value.absent(),
+                Value<bool> legacyAlgorithms = const Value.absent(),
+                Value<String?> controlPath = const Value.absent(),
+                Value<String?> url = const Value.absent(),
+                Value<String?> certSha256 = const Value.absent(),
+                Value<bool> allowInsecure = const Value.absent(),
+                Value<String?> proxyType = const Value.absent(),
+                Value<String?> tailcatAddress = const Value.absent(),
+                Value<String?> tailcatDerpMapUrl = const Value.absent(),
+                Value<String?> command = const Value.absent(),
+              }) => NodesCompanion(
+                updatedAt: updatedAt,
+                rev: rev,
+                id: id,
+                kind: kind,
+                name: name,
+                ownerServerId: ownerServerId,
+                held: held,
+                via: via,
+                credentialId: credentialId,
+                credentialKind: credentialKind,
+                accountId: accountId,
+                host: host,
+                port: port,
+                legacyAlgorithms: legacyAlgorithms,
+                controlPath: controlPath,
+                url: url,
+                certSha256: certSha256,
+                allowInsecure: allowInsecure,
+                proxyType: proxyType,
+                tailcatAddress: tailcatAddress,
+                tailcatDerpMapUrl: tailcatDerpMapUrl,
+                command: command,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> updatedAt = const Value.absent(),
+                Value<int> rev = const Value.absent(),
+                required String id,
+                required String kind,
+                Value<String?> name = const Value.absent(),
+                Value<String?> ownerServerId = const Value.absent(),
+                Value<bool> held = const Value.absent(),
+                Value<String?> via = const Value.absent(),
+                Value<String?> credentialId = const Value.absent(),
+                Value<String?> credentialKind = const Value.absent(),
+                Value<String?> accountId = const Value.absent(),
+                Value<String?> host = const Value.absent(),
+                Value<int?> port = const Value.absent(),
+                Value<bool> legacyAlgorithms = const Value.absent(),
+                Value<String?> controlPath = const Value.absent(),
+                Value<String?> url = const Value.absent(),
+                Value<String?> certSha256 = const Value.absent(),
+                Value<bool> allowInsecure = const Value.absent(),
+                Value<String?> proxyType = const Value.absent(),
+                Value<String?> tailcatAddress = const Value.absent(),
+                Value<String?> tailcatDerpMapUrl = const Value.absent(),
+                Value<String?> command = const Value.absent(),
+              }) => NodesCompanion.insert(
+                updatedAt: updatedAt,
+                rev: rev,
+                id: id,
+                kind: kind,
+                name: name,
+                ownerServerId: ownerServerId,
+                held: held,
+                via: via,
+                credentialId: credentialId,
+                credentialKind: credentialKind,
+                accountId: accountId,
+                host: host,
+                port: port,
+                legacyAlgorithms: legacyAlgorithms,
+                controlPath: controlPath,
+                url: url,
+                certSha256: certSha256,
+                allowInsecure: allowInsecure,
+                proxyType: proxyType,
+                tailcatAddress: tailcatAddress,
+                tailcatDerpMapUrl: tailcatDerpMapUrl,
+                command: command,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$NodesTable, NodeRow>(table),
+                  $$NodesTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({ownerServerId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (ownerServerId) {
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.ownerServerId,
+                        referencedTable: $$NodesTableReferences
+                            ._ownerServerIdTable(db),
+                        referencedColumn: $$NodesTableReferences
+                            ._ownerServerIdTable(db)
+                            .id,
+                      ) as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$NodesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDb,
+      $NodesTable,
+      NodeRow,
+      $$NodesTableFilterComposer,
+      $$NodesTableOrderingComposer,
+      $$NodesTableAnnotationComposer,
+      $$NodesTableCreateCompanionBuilder,
+      $$NodesTableUpdateCompanionBuilder,
+      (NodeRow, $$NodesTableReferences),
+      NodeRow,
+      PrefetchHooks Function({bool ownerServerId})
+    >;
+typedef $$ServerRoutesTableCreateCompanionBuilder =
+    ServerRoutesCompanion Function({
+      required String serverId,
+      required int ord,
+      required String nodeId,
+      Value<bool> enabled,
+    });
+typedef $$ServerRoutesTableUpdateCompanionBuilder =
+    ServerRoutesCompanion Function({
+      Value<String> serverId,
+      Value<int> ord,
+      Value<String> nodeId,
+      Value<bool> enabled,
+    });
+
+final class $$ServerRoutesTableReferences
+    extends BaseReferences<_$AppDb, $ServerRoutesTable, ServerRouteRow> {
+  $$ServerRoutesTableReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static $ServersTable _serverIdTable(_$AppDb db) =>
+      db.servers.createAlias('server_route__server_id__server__id');
+
+  $$ServersTableProcessedTableManager get serverId {
+    final $_column = $_itemColumn<String>('server_id')!;
+
+    final manager = $$ServersTableTableManager(
+      $_db,
+      $_db.servers,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_serverIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $$ServerRoutesTableFilterComposer
+    extends Composer<_$AppDb, $ServerRoutesTable> {
+  $$ServerRoutesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get ord => $composableBuilder(
+    column: $table.ord,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get nodeId => $composableBuilder(
+    column: $table.nodeId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get enabled => $composableBuilder(
+    column: $table.enabled,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $$ServersTableFilterComposer get serverId {
+    final $$ServersTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.serverId,
+      referencedTable: $db.servers,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ServersTableFilterComposer(
+            $db: $db,
+            $table: $db.servers,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$ServerRoutesTableOrderingComposer
+    extends Composer<_$AppDb, $ServerRoutesTable> {
+  $$ServerRoutesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get ord => $composableBuilder(
+    column: $table.ord,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get nodeId => $composableBuilder(
+    column: $table.nodeId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get enabled => $composableBuilder(
+    column: $table.enabled,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $$ServersTableOrderingComposer get serverId {
+    final $$ServersTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.serverId,
+      referencedTable: $db.servers,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ServersTableOrderingComposer(
+            $db: $db,
+            $table: $db.servers,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$ServerRoutesTableAnnotationComposer
+    extends Composer<_$AppDb, $ServerRoutesTable> {
+  $$ServerRoutesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get ord =>
+      $composableBuilder(column: $table.ord, builder: (column) => column);
+
+  GeneratedColumn<String> get nodeId =>
+      $composableBuilder(column: $table.nodeId, builder: (column) => column);
+
+  GeneratedColumn<bool> get enabled =>
+      $composableBuilder(column: $table.enabled, builder: (column) => column);
+
+  $$ServersTableAnnotationComposer get serverId {
+    final $$ServersTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.serverId,
+      referencedTable: $db.servers,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ServersTableAnnotationComposer(
+            $db: $db,
+            $table: $db.servers,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$ServerRoutesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDb,
+          $ServerRoutesTable,
+          ServerRouteRow,
+          $$ServerRoutesTableFilterComposer,
+          $$ServerRoutesTableOrderingComposer,
+          $$ServerRoutesTableAnnotationComposer,
+          $$ServerRoutesTableCreateCompanionBuilder,
+          $$ServerRoutesTableUpdateCompanionBuilder,
+          (ServerRouteRow, $$ServerRoutesTableReferences),
+          ServerRouteRow,
+          PrefetchHooks Function({bool serverId})
+        > {
+  $$ServerRoutesTableTableManager(_$AppDb db, $ServerRoutesTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$ServerRoutesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$ServerRoutesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$ServerRoutesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> serverId = const Value.absent(),
+                Value<int> ord = const Value.absent(),
+                Value<String> nodeId = const Value.absent(),
+                Value<bool> enabled = const Value.absent(),
+              }) => ServerRoutesCompanion(
+                serverId: serverId,
+                ord: ord,
+                nodeId: nodeId,
+                enabled: enabled,
+              ),
+          createCompanionCallback:
+              ({
+                required String serverId,
+                required int ord,
+                required String nodeId,
+                Value<bool> enabled = const Value.absent(),
+              }) => ServerRoutesCompanion.insert(
+                serverId: serverId,
+                ord: ord,
+                nodeId: nodeId,
+                enabled: enabled,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$ServerRoutesTable, ServerRouteRow>(table),
+                  $$ServerRoutesTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({serverId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (serverId) {
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.serverId,
+                        referencedTable: $$ServerRoutesTableReferences
+                            ._serverIdTable(db),
+                        referencedColumn: $$ServerRoutesTableReferences
+                            ._serverIdTable(db)
+                            .id,
+                      ) as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$ServerRoutesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDb,
+      $ServerRoutesTable,
+      ServerRouteRow,
+      $$ServerRoutesTableFilterComposer,
+      $$ServerRoutesTableOrderingComposer,
+      $$ServerRoutesTableAnnotationComposer,
+      $$ServerRoutesTableCreateCompanionBuilder,
+      $$ServerRoutesTableUpdateCompanionBuilder,
+      (ServerRouteRow, $$ServerRoutesTableReferences),
+      ServerRouteRow,
+      PrefetchHooks Function({bool serverId})
     >;
 typedef $$ServerTagsTableCreateCompanionBuilder = ServerTagsCompanion Function({
   required String serverId,
@@ -17689,999 +18331,6 @@ typedef $$ServerEnvsTableProcessedTableManager =
       (ServerEnvRow, $$ServerEnvsTableReferences),
       ServerEnvRow,
       PrefetchHooks Function({bool serverId})
-    >;
-typedef $$ServerJumpsTableCreateCompanionBuilder =
-    ServerJumpsCompanion Function({
-      required String serverId,
-      required int ord,
-      required String jumpId,
-    });
-typedef $$ServerJumpsTableUpdateCompanionBuilder =
-    ServerJumpsCompanion Function({
-      Value<String> serverId,
-      Value<int> ord,
-      Value<String> jumpId,
-    });
-
-final class $$ServerJumpsTableReferences
-    extends BaseReferences<_$AppDb, $ServerJumpsTable, ServerJumpRow> {
-  $$ServerJumpsTableReferences(super.$_db, super.$_table, super.$_typedResult);
-
-  static $ServersTable _serverIdTable(_$AppDb db) =>
-      db.servers.createAlias('server_jump__server_id__server__id');
-
-  $$ServersTableProcessedTableManager get serverId {
-    final $_column = $_itemColumn<String>('server_id')!;
-
-    final manager = $$ServersTableTableManager(
-      $_db,
-      $_db.servers,
-    ).filter((f) => f.id.sqlEquals($_column));
-    final item = $_typedResult.readTableOrNull(_serverIdTable($_db));
-    if (item == null) return manager;
-    return ProcessedTableManager(
-      manager.$state.copyWith(prefetchedData: [item]),
-    );
-  }
-
-  static $ServersTable _jumpIdTable(_$AppDb db) =>
-      db.servers.createAlias('server_jump__jump_id__server__id');
-
-  $$ServersTableProcessedTableManager get jumpId {
-    final $_column = $_itemColumn<String>('jump_id')!;
-
-    final manager = $$ServersTableTableManager(
-      $_db,
-      $_db.servers,
-    ).filter((f) => f.id.sqlEquals($_column));
-    final item = $_typedResult.readTableOrNull(_jumpIdTable($_db));
-    if (item == null) return manager;
-    return ProcessedTableManager(
-      manager.$state.copyWith(prefetchedData: [item]),
-    );
-  }
-}
-
-class $$ServerJumpsTableFilterComposer
-    extends Composer<_$AppDb, $ServerJumpsTable> {
-  $$ServerJumpsTableFilterComposer({
-    required super.$db,
-    required super.$table,
-    super.joinBuilder,
-    super.$addJoinBuilderToRootComposer,
-    super.$removeJoinBuilderFromRootComposer,
-  });
-  ColumnFilters<int> get ord => $composableBuilder(
-    column: $table.ord,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  $$ServersTableFilterComposer get serverId {
-    final $$ServersTableFilterComposer composer = $composerBuilder(
-      composer: this,
-      getCurrentColumn: (t) => t.serverId,
-      referencedTable: $db.servers,
-      getReferencedColumn: (t) => t.id,
-      builder:
-          (
-            joinBuilder, {
-            $addJoinBuilderToRootComposer,
-            $removeJoinBuilderFromRootComposer,
-          }) => $$ServersTableFilterComposer(
-            $db: $db,
-            $table: $db.servers,
-            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
-            joinBuilder: joinBuilder,
-            $removeJoinBuilderFromRootComposer:
-                $removeJoinBuilderFromRootComposer,
-          ),
-    );
-    return composer;
-  }
-
-  $$ServersTableFilterComposer get jumpId {
-    final $$ServersTableFilterComposer composer = $composerBuilder(
-      composer: this,
-      getCurrentColumn: (t) => t.jumpId,
-      referencedTable: $db.servers,
-      getReferencedColumn: (t) => t.id,
-      builder:
-          (
-            joinBuilder, {
-            $addJoinBuilderToRootComposer,
-            $removeJoinBuilderFromRootComposer,
-          }) => $$ServersTableFilterComposer(
-            $db: $db,
-            $table: $db.servers,
-            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
-            joinBuilder: joinBuilder,
-            $removeJoinBuilderFromRootComposer:
-                $removeJoinBuilderFromRootComposer,
-          ),
-    );
-    return composer;
-  }
-}
-
-class $$ServerJumpsTableOrderingComposer
-    extends Composer<_$AppDb, $ServerJumpsTable> {
-  $$ServerJumpsTableOrderingComposer({
-    required super.$db,
-    required super.$table,
-    super.joinBuilder,
-    super.$addJoinBuilderToRootComposer,
-    super.$removeJoinBuilderFromRootComposer,
-  });
-  ColumnOrderings<int> get ord => $composableBuilder(
-    column: $table.ord,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  $$ServersTableOrderingComposer get serverId {
-    final $$ServersTableOrderingComposer composer = $composerBuilder(
-      composer: this,
-      getCurrentColumn: (t) => t.serverId,
-      referencedTable: $db.servers,
-      getReferencedColumn: (t) => t.id,
-      builder:
-          (
-            joinBuilder, {
-            $addJoinBuilderToRootComposer,
-            $removeJoinBuilderFromRootComposer,
-          }) => $$ServersTableOrderingComposer(
-            $db: $db,
-            $table: $db.servers,
-            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
-            joinBuilder: joinBuilder,
-            $removeJoinBuilderFromRootComposer:
-                $removeJoinBuilderFromRootComposer,
-          ),
-    );
-    return composer;
-  }
-
-  $$ServersTableOrderingComposer get jumpId {
-    final $$ServersTableOrderingComposer composer = $composerBuilder(
-      composer: this,
-      getCurrentColumn: (t) => t.jumpId,
-      referencedTable: $db.servers,
-      getReferencedColumn: (t) => t.id,
-      builder:
-          (
-            joinBuilder, {
-            $addJoinBuilderToRootComposer,
-            $removeJoinBuilderFromRootComposer,
-          }) => $$ServersTableOrderingComposer(
-            $db: $db,
-            $table: $db.servers,
-            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
-            joinBuilder: joinBuilder,
-            $removeJoinBuilderFromRootComposer:
-                $removeJoinBuilderFromRootComposer,
-          ),
-    );
-    return composer;
-  }
-}
-
-class $$ServerJumpsTableAnnotationComposer
-    extends Composer<_$AppDb, $ServerJumpsTable> {
-  $$ServerJumpsTableAnnotationComposer({
-    required super.$db,
-    required super.$table,
-    super.joinBuilder,
-    super.$addJoinBuilderToRootComposer,
-    super.$removeJoinBuilderFromRootComposer,
-  });
-  GeneratedColumn<int> get ord =>
-      $composableBuilder(column: $table.ord, builder: (column) => column);
-
-  $$ServersTableAnnotationComposer get serverId {
-    final $$ServersTableAnnotationComposer composer = $composerBuilder(
-      composer: this,
-      getCurrentColumn: (t) => t.serverId,
-      referencedTable: $db.servers,
-      getReferencedColumn: (t) => t.id,
-      builder:
-          (
-            joinBuilder, {
-            $addJoinBuilderToRootComposer,
-            $removeJoinBuilderFromRootComposer,
-          }) => $$ServersTableAnnotationComposer(
-            $db: $db,
-            $table: $db.servers,
-            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
-            joinBuilder: joinBuilder,
-            $removeJoinBuilderFromRootComposer:
-                $removeJoinBuilderFromRootComposer,
-          ),
-    );
-    return composer;
-  }
-
-  $$ServersTableAnnotationComposer get jumpId {
-    final $$ServersTableAnnotationComposer composer = $composerBuilder(
-      composer: this,
-      getCurrentColumn: (t) => t.jumpId,
-      referencedTable: $db.servers,
-      getReferencedColumn: (t) => t.id,
-      builder:
-          (
-            joinBuilder, {
-            $addJoinBuilderToRootComposer,
-            $removeJoinBuilderFromRootComposer,
-          }) => $$ServersTableAnnotationComposer(
-            $db: $db,
-            $table: $db.servers,
-            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
-            joinBuilder: joinBuilder,
-            $removeJoinBuilderFromRootComposer:
-                $removeJoinBuilderFromRootComposer,
-          ),
-    );
-    return composer;
-  }
-}
-
-class $$ServerJumpsTableTableManager
-    extends
-        RootTableManager<
-          _$AppDb,
-          $ServerJumpsTable,
-          ServerJumpRow,
-          $$ServerJumpsTableFilterComposer,
-          $$ServerJumpsTableOrderingComposer,
-          $$ServerJumpsTableAnnotationComposer,
-          $$ServerJumpsTableCreateCompanionBuilder,
-          $$ServerJumpsTableUpdateCompanionBuilder,
-          (ServerJumpRow, $$ServerJumpsTableReferences),
-          ServerJumpRow,
-          PrefetchHooks Function({bool serverId, bool jumpId})
-        > {
-  $$ServerJumpsTableTableManager(_$AppDb db, $ServerJumpsTable table)
-    : super(
-        TableManagerState(
-          db: db,
-          table: table,
-          createFilteringComposer: () =>
-              $$ServerJumpsTableFilterComposer($db: db, $table: table),
-          createOrderingComposer: () =>
-              $$ServerJumpsTableOrderingComposer($db: db, $table: table),
-          createComputedFieldComposer: () =>
-              $$ServerJumpsTableAnnotationComposer($db: db, $table: table),
-          updateCompanionCallback:
-              ({
-                Value<String> serverId = const Value.absent(),
-                Value<int> ord = const Value.absent(),
-                Value<String> jumpId = const Value.absent(),
-              }) => ServerJumpsCompanion(
-                serverId: serverId,
-                ord: ord,
-                jumpId: jumpId,
-              ),
-          createCompanionCallback:
-              ({
-                required String serverId,
-                required int ord,
-                required String jumpId,
-              }) => ServerJumpsCompanion.insert(
-                serverId: serverId,
-                ord: ord,
-                jumpId: jumpId,
-              ),
-          withReferenceMapper: (p0) => p0
-              .map(
-                (e) => (
-                  e.readTable<$ServerJumpsTable, ServerJumpRow>(table),
-                  $$ServerJumpsTableReferences(db, table, e),
-                ),
-              )
-              .toList(),
-          prefetchHooksCallback: ({serverId = false, jumpId = false}) {
-            return PrefetchHooks(
-              db: db,
-              explicitlyWatchedTables: [],
-              addJoins:
-                  <
-                    T extends TableManagerState<
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic
-                    >
-                  >(state) {
-                    if (serverId) {
-                      state = state.withJoin(
-                        currentTable: table,
-                        currentColumn: table.serverId,
-                        referencedTable: $$ServerJumpsTableReferences
-                            ._serverIdTable(db),
-                        referencedColumn: $$ServerJumpsTableReferences
-                            ._serverIdTable(db)
-                            .id,
-                      ) as T;
-                    }
-                    if (jumpId) {
-                      state = state.withJoin(
-                        currentTable: table,
-                        currentColumn: table.jumpId,
-                        referencedTable: $$ServerJumpsTableReferences
-                            ._jumpIdTable(db),
-                        referencedColumn: $$ServerJumpsTableReferences
-                            ._jumpIdTable(db)
-                            .id,
-                      ) as T;
-                    }
-
-                    return state;
-                  },
-              getPrefetchedDataCallback: (items) async {
-                return [];
-              },
-            );
-          },
-        ),
-      );
-}
-
-typedef $$ServerJumpsTableProcessedTableManager =
-    ProcessedTableManager<
-      _$AppDb,
-      $ServerJumpsTable,
-      ServerJumpRow,
-      $$ServerJumpsTableFilterComposer,
-      $$ServerJumpsTableOrderingComposer,
-      $$ServerJumpsTableAnnotationComposer,
-      $$ServerJumpsTableCreateCompanionBuilder,
-      $$ServerJumpsTableUpdateCompanionBuilder,
-      (ServerJumpRow, $$ServerJumpsTableReferences),
-      ServerJumpRow,
-      PrefetchHooks Function({bool serverId, bool jumpId})
-    >;
-typedef $$ServerIdentityFilesTableCreateCompanionBuilder =
-    ServerIdentityFilesCompanion Function({
-      required String serverId,
-      required int ord,
-      required String path,
-    });
-typedef $$ServerIdentityFilesTableUpdateCompanionBuilder =
-    ServerIdentityFilesCompanion Function({
-      Value<String> serverId,
-      Value<int> ord,
-      Value<String> path,
-    });
-
-final class $$ServerIdentityFilesTableReferences
-    extends
-        BaseReferences<
-          _$AppDb,
-          $ServerIdentityFilesTable,
-          ServerIdentityFileRow
-        > {
-  $$ServerIdentityFilesTableReferences(
-    super.$_db,
-    super.$_table,
-    super.$_typedResult,
-  );
-
-  static $ServersTable _serverIdTable(_$AppDb db) =>
-      db.servers.createAlias('server_identity_file__server_id__server__id');
-
-  $$ServersTableProcessedTableManager get serverId {
-    final $_column = $_itemColumn<String>('server_id')!;
-
-    final manager = $$ServersTableTableManager(
-      $_db,
-      $_db.servers,
-    ).filter((f) => f.id.sqlEquals($_column));
-    final item = $_typedResult.readTableOrNull(_serverIdTable($_db));
-    if (item == null) return manager;
-    return ProcessedTableManager(
-      manager.$state.copyWith(prefetchedData: [item]),
-    );
-  }
-}
-
-class $$ServerIdentityFilesTableFilterComposer
-    extends Composer<_$AppDb, $ServerIdentityFilesTable> {
-  $$ServerIdentityFilesTableFilterComposer({
-    required super.$db,
-    required super.$table,
-    super.joinBuilder,
-    super.$addJoinBuilderToRootComposer,
-    super.$removeJoinBuilderFromRootComposer,
-  });
-  ColumnFilters<int> get ord => $composableBuilder(
-    column: $table.ord,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get path => $composableBuilder(
-    column: $table.path,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  $$ServersTableFilterComposer get serverId {
-    final $$ServersTableFilterComposer composer = $composerBuilder(
-      composer: this,
-      getCurrentColumn: (t) => t.serverId,
-      referencedTable: $db.servers,
-      getReferencedColumn: (t) => t.id,
-      builder:
-          (
-            joinBuilder, {
-            $addJoinBuilderToRootComposer,
-            $removeJoinBuilderFromRootComposer,
-          }) => $$ServersTableFilterComposer(
-            $db: $db,
-            $table: $db.servers,
-            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
-            joinBuilder: joinBuilder,
-            $removeJoinBuilderFromRootComposer:
-                $removeJoinBuilderFromRootComposer,
-          ),
-    );
-    return composer;
-  }
-}
-
-class $$ServerIdentityFilesTableOrderingComposer
-    extends Composer<_$AppDb, $ServerIdentityFilesTable> {
-  $$ServerIdentityFilesTableOrderingComposer({
-    required super.$db,
-    required super.$table,
-    super.joinBuilder,
-    super.$addJoinBuilderToRootComposer,
-    super.$removeJoinBuilderFromRootComposer,
-  });
-  ColumnOrderings<int> get ord => $composableBuilder(
-    column: $table.ord,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get path => $composableBuilder(
-    column: $table.path,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  $$ServersTableOrderingComposer get serverId {
-    final $$ServersTableOrderingComposer composer = $composerBuilder(
-      composer: this,
-      getCurrentColumn: (t) => t.serverId,
-      referencedTable: $db.servers,
-      getReferencedColumn: (t) => t.id,
-      builder:
-          (
-            joinBuilder, {
-            $addJoinBuilderToRootComposer,
-            $removeJoinBuilderFromRootComposer,
-          }) => $$ServersTableOrderingComposer(
-            $db: $db,
-            $table: $db.servers,
-            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
-            joinBuilder: joinBuilder,
-            $removeJoinBuilderFromRootComposer:
-                $removeJoinBuilderFromRootComposer,
-          ),
-    );
-    return composer;
-  }
-}
-
-class $$ServerIdentityFilesTableAnnotationComposer
-    extends Composer<_$AppDb, $ServerIdentityFilesTable> {
-  $$ServerIdentityFilesTableAnnotationComposer({
-    required super.$db,
-    required super.$table,
-    super.joinBuilder,
-    super.$addJoinBuilderToRootComposer,
-    super.$removeJoinBuilderFromRootComposer,
-  });
-  GeneratedColumn<int> get ord =>
-      $composableBuilder(column: $table.ord, builder: (column) => column);
-
-  GeneratedColumn<String> get path =>
-      $composableBuilder(column: $table.path, builder: (column) => column);
-
-  $$ServersTableAnnotationComposer get serverId {
-    final $$ServersTableAnnotationComposer composer = $composerBuilder(
-      composer: this,
-      getCurrentColumn: (t) => t.serverId,
-      referencedTable: $db.servers,
-      getReferencedColumn: (t) => t.id,
-      builder:
-          (
-            joinBuilder, {
-            $addJoinBuilderToRootComposer,
-            $removeJoinBuilderFromRootComposer,
-          }) => $$ServersTableAnnotationComposer(
-            $db: $db,
-            $table: $db.servers,
-            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
-            joinBuilder: joinBuilder,
-            $removeJoinBuilderFromRootComposer:
-                $removeJoinBuilderFromRootComposer,
-          ),
-    );
-    return composer;
-  }
-}
-
-class $$ServerIdentityFilesTableTableManager
-    extends
-        RootTableManager<
-          _$AppDb,
-          $ServerIdentityFilesTable,
-          ServerIdentityFileRow,
-          $$ServerIdentityFilesTableFilterComposer,
-          $$ServerIdentityFilesTableOrderingComposer,
-          $$ServerIdentityFilesTableAnnotationComposer,
-          $$ServerIdentityFilesTableCreateCompanionBuilder,
-          $$ServerIdentityFilesTableUpdateCompanionBuilder,
-          (ServerIdentityFileRow, $$ServerIdentityFilesTableReferences),
-          ServerIdentityFileRow,
-          PrefetchHooks Function({bool serverId})
-        > {
-  $$ServerIdentityFilesTableTableManager(
-    _$AppDb db,
-    $ServerIdentityFilesTable table,
-  ) : super(
-        TableManagerState(
-          db: db,
-          table: table,
-          createFilteringComposer: () =>
-              $$ServerIdentityFilesTableFilterComposer($db: db, $table: table),
-          createOrderingComposer: () =>
-              $$ServerIdentityFilesTableOrderingComposer(
-                $db: db,
-                $table: table,
-              ),
-          createComputedFieldComposer: () =>
-              $$ServerIdentityFilesTableAnnotationComposer(
-                $db: db,
-                $table: table,
-              ),
-          updateCompanionCallback:
-              ({
-                Value<String> serverId = const Value.absent(),
-                Value<int> ord = const Value.absent(),
-                Value<String> path = const Value.absent(),
-              }) => ServerIdentityFilesCompanion(
-                serverId: serverId,
-                ord: ord,
-                path: path,
-              ),
-          createCompanionCallback:
-              ({
-                required String serverId,
-                required int ord,
-                required String path,
-              }) => ServerIdentityFilesCompanion.insert(
-                serverId: serverId,
-                ord: ord,
-                path: path,
-              ),
-          withReferenceMapper: (p0) => p0
-              .map(
-                (e) => (
-                  e.readTable<$ServerIdentityFilesTable, ServerIdentityFileRow>(
-                    table,
-                  ),
-                  $$ServerIdentityFilesTableReferences(db, table, e),
-                ),
-              )
-              .toList(),
-          prefetchHooksCallback: ({serverId = false}) {
-            return PrefetchHooks(
-              db: db,
-              explicitlyWatchedTables: [],
-              addJoins:
-                  <
-                    T extends TableManagerState<
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic
-                    >
-                  >(state) {
-                    if (serverId) {
-                      state = state.withJoin(
-                        currentTable: table,
-                        currentColumn: table.serverId,
-                        referencedTable: $$ServerIdentityFilesTableReferences
-                            ._serverIdTable(db),
-                        referencedColumn: $$ServerIdentityFilesTableReferences
-                            ._serverIdTable(db)
-                            .id,
-                      ) as T;
-                    }
-
-                    return state;
-                  },
-              getPrefetchedDataCallback: (items) async {
-                return [];
-              },
-            );
-          },
-        ),
-      );
-}
-
-typedef $$ServerIdentityFilesTableProcessedTableManager =
-    ProcessedTableManager<
-      _$AppDb,
-      $ServerIdentityFilesTable,
-      ServerIdentityFileRow,
-      $$ServerIdentityFilesTableFilterComposer,
-      $$ServerIdentityFilesTableOrderingComposer,
-      $$ServerIdentityFilesTableAnnotationComposer,
-      $$ServerIdentityFilesTableCreateCompanionBuilder,
-      $$ServerIdentityFilesTableUpdateCompanionBuilder,
-      (ServerIdentityFileRow, $$ServerIdentityFilesTableReferences),
-      ServerIdentityFileRow,
-      PrefetchHooks Function({bool serverId})
-    >;
-typedef $$ServerKeysTableCreateCompanionBuilder = ServerKeysCompanion Function({
-  required String serverId,
-  required int ord,
-  required String keyId,
-});
-typedef $$ServerKeysTableUpdateCompanionBuilder = ServerKeysCompanion Function({
-  Value<String> serverId,
-  Value<int> ord,
-  Value<String> keyId,
-});
-
-final class $$ServerKeysTableReferences
-    extends BaseReferences<_$AppDb, $ServerKeysTable, ServerKeyRow> {
-  $$ServerKeysTableReferences(super.$_db, super.$_table, super.$_typedResult);
-
-  static $ServersTable _serverIdTable(_$AppDb db) =>
-      db.servers.createAlias('server_key__server_id__server__id');
-
-  $$ServersTableProcessedTableManager get serverId {
-    final $_column = $_itemColumn<String>('server_id')!;
-
-    final manager = $$ServersTableTableManager(
-      $_db,
-      $_db.servers,
-    ).filter((f) => f.id.sqlEquals($_column));
-    final item = $_typedResult.readTableOrNull(_serverIdTable($_db));
-    if (item == null) return manager;
-    return ProcessedTableManager(
-      manager.$state.copyWith(prefetchedData: [item]),
-    );
-  }
-
-  static $PrivateKeysTable _keyIdTable(_$AppDb db) =>
-      db.privateKeys.createAlias('server_key__key_id__private_key__id');
-
-  $$PrivateKeysTableProcessedTableManager get keyId {
-    final $_column = $_itemColumn<String>('key_id')!;
-
-    final manager = $$PrivateKeysTableTableManager(
-      $_db,
-      $_db.privateKeys,
-    ).filter((f) => f.id.sqlEquals($_column));
-    final item = $_typedResult.readTableOrNull(_keyIdTable($_db));
-    if (item == null) return manager;
-    return ProcessedTableManager(
-      manager.$state.copyWith(prefetchedData: [item]),
-    );
-  }
-}
-
-class $$ServerKeysTableFilterComposer
-    extends Composer<_$AppDb, $ServerKeysTable> {
-  $$ServerKeysTableFilterComposer({
-    required super.$db,
-    required super.$table,
-    super.joinBuilder,
-    super.$addJoinBuilderToRootComposer,
-    super.$removeJoinBuilderFromRootComposer,
-  });
-  ColumnFilters<int> get ord => $composableBuilder(
-    column: $table.ord,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  $$ServersTableFilterComposer get serverId {
-    final $$ServersTableFilterComposer composer = $composerBuilder(
-      composer: this,
-      getCurrentColumn: (t) => t.serverId,
-      referencedTable: $db.servers,
-      getReferencedColumn: (t) => t.id,
-      builder:
-          (
-            joinBuilder, {
-            $addJoinBuilderToRootComposer,
-            $removeJoinBuilderFromRootComposer,
-          }) => $$ServersTableFilterComposer(
-            $db: $db,
-            $table: $db.servers,
-            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
-            joinBuilder: joinBuilder,
-            $removeJoinBuilderFromRootComposer:
-                $removeJoinBuilderFromRootComposer,
-          ),
-    );
-    return composer;
-  }
-
-  $$PrivateKeysTableFilterComposer get keyId {
-    final $$PrivateKeysTableFilterComposer composer = $composerBuilder(
-      composer: this,
-      getCurrentColumn: (t) => t.keyId,
-      referencedTable: $db.privateKeys,
-      getReferencedColumn: (t) => t.id,
-      builder:
-          (
-            joinBuilder, {
-            $addJoinBuilderToRootComposer,
-            $removeJoinBuilderFromRootComposer,
-          }) => $$PrivateKeysTableFilterComposer(
-            $db: $db,
-            $table: $db.privateKeys,
-            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
-            joinBuilder: joinBuilder,
-            $removeJoinBuilderFromRootComposer:
-                $removeJoinBuilderFromRootComposer,
-          ),
-    );
-    return composer;
-  }
-}
-
-class $$ServerKeysTableOrderingComposer
-    extends Composer<_$AppDb, $ServerKeysTable> {
-  $$ServerKeysTableOrderingComposer({
-    required super.$db,
-    required super.$table,
-    super.joinBuilder,
-    super.$addJoinBuilderToRootComposer,
-    super.$removeJoinBuilderFromRootComposer,
-  });
-  ColumnOrderings<int> get ord => $composableBuilder(
-    column: $table.ord,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  $$ServersTableOrderingComposer get serverId {
-    final $$ServersTableOrderingComposer composer = $composerBuilder(
-      composer: this,
-      getCurrentColumn: (t) => t.serverId,
-      referencedTable: $db.servers,
-      getReferencedColumn: (t) => t.id,
-      builder:
-          (
-            joinBuilder, {
-            $addJoinBuilderToRootComposer,
-            $removeJoinBuilderFromRootComposer,
-          }) => $$ServersTableOrderingComposer(
-            $db: $db,
-            $table: $db.servers,
-            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
-            joinBuilder: joinBuilder,
-            $removeJoinBuilderFromRootComposer:
-                $removeJoinBuilderFromRootComposer,
-          ),
-    );
-    return composer;
-  }
-
-  $$PrivateKeysTableOrderingComposer get keyId {
-    final $$PrivateKeysTableOrderingComposer composer = $composerBuilder(
-      composer: this,
-      getCurrentColumn: (t) => t.keyId,
-      referencedTable: $db.privateKeys,
-      getReferencedColumn: (t) => t.id,
-      builder:
-          (
-            joinBuilder, {
-            $addJoinBuilderToRootComposer,
-            $removeJoinBuilderFromRootComposer,
-          }) => $$PrivateKeysTableOrderingComposer(
-            $db: $db,
-            $table: $db.privateKeys,
-            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
-            joinBuilder: joinBuilder,
-            $removeJoinBuilderFromRootComposer:
-                $removeJoinBuilderFromRootComposer,
-          ),
-    );
-    return composer;
-  }
-}
-
-class $$ServerKeysTableAnnotationComposer
-    extends Composer<_$AppDb, $ServerKeysTable> {
-  $$ServerKeysTableAnnotationComposer({
-    required super.$db,
-    required super.$table,
-    super.joinBuilder,
-    super.$addJoinBuilderToRootComposer,
-    super.$removeJoinBuilderFromRootComposer,
-  });
-  GeneratedColumn<int> get ord =>
-      $composableBuilder(column: $table.ord, builder: (column) => column);
-
-  $$ServersTableAnnotationComposer get serverId {
-    final $$ServersTableAnnotationComposer composer = $composerBuilder(
-      composer: this,
-      getCurrentColumn: (t) => t.serverId,
-      referencedTable: $db.servers,
-      getReferencedColumn: (t) => t.id,
-      builder:
-          (
-            joinBuilder, {
-            $addJoinBuilderToRootComposer,
-            $removeJoinBuilderFromRootComposer,
-          }) => $$ServersTableAnnotationComposer(
-            $db: $db,
-            $table: $db.servers,
-            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
-            joinBuilder: joinBuilder,
-            $removeJoinBuilderFromRootComposer:
-                $removeJoinBuilderFromRootComposer,
-          ),
-    );
-    return composer;
-  }
-
-  $$PrivateKeysTableAnnotationComposer get keyId {
-    final $$PrivateKeysTableAnnotationComposer composer = $composerBuilder(
-      composer: this,
-      getCurrentColumn: (t) => t.keyId,
-      referencedTable: $db.privateKeys,
-      getReferencedColumn: (t) => t.id,
-      builder:
-          (
-            joinBuilder, {
-            $addJoinBuilderToRootComposer,
-            $removeJoinBuilderFromRootComposer,
-          }) => $$PrivateKeysTableAnnotationComposer(
-            $db: $db,
-            $table: $db.privateKeys,
-            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
-            joinBuilder: joinBuilder,
-            $removeJoinBuilderFromRootComposer:
-                $removeJoinBuilderFromRootComposer,
-          ),
-    );
-    return composer;
-  }
-}
-
-class $$ServerKeysTableTableManager
-    extends
-        RootTableManager<
-          _$AppDb,
-          $ServerKeysTable,
-          ServerKeyRow,
-          $$ServerKeysTableFilterComposer,
-          $$ServerKeysTableOrderingComposer,
-          $$ServerKeysTableAnnotationComposer,
-          $$ServerKeysTableCreateCompanionBuilder,
-          $$ServerKeysTableUpdateCompanionBuilder,
-          (ServerKeyRow, $$ServerKeysTableReferences),
-          ServerKeyRow,
-          PrefetchHooks Function({bool serverId, bool keyId})
-        > {
-  $$ServerKeysTableTableManager(_$AppDb db, $ServerKeysTable table)
-    : super(
-        TableManagerState(
-          db: db,
-          table: table,
-          createFilteringComposer: () =>
-              $$ServerKeysTableFilterComposer($db: db, $table: table),
-          createOrderingComposer: () =>
-              $$ServerKeysTableOrderingComposer($db: db, $table: table),
-          createComputedFieldComposer: () =>
-              $$ServerKeysTableAnnotationComposer($db: db, $table: table),
-          updateCompanionCallback: ({
-            Value<String> serverId = const Value.absent(),
-            Value<int> ord = const Value.absent(),
-            Value<String> keyId = const Value.absent(),
-          }) => ServerKeysCompanion(serverId: serverId, ord: ord, keyId: keyId),
-          createCompanionCallback:
-              ({
-                required String serverId,
-                required int ord,
-                required String keyId,
-              }) => ServerKeysCompanion.insert(
-                serverId: serverId,
-                ord: ord,
-                keyId: keyId,
-              ),
-          withReferenceMapper: (p0) => p0
-              .map(
-                (e) => (
-                  e.readTable<$ServerKeysTable, ServerKeyRow>(table),
-                  $$ServerKeysTableReferences(db, table, e),
-                ),
-              )
-              .toList(),
-          prefetchHooksCallback: ({serverId = false, keyId = false}) {
-            return PrefetchHooks(
-              db: db,
-              explicitlyWatchedTables: [],
-              addJoins:
-                  <
-                    T extends TableManagerState<
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic
-                    >
-                  >(state) {
-                    if (serverId) {
-                      state = state.withJoin(
-                        currentTable: table,
-                        currentColumn: table.serverId,
-                        referencedTable: $$ServerKeysTableReferences
-                            ._serverIdTable(db),
-                        referencedColumn: $$ServerKeysTableReferences
-                            ._serverIdTable(db)
-                            .id,
-                      ) as T;
-                    }
-                    if (keyId) {
-                      state = state.withJoin(
-                        currentTable: table,
-                        currentColumn: table.keyId,
-                        referencedTable: $$ServerKeysTableReferences
-                            ._keyIdTable(db),
-                        referencedColumn: $$ServerKeysTableReferences
-                            ._keyIdTable(db)
-                            .id,
-                      ) as T;
-                    }
-
-                    return state;
-                  },
-              getPrefetchedDataCallback: (items) async {
-                return [];
-              },
-            );
-          },
-        ),
-      );
-}
-
-typedef $$ServerKeysTableProcessedTableManager =
-    ProcessedTableManager<
-      _$AppDb,
-      $ServerKeysTable,
-      ServerKeyRow,
-      $$ServerKeysTableFilterComposer,
-      $$ServerKeysTableOrderingComposer,
-      $$ServerKeysTableAnnotationComposer,
-      $$ServerKeysTableCreateCompanionBuilder,
-      $$ServerKeysTableUpdateCompanionBuilder,
-      (ServerKeyRow, $$ServerKeysTableReferences),
-      ServerKeyRow,
-      PrefetchHooks Function({bool serverId, bool keyId})
     >;
 typedef $$ServerDisabledCmdsTableCreateCompanionBuilder =
     ServerDisabledCmdsCompanion Function({
@@ -19746,277 +19395,6 @@ typedef $$BmcTargetTagsTableProcessedTableManager =
       (BmcTargetTagRow, $$BmcTargetTagsTableReferences),
       BmcTargetTagRow,
       PrefetchHooks Function({bool targetId})
-    >;
-typedef $$KnownHostsTableCreateCompanionBuilder = KnownHostsCompanion Function({
-  required String serverId,
-  required String keyType,
-  required String fingerprint,
-});
-typedef $$KnownHostsTableUpdateCompanionBuilder = KnownHostsCompanion Function({
-  Value<String> serverId,
-  Value<String> keyType,
-  Value<String> fingerprint,
-});
-
-final class $$KnownHostsTableReferences
-    extends BaseReferences<_$AppDb, $KnownHostsTable, KnownHostRow> {
-  $$KnownHostsTableReferences(super.$_db, super.$_table, super.$_typedResult);
-
-  static $ServersTable _serverIdTable(_$AppDb db) =>
-      db.servers.createAlias('known_host__server_id__server__id');
-
-  $$ServersTableProcessedTableManager get serverId {
-    final $_column = $_itemColumn<String>('server_id')!;
-
-    final manager = $$ServersTableTableManager(
-      $_db,
-      $_db.servers,
-    ).filter((f) => f.id.sqlEquals($_column));
-    final item = $_typedResult.readTableOrNull(_serverIdTable($_db));
-    if (item == null) return manager;
-    return ProcessedTableManager(
-      manager.$state.copyWith(prefetchedData: [item]),
-    );
-  }
-}
-
-class $$KnownHostsTableFilterComposer
-    extends Composer<_$AppDb, $KnownHostsTable> {
-  $$KnownHostsTableFilterComposer({
-    required super.$db,
-    required super.$table,
-    super.joinBuilder,
-    super.$addJoinBuilderToRootComposer,
-    super.$removeJoinBuilderFromRootComposer,
-  });
-  ColumnFilters<String> get keyType => $composableBuilder(
-    column: $table.keyType,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get fingerprint => $composableBuilder(
-    column: $table.fingerprint,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  $$ServersTableFilterComposer get serverId {
-    final $$ServersTableFilterComposer composer = $composerBuilder(
-      composer: this,
-      getCurrentColumn: (t) => t.serverId,
-      referencedTable: $db.servers,
-      getReferencedColumn: (t) => t.id,
-      builder:
-          (
-            joinBuilder, {
-            $addJoinBuilderToRootComposer,
-            $removeJoinBuilderFromRootComposer,
-          }) => $$ServersTableFilterComposer(
-            $db: $db,
-            $table: $db.servers,
-            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
-            joinBuilder: joinBuilder,
-            $removeJoinBuilderFromRootComposer:
-                $removeJoinBuilderFromRootComposer,
-          ),
-    );
-    return composer;
-  }
-}
-
-class $$KnownHostsTableOrderingComposer
-    extends Composer<_$AppDb, $KnownHostsTable> {
-  $$KnownHostsTableOrderingComposer({
-    required super.$db,
-    required super.$table,
-    super.joinBuilder,
-    super.$addJoinBuilderToRootComposer,
-    super.$removeJoinBuilderFromRootComposer,
-  });
-  ColumnOrderings<String> get keyType => $composableBuilder(
-    column: $table.keyType,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get fingerprint => $composableBuilder(
-    column: $table.fingerprint,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  $$ServersTableOrderingComposer get serverId {
-    final $$ServersTableOrderingComposer composer = $composerBuilder(
-      composer: this,
-      getCurrentColumn: (t) => t.serverId,
-      referencedTable: $db.servers,
-      getReferencedColumn: (t) => t.id,
-      builder:
-          (
-            joinBuilder, {
-            $addJoinBuilderToRootComposer,
-            $removeJoinBuilderFromRootComposer,
-          }) => $$ServersTableOrderingComposer(
-            $db: $db,
-            $table: $db.servers,
-            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
-            joinBuilder: joinBuilder,
-            $removeJoinBuilderFromRootComposer:
-                $removeJoinBuilderFromRootComposer,
-          ),
-    );
-    return composer;
-  }
-}
-
-class $$KnownHostsTableAnnotationComposer
-    extends Composer<_$AppDb, $KnownHostsTable> {
-  $$KnownHostsTableAnnotationComposer({
-    required super.$db,
-    required super.$table,
-    super.joinBuilder,
-    super.$addJoinBuilderToRootComposer,
-    super.$removeJoinBuilderFromRootComposer,
-  });
-  GeneratedColumn<String> get keyType =>
-      $composableBuilder(column: $table.keyType, builder: (column) => column);
-
-  GeneratedColumn<String> get fingerprint => $composableBuilder(
-    column: $table.fingerprint,
-    builder: (column) => column,
-  );
-
-  $$ServersTableAnnotationComposer get serverId {
-    final $$ServersTableAnnotationComposer composer = $composerBuilder(
-      composer: this,
-      getCurrentColumn: (t) => t.serverId,
-      referencedTable: $db.servers,
-      getReferencedColumn: (t) => t.id,
-      builder:
-          (
-            joinBuilder, {
-            $addJoinBuilderToRootComposer,
-            $removeJoinBuilderFromRootComposer,
-          }) => $$ServersTableAnnotationComposer(
-            $db: $db,
-            $table: $db.servers,
-            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
-            joinBuilder: joinBuilder,
-            $removeJoinBuilderFromRootComposer:
-                $removeJoinBuilderFromRootComposer,
-          ),
-    );
-    return composer;
-  }
-}
-
-class $$KnownHostsTableTableManager
-    extends
-        RootTableManager<
-          _$AppDb,
-          $KnownHostsTable,
-          KnownHostRow,
-          $$KnownHostsTableFilterComposer,
-          $$KnownHostsTableOrderingComposer,
-          $$KnownHostsTableAnnotationComposer,
-          $$KnownHostsTableCreateCompanionBuilder,
-          $$KnownHostsTableUpdateCompanionBuilder,
-          (KnownHostRow, $$KnownHostsTableReferences),
-          KnownHostRow,
-          PrefetchHooks Function({bool serverId})
-        > {
-  $$KnownHostsTableTableManager(_$AppDb db, $KnownHostsTable table)
-    : super(
-        TableManagerState(
-          db: db,
-          table: table,
-          createFilteringComposer: () =>
-              $$KnownHostsTableFilterComposer($db: db, $table: table),
-          createOrderingComposer: () =>
-              $$KnownHostsTableOrderingComposer($db: db, $table: table),
-          createComputedFieldComposer: () =>
-              $$KnownHostsTableAnnotationComposer($db: db, $table: table),
-          updateCompanionCallback:
-              ({
-                Value<String> serverId = const Value.absent(),
-                Value<String> keyType = const Value.absent(),
-                Value<String> fingerprint = const Value.absent(),
-              }) => KnownHostsCompanion(
-                serverId: serverId,
-                keyType: keyType,
-                fingerprint: fingerprint,
-              ),
-          createCompanionCallback:
-              ({
-                required String serverId,
-                required String keyType,
-                required String fingerprint,
-              }) => KnownHostsCompanion.insert(
-                serverId: serverId,
-                keyType: keyType,
-                fingerprint: fingerprint,
-              ),
-          withReferenceMapper: (p0) => p0
-              .map(
-                (e) => (
-                  e.readTable<$KnownHostsTable, KnownHostRow>(table),
-                  $$KnownHostsTableReferences(db, table, e),
-                ),
-              )
-              .toList(),
-          prefetchHooksCallback: ({serverId = false}) {
-            return PrefetchHooks(
-              db: db,
-              explicitlyWatchedTables: [],
-              addJoins:
-                  <
-                    T extends TableManagerState<
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic
-                    >
-                  >(state) {
-                    if (serverId) {
-                      state = state.withJoin(
-                        currentTable: table,
-                        currentColumn: table.serverId,
-                        referencedTable: $$KnownHostsTableReferences
-                            ._serverIdTable(db),
-                        referencedColumn: $$KnownHostsTableReferences
-                            ._serverIdTable(db)
-                            .id,
-                      ) as T;
-                    }
-
-                    return state;
-                  },
-              getPrefetchedDataCallback: (items) async {
-                return [];
-              },
-            );
-          },
-        ),
-      );
-}
-
-typedef $$KnownHostsTableProcessedTableManager =
-    ProcessedTableManager<
-      _$AppDb,
-      $KnownHostsTable,
-      KnownHostRow,
-      $$KnownHostsTableFilterComposer,
-      $$KnownHostsTableOrderingComposer,
-      $$KnownHostsTableAnnotationComposer,
-      $$KnownHostsTableCreateCompanionBuilder,
-      $$KnownHostsTableUpdateCompanionBuilder,
-      (KnownHostRow, $$KnownHostsTableReferences),
-      KnownHostRow,
-      PrefetchHooks Function({bool serverId})
     >;
 typedef $$SnippetsTableCreateCompanionBuilder = SnippetsCompanion Function({
   Value<int> updatedAt,
@@ -24492,30 +23870,33 @@ class $AppDbManager {
       $$PrivateKeysTableTableManager(_db, _db.privateKeys);
   $$BmcCredentialsTableTableManager get bmcCredentials =>
       $$BmcCredentialsTableTableManager(_db, _db.bmcCredentials);
-  $$SshProxiesTableTableManager get sshProxies =>
-      $$SshProxiesTableTableManager(_db, _db.sshProxies);
   $$TailscaleAccountsTableTableManager get tailscaleAccounts =>
       $$TailscaleAccountsTableTableManager(_db, _db.tailscaleAccounts);
   $$ServersTableTableManager get servers =>
       $$ServersTableTableManager(_db, _db.servers);
+  $$CredentialsTableTableManager get credentials =>
+      $$CredentialsTableTableManager(_db, _db.credentials);
+  $$CredentialKeysTableTableManager get credentialKeys =>
+      $$CredentialKeysTableTableManager(_db, _db.credentialKeys);
+  $$CredentialIdentityFilesTableTableManager get credentialIdentityFiles =>
+      $$CredentialIdentityFilesTableTableManager(
+        _db,
+        _db.credentialIdentityFiles,
+      );
+  $$NodesTableTableManager get nodes =>
+      $$NodesTableTableManager(_db, _db.nodes);
+  $$ServerRoutesTableTableManager get serverRoutes =>
+      $$ServerRoutesTableTableManager(_db, _db.serverRoutes);
   $$ServerTagsTableTableManager get serverTags =>
       $$ServerTagsTableTableManager(_db, _db.serverTags);
   $$ServerEnvsTableTableManager get serverEnvs =>
       $$ServerEnvsTableTableManager(_db, _db.serverEnvs);
-  $$ServerJumpsTableTableManager get serverJumps =>
-      $$ServerJumpsTableTableManager(_db, _db.serverJumps);
-  $$ServerIdentityFilesTableTableManager get serverIdentityFiles =>
-      $$ServerIdentityFilesTableTableManager(_db, _db.serverIdentityFiles);
-  $$ServerKeysTableTableManager get serverKeys =>
-      $$ServerKeysTableTableManager(_db, _db.serverKeys);
   $$ServerDisabledCmdsTableTableManager get serverDisabledCmds =>
       $$ServerDisabledCmdsTableTableManager(_db, _db.serverDisabledCmds);
   $$BmcTargetsTableTableManager get bmcTargets =>
       $$BmcTargetsTableTableManager(_db, _db.bmcTargets);
   $$BmcTargetTagsTableTableManager get bmcTargetTags =>
       $$BmcTargetTagsTableTableManager(_db, _db.bmcTargetTags);
-  $$KnownHostsTableTableManager get knownHosts =>
-      $$KnownHostsTableTableManager(_db, _db.knownHosts);
   $$SnippetsTableTableManager get snippets =>
       $$SnippetsTableTableManager(_db, _db.snippets);
   $$SnippetTagsTableTableManager get snippetTags =>

@@ -13,12 +13,15 @@ import 'package:server_box/data/model/server/tailscale_account.dart';
 import 'package:server_box/data/store/migrations/all.dart';
 import 'package:server_box/data/store/migrations/m050_tailscale_account.dart';
 import 'package:server_box/data/store/migrations/m051_ssh_tailcat.dart';
+import 'package:server_box/data/store/migrations/m052_server_routes.dart';
 import 'package:server_box/data/store/schema.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/store/tables.dart';
 import 'package:server_box/data/store/tailscale_account.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../helpers/server_ddl.dart';
 
 String _tailscaleSchemaShape() => '${(
   [
@@ -42,6 +45,8 @@ String _tailscaleSchemaShape() => '${(
 
 Future<void> _v50() async {
   await createTables(SqliteDb.instance);
+  createV52LegacyTables();
+  replaceServerTable(v52ServerDdl);
   final db = SqliteDb.instance;
   db.execute('PRAGMA foreign_keys = OFF;');
   db.execute('DROP INDEX IF EXISTS idx_server_ssh_tailscale;');
@@ -73,6 +78,11 @@ void main() {
 
   test('creates the same table and server column shape as a fresh database', () async {
     await createTables(SqliteDb.instance);
+    createV52LegacyTables();
+    replaceServerTable(v52ServerDdl);
+    // Drop v53-only `held` column on `tailscale_account` to compare against v50->v51 output.
+    SqliteDb.instance.execute('DROP INDEX IF EXISTS idx_tailscale_account_name;');
+    SqliteDb.instance.execute('ALTER TABLE tailscale_account DROP COLUMN held;');
     final fresh = _tailscaleSchemaShape();
     await closeTables();
     await SqliteDb.close();
@@ -102,6 +112,7 @@ void main() {
 
     await const TailscaleAccountMigration().apply();
     await const SshTailcatMigration().apply();
+    await const ServerRoutesMigration().apply();
 
     final accountStore = TailscaleAccountStore();
     const acc = TailscaleAccount(
@@ -189,7 +200,10 @@ void main() {
       expect(app, isNotNull);
       expect(app!.name, 'app-01');
       expect(app.ssh!.ip, '10.0.1.10');
-      expect(app.ssh!.proxyId, 'proxy-v50');
+      // In v52, `jumpIds` took precedence over `proxyId` when both were set;
+      // m052 lifts the route actually dialled (`via: jump-v50`), while
+      // `proxy-v50` survives as a shared ProxyNode above.
+      expect(app.ssh!.proxyId, isNull);
       expect(app.ssh!.resolvedJumpIds, ['jump-v50']);
       expect(app.ssh!.tailscaleAccountId, isNull);
       expect(app.monitorHttp?.addr, 'https://10.0.1.10:3770');
@@ -216,7 +230,10 @@ void main() {
       Stores.tailscaleAccount.put(account);
       Stores.server.put(
         app.copyWith(
-          ssh: app.ssh!.copyWith(tailscaleAccountId: () => account.id),
+          ssh: app.ssh!.copyWith(
+            jumpIds: () => null,
+            tailscaleAccountId: () => account.id,
+          ),
           monitorHttp: app.monitorHttp!.withTailscaleAccountId(account.id),
         ),
       );

@@ -95,6 +95,7 @@ class LocalServerMigration extends SchemaMigration {
   @override
   Future<void> apply() async {
     final db = SqliteDb.instance;
+    if (SchemaVersion.routesInPlace(db)) return;
 
     final columns = db
         .select('PRAGMA table_info(server);')

@@ -245,7 +245,9 @@ extension _Actions on _ServerEditPageState {
           ssh: baseline.ssh!.copyWith(proxyId: () => null),
         );
         final current = ref.read(serversProvider).servers[baseline.id];
-        if (current == expected) {
+        // TODO(#2107): compare route graph directly once ServerEditPage edits routes.
+        if (current != null &&
+            current.sameConfigAs(expected.copyWith(routes: const []))) {
           spi = current;
         }
       }
@@ -295,7 +297,9 @@ extension _Actions on _ServerEditPageState {
               : baseline.monitorHttp,
         );
         final current = ref.read(serversProvider).servers[baseline.id];
-        if (current == expected) {
+        // TODO(#2107): compare route graph directly once ServerEditPage edits routes.
+        if (current != null &&
+            current.sameConfigAs(expected.copyWith(routes: const []))) {
           spi = current;
         }
       }

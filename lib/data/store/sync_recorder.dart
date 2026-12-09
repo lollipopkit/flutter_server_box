@@ -33,8 +33,9 @@ abstract final class SyncedStores {
   /// (`sync_recorder_test.dart`).
   static const roots = [
     'server',
+    'credential',
+    'node',
     'private_key',
-    'ssh_proxy',
     'tailscale_account',
     'bmc_credential',
     'bmc_target',

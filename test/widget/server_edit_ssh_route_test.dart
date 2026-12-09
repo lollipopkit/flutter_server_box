@@ -1092,7 +1092,7 @@ final class _StoreServers extends ServersNotifier {
   @override
   Future<void> updateServer(Spi old, Spi newSpi) async {
     final current = state.servers[old.id];
-    if (current != old) {
+    if (current == null || !current.sameConfigAs(old)) {
       throw StateError('ServerChangedConcurrently');
     }
     Stores.server.update(old, newSpi);

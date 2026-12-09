@@ -14,6 +14,7 @@ import 'package:server_box/data/store/schema.dart';
 import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/tables.dart';
 
+import '../helpers/server_ddl.dart';
 import '../helpers/test_db.dart';
 
 void main() {
@@ -29,6 +30,7 @@ void main() {
     // the real one would be.
     SqliteDb.instance.execute('PRAGMA foreign_keys = ON;');
     await createTables(SqliteDb.instance);
+    createV52LegacyTables();
     store = SettingStore();
     migration = KnownHostsToSettingsMigration();
   });
@@ -36,8 +38,7 @@ void main() {
   tearDown(closeTestDb);
 
   void seedServer(String id) => SqliteDb.instance.execute(
-    'INSERT INTO server (id, name, ssh_ip, ssh_port, ssh_user, ssh_pwd, '
-    "updated_at, rev) VALUES (?, ?, '10.0.0.1', 22, 'root', 'x', 0, 0);",
+    'INSERT INTO server (id, name, updated_at, rev) VALUES (?, ?, 0, 0);',
     [id, id],
   );
 

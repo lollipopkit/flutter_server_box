@@ -1,70 +1,216 @@
+import 'dart:async';
+
+import 'package:fl_lib/fl_lib.dart';
+import 'package:server_box/data/model/route/credential.dart';
+import 'package:server_box/data/model/route/legacy_spi.dart';
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/ssh_proxy.dart';
+import 'package:server_box/data/store/credential.dart';
 import 'package:server_box/data/store/entity_store.dart';
+import 'package:server_box/data/store/node.dart';
+import 'package:server_box/data/store/server.dart';
+import 'package:server_box/data/store/stores.dart' show getIt;
 import 'package:sqlite3/sqlite3.dart';
 
-/// Reusable SSH proxies (SOCKS5 / HTTP CONNECT), as rows in `ssh_proxy`.
-class SshProxyStore extends EntityStore<SshProxy> {
-  SshProxyStore();
+/// Compatibility façade over shared [ProxyNode]s and [ProxyCredential]s stored
+/// in `node` and `credential` (#2107).
+///
+/// The `ssh_proxy` table was dropped in schema v53; this adapter keeps
+/// unmigrated callers and tests working until PR 4/5 replace them with
+/// `Stores.node` and `Stores.credential`.
+///
+/// TODO(#2107): remove in PR 7 once all callers migrate to `NodeStore`.
+class SshProxyStore {
+  SshProxyStore({
+    this._nodes,
+    this._credentials,
+  });
 
-  @override
-  String get table => 'ssh_proxy';
+  final NodeStore? _nodes;
+  final CredentialStore? _credentials;
 
-  @override
-  String idOf(SshProxy item) => item.id;
+  final _changes = StreamController<void>.broadcast();
+  final _edits = StreamController<void>.broadcast();
 
-  @override
-  String? nameOf(SshProxy item) => item.name;
+  Database get db => SqliteDb.instance;
 
-  @override
-  List<SshProxy> readAll() => db
-      .select(
-        'SELECT id, name, type, host, port, user, pwd '
-        'FROM ssh_proxy ORDER BY name;',
-      )
-      .map(_fromRow)
-      .toList();
+  NodeStore get _nodeStore => _nodes ?? NodeStore();
+  CredentialStore get _credStore => _credentials ?? CredentialStore();
+
+  Stream<void> watch() => _changes.stream;
+  Stream<void> watchEdits() => _edits.stream;
+
+  List<SshProxy> fetch() {
+    final rows = db.select(
+      'SELECT n.id, n.name, n.proxy_type, n.host, n.port, '
+      '       c.user AS cred_user, c.pwd AS cred_pwd '
+      'FROM node n '
+      'LEFT JOIN credential c ON c.id = n.credential_id AND c.held = 0 '
+      "WHERE n.kind = 'proxy' AND n.name IS NOT NULL AND n.held = 0 "
+      'ORDER BY n.name;',
+    );
+    return [for (final row in rows) _fromRow(row)];
+  }
+
+  SshProxy? fetchOne(String? id) => id == null ? null : fetchOneRaw(id);
+
+  SshProxy? fetchOneRaw(String id) {
+    final row = db
+        .select(
+          'SELECT n.id, n.name, n.proxy_type, n.host, n.port, '
+          '       c.user AS cred_user, c.pwd AS cred_pwd '
+          'FROM node n '
+          'LEFT JOIN credential c ON c.id = n.credential_id AND c.held = 0 '
+          "WHERE n.id = ? AND n.kind = 'proxy' AND n.name IS NOT NULL AND n.held = 0;",
+          [id],
+        )
+        .firstOrNull;
+    return row == null ? null : _fromRow(row);
+  }
+
+  SshProxy? fetchByName(String name) {
+    for (final item in fetch()) {
+      if (item.name == name) return item;
+    }
+    return null;
+  }
+
+  bool have(SshProxy item) => fetchOneRaw(item.id) != null;
+
+  List<String> keys() => [for (final item in fetch()) item.id];
 
   static SshProxy _fromRow(Row row) => SshProxy(
     id: row['id'] as String,
     name: row['name'] as String,
-    type: SshProxyType.fromName(row['type']),
+    type: SshProxyType.fromName(row['proxy_type']),
     host: row['host'] as String,
     port: row['port'] as int,
-    user: row['user'] as String?,
-    pwd: row['pwd'] as String?,
+    user: row['cred_user'] as String?,
+    pwd: row['cred_pwd'] as String?,
   );
 
-  @override
-  void write(SshProxy item) => upsert(
-    const ['id', 'name', 'type', 'host', 'port', 'user', 'pwd'],
-    [
-      item.id,
-      item.name,
-      item.type.name,
-      item.host,
-      item.port,
-      item.user,
-      item.pwd,
-    ],
-  );
+  void put(SshProxy item) {
+    final lifted = LegacySpi.liftProxy(item);
+    final oldCredId = db
+        .select('SELECT credential_id FROM node WHERE id = ?;', [item.id])
+        .firstOrNull?['credential_id'] as String?;
+    try {
+      SqliteStore.transact(() {
+        final at = SyncClock.now();
+        final credSync = SyncedTable('credential');
+        final nodeSync = SyncedTable('node');
+        if (lifted.credential case final cred?) {
+          _credStore.write(cred);
+          _credStore.writeLinks(cred, strict: true);
+          credSync.stamp(cred.id, at: at);
+        }
+        _nodeStore.write(lifted.node);
+        _nodeStore.writeLinks(lifted.node, strict: true);
+        nodeSync.stamp(lifted.node.id, at: at);
 
-  @override
-  Map<String, dynamic> toJson(SshProxy item) => item.toJson();
-
-  @override
-  SshProxy decodeJson(Map<String, dynamic> json) => SshProxy.fromJson(json);
-
-  @override
-  SshProxy reconcile(SshProxy incoming) {
-    if (fetchOneRaw(incoming.id) != null) return incoming;
-    final existing = fetchByName(incoming.name);
-    return existing == null ? incoming : incoming.copyWith(id: existing.id);
+        // Clean up a previously attached derived credential if auth was cleared.
+        if (oldCredId != null &&
+            oldCredId != lifted.credential?.id &&
+            oldCredId == RouteIds.proxyCredential(item.id)) {
+          final stillUsed = db.select(
+            'SELECT 1 FROM node WHERE credential_id = ? LIMIT 1;',
+            [oldCredId],
+          ).isNotEmpty;
+          if (!stillUsed) {
+            db.execute('DELETE FROM credential WHERE id = ?;', [oldCredId]);
+            credSync.tombstone(oldCredId, at: at);
+          }
+        }
+      });
+    } on SqliteException catch (e) {
+      if (e.extendedResultCode == 2067) {
+        throw DuplicateNameException(item.name);
+      }
+      rethrow;
+    }
+    _nodes?.invalidate();
+    _credentials?.invalidate();
+    invalidate();
   }
 
-  /// How many servers reference [id].
-  int serversUsing(String id) =>
-      db.select('SELECT COUNT(*) AS n FROM server WHERE ssh_proxy_id = ?;', [
-            id,
-          ]).single['n']
-          as int;
+  void update(SshProxy old, SshProxy neu) {
+    if (old.id != neu.id) {
+      throw ArgumentError('cannot change the id of a SshProxy');
+    }
+    put(neu);
+  }
+
+  void delete(SshProxy item) => deleteById(item.id);
+
+  /// Deletes the proxy node and unlinks any server route pointing directly to
+  /// it (matching legacy `ON DELETE SET NULL` semantics for pre-PR 5 callers
+  /// while preserving routes' destinations as direct).
+  void deleteById(String id, {bool notify = true}) {
+    final credId = db
+        .select('SELECT credential_id FROM node WHERE id = ?;', [id])
+        .firstOrNull?['credential_id'] as String?;
+    SqliteStore.transact(() {
+      final at = SyncClock.now();
+      final nodeSync = SyncedTable('node');
+      final credSync = SyncedTable('credential');
+
+      // Detach nodes that went through this proxy so legacy callers expecting
+      // proxy deletion to turn those servers direct still succeed until PR 5
+      // introduces explicit delete-confirmation UI.
+      final dependentNodes = db
+          .select('SELECT id FROM node WHERE via = ?;', [id])
+          .map((r) => r['id'] as String)
+          .toList();
+      if (dependentNodes.isNotEmpty) {
+        db.execute('UPDATE node SET via = NULL WHERE via = ?;', [id]);
+        for (final nid in dependentNodes) {
+          nodeSync.stamp(nid, at: at);
+        }
+      }
+
+      db.execute('DELETE FROM node WHERE id = ?;', [id]);
+      nodeSync.tombstone(id, at: at);
+
+      if (credId != null && credId == RouteIds.proxyCredential(id)) {
+        final stillUsed = db.select(
+          'SELECT 1 FROM node WHERE credential_id = ? LIMIT 1;',
+          [credId],
+        ).isNotEmpty;
+        if (!stillUsed) {
+          db.execute('DELETE FROM credential WHERE id = ?;', [credId]);
+          credSync.tombstone(credId, at: at);
+        }
+      }
+    });
+    _nodes?.invalidate();
+    _credentials?.invalidate();
+    if (getIt.isRegistered<ServerStore>()) {
+      getIt<ServerStore>().invalidate();
+    }
+    if (notify) invalidate();
+  }
+
+  Future<bool> clear() async {
+    for (final id in keys()) {
+      deleteById(id, notify: false);
+    }
+    invalidate();
+    return true;
+  }
+
+  /// Per-id modification/tombstone timestamps from the backing `node` store.
+  Map<String, int> get timestamps => _nodeStore.timestamps;
+
+  /// How many distinct active servers have a route traversing proxy [id].
+  int serversUsing(String id) => _nodeStore.dependantsOf(id).length;
+
+  void dropCache() {
+    _nodes?.dropCache();
+    _credentials?.dropCache();
+  }
+
+  void invalidate({bool fromSync = false}) {
+    if (!_changes.isClosed) _changes.add(null);
+    if (!fromSync && !_edits.isClosed) _edits.add(null);
+  }
 }

@@ -4,9 +4,12 @@ import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/store/migrations/all.dart';
 import 'package:server_box/data/store/migrations/m026_ssh_legacy_algorithms.dart';
+import 'package:server_box/data/store/migrations/m052_server_routes.dart';
 import 'package:server_box/data/store/schema.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/tables.dart';
+
+import '../helpers/server_ddl.dart';
 
 /// By name, not in order: `ADD COLUMN` appends, and a fresh table declares the
 /// column in the middle. Nothing reads this table by position — the store names
@@ -50,17 +53,22 @@ void main() {
     await SqliteDb.close();
     SqliteDb.openInMemory();
     await createTables(SqliteDb.instance);
+    createV52LegacyTables();
+    replaceServerTable(v52ServerDdl);
     // What a v26 database looks like: the table without the switch.
     SqliteDb.instance.execute(
       'ALTER TABLE server DROP COLUMN ssh_allow_legacy_algorithms;',
     );
     await const SshLegacyAlgorithmsMigration().apply();
+    await const ServerRoutesMigration().apply();
 
     expect(_serverColumns(), fresh);
   });
 
   test('is safe to run again', () async {
     await createTables(SqliteDb.instance);
+    createV52LegacyTables();
+    replaceServerTable(v52ServerDdl);
     final before = _serverColumns();
     await const SshLegacyAlgorithmsMigration().apply();
     expect(_serverColumns(), before);
@@ -71,6 +79,8 @@ void main() {
   /// on proposing exactly what it did.
   test('a server written before the column is not opted in', () async {
     await createTables(SqliteDb.instance);
+    createV52LegacyTables();
+    replaceServerTable(v52ServerDdl);
     SqliteDb.instance.execute(
       'ALTER TABLE server DROP COLUMN ssh_allow_legacy_algorithms;',
     );
@@ -80,6 +90,7 @@ void main() {
     );
 
     await const SshLegacyAlgorithmsMigration().apply();
+    await const ServerRoutesMigration().apply();
 
     final spi = ServerStore().fetchOneRaw('s1');
     expect(spi, isNotNull);

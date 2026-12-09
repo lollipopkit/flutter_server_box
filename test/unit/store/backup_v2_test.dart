@@ -393,7 +393,10 @@ void main() {
 
       await BackupV2.fromJson(raw).merge(force: true);
 
-      expect(Stores.server.fetchOneRaw(server.id), server);
+      expect(
+        Stores.server.fetchOneRaw(server.id)!.sameConfigAs(server),
+        isTrue,
+      );
     });
 
     group('PVE', () {
@@ -1126,7 +1129,10 @@ void main() {
           throwsA(isA<UnsupportedError>()),
         );
         Stores.server.dropCache();
-        expect(Stores.server.fetchOneRaw('srv-atomic'), original);
+        expect(
+          Stores.server.fetchOneRaw('srv-atomic')!.sameConfigAs(original),
+          isTrue,
+        );
         expect(Stores.history.get<Object>('cannot-encode'), isNull);
       },
     );
@@ -1168,7 +1174,10 @@ void main() {
 
       await expectLater(backup.merge(force: true), throwsStateError);
       Stores.server.dropCache();
-      expect(Stores.server.fetchOneRaw(original.id), original);
+      expect(
+        Stores.server.fetchOneRaw(original.id)!.sameConfigAs(original),
+        isTrue,
+      );
       expect(
         SqliteDb.instance
             .select(

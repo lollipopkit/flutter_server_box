@@ -39,6 +39,13 @@ class KnownHostsToSettingsMigration extends SchemaMigration {
 
   @override
   Future<void> apply() async {
+    final hasKnownHost = _db
+        .select(
+          "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'known_host';",
+        )
+        .isNotEmpty;
+    if (!hasKnownHost) return;
+
     final store = SettingStore.resolve();
 
     final rows = _db.select(
