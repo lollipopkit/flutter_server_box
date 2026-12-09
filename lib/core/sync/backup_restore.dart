@@ -498,14 +498,23 @@ extension BackupV2Restore on BackupV2 {
       }
       if (carriesRoutesSection && force && appliedServerIds.isNotEmpty) {
         final at = SyncClock.now();
+        var cleanedNodes = false;
+        var cleanedCreds = false;
         for (final sid in appliedServerIds) {
-          Stores.server.cleanupOrphanedOwned(sid, at: at);
+          final cleaned = Stores.server.cleanupOrphanedOwned(sid, at: at);
+          if (cleaned.nodesChanged) cleanedNodes = true;
+          if (cleaned.credentialsChanged) cleanedCreds = true;
         }
-        Stores.node.dropCache();
-        Stores.credential.dropCache();
-        Stores.server.dropCache();
-        nodesChanged = true;
-        routeCredsChanged = true;
+        if (cleanedNodes) {
+          Stores.node.dropCache();
+          Stores.server.dropCache();
+          nodesChanged = true;
+        }
+        if (cleanedCreds) {
+          Stores.credential.dropCache();
+          Stores.server.dropCache();
+          routeCredsChanged = true;
+        }
       }
       final purgedTables = HeldRows.purgeUnreferenced(SqliteDb.instance);
       if (purgedTables.contains(Stores.server.table)) {

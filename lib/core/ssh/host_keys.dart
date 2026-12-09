@@ -125,6 +125,9 @@ class HostKeyVerifier {
     }
 
     _cache[storageKey] = fingerprint;
+    if (readKey != null && readKey != storageKey) {
+      _cache[readKey] = fingerprint;
+    }
     await persistCallback?.call(storageKey, fingerprint);
     Loggers.app.warning(
       'Updated stored SSH host key for ${spi.name} ($keyType) after user confirmation.',
@@ -207,25 +210,52 @@ Future<void> persistHostKeyFingerprint(String storageKey, String fingerprint) {
 
 /// Moves the keys filed under each id of [homes] onto its homes that lack
 /// that key type, then forgets the id; an id with no home is only forgotten.
+/// Entries under [copyOnly] are copied onto homes that lack that key type
+/// without removing the source id (used when a referenced/shared node remains
+/// alive after a server stops routing to it).
+///
+/// When [stamp] is false, writes unstamped so an incoming sync lift never
+/// overwrites the HLC stamp of `kv:setting:sshKnownHostFingerprints`.
 ///
 /// For a server whose SSH nodes were replaced by a save of its legacy fields:
 /// a node replaced by one at the same address is the same host. Synchronous,
 /// so inside a store's transaction it commits or rolls back with the save
 /// (the settings are rows of the same database).
 /// TODO(#2107): remove with the legacy `Spi` fields (PR 7).
-void rehomeHostKeys(Map<String, List<String>> homes) {
-  if (homes.isEmpty) return;
+void rehomeHostKeys(
+  Map<String, List<String>> homes, {
+  Map<String, List<String>> copyOnly = const {},
+  bool stamp = true,
+}) {
+  if (homes.isEmpty && copyOnly.isEmpty) return;
   final prop = Stores.setting.sshKnownHostFingerprints;
   final known = prop.get();
-  final updated = remapHostKeys(
-    known: {
-      for (final e in known.entries)
-        if (homes[splitHostKeyStorageKey(e.key).$1]?.isEmpty != true)
-          e.key: e.value,
-    },
-    homes: homes,
-  );
-  if (!mapEquals(updated, known)) prop.put(updated);
+  final afterMove = homes.isEmpty
+      ? known
+      : remapHostKeys(
+          known: {
+            for (final e in known.entries)
+              if (homes[splitHostKeyStorageKey(e.key).$1]?.isEmpty != true)
+                e.key: e.value,
+          },
+          homes: homes,
+        );
+  final updated = Map<String, String>.from(afterMove);
+  if (copyOnly.isNotEmpty) {
+    for (final e in known.entries) {
+      final (id, type) = splitHostKeyStorageKey(e.key);
+      if (type.isEmpty) continue;
+      for (final home in copyOnly[id] ?? const <String>[]) {
+        updated.putIfAbsent('$home::$type', () => e.value);
+      }
+    }
+  }
+  if (mapEquals(updated, known)) return;
+  if (stamp) {
+    prop.put(updated);
+  } else {
+    Stores.setting.set(prop.key, updated, updateLastUpdateTsOnSet: false);
+  }
 }
 
 /// Forgets every entry of [known] under one of [ids] whose type is [keyType]
@@ -595,7 +625,10 @@ Map<String, String> hostKeysByServer(Map<String, String> known) {
   return {
     for (final e in known.entries)
       if (splitHostKeyStorageKey(e.key) case (final id, final type))
-        for (final server in servers[id] ?? {id}) '$server::$type': e.value,
+        if (type.isEmpty)
+          e.key: e.value
+        else
+          for (final server in servers[id] ?? {id}) '$server::$type': e.value,
   };
 }
 

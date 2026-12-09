@@ -366,9 +366,9 @@ class ServerStore extends EntityStore<Spi> {
       }
 
       _writeServerRoutes(spi.id, spi.routes, strict: strict);
-      final forgotten = cleanupOrphanedOwned(spi.id, at: at);
+      final cleaned = cleanupOrphanedOwned(spi.id, at: at);
       synced.stamp(spi.id, at: at);
-      _scheduleForgetHostKeys(forgotten);
+      _scheduleForgetHostKeys(cleaned.sshNodes);
     });
     _credentials?.invalidate();
     _nodes?.invalidate();
@@ -592,8 +592,8 @@ class ServerStore extends EntityStore<Spi> {
     }
     _writeServerRoutes(item.id, item.routes, strict: strict);
     if (strict) {
-      final forgotten = cleanupOrphanedOwned(item.id, at: SyncClock.now());
-      _scheduleForgetHostKeys(forgotten);
+      final cleaned = cleanupOrphanedOwned(item.id, at: SyncClock.now());
+      _scheduleForgetHostKeys(cleaned.sshNodes);
     }
     _nodes?.dropCache();
     _credentials?.dropCache();
@@ -686,7 +686,10 @@ class ServerStore extends EntityStore<Spi> {
     final writtenNodes = <Node>[];
     for (final node in lifted.nodes) {
       if (_isSharedRow('node', node.id)) continue;
-      if (_nodeStore.fetchOneRaw(node.id) == node) continue;
+      if (_nodeStore.fetchOneRaw(node.id) == node &&
+          !PendingRefs.hasNodeLinkRef(db, node.id)) {
+        continue;
+      }
       _nodeStore.write(node);
       writtenNodes.add(node);
     }
@@ -795,7 +798,8 @@ class ServerStore extends EntityStore<Spi> {
   ///
   /// [mayDelete] keeps a row it refuses: a synced op older than the row's own
   /// stamp removes nothing the row's own edit has not seen.
-  Set<String> cleanupOrphanedOwned(
+  ({Set<String> sshNodes, bool nodesChanged, bool credentialsChanged})
+  cleanupOrphanedOwned(
     String serverId, {
     required int at,
     bool Function(String table, String id)? mayDelete,
@@ -803,6 +807,8 @@ class ServerStore extends EntityStore<Spi> {
     final nodeSync = SyncedTable('node');
     final credSync = SyncedTable('credential');
     final deletedSshNodes = <String>{};
+    var deletedAnyNode = false;
+    var deletedAnyCred = false;
 
     // Iteratively drop unreferenced owned nodes (so dropping a destination
     // node also frees an owned CommandNode / TailcatNode it pointed at).
@@ -825,6 +831,7 @@ class ServerStore extends EntityStore<Spi> {
         db.execute('DELETE FROM node WHERE id = ?;', [o.id]);
         PendingRefs.clearForNode(db, o.id);
         nodeSync.tombstone(o.id, at: at);
+        deletedAnyNode = true;
         progress = true;
       }
     }
@@ -842,8 +849,13 @@ class ServerStore extends EntityStore<Spi> {
       if (mayDelete?.call('credential', cid) == false) continue;
       db.execute('DELETE FROM credential WHERE id = ?;', [cid]);
       credSync.tombstone(cid, at: at);
+      deletedAnyCred = true;
     }
-    return deletedSshNodes;
+    return (
+      sshNodes: deletedSshNodes,
+      nodesChanged: deletedAnyNode,
+      credentialsChanged: deletedAnyCred,
+    );
   }
 
   /// A [RoutePlanner] over what is stored now.
@@ -890,26 +902,50 @@ class ServerStore extends EntityStore<Spi> {
   /// Moves the host keys [serverId]'s SSH nodes held before a save
   /// ([before], from [sshNodeAddressesOf]) onto the nodes replacing them at
   /// the same address, and v52's `serverId::*` (or [formerId]'s) onto every
-  /// node; a node whose address is gone takes its keys with it. In the
-  /// caller's transaction, so a save rolled back moves nothing.
+  /// node; a deleted node whose address is gone takes its keys with it, while
+  /// a node that still exists in `node` (shared, still referenced as a hop, or
+  /// spared by LWW) keeps its keys intact. In the caller's transaction, so a
+  /// save rolled back moves nothing.
   ///
   /// TODO(#2107): remove with the legacy `Spi` fields (PR 7).
   void rehomeLiftedHostKeys(
     String serverId,
     Map<String, String> before, {
     String? formerId,
+    bool stamp = true,
   }) {
     if (!getIt.isRegistered<SettingStore>()) return;
     final after = sshNodeAddressesOf(serverId);
-    rehomeHostKeys({
+    final removedFromServer = [
+      for (final id in before.keys)
+        if (!after.containsKey(id)) id,
+    ];
+    final stillAlive = <String>{
+      if (removedFromServer.isNotEmpty)
+        for (final row in db.select(
+          'SELECT id FROM node WHERE id IN '
+          '(${List.filled(removedFromServer.length, '?').join(', ')});',
+          removedFromServer,
+        ))
+          row['id'] as String,
+    };
+    final move = <String, List<String>>{
       for (final id in {serverId, ?formerId}) id: after.keys.toList(),
-      for (final MapEntry(key: id, value: address) in before.entries)
-        if (!after.containsKey(id))
-          id: [
-            for (final MapEntry(key: home, value: at) in after.entries)
-              if (at == address) home,
-          ],
-    });
+    };
+    final copyOnly = <String, List<String>>{};
+    for (final id in removedFromServer) {
+      final address = before[id]!;
+      final matching = [
+        for (final MapEntry(key: home, value: at) in after.entries)
+          if (at == address) home,
+      ];
+      if (stillAlive.contains(id)) {
+        if (matching.isNotEmpty) copyOnly[id] = matching;
+      } else {
+        move[id] = matching;
+      }
+    }
+    rehomeHostKeys(move, copyOnly: copyOnly, stamp: stamp);
   }
 
   static void _scheduleForgetHostKeys(Iterable<String> sshNodeIds) {
@@ -1149,7 +1185,7 @@ class ServerStore extends EntityStore<Spi> {
 
       // Clean up owned objects left unreferenced on each affected server.
       for (final sid in affectedServerIds) {
-        sshNodeIdsToForget.addAll(cleanupOrphanedOwned(sid, at: at));
+        sshNodeIdsToForget.addAll(cleanupOrphanedOwned(sid, at: at).sshNodes);
       }
 
       // Record individual tombstones for this server's own nodes & credentials.

@@ -291,6 +291,43 @@ void main() {
       );
       expect(dial.map((c) => c.route.nodeId), ['a', 'self']);
       expect(dial.every((c) => c.isPending), isTrue);
+
+      // A synced route pointing to a hop node fails closed even when filtering
+      // by allowedDestinations, and invalid hop kinds (e.g. Monitor via Command)
+      // fail closed as pending candidates too.
+      final invalidPlanner = plannerOf(
+        nodes: [
+          const ProxyNode(
+            id: 'p-hop',
+            name: 'Hop',
+            type: ProxyType.socks5,
+            host: '10.0.0.9',
+            port: 1080,
+          ),
+          const CommandNode(id: 'cmd', ownerServerId: 's1', command: 'nc %h %p'),
+          MonitorNode(
+            id: 'm-bad',
+            ownerServerId: 's1',
+            url: Uri.parse('https://10.0.0.1:3770'),
+            credentialId: 'c-mon',
+            via: 'cmd',
+          ),
+        ],
+        creds: const [MonitorCredential(id: 'c-mon', ownerServerId: 's1')],
+      );
+      final sshFiltered = invalidPlanner.candidates(
+        const Spi(id: 's1', name: 's1', routes: [ServerRoute(nodeId: 'p-hop')]),
+        allowed: const {NodeKind.ssh},
+      );
+      expect(sshFiltered, hasLength(1));
+      expect(sshFiltered.single.isPending, isTrue);
+
+      final monFiltered = invalidPlanner.candidates(
+        const Spi(id: 's1', name: 's1', routes: [ServerRoute(nodeId: 'm-bad')]),
+        allowed: const {NodeKind.monitor},
+      );
+      expect(monFiltered, hasLength(1));
+      expect(monFiltered.single.isPending, isTrue);
     });
 
     test('detects missing, held, pending, and mismatched-kind references', () {

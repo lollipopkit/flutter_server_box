@@ -152,6 +152,19 @@ abstract final class PendingRefs {
   static void clearNodeCred(Database db, String nodeId) =>
       _delete(db, '$nodeCredPrefix$nodeId');
 
+  /// Whether [nodeId] currently holds any pending link (`via` or optional
+  /// `credential_id`) in `sync_state`.
+  static bool hasNodeLinkRef(Database db, String nodeId) {
+    try {
+      return db.select(
+        'SELECT 1 FROM sync_state WHERE k IN (?, ?) LIMIT 1;',
+        ['$nodeViaPrefix$nodeId', '$nodeCredPrefix$nodeId'],
+      ).isNotEmpty;
+    } on SqliteException {
+      return false;
+    }
+  }
+
   static Map<String, String> allNodeCreds(Database db) {
     final rows = _selectPrefix(db, nodeCredPrefix);
     if (rows == null || rows.isEmpty) return const {};

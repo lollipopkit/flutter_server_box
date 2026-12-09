@@ -111,9 +111,15 @@ class KnownHostsPage extends ConsumerWidget {
     // Awaited: the forget is queued behind any acceptance still being written,
     // so reloading without waiting would read the map as it was before the
     // pruning and put the row straight back on screen.
-    // Every id of the group: a key left on another of the server's nodes
-    // would still be trusted.
-    await forgetHostKeysOf(_idsOf(keys), keyType: key?.keyType);
+    // Every matching id of the group: a key left on another of the server's
+    // nodes would still be trusted, while a distinct fingerprint for the same
+    // key type on another node is left alone.
+    final targets = key == null
+        ? keys
+        : keys.where(
+            (k) => k.keyType == key.keyType && k.fingerprint == key.fingerprint,
+          );
+    await forgetHostKeysOf(_idsOf(targets), keyType: key?.keyType);
     if (!context.mounted) return;
     ref.read(_knownHostsProvider.notifier).reload();
   }

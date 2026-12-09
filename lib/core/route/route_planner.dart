@@ -469,7 +469,13 @@ final class RoutePlanner {
         continue;
       }
       final dest = nodesById[r.nodeId]!;
-      if (allowed != null && !allowed.contains(dest.kind)) continue;
+      // Only filter valid other-kind destinations; a synced route pointing to
+      // a non-destination hop node fails closed regardless of [allowed].
+      if (allowed != null &&
+          dest.kind.isDestination &&
+          !allowed.contains(dest.kind)) {
+        continue;
+      }
 
       final chain = <Node>[];
       final creds = <String, route.Credential>{};
@@ -520,6 +526,10 @@ final class RoutePlanner {
 
         final viaId = cur.via;
         if (viaId == null) break;
+        if (cur.kind.isDeviceLocalHop || cur is LocalNode) {
+          pendingRef ??= viaId;
+          break;
+        }
         if (heldNodeIds.contains(viaId)) {
           pendingRef ??= viaId;
           break;
@@ -527,6 +537,12 @@ final class RoutePlanner {
         final next = nodesById[viaId];
         if (next == null) {
           pendingRef ??= viaId;
+          break;
+        }
+        if (next is LocalNode ||
+            (next is TailcatNode && cur is! SshNode) ||
+            (next is CommandNode && cur is! SshNode)) {
+          pendingRef ??= next.id;
           break;
         }
         cur = next;

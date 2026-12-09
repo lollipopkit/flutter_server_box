@@ -781,7 +781,7 @@ final class LegacyRouteRows {
         in _routesByServer.entries) {
       for (var i = 0; i < routes.length; i++) {
         db.execute(
-          'INSERT INTO server_route (server_id, ord, node_id, enabled) '
+          'INSERT OR IGNORE INTO server_route (server_id, ord, node_id, enabled) '
           'VALUES (?, ?, ?, ?);',
           [serverId, i, routes[i].nodeId, routes[i].enabled ? 1 : 0],
         );

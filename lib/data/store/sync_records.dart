@@ -685,7 +685,7 @@ final class EntityRecords implements SyncTableRecords {
         Stores.server.writeLinks(canonicalSpi);
         // What the previous lift wrote and this one no longer routes through:
         // removed at the op's own time, so every device lifting it agrees.
-        Stores.server.cleanupOrphanedOwned(
+        final cleaned = Stores.server.cleanupOrphanedOwned(
           serverId,
           at: SyncRecorder.msOf(op.h),
           mayDelete: (table, id) {
@@ -694,7 +694,21 @@ final class EntityRecords implements SyncTableRecords {
             return op.h.compareTo(stamp) > 0;
           },
         );
-        Stores.server.rehomeLiftedHostKeys(serverId, sshNodesBefore);
+        if (cleaned.nodesChanged) {
+          touched.add(Stores.node.table);
+          Stores.node.dropCache();
+        }
+        if (cleaned.credentialsChanged) {
+          touched.add(Stores.credential.table);
+          Stores.credential.dropCache();
+        }
+        // Unstamped: a server op's lift must not advance the HLC stamp of
+        // `kv:setting:sshKnownHostFingerprints` and drop genuine host-key ops.
+        Stores.server.rehomeLiftedHostKeys(
+          serverId,
+          sshNodesBefore,
+          stamp: false,
+        );
 
         for (final pts in lifted.pendingTailscaleNodes) {
           PendingRefs.setPendingNode(db, pts.id, pts.toJson(), hlc: op.h);

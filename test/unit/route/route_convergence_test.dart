@@ -16,6 +16,7 @@ import 'package:server_box/data/model/server/ssh_proxy.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
 import 'package:server_box/data/store/pending_ref.dart';
 import 'package:server_box/data/store/stores.dart';
+import 'package:server_box/data/store/sync_recorder.dart';
 import 'package:server_box/data/store/sync_records.dart';
 
 import '../../helpers/test_db.dart';
@@ -637,6 +638,64 @@ void main() {
       await swapped.restoreStores(force: true);
       expect(Stores.node.fetchOneRaw('p-a')?.name, 'Beta');
       expect(Stores.node.fetchOneRaw('p-b')?.name, 'Alpha');
+    });
+
+    test('legacy server sync op rehomes host keys unstamped and drops caches on orphan cleanup', () {
+      SyncedStores.install();
+      Stores.server.put(
+        const Spi(
+          id: 's-leg',
+          name: 'Legacy',
+          ssh: legacy.SshCredential(
+            ip: '10.0.0.10',
+            alterUrl: 'root@alt.example.com:22',
+          ),
+        ),
+      );
+      final primaryId = RouteIds.sshNode('s-leg');
+      final altId = RouteIds.sshNodeAlt('s-leg');
+      Stores.setting.sshKnownHostFingerprints.put({
+        '$primaryId::ssh-ed25519': 'SHA256:cHJpbWFyeQ',
+        '$altId::ssh-ed25519': 'SHA256:YWx0',
+      });
+      final settingStampBefore =
+          SyncRecorder.stampsOf([('kv:setting', 'sshKnownHostFingerprints')])[(
+            'kv:setting',
+            'sshKnownHostFingerprints',
+          )];
+      // Warm caches before sync op arrives.
+      expect(Stores.node.fetchOneRaw(altId), isNotNull);
+
+      final opHlc = syncStampOf(
+        ms: BigInt.from(DateTime.now().millisecondsSinceEpoch + 60000),
+        device: BigInt.from(99),
+      );
+      final legacySpi = const Spi(
+        id: 's-leg',
+        name: 'Legacy',
+        ssh: legacy.SshCredential(ip: '10.0.0.10'),
+      ).toJson();
+      final touched = EntityRecords.instance.write([
+        (
+          h: opHlc,
+          c: 'server',
+          id: 's-leg',
+          d: {'spi': legacySpi, 'container': const <String, Object?>{}, 'pve': null},
+        ),
+      ]);
+
+      // Orphaned alt node was cleaned up and node cache reflects its removal.
+      expect(touched, contains('node'));
+      expect(Stores.node.fetchOneRaw(altId), isNull);
+      // Host keys rehomed without advancing kv:setting:sshKnownHostFingerprints HLC.
+      final known = Stores.setting.sshKnownHostFingerprints.get();
+      expect(known, {'$primaryId::ssh-ed25519': 'SHA256:cHJpbWFyeQ'});
+      final settingStampAfter =
+          SyncRecorder.stampsOf([('kv:setting', 'sshKnownHostFingerprints')])[(
+            'kv:setting',
+            'sshKnownHostFingerprints',
+          )];
+      expect(settingStampAfter, settingStampBefore);
     });
   });
 }

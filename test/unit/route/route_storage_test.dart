@@ -457,6 +457,71 @@ void main() {
       await settled();
       expect(known(), isEmpty);
     });
+
+    test('a legacy save never deletes host keys of a surviving shared or hop SSH node', () async {
+      Stores.server.put(
+        const Spi(id: 's1', name: 's1', ssh: legacy.SshCredential(ip: '10.0.0.1')),
+      );
+      final sharedNodeId = RouteIds.sshNode('s1');
+      Stores.node.promoteToShared(sharedNodeId, names: {sharedNodeId: 'SharedEdge'});
+      Stores.setting.sshKnownHostFingerprints.put({
+        '$sharedNodeId::ssh-ed25519': fp,
+      });
+
+      // s1 switches away from the promoted shared node (to a different IP via jump).
+      Stores.server.put(
+        const Spi(id: 'j', name: 'j', ssh: legacy.SshCredential(ip: '10.0.0.9')),
+      );
+      final s1 = Stores.server.fetchOneRaw('s1')!;
+      Stores.server.put(
+        s1.copyWith(
+          ssh: s1.ssh!.copyWith(ip: '10.0.0.2', jumpIds: () => ['j']),
+        ),
+      );
+      await settled();
+      // Shared node still exists and must retain its host key.
+      expect(known()['$sharedNodeId::ssh-ed25519'], fp);
+
+      // Owned node still referenced by another server's via must also keep its host key.
+      Stores.server.put(
+        const Spi(id: 'b', name: 'b', ssh: legacy.SshCredential(ip: '10.0.0.50')),
+      );
+      final bastionNode = RouteIds.sshNode('b');
+      Stores.server.put(
+        const Spi(
+          id: 'target',
+          name: 'target',
+          ssh: legacy.SshCredential(ip: '10.0.0.60', jumpIds: ['b']),
+        ),
+      );
+      Stores.setting.sshKnownHostFingerprints.put({
+        ...known(),
+        '$bastionNode::ssh-ed25519': fp,
+      });
+      final b = Stores.server.fetchOneRaw('b')!;
+      Stores.server.put(
+        b.copyWith(
+          ssh: b.ssh!.copyWith(ip: '10.0.0.51', jumpIds: () => ['j']),
+        ),
+      );
+      await settled();
+      expect(Stores.node.fetchOneRaw(bastionNode), isNotNull);
+      expect(known()['$bastionNode::ssh-ed25519'], fp);
+    });
+  });
+
+  test('a legacy save clears stale pending node via even when node fields match', () {
+    Stores.server.put(
+      const Spi(id: 's', name: 's', ssh: legacy.SshCredential(ip: '10.0.0.1')),
+    );
+    final nodeId = RouteIds.sshNode('s');
+    PendingRefs.setNodeVia(SqliteDb.instance, nodeId, 'missing-proxy');
+    expect(PendingRefs.nodeViaOf(SqliteDb.instance, nodeId), 'missing-proxy');
+
+    // Saving the server as direct (same node fields, no proxy) must clear the pending via.
+    final stored = Stores.server.fetchOneRaw('s')!;
+    Stores.server.put(stored.copyWith(ssh: stored.ssh!.copyWith(proxyId: () => null)));
+    expect(PendingRefs.nodeViaOf(SqliteDb.instance, nodeId), isNull);
   });
 
   test('a re-lift stamps only the rows it changed', () {
