@@ -14,6 +14,9 @@ import 'package:server_box/data/file/backend/local.dart';
 import 'package:server_box/data/model/app/bak/backup.dart';
 import 'package:server_box/data/model/app/bak/backup2.dart';
 import 'package:server_box/data/model/bmc/bmc_credential.dart';
+import 'package:server_box/data/model/route/credential.dart' as route;
+import 'package:server_box/data/model/route/legacy_spi.dart';
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/private_key_info.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_proxy.dart';
@@ -23,6 +26,8 @@ import 'package:server_box/data/store/entity_store.dart';
 import 'package:server_box/data/store/migrations/all.dart';
 import 'package:server_box/data/store/migrations/m030_pve_virt.dart';
 import 'package:server_box/data/store/migrations/m043_bmc_target.dart';
+import 'package:server_box/data/store/migrations/m052_server_routes.dart';
+import 'package:server_box/data/store/pending_ref.dart';
 import 'package:server_box/data/store/store_invalidation.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/store/sync_recorder.dart';
@@ -62,7 +67,8 @@ abstract final class BackupArchive {
       spis: Stores.server.getAllMap(),
       snippets: Stores.snippet.getAllMap(),
       keys: Stores.key.getAllMap(),
-      sshProxies: Stores.sshProxy.getAllMap(),
+      credentials: Stores.credential.getAllMap(),
+      nodes: Stores.node.getAllMap(),
       tailscaleAccounts: Stores.tailscaleAccount.getAllMap(),
       bmcCredentials: Stores.bmcCredential.getAllMap(),
       bmcTargets: Stores.bmcTarget.getAllMap(),
@@ -234,6 +240,17 @@ extension BackupV2Restore on BackupV2 {
   /// Whether this file was written by a build with standalone `bmc_target`.
   bool get carriesBmcTargetsSection => version > BmcTargetMigration.appliedAt;
 
+  /// Whether this file was written by a build with route-based `credential`
+  /// and `node` sections (schema v53+).
+  ///
+  /// Backups carrying legacy `sshProxies` without `nodes`/`credentials` are
+  /// always lifted through the pre-v53 path even if their version header is
+  /// `formatVer`.
+  bool get carriesRoutesSection =>
+      credentials.isNotEmpty ||
+      nodes.isNotEmpty ||
+      (version > ServerRoutesMigration.appliedAt && sshProxies.isEmpty);
+
   /// This backup holding only what [categories] cover beside the records
   /// every backup holds: what a device that leaves the rest out takes.
   BackupV2 only(Set<SyncCategory> categories) => _mix(categories, null);
@@ -262,9 +279,10 @@ extension BackupV2Restore on BackupV2 {
   /// than this device's, a delete included — see `SyncIface.lacks`.
   bool lacksLocal({required Set<SyncCategory> categories}) => [
     (Stores.server.getAllMap(), spis),
+    (Stores.credential.getAllMap(), credentials),
+    (Stores.node.getAllMap(), nodes),
     (Stores.snippet.getAllMap(), snippets),
     (Stores.key.getAllMap(), keys),
-    (Stores.sshProxy.getAllMap(), sshProxies),
     (Stores.tailscaleAccount.getAllMap(), tailscaleAccounts),
     (Stores.bmcCredential.getAllMap(), bmcCredentials),
     (Stores.bmcTarget.getAllMap(), bmcTargets),
@@ -312,43 +330,6 @@ extension BackupV2Restore on BackupV2 {
         force ? write() : SyncRecorder.applying(write);
     final changed = asChanged(() => SqliteStore.transact(() {
       final keysChanged = Stores.key.merge(keys, force: force, notify: false);
-      final proxyTsBefore = Stores.sshProxy.timestamps;
-      final parkedProxies = _releaseRenamedUniqueNames<SshProxy>(
-        restored.proxies,
-        store: Stores.sshProxy,
-        idOf: (p) => p.id,
-        nameOf: (p) => p.name,
-        isValid: (p) => p.port >= 1 && p.port <= 65535,
-        tmpPrefix: '__sb_restore_tmp_',
-        force: force,
-      );
-      final proxiesChanged = Stores.sshProxy.merge(
-        restored.proxies,
-        force: force,
-        notify: false,
-        // [_restoredServerGraph] matched them, and every server reference with them.
-        byName: false,
-      );
-      // Never commit a temporary parked name if a final proxy write was skipped.
-      for (final MapEntry(key: id, value: tmpName) in parkedProxies.entries) {
-        final stuck = Stores.sshProxy.db.select(
-          'SELECT 1 FROM ssh_proxy WHERE id = ? AND name = ?;',
-          [id, tmpName],
-        ).isNotEmpty;
-        if (stuck) {
-          throw StateError(
-            'Proxy restore aborted: parked proxy $id was not finalized',
-          );
-        }
-      }
-      final deletedProxyIds = _winningDeletedIds(
-        rawRecordsMap: sshProxies,
-        restoredRecordsMap: restored.proxies,
-        idRemap: restored.proxyIds,
-        tsBefore: proxyTsBefore,
-        tombstonedIds: Stores.sshProxy.tombstonedIds,
-        force: force,
-      );
       final credsChanged = Stores.bmcCredential.merge(
         bmcCredentials,
         force: force,
@@ -367,7 +348,6 @@ extension BackupV2Restore on BackupV2 {
         restored.tailscaleAccounts,
         force: force,
         notify: false,
-        // [_restoredServerGraph] matched them, and every server reference with them.
         byName: false,
       );
       for (final MapEntry(key: id, value: tmpName)
@@ -390,28 +370,156 @@ extension BackupV2Restore on BackupV2 {
         tombstonedIds: Stores.tailscaleAccount.tombstonedIds,
         force: force,
       );
+
+      var routeCredsChanged = false;
+      var nodesChanged = false;
       final appliedServerIds = <String>{};
-      var serversChanged = Stores.server.merge(
-        restored.servers,
-        force: force,
-        notify: false,
-        appliedIds: appliedServerIds,
-        // [_restoredServerGraph] matched them, and every reference with them.
-        byName: false,
+      var serversChanged = false;
+
+      if (carriesRoutesSection) {
+        serversChanged = Stores.server.merge(
+          restored.servers,
+          force: force,
+          notify: false,
+          appliedIds: appliedServerIds,
+          byName: false,
+        );
+        final parkedCreds = _parkSharedRouteNames(
+          restored.routeCredentials,
+          table: 'credential',
+          tmpPrefix: '__sb_cred_restore_tmp_',
+          scopedByKind: true,
+          force: force,
+        );
+        routeCredsChanged = Stores.credential.merge(
+          restored.routeCredentials,
+          force: force,
+          notify: false,
+          byName: false,
+        );
+        _assertNoParkedNamesLeft('credential', parkedCreds);
+
+        final parkedNodes = _parkSharedRouteNames(
+          restored.routeNodes,
+          table: 'node',
+          tmpPrefix: '__sb_node_restore_tmp_',
+          scopedByKind: false,
+          force: force,
+        );
+        nodesChanged = Stores.node.merge(
+          restored.routeNodes,
+          force: force,
+          notify: false,
+          byName: false,
+        );
+        _assertNoParkedNamesLeft('node', parkedNodes);
+      } else {
+        final proxyTsBefore = Stores.node.timestamps;
+        if (restored.liftedProxyCreds.isNotEmpty) {
+          routeCredsChanged = Stores.credential.merge(
+            restored.liftedProxyCreds,
+            force: force,
+            notify: false,
+            byName: false,
+          );
+        }
+        if (restored.liftedProxyNodes.isNotEmpty) {
+          final parkedProxies = _releaseRenamedUniqueNames<Node>(
+            restored.liftedProxyNodes,
+            store: Stores.node,
+            idOf: (n) => n.id,
+            nameOf: (n) => n.name ?? '',
+            isValid: (n) => n is ProxyNode && n.port >= 1 && n.port <= 65535,
+            tmpPrefix: '__sb_proxy_restore_tmp_',
+            force: force,
+          );
+          nodesChanged = Stores.node.merge(
+            restored.liftedProxyNodes,
+            force: force,
+            notify: false,
+            byName: false,
+          );
+          for (final MapEntry(key: id, value: tmpName)
+              in parkedProxies.entries) {
+            final stuck = Stores.node.db.select(
+              'SELECT 1 FROM node WHERE id = ? AND name = ?;',
+              [id, tmpName],
+            ).isNotEmpty;
+            if (stuck) {
+              throw StateError(
+                'SSH proxy restore aborted: parked node $id was not finalized',
+              );
+            }
+          }
+        }
+        final deletedProxyIds = _winningDeletedIds(
+          rawRecordsMap: sshProxies,
+          restoredRecordsMap: restored.liftedProxyNodes,
+          idRemap: restored.proxyIds,
+          tsBefore: proxyTsBefore,
+          tombstonedIds: Stores.node.tombstonedIds,
+          force: force,
+        );
+        serversChanged = Stores.server.merge(
+          restored.servers,
+          force: force,
+          notify: false,
+          appliedIds: appliedServerIds,
+          byName: false,
+        );
+        if (deletedProxyIds.isNotEmpty) {
+          final db = SqliteDb.instance;
+          for (final entry in PendingRefs.allNodeVias(db).entries) {
+            if (deletedProxyIds.contains(entry.value)) {
+              PendingRefs.clearNodeVia(db, entry.key);
+              serversChanged = true;
+            }
+          }
+        }
+      }
+
+      final resolvedTables = EntityRecords.resolvePendingRefs(
+        extraNodeAliases: restored.proxyIds,
+        extraTailscaleAliases: restored.tailscaleIds,
       );
-      if (EntityRecords.resolvePendingServerProxies(
-        extraAliases: restored.proxyIds,
-        deletedProxyIds: deletedProxyIds,
-      )) {
+      if (resolvedTables.contains(Stores.server.table)) {
         Stores.server.dropCache();
         serversChanged = true;
       }
-      if (EntityRecords.resolvePendingServerTailscales(
-        extraAliases: restored.tailscaleIds,
-        deletedAccountIds: deletedTailscaleIds,
-      )) {
+      if (resolvedTables.contains(Stores.node.table)) {
+        Stores.node.dropCache();
+        nodesChanged = true;
+      }
+      if (resolvedTables.contains(Stores.credential.table)) {
+        Stores.credential.dropCache();
+        routeCredsChanged = true;
+      }
+      if (carriesRoutesSection && force && appliedServerIds.isNotEmpty) {
+        final at = SyncClock.now();
+        for (final sid in appliedServerIds) {
+          Stores.server.cleanupOrphanedOwned(sid, at: at);
+        }
+        Stores.node.dropCache();
+        Stores.credential.dropCache();
+        Stores.server.dropCache();
+        nodesChanged = true;
+        routeCredsChanged = true;
+      }
+      final purgedTables = HeldRows.purgeUnreferenced(SqliteDb.instance);
+      if (purgedTables.contains(Stores.server.table)) {
         Stores.server.dropCache();
         serversChanged = true;
+      }
+      if (purgedTables.contains(Stores.node.table)) {
+        Stores.node.dropCache();
+        nodesChanged = true;
+      }
+      if (purgedTables.contains(Stores.credential.table)) {
+        Stores.credential.dropCache();
+        routeCredsChanged = true;
+      }
+      if (deletedTailscaleIds.isNotEmpty) {
+        Stores.server.dropCache();
       }
       final snippetsChanged = Stores.snippet.merge(
         _snippetsWithRestoredServerIds(restored.serverIds),
@@ -503,11 +611,14 @@ extension BackupV2Restore on BackupV2 {
         ),
         force: force,
       );
-      final settingNotifications = settings.isEmpty
+      final effectiveSettings = carriesRoutesSection
+          ? settings
+          : _settingsWithRemappedKnownHosts(settings, restored.serverIds);
+      final settingNotifications = effectiveSettings.isEmpty
           ? const <String>{}
           : _mergeSqliteStore(
               Stores.setting,
-              _mergeDataForStore(Stores.setting, settings),
+              _mergeDataForStore(Stores.setting, effectiveSettings),
               force: force,
             );
       final storeNotifications = <SqliteStore, Set<String>>{
@@ -535,7 +646,8 @@ extension BackupV2Restore on BackupV2 {
       }
       return (
         keys: keysChanged,
-        proxies: proxiesChanged,
+        credentials: routeCredsChanged,
+        nodes: nodesChanged,
         tailscale: tailscaleChanged,
         creds: credsChanged,
         servers: serversChanged,
@@ -555,8 +667,10 @@ extension BackupV2Restore on BackupV2 {
     // The themes installed before it stay installed, selected by nothing.
     StoreInvalidation.after(
       servers: changed.servers,
+      credentials: changed.credentials,
+      nodes: changed.nodes,
       keys: changed.keys,
-      proxies: changed.proxies,
+      proxies: changed.nodes || changed.credentials,
       tailscale: changed.tailscale,
       creds: changed.creds,
       bmcTargets: changed.bmcTargets,
@@ -597,8 +711,49 @@ extension BackupV2Restore on BackupV2 {
   /// no id. In a sync, another device's server of the same name is another
   /// server. Never onto an id another server of the backup has: both would
   /// be restored as one.
+  /// Remaps legacy `serverId::keyType` entries in `sshKnownHostFingerprints`
+  /// onto the derived `nodeId::keyType` keys of each server's own SSH nodes so
+  /// restoring a pre-v53 backup does not prompt for every host key again (#2107).
+  static Map<String, Object?> _settingsWithRemappedKnownHosts(
+    Map<String, Object?> rawSettings,
+    Map<String, String> serverIds,
+  ) {
+    final rawKnown = rawSettings['sshKnownHostFingerprints'];
+    if (rawKnown is! Map || rawKnown.isEmpty) return rawSettings;
+    final known = <String, String>{
+      for (final e in rawKnown.entries)
+        if (e.key is String && e.value is String)
+          e.key as String: e.value as String,
+    };
+    if (known.isEmpty) return rawSettings;
+
+    final sshNodeIdsByServer = <String, List<String>>{};
+    for (final row in Stores.node.db.select(
+      'SELECT id, owner_server_id FROM node '
+      "WHERE kind = 'ssh' AND owner_server_id IS NOT NULL AND held = 0;",
+    )) {
+      final sid = row['owner_server_id'] as String;
+      (sshNodeIdsByServer[sid] ??= []).add(row['id'] as String);
+    }
+    for (final entry in serverIds.entries) {
+      final nodes = sshNodeIdsByServer[entry.value];
+      if (nodes != null && nodes.isNotEmpty) {
+        sshNodeIdsByServer.putIfAbsent(entry.key, () => nodes);
+      }
+    }
+
+    final remapped = LegacySpi.remapHostKeys(
+      known: known,
+      sshNodeIdsByServerId: sshNodeIdsByServer,
+    );
+    return {...rawSettings, 'sshKnownHostFingerprints': remapped};
+  }
+
   ({
-    Map<String, Object?> proxies,
+    Map<String, Object?> liftedProxyNodes,
+    Map<String, Object?> liftedProxyCreds,
+    Map<String, Object?> routeCredentials,
+    Map<String, Object?> routeNodes,
     Map<String, String> proxyIds,
     Map<String, Object?> tailscaleAccounts,
     Map<String, String> tailscaleIds,
@@ -628,9 +783,8 @@ extension BackupV2Restore on BackupV2 {
     final (:tailscaleAccounts, :tailscaleIds) = _restoredTailscaleAccounts(
       force: force,
     );
-    final (:proxies, :proxyIds) = _restoredProxies(force: force);
-    // Every local id per name, not one: a server's name is not unique, and a
-    // map keyed by it answers with whichever record happened to be last.
+    final (:liftedProxyNodes, :liftedProxyCreds, :proxyIds) =
+        _restoredLegacyProxies(force: force);
     final localByName = <String, List<String>>{};
     for (final server in Stores.server.fetch()) {
       (localByName[server.name] ??= <String>[]).add(server.id);
@@ -654,7 +808,8 @@ extension BackupV2Restore on BackupV2 {
       for (final entry in spis.entries)
         if (!_isInternalStoreKey(entry.key) && entry.value is Map) ...[
           entry.key,
-          if ((entry.value as Map)['id'] case final String id when id.isNotEmpty) id,
+          if ((entry.value as Map)['id'] case final String id when id.isNotEmpty)
+            id,
         ],
     };
 
@@ -666,17 +821,14 @@ extension BackupV2Restore on BackupV2 {
           ? embedded
           : entry.key;
       final name = server['name'];
-      // An id this device already holds is the identity; a name only stands in
-      // for a record that carries none. A name is ambiguous when more than one
-      // local server has it, and resolves to nothing then — the same rule
-      // `ServerStore.reconcile` applies, and it has to be the same one, since
-      // the id decided here is what reconcile is later handed. Resolving it to
-      // one of them instead overwrote whichever the lookup answered with.
       final idLess = embedded is! String || embedded.isEmpty;
-      final namedLocally = (force || idLess) && name is String ? localByName[name] : null;
+      final namedLocally =
+          (force || idLess) && name is String ? localByName[name] : null;
       final restoredId = Stores.server.fetchOneRaw(backupId) != null
           ? backupId
-          : (namedLocally != null && namedLocally.length == 1 && !backupIds.contains(namedLocally.single)
+          : (namedLocally != null &&
+                    namedLocally.length == 1 &&
+                    !backupIds.contains(namedLocally.single)
                 ? namedLocally.single
                 : backupId);
       claimSourceId(entry.key, entry.key);
@@ -714,14 +866,359 @@ extension BackupV2Restore on BackupV2 {
           serverIds['${entry.key}'] ?? '${entry.key}': entry.value,
       };
     }
+
+    final routeCredentials = _routeCredentialsWithRestoredIds(
+      credentials,
+      serverIds: serverIds,
+      keyIds: keyIds,
+    );
+    final routeNodes = _routeNodesWithRestoredIds(
+      nodes,
+      serverIds: serverIds,
+      tailscaleIds: tailscaleIds,
+    );
+
     return (
-      proxies: proxies,
+      liftedProxyNodes: liftedProxyNodes,
+      liftedProxyCreds: liftedProxyCreds,
+      routeCredentials: routeCredentials,
+      routeNodes: routeNodes,
       proxyIds: proxyIds,
       tailscaleAccounts: tailscaleAccounts,
       tailscaleIds: tailscaleIds,
       servers: servers,
       serverIds: serverIds,
       credIds: credIds,
+    );
+  }
+
+  static Map<String, Object?> _routeCredentialsWithRestoredIds(
+    Map<String, Object?> raw, {
+    required Map<String, String> serverIds,
+    required Map<String, String> keyIds,
+  }) {
+    if (raw.isEmpty) return const {};
+    // Track occupied shared credential names per kind so different-ID shared
+    // credentials in the backup never collide with surviving local rows or
+    // each other on `idx_credential_shared_name`.
+    final incomingIds = {
+      for (final e in raw.entries)
+        if (!_isInternalStoreKey(e.key) && e.value is Map) e.key,
+    };
+    final occupiedByKind = <String, Set<String>>{};
+    for (final c in Stores.credential.fetchShared()) {
+      if (incomingIds.contains(c.id)) continue;
+      if (c.name case final name?) {
+        (occupiedByKind[c.kind.name] ??= {}).add(name);
+      }
+    }
+
+    final out = <String, Object?>{};
+    for (final entry in raw.entries) {
+      if (_isInternalStoreKey(entry.key) || entry.value is! Map) {
+        out[entry.key] = entry.value;
+        continue;
+      }
+      final m = Map<String, Object?>.from(entry.value as Map);
+      final owner = m['ownerServerId'];
+      if (owner is String && serverIds.containsKey(owner)) {
+        m['ownerServerId'] = serverIds[owner];
+      }
+      final kIds = m['keyIds'];
+      if (kIds is List) {
+        m['keyIds'] = [
+          for (final id in kIds) id is String ? keyIds[id] ?? id : id,
+        ];
+      }
+      if (m['ownerServerId'] == null &&
+          m['name'] is String &&
+          m['kind'] is String) {
+        final kind = m['kind'] as String;
+        final taken = occupiedByKind[kind] ??= <String>{};
+        var name = m['name'] as String;
+        if (taken.contains(name)) {
+          name = _freeUniqueName(name, (m['id'] as String?) ?? entry.key, taken);
+          m['name'] = name;
+        }
+        taken.add(name);
+      }
+      out[entry.key] = m;
+    }
+    return out;
+  }
+
+  static Map<String, Object?> _routeNodesWithRestoredIds(
+    Map<String, Object?> raw, {
+    required Map<String, String> serverIds,
+    required Map<String, String> tailscaleIds,
+  }) {
+    if (raw.isEmpty) return const {};
+    final incomingIds = {
+      for (final e in raw.entries)
+        if (!_isInternalStoreKey(e.key) && e.value is Map) e.key,
+    };
+    final occupiedNames = <String>{
+      for (final n in Stores.node.fetchShared())
+        if (!incomingIds.contains(n.id) && n.name != null) n.name!,
+    };
+
+    final out = <String, Object?>{};
+    for (final entry in raw.entries) {
+      if (_isInternalStoreKey(entry.key) || entry.value is! Map) {
+        out[entry.key] = entry.value;
+        continue;
+      }
+      final m = Map<String, Object?>.from(entry.value as Map);
+      final owner = m['ownerServerId'];
+      if (owner is String && serverIds.containsKey(owner)) {
+        m['ownerServerId'] = serverIds[owner];
+      }
+      final accId = m['accountId'];
+      if (accId is String && tailscaleIds.containsKey(accId)) {
+        m['accountId'] = tailscaleIds[accId];
+      }
+      if (m['ownerServerId'] == null && m['name'] is String) {
+        var name = m['name'] as String;
+        if (occupiedNames.contains(name)) {
+          name = _freeUniqueName(
+            name,
+            (m['id'] as String?) ?? entry.key,
+            occupiedNames,
+          );
+          m['name'] = name;
+        }
+        occupiedNames.add(name);
+      }
+      out[entry.key] = m;
+    }
+    return out;
+  }
+
+  /// Temporarily parks names of existing shared `node` or `credential` rows
+  /// that will be overwritten or renamed during a v53 backup merge, so swaps
+  /// or chained renames never trip the partial unique index mid-batch.
+  static Map<String, String> _parkSharedRouteNames(
+    Map<String, Object?> incoming, {
+    required String table,
+    required String tmpPrefix,
+    required bool scopedByKind,
+    required bool force,
+  }) {
+    if (incoming.isEmpty) return const {};
+    final db = SqliteDb.instance;
+    final incomingTs = EntityStore.parseTimestamps(
+      incoming[StoreDefaults.defaultLastUpdateTsKey],
+    );
+    final storeTs = table == 'node'
+        ? Stores.node.timestamps
+        : Stores.credential.timestamps;
+
+    final claimedNames = <(String?, String)>{};
+    final winningIds = <String>{};
+    for (final entry in incoming.entries) {
+      if (_isInternalStoreKey(entry.key) || entry.value is! Map) continue;
+      final m = entry.value as Map;
+      if (m['ownerServerId'] != null || m['name'] is! String) continue;
+      final id = entry.key;
+      final bakTs = incomingTs[id];
+      final localTs = storeTs[id];
+      if (!force && localTs != null && (bakTs ?? 0) <= localTs) continue;
+      winningIds.add(id);
+      final scope = scopedByKind ? m['kind'] as String? : null;
+      claimedNames.add((scope, m['name'] as String));
+    }
+    if (claimedNames.isEmpty) return const {};
+
+    final parked = <String, String>{};
+    final rows = db.select(
+      'SELECT id, kind, name FROM $table '
+      'WHERE name IS NOT NULL AND held = 0;',
+    );
+    for (final row in rows) {
+      final id = row['id'] as String;
+      final name = row['name'] as String;
+      final scope = scopedByKind ? row['kind'] as String : null;
+      if (!claimedNames.contains((scope, name))) continue;
+      // Only park rows that will be updated or tombstoned by this restore.
+      final isDeleted =
+          !incoming.containsKey(id) &&
+          incomingTs.containsKey(id) &&
+          (force || (incomingTs[id]! > (storeTs[id] ?? 0)));
+      if (!winningIds.contains(id) && !isDeleted) continue;
+      final tmp = '$tmpPrefix${ShortId.generate()}';
+      db.execute('UPDATE $table SET name = ? WHERE id = ?;', [tmp, id]);
+      parked[id] = tmp;
+    }
+    return parked;
+  }
+
+  static void _assertNoParkedNamesLeft(
+    String table,
+    Map<String, String> parked,
+  ) {
+    final db = SqliteDb.instance;
+    for (final MapEntry(key: id, value: tmp) in parked.entries) {
+      final stuck = db.select(
+        'SELECT 1 FROM $table WHERE id = ? AND name = ? AND held = 0;',
+        [id, tmp],
+      ).isNotEmpty;
+      if (stuck) {
+        throw StateError(
+          'Restore aborted: parked $table/$id was not finalized',
+        );
+      }
+    }
+  }
+
+  /// Lifts legacy pre-v53 `sshProxies` backup entries into v53 `node` and
+  /// `credential` maps, reusing [_restoredUniqueNamedEntities] for conflict
+  /// planning, port validation, and deterministic IDs.
+  ///
+  /// TODO(#2107): remove once pre-v53 backup compatibility is retired.
+  ({
+    Map<String, Object?> liftedProxyNodes,
+    Map<String, Object?> liftedProxyCreds,
+    Map<String, String> proxyIds,
+  })
+  _restoredLegacyProxies({required bool force}) {
+    if (sshProxies.isEmpty) {
+      return (
+        liftedProxyNodes: const {},
+        liftedProxyCreds: const {},
+        proxyIds: const {},
+      );
+    }
+
+    // 1. Lift valid legacy SshProxy JSON entries into ProxyNode JSON while
+    //    preserving original embedded IDs, timestamps, and proxy credentials.
+    final rawNodeMap = <String, Object?>{};
+    final proxyCredSourceByBackupId = <String, ({String? user, String? pwd})>{};
+    for (final entry in sshProxies.entries) {
+      if (_isInternalStoreKey(entry.key)) {
+        rawNodeMap[entry.key] = entry.value;
+        continue;
+      }
+      if (entry.value is! Map) {
+        rawNodeMap[entry.key] = entry.value;
+        continue;
+      }
+      final itemMap = Map<String, Object?>.from(entry.value as Map);
+      final embedded = itemMap['id'];
+      final idLess = embedded is! String || embedded.isEmpty;
+      final backupId = idLess ? entry.key : embedded;
+      try {
+        final proxy = SshProxy.fromJson(<String, dynamic>{
+          ...itemMap,
+          'id': backupId,
+        });
+        if (proxy.port < 1 || proxy.port > 65535) {
+          // Leave invalid port out of planning (matching legacy isValid).
+          rawNodeMap[entry.key] = entry.value;
+          continue;
+        }
+        final hasAuth =
+            (proxy.user != null && proxy.user!.isNotEmpty) ||
+            (proxy.pwd != null && proxy.pwd!.isNotEmpty);
+        if (hasAuth) {
+          proxyCredSourceByBackupId[entry.key] = (
+            user: proxy.user,
+            pwd: proxy.pwd,
+          );
+          proxyCredSourceByBackupId[backupId] = (
+            user: proxy.user,
+            pwd: proxy.pwd,
+          );
+        }
+        final lifted = LegacySpi.liftProxy(proxy);
+        final nodeJson = lifted.node.toJson();
+        if (idLess) nodeJson.remove('id');
+        rawNodeMap[entry.key] = nodeJson;
+      } catch (_) {
+        rawNodeMap[entry.key] = entry.value;
+      }
+    }
+
+    // 2. Plan unique names, ID reconciliation, and conflict resolution using
+    //    the shared planner against `Stores.node`.
+    final planned = _restoredUniqueNamedEntities<Node>(
+      rawRecords: rawNodeMap,
+      store: Stores.node,
+      label: 'SSH proxy',
+      pluralLabel: 'SSH proxies',
+      fromJson: Node.fromJson,
+      idOf: (n) => n.id,
+      nameOf: (n) => n.name ?? '',
+      fetchByName: (name) =>
+          Stores.node.fetchShared().firstWhereOrNull((n) => n.name == name),
+      isValid: (n) => n is ProxyNode && n.port >= 1 && n.port <= 65535,
+      force: force,
+    );
+
+    // 3. Emit planned ProxyNode + derived ProxyCredential entries so
+    //    `credentialId` follows any reconciled node ID.
+    final plannedTs = EntityStore.parseTimestamps(
+      planned.records[StoreDefaults.defaultLastUpdateTsKey],
+    );
+    final reverseIdMap = <String, List<String>>{};
+    planned.idMap.forEach((src, dst) {
+      (reverseIdMap[dst] ??= []).add(src);
+    });
+
+    final nodeMap = <String, Object?>{};
+    final credMap = <String, Object?>{};
+    final credTs = <String, int>{};
+    final takenCredNames = {
+      for (final c in Stores.credential.fetchShared(
+        kind: route.CredentialKind.proxy,
+      ))
+        if (c.name != null) c.name!,
+    };
+
+    for (final entry in planned.records.entries) {
+      if (_isInternalStoreKey(entry.key)) {
+        nodeMap[entry.key] = entry.value;
+        continue;
+      }
+      if (entry.value is! Map) continue;
+      final m = Map<String, Object?>.from(entry.value as Map);
+      if (m['kind'] != NodeKind.proxy.name) continue;
+      final nodeId = (m['id'] as String?) ?? entry.key;
+      ({String? user, String? pwd})? auth;
+      for (final srcId in [nodeId, ...?reverseIdMap[nodeId]]) {
+        auth = proxyCredSourceByBackupId[srcId];
+        if (auth != null) break;
+      }
+      if (auth != null) {
+        final credId = RouteIds.proxyCredential(nodeId);
+        m['credentialId'] = credId;
+        var credName = (m['name'] as String?) ?? nodeId;
+        if (Stores.credential.fetchOneRaw(credId) == null &&
+            takenCredNames.contains(credName)) {
+          credName = _freeUniqueName(credName, credId, takenCredNames);
+        }
+        takenCredNames.add(credName);
+        credMap[credId] = route.ProxyCredential(
+          id: credId,
+          name: credName,
+          user: auth.user,
+          pwd: auth.pwd,
+        ).toJson();
+        final ts = plannedTs[nodeId];
+        if (ts != null) credTs[credId] = ts;
+      } else {
+        m.remove('credentialId');
+      }
+      nodeMap[entry.key] = m;
+    }
+
+    if (credTs.isNotEmpty) {
+      credMap[StoreDefaults.defaultLastUpdateTsKey] = credTs;
+    }
+
+    return (
+      liftedProxyNodes: nodeMap,
+      liftedProxyCreds: credMap,
+      proxyIds: planned.idMap,
     );
   }
 
@@ -770,27 +1267,6 @@ extension BackupV2Restore on BackupV2 {
 
     deleted.addAll(tombstonedIds);
     return deleted;
-  }
-
-  /// Resolves every backup proxy to one distinct destination id before the
-  /// restore transaction starts, rejecting ambiguous mappings and feeding the
-  /// exact same mapping to both `Stores.sshProxy.merge(..., byName: false)`
-  /// and server `ssh.proxyId` remapping.
-  ({Map<String, Object?> proxies, Map<String, String> proxyIds})
-  _restoredProxies({required bool force}) {
-    final res = _restoredUniqueNamedEntities<SshProxy>(
-      rawRecords: sshProxies,
-      store: Stores.sshProxy,
-      label: 'proxy',
-      pluralLabel: 'proxies',
-      fromJson: SshProxy.fromJson,
-      idOf: (p) => p.id,
-      nameOf: (p) => p.name,
-      fetchByName: Stores.sshProxy.fetchByName,
-      isValid: (p) => p.port >= 1 && p.port <= 65535,
-      force: force,
-    );
-    return (proxies: res.records, proxyIds: res.idMap);
   }
 
   /// Resolves every backup Tailscale account to one distinct destination id

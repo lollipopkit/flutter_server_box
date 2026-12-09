@@ -8,6 +8,8 @@ import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/bmc/bmc_cfg.dart';
 import 'package:server_box/data/model/bmc/bmc_credential.dart';
 import 'package:server_box/data/model/bmc/bmc_target.dart';
+import 'package:server_box/data/model/route/credential.dart' as route;
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/custom.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/port_forward.dart';
@@ -58,9 +60,16 @@ abstract class BackupV2 with _$BackupV2 {
     /// Absent from files written before built-in RDP/VNC support.
     @Default(<String, Object?>{}) Map<String, Object?> remoteDesktopProfiles,
 
-    /// Reusable SOCKS5 / HTTP CONNECT SSH proxies (`SshProxyStore`).
-    /// Absent from files written at schema v45 and earlier.
+    /// Reusable SOCKS5 / HTTP CONNECT SSH proxies (legacy pre-v53 backups).
+    ///
+    /// TODO(#2107): drop once pre-v53 backups are no longer supported.
     @Default(<String, Object?>{}) Map<String, Object?> sshProxies,
+
+    /// Shared and server-owned credentials (`CredentialStore`, schema v53+).
+    @Default(<String, Object?>{}) Map<String, Object?> credentials,
+
+    /// Shared and server-owned topology nodes (`NodeStore`, schema v53+).
+    @Default(<String, Object?>{}) Map<String, Object?> nodes,
 
     /// Reusable userspace Tailscale / Headscale accounts
     /// (`TailscaleAccountStore`). Only account configuration is backed up;
@@ -197,6 +206,8 @@ abstract class BackupV2 with _$BackupV2 {
     _validateRestorableStore('portForwards', portForwards);
     _validateRestorableStore('remoteDesktopProfiles', remoteDesktopProfiles);
     _validateRestorableStore('sshProxies', sshProxies);
+    _validateRestorableStore('credentials', credentials);
+    _validateRestorableStore('nodes', nodes);
     _validateRestorableStore('tailscaleAccounts', tailscaleAccounts);
     _validateRestorableStore('bmcCredentials', bmcCredentials);
     _validateRestorableStore('bmcTargets', bmcTargets);
@@ -219,6 +230,10 @@ Object? _toEncodable(Object? value) {
     final WakeOnLanCfg wolCfg => wolCfg.toJson(),
     final SshCredential ssh => ssh.toJson(),
     final SshProxy proxy => proxy.toJson(),
+    final route.Credential cred => cred.toJson(),
+    final Node node => node.toJson(),
+    final ServerRoute serverRoute => serverRoute.toJson(),
+    final SshUsage sshUsage => sshUsage.toJson(),
     final TailscaleAccount account => account.toJson(),
     final MonitorHttpCredential monitor => monitor.toJson(),
     final BmcCfg bmc => bmc.toJson(),

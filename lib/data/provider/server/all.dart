@@ -539,7 +539,8 @@ class ServersNotifier extends _$ServersNotifier {
   Future<void> _updateServer(Spi old, Spi newSpi) async {
     newSpi.validateOrThrow();
 
-    if (state.servers[old.id] != old) {
+    final current = state.servers[old.id];
+    if (current == null || !current.sameConfigAs(old)) {
       throw const ServerChangedConcurrently();
     }
 

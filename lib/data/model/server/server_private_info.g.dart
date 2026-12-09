@@ -43,24 +43,40 @@ _Spi _$SpiFromJson(Map<String, dynamic> json) => _Spi(
   disabledCmdTypes: (json['disabledCmdTypes'] as List<dynamic>?)
       ?.map((e) => e as String)
       .toList(),
+  routes:
+      (json['routes'] as List<dynamic>?)
+          ?.map((e) => ServerRoute.fromJson(e as Map<String, dynamic>))
+          .toList() ??
+      const <ServerRoute>[],
+  dialMode: $enumDecodeNullable(
+    _$DialModeEnumMap,
+    json['dialMode'],
+    unknownValue: JsonKey.nullForUndefinedEnumValue,
+  ),
+  sshUsage: json['sshUsage'] == null
+      ? null
+      : SshUsage.fromJson(json['sshUsage'] as Map<String, dynamic>),
 );
 
 Map<String, dynamic> _$SpiToJson(_Spi instance) => <String, dynamic>{
   'name': instance.name,
-  'ssh': ?instance.ssh,
-  'monitorHttp': ?instance.monitorHttp,
+  'ssh': ?instance.ssh?.toJson(),
+  'monitorHttp': ?instance.monitorHttp?.toJson(),
   'sshEnabled': instance.sshEnabled,
   'monitorEnabled': instance.monitorEnabled,
   'local': instance.local,
   'preferredTransport': ?_$ServerTransportEnumMap[instance.preferredTransport],
   'tags': ?instance.tags,
   'autoConnect': instance.autoConnect,
-  'custom': ?instance.custom,
-  'wolCfg': ?instance.wolCfg,
+  'custom': ?instance.custom?.toJson(),
+  'wolCfg': ?instance.wolCfg?.toJson(),
   'envs': ?instance.envs,
   'id': instance.id,
   'customSystemType': ?_$SystemTypeEnumMap[instance.customSystemType],
   'disabledCmdTypes': ?instance.disabledCmdTypes,
+  'routes': instance.routes.map((e) => e.toJson()).toList(),
+  'dialMode': ?_$DialModeEnumMap[instance.dialMode],
+  'sshUsage': ?instance.sshUsage?.toJson(),
 };
 
 const _$ServerTransportEnumMap = {
@@ -73,4 +89,9 @@ const _$SystemTypeEnumMap = {
   SystemType.linux: 'linux',
   SystemType.bsd: 'bsd',
   SystemType.windows: 'windows',
+};
+
+const _$DialModeEnumMap = {
+  DialMode.sequential: 'sequential',
+  DialMode.race: 'race',
 };

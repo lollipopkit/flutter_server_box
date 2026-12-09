@@ -66,10 +66,6 @@ void main() {
     forwards.put(forward);
     remoteDesktops.put(remoteDesktop);
     snippets.put(snippet);
-    SqliteDb.instance.execute(
-      'INSERT INTO known_host (server_id, key_type, fingerprint) VALUES (?, ?, ?);',
-      [original.id, 'ssh-ed25519', 'SHA256:old'],
-    );
     SqliteDb.instance.execute('INSERT INTO container_host VALUES (?, ?, ?);', [
       original.id,
       'docker',
@@ -132,11 +128,6 @@ void main() {
               [remoteDesktop.id],
             ).single['rev']
             as int;
-    final oldOwnerRev =
-        SqliteDb.instance.select('SELECT rev FROM server WHERE id = ?;', [
-              jumpOwner.id,
-            ]).single['rev']
-            as int;
 
     final replacement = original.copyWith(id: 'server-new');
     servers.rename(original, replacement);
@@ -147,16 +138,9 @@ void main() {
     ]).timeout(const Duration(seconds: 1));
 
     expect(servers.fetchOneRaw(original.id), isNull);
-    expect(servers.fetchOneRaw(replacement.id), replacement);
     expect(
-      {
-        for (final row in SqliteDb.instance.select(
-          'SELECT key_type, fingerprint FROM known_host WHERE server_id = ?;',
-          [replacement.id],
-        ))
-          row['key_type']: row['fingerprint'],
-      },
-      {'ssh-ed25519': 'SHA256:old'},
+      servers.fetchOneRaw(replacement.id)!.sameConfigAs(replacement),
+      isTrue,
     );
     expect(forwards.fetch().single.serverId, replacement.id);
     expect(remoteDesktops.fetch().single.serverId, replacement.id);
@@ -221,10 +205,15 @@ void main() {
       greaterThan(oldRemoteDesktopRev),
     );
     expect(
-      SqliteDb.instance.select('SELECT rev FROM server WHERE id = ?;', [
-        jumpOwner.id,
-      ]).single['rev'],
-      greaterThan(oldOwnerRev),
+      servers.fetchOneRaw(jumpOwner.id)?.ssh?.resolvedJumpIds,
+      [replacement.id],
+    );
+    expect(
+      SqliteDb.instance.select(
+        'SELECT owner_server_id FROM node WHERE owner_server_id = ?;',
+        [replacement.id],
+      ),
+      isNotEmpty,
     );
     expect(
       SqliteDb.instance.select(
@@ -264,17 +253,13 @@ void main() {
     }
 
     servers.dropCache();
-    expect(servers.fetchOneRaw(original.id), original);
+    expect(
+      servers.fetchOneRaw(original.id)!.sameConfigAs(original),
+      isTrue,
+    );
     expect(forwards.forServer(original.id), [forward]);
     expect(remoteDesktops.forServer(original.id), [remoteDesktop]);
     expect(snippets.fetch().single.autoRunOn, [original.id]);
-    expect({
-      for (final row in SqliteDb.instance.select(
-        'SELECT key_type, fingerprint FROM known_host WHERE server_id = ?;',
-        [original.id],
-      ))
-        row['key_type']: row['fingerprint'],
-    }, isNotEmpty);
     expect(
       SqliteDb.instance.select(
         'SELECT count(*) AS n FROM server WHERE id = ?;',
@@ -334,7 +319,7 @@ void main() {
     // As a newer build's step leaves it: `SchemaVersion.readsAhead`.
     final db = SqliteDb.instance;
     db.execute("ALTER TABLE server ADD COLUMN future TEXT NOT NULL DEFAULT '';");
-    db.execute("UPDATE server SET future = 'kept', ssh_control_path = 'auto' WHERE id = ?;", [original.id]);
+    db.execute("UPDATE server SET future = 'kept' WHERE id = ?;", [original.id]);
 
     servers.invalidate();
     final stored = servers.fetchOne(original.id)!;
@@ -357,6 +342,6 @@ void main() {
       throwsA(isA<ServerChangedConcurrently>()),
     );
     expect(servers.keys(), isNot(contains('server-new')));
-    expect(servers.fetchOne(original.id), newer);
+    expect(servers.fetchOne(original.id)!.sameConfigAs(newer), isTrue);
   });
 }

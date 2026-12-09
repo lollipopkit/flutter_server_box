@@ -34,7 +34,7 @@ void main() {
     final store = Stores.portForward;
     final spi = spiFixture(name: 'SSH', id: 'ssh', ip: '127.0.0.1');
     SqliteDb.instance.execute(
-      "INSERT INTO server (id, name, ssh_ip) VALUES ('ssh', 'SSH', '127.0.0.1');",
+      "INSERT INTO server (id, name) VALUES ('ssh', 'SSH');",
     );
     const config = PortForwardConfig(
       id: 'remote',
@@ -158,7 +158,7 @@ void main() {
     });
     const serverId = 'server-id';
     SqliteDb.instance.execute(
-      "INSERT INTO server (id, name, ssh_ip) VALUES ('$serverId', 'server', '127.0.0.1');",
+      "INSERT INTO server (id, name) VALUES ('$serverId', 'server');",
     );
     final serverSocket = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
     final port = serverSocket.port;
@@ -254,7 +254,7 @@ void main() {
     });
     const serverId = 'server-id';
     SqliteDb.instance.execute(
-      "INSERT INTO server (id, name, ssh_ip) VALUES ('$serverId', 'server', '127.0.0.1');",
+      "INSERT INTO server (id, name) VALUES ('$serverId', 'server');",
     );
     final serverSocket = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(serverSocket.close);
@@ -370,7 +370,7 @@ void main() {
       final store = Stores.portForward;
       const serverId = 'monitor-server-id';
       SqliteDb.instance.execute(
-        "INSERT INTO server (id, name, ssh_ip) VALUES ('$serverId', 'mon', '127.0.0.1');",
+        "INSERT INTO server (id, name) VALUES ('$serverId', 'mon');",
       );
 
       final listenReceived = Completer<void>();
@@ -720,7 +720,7 @@ void main() {
       final store = Stores.portForward;
       const serverId = 'server-id';
       SqliteDb.instance.execute(
-        "INSERT INTO server (id, name, ssh_ip) VALUES ('$serverId', 'server', '127.0.0.1');",
+        "INSERT INTO server (id, name) VALUES ('$serverId', 'server');",
       );
       final config = PortForwardConfig(
         id: 'forward-id',
@@ -818,7 +818,7 @@ void main() {
         final store = Stores.portForward;
         const serverId = 'dual-pf-ssh-down';
         SqliteDb.instance.execute(
-          "INSERT INTO server (id, name, ssh_ip) VALUES ('$serverId', 'server', '127.0.0.1');",
+          "INSERT INTO server (id, name) VALUES ('$serverId', 'server');",
         );
         final config = PortForwardConfig(
           id: 'pf-${type.name}',
@@ -893,7 +893,7 @@ void main() {
         final store = Stores.portForward;
         const serverId = 'dual-pf-both-down';
         SqliteDb.instance.execute(
-          "INSERT INTO server (id, name, ssh_ip) VALUES ('$serverId', 'server', '127.0.0.1');",
+          "INSERT INTO server (id, name) VALUES ('$serverId', 'server');",
         );
         final deadMonitorPort = await _freeLoopbackPort();
         final config = PortForwardConfig(
@@ -943,7 +943,7 @@ void main() {
         final store = Stores.portForward;
         const serverId = 'dual-pf-agent-refused';
         SqliteDb.instance.execute(
-          "INSERT INTO server (id, name, ssh_ip) VALUES ('$serverId', 'server', '127.0.0.1');",
+          "INSERT INTO server (id, name) VALUES ('$serverId', 'server');",
         );
         final config = PortForwardConfig(
           id: 'pf-mon-${type.name}',

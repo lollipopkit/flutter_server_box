@@ -1,44 +1,54 @@
-import 'dart:convert';
+import 'dart:async';
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:fl_pi_llm_ui/fl_pi_llm_ui.dart' show LlmStores;
+import 'package:flutter/foundation.dart' show listEquals;
+import 'package:server_box/core/ssh/host_keys.dart';
+import 'package:server_box/data/model/route/credential.dart' as route;
+import 'package:server_box/data/model/route/legacy_spi.dart';
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/custom.dart';
 import 'package:server_box/data/model/server/geo.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
+import 'package:server_box/data/model/server/ssh_credential.dart'
+    show MoshPrediction, SshFileTransport;
 import 'package:server_box/data/model/server/system.dart';
 import 'package:server_box/data/model/server/wol_cfg.dart';
 import 'package:server_box/data/store/bmc_target.dart';
+import 'package:server_box/data/store/credential.dart';
 import 'package:server_box/data/store/entity_store.dart';
+import 'package:server_box/data/store/node.dart';
+import 'package:server_box/data/store/pending_ref.dart';
 import 'package:server_box/data/store/port_forward.dart';
 import 'package:server_box/data/store/pve.dart';
 import 'package:server_box/data/store/remote_desktop.dart';
+import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/snippet.dart';
+import 'package:server_box/data/store/stores.dart' show getIt;
 import 'package:sqlite3/sqlite3.dart';
 
-/// Servers, as rows in `server` plus the child tables hanging off it.
+/// Servers, as rows in `server` plus `server_route`, `server_tag`,
+/// `server_env`, and `server_disabled_cmd` (#2107).
 ///
-/// A [Spi] is assembled from seven tables, but never six queries per server:
-/// [readAll] reads each child table once and groups in Dart, so the cost is
-/// the number of tables rather than the number of servers.
+/// During PR 2–6, [readAll] projects each server's route graph onto the legacy
+/// compatibility fields on [Spi] (`ssh`, `monitorHttp`, `local`, …), and [put]
+/// / [write] lifts legacy-shaped writes through [LegacySpi.lift] so unmigrated
+/// callers keep working.
+///
+/// TODO(#2107): remove legacy lift/projection bridges in PR 7.
 class ServerStore extends EntityStore<Spi> {
-  /// Prefix in `sync_state` for servers whose synced `ssh.proxyId` arrived
-  /// before the referenced `ssh_proxy` row (or its alias) existed locally.
+  /// Legacy v52 `sync_state` prefixes, kept for m052 migration & test helpers.
+  ///
+  /// TODO(#2107): remove once v52 compatibility tests migrate.
   static const pendingProxySyncPrefix = 'pending_link:server_proxy:';
-
-  /// Prefix in `sync_state` for servers whose synced `ssh.tailscaleAccountId`
-  /// arrived before the referenced `tailscale_account` row existed locally.
   static const pendingSshTailscaleSyncPrefix =
       'pending_link:server_ssh_tailscale:';
-
-  /// Prefix in `sync_state` for servers whose synced
-  /// `monitorHttp.tailscaleAccountId` arrived before the referenced
-  /// `tailscale_account` row existed locally.
   static const pendingMonitorTailscaleSyncPrefix =
       'pending_link:server_monitor_tailscale:';
 
   ServerStore({
+    this._credentials,
+    this._nodes,
     this._portForwards,
     this._remoteDesktops,
     this._snippets,
@@ -46,17 +56,16 @@ class ServerStore extends EntityStore<Spi> {
     this._bmcTargets,
   });
 
+  final CredentialStore? _credentials;
+  final NodeStore? _nodes;
   final PortForwardStore? _portForwards;
   final RemoteDesktopStore? _remoteDesktops;
   final SnippetStore? _snippets;
-
-  /// `server_pve` cascades with its server and moves with a rename, neither
-  /// of which goes through [PveStore], so its watchers hear it from here.
   final PveStore? _pve;
-
-  /// `bmc_target.server_id` clears on delete and moves on rename, so its
-  /// watchers hear it from here.
   final BmcTargetStore? _bmcTargets;
+
+  CredentialStore get _credStore => _credentials ?? CredentialStore();
+  NodeStore get _nodeStore => _nodes ?? NodeStore();
 
   bool _hasPve(String id) => db.select(
     'SELECT 1 FROM server_pve WHERE server_id = ?;',
@@ -67,20 +76,14 @@ class ServerStore extends EntityStore<Spi> {
   String get table => 'server';
 
   @override
+  bool get hasHeldColumn => true;
+
+  @override
   String idOf(Spi item) => item.id;
 
   @override
   String? nameOf(Spi item) => item.name;
 
-  /// A name stands in for an identity a record does not carry — nothing more.
-  ///
-  /// Unlike a private key's or a snippet's, a server's name is not unique, so
-  /// matching on one is ambiguous by construction. Two guards keep that from
-  /// destroying a record: an id that already exists here *is* the identity and
-  /// is never overruled by a name, and a name carried by more than one local
-  /// server resolves to nothing. Without the first, restoring a device that
-  /// has two servers of the same name pointed both incoming records at
-  /// whichever one matched first, and the second overwrote the first.
   @override
   Spi reconcile(Spi incoming) {
     if (fetchOneRaw(incoming.id) != null) return incoming;
@@ -91,7 +94,7 @@ class ServerStore extends EntityStore<Spi> {
 
   @override
   List<Spi> readAll() {
-    final rows = db.select('SELECT * FROM server;');
+    final rows = db.select('SELECT * FROM server WHERE held = 0;');
     if (rows.isEmpty) return const [];
 
     final tags = _group('SELECT server_id, tag FROM server_tag;', 'tag');
@@ -99,226 +102,89 @@ class ServerStore extends EntityStore<Spi> {
       'SELECT server_id, cmd_type FROM server_disabled_cmd;',
       'cmd_type',
     );
-    final jumps = _group(
-      'SELECT server_id, jump_id FROM server_jump ORDER BY ord;',
-      'jump_id',
-    );
-    final identityFiles = _group(
-      'SELECT server_id, path FROM server_identity_file ORDER BY ord;',
-      'path',
-    );
-    final keys = _group(
-      'SELECT server_id, key_id FROM server_key ORDER BY ord;',
-      'key_id',
-    );
     final envs = _pairs(
       'SELECT server_id, key, value FROM server_env;',
       'key',
       'value',
     );
-    final pendingProxies = _pendingProxies();
-    final pendingSshTailscales = _pendingLinkMap(
-      pendingSshTailscaleSyncPrefix,
-      'accountId',
-    );
-    final pendingMonitorTailscales = _pendingLinkMap(
-      pendingMonitorTailscaleSyncPrefix,
-      'accountId',
-    );
+    final routesByServer = _readRoutesByServer();
+
+    final nodesById = <String, Node>{
+      for (final n in _nodeStore.readAll()) n.id: n,
+    };
+    final credsById = <String, route.Credential>{
+      for (final c in _credStore.readAll()) c.id: c,
+    };
+    final pendingVias = PendingRefs.allNodeVias(db);
+    final pendingTsByNodeId = PendingRefs.pendingTailscaleAccountsByNodeId(db);
+    final heldTsAccounts = HeldRows.heldIds(db, 'tailscale_account');
 
     return [
       for (final row in rows)
-        _toSpi(
-          row,
-          tags: tags[row['id']],
-          disabled: disabled[row['id']],
-          jumps: jumps[row['id']],
-          identityFiles: identityFiles[row['id']],
-          keyIds: keys[row['id']],
-          envs: envs[row['id']],
-          pendingProxyId: pendingProxies[row['id']],
-          pendingSshTailscaleId: pendingSshTailscales[row['id']],
-          pendingMonitorTailscaleId: pendingMonitorTailscales[row['id']],
+        _project(
+          _toBaseSpi(
+            row,
+            tags: tags[row['id']],
+            disabled: disabled[row['id']],
+            envs: envs[row['id']],
+            routes: routesByServer[row['id']] ?? const [],
+          ),
+          nodesById: nodesById,
+          credsById: credsById,
+          pendingVias: pendingVias,
+          pendingTsByNodeId: pendingTsByNodeId,
+          heldTsAccounts: heldTsAccounts,
         ),
     ];
   }
 
-  /// Pending synced `ssh.proxyId` per server id. Surfaced on [Spi.ssh] so an
-  /// unresolved proxy reference fails closed with a missing-proxy error rather
-  /// than silently falling back to a direct SSH connection.
-  Map<String, String> _pendingProxies() {
-    final ResultSet rows;
-    try {
-      rows = db.select(
-        'SELECT k, v FROM sync_state WHERE substr(k, 1, ?) = ?;',
-        [pendingProxySyncPrefix.length, pendingProxySyncPrefix],
+  Map<String, List<ServerRoute>> _readRoutesByServer() {
+    final byServer = <String, List<(int ord, ServerRoute route)>>{};
+    for (final row in db.select(
+      'SELECT server_id, ord, node_id, enabled FROM server_route ORDER BY ord;',
+    )) {
+      final serverId = row['server_id'] as String;
+      final ord = row['ord'] as int;
+      final route = ServerRoute(
+        nodeId: row['node_id'] as String,
+        enabled: (row['enabled'] as int? ?? 1) == 1,
       );
-    } on SqliteException {
-      return const {};
+      (byServer[serverId] ??= []).add((ord, route));
     }
-    if (rows.isEmpty) return const {};
-    final out = <String, String>{};
-    for (final row in rows) {
-      final key = row['k'] as String;
-      final serverId = key.substring(pendingProxySyncPrefix.length);
-      try {
-        final decoded = jsonDecode(row['v'] as String);
-        if (decoded is Map) {
-          final proxyId = decoded['proxyId'];
-          if (proxyId is String && proxyId.isNotEmpty) {
-            out[serverId] = proxyId;
-          }
+
+    final pendingRoutes = PendingRefs.allServerRoutes(db);
+    for (final entry in pendingRoutes.entries) {
+      final list = byServer[entry.key] ??= [];
+      for (final pr in entry.value) {
+        if (!list.any((e) => e.$2.nodeId == pr.nodeId && e.$1 == pr.ord)) {
+          list.add((pr.ord, ServerRoute(nodeId: pr.nodeId, enabled: pr.enabled)));
         }
-      } catch (_) {}
+      }
+    }
+
+    final out = <String, List<ServerRoute>>{};
+    for (final entry in byServer.entries) {
+      entry.value.sort((a, b) => a.$1.compareTo(b.$1));
+      out[entry.key] = List.unmodifiable([for (final e in entry.value) e.$2]);
     }
     return out;
   }
 
-  /// Returns the unresolved synced/restored SSH proxy ID persisted in
-  /// `sync_state` for [serverId], or null if none is pending.
-  String? pendingProxyIdOf(String serverId) {
-    try {
-      final row = db
-          .select('SELECT v FROM sync_state WHERE k = ?;', [
-            '$pendingProxySyncPrefix$serverId',
-          ])
-          .firstOrNull;
-      if (row == null) return null;
-      final decoded = jsonDecode(row['v'] as String);
-      if (decoded is Map) {
-        final proxyId = decoded['proxyId'];
-        if (proxyId is String && proxyId.isNotEmpty) return proxyId;
-      }
-    } on SqliteException {
-      return null;
-    } catch (_) {
-      return null;
-    }
-    return null;
-  }
-
-  void _writePendingProxy(String serverId, String proxyId) {
-    try {
-      db.execute(
-        'INSERT INTO sync_state (k, v) VALUES (?, ?) '
-        'ON CONFLICT (k) DO UPDATE SET v = excluded.v;',
-        ['$pendingProxySyncPrefix$serverId', jsonEncode({'proxyId': proxyId})],
-      );
-    } on SqliteException {
-      // Older migration fixtures may not have `sync_state` yet.
-    }
-  }
-
-  void _clearPendingProxy(String serverId) {
-    _clearPendingLink(pendingProxySyncPrefix, serverId);
-  }
-
-  void _clearAllPendingLinksForServer(String serverId) {
-    for (final prefix in const [
-      pendingProxySyncPrefix,
-      pendingSshTailscaleSyncPrefix,
-      pendingMonitorTailscaleSyncPrefix,
-    ]) {
-      _clearPendingLink(prefix, serverId);
-    }
-  }
-
-  void _clearAllPendingProxies() {
-    for (final prefix in const [
-      pendingProxySyncPrefix,
-      pendingSshTailscaleSyncPrefix,
-      pendingMonitorTailscaleSyncPrefix,
-    ]) {
-      try {
-        db.execute('DELETE FROM sync_state WHERE substr(k, 1, ?) = ?;', [
-          prefix.length,
-          prefix,
-        ]);
-      } on SqliteException {
-        // Older migration fixtures may not have `sync_state` yet.
-      }
-    }
-  }
-
-  Map<String, String> _pendingLinkMap(String prefix, String field) {
-    final ResultSet rows;
-    try {
-      rows = db.select(
-        'SELECT k, v FROM sync_state WHERE substr(k, 1, ?) = ?;',
-        [prefix.length, prefix],
-      );
-    } on SqliteException {
-      return const {};
-    }
-    if (rows.isEmpty) return const {};
-    final out = <String, String>{};
-    for (final row in rows) {
-      final key = row['k'] as String;
-      final serverId = key.substring(prefix.length);
-      try {
-        final decoded = jsonDecode(row['v'] as String);
-        if (decoded is Map) {
-          final val = decoded[field];
-          if (val is String && val.isNotEmpty) {
-            out[serverId] = val;
-          }
-        }
-      } catch (_) {}
-    }
-    return out;
-  }
-
-  String? _pendingLinkOf(String prefix, String field, String serverId) {
-    try {
-      final row = db
-          .select('SELECT v FROM sync_state WHERE k = ?;', ['$prefix$serverId'])
-          .firstOrNull;
-      if (row == null) return null;
-      final decoded = jsonDecode(row['v'] as String);
-      if (decoded is Map) {
-        final val = decoded[field];
-        if (val is String && val.isNotEmpty) return val;
-      }
-    } on SqliteException {
-      return null;
-    } catch (_) {
-      return null;
-    }
-    return null;
-  }
-
-  void _writePendingLink(
-    String prefix,
-    String field,
-    String serverId,
-    String targetId,
-  ) {
-    try {
-      db.execute(
-        'INSERT INTO sync_state (k, v) VALUES (?, ?) '
-        'ON CONFLICT (k) DO UPDATE SET v = excluded.v;',
-        ['$prefix$serverId', jsonEncode({field: targetId})],
-      );
-    } on SqliteException {
-      // Older migration fixtures may not have `sync_state` yet.
-    }
-  }
-
-  void _clearPendingLink(String prefix, String serverId) {
-    try {
-      db.execute('DELETE FROM sync_state WHERE k = ?;', ['$prefix$serverId']);
-    } on SqliteException {
-      // Older migration fixtures may not have `sync_state` yet.
-    }
-  }
-
-  /// Pending synced/restored SSH Tailscale account ID for [serverId], if any.
-  String? pendingSshTailscaleIdOf(String serverId) =>
-      _pendingLinkOf(pendingSshTailscaleSyncPrefix, 'accountId', serverId);
-
-  /// Pending synced/restored Monitor Tailscale account ID for [serverId], if any.
-  String? pendingMonitorTailscaleIdOf(String serverId) =>
-      _pendingLinkOf(pendingMonitorTailscaleSyncPrefix, 'accountId', serverId);
+  static Spi _project(
+    Spi base, {
+    required Map<String, Node> nodesById,
+    required Map<String, route.Credential> credsById,
+    required Map<String, String> pendingVias,
+    required Map<String, String> pendingTsByNodeId,
+    required Set<String> heldTsAccounts,
+  }) => LegacySpi.project(
+    base: base,
+    nodesById: nodesById,
+    credentialsById: credsById,
+    pendingViaByNodeId: pendingVias,
+    pendingTailscaleAccountByNodeId: pendingTsByNodeId,
+    heldTailscaleAccountIds: heldTsAccounts,
+  );
 
   Map<String, List<String>> _group(String sql, String column) {
     final out = <String, List<String>>{};
@@ -337,20 +203,34 @@ class ServerStore extends EntityStore<Spi> {
     return out;
   }
 
-  static Spi _toSpi(
+  static Spi _toBaseSpi(
     Row row, {
     List<String>? tags,
     List<String>? disabled,
-    List<String>? jumps,
-    List<String>? identityFiles,
-    List<String>? keyIds,
     Map<String, String>? envs,
-    String? pendingProxyId,
-    String? pendingSshTailscaleId,
-    String? pendingMonitorTailscaleId,
+    List<ServerRoute> routes = const [],
   }) {
-    final sshIp = row['ssh_ip'] as String?;
-    final monitorAddr = row['monitor_addr'] as String?;
+    final fileTransport =
+        SshFileTransport.values.firstWhereOrNull(
+          (e) => e.name == row['ssh_file_transport'],
+        ) ??
+        SshFileTransport.sftp;
+    final moshEnabled = (row['ssh_mosh_enabled'] as int? ?? 0) == 1;
+    final moshPort = row['ssh_mosh_port'] as String?;
+    final moshServerPath = row['ssh_mosh_server_path'] as String?;
+    final moshPrediction =
+        MoshPrediction.values.firstWhereOrNull(
+          (e) => e.name == row['ssh_mosh_prediction'],
+        ) ??
+        MoshPrediction.adaptive;
+    final usage = SshUsage(
+      fileTransport: fileTransport,
+      moshEnabled: moshEnabled,
+      moshPort: moshPort,
+      moshServerPath: moshServerPath,
+      moshPrediction: moshPrediction,
+    );
+
     return Spi(
       id: row['id'] as String,
       name: row['name'] as String,
@@ -361,68 +241,9 @@ class ServerStore extends EntityStore<Spi> {
       tags: tags,
       disabledCmdTypes: disabled,
       envs: envs,
-      ssh: sshIp == null
-          ? null
-          : SshCredential(
-              ip: sshIp,
-              port: row['ssh_port'] as int? ?? 22,
-              user: row['ssh_user'] as String? ?? 'root',
-              pwd: row['ssh_pwd'] as String?,
-              keyId: keyIds?.firstOrNull ?? row['ssh_key_id'] as String?,
-              keyIds: keyIds,
-              identityFiles: identityFiles,
-              alterUrl: row['ssh_alter_url'] as String?,
-              proxyId: (row['ssh_proxy_id'] as String?) ?? pendingProxyId,
-              tailscaleAccountId:
-                  (row['ssh_tailscale_account_id'] as String?) ??
-                  pendingSshTailscaleId,
-              proxyCommand: row['ssh_proxy_command'] as String?,
-              tailcatAddress: row['ssh_tailcat_address'] as String?,
-              tailcatDerpMapUrl: row['ssh_tailcat_derp_map_url'] as String?,
-              identityAgent: row['ssh_identity_agent'] as String?,
-              forwardAgent: (row['ssh_forward_agent'] as int? ?? 0) == 1,
-              controlPath: row['ssh_control_path'] as String?,
-              // By name, never by index — and null for every row written
-              // before the column, which is `sftp` because that was the only
-              // one such a build had.
-              fileTransport:
-                  SshFileTransport.values.firstWhereOrNull(
-                    (e) => e.name == row['ssh_file_transport'],
-                  ) ??
-                  SshFileTransport.sftp,
-              // Null for every row written before the column, which is what
-              // those builds proposed: false.
-              allowLegacyAlgorithms:
-                  (row['ssh_allow_legacy_algorithms'] as int? ?? 0) == 1,
-              moshEnabled: (row['ssh_mosh_enabled'] as int? ?? 0) == 1,
-              moshPort: row['ssh_mosh_port'] as String?,
-              moshServerPath: row['ssh_mosh_server_path'] as String?,
-              moshPrediction:
-                  MoshPrediction.values.firstWhereOrNull(
-                    (e) => e.name == row['ssh_mosh_prediction'],
-                  ) ??
-                  MoshPrediction.adaptive,
-              jumpIds: jumps,
-            ),
-      preferredTransport: ServerTransport.fromName(row['preferred_transport']),
-      // Null for every row written before the columns, which is what those
-      // servers were doing: dialling whatever they had configured.
-      sshEnabled: (row['ssh_enabled'] as int? ?? 1) == 1,
-      monitorEnabled: (row['monitor_enabled'] as int? ?? 1) == 1,
-      local: (row['is_local'] as int? ?? 0) == 1,
-      monitorHttp: monitorAddr == null
-          ? null
-          : MonitorHttpCredential(
-              addr: monitorAddr,
-              fallbackAddr: row['monitor_fallback_addr'] as String?,
-              legacyUser: row['monitor_user'] as String?,
-              pwd: row['monitor_pwd'] as String?,
-              certSha256: row['monitor_cert_sha256'] as String?,
-              allowInsecure: (row['monitor_allow_insecure'] as int? ?? 0) == 1,
-              tailscaleAccountId:
-                  (row['monitor_tailscale_account_id'] as String?) ??
-                  pendingMonitorTailscaleId,
-            ),
+      routes: routes,
+      dialMode: DialMode.tryFromName(row['dial_mode']),
+      sshUsage: usage.isDefault ? null : usage,
       wolCfg: row['wol_mac'] == null
           ? null
           : WakeOnLanCfg(
@@ -434,11 +255,6 @@ class ServerStore extends EntityStore<Spi> {
     );
   }
 
-  /// Null when the record says nothing beyond the defaults.
-  ///
-  /// `temp_is_celsius` always has a value — it is `NOT NULL` with a default —
-  /// so building a [ServerCustom] unconditionally would give every server a
-  /// non-null `custom` it did not have before, and put it in every backup.
   static ServerCustom? _customOf(Row row) {
     const strings = [
       'prefer_temp_dev',
@@ -448,18 +264,10 @@ class ServerStore extends EntityStore<Spi> {
     ];
     final tempIsCelsius = (row['temp_is_celsius'] as int) == 1;
     final diskCountsNetwork = (row['disk_counts_network'] as int) == 1;
-    // Null unless both columns hold a value in range — the one place the pair
-    // becomes a coordinate, since the schema has no way to say "both or
-    // neither". `as num?` rather than `as double?`: a REAL column has real
-    // affinity and gives back a double, but a row written by hand, or by an
-    // older tool, can still have an integer sitting in it.
     final geo = GeoCoord.tryNew(
       (row['geo_lat'] as num?)?.toDouble(),
       (row['geo_lon'] as num?)?.toDouble(),
     );
-    // Field by field rather than against `const ServerCustom()`: that value's
-    // `tempIsCelsius` is false, while the column's default — and what an empty
-    // record means here — is true, so the two would never match.
     if (tempIsCelsius &&
         !diskCountsNetwork &&
         geo == null &&
@@ -477,42 +285,198 @@ class ServerStore extends EntityStore<Spi> {
     );
   }
 
+  // ---- Pending reference compatibility getters (TODO(#2107): remove in PR 5/7) ----
+
+  /// Returns an unresolved SSH proxy node ID pending on [serverId]'s primary
+  /// SSH route, or null if resolved.
+  String? pendingProxyIdOf(String serverId) {
+    final pendingVias = PendingRefs.allNodeVias(db);
+    if (pendingVias.isEmpty) return null;
+    final pendingTs = PendingRefs.pendingTailscaleAccountsByNodeId(db);
+    for (final row in db.select(
+      'SELECT n.id FROM server_route sr JOIN node n ON n.id = sr.node_id '
+      "WHERE sr.server_id = ? AND n.kind = 'ssh' ORDER BY sr.ord;",
+      [serverId],
+    )) {
+      final target = pendingVias[row['id'] as String];
+      if (target != null && !pendingTs.containsKey(target)) {
+        return target;
+      }
+    }
+    return null;
+  }
+
+  /// Returns an unresolved SSH Tailscale account ID pending on [serverId].
+  String? pendingSshTailscaleIdOf(String serverId) =>
+      _pendingTailscaleAccountOf(serverId, 'ssh');
+
+  /// Returns an unresolved Monitor Tailscale account ID pending on [serverId].
+  String? pendingMonitorTailscaleIdOf(String serverId) =>
+      _pendingTailscaleAccountOf(serverId, 'monitor');
+
+  String? _pendingTailscaleAccountOf(String serverId, String nodeKind) {
+    final pendingVias = PendingRefs.allNodeVias(db);
+    if (pendingVias.isEmpty) return null;
+    final pendingTs = PendingRefs.pendingTailscaleAccountsByNodeId(db);
+    if (pendingTs.isEmpty) return null;
+    for (final row in db.select(
+      'SELECT n.id FROM server_route sr JOIN node n ON n.id = sr.node_id '
+      'WHERE sr.server_id = ? AND n.kind = ? ORDER BY sr.ord;',
+      [serverId, nodeKind],
+    )) {
+      final target = pendingVias[row['id'] as String];
+      if (target != null && pendingTs.containsKey(target)) {
+        return pendingTs[target];
+      }
+    }
+    return null;
+  }
+
+  // ---- Write & atomic save ----
+
+  /// Atomically writes [spi] together with its owned [credentials] and [nodes],
+  /// then deletes any previously owned nodes/credentials of [spi.id] that are
+  /// no longer referenced (each removed owned object gets its own tombstone).
+  void saveWithOwned(
+    Spi spi, {
+    List<route.Credential> credentials = const [],
+    List<Node> nodes = const [],
+    bool strict = true,
+  }) {
+    SqliteStore.transact(() {
+      final at = SyncClock.now();
+      final credSync = SyncedTable('credential');
+      final nodeSync = SyncedTable('node');
+
+      _writeServerRowAndChildren(spi);
+
+      for (final c in credentials) {
+        _credStore.write(c);
+        _credStore.writeLinks(c, strict: strict);
+        credSync.stamp(c.id, at: at);
+      }
+      for (final n in nodes) {
+        _nodeStore.write(n);
+      }
+      for (final n in nodes) {
+        _nodeStore.writeLinks(n, strict: strict);
+        nodeSync.stamp(n.id, at: at);
+      }
+
+      _writeServerRoutes(spi.id, spi.routes, strict: strict);
+      final forgotten = cleanupOrphanedOwned(spi.id, at: at);
+      synced.stamp(spi.id, at: at);
+      _scheduleForgetHostKeys(forgotten);
+    });
+    _credentials?.invalidate();
+    _nodes?.invalidate();
+    invalidate();
+  }
+
+  @override
+  void put(Spi item) {
+    try {
+      super.put(item);
+    } finally {
+      _pendingLegacyWrites.remove(item.id);
+    }
+    _nodes?.invalidate();
+    _credentials?.invalidate();
+  }
+
+  /// Whether [item] was constructed or edited via legacy `Spi` connection
+  /// fields and therefore needs [LegacySpi.lift] on persistence.
+  bool _needsLegacyLift(Spi item) {
+    if (!item.hasLegacyConnectionFields) return false;
+    if (item.routes.isEmpty) return true;
+    // If `item` is an edit of an existing stored server where `routes` changed
+    // while legacy connection fields did not change relative to `stored`, treat
+    // it as a pure route edit so stale projected legacy fields never overwrite
+    // the new `routes`.
+    final stored = fetchOneRaw(item.id);
+    if (stored != null && !listEquals(item.routes, stored.routes)) {
+      final legacyUnchanged =
+          stored.ssh == item.ssh &&
+          stored.monitorHttp == item.monitorHttp &&
+          stored.sshEnabled == item.sshEnabled &&
+          stored.monitorEnabled == item.monitorEnabled &&
+          stored.local == item.local &&
+          stored.preferredTransport == item.preferredTransport;
+      if (legacyUnchanged) return false;
+    }
+    final nodesById = <String, Node>{
+      for (final n in _nodeStore.readAll()) n.id: n,
+    };
+    final credsById = <String, route.Credential>{
+      for (final c in _credStore.readAll()) c.id: c,
+    };
+    final projected = LegacySpi.project(
+      base: item.withoutLegacyConnectionFields(),
+      nodesById: nodesById,
+      credentialsById: credsById,
+      pendingViaByNodeId: PendingRefs.allNodeVias(db),
+      pendingTailscaleAccountByNodeId:
+          PendingRefs.pendingTailscaleAccountsByNodeId(db),
+      heldTailscaleAccountIds: HeldRows.heldIds(db, 'tailscale_account'),
+    );
+    return projected.ssh != item.ssh ||
+        projected.monitorHttp != item.monitorHttp ||
+        projected.sshEnabled != item.sshEnabled ||
+        projected.monitorEnabled != item.monitorEnabled ||
+        projected.local != item.local ||
+        projected.preferredTransport != item.preferredTransport;
+  }
+
+  /// Holds the lifted result between [write] and [writeLinks] for legacy
+  /// callers invoking `EntityStore.put` / `merge` / `replaceAll`.
+  final Map<String, _PendingLegacyWrite> _pendingLegacyWrites = {};
+
   @override
   void write(Spi item) {
+    final needsLift = _needsLegacyLift(item);
+    // When lifting legacy edits, derive `sshUsage` from `item.ssh` so legacy
+    // toggles (such as disabling Mosh or changing fileTransport) are not
+    // shadowed by a stale `item.sshUsage` carried over from `fetch()`.
+    final effectiveUsage = needsLift
+        ? _usageFromLegacy(item)
+        : (item.sshUsage ?? _usageFromLegacy(item));
+    _writeServerRowAndChildren(item.copyWith(sshUsage: effectiveUsage));
+
+    if (needsLift) {
+      _pendingLegacyWrites[item.id] = _PendingLegacyWrite(item: item);
+    } else {
+      _pendingLegacyWrites.remove(item.id);
+    }
+  }
+
+  static SshUsage? _usageFromLegacy(Spi item) {
     final ssh = item.ssh;
-    final monitor = item.monitorHttp;
+    if (ssh == null) return null;
+    final u = SshUsage(
+      fileTransport: ssh.fileTransport,
+      moshEnabled: ssh.moshEnabled,
+      moshPort: ssh.moshPort,
+      moshServerPath: ssh.moshServerPath,
+      moshPrediction: ssh.moshPrediction,
+    );
+    return u.isDefault ? null : u;
+  }
+
+  void _writeServerRowAndChildren(Spi item) {
     final custom = item.custom;
+    final usage = item.sshUsage;
     const columns = [
       'id',
       'name',
       'auto_connect',
       'system_type',
-      'ssh_ip',
-      'ssh_port',
-      'ssh_user',
-      'ssh_pwd',
-      'ssh_key_id',
-      'ssh_alter_url',
-      'ssh_proxy_command',
-      'ssh_identity_agent',
-      'ssh_forward_agent',
-      'ssh_control_path',
+      'held',
+      'dial_mode',
       'ssh_file_transport',
-      'ssh_allow_legacy_algorithms',
       'ssh_mosh_enabled',
       'ssh_mosh_port',
       'ssh_mosh_server_path',
       'ssh_mosh_prediction',
-      'preferred_transport',
-      'ssh_enabled',
-      'monitor_enabled',
-      'is_local',
-      'monitor_addr',
-      'monitor_user',
-      'monitor_pwd',
-      'monitor_cert_sha256',
-      'monitor_allow_insecure',
-      'monitor_fallback_addr',
       'wol_mac',
       'wol_ip',
       'wol_pwd',
@@ -524,54 +488,19 @@ class ServerStore extends EntityStore<Spi> {
       'geo_lat',
       'geo_lon',
       'disk_counts_network',
-      'ssh_proxy_id',
-      'ssh_tailscale_account_id',
-      'monitor_tailscale_account_id',
-      'ssh_tailcat_address',
-      'ssh_tailcat_derp_map_url',
     ];
     upsert(columns, [
       item.id,
       item.name,
       item.autoConnect ? 1 : 0,
       item.customSystemType?.name,
-      ssh?.ip,
-      ssh?.port,
-      ssh?.user,
-      ssh?.pwd,
-      // Populated in [writeLinks] once every referenced key exists.
-      null,
-      ssh?.alterUrl,
-      ssh?.proxyCommand,
-      ssh?.identityAgent,
-      (ssh?.forwardAgent ?? false) ? 1 : 0,
-      ssh?.controlPath,
-      ssh?.fileTransport.name,
-      (ssh?.allowLegacyAlgorithms ?? false) ? 1 : 0,
-      (ssh?.moshEnabled ?? false) ? 1 : 0,
-      ssh?.moshPort,
-      ssh?.moshServerPath,
-      ssh?.moshPrediction.name,
-      // Written only when it means something. A server with one way in has
-      // nothing to prefer, and storing a value there would leave a preference
-      // behind for the *other* transport if that one is ever configured.
-      //
-      // The stored preference, not `item.transport`, which resolves the
-      // switches as well as the configuration: saving a server with SSH
-      // switched off would otherwise write "the agent leads" over the order
-      // the user set, and switching SSH back on would not bring it back.
-      ssh != null && monitor != null
-          ? (item.preferredTransport ?? ServerTransport.ssh).name
-          : null,
-      item.sshEnabled ? 1 : 0,
-      item.monitorEnabled ? 1 : 0,
-      item.local ? 1 : 0,
-      monitor?.addr,
-      monitor?.legacyUser,
-      monitor?.pwd,
-      monitor?.certSha256,
-      monitor == null ? null : (monitor.allowInsecure ? 1 : 0),
-      monitor?.fallbackAddr,
+      0,
+      item.dialMode?.name,
+      usage?.fileTransport.name,
+      (usage?.moshEnabled ?? false) ? 1 : 0,
+      usage?.moshPort,
+      usage?.moshServerPath,
+      usage?.moshPrediction.name,
       item.wolCfg?.mac,
       item.wolCfg?.ip,
       item.wolCfg?.pwd,
@@ -583,22 +512,11 @@ class ServerStore extends EntityStore<Spi> {
       custom?.geo?.lat,
       custom?.geo?.lon,
       (custom?.diskCountsNetwork ?? false) ? 1 : 0,
-      // Populated in [writeLinks] once every referenced proxy/account exists.
-      null,
-      null,
-      null,
-      ssh?.tailcatAddress,
-      ssh?.tailcatDerpMapUrl,
     ]);
 
-    // Replaced wholesale rather than diffed: the record arrives as one object,
-    // so what it does not carry is what was removed.
     for (final t in const [
       'server_tag',
       'server_env',
-      'server_jump',
-      'server_identity_file',
-      'server_key',
       'server_disabled_cmd',
     ]) {
       db.execute('DELETE FROM $t WHERE server_id = ?;', [item.id]);
@@ -617,14 +535,6 @@ class ServerStore extends EntityStore<Spi> {
         v,
       ]);
     });
-    var ord = 0;
-    for (final path in item.ssh?.resolvedIdentityFiles ?? const <String>[]) {
-      db.execute('INSERT INTO server_identity_file VALUES (?, ?, ?);', [
-        item.id,
-        ord++,
-        path,
-      ]);
-    }
     for (final cmd in item.disabledCmdTypes ?? const <String>[]) {
       db.execute('INSERT OR IGNORE INTO server_disabled_cmd VALUES (?, ?);', [
         item.id,
@@ -633,205 +543,315 @@ class ServerStore extends EntityStore<Spi> {
     }
   }
 
-  /// Writes cross-record links (`server_jump` and `server_key` /
-  /// `server.ssh_key_id`) once every row in the batch exists.
-  ///
-  /// When [strict] is false (restore / sync), targets that are still missing
-  /// after the batch are dropped rather than failing the whole restore/sync.
-  /// When [strict] is true (interactive [put] / [rename]), key IDs are written
-  /// verbatim so SQLite foreign keys reject any key deleted concurrently.
+  @override
+  void writeLinksBatch(List<Spi> items, {bool strict = false}) {
+    if (items.length <= 1 || _pendingLegacyWrites.isEmpty) {
+      for (final item in items) {
+        writeLinks(item, strict: strict);
+      }
+      return;
+    }
+    // Topologically order legacy-shaped servers by `jumpIds` so jump hosts
+    // have their SSH nodes persisted before servers jumping through them.
+    final byId = <String, Spi>{for (final item in items) item.id: item};
+    final ordered = <Spi>[];
+    final state = <String, int>{}; // 0/null = unvisited, 1 = visiting, 2 = done
+
+    void visit(String id) {
+      final st = state[id];
+      if (st == 2 || st == 1) return;
+      state[id] = 1;
+      final item = byId[id];
+      if (item != null) {
+        if (_pendingLegacyWrites.containsKey(id)) {
+          for (final jumpId in item.ssh?.resolvedJumpIds ?? const <String>[]) {
+            if (byId.containsKey(jumpId)) visit(jumpId);
+          }
+        }
+        ordered.add(item);
+      }
+      state[id] = 2;
+    }
+
+    for (final item in items) {
+      visit(item.id);
+    }
+    for (final item in ordered) {
+      writeLinks(item, strict: strict);
+    }
+  }
+
   @override
   void writeLinks(Spi item, {bool strict = false}) {
-    db.execute('DELETE FROM server_jump WHERE server_id = ?;', [item.id]);
-    var ord = 0;
-    for (final jump in item.ssh?.resolvedJumpIds ?? const <String>[]) {
-      final exists = db.select('SELECT 1 FROM server WHERE id = ?;', [
-        jump,
-      ]).isNotEmpty;
-      if (!exists) continue;
-      db.execute('INSERT INTO server_jump VALUES (?, ?, ?);', [
-        item.id,
-        ord++,
-        jump,
-      ]);
+    final pending = _pendingLegacyWrites.remove(item.id);
+    if (pending != null) {
+      _applyLegacyLift(pending.item, strict: strict);
+      return;
     }
-
-    db.execute('DELETE FROM server_key WHERE server_id = ?;', [item.id]);
-    final rawKeyIds = item.ssh?.resolvedKeyIds ?? const <String>[];
-    final List<String> keyIds;
-    if (strict || rawKeyIds.isEmpty) {
-      keyIds = rawKeyIds;
-    } else {
-      final enforceFk =
-          (db.select('PRAGMA foreign_keys;').firstOrNull?['foreign_keys']
-                  as int? ??
-              0) !=
-          0;
-      keyIds = <String>[
-        for (final keyId in rawKeyIds)
-          if (!enforceFk ||
-              db.select('SELECT 1 FROM private_key WHERE id = ?;', [
-                keyId,
-              ]).isNotEmpty)
-            keyId,
-      ];
+    _writeServerRoutes(item.id, item.routes, strict: strict);
+    if (strict) {
+      final forgotten = cleanupOrphanedOwned(item.id, at: SyncClock.now());
+      _scheduleForgetHostKeys(forgotten);
     }
-    db.execute('UPDATE server SET ssh_key_id = ? WHERE id = ?;', [
-      keyIds.firstOrNull,
-      item.id,
-    ]);
-    var keyOrd = 0;
-    for (final keyId in keyIds) {
-      db.execute('INSERT INTO server_key VALUES (?, ?, ?);', [
-        item.id,
-        keyOrd++,
-        keyId,
-      ]);
-    }
-
-    final rawProxyId = item.ssh?.proxyId?.trim();
-    String? resolvedProxyId = rawProxyId == null || rawProxyId.isEmpty
-        ? null
-        : rawProxyId;
-    final existingPending = pendingProxyIdOf(item.id);
-    String? pendingToPersist;
-    if (resolvedProxyId != null) {
-      final proxyExists = db.select('SELECT 1 FROM ssh_proxy WHERE id = ?;', [
-        resolvedProxyId,
-      ]).isNotEmpty;
-      if (!proxyExists) {
-        if (strict) {
-          // Preserve an already-pending synced/restored proxy across unrelated
-          // local edits (tags, Monitor certs, etc.) instead of failing FK,
-          // while still rejecting any other invalid proxyId or mixed route via SQLite FK.
-          final samePendingRoute =
-              existingPending != null &&
-              resolvedProxyId == existingPending &&
-              item.ssh != null &&
-              item.ssh!.resolvedJumpIds.isEmpty &&
-              (item.ssh!.tailscaleAccountId?.trim().isEmpty ?? true) &&
-              (item.ssh!.proxyCommand?.trim().isEmpty ?? true) &&
-              !item.ssh!.hasTailcat;
-          if (samePendingRoute) {
-            pendingToPersist = existingPending;
-            resolvedProxyId = null;
-          }
-        } else {
-          // Non-strict (backup restore / sync): retain unresolved proxyId via
-          // pending-link so the server stays fail-closed rather than silently
-          // becoming direct SSH while satisfying the SQLite foreign key.
-          final enforceFk =
-              (db.select('PRAGMA foreign_keys;').firstOrNull?['foreign_keys']
-                      as int? ??
-                  0) !=
-              0;
-          if (enforceFk) {
-            pendingToPersist = resolvedProxyId;
-            resolvedProxyId = null;
-          }
-        }
-      }
-    }
-    db.execute('UPDATE server SET ssh_proxy_id = ? WHERE id = ?;', [
-      resolvedProxyId,
-      item.id,
-    ]);
-    if (pendingToPersist != null) {
-      _writePendingProxy(item.id, pendingToPersist);
-    } else {
-      _clearPendingProxy(item.id);
-    }
-
-    _writeTailscaleLink(
-      serverId: item.id,
-      column: 'ssh_tailscale_account_id',
-      prefix: pendingSshTailscaleSyncPrefix,
-      rawAccountId: item.ssh?.tailscaleAccountId,
-      strict: strict,
-      samePendingCheck: (existingPending, candidate) =>
-          existingPending != null &&
-          candidate == existingPending &&
-          item.ssh != null &&
-          item.ssh!.resolvedJumpIds.isEmpty &&
-          (item.ssh!.proxyId?.trim().isEmpty ?? true) &&
-          (item.ssh!.proxyCommand?.trim().isEmpty ?? true) &&
-          !item.ssh!.hasTailcat,
-    );
-    _writeTailscaleLink(
-      serverId: item.id,
-      column: 'monitor_tailscale_account_id',
-      prefix: pendingMonitorTailscaleSyncPrefix,
-      rawAccountId: item.monitorHttp?.tailscaleAccountId,
-      strict: strict,
-      samePendingCheck: (existingPending, candidate) =>
-          existingPending != null && candidate == existingPending,
-    );
+    _nodes?.dropCache();
+    _credentials?.dropCache();
   }
 
-  void _writeTailscaleLink({
-    required String serverId,
-    required String column,
-    required String prefix,
-    required String? rawAccountId,
-    required bool strict,
-    required bool Function(String? existingPending, String candidate)
-    samePendingCheck,
-  }) {
-    final trimmed = rawAccountId?.trim();
-    String? resolvedId = trimmed == null || trimmed.isEmpty ? null : trimmed;
-    final existingPending = _pendingLinkOf(prefix, 'accountId', serverId);
-    String? pendingToPersist;
-    if (resolvedId != null) {
+  void _applyLegacyLift(Spi item, {required bool strict}) {
+    final at = SyncClock.now();
+    final credSync = SyncedTable('credential');
+    final nodeSync = SyncedTable('node');
+
+    final existingPendingProxy = pendingProxyIdOf(item.id);
+    final existingPendingSshTs = pendingSshTailscaleIdOf(item.id);
+    final existingPendingMonTs = pendingMonitorTailscaleIdOf(item.id);
+
+    final enforceFk =
+        (db.select('PRAGMA foreign_keys;').firstOrNull?['foreign_keys']
+                as int? ??
+            0) !=
+        0;
+
+    bool proxyAvailable(String proxyId) {
       final exists = db.select(
-        'SELECT 1 FROM tailscale_account WHERE id = ?;',
-        [resolvedId],
+        "SELECT 1 FROM node WHERE id = ? AND kind = 'proxy' AND held = 0;",
+        [proxyId],
       ).isNotEmpty;
-      if (!exists) {
-        if (strict) {
-          if (samePendingCheck(existingPending, resolvedId)) {
-            pendingToPersist = existingPending;
-            resolvedId = null;
-          }
-        } else {
-          final enforceFk =
-              (db.select('PRAGMA foreign_keys;').firstOrNull?['foreign_keys']
-                      as int? ??
-                  0) !=
-              0;
-          if (enforceFk) {
-            pendingToPersist = resolvedId;
-            resolvedId = null;
-          }
-        }
+      if (exists) return true;
+      if (strict && enforceFk && proxyId != existingPendingProxy) {
+        // Force FK check at commit for newly-entered missing proxyId.
+        return true;
+      }
+      return false;
+    }
+
+    String? tailscaleNameFor(String accountId, {required bool isSsh}) {
+      final row = db
+          .select(
+            'SELECT name FROM tailscale_account WHERE id = ? AND held = 0;',
+            [accountId],
+          )
+          .firstOrNull;
+      if (row != null) return row['name'] as String;
+      final existingPending =
+          isSsh ? existingPendingSshTs : existingPendingMonTs;
+      if (strict && enforceFk && accountId != existingPending) {
+        // Trigger SQLite FK check by trying to write a TailscaleNode for it.
+        return 'tailscale-$accountId';
+      }
+      return null;
+    }
+
+    // Track which Tailscale account belongs to SSH vs Monitor during lookup.
+    final sshTsId = item.ssh?.tailscaleAccountId?.trim();
+    final lifted = LegacySpi.lift(
+      item,
+      resolveJumpNodes: _dialableSshNodeIdsOf,
+      proxyExists: proxyAvailable,
+      tailscaleAccountName: (accountId) =>
+          tailscaleNameFor(accountId, isSsh: accountId == sshTsId),
+    );
+
+    // 1. Ensure shared TailscaleNode(s) exist.
+    for (final tsNode in lifted.sharedTailscaleNodes) {
+      final existing = db
+          .select('SELECT id, held FROM node WHERE id = ?;', [tsNode.id])
+          .firstOrNull;
+      if (existing == null || (existing['held'] as int? ?? 0) == 1) {
+        final uniqueName = _uniqueSharedNodeName(tsNode.name ?? 'tailscale');
+        final toWrite = tsNode.copyWith(name: () => uniqueName);
+        _nodeStore.write(toWrite);
+        _nodeStore.writeLinks(toWrite, strict: strict);
+        nodeSync.stamp(toWrite.id, at: at);
       }
     }
-    db.execute('UPDATE server SET $column = ? WHERE id = ?;', [
-      resolvedId,
-      serverId,
-    ]);
-    if (pendingToPersist != null) {
-      _writePendingLink(prefix, 'accountId', serverId, pendingToPersist);
-    } else {
-      _clearPendingLink(prefix, serverId);
+
+    // 2. Write owned credentials (never overwriting a promoted shared one).
+    for (final cred in lifted.credentials) {
+      if (_isSharedRow('credential', cred.id)) continue;
+      _credStore.write(cred);
+      _credStore.writeLinks(cred, strict: strict);
+      credSync.stamp(cred.id, at: at);
+    }
+
+    // 3. Write owned nodes (never overwriting a promoted shared one).
+    final writtenNodes = <Node>[];
+    for (final node in lifted.nodes) {
+      if (_isSharedRow('node', node.id)) continue;
+      _nodeStore.write(node);
+      writtenNodes.add(node);
+    }
+    for (final node in writtenNodes) {
+      _nodeStore.writeLinks(node, strict: strict);
+      nodeSync.stamp(node.id, at: at);
+    }
+
+    // 4. Persist pending via refs & pending Tailscale nodes from the lift.
+    for (final pendingTs in lifted.pendingTailscaleNodes) {
+      PendingRefs.setPendingNode(db, pendingTs.id, pendingTs.toJson());
+    }
+    for (final pvr in lifted.pendingViaRefs) {
+      PendingRefs.setNodeVia(db, pvr.nodeId, pvr.targetNodeId);
+    }
+
+    // 5. Write server_route rows.
+    _writeServerRoutes(item.id, lifted.spi.routes, strict: strict);
+
+    // 6. Clean up owned nodes/credentials left unreferenced after this save.
+    final forgotten = cleanupOrphanedOwned(item.id, at: at);
+    _scheduleForgetHostKeys(forgotten);
+
+    _nodes?.dropCache();
+    _credentials?.dropCache();
+  }
+
+  /// Returns the ordered SSH destination node IDs that v52 would dial to reach
+  /// jump server [jumpServerId] (its enabled SSH routes; falls back to its
+  /// first SSH route if SSH is disabled on the jump server record).
+  List<String> _dialableSshNodeIdsOf(String jumpServerId) {
+    final rows = db.select(
+      'SELECT sr.node_id, sr.enabled '
+      'FROM server_route sr '
+      'JOIN node n ON n.id = sr.node_id '
+      "WHERE sr.server_id = ? AND n.kind = 'ssh' AND n.held = 0 "
+      'ORDER BY sr.ord;',
+      [jumpServerId],
+    );
+    final enabled = <String>[
+      for (final r in rows)
+        if ((r['enabled'] as int? ?? 1) == 1) r['node_id'] as String,
+    ];
+    if (enabled.isNotEmpty) return enabled;
+    return rows.isEmpty ? const [] : [rows.first['node_id'] as String];
+  }
+
+  bool _isSharedRow(String tbl, String id) => db.select(
+    'SELECT 1 FROM $tbl WHERE id = ? AND owner_server_id IS NULL AND held = 0;',
+    [id],
+  ).isNotEmpty;
+
+  String _uniqueSharedNodeName(String base) {
+    bool taken(String candidate) => db.select(
+      'SELECT 1 FROM node WHERE name = ? AND held = 0;',
+      [candidate],
+    ).isNotEmpty;
+    if (!taken(base)) return base;
+    for (var n = 2; ; n++) {
+      final candidate = '$base ($n)';
+      if (!taken(candidate)) return candidate;
+    }
+  }
+
+  void _writeServerRoutes(
+    String serverId,
+    List<ServerRoute> routes, {
+    required bool strict,
+  }) {
+    db.execute('DELETE FROM server_route WHERE server_id = ?;', [serverId]);
+    final pending = <PendingServerRoute>[];
+    final enforceFk =
+        (db.select('PRAGMA foreign_keys;').firstOrNull?['foreign_keys']
+                as int? ??
+            0) !=
+        0;
+    for (var i = 0; i < routes.length; i++) {
+      final r = routes[i];
+      if (!strict && enforceFk) {
+        final exists = db.select(
+          'SELECT 1 FROM node WHERE id = ? AND held = 0;',
+          [r.nodeId],
+        ).isNotEmpty;
+        if (!exists) {
+          pending.add(
+            PendingServerRoute(ord: i, nodeId: r.nodeId, enabled: r.enabled),
+          );
+          continue;
+        }
+      }
+      db.execute(
+        'INSERT INTO server_route (server_id, ord, node_id, enabled) '
+        'VALUES (?, ?, ?, ?);',
+        [serverId, i, r.nodeId, r.enabled ? 1 : 0],
+      );
+    }
+    PendingRefs.setServerRoutes(db, serverId, pending);
+  }
+
+  /// Deletes owned nodes and owned credentials belonging to [serverId] that
+  /// are no longer referenced by any `server_route` (disabled routes included)
+  /// or any other `node.via`, writing an individual tombstone for each removed
+  /// sync root. Returns the deleted `SshNode` IDs so callers can forget their
+  /// host keys.
+  Set<String> cleanupOrphanedOwned(String serverId, {required int at}) {
+    final nodeSync = SyncedTable('node');
+    final credSync = SyncedTable('credential');
+    final deletedSshNodes = <String>{};
+
+    // Iteratively drop unreferenced owned nodes (so dropping a destination
+    // node also frees an owned CommandNode / TailcatNode it pointed at).
+    var progress = true;
+    while (progress) {
+      progress = false;
+      final orphans = db
+          .select(
+            'SELECT n.id, n.kind FROM node n '
+            'WHERE n.owner_server_id = ? AND n.held = 0 '
+            '  AND NOT EXISTS (SELECT 1 FROM server_route sr WHERE sr.node_id = n.id) '
+            '  AND NOT EXISTS (SELECT 1 FROM node other WHERE other.via = n.id);',
+            [serverId],
+          )
+          .map((r) => (id: r['id'] as String, kind: r['kind'] as String))
+          .toList();
+      for (final o in orphans) {
+        if (o.kind == 'ssh') deletedSshNodes.add(o.id);
+        db.execute('DELETE FROM node WHERE id = ?;', [o.id]);
+        PendingRefs.clearForNode(db, o.id);
+        nodeSync.tombstone(o.id, at: at);
+        progress = true;
+      }
+    }
+
+    final orphanCreds = db
+        .select(
+          'SELECT c.id FROM credential c '
+          'WHERE c.owner_server_id = ? AND c.held = 0 '
+          '  AND NOT EXISTS (SELECT 1 FROM node n WHERE n.credential_id = c.id);',
+          [serverId],
+        )
+        .map((r) => r['id'] as String)
+        .toList();
+    for (final cid in orphanCreds) {
+      db.execute('DELETE FROM credential WHERE id = ?;', [cid]);
+      credSync.tombstone(cid, at: at);
+    }
+    return deletedSshNodes;
+  }
+
+  static void _scheduleForgetHostKeys(Iterable<String> sshNodeIds) {
+    if (sshNodeIds.isEmpty || !getIt.isRegistered<SettingStore>()) return;
+    for (final nid in sshNodeIds) {
+      unawaited(forgetHostKeyFingerprints(nid));
     }
   }
 
   @override
-  void onClearedInTransaction() => _clearAllPendingProxies();
+  void onClearedInTransaction() {
+    PendingRefs.clearAll(db);
+  }
 
   @override
-  Map<String, dynamic> toJson(Spi item) => item.toJson();
+  Map<String, dynamic> toJson(Spi item) => item.toRouteJson();
 
   @override
   Spi decodeJson(Map<String, dynamic> json) => Spi.fromJson(json);
 
-  /// Every tag in use, for the filter bar.
+  // ---- Tags ----
+
   List<String> allTags() => db
       .select('SELECT DISTINCT tag FROM server_tag ORDER BY tag;')
       .map((r) => r['tag'] as String)
       .toList();
 
-  /// Renames a tag across every server carrying it, stamping affected rows.
   void renameTag(String from, String to) {
     if (from == to) return;
     SqliteStore.transact(() {
@@ -851,7 +871,6 @@ class ServerStore extends EntityStore<Spi> {
     invalidate();
   }
 
-  /// Removes a tag from every server carrying it, stamping affected rows.
   void removeTag(String tag) {
     SqliteStore.transact(() {
       final owners = db
@@ -865,6 +884,58 @@ class ServerStore extends EntityStore<Spi> {
       }
     });
     invalidate();
+  }
+
+  // ---- Delete impact & transitive closure deletion (#2107 Semantics) ----
+
+  /// Reports which other servers depend (transitively through `node.via`) on
+  /// [serverId]'s owned destination nodes, and which of those would be left
+  /// with no enabled route after [serverId] is deleted.
+  ({
+    Set<String> affectedServerIds,
+    Set<String> serversLeftWithoutEnabledRoute,
+  })
+  dependantsOf(String serverId) {
+    final ownNodeIds = {
+      for (final row in db.select(
+        'SELECT id FROM node WHERE owner_server_id = ? AND held = 0;',
+        [serverId],
+      ))
+        row['id'] as String,
+    };
+    if (ownNodeIds.isEmpty) {
+      return (
+        affectedServerIds: const {},
+        serversLeftWithoutEnabledRoute: const {},
+      );
+    }
+    final closure = _nodeStore.transitiveDependantNodes(ownNodeIds);
+    final affected = <String>{};
+    for (final nid in closure) {
+      for (final row in db.select(
+        'SELECT sr.server_id FROM server_route sr '
+        'JOIN server s ON s.id = sr.server_id '
+        'WHERE sr.node_id = ? AND sr.server_id != ? AND s.held = 0;',
+        [nid, serverId],
+      )) {
+        affected.add(row['server_id'] as String);
+      }
+    }
+    final leftEmpty = <String>{};
+    for (final sid in affected) {
+      final remainingEnabled = db
+          .select(
+            'SELECT node_id FROM server_route WHERE server_id = ? AND enabled = 1;',
+            [sid],
+          )
+          .map((r) => r['node_id'] as String)
+          .where((nid) => !closure.contains(nid));
+      if (remainingEnabled.isEmpty) leftEmpty.add(sid);
+    }
+    return (
+      affectedServerIds: affected,
+      serversLeftWithoutEnabledRoute: leftEmpty,
+    );
   }
 
   @override
@@ -883,17 +954,53 @@ class ServerStore extends EntityStore<Spi> {
       'SELECT snippet_id AS id FROM snippet_auto_run_on WHERE server_id = ?;',
       id,
     );
-    final jumpOwnerIds = _referencingIds(
-      'SELECT server_id AS id FROM server_jump WHERE jump_id = ?;',
-      id,
-    );
     final bmcTargetIds = _referencingIds(
       'SELECT id FROM bmc_target WHERE server_id = ?;',
       id,
     );
     final hadPve = _hasPve(id);
+
+    final ownNodes = db
+        .select('SELECT id, kind FROM node WHERE owner_server_id = ?;', [id])
+        .map((r) => (id: r['id'] as String, kind: r['kind'] as String))
+        .toList();
+    final ownNodeIds = {for (final n in ownNodes) n.id};
+    final ownCredIds = db
+        .select('SELECT id FROM credential WHERE owner_server_id = ?;', [id])
+        .map((r) => r['id'] as String)
+        .toList();
+
+    final closure = ownNodeIds.isEmpty
+        ? const <String>{}
+        : _nodeStore.transitiveDependantNodes(ownNodeIds, includeHeld: true);
+    final externalClosureNodes = closure.difference(ownNodeIds);
+
+    final sshNodeIdsToForget = <String>{
+      for (final n in ownNodes)
+        if (n.kind == 'ssh') n.id,
+      for (final nid in externalClosureNodes)
+        if (db.select(
+          "SELECT 1 FROM node WHERE id = ? AND kind = 'ssh';",
+          [nid],
+        ).isNotEmpty)
+          nid,
+    };
+
+    final affectedServerIds = <String>{};
+    for (final nid in closure) {
+      for (final row in db.select(
+        'SELECT server_id FROM server_route WHERE node_id = ? AND server_id != ?;',
+        [nid, id],
+      )) {
+        affectedServerIds.add(row['server_id'] as String);
+      }
+    }
+
     SqliteStore.transact(() {
       final at = SyncClock.now();
+      final nodeSync = SyncedTable('node');
+      final credSync = SyncedTable('credential');
+
       for (final pfId in pfIds) {
         db.execute(
           'INSERT OR REPLACE INTO tombstone (tbl, row_id, deleted_at) VALUES (?, ?, ?);',
@@ -910,9 +1017,6 @@ class ServerStore extends EntityStore<Spi> {
       for (final snippetId in snippetIds) {
         snippetSync.stamp(snippetId, at: at);
       }
-      for (final ownerId in jumpOwnerIds) {
-        if (ownerId != id) synced.stamp(ownerId, at: at);
-      }
       if (bmcTargetIds.isNotEmpty) {
         db.execute(
           'UPDATE bmc_target SET server_id = NULL WHERE server_id = ?;',
@@ -923,15 +1027,73 @@ class ServerStore extends EntityStore<Spi> {
           bmcSync.stamp(targetId, at: at);
         }
       }
+
+      // Remove affected routes on other servers and stamp each affected server.
+      for (final sid in affectedServerIds) {
+        final kept = db
+            .select(
+              'SELECT node_id, enabled FROM server_route WHERE server_id = ? ORDER BY ord;',
+              [sid],
+            )
+            .where((r) => !closure.contains(r['node_id'] as String))
+            .toList();
+        db.execute('DELETE FROM server_route WHERE server_id = ?;', [sid]);
+        for (var i = 0; i < kept.length; i++) {
+          db.execute(
+            'INSERT INTO server_route (server_id, ord, node_id, enabled) '
+            'VALUES (?, ?, ?, ?);',
+            [sid, i, kept[i]['node_id'], kept[i]['enabled']],
+          );
+        }
+        synced.stamp(sid, at: at);
+      }
+
+      // Delete external closure nodes (each active node gets its own stamped
+      // tombstone; already-held nodes keep their existing tombstone stamp).
+      for (final nid in externalClosureNodes) {
+        final wasHeld = db.select(
+          'SELECT 1 FROM node WHERE id = ? AND held = 1 LIMIT 1;',
+          [nid],
+        ).isNotEmpty;
+        db.execute('DELETE FROM node WHERE id = ?;', [nid]);
+        PendingRefs.clearForNode(db, nid);
+        if (!wasHeld) {
+          nodeSync.tombstone(nid, at: at);
+        }
+      }
+
+      // Clean up owned objects left unreferenced on each affected server.
+      for (final sid in affectedServerIds) {
+        sshNodeIdsToForget.addAll(cleanupOrphanedOwned(sid, at: at));
+      }
+
+      // Record individual tombstones for this server's own nodes & credentials.
+      for (final nid in ownNodeIds) {
+        PendingRefs.clearForNode(db, nid);
+        nodeSync.tombstone(nid, at: at);
+      }
+      for (final cid in ownCredIds) {
+        credSync.tombstone(cid, at: at);
+      }
+
       db.execute('DELETE FROM port_forward WHERE server_id = ?;', [id]);
       db.execute('DELETE FROM remote_desktop_profile WHERE server_id = ?;', [
         id,
       ]);
       db.execute('DELETE FROM $table WHERE $idColumn = ?;', [id]);
-      _clearAllPendingLinksForServer(id);
+      PendingRefs.clearForServer(db, id);
       synced.tombstone(id, at: at);
     });
+
+    if (sshNodeIdsToForget.isNotEmpty && getIt.isRegistered<SettingStore>()) {
+      for (final nid in sshNodeIdsToForget) {
+        forgetHostKeyFingerprints(nid);
+      }
+    }
+
     if (!notify) return;
+    _nodes?.invalidate();
+    _credentials?.invalidate();
     invalidate();
     if (pfIds.isNotEmpty) _portForwards?.invalidate();
     if (remoteDesktopIds.isNotEmpty) _remoteDesktops?.invalidate();
@@ -940,8 +1102,6 @@ class ServerStore extends EntityStore<Spi> {
     if (bmcTargetIds.isNotEmpty) _bmcTargets?.invalidate();
   }
 
-  /// Writes [neu] over [old]; throws [ServerChangedConcurrently] when the
-  /// stored row is no longer [old].
   @override
   void update(Spi old, Spi neu) {
     SqliteStore.transact(() {
@@ -951,12 +1111,14 @@ class ServerStore extends EntityStore<Spi> {
   }
 
   void _requireStored(Spi old) {
-    if (fetchOneRaw(old.id) != old) throw const ServerChangedConcurrently();
+    final stored = fetchOneRaw(old.id);
+    if (stored == null) throw const ServerChangedConcurrently();
+    if (stored.sameConfigAs(old)) return;
+    throw const ServerChangedConcurrently();
   }
 
   /// Changes a server's stable id without exposing a state in which either
-  /// the parent or one of its dependent rows is missing. Throws
-  /// [ServerChangedConcurrently] when the stored row is no longer [old].
+  /// the parent or one of its dependent rows is missing.
   void rename(Spi old, Spi replacement) {
     if (old.id == replacement.id) {
       update(old, replacement);
@@ -980,10 +1142,6 @@ class ServerStore extends EntityStore<Spi> {
       'SELECT id FROM remote_desktop_profile WHERE server_id = ?;',
       old.id,
     );
-    final jumpOwnerIds = _referencingIds(
-      'SELECT server_id AS id FROM server_jump WHERE jump_id = ?;',
-      old.id,
-    );
     final bmcTargetIds = _referencingIds(
       'SELECT id FROM bmc_target WHERE server_id = ?;',
       old.id,
@@ -994,16 +1152,16 @@ class ServerStore extends EntityStore<Spi> {
       SqliteStore.transact(() {
         _requireStored(old);
         final at = SyncClock.now();
-        // Free a same-name replacement without deleting the old parent first.
+        final nodeSync = SyncedTable('node');
+        final credSync = SyncedTable('credential');
+
         db.execute('UPDATE server SET name = ? WHERE id = ?;', [
           '__server_rename_${ShortId.generate()}',
           old.id,
         ]);
-        // The whole row first, so a column this build does not know (a newer
-        // one's: `SchemaVersion.readsAhead`) moves with it; [write] then sets
-        // only the columns it names.
         final columns = [
-          for (final row in db.select('PRAGMA table_info(server);')) '"${row['name']}"',
+          for (final row in db.select('PRAGMA table_info(server);'))
+            '"${row['name']}"',
         ];
         final values = [
           for (final c in columns) c == '"id"' || c == '"name"' ? '?' : c,
@@ -1013,63 +1171,86 @@ class ServerStore extends EntityStore<Spi> {
           'SELECT ${values.join(', ')} FROM server WHERE id = ?;',
           [
             for (final c in columns)
-              if (c == '"id"') replacement.id else if (c == '"name"') '__server_rename_${ShortId.generate()}',
+              if (c == '"id"')
+                replacement.id
+              else if (c == '"name"')
+                '__server_rename_${ShortId.generate()}',
             old.id,
           ],
         );
+
+        // Move owned credentials, owned nodes, and routes onto the new id
+        // before deleting the old server row (which cascades `owner_server_id`).
+        final ownedCredIds = db
+            .select('SELECT id FROM credential WHERE owner_server_id = ?;', [
+              old.id,
+            ])
+            .map((r) => r['id'] as String)
+            .toList();
+        final ownedNodeIds = db
+            .select('SELECT id FROM node WHERE owner_server_id = ?;', [old.id])
+            .map((r) => r['id'] as String)
+            .toList();
+        db.execute(
+          'UPDATE credential SET owner_server_id = ? WHERE owner_server_id = ?;',
+          [replacement.id, old.id],
+        );
+        db.execute(
+          'UPDATE node SET owner_server_id = ? WHERE owner_server_id = ?;',
+          [replacement.id, old.id],
+        );
+        db.execute(
+          'UPDATE server_route SET server_id = ? WHERE server_id = ?;',
+          [replacement.id, old.id],
+        );
+        for (final cid in ownedCredIds) {
+          credSync.stamp(cid, at: at);
+        }
+        for (final nid in ownedNodeIds) {
+          nodeSync.stamp(nid, at: at);
+        }
+
+        // Carry over pending server routes if any.
+        final oldPendingRoutes = PendingRefs.serverRoutesOf(db, old.id);
+        if (oldPendingRoutes.isNotEmpty) {
+          PendingRefs.setServerRoutes(db, replacement.id, oldPendingRoutes);
+          PendingRefs.clearServerRoutes(db, old.id);
+        }
+
+        final sshNodesBeforeWrite = db
+            .select(
+              "SELECT id FROM node WHERE owner_server_id = ? AND kind = 'ssh';",
+              [replacement.id],
+            )
+            .map((r) => r['id'] as String)
+            .toList();
+
         write(replacement);
-        // Carry over a matching pending proxy entry only when the renamed
-        // server retains the exact same unresolved proxy route.
-        final oldPending = pendingProxyIdOf(old.id);
-        final replacementProxyId = replacement.ssh?.proxyId?.trim();
-        final retainPending =
-            oldPending != null &&
-            replacementProxyId == oldPending &&
-            replacement.ssh != null &&
-            replacement.ssh!.resolvedJumpIds.isEmpty &&
-            (replacement.ssh!.tailscaleAccountId?.trim().isEmpty ?? true) &&
-            (replacement.ssh!.proxyCommand?.trim().isEmpty ?? true) &&
-            !replacement.ssh!.hasTailcat;
-        if (retainPending) {
-          _writePendingProxy(replacement.id, oldPending);
-        }
-        final oldSshTailscale = pendingSshTailscaleIdOf(old.id);
-        final replacementSshTs = replacement.ssh?.tailscaleAccountId?.trim();
-        if (oldSshTailscale != null &&
-            replacementSshTs == oldSshTailscale &&
-            replacement.ssh != null &&
-            replacement.ssh!.resolvedJumpIds.isEmpty &&
-            (replacement.ssh!.proxyId?.trim().isEmpty ?? true) &&
-            (replacement.ssh!.proxyCommand?.trim().isEmpty ?? true) &&
-            !replacement.ssh!.hasTailcat) {
-          _writePendingLink(
-            pendingSshTailscaleSyncPrefix,
-            'accountId',
-            replacement.id,
-            oldSshTailscale,
-          );
-        }
-        final oldMonitorTailscale = pendingMonitorTailscaleIdOf(old.id);
-        final replacementMonitorTs =
-            replacement.monitorHttp?.tailscaleAccountId?.trim();
-        if (oldMonitorTailscale != null &&
-            replacementMonitorTs == oldMonitorTailscale) {
-          _writePendingLink(
-            pendingMonitorTailscaleSyncPrefix,
-            'accountId',
-            replacement.id,
-            oldMonitorTailscale,
-          );
-        }
         writeLinks(replacement, strict: true);
 
-        // Every table whose `server_id` references this row. A table left out
-        // keeps pointing at the old id, which the DELETE below then cascades
-        // away — `server_dist` and `benchmark_run` were missing, so renaming a
-        // server discarded its recorded distribution and its whole benchmark
-        // history, including a row naming a directory with a live run in it.
+        final sshNodesAfterWrite = db
+            .select(
+              "SELECT id FROM node WHERE owner_server_id = ? AND kind = 'ssh';",
+              [replacement.id],
+            )
+            .map((r) => r['id'] as String)
+            .toList();
+        if (sshNodesBeforeWrite.isNotEmpty &&
+            sshNodesAfterWrite.isNotEmpty &&
+            !listEquals(sshNodesBeforeWrite, sshNodesAfterWrite) &&
+            getIt.isRegistered<SettingStore>()) {
+          final prop = getIt<SettingStore>().sshKnownHostFingerprints;
+          final remapped = LegacySpi.remapHostKeys(
+            known: prop.get(),
+            sshNodeIdsByServerId: {
+              for (final oldNid in sshNodesBeforeWrite)
+                oldNid: sshNodesAfterWrite,
+            },
+          );
+          prop.put(remapped);
+        }
+
         for (final table in const [
-          'known_host',
           'container_host',
           'container_runtime',
           'server_pve',
@@ -1089,13 +1270,7 @@ class ServerStore extends EntityStore<Spi> {
           'UPDATE snippet_auto_run_on SET server_id = ? WHERE server_id = ?;',
           [replacement.id, old.id],
         );
-        db.execute('UPDATE server_jump SET jump_id = ? WHERE jump_id = ?;', [
-          replacement.id,
-          old.id,
-        ]);
 
-        // The server's terminal chats are listed by its id — see
-        // `AgentScope.terminal`.
         _rescopeTerminalChats(old.id, replacement.id);
 
         final snippetSync = SyncedTable('snippet');
@@ -1114,12 +1289,9 @@ class ServerStore extends EntityStore<Spi> {
         for (final targetId in bmcTargetIds) {
           bmcTargetSync.stamp(targetId, at: at);
         }
-        for (final ownerId in jumpOwnerIds) {
-          if (ownerId != old.id) synced.stamp(ownerId, at: at);
-        }
 
         db.execute('DELETE FROM server WHERE id = ?;', [old.id]);
-        _clearAllPendingLinksForServer(old.id);
+        PendingRefs.clearForServer(db, old.id);
         synced.tombstone(old.id, at: at);
         synced.stamp(replacement.id, at: at);
       });
@@ -1130,6 +1302,8 @@ class ServerStore extends EntityStore<Spi> {
       rethrow;
     }
 
+    _nodes?.invalidate();
+    _credentials?.invalidate();
     invalidate();
     if (portForwardIds.isNotEmpty) _portForwards?.invalidate();
     if (remoteDesktopIds.isNotEmpty) _remoteDesktops?.invalidate();
@@ -1138,8 +1312,6 @@ class ServerStore extends EntityStore<Spi> {
     if (bmcTargetIds.isNotEmpty) _bmcTargets?.invalidate();
   }
 
-  /// Moves the chats of server [from]'s terminals to [to], within the rename's
-  /// transaction: a chat keeps its terminal by the server's id.
   void _rescopeTerminalChats(String from, String to) {
     final chats = LlmStores.chat;
     for (final trashed in const [false, true]) {
@@ -1156,6 +1328,13 @@ class ServerStore extends EntityStore<Spi> {
       .map((row) => row['id'] as String)
       .toSet()
       .toList();
+}
+
+/// Internal marker used between [ServerStore.write] and [ServerStore.writeLinks].
+final class _PendingLegacyWrite {
+  const _PendingLegacyWrite({required this.item});
+
+  final Spi item;
 }
 
 /// The server was changed elsewhere since the caller read it.

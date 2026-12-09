@@ -30,6 +30,7 @@ import 'package:server_box/data/store/migrations/m046_ssh_proxy.dart';
 import 'package:server_box/data/store/migrations/m047_drop_ssh_key_path.dart';
 import 'package:server_box/data/store/migrations/m050_tailscale_account.dart';
 import 'package:server_box/data/store/migrations/m051_ssh_tailcat.dart';
+import 'package:server_box/data/store/migrations/m052_server_routes.dart';
 import 'package:server_box/data/store/schema.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/tables.dart';
@@ -113,6 +114,7 @@ void main() {
     await const DropSshKeyPathMigration().apply();
     await const TailscaleAccountMigration().apply();
     await const SshTailcatMigration().apply();
+    await const ServerRoutesMigration().apply();
 
     expect(_xinfo('server'), fresh);
   });
@@ -162,13 +164,13 @@ void main() {
       await _createV35();
       _seedServer('s-1', ignoreCert: 1);
       await const MonitorCertSha256Migration().apply();
+      await const ServerRoutesMigration().apply();
 
       expect(
         ServerStore().fetchOneRaw('s-1')!.monitorHttp,
         const MonitorHttpCredential(
           addr: 'https://h:3770',
           pwd: 'pw',
-          legacyUser: 'admin',
           allowInsecure: true,
         ),
       );

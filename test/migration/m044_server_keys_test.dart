@@ -5,10 +5,13 @@ import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/store/migrations/all.dart';
 import 'package:server_box/data/store/migrations/m044_server_keys.dart';
+import 'package:server_box/data/store/migrations/m052_server_routes.dart';
 import 'package:server_box/data/store/private_key.dart';
 import 'package:server_box/data/store/schema.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/tables.dart';
+
+import '../helpers/server_ddl.dart';
 
 String _shape() => '${(
   [
@@ -23,6 +26,8 @@ String _shape() => '${(
 
 Future<void> _v44() async {
   await createTables(SqliteDb.instance);
+  createV52LegacyTables();
+  replaceServerTable(v52ServerDdl);
   SqliteDb.instance.execute('DROP TABLE server_key;');
 }
 
@@ -42,6 +47,7 @@ void main() {
 
   test('creates the same table shape a fresh database has', () async {
     await createTables(SqliteDb.instance);
+    createV52LegacyTables();
     final fresh = _shape();
     await closeTables();
     await SqliteDb.close();
@@ -70,6 +76,7 @@ void main() {
 
     await const ServerKeysMigration().apply();
     await const ServerKeysMigration().apply();
+    await const ServerRoutesMigration().apply();
 
     final store = ServerStore();
     expect(store.fetchOneRaw('s1')!.ssh!.resolvedKeyIds, ['k1']);
@@ -102,8 +109,8 @@ void main() {
     expect(loaded.ssh!.resolvedKeyIds, ['k2', 'k1', 'k3']);
     expect(loaded.ssh!.firstKeyId, 'k2');
 
-    // Deleting the primary key cascades out of `server_key` and backfills
-    // `server.ssh_key_id` with the next surviving key in order.
+    // Deleting the primary key cascades out of `credential_key` leaving the
+    // surviving keys in order.
     keyStore.deleteById('k2');
     serverStore.dropCache();
     final afterDelete = serverStore.fetchOneRaw('s1')!;
@@ -111,9 +118,10 @@ void main() {
     expect(afterDelete.ssh!.firstKeyId, 'k1');
     expect(
       SqliteDb.instance
-          .select("SELECT ssh_key_id FROM server WHERE id = 's1';")
-          .single['ssh_key_id'],
-      'k1',
+          .select('SELECT key_id FROM credential_key ORDER BY ord;')
+          .map((r) => r['key_id'])
+          .toList(),
+      ['k1', 'k3'],
     );
   });
 }

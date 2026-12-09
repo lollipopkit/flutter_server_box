@@ -101,10 +101,70 @@ const bmcServerColumns =
 const sshTailcatColumns =
     ', "ssh_tailcat_address" TEXT NULL, "ssh_tailcat_derp_map_url" TEXT NULL';
 
+/// Frozen `server` DDL as Drift created it at schema v52 (right before m052
+/// replaced connection columns with `server_route` / `node` / `credential`).
+const v52ServerDdl =
+    'CREATE TABLE "server" ('
+    '"updated_at" INTEGER NOT NULL DEFAULT 0, '
+    '"rev" INTEGER NOT NULL DEFAULT 0, '
+    '"id" TEXT NOT NULL, '
+    '"name" TEXT NOT NULL, '
+    '"auto_connect" INTEGER NOT NULL DEFAULT 1 CHECK ("auto_connect" IN (0, 1)), '
+    '"system_type" TEXT NULL, '
+    '"ssh_ip" TEXT NULL, '
+    '"ssh_port" INTEGER NULL, '
+    '"ssh_user" TEXT NULL, '
+    '"ssh_pwd" TEXT NULL, '
+    '"ssh_key_id" TEXT NULL REFERENCES private_key (id) ON DELETE SET NULL, '
+    '"ssh_alter_url" TEXT NULL, '
+    '"ssh_proxy_command" TEXT NULL, '
+    '"ssh_file_transport" TEXT NULL, '
+    '"ssh_allow_legacy_algorithms" INTEGER NOT NULL DEFAULT 0 CHECK ("ssh_allow_legacy_algorithms" IN (0, 1)), '
+    '"preferred_transport" TEXT NULL, '
+    '"ssh_enabled" INTEGER NOT NULL DEFAULT 1 CHECK ("ssh_enabled" IN (0, 1)), '
+    '"monitor_enabled" INTEGER NOT NULL DEFAULT 1 CHECK ("monitor_enabled" IN (0, 1)), '
+    '"is_local" INTEGER NOT NULL DEFAULT 0 CHECK ("is_local" IN (0, 1)), '
+    '"monitor_addr" TEXT NULL, '
+    '"monitor_user" TEXT NULL, '
+    '"monitor_pwd" TEXT NULL, '
+    '"monitor_cert_sha256" TEXT NULL, '
+    '"monitor_allow_insecure" INTEGER NULL CHECK ("monitor_allow_insecure" IN (0, 1)), '
+    '"wol_mac" TEXT NULL, '
+    '"wol_ip" TEXT NULL, '
+    '"wol_pwd" TEXT NULL, '
+    '"prefer_temp_dev" TEXT NULL, '
+    '"temp_is_celsius" INTEGER NOT NULL DEFAULT 1 CHECK ("temp_is_celsius" IN (0, 1)), '
+    '"logo_url" TEXT NULL, '
+    '"net_dev" TEXT NULL, '
+    '"script_dir" TEXT NULL, '
+    '"geo_lat" REAL NULL, '
+    '"geo_lon" REAL NULL, '
+    '"disk_counts_network" INTEGER NOT NULL DEFAULT 0 CHECK ("disk_counts_network" IN (0, 1)), '
+    '"ssh_identity_agent" TEXT NULL, '
+    '"ssh_forward_agent" INTEGER NOT NULL DEFAULT 0 CHECK ("ssh_forward_agent" IN (0, 1)), '
+    '"ssh_control_path" TEXT NULL, '
+    '"monitor_fallback_addr" TEXT NULL, '
+    '"ssh_mosh_enabled" INTEGER NOT NULL DEFAULT 0 CHECK ("ssh_mosh_enabled" IN (0, 1)), '
+    '"ssh_mosh_port" TEXT NULL, '
+    '"ssh_mosh_server_path" TEXT NULL, '
+    '"ssh_mosh_prediction" TEXT NULL, '
+    '"ssh_proxy_id" TEXT NULL REFERENCES ssh_proxy (id) ON DELETE SET NULL, '
+    '"ssh_tailscale_account_id" TEXT NULL REFERENCES tailscale_account (id) ON DELETE SET NULL, '
+    '"monitor_tailscale_account_id" TEXT NULL REFERENCES tailscale_account (id) ON DELETE SET NULL, '
+    '"ssh_tailcat_address" TEXT NULL, '
+    '"ssh_tailcat_derp_map_url" TEXT NULL, '
+    'PRIMARY KEY ("id"), '
+    'CHECK (ssh_ip IS NOT NULL OR monitor_addr IS NOT NULL OR is_local = 1), '
+    'CHECK (ssh_port IS NULL OR ssh_port BETWEEN 1 AND 65535)) WITHOUT ROWID';
+
 /// `server` as it was before m051 (v52), asserted to have been found.
+///
+/// Accepts either today's v53 [freshServerDdl] (substituting [v52ServerDdl])
+/// or an explicit v52 DDL string.
 String serverDdlBeforeSshTailcat(String fresh) {
-  expect(fresh, contains(sshTailcatColumns));
-  return fresh.replaceFirst(sshTailcatColumns, '');
+  final base = fresh.contains(sshTailcatColumns) ? fresh : v52ServerDdl;
+  expect(base, contains(sshTailcatColumns));
+  return base.replaceFirst(sshTailcatColumns, '');
 }
 
 /// The two columns m050 added: last at v51, where `ADD COLUMN` puts them too.
@@ -199,3 +259,44 @@ void createServerCustomCmdTable() => SqliteDb.instance.execute(
   '"name" TEXT NOT NULL, "cmd" TEXT NOT NULL, '
   'PRIMARY KEY ("server_id", "name")) WITHOUT ROWID;',
 );
+
+/// Legacy v52 tables dropped by m052 (`ssh_proxy`, `server_jump`, `server_key`,
+/// `server_identity_file`, `known_host`), for historical migration tests.
+void createV52LegacyTables() {
+  final db = SqliteDb.instance;
+  db.execute(
+    'CREATE TABLE IF NOT EXISTS "ssh_proxy" ('
+    '"updated_at" INTEGER NOT NULL DEFAULT 0, '
+    '"rev" INTEGER NOT NULL DEFAULT 0, '
+    '"id" TEXT NOT NULL, "name" TEXT NOT NULL UNIQUE, '
+    '"type" TEXT NOT NULL, "host" TEXT NOT NULL, "port" INTEGER NOT NULL, '
+    '"user" TEXT NULL, "pwd" TEXT NULL, '
+    'PRIMARY KEY ("id"), CHECK (port BETWEEN 1 AND 65535)) WITHOUT ROWID;',
+  );
+  db.execute(
+    'CREATE TABLE IF NOT EXISTS "server_jump" ('
+    '"server_id" TEXT NOT NULL REFERENCES server (id) ON DELETE CASCADE, '
+    '"ord" INTEGER NOT NULL, '
+    '"jump_id" TEXT NOT NULL REFERENCES server (id) ON DELETE CASCADE, '
+    'PRIMARY KEY ("server_id", "ord")) WITHOUT ROWID;',
+  );
+  db.execute(
+    'CREATE TABLE IF NOT EXISTS "server_key" ('
+    '"server_id" TEXT NOT NULL REFERENCES server (id) ON DELETE CASCADE, '
+    '"ord" INTEGER NOT NULL, '
+    '"key_id" TEXT NOT NULL REFERENCES private_key (id) ON DELETE CASCADE, '
+    'PRIMARY KEY ("server_id", "ord")) WITHOUT ROWID;',
+  );
+  db.execute(
+    'CREATE TABLE IF NOT EXISTS "server_identity_file" ('
+    '"server_id" TEXT NOT NULL REFERENCES server (id) ON DELETE CASCADE, '
+    '"ord" INTEGER NOT NULL, "path" TEXT NOT NULL, '
+    'PRIMARY KEY ("server_id", "ord")) WITHOUT ROWID;',
+  );
+  db.execute(
+    'CREATE TABLE IF NOT EXISTS "known_host" ('
+    '"server_id" TEXT NOT NULL REFERENCES server (id) ON DELETE CASCADE, '
+    '"key_type" TEXT NOT NULL, "fingerprint" TEXT NOT NULL, '
+    'PRIMARY KEY ("server_id", "key_type")) WITHOUT ROWID;',
+  );
+}

@@ -216,14 +216,18 @@ void main() {
 
         test('the records are columns, and `kv` no longer holds them', () {
           final row = SqliteDb.instance.select(
-            'SELECT ssh_ip, ssh_port, ssh_user, monitor_addr FROM server '
-            'WHERE id = ?;',
+            'SELECT n.host, n.port, c.user, n.kind '
+            'FROM server_route sr '
+            'JOIN node n ON n.id = sr.node_id '
+            'JOIN credential c ON c.id = n.credential_id '
+            'WHERE sr.server_id = ? '
+            'ORDER BY sr.ord LIMIT 1;',
             ['srv-key'],
           ).single;
-          expect(row['ssh_ip'], '10.0.0.2');
-          expect(row['ssh_port'], 2222);
-          expect(row['ssh_user'], 'admin');
-          expect(row['monitor_addr'], isNull);
+          expect(row['kind'], 'ssh');
+          expect(row['host'], '10.0.0.2');
+          expect(row['port'], 2222);
+          expect(row['user'], 'admin');
 
           for (final store in const ['server', 'key', 'snippet', 'docker']) {
             expect(
@@ -303,11 +307,23 @@ void main() {
           expect(Stores.setting.get<Object>('netViewType'), isNull);
 
           // Still a setting, which is the only place anything reads them from.
-          // Re-keyed onto the ids m004 hands out, so a fingerprint filed under
-          // an old `user@ip:port` id is still found for the same server.
+          // Re-keyed onto the ids m004 hands out and then onto each server's
+          // owned SSH node id(s) by m052.
+          final pwdSshNodes = [
+            for (final r in SqliteDb.instance.select(
+              "SELECT id FROM node WHERE kind = 'ssh' AND owner_server_id = 'srv-pwd';",
+            ))
+              r['id'] as String,
+          ];
+          final keySshNodes = [
+            for (final r in SqliteDb.instance.select(
+              "SELECT id FROM node WHERE kind = 'ssh' AND owner_server_id = 'srv-key';",
+            ))
+              r['id'] as String,
+          ];
           expect(Stores.setting.sshKnownHostFingerprints.get(), {
-            'srv-pwd::ssh-ed25519': 'SHA256:AAAA',
-            'srv-key::ssh-rsa': 'SHA256:BBBB',
+            for (final nid in pwdSshNodes) '$nid::ssh-ed25519': 'SHA256:AAAA',
+            for (final nid in keySshNodes) '$nid::ssh-rsa': 'SHA256:BBBB',
           });
         });
 

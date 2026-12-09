@@ -2,9 +2,11 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/store/migrations/m014_ssh_file_transport.dart';
+import 'package:server_box/data/store/migrations/m052_server_routes.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/tables.dart';
 
+import '../helpers/server_ddl.dart';
 import '../helpers/test_db.dart';
 
 /// The step that gives `server` somewhere to record which protocol carries its
@@ -28,6 +30,8 @@ void main() {
   /// typed, and `ServerStore` reads six tables.
   Future<void> createV14Schema() async {
     await createTables(SqliteDb.instance);
+    createV52LegacyTables();
+    replaceServerTable(v52ServerDdl);
     SqliteDb.instance.execute(
       'ALTER TABLE server DROP COLUMN ssh_file_transport;',
     );
@@ -69,6 +73,7 @@ void main() {
     );
 
     await const SshFileTransportMigration().apply();
+    await const ServerRoutesMigration().apply();
 
     final spi = ServerStore().fetch().single;
     expect(spi.ssh?.fileTransport, SshFileTransport.sftp);
@@ -82,6 +87,7 @@ void main() {
       'ssh_file_transport) '
       "VALUES ('s-1', 'router', '10.0.0.1', 22, 'root', 'rsync');",
     );
+    await const ServerRoutesMigration().apply();
 
     // Stored by name, so a build that grows a third protocol writes a word this
     // one has never seen. Falling back beats refusing to list the server.

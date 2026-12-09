@@ -206,7 +206,7 @@ void main() {
       );
       final tcShare = ServerShare.of(tailcatBare);
       expect(tcShare.carriesSecret, isTrue);
-      expect(tcShare.version, ServerShare.formatVer);
+      expect(tcShare.version, 4);
       expect(ServerShare.of(bare).version, 1);
     });
   });

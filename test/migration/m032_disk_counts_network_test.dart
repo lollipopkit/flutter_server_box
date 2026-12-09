@@ -67,8 +67,7 @@ void main() {
       'ALTER TABLE server DROP COLUMN disk_counts_network;',
     );
     SqliteDb.instance.execute(
-      'INSERT INTO server (id, name, ssh_ip, ssh_port, ssh_user) '
-      "VALUES ('s1', 'old', '10.0.0.1', 22, 'root');",
+      "INSERT INTO server (id, name) VALUES ('s1', 'old');",
     );
 
     await const DiskCountsNetworkMigration().apply();

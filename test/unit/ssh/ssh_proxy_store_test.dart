@@ -9,6 +9,7 @@ import 'package:server_box/data/model/app/bak/backup2.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/app/share/server_share.dart';
 import 'package:server_box/data/model/file/file_ref.dart';
+import 'package:server_box/data/model/route/legacy_spi.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/server/ssh_proxy.dart';
@@ -280,7 +281,7 @@ void main() {
         d: proxy.toJson(),
       ),
     ]);
-    expect(written, containsAll(['server', 'ssh_proxy']));
+    expect(written, containsAll(['server', 'node']));
     Stores.server.dropCache();
     Stores.sshProxy.dropCache();
     expect(Stores.sshProxy.fetchOne('p-sync'), proxy);
@@ -901,7 +902,7 @@ void main() {
         (c: 'server', id: sAbsent.id, h: h(3), d: serverDoc(sAbsent)),
       ]);
       expect(Stores.server.fetchOneRaw(sDirect.id)!.ssh!.proxyId, 'p-missing-tomb');
-      expect(Stores.server.fetchOneRaw(sAliased.id)!.ssh!.proxyId, 'p-alias-remote');
+      expect(Stores.server.fetchOneRaw(sAliased.id)!.ssh!.proxyId, 'p-alias-local');
       expect(Stores.server.fetchOneRaw(sAbsent.id)!.ssh!.proxyId, 'p-still-absent');
 
       // Winning tombstones arrive for p-missing-tomb and p-alias-remote even
@@ -946,7 +947,7 @@ void main() {
       EntityRecords.instance.write([
         (c: 'server', id: sLiveAlias.id, h: h(8), d: serverDoc(sLiveAlias)),
       ]);
-      expect(Stores.server.fetchOneRaw(sLiveAlias.id)!.ssh!.proxyId, 'p-live-alias');
+      expect(Stores.server.fetchOneRaw(sLiveAlias.id)!.ssh!.proxyId, 'p-live-canon');
       const liveCanon = SshProxy(
         id: 'p-live-canon',
         name: 'live-canon',
@@ -1410,13 +1411,17 @@ void main() {
       );
 
       final loaded = await BackupArchive.loadFromStore(only: const {});
-      final encProxy = loaded.sshProxies['p-secret'] as Map<String, dynamic>;
-      expect(encProxy['user'], 'alice');
-      expect(encProxy['pwd'], 'top-secret-password');
-      expect(
-        ((loaded.spis['s-secret-route'] as Map)['ssh'] as SshCredential).proxyId,
-        'p-secret',
-      );
+      final encProxyNode = loaded.nodes['p-secret'] as Map<String, dynamic>;
+      final encProxyCred =
+          loaded.credentials[RouteIds.proxyCredential('p-secret')]
+              as Map<String, dynamic>;
+      expect(encProxyNode['host'], 'proxy.corp.local');
+      expect(encProxyCred['user'], 'alice');
+      expect(encProxyCred['pwd'], 'top-secret-password');
+      final routeNodes = (loaded.spis['s-secret-route'] as Map)['routes'] as List;
+      expect(routeNodes, isNotEmpty);
+      final sshNodeId = (routeNodes.first as Map)['nodeId'] as String;
+      expect((loaded.nodes[sshNodeId] as Map)['via'], 'p-secret');
     },
   );
 

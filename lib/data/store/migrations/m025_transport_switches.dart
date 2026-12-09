@@ -1,4 +1,5 @@
 import 'package:fl_lib/fl_lib.dart';
+import 'package:server_box/data/store/migrations/m052_server_routes.dart';
 import 'package:server_box/data/store/schema.dart';
 
 /// Adds the two switches that say whether a server's SSH and its agent are
@@ -19,6 +20,7 @@ class TransportSwitchesMigration extends SchemaMigration {
   @override
   Future<void> apply() async {
     final db = SqliteDb.instance;
+    if (ServerRoutesMigration.hasMigratedSchema(db)) return;
     final existing = db
         .select('PRAGMA table_info(server);')
         .map((row) => row['name'] as String)

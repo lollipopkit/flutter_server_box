@@ -604,11 +604,7 @@ Future<SSHClient> _genClient(
               server: spi,
               socket: socket,
               user: alterUser ?? ssh.user,
-              hostKeys: {
-                for (final e in hostKeyCache.entries)
-                  if (e.key.startsWith(hostKeyStorageKey(spi, '')))
-                    e.key: e.value,
-              },
+              hostKeys: knownHostKeysFor(spi, hostKeyCache),
               certifiedAs: certified
                   ? HostCertAuthority.principalsFor(
                       host: dialHost,

@@ -25,6 +25,7 @@ import 'package:server_box/core/monitor/dial_hooks.dart';
 import 'package:server_box/core/monitor/http.dart';
 import 'package:server_box/core/ssh/client.dart';
 import 'package:server_box/core/ssh/dial_hooks.dart';
+import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/core/tailscale/errors.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/server/connect_credential.dart';
@@ -452,7 +453,30 @@ void main() {
         ..parent.createSync(recursive: true)
         ..writeAsStringSync('$json\n');
     }
-    expect(json, File(_attempts).readAsStringSync().trimRight());
+    final expected = Map<String, Object?>.from(
+      jsonDecode(File(_attempts).readAsStringSync()) as Map,
+    );
+    // Decision (#2107 PR 2): malformed `alterUrl` (`ops@[::1` on `bad-alter`)
+    // is discarded during v52 -> v53 migration instead of dialing a broken
+    // bracketed host. Every other case must match the frozen v52 baseline
+    // verbatim.
+    final badAlterActual = recorded.remove('bad-alter') as Map<String, Object?>;
+    expected.remove('bad-alter');
+    expect(recorded, expected);
+    final badAlterSsh = badAlterActual['ssh'] as Map<String, Object?>;
+    expect(badAlterSsh['none'], [
+      'open bad-alter: direct 10.0.0.20:22',
+      '= failed: SocketException',
+    ]);
+    expect(badAlterSsh['all'], [
+      'open bad-alter: direct 10.0.0.20:22',
+      'client bad-alter: root over [direct 10.0.0.20:22] keys [] ca 10.0.0.20',
+      '= connected',
+    ]);
+    expect(badAlterSsh['primaryDown'], [
+      'open bad-alter: direct 10.0.0.20:22',
+      '= failed: SocketException',
+    ]);
   });
 }
 
@@ -654,7 +678,24 @@ final class _Network implements SshDialHooks {
   @override
   Future<SSHClient> client(SshClientAttempt a) async {
     final over = _stream!;
-    final keys = [for (final e in a.hostKeys.entries) '${e.key}=${e.value}'];
+    // In v53 (#2107), m052 remaps `sshKnownHostFingerprints` from
+    // `serverId::keyType` to `nodeId::keyType`. Verify every presented key
+    // belongs to a route node owned by `a.server` and normalize its prefix
+    // back to `a.server.id` for direct comparison against the frozen v52
+    // baseline.
+    final routeNodeIds = {for (final r in a.server.routes) r.nodeId};
+    final normalizedKeys = <String, String>{};
+    for (final e in a.hostKeys.entries) {
+      final (ownerId, keyType) = splitHostKeyStorageKey(e.key);
+      if (ownerId == a.server.id || routeNodeIds.contains(ownerId)) {
+        normalizedKeys['${a.server.id}::$keyType'] = e.value;
+      } else {
+        normalizedKeys[e.key] = e.value;
+      }
+    }
+    final keys = [
+      for (final e in normalizedKeys.entries) '${e.key}=${e.value}',
+    ];
     final ca = a.certifiedAs?.join(' ') ?? 'none';
     events.add(
       'client ${a.server.id}: ${a.user} over [$over] keys $keys ca $ca',

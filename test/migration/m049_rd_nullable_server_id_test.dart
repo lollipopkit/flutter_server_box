@@ -51,7 +51,7 @@ void main() {
     db.execute('PRAGMA foreign_keys = ON;');
     await createTables(db);
     db.execute(
-      "INSERT INTO server (id, name, ssh_ip) VALUES ('s1', 'host1', '10.0.0.1');",
+      "INSERT INTO server (id, name) VALUES ('s1', 'host1');",
     );
     // Replace with the frozen v49 table definition (NOT NULL server_id).
     db.execute('DROP TABLE remote_desktop_profile;');

@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:fl_lib/fl_lib.dart';
+import 'package:server_box/data/store/migrations/m052_server_routes.dart';
 import 'package:server_box/data/store/schema.dart';
 import 'package:sqlite3/sqlite3.dart';
 
@@ -27,6 +28,7 @@ class IdentityFilesMigration extends SchemaMigration {
   @override
   Future<void> apply() async {
     final db = SqliteDb.instance;
+    if (ServerRoutesMigration.hasMigratedSchema(db)) return;
     db.execute(
       'CREATE TABLE IF NOT EXISTS server_identity_file ('
       'server_id TEXT NOT NULL REFERENCES server (id) ON DELETE CASCADE, '

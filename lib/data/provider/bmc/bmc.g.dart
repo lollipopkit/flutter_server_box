@@ -73,7 +73,7 @@ final class BmcNotifierProvider
   }
 }
 
-String _$bmcNotifierHash() => r'0d269b026062ab981333764539a9477360a56863';
+String _$bmcNotifierHash() => r'0c4ba5c7e3ecec2ded38b74e963d5b4f049c482d';
 
 /// One server's BMC.
 ///

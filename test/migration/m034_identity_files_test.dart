@@ -2,6 +2,7 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/data/store/migrations/all.dart';
 import 'package:server_box/data/store/migrations/m034_identity_files.dart';
+import 'package:server_box/data/store/migrations/m052_server_routes.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/tables.dart';
 
@@ -22,6 +23,7 @@ String _shape() => '${(
 /// What a v34 database looks like: no child table, the paths in the column.
 Future<void> _v34() async {
   await createTables(SqliteDb.instance);
+  createV52LegacyTables();
   replaceServerTable(serverDdlBeforeDropSshKeyPath(freshServerDdl()));
   SqliteDb.instance.execute('DROP TABLE server_identity_file;');
 }
@@ -47,6 +49,7 @@ void main() {
 
   test('creates the table a fresh database has', () async {
     await createTables(SqliteDb.instance);
+    createV52LegacyTables();
     final fresh = _shape();
     await closeTables();
     await SqliteDb.close();
@@ -68,6 +71,11 @@ void main() {
     _server('none', null);
 
     await const IdentityFilesMigration().apply();
+    expect(
+      SqliteDb.instance.select('SELECT 1 FROM server WHERE ssh_key_path IS NOT NULL;'),
+      isEmpty,
+    );
+    await const ServerRoutesMigration().apply();
 
     final store = ServerStore();
     expect(store.fetchOneRaw('one')!.ssh!.resolvedIdentityFiles, ['~/.ssh/id_ed25519']);
@@ -77,10 +85,6 @@ void main() {
       ['${IdentityFilesMigration.legacyPrefix}not json'],
     );
     expect(store.fetchOneRaw('none')!.ssh!.resolvedIdentityFiles, isEmpty);
-    expect(
-      SqliteDb.instance.select('SELECT 1 FROM server WHERE ssh_key_path IS NOT NULL;'),
-      isEmpty,
-    );
   });
 
   test('is safe to run again', () async {
@@ -88,6 +92,7 @@ void main() {
     _server('many', '${IdentityFilesMigration.legacyPrefix}["~/.ssh/a","~/.ssh/b"]');
     await const IdentityFilesMigration().apply();
     await const IdentityFilesMigration().apply();
+    await const ServerRoutesMigration().apply();
 
     expect(ServerStore().fetchOneRaw('many')!.ssh!.resolvedIdentityFiles, ['~/.ssh/a', '~/.ssh/b']);
   });

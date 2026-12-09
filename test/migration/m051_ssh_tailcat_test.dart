@@ -10,11 +10,14 @@ import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/store/migrations/all.dart';
 import 'package:server_box/data/store/migrations/m051_ssh_tailcat.dart';
+import 'package:server_box/data/store/migrations/m052_server_routes.dart';
 import 'package:server_box/data/store/schema.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/store/tables.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../helpers/server_ddl.dart';
 
 Map<String, (String, bool, Object?)> _serverColumns() => {
   for (final row in SqliteDb.instance.select('PRAGMA table_info(server);'))
@@ -27,6 +30,8 @@ Map<String, (String, bool, Object?)> _serverColumns() => {
 
 Future<void> _v51() async {
   await createTables(SqliteDb.instance);
+  createV52LegacyTables();
+  replaceServerTable(v52ServerDdl);
   final db = SqliteDb.instance;
   db.execute('ALTER TABLE server DROP COLUMN ssh_tailcat_address;');
   db.execute('ALTER TABLE server DROP COLUMN ssh_tailcat_derp_map_url;');
@@ -59,6 +64,7 @@ void main() {
     await const SshTailcatMigration().apply();
     // Idempotent re-run.
     await const SshTailcatMigration().apply();
+    await const ServerRoutesMigration().apply();
 
     expect(_serverColumns(), fresh);
   });
@@ -71,6 +77,7 @@ void main() {
     );
 
     await const SshTailcatMigration().apply();
+    await const ServerRoutesMigration().apply();
 
     final ssh = ServerStore().fetchOneRaw('s1')!.ssh!;
     expect(ssh.hasTailcat, isFalse);

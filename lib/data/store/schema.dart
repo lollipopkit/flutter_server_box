@@ -137,7 +137,11 @@ abstract final class SchemaVersion {
   /// v51: `tailscale_account` table, `server.ssh_tailscale_account_id`, and
   ///      `server.monitor_tailscale_account_id`
   /// v52: `server.ssh_tailcat_address` and `server.ssh_tailcat_derp_map_url`
-  static const current = 52;
+  /// v53: `credential`, `credential_key`, `credential_identity_file`, `node`,
+  ///      and `server_route` replace `server`'s connection columns,
+  ///      `server_jump`, `server_key`, `server_identity_file`, `ssh_proxy`,
+  ///      and `known_host` (#2107)
+  static const current = 53;
 
   /// Internal key names in the `'setting'` SQLite KV store.
   static const versionKey = '${StoreDefaults.prefixKey}schemaVersion';

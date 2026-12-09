@@ -26,10 +26,10 @@ void main() {
     // have to exist — an attempt against a server that is gone has nothing to
     // be a statistic of.
     SqliteDb.instance.execute(
-      'INSERT INTO server (id, name, ssh_ip) VALUES '
-      "('a', 'a', '10.0.0.1'), ('b', 'b', '10.0.0.2'), "
-      "('s0', 's0', '10.0.1.0'), ('s1', 's1', '10.0.1.1'), "
-      "('s2', 's2', '10.0.1.2'), ('s3', 's3', '10.0.1.3');",
+      'INSERT INTO server (id, name) VALUES '
+      "('a', 'a'), ('b', 'b'), "
+      "('s0', 's0'), ('s1', 's1'), "
+      "('s2', 's2'), ('s3', 's3');",
     );
     store = ConnectionStatsStore();
     store.init();

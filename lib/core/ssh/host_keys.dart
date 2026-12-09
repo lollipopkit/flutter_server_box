@@ -53,17 +53,31 @@ class HostKeyVerifier {
   /// The key types already trusted for this host, which the algorithm list
   /// prefers — see [SshAlgorithms.of].
   Set<String> get pinnedKeyTypes {
-    final prefix = hostKeyStorageKey(spi, '');
+    final ids = hostKeyOwnerIds(spi);
     return {
       for (final key in _cache.keys)
-        if (key.startsWith(prefix)) key.substring(prefix.length),
+        if (splitHostKeyStorageKey(key) case (final id, final type)
+            when ids.contains(id) && type.isNotEmpty)
+          type,
     };
   }
 
   Future<bool> call(String keyType, Uint8List fingerprintBytes) async {
-    final storageKey = hostKeyStorageKey(spi, keyType);
+    var storageKey = hostKeyStorageKey(spi, keyType);
+    String? stored = _cache[storageKey];
+    if (stored == null) {
+      // TODO(#2107): remove fallback once PR 3 verifies per SshNode directly.
+      for (final r in spi.routes) {
+        final candidate = '${r.nodeId}::$keyType';
+        final hit = _cache[candidate];
+        if (hit != null) {
+          storageKey = candidate;
+          stored = hit;
+          break;
+        }
+      }
+    }
     final fingerprint = fingerprintToOpenSsh(fingerprintBytes);
-    final stored = _cache[storageKey];
     final existing = stored == null ? null : normalizeStoredFingerprint(stored);
     if (stored != null && existing != stored) {
       _cache[storageKey] = existing!;
@@ -327,8 +341,30 @@ Future<bool> promptHostKeyExclusively(
 /// the connection itself — the same prompt a first connection raises, in a
 /// flow that had hoped to have settled it here.
 bool hasKnownHostFingerprint(Spi spi, Map<String, String> cache) {
-  final id = hostKeyServerId(spi);
-  return cache.keys.any((key) => splitHostKeyStorageKey(key).$1 == id);
+  final ids = hostKeyOwnerIds(spi);
+  return cache.keys.any((key) => ids.contains(splitHostKeyStorageKey(key).$1));
+}
+
+/// All owner IDs under which [spi]'s host keys may be filed during the v53
+/// transition (`serverId` for pre-migration / ad-hoc, plus each route's
+/// `nodeId` after m052 remaps `sshKnownHostFingerprints`).
+///
+/// TODO(#2107): replace with per-`SshNode` lookup in PR 3.
+Set<String> hostKeyOwnerIds(Spi spi) => {
+  hostKeyServerId(spi),
+  for (final r in spi.routes) r.nodeId,
+};
+
+/// Filters [cache] to every known-host entry belonging to [spi] (under either
+/// `serverId` or one of its route node IDs).
+///
+/// TODO(#2107): replace with per-`SshNode` lookup in PR 3.
+Map<String, String> knownHostKeysFor(Spi spi, Map<String, String> cache) {
+  final ids = hostKeyOwnerIds(spi);
+  return {
+    for (final e in cache.entries)
+      if (ids.contains(splitHostKeyStorageKey(e.key).$1)) e.key: e.value,
+  };
 }
 
 String hostKeyStorageKey(Spi spi, String keyType) {

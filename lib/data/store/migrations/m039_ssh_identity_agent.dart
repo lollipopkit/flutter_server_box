@@ -1,4 +1,5 @@
 import 'package:fl_lib/fl_lib.dart';
+import 'package:server_box/data/store/migrations/m052_server_routes.dart';
 import 'package:server_box/data/store/schema.dart';
 
 /// Adds `server.ssh_identity_agent`: the ssh-agent a server's keys may come
@@ -19,6 +20,7 @@ class SshIdentityAgentMigration extends SchemaMigration {
   @override
   Future<void> apply() async {
     final db = SqliteDb.instance;
+    if (ServerRoutesMigration.hasMigratedSchema(db)) return;
     final columns = db
         .select('PRAGMA table_info(server);')
         .map((row) => row['name'] as String)

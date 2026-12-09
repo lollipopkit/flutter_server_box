@@ -12,8 +12,8 @@ void main() {
   setUp(() async {
     await openTestDb();
     SqliteDb.instance.execute(
-      'INSERT INTO server (id, name, ssh_ip) VALUES '
-      "('srv-1', 'one', '10.0.0.1'), ('srv-2', 'two', '10.0.0.2');",
+      'INSERT INTO server (id, name) VALUES '
+      "('srv-1', 'one'), ('srv-2', 'two');",
     );
     store = RemoteDesktopStore();
   });

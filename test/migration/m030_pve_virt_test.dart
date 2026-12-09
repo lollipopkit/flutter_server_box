@@ -36,6 +36,7 @@ import 'package:server_box/data/store/migrations/m046_ssh_proxy.dart';
 import 'package:server_box/data/store/migrations/m047_drop_ssh_key_path.dart';
 import 'package:server_box/data/store/migrations/m050_tailscale_account.dart';
 import 'package:server_box/data/store/migrations/m051_ssh_tailcat.dart';
+import 'package:server_box/data/store/migrations/m052_server_routes.dart';
 import 'package:server_box/data/store/pve.dart';
 import 'package:server_box/data/store/schema.dart';
 import 'package:server_box/data/store/setting.dart';
@@ -156,6 +157,7 @@ void main() {
     await const DropSshKeyPathMigration().apply();
     await const TailscaleAccountMigration().apply();
     await const SshTailcatMigration().apply();
+    await const ServerRoutesMigration().apply();
 
     expect(_xinfo('server'), freshServer);
     expect(_xinfo('server_pve'), freshPve);
@@ -450,7 +452,7 @@ void main() {
     expect(SchemaVersion.stored, SchemaVersion.current);
     expect(
       SqliteDb.instance.select(
-        "SELECT name FROM sqlite_master WHERE type = 'index' AND name IN ('idx_sync_record_hlc', 'idx_server_key');",
+        "SELECT name FROM sqlite_master WHERE type = 'index' AND name IN ('idx_sync_record_hlc', 'idx_node_owner');",
       ),
       hasLength(2),
     );

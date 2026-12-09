@@ -4,7 +4,6 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:server_box/data/model/server/ssh_proxy.dart';
-import 'package:server_box/data/provider/entity_helpers.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/provider/server/try_limiter.dart';
@@ -40,20 +39,16 @@ class SshProxyNotifier extends _$SshProxyNotifier {
   }
 
   void add(SshProxy proxy) {
-    state = state.copyWith(
-      proxies: entityAdd(Stores.sshProxy, state.proxies, proxy),
-    );
+    Stores.sshProxy.put(proxy);
+    state = state.copyWith(proxies: [...state.proxies, proxy]);
   }
 
   void update(SshProxy old, SshProxy fresh) {
+    Stores.sshProxy.update(old, fresh);
     state = state.copyWith(
-      proxies: entityUpdate(
-        Stores.sshProxy,
-        state.proxies,
-        old,
-        fresh,
-        (e) => e.id,
-      ),
+      proxies: [
+        for (final item in state.proxies) item.id == old.id ? fresh : item,
+      ],
     );
     if (!old.sameTargetAs(fresh)) {
       final affected = Stores.server

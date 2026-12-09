@@ -14,6 +14,7 @@ import 'package:server_box/core/sync/sync.dart';
 import 'package:server_box/data/model/app/bak/backup.dart';
 import 'package:server_box/data/model/app/bak/backup2.dart';
 import 'package:server_box/data/model/bmc/bmc_credential.dart';
+import 'package:server_box/data/model/route/legacy_spi.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/pve_config.dart';
 import 'package:server_box/data/model/server/remote_desktop.dart';
@@ -259,15 +260,20 @@ void main() {
     final fromSync = BackupV2.fromPlainBytes(await key.open(sealed: await File(synced).readAsBytes()));
     expect((fromSync.stores[Stores.sudoPassword.name] as Map?)?['s1'], 'pw');
     expect((opened.stores[Stores.sudoPassword.name] as Map?)?['s1'], 'pw');
-    final sealedProxy = opened.sshProxies['p-bak-auth'] as Map<String, dynamic>;
-    expect(sealedProxy['user'], 'alice');
-    expect(sealedProxy['pwd'], 'proxy-secret');
+    final proxyCredId = RouteIds.proxyCredential('p-bak-auth');
+    final sealedProxyNode = opened.nodes['p-bak-auth'] as Map<String, dynamic>;
+    final sealedProxyCred =
+        opened.credentials[proxyCredId] as Map<String, dynamic>;
+    expect(sealedProxyNode['host'], 'proxy.example.com');
+    expect(sealedProxyCred['user'], 'alice');
+    expect(sealedProxyCred['pwd'], 'proxy-secret');
     final sealedTs =
         opened.tailscaleAccounts['ts-bak-auth'] as Map<String, dynamic>;
     expect(sealedTs['authKey'], 'tskey-auth-secret-123');
-    final syncedProxy = fromSync.sshProxies['p-bak-auth'] as Map<String, dynamic>;
-    expect(syncedProxy['user'], 'alice');
-    expect(syncedProxy['pwd'], 'proxy-secret');
+    final syncedProxyCred =
+        fromSync.credentials[proxyCredId] as Map<String, dynamic>;
+    expect(syncedProxyCred['user'], 'alice');
+    expect(syncedProxyCred['pwd'], 'proxy-secret');
     final syncedTs =
         fromSync.tailscaleAccounts['ts-bak-auth'] as Map<String, dynamic>;
     expect(syncedTs['authKey'], 'tskey-auth-secret-123');
@@ -276,10 +282,14 @@ void main() {
     // TODO: remove with the legacy plain export restore.
     final unencrypted = opened.copyWith(
       stores: {...opened.stores}..remove(Stores.sudoPassword.name),
-      sshProxies: {
-        'p-bak-auth': {...sealedProxy}
-          ..remove('user')
-          ..remove('pwd'),
+      credentials: {
+        for (final entry in opened.credentials.entries)
+          if (entry.key == proxyCredId)
+            entry.key: {...sealedProxyCred}
+              ..remove('user')
+              ..remove('pwd')
+          else
+            entry.key: entry.value,
       },
       tailscaleAccounts: {'ts-bak-auth': {...sealedTs}..remove('authKey')},
     );

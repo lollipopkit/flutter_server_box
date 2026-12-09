@@ -58,7 +58,7 @@ final class ServicesNotifierProvider
   }
 }
 
-String _$servicesNotifierHash() => r'43e639303a6327d4ea16553ca2aeb30311cc148d';
+String _$servicesNotifierHash() => r'e7e6b39bcfce23f4f2013d1efbc8036bd1b4426c';
 
 final class ServicesNotifierFamily extends $Family
     with

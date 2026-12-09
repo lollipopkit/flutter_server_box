@@ -7,7 +7,9 @@ import 'package:server_box/data/file/transfer_worker.dart';
 import 'package:server_box/data/model/file/file_ref.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/store/stores.dart';
+import 'package:server_box/src/rust/frb_generated.dart';
 
+import '../../helpers/rust_lib_helper.dart';
 import '../../helpers/spi_fixture.dart';
 import '../../helpers/test_db.dart';
 
@@ -276,6 +278,14 @@ void main() {
         ),
         isTrue,
       );
+
+      // Simulate an uninitialized RustLib in this isolate (the global test
+      // config initializes RustLib for BLAKE3 route IDs).
+      final wasInitialized = RustLib.instance.initialized;
+      if (wasInitialized) {
+        RustLib.dispose();
+        addTearDown(initRustLibForTest);
+      }
 
       final replies = ReceivePort();
       addTearDown(replies.close);

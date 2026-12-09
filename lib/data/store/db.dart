@@ -83,33 +83,8 @@ class BmcCredentials extends Table with SyncMeta {
   Set<Column> get primaryKey => {id};
 }
 
-/// Reusable SOCKS5 / HTTP CONNECT proxies referenced by `server.ssh_proxy_id`.
-@DataClassName('SshProxyRow')
-class SshProxies extends Table with SyncMeta {
-  @override
-  String get tableName => 'ssh_proxy';
-  @override
-  bool get withoutRowId => true;
-
-  TextColumn get id => text()();
-  TextColumn get name => text().unique()();
-  TextColumn get type => text()();
-  TextColumn get host => text()();
-  IntColumn get port => integer()();
-  TextColumn get user => text().nullable()();
-  TextColumn get pwd => text().nullable()();
-
-  @override
-  Set<Column> get primaryKey => {id};
-
-  @override
-  List<String> get customConstraints => [
-    'CHECK (port BETWEEN 1 AND 65535)',
-  ];
-}
-
 /// Reusable userspace Tailscale / Headscale accounts referenced by
-/// `server.ssh_tailscale_account_id` and `server.monitor_tailscale_account_id`.
+/// `node.account_id`.
 ///
 /// Only account configuration lives here; each device keeps its own `tsnet`
 /// state directory (node keys) locally so syncing never creates duplicate nodes.
@@ -121,25 +96,21 @@ class TailscaleAccounts extends Table with SyncMeta {
   bool get withoutRowId => true;
 
   TextColumn get id => text()();
-  TextColumn get name => text().unique()();
+  TextColumn get name => text()();
   TextColumn get controlUrl => text().nullable()();
   TextColumn get hostname => text().nullable()();
   TextColumn get authMode =>
       text().withDefault(const Constant('interactive'))();
   TextColumn get authKey => text().nullable()();
   BoolColumn get ephemeral => boolean().withDefault(const Constant(false))();
+  BoolColumn get held => boolean().withDefault(const Constant(false))();
 
   @override
   Set<Column> get primaryKey => {id};
 }
 
-/// The SSH and monitor credentials are columns rather than tables of their
-/// own: both are one-to-one and neither is ever read without the server.
-///
-/// The final constraint is `ServerConnectCredential.fromSpi`'s rule written
-/// where it cannot be forgotten. The app enforced it in `Spix.validate()`
-/// alone, so a record could be stored with both or neither and only fail
-/// later, at connect time.
+/// Servers, holding metadata and SSH usage preferences. Every connection path
+/// lives in `server_route` -> `node` -> `credential` (#2107).
 @DataClassName('ServerRow')
 class Servers extends Table with SyncMeta {
   @override
@@ -151,66 +122,19 @@ class Servers extends Table with SyncMeta {
   TextColumn get name => text()();
   BoolColumn get autoConnect => boolean().withDefault(const Constant(true))();
   TextColumn get systemType => text().nullable()();
+  BoolColumn get held => boolean().withDefault(const Constant(false))();
 
-  TextColumn get sshIp => text().nullable()();
-  // The range check is a table constraint: a column cannot reference itself
-  // in its own `check()`.
-  IntColumn get sshPort => integer().nullable()();
-  TextColumn get sshUser => text().nullable()();
-  TextColumn get sshPwd => text().nullable()();
+  /// Per-server `DialMode` (`sequential` | `race`); null defers to the global
+  /// setting.
+  TextColumn get dialMode => text().nullable()();
 
-  /// Deleting a key must not delete the servers that used it; it must leave
-  /// them asking for a new one.
-  TextColumn get sshKeyId => text()
-      .nullable()
-      .references(PrivateKeys, #id, onDelete: KeyAction.setNull)();
-  TextColumn get sshAlterUrl => text().nullable()();
-  TextColumn get sshProxyCommand => text().nullable()();
-
-  /// `SshFileTransport`, by name. Null is `sftp`, which is what every row
-  /// written before the column existed meant — see `m014`.
+  /// `SshUsage`: how the machine is used once connected over SSH.
   TextColumn get sshFileTransport => text().nullable()();
-
-  /// Whether this host may negotiate the algorithms SSH has retired — the
-  /// SHA-1 `ssh-rsa` host key spelling and its neighbours. False for every row
-  /// written before the column, which is what those builds proposed; see
-  /// [SshCredential.allowLegacyAlgorithms].
-  BoolColumn get sshAllowLegacyAlgorithms =>
+  BoolColumn get sshMoshEnabled =>
       boolean().withDefault(const Constant(false))();
-
-  /// Which way of reaching this server is tried first, by
-  /// `ServerTransport.name`. Null means "whichever is configured", which is
-  /// the only answer for a server that has just one — and the only shape rows
-  /// written before v18 are in, when carrying both was not possible.
-  TextColumn get preferredTransport => text().nullable()();
-
-  /// Whether each way in is dialled at all.
-  ///
-  /// The columns beside them are the *configuration*, which survives being
-  /// switched off — that is the whole reason these exist. So the CHECK below
-  /// still asks only that a row carry an address, and "both switched off" is
-  /// refused by `Spix.validate` rather than by SQL: a row can be edited into
-  /// that state field by field, and a constraint that fired mid-edit would
-  /// fail the write instead of the form.
-  ///
-  /// True for every row written before they existed, which is what those
-  /// servers were doing.
-  BoolColumn get sshEnabled => boolean().withDefault(const Constant(true))();
-  BoolColumn get monitorEnabled =>
-      boolean().withDefault(const Constant(true))();
-
-  /// Whether this server is the device reading the row — `Spi.local`. The
-  /// third way a row satisfies the CHECK below, and the one that needs no
-  /// address. False for every row written before it.
-  BoolColumn get isLocal => boolean().withDefault(const Constant(false))();
-
-  TextColumn get monitorAddr => text().nullable()();
-  TextColumn get monitorUser => text().nullable()();
-  TextColumn get monitorPwd => text().nullable()();
-  /// `MonitorHttpCredential.certSha256`: the certificate accepted for an
-  /// agent the system does not trust, lowercase hex.
-  TextColumn get monitorCertSha256 => text().nullable()();
-  BoolColumn get monitorAllowInsecure => boolean().nullable()();
+  TextColumn get sshMoshPort => text().nullable()();
+  TextColumn get sshMoshServerPath => text().nullable()();
+  TextColumn get sshMoshPrediction => text().nullable()();
 
   TextColumn get wolMac => text().nullable()();
   TextColumn get wolIp => text().nullable()();
@@ -221,87 +145,177 @@ class Servers extends Table with SyncMeta {
   TextColumn get logoUrl => text().nullable()();
   TextColumn get netDev => text().nullable()();
   TextColumn get scriptDir => text().nullable()();
-
-  /// Where this server is drawn on the globe, said by hand.
-  ///
-  /// Both or neither: half a coordinate is not a place. Nothing in SQL
-  /// enforces that, and nothing checks the ranges either — a CHECK here would
-  /// make a restore carrying one bad value fail the whole insert, losing the
-  /// server over a field nothing else reads. The pair is made whole on the way
-  /// out instead, by `GeoCoord.tryNew` in `ServerStore._customOf`.
   RealColumn get geoLat => real().nullable()();
   RealColumn get geoLon => real().nullable()();
-
-  /// Whether NFS, SMB and the like count in the disk total when status comes
-  /// over SSH; see [ServerCustom.diskCountsNetwork]. False for every row
-  /// written before the column (#1669).
-  ///
-  /// Last, where `ALTER TABLE ... ADD COLUMN` puts it on an install that was
-  /// already past v32, so both have one shape.
   BoolColumn get diskCountsNetwork =>
       boolean().withDefault(const Constant(false))();
-
-  /// [SshCredential.identityAgent]. Last, for the reason [diskCountsNetwork]
-  /// is.
-  TextColumn get sshIdentityAgent => text().nullable()();
-
-  /// [SshCredential.forwardAgent]. Last, for the reason [diskCountsNetwork]
-  /// is.
-  BoolColumn get sshForwardAgent =>
-      boolean().withDefault(const Constant(false))();
-
-  /// [SshCredential.controlPath]. Last, for the reason [diskCountsNetwork]
-  /// is.
-  TextColumn get sshControlPath => text().nullable()();
-
-  /// [MonitorHttpCredential.fallbackAddr]. Last, for the reason
-  /// [diskCountsNetwork] is.
-  TextColumn get monitorFallbackAddr => text().nullable()();
-
-  /// [SshCredential.moshEnabled], [SshCredential.moshPort],
-  /// [SshCredential.moshServerPath], and [SshCredential.moshPrediction].
-  BoolColumn get sshMoshEnabled =>
-      boolean().withDefault(const Constant(false))();
-  TextColumn get sshMoshPort => text().nullable()();
-  TextColumn get sshMoshServerPath => text().nullable()();
-  TextColumn get sshMoshPrediction => text().nullable()();
-
-  /// [SshCredential.proxyId]. Last, for the reason [diskCountsNetwork] is.
-  TextColumn get sshProxyId => text()
-      .nullable()
-      .references(SshProxies, #id, onDelete: KeyAction.setNull)();
-
-  /// [SshCredential.tailscaleAccountId] and
-  /// [MonitorHttpCredential.tailscaleAccountId]. Last, for the reason
-  /// [diskCountsNetwork] is.
-  TextColumn get sshTailscaleAccountId => text()
-      .nullable()
-      .references(TailscaleAccounts, #id, onDelete: KeyAction.setNull)();
-  TextColumn get monitorTailscaleAccountId => text()
-      .nullable()
-      .references(TailscaleAccounts, #id, onDelete: KeyAction.setNull)();
-
-  /// [SshCredential.tailcatAddress] and [SshCredential.tailcatDerpMapUrl].
-  /// Last, for the reason [diskCountsNetwork] is.
-  TextColumn get sshTailcatAddress => text().nullable()();
-  TextColumn get sshTailcatDerpMapUrl => text().nullable()();
 
   @override
   Set<Column> get primaryKey => {id};
 
   @override
   List<String> get customConstraints => [
-    // Reached over SSH, over a monitor agent, or both — or it is this device,
-    // which is reached without either. Never none of those.
-    //
-    // It used to be an exclusive-or. Both at once is now a configuration the
-    // user can ask for: an agent that reports status without a shell open, and
-    // sshd for the things the agent has no endpoint for, with
-    // [preferredTransport] saying which is tried first. What stays is that a
-    // server has to be reachable *somehow*; a row with neither is not a
-    // server, it is a name.
-    'CHECK (ssh_ip IS NOT NULL OR monitor_addr IS NOT NULL OR is_local = 1)',
-    'CHECK (ssh_port IS NULL OR ssh_port BETWEEN 1 AND 65535)',
+    "CHECK (dial_mode IS NULL OR dial_mode IN ('sequential', 'race'))",
+  ];
+}
+
+/// Shared and server-owned credentials (`ssh` | `monitor` | `proxy`).
+///
+/// One table with `UNIQUE (id, kind)` so `node`'s composite foreign key
+/// `(credential_id, credential_kind)` enforces kind matching in SQLite.
+@DataClassName('CredentialRow')
+class Credentials extends Table with SyncMeta {
+  @override
+  String get tableName => 'credential';
+  @override
+  bool get withoutRowId => true;
+
+  TextColumn get id => text()();
+  TextColumn get kind => text()();
+  TextColumn get name => text().nullable()();
+  TextColumn get ownerServerId =>
+      text().nullable().references(Servers, #id, onDelete: KeyAction.cascade)();
+  BoolColumn get held => boolean().withDefault(const Constant(false))();
+
+  TextColumn get user => text().nullable()();
+  TextColumn get pwd => text().nullable()();
+  TextColumn get identityAgent => text().nullable()();
+  BoolColumn get forwardAgent => boolean().withDefault(const Constant(false))();
+
+  @override
+  Set<Column> get primaryKey => {id};
+
+  @override
+  List<String> get customConstraints => [
+    'UNIQUE (id, kind)',
+    "CHECK (kind IN ('ssh', 'monitor', 'proxy'))",
+    'CHECK ((name IS NULL AND owner_server_id IS NOT NULL) OR (name IS NOT NULL AND owner_server_id IS NULL))',
+    "CHECK (kind != 'ssh' OR user IS NOT NULL)",
+    "CHECK (kind != 'monitor' OR (user IS NULL AND identity_agent IS NULL AND forward_agent = 0))",
+    "CHECK (kind != 'proxy' OR (identity_agent IS NULL AND forward_agent = 0))",
+  ];
+}
+
+/// Ordered stored private keys (`PrivateKeyInfo.id`) assigned to an SSH
+/// credential.
+@DataClassName('CredentialKeyRow')
+class CredentialKeys extends Table {
+  @override
+  String get tableName => 'credential_key';
+  @override
+  bool get withoutRowId => true;
+
+  TextColumn get credentialId =>
+      text().references(Credentials, #id, onDelete: KeyAction.cascade)();
+  IntColumn get ord => integer()();
+  TextColumn get keyId =>
+      text().references(PrivateKeys, #id, onDelete: KeyAction.cascade)();
+
+  @override
+  Set<Column> get primaryKey => {credentialId, ord};
+}
+
+/// Ordered `IdentityFile` paths assigned to an SSH credential.
+@DataClassName('CredentialIdentityFileRow')
+class CredentialIdentityFiles extends Table {
+  @override
+  String get tableName => 'credential_identity_file';
+  @override
+  bool get withoutRowId => true;
+
+  TextColumn get credentialId =>
+      text().references(Credentials, #id, onDelete: KeyAction.cascade)();
+  IntColumn get ord => integer()();
+  TextColumn get path => text()();
+
+  @override
+  Set<Column> get primaryKey => {credentialId, ord};
+}
+
+/// Shared and server-owned network topology nodes (`ssh` | `monitor` | `proxy`
+/// | `tailscale` | `tailcat` | `command` | `local`).
+///
+/// Foreign keys to `node(id)`, `credential(id, kind)`, and
+/// `tailscale_account(id)` are `ON DELETE NO ACTION DEFERRABLE INITIALLY
+/// DEFERRED` so multi-table cleanup in one transaction checks integrity at
+/// commit while still rejecting dangling references.
+@DataClassName('NodeRow')
+class Nodes extends Table with SyncMeta {
+  @override
+  String get tableName => 'node';
+  @override
+  bool get withoutRowId => true;
+
+  TextColumn get id => text()();
+  TextColumn get kind => text()();
+  TextColumn get name => text().nullable()();
+  TextColumn get ownerServerId =>
+      text().nullable().references(Servers, #id, onDelete: KeyAction.cascade)();
+  BoolColumn get held => boolean().withDefault(const Constant(false))();
+
+  TextColumn get via => text().nullable()();
+  TextColumn get credentialId => text().nullable()();
+  TextColumn get credentialKind => text().nullable()();
+  TextColumn get accountId => text().nullable()();
+
+  TextColumn get host => text().nullable()();
+  IntColumn get port => integer().nullable()();
+  BoolColumn get legacyAlgorithms =>
+      boolean().withDefault(const Constant(false))();
+  TextColumn get controlPath => text().nullable()();
+
+  TextColumn get url => text().nullable()();
+  TextColumn get certSha256 => text().nullable()();
+  BoolColumn get allowInsecure =>
+      boolean().withDefault(const Constant(false))();
+
+  TextColumn get proxyType => text().nullable()();
+  TextColumn get tailcatAddress => text().nullable()();
+  TextColumn get tailcatDerpMapUrl => text().nullable()();
+  TextColumn get command => text().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+
+  @override
+  List<String> get customConstraints => [
+    'FOREIGN KEY (via) REFERENCES node (id) ON DELETE NO ACTION DEFERRABLE INITIALLY DEFERRED',
+    'FOREIGN KEY (credential_id, credential_kind) REFERENCES credential (id, kind) ON DELETE NO ACTION DEFERRABLE INITIALLY DEFERRED',
+    'FOREIGN KEY (account_id) REFERENCES tailscale_account (id) ON DELETE NO ACTION DEFERRABLE INITIALLY DEFERRED',
+    "CHECK (kind IN ('ssh', 'monitor', 'proxy', 'tailscale', 'tailcat', 'command', 'local'))",
+    'CHECK ((name IS NULL AND owner_server_id IS NOT NULL) OR (name IS NOT NULL AND owner_server_id IS NULL))',
+    'CHECK (port IS NULL OR port BETWEEN 1 AND 65535)',
+    "CHECK (proxy_type IS NULL OR proxy_type IN ('socks5', 'http'))",
+    "CHECK (kind != 'ssh' OR (host IS NOT NULL AND port BETWEEN 1 AND 65535 AND credential_id IS NOT NULL AND credential_kind = 'ssh' AND account_id IS NULL AND url IS NULL AND proxy_type IS NULL AND tailcat_address IS NULL AND command IS NULL))",
+    "CHECK (kind != 'monitor' OR (url IS NOT NULL AND credential_id IS NOT NULL AND credential_kind = 'monitor' AND account_id IS NULL AND host IS NULL AND port IS NULL AND proxy_type IS NULL AND tailcat_address IS NULL AND command IS NULL))",
+    "CHECK (kind != 'proxy' OR (proxy_type IN ('socks5', 'http') AND host IS NOT NULL AND port BETWEEN 1 AND 65535 AND ((credential_id IS NULL AND credential_kind IS NULL) OR (credential_id IS NOT NULL AND credential_kind = 'proxy')) AND account_id IS NULL AND url IS NULL AND tailcat_address IS NULL AND command IS NULL))",
+    "CHECK (kind != 'tailscale' OR (account_id IS NOT NULL AND via IS NULL AND credential_id IS NULL AND credential_kind IS NULL AND host IS NULL AND port IS NULL AND url IS NULL AND proxy_type IS NULL AND tailcat_address IS NULL AND command IS NULL))",
+    "CHECK (kind != 'tailcat' OR (tailcat_address IS NOT NULL AND via IS NULL AND credential_id IS NULL AND credential_kind IS NULL AND account_id IS NULL AND host IS NULL AND port IS NULL AND url IS NULL AND proxy_type IS NULL AND command IS NULL))",
+    "CHECK (kind != 'command' OR (command IS NOT NULL AND via IS NULL AND credential_id IS NULL AND credential_kind IS NULL AND account_id IS NULL AND host IS NULL AND port IS NULL AND url IS NULL AND proxy_type IS NULL AND tailcat_address IS NULL))",
+    "CHECK (kind != 'local' OR (via IS NULL AND credential_id IS NULL AND credential_kind IS NULL AND account_id IS NULL AND host IS NULL AND port IS NULL AND url IS NULL AND proxy_type IS NULL AND tailcat_address IS NULL AND command IS NULL))",
+  ];
+}
+
+/// Ordered destination routes per server (`Spi.routes`).
+@DataClassName('ServerRouteRow')
+class ServerRoutes extends Table {
+  @override
+  String get tableName => 'server_route';
+  @override
+  bool get withoutRowId => true;
+
+  TextColumn get serverId =>
+      text().references(Servers, #id, onDelete: KeyAction.cascade)();
+  IntColumn get ord => integer()();
+  TextColumn get nodeId => text()();
+  BoolColumn get enabled => boolean().withDefault(const Constant(true))();
+
+  @override
+  Set<Column> get primaryKey => {serverId, ord};
+
+  @override
+  List<String> get customConstraints => [
+    'FOREIGN KEY (node_id) REFERENCES node (id) ON DELETE NO ACTION DEFERRABLE INITIALLY DEFERRED',
   ];
 }
 
@@ -338,61 +352,6 @@ class ServerEnvs extends Table {
   Set<Column> get primaryKey => {serverId, key};
 }
 
-/// `ord` keeps the order the user chose: at most the first two are used as
-/// failover candidates, so which comes first is meaningful.
-@DataClassName('ServerJumpRow')
-class ServerJumps extends Table {
-  @override
-  String get tableName => 'server_jump';
-  @override
-  bool get withoutRowId => true;
-
-  TextColumn get serverId =>
-      text().references(Servers, #id, onDelete: KeyAction.cascade)();
-  IntColumn get ord => integer()();
-  TextColumn get jumpId =>
-      text().references(Servers, #id, onDelete: KeyAction.cascade)();
-
-  @override
-  Set<Column> get primaryKey => {serverId, ord};
-}
-
-/// A server's `IdentityFile` paths, in the order OpenSSH tries them.
-@DataClassName('ServerIdentityFileRow')
-class ServerIdentityFiles extends Table {
-  @override
-  String get tableName => 'server_identity_file';
-  @override
-  bool get withoutRowId => true;
-
-  TextColumn get serverId =>
-      text().references(Servers, #id, onDelete: KeyAction.cascade)();
-  IntColumn get ord => integer()();
-  TextColumn get path => text()();
-
-  @override
-  Set<Column> get primaryKey => {serverId, ord};
-}
-
-/// Stored private keys (`PrivateKeyInfo.id`) assigned to a server, in the
-/// order authentication tries them.
-@DataClassName('ServerKeyRow')
-class ServerKeys extends Table {
-  @override
-  String get tableName => 'server_key';
-  @override
-  bool get withoutRowId => true;
-
-  TextColumn get serverId =>
-      text().references(Servers, #id, onDelete: KeyAction.cascade)();
-  IntColumn get ord => integer()();
-  TextColumn get keyId =>
-      text().references(PrivateKeys, #id, onDelete: KeyAction.cascade)();
-
-  @override
-  Set<Column> get primaryKey => {serverId, ord};
-}
-
 @DataClassName('ServerDisabledCmdRow')
 class ServerDisabledCmds extends Table {
   @override
@@ -406,25 +365,6 @@ class ServerDisabledCmds extends Table {
 
   @override
   Set<Column> get primaryKey => {serverId, cmdType};
-}
-
-/// Was a JSON map in `setting` keyed `<serverId>::<keyType>`, so deleting a
-/// server left its trusted fingerprints behind for ever with nothing to say
-/// whose they were.
-@DataClassName('KnownHostRow')
-class KnownHosts extends Table {
-  @override
-  String get tableName => 'known_host';
-  @override
-  bool get withoutRowId => true;
-
-  TextColumn get serverId =>
-      text().references(Servers, #id, onDelete: KeyAction.cascade)();
-  TextColumn get keyType => text()();
-  TextColumn get fingerprint => text()();
-
-  @override
-  Set<Column> get primaryKey => {serverId, keyType};
 }
 
 @DataClassName('SnippetRow')
@@ -891,25 +831,19 @@ class BmcTargetTags extends Table {
 @DriftDatabase(
   tables: [
     PrivateKeys,
-    // Named rather than left to be pulled in by `Servers.bmcCredId`. Drift does
-    // follow that reference today, so the table is created either way, but a
-    // schema that exists only as a side effect of a foreign key disappears from
-    // fresh installs the moment the key is changed — while every migrated
-    // install keeps it, so the failure would be `no such table` on new devices
-    // alone.
     BmcCredentials,
-    SshProxies,
     TailscaleAccounts,
     Servers,
+    Credentials,
+    CredentialKeys,
+    CredentialIdentityFiles,
+    Nodes,
+    ServerRoutes,
     ServerTags,
     ServerEnvs,
-    ServerJumps,
-    ServerIdentityFiles,
-    ServerKeys,
     ServerDisabledCmds,
     BmcTargets,
     BmcTargetTags,
-    KnownHosts,
     Snippets,
     SnippetTags,
     SnippetAutoRunOn,
@@ -954,33 +888,70 @@ class AppDb extends _$AppDb {
   /// `server`.
   static const _indexes = <({String table, String? column, String sql})>[
     (
-      table: 'server',
-      column: null,
-      sql: 'CREATE INDEX IF NOT EXISTS idx_server_key ON server(ssh_key_id);',
-    ),
-    (
-      table: 'server',
-      column: 'ssh_proxy_id',
-      sql: 'CREATE INDEX IF NOT EXISTS idx_server_ssh_proxy ON server(ssh_proxy_id);',
-    ),
-    (
-      table: 'server',
-      column: 'ssh_tailscale_account_id',
+      table: 'tailscale_account',
+      column: 'held',
       sql:
-          'CREATE INDEX IF NOT EXISTS idx_server_ssh_tailscale '
-          'ON server(ssh_tailscale_account_id);',
+          'CREATE UNIQUE INDEX IF NOT EXISTS idx_tailscale_account_name '
+          'ON tailscale_account(name) WHERE held = 0;',
     ),
     (
-      table: 'server',
-      column: 'monitor_tailscale_account_id',
-      sql:
-          'CREATE INDEX IF NOT EXISTS idx_server_monitor_tailscale '
-          'ON server(monitor_tailscale_account_id);',
-    ),
-    (
-      table: 'server_key',
+      table: 'credential',
       column: null,
-      sql: 'CREATE INDEX IF NOT EXISTS idx_server_key_ref ON server_key(key_id);',
+      sql:
+          'CREATE UNIQUE INDEX IF NOT EXISTS idx_credential_shared_name '
+          'ON credential(kind, name) WHERE name IS NOT NULL AND held = 0;',
+    ),
+    (
+      table: 'credential',
+      column: null,
+      sql:
+          'CREATE INDEX IF NOT EXISTS idx_credential_owner '
+          'ON credential(owner_server_id);',
+    ),
+    (
+      table: 'credential_key',
+      column: null,
+      sql:
+          'CREATE INDEX IF NOT EXISTS idx_credential_key_ref '
+          'ON credential_key(key_id);',
+    ),
+    (
+      table: 'node',
+      column: null,
+      sql:
+          'CREATE UNIQUE INDEX IF NOT EXISTS idx_node_shared_name '
+          'ON node(name) WHERE name IS NOT NULL AND held = 0;',
+    ),
+    (
+      table: 'node',
+      column: null,
+      sql:
+          'CREATE INDEX IF NOT EXISTS idx_node_owner '
+          'ON node(owner_server_id);',
+    ),
+    (
+      table: 'node',
+      column: null,
+      sql: 'CREATE INDEX IF NOT EXISTS idx_node_via ON node(via);',
+    ),
+    (
+      table: 'node',
+      column: null,
+      sql:
+          'CREATE INDEX IF NOT EXISTS idx_node_credential '
+          'ON node(credential_id, credential_kind);',
+    ),
+    (
+      table: 'node',
+      column: null,
+      sql: 'CREATE INDEX IF NOT EXISTS idx_node_account ON node(account_id);',
+    ),
+    (
+      table: 'server_route',
+      column: null,
+      sql:
+          'CREATE INDEX IF NOT EXISTS idx_server_route_node '
+          'ON server_route(node_id);',
     ),
     (
       table: 'bmc_target',
@@ -1001,11 +972,6 @@ class AppDb extends _$AppDb {
       table: 'server_tag',
       column: null,
       sql: 'CREATE INDEX IF NOT EXISTS idx_server_tag_tag ON server_tag(tag);',
-    ),
-    (
-      table: 'server_jump',
-      column: null,
-      sql: 'CREATE INDEX IF NOT EXISTS idx_server_jump_target ON server_jump(jump_id);',
     ),
     (
       table: 'snippet_tag',
@@ -1105,11 +1071,46 @@ class AppDb extends _$AppDb {
       }
       db.execute(index.sql);
     }
-    // Historical migrations (m017, m028, m030, m035) rebuild `server` while
-    // `bmc_cred_id` still lived there; restore its index when the column exists.
-    if (tables.contains('server') && columnsOf('server').contains('bmc_cred_id')) {
+    // Historical migrations (m017..m051) rebuild or alter `server` while
+    // legacy columns/tables still existed; restore their indexes when present.
+    if (tables.contains('server')) {
+      final serverCols = columnsOf('server');
+      if (serverCols.contains('bmc_cred_id')) {
+        db.execute(
+          'CREATE INDEX IF NOT EXISTS idx_server_bmc_cred ON server(bmc_cred_id);',
+        );
+      }
+      if (serverCols.contains('ssh_key_id')) {
+        db.execute(
+          'CREATE INDEX IF NOT EXISTS idx_server_key ON server(ssh_key_id);',
+        );
+      }
+      if (serverCols.contains('ssh_proxy_id')) {
+        db.execute(
+          'CREATE INDEX IF NOT EXISTS idx_server_ssh_proxy ON server(ssh_proxy_id);',
+        );
+      }
+      if (serverCols.contains('ssh_tailscale_account_id')) {
+        db.execute(
+          'CREATE INDEX IF NOT EXISTS idx_server_ssh_tailscale '
+          'ON server(ssh_tailscale_account_id);',
+        );
+      }
+      if (serverCols.contains('monitor_tailscale_account_id')) {
+        db.execute(
+          'CREATE INDEX IF NOT EXISTS idx_server_monitor_tailscale '
+          'ON server(monitor_tailscale_account_id);',
+        );
+      }
+    }
+    if (tables.contains('server_key')) {
       db.execute(
-        'CREATE INDEX IF NOT EXISTS idx_server_bmc_cred ON server(bmc_cred_id);',
+        'CREATE INDEX IF NOT EXISTS idx_server_key_ref ON server_key(key_id);',
+      );
+    }
+    if (tables.contains('server_jump')) {
+      db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_server_jump_target ON server_jump(jump_id);',
       );
     }
   }

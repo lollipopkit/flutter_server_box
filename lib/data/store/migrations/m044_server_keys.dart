@@ -1,5 +1,6 @@
 import 'package:fl_lib/fl_lib.dart';
 import 'package:server_box/data/store/db.dart';
+import 'package:server_box/data/store/migrations/m052_server_routes.dart';
 import 'package:server_box/data/store/schema.dart';
 
 /// Adds the ordered `server_key` child table so a server can carry multiple
@@ -17,6 +18,7 @@ class ServerKeysMigration extends SchemaMigration {
   @override
   Future<void> apply() async {
     final db = SqliteDb.instance;
+    if (ServerRoutesMigration.hasMigratedSchema(db)) return;
     db.execute(
       'CREATE TABLE IF NOT EXISTS server_key ('
       '"server_id" TEXT NOT NULL REFERENCES server (id) ON DELETE CASCADE, '
