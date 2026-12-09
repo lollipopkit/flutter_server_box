@@ -978,6 +978,7 @@ class SSHPageState extends ConsumerState<SSHPage>
                       child: TerminalConnectionProgress(
                         step: _connectionStep,
                         failureDetail: _connectionFailureDetail,
+                        foregroundColor: look.theme.foreground,
                         onRetry: () => unawaited(_initTerminal()),
                         secondaryActionLabel: _moshFallbackAvailable
                             ? l10n.moshUseSsh
