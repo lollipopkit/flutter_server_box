@@ -105,6 +105,20 @@ class MonitorLiveView extends ConsumerWidget {
     MonitorOverviewNotifier agent() => ref.read(monitorOverviewProvider(spi.id).notifier);
     String ago(DateTime? at) => at?.toAgoStr() ?? '';
     String line(Iterable<String?> parts) => parts.whereType<String>().where((p) => p.isNotEmpty).join(' · ');
+    Widget? liveSubtitle(List<String?> staticParts, DateTime? at) {
+      if (at == null) {
+        final text = line(staticParts);
+        return text.isEmpty
+            ? null
+            : Text(text, maxLines: 3, overflow: TextOverflow.ellipsis, style: UIs.text12Grey);
+      }
+      return MonitorRelativeTime(
+        builder: (_) {
+          final text = line([...staticParts, ago(at)]);
+          return Text(text, maxLines: 3, overflow: TextOverflow.ellipsis, style: UIs.text12Grey);
+        },
+      );
+    }
     return MonitorList(
       onRefresh: notifier.load,
       children: [
@@ -118,12 +132,14 @@ class MonitorLiveView extends ConsumerWidget {
                 key: ValueKey('session/${s.id}'),
                 leading: Icon(Icons.terminal, size: 20, color: s.attached ? Colors.green : UIs.textGrey.color),
                 title: s.what,
-                subtitle: line([
-                  s.attached ? l10n.monitorLiveAttached : l10n.monitorLiveDetached,
-                  s.user,
-                  s.remoteIp,
-                  ago(s.openedAt),
-                ]),
+                subtitleWidget: liveSubtitle(
+                  [
+                    s.attached ? l10n.monitorLiveAttached : l10n.monitorLiveDetached,
+                    s.user,
+                    s.remoteIp,
+                  ],
+                  s.openedAt,
+                ),
                 trailing: MonitorRowAction(
                   icon: Icons.close,
                   tooltip: l10n.monitorLiveEnd,
@@ -144,7 +160,7 @@ class MonitorLiveView extends ConsumerWidget {
                 key: ValueKey('connection/${c.id}'),
                 leading: Icon(_connectionIcon(c.kind), size: 20),
                 title: c.target,
-                subtitle: line([_connectionLabel(c.kind), c.remoteIp, ago(c.openedAt)]),
+                subtitleWidget: liveSubtitle([_connectionLabel(c.kind), c.remoteIp], c.openedAt),
                 trailing: MonitorRowAction(
                   icon: Icons.close,
                   tooltip: l10n.monitorLiveEnd,
@@ -192,7 +208,7 @@ class MonitorLiveView extends ConsumerWidget {
                 key: ValueKey('device/${d.id}'),
                 leading: Icon(_deviceIcon(d.label), size: 20),
                 title: d.label.isEmpty ? libL10n.unknown : d.label,
-                subtitle: line([d.lastIp, ago(d.lastUsed)]),
+                subtitleWidget: liveSubtitle([d.lastIp], d.lastUsed),
                 trailing: MonitorRowAction(
                   icon: Icons.delete_outline,
                   tooltip: l10n.monitorLiveForget,

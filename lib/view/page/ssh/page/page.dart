@@ -849,13 +849,17 @@ class SSHPageState extends ConsumerState<SSHPage>
     final blur = Stores.setting.sshBlurRadius.fetch();
     final size = MediaQuery.maybeSizeOf(context);
     final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
-    final cacheWidth = size != null && size.longestSide > 0
+    final targetPx = size != null && size.longestSide > 0
         ? (((size.longestSide * dpr) / 256).ceil() * 256).clamp(512, 2048)
-        : null;
-    Widget image = Image.file(
-      file,
+        : 2048;
+    Widget image = Image(
+      image: ResizeImage(
+        FileImage(file),
+        width: targetPx,
+        height: targetPx,
+        policy: ResizeImagePolicy.fit,
+      ),
       fit: BoxFit.cover,
-      cacheWidth: cacheWidth,
       errorBuilder: (_, _, _) => const SizedBox(),
     );
     if (blur > 0) {

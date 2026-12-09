@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:fl_lib/fl_lib.dart';
@@ -222,6 +223,7 @@ class MonitorRow extends StatelessWidget {
     required this.leading,
     required this.title,
     this.subtitle,
+    this.subtitleWidget,
     this.trailing,
     this.onTap,
     this.bold = false,
@@ -230,6 +232,7 @@ class MonitorRow extends StatelessWidget {
   final Widget leading;
   final String title;
   final String? subtitle;
+  final Widget? subtitleWidget;
   final Widget? trailing;
   final VoidCallback? onTap;
 
@@ -248,9 +251,10 @@ class MonitorRow extends StatelessWidget {
         overflow: TextOverflow.ellipsis,
         style: TextStyle(fontSize: 14, fontWeight: bold ? FontWeight.w600 : FontWeight.w500),
       ),
-      subtitle: subtitle == null || subtitle!.isEmpty
-          ? null
-          : Text(subtitle!, maxLines: 3, overflow: TextOverflow.ellipsis, style: UIs.text12Grey),
+      subtitle: subtitleWidget ??
+          (subtitle == null || subtitle!.isEmpty
+              ? null
+              : Text(subtitle!, maxLines: 3, overflow: TextOverflow.ellipsis, style: UIs.text12Grey)),
       trailing: trailing,
       onTap: onTap,
     );
@@ -334,3 +338,43 @@ Color monitorConnColor(ServerConn conn, ColorScheme scheme) => switch (conn) {
   ServerConn.connected || ServerConn.loading || ServerConn.finished => Colors.green,
   _ => scheme.outline,
 };
+
+final class _MonitorRelativeClock extends ChangeNotifier {
+  Timer? _timer;
+
+  @override
+  void addListener(VoidCallback listener) {
+    super.addListener(listener);
+    _timer ??= Timer.periodic(
+      const Duration(seconds: 30),
+      (_) => notifyListeners(),
+    );
+  }
+
+  @override
+  void removeListener(VoidCallback listener) {
+    super.removeListener(listener);
+    if (!hasListeners) {
+      _timer?.cancel();
+      _timer = null;
+    }
+  }
+}
+
+final _monitorRelativeClock = _MonitorRelativeClock();
+
+/// Rebuilds only its leaf subtree on a shared 30-second tick while mounted so
+/// relative-time labels (`toAgoStr()`) stay current without polling the agent.
+class MonitorRelativeTime extends StatelessWidget {
+  const MonitorRelativeTime({super.key, required this.builder});
+
+  final WidgetBuilder builder;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: _monitorRelativeClock,
+      builder: (ctx, _) => builder(ctx),
+    );
+  }
+}

@@ -104,6 +104,9 @@ class RemoteDesktopFrameDecoder extends ChangeNotifier {
           frame.format,
         );
       } catch (_) {
+        if (generation == _generation && _submittedSequence == frame.sequence) {
+          _submittedSequence = _sequence;
+        }
         continue;
       }
       if (_disposed || _pending != null) {

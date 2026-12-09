@@ -326,7 +326,12 @@ class _AuditRow extends StatelessWidget {
           if (entry.at case final at?)
             Tooltip(
               message: at.ymdhms(),
-              child: Text(times > 1 ? '×$times · ${at.toAgoStr()}' : at.toAgoStr(), style: UIs.text11Grey),
+              child: MonitorRelativeTime(
+                builder: (_) => Text(
+                  times > 1 ? '×$times · ${at.toAgoStr()}' : at.toAgoStr(),
+                  style: UIs.text11Grey,
+                ),
+              ),
             ),
           if (entry.remoteIp case final ip?) Text(ip, style: UIs.text11Grey),
         ],
