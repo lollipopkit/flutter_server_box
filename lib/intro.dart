@@ -1,11 +1,5 @@
 part of 'app.dart';
 
-/// One step of the intro, and the question of whether it applies.
-///
-/// The predicate travels with the page, so a step's condition sits next to
-/// the step it belongs to.
-typedef _IntroStep = ({Future<bool> Function() applies, IntroPageBuilder build});
-
 final class _IntroPage extends StatelessWidget {
   const _IntroPage(this.pages);
 
@@ -13,27 +7,31 @@ final class _IntroPage extends StatelessWidget {
 
   static const _kHeadPad = EdgeInsets.symmetric(horizontal: 13);
 
-  /// Every step there is, in the order they are shown.
-  static Future<List<_IntroStep>> get _steps async => [
-    (
-      applies: _isFirstLaunch,
-      // Asked before the page is built: the Security group has to know
-      // whether its row exists.
-      build: await PlatformPublicSettings.bioAuthAvailable.then(
-        (bio) =>
-            (BuildContext ctx, double padTop) =>
-                _buildAppSettings(ctx, padTop, bio: bio),
-      ),
-    ),
-    (applies: _needsDiagnosticsConsent, build: _buildDiagnostics),
-    (applies: _offersDiscovery, build: _buildDiscovery),
-  ];
+  /// Synchronous fast-path check for whether any intro step can apply.
+  ///
+  /// Lets returning launches mount [HomePage] directly on the very first frame
+  /// without awaiting biometric availability or flashing a loading spinner.
+  static bool get needsIntroSync =>
+      _isFirstLaunchSync() || _needsDiagnosticsConsentSync();
 
-  /// The steps this launch should show.
+  /// The steps this launch should show, querying platform channels lazily only
+  /// when a step actually applies.
   static Future<List<IntroPageBuilder>> get builders async {
     final builders = <IntroPageBuilder>[];
-    for (final step in await _steps) {
-      if (await step.applies()) builders.add(step.build);
+    final firstLaunch = _isFirstLaunchSync();
+    if (firstLaunch) {
+      final bio = await PlatformPublicSettings.bioAuthAvailable;
+      builders.add(
+        (BuildContext ctx, double padTop) =>
+            _buildAppSettings(ctx, padTop, bio: bio),
+      );
+    }
+    if (_needsDiagnosticsConsentSync()) {
+      builders.add(_buildDiagnostics);
+    }
+    if (firstLaunch &&
+        (LocalServer.isSupported || (await availableSshDiscoveries()).isNotEmpty)) {
+      builders.add(_buildDiscovery);
     }
     return builders;
   }
@@ -41,8 +39,7 @@ final class _IntroPage extends StatelessWidget {
   // — When a step applies ————————————————————————————————————————————
 
   /// Nothing has ever completed the intro on this install.
-  static Future<bool> _isFirstLaunch() async =>
-      Stores.setting.introVer.fetch() == 0;
+  static bool _isFirstLaunchSync() => Stores.setting.introVer.fetch() == 0;
 
   /// The user has not seen the current diagnostics arrangement.
   ///
@@ -50,15 +47,10 @@ final class _IntroPage extends StatelessWidget {
   /// to the build number; keyed on the arrangement, so a change to what is
   /// collected asks again. Not asked in a build that cannot upload (an empty
   /// `SENTRY_DSN`), where every level behaves the same.
-  static Future<bool> _needsDiagnosticsConsent() async {
+  static bool _needsDiagnosticsConsentSync() {
     if (!DiagnosticsUpload.availableInBuild) return false;
     return Stores.setting.diagnosticsConsentVer.fetch() < kDiagnosticsConsentVer;
   }
-
-  /// A first launch, on a device with something to discover.
-  static Future<bool> _offersDiscovery() async =>
-      await _isFirstLaunch() &&
-      (LocalServer.isSupported || (await availableSshDiscoveries()).isNotEmpty);
 
   // — Widget build ——————————————————————————————————————————————————
 

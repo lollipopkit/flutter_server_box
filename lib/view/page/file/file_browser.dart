@@ -400,10 +400,12 @@ class _FileBrowserPageState extends ConsumerState<FileBrowserPage>
   }
 
   /// The entries a batch action applies to, in the order they are shown.
-  List<FileEntry> get _selectedEntries => [
-    for (final entry in _shown)
-      if (_selected.contains(entry.name)) entry,
-  ];
+  List<FileEntry> get _selectedEntries => _selected.isEmpty
+      ? const []
+      : [
+          for (final entry in _shown)
+            if (_selected.contains(entry.name)) entry,
+        ];
 
   /// What a single-target key acts on: what is picked out if exactly one is,
   /// else where the keyboard is. Two selected and F2 is ambiguous, so it does

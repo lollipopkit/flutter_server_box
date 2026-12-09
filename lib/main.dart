@@ -46,6 +46,7 @@ import 'package:server_box/data/res/misc.dart';
 import 'package:server_box/data/res/terminal.dart';
 import 'package:server_box/data/store/migrations/all.dart';
 import 'package:server_box/data/store/migrations/build_features.dart';
+import 'package:server_box/data/store/migrations/m003_hive_to_sqlite.dart';
 import 'package:server_box/data/store/schema.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/store/sync_recorder.dart';
@@ -236,21 +237,58 @@ Future<void> initApp(
   //
   // TODO: drop the legacy names (and `BakSyncer.inheritLegacyRemote`) once no
   // install can still be writing them.
-  await Paths.init(
-    BuildData.name,
-    bakName: Miscs.bakFileName,
-    dirs: const {PathDir.img, PathDir.font, PathDir.cache},
-    fileInUserDocuments: false,
-    iosFilesApp: true,
-  );
-  await CrashLog.attach(Paths.doc.joinPath('logs'));
+  // Lazy Hive initialization: only runs if legacy Hive boxes still exist and
+  // need importing during [HiveImport.runIfNeeded].
+  var hiveReady = false;
+  HiveImport.ensureHiveReady = () async {
+    if (hiveReady) return;
+    hiveReady = true;
+    await Hive.initFlutter();
+    registerHiveLegacyAdapters();
+  };
+
+  // Phase 1: independent platform-channel setup before any Rust/DB work,
+  // preserving `CrashLog.attach` before `RustLib.init`.
+  await Future.wait([
+    () async {
+      await Paths.init(
+        BuildData.name,
+        bakName: Miscs.bakFileName,
+        dirs: const {PathDir.img, PathDir.font, PathDir.cache},
+        fileInUserDocuments: false,
+        iosFilesApp: true,
+      );
+      await CrashLog.attach(Paths.doc.joinPath('logs'));
+    }(),
+    () async {
+      await PrefStore.shared.init();
+      await SecureStoreProps.migrateLegacyPrefs();
+    }(),
+    () async {
+      // TODO: drop once extended_image_library creates its folder recursively.
+      await (await getTemporaryDirectory()).create(recursive: true);
+    }(),
+  ]);
   // Which release a report came from is the first thing asked about one and
   // the thing users most often leave out.
   Diag.tag(SbDiagTag.build, '${BuildData.build}');
   Diag.crumb(DiagCategory.lifecycle, 'launch');
 
-  // Shared parsing library (sbm_parser FFI, see the shared-parser design)
-  await RustLib.init();
+  // Phase 2: load Rust FFI runtimes in parallel with sandbox import.
+  late SandboxImportResult imported;
+  await Future.wait([
+    RustLib.init(),
+    () async {
+      try {
+        await FlRust.ensureInitialized();
+      } catch (e, s) {
+        Loggers.app.warning('fl_lib Rust', e, s);
+      }
+    }(),
+    () async {
+      imported = await SandboxImport.run();
+    }(),
+  ]);
   // Every SSH connection this isolate opens computes AES and HMAC through the
   // same library from here on, instead of in Dart on the isolate drawing
   // frames. Read when a connection installs its keys, so it has to be in place
@@ -260,13 +298,19 @@ Future<void> initApp(
   // when that page asks for it.
   registerDistMarkLicenses();
   registerTailcatLicense();
-  await _initData(enableCloudSync: enableCloudSync);
-  // After the stores and their migrations, before the first frame: a chat the
-  // Agent tab opens at once needs the runtime already there.
-  await LlmHost.init();
-  // After the settings are open, and before the first frame is drawn with a
-  // preference it has not read.
-  await AppMotion.init();
+  await _initData(
+    enableCloudSync: enableCloudSync,
+    fromImport: imported == SandboxImportResult.imported,
+  );
+
+  // Phase 3: initialize Agent runtime, motion setting, and Linux rootfs check
+  // concurrently before the first frame.
+  configFlTty();
+  await Future.wait([
+    LlmHost.init(),
+    AppMotion.init(),
+    _prepareRootfs(),
+  ]);
   final startMinimized = DesktopStartup.shouldStartMinimized(
     args: args,
     startMinimizedSetting: Stores.setting.startMinimized.fetch(),
@@ -279,10 +323,11 @@ Future<void> initApp(
   // sandbox's user-selected file entitlements refused every dialog.
   if (isMacOS) await FilePicker.skipEntitlementsChecks();
 
-  await _startBackgroundServices(enableCloudSync: enableCloudSync);
+  _startBackgroundServices(enableCloudSync: enableCloudSync);
 
-  // Initialize platform session notifications and Live Activities.
-  await TermSessionManager.init();
+  // Initialize platform session notifications and Live Activities off the
+  // critical first-frame path.
+  unawaited(TermSessionManager.init());
 }
 
 /// `Stores.init`, and what to do when the database there does not open.
@@ -344,34 +389,11 @@ Future<bool> _askKeyLost(StoreUnreadableException e) async {
   return choice.future;
 }
 
-Future<void> _initData({bool enableCloudSync = true}) async {
-  // `extended_image` caches under `getTemporaryDirectory()` and makes its own
-  // folder there with a plain `create()`, no `recursive`. On macOS that
-  // directory is `~/Library/Caches/<bundle id>`, which nothing has to have
-  // made yet — a fresh install, or a machine whose caches were swept. Every
-  // image then failed with `PathNotFoundException` and no fallback, which is
-  // what a server logo turning into an error in the log was.
-  //
-  // TODO: drop once extended_image_library creates its folder recursively.
-  await (await getTemporaryDirectory()).create(recursive: true);
-
-  // Only so `HiveImport` can read the boxes an upgrading install still has.
-  // Nothing writes Hive any more.
-  //
-  // TODO: drop this, `lib/hive/` and the `hive_ce*` dependencies together with
-  // `HiveImport`, once no supported install can still be on Hive.
-  await Hive.initFlutter();
-  // Every record layout a released build wrote, frozen.
-  registerHiveLegacyAdapters();
-
-  await PrefStore.shared.init(); // Call this before accessing any store
-  await SecureStoreProps.migrateLegacyPrefs();
-
-  // Before a box is opened, because it rewrites the files they are made of.
-  // After the preferences, because the data it copies may be encrypted with a
-  // key that old installs keep there. See [SandboxImport].
-  final imported = await SandboxImport.run();
-  await _openStores(fromImport: imported == SandboxImportResult.imported);
+Future<void> _initData({
+  bool enableCloudSync = true,
+  required bool fromImport,
+}) async {
+  await _openStores(fromImport: fromImport);
 
   await _migrateStorage(enableCloudSync: enableCloudSync);
   await SyncRemotes.adopt();
@@ -390,9 +412,11 @@ Future<void> _initData({bool enableCloudSync = true}) async {
   // Not awaited: only the terminal uses it, and a broken font file is the
   // user's, not a defect to report — the settings page says it failed.
   unawaited(TerminalFont.load(Stores.setting.fontPath.fetch()));
-  await ThemePackages.prepareSelectedTheme();
+  await Future.wait([
+    ThemePackages.prepareSelectedTheme(),
+    AppFont.loadStored(),
+  ]);
   SyncThemes.reselect();
-  await AppFont.loadStored();
 }
 
 void _setupDebug() {
@@ -441,39 +465,46 @@ void _setupDebug() {
   );
 }
 
+Future<void> _prepareRootfs() async {
+  try {
+    await Rootfs.prepare();
+  } catch (e, s) {
+    Loggers.app.warning('Failed to locate the Linux rootfs', e, s);
+  }
+  // Both open crash reports naming a terminal are on Android, and neither says
+  // whether a Linux userland was involved at all.
+  Diag.tag(SbDiagTag.rootfs, Rootfs.isAvailable ? 'yes' : 'no');
+}
+
 /// What runs once the stores are open: crash reporting, the Linux userland,
-/// sync and the platform integrations, mostly without holding up the launch.
-Future<void> _startBackgroundServices({bool enableCloudSync = true}) async {
+/// sync and the platform integrations, without holding up the first frame.
+void _startBackgroundServices({bool enableCloudSync = true}) {
   if (isAndroid) {
     // try switch to highest refresh rate
-    try {
-      await FlutterDisplayMode.setHighRefreshRate();
-    } catch (e, s) {
-      Loggers.app.warning('Failed to set high refresh rate', e, s);
-    }
+    unawaited(() async {
+      try {
+        await FlutterDisplayMode.setHighRefreshRate();
+      } catch (e, s) {
+        Loggers.app.warning('Failed to set high refresh rate', e, s);
+      }
+    }());
   }
 
   // Why the process died last time, which for a native crash is the only
-  // record there is — nothing in Dart ran to write one. After the stores are
-  // open, since it remembers which record it has already reported, and after
-  // `CrashLog.attach`, whose answer about the previous run it may correct.
-  await NativeExitReport.shared.collect();
-
-  // Adds the upload sink beside the local one, if this build has a DSN and the
-  // user asked for it. Neither is true by default. Not awaited: the local sink
-  // is already recording, and a slow or unreachable server must not hold up
-  // startup to add a second destination for it.
-  //
-  // The crash report is split around it, because only half of it needs a sink.
-  // Both orderings matter. `CrashReport.keep` writes the file the settings page
-  // offers and waits for nothing — behind the sink it waited on `Sentry.init`,
-  // so on a slow endpoint the row was missing from a
-  // page opened straight after launch. `CrashReport.report` files the error and
-  // has nowhere to send it until the sink is in. Both are after
-  // `NativeExitReport.shared.collect` above, which is what may decide the previous run
-  // ended badly at all.
+  // record there is — nothing in Dart ran to write one. Runs off the critical
+  // first-frame path while keeping strict ordering before `CrashReport.keep`
+  // and `CrashReport.report`.
   unawaited(() async {
-    await CrashReport.keep();
+    try {
+      await NativeExitReport.shared.collect();
+    } catch (e, s) {
+      Loggers.app.warning('Native exit report collect failed', e, s);
+    }
+    try {
+      await CrashReport.keep();
+    } catch (e, s) {
+      Loggers.app.warning('Crash report keep failed', e, s);
+    }
     // Isolated, because a throw here would take `report` with it and leave the
     // previous run's crash unreported for the sake of an unrelated failure —
     // and, being unawaited, would reach the zone handler and mark *this* run
@@ -486,19 +517,6 @@ Future<void> _startBackgroundServices({bool enableCloudSync = true}) async {
     }
     CrashReport.report();
   }());
-
-  // Where the Linux userland is, and whether there is one — proot and an
-  // unpacked rootfs on Android, the engine and its filesystem on iOS. A few
-  // file checks, and the terminal tab reads the answer while building.
-  configFlTty();
-  try {
-    await Rootfs.prepare();
-  } catch (e, s) {
-    Loggers.app.warning('Failed to locate the Linux rootfs', e, s);
-  }
-  // Both open crash reports naming a terminal are on Android, and neither says
-  // whether a Linux userland was involved at all.
-  Diag.tag(SbDiagTag.rootfs, Rootfs.isAvailable ? 'yes' : 'no');
 
   // Which releases are installable is data that moves on the distributions'
   // schedule, so it is fetched rather than compiled in. Not awaited: what
@@ -608,15 +626,6 @@ Future<void> _startBackgroundServices({bool enableCloudSync = true}) async {
 
 /// The storage layout brought up to this build's, before any provider loads.
 Future<void> _migrateStorage({bool enableCloudSync = true}) async {
-  // fl_lib's Rust stamps synced changes (`SyncRecorder`), and the storage step
-  // below seeds those stamps (`m033`). Without it nothing is stamped and the
-  // app still starts.
-  try {
-    await FlRust.ensureInitialized();
-  } catch (e, s) {
-    Loggers.app.warning('fl_lib Rust', e, s);
-  }
-
   // Storage layout first: it must finish before anything decodes a record as
   // its current type. Throws SchemaTooNewException when the data was written
   // by a newer build — that must not be swallowed, since continuing would let

@@ -23,53 +23,54 @@ class MonitorNoticesView extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final locale = Localizations.localeOf(context).toLanguageTag();
-    final groups = [
+    // Watch only the narrow summary needed for page-level empty/loading/action
+    // state so unrelated overview status polls do not rebuild every server's
+    // notices group.
+    final summaries = <({Spi spi, bool hasUnread, bool hasBody, bool loading})>[
       for (final spi in servers)
-        if (ref.watch(monitorOverviewProvider(spi.id)) case final state when state.offers(MonitorFeature.desk))
-          (spi: spi, state: state),
+        if (ref.watch(
+          monitorOverviewProvider(spi.id).select(
+            (s) => (
+              offers: s.offers(MonitorFeature.desk),
+              hasUnread: (s.notices?.unread ?? 0) > 0,
+              hasBody: s.notices?.notices.isNotEmpty ?? s.error != null,
+              loading: s.notices == null && s.error == null,
+            ),
+          ),
+        )
+            case final summary when summary.offers)
+          (
+            spi: spi,
+            hasUnread: summary.hasUnread,
+            hasBody: summary.hasBody,
+            loading: summary.loading,
+          ),
     ];
-    final unread = groups.any((g) => (g.state.notices?.unread ?? 0) > 0);
+    final unread = summaries.any((g) => g.hasUnread);
 
     Future<void> refresh() => Future.wait([
-      for (final g in groups) ref.read(monitorOverviewProvider(g.spi.id).notifier).refresh(),
+      for (final g in summaries)
+        ref.read(monitorOverviewProvider(g.spi.id).notifier).refresh(),
     ]);
 
     final Widget body;
-    if (groups.isEmpty) {
+    if (summaries.isEmpty) {
       body = EmptyPane(icon: Icons.notifications_none, label: l10n.monitorNotOffered);
-    } else if (groups.every((g) => g.state.notices == null && g.state.error == null)) {
+    } else if (summaries.every((g) => g.loading)) {
       body = UIs.centerLoading;
-    } else if (groups.every((g) => g.state.notices?.notices.isEmpty ?? g.state.error == null)) {
+    } else if (summaries.every((g) => !g.hasBody)) {
       body = EmptyPane(icon: Icons.notifications_none, label: l10n.monitorNoticesEmpty);
     } else {
-      final scheme = Theme.of(context).colorScheme;
       body = MonitorList(
         onRefresh: refresh,
         children: [
-          for (final (:spi, :state) in groups)
-            if (state.notices?.notices.isNotEmpty ?? state.error != null)
-              MonitorGroup(
-                title: spi.name,
-                right: switch (state.notices?.unread) {
-                  final n? when n > 0 => l10n.monitorUnread(n),
-                  _ => null,
-                },
-                children: [
-                  if (state.notices == null)
-                    MonitorRow(
-                      leading: Icon(Icons.error_outline, color: scheme.error),
-                      title: libL10n.fail,
-                      subtitle: state.error,
-                    )
-                  else
-                    for (final notice in state.notices!.notices)
-                      _NoticeRow(
-                        key: ValueKey('${spi.id}/${notice.id}'),
-                        notice: notice,
-                        locale: locale,
-                        onRead: () => _markRead(ref, spi.id, ids: [notice.id]),
-                      ),
-                ],
+          for (final g in summaries)
+            if (g.hasBody)
+              _ServerNoticesGroup(
+                key: ValueKey(g.spi.id),
+                spi: g.spi,
+                locale: locale,
+                onMarkRead: (ids) => _markRead(ref, g.spi.id, ids: ids),
               ),
         ],
       );
@@ -82,8 +83,8 @@ class MonitorNoticesView extends ConsumerWidget {
           label: l10n.monitorMarkAllRead,
           onTap: unread
               ? () {
-                  for (final g in groups) {
-                    if ((g.state.notices?.unread ?? 0) > 0) unawaited(_markRead(ref, g.spi.id, all: true));
+                  for (final g in summaries) {
+                    if (g.hasUnread) unawaited(_markRead(ref, g.spi.id, all: true));
                   }
                 }
               : null,
@@ -100,6 +101,53 @@ class MonitorNoticesView extends ConsumerWidget {
     } catch (e) {
       Toast.show(libL10n.fail, body: '$e');
     }
+  }
+}
+
+class _ServerNoticesGroup extends ConsumerWidget {
+  const _ServerNoticesGroup({
+    super.key,
+    required this.spi,
+    required this.locale,
+    required this.onMarkRead,
+  });
+
+  final Spi spi;
+  final String locale;
+  final void Function(List<int> ids) onMarkRead;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final (notices, error) = ref.watch(
+      monitorOverviewProvider(spi.id).select((s) => (s.notices, s.error)),
+    );
+    if (!(notices?.notices.isNotEmpty ?? error != null)) {
+      return const SizedBox.shrink();
+    }
+    final scheme = Theme.of(context).colorScheme;
+    return MonitorGroup(
+      title: spi.name,
+      right: switch (notices?.unread) {
+        final n? when n > 0 => l10n.monitorUnread(n),
+        _ => null,
+      },
+      children: [
+        if (notices == null)
+          MonitorRow(
+            leading: Icon(Icons.error_outline, color: scheme.error),
+            title: libL10n.fail,
+            subtitle: error,
+          )
+        else
+          for (final notice in notices.notices)
+            _NoticeRow(
+              key: ValueKey('${spi.id}/${notice.id}'),
+              notice: notice,
+              locale: locale,
+              onRead: () => onMarkRead([notice.id]),
+            ),
+      ],
+    );
   }
 }
 

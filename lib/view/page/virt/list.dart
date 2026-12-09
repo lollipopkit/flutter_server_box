@@ -236,21 +236,23 @@ class _VirtHostColumn extends ConsumerWidget {
   ) {
     final data = st.data;
     final err = st.error;
+    final builders = <Widget Function(BuildContext)>[
+      if (err != null) (_) => VirtHostErrCard(serverId: serverId, err: err),
+      if (data?.host.pveUntested ?? false)
+        (_) => _UntestedNotice(version: data!.host.version!),
+      if (data == null && err == null)
+        (_) => const Padding(
+          padding: EdgeInsets.all(27),
+          child: Center(child: SizedLoading.medium),
+        ),
+      if (data != null) ..._buildGuestBuilders(st, data),
+    ];
     return RefreshIndicator(
       onRefresh: () => _onRefresh(ref),
-      child: ListView(
+      child: ListView.builder(
         padding: const EdgeInsets.fromLTRB(9, 5, 9, 17),
-        children: [
-          if (err != null) VirtHostErrCard(serverId: serverId, err: err),
-          if (data?.host.pveUntested ?? false)
-            _UntestedNotice(version: data!.host.version!),
-          if (data == null && err == null)
-            const Padding(
-              padding: EdgeInsets.all(27),
-              child: Center(child: SizedLoading.medium),
-            ),
-          if (data != null) ..._buildGuests(context, st, data),
-        ],
+        itemCount: builders.length,
+        itemBuilder: (context, index) => builders[index](context),
       ),
     );
   }
@@ -307,12 +309,13 @@ class _VirtHostColumn extends ConsumerWidget {
     );
   }
 
-  List<Widget> _buildGuests(
-    BuildContext context,
+  List<Widget Function(BuildContext)> _buildGuestBuilders(
     VirtHostState st,
     VirtSnapshot data,
   ) {
-    if (data.guests.isEmpty) return [CenterGreyTitle(l10n.virtNoGuests)];
+    if (data.guests.isEmpty) {
+      return [(_) => CenterGreyTitle(l10n.virtNoGuests)];
+    }
     final cluster = data.host.isCluster;
     final shown = [
       for (final g in data.guests)
@@ -328,7 +331,7 @@ class _VirtHostColumn extends ConsumerWidget {
       groups.putIfAbsent(st.displayState(g), () => []).add(g);
     }
 
-    Widget row(VirtGuest g) => _GuestRow(
+    Widget Function(BuildContext) row(VirtGuest g) => (_) => _GuestRow(
       key: ValueKey('guest:${g.id}'),
       guest: g,
       state: st.displayState(g),
@@ -339,15 +342,15 @@ class _VirtHostColumn extends ConsumerWidget {
     );
 
     return [
-      if (needle.isEmpty) _Allocation(st: st, data: data),
-      if (shown.isEmpty) CenterGreyTitle(libL10n.empty),
+      if (needle.isEmpty) (_) => _Allocation(st: st, data: data),
+      if (shown.isEmpty) (_) => CenterGreyTitle(libL10n.empty),
       for (final state in _groupOrder)
         if (groups[state] case final list?) ...[
-          SideBarSection('${state.label} · ${list.length}'),
+          (_) => SideBarSection('${state.label} · ${list.length}'),
           for (final g in list) row(g),
         ],
       if (templates.isNotEmpty) ...[
-        SideBarSection('${l10n.virtTemplate} · ${templates.length}'),
+        (_) => SideBarSection('${l10n.virtTemplate} · ${templates.length}'),
         for (final g in templates) row(g),
       ],
     ];

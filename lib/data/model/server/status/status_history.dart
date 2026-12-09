@@ -69,6 +69,72 @@ class StatusHistory {
   /// Milliseconds since epoch of each sample
   final time = Fifo<int>(capacity: capacity);
 
+  int _revision = 0;
+
+  /// Monotonically increases whenever samples are appended or cleared.
+  int get revision => _revision;
+
+  List<int>? _timeSnap;
+  List<double?>? _cpuSnap;
+  List<double?>? _memSnap;
+  List<double?>? _swapSnap;
+  List<double?>? _diskSnap;
+  List<double?>? _diskWriteSnap;
+  List<double?>? _netTxSnap;
+  List<double?>? _netTxCumulativeSnap;
+  List<double?>? _gpuSnap;
+  List<double?>? _tempSnap;
+  List<double?>? _batterySnap;
+
+  /// Cached immutable-order snapshots invalidated on [add] / [_clear].
+  List<int> get timeSnapshot => _timeSnap ??= time.toList(growable: false);
+  List<double?> get cpuSnapshot => _cpuSnap ??= cpu.toList(growable: false);
+  List<double?> get memSnapshot => _memSnap ??= mem.toList(growable: false);
+  List<double?> get swapSnapshot => _swapSnap ??= swap.toList(growable: false);
+  List<double?> get diskSnapshot => _diskSnap ??= disk.toList(growable: false);
+  List<double?> get diskWriteSnapshot =>
+      _diskWriteSnap ??= diskWrite.toList(growable: false);
+  List<double?> get netTxSnapshot =>
+      _netTxSnap ??= netTx.toList(growable: false);
+  List<double?> get gpuSnapshot => _gpuSnap ??= gpu.toList(growable: false);
+  List<double?> get tempSnapshot => _tempSnap ??= temp.toList(growable: false);
+  List<double?> get batterySnapshot =>
+      _batterySnap ??= battery.toList(growable: false);
+
+  /// Cached cumulative bytes integrated over [timeSnapshot] and [netTxSnapshot].
+  List<double?> get netTxCumulativeSnapshot {
+    if (_netTxCumulativeSnap case final cached?) return cached;
+    final times = timeSnapshot;
+    final rates = netTxSnapshot;
+    final n = rates.length < times.length ? rates.length : times.length;
+    final out = List<double?>.filled(n, null);
+    var sum = 0.0;
+    for (var i = 0; i < n; i++) {
+      final rate = rates[i];
+      if (rate == null) continue;
+      if (i > 0 && rates[i - 1] != null) {
+        sum += rate * (times[i] - times[i - 1]) / 1000;
+      }
+      out[i] = sum;
+    }
+    return _netTxCumulativeSnap = out;
+  }
+
+  void _invalidateSnapshots() {
+    _revision++;
+    _timeSnap = null;
+    _cpuSnap = null;
+    _memSnap = null;
+    _swapSnap = null;
+    _diskSnap = null;
+    _diskWriteSnap = null;
+    _netTxSnap = null;
+    _netTxCumulativeSnap = null;
+    _gpuSnap = null;
+    _tempSnap = null;
+    _batterySnap = null;
+  }
+
   int get length => time.length;
   bool get isEmpty => time.isEmpty;
 
@@ -101,6 +167,7 @@ class StatusHistory {
     _diskWrites.add(s.diskWrites, time.length);
     _netRx.add(s.netRxs, time.length);
     _netTx.add(s.netTxs, time.length);
+    _invalidateSnapshots();
   }
 
   /// Puts the agent's stored [samples] (oldest first) before the live ones,
@@ -152,6 +219,7 @@ class StatusHistory {
     for (final d in [_temps, _swaps, _diskReads, _diskWrites, _netRx, _netTx]) {
       d.byDevice.clear();
     }
+    _invalidateSnapshots();
   }
 }
 

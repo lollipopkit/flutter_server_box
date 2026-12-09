@@ -9,6 +9,15 @@ mixin _MonitorStatus on _ScriptStatus {
   /// notifier's.
   MonitorHttpDataSource? _monitorSource;
 
+  /// How often a connected monitor agent's `/capabilities` is re-queried.
+  ///
+  /// Capabilities describe agent permissions, version, and platform — config
+  /// that rarely changes. Querying on every 3s metrics poll doubled monitor
+  /// HTTP traffic and triggered a second full `ServerState` emission per tick.
+  static const _capabilitiesRefreshInterval = Duration(minutes: 2);
+
+  DateTime? _lastCapabilitiesAt;
+
   /// The agent's source for [credential], the cached one while it still
   /// matches — see [_monitorSource].
   MonitorHttpDataSource _monitorSourceFor(
@@ -17,6 +26,7 @@ mixin _MonitorStatus on _ScriptStatus {
     final existing = _monitorSource;
     if (existing != null && existing.matches(credential)) return existing;
     existing?.close();
+    _lastCapabilitiesAt = null;
     return _monitorSource = MonitorHttpDataSource(credential);
   }
 
@@ -54,34 +64,47 @@ mixin _MonitorStatus on _ScriptStatus {
         },
       );
       // Alongside the status rather than once at connect: what the agent
-      // allows is its own config, which can change under a running app, and
-      // this poll is already authenticated and periodic. A failure here is
-      // not a failure of the status — the app simply keeps the last answer,
-      // or offers nothing until there is one.
-      try {
-        final caps = await source.capabilities();
-        // The server may have been edited while this was in flight, in which
-        // case this answer describes the agent it used to point at — and the
-        // platform it reports decides which script gets installed.
-        if (!_isRefreshCurrent(operation, spi)) return const _RefreshStopped();
-        state = state.copyWith(
-          agentAccess: caps.access,
-          agentVersion: caps.version,
-          agentCapabilities: caps,
-        );
-        // The agent knows what it is running on. Over SSH this takes a
-        // command and its output; here it arrives with the answer the app
-        // was already asking for, and it decides which script gets
-        // installed on the machine.
-        final platform = caps.platform;
-        if (platform != null && state.status.system != platform) {
-          // The script that was written is the other platform's, and the
-          // command about to run it is this platform's.
-          _forgetInstalledScript(extended: false);
-          updateStatus(_copyStatus(state.status, system: platform));
+      // allows is its own config, which can change under a running app, so we
+      // re-check on a slower cadence rather than on every 3s metrics poll.
+      final now = _clock();
+      final lastCapsAt = _lastCapabilitiesAt;
+      final elapsed = lastCapsAt == null ? null : now.difference(lastCapsAt);
+      final capsDue =
+          state.agentCapabilities == null ||
+          elapsed == null ||
+          elapsed.isNegative ||
+          elapsed >= _capabilitiesRefreshInterval;
+      if (capsDue) {
+        try {
+          final caps = await source.capabilities();
+          // The server may have been edited while this was in flight, in which
+          // case this answer describes the agent it used to point at — and the
+          // platform it reports decides which script gets installed.
+          if (!_isRefreshCurrent(operation, spi)) return const _RefreshStopped();
+          _lastCapabilitiesAt = _clock();
+          if (state.agentAccess != caps.access ||
+              state.agentVersion != caps.version ||
+              state.agentCapabilities != caps) {
+            state = state.copyWith(
+              agentAccess: caps.access,
+              agentVersion: caps.version,
+              agentCapabilities: caps,
+            );
+          }
+          // The agent knows what it is running on. Over SSH this takes a
+          // command and its output; here it arrives with the answer the app
+          // was already asking for, and it decides which script gets
+          // installed on the machine.
+          final platform = caps.platform;
+          if (platform != null && state.status.system != platform) {
+            // The script that was written is the other platform's, and the
+            // command about to run it is this platform's.
+            _forgetInstalledScript(extended: false);
+            updateStatus(_copyStatus(state.status, system: platform));
+          }
+        } catch (e, s) {
+          Loggers.app.warning('Ask ${spi.name} what it allows', e, s);
         }
-      } catch (e, s) {
-        Loggers.app.warning('Ask ${spi.name} what it allows', e, s);
       }
 
       if (!_isRefreshCurrent(operation, spi)) return const _RefreshStopped();

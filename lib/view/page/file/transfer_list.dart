@@ -64,6 +64,20 @@ class _TransferListViewState extends ConsumerState<TransferListView> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _syncSpeedTimer(ref.read(fileTransferProvider).transfers);
+    });
+  }
+
+  void _syncSpeedTimer(List<FileTransferStatus> transfers) {
+    final hasActive = transfers.any((t) => t.status == FileTransferStage.loading);
+    if (!hasActive) {
+      _speedRefreshTimer?.cancel();
+      _speedRefreshTimer = null;
+      return;
+    }
+    if (_speedRefreshTimer != null) return;
     final interval =
         serverStatusRefreshInterval() ??
         const Duration(seconds: Defaults.updateInterval);
@@ -79,9 +93,16 @@ class _TransferListViewState extends ConsumerState<TransferListView> {
   }
 
   @override
-  Widget build(BuildContext context) => _buildBody();
+  Widget build(BuildContext context) {
+    ref.listen<FileTransferState>(fileTransferProvider, (_, next) {
+      _syncSpeedTimer(next.transfers);
+    });
+    return _buildBody();
+  }
 
   Widget _buildBody() {
+    // Watch full state (including `revision`) because `FileTransferStatus`
+    // mutates in place and `EqualUnmodifiableListView` compares element refs.
     final transfers = ref.watch(fileTransferProvider).transfers;
     if (transfers.isEmpty) {
       return Center(child: Text(libL10n.empty));

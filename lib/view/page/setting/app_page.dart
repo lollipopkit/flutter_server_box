@@ -240,23 +240,40 @@ final class _AppSettingsNotifier extends Notifier<_AppSettingsState> {
   _AppSettingsNotifier(this.key);
 
   final Object key;
+  var _savedCrashReportSeq = 0;
 
   @override
   _AppSettingsState build() {
+    CrashReport.savedRevision.addListener(_reloadSavedCrashReport);
+    ref.onDispose(
+      () => CrashReport.savedRevision.removeListener(_reloadSavedCrashReport),
+    );
     Future.microtask(_loadInitial);
     return const _AppSettingsState();
+  }
+
+  void _reloadSavedCrashReport() {
+    final seq = ++_savedCrashReportSeq;
+    unawaited(
+      CrashReport.saved().then((report) {
+        if (!ref.mounted ||
+            seq != _savedCrashReportSeq ||
+            report == state.savedCrashReport) {
+          return;
+        }
+        state = state.copyWith(
+          savedCrashReport: report,
+          revision: state.revision + 1,
+        );
+      }),
+    );
   }
 
   void _loadInitial() {
     // Both of these decide whether a whole group exists, so they are answered
     // once here rather than by a builder inside a row: a row that arrived a
     // frame later left a heading and a hairline with nothing under them.
-    unawaited(
-      CrashReport.saved().then((report) {
-        if (!ref.mounted || report == null) return;
-        state = state.copyWith(savedCrashReport: report);
-      }),
-    );
+    _reloadSavedCrashReport();
     unawaited(
       PlatformPublicSettings.bioAuthAvailable.then((avail) {
         if (!ref.mounted || !avail) return;
@@ -273,6 +290,7 @@ final class _AppSettingsNotifier extends Notifier<_AppSettingsState> {
   }
 
   void clearSavedCrashReport() {
+    _savedCrashReportSeq++;
     state = state.copyWith(
       savedCrashReport: null,
       revision: state.revision + 1,

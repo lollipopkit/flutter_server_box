@@ -32,9 +32,20 @@ class FileTransferStatus {
     Future<bool> Function(MonitorHttpCredential monitor)? probeMonitorAccess,
     @visibleForTesting this.backendFactory,
     @visibleForTesting this.startWorker = true,
+    this.autoStart = true,
   }) : id = _nextId++,
        _activeJob = job,
        _probeMonitorAccess = probeMonitorAccess ?? _defaultProbeMonitorAccess {
+    if (autoStart) start();
+  }
+
+  final bool autoStart;
+  bool _started = false;
+
+  /// Starts executing this transfer if it was created with `autoStart: false`.
+  void start() {
+    if (_started || _disposed) return;
+    _started = true;
     if (job.needsIsolate) {
       worker = FileTransferWorker(
         onNotify: onNotify,
@@ -184,6 +195,8 @@ class FileTransferStatus {
       return;
     }
     _disposed = true;
+    _trailingProgressTimer?.cancel();
+    _trailingProgressTimer = null;
     _releaseTailscaleRoute();
     _releaseInFlight();
     if (!_settled.isCompleted) _settled.complete();
@@ -541,6 +554,10 @@ class FileTransferStatus {
     dispose();
   }
 
+  final Stopwatch _progressClock = Stopwatch();
+  Timer? _trailingProgressTimer;
+  static const _progressNotifyInterval = Duration(milliseconds: 100);
+
   void onNotify(dynamic event) {
     // Nothing after the end. Killing a worker does not recall the messages it
     // already sent, so a cancelled transfer could still be handed a progress
@@ -549,6 +566,7 @@ class FileTransferStatus {
     if (_disposed) return;
 
     var shouldDispose = false;
+    var shouldNotify = true;
     switch (event) {
       case final FileTransferStage val:
         status = val;
@@ -560,6 +578,28 @@ class FileTransferStatus {
         progress = val.percent;
         transferredBytes = val.transferredBytes;
         _initSpeedSampleIfNeeded(val.transferredBytes);
+        if (!_progressClock.isRunning ||
+            val.percent >= 100 ||
+            _progressClock.elapsed >= _progressNotifyInterval) {
+          _trailingProgressTimer?.cancel();
+          _trailingProgressTimer = null;
+          _progressClock
+            ..reset()
+            ..start();
+        } else {
+          shouldNotify = false;
+          _trailingProgressTimer ??= Timer(
+            _progressNotifyInterval - _progressClock.elapsed,
+            () {
+              _trailingProgressTimer = null;
+              if (_disposed) return;
+              _progressClock
+                ..reset()
+                ..start();
+              notifyListeners();
+            },
+          );
+        }
       case final int val:
         size = val;
       case final Duration d:
@@ -582,7 +622,7 @@ class FileTransferStatus {
         Loggers.app.warning(error);
         shouldDispose = true;
     }
-    notifyListeners();
+    if (shouldNotify) notifyListeners();
     if (shouldDispose) dispose();
   }
 

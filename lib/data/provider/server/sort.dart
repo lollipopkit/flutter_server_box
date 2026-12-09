@@ -161,6 +161,33 @@ class ServerSortOrder {
     return !field.directional || current.ascending == ascending;
   }
 
+  /// Extracts the scalar sort key for [state] under [field] so live-sort
+  /// callers can watch `serverProvider(id).select(sortOrder.serverSortKey)`
+  /// instead of rebuilding on every unrelated status tick.
+  double? serverSortKey(ServerState state) => switch (field) {
+    ServerSortField.manual || ServerSortField.name => null,
+    ServerSortField.status => state.conn.index.toDouble(),
+    ServerSortField.cpu => () {
+      final used = state.status.cpu.usedPercent(coreIdx: 0);
+      return used == null ? null : -used;
+    }(),
+    ServerSortField.alert => serverHasOverMetric(state.status) ? 0.0 : 1.0,
+    ServerSortField.uptime => () {
+      final raw = state.status.more[StatusCmdType.uptime];
+      return raw == null ? null : ffi.uptimeSeconds(formatted: raw)?.toDouble();
+    }(),
+  };
+
+  /// Extracts the scalar sort key for [state] under [field] for BMC items.
+  double? bmcSortKey(BmcSummaryState state) => switch (field) {
+    ServerSortField.status => _bmcStatusKey(state),
+    ServerSortField.alert => _bmcHasAlert(state) ? 0.0 : 1.0,
+    ServerSortField.manual ||
+    ServerSortField.name ||
+    ServerSortField.cpu ||
+    ServerSortField.uptime => null,
+  };
+
   /// [order] is the arrangement from the settings, which is the whole of what
   /// [ServerSortField.manual] orders by — so that case is a copy or a reverse, not
   /// a comparison.
@@ -193,36 +220,10 @@ class ServerSortOrder {
         });
         return sorted;
       case ServerSortField.status:
-        return _by(order, (id) => stateOf(id).conn.index.toDouble());
       case ServerSortField.cpu:
-        // Busiest first by default, which is the direction the question is
-        // asked in — so this one reverses what "ascending" means to it.
-        return _by(order, (id) {
-          final used = stateOf(id).status.cpu.usedPercent(coreIdx: 0);
-          return used == null ? null : -used;
-        });
       case ServerSortField.alert:
-        // Not a comparison but a partition: over the line, then everything
-        // else in the arrangement it was already in.
-        return _by(
-          order,
-          (id) => serverCardReadings(stateOf(id)).all.any((m) => m.over)
-              ? 0
-              : 1,
-        );
       case ServerSortField.uptime:
-        // Ascending is shortest first, the direction the field's own doc
-        // names. `_by` applies the direction itself, so the key is the plain
-        // number of seconds and nothing here reads [ascending].
-        //
-        // A machine that has not said, or said something this cannot read,
-        // has no key and goes last either way — see [_by].
-        return _by(order, (id) {
-          // The formatted `uptime` string, read back by Rust
-          // (`common::uptime_seconds`): null for one it cannot read.
-          final raw = stateOf(id).status.more[StatusCmdType.uptime];
-          return raw == null ? null : ffi.uptimeSeconds(formatted: raw)?.toDouble();
-        });
+        return _by(order, (id) => serverSortKey(stateOf(id)));
     }
   }
 
@@ -263,8 +264,15 @@ class ServerSortOrder {
     List<StatusCardItem> items, {
     required ServerState Function(String id) serverStateOf,
     required BmcSummaryState Function(BmcTarget target) bmcStateOf,
+    double? Function(String id)? serverKeyOf,
+    double? Function(BmcTarget target)? bmcKeyOf,
     bool Function(UptimerMonitorCard monitor)? uptimerHasAlertOf,
   }) {
+    double? resolveServerKey(String id) =>
+        serverKeyOf != null ? serverKeyOf(id) : serverSortKey(serverStateOf(id));
+    double? resolveBmcKey(BmcTarget target) =>
+        bmcKeyOf != null ? bmcKeyOf(target) : bmcSortKey(bmcStateOf(target));
+
     switch (field) {
       case ServerSortField.manual:
         return items;
@@ -281,40 +289,25 @@ class ServerSortOrder {
         return sorted;
       case ServerSortField.status:
         return _byItem(items, (item) => switch (item) {
-          ServerCardItem(:final id) => serverStateOf(id).conn.index.toDouble(),
-          BmcCardItem(:final target) => _bmcStatusKey(bmcStateOf(target)),
+          ServerCardItem(:final id) => resolveServerKey(id),
+          BmcCardItem(:final target) => resolveBmcKey(target),
           UptimerCardItem(:final monitor) => _uptimerStatusKey(monitor),
         });
       case ServerSortField.cpu:
+      case ServerSortField.uptime:
         return _byItem(items, (item) => switch (item) {
-          ServerCardItem(:final id) => () {
-            final used = serverStateOf(id).status.cpu.usedPercent(coreIdx: 0);
-            return used == null ? null : -used;
-          }(),
+          ServerCardItem(:final id) => resolveServerKey(id),
           BmcCardItem() || UptimerCardItem() => null,
         });
       case ServerSortField.alert:
         return _byItem(items, (item) => switch (item) {
-          ServerCardItem(:final id) =>
-            serverCardReadings(serverStateOf(id)).all.any((m) => m.over)
-                ? 0
-                : 1,
-          BmcCardItem(:final target) => _bmcHasAlert(bmcStateOf(target)) ? 0 : 1,
+          ServerCardItem(:final id) => resolveServerKey(id),
+          BmcCardItem(:final target) => resolveBmcKey(target),
           UptimerCardItem(:final monitor) =>
             (uptimerHasAlertOf?.call(monitor) ??
                     monitor.status == UptimerMonitorStatus.down)
                 ? 0
                 : 1,
-        });
-      case ServerSortField.uptime:
-        return _byItem(items, (item) => switch (item) {
-          ServerCardItem(:final id) => () {
-            final raw = serverStateOf(id).status.more[StatusCmdType.uptime];
-            return raw == null
-                ? null
-                : ffi.uptimeSeconds(formatted: raw)?.toDouble();
-          }(),
-          BmcCardItem() || UptimerCardItem() => null,
         });
     }
   }

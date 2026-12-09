@@ -883,7 +883,9 @@ class _ServerPageState extends ConsumerState<ServerPage>
     final serverOrder = ref.watch(serversProvider.select((s) => s.serverOrder));
     final servers = ref.watch(serversProvider.select((s) => s.servers));
     final bmcState = ref.watch(bmcTargetsProvider);
-    final uptimerState = ref.watch(uptimerProvider);
+    final uptimerMonitors = ref.watch(
+      uptimerProvider.select((s) => s.monitors),
+    );
     final openKey = StatusSelection.watchCardKey(ref);
 
     final standaloneBmcs = bmcState.standalone(servers.keys.toSet());
@@ -891,7 +893,7 @@ class _ServerPageState extends ConsumerState<ServerPage>
       for (final id in serverOrder)
         if (servers[id] case final spi?) ServerCardItem(spi),
       for (final target in standaloneBmcs) BmcCardItem(target),
-      for (final monitor in uptimerState.monitorList) UptimerCardItem(monitor),
+      for (final monitor in uptimerMonitors.values) UptimerCardItem(monitor),
     ];
 
     return _ServerOpenRequest(
@@ -903,29 +905,48 @@ class _ServerPageState extends ConsumerState<ServerPage>
           builder: (_, ref, _) {
             final sortOrder = ServerSortOrder.of(_tag.value);
             final needsState = sortOrder.field.readsStatus;
-            final serverStates = !needsState
-                ? const <String, ServerState>{}
+            final serverSortKeys = !needsState
+                ? const <String, double?>{}
                 : {
-                    for (final id in serverOrder) id: ref.watch(serverProvider(id)),
+                    for (final id in serverOrder)
+                      id: ref.watch(
+                        serverProvider(id).select(sortOrder.serverSortKey),
+                      ),
                   };
-            final bmcStates = !needsState
-                ? const <String, BmcSummaryState>{}
+            final bmcSortKeys = !needsState
+                ? const <String, double?>{}
                 : {
                     for (final target in standaloneBmcs)
-                      target.id: ref.watch(bmcSummaryProvider(target.id)),
+                      target.id: ref.watch(
+                        bmcSummaryProvider(
+                          target.id,
+                        ).select(sortOrder.bmcSortKey),
+                      ),
                   };
+            if (sortOrder.field == ServerSortField.alert) {
+              // Watch page data alongside monitors so alert sorting updates
+              // when Uptimer incidents change without watching loading/configs.
+              ref.watch(uptimerProvider.select((s) => s.page));
+            }
 
             return ListenableBuilder(
               listenable: Listenable.merge([_search, _globe, _kinds]),
               builder: (_, _) {
+                final uptimerForAlert = sortOrder.field == ServerSortField.alert
+                    ? ref.read(uptimerProvider)
+                    : null;
                 final ordered = sortOrder.applyItems(
                   rawItems,
-                  serverStateOf: (id) =>
-                      serverStates[id] ?? ref.read(serverProvider(id)),
+                  serverStateOf: (id) => ref.read(serverProvider(id)),
                   bmcStateOf: (target) =>
-                      bmcStates[target.id] ??
                       ref.read(bmcSummaryProvider(target.id)),
-                  uptimerHasAlertOf: (m) => uptimerState.hasAlert(m.id),
+                  serverKeyOf: needsState ? (id) => serverSortKeys[id] : null,
+                  bmcKeyOf: needsState
+                      ? (target) => bmcSortKeys[target.id]
+                      : null,
+                  uptimerHasAlertOf: uptimerForAlert == null
+                      ? null
+                      : (m) => uptimerForAlert.hasAlert(m.id),
                 );
                 final filtered = _filterItems(ordered);
                 _lastFiltered = filtered;
@@ -1049,7 +1070,9 @@ class _ServerPageState extends ConsumerState<ServerPage>
   }
 
   Widget _buildEmptyWithNotice() {
-    final uptimer = ref.watch(uptimerProvider);
+    final (signedIn, error, isLoading) = ref.watch(
+      uptimerProvider.select((s) => (s.signedIn, s.error, s.isLoading)),
+    );
     final empty = ServerListEmpty(
       query: _search.needle,
       tag: _tag.value,
@@ -1061,7 +1084,7 @@ class _ServerPageState extends ConsumerState<ServerPage>
       },
       onAdd: _onTapAddServer,
     );
-    if (!uptimer.signedIn || uptimer.error == null) {
+    if (!signedIn || error == null) {
       return empty;
     }
     return KeyedSubtree(
@@ -1070,8 +1093,8 @@ class _ServerPageState extends ConsumerState<ServerPage>
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           UptimerSyncErrorBanner(
-            error: uptimer.error!,
-            loading: uptimer.isLoading,
+            error: error,
+            loading: isLoading,
             onRetry: () => unawaited(
               ref.read(uptimerProvider.notifier).refresh(force: true),
             ),

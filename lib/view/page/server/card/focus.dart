@@ -8,6 +8,7 @@ import 'package:server_box/data/provider/server/reading_fmt.dart';
 import 'package:server_box/data/res/chart_palette.dart';
 import 'package:server_box/view/page/server/card/arrival.dart';
 import 'package:server_box/view/page/server/card/chart_hero.dart';
+import 'package:server_box/view/page/server/card/style.dart';
 import 'package:server_box/view/page/server/chart.dart';
 import 'package:server_box/view/widget/status/element_flight.dart';
 import 'package:server_box/view/widget/status/metric_row.dart';
@@ -85,17 +86,10 @@ class ServerCardFocus extends StatelessWidget {
     // spare. Measured here rather than in a LayoutBuilder, which the card's
     // intrinsic sizing (ShapeCross) cannot ask.
     final scaler = MediaQuery.textScalerOf(context);
-    int flexOf(String text, TextStyle style, {double pad = 0}) {
-      final painter = TextPainter(
-        text: TextSpan(text: text, style: style),
-        textScaler: scaler,
-        textDirection: TextDirection.ltr,
-        maxLines: 1,
-      )..layout();
-      final width = painter.width + pad;
-      painter.dispose();
-      return math.max(1, width.ceil());
-    }
+    int flexOf(String text, TextStyle style, {double pad = 0}) => math.max(
+      1,
+      (cachedTabularTextWidth(text, style, scaler) + pad).ceil(),
+    );
 
     final detailLead = Row(
       mainAxisSize: MainAxisSize.min,

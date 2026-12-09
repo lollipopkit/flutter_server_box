@@ -183,6 +183,12 @@ class _ProcessPageState extends ConsumerState<ProcessPage>
   Completer<void>? _refreshCompleter;
   final _searchCtrl = TextEditingController();
   PsView? _lastValidResult;
+  List<ProcRow>? _kernelCountProcs;
+  int _cachedKernelCount = 0;
+  List<ProcRow>? _visibleSourceProcs;
+  String? _visibleQuery;
+  bool? _visibleShowKernel;
+  List<ProcRow> _cachedVisibleProcs = const [];
 
   late final _provider = serverProvider(widget.args.spi.id);
 
@@ -1076,21 +1082,39 @@ extension _ProcessPageWidgets on _ProcessPageState {
 // --- Utils ---
 
 extension _ProcessPageUtils on _ProcessPageState {
-  int _kernelCount(_ProcessUiState ui) =>
-      ui.result.procs.where((p) => p.isKernelThread).length;
+  int _kernelCount(_ProcessUiState ui) {
+    final procs = ui.result.procs;
+    if (identical(_kernelCountProcs, procs)) return _cachedKernelCount;
+    var count = 0;
+    for (final p in procs) {
+      if (p.isKernelThread) count++;
+    }
+    _kernelCountProcs = procs;
+    return _cachedKernelCount = count;
+  }
 
   List<ProcRow> _visibleProcs(_ProcessUiState ui) {
+    final procs = ui.result.procs;
+    if (identical(_visibleSourceProcs, procs) &&
+        _visibleQuery == ui.query &&
+        _visibleShowKernel == ui.showKernelThreads) {
+      return _cachedVisibleProcs;
+    }
     final needle = ui.query.trim().toLowerCase();
-    return ui.result.procs
-        .where((row) => ui.showKernelThreads || !row.isKernelThread)
-        .where(
-          (row) =>
-              needle.isEmpty ||
-              '${row.proc.pid}' == needle ||
-              row.proc.command.toLowerCase().contains(needle) ||
-              (row.proc.user?.toLowerCase().contains(needle) ?? false),
-        )
-        .toList(growable: false);
+    final out = <ProcRow>[];
+    for (final row in procs) {
+      if (!ui.showKernelThreads && row.isKernelThread) continue;
+      if (needle.isEmpty ||
+          '${row.proc.pid}' == needle ||
+          row.proc.command.toLowerCase().contains(needle) ||
+          (row.proc.user?.toLowerCase().contains(needle) ?? false)) {
+        out.add(row);
+      }
+    }
+    _visibleSourceProcs = procs;
+    _visibleQuery = ui.query;
+    _visibleShowKernel = ui.showKernelThreads;
+    return _cachedVisibleProcs = out;
   }
 
   bool _isExpanded(_ProcessUiState ui, ProcRow row) {

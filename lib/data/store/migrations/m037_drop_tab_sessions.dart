@@ -19,5 +19,6 @@ class DropTabSessionsMigration extends SchemaMigration {
       "DELETE FROM kv WHERE store = 'history' "
       "AND key IN ('sshTabs', 'fileTabs');",
     );
+    SqliteStore.invalidateAllCaches();
   }
 }

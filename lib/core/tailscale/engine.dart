@@ -513,6 +513,8 @@ final class _NativeTailscaleConn implements TailscaleConn {
   final _writerPortCompleter = Completer<SendPort>();
   var _writerHasExited = false;
   Completer<int>? _activeWriteReply;
+  ReceivePort? _writeReplyPort;
+  StreamSubscription<Object?>? _writeReplySub;
   ReceivePort? _receivePort;
   ReceivePort? _readerErrorPort;
   ReceivePort? _readerExitPort;
@@ -868,29 +870,50 @@ final class _NativeTailscaleConn implements TailscaleConn {
     }
   }
 
+  void _closeWriteReplyPort() {
+    unawaited(_writeReplySub?.cancel());
+    _writeReplySub = null;
+    _writeReplyPort?.close();
+    _writeReplyPort = null;
+  }
+
+  ReceivePort _ensureWriteReplyPort() {
+    final existing = _writeReplyPort;
+    if (existing != null) return existing;
+    final port = ReceivePort();
+    _writeReplyPort = port;
+    _writeReplySub = port.listen((msg) {
+      final pending = _activeWriteReply;
+      if (pending != null && !pending.isCompleted) {
+        pending.complete(msg is int ? msg : -11);
+      }
+    });
+    return port;
+  }
+
   Future<int> _sendWriteCmd(Object Function(SendPort reply) build) async {
     final writerPort = await _writerPortCompleter.future;
     if (_closed || _writerHasExited) return -1;
-    final replyPort = ReceivePort();
+    // `_writeChain` serializes every write command, so a single persistent
+    // ReceivePort avoids allocating/closing a port and subscription per chunk.
+    final replyPort = _ensureWriteReplyPort();
     final replyCompleter = Completer<int>();
     _activeWriteReply = replyCompleter;
-    final sub = replyPort.listen((msg) {
-      if (!replyCompleter.isCompleted) {
-        replyCompleter.complete(msg is int ? msg : -11);
-      }
-    });
     try {
       writerPort.send(build(replyPort.sendPort));
       return await replyCompleter.future.timeout(
         const Duration(milliseconds: _writeTimeoutMs + 5000),
-        onTimeout: () => -7,
+        onTimeout: () {
+          // Discard this port so a late reply from the timed-out write cannot
+          // satisfy a subsequent command.
+          _closeWriteReplyPort();
+          return -7;
+        },
       );
     } finally {
       if (identical(_activeWriteReply, replyCompleter)) {
         _activeWriteReply = null;
       }
-      unawaited(sub.cancel());
-      replyPort.close();
     }
   }
 
@@ -911,7 +934,10 @@ final class _NativeTailscaleConn implements TailscaleConn {
       );
     }
     if (data.isEmpty) return Future<void>.value();
-    final payload = TransferableTypedData.fromList([Uint8List.fromList(data)]);
+    // `TransferableTypedData.fromList` already copies bytes into its own
+    // transferable backing buffer, so wrapping in `Uint8List.fromList` doubled
+    // the copy on every write.
+    final payload = TransferableTypedData.fromList([data]);
     final next = _writeChain.then((_) async {
       if (_closed) {
         if (_writeFailure != null) {
@@ -1096,6 +1122,11 @@ final class _NativeTailscaleConn implements TailscaleConn {
     _readerCtrlPort?.send(-1);
     _readerCtrlPort = null;
     _shutdownWriter();
+    final pendingWrite = _activeWriteReply;
+    if (pendingWrite != null && !pendingWrite.isCompleted) {
+      pendingWrite.complete(-1);
+    }
+    _closeWriteReplyPort();
     _receivePort?.close();
     _receivePort = null;
     _closeReaderLifecyclePorts();

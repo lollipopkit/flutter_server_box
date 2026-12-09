@@ -184,6 +184,7 @@ mixin _ServerCore on _$ServerNotifier {
 
   int get _operationGeneration;
   Duration get _timeout;
+  DateTime Function() get _clock;
   SshClientFactory get _sshClientFactory;
   bool _isRefreshCurrent(int operation, Spi spi);
   bool _beginRefresh(Spi spi);
@@ -297,6 +298,7 @@ class ServerNotifier extends _$ServerNotifier
   @override
   final SshClientFactory _sshClientFactory;
 
+  @override
   final DateTime Function() _clock;
   DateTime? _primaryCooldownUntil;
   DateTime? _sshVerifiedAt;
@@ -633,6 +635,7 @@ class ServerNotifier extends _$ServerNotifier
   /// terminal or file browser fallback) when [spi] is still current.
   void recordAgentCapabilities(Spi spi, MonitorCapabilities caps) {
     if (!ref.mounted || state.spi != spi) return;
+    _lastCapabilitiesAt = _clock();
     state = state.copyWith(
       agentAccess: caps.access,
       agentVersion: caps.version,
@@ -681,6 +684,7 @@ class ServerNotifier extends _$ServerNotifier
   void _closeMonitorSource() {
     _monitorSource?.close();
     _monitorSource = null;
+    _lastCapabilitiesAt = null;
   }
 
   void _closeCurrentClient({SSHClient? onlyIf}) {

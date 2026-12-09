@@ -7,6 +7,7 @@ import 'package:collection/collection.dart' show DeepCollectionEquality;
 import 'package:fl_lib/fl_lib.dart';
 import 'package:fl_lib/theme.dart'
     show ThemeBackup, ThemeBlobStore, ThemeRestoreReport;
+import 'package:flutter/foundation.dart' show compute;
 import 'package:logging/logging.dart';
 import 'package:server_box/core/sync/category.dart';
 import 'package:server_box/core/sync/lkc.dart';
@@ -92,11 +93,17 @@ abstract final class BackupArchive {
   }) async {
     var bak = await loadFromStore(only: only, blobs: blobs);
     if (carry != null && only != null) bak = bak.carrying(carry, only);
-    final json = utf8.encode(bak.toJsonString());
-    final plain = BackupV2.compressBackups ? gzip.encode(json) : json;
+    final plain = await compute(
+      _encodeBackupArchive,
+      (
+        jsonTree: BackupV2.toJsonValue(bak.toJson()),
+        compress: BackupV2.compressBackups,
+      ),
+    );
     final Uint8List bytes = switch (seal) {
-      SealToKey(:final key) => await key.seal(plain: Uint8List.fromList(plain)),
-      SealWithPassword(:final password) => utf8.encode(await AgeCryptor.encrypt(plain, password)),
+      SealToKey(:final key) => await key.seal(plain: plain),
+      SealWithPassword(:final password) =>
+        utf8.encode(await AgeCryptor.encrypt(plain, password)),
     };
 
     final path = Paths.doc.joinPath(
@@ -1688,6 +1695,7 @@ void _writeKv(SqliteStore store, String key, Object value, {int? at}) {
     'value = excluded.value, updated_at = excluded.updated_at;',
     [store.name, key, encoded, SyncClock.now()],
   );
+  SqliteStore.invalidateAllCaches();
   _recordKv(store, key, at);
 }
 
@@ -1696,6 +1704,7 @@ void _deleteKv(SqliteStore store, String key, {int? at}) {
     store.name,
     key,
   ]);
+  SqliteStore.invalidateAllCaches();
   _recordKv(store, key, at);
 }
 
@@ -1800,4 +1809,10 @@ void _restoreInto(SqliteStore store, Map<String, Object?> incoming) {
     }
     store.set(entry.key, value, updateLastUpdateTsOnSet: false);
   }
+}
+
+Uint8List _encodeBackupArchive(({Object? jsonTree, bool compress}) args) {
+  final encoded = utf8.encode(json.encode(args.jsonTree));
+  if (!args.compress) return encoded;
+  return Uint8List.fromList(gzip.encode(encoded));
 }

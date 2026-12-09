@@ -304,32 +304,56 @@ class RemoteTaskView extends ConsumerWidget {
       live: active && i == blocks.length - 1,
     );
     final streaming = st.streaming ?? (active && st.pending == null ? const StreamingReply() : null);
-    final items = <Widget>[
-      _RunsOn(server: _server, flow: flow),
-      for (final (i, b) in blocks.indexed)
-        view(i, b, i == blocks.length - 1 && lastIsReply ? streaming : null),
-      if (streaming != null && !lastIsReply) StreamingView(reply: streaming),
-      if (st.output.isNotEmpty) _Output(lines: st.output),
-      if (st.pending case final p?)
-        _PendingCard(
-          key: ValueKey(p.id),
-          pending: p,
-          onAnswer: (a) => _answer(context, ref, a),
-        ),
-      if (flow?.status == MonitorAgentStatus.failed && flow!.line.isNotEmpty)
-        Text(flow.line, style: TextStyle(color: Theme.of(context).colorScheme.error)),
-    ];
+    final trailingCount =
+        (streaming != null && !lastIsReply ? 1 : 0) +
+        (st.output.isNotEmpty ? 1 : 0) +
+        (st.pending != null ? 1 : 0) +
+        (flow?.status == MonitorAgentStatus.failed && flow!.line.isNotEmpty ? 1 : 0);
+    final totalCount = 1 + blocks.length + trailingCount;
+
+    Widget buildItem(int index) {
+      if (index == 0) return _RunsOn(server: _server, flow: flow);
+      final blockIdx = index - 1;
+      if (blockIdx < blocks.length) {
+        return view(
+          blockIdx,
+          blocks[blockIdx],
+          blockIdx == blocks.length - 1 && lastIsReply ? streaming : null,
+        );
+      }
+      var tailIdx = blockIdx - blocks.length;
+      if (streaming != null && !lastIsReply) {
+        if (tailIdx == 0) return StreamingView(reply: streaming);
+        tailIdx--;
+      }
+      if (st.output.isNotEmpty) {
+        if (tailIdx == 0) return _Output(lines: st.output);
+        tailIdx--;
+      }
+      if (st.pending case final p?) {
+        if (tailIdx == 0) {
+          return _PendingCard(
+            key: ValueKey(p.id),
+            pending: p,
+            onAnswer: (a) => _answer(context, ref, a),
+          );
+        }
+        tailIdx--;
+      }
+      return Text(flow!.line, style: TextStyle(color: Theme.of(context).colorScheme.error));
+    }
+
     return LayoutBuilder(
       builder: (context, cons) {
         final side = (cons.maxWidth * 0.04).clamp(13.0, 26.0);
         return ListView.separated(
           padding: EdgeInsets.fromLTRB(side, 17, side, 26),
-          itemCount: items.length,
+          itemCount: totalCount,
           separatorBuilder: (_, _) => const SizedBox(height: 20),
           itemBuilder: (_, i) => Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 760),
-              child: SizedBox(width: double.infinity, child: items[i]),
+              child: SizedBox(width: double.infinity, child: buildItem(i)),
             ),
           ),
         );

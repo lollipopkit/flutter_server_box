@@ -423,3 +423,48 @@ class _MiniSparklinePainter extends CustomPainter {
     return true;
   }
 }
+
+final _tabularWidthCache = <Object, double>{};
+final _tabularDigitRe = RegExp(r'[0-9]');
+const _kTabularWidthCacheLimit = 192;
+
+/// Measures single-line [text] width with a bounded cache shared across server
+/// cards and overview meters.
+///
+/// When [style] enables tabular figures, digits 0–9 share identical advance
+/// width and are normalized to `'0'` so live percentage/rate readouts hit the
+/// cache instead of laying out a fresh [TextPainter] on every poll tick.
+double cachedTabularTextWidth(
+  String? text,
+  TextStyle? style,
+  TextScaler scaler,
+) {
+  if (text == null || text.isEmpty) return 0;
+  final normalized =
+      style?.fontFeatures != null && style!.fontFeatures!.isNotEmpty
+      ? text.replaceAll(_tabularDigitRe, '0')
+      : text;
+  final fontSize = style?.fontSize ?? 14.0;
+  final key = (
+    normalized,
+    fontSize,
+    style?.fontWeight,
+    style?.fontFamily,
+    style?.letterSpacing,
+    scaler.scale(fontSize),
+  );
+  if (_tabularWidthCache[key] case final cached?) return cached;
+  final painter = TextPainter(
+    text: TextSpan(text: normalized, style: style),
+    textScaler: scaler,
+    textDirection: TextDirection.ltr,
+    maxLines: 1,
+  )..layout();
+  final width = painter.width;
+  painter.dispose();
+  if (_tabularWidthCache.length >= _kTabularWidthCacheLimit) {
+    _tabularWidthCache.remove(_tabularWidthCache.keys.first);
+  }
+  _tabularWidthCache[key] = width;
+  return width;
+}

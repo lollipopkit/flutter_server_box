@@ -117,7 +117,9 @@ extension _Overview on _VirtGuestViewState {
     VirtGuestState state,
     _VirtGuestUiState ui,
   ) {
-    final spi = ref.watch(serversProvider).servers[widget.serverId];
+    final spiName = ref.watch(
+      serversProvider.select((s) => s.servers[widget.serverId]?.name),
+    );
     final main = <Widget>[
       if (state.isActive)
         _buildReadings(st, guest, ui)
@@ -127,7 +129,7 @@ extension _Overview on _VirtGuestViewState {
     ];
     final side = <Widget>[
       _buildFacts(guest, state),
-      if (st.data?.host case final host?) _buildHost(host, guest, spi?.name),
+      if (st.data?.host case final host?) _buildHost(host, guest, spiName),
     ];
     return LayoutBuilder(
       builder: (_, cons) {

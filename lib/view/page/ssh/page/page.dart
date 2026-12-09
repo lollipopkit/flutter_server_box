@@ -126,6 +126,7 @@ final class _SshPageUiState {
     this.introSteps,
     this.bgFilePath,
     this.bgFile,
+    this.bgImageSize,
     this.tmuxRevision = 0,
     this.virtKeysRevision = 0,
   });
@@ -137,6 +138,7 @@ final class _SshPageUiState {
   final List<VirtKeyIntroStep>? introSteps;
   final String? bgFilePath;
   final File? bgFile;
+  final Size? bgImageSize;
   final int tmuxRevision;
   final int virtKeysRevision;
 
@@ -148,6 +150,7 @@ final class _SshPageUiState {
     Object? introSteps = _sshUiUnset,
     Object? bgFilePath = _sshUiUnset,
     Object? bgFile = _sshUiUnset,
+    Object? bgImageSize = _sshUiUnset,
     int? tmuxRevision,
     int? virtKeysRevision,
   }) => _SshPageUiState(
@@ -166,6 +169,9 @@ final class _SshPageUiState {
         ? this.bgFilePath
         : bgFilePath as String?,
     bgFile: identical(bgFile, _sshUiUnset) ? this.bgFile : bgFile as File?,
+    bgImageSize: identical(bgImageSize, _sshUiUnset)
+        ? this.bgImageSize
+        : bgImageSize as Size?,
     tmuxRevision: tmuxRevision ?? this.tmuxRevision,
     virtKeysRevision: virtKeysRevision ?? this.virtKeysRevision,
   );
@@ -207,8 +213,12 @@ final class _SshPageUiNotifier extends Notifier<_SshPageUiState> {
     state = state.copyWith(moshFallbackAvailable: value);
   }
 
-  void setBgFile(String path, File file) {
-    state = state.copyWith(bgFilePath: path, bgFile: file);
+  void setBgFile(String path, File file, {Size? imageSize}) {
+    state = state.copyWith(
+      bgFilePath: path,
+      bgFile: file,
+      bgImageSize: imageSize,
+    );
   }
 
   void bumpTmux() => state = state.copyWith(tmuxRevision: state.tmuxRevision + 1);
@@ -620,6 +630,8 @@ class SSHPageState extends ConsumerState<SSHPage>
       });
     }
     _terminalShell = ref.read(terminalShellProvider.notifier);
+    // Keep physical and virtual keyboard state in one notifier.
+    _terminal.inputHandler = ref.read(virtualKeyboardProvider.notifier);
     _attachAgentHost();
     _reloadVirtKeys();
     Stores.setting.virtualKeyRows.listenable().addListener(
@@ -772,7 +784,14 @@ class SSHPageState extends ConsumerState<SSHPage>
         if (hasBg) {
           child = Stack(
             fit: StackFit.expand,
-            children: [..._buildBackground(bgFile, look.opaqueBackground), child],
+            children: [
+              ..._buildBackground(
+                bgFile,
+                look.opaqueBackground,
+                imageSize: ui.bgFilePath == bgFile.path ? ui.bgImageSize : null,
+              ),
+              child,
+            ],
           );
         }
 
@@ -842,30 +861,100 @@ class SSHPageState extends ConsumerState<SSHPage>
   ///
   /// Only called when there is one — see [build], which is also where it is
   /// put in the tree.
-  List<Widget> _buildBackground(File file, Color tint) {
+  List<Widget> _buildBackground(File file, Color tint, {Size? imageSize}) {
+    const maxDim = 4096;
     final opacity = Stores.setting.sshBgOpacity.fetch();
     final blur = Stores.setting.sshBlurRadius.fetch();
+    final size = MediaQuery.maybeSizeOf(context);
+    final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
+    final int cacheW;
+    final int cacheH;
+    if (size != null && !size.isEmpty) {
+      final viewW = (((size.width * dpr) / 256).ceil() * 256)
+          .clamp(512, maxDim)
+          .toDouble();
+      final viewH = (((size.height * dpr) / 256).ceil() * 256)
+          .clamp(512, maxDim)
+          .toDouble();
+      if (imageSize != null && !imageSize.isEmpty) {
+        // Account for BoxFit.cover scale against the source aspect ratio so the
+        // covered display area keeps native pixels while preserving the maxDim
+        // decoded memory cap.
+        final coverScale = math.max(
+          viewW / imageSize.width,
+          viewH / imageSize.height,
+        );
+        final maxAxisScale = math.min(
+          maxDim / imageSize.width,
+          maxDim / imageSize.height,
+        );
+        final scale = math.min(1.0, math.min(coverScale, maxAxisScale));
+        cacheW = (imageSize.width * scale).ceil().clamp(1, maxDim);
+        cacheH = (imageSize.height * scale).ceil().clamp(1, maxDim);
+      } else {
+        final fallback = math.max(viewW, viewH).round();
+        cacheW = fallback;
+        cacheH = fallback;
+      }
+    } else {
+      cacheW = maxDim;
+      cacheH = maxDim;
+    }
+    Widget image = Image(
+      key: ValueKey(file.path),
+      gaplessPlayback: true,
+      image: ResizeImage(
+        FileImage(file),
+        width: cacheW,
+        height: cacheH,
+        policy: ResizeImagePolicy.fit,
+      ),
+      fit: BoxFit.cover,
+      errorBuilder: (_, _, _) => const SizedBox(),
+    );
+    if (blur > 0) {
+      // Blur the static image inside its own RepaintBoundary instead of using a
+      // full-screen BackdropFilter, so terminal output and cursor blinks do not
+      // trigger a full-screen GPU blur pass on every frame.
+      image = ImageFiltered(
+        imageFilter: ImageFilter.blur(
+          sigmaX: blur,
+          sigmaY: blur,
+          tileMode: TileMode.clamp,
+        ),
+        child: image,
+      );
+    }
     return [
       Positioned.fill(
-        child: Image.file(
-          file,
-          fit: BoxFit.cover,
-          errorBuilder: (_, _, _) => const SizedBox(),
-        ),
-      ),
-      if (blur > 0)
-        Positioned.fill(
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
-            child: const SizedBox(),
+        child: RepaintBoundary(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              image,
+              ColoredBox(color: tint.withValues(alpha: opacity)),
+            ],
           ),
-        ),
-      Positioned.fill(
-        child: ColoredBox(
-          color: tint.withValues(alpha: opacity),
         ),
       ),
     ];
+  }
+
+  static Future<Size?> _probeBgImageSize(String path) async {
+    ImmutableBuffer? buffer;
+    ImageDescriptor? descriptor;
+    try {
+      buffer = await ImmutableBuffer.fromFilePath(path);
+      descriptor = await ImageDescriptor.encoded(buffer);
+      final w = descriptor.width;
+      final h = descriptor.height;
+      return w > 0 && h > 0 ? Size(w.toDouble(), h.toDouble()) : null;
+    } catch (_) {
+      return null;
+    } finally {
+      descriptor?.dispose();
+      buffer?.dispose();
+    }
   }
 
   /// The background image at [path], or null while there is none: looked up
@@ -876,13 +965,13 @@ class SSHPageState extends ConsumerState<SSHPage>
       _bgPath = path;
       if (path.isNotEmpty) {
         final file = File(path);
-        unawaited(
-          file.exists().then((found) {
-            if (found && mounted && _bgPath == path) {
-              _uiNotifier.setBgFile(path, file);
-            }
-          }),
-        );
+        unawaited(() async {
+          if (!await file.exists()) return;
+          final imageSize = await _probeBgImageSize(path);
+          if (mounted && _bgPath == path) {
+            _uiNotifier.setBgFile(path, file, imageSize: imageSize);
+          }
+        }());
       }
     }
     return ui.bgFilePath == path ? ui.bgFile : null;
@@ -1065,21 +1154,10 @@ class SSHPageState extends ConsumerState<SSHPage>
           ignoring: _introStep != null,
           child: SizedBox(
             height: _virtKeysHeight,
-            child: Consumer(
-              builder: (context, ref, child) {
-                final virtKeyState = ref.watch(virtualKeyboardProvider);
-                final virtKeyNotifier = ref.read(virtualKeyboardProvider.notifier);
-
-                // Keep physical and virtual keyboard state in one notifier.
-                _terminal.inputHandler = virtKeyNotifier;
-
-                return _buildVirtualKey(
-                  context,
-                  virtKeyState,
-                  virtKeyNotifier,
-                  isDark: look.isDark,
-                );
-              },
+            child: _buildVirtualKey(
+              context,
+              ref.read(virtualKeyboardProvider.notifier),
+              isDark: look.isDark,
             ),
           ),
         ),
@@ -1221,7 +1299,6 @@ class SSHPageState extends ConsumerState<SSHPage>
 
   Widget _buildVirtualKey(
     BuildContext context,
-    VirtKeyState virtKeyState,
     VirtualKeyboard virtKeyNotifier, {
     required bool isDark,
   }) {
@@ -1243,7 +1320,6 @@ class SSHPageState extends ConsumerState<SSHPage>
                     _buildVirtKeyItem(
                       key,
                       virtKeyWidth,
-                      virtKeyState,
                       virtKeyNotifier,
                       isDark: isDark,
                     ),
@@ -1276,46 +1352,96 @@ class SSHPageState extends ConsumerState<SSHPage>
   Widget _buildVirtKeyItem(
     VirtualKey item,
     double virtKeyWidth,
-    VirtKeyState virtKeyState,
     VirtualKeyboard virtKeyNotifier, {
     required bool isDark,
   }) {
-    var selected = false;
-    switch (item.key) {
-      case TerminalKey.control:
-        selected = virtKeyState.ctrl;
-        break;
-      case TerminalKey.alt:
-        selected = virtKeyState.alt;
-        break;
-      case TerminalKey.shift:
-        selected = virtKeyState.shift;
-        break;
-      default:
-        break;
+    final isModifier =
+        item.key == TerminalKey.control ||
+        item.key == TerminalKey.alt ||
+        item.key == TerminalKey.shift;
+
+    if (isModifier) {
+      return Consumer(
+        builder: (_, innerRef, _) {
+          final selected = innerRef.watch(
+            virtualKeyboardProvider.select(
+              (s) => switch (item.key) {
+                TerminalKey.control => s.ctrl,
+                TerminalKey.alt => s.alt,
+                TerminalKey.shift => s.shift,
+                _ => false,
+              },
+            ),
+          );
+          return _buildVirtKeyTile(
+            item,
+            virtKeyWidth,
+            virtKeyNotifier,
+            selected: selected,
+            isDark: isDark,
+          );
+        },
+      );
     }
+
+    return _buildVirtKeyTile(
+      item,
+      virtKeyWidth,
+      virtKeyNotifier,
+      selected: false,
+      isDark: isDark,
+    );
+  }
+
+  Widget _buildVirtKeyTile(
+    VirtualKey item,
+    double virtKeyWidth,
+    VirtualKeyboard virtKeyNotifier, {
+    required bool selected,
+    required bool isDark,
+  }) {
+    // While the walkthrough is on a step, only the keys it is about stay lit.
+    // The row itself is never dimmed — it is the thing being pointed at.
+    final group = _introGroup;
+    final available = !_virtKeysUnavailable.contains(item);
+    final baseColor = selected
+        ? UIs.primaryColor
+        : (isDark ? Colors.white : Colors.black);
+    final fgColor = group == null && !available
+        ? baseColor.withValues(alpha: 0.38)
+        : baseColor;
 
     final child = item.icon != null
         ? Icon(
             item.icon,
             size: 17,
-            color: isDark ? Colors.white : Colors.black,
+            color: group == null && !available
+                ? (isDark ? Colors.white : Colors.black).withValues(alpha: 0.38)
+                : (isDark ? Colors.white : Colors.black),
           )
         : Text(
             item.text,
-            style: TextStyle(
-              color: selected
-                  ? UIs.primaryColor
-                  : (isDark ? Colors.white : Colors.black),
-              fontSize: 15,
-            ),
+            style: TextStyle(color: fgColor, fontSize: 15),
           );
 
-    // While the walkthrough is on a step, only the keys it is about stay lit.
-    // The row itself is never dimmed — it is the thing being pointed at.
-    final group = _introGroup;
-    final lit = group == null || item.group == group;
-    final available = !_virtKeysUnavailable.contains(item);
+    Widget content = SizedBox(
+      width: virtKeyWidth,
+      height: _kVirtKeyRowHeight,
+      child: Center(child: ExcludeSemantics(child: child)),
+    );
+    if (group != null) {
+      final lit = item.group == group;
+      content = AnimatedOpacity(
+        opacity: !lit
+            ? 0.25
+            : available
+            ? 1
+            : 0.38,
+        duration: Durations.medium1,
+        curve: Curves.easeOut,
+        child: content,
+      );
+    }
 
     return VirtualKeySemantics(
       item: item,
@@ -1332,6 +1458,7 @@ class SSHPageState extends ConsumerState<SSHPage>
             : () => _showVirtKeyHelp(item),
         onTapDown: (details) {
           if (available && item.canLongPress) {
+            _virtKeyLongPressTimer?.cancel();
             _virtKeyLongPressTimer = Timer.periodic(
               const Duration(milliseconds: 137),
               (_) => _doVirtualKey(item, virtKeyNotifier),
@@ -1340,20 +1467,7 @@ class SSHPageState extends ConsumerState<SSHPage>
         },
         onTapCancel: () => _virtKeyLongPressTimer?.cancel(),
         onTapUp: (_) => _virtKeyLongPressTimer?.cancel(),
-        child: AnimatedOpacity(
-          opacity: !lit
-              ? 0.25
-              : available
-              ? 1
-              : 0.38,
-          duration: Durations.medium1,
-          curve: Curves.easeOut,
-          child: SizedBox(
-            width: virtKeyWidth,
-            height: _kVirtKeyRowHeight,
-            child: Center(child: ExcludeSemantics(child: child)),
-          ),
-        ),
+        child: content,
       ),
     );
   }

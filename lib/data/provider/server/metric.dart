@@ -374,13 +374,126 @@ ServerCardReadings serverCardReadings(ServerState srv) {
   return (shown: shown, all: all);
 }
 
+/// Lightweight alert summary produced without allocating history snapshots or
+/// formatting non-alert metrics.
+typedef ServerAlertSummary = ({
+  ServerMetricKind kind,
+  String label,
+  String value,
+});
+
+/// Returns the first metric currently past its alert threshold in display
+/// order, or null when no metric is over threshold.
+///
+/// Matches `serverMetrics(srv).firstWhereOrNull((m) => m.over)` without
+/// copying history buffers or formatting unrelated metrics.
+ServerAlertSummary? serverFirstOverAlert(ServerStatus ss) {
+  final cpu = ss.cpu.usedPercent(coreIdx: 0);
+  if (cpu != null && cpu >= kServerAlertPercent) {
+    final desc = serverMetricDescriptor(ServerMetricKind.cpu);
+    return (
+      kind: ServerMetricKind.cpu,
+      label: desc.label,
+      value: ReadingFmt.pct(cpu),
+    );
+  }
+  if (ss.mem.usedPercent case final ratio?) {
+    final used = ratio * 100;
+    if (used >= kServerAlertPercent) {
+      final desc = serverMetricDescriptor(ServerMetricKind.mem);
+      return (
+        kind: ServerMetricKind.mem,
+        label: desc.label,
+        value: ReadingFmt.pct(used),
+      );
+    }
+  }
+  if (ss.swap.total > 0) {
+    final used = ss.swap.usedPercent * 100;
+    if (used >= kServerAlertPercent) {
+      final desc = serverMetricDescriptor(ServerMetricKind.swap);
+      return (
+        kind: ServerMetricKind.swap,
+        label: desc.label,
+        value: ReadingFmt.pct(used),
+      );
+    }
+  }
+  if (ss.diskUsage case final usage?) {
+    final used = usage.usedPercent;
+    if (used >= kServerAlertPercent) {
+      final desc = serverMetricDescriptor(ServerMetricKind.disk);
+      return (
+        kind: ServerMetricKind.disk,
+        label: desc.label,
+        value: ReadingFmt.pct(used),
+      );
+    }
+  }
+  if (busiestGpu(ss) case final gpu?) {
+    final used = gpu.utilization;
+    if (used != null && used >= kServerAlertPercent) {
+      final desc = serverMetricDescriptor(ServerMetricKind.gpu);
+      return (
+        kind: ServerMetricKind.gpu,
+        label: desc.label,
+        value: ReadingFmt.pct(used),
+      );
+    }
+  }
+  if (ss.batteries.firstOrNull case final battery?) {
+    final percent = battery.percent?.toDouble();
+    if (percent != null &&
+        percent <= kServerBatteryLowPercent &&
+        battery.status == BatteryStatus.discharging) {
+      final desc = serverMetricDescriptor(ServerMetricKind.battery);
+      return (
+        kind: ServerMetricKind.battery,
+        label: desc.label,
+        value: ReadingFmt.pct(percent),
+      );
+    }
+  }
+  return null;
+}
+
+/// Zero-allocation check for whether any metric in [ss] is over its threshold.
+bool serverHasOverMetric(ServerStatus ss) {
+  final cpu = ss.cpu.usedPercent(coreIdx: 0);
+  if (cpu != null && cpu >= kServerAlertPercent) return true;
+  if (ss.mem.usedPercent case final ratio?) {
+    if (ratio * 100 >= kServerAlertPercent) return true;
+  }
+  if (ss.swap.total > 0 && ss.swap.usedPercent * 100 >= kServerAlertPercent) {
+    return true;
+  }
+  if (ss.diskUsage case final usage?) {
+    if (usage.usedPercent >= kServerAlertPercent) return true;
+  }
+  if (busiestGpu(ss) case final gpu?) {
+    final used = gpu.utilization;
+    if (used != null && used >= kServerAlertPercent) return true;
+  }
+  if (ss.batteries.firstOrNull case final battery?) {
+    final percent = battery.percent?.toDouble();
+    if (percent != null &&
+        percent <= kServerBatteryLowPercent &&
+        battery.status == BatteryStatus.discharging) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /// Returns the status color used by server indicators.
 ///
 /// [readings] can be supplied when the caller already has computed readings.
 Color serverStateDot(ServerState srv, {ServerCardReadings? readings}) =>
     switch (srv.conn) {
       ServerConn.finished =>
-        (readings ?? serverCardReadings(srv)).all.any((m) => m.over)
+        (readings != null
+                ? readings.all.any((m) => m.over)
+                : serverHasOverMetric(srv.status))
             ? StatePalette.warn
             : StatePalette.running,
       ServerConn.failed => StatePalette.failed,
@@ -538,7 +651,7 @@ ServerMetric? _extra(List<ServerMetric> all, Set<ServerMetricKind> taken) {
 List<ServerMetric> serverMetrics(ServerState srv) {
   final ss = srv.status;
   final h = ss.history;
-  final times = h.time.toList();
+  final times = h.timeSnapshot;
   final out = <ServerMetric>[];
 
   void addMetric(
@@ -581,7 +694,7 @@ List<ServerMetric> serverMetrics(ServerState srv) {
     note: cpuNote(ss),
     bigNote: '${ReadingFmt.pct(ss.cpu.idle)} idle',
     percent: cpu == null ? null : cpu / 100,
-    samples: h.cpu.toList(),
+    samples: h.cpuSnapshot,
     format: ReadingFmt.pct,
   );
 
@@ -595,7 +708,7 @@ List<ServerMetric> serverMetrics(ServerState srv) {
           '${(ss.mem.total * 1024).bytes2Str}',
       bigNote: l10n.ofFmt((ss.mem.total * 1024).bytes2Str),
       percent: used / 100,
-      samples: h.mem.toList(),
+      samples: h.memSnapshot,
       format: ReadingFmt.pct,
     );
   }
@@ -608,7 +721,7 @@ List<ServerMetric> serverMetrics(ServerState srv) {
       note: l10n.ofFmt((ss.swap.total * 1024).bytes2Str),
       bigNote: l10n.ofFmt((ss.swap.total * 1024).bytes2Str),
       percent: used / 100,
-      samples: h.swap.toList(),
+      samples: h.swapSnapshot,
       format: ReadingFmt.pct,
     );
   }
@@ -621,7 +734,7 @@ List<ServerMetric> serverMetrics(ServerState srv) {
       note: '${usage.used.kb2Str} / ${usage.size.kb2Str}',
       bigNote: l10n.ofFmt(usage.size.kb2Str),
       percent: used / 100,
-      samples: h.disk.toList(),
+      samples: h.diskSnapshot,
       format: ReadingFmt.pct,
     );
   }
@@ -633,7 +746,7 @@ List<ServerMetric> serverMetrics(ServerState srv) {
       value: ReadingFmt.rate(write),
       note: '${ReadingFmt.rate(read)} ${l10n.read}',
       bigNote: '${l10n.write} · ${ReadingFmt.rate(read)} ${l10n.read}',
-      samples: h.diskWrite.toList(),
+      samples: h.diskWriteSnapshot,
       format: ReadingFmt.rateAxis,
       binary: true,
     );
@@ -648,7 +761,7 @@ List<ServerMetric> serverMetrics(ServerState srv) {
       value: '↑ ${ReadingFmt.rate(tx)}',
       note: '↑ ${ReadingFmt.rate(tx)} · ↓ ${ReadingFmt.rate(rx)}',
       bigNote: '↓ ${ReadingFmt.rate(rx)}',
-      samples: h.netTx.toList(),
+      samples: h.netTxSnapshot,
       format: ReadingFmt.rateAxis,
       binary: true,
     );
@@ -660,7 +773,7 @@ List<ServerMetric> serverMetrics(ServerState srv) {
       value: '↑ ${ReadingFmt.size(txTotal)}',
       note: '↑ ${ReadingFmt.size(txTotal)} · ↓ ${ReadingFmt.size(rxTotal)}',
       bigNote: '↓ ${ReadingFmt.size(rxTotal)}',
-      samples: cumulativeBytes(times, h.netTx.toList()),
+      samples: h.netTxCumulativeSnapshot,
       format: ReadingFmt.sizeAxis,
       binary: true,
     );
@@ -674,7 +787,7 @@ List<ServerMetric> serverMetrics(ServerState srv) {
       note: gpu.name,
       bigNote: gpu.name,
       percent: used == null ? null : used / 100,
-      samples: h.gpu.toList(),
+      samples: h.gpuSnapshot,
       format: ReadingFmt.pct,
     );
   }
@@ -685,7 +798,7 @@ List<ServerMetric> serverMetrics(ServerState srv) {
       value: ReadingFmt.temp(celsius),
       note: sensor,
       bigNote: sensor,
-      samples: h.temp.toList(),
+      samples: h.tempSnapshot,
       format: ReadingFmt.temp,
     );
   }
@@ -706,7 +819,7 @@ List<ServerMetric> serverMetrics(ServerState srv) {
           percent != null &&
           percent <= kServerBatteryLowPercent &&
           battery.status == BatteryStatus.discharging,
-      samples: h.battery.toList(),
+      samples: h.batterySnapshot,
       format: ReadingFmt.pct,
     );
   }
