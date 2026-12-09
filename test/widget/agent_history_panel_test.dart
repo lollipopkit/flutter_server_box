@@ -1,5 +1,9 @@
+import 'dart:io';
+import 'dart:typed_data';
+
 import 'package:fl_lib/fl_lib.dart';
-import 'package:fl_pi_llm_ui/fl_pi_llm_ui.dart' show ChatMeta, Chats, LlmStores;
+import 'package:fl_pi_llm_ui/fl_pi_llm_ui.dart'
+    show ChatMeta, Chats, Llm, LlmStores, MemoryCredentials;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -9,6 +13,7 @@ import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/agent/history.dart';
 
+import '../helpers/llm_lib_helper.dart';
 import '../helpers/spi_fixture.dart';
 import '../helpers/test_db.dart';
 
@@ -150,6 +155,19 @@ void main() {
   test(
     'AgentChats.delete and clearScope update active selection across app-wide and terminal scopes',
     () async {
+      // Deleting a chat deletes its session, which the runtime does.
+      final dir = Directory.systemTemp.createTempSync('agent_history_test');
+      addTearDown(() async {
+        await Llm.dispose();
+        dir.deleteSync(recursive: true);
+      });
+      await Llm.init(
+        directory: dir.path,
+        key: Uint8List(32),
+        credentials: MemoryCredentials({}),
+        externalLibrary: llmNativeLib(),
+      );
+
       final s1 = AgentScope.terminal('srv-1');
       final s2 = AgentScope.terminal('srv-2');
       LlmStores.chat.put(ChatMeta(id: 'c-global', updatedAt: DateTime(2026, 1, 1)));

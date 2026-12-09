@@ -164,10 +164,22 @@ abstract final class AgentChats {
     bool forceClearScope = false,
   }) async {
     final deleted = <String>{};
-    for (final id in ids) {
-      await Chats.deleteForever(id);
-      deleted.add(id);
+    try {
+      for (final id in ids) {
+        await Chats.deleteForever(id);
+        deleted.add(id);
+      }
+    } finally {
+      // What was deleted before a failure is gone all the same.
+      _afterDelete(scope, deleted, forceClearScope: forceClearScope);
     }
+  }
+
+  static void _afterDelete(
+    String? scope,
+    Set<String> deleted, {
+    required bool forceClearScope,
+  }) {
     if (deleted.isEmpty && !forceClearScope) return;
     // Update other scopes first and the calling [scope] last so `Chats.current`
     // ends on the calling scope's newly active chat (or null if none remain).

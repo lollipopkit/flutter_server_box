@@ -1757,10 +1757,15 @@ class MonitorHttpClient {
         e.type == DioExceptionType.connectionTimeout ||
         e.type == DioExceptionType.sendTimeout ||
         e.type == DioExceptionType.receiveTimeout) {
-      // The cause, not Dio's paragraph about it.
+      // The cause, never Dio's paragraph about it, which is advice to the
+      // developer: a timeout has no cause of its own.
       return MonitorHttpErr(
         type: MonitorHttpErrType.net,
-        message: '${e.error ?? e.message ?? e.type.name}',
+        message: switch (e) {
+          DioException(error: final cause?) => '$cause',
+          DioException(type: DioExceptionType.connectionError) => libL10n.fail,
+          _ => libL10n.timedOut,
+        },
       );
     }
     final status = e.response?.statusCode;
