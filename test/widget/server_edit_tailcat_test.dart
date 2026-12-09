@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart' as app_locale;
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
+import 'package:server_box/data/model/server/pve_config.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/provider/private_key.dart';
@@ -616,6 +617,222 @@ void main() {
       expect(saved.ssh!.user, 'ops');
       expect(saved.ssh!.tailcatAddress, isNull);
       expect(saved.ssh!.tailcatDerpMapUrl, derp);
+    },
+  );
+
+  testWidgets(
+    'switching a direct server to Tailcat clears the hidden direct host from SSH summary',
+    (tester) async {
+      const direct = Spi(
+        id: 'srv-direct-summary',
+        name: 'direct-summary',
+        ssh: SshCredential(ip: '10.0.0.9', port: 2222, user: 'ops'),
+      );
+
+      await openEditor(tester, server: direct);
+      expect(find.text('ops@10.0.0.9:2222'), findsOneWidget);
+
+      final sshAdv = find.text(app_locale.l10n.sshAdvanced);
+      await tester.scrollUntilVisible(
+        sshAdv,
+        300,
+        scrollable: verticalScrollable(),
+      );
+      await tester.tap(sshAdv);
+      await tester.pumpAndSettle();
+
+      final tcSeg = find.text(app_locale.l10n.sshRouteTailcat).first;
+      await tester.scrollUntilVisible(
+        tcSeg,
+        200,
+        scrollable: verticalScrollable(),
+      );
+      await tester.tap(tcSeg);
+      await tester.pumpAndSettle();
+
+      expect(find.text('ops@10.0.0.9:2222'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'parked Tailcat server with blank name falls back to monitor addr and keeps Tailcat tab when native unavailable',
+    (tester) async {
+      ServerEditPage.tailcatAvailableOverride = false;
+      const parked = Spi(
+        id: 'srv-parked-blank-name',
+        name: 'parked-tc',
+        sshEnabled: false,
+        monitorEnabled: true,
+        preferredTransport: ServerTransport.ssh,
+        ssh: SshCredential(ip: '', port: 2222, user: 'ops'),
+        monitorHttp: MonitorHttpCredential(addr: 'https://10.0.0.5:3770'),
+      );
+
+      await openEditor(tester, server: parked);
+      // Enable SSH temporarily to inspect route tabs, switch away to Direct
+      // and back to Tailcat while the native library is unavailable.
+      final sshSwitch = find.descendant(
+        of: find.ancestor(
+          of: find.text('SSH'),
+          matching: find.byType(CardX),
+        ).first,
+        matching: find.byType(SwitchX),
+      );
+      await tester.tap(sshSwitch);
+      await tester.pumpAndSettle();
+
+      final sshAdv = find.text(app_locale.l10n.sshAdvanced);
+      await tester.scrollUntilVisible(
+        sshAdv,
+        300,
+        scrollable: verticalScrollable(),
+      );
+      await tester.tap(sshAdv);
+      await tester.pumpAndSettle();
+
+      final tcSeg = find.text(app_locale.l10n.sshRouteTailcat).first;
+      await tester.scrollUntilVisible(
+        tcSeg,
+        200,
+        scrollable: verticalScrollable(),
+      );
+      expect(tcSeg, findsOneWidget);
+      final sshDirectSeg = find.text(app_locale.l10n.sshRouteDirect).last;
+      await tester.ensureVisible(sshDirectSeg);
+      await tester.tap(sshDirectSeg);
+      await tester.pumpAndSettle();
+      // Tailcat tab remains visible even while native library is unavailable
+      // and another route tab is selected.
+      expect(find.text(app_locale.l10n.sshRouteTailcat), findsWidgets);
+      await tester.ensureVisible(tcSeg);
+      await tester.tap(tcSeg);
+      await tester.pumpAndSettle();
+
+      // Scroll back to top, turn SSH back off, and clear name to verify
+      // monitor addr fallback.
+      await tester.scrollUntilVisible(
+        find.widgetWithText(Input, libL10n.name),
+        -300,
+        scrollable: verticalScrollable(),
+      );
+      await tester.tap(sshSwitch);
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.widgetWithText(Input, libL10n.name), '');
+      await tester.tap(find.widgetWithText(FilledButton, libL10n.save));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('open')), findsOneWidget);
+
+      final saved = Stores.server.fetchOneRaw('srv-parked-blank-name')!;
+      expect(saved.name, 'https://10.0.0.5:3770');
+      expect(saved.sshEnabled, isFalse);
+      expect(saved.ssh?.ip, '');
+    },
+  );
+
+  testWidgets(
+    'switching a direct server to Tailcat without an address and disabling SSH preserves existing ssh config',
+    (tester) async {
+      const existing = Spi(
+        id: 'srv-direct-park-keep',
+        name: 'direct-park',
+        sshEnabled: true,
+        monitorEnabled: true,
+        preferredTransport: ServerTransport.ssh,
+        ssh: SshCredential(
+          ip: '10.0.0.42',
+          port: 2200,
+          user: 'alice',
+          pwd: 'secret-password',
+        ),
+        monitorHttp: MonitorHttpCredential(addr: 'https://10.0.0.42:3770'),
+      );
+
+      await openEditor(tester, server: existing);
+
+      final sshAdv = find.text(app_locale.l10n.sshAdvanced);
+      await tester.scrollUntilVisible(
+        sshAdv,
+        300,
+        scrollable: verticalScrollable(),
+      );
+      await tester.tap(sshAdv);
+      await tester.pumpAndSettle();
+
+      final tcSeg = find.text(app_locale.l10n.sshRouteTailcat).first;
+      await tester.scrollUntilVisible(
+        tcSeg,
+        200,
+        scrollable: verticalScrollable(),
+      );
+      await tester.tap(tcSeg);
+      await tester.pumpAndSettle();
+
+      // Scroll back to top and disable SSH without entering a Tailcat address.
+      await tester.scrollUntilVisible(
+        find.widgetWithText(Input, libL10n.name),
+        -300,
+        scrollable: verticalScrollable(),
+      );
+      final sshSwitch = find.descendant(
+        of: find.ancestor(
+          of: find.text('SSH'),
+          matching: find.byType(CardX),
+        ).first,
+        matching: find.byType(SwitchX),
+      );
+      await tester.tap(sshSwitch);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.widgetWithText(FilledButton, libL10n.save));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('open')), findsOneWidget);
+
+      final saved = Stores.server.fetchOneRaw('srv-direct-park-keep')!;
+      expect(saved.sshEnabled, isFalse);
+      expect(saved.ssh, isNotNull);
+      expect(saved.ssh!.ip, '10.0.0.42');
+      expect(saved.ssh!.port, 2200);
+      expect(saved.ssh!.user, 'alice');
+      expect(saved.ssh!.pwd, 'secret-password');
+    },
+  );
+
+  testWidgets(
+    'parked Tailcat server with PVE password auth saves without failing _hasPveLoginUser validation',
+    (tester) async {
+      const parked = Spi(
+        id: 'srv-parked-pve-pwd',
+        name: 'parked-pve',
+        sshEnabled: false,
+        monitorEnabled: true,
+        preferredTransport: ServerTransport.ssh,
+        ssh: SshCredential(ip: '', port: 2222, user: 'ops'),
+        monitorHttp: MonitorHttpCredential(addr: 'https://10.0.0.8:3770'),
+      );
+      Stores.server.put(parked);
+      Stores.pve.put(
+        parked.id,
+        const PveConfig(
+          addr: 'https://127.0.0.1:8006',
+          auth: PveAuth.password,
+          pwd: 'pve-secret',
+        ),
+      );
+
+      await openEditor(tester, server: parked);
+      await tester.enterText(
+        find.widgetWithText(Input, libL10n.name),
+        'parked-pve-edited',
+      );
+      await tester.tap(find.widgetWithText(FilledButton, libL10n.save));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('open')), findsOneWidget);
+
+      final saved = Stores.server.fetchOneRaw('srv-parked-pve-pwd')!;
+      expect(saved.name, 'parked-pve-edited');
+      expect(saved.ssh?.user, 'ops');
+      expect(Stores.pve.fetch('srv-parked-pve-pwd')?.auth, PveAuth.password);
     },
   );
 }

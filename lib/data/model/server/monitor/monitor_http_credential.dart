@@ -61,7 +61,10 @@ final class MonitorHttpCredential {
   MonitorHttpCredential withLegacyUser(String user) => _copy(legacyUser: user);
 
   /// The same agent with another password — its account's, changed.
-  MonitorHttpCredential withPwd(String pwd) => _copy(pwd: pwd);
+  MonitorHttpCredential withPwd(String pwd) => _copy(pwd: () => pwd);
+
+  /// The same agent with its saved password stripped (for unencrypted exports).
+  MonitorHttpCredential withoutPwd() => _copy(pwd: () => null);
 
   factory MonitorHttpCredential.fromJson(Map<String, dynamic> json) =>
       _$MonitorHttpCredentialFromJson(json);
@@ -116,7 +119,7 @@ final class MonitorHttpCredential {
       _copy(tailscaleAccountId: () => accountId);
 
   MonitorHttpCredential _copy({
-    String? pwd,
+    String? Function()? pwd,
     String? legacyUser,
     String? Function()? certSha256,
     bool? allowInsecure,
@@ -124,7 +127,7 @@ final class MonitorHttpCredential {
   }) => MonitorHttpCredential(
     addr: addr,
     fallbackAddr: fallbackAddr,
-    pwd: pwd ?? this.pwd,
+    pwd: pwd == null ? this.pwd : pwd(),
     legacyUser: legacyUser ?? this.legacyUser,
     certSha256: certSha256 == null ? this.certSha256 : certSha256(),
     allowInsecure: allowInsecure ?? this.allowInsecure,

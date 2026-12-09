@@ -4,9 +4,11 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"net"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -16,13 +18,17 @@ import (
 	"tailscale.com/types/key"
 )
 
-func TestValidateTailcatAddrAndDerpURL(t *testing.T) {
+func sampleValidTailcatAddr() string {
 	validInfo := tailcat.ConnInfo{
 		ServerPublic:      tailcat.NodePublic{NodePublic: key.NewNode().Public()},
 		ServerDiscoPublic: tailcat.DiscoPublic{DiscoPublic: key.NewDisco().Public()},
 		RegionID:          tailcfg.DERPRegionID(1),
 	}
-	validAddr := string(validInfo.Addr())
+	return string(validInfo.Addr())
+}
+
+func TestValidateTailcatAddrAndDerpURL(t *testing.T) {
+	validAddr := sampleValidTailcatAddr()
 	if got, code, msg := validateTailcatAddr(validAddr); code != CodeOK || string(got) != validAddr {
 		t.Fatalf("valid addr: expected CodeOK, got code=%d msg=%q", code, msg)
 	}
@@ -35,20 +41,55 @@ func TestValidateTailcatAddrAndDerpURL(t *testing.T) {
 		t.Fatalf("error message echoed secret address: %q", msg)
 	}
 
+	// Legacy address lacking ServerDiscoPublic passes ParseAddr but fails in
+	// Client.initLocked; validateTailcatAddr must reject it up front.
+	legacyNoDisco := tailcat.ConnInfo{
+		ServerPublic: tailcat.NodePublic{NodePublic: key.NewNode().Public()},
+		RegionID:     tailcfg.DERPRegionID(1),
+	}
+	if _, code, _ := validateTailcatAddr(string(legacyNoDisco.Addr())); code != CodeInvalidArg {
+		t.Fatalf("legacy addr without disco key: expected CodeInvalidArg, got %d", code)
+	}
+
+	// Address lacking both Region and RegionID cannot resolve any DERP relay.
+	noRegion := tailcat.ConnInfo{
+		ServerPublic:      tailcat.NodePublic{NodePublic: key.NewNode().Public()},
+		ServerDiscoPublic: tailcat.DiscoPublic{DiscoPublic: key.NewDisco().Public()},
+	}
+	if _, code, _ := validateTailcatAddr(string(noRegion.Addr())); code != CodeInvalidArg {
+		t.Fatalf("addr without region: expected CodeInvalidArg, got %d", code)
+	}
+
 	if got, code, _ := validateTailcatDerpMapURL(""); code != CodeOK || got != "" {
 		t.Fatalf("empty DERP URL: expected CodeOK, got %d %q", code, got)
 	}
-	if got, code, _ := validateTailcatDerpMapURL("https://derp.example.com/map.json"); code != CodeOK || got != "https://derp.example.com/map.json" {
-		t.Fatalf("valid HTTPS DERP URL failed: %d %q", code, got)
+	for _, allowed := range []string{
+		"https://derp.example.com/map.json",
+		"http://localhost:8080/derpmap.json",
+		"http://sub.localhost/derpmap.json",
+		"http://127.0.0.1:8080/derpmap.json",
+		"http://[::1]:8080/derpmap.json",
+		"http://10.0.0.5/derpmap.json",
+		"http://172.16.0.9:8443/derpmap.json",
+		"http://192.168.1.20/derpmap.json",
+		"http://[fd00::1]:8080/derpmap.json",
+	} {
+		if got, code, msg := validateTailcatDerpMapURL(allowed); code != CodeOK || got != allowed {
+			t.Fatalf("allowed DERP URL %q failed: code=%d msg=%q", allowed, code, msg)
+		}
 	}
-	if _, code, _ := validateTailcatDerpMapURL("ftp://derp.example.com/map.json"); code != CodeInvalidArg {
-		t.Fatalf("ftp DERP URL: expected CodeInvalidArg, got %d", code)
-	}
-	if _, code, _ := validateTailcatDerpMapURL("https://"); code != CodeInvalidArg {
-		t.Fatalf("hostless DERP URL: expected CodeInvalidArg, got %d", code)
-	}
-	if _, code, _ := validateTailcatDerpMapURL("https://user:pass@derp.example.com/map.json"); code != CodeInvalidArg {
-		t.Fatalf("userinfo DERP URL: expected CodeInvalidArg, got %d", code)
+	for _, rejected := range []string{
+		"http://derp.example.com/map.json",
+		"http://1.1.1.1/map.json",
+		"http://[2001:4860:4860::8888]/map.json",
+		"ftp://derp.example.com/map.json",
+		"https://",
+		"https://user:pass@derp.example.com/map.json",
+		"https://@derp.example.com/map.json",
+	} {
+		if _, code, _ := validateTailcatDerpMapURL(rejected); code != CodeInvalidArg {
+			t.Fatalf("rejected DERP URL %q: expected CodeInvalidArg, got %d", rejected, code)
+		}
 	}
 }
 
@@ -98,5 +139,205 @@ func TestRegisterStandaloneConnRunsOnClose(t *testing.T) {
 	}
 	if code := connClose(id); code != CodeInvalidHandle {
 		t.Fatalf("second connClose: expected CodeInvalidHandle, got %d", code)
+	}
+}
+
+type fakeTailcatClient struct {
+	mu           sync.Mutex
+	dialErr      error
+	dialBudgets  []time.Duration
+	dialCount    int
+	drainCount   atomic.Int32
+	closeCount   atomic.Int32
+	closedCh     chan struct{}
+	closeOnce    sync.Once
+	peerConns    []net.Conn
+}
+
+func newFakeTailcatClient() *fakeTailcatClient {
+	return &fakeTailcatClient{
+		closedCh: make(chan struct{}),
+	}
+}
+
+func (f *fakeTailcatClient) DialTCPPort(ctx context.Context, _ uint16) (net.Conn, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if dl, ok := ctx.Deadline(); ok {
+		f.dialBudgets = append(f.dialBudgets, time.Until(dl))
+	}
+	f.dialCount++
+	if f.dialErr != nil {
+		return nil, f.dialErr
+	}
+	a, b := net.Pipe()
+	f.peerConns = append(f.peerConns, b)
+	return a, nil
+}
+
+func (f *fakeTailcatClient) DrainTCP(context.Context) error {
+	f.drainCount.Add(1)
+	return nil
+}
+
+func (f *fakeTailcatClient) Close() error {
+	f.closeCount.Add(1)
+	f.closeOnce.Do(func() { close(f.closedCh) })
+	f.mu.Lock()
+	conns := append([]net.Conn(nil), f.peerConns...)
+	f.peerConns = nil
+	f.mu.Unlock()
+	for _, c := range conns {
+		_ = c.Close()
+	}
+	return nil
+}
+
+func TestTailcatClientPoolReuseColdStartTimeoutAndIdleEviction(t *testing.T) {
+	addr := sampleValidTailcatAddr()
+	var created []*fakeTailcatClient
+	var mu sync.Mutex
+
+	pool := newTailcatClientPool(
+		func(tailcat.Addr, string) tailcatClientIface {
+			c := newFakeTailcatClient()
+			mu.Lock()
+			created = append(created, c)
+			mu.Unlock()
+			return c
+		},
+		func() time.Duration { return 60 * time.Millisecond },
+	)
+
+	// 1. Cold start lifts a 5s caller timeout to at least tailcatColdStartMinTimeout (15s).
+	id1, code, msg := tailcatDialTCPWithPool(pool, addr, "", 22, 5*time.Second)
+	if code != CodeOK || id1 <= 0 {
+		t.Fatalf("first dial failed: code=%d msg=%q", code, msg)
+	}
+	// 2. Second dial reuses the warm client and honors the caller's 5s timeout.
+	id2, code, msg := tailcatDialTCPWithPool(pool, addr, "", 22, 5*time.Second)
+	if code != CodeOK || id2 <= 0 {
+		t.Fatalf("second dial failed: code=%d msg=%q", code, msg)
+	}
+
+	mu.Lock()
+	if len(created) != 1 {
+		mu.Unlock()
+		t.Fatalf("expected 1 pooled client, got %d", len(created))
+	}
+	c := created[0]
+	mu.Unlock()
+
+	c.mu.Lock()
+	budgets := append([]time.Duration(nil), c.dialBudgets...)
+	c.mu.Unlock()
+	if len(budgets) != 2 {
+		t.Fatalf("expected 2 dial budgets, got %d", len(budgets))
+	}
+	if budgets[0] < 13*time.Second {
+		t.Fatalf("cold start budget too short: %v", budgets[0])
+	}
+	if budgets[1] > 6*time.Second {
+		t.Fatalf("warm dial should honor caller timeout (5s), got %v", budgets[1])
+	}
+
+	// Closing both connections triggers idle eviction after TTL.
+	_ = connClose(id1)
+	_ = connClose(id2)
+	select {
+	case <-c.closedCh:
+	case <-time.After(time.Second):
+		t.Fatal("pooled client was not evicted after idle TTL")
+	}
+	if c.drainCount.Load() != 1 || c.closeCount.Load() != 1 {
+		t.Fatalf("expected 1 drain + 1 close, got drain=%d close=%d", c.drainCount.Load(), c.closeCount.Load())
+	}
+}
+
+func TestTailcatClientPoolEvictsFailedClientWithoutInterruptingActive(t *testing.T) {
+	addr := sampleValidTailcatAddr()
+	var created []*fakeTailcatClient
+	var mu sync.Mutex
+
+	pool := newTailcatClientPool(
+		func(tailcat.Addr, string) tailcatClientIface {
+			c := newFakeTailcatClient()
+			mu.Lock()
+			created = append(created, c)
+			mu.Unlock()
+			return c
+		},
+		func() time.Duration { return time.Minute },
+	)
+
+	id1, code, _ := tailcatDialTCPWithPool(pool, addr, "", 22, 5*time.Second)
+	if code != CodeOK {
+		t.Fatalf("initial dial failed: %d", code)
+	}
+	mu.Lock()
+	first := created[0]
+	mu.Unlock()
+
+	// Next dial on the same warm client fails: entry is evicted from pool, but
+	// first client stays open while id1 is still active.
+	first.mu.Lock()
+	first.dialErr = errors.New("tunnel reset")
+	first.mu.Unlock()
+
+	if _, failCode, _ := tailcatDialTCPWithPool(pool, addr, "", 22, 5*time.Second); failCode != CodeDialFailed {
+		t.Fatalf("expected CodeDialFailed, got %d", failCode)
+	}
+	if first.closeCount.Load() != 0 {
+		t.Fatalf("evicted client closed while active connection still open")
+	}
+
+	// Subsequent dial creates a fresh client instead of reusing the evicted one.
+	id2, code, _ := tailcatDialTCPWithPool(pool, addr, "", 22, 5*time.Second)
+	if code != CodeOK {
+		t.Fatalf("fresh dial failed: %d", code)
+	}
+	mu.Lock()
+	nCreated := len(created)
+	second := created[1]
+	mu.Unlock()
+	if nCreated != 2 {
+		t.Fatalf("expected 2 clients after eviction, got %d", nCreated)
+	}
+
+	// Closing id1 now closes the evicted first client.
+	_ = connClose(id1)
+	select {
+	case <-first.closedCh:
+	case <-time.After(time.Second):
+		t.Fatal("evicted client was not closed after last active connection closed")
+	}
+
+	_ = connClose(id2)
+	_ = second.Close()
+}
+
+func TestTailcatClientPoolColdStartFailureSkipsDrainTCP(t *testing.T) {
+	addr := sampleValidTailcatAddr()
+	client := newFakeTailcatClient()
+	client.dialErr = errors.New("cold start failed before init")
+
+	pool := newTailcatClientPool(
+		func(tailcat.Addr, string) tailcatClientIface { return client },
+		func() time.Duration { return time.Minute },
+	)
+
+	if _, code, _ := tailcatDialTCPWithPool(pool, addr, "", 22, 5*time.Second); code != CodeDialFailed {
+		t.Fatalf("expected CodeDialFailed, got %d", code)
+	}
+	select {
+	case <-client.closedCh:
+	case <-time.After(time.Second):
+		t.Fatal("failed cold-start client was not closed")
+	}
+	if client.drainCount.Load() != 0 {
+		t.Fatalf("cold-start failure must not call DrainTCP (would panic when lb==nil), got %d", client.drainCount.Load())
+	}
+	if client.closeCount.Load() != 1 {
+		t.Fatalf("expected 1 Close call, got %d", client.closeCount.Load())
 	}
 }

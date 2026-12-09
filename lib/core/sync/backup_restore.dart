@@ -14,11 +14,15 @@ import 'package:server_box/data/file/backend/local.dart';
 import 'package:server_box/data/model/app/bak/backup.dart';
 import 'package:server_box/data/model/app/bak/backup2.dart';
 import 'package:server_box/data/model/bmc/bmc_credential.dart';
+import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/private_key_info.dart';
+import 'package:server_box/data/model/server/pve_config.dart';
+import 'package:server_box/data/model/server/remote_desktop.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/server/ssh_proxy.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
+import 'package:server_box/data/model/server/wol_cfg.dart';
 import 'package:server_box/data/res/misc.dart';
 import 'package:server_box/data/store/entity_store.dart';
 import 'package:server_box/data/store/migrations/all.dart';
@@ -253,10 +257,14 @@ extension BackupV2Restore on BackupV2 {
   }
 
   /// This backup without the stores of [SyncCategory.secrets] and
-  /// [SyncCategory.passphrases], proxy credentials, Tailscale auth keys, or
-  /// Tailcat secret addresses: what a file without a password holds.
+  /// [SyncCategory.passphrases], server/monitor/WoL/PVE/BMC/remote-desktop
+  /// passwords and tokens, proxy credentials, Tailscale auth keys, or Tailcat
+  /// secret addresses: what a file without a password holds.
   BackupV2 withoutSecrets() => copyWith(
-    spis: _stripServerTailcatAddresses(spis),
+    spis: _stripServerSecrets(spis),
+    pve: _stripPveSecrets(pve),
+    bmcCredentials: _stripBmcCredentialSecrets(bmcCredentials),
+    remoteDesktopProfiles: _stripRemoteDesktopSecrets(remoteDesktopProfiles),
     sshProxies: _stripProxyCredentials(sshProxies),
     tailscaleAccounts: _stripTailscaleSecrets(tailscaleAccounts),
     stores: {
@@ -718,7 +726,7 @@ extension BackupV2Restore on BackupV2 {
             incomingAddr is String && incomingAddr.trim().isNotEmpty;
         final rawIp = sshMap['ip'] is String ? (sshMap['ip'] as String).trim() : '';
         if (!hasIncomingAddr &&
-            (rawIp.isEmpty || rawIp == SshCredential.tailcatDisplayHost) &&
+            rawIp.isEmpty &&
             (sshMap['jumpIds'] is! List || (sshMap['jumpIds'] as List).isEmpty) &&
             (sshMap['proxyId'] is! String ||
                 (sshMap['proxyId'] as String).trim().isEmpty) &&
@@ -1782,35 +1790,50 @@ bool _covers(Set<SyncCategory> categories, String name) =>
       final c => categories.contains(c),
     };
 
-Map<String, Object?> _stripServerTailcatAddresses(Map<String, Object?> spis) => {
+Map<String, Object?> _stripServerSecrets(Map<String, Object?> spis) => {
   for (final e in spis.entries)
     if (_isInternalStoreKey(e.key))
       e.key: e.value
     else if (e.value is Spi)
-      e.key: switch (e.value as Spi) {
-        final spi when spi.ssh?.hasTailcat == true => spi.copyWith(
-          sshEnabled: false,
-          ssh: spi.ssh!.copyWith(ip: '', tailcatAddress: () => null),
-        ),
-        final spi => spi,
-      }
+      e.key: _stripSpiSecrets(e.value as Spi)
     else if (e.value is Map)
-      e.key: _stripServerMapTailcatAddress(e.value as Map)
+      e.key: _stripServerMapSecrets(e.value as Map)
     else
       e.key: e.value,
 };
 
-Map<String, Object?> _stripServerMapTailcatAddress(
-  Map<Object?, Object?> server,
-) {
+Spi _stripSpiSecrets(Spi spi) {
+  final ssh = spi.ssh;
+  final hadTailcat = ssh?.hasTailcat == true;
+  final strippedSsh = ssh?.copyWith(
+    ip: hadTailcat ? '' : null,
+    pwd: () => null,
+    tailcatAddress: hadTailcat ? () => null : null,
+  );
+  return spi.copyWith(
+    sshEnabled: hadTailcat ? false : spi.sshEnabled,
+    ssh: strippedSsh,
+    monitorHttp: spi.monitorHttp?.withoutPwd(),
+    wolCfg: spi.wolCfg?.withoutPwd(),
+  );
+}
+
+Map<String, Object?> _stripServerMapSecrets(Map<Object?, Object?> server) {
   final out = <String, Object?>{
-    for (final field in server.entries) '${field.key}': field.value,
+    for (final field in server.entries)
+      if (field.key != 'pwd') '${field.key}': field.value,
   };
   final rawSsh = out['ssh'];
   if (rawSsh is SshCredential) {
     if (rawSsh.hasTailcat) {
       out['sshEnabled'] = false;
-      out['ssh'] = rawSsh.copyWith(ip: '', tailcatAddress: () => null);
+      out['ssh'] = rawSsh.copyWith(
+        ip: '',
+        pwd: () => null,
+        tailcatAddress: () => null,
+      );
+    } else if (rawSsh.pwd != null) {
+      out['ssh'] = rawSsh.copyWith(pwd: () => null);
     }
   } else if (rawSsh is Map) {
     final addr = rawSsh['tailcatAddress'];
@@ -1820,13 +1843,103 @@ Map<String, Object?> _stripServerMapTailcatAddress(
     }
     out['ssh'] = <String, Object?>{
       for (final field in rawSsh.entries)
-        if (field.key != 'tailcatAddress')
-          '${field.key}':
-              hadTailcat && field.key == 'ip' ? '' : field.value,
+        if (field.key != 'tailcatAddress' && field.key != 'pwd')
+          '${field.key}': hadTailcat && field.key == 'ip' ? '' : field.value,
+      if (hadTailcat) 'ip': '',
+    };
+  }
+  final rawMonitor = out['monitorHttp'];
+  if (rawMonitor is MonitorHttpCredential) {
+    out['monitorHttp'] = rawMonitor.withoutPwd();
+  } else if (rawMonitor is Map) {
+    out['monitorHttp'] = <String, Object?>{
+      for (final field in rawMonitor.entries)
+        if (field.key != 'pwd') '${field.key}': field.value,
+    };
+  }
+  final rawWol = out['wolCfg'];
+  if (rawWol is WakeOnLanCfg) {
+    out['wolCfg'] = rawWol.withoutPwd();
+  } else if (rawWol is Map) {
+    out['wolCfg'] = <String, Object?>{
+      for (final field in rawWol.entries)
+        if (field.key != 'pwd') '${field.key}': field.value,
+    };
+  }
+  final rawCustom = out['custom'];
+  if (rawCustom is Map && rawCustom.containsKey('pvePwd')) {
+    out['custom'] = <String, Object?>{
+      for (final field in rawCustom.entries)
+        if (field.key != 'pvePwd') '${field.key}': field.value,
+    };
+  }
+  final rawBmc = out['bmc'];
+  if (rawBmc is Map && rawBmc.containsKey('pwd')) {
+    out['bmc'] = <String, Object?>{
+      for (final field in rawBmc.entries)
+        if (field.key != 'pwd') '${field.key}': field.value,
+    };
+  }
+  final rawPve = out['pve'];
+  if (rawPve is PveConfig) {
+    out['pve'] = rawPve.copyWith(pwd: null, tokenSecret: null);
+  } else if (rawPve is Map) {
+    out['pve'] = <String, Object?>{
+      for (final field in rawPve.entries)
+        if (field.key != 'pwd' && field.key != 'tokenSecret')
+          '${field.key}': field.value,
     };
   }
   return out;
 }
+
+Map<String, Object?> _stripPveSecrets(Map<String, Object?> pve) => {
+  for (final e in pve.entries)
+    if (_isInternalStoreKey(e.key))
+      e.key: e.value
+    else if (e.value is PveConfig)
+      e.key: (e.value as PveConfig).copyWith(pwd: null, tokenSecret: null)
+    else if (e.value is Map)
+      e.key: <String, Object?>{
+        for (final field in (e.value as Map).entries)
+          if (field.key != 'pwd' && field.key != 'tokenSecret')
+            '${field.key}': field.value,
+      }
+    else
+      e.key: e.value,
+};
+
+Map<String, Object?> _stripBmcCredentialSecrets(Map<String, Object?> creds) => {
+  for (final e in creds.entries)
+    if (_isInternalStoreKey(e.key))
+      e.key: e.value
+    else if (e.value is BmcCredential)
+      e.key: (e.value as BmcCredential).copyWith(pwd: () => null)
+    else if (e.value is Map)
+      e.key: <String, Object?>{
+        for (final field in (e.value as Map).entries)
+          if (field.key != 'pwd') '${field.key}': field.value,
+      }
+    else
+      e.key: e.value,
+};
+
+Map<String, Object?> _stripRemoteDesktopSecrets(
+  Map<String, Object?> profiles,
+) => {
+  for (final e in profiles.entries)
+    if (_isInternalStoreKey(e.key))
+      e.key: e.value
+    else if (e.value is RemoteDesktopProfile)
+      e.key: (e.value as RemoteDesktopProfile).copyWith(password: null)
+    else if (e.value is Map)
+      e.key: <String, Object?>{
+        for (final field in (e.value as Map).entries)
+          if (field.key != 'password') '${field.key}': field.value,
+      }
+    else
+      e.key: e.value,
+};
 
 Map<String, Object?> _stripProxyCredentials(Map<String, Object?> proxies) => {
   for (final e in proxies.entries)

@@ -444,7 +444,10 @@ abstract final class ServerShareInstaller {
               a.user == b.user) {
             return existing;
           }
-        } else if (a.ip == b.ip && a.port == b.port && a.user == b.user) {
+        } else if (a.ip.trim().isNotEmpty &&
+            a.ip == b.ip &&
+            a.port == b.port &&
+            a.user == b.user) {
           return existing;
         }
       }

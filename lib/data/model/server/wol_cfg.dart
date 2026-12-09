@@ -13,6 +13,9 @@ final class WakeOnLanCfg {
 
   const WakeOnLanCfg({required this.mac, required this.ip, this.pwd});
 
+  /// Returns a copy without the SecureON password (for unencrypted exports).
+  WakeOnLanCfg withoutPwd() => WakeOnLanCfg(mac: mac, ip: ip);
+
   (Object?, bool) validate() {
     final macValidation = MACAddress.validate(mac);
     final ipValidation = IPAddress.validate(

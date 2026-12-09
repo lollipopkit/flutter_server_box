@@ -673,6 +673,27 @@ void main() {
         );
         expect(ServerShareInstaller.findExisting(tcDiffAddr), isNull);
       });
+
+      test('stripped parked Tailcat servers with empty ip do not collide', () {
+        const parkedA = Spi(
+          id: 'parked-a',
+          name: 'parked-a',
+          sshEnabled: false,
+          monitorEnabled: true,
+          ssh: SshCredential(ip: '', port: 22, user: 'root'),
+          monitorHttp: MonitorHttpCredential(addr: 'https://10.0.0.1:3770'),
+        );
+        const parkedB = Spi(
+          id: 'parked-b',
+          name: 'parked-b',
+          sshEnabled: false,
+          monitorEnabled: true,
+          ssh: SshCredential(ip: '', port: 22, user: 'root'),
+          monitorHttp: MonitorHttpCredential(addr: 'https://10.0.0.2:3770'),
+        );
+        Stores.server.put(parkedA);
+        expect(ServerShareInstaller.findExisting(parkedB), isNull);
+      });
     });
   });
 }

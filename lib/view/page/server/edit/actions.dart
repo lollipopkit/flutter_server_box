@@ -153,8 +153,7 @@ extension _Actions on _ServerEditPageState {
 
     final parsed = TailcatAddress.extractFromQr(raw);
     if (parsed == null ||
-        (_tailcatAvailable &&
-            !TailscaleManager.shared.verifyTailcatAddressIfAvailable(parsed))) {
+        !TailscaleManager.shared.verifyTailcatAddressIfAvailable(parsed)) {
       Toast.show(l10n.tailcatAddressInvalid);
       return;
     }
@@ -513,11 +512,36 @@ extension _Actions on _ServerEditPageState {
     return info.fingerprint;
   }
 
-  /// Whether saving leaves an SSH user for a PVE password login: the SSH
-  /// credential is written exactly when there is a host (see `_onSave`).
-  bool get _hasPveLoginUser => _routeMode.value == _SshRouteMode.tailcat
-      ? _tailcatAddressCtrl.text.trim().isNotEmpty
-      : _ipController.text.trim().isNotEmpty;
+  /// Decides how SSH credentials will be persisted on save. Shared by
+  /// [_hasPveLoginUser] and [_buildSpi] so validation and persistence never
+  /// disagree.
+  _SshSaveMode _sshSaveMode({required bool useSsh}) {
+    if (_routeMode.value != _SshRouteMode.tailcat) {
+      return _ipController.text.trim().isNotEmpty
+          ? _SshSaveMode.directForm
+          : _SshSaveMode.none;
+    }
+    if (_tailcatAddressCtrl.text.trim().isNotEmpty) {
+      return _SshSaveMode.tailcatForm;
+    }
+    if (!useSsh) {
+      // Keep a parked, stripped Tailcat SSH record (e.g., restored from a plain
+      // backup with SSH disabled) or an existing non-Tailcat SSH config when
+      // the user merely switched to the Tailcat tab without entering an address.
+      if (_isStoredTailcatRecord(spi?.ssh)) {
+        return _SshSaveMode.parkedTailcatForm;
+      }
+      if (spi?.ssh != null) return _SshSaveMode.keepExisting;
+      if (_tailcatDerpMapCtrl.text.trim().isNotEmpty) {
+        return _SshSaveMode.parkedTailcatForm;
+      }
+    }
+    return _SshSaveMode.none;
+  }
+
+  /// Whether saving leaves an SSH user for a PVE password login.
+  bool get _hasPveLoginUser =>
+      _sshSaveMode(useSsh: _useSsh.value && !_local.value) != _SshSaveMode.none;
 
   Future<void> _onTapForgetPveCert() async {
     // The dialog answers; this page clears the field it holds — see the
@@ -791,12 +815,9 @@ extension _Actions on _ServerEditPageState {
       if (!validateSelectedTailscale()) return null;
       if (_routeMode.value == _SshRouteMode.tailcat) {
         final tailcatAddr = _tailcatAddressCtrl.text.trim();
-        final validAddr = _tailcatAvailable
-            ? TailscaleManager.shared.verifyTailcatAddressIfAvailable(
-                tailcatAddr,
-              )
-            : TailcatAddress.isPlausible(tailcatAddr);
-        if (!validAddr) {
+        if (!TailscaleManager.shared.verifyTailcatAddressIfAvailable(
+          tailcatAddr,
+        )) {
           Toast.show(l10n.tailcatAddressInvalid);
           return null;
         }
@@ -968,7 +989,7 @@ extension _Actions on _ServerEditPageState {
     _SshRouteMode.proxy => _proxyId.value != null,
     _SshRouteMode.tailscale => _sshTailscaleAccountId.value != null,
     _SshRouteMode.command => _proxyCommandCtrl.text.trim().isNotEmpty,
-    _SshRouteMode.tailcat => _tailcatAddressCtrl.text.trim().isNotEmpty,
+    _SshRouteMode.tailcat => true,
   };
 
   String _defaultTailcatName() {
@@ -1013,89 +1034,84 @@ extension _Actions on _ServerEditPageState {
     // Same rule as the agent above: kept when switched off, and absent only
     // when there is no host (or Tailcat peer) to keep. In Tailcat mode, never
     // read the hidden `_ipController` and always store an empty `ip`.
-    final tailcatMode = _routeMode.value == _SshRouteMode.tailcat;
+    final sshMode = _sshSaveMode(useSsh: useSsh);
     final tailcatAddrText = _tailcatAddressCtrl.text.trim();
     final tailcatDerpText = _tailcatDerpMapCtrl.text.trim();
-    final isTailcat = tailcatMode && tailcatAddrText.isNotEmpty;
-    // Keep a parked, stripped Tailcat SSH record (e.g., restored from a plain
-    // backup with SSH disabled) instead of silently dropping its SSH fields on
-    // unrelated edits.
-    final isParkedTailcat =
-        tailcatMode &&
-        !useSsh &&
-        (tailcatDerpText.isNotEmpty || spi?.ssh?.ip.trim().isEmpty == true);
-    final hasSshTarget = tailcatMode
-        ? (isTailcat || isParkedTailcat)
-        : _ipController.text.trim().isNotEmpty;
-    final ssh = !hasSshTarget
-        ? null
-        : SshCredential(
-            ip: tailcatMode ? '' : _ipController.text,
-            port: int.tryParse(_portController.text) ?? 22,
-            // Defaulted here and only here, whatever the switch says: a
-            // parked configuration is still one somebody will turn back on.
-            user: _usernameController.text.isEmpty
-                ? 'root'
-                : _usernameController.text,
-            pwd: _passwordController.text.selfNotEmptyOrNull,
-            keyId: selectedKeyIds.firstOrNull,
-            keyIds: selectedKeyIds.isEmpty ? null : selectedKeyIds,
-            // Carried through rather than rebuilt from the form: nothing on
-            // this page can type a path, and dropping it on save would take
-            // away the only credential an imported server has
-            identityFiles: switch ((selectedKeyIds.isEmpty, _keyPath.value)) {
-              (true, final path?) =>
-                path == spi?.ssh?.resolvedIdentityFiles.firstOrNull
-                    ? spi!.ssh!.resolvedIdentityFiles
-                    : [path],
-              _ => null,
-            },
-            identityAgent: _identityAgent,
-            // Carried where this build shows no field, as the agent is.
-            controlPath: controlMasterSupported
-                ? _controlPathCtrl.text.trim().selfNotEmptyOrNull
-                : spi?.ssh?.controlPath,
-            // Carried where this build shows no agent, as the agent is.
-            forwardAgent: sshAgentSupported
-                ? _identityAgent != null && _forwardAgent.value
-                : spi?.ssh?.forwardAgent ?? false,
-            alterUrl: _altUrlController.text.selfNotEmptyOrNull,
-            jumpIds:
-                _routeMode.value == _SshRouteMode.jump &&
-                    _jumpServers.value.isNotEmpty
-                ? _jumpServers.value
-                : null,
-            proxyId:
-                _routeMode.value == _SshRouteMode.proxy &&
-                    _proxyId.value != null &&
-                    (ref
-                            .read(sshProxyProvider)
-                            .proxies
-                            .any((e) => e.id == _proxyId.value) ||
-                        (spi != null &&
-                            Stores.server.pendingProxyIdOf(spi!.id) ==
-                                _proxyId.value))
-                ? _proxyId.value
-                : null,
-            tailscaleAccountId: sshTailscaleAccountId,
-            proxyCommand: _routeMode.value == _SshRouteMode.command
-                ? proxyCommandText.selfNotEmptyOrNull
-                : null,
-            tailcatAddress: isTailcat ? tailcatAddrText : null,
-            tailcatDerpMapUrl: (isTailcat || isParkedTailcat)
-                ? tailcatDerpText.selfNotEmptyOrNull
-                : null,
-            fileTransport: _fileTransport.value,
-            allowLegacyAlgorithms: _allowLegacyAlgorithms.value,
-            moshEnabled: _isMoshBlockedByRoute() ? false : _moshEnabled.value,
-            moshPort: _isMoshBlockedByRoute()
-                ? spi?.ssh?.moshPort
-                : _moshPortCtrl.text.trim().selfNotEmptyOrNull,
-            moshServerPath: _isMoshBlockedByRoute()
-                ? spi?.ssh?.moshServerPath
-                : _moshServerPathCtrl.text.trim().selfNotEmptyOrNull,
-            moshPrediction: _moshPrediction.value,
-          );
+    final isTailcat = sshMode == _SshSaveMode.tailcatForm;
+    final isParkedTailcat = sshMode == _SshSaveMode.parkedTailcatForm;
+    final ssh = switch (sshMode) {
+      _SshSaveMode.none => null,
+      _SshSaveMode.keepExisting => spi!.ssh,
+      _SshSaveMode.directForm ||
+      _SshSaveMode.tailcatForm ||
+      _SshSaveMode.parkedTailcatForm => SshCredential(
+        ip: (isTailcat || isParkedTailcat) ? '' : _ipController.text,
+        port: int.tryParse(_portController.text) ?? 22,
+        // Defaulted here and only here, whatever the switch says: a
+        // parked configuration is still one somebody will turn back on.
+        user: _usernameController.text.isEmpty
+            ? 'root'
+            : _usernameController.text,
+        pwd: _passwordController.text.selfNotEmptyOrNull,
+        keyId: selectedKeyIds.firstOrNull,
+        keyIds: selectedKeyIds.isEmpty ? null : selectedKeyIds,
+        // Carried through rather than rebuilt from the form: nothing on
+        // this page can type a path, and dropping it on save would take
+        // away the only credential an imported server has
+        identityFiles: switch ((selectedKeyIds.isEmpty, _keyPath.value)) {
+          (true, final path?) =>
+            path == spi?.ssh?.resolvedIdentityFiles.firstOrNull
+                ? spi!.ssh!.resolvedIdentityFiles
+                : [path],
+          _ => null,
+        },
+        identityAgent: _identityAgent,
+        // Carried where this build shows no field, as the agent is.
+        controlPath: controlMasterSupported
+            ? _controlPathCtrl.text.trim().selfNotEmptyOrNull
+            : spi?.ssh?.controlPath,
+        // Carried where this build shows no agent, as the agent is.
+        forwardAgent: sshAgentSupported
+            ? _identityAgent != null && _forwardAgent.value
+            : spi?.ssh?.forwardAgent ?? false,
+        alterUrl: _altUrlController.text.selfNotEmptyOrNull,
+        jumpIds:
+            _routeMode.value == _SshRouteMode.jump &&
+                _jumpServers.value.isNotEmpty
+            ? _jumpServers.value
+            : null,
+        proxyId:
+            _routeMode.value == _SshRouteMode.proxy &&
+                _proxyId.value != null &&
+                (ref
+                        .read(sshProxyProvider)
+                        .proxies
+                        .any((e) => e.id == _proxyId.value) ||
+                    (spi != null &&
+                        Stores.server.pendingProxyIdOf(spi!.id) ==
+                            _proxyId.value))
+            ? _proxyId.value
+            : null,
+        tailscaleAccountId: sshTailscaleAccountId,
+        proxyCommand: _routeMode.value == _SshRouteMode.command
+            ? proxyCommandText.selfNotEmptyOrNull
+            : null,
+        tailcatAddress: isTailcat ? tailcatAddrText : null,
+        tailcatDerpMapUrl: (isTailcat || isParkedTailcat)
+            ? tailcatDerpText.selfNotEmptyOrNull
+            : null,
+        fileTransport: _fileTransport.value,
+        allowLegacyAlgorithms: _allowLegacyAlgorithms.value,
+        moshEnabled: _isMoshBlockedByRoute() ? false : _moshEnabled.value,
+        moshPort: _isMoshBlockedByRoute()
+            ? spi?.ssh?.moshPort
+            : _moshPortCtrl.text.trim().selfNotEmptyOrNull,
+        moshServerPath: _isMoshBlockedByRoute()
+            ? spi?.ssh?.moshServerPath
+            : _moshServerPathCtrl.text.trim().selfNotEmptyOrNull,
+        moshPrediction: _moshPrediction.value,
+      ),
+    };
 
     return Spi(
       name: _nameController.text.isNotEmpty
@@ -1104,7 +1120,9 @@ extension _Actions on _ServerEditPageState {
           ? Platform.localHostname
           : isTailcat
           ? _defaultTailcatName()
-          : (ssh?.ip ?? monitorHttp?.addr ?? ''),
+          : (ssh?.ip.trim().selfNotEmptyOrNull ??
+                monitorHttp?.addr ??
+                (isParkedTailcat ? _defaultTailcatName() : '')),
       ssh: ssh,
       tags: _tags.value.isEmpty ? null : _tags.value.toList(),
       autoConnect: _autoConnect.value,
@@ -1222,6 +1240,15 @@ extension _Actions on _ServerEditPageState {
   }
 }
 
+/// How [_ServerEditPageState._buildSpi] persists SSH credentials.
+enum _SshSaveMode {
+  none,
+  directForm,
+  tailcatForm,
+  parkedTailcatForm,
+  keepExisting,
+}
+
 /// What [_Actions._validateForm] checked, for the rest of a save.
 typedef _SaveForm = ({
   bool local,
@@ -1329,18 +1356,22 @@ extension _Utils on _ServerEditPageState {
     }
   }
 
+  bool _isStoredTailcatRecord(SshCredential? ssh) {
+    if (ssh == null) return false;
+    return ssh.hasTailcat ||
+        (ssh.ip.trim().isEmpty &&
+            ssh.resolvedJumpIds.isEmpty &&
+            (ssh.proxyId?.trim().isEmpty ?? true) &&
+            (ssh.tailscaleAccountId?.trim().isEmpty ?? true) &&
+            (ssh.proxyCommand?.trim().isEmpty ?? true));
+  }
+
   void _initWithSpi(Spi spi) {
     _nameController.text = spi.name;
 
     final ssh = spi.ssh;
     if (ssh != null) {
-      final isTailcatRecord =
-          ssh.hasTailcat ||
-          (ssh.ip.trim().isEmpty &&
-              ssh.resolvedJumpIds.isEmpty &&
-              (ssh.proxyId?.trim().isEmpty ?? true) &&
-              (ssh.tailscaleAccountId?.trim().isEmpty ?? true) &&
-              (ssh.proxyCommand?.trim().isEmpty ?? true));
+      final isTailcatRecord = _isStoredTailcatRecord(ssh);
       _ipController.text = isTailcatRecord ? '' : ssh.ip;
       _portController.text = ssh.port.toString();
       _usernameController.text = ssh.user;

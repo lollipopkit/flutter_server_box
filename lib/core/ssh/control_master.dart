@@ -42,7 +42,12 @@ Future<SSHSocket?> openThroughMaster(
   final hasProxy = ssh.proxyId?.trim().isNotEmpty ?? false;
   final hasTailscale = ssh.tailscaleAccountId?.trim().isNotEmpty ?? false;
   final hasProxyCommand = ssh.proxyCommand?.trim().isNotEmpty ?? false;
-  if (hasProxy || hasTailscale || hasProxyCommand || ssh.hasTailcat) {
+  if (hasProxy ||
+      hasTailscale ||
+      hasProxyCommand ||
+      ssh.hasTailcat ||
+      ssh.ip.trim().isEmpty ||
+      host.trim().isEmpty) {
     return null;
   }
   final path = SSHConfig.expandControlPath(

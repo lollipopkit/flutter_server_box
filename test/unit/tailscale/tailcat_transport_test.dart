@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -59,6 +60,13 @@ final class _FakeTailcatEngine implements TailscaleEngine {
   final validated = <String>[];
   final dialed = <(String addr, int port, String? derpMapUrl, Duration timeout)>[];
   bool Function(String)? onValidate;
+  Future<TailscaleConn> Function(
+    String addr,
+    int port, {
+    String? derpMapUrl,
+    required Duration timeout,
+  })?
+  onDial;
 
   @override
   bool get isAvailable => available;
@@ -77,6 +85,9 @@ final class _FakeTailcatEngine implements TailscaleEngine {
     required Duration timeout,
   }) async {
     dialed.add((address, port, derpMapUrl, timeout));
+    if (onDial != null) {
+      return onDial!(address, port, derpMapUrl: derpMapUrl, timeout: timeout);
+    }
     return _FakeTailcatConn();
   }
 
@@ -150,23 +161,44 @@ void main() {
       expect(TailcatAddress.extractFromQr('https://example.com'), isNull);
     });
 
-    test('isValidDerpMapUrl accepts empty and http/https URLs with host', () {
+    test('isValidDerpMapUrl allows https and local/private http only', () {
       expect(TailcatAddress.isValidDerpMapUrl(''), isTrue);
       expect(TailcatAddress.isValidDerpMapUrl('   '), isTrue);
       expect(
         TailcatAddress.isValidDerpMapUrl('https://derp.example.com/map.json'),
         isTrue,
       );
-      expect(
-        TailcatAddress.isValidDerpMapUrl('http://127.0.0.1:8080/derp'),
-        isTrue,
-      );
-      expect(TailcatAddress.isValidDerpMapUrl('ftp://derp.example.com'), isFalse);
-      expect(TailcatAddress.isValidDerpMapUrl('https://'), isFalse);
-      expect(
-        TailcatAddress.isValidDerpMapUrl('https://user:pass@derp.example.com/map.json'),
-        isFalse,
-      );
+      for (final localHttp in [
+        'http://localhost:8080/derp',
+        'http://sub.localhost/derp',
+        'http://127.0.0.1:8080/derp',
+        'http://[::1]:8080/derp',
+        'http://10.0.0.5/derp',
+        'http://172.16.0.1/derp',
+        'http://192.168.1.10/derp',
+        'http://[fd00::1]:8080/derp',
+      ]) {
+        expect(
+          TailcatAddress.isValidDerpMapUrl(localHttp),
+          isTrue,
+          reason: localHttp,
+        );
+      }
+      for (final rejected in [
+        'http://derp.example.com/map.json',
+        'http://1.1.1.1/map.json',
+        'http://[2001:4860:4860::8888]/map.json',
+        'ftp://derp.example.com',
+        'https://',
+        'https://user:pass@derp.example.com/map.json',
+        'https://@derp.example.com/map.json',
+      ]) {
+        expect(
+          TailcatAddress.isValidDerpMapUrl(rejected),
+          isFalse,
+          reason: rejected,
+        );
+      }
     });
   });
 
@@ -282,6 +314,81 @@ void main() {
             TailscaleErrType.unavailable,
           ),
         ),
+      );
+    });
+
+    test('genClient falls back to alterUrl on retryable Tailcat errors but not on invalidArg', () async {
+      final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(server.close);
+      var accepted = 0;
+      final acceptedDone = Completer<void>();
+      final sub = server.listen((client) {
+        accepted++;
+        client.destroy();
+        if (!acceptedDone.isCompleted) acceptedDone.complete();
+      });
+      addTearDown(sub.cancel);
+
+      final prev = TailscaleManager.shared;
+      addTearDown(() => TailscaleManager.shared = prev);
+
+      final retryableEngine = _FakeTailcatEngine()
+        ..onDial = (_, _, {derpMapUrl, required timeout}) async {
+          throw const TailscaleErr(
+            type: TailscaleErrType.timeout,
+            message: 'tailcat timed out',
+          );
+        };
+      TailscaleManager.shared = TailscaleManager(engine: retryableEngine);
+
+      final spi = Spi(
+        id: 'tc-alter',
+        name: 'tc-alter',
+        ssh: SshCredential(
+          ip: '',
+          port: 22,
+          user: 'ops',
+          tailcatAddress: _kValidTailcatAddr,
+          alterUrl: 'alt@127.0.0.1:${server.port}',
+        ),
+      );
+      final client = await genClient(
+        spi,
+        timeout: const Duration(seconds: 2),
+        hostCertAuthorities: const [],
+      );
+      addTearDown(client.close);
+      await acceptedDone.future.timeout(const Duration(seconds: 2));
+      expect(retryableEngine.dialed, hasLength(1));
+      expect(accepted, 1, reason: 'retryable Tailcat error must dial alterUrl');
+      client.close();
+
+      final invalidEngine = _FakeTailcatEngine()
+        ..onDial = (_, _, {derpMapUrl, required timeout}) async {
+          throw const TailscaleErr(
+            type: TailscaleErrType.invalidArg,
+            message: 'invalid tailcat address',
+          );
+        };
+      TailscaleManager.shared = TailscaleManager(engine: invalidEngine);
+
+      await expectLater(
+        () => genClient(
+          spi,
+          timeout: const Duration(seconds: 2),
+          hostCertAuthorities: const [],
+        ),
+        throwsA(isA<SSHErr>().having((e) => e.type, 'type', SSHErrType.connect)),
+      );
+      expect(accepted, 1, reason: 'invalidArg must not fall back to alterUrl');
+      expect(
+        isJumpFailoverError(
+          const TailscaleErr(
+            type: TailscaleErrType.unavailable,
+            message: 'missing native lib',
+          ),
+        ),
+        isTrue,
       );
     });
 

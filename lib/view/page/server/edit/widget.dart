@@ -56,7 +56,8 @@ extension _Widgets on _ServerEditPageState {
           '${_usernameController.text.selfNotEmptyOrNull ?? 'root'}'
               '@${SshCredential.tailcatDisplayHost}'
               ':${_portController.text.selfNotEmptyOrNull ?? '22'}'
-        else if (_ipController.text.trim().isNotEmpty)
+        else if (_routeMode.value != _SshRouteMode.tailcat &&
+            _ipController.text.trim().isNotEmpty)
           '${_usernameController.text.selfNotEmptyOrNull ?? 'root'}'
               '@${_ipController.text.trim()}'
               ':${_portController.text.selfNotEmptyOrNull ?? '22'}',
@@ -169,7 +170,16 @@ extension _Widgets on _ServerEditPageState {
     final on = _methodOn(method);
     final ordinal = on ? '${live.indexOf(method) + 1}' : '—';
     final leads = on && live.firstOrNull == method;
-    final summary = _methodSummary(method);
+    final summaryListenable = switch (method) {
+      _Method.monitorHttp => _monitor.addrCtrl,
+      _Method.ssh => Listenable.merge([
+        _routeMode,
+        _tailcatAddressCtrl,
+        _ipController,
+        _usernameController,
+        _portController,
+      ]),
+    };
 
     return CardX(
       key: ValueKey(method),
@@ -248,13 +258,19 @@ extension _Widgets on _ServerEditPageState {
                           ],
                         ],
                       ),
-                      if (summary.isNotEmpty)
-                        Text(
-                          summary,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: UIs.text12Grey,
-                        ),
+                      ListenableBuilder(
+                        listenable: summaryListenable,
+                        builder: (_, _) {
+                          final summary = _methodSummary(method);
+                          if (summary.isEmpty) return UIs.placeholder;
+                          return Text(
+                            summary,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: UIs.text12Grey,
+                          );
+                        },
+                      ),
                     ],
                   ),
                 ),
@@ -1004,14 +1020,7 @@ extension _Widgets on _ServerEditPageState {
       ]),
       builder: (_, _) {
         if (!_useSsh.value) return UIs.placeholder;
-        final blockedByProxy = switch (_routeMode.value) {
-          _SshRouteMode.direct => false,
-          _SshRouteMode.jump => _jumpServers.value.isNotEmpty,
-          _SshRouteMode.proxy => _proxyId.value != null,
-          _SshRouteMode.tailscale => _sshTailscaleAccountId.value != null,
-          _SshRouteMode.command => _proxyCommandCtrl.text.trim().isNotEmpty,
-          _SshRouteMode.tailcat => _tailcatAddressCtrl.text.trim().isNotEmpty,
-        };
+        final blockedByProxy = _isMoshBlockedByRoute();
         final enabled = _moshEnabled.value && !blockedByProxy;
         final prediction = _moshPrediction.value;
         String predictionLabel(MoshPrediction mode) => switch (mode) {
@@ -1111,9 +1120,12 @@ extension _Widgets on _ServerEditPageState {
     return ListenableBuilder(
       listenable: Listenable.merge([
         _pve.useToken,
+        _useSsh,
+        _local,
         _ipController,
         _routeMode,
         _tailcatAddressCtrl,
+        _tailcatDerpMapCtrl,
       ]),
       builder: (_, _) => _buildPveAuthModeTile(_pve.useToken.value),
     );
@@ -1983,7 +1995,7 @@ extension _Widgets on _ServerEditPageState {
     final showTailcat =
         _tailcatAvailable ||
         current == _SshRouteMode.tailcat ||
-        spi?.ssh?.hasTailcat == true;
+        _isStoredTailcatRecord(spi?.ssh);
     final segments = [
       SegmentedTab(value: _SshRouteMode.direct, label: l10n.sshRouteDirect),
       SegmentedTab(value: _SshRouteMode.jump, label: l10n.sshRouteJump),

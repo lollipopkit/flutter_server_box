@@ -228,6 +228,7 @@ Future<SSHClient> _genClient(
       ? SshCredential.tailcatDisplayHost
       : ssh.ip;
   var dialPort = ssh.port;
+  var usedAlterDirect = false;
 
   (String, String, int)? tryParseAlterUrl() {
     final raw = ssh.alterUrl?.trim();
@@ -502,6 +503,26 @@ Future<SSHClient> _genClient(
               timeout: timeout,
             );
           } on TailscaleErr catch (e, s) {
+            if (e.isRetryable || e.type == TailscaleErrType.unavailable) {
+              Loggers.app.warning('genClient tailcat', e);
+              final res = tryParseAlterUrl();
+              if (res != null) {
+                try {
+                  alterUser = res.$2;
+                  dialHost = res.$1;
+                  dialPort = res.$3;
+                  usedAlterDirect = true;
+                  return await DirectSshSocket.connect(
+                    res.$1,
+                    res.$3,
+                    timeout: timeout,
+                  );
+                } catch (alterErr) {
+                  Loggers.app.warning('genClient tailcat alterUrl', alterErr);
+                  rethrow;
+                }
+              }
+            }
             Error.throwWithStackTrace(
               SSHErr(
                 type: SSHErrType.connect,
@@ -570,13 +591,13 @@ Future<SSHClient> _genClient(
         persistCallback: hostKeyPersist,
         prompt: hostKeyPrompt,
       ),
-      hostCertificateTrust: ssh.hasTailcat
+      hostCertificateTrust: ssh.hasTailcat && !usedAlterDirect
           ? null
           : HostCertAuthority.trustFor(
               authorities,
               host: dialHost,
               port: dialPort,
-              alsoKnownAs: [ssh.ip],
+              alsoKnownAs: ssh.ip.trim().isEmpty ? const [] : [ssh.ip],
             ),
     );
     if (Diag.enabled) {
@@ -897,7 +918,7 @@ bool isJumpFailoverError(Object error) {
     return true;
   }
   if (error is TailscaleErr) {
-    return error.isRetryable;
+    return error.isRetryable || error.type == TailscaleErrType.unavailable;
   }
   return error is TimeoutException ||
       error is SocketException ||
