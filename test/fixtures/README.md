@@ -114,3 +114,20 @@ Each is the `CREATE TABLE` the Drift of that schema wrote, read back from
 | `v47_store.db` | `034fa01e` (full SQLite v47 database with int picker sort settings, keyed with `Random(47)`) |
 | `v50_store.db` | `0fb333126` (full SQLite v50 database before userspace Tailscale accounts, keyed with `Random(50)`) |
 | `v51_store.db` | `6b195a449` (full SQLite v51 database before Tailcat SSH transport, keyed with `Random(51)`) |
+| `v52_store.db` | the commit adding `test/unit/ssh/dial_baseline_test.dart`, on `cde56c42f` (full SQLite v52 database holding the dial cases of #2107: every way a server is reached before routes, host keys only in the setting and a `known_host` row disagreeing; keyed with `Random(52)`, written by `test/unit/ssh/dial_baseline_test.dart`) |
+
+# The dial order before routes (`route/`)
+
+`v52_dial_attempts.json`: what `genClient` asked of the network for every case
+of `schema/v52_store.db`, under each scenario of
+`test/unit/ssh/dial_baseline_test.dart` (none, all, every address but the
+case's, every address but its primary, every address but a jump's primary, a
+proxy or Tailscale account refusing). Per case: the order of SSH and the
+Monitor (`ServerConnectCredential.orderedOf`); over SSH each stream opened (an
+OpenSSH master's included), each forward asked of a jump, each client made (as
+whom, over what, against which recorded host keys, for which certificate
+names); over the Monitor each connection a request opens (`addr`, then
+`fallbackAddr`, through a Tailscale account when set); then how each ended. Written by the commit adding that test, on `cde56c42f`, with
+`SBM_WRITE_DIAL_BASELINE=1`; the route migration (#2107) is
+lossless when the routes it writes do the same. Never regenerated.
+

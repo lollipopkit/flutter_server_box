@@ -9,6 +9,7 @@ import 'package:server_box/core/ssh/agent.dart';
 import 'package:server_box/core/ssh/algorithms.dart';
 import 'package:server_box/core/ssh/auth.dart';
 import 'package:server_box/core/ssh/control_master.dart';
+import 'package:server_box/core/ssh/dial_hooks.dart';
 import 'package:server_box/core/ssh/direct_socket.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/core/ssh/identities.dart';
@@ -394,11 +395,14 @@ Future<SSHClient> _genClient(
             );
           }
           try {
-            return await ProxySocket.connect(
-              proxy: proxy,
-              host: ssh.ip,
-              port: ssh.port,
-              timeout: timeout,
+            return await _open(
+              SshDialAttempt(via: SshDialVia.proxy, server: spi, host: ssh.ip, port: ssh.port, through: proxy.id),
+              () => ProxySocket.connect(
+                proxy: proxy,
+                host: ssh.ip,
+                port: ssh.port,
+                timeout: timeout,
+              ),
             );
           } catch (e) {
             Loggers.app.warning('genClient proxy', e);
@@ -409,11 +413,14 @@ Future<SSHClient> _genClient(
               alterUser = res.$2;
               dialHost = res.$1;
               dialPort = res.$3;
-              return await ProxySocket.connect(
-                proxy: proxy,
-                host: res.$1,
-                port: res.$3,
-                timeout: timeout,
+              return await _open(
+                SshDialAttempt(via: SshDialVia.proxy, server: spi, host: res.$1, port: res.$3, through: proxy.id),
+                () => ProxySocket.connect(
+                  proxy: proxy,
+                  host: res.$1,
+                  port: res.$3,
+                  timeout: timeout,
+                ),
               );
             } catch (e) {
               Loggers.app.warning('genClient proxy alterUrl', e);
@@ -441,12 +448,15 @@ Future<SSHClient> _genClient(
           }
           Future<SSHSocket> dialViaTailscale(String host, int port) async {
             try {
-              return await TailscaleManager.shared.connectSsh(
-                account,
-                host,
-                port,
-                timeout: timeout,
-                stateRoot: tailscaleStateRoot,
+              return await _open(
+                SshDialAttempt(via: SshDialVia.tailscale, server: spi, host: host, port: port, through: account.id),
+                () => TailscaleManager.shared.connectSsh(
+                  account,
+                  host,
+                  port,
+                  timeout: timeout,
+                  stateRoot: tailscaleStateRoot,
+                ),
               );
             } on TailscaleErr catch (e, s) {
               Error.throwWithStackTrace(
@@ -483,24 +493,36 @@ Future<SSHClient> _genClient(
 
         final proxyCommand = ssh.proxyCommand;
         if (proxyCommand != null && proxyCommand.trim().isNotEmpty) {
-          return await ProxyCommandSocket.connect(
-            command: proxyCommand,
-            host: ssh.ip,
-            port: ssh.port,
-            user: ssh.user,
-            originalHost: spi.name,
-            jump: ssh.resolvedJumpIds.join(','),
-            timeout: timeout,
+          return await _open(
+            SshDialAttempt(via: SshDialVia.command, server: spi, host: ssh.ip, port: ssh.port, through: proxyCommand),
+            () => ProxyCommandSocket.connect(
+              command: proxyCommand,
+              host: ssh.ip,
+              port: ssh.port,
+              user: ssh.user,
+              originalHost: spi.name,
+              jump: ssh.resolvedJumpIds.join(','),
+              timeout: timeout,
+            ),
           );
         }
 
         if (ssh.hasTailcat) {
           try {
-            return await TailscaleManager.shared.connectTailcatSsh(
-              ssh.tailcatAddress!.trim(),
-              ssh.port,
-              derpMapUrl: ssh.tailcatDerpMapUrl?.trim(),
-              timeout: timeout,
+            return await _open(
+              SshDialAttempt(
+                via: SshDialVia.tailcat,
+                server: spi,
+                host: ssh.tailcatAddress!.trim(),
+                port: ssh.port,
+                through: ssh.tailcatDerpMapUrl?.trim(),
+              ),
+              () => TailscaleManager.shared.connectTailcatSsh(
+                ssh.tailcatAddress!.trim(),
+                ssh.port,
+                derpMapUrl: ssh.tailcatDerpMapUrl?.trim(),
+                timeout: timeout,
+              ),
             );
           } on TailscaleErr catch (e, s) {
             if (e.isRetryable || e.type == TailscaleErrType.unavailable) {
@@ -512,10 +534,9 @@ Future<SSHClient> _genClient(
                   dialHost = res.$1;
                   dialPort = res.$3;
                   usedAlterDirect = true;
-                  return await DirectSshSocket.connect(
-                    res.$1,
-                    res.$3,
-                    timeout: timeout,
+                  return await _open(
+                    SshDialAttempt(via: SshDialVia.direct, server: spi, host: res.$1, port: res.$3),
+                    () => DirectSshSocket.connect(res.$1, res.$3, timeout: timeout),
                   );
                 } catch (alterErr) {
                   Loggers.app.warning('genClient tailcat alterUrl', alterErr);
@@ -537,10 +558,9 @@ Future<SSHClient> _genClient(
 
         // Direct
         try {
-          return await DirectSshSocket.connect(
-            ssh.ip,
-            ssh.port,
-            timeout: timeout,
+          return await _open(
+            SshDialAttempt(via: SshDialVia.direct, server: spi, host: ssh.ip, port: ssh.port),
+            () => DirectSshSocket.connect(ssh.ip, ssh.port, timeout: timeout),
           );
         } catch (e) {
           Loggers.app.warning('genClient', e);
@@ -550,10 +570,9 @@ Future<SSHClient> _genClient(
             alterUser = res.$2;
             dialHost = res.$1;
             dialPort = res.$3;
-            return await DirectSshSocket.connect(
-              res.$1,
-              res.$3,
-              timeout: timeout,
+            return await _open(
+              SshDialAttempt(via: SshDialVia.direct, server: spi, host: res.$1, port: res.$3),
+              () => DirectSshSocket.connect(res.$1, res.$3, timeout: timeout),
             );
           } catch (e) {
             Loggers.app.warning('genClient alterUrl', e);
@@ -575,31 +594,54 @@ Future<SSHClient> _genClient(
   // `destroy`, not `close`: there is nothing buffered worth flushing, and on
   // the ProxyCommand path this is what kills the process.
   try {
-    final client = await _authenticatedClient(
-      socket: socket,
-      spi: spi,
-      ssh: ssh,
-      timeout: timeout,
-      alterUser: alterUser,
-      privateKeysByKeyId: privateKeysByKeyId,
-      onStatus: onStatus,
-      onKeyboardInteractive: onKeyboardInteractive,
-      unattended: unattended,
-      hostKeyVerifier: HostKeyVerifier(
-        spi: spi,
-        cache: hostKeyCache,
-        persistCallback: hostKeyPersist,
-        prompt: hostKeyPrompt,
-      ),
-      hostCertificateTrust: ssh.hasTailcat && !usedAlterDirect
-          ? null
-          : HostCertAuthority.trustFor(
-              authorities,
-              host: dialHost,
-              port: dialPort,
-              alsoKnownAs: ssh.ip.trim().isEmpty ? const [] : [ssh.ip],
+    // Tailcat's own peer is not one a certificate is issued for.
+    final certified = !ssh.hasTailcat || usedAlterDirect;
+    final alsoKnownAs = ssh.ip.trim().isEmpty ? const <String>[] : [ssh.ip];
+    final hooks = SshDialHooks.current;
+    final client = hooks != null
+        ? await hooks.client(
+            SshClientAttempt(
+              server: spi,
+              socket: socket,
+              user: alterUser ?? ssh.user,
+              hostKeys: {
+                for (final e in hostKeyCache.entries)
+                  if (e.key.startsWith(hostKeyStorageKey(spi, '')))
+                    e.key: e.value,
+              },
+              certifiedAs: certified
+                  ? HostCertAuthority.principalsFor(
+                      host: dialHost,
+                      alsoKnownAs: alsoKnownAs,
+                    )
+                  : null,
             ),
-    );
+          )
+        : await _authenticatedClient(
+            socket: socket,
+            spi: spi,
+            ssh: ssh,
+            timeout: timeout,
+            alterUser: alterUser,
+            privateKeysByKeyId: privateKeysByKeyId,
+            onStatus: onStatus,
+            onKeyboardInteractive: onKeyboardInteractive,
+            unattended: unattended,
+            hostKeyVerifier: HostKeyVerifier(
+              spi: spi,
+              cache: hostKeyCache,
+              persistCallback: hostKeyPersist,
+              prompt: hostKeyPrompt,
+            ),
+            hostCertificateTrust: certified
+                ? HostCertAuthority.trustFor(
+                    authorities,
+                    host: dialHost,
+                    port: dialPort,
+                    alsoKnownAs: alsoKnownAs,
+                  )
+                : null,
+          );
     if (Diag.enabled) {
       Diag.crumb(SbDiag.server, 'ssh connect ok', data: {'via': via});
     }
@@ -610,6 +652,11 @@ Future<SSHClient> _genClient(
     rethrow;
   }
 }
+
+/// [real], or what the test standing in for the network answers
+/// ([SshDialHooks]).
+Future<SSHSocket> _open(SshDialAttempt attempt, Future<SSHSocket> Function() real) =>
+    SshDialHooks.current?.open(attempt) ?? real();
 
 /// The client itself, once there is a socket to build it on.
 ///
