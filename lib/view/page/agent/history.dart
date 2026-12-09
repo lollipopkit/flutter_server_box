@@ -305,7 +305,11 @@ class _AgentHistoryPanelState extends ConsumerState<AgentHistoryPanel> {
       ],
     );
     if (confirmed != true || !mounted || _running(chat)) return;
-    await AgentChats.delete(_scope, chat.id);
+    try {
+      await AgentChats.delete(_scope, chat.id);
+    } catch (e, s) {
+      if (mounted) context.showErrSheet(e, s);
+    }
   }
 
   Future<void> _deleteRemote(RemoteTaskRef ref, String title, String server) async {
@@ -380,7 +384,11 @@ class _AgentHistoryPanelState extends ConsumerState<AgentHistoryPanel> {
       for (final chat in _localChats())
         if (!_running(chat)) chat.id,
     ];
-    await AgentChats.deleteMany(_scope, ids);
+    try {
+      await AgentChats.deleteMany(_scope, ids);
+    } catch (e, s) {
+      if (mounted) context.showErrSheet(e, s);
+    }
   }
 
   // ---------------------------------------------------------- import / export

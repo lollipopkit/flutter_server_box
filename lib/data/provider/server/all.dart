@@ -492,9 +492,14 @@ class ServersNotifier extends _$ServersNotifier {
 
   Future<void> _clearServerData(String id) async {
     Stores.portForward.clearServer(id);
-    await AgentChats.clearScope(AgentScope.terminal(id));
     Stores.connectionStats.clearServerStats(id);
     Stores.selfAddr.forget(id);
+    try {
+      await AgentChats.clearScope(AgentScope.terminal(id));
+    } catch (e, s) {
+      // The chats stay, with their sessions, for a later delete to take.
+      Loggers.app.warning('Delete the terminal chats of $id', e, s);
+    }
   }
 
   Future<void> updateServerOrder(List<String> order) =>

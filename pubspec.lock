@@ -758,7 +758,7 @@ packages:
     description:
       path: flutter_secure_storage
       ref: serverbox
-      resolved-ref: "1142e9e65732a66b9e0a9bef46e5fd74e9d19de7"
+      resolved-ref: "1c42330911ea1e199dd199c08af7713441d071cb"
       url: "https://github.com/lollipopkit/flutter_secure_storage.git"
     source: git
     version: "10.3.4"

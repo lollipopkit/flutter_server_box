@@ -251,7 +251,8 @@ abstract final class AgentChatArchive {
     );
     final writeMeta = putMeta ?? LlmStores.chat.put;
     final writeSession = importSession ?? Chats.importChat;
-    final removeSession = deleteSession ?? Llm.rt.deleteSession;
+    final removeSession =
+        deleteSession ?? (id) async => (await Llm.runtime()).deleteSession(id);
     var imported = 0;
     for (final chat in decided.toImport) {
       // Not trashed: a file is something the user wants in the list.

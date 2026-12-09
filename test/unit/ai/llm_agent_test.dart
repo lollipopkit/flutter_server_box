@@ -188,6 +188,9 @@ void main() {
       },
     );
     LlmUi.genTitle = () => false;
+    // Set up, not started: the runtime waits for the Agent to be used.
+    expect(Llm.started, isFalse);
+    await Llm.runtime();
 
     TerminalHosts.register(
       'srv-1',
@@ -212,7 +215,7 @@ void main() {
 
   tearDownAll(() async {
     await Chats.closeAll();
-    await Llm.rt.dispose();
+    await Llm.dispose();
     chats.deleteSync(recursive: true);
     await server.close(force: true);
     await getIt.reset();
@@ -251,8 +254,9 @@ void main() {
     expect(jsonEncode(said.json), contains(token));
 
     // What is reported is the kind and the count, never the value.
-    expect(Llm.rt.redactionCounts, containsPair('github_token', greaterThan(0)));
-    expect(Llm.rt.redactionCounts.toString(), isNot(contains(token)));
+    final rt = await Llm.runtime();
+    expect(rt.redactionCounts, containsPair('github_token', greaterThan(0)));
+    expect(rt.redactionCounts.toString(), isNot(contains(token)));
   });
 
   // Turned off while a chat is open, without waiting for the next launch.

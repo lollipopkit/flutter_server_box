@@ -94,6 +94,7 @@ import 'package:server_box/view/page/virt/create.dart';
 import 'package:server_box/view/page/virt/guest.dart';
 import 'package:server_box/view/page/virt/resources.dart';
 import 'package:server_box/view/page/web_apps/detail.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:xterm_plus/core.dart';
 
 import '../helpers/fake_shell.dart';
@@ -439,6 +440,9 @@ void main() {
   setUpAll(() async {
     await initRustLibForTest();
     Paths.doc = Directory.systemTemp.createTempSync('server-box-way-back-').path;
+    // `Input` reads `PrefProps.imeSuggestions`.
+    SharedPreferences.setMockInitialValues({});
+    await PrefStore.shared.init();
   });
 
   tearDownAll(() => Directory(Paths.doc).deleteSync(recursive: true));

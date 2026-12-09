@@ -1,6 +1,6 @@
 import 'package:fl_lib/fl_lib.dart';
 import 'package:fl_pi_llm_ui/fl_pi_llm_ui.dart'
-    show Chats, Composer, LlmConversation, LlmStores, MenuBtn;
+    show Chats, Composer, LlmConversation, LlmStarted, LlmStores, MenuBtn;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icons_plus/icons_plus.dart';
 import 'package:material_ui/material_ui.dart';
@@ -180,6 +180,8 @@ class AgentConversationView extends StatelessWidget {
     );
   }
 
+  /// The header stays while the runtime starts or fails to: it is the way to
+  /// the history and the settings.
   Widget _buildLocal(BuildContext context) {
     final current = AgentChats.of(scope);
     return ValueListenableBuilder<String?>(
@@ -191,51 +193,63 @@ class AgentConversationView extends StatelessWidget {
             if (showHeader) _buildHeader(context, id),
             // A new conversation of the app-wide Agent: here, or as a task
             // on a server.
-            if (id == null && scope == null)
-              Expanded(child: _NewOn(compact: compact, local: (target) => _buildNewLocal(context, target)))
-            else ...[
             Expanded(
-              child: id == null
-                  ? _buildEmpty(context)
-                  // Keyed: a different chat is a different conversation, with
-                  // its own scroll position.
-                  // The header and the list of chats say it is running.
-                  : LlmConversation(
-                      key: ValueKey(id),
-                      chatId: id,
-                      showLoading: false,
-                    ),
+              child: id == null && scope == null
+                  ? _NewOn(
+                      compact: compact,
+                      local: (target) => LlmStarted(child: _buildNewLocal(context, target)),
+                    )
+                  : LlmStarted(child: _buildChat(context, id)),
             ),
-            // Inset and as wide as the messages above it.
-            LayoutBuilder(
-              builder: (context, cons) {
-                final side = (cons.maxWidth * 0.03).clamp(9.0, 20.0);
-                return SafeArea(
-                  top: false,
-                  child: Padding(
-                    padding: EdgeInsets.fromLTRB(side, 0, side, 13),
-                    child: Center(
-                      heightFactor: 1,
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 760),
-                        child: Composer(
-                          key: ValueKey(id ?? 'new:$scope'),
-                          chatId: id,
-                          scope: scope,
-                          compact: compact,
-                          onChatCreated: (created) =>
-                              AgentChats.select(scope, created),
-                        ),
-                      ),
-                    ),
-                  ),
-                );
-              },
-            ),
-            ],
           ],
         );
       },
+    );
+  }
+
+  Widget _buildChat(BuildContext context, String? id) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          child: id == null
+              ? _buildEmpty(context)
+              // Keyed: a different chat is a different conversation, with
+              // its own scroll position.
+              // The header and the list of chats say it is running.
+              : LlmConversation(
+                  key: ValueKey(id),
+                  chatId: id,
+                  showLoading: false,
+                ),
+        ),
+        // Inset and as wide as the messages above it.
+        LayoutBuilder(
+          builder: (context, cons) {
+            final side = (cons.maxWidth * 0.03).clamp(9.0, 20.0);
+            return SafeArea(
+              top: false,
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(side, 0, side, 13),
+                child: Center(
+                  heightFactor: 1,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 760),
+                    child: Composer(
+                      key: ValueKey(id ?? 'new:$scope'),
+                      chatId: id,
+                      scope: scope,
+                      compact: compact,
+                      onChatCreated: (created) =>
+                          AgentChats.select(scope, created),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      ],
     );
   }
 

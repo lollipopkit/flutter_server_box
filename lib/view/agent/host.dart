@@ -24,12 +24,12 @@ export 'package:server_box/view/agent/redact_source.dart'
     show LocalRedactSource;
 
 /// The Agent on fl_pi_llm: what this app tells fl_pi_llm_ui about itself, and
-/// starting the runtime.
+/// what it does once the runtime starts.
 abstract final class LlmHost {
-  /// Configures the Agent and starts its runtime. After the stores are open.
+  /// Configures the Agent. After the stores are open.
   ///
-  /// A runtime that does not start leaves the Agent unusable and says why
-  /// there — every chat reports it — rather than the app not opening.
+  /// The runtime starts when the Agent is first used (`Llm.runtime`): one
+  /// that does not start says why there, rather than the app not opening.
   ///
   /// [directory], [credentials] and [externalLibrary] are for tests, as in
   /// [Llm.init].
@@ -57,7 +57,7 @@ abstract final class LlmHost {
         redact: _redact(),
       );
     } catch (e, s) {
-      Loggers.app.severe('The Agent runtime did not start', e, s);
+      Loggers.app.severe('The Agent did not set up', e, s);
       return;
     }
     // Applied at once, not at the next launch: turning it on is what someone
@@ -70,33 +70,10 @@ abstract final class LlmHost {
     ]) {
       p.listenable().addListener(() => Llm.setRedact(_redact()));
     }
-    // What changed while the runtime was starting.
+    // What changed while `Llm.init` was setting up, before the listeners.
     Llm.setRedact(_redact());
-    // Kinds and counts only, never a value.
-    Llm.rt.redactions.stream.listen((turn) {
-      Diag.crumb(
-        SbDiag.agent,
-        'redacted',
-        data: {
-          for (final MapEntry(:key, :value) in turn.entries) key: '$value',
-        },
-      );
-    });
     await LegacyAskAiMigration.run();
-    // Sync built-in skills off the critical launch path: reading the full asset
-    // manifest and loading each skill file is not needed to draw the first frame.
-    // Reconfigure any chats opened while syncing so they receive the updated skills.
-    unawaited(() async {
-      try {
-        await Skills.syncBuiltin(await builtinSkills());
-        await Chats.reconfigure();
-      } catch (e, s) {
-        Loggers.app.warning('Built-in skills', e, s);
-      }
-    }());
-    // In the background: each server connects on its own, and one that wants
-    // a sign-in says so on the tools page.
-    if (LlmStores.tool.enabled.get()) unawaited(McpTools.connectStored());
+    Llm.onStart(_started);
     // The app-wide Agent's instructions list the servers: a server added,
     // renamed or connected is in the next open chat's prompt.
     AppContainer.container.listen(
@@ -107,6 +84,32 @@ abstract final class LlmHost {
       Chats.reconfigureSoon,
     );
     _holdWhileWorking();
+  }
+
+  /// What only a running runtime needs.
+  static Future<void> _started(FlPiLlm rt) async {
+    // Kinds and counts only, never a value.
+    rt.redactions.stream.listen((turn) {
+      Diag.crumb(
+        SbDiag.agent,
+        'redacted',
+        data: {
+          for (final MapEntry(:key, :value) in turn.entries) key: '$value',
+        },
+      );
+    });
+    // In the background: each server connects on its own, and one that wants
+    // a sign-in says so on the tools page. A chat opened before its server
+    // connected gets the server's tools once it does.
+    McpTools.changes.addListener(Chats.reconfigureSoon);
+    if (LlmStores.tool.enabled.get()) unawaited(McpTools.connectStored());
+    try {
+      await Skills.syncBuiltin(await builtinSkills());
+      // Chats opened while syncing receive the updated skills.
+      await Chats.reconfigure();
+    } catch (e, s) {
+      Loggers.app.warning('Built-in skills', e, s);
+    }
   }
 
   static var _holding = false;
