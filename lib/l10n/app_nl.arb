@@ -498,6 +498,8 @@
   "schemaTooNewTitle": "Deze gegevens zijn nieuwer dan de app",
   "schemaTooNewBody": "Ze zijn geschreven door een nieuwere versie van ServerBox (opslag v{stored}); deze versie kan tot en met v{supported} lezen. Er is niets gewijzigd.",
   "schemaTooNewReinstall": "Installeer die nieuwere versie opnieuw; alles wordt dan weer geopend zoals voorheen.",
+  "schemaTooNewPwdRepeat": "Herhaal het wachtwoord",
+  "schemaTooNewPwdMismatch": "De wachtwoorden komen niet overeen",
   "schemaTooNewWipe": "Alle gegevens verwijderen",
   "schemaTooNewWipeConfirm": "Alle servers, sleutels, snippets en instellingen op dit apparaat worden verwijderd. Dit kan niet ongedaan worden gemaakt. Een hier geëxporteerde back-up zou de enige overgebleven kopie zijn.",
   "schemaTooNewWipeDone": "Gegevens verwijderd. Open de app opnieuw om opnieuw te beginnen.",

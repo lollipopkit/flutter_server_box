@@ -1878,6 +1878,12 @@ class AppLocalizationsJa extends AppLocalizations {
   String get schemaTooNewReinstall => '新しいバージョンを再インストールすれば、すべて元どおり開けます。';
 
   @override
+  String get schemaTooNewPwdRepeat => 'パスワードをもう一度入力';
+
+  @override
+  String get schemaTooNewPwdMismatch => 'パスワードが一致しません';
+
+  @override
   String get schemaTooNewWipe => 'すべてのデータを削除';
 
   @override

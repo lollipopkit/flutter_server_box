@@ -1989,6 +1989,12 @@ class AppLocalizationsFa extends AppLocalizations {
       'برای دسترسی دوباره به همه داده‌های خود، نسخه جدیدتر را دوباره نصب کنید.';
 
   @override
+  String get schemaTooNewPwdRepeat => 'گذرواژه را دوباره وارد کنید';
+
+  @override
+  String get schemaTooNewPwdMismatch => 'گذرواژه‌ها یکسان نیستند';
+
+  @override
   String get schemaTooNewWipe => 'حذف همه داده‌ها';
 
   @override

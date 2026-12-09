@@ -2001,6 +2001,12 @@ class AppLocalizationsUk extends AppLocalizations {
       'Перевстановіть новішу версію, і всі дані знову відкриються як раніше.';
 
   @override
+  String get schemaTooNewPwdRepeat => 'Повторіть пароль';
+
+  @override
+  String get schemaTooNewPwdMismatch => 'Паролі не збігаються';
+
+  @override
   String get schemaTooNewWipe => 'Видалити всі дані';
 
   @override

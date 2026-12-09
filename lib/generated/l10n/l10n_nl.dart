@@ -2000,6 +2000,12 @@ class AppLocalizationsNl extends AppLocalizations {
       'Installeer die nieuwere versie opnieuw; alles wordt dan weer geopend zoals voorheen.';
 
   @override
+  String get schemaTooNewPwdRepeat => 'Herhaal het wachtwoord';
+
+  @override
+  String get schemaTooNewPwdMismatch => 'De wachtwoorden komen niet overeen';
+
+  @override
   String get schemaTooNewWipe => 'Alle gegevens verwijderen';
 
   @override

@@ -1996,6 +1996,12 @@ class AppLocalizationsPt extends AppLocalizations {
       'Reinstale a versão mais recente para abrir tudo como antes.';
 
   @override
+  String get schemaTooNewPwdRepeat => 'Repita a senha';
+
+  @override
+  String get schemaTooNewPwdMismatch => 'As senhas não coincidem';
+
+  @override
   String get schemaTooNewWipe => 'Excluir todos os dados';
 
   @override

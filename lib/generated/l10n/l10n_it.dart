@@ -2007,6 +2007,12 @@ class AppLocalizationsIt extends AppLocalizations {
       'Reinstalla la versione più recente per aprire tutto come prima.';
 
   @override
+  String get schemaTooNewPwdRepeat => 'Ripeti la password';
+
+  @override
+  String get schemaTooNewPwdMismatch => 'Le password non coincidono';
+
+  @override
   String get schemaTooNewWipe => 'Elimina tutti i dati';
 
   @override

@@ -2516,6 +2516,14 @@
   "@schemaTooNewReinstall": {
     "description": "User-facing label or message for schema too new reinstall."
   },
+  "schemaTooNewPwdRepeat": "Repeat the password",
+  "@schemaTooNewPwdRepeat": {
+    "description": "Title of the second password entry for the rescue export."
+  },
+  "schemaTooNewPwdMismatch": "The passwords do not match",
+  "@schemaTooNewPwdMismatch": {
+    "description": "Shown when the two passwords entered for the rescue export differ."
+  },
   "schemaTooNewWipe": "Delete all data",
   "@schemaTooNewWipe": {
     "description": "User-facing label or message for schema too new wipe."

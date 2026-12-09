@@ -1834,6 +1834,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get schemaTooNewReinstall => '请升级到最新版本的 ServerBox 以正常读取全部数据。';
 
   @override
+  String get schemaTooNewPwdRepeat => '再次输入密码';
+
+  @override
+  String get schemaTooNewPwdMismatch => '两次输入的密码不一致';
+
+  @override
   String get schemaTooNewWipe => '删除所有数据';
 
   @override
@@ -9554,6 +9560,12 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get schemaTooNewReinstall => '請重新安裝較新版本，即可再次開啟所有資料。';
+
+  @override
+  String get schemaTooNewPwdRepeat => '再次輸入密碼';
+
+  @override
+  String get schemaTooNewPwdMismatch => '兩次輸入的密碼不一致';
 
   @override
   String get schemaTooNewWipe => '刪除所有資料';

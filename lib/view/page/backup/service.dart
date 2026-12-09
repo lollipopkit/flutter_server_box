@@ -28,7 +28,11 @@ class BackupService {
     try {
       if (!await ensurePassword(context)) return;
       final password = await SecureStoreProps.bakPwd.read();
-      if (password == null || password.isEmpty || !context.mounted) return;
+      if (password == null || password.isEmpty) {
+        Toast.show(l10n.backupPasswordRequired);
+        return;
+      }
+      if (!context.mounted) return;
       Diag.crumb(SbDiag.backup, 'save', data: {'to': kind});
 
       final path = await BackupArchive.backup(null, SealWithPassword(password));

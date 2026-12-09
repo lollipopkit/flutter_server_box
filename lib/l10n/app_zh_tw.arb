@@ -530,6 +530,8 @@
   "schemaTooNewTitle": "這些資料比目前 App 新",
   "schemaTooNewBody": "這些資料由較新版本的 ServerBox 寫入（儲存版本 v{stored}）。目前版本最高支援 v{supported}，資料未被更動。",
   "schemaTooNewReinstall": "請重新安裝較新版本，即可再次開啟所有資料。",
+  "schemaTooNewPwdRepeat": "再次輸入密碼",
+  "schemaTooNewPwdMismatch": "兩次輸入的密碼不一致",
   "schemaTooNewWipe": "刪除所有資料",
   "schemaTooNewWipeConfirm": "本裝置上的所有伺服器、金鑰、程式碼片段與設定都將被刪除，且無法復原。先前匯出的備份將成為僅存的副本。",
   "schemaTooNewWipeDone": "資料已刪除。請重新開啟 App，從頭開始。",

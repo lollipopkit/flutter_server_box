@@ -498,6 +498,8 @@
   "schemaTooNewTitle": "Ces données sont plus récentes que l’application",
   "schemaTooNewBody": "Elles ont été écrites par une version plus récente de ServerBox (stockage v{stored}) ; cette version peut lire jusqu’à v{supported}. Rien n’a été modifié.",
   "schemaTooNewReinstall": "Réinstallez cette version plus récente pour retrouver toutes vos données.",
+  "schemaTooNewPwdRepeat": "Répétez le mot de passe",
+  "schemaTooNewPwdMismatch": "Les mots de passe ne correspondent pas",
   "schemaTooNewWipe": "Supprimer toutes les données",
   "schemaTooNewWipeConfirm": "Tous les serveurs, clés, extraits et réglages de cet appareil seront supprimés, sans possibilité d’annulation. Une sauvegarde exportée ici serait la seule copie restante.",
   "schemaTooNewWipeDone": "Données supprimées. Rouvrez l’application pour repartir de zéro.",

@@ -200,9 +200,21 @@ extension _Actions on _SchemaTooNewBody {
     return 'serverbox-rescue-v${err.stored}-$at.db';
   }
 
+  /// Asked twice: a typo would seal the only copy with a password nobody
+  /// knows.
   Future<void> _onExport(BuildContext context, WidgetRef ref) async {
     final pwd = await context.showPwdSheet(title: libL10n.pwd);
     if (pwd == null || pwd.isEmpty || !context.mounted) return;
+    final again = await context.showPwdSheet(title: context.l10n.schemaTooNewPwdRepeat);
+    if (again == null || !context.mounted) return;
+    if (again != pwd) {
+      await context.showSheet(
+        title: libL10n.fail,
+        child: Text(context.l10n.schemaTooNewPwdMismatch),
+        actions: Btnx.oks,
+      );
+      return;
+    }
     await _export(context, ref, password: pwd);
   }
 

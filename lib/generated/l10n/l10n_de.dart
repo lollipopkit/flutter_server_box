@@ -2009,6 +2009,12 @@ class AppLocalizationsDe extends AppLocalizations {
       'Installiere die neuere Version erneut, dann werden alle Daten wie zuvor geöffnet.';
 
   @override
+  String get schemaTooNewPwdRepeat => 'Passwort wiederholen';
+
+  @override
+  String get schemaTooNewPwdMismatch => 'Die Passwörter stimmen nicht überein';
+
+  @override
   String get schemaTooNewWipe => 'Alle Daten löschen';
 
   @override

@@ -386,7 +386,7 @@ extension on _BackupPageState {
       final ok = await _ensureBakPwd(context);
       if (!ok || !context.mounted) return;
       final pwd = await SecureStoreProps.bakPwd.read();
-      if (pwd == null || pwd.isEmpty) return;
+      if (pwd == null || pwd.isEmpty) return Toast.show(l10n.backupPasswordRequired);
       await BackupArchive.backup(bakName, SealWithPassword(pwd));
       await SyncRemotes.webdav.upload(relativePath: bakName);
       Loggers.app.info('Upload webdav backup success');

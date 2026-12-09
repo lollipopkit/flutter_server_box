@@ -3480,6 +3480,18 @@ abstract class AppLocalizations {
   /// **'Reinstall the newer version to open all your data again.'**
   String get schemaTooNewReinstall;
 
+  /// Title of the second password entry for the rescue export.
+  ///
+  /// In en, this message translates to:
+  /// **'Repeat the password'**
+  String get schemaTooNewPwdRepeat;
+
+  /// Shown when the two passwords entered for the rescue export differ.
+  ///
+  /// In en, this message translates to:
+  /// **'The passwords do not match'**
+  String get schemaTooNewPwdMismatch;
+
   /// User-facing label or message for schema too new wipe.
   ///
   /// In en, this message translates to:

@@ -1995,6 +1995,12 @@ class AppLocalizationsAz extends AppLocalizations {
       'Bütün məlumatları yenidən açmaq üçün daha yeni versiyanı quraşdır.';
 
   @override
+  String get schemaTooNewPwdRepeat => 'Parolu təkrar daxil edin';
+
+  @override
+  String get schemaTooNewPwdMismatch => 'Parollar uyğun gəlmir';
+
+  @override
   String get schemaTooNewWipe => 'Bütün məlumatları sil';
 
   @override

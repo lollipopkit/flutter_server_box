@@ -308,8 +308,10 @@ void main() {
 
       await DbRescue.exportTo(out('keyed.db'), password: _pwd);
 
+      // As the troubleshooting docs say to open it.
       final right = sqlite3.open(out('keyed.db'));
-      right.execute("PRAGMA key = 'correct horse';");
+      right.execute("PRAGMA cipher = 'chacha20';");
+      right.execute("PRAGMA key = '$_pwd';");
       expect(right.select('SELECT id FROM plugin_install;').length, 2);
       right.close();
 

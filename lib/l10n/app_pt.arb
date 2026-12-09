@@ -498,6 +498,8 @@
   "schemaTooNewTitle": "Estes dados são mais recentes que o app",
   "schemaTooNewBody": "Eles foram gravados por uma versão mais recente do ServerBox (armazenamento v{stored}); esta versão lê até v{supported}. Nada foi alterado.",
   "schemaTooNewReinstall": "Reinstale a versão mais recente para abrir tudo como antes.",
+  "schemaTooNewPwdRepeat": "Repita a senha",
+  "schemaTooNewPwdMismatch": "As senhas não coincidem",
   "schemaTooNewWipe": "Excluir todos os dados",
   "schemaTooNewWipeConfirm": "Todos os servidores, chaves, snippets e configurações deste dispositivo serão excluídos, sem possibilidade de desfazer. Um backup exportado aqui seria a única cópia restante.",
   "schemaTooNewWipeDone": "Dados excluídos. Abra o app novamente para começar do zero.",

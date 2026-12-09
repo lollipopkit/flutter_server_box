@@ -2012,6 +2012,13 @@ class AppLocalizationsFr extends AppLocalizations {
       'Réinstallez cette version plus récente pour retrouver toutes vos données.';
 
   @override
+  String get schemaTooNewPwdRepeat => 'Répétez le mot de passe';
+
+  @override
+  String get schemaTooNewPwdMismatch =>
+      'Les mots de passe ne correspondent pas';
+
+  @override
   String get schemaTooNewWipe => 'Supprimer toutes les données';
 
   @override

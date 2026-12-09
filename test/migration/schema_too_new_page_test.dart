@@ -128,16 +128,23 @@ void main() {
       find.text(libL10n.success).evaluate().isNotEmpty ||
       find.text(libL10n.fail).evaluate().isNotEmpty;
 
-  /// Taps through to an export: the password, then its OK.
-  Future<void> export(WidgetTester tester) async {
-    await tester.tap(find.text(libL10n.backup));
+  /// Answers one password sheet with [pwd].
+  Future<void> enterPwd(WidgetTester tester, String pwd) async {
+    // In: the sheet is raised once the one before it has answered.
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
-    await tester.enterText(find.byType(TextField), _pwd);
+    await tester.enterText(find.byType(TextField), pwd);
     await tester.tap(find.text(libL10n.ok).last);
     await tester.pump();
     // Past the sheet's exit, which is when it answers.
     await tester.pump(const Duration(milliseconds: 400));
+  }
+
+  /// Taps through to an export: the password, twice.
+  Future<void> export(WidgetTester tester, {String repeat = _pwd}) async {
+    await tester.tap(find.text(libL10n.backup));
+    await enterPwd(tester, _pwd);
+    await enterPwd(tester, repeat);
   }
 
   /// Whether [file] is a SQLite file that only [_pwd] opens.
@@ -199,6 +206,17 @@ void main() {
       0,
       reason: 'the export began before the user answered',
     );
+  });
+
+  testWidgets('a repeat that differs exports nothing', (tester) async {
+    await pump(tester);
+
+    await export(tester, repeat: 'corect horse');
+    await settle(tester);
+
+    expect(find.text(l10n.schemaTooNewPwdMismatch), findsOneWidget);
+    expect(picker.asked, 0);
+    expect(saved(), isEmpty);
   });
 
   testWidgets('and saves one where the user chose when it is accepted', (

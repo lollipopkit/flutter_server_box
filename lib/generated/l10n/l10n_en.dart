@@ -1979,6 +1979,12 @@ class AppLocalizationsEn extends AppLocalizations {
       'Reinstall the newer version to open all your data again.';
 
   @override
+  String get schemaTooNewPwdRepeat => 'Repeat the password';
+
+  @override
+  String get schemaTooNewPwdMismatch => 'The passwords do not match';
+
+  @override
   String get schemaTooNewWipe => 'Delete all data';
 
   @override

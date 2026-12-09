@@ -498,6 +498,8 @@
   "schemaTooNewTitle": "このデータはアプリより新しいバージョンで作成されています",
   "schemaTooNewBody": "このデータは新しいバージョンの ServerBox で作成されました（保存形式 v{stored}）。このバージョンで読み込めるのは v{supported} までです。データは変更されていません。",
   "schemaTooNewReinstall": "新しいバージョンを再インストールすれば、すべて元どおり開けます。",
+  "schemaTooNewPwdRepeat": "パスワードをもう一度入力",
+  "schemaTooNewPwdMismatch": "パスワードが一致しません",
   "schemaTooNewWipe": "すべてのデータを削除",
   "schemaTooNewWipeConfirm": "このデバイス上のすべてのサーバー、鍵、スニペット、設定を削除します。この操作は取り消せません。ここで書き出したバックアップが残る唯一のコピーになります。",
   "schemaTooNewWipeDone": "データを削除しました。アプリを再度開いて最初から始めてください。",

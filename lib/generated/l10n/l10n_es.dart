@@ -2013,6 +2013,12 @@ class AppLocalizationsEs extends AppLocalizations {
       'Vuelve a instalar esa versión más reciente y todo se abrirá como antes.';
 
   @override
+  String get schemaTooNewPwdRepeat => 'Repite la contraseña';
+
+  @override
+  String get schemaTooNewPwdMismatch => 'Las contraseñas no coinciden';
+
+  @override
   String get schemaTooNewWipe => 'Eliminar todos los datos';
 
   @override

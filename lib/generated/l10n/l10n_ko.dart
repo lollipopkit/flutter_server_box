@@ -1882,6 +1882,12 @@ class AppLocalizationsKo extends AppLocalizations {
   String get schemaTooNewReinstall => '최신 버전을 다시 설치하면 모든 데이터를 이전처럼 열 수 있습니다.';
 
   @override
+  String get schemaTooNewPwdRepeat => '비밀번호 다시 입력';
+
+  @override
+  String get schemaTooNewPwdMismatch => '비밀번호가 일치하지 않습니다';
+
+  @override
   String get schemaTooNewWipe => '모든 데이터 삭제';
 
   @override

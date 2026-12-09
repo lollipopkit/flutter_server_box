@@ -1990,6 +1990,12 @@ class AppLocalizationsId extends AppLocalizations {
       'Instal kembali versi yang lebih baru itu agar semua data dapat dibuka seperti semula.';
 
   @override
+  String get schemaTooNewPwdRepeat => 'Ulangi kata sandi';
+
+  @override
+  String get schemaTooNewPwdMismatch => 'Kata sandi tidak cocok';
+
+  @override
   String get schemaTooNewWipe => 'Hapus semua data';
 
   @override

@@ -2005,6 +2005,12 @@ class AppLocalizationsRu extends AppLocalizations {
       'Переустановите более новую версию, и все данные снова откроются как прежде.';
 
   @override
+  String get schemaTooNewPwdRepeat => 'Повторите пароль';
+
+  @override
+  String get schemaTooNewPwdMismatch => 'Пароли не совпадают';
+
+  @override
   String get schemaTooNewWipe => 'Удалить все данные';
 
   @override

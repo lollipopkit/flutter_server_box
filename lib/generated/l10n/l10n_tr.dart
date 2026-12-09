@@ -1984,6 +1984,12 @@ class AppLocalizationsTr extends AppLocalizations {
       'Daha yeni sürümü yeniden yükleyin; her şey eskisi gibi açılır.';
 
   @override
+  String get schemaTooNewPwdRepeat => 'Parolayı tekrarlayın';
+
+  @override
+  String get schemaTooNewPwdMismatch => 'Parolalar eşleşmiyor';
+
+  @override
   String get schemaTooNewWipe => 'Tüm verileri sil';
 
   @override
