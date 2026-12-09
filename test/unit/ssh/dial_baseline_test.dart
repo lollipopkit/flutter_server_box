@@ -7,8 +7,9 @@
 /// are never regenerated: the route migration (#2107 PR 2) is lossless when
 /// the routes it writes perform these attempts, in this order.
 ///
-/// TODO: dial the migrated routes against `v52_dial_attempts.json` once the
-/// route layer replaces `genClient`'s branches (#2107 PR 3).
+/// The routes the migration writes are dialled against the same record
+/// ([_replay]): every attempt this build made, in its order, plus the extras
+/// #2107 names ([_routeExtras]).
 library;
 
 import 'dart:async';
@@ -19,6 +20,7 @@ import 'dart:typed_data';
 
 import 'package:dartssh2/dartssh2.dart';
 import 'package:fl_lib/fl_lib.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/monitor/dial_hooks.dart';
@@ -28,6 +30,9 @@ import 'package:server_box/core/ssh/dial_hooks.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/core/tailscale/errors.dart';
 import 'package:server_box/data/model/app/error.dart';
+import 'package:server_box/data/model/route/credential.dart' as route;
+import 'package:server_box/data/model/route/node.dart';
+import 'package:server_box/data/model/route/route_graph.dart';
 import 'package:server_box/data/model/server/connect_credential.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
@@ -478,6 +483,240 @@ void main() {
       '= failed: SocketException',
     ]);
   });
+
+  test('the migrated routes perform every recorded attempt', () {
+    final baseline = jsonDecode(File(_attempts).readAsStringSync()) as Map;
+    final planner = Stores.server.routePlanner();
+    final problems = <String>[];
+    for (final id in _cases) {
+      final spi = Stores.server.fetchOneRaw(id)!;
+      final candidates = planner.candidates(spi);
+      final recorded = baseline[id] as Map;
+      for (final scenario in _Scenario.values) {
+        for (final monitor in [false, true]) {
+          final kind = monitor ? 'monitor' : 'ssh';
+          final events = (recorded[kind] as Map)[scenario.name] as List;
+          final extras = monitor
+              ? const <String>[]
+              : _routeExtras[id]?[scenario.name] ?? const <String>[];
+          final actual = _replay(spi, candidates, scenario, monitor: monitor);
+          final expected = (monitor ? null : _decided[id]?[scenario.name]) ??
+              _expected(events);
+          // Every recorded attempt, in its order; what is left over is extra.
+          var at = 0;
+          final extra = <String>[];
+          for (final e in actual) {
+            if (at < expected.length && e == expected[at]) {
+              at++;
+            } else {
+              extra.add(e);
+            }
+          }
+          final where = '$id $kind ${scenario.name}: $actual';
+          if (at != expected.length) problems.add('$where misses ${expected.skip(at).toList()}');
+          if (!listEquals(extra, extras)) problems.add('$where extra $extra');
+        }
+      }
+    }
+    expect(problems, isEmpty, reason: problems.join('\n'));
+  });
+}
+
+/// What the routes try that this build did not (#2107, the migration table's
+/// `jumpIds` row): through a jump whose ip connects but reaches neither of
+/// the target's addresses, the target again through the jump's alterUrl
+/// before the next jump.
+const _routeExtras = <String, Map<String, List<String>>>{
+  'jump-alter-both-ends': {
+    'hops': [
+      'forward jump-p: a.example.com:22',
+      'client jump-a: ajump over [direct 10.9.0.1:22 > a.example.com:22] keys [jump-a::ssh-ed25519=SHA256:anVtcC1h]',
+      'forward jump-a: 10.0.0.4:22',
+      'forward jump-a: t4.example.com:2222',
+    ],
+  },
+  'chain-b': {
+    'hops': [
+      'forward jump-p: a.example.com:22',
+      'client jump-a: ajump over [direct 10.9.0.1:22 > a.example.com:22] keys [jump-a::ssh-ed25519=SHA256:anVtcC1h]',
+      'forward jump-a: 10.0.0.5:22',
+    ],
+    'primaryDown': [
+      'forward jump-p: a.example.com:22',
+      'client jump-a: ajump over [direct 10.9.0.1:22 > a.example.com:22] keys [jump-a::ssh-ed25519=SHA256:anVtcC1h]',
+      'forward jump-a: 10.0.0.5:22',
+    ],
+  },
+  'chain-c': {
+    'hops': [
+      'forward jump-p: a.example.com:22',
+      'client jump-a: ajump over [direct 10.9.0.1:22 > a.example.com:22] keys [jump-a::ssh-ed25519=SHA256:anVtcC1h]',
+      'forward jump-a: 10.0.0.6:22',
+    ],
+    'primaryDown': [
+      'forward jump-p: a.example.com:22',
+      'client jump-a: ajump over [direct 10.9.0.1:22 > a.example.com:22] keys [jump-a::ssh-ed25519=SHA256:anVtcC1h]',
+      'forward jump-a: 10.0.0.6:22',
+    ],
+  },
+};
+
+/// Where the routes are meant to differ from the record: `bad-alter`'s
+/// malformed alterUrl (`ops@[::1`) is dropped by the migration, so with its
+/// ip down nothing is left to connect to.
+const _decided = <String, Map<String, List<String>>>{
+  'bad-alter': {
+    'primaryDown': ['open bad-alter: direct 10.0.0.20:22', '= failed'],
+  },
+};
+
+/// A recorded event as [_replay] says it: which names a host certificate
+/// must carry is the dial layer's (PR 3), and an error's type the transport's.
+String _comparable(String event) {
+  if (event.startsWith('= failed') || event == '= net') return '= failed';
+  if (event == '= answered' || event == '= unknown') return '= connected';
+  final ca = event.indexOf(' ca ');
+  return event.startsWith('client ') && ca > 0 ? event.substring(0, ca) : event;
+}
+
+/// The recorded [events] the routes perform: up to the Monitor's probe (the
+/// client's, not a route's), without the malformed alterUrl the migration
+/// drops.
+List<String> _expected(List<Object?> events) => [
+  for (final e in events.cast<String>().takeWhile((e) => e != '-- primary back'))
+    if (!e.contains('[::1')) _comparable(e),
+];
+
+/// [spi]'s migrated routes dialled under [scenario] as #2107 dials them: in
+/// order, one at a time; a hop that connected carries every later candidate
+/// through it, one that failed excludes them; a proxy or Tailscale account
+/// that refuses ends the dial. The network is [_Network]'s.
+List<String> _replay(
+  Spi spi,
+  List<RouteCandidate> candidates,
+  _Scenario scenario, {
+  required bool monitor,
+}) {
+  final wanted = [
+    for (final c in candidates)
+      if (monitor
+          ? c.destinationOrNull is MonitorNode
+          : c.destinationOrNull is SshNode || c.destinationOrNull == null)
+        c,
+  ];
+  if (wanted.isEmpty) {
+    return [monitor ? 'not dialled over the Monitor' : 'not dialled over SSH'];
+  }
+  final events = <String>[];
+  final network = _Network(spi, scenario);
+  final known = Stores.setting.sshKnownHostFingerprints.get();
+  final connected = <String, String>{};
+  final failed = <String>{};
+  final masterAbsent = <String>{};
+
+  String owner(Node node) => node.ownerServerId ?? node.id;
+
+  for (final c in wanted) {
+    if (c.isPending) continue;
+    if (c.destination case final MonitorNode dest) {
+      final account = c.hops.whereType<TailscaleNode>().firstOrNull?.accountId;
+      final through = account == null ? '' : ' through $account';
+      events.add('connect ${dest.url.host}:${dest.url.port}$through');
+      final primary = Uri.parse(spi.monitorHttp!.addr).host == dest.url.host;
+      final answers = switch (scenario) {
+        _Scenario.none || _Scenario.denied || _Scenario.hops => false,
+        _Scenario.all || _Scenario.hopsPrimaryDown => true,
+        _Scenario.primaryDown => !primary,
+      };
+      if (answers) return [...events, '= connected'];
+      if (account != null && scenario == _Scenario.denied) break;
+      continue;
+    }
+
+    // The stream [node] is reached over once its client is made, or a throw.
+    String reach(SshNode node, {required bool hop}) {
+      if (connected[node.id] case final over?) return over;
+      if (failed.contains(node.id)) throw const _Excluded();
+      final via = node.via == null
+          ? null
+          : c.chain.firstWhere((n) => n.id == node.via);
+      final at = '${node.host}:${node.port}';
+      Never unreachable() {
+        if (hop) failed.add(node.id);
+        throw const _Unreachable();
+      }
+
+      String open(String desc, String host, {bool refuses = false}) {
+        events.add('open ${owner(node)}: $desc');
+        if (network._answers(host, node.port)) return desc;
+        if (refuses && scenario == _Scenario.denied) throw const _Refused();
+        unreachable();
+      }
+
+      final over = switch (via) {
+        null => open('direct $at', node.host),
+        final ProxyNode p => open('proxy $at through ${p.id}', node.host, refuses: true),
+        final TailscaleNode t => open('tailscale $at through ${t.accountId}', node.host, refuses: true),
+        final CommandNode cmd => open('command $at through ${cmd.command}', node.host),
+        final TailcatNode tc => open(
+          'tailcat ${tc.address}:${node.port}${tc.derpMapUrl == null ? '' : ' through ${tc.derpMapUrl}'}',
+          tc.address,
+        ),
+        final SshNode jump => () {
+          if (jump.controlPath case final template?
+              when !masterAbsent.contains(jump.id)) {
+            events.add('master ${owner(jump)}: $at at $template');
+            if (scenario != _Scenario.all && scenario != _Scenario.primaryDown) {
+              masterAbsent.add(jump.id);
+            } else if (network._answers(node.host, node.port)) {
+              return 'master of ${owner(jump)} > $at';
+            } else {
+              throw const _Unreachable();
+            }
+          }
+          final through = reach(jump, hop: true);
+          events.add('forward ${owner(jump)}: $at');
+          if (!network._answers(node.host, node.port)) unreachable();
+          return '$through > $at';
+        }(),
+        final other => throw StateError('${other.kind} is not an SSH hop'),
+      };
+      final user = (c.credentialOf(node)! as route.SshCredential).user;
+      final keys = [
+        for (final MapEntry(:key, :value) in known.entries)
+          if (splitHostKeyStorageKey(key) case (final id, final type)
+              when id == node.id)
+            '${owner(node)}::$type=$value',
+      ];
+      events.add('client ${owner(node)}: $user over [$over] keys $keys');
+      if (hop) connected[node.id] = over;
+      return over;
+    }
+
+    try {
+      reach(c.destination as SshNode, hop: false);
+      return [...events, '= connected'];
+    } on _Refused {
+      break;
+    } on _Unreachable {
+      continue;
+    } on _Excluded {
+      continue;
+    }
+  }
+  return [...events, '= failed'];
+}
+
+final class _Unreachable implements Exception {
+  const _Unreachable();
+}
+
+final class _Refused implements Exception {
+  const _Refused();
+}
+
+final class _Excluded implements Exception {
+  const _Excluded();
 }
 
 /// [spi] dialled under [scenario]: the events, then how it ended.

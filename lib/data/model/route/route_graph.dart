@@ -132,8 +132,9 @@ final class RouteCandidate {
   final Map<String, Credential> credentialsById;
   final Map<String, TailscaleAccount> tailscaleAccountsById;
 
-  /// Non-null when this candidate cannot be dialed because a referenced node,
-  /// credential, or Tailscale account is missing, held, or pending sync.
+  /// Non-null when this candidate cannot be dialed: the node, credential or
+  /// Tailscale account it references that is missing, held or pending sync,
+  /// or the node closing a `via` cycle, or a destination that is not one.
   final String? pendingRefNodeId;
 
   Node get destination => chain.first;

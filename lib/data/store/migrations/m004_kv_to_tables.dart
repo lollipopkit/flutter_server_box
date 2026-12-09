@@ -1,9 +1,7 @@
 import 'dart:convert';
 
 import 'package:fl_lib/fl_lib.dart';
-import 'package:server_box/data/model/route/credential.dart' as route;
 import 'package:server_box/data/model/route/legacy_spi.dart';
-import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart' as legacy;
@@ -313,228 +311,71 @@ class KvToTablesMigration extends SchemaMigration {
     return ids;
   }
 
+  /// The Hive import's servers written as routes ([LegacyRouteRows]): the
+  /// tables it meets are at today's shape.
+  ///
+  /// TODO: remove with `HiveImport`.
   void _writeV53Routes(
     Map<String, _V53HiveServer> pending,
     Map<String, List<String>> rawJumps,
     Map<String, String> ids,
   ) {
-    final resolvedJumps = <String, List<String>>{};
+    final jumps = <String, List<String>>{};
     rawJumps.forEach((serverId, targets) {
-      final list = <String>[];
+      final resolved = <String>[];
       for (final target in targets) {
-        final resolved = ids[target];
-        if (resolved == null) {
+        final id = ids[target];
+        if (id == null) {
           Loggers.app.warning(
             'm004: server "$serverId" jumps via "$target", which does not '
             'exist; dropped',
           );
           continue;
         }
-        if (!list.contains(resolved)) list.add(resolved);
+        if (!resolved.contains(id)) resolved.add(id);
       }
-      if (list.isNotEmpty) resolvedJumps[serverId] = list;
+      if (resolved.isNotEmpty) jumps[serverId] = resolved;
     });
 
-    // Topological order so jump hosts have their SSH nodes written first.
-    final ordered = <String>[];
-    final state = <String, int>{};
-    void visit(String id) {
-      final st = state[id];
-      if (st == 1 || st == 2) return;
-      state[id] = 1;
-      for (final dep in resolvedJumps[id] ?? const <String>[]) {
-        if (pending.containsKey(dep)) visit(dep);
-      }
-      state[id] = 2;
-      ordered.add(id);
-    }
-
-    for (final id in pending.keys) {
-      visit(id);
-    }
-
-    List<String> resolveJumpNodes(String jumpServerId) {
-      final rows = _db.select(
-        'SELECT sr.node_id, sr.enabled FROM server_route sr '
-        'JOIN node n ON n.id = sr.node_id '
-        "WHERE sr.server_id = ? AND n.kind = 'ssh' "
-        'ORDER BY sr.ord;',
-        [jumpServerId],
-      );
-      final enabled = [
-        for (final row in rows)
-          if ((row['enabled'] as int? ?? 1) == 1) row['node_id'] as String,
-      ];
-      if (enabled.isNotEmpty) return enabled;
-      return rows.isEmpty ? const [] : [rows.first['node_id'] as String];
-    }
-
-    for (final serverId in ordered) {
-      final entry = pending[serverId]!;
-      final jIds = resolvedJumps[serverId];
-      final spi = entry.spi.copyWith(
-        ssh: entry.spi.ssh == null || jIds == null
-            ? entry.spi.ssh
-            : entry.spi.ssh!.copyWith(jumpIds: () => jIds),
-      );
-      final lifted = LegacySpi.lift(
-        spi,
-        resolveJumpNodes: resolveJumpNodes,
+    final rows = LegacyRouteRows()
+      ..liftServers(
+        {
+          for (final MapEntry(key: id, value: entry) in pending.entries)
+            id: (
+              spi: entry.spi.copyWith(
+                ssh: entry.spi.ssh?.copyWith(jumpIds: () => jumps[id]),
+              ),
+              updatedAt: entry.updatedAt,
+              rev: 0,
+              hlc: null,
+            ),
+        },
+        order: pending.keys.toList(),
+        jumpsByServer: jumps,
         proxyExists: (_) => false,
         tailscaleAccountName: (_) => null,
+        // A jump an earlier, interrupted run of this step already wrote.
+        storedJumpNodes: (jumpId) => LegacySpi.dialableSshNodeIds([
+          for (final r in _db.select(
+            'SELECT sr.node_id, sr.enabled FROM server_route sr '
+            'JOIN node n ON n.id = sr.node_id '
+            "WHERE sr.server_id = ? AND n.kind = 'ssh' ORDER BY sr.ord;",
+            [jumpId],
+          ))
+            ServerRoute(
+              nodeId: r['node_id'] as String,
+              enabled: (r['enabled'] as int? ?? 1) == 1,
+            ),
+        ]),
       );
-
-      for (final cred in lifted.credentials) {
-        final String? user;
-        final String? pwd;
-        final String? identityAgent;
-        final bool forwardAgent;
-        final List<String> keyIds;
-        final List<String> identityFiles;
-        switch (cred) {
-          case route.SshCredential():
-            user = cred.user;
-            pwd = cred.pwd;
-            identityAgent = cred.identityAgent;
-            forwardAgent = cred.forwardAgent;
-            keyIds = cred.keyIds;
-            identityFiles = cred.identityFiles;
-          case route.MonitorCredential():
-            user = null;
-            pwd = cred.pwd;
-            identityAgent = null;
-            forwardAgent = false;
-            keyIds = const [];
-            identityFiles = const [];
-          case route.ProxyCredential():
-            user = cred.user;
-            pwd = cred.pwd;
-            identityAgent = null;
-            forwardAgent = false;
-            keyIds = const [];
-            identityFiles = const [];
-        }
-        _db.execute(
-          'INSERT OR REPLACE INTO credential '
-          '(id, kind, name, owner_server_id, held, user, pwd, '
-          'identity_agent, forward_agent, updated_at) '
-          'VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?);',
-          [
-            cred.id,
-            cred.kind.name,
-            cred.name,
-            cred.ownerServerId,
-            user,
-            pwd,
-            identityAgent,
-            forwardAgent ? 1 : 0,
-            entry.updatedAt,
-          ],
-        );
-        for (var i = 0; i < keyIds.length; i++) {
-          _db.execute(
-            'INSERT OR IGNORE INTO credential_key (credential_id, ord, key_id) '
-            'VALUES (?, ?, ?);',
-            [cred.id, i, keyIds[i]],
-          );
-        }
-        for (var i = 0; i < identityFiles.length; i++) {
-          _db.execute(
-            'INSERT OR IGNORE INTO credential_identity_file '
-            '(credential_id, ord, path) VALUES (?, ?, ?);',
-            [cred.id, i, identityFiles[i]],
-          );
-        }
-      }
-
-      for (final node in lifted.nodes) {
-        String? credId;
-        String? credKind;
-        String? accountId;
-        String? host;
-        int? port;
-        var legacyAlg = 0;
-        String? controlPath;
-        String? url;
-        String? certSha256;
-        var allowInsecure = 0;
-        String? proxyType;
-        String? tcAddr;
-        String? tcDerp;
-        String? command;
-        switch (node) {
-          case SshNode():
-            credId = node.credentialId;
-            credKind = route.CredentialKind.ssh.name;
-            host = node.host;
-            port = node.port;
-            legacyAlg = node.legacyAlgorithms ? 1 : 0;
-            controlPath = node.controlPath;
-          case MonitorNode():
-            credId = node.credentialId;
-            credKind = route.CredentialKind.monitor.name;
-            url = node.url.toString();
-            certSha256 = node.certSha256;
-            allowInsecure = node.allowInsecure ? 1 : 0;
-          case ProxyNode():
-            credId = node.credentialId;
-            credKind = credId == null ? null : route.CredentialKind.proxy.name;
-            proxyType = node.type.name;
-            host = node.host;
-            port = node.port;
-          case TailscaleNode():
-            accountId = node.accountId;
-          case TailcatNode():
-            tcAddr = node.address;
-            tcDerp = node.derpMapUrl;
-          case CommandNode():
-            command = node.command;
-          case LocalNode():
-            break;
-        }
-        _db.execute(
-          'INSERT OR REPLACE INTO node ('
-          'id, kind, name, owner_server_id, held, via, '
-          'credential_id, credential_kind, account_id, '
-          'host, port, legacy_algorithms, control_path, '
-          'url, cert_sha256, allow_insecure, '
-          'proxy_type, tailcat_address, tailcat_derp_map_url, command, '
-          'updated_at'
-          ') VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);',
-          [
-            node.id,
-            node.kind.name,
-            node.name,
-            node.ownerServerId,
-            node.via,
-            credId,
-            credKind,
-            accountId,
-            host,
-            port,
-            legacyAlg,
-            controlPath,
-            url,
-            certSha256,
-            allowInsecure,
-            proxyType,
-            tcAddr,
-            tcDerp,
-            command,
-            entry.updatedAt,
-          ],
-        );
-      }
-
-      for (var i = 0; i < lifted.spi.routes.length; i++) {
-        final r = lifted.spi.routes[i];
-        _db.execute(
-          'INSERT OR REPLACE INTO server_route (server_id, ord, node_id, enabled) '
-          'VALUES (?, ?, ?, ?);',
-          [serverId, i, r.nodeId, r.enabled ? 1 : 0],
-        );
-      }
-    }
+    rows.insert(
+      _db,
+      existingKeyIds: {
+        for (final r in _db.select('SELECT id FROM private_key;'))
+          r['id'] as String,
+      },
+      hasSyncRecord: false,
+    );
   }
 
   /// Whether `server` still has the PVE columns m030 moves out — see the
@@ -616,7 +457,7 @@ class KvToTablesMigration extends SchemaMigration {
         ? oldKeyId
         : ssh?['keyPath'] as String?;
 
-    final isV53 = ServerRoutesMigration.hasMigratedSchema(_db);
+    final isV53 = SchemaVersion.routesInPlace(_db);
     final pveInServer = !isV53 && _serverHasPveColumns;
     final pveAddr = custom['pveAddr'] as String?;
     final pvePwd = custom['pvePwd'] as String?;

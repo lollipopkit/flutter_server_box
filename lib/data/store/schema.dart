@@ -1,4 +1,5 @@
 import 'package:fl_lib/fl_lib.dart';
+import 'package:sqlite3/sqlite3.dart';
 
 /// Raised when the stored data was written by a newer build than this one.
 ///
@@ -268,4 +269,16 @@ abstract final class SchemaVersion {
 
   /// Marks the layout [HiveImport] wrote, so the steps after it still run.
   static void initAtHiveImport() => _store(hiveImportProduces);
+
+  /// Whether `server` is already in the v53 route shape (#2107) below v53:
+  /// a Hive import meets tables created at today's shape, and m004 writes
+  /// its servers as routes. Each server step after it is then already done,
+  /// and running it would bring back what v53 dropped.
+  ///
+  /// TODO: delete with `HiveImport`, with each step's check.
+  static bool routesInPlace(Database db) =>
+      db
+          .select("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'node';")
+          .isNotEmpty &&
+      !db.select('PRAGMA table_info(server);').any((r) => r['name'] == 'ssh_ip');
 }

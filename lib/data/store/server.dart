@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:fl_pi_llm_ui/fl_pi_llm_ui.dart' show LlmStores;
 import 'package:flutter/foundation.dart' show listEquals;
+import 'package:server_box/core/route/route_planner.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/data/model/route/credential.dart' as route;
 import 'package:server_box/data/model/route/legacy_spi.dart';
@@ -25,6 +26,7 @@ import 'package:server_box/data/store/remote_desktop.dart';
 import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/snippet.dart';
 import 'package:server_box/data/store/stores.dart' show getIt;
+import 'package:server_box/data/store/tailscale_account.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 /// Servers, as rows in `server` plus `server_route`, `server_tag`,
@@ -599,6 +601,7 @@ class ServerStore extends EntityStore<Spi> {
 
   void _applyLegacyLift(Spi item, {required bool strict}) {
     final at = SyncClock.now();
+    final sshNodesBefore = sshNodeAddressesOf(item.id);
     final credSync = SyncedTable('credential');
     final nodeSync = SyncedTable('node');
 
@@ -646,7 +649,7 @@ class ServerStore extends EntityStore<Spi> {
     final sshTsId = item.ssh?.tailscaleAccountId?.trim();
     final lifted = LegacySpi.lift(
       item,
-      resolveJumpNodes: _dialableSshNodeIdsOf,
+      resolveJumpNodes: dialableSshNodeIdsOf,
       proxyExists: proxyAvailable,
       tailscaleAccountName: (accountId) =>
           tailscaleNameFor(accountId, isSsh: accountId == sshTsId),
@@ -667,8 +670,13 @@ class ServerStore extends EntityStore<Spi> {
     }
 
     // 2. Write owned credentials (never overwriting a promoted shared one).
+    // One unchanged since the last lift is neither written nor stamped: a
+    // stamp is an edit every peer takes over its own.
+    _credStore.dropCache();
+    _nodeStore.dropCache();
     for (final cred in lifted.credentials) {
       if (_isSharedRow('credential', cred.id)) continue;
+      if (_credStore.fetchOneRaw(cred.id) == cred) continue;
       _credStore.write(cred);
       _credStore.writeLinks(cred, strict: strict);
       credSync.stamp(cred.id, at: at);
@@ -678,6 +686,7 @@ class ServerStore extends EntityStore<Spi> {
     final writtenNodes = <Node>[];
     for (final node in lifted.nodes) {
       if (_isSharedRow('node', node.id)) continue;
+      if (_nodeStore.fetchOneRaw(node.id) == node) continue;
       _nodeStore.write(node);
       writtenNodes.add(node);
     }
@@ -698,32 +707,33 @@ class ServerStore extends EntityStore<Spi> {
     _writeServerRoutes(item.id, lifted.spi.routes, strict: strict);
 
     // 6. Clean up owned nodes/credentials left unreferenced after this save.
-    final forgotten = cleanupOrphanedOwned(item.id, at: at);
-    _scheduleForgetHostKeys(forgotten);
+    // The host did not change with the nodes the legacy fields lift to: their
+    // keys move to the nodes that replace them, and v52's `serverId::*` too.
+    cleanupOrphanedOwned(item.id, at: at);
+    rehomeLiftedHostKeys(item.id, sshNodesBefore);
 
     _nodes?.dropCache();
     _credentials?.dropCache();
   }
 
-  /// Returns the ordered SSH destination node IDs that v52 would dial to reach
-  /// jump server [jumpServerId] (its enabled SSH routes; falls back to its
-  /// first SSH route if SSH is disabled on the jump server record).
-  List<String> _dialableSshNodeIdsOf(String jumpServerId) {
-    final rows = db.select(
-      'SELECT sr.node_id, sr.enabled '
-      'FROM server_route sr '
-      'JOIN node n ON n.id = sr.node_id '
-      "WHERE sr.server_id = ? AND n.kind = 'ssh' AND n.held = 0 "
-      'ORDER BY sr.ord;',
-      [jumpServerId],
-    );
-    final enabled = <String>[
-      for (final r in rows)
-        if ((r['enabled'] as int? ?? 1) == 1) r['node_id'] as String,
-    ];
-    if (enabled.isNotEmpty) return enabled;
-    return rows.isEmpty ? const [] : [rows.first['node_id'] as String];
-  }
+  /// The SSH nodes a server going through [jumpServerId] goes via
+  /// ([LegacySpi.dialableSshNodeIds]).
+  ///
+  /// TODO(#2107): remove with the legacy `Spi` fields (PR 7).
+  List<String> dialableSshNodeIdsOf(String jumpServerId) =>
+      LegacySpi.dialableSshNodeIds([
+        for (final r in db.select(
+          'SELECT sr.node_id, sr.enabled FROM server_route sr '
+          'JOIN node n ON n.id = sr.node_id '
+          "WHERE sr.server_id = ? AND n.kind = 'ssh' AND n.held = 0 "
+          'ORDER BY sr.ord;',
+          [jumpServerId],
+        ))
+          ServerRoute(
+            nodeId: r['node_id'] as String,
+            enabled: (r['enabled'] as int? ?? 1) == 1,
+          ),
+      ]);
 
   bool _isSharedRow(String tbl, String id) => db.select(
     'SELECT 1 FROM $tbl WHERE id = ? AND owner_server_id IS NULL AND held = 0;',
@@ -782,7 +792,14 @@ class ServerStore extends EntityStore<Spi> {
   /// or any other `node.via`, writing an individual tombstone for each removed
   /// sync root. Returns the deleted `SshNode` IDs so callers can forget their
   /// host keys.
-  Set<String> cleanupOrphanedOwned(String serverId, {required int at}) {
+  ///
+  /// [mayDelete] keeps a row it refuses: a synced op older than the row's own
+  /// stamp removes nothing the row's own edit has not seen.
+  Set<String> cleanupOrphanedOwned(
+    String serverId, {
+    required int at,
+    bool Function(String table, String id)? mayDelete,
+  }) {
     final nodeSync = SyncedTable('node');
     final credSync = SyncedTable('credential');
     final deletedSshNodes = <String>{};
@@ -803,6 +820,7 @@ class ServerStore extends EntityStore<Spi> {
           .map((r) => (id: r['id'] as String, kind: r['kind'] as String))
           .toList();
       for (final o in orphans) {
+        if (mayDelete?.call('node', o.id) == false) continue;
         if (o.kind == 'ssh') deletedSshNodes.add(o.id);
         db.execute('DELETE FROM node WHERE id = ?;', [o.id]);
         PendingRefs.clearForNode(db, o.id);
@@ -821,10 +839,77 @@ class ServerStore extends EntityStore<Spi> {
         .map((r) => r['id'] as String)
         .toList();
     for (final cid in orphanCreds) {
+      if (mayDelete?.call('credential', cid) == false) continue;
       db.execute('DELETE FROM credential WHERE id = ?;', [cid]);
       credSync.tombstone(cid, at: at);
     }
     return deletedSshNodes;
+  }
+
+  /// A [RoutePlanner] over what is stored now.
+  RoutePlanner routePlanner() => RoutePlanner(
+    nodesById: {for (final n in _nodeStore.fetch()) n.id: n},
+    credentialsById: {for (final c in _credStore.fetch()) c.id: c},
+    tailscaleAccountsById: {
+      for (final a in getIt<TailscaleAccountStore>().fetch()) a.id: a,
+    },
+    heldNodeIds: HeldRows.heldIds(db, 'node'),
+    heldCredentialIds: HeldRows.heldIds(db, 'credential'),
+    heldTailscaleAccountIds: HeldRows.heldIds(db, 'tailscale_account'),
+    pendingNodeVias: PendingRefs.allNodeVias(db),
+  );
+
+  /// The SSH nodes [serverId]'s routes go to, owned or shared, held or not:
+  /// where its host keys are filed.
+  List<String> sshNodeIdsOf(String serverId) =>
+      sshNodeAddressesOf(serverId).keys.toList();
+
+  /// [sshNodeIdsOf], each with the `host:port` it dials.
+  Map<String, String> sshNodeAddressesOf(String serverId) => {
+    for (final row in db.select(
+      'SELECT DISTINCT n.id, n.host, n.port FROM server_route sr '
+      'JOIN node n ON n.id = sr.node_id '
+      "WHERE sr.server_id = ? AND n.kind = 'ssh' ORDER BY n.id;",
+      [serverId],
+    ))
+      row['id'] as String: '${row['host']}:${row['port']}',
+  };
+
+  /// The servers routing to each SSH node.
+  Map<String, Set<String>> serversBySshNode() {
+    final out = <String, Set<String>>{};
+    for (final row in db.select(
+      'SELECT DISTINCT sr.node_id, sr.server_id FROM server_route sr '
+      "JOIN node n ON n.id = sr.node_id WHERE n.kind = 'ssh';",
+    )) {
+      (out[row['node_id'] as String] ??= {}).add(row['server_id'] as String);
+    }
+    return out;
+  }
+
+  /// Moves the host keys [serverId]'s SSH nodes held before a save
+  /// ([before], from [sshNodeAddressesOf]) onto the nodes replacing them at
+  /// the same address, and v52's `serverId::*` (or [formerId]'s) onto every
+  /// node; a node whose address is gone takes its keys with it. In the
+  /// caller's transaction, so a save rolled back moves nothing.
+  ///
+  /// TODO(#2107): remove with the legacy `Spi` fields (PR 7).
+  void rehomeLiftedHostKeys(
+    String serverId,
+    Map<String, String> before, {
+    String? formerId,
+  }) {
+    if (!getIt.isRegistered<SettingStore>()) return;
+    final after = sshNodeAddressesOf(serverId);
+    rehomeHostKeys({
+      for (final id in {serverId, ?formerId}) id: after.keys.toList(),
+      for (final MapEntry(key: id, value: address) in before.entries)
+        if (!after.containsKey(id))
+          id: [
+            for (final MapEntry(key: home, value: at) in after.entries)
+              if (at == address) home,
+          ],
+    });
   }
 
   static void _scheduleForgetHostKeys(Iterable<String> sshNodeIds) {
@@ -1217,38 +1302,16 @@ class ServerStore extends EntityStore<Spi> {
           PendingRefs.clearServerRoutes(db, old.id);
         }
 
-        final sshNodesBeforeWrite = db
-            .select(
-              "SELECT id FROM node WHERE owner_server_id = ? AND kind = 'ssh';",
-              [replacement.id],
-            )
-            .map((r) => r['id'] as String)
-            .toList();
+        final sshNodesBeforeWrite = sshNodeAddressesOf(replacement.id);
 
         write(replacement);
         writeLinks(replacement, strict: true);
 
-        final sshNodesAfterWrite = db
-            .select(
-              "SELECT id FROM node WHERE owner_server_id = ? AND kind = 'ssh';",
-              [replacement.id],
-            )
-            .map((r) => r['id'] as String)
-            .toList();
-        if (sshNodesBeforeWrite.isNotEmpty &&
-            sshNodesAfterWrite.isNotEmpty &&
-            !listEquals(sshNodesBeforeWrite, sshNodesAfterWrite) &&
-            getIt.isRegistered<SettingStore>()) {
-          final prop = getIt<SettingStore>().sshKnownHostFingerprints;
-          final remapped = LegacySpi.remapHostKeys(
-            known: prop.get(),
-            sshNodeIdsByServerId: {
-              for (final oldNid in sshNodesBeforeWrite)
-                oldNid: sshNodesAfterWrite,
-            },
-          );
-          prop.put(remapped);
-        }
+        rehomeLiftedHostKeys(
+          replacement.id,
+          sshNodesBeforeWrite,
+          formerId: old.id,
+        );
 
         for (final table in const [
           'container_host',

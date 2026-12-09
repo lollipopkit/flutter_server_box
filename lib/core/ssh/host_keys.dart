@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/ssh/algorithms.dart';
 import 'package:server_box/data/model/server/host_cert_authority.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
+import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/stores.dart';
 
 typedef HostKeyPersistCallback =
@@ -63,25 +64,22 @@ class HostKeyVerifier {
   }
 
   Future<bool> call(String keyType, Uint8List fingerprintBytes) async {
-    var storageKey = hostKeyStorageKey(spi, keyType);
-    String? stored = _cache[storageKey];
-    if (stored == null) {
-      // TODO(#2107): remove fallback once PR 3 verifies per SshNode directly.
-      for (final r in spi.routes) {
-        final candidate = '${r.nodeId}::$keyType';
-        final hit = _cache[candidate];
-        if (hit != null) {
-          storageKey = candidate;
-          stored = hit;
-          break;
-        }
-      }
-    }
+    // Written under the server id; [persistHostKeyFingerprint] files it under
+    // each of the server's SSH nodes.
+    // TODO(#2107): verify per SshNode once PR 3 dials routes.
+    final storageKey = hostKeyStorageKey(spi, keyType);
+    final readKey = [
+      storageKey,
+      for (final id in hostKeyOwnerIds(spi)) '$id::$keyType',
+    ].firstWhereOrNull(_cache.containsKey);
+    final stored = readKey == null ? null : _cache[readKey];
     final fingerprint = fingerprintToOpenSsh(fingerprintBytes);
     final existing = stored == null ? null : normalizeStoredFingerprint(stored);
     if (stored != null && existing != stored) {
-      _cache[storageKey] = existing!;
-      await persistCallback?.call(storageKey, existing);
+      // Rewritten where it was read only: the spelling changes, not the pin,
+      // and another node's pin is its own.
+      _cache[readKey!] = existing!;
+      await persistCallback?.call(readKey, existing);
     }
 
     if (existing == null) {
@@ -177,13 +175,27 @@ Future<void> _enqueueHostKeyWrite(String what, void Function() body) {
   return _hostKeyPersistence;
 }
 
+/// Remembers [fingerprint] under [storageKey], or, when its id is a stored
+/// server's, under each SSH node that server owns.
+///
+/// TODO(#2107): take node ids only once PR 3 verifies per SshNode.
 Future<void> persistHostKeyFingerprint(String storageKey, String fingerprint) {
   _hostKeyPersistence = _hostKeyPersistence.then((_) async {
     try {
+      final (id, keyType) = splitHostKeyStorageKey(storageKey);
+      final homes = getIt.isRegistered<ServerStore>()
+          ? Stores.server.sshNodeIdsOf(id)
+          : const <String>[];
       final prop = Stores.setting.sshKnownHostFingerprints;
-      final updated = Map<String, String>.from(prop.get());
-      if (updated[storageKey] == fingerprint) return;
-      updated[storageKey] = fingerprint;
+      final known = prop.get();
+      final updated = homes.isEmpty
+          ? {...known, storageKey: fingerprint}
+          : {
+              for (final e in known.entries)
+                if (e.key != storageKey) e.key: e.value,
+              for (final home in homes) '$home::$keyType': fingerprint,
+            };
+      if (mapEquals(updated, known)) return;
       await prop.set(updated);
       Loggers.app.info('Stored SSH host key fingerprint for $storageKey');
     } catch (e, stack) {
@@ -191,6 +203,70 @@ Future<void> persistHostKeyFingerprint(String storageKey, String fingerprint) {
     }
   });
   return _hostKeyPersistence;
+}
+
+/// Moves the keys filed under each id of [homes] onto its homes that lack
+/// that key type, then forgets the id; an id with no home is only forgotten.
+///
+/// For a server whose SSH nodes were replaced by a save of its legacy fields:
+/// a node replaced by one at the same address is the same host. Synchronous,
+/// so inside a store's transaction it commits or rolls back with the save
+/// (the settings are rows of the same database).
+/// TODO(#2107): remove with the legacy `Spi` fields (PR 7).
+void rehomeHostKeys(Map<String, List<String>> homes) {
+  if (homes.isEmpty) return;
+  final prop = Stores.setting.sshKnownHostFingerprints;
+  final known = prop.get();
+  final updated = remapHostKeys(
+    known: {
+      for (final e in known.entries)
+        if (homes[splitHostKeyStorageKey(e.key).$1]?.isEmpty != true)
+          e.key: e.value,
+    },
+    homes: homes,
+  );
+  if (!mapEquals(updated, known)) prop.put(updated);
+}
+
+/// Forgets every entry of [known] under one of [ids] whose type is [keyType]
+/// (every type when null).
+Future<void> forgetHostKeysOf(Set<String> ids, {String? keyType}) =>
+    _enqueueHostKeyWrite('Forget SSH host keys', () {
+      final prop = Stores.setting.sshKnownHostFingerprints;
+      final known = prop.get();
+      final updated = {
+        for (final e in known.entries)
+          if (splitHostKeyStorageKey(e.key) case (final id, final type)
+              when !ids.contains(id) || (keyType != null && type != keyType))
+            e.key: e.value,
+      };
+      if (updated.length != known.length) prop.put(updated);
+    });
+
+/// [known] with each entry under an id in [homes] filed under that id's homes
+/// instead; an entry already under a home wins.
+Map<String, String> remapHostKeys({
+  required Map<String, String> known,
+  required Map<String, List<String>> homes,
+}) {
+  if (known.isEmpty || homes.isEmpty) return known;
+  final out = <String, String>{};
+  final moved = <String, String>{};
+  for (final entry in known.entries) {
+    final (id, keyType) = splitHostKeyStorageKey(entry.key);
+    final to = homes[id];
+    if (to == null || to.isEmpty || keyType.isEmpty) {
+      out[entry.key] = entry.value;
+      continue;
+    }
+    for (final home in to) {
+      moved.putIfAbsent('$home::$keyType', () => entry.value);
+    }
+  }
+  for (final e in moved.entries) {
+    out.putIfAbsent(e.key, () => e.value);
+  }
+  return out;
 }
 
 /// Forgets every host key filed under one server id.
@@ -225,7 +301,6 @@ Future<void> forgetHostKeyFingerprints(String serverId) =>
 /// A key with no separator at all is its whole self as the id and an empty
 /// type — unreadable rather than absent, and a list that dropped it would
 /// leave something trusted and invisible.
-@visibleForTesting
 (String serverId, String keyType) splitHostKeyStorageKey(String storageKey) {
   final at = storageKey.lastIndexOf('::');
   if (at < 0) return (storageKey, '');
@@ -345,18 +420,21 @@ bool hasKnownHostFingerprint(Spi spi, Map<String, String> cache) {
   return cache.keys.any((key) => ids.contains(splitHostKeyStorageKey(key).$1));
 }
 
-/// All owner IDs under which [spi]'s host keys may be filed during the v53
-/// transition (`serverId` for pre-migration / ad-hoc, plus each route's
-/// `nodeId` after m052 remaps `sshKnownHostFingerprints`).
+/// The ids [spi]'s host keys are filed under: its own, and its SSH nodes'
+/// (where they are since m052) — from its routes, and from the store for a
+/// record built from the legacy fields, which carries none.
 ///
 /// TODO(#2107): replace with per-`SshNode` lookup in PR 3.
-Set<String> hostKeyOwnerIds(Spi spi) => {
-  hostKeyServerId(spi),
-  for (final r in spi.routes) r.nodeId,
-};
+Set<String> hostKeyOwnerIds(Spi spi) {
+  final id = hostKeyServerId(spi);
+  return {
+    id,
+    for (final r in spi.routes) r.nodeId,
+    if (getIt.isRegistered<ServerStore>()) ...Stores.server.sshNodeIdsOf(id),
+  };
+}
 
-/// Filters [cache] to every known-host entry belonging to [spi] (under either
-/// `serverId` or one of its route node IDs).
+/// The entries of [cache] filed under one of [hostKeyOwnerIds].
 ///
 /// TODO(#2107): replace with per-`SshNode` lookup in PR 3.
 Map<String, String> knownHostKeysFor(Spi spi, Map<String, String> cache) {
@@ -452,12 +530,17 @@ class KnownHostKey {
 /// Pure, and split out for the same reason [withoutHostKeysFor] is: the
 /// separator is the whole of the correctness, and [splitHostKeyStorageKey] is
 /// where that decision lives so the two sides cannot disagree about it.
+///
+/// [groupOf] names the group an id's keys are listed under (the server owning
+/// an SSH node, since keys are filed per node).
 Map<String, List<KnownHostKey>> groupHostKeysByServer(
-  Map<String, String> known,
-) {
+  Map<String, String> known, {
+  String Function(String id)? groupOf,
+}) {
   final grouped = <String, List<KnownHostKey>>{};
   for (final entry in known.entries) {
-    final (serverId, keyType) = splitHostKeyStorageKey(entry.key);
+    final (id, keyType) = splitHostKeyStorageKey(entry.key);
+    final serverId = groupOf?.call(id) ?? id;
     grouped
         .putIfAbsent(serverId, () => [])
         .add(
@@ -501,6 +584,20 @@ Future<bool> showHostKeyPrompt(
   HostKeyPromptInfo info, {
   BuildContext? context,
 }) => promptHostKeyExclusively(info, () => HostKeySheet.show(info, context));
+
+/// [known] with each entry filed under an SSH node filed under every server
+/// routing to it instead, for a caller comparing hosts server by server.
+///
+/// TODO(#2107): drop once callers compare per SshNode (PR 3).
+Map<String, String> hostKeysByServer(Map<String, String> known) {
+  if (known.isEmpty || !getIt.isRegistered<ServerStore>()) return known;
+  final servers = Stores.server.serversBySshNode();
+  return {
+    for (final e in known.entries)
+      if (splitHostKeyStorageKey(e.key) case (final id, final type))
+        for (final server in servers[id] ?? {id}) '$server::$type': e.value,
+  };
+}
 
 /// The host key a server presents, as its type and OpenSSH fingerprint.
 typedef HostKeyId = ({String type, String fingerprint});

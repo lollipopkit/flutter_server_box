@@ -8,6 +8,7 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:fl_lib/theme.dart'
     show ThemeBackup, ThemeBlobStore, ThemeRestoreReport;
 import 'package:logging/logging.dart';
+import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/core/sync/category.dart';
 import 'package:server_box/core/sync/lkc.dart';
 import 'package:server_box/data/file/backend/local.dart';
@@ -348,6 +349,7 @@ extension BackupV2Restore on BackupV2 {
         restored.tailscaleAccounts,
         force: force,
         notify: false,
+        // [_restoredServerGraph] matched them, and every server reference with them.
         byName: false,
       );
       for (final MapEntry(key: id, value: tmpName)
@@ -742,9 +744,9 @@ extension BackupV2Restore on BackupV2 {
       }
     }
 
-    final remapped = LegacySpi.remapHostKeys(
+    final remapped = remapHostKeys(
       known: known,
-      sshNodeIdsByServerId: sshNodeIdsByServer,
+      homes: sshNodeIdsByServer,
     );
     return {...rawSettings, 'sshKnownHostFingerprints': remapped};
   }
@@ -785,6 +787,8 @@ extension BackupV2Restore on BackupV2 {
     );
     final (:liftedProxyNodes, :liftedProxyCreds, :proxyIds) =
         _restoredLegacyProxies(force: force);
+    // Every local id per name, not one: a server's name is not unique, and a
+    // map keyed by it answers with whichever record happened to be last.
     final localByName = <String, List<String>>{};
     for (final server in Stores.server.fetch()) {
       (localByName[server.name] ??= <String>[]).add(server.id);
@@ -821,6 +825,12 @@ extension BackupV2Restore on BackupV2 {
           ? embedded
           : entry.key;
       final name = server['name'];
+      // An id this device already holds is the identity; a name only stands in
+      // for a record that carries none. A name is ambiguous when more than one
+      // local server has it, and resolves to nothing then — the same rule
+      // `ServerStore.reconcile` applies, and it has to be the same one, since
+      // the id decided here is what reconcile is later handed. Resolving it to
+      // one of them instead overwrote whichever the lookup answered with.
       final idLess = embedded is! String || embedded.isEmpty;
       final namedLocally =
           (force || idLess) && name is String ? localByName[name] : null;

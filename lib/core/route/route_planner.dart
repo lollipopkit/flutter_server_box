@@ -469,20 +469,21 @@ final class RoutePlanner {
         continue;
       }
       final dest = nodesById[r.nodeId]!;
-      if (!dest.kind.isDestination) continue;
       if (allowed != null && !allowed.contains(dest.kind)) continue;
 
       final chain = <Node>[];
       final creds = <String, route.Credential>{};
       final accounts = <String, TailscaleAccount>{};
       final visited = <String>{};
-      String? pendingRef;
-      var broken = false;
+      // A synced record never passed this device's validation: what it
+      // refuses (a route to a hop, a `via` cycle) fails closed here too,
+      // rather than leaving the dial to the next route.
+      String? pendingRef = dest.kind.isDestination ? null : dest.id;
 
       Node? cur = dest;
       while (cur != null) {
         if (!visited.add(cur.id)) {
-          broken = true;
+          pendingRef ??= cur.id;
           break;
         }
         chain.add(cur);
@@ -531,7 +532,7 @@ final class RoutePlanner {
         cur = next;
       }
 
-      if (broken || chain.isEmpty) continue;
+      if (chain.isEmpty) continue;
       out.add(
         RouteCandidate(
           route: r,
@@ -596,9 +597,10 @@ final class RoutePlanner {
         pendingVias[nodeId] = pendingTarget;
       }
       if (node is SshNode) {
-        final prefix = '${node.id}::';
+        // The id is everything before the last `::` (an id may hold one).
         for (final entry in knownHostFingerprints.entries) {
-          if (entry.key.startsWith(prefix)) {
+          final at = entry.key.lastIndexOf('::');
+          if (at >= 0 && entry.key.substring(0, at) == node.id) {
             hostKeys[entry.key] = entry.value;
           }
         }

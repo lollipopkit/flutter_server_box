@@ -279,6 +279,18 @@ void main() {
         (e) => e.kind == RouteValidationErrorKind.viaCycle,
       );
       expect(cycleErr.cyclePath, ['a', 'b', 'c', 'a']);
+
+      // A synced record with a cycle fails closed on dial: the route stays,
+      // blocked, rather than leaving the dial to the next one.
+      final dial = planner.candidates(
+        const Spi(
+          id: 's1',
+          name: 's1',
+          routes: [ServerRoute(nodeId: 'a'), ServerRoute(nodeId: 'self')],
+        ),
+      );
+      expect(dial.map((c) => c.route.nodeId), ['a', 'self']);
+      expect(dial.every((c) => c.isPending), isTrue);
     });
 
     test('detects missing, held, pending, and mismatched-kind references', () {

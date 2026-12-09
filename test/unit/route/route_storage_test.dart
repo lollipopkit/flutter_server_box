@@ -1,7 +1,10 @@
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/data/model/route/credential.dart';
+import 'package:server_box/data/model/route/legacy_spi.dart';
 import 'package:server_box/data/model/route/node.dart';
+import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart' as legacy;
 import 'package:server_box/data/model/server/tailscale_account.dart';
@@ -329,5 +332,162 @@ void main() {
     final afterDisable = Stores.server.fetchOneRaw('s-dual')!;
     expect(afterDisable.ssh!.moshEnabled, isFalse);
     expect(afterDisable.sshUsage?.moshEnabled ?? false, isFalse);
+  });
+
+  group('host keys across a lift (#2107)', () {
+    const fp = 'SHA256:ZGlyZWN0';
+    Map<String, String> known() => Stores.setting.sshKnownHostFingerprints.get();
+
+    /// Waits for every host key write queued so far.
+    Future<void> settled() => forgetHostKey('');
+
+    test('a key accepted for a stored server is filed under each of its SSH nodes', () async {
+      Stores.server.put(
+        const Spi(
+          id: 's',
+          name: 's',
+          ssh: legacy.SshCredential(ip: '10.0.0.1', alterUrl: 'root@a.example.com:22'),
+        ),
+      );
+      await persistHostKeyFingerprint('s::ssh-ed25519', fp);
+      expect(known(), {
+        '${RouteIds.sshNode('s')}::ssh-ed25519': fp,
+        '${RouteIds.sshNodeAlt('s')}::ssh-ed25519': fp,
+      });
+    });
+
+    test('a key accepted for an id no server has stays under it', () async {
+      await persistHostKeyFingerprint('adhoc::ssh-ed25519', fp);
+      expect(known(), {'adhoc::ssh-ed25519': fp});
+    });
+
+    test('a legacy save that changes the way in keeps the host keys', () async {
+      Stores.server.put(
+        const Spi(id: 'j', name: 'j', ssh: legacy.SshCredential(ip: '10.0.0.9')),
+      );
+      Stores.server.put(
+        const Spi(id: 's', name: 's', ssh: legacy.SshCredential(ip: '10.0.0.1')),
+      );
+      final direct = RouteIds.sshNode('s');
+      Stores.setting.sshKnownHostFingerprints.put({'$direct::ssh-ed25519': fp});
+
+      final stored = Stores.server.fetchOneRaw('s')!;
+      Stores.server.put(
+        stored.copyWith(ssh: stored.ssh!.copyWith(jumpIds: () => ['j'])),
+      );
+      await settled();
+
+      final viaJump = RouteIds.sshNode('s', via: RouteIds.sshNode('j'));
+      expect(Stores.server.sshNodeIdsOf('s'), [viaJump]);
+      expect(known(), {'$viaJump::ssh-ed25519': fp});
+    });
+
+    test('forgetting a server\'s key takes it from each of its nodes', () async {
+      Stores.server.put(
+        const Spi(
+          id: 's',
+          name: 's',
+          ssh: legacy.SshCredential(ip: '10.0.0.1', alterUrl: 'root@a.example.com:22'),
+        ),
+      );
+      await persistHostKeyFingerprint('s::ssh-ed25519', fp);
+      await forgetHostKeysOf(Stores.server.sshNodeIdsOf('s').toSet(), keyType: 'ssh-ed25519');
+      expect(known(), isEmpty);
+    });
+
+    test('a key accepted through a shared SSH node is filed under it', () async {
+      Stores.server.put(
+        const Spi(id: 's', name: 's', ssh: legacy.SshCredential(ip: '10.0.0.1')),
+      );
+      Stores.node.promoteToShared(RouteIds.sshNode('s'), names: {RouteIds.sshNode('s'): 'Edge'});
+      await persistHostKeyFingerprint('s::ssh-ed25519', fp);
+      expect(known(), {'${RouteIds.sshNode('s')}::ssh-ed25519': fp});
+    });
+
+    test('dropping the alterUrl forgets its keys and pins nothing on the ip', () async {
+      Stores.server.put(
+        const Spi(
+          id: 's',
+          name: 's',
+          ssh: legacy.SshCredential(ip: '10.0.0.1', alterUrl: 'root@a.example.com:22'),
+        ),
+      );
+      final primary = RouteIds.sshNode('s');
+      Stores.setting.sshKnownHostFingerprints.put({
+        '$primary::ssh-ed25519': fp,
+        '${RouteIds.sshNodeAlt('s')}::ecdsa-sha2-nistp256': 'SHA256:YWx0',
+      });
+      final stored = Stores.server.fetchOneRaw('s')!;
+      Stores.server.put(stored.copyWith(ssh: stored.ssh!.copyWith(alterUrl: () => null)));
+      await settled();
+      expect(known(), {'$primary::ssh-ed25519': fp});
+    });
+
+    test('a save rolled back moves no host key', () async {
+      Stores.server.put(
+        const Spi(id: 's', name: 's', ssh: legacy.SshCredential(ip: '10.0.0.1')),
+      );
+      final direct = RouteIds.sshNode('s');
+      Stores.setting.sshKnownHostFingerprints.put({'$direct::ssh-ed25519': fp});
+      final stored = Stores.server.fetchOneRaw('s')!;
+      expect(
+        () => Stores.server.put(
+          stored.copyWith(ssh: stored.ssh!.copyWith(proxyId: () => 'p-missing')),
+        ),
+        throwsA(anything),
+      );
+      await settled();
+      expect(known(), {'$direct::ssh-ed25519': fp});
+    });
+
+    test('a legacy save that removes SSH forgets its host keys', () async {
+      Stores.server.put(
+        const Spi(
+          id: 's',
+          name: 's',
+          ssh: legacy.SshCredential(ip: '10.0.0.1'),
+          monitorHttp: MonitorHttpCredential(addr: 'https://10.0.0.1:3770'),
+        ),
+      );
+      Stores.setting.sshKnownHostFingerprints.put({
+        '${RouteIds.sshNode('s')}::ssh-ed25519': fp,
+      });
+      final stored = Stores.server.fetchOneRaw('s')!;
+      Stores.server.put(stored.copyWith(ssh: null));
+      await settled();
+      expect(known(), isEmpty);
+    });
+  });
+
+  test('a re-lift stamps only the rows it changed', () {
+    Stores.server.put(
+      const Spi(
+        id: 's',
+        name: 's',
+        ssh: legacy.SshCredential(ip: '10.0.0.1'),
+        monitorHttp: MonitorHttpCredential(addr: 'https://10.0.0.1:3770', pwd: 'a'),
+      ),
+    );
+    Map<String, int> revs(String table) => {
+      for (final r in Stores.server.db.select('SELECT id, rev FROM $table;'))
+        r['id'] as String: r['rev'] as int,
+    };
+    final nodesBefore = revs('node');
+    final credsBefore = revs('credential');
+
+    final stored = Stores.server.fetchOneRaw('s')!;
+    Stores.server.put(
+      stored.copyWith(
+        monitorHttp: const MonitorHttpCredential(addr: 'https://10.0.0.1:3770', pwd: 'b'),
+      ),
+    );
+
+    expect(revs('node'), nodesBefore);
+    final credsAfter = revs('credential');
+    expect(credsAfter[RouteIds.sshCredential('s')], credsBefore[RouteIds.sshCredential('s')]);
+    expect(
+      credsAfter[RouteIds.monitorCredential('s')],
+      greaterThan(credsBefore[RouteIds.monitorCredential('s')]!),
+    );
   });
 }

@@ -6,13 +6,11 @@ import 'dart:typed_data';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:server_box/core/route/route_planner.dart';
 import 'package:server_box/data/model/route/credential.dart' as route;
 import 'package:server_box/data/model/route/legacy_spi.dart';
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/store/migrations/all.dart';
 import 'package:server_box/data/store/migrations/m052_server_routes.dart';
-import 'package:server_box/data/store/pending_ref.dart';
 import 'package:server_box/data/store/schema.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/store/tables.dart';
@@ -29,21 +27,6 @@ Map<String, List<Object?>> _schemaColumns(String table) => {
       row['pk'],
     ],
 };
-
-RoutePlanner _livePlanner() {
-  final db = SqliteDb.instance;
-  return RoutePlanner(
-    nodesById: {for (final n in Stores.node.fetch()) n.id: n},
-    credentialsById: {for (final c in Stores.credential.fetch()) c.id: c},
-    tailscaleAccountsById: {
-      for (final a in Stores.tailscaleAccount.fetch()) a.id: a,
-    },
-    heldNodeIds: HeldRows.heldIds(db, 'node'),
-    heldCredentialIds: HeldRows.heldIds(db, 'credential'),
-    heldTailscaleAccountIds: HeldRows.heldIds(db, 'tailscale_account'),
-    pendingNodeVias: PendingRefs.allNodeVias(db),
-  );
-}
 
 void main() {
   test('is registered once, from 52, and olderBuildsRead is false', () {
@@ -137,7 +120,7 @@ void main() {
         expect((row['updated_at'], row['rev']), preTimestamps[id]);
       }
 
-      final planner = _livePlanner();
+      final planner = Stores.server.routePlanner();
       final baseline =
           jsonDecode(
                 await File('test/fixtures/route/v52_dial_attempts.json').readAsString(),

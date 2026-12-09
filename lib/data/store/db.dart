@@ -129,6 +129,9 @@ class Servers extends Table with SyncMeta {
   TextColumn get dialMode => text().nullable()();
 
   /// `SshUsage`: how the machine is used once connected over SSH.
+  ///
+  /// `SshFileTransport`, by name. Null is `sftp`, which is what every row
+  /// written before the column existed meant — see `m014`.
   TextColumn get sshFileTransport => text().nullable()();
   BoolColumn get sshMoshEnabled =>
       boolean().withDefault(const Constant(false))();
@@ -145,8 +148,19 @@ class Servers extends Table with SyncMeta {
   TextColumn get logoUrl => text().nullable()();
   TextColumn get netDev => text().nullable()();
   TextColumn get scriptDir => text().nullable()();
+  /// Where this server is drawn on the globe, said by hand.
+  ///
+  /// Both or neither: half a coordinate is not a place. Nothing in SQL
+  /// enforces that, and nothing checks the ranges either — a CHECK here would
+  /// make a restore carrying one bad value fail the whole insert, losing the
+  /// server over a field nothing else reads. The pair is made whole on the way
+  /// out instead, by `GeoCoord.tryNew` in `ServerStore._customOf`.
   RealColumn get geoLat => real().nullable()();
   RealColumn get geoLon => real().nullable()();
+
+  /// Whether NFS, SMB and the like count in the disk total when status comes
+  /// over SSH; see [ServerCustom.diskCountsNetwork]. False for every row
+  /// written before the column (#1669).
   BoolColumn get diskCountsNetwork =>
       boolean().withDefault(const Constant(false))();
 
@@ -831,6 +845,12 @@ class BmcTargetTags extends Table {
 @DriftDatabase(
   tables: [
     PrivateKeys,
+    // Named rather than left to be pulled in by `BmcTargets.credId`. Drift does
+    // follow that reference today, so the table is created either way, but a
+    // schema that exists only as a side effect of a foreign key disappears from
+    // fresh installs the moment the key is changed — while every migrated
+    // install keeps it, so the failure would be `no such table` on new devices
+    // alone.
     BmcCredentials,
     TailscaleAccounts,
     Servers,

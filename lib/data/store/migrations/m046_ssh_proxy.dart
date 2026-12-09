@@ -1,6 +1,5 @@
 import 'package:fl_lib/fl_lib.dart';
 import 'package:server_box/data/store/db.dart';
-import 'package:server_box/data/store/migrations/m052_server_routes.dart';
 import 'package:server_box/data/store/schema.dart';
 
 /// Adds the standalone `ssh_proxy` table and the nullable `server.ssh_proxy_id`
@@ -14,7 +13,7 @@ class SshProxyMigration extends SchemaMigration {
   @override
   Future<void> apply() async {
     final db = SqliteDb.instance;
-    if (ServerRoutesMigration.hasMigratedSchema(db)) return;
+    if (SchemaVersion.routesInPlace(db)) return;
     db.execute('''
 CREATE TABLE IF NOT EXISTS ssh_proxy (
   "updated_at" INTEGER NOT NULL DEFAULT 0,

@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:fl_lib/fl_lib.dart';
+import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/data/model/route/credential.dart' as route;
 import 'package:server_box/data/model/route/legacy_spi.dart';
 import 'package:server_box/data/model/route/node.dart';
@@ -176,24 +177,6 @@ CREATE TABLE IF NOT EXISTS "server_route" (
 ) WITHOUT ROWID;
 ''';
 
-  /// Whether [db] is already on the v53 route schema (no `server.ssh_ip`
-  /// column and `node` table present).
-  ///
-  /// Used by pre-v53 historical migrations (`m005`..`m051`) so a fresh v53
-  /// database running through the Hive-import chain (`m004` -> `m052`) does
-  /// not re-add dropped legacy columns or tables.
-  static bool hasMigratedSchema(Database db) {
-    final hasSshIp = db
-        .select('PRAGMA table_info(server);')
-        .any((r) => r['name'] == 'ssh_ip');
-    if (hasSshIp) return false;
-    return db
-        .select(
-          "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'node';",
-        )
-        .isNotEmpty;
-  }
-
   @override
   Future<void> apply() async {
     final db = SqliteDb.instance;
@@ -210,7 +193,7 @@ CREATE TABLE IF NOT EXISTS "server_route" (
     // Idempotent guard: already on v53 schema (e.g. re-run or Hive import
     // directly into v53 tables). Still remap any legacy `serverId::keyType`
     // fingerprints onto the owned SSH nodes idempotently.
-    if (!serverCols.contains('ssh_ip') && existingTables.contains('node')) {
+    if (SchemaVersion.routesInPlace(db)) {
       final sshNodeIdsByServerId = <String, List<String>>{};
       for (final row in db.select(
         'SELECT id, owner_server_id FROM node '
@@ -325,8 +308,7 @@ CREATE TABLE IF NOT EXISTS "server_route" (
       }
     }
 
-    final liftedCreds = <({route.Credential cred, int updatedAt, int rev, String? hlc})>[];
-    final liftedNodes = <({Node node, int updatedAt, int rev, String? hlc})>[];
+    final rows = LegacyRouteRows();
     final proxyIds = <String>{};
 
     for (final r in proxyRows) {
@@ -348,22 +330,12 @@ CREATE TABLE IF NOT EXISTS "server_route" (
         final namedCred = cred.copyWith(
           name: () => allocCredName(cred.kind, cred.name ?? proxy.name),
         );
-        liftedCreds.add((
-          cred: namedCred,
-          updatedAt: updatedAt,
-          rev: rev,
-          hlc: hlc,
-        ));
+        rows.add(namedCred, updatedAt: updatedAt, rev: rev, hlc: hlc);
       }
       final namedNode = pair.node.copyWith(
         name: () => allocNodeName(pair.node.name ?? proxy.name),
       );
-      liftedNodes.add((
-        node: namedNode,
-        updatedAt: updatedAt,
-        rev: rev,
-        hlc: hlc,
-      ));
+      rows.add(namedNode, updatedAt: updatedAt, rev: rev, hlc: hlc);
     }
 
     final tailscaleNameById = <String, String>{};
@@ -378,16 +350,11 @@ CREATE TABLE IF NOT EXISTS "server_route" (
         accountId: accId,
         name: allocNodeName(accName),
       );
-      liftedNodes.add((
-        node: tsNode,
-        updatedAt: updatedAt,
-        rev: rev,
-        hlc: hlc,
-      ));
+      rows.add(tsNode, updatedAt: updatedAt, rev: rev, hlc: hlc);
     }
 
     // 3. Reconstruct legacy Spi objects & topologically sort by jumpIds.
-    final legacyById = <String, ({Spi spi, int updatedAt, int rev, String? hlc})>{};
+    final legacyById = <String, LegacyServerRow>{};
     final serverOrder = <String>[];
     for (final r in serverRows) {
       final id = r['id'] as String;
@@ -479,60 +446,16 @@ CREATE TABLE IF NOT EXISTS "server_route" (
       );
     }
 
-    final topoOrder = _topologicalSort(serverOrder, jumpsByServer);
-    final dialableSshNodesByServer = <String, List<String>>{};
-    final ownSshNodeIdsByServer = <String, List<String>>{};
-    final routesByServer = <String, List<ServerRoute>>{};
-    final pendingViaRefs = <PendingViaRef>[];
-    final pendingTailscaleNodes = <String, TailscaleNode>{};
-
-    for (final sid in topoOrder) {
-      final entry = legacyById[sid];
-      if (entry == null) continue;
-      final lifted = LegacySpi.lift(
-        entry.spi,
-        resolveJumpNodes: (jumpId) => dialableSshNodesByServer[jumpId] ?? const [],
-        proxyExists: proxyIds.contains,
-        tailscaleAccountName: (accId) => tailscaleNameById[accId],
-        pendingProxyId: pendingProxies[sid],
-        pendingSshTailscaleId: pendingSshTs[sid],
-        pendingMonitorTailscaleId: pendingMonTs[sid],
-      );
-      for (final c in lifted.credentials) {
-        liftedCreds.add((
-          cred: c,
-          updatedAt: entry.updatedAt,
-          rev: entry.rev,
-          hlc: entry.hlc,
-        ));
-      }
-      for (final n in lifted.nodes) {
-        liftedNodes.add((
-          node: n,
-          updatedAt: entry.updatedAt,
-          rev: entry.rev,
-          hlc: entry.hlc,
-        ));
-      }
-      routesByServer[sid] = lifted.spi.routes;
-      ownSshNodeIdsByServer[sid] = lifted.ownSshNodeIds;
-      pendingViaRefs.addAll(lifted.pendingViaRefs);
-      for (final pts in lifted.pendingTailscaleNodes) {
-        pendingTailscaleNodes[pts.id] = pts;
-      }
-
-      // Compute dialable SSH node IDs for servers that use `sid` as a jump.
-      final sshNodeSet = lifted.ownSshNodeIds.toSet();
-      final enabledSsh = <String>[
-        for (final r in lifted.spi.routes)
-          if (r.enabled && sshNodeSet.contains(r.nodeId)) r.nodeId,
-      ];
-      if (enabledSsh.isNotEmpty) {
-        dialableSshNodesByServer[sid] = enabledSsh;
-      } else if (lifted.ownSshNodeIds.isNotEmpty) {
-        dialableSshNodesByServer[sid] = [lifted.ownSshNodeIds.first];
-      }
-    }
+    rows.liftServers(
+      legacyById,
+      order: serverOrder,
+      jumpsByServer: jumpsByServer,
+      proxyExists: proxyIds.contains,
+      tailscaleAccountName: (accId) => tailscaleNameById[accId],
+      pendingProxies: pendingProxies,
+      pendingSshTailscale: pendingSshTs,
+      pendingMonitorTailscale: pendingMonTs,
+    );
 
     // 4. Execute schema rebuild & data copy inside a single transaction with
     //    foreign_keys OFF and legacy_alter_table ON.
@@ -598,66 +521,14 @@ CREATE TABLE IF NOT EXISTS "server_route" (
         db.execute(_nodeDdl);
         db.execute(_serverRouteDdl);
 
-        // 4d. Insert lifted credentials and their child tables.
-        for (final entry in liftedCreds) {
-          _insertCredential(
-            db,
-            entry.cred,
-            updatedAt: entry.updatedAt,
-            rev: entry.rev,
-            existingKeyIds: existingKeyIds,
-          );
-          if (hasSyncRecord && entry.hlc != null) {
-            db.execute(
-              'INSERT OR IGNORE INTO sync_record (c, id, hlc) VALUES (?, ?, ?);',
-              ['credential', entry.cred.id, entry.hlc],
-            );
-          }
-        }
+        // 4d. Insert the lifted credentials, nodes, routes and pending refs.
+        rows.insert(
+          db,
+          existingKeyIds: existingKeyIds,
+          hasSyncRecord: hasSyncRecord,
+        );
 
-        // 4e. Insert lifted nodes (all rows first, then `via` links).
-        for (final entry in liftedNodes) {
-          _insertNode(
-            db,
-            entry.node,
-            updatedAt: entry.updatedAt,
-            rev: entry.rev,
-          );
-          if (hasSyncRecord && entry.hlc != null) {
-            db.execute(
-              'INSERT OR IGNORE INTO sync_record (c, id, hlc) VALUES (?, ?, ?);',
-              ['node', entry.node.id, entry.hlc],
-            );
-          }
-        }
-        for (final entry in liftedNodes) {
-          if (entry.node.via case final viaId?) {
-            db.execute('UPDATE node SET via = ? WHERE id = ?;', [
-              viaId,
-              entry.node.id,
-            ]);
-          }
-        }
-
-        // 4f. Insert `server_route` rows.
-        for (final entry in routesByServer.entries) {
-          final routes = entry.value;
-          for (var i = 0; i < routes.length; i++) {
-            db.execute(
-              'INSERT INTO server_route (server_id, ord, node_id, enabled) '
-              'VALUES (?, ?, ?, ?);',
-              [entry.key, i, routes[i].nodeId, routes[i].enabled ? 1 : 0],
-            );
-          }
-        }
-
-        // 4g. Persist general pending refs and drop legacy `pending_link:server_*`.
-        for (final pts in pendingTailscaleNodes.values) {
-          PendingRefs.setPendingNode(db, pts.id, pts.toJson());
-        }
-        for (final pvr in pendingViaRefs) {
-          PendingRefs.setNodeVia(db, pvr.nodeId, pvr.targetNodeId);
-        }
+        // 4g. Drop legacy `pending_link:server_*`.
         if (existingTables.contains('sync_state')) {
           for (final prefix in const [
             ServerStore.pendingProxySyncPrefix,
@@ -698,8 +569,9 @@ CREATE TABLE IF NOT EXISTS "server_route" (
 
         // 4j. Remap `sshKnownHostFingerprints` in `kv` (`setting` store only,
         //     never `known_host`), unstamped.
-        if (existingTables.contains('kv') && ownSshNodeIdsByServer.isNotEmpty) {
-          _remapKnownHostsSetting(db, ownSshNodeIdsByServer);
+        if (existingTables.contains('kv') &&
+            rows.ownSshNodeIdsByServer.isNotEmpty) {
+          _remapKnownHostsSetting(db, rows.ownSshNodeIdsByServer);
         }
 
         // 4k. Restore all v53 indexes.
@@ -752,6 +624,175 @@ CREATE TABLE IF NOT EXISTS "server_route" (
       } catch (_) {}
     }
     return out;
+  }
+
+  static void _remapKnownHostsSetting(
+    Database db,
+    Map<String, List<String>> ownSshNodeIdsByServer,
+  ) {
+    final rows = db.select(
+      "SELECT value FROM kv WHERE store = 'setting' AND key = 'sshKnownHostFingerprints';",
+    );
+    if (rows.isEmpty) return;
+    Object? decoded;
+    try {
+      decoded = jsonDecode(rows.single['value'] as String);
+    } catch (e) {
+      Loggers.app.warning('m052: sshKnownHostFingerprints unreadable', e);
+      return;
+    }
+    if (decoded is! Map) return;
+    final known = <String, String>{
+      for (final e in decoded.entries)
+        if (e.key is String && e.value is String)
+          e.key as String: e.value as String,
+    };
+    final remapped = remapHostKeys(
+      known: known,
+      homes: ownSshNodeIdsByServer,
+    );
+    db.execute(
+      "UPDATE kv SET value = ? WHERE store = 'setting' AND key = 'sshKnownHostFingerprints';",
+      [jsonEncode(remapped)],
+    );
+  }
+}
+
+/// A v52 server as m052 and m004's Hive path read it, with the stamp it keeps.
+typedef LegacyServerRow = ({Spi spi, int updatedAt, int rev, String? hlc});
+
+/// The rows lifting v52 servers writes (#2107): credentials, nodes, routes and
+/// pending references, each object stamped as the record it came from.
+///
+/// Shared by [ServerRoutesMigration] and `KvToTablesMigration`'s Hive path
+/// (TODO: that use goes with `HiveImport`).
+final class LegacyRouteRows {
+  final _creds = <({route.Credential cred, int updatedAt, int rev, String? hlc})>[];
+  final _nodes = <({Node node, int updatedAt, int rev, String? hlc})>[];
+  final _routesByServer = <String, List<ServerRoute>>{};
+  final _pendingViaRefs = <PendingViaRef>[];
+  final _pendingTailscaleNodes = <String, TailscaleNode>{};
+
+  /// Each lifted server's own SSH nodes, where its host keys go.
+  final ownSshNodeIdsByServer = <String, List<String>>{};
+
+  /// Adds a credential or node lifted outside a server (a shared proxy or
+  /// Tailscale account).
+  void add(
+    Object item, {
+    required int updatedAt,
+    required int rev,
+    String? hlc,
+  }) {
+    switch (item) {
+      case final route.Credential cred:
+        _creds.add((cred: cred, updatedAt: updatedAt, rev: rev, hlc: hlc));
+      case final Node node:
+        _nodes.add((node: node, updatedAt: updatedAt, rev: rev, hlc: hlc));
+      default:
+        throw ArgumentError.value(item, 'item');
+    }
+  }
+
+  /// Lifts [servers], each jump server before the servers going through it;
+  /// a jump not among them is asked of [storedJumpNodes].
+  void liftServers(
+    Map<String, LegacyServerRow> servers, {
+    required List<String> order,
+    required Map<String, List<String>> jumpsByServer,
+    bool Function(String proxyId)? proxyExists,
+    String? Function(String accountId)? tailscaleAccountName,
+    List<String> Function(String jumpId)? storedJumpNodes,
+    Map<String, String> pendingProxies = const {},
+    Map<String, String> pendingSshTailscale = const {},
+    Map<String, String> pendingMonitorTailscale = const {},
+  }) {
+    final dialable = <String, List<String>>{};
+    for (final sid in _topologicalSort(order, jumpsByServer)) {
+      final entry = servers[sid];
+      if (entry == null) continue;
+      final lifted = LegacySpi.lift(
+        entry.spi,
+        resolveJumpNodes: (jumpId) =>
+            dialable[jumpId] ?? storedJumpNodes?.call(jumpId) ?? const [],
+        proxyExists: proxyExists,
+        tailscaleAccountName: tailscaleAccountName,
+        pendingProxyId: pendingProxies[sid],
+        pendingSshTailscaleId: pendingSshTailscale[sid],
+        pendingMonitorTailscaleId: pendingMonitorTailscale[sid],
+      );
+      for (final c in lifted.credentials) {
+        add(c, updatedAt: entry.updatedAt, rev: entry.rev, hlc: entry.hlc);
+      }
+      for (final n in lifted.nodes) {
+        add(n, updatedAt: entry.updatedAt, rev: entry.rev, hlc: entry.hlc);
+      }
+      _routesByServer[sid] = lifted.spi.routes;
+      ownSshNodeIdsByServer[sid] = lifted.ownSshNodeIds;
+      _pendingViaRefs.addAll(lifted.pendingViaRefs);
+      for (final pts in lifted.pendingTailscaleNodes) {
+        _pendingTailscaleNodes[pts.id] = pts;
+      }
+      dialable[sid] = lifted.dialableSshNodeIds;
+    }
+  }
+
+  /// Writes every row: credentials, then nodes (their `via` once all exist),
+  /// then routes and pending references. Keys naming no private key in
+  /// [existingKeyIds] are dropped.
+  void insert(
+    Database db, {
+    required Set<String> existingKeyIds,
+    required bool hasSyncRecord,
+  }) {
+    for (final entry in _creds) {
+      _insertCredential(
+        db,
+        entry.cred,
+        updatedAt: entry.updatedAt,
+        rev: entry.rev,
+        existingKeyIds: existingKeyIds,
+      );
+      if (hasSyncRecord && entry.hlc != null) {
+        db.execute(
+          'INSERT OR IGNORE INTO sync_record (c, id, hlc) VALUES (?, ?, ?);',
+          ['credential', entry.cred.id, entry.hlc],
+        );
+      }
+    }
+    for (final entry in _nodes) {
+      _insertNode(db, entry.node, updatedAt: entry.updatedAt, rev: entry.rev);
+      if (hasSyncRecord && entry.hlc != null) {
+        db.execute(
+          'INSERT OR IGNORE INTO sync_record (c, id, hlc) VALUES (?, ?, ?);',
+          ['node', entry.node.id, entry.hlc],
+        );
+      }
+    }
+    for (final entry in _nodes) {
+      if (entry.node.via case final viaId?) {
+        db.execute('UPDATE node SET via = ? WHERE id = ?;', [
+          viaId,
+          entry.node.id,
+        ]);
+      }
+    }
+    for (final MapEntry(key: serverId, value: routes)
+        in _routesByServer.entries) {
+      for (var i = 0; i < routes.length; i++) {
+        db.execute(
+          'INSERT INTO server_route (server_id, ord, node_id, enabled) '
+          'VALUES (?, ?, ?, ?);',
+          [serverId, i, routes[i].nodeId, routes[i].enabled ? 1 : 0],
+        );
+      }
+    }
+    for (final pts in _pendingTailscaleNodes.values) {
+      PendingRefs.setPendingNode(db, pts.id, pts.toJson());
+    }
+    for (final pvr in _pendingViaRefs) {
+      PendingRefs.setNodeVia(db, pvr.nodeId, pvr.targetNodeId);
+    }
   }
 
   static List<String> _topologicalSort(
@@ -925,34 +966,4 @@ CREATE TABLE IF NOT EXISTS "server_route" (
     );
   }
 
-  static void _remapKnownHostsSetting(
-    Database db,
-    Map<String, List<String>> ownSshNodeIdsByServer,
-  ) {
-    final rows = db.select(
-      "SELECT value FROM kv WHERE store = 'setting' AND key = 'sshKnownHostFingerprints';",
-    );
-    if (rows.isEmpty) return;
-    Object? decoded;
-    try {
-      decoded = jsonDecode(rows.single['value'] as String);
-    } catch (e) {
-      Loggers.app.warning('m052: sshKnownHostFingerprints unreadable', e);
-      return;
-    }
-    if (decoded is! Map) return;
-    final known = <String, String>{
-      for (final e in decoded.entries)
-        if (e.key is String && e.value is String)
-          e.key as String: e.value as String,
-    };
-    final remapped = LegacySpi.remapHostKeys(
-      known: known,
-      sshNodeIdsByServerId: ownSshNodeIdsByServer,
-    );
-    db.execute(
-      "UPDATE kv SET value = ? WHERE store = 'setting' AND key = 'sshKnownHostFingerprints';",
-      [jsonEncode(remapped)],
-    );
-  }
 }

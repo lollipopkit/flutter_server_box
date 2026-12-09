@@ -1,6 +1,5 @@
 import 'package:fl_lib/fl_lib.dart';
 import 'package:server_box/data/store/db.dart';
-import 'package:server_box/data/store/migrations/m052_server_routes.dart';
 import 'package:server_box/data/store/schema.dart';
 
 /// Lets one server carry SSH *and* a monitor agent, and records which leads.
@@ -100,7 +99,7 @@ class BothTransportsMigration extends SchemaMigration {
   @override
   Future<void> apply() async {
     final db = SqliteDb.instance;
-    if (ServerRoutesMigration.hasMigratedSchema(db)) return;
+    if (SchemaVersion.routesInPlace(db)) return;
 
     final columns = db
         .select('PRAGMA table_info(server);')

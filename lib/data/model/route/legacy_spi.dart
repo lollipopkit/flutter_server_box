@@ -96,6 +96,12 @@ final class LiftedServer {
   final List<TailscaleNode> pendingTailscaleNodes;
   final List<String> ownSshNodeIds;
   final bool droppedMalformedAlterUrl;
+
+  /// The SSH nodes a server going through this one as a jump goes via.
+  List<String> get dialableSshNodeIds => LegacySpi.dialableSshNodeIds([
+    for (final r in spi.routes)
+      if (ownSshNodeIds.contains(r.nodeId)) r,
+  ]);
 }
 
 /// Parsed legacy `alterUrl` (`user@host:port`).
@@ -109,6 +115,19 @@ typedef ParsedAlterUrl = ({String host, String user, int port});
 /// PR 7; keep [lift] until old backups and sync ops are no longer supported.
 abstract final class LegacySpi {
   static final _digitsOnly = RegExp(r'^\d+$');
+
+  /// What v52 dials to reach a jump server, from its SSH routes in order: the
+  /// enabled ones, or the first when none is (v52 dialled a jump whatever its
+  /// own switch said).
+  static List<String> dialableSshNodeIds(Iterable<ServerRoute> sshRoutes) {
+    final enabled = [
+      for (final r in sshRoutes)
+        if (r.enabled) r.nodeId,
+    ];
+    if (enabled.isNotEmpty) return enabled;
+    final first = sshRoutes.firstOrNull;
+    return first == null ? const [] : [first.nodeId];
+  }
 
   /// Strictly parses a legacy `user@host:port` [alterUrl].
   ///
@@ -847,34 +866,6 @@ abstract final class LegacySpi {
       local: isLocal,
       preferredTransport: preferredTransport,
     );
-  }
-
-  /// Remaps legacy `serverId::keyType -> fp` known-host entries into
-  /// `nodeId::keyType -> fp` for every owned SSH node of each server.
-  static Map<String, String> remapHostKeys({
-    required Map<String, String> known,
-    required Map<String, List<String>> sshNodeIdsByServerId,
-  }) {
-    if (known.isEmpty || sshNodeIdsByServerId.isEmpty) return known;
-    final out = <String, String>{};
-    for (final entry in known.entries) {
-      final at = entry.key.lastIndexOf('::');
-      if (at < 0) {
-        out[entry.key] = entry.value;
-        continue;
-      }
-      final serverId = entry.key.substring(0, at);
-      final keyType = entry.key.substring(at + 2);
-      final nodeIds = sshNodeIdsByServerId[serverId];
-      if (nodeIds == null || nodeIds.isEmpty) {
-        out[entry.key] = entry.value;
-        continue;
-      }
-      for (final nodeId in nodeIds) {
-        out.putIfAbsent('$nodeId::$keyType', () => entry.value);
-      }
-    }
-    return out;
   }
 
   static String _formatAlterUrl(String user, String host, int port) {

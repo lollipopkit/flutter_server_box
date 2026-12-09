@@ -1,5 +1,4 @@
 import 'package:fl_lib/fl_lib.dart';
-import 'package:server_box/data/store/migrations/m052_server_routes.dart';
 import 'package:server_box/data/store/schema.dart';
 import 'package:server_box/data/store/setting.dart';
 
@@ -46,7 +45,7 @@ class WatchSelectionToExclusionMigration extends SchemaMigration {
     // be a row of noise that means nothing — until that server gains an agent
     // one day and is mysteriously the only one missing.
     final db = SqliteDb.instance;
-    final query = ServerRoutesMigration.hasMigratedSchema(db)
+    final query = SchemaVersion.routesInPlace(db)
         ? 'SELECT DISTINCT s.id FROM server s '
               'JOIN server_route sr ON sr.server_id = s.id '
               'JOIN node n ON n.id = sr.node_id '

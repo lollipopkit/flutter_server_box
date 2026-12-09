@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/inset.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/view/widget/dist_icon.dart';
 
@@ -18,8 +19,19 @@ final class _KnownHostsNotifier
   @override
   Map<String, List<KnownHostKey>> build() => _load();
 
-  static Map<String, List<KnownHostKey>> _load() =>
-      groupHostKeysByServer(Stores.setting.sshKnownHostFingerprints.get());
+  static Map<String, List<KnownHostKey>> _load() => groupHostKeysByServer(
+    Stores.setting.sshKnownHostFingerprints.get(),
+    groupOf: _groupOf,
+  );
+
+  /// Where the keys under [id] are listed: the server owning the SSH node it
+  /// names (each of a server's nodes holds the same keys), the node itself
+  /// when shared, or [id].
+  /// TODO(#2107): list per SshNode once PR 3 verifies per node.
+  static String _groupOf(String id) {
+    final node = Stores.node.fetchOneRaw(id);
+    return node == null ? id : node.ownerServerId ?? node.id;
+  }
 
   void reload() => state = _load();
 }
@@ -49,18 +61,25 @@ class KnownHostsPage extends ConsumerWidget {
     path: '/settings/known_hosts',
   );
 
-  /// The server's name, or its bare id where there is no server any more.
+  /// The server's name, a shared node's name and address, or the bare id
+  /// where there is neither any more.
   ///
   /// An id with nothing behind it is the normal end of an ad-hoc connection
   /// and of a server since deleted. Shown rather than hidden: it is something
   /// this app still trusts, and the whole point of the page is to be able to
   /// see that.
-  String _label(String serverId) {
-    for (final spi in Stores.server.fetch()) {
-      if (spi.id == serverId) return spi.name;
-    }
-    return '${libL10n.unknown} ($serverId)';
+  String _label(String group) {
+    if (Stores.server.fetchOneRaw(group) case final server?) return server.name;
+    return switch (Stores.node.fetchOneRaw(group)) {
+      final SshNode node => '${node.name ?? node.id} · ${node.derivedLabel()}',
+      _ => '${libL10n.unknown} ($group)',
+    };
   }
+
+  /// The ids [keys] are filed under.
+  static Set<String> _idsOf(Iterable<KnownHostKey> keys) => {
+    for (final key in keys) splitHostKeyStorageKey(key.storageKey).$1,
+  };
 
   /// Confirms and then forgets — either every key of [serverId], or the single
   /// [key].
@@ -74,11 +93,12 @@ class KnownHostsPage extends ConsumerWidget {
   Future<void> _forget(
     BuildContext context,
     WidgetRef ref, {
+    required String group,
+    required List<KnownHostKey> keys,
     KnownHostKey? key,
-    String? serverId,
   }) async {
     final what = key == null
-        ? _label(serverId!)
+        ? _label(group)
         : '${_label(key.serverId)} · '
               '${key.keyType.isEmpty ? libL10n.unknown : key.keyType}\n'
               '${key.fingerprint}';
@@ -91,11 +111,9 @@ class KnownHostsPage extends ConsumerWidget {
     // Awaited: the forget is queued behind any acceptance still being written,
     // so reloading without waiting would read the map as it was before the
     // pruning and put the row straight back on screen.
-    if (key != null) {
-      await forgetHostKey(key.storageKey);
-    } else {
-      await forgetHostKeyFingerprints(serverId!);
-    }
+    // Every id of the group: a key left on another of the server's nodes
+    // would still be trusted.
+    await forgetHostKeysOf(_idsOf(keys), keyType: key?.keyType);
     if (!context.mounted) return;
     ref.read(_knownHostsProvider.notifier).reload();
   }
@@ -133,6 +151,7 @@ class KnownHostsPage extends ConsumerWidget {
     String serverId,
     List<KnownHostKey> keys,
   ) {
+    final shown = {for (final k in keys) (k.keyType, k.fingerprint): k}.values;
     return ExpandTile(
       // From the cache, since this page holds ids and nothing else: a known
       // host is a server that connected at some point, so there is usually a
@@ -140,16 +159,17 @@ class KnownHostsPage extends ConsumerWidget {
       leading: distIcon(serverId, size: 24),
       title: Text(_label(serverId)),
       subtitle: Text(
-        '${keys.length} ${l10n.sshHostKeyType}',
+        '${shown.length} ${l10n.sshHostKeyType}',
         style: UIs.text13Grey,
       ),
       trailing: IconButton(
         tooltip: libL10n.delete,
         icon: const Icon(Icons.delete_outline),
-        onPressed: () => _forget(context, ref, serverId: serverId),
+        onPressed: () =>
+            _forget(context, ref, group: serverId, keys: keys),
       ),
       children: [
-        for (final key in keys)
+        for (final key in shown)
           ListTile(
             title: Text(
               key.keyType.isEmpty ? libL10n.unknown : key.keyType,
@@ -162,7 +182,8 @@ class KnownHostsPage extends ConsumerWidget {
             trailing: IconButton(
               tooltip: libL10n.delete,
               icon: const Icon(Icons.close, size: 17),
-              onPressed: () => _forget(context, ref, key: key),
+              onPressed: () =>
+                  _forget(context, ref, group: serverId, keys: keys, key: key),
             ),
           ),
       ],

@@ -23,11 +23,14 @@ import 'package:sqlite3/sqlite3.dart';
 /// ServerBox's records for fl_lib's [SyncRecords]: the entity tables, and the
 /// kinds kept outside the stores (themes, picked files, skills, benchmarks).
 abstract final class ServerSyncRecords {
+  /// Registers them, and what tells the app of other devices' ops. Before any
+  /// sync runs.
   static void install() {
     SyncRecords.tables = EntityRecords.instance;
     SyncRecords.kinds
       ..clear()
       ..addAll({
+        // A theme is added only: one removed here says nothing to the others.
         SyncThemes.c: SyncKind.batched(
           reader: () {
             Future<Map<String, Object?>?>? themes;
@@ -38,38 +41,27 @@ abstract final class ServerSyncRecords {
           stamp: SyncThemes.stamp,
           install: SyncThemes.install,
         ),
-        PickedFiles.c: const SyncKind(
-          read: PickedFiles.read,
-          stamp: PickedFiles.stamp,
-          install: PickedFiles.install,
-        ),
-        SyncSkills.c: const SyncKind(
-          read: SyncSkills.read,
-          stamp: SyncSkills.stamp,
-          install: SyncSkills.install,
-        ),
-        BenchmarkStore.c: SyncKind(
-          read: (id) => Stores.benchmark.read(id),
-          install: (ops) => Stores.benchmark.install(ops),
-        ),
+        PickedFiles.c: const SyncKind(read: PickedFiles.read, stamp: PickedFiles.stamp, install: PickedFiles.install),
+        SyncSkills.c: const SyncKind(read: SyncSkills.read, stamp: SyncSkills.stamp, install: SyncSkills.install),
+        BenchmarkStore.c: SyncKind(read: (id) => Stores.benchmark.read(id), install: (ops) => Stores.benchmark.install(ops)),
       });
     SyncRecords.afterRead = (carries) async {
+      // Read past: what could not be written then is tried again.
       if (carries(BenchmarkStore.c)) Stores.benchmark.retry();
       if (carries(SyncThemes.c)) await SyncThemes.retry();
     };
     SyncRecords.announce = _announce;
   }
 
+  /// Tells the app what other devices' ops changed, as a backup's merge does.
   static void _announce(List<SyncOp> won, Set<String> written) {
     final keysBefore = EntityRecords.instance._keysBefore;
     EntityRecords.instance._keysBefore = null;
     final tailscaleAccountsBefore =
         EntityRecords.instance._tailscaleAccountsBefore;
     EntityRecords.instance._tailscaleAccountsBefore = null;
-    if (won.any((op) => op.c == SyncThemes.c) ||
-        written.contains('kv:${Stores.setting.name}')) {
-      SyncThemes.reselect();
-    }
+    // The preset may have come before or after its theme.
+    if (won.any((op) => op.c == SyncThemes.c) || written.contains('kv:${Stores.setting.name}')) SyncThemes.reselect();
     final servers = written.contains(Stores.server.table);
     final credentials = written.contains(Stores.credential.table);
     final nodes = written.contains(Stores.node.table);
@@ -93,15 +85,22 @@ abstract final class ServerSyncRecords {
   }
 }
 
-/// Entity tables as sync records (#2107): supports `credential`, `node`,
-/// `tailscale_account`, and `server` roots, local `held` rows on tombstones,
-/// general out-of-order pending references, and lifting pre-v53 ops.
+/// The entity tables as records: a sync root's table and the row's id. A
+/// server carries its children that are not records of their own: its
+/// container hosts and PVE settings. A tombstone for a row still referenced
+/// here holds it rather than deleting it, a reference arriving before what it
+/// names is kept pending, and a pre-v53 op is lifted (#2107).
 final class EntityRecords implements SyncTableRecords {
   EntityRecords._();
 
   static final instance = EntityRecords._();
 
+  /// The private keys before a write that touched them: whose passphrases go
+  /// with them ([ServerSyncRecords._announce]).
   List<String>? _keysBefore;
+
+  /// The Tailscale accounts before a write that touched them, so sync reload
+  /// can mark removed accounts deleted even without an active UI handle.
   List<TailscaleAccount>? _tailscaleAccountsBefore;
 
   @override
@@ -123,14 +122,13 @@ final class EntityRecords implements SyncTableRecords {
       if (c != Stores.server.table) return json;
       return {
         'spi': json,
-        'container':
-            (containers ??= Stores.container.getAllMap())[id] ??
-            const <String, Object?>{},
+        'container': (containers ??= Stores.container.getAllMap())[id] ?? const <String, Object?>{},
         'pve': (pves ??= Stores.pve.getAllMap())[id],
       };
     };
   }
 
+  /// One record kept by an entity table, for a test.
   static Object? read(String c, String id) => instance.reader()(c, id);
 
   static int _applyPriority(String c) => switch (c) {
@@ -143,12 +141,15 @@ final class EntityRecords implements SyncTableRecords {
     _ => 6,
   };
 
+  /// Writes [ops] (each already decided to win) as other devices' changes,
+  /// each record stamped with its op's [SyncOp.h], inside the stores'
+  /// transaction. A record this device cannot take (a name another record
+  /// here holds) is left as it is and logged.
   @override
   Set<String> write(List<SyncOp> ops) {
     final entities = Stores.syncedEntities;
-    _keysBefore = ops.any((op) => op.c == Stores.key.table)
-        ? [for (final k in Stores.key.fetch()) k.key]
-        : null;
+    // This write's own: one that failed before left nothing for this one.
+    _keysBefore = ops.any((op) => op.c == Stores.key.table) ? [for (final k in Stores.key.fetch()) k.key] : null;
     _tailscaleAccountsBefore =
         ops.any((op) => op.c == Stores.tailscaleAccount.table)
         ? Stores.tailscaleAccount.fetch()
@@ -436,10 +437,11 @@ final class EntityRecords implements SyncTableRecords {
     }
   }
 
-  /// Writes one entity op; returns the item to link in pass 2, if any.
+  /// Writes one entity op; the item to link once all are written, if any.
   static Object? _entity(EntityStore store, SyncOp op, Set<String> touched) {
     final isServer = store == Stores.server;
     final d = op.d;
+    // The record this device holds the op's under ([_aliasOf]).
     final id = _aliasOf(op.c, op.id) ?? op.id;
 
     if (d == null) {
@@ -468,8 +470,13 @@ final class EntityRecords implements SyncTableRecords {
       return null;
     }
 
+    // Not [EntityStore.reconcile]: it matches by name alone, for backups
+    // written before ids existed. An op names its record by id; another
+    // record of the same name is another record unless it is the same in
+    // every field ([_yieldName]).
     final yielded = _yieldName(store, op.c, id, op.h, map);
     if (yielded == null) {
+      // The same record as one here under another id: that id is this one's.
       SyncRecorder.record(op.c, op.id);
       return null;
     }
@@ -488,6 +495,8 @@ final class EntityRecords implements SyncTableRecords {
           PendingRefs.clearPendingCredential(store.db, id);
         }
         if (isServer) {
+          // The container store asks the server store, whose cache predates
+          // this row.
           store.dropCache();
           Stores.container.restoreOne(
             id,
@@ -563,22 +572,6 @@ final class EntityRecords implements SyncTableRecords {
     final spi = rawSpi.copyWith(ssh: aliasedSsh, monitorHttp: aliasedMon);
     final db = SqliteDb.instance;
 
-    List<String> resolveJumpNodes(String jumpId) {
-      final rows = db.select(
-        'SELECT sr.node_id, sr.enabled FROM server_route sr '
-        'JOIN node n ON n.id = sr.node_id '
-        "WHERE sr.server_id = ? AND n.kind = 'ssh' AND n.held = 0 "
-        'ORDER BY sr.ord;',
-        [jumpId],
-      );
-      final enabled = [
-        for (final r in rows)
-          if ((r['enabled'] as int? ?? 1) == 1) r['node_id'] as String,
-      ];
-      if (enabled.isNotEmpty) return enabled;
-      return rows.isEmpty ? const [] : [rows.first['node_id'] as String];
-    }
-
     bool proxyExists(String proxyId) {
       final mapped =
           _aliasOf('node', proxyId) ??
@@ -602,7 +595,7 @@ final class EntityRecords implements SyncTableRecords {
 
     final lifted = LegacySpi.lift(
       spi,
-      resolveJumpNodes: resolveJumpNodes,
+      resolveJumpNodes: Stores.server.dialableSshNodeIdsOf,
       proxyExists: proxyExists,
       tailscaleAccountName: tailscaleName,
     );
@@ -635,6 +628,7 @@ final class EntityRecords implements SyncTableRecords {
 
     try {
       SqliteStore.transact(() {
+        final sshNodesBefore = Stores.server.sshNodeAddressesOf(serverId);
         final canonicalSpi = lifted.spi.withoutLegacyConnectionFields();
         Stores.server.write(canonicalSpi);
         Stores.server.synced.stamp(serverId);
@@ -689,6 +683,18 @@ final class EntityRecords implements SyncTableRecords {
         }
 
         Stores.server.writeLinks(canonicalSpi);
+        // What the previous lift wrote and this one no longer routes through:
+        // removed at the op's own time, so every device lifting it agrees.
+        Stores.server.cleanupOrphanedOwned(
+          serverId,
+          at: SyncRecorder.msOf(op.h),
+          mayDelete: (table, id) {
+            final stamp =
+                SyncRecorder.stampsOf([(table, id)])[(table, id)] ?? '';
+            return op.h.compareTo(stamp) > 0;
+          },
+        );
+        Stores.server.rehomeLiftedHostKeys(serverId, sshNodesBefore);
 
         for (final pts in lifted.pendingTailscaleNodes) {
           PendingRefs.setPendingNode(db, pts.id, pts.toJson(), hlc: op.h);
@@ -715,7 +721,7 @@ final class EntityRecords implements SyncTableRecords {
         final rawJumpIds = spi.ssh?.resolvedJumpIds ?? const <String>[];
         if (rawJumpIds.isNotEmpty) {
           final hasResolvedJump = rawJumpIds.any(
-            (jid) => resolveJumpNodes(jid).isNotEmpty,
+            (jid) => Stores.server.dialableSshNodeIdsOf(jid).isNotEmpty,
           );
           if (!hasResolvedJump) {
             final pendingTarget = RouteIds.sshNode(rawJumpIds.first);
@@ -1147,6 +1153,15 @@ final class EntityRecords implements SyncTableRecords {
     'remote_desktop_profile': (scope: 'server_id', scopeJson: 'serverId'),
   };
 
+  /// Two devices naming two records alike: the one stamped later keeps the
+  /// name, the other is given `<name> (<its id's start>)`. Derived from the
+  /// stamps alone and written unstamped, so every device comes to the same
+  /// names and none sends a rename that could race another's.
+  ///
+  /// The rename of the record here, if any, to run with the write (nothing
+  /// to do: a no-op); null when the one here is the same record in every
+  /// field but the id, as two devices that each restored a backup written
+  /// before ids existed hold one: the op's id then names it from now on.
   static void Function()? _yieldName(
     EntityStore store,
     String c,
@@ -1186,6 +1201,7 @@ final class EntityRecords implements SyncTableRecords {
     return none;
   }
 
+  /// Whether [holder] is [map] in every field but the id.
   static bool _sameBut(
     EntityStore store,
     String holder,
@@ -1198,6 +1214,8 @@ final class EntityRecords implements SyncTableRecords {
         jsonEncode(store.toJson(incoming));
   }
 
+  /// The id this device holds another device's record [id] under, the same
+  /// record made under two ids ([_yieldName]).
   static String? _aliasOf(String c, String id) {
     try {
       return SqliteDb.instance
