@@ -51,7 +51,8 @@
         "live",
         "lkc",
         "mcp",
-        "fs_no_replace"
+        "fs_no_replace",
+        "stream_half_close"
     ],
     "stacks": [
         {

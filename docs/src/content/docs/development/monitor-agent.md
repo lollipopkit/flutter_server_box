@@ -310,3 +310,19 @@ destination that exists when the write or rename lands is refused with
 The terminal of the App and of the web panel is a local shell running as the
 Monitor process user, on a PTY. The Monitor does not sign in to sshd: an `open`
 carrying SSH credentials is refused.
+
+### Stream relay
+
+`GET /api/v1/stream/ws` (ticket purpose `stream`) carries one TCP connection:
+`{"type":"open","host":..,"port":..}` dials an address the Monitor's account
+reaches, `{"type":"accept","id":..}` takes one a remote forward's listener holds.
+After `ready`, binary frames are the connection's bytes in both directions.
+
+By default the relay ends at the first end of either direction. With
+`"halfClose": true` on `open` or `accept` (feature `stream_half_close`), each
+direction ends on its own: `{"type":"eof"}` from the client shuts down the write
+half towards the target once the bytes before it are written, while the
+target's answer keeps arriving; the target's EOF is sent as `{"type":"eof"}`
+while the client may still write. `exit` and Close follow once both directions
+are done. A target that fails mid-stream is reported as `error` with code
+`closed`, never as `exit`.

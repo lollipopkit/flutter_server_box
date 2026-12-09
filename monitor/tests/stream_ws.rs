@@ -381,3 +381,215 @@ async fn any_address_the_machine_reaches_is_relayed() {
         "ready"
     );
 }
+
+/// Sends `open` with `halfClose` for [target] and returns the reply.
+async fn request_half_close(
+    io: &Io<Sealed>,
+    codec: &ws::Codec,
+    target: &str,
+) -> serde_json::Value {
+    let (host, port) = target.rsplit_once(':').unwrap();
+    send_text(
+        io,
+        codec,
+        &format!(r#"{{"type":"open","host":"{host}","port":{port},"halfClose":true}}"#),
+    )
+    .await;
+    next_control(io, codec).await
+}
+
+async fn send_text(io: &Io<Sealed>, codec: &ws::Codec, text: &str) {
+    io.send(ws::Message::Text(ByteString::from(text.to_string())), codec)
+        .await
+        .unwrap();
+}
+
+/// What arrives until the next control frame: the bytes, and that frame.
+async fn bytes_then_control(io: &Io<Sealed>, codec: &ws::Codec) -> (Vec<u8>, serde_json::Value) {
+    let mut bytes = Vec::new();
+    loop {
+        let frame = timeout(Duration::from_secs(5), io.recv(codec))
+            .await
+            .expect("a frame should arrive")
+            .unwrap()
+            .expect("the connection should stay open");
+        match frame {
+            ws::Frame::Binary(data) => bytes.extend_from_slice(&data),
+            ws::Frame::Text(data) => return (bytes, serde_json::from_slice(&data).unwrap()),
+            other => panic!("unexpected frame {other:?}"),
+        }
+    }
+}
+
+/// Reads everything until EOF, then answers with how much it read and
+/// closes: an answer that only exists after the client's EOF.
+async fn answers_after_eof_server() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap().to_string();
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                let mut all = Vec::new();
+                let _ = socket.read_to_end(&mut all).await;
+                let _ = socket.write_all(format!("read {}", all.len()).as_bytes()).await;
+            });
+        }
+    });
+    addr
+}
+
+#[ntex::test]
+async fn half_close_the_answer_after_the_clients_eof_arrives_in_full() {
+    let target = answers_after_eof_server().await;
+    let state = app_state().await;
+    let ticket = state.tickets.issue(Purpose::Stream).unwrap();
+    let srv = test_server(state).await;
+    let (io, codec) = open_stream(&srv, &ticket).await;
+
+    assert_eq!(request_half_close(&io, &codec, &target).await["type"], "ready");
+    io.send(ws::Message::Binary(Bytes::from_static(b"hello")), &codec)
+        .await
+        .unwrap();
+    io.send(ws::Message::Binary(Bytes::from_static(b" world")), &codec)
+        .await
+        .unwrap();
+    send_text(&io, &codec, r#"{"type":"eof"}"#).await;
+
+    let (answer, control) = bytes_then_control(&io, &codec).await;
+    assert_eq!(answer, b"read 11");
+    assert_eq!(control["type"], "eof");
+    assert_eq!(next_control(&io, &codec).await["type"], "exit");
+}
+
+#[ntex::test]
+async fn half_close_the_client_writes_on_after_the_targets_eof() {
+    // The target says its piece, shuts down its write half and keeps reading.
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let target = listener.local_addr().unwrap().to_string();
+    let (got_tx, got_rx) = tokio::sync::oneshot::channel::<Vec<u8>>();
+    tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        socket.write_all(b"banner").await.unwrap();
+        socket.shutdown().await.unwrap();
+        let mut all = Vec::new();
+        let _ = socket.read_to_end(&mut all).await;
+        let _ = got_tx.send(all);
+    });
+    let state = app_state().await;
+    let ticket = state.tickets.issue(Purpose::Stream).unwrap();
+    let srv = test_server(state).await;
+    let (io, codec) = open_stream(&srv, &ticket).await;
+
+    assert_eq!(request_half_close(&io, &codec, &target).await["type"], "ready");
+    let (banner, control) = bytes_then_control(&io, &codec).await;
+    assert_eq!(banner, b"banner");
+    assert_eq!(control["type"], "eof");
+
+    io.send(ws::Message::Binary(Bytes::from_static(b"after")), &codec)
+        .await
+        .unwrap();
+    send_text(&io, &codec, r#"{"type":"eof"}"#).await;
+    assert_eq!(next_control(&io, &codec).await["type"], "exit");
+    let got = timeout(Duration::from_secs(5), got_rx).await.unwrap().unwrap();
+    assert_eq!(got, b"after");
+}
+
+#[ntex::test]
+async fn eof_without_half_close_is_refused() {
+    let target = echo_server().await;
+    let state = app_state().await;
+    let ticket = state.tickets.issue(Purpose::Stream).unwrap();
+    let srv = test_server(state).await;
+    let (io, codec) = open_stream(&srv, &ticket).await;
+
+    assert_eq!(request(&io, &codec, &target).await["type"], "ready");
+    send_text(&io, &codec, r#"{"type":"eof"}"#).await;
+    let reply = next_control(&io, &codec).await;
+    assert_eq!(reply["type"], "error");
+    assert_eq!(reply["code"], "bad_request");
+}
+
+#[ntex::test]
+async fn bytes_after_eof_are_refused() {
+    let target = stalled_server().await;
+    let state = app_state().await;
+    let ticket = state.tickets.issue(Purpose::Stream).unwrap();
+    let srv = test_server(state).await;
+    let (io, codec) = open_stream(&srv, &ticket).await;
+
+    assert_eq!(request_half_close(&io, &codec, &target).await["type"], "ready");
+    send_text(&io, &codec, r#"{"type":"eof"}"#).await;
+    io.send(ws::Message::Binary(Bytes::from_static(b"late")), &codec)
+        .await
+        .unwrap();
+    let reply = next_control(&io, &codec).await;
+    assert_eq!(reply["type"], "error");
+    assert_eq!(reply["code"], "bad_request");
+}
+
+#[ntex::test]
+async fn a_target_that_speaks_first_is_not_read_before_ready() {
+    // An sshd sends its banner the moment the connection is up.
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let target = listener.local_addr().unwrap().to_string();
+    tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        socket.write_all(b"SSH-2.0-test\r\n").await.unwrap();
+        let mut sink = Vec::new();
+        let _ = socket.read_to_end(&mut sink).await;
+    });
+    let state = app_state().await;
+    let ticket = state.tickets.issue(Purpose::Stream).unwrap();
+    let srv = test_server(state).await;
+    let (io, codec) = open_stream(&srv, &ticket).await;
+
+    let (host, port) = target.rsplit_once(':').unwrap();
+    send_text(&io, &codec, &format!(r#"{{"type":"open","host":"{host}","port":{port}}}"#)).await;
+    let (before, control) = bytes_then_control(&io, &codec).await;
+    assert!(before.is_empty(), "bytes arrived before ready");
+    assert_eq!(control["type"], "ready");
+    let frame = timeout(Duration::from_secs(5), io.recv(&codec))
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    match frame {
+        ws::Frame::Binary(data) => assert_eq!(&data[..], b"SSH-2.0-test\r\n"),
+        other => panic!("expected the banner, got {other:?}"),
+    }
+}
+
+#[ntex::test]
+async fn a_target_gone_mid_stream_is_an_error_not_an_exit() {
+    // Closes the moment it is reached: the client's writes after the target's
+    // EOF meet a socket that is no longer there.
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let target = listener.local_addr().unwrap().to_string();
+    tokio::spawn(async move {
+        let (socket, _) = listener.accept().await.unwrap();
+        drop(socket);
+    });
+    let state = app_state().await;
+    let ticket = state.tickets.issue(Purpose::Stream).unwrap();
+    let srv = test_server(state).await;
+    let (io, codec) = open_stream(&srv, &ticket).await;
+
+    assert_eq!(request_half_close(&io, &codec, &target).await["type"], "ready");
+    assert_eq!(next_control(&io, &codec).await["type"], "eof");
+
+    let ended = async {
+        loop {
+            let _ = io.send(ws::Message::Binary(Bytes::from_static(b"more")), &codec).await;
+            match timeout(Duration::from_millis(50), io.recv(&codec)).await {
+                Ok(Ok(Some(ws::Frame::Text(data)))) => {
+                    return serde_json::from_slice::<serde_json::Value>(&data).unwrap();
+                }
+                Ok(Ok(Some(_))) | Err(_) => continue,
+                other => panic!("the socket ended without a word: {other:?}"),
+            }
+        }
+    };
+    let reply = timeout(Duration::from_secs(5), ended).await.expect("the failure should be said");
+    assert_eq!(reply["type"], "error");
+    assert_eq!(reply["code"], "closed");
+}

@@ -102,3 +102,9 @@ Monitor 只有一个账号，只用密码登录；它可以做 Monitor 运行所
 ### Terminal endpoint
 
 App 和网页面板的终端都是以 Monitor 进程用户身份在 PTY 上运行的本地 shell。Monitor 不登录 sshd：携带 SSH 凭据的 `open` 会被拒绝。
+
+### Stream relay
+
+`GET /api/v1/stream/ws`（ticket 用途 `stream`）承载一条 TCP 连接：`{"type":"open","host":..,"port":..}` 连接 Monitor 账户可达的地址，`{"type":"accept","id":..}` 接管 remote forward 监听器持有的连接。收到 `ready` 后，二进制帧即双向的连接数据。
+
+默认任一方向结束时整个 relay 结束。`open` 或 `accept` 带 `"halfClose": true`（feature `stream_half_close`）时两个方向各自结束：客户端发送 `{"type":"eof"}` 后，此前的数据写完即关闭发往目标的写方向，目标的返回数据照常送达；目标的 EOF 以 `{"type":"eof"}` 告知，客户端仍可继续写。两个方向都结束后发送 `exit` 并关闭。目标中途出错时报告为 code 为 `closed` 的 `error`，不会是 `exit`。
