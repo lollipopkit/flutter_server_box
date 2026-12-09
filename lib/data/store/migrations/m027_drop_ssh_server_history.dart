@@ -19,5 +19,6 @@ class DropSshServerHistoryMigration extends SchemaMigration {
     SqliteDb.instance.execute(
       "DELETE FROM kv WHERE store = 'history' AND key = 'sshServerHistory';",
     );
+    SqliteStore.invalidateAllCaches();
   }
 }

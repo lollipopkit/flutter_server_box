@@ -231,16 +231,18 @@ class MetricChart extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           () {
-            final plot = buildHistoryLineChart(
-              bars,
-              series: activeSeries,
-              format: spec.format,
-              tooltipFont: Theme.of(context).textTheme.bodyMedium!,
-              binaryScale: spec.binaryScale,
-              ceiling: spec.ceiling,
-              window: spec.window,
-              bands: spec.bands,
-              axis: spec.axis.clamp(0.0, 1.0),
+            final plot = RepaintBoundary(
+              child: buildHistoryLineChart(
+                bars,
+                series: activeSeries,
+                format: spec.format,
+                tooltipFont: Theme.of(context).textTheme.bodyMedium!,
+                binaryScale: spec.binaryScale,
+                ceiling: spec.ceiling,
+                window: spec.window,
+                bands: spec.bands,
+                axis: spec.axis.clamp(0.0, 1.0),
+              ),
             );
             return spec.fill
                 ? Expanded(child: plot)
@@ -544,8 +546,7 @@ Widget buildHistoryLineChart(
     }
   }
 
-  final chart = RepaintBoundary(
-    child: LineChart(
+  final chart = LineChart(
       // Off on list cards (`axis == 0`) and while morphing (`0 < axis < 1`).
       //
       // fl_chart answers new data by lerping from the old to it over 150ms —
@@ -657,7 +658,6 @@ Widget buildHistoryLineChart(
       minY: bottom,
       maxY: top,
       lineBarsData: bars,
-    ),
     ),
   );
 

@@ -25,5 +25,6 @@ class DropThemeStoreUrlMigration extends SchemaMigration {
     SqliteDb.instance.execute(
       "DELETE FROM kv WHERE store = 'setting' AND key = 'themeStoreUrl';",
     );
+    SqliteStore.invalidateAllCaches();
   }
 }

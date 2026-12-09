@@ -83,6 +83,7 @@ class KvToTablesMigration extends SchemaMigration {
         _db.execute('DELETE FROM kv WHERE store = ?;', [store]);
       }
     });
+    SqliteStore.invalidateAllCaches();
   }
 
   /// Every row of one `kv` store, decoded, with the timestamp it was written.

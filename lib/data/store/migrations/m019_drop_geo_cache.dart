@@ -33,5 +33,6 @@ class DropGeoCacheMigration extends SchemaMigration {
   @override
   Future<void> apply() async {
     SqliteDb.instance.execute("DELETE FROM kv WHERE store = 'geo';");
+    SqliteStore.invalidateAllCaches();
   }
 }
