@@ -58,6 +58,7 @@ abstract final class PendingRefs {
   static const serverRoutePrefix = 'pending_ref:server_route:';
   static const pendingNodePrefix = 'pending_record:node:';
   static const pendingCredPrefix = 'pending_record:credential:';
+  static const legacyJumpServerPrefix = 'pending_record:legacy_jump_server:';
 
   static void _put(Database db, String key, Object value) {
     try {
@@ -99,6 +100,32 @@ abstract final class PendingRefs {
     } on SqliteException {
       return null;
     }
+  }
+
+  // ---- Pre-v53 server ops waiting for their jump servers ----
+  // TODO(#2107): remove with pre-v53 sync support.
+
+  /// Keeps a pre-v53 server op none of whose jump servers is here yet, to be
+  /// lifted again once one is: which nodes a jump route goes through is only
+  /// known then.
+  static void setLegacyJumpServer(
+    Database db,
+    String serverId,
+    Map<String, Object?> op,
+  ) => _put(db, '$legacyJumpServerPrefix$serverId', op);
+
+  static void clearLegacyJumpServer(Database db, String serverId) =>
+      _delete(db, '$legacyJumpServerPrefix$serverId');
+
+  static Map<String, Map<String, dynamic>> allLegacyJumpServers(Database db) {
+    final rows = _selectPrefix(db, legacyJumpServerPrefix);
+    if (rows == null || rows.isEmpty) return const {};
+    return {
+      for (final row in rows)
+        if (jsonDecode(row['v'] as String) case final Map<String, dynamic> v)
+          (row['k'] as String).substring(legacyJumpServerPrefix.length):
+              v,
+    };
   }
 
   // ---- Node.via pending references ----

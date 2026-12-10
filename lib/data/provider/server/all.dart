@@ -172,11 +172,6 @@ class ServersNotifier extends _$ServersNotifier {
     state = state.copyWith(manualDisconnectedIds: next);
   }
 
-  void clearAllManualDisconnected() {
-    if (state.manualDisconnectedIds.isEmpty) return;
-    state = state.copyWith(manualDisconnectedIds: const <String>{});
-  }
-
   /// Atomically persists a server edit together with its PVE config, linked
   /// BMC target, and optional sudo password override, then reloads dependent
   /// providers unconditionally.

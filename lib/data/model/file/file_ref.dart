@@ -338,22 +338,27 @@ class SshTransferCreds {
       final allKeys = getIt.isRegistered<PrivateKeyStore>()
           ? {for (final k in Stores.key.fetch()) k.id: k}
           : const <String, PrivateKeyInfo>{};
+      final serverNames = {
+        for (final s in Stores.server.fetch()) s.id: s.name,
+        spi.id: spi.name,
+      };
       routeGraph = Stores.server.routePlanner().snapshot(
         spi,
         privateKeysById: allKeys,
         knownHostFingerprints: knownHostFingerprints ?? const {},
+        serverNamesById: serverNames,
       );
+      final graph = routeGraph!;
+      // Keyed as a dial looks keys up (`route.SshCredential.keyRefsAt`), for
+      // every SSH node of the enabled routes, recording which belong to the
+      // primary route so `unlockKeys` asks only for those.
       final mergedKeys = <String, String>{...?privateKeysByKeyId};
-      // Collect only keys referenced by enabled SSH routes (recording which
-      // belong to the primary enabled route so `unlockKeys` avoids spamming
-      // passphrases for unused fallback routes).
-      final primaryCredIds = <String>{};
-      final enabledCredIds = <String>{};
+      final primaryRefs = <String>{};
       String? primaryDestCredId;
       var sawFirstEnabledSsh = false;
-      for (final r in routeGraph!.routes) {
+      for (final r in graph.routes) {
         if (!r.enabled) continue;
-        final dest = routeGraph!.nodes[r.nodeId];
+        final dest = graph.nodes[r.nodeId];
         if (dest is! SshNode) continue;
         final isPrimary = !sawFirstEnabledSsh;
         sawFirstEnabledSsh = true;
@@ -361,59 +366,25 @@ class SshTransferCreds {
         final visited = <String>{};
         Node? cur = dest;
         while (cur != null && visited.add(cur.id)) {
-          final cid = cur.credentialId;
-          if (cid != null) {
-            enabledCredIds.add(cid);
-            if (isPrimary) primaryCredIds.add(cid);
+          if (cur is SshNode) {
+            _preloadNodeKeys(
+              cur,
+              graph,
+              serverNames,
+              into: mergedKeys,
+              primaryRefs: isPrimary ? primaryRefs : null,
+            );
           }
-          cur = cur.via == null ? null : routeGraph!.nodes[cur.via!];
+          cur = cur.via == null ? null : graph.nodes[cur.via!];
         }
       }
       final primaryDestCred = primaryDestCredId == null
           ? null
-          : routeGraph!.credentials[primaryDestCredId];
+          : graph.credentials[primaryDestCredId];
       if (primaryDestCred is route.SshCredential) {
         _primaryHasFallback =
             primaryDestCred.pwd?.isNotEmpty == true ||
             primaryDestCred.identityAgent != null;
-      }
-      final primaryRefs = <String>{};
-      for (final cid in enabledCredIds) {
-        final c = routeGraph!.credentials[cid];
-        if (c is! route.SshCredential) continue;
-        for (final kid in c.keyIds) {
-          if (primaryCredIds.contains(cid)) primaryRefs.add(kid);
-          final stored = routeGraph!.privateKeys[kid];
-          if (stored != null) mergedKeys.putIfAbsent(kid, () => stored.key);
-        }
-        if (c.identityFiles.isNotEmpty) {
-          for (final f in c.identityFiles) {
-            if (primaryCredIds.contains(cid)) primaryRefs.add(f);
-          }
-          final missingFiles = [
-            for (final f in c.identityFiles)
-              if (!mergedKeys.containsKey(f)) f,
-          ];
-          if (missingFiles.isNotEmpty) {
-            try {
-              mergedKeys.addAll(
-                resolvePrivateKeys(
-                  SshCredential(
-                    ip: spi.ssh?.ip ?? spi.name,
-                    user: c.user,
-                    identityFiles: missingFiles,
-                  ),
-                  originalHost: spi.name,
-                ),
-              );
-            } catch (e) {
-              Loggers.app.warning(
-                'Transfer route identity file unavailable for ${spi.name}',
-                e,
-              );
-            }
-          }
-        }
       }
       if (sawFirstEnabledSsh) {
         _primaryKeyRefs = primaryRefs;
@@ -421,6 +392,61 @@ class SshTransferCreds {
       if (mergedKeys.isNotEmpty) {
         privateKeysByKeyId = mergedKeys;
       }
+    }
+  }
+
+  /// Adds [node]'s keys to [into] under the references a dial on [node]
+  /// looks them up by: stored keys from the snapshot, `IdentityFile`s read
+  /// here, expanded against [node] (its host, port, user, owner's name).
+  static void _preloadNodeKeys(
+    SshNode node,
+    RouteGraph graph,
+    Map<String, String> serverNames, {
+    required Map<String, String> into,
+    Set<String>? primaryRefs,
+  }) {
+    final cred = graph.credentials[node.credentialId];
+    if (cred is! route.SshCredential) return;
+    final refs = cred.keyRefsAt(node.id);
+    primaryRefs?.addAll(refs);
+    if (cred.keyIds.isNotEmpty) {
+      for (final kid in cred.keyIds) {
+        final stored = graph.privateKeys[kid];
+        if (stored != null) {
+          into.putIfAbsent(SshCredential.keyRefForId(kid), () => stored.key);
+        }
+      }
+      return;
+    }
+    final missing = [
+      for (final path in cred.identityFiles)
+        if (path.isNotEmpty &&
+            !into.containsKey(
+              route.SshCredential.identityFileRef(path, node.id),
+            ))
+          path,
+    ];
+    if (missing.isEmpty) return;
+    final owner = node.ownerServerId;
+    try {
+      final read = resolvePrivateKeys(
+        SshCredential(
+          ip: node.host,
+          port: node.port,
+          user: cred.user,
+          identityFiles: missing,
+        ),
+        originalHost: (owner == null ? null : serverNames[owner]) ??
+            node.name ??
+            node.host,
+      );
+      for (final e in read.entries) {
+        // `path:<path>` from the resolver, re-keyed for this node.
+        into[route.SshCredential.identityFileRef(e.key.substring(5), node.id)] =
+            e.value;
+      }
+    } catch (e) {
+      Loggers.app.warning('Transfer route identity file unavailable', e);
     }
   }
 
@@ -542,10 +568,12 @@ class SshTransferCreds {
         sshUsage: g.sshUsage,
         privateKeys: {
           for (final e in g.privateKeys.entries)
-            if (!removedRefs.contains(e.key)) e.key: e.value,
+            if (!removedRefs.contains(SshCredential.keyRefForId(e.key)))
+              e.key: e.value,
         },
         knownHostFingerprints: g.knownHostFingerprints,
         pendingNodeVias: g.pendingNodeVias,
+        serverNames: g.serverNames,
       );
     }
     final remainingPrimaryKeys = hasExplicitPrimaryRefs

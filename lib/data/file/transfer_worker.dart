@@ -7,6 +7,7 @@ import 'package:dartssh2/dartssh2.dart';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:server_box/core/route/connection.dart';
+import 'package:server_box/core/route/dial_cancel.dart';
 import 'package:server_box/core/route/failures.dart';
 import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/ssh/auth.dart';
@@ -72,6 +73,13 @@ class TransferHostKeyPrompt {
   final HostKeyPromptInfo info;
 
   const TransferHostKeyPrompt({required this.id, required this.info});
+}
+
+/// The dial that asked [TransferHostKeyPrompt] `id` was cancelled.
+class TransferHostKeyWithdrawn {
+  final int id;
+
+  const TransferHostKeyWithdrawn(this.id);
 }
 
 class TransferHostKeyResponse {
@@ -250,7 +258,12 @@ Future<bool> _requestHostKey(
   final id = _promptSequence++;
   final completer = Completer<bool>();
   _hostKeyResponses[id] = completer;
-  mainSendPort.send(TransferHostKeyPrompt(id: id, info: info));
+  // The cancel stays here (it holds closures); the main isolate is told.
+  mainSendPort.send(TransferHostKeyPrompt(id: id, info: info.withCancel(null)));
+  final disposeCancel = info.cancel?.listen(() {
+    mainSendPort.send(TransferHostKeyWithdrawn(id));
+    if (!completer.isCompleted) completer.complete(false);
+  });
   try {
     return await completer.future.timeout(
       KeyboardInteractiveAuth.promptTimeout,
@@ -258,6 +271,7 @@ Future<bool> _requestHostKey(
   } on TimeoutException {
     return false;
   } finally {
+    disposeCancel?.call();
     _hostKeyResponses.remove(id);
   }
 }
@@ -492,12 +506,18 @@ class FileTransferWorker {
     isolateSendPort.send(job);
   }
 
+  /// Host key questions from the worker still open, by prompt id.
+  final _hostKeyCancels = <int, DialCancel>{};
+
   /// Handles prompts and notifications sent by the worker isolate.
   Future<void> mainMessageHandler(
     dynamic data,
     SendPort isolateSendPort,
   ) async {
     switch (data) {
+      case TransferHostKeyWithdrawn(:final id):
+        _hostKeyCancels.remove(id)?.cancel();
+        return;
       case final TransferKeyboardInteractivePrompt prompt:
         final responses = await PromptQueue.shared.add(() async {
           try {
@@ -522,14 +542,22 @@ class FileTransferWorker {
         );
         return;
       case final TransferHostKeyPrompt prompt:
-        final accepted = await PromptQueue.shared.add(() async {
-          try {
-            return await showHostKeyPrompt(prompt.info);
-          } catch (e, s) {
-            Loggers.app.warning('Transfer host key prompt failed', e, s);
-            return false;
-          }
-        });
+        final cancel = _hostKeyCancels[prompt.id] = DialCancel();
+        final bool accepted;
+        try {
+          accepted = await PromptQueue.shared.add(() async {
+            try {
+              return await showHostKeyPrompt(prompt.info.withCancel(cancel));
+            } catch (e, s) {
+              Loggers.app.warning('Transfer host key prompt failed', e, s);
+              return false;
+            }
+          }, cancel: cancel);
+        } on DialCancelledException {
+          return;
+        } finally {
+          _hostKeyCancels.remove(prompt.id);
+        }
         if (_disposed) return;
         isolateSendPort.send(
           TransferHostKeyResponse(id: prompt.id, accepted: accepted),

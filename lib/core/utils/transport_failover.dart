@@ -30,8 +30,10 @@ bool isSshAuthCancelled(Object error) => switch (error) {
 ///
 /// Both `SSHHostkeyError` (including `SSHHostkeyMismatch` / `SSHHostkeyRejected`)
 /// and Monitor's `certChanged` / `certUnconfirmed` block legacy single-address
-/// transport failover symmetrically. Multi-route failover inside `RouteDialer`
-/// uses `classifyDialFailure` (`DialFailureClass.verificationMismatch`) instead.
+/// transport failover symmetrically. Inside `RouteDialer`, `classifyDialFailure`
+/// tells them apart: `SSHHostkeyMismatch` and `certChanged` are
+/// `verificationMismatch` (the candidate is excluded), `SSHHostkeyRejected` is
+/// `userDecision` (dialing stops), `certUnconfirmed` is `firstContact`.
 bool isTransportFailoverBlocked(Object error) => switch (error) {
   ServerChangedConcurrently() => true,
   SSHHostkeyError() => true,

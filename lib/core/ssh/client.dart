@@ -143,35 +143,3 @@ bool isJumpFailoverError(Object error) {
       error is MuxError ||
       error is ProcessException;
 }
-
-Future<void> ensureKnownHostKey(
-  Spi spi, {
-  Duration timeout = const Duration(seconds: 5),
-  SSHKeyboardInteractiveHandler? onKeyboardInteractive,
-  Map<String, Spi>? jumpSpisById,
-  Map<String, SshProxy>? proxiesById,
-  Map<String, TailscaleAccount>? tailscaleAccountsById,
-  String? tailscaleStateRoot,
-}) async {
-  final cache = loadKnownHostFingerprints();
-  if (hasKnownHostFingerprint(spi, cache)) {
-    return;
-  }
-
-  final client = await genClient(
-    spi,
-    timeout: timeout,
-    onKeyboardInteractive: onKeyboardInteractive,
-    jumpSpisById: jumpSpisById,
-    proxiesById: proxiesById,
-    tailscaleAccountsById: tailscaleAccountsById,
-    tailscaleStateRoot: tailscaleStateRoot,
-    knownHostFingerprints: cache,
-  );
-
-  try {
-    await client.authenticated;
-  } finally {
-    client.close();
-  }
-}

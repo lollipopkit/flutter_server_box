@@ -178,8 +178,10 @@ mixin _SshStatus on _ScriptStatus {
         client.close();
         return const _RefreshStopped();
       }
-      _adoptConnectedClient(client);
-      if (dialed.route != null && dialed.destination != null) {
+      // The route is this dial's only when its client is the one kept.
+      if (identical(_adoptConnectedClient(client), client) &&
+          dialed.route != null &&
+          dialed.destination != null) {
         recordActiveRoute(spi, dialed.route!, dialed.destination!);
       }
 

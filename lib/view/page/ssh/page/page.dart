@@ -658,6 +658,7 @@ class SSHPageState extends ConsumerState<SSHPage>
       serverState?.client,
       granted: serverState?.agentAccess,
       activeTransport: serverState?.activeTransport,
+      viaHop: serverState?.activeRouteHasVia ?? false,
     );
     _sess.onForegroundDone = _foregroundDoneHandler;
     _sess.onSwitched = _followBottom;

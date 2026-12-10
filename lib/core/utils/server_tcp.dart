@@ -499,8 +499,12 @@ final class _TunnelChannelRouteTransport implements RouteTransport {
     }
   }
 
+  /// A Monitor relay paces its writer here (resolves once the relay takes
+  /// more); the other channels have no outbound buffer of their own.
   @override
-  Future<void> flush() async {}
+  Future<void> flush() async {
+    if (_channel case final MonitorTunnelChannel mon) await mon.flush();
+  }
 
   @override
   void destroy() {

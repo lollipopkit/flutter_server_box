@@ -20,6 +20,10 @@ mixin _MonitorStatus on _ScriptStatus {
 
   DateTime? _lastCapabilitiesAt;
 
+  /// When a fallback Monitor route's lease next checks the routes ahead of it.
+  DateTime? _monitorRecheckAt;
+  Future<void>? _monitorRecheck;
+
   /// Resolves the live [MonitorHttpDataSource] for [credential], acquiring a
   /// single-flight pooled [RouteMonitorLease] via
   /// [RouteDialService.acquireMonitor] when [credential.spi] uses multi-URL or
@@ -29,7 +33,10 @@ mixin _MonitorStatus on _ScriptStatus {
     ServerConnectCredentialMonitorHttp credential,
   ) async {
     final existing = _monitorSource;
-    if (existing != null && existing.matches(credential)) return existing;
+    if (existing != null && existing.matches(credential)) {
+      _maybeRecheckMonitorPrimary(credential.spi, existing);
+      return existing;
+    }
     if (!RouteDialService.usesRouteMonitorDial(credential.spi)) {
       _openingMonitorSource = null;
       _openingMonitorCred = null;
@@ -51,12 +58,20 @@ mixin _MonitorStatus on _ScriptStatus {
     final openGen = _operationGeneration;
     late final Future<MonitorHttpDataSource> opening;
     opening = () async {
-      final lease = await RouteDialService.acquireMonitor(
+      Future<RouteMonitorLease> acquire() => RouteDialService.acquireMonitor(
         credential.spi,
         preferNodeId: state.activeRouteNodeId,
         timeout: _timeout,
       );
-      if (!ref.mounted || openGen != _operationGeneration) {
+      var lease = await acquire();
+      // Superseded while this waited (a network change): never installed.
+      if (!lease.isAlive) {
+        lease.release();
+        lease = await acquire();
+      }
+      if (!ref.mounted ||
+          openGen != _operationGeneration ||
+          !lease.isAlive) {
         lease.release();
         throw const ServerChangedConcurrently();
       }
@@ -71,6 +86,7 @@ mixin _MonitorStatus on _ScriptStatus {
       );
       _monitorSource = src;
       _lastCapabilitiesAt = null;
+      _monitorRecheckAt = null;
       current?.close();
       return src;
     }();
@@ -84,6 +100,32 @@ mixin _MonitorStatus on _ScriptStatus {
         _openingMonitorCred = null;
       }
     }
+  }
+
+  /// Once per [ServerNotifier.primaryRetryCooldown] while a fallback Monitor
+  /// route's lease is in use, dials the routes ahead of it; the lease is kept
+  /// until one is signed in, which then replaces it for every holder.
+  void _maybeRecheckMonitorPrimary(Spi spi, MonitorHttpDataSource source) {
+    final lease = source.routeLease;
+    if (lease == null || _monitorRecheck != null) return;
+    final now = _clock();
+    final due = _monitorRecheckAt;
+    _monitorRecheckAt ??= now.add(ServerNotifier.primaryRetryCooldown);
+    if (due == null || now.isBefore(due)) return;
+    _monitorRecheckAt = now.add(ServerNotifier.primaryRetryCooldown);
+    _monitorRecheck = () async {
+      try {
+        await RouteDialService.promoteMonitorAhead(
+          spi,
+          lease,
+          timeout: _timeout,
+        );
+      } catch (e, s) {
+        Loggers.app.warning('Recheck Monitor routes of ${spi.name}', e, s);
+      } finally {
+        _monitorRecheck = null;
+      }
+    }();
   }
 
   /// Publishes the active Monitor route after a successful status poll or exec.

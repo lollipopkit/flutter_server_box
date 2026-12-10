@@ -40,17 +40,20 @@ class MonitorHttpDataSource implements ServerDataSource {
   /// Route connection metadata when backed by a route-layer [RouteMonitorLease].
   MonitorConnection? get routeConnection => _routeLease?.connection;
 
+  RouteMonitorLease? get routeLease => _routeLease;
+
   /// Whether this source was built from the same connection config and its
   /// underlying route lease (if any) is still live, i.e. whether it can be
   /// reused across a refresh or must be rebuilt instead.
   bool matches(ServerConnectCredentialMonitorHttp other) {
+    // A source of the other kind is never reused: a routed lease once the
+    // route turns direct (its hop removed), or the direct client once it
+    // needs one (a hop added, or one still pending sync).
     final needsRoute = RouteDialService.usesRouteMonitorDial(other.spi);
-    if (_routeLease == null) {
-      if (needsRoute) return false;
-    } else {
-      if (!_routeLease.isAlive) return false;
-      if (needsRoute &&
-          _routeLease.configDigest !=
+    if ((_routeLease != null) != needsRoute) return false;
+    if (_routeLease case final lease?) {
+      if (!lease.isAlive ||
+          lease.configDigest !=
               RouteDialService.monitorConfigDigest(other.spi)) {
         return false;
       }

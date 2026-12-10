@@ -47,6 +47,17 @@ class MonitorExec implements CommandExec {
       env: env,
     );
 
+    // Reported once, whether or not the caller still waits: a transport
+    // failure after a cancel still retires the connection it happened on.
+    var reported = false;
+    void report(Object e) {
+      if (reported) return;
+      reported = true;
+      onError?.call(e);
+    }
+
+    unawaited(request.then((_) {}, onError: (Object e) => report(e)));
+
     final MonitorExecOutput? out;
     try {
       if (cancel == null) {
@@ -54,15 +65,11 @@ class MonitorExec implements CommandExec {
       } else {
         out = await Future.any([request, cancel.then((_) => null)]);
         if (out == null) {
-          // Abandoned, so nothing is left to report its failure to. Without this
-          // a request that errors after the caller walked away is an unhandled
-          // asynchronous error.
-          unawaited(request.then((_) {}, onError: (_) {}));
           return const ExecResult(exitCode: null, stdout: '', stderr: '', mayStillRun: true);
         }
       }
     } catch (e) {
-      onError?.call(e);
+      report(e);
       rethrow;
     }
 

@@ -3,10 +3,58 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:server_box/core/route/dial_cancel.dart';
+import 'package:server_box/core/utils/blake3.dart';
 import 'package:server_box/data/model/route/credential.dart' as route;
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
-import 'package:server_box/src/rust/api/digest.dart';
+
+/// BLAKE3 of a JSON-encodable dial configuration, in pure Dart: pool keys are
+/// built in worker isolates whose native bridge may be unavailable.
+String routeConfigDigest(Object? payload) =>
+    blake3HexDart(utf8.encode(jsonEncode(payload)));
+
+/// Everything [node] and its `via` chain are dialled with, as a JSON-encodable
+/// list: nodes, credentials (with the key material their key ids resolve to,
+/// so replacing a key under the same id dials again), Tailscale accounts and
+/// unresolved `via` references.
+List<Object?> routeChainPayload(
+  Node node, {
+  required Map<String, Node> nodesById,
+  required Map<String, route.Credential> credentialsById,
+  required Map<String, TailscaleAccount> tailscaleAccountsById,
+  Map<String, String> pendingNodeVias = const {},
+  String? Function(String keyId)? privateKeyOf,
+}) {
+  final payload = <Object?>[];
+  final visited = <String>{};
+  Node? cur = node;
+  while (cur != null && visited.add(cur.id)) {
+    final cred = cur.credentialId == null
+        ? null
+        : credentialsById[cur.credentialId!];
+    final account = cur is TailscaleNode
+        ? tailscaleAccountsById[cur.accountId]
+        : null;
+    payload.add({
+      'node': cur.toJson(),
+      'cred': cred?.toJson(),
+      if (cred is route.SshCredential && privateKeyOf != null)
+        'keys': [for (final kid in cred.keyIds) privateKeyOf(kid)],
+      'account': account == null
+          ? null
+          : {
+              'id': account.id,
+              'hostname': account.hostname,
+              'controlUrl': account.controlUrl,
+              'ephemeral': account.ephemeral,
+              'authKey': account.authKey,
+            },
+      'pendingVia': ?pendingNodeVias[cur.id],
+    });
+    cur = cur.via == null ? null : nodesById[cur.via!];
+  }
+  return payload;
+}
 
 /// Reference-counted lease on a pooled hop session (such as an authenticated
 /// bastion `SSHClient` or relay `MonitorHttpClient`).
@@ -44,8 +92,8 @@ final class HopLease<T extends Object> {
 }
 
 /// Pool key pairing a hop's stable [nodeId] with a BLAKE3 [configDigest] of
-/// everything the hop was dialled with: the node, its credential, its entire
-/// `via` chain, and any Tailscale account (#2107 Pool).
+/// everything the hop was dialled with: the node, its credential and keys, its
+/// entire `via` chain, and any Tailscale account (#2107 Pool).
 ///
 /// Editing any upstream field produces a different [configDigest], so new
 /// acquisitions dial fresh while existing in-use sessions continue under their
@@ -59,49 +107,28 @@ final class HopPoolKey {
   final String nodeId;
   final String configDigest;
 
-  /// Computes a deterministic BLAKE3 digest for [hopNode] and its full `via`
-  /// closure from [nodesById], [credentialsById], and [tailscaleAccountsById].
+  /// Computes a deterministic digest for [hopNode] and its full `via` closure
+  /// ([routeChainPayload]).
   factory HopPoolKey.forNode(
     Node hopNode, {
     required Map<String, Node> nodesById,
     required Map<String, route.Credential> credentialsById,
     required Map<String, TailscaleAccount> tailscaleAccountsById,
-    String? extraSalt,
-  }) {
-    final chainPayload = <Object?>[];
-    final visited = <String>{};
-    Node? cur = hopNode;
-    while (cur != null && visited.add(cur.id)) {
-      final cred = cur.credentialId == null
-          ? null
-          : credentialsById[cur.credentialId!];
-      final account = cur is TailscaleNode
-          ? tailscaleAccountsById[cur.accountId]
-          : null;
-      chainPayload.add({
-        'node': cur.toJson(),
-        'cred': cred?.toJson(),
-        'account': account == null
-            ? null
-            : {
-                'id': account.id,
-                'hostname': account.hostname,
-                'controlUrl': account.controlUrl,
-                'ephemeral': account.ephemeral,
-                'authKey': account.authKey,
-              },
-      });
-      cur = cur.via == null ? null : nodesById[cur.via!];
-    }
-    if (extraSalt != null) {
-      chainPayload.add({'salt': extraSalt});
-    }
-    final bytes = utf8.encode(jsonEncode(chainPayload));
-    return HopPoolKey(
-      nodeId: hopNode.id,
-      configDigest: blake3Hex(data: bytes),
-    );
-  }
+    Map<String, String> pendingNodeVias = const {},
+    String? Function(String keyId)? privateKeyOf,
+  }) => HopPoolKey(
+    nodeId: hopNode.id,
+    configDigest: routeConfigDigest(
+      routeChainPayload(
+        hopNode,
+        nodesById: nodesById,
+        credentialsById: credentialsById,
+        tailscaleAccountsById: tailscaleAccountsById,
+        pendingNodeVias: pendingNodeVias,
+        privateKeyOf: privateKeyOf,
+      ),
+    ),
+  );
 
   @override
   bool operator ==(Object other) =>
@@ -118,12 +145,15 @@ final class HopPoolKey {
 }
 
 final class _PoolEntry<T extends Object> {
-  _PoolEntry(this.key, this.value, this.isAlive, this.close);
+  _PoolEntry(this.key, this.value, this.isAlive, this.close, this.epoch);
 
   final HopPoolKey key;
   final T value;
   final bool Function(T) isAlive;
   final FutureOr<void> Function(T) close;
+
+  /// [HopPool]'s network epoch when the dial that produced this entry started.
+  final int epoch;
 
   int refCount = 0;
   int pendingWaiters = 0;
@@ -133,13 +163,17 @@ final class _PoolEntry<T extends Object> {
 }
 
 final class _InFlight<T extends Object> {
-  _InFlight(this.cancel, this.future);
+  _InFlight(this.cancel, this.future, this.epoch);
 
   final DialCancel cancel;
   final Future<_PoolEntry<T>> future;
+  final int epoch;
   int waiters = 0;
   int totalListeners = 0;
   var superseded = false;
+
+  /// Completes once the dial and any cleanup of a discarded result finish.
+  late final Future<void> done;
 }
 
 /// Process-wide (or scoped) connection pool for shared hop sessions (#2107).
@@ -149,9 +183,11 @@ final class _InFlight<T extends Object> {
 ///   share one in-flight dial; cancelling one waiter leaves the dial running
 ///   for remaining waiters and cancels the dial only if EVERY waiter cancels.
 /// - **Safe edit isolation**: when a node/credential/via is edited, its digest
-///   changes. New dials establish a fresh entry and mark older entries for the
-///   same `nodeId` as superseded so they close immediately once their active
-///   leases reach zero (without disrupting active sessions).
+///   changes. A new acquisition removes older entries and dials for the same
+///   `nodeId` from lookup; they close once their active leases reach zero
+///   (without disrupting active sessions).
+/// - **Network epochs**: after [invalidateAll], a dial started before it never
+///   hands a new lease out; its waiters dial again.
 /// - **Idle retention**: an authenticated hop left over from a lost race stays
 ///   in the pool for [idleTimeout] and closes when idle.
 final class HopPool<T extends Object> {
@@ -164,7 +200,9 @@ final class HopPool<T extends Object> {
   final Set<_PoolEntry<T>> _liveEntries = {};
   final Map<HopPoolKey, _InFlight<T>> _inFlight = {};
   final Set<_InFlight<T>> _activeFlights = {};
+  final Set<Future<void>> _pendingCloses = {};
   var _closeGeneration = 0;
+  var _epoch = 0;
   var _disposed = false;
 
   /// Number of live (non-closed) entries currently held in the pool (for tests).
@@ -198,20 +236,21 @@ final class HopPool<T extends Object> {
     }
     cancel.throwIfCancelled();
 
-    // Mark any older-digest entries AND in-flight dials for the same nodeId as
-    // superseded so they close promptly when their current leases end (while
-    // keeping in-use sessions alive!).
+    // Older-digest entries and dials for the same nodeId leave lookup; their
+    // current leases and waiters keep them until released.
     for (final existing in List<_PoolEntry<T>>.of(_entries.values)) {
       if (existing.key.nodeId == key.nodeId && existing.key != key) {
         existing.superseded = true;
+        _entries.remove(existing.key);
         if (existing.refCount == 0 && existing.pendingWaiters == 0) {
           _evictAndClose(existing);
         }
       }
     }
-    for (final entry in _inFlight.entries) {
+    for (final entry in List.of(_inFlight.entries)) {
       if (entry.key.nodeId == key.nodeId && entry.key != key) {
         entry.value.superseded = true;
+        _inFlight.remove(entry.key);
       }
     }
 
@@ -237,11 +276,12 @@ final class HopPool<T extends Object> {
     if (flight == null) {
       final flightCancel = DialCancel();
       final completer = Completer<_PoolEntry<T>>();
-      flight = _InFlight<T>(flightCancel, completer.future);
-      _inFlight[key] = flight;
-      _activeFlights.add(flight);
+      final started = _InFlight<T>(flightCancel, completer.future, _epoch);
+      flight = started;
+      _inFlight[key] = started;
+      _activeFlights.add(started);
 
-      unawaited(() async {
+      started.done = () async {
         try {
           final value = await dial(flightCancel);
           if (_disposed ||
@@ -255,9 +295,9 @@ final class HopPool<T extends Object> {
             }
             return;
           }
-          final entry = _PoolEntry<T>(key, value, isAlive, close)
-            ..superseded = flight!.superseded
-            ..pendingWaiters = flight.totalListeners;
+          final entry = _PoolEntry<T>(key, value, isAlive, close, started.epoch)
+            ..superseded = started.superseded || started.epoch != _epoch
+            ..pendingWaiters = started.totalListeners;
           _liveEntries.add(entry);
           if (!entry.superseded) {
             _entries[key] = entry;
@@ -273,25 +313,26 @@ final class HopPool<T extends Object> {
             completer.completeError(e, s);
           }
         } finally {
-          _activeFlights.remove(flight);
-          if (identical(_inFlight[key], flight)) {
+          _activeFlights.remove(started);
+          if (identical(_inFlight[key], started)) {
             _inFlight.remove(key);
           }
         }
-      }());
+      }();
     }
 
-    flight.waiters++;
-    flight.totalListeners++;
+    final joined = flight;
+    joined.waiters++;
+    joined.totalListeners++;
     final waiterCompleter = Completer<HopLease<T>>();
     var waiterSettled = false;
 
     void onWaiterCancel() {
       if (waiterSettled) return;
       waiterSettled = true;
-      flight!.waiters--;
-      if (flight.waiters <= 0) {
-        flight.cancel.cancel();
+      joined.waiters--;
+      if (joined.waiters <= 0) {
+        joined.cancel.cancel();
       }
       if (!waiterCompleter.isCompleted) {
         waiterCompleter.completeError(const DialCancelledException());
@@ -301,7 +342,7 @@ final class HopPool<T extends Object> {
     final disposeCancel = cancel.listen(onWaiterCancel);
 
     unawaited(
-      flight.future.then<void>(
+      joined.future.then<void>(
         (entry) {
           disposeCancel();
           entry.pendingWaiters = (entry.pendingWaiters - 1).clamp(0, 1 << 30);
@@ -316,7 +357,7 @@ final class HopPool<T extends Object> {
             return;
           }
           waiterSettled = true;
-          flight!.waiters--;
+          joined.waiters--;
           if (_disposed || closeGen != _closeGeneration) {
             if (!entry.closed &&
                 entry.refCount == 0 &&
@@ -326,6 +367,24 @@ final class HopPool<T extends Object> {
             if (!waiterCompleter.isCompleted) {
               waiterCompleter.completeError(const DialCancelledException());
             }
+            return;
+          }
+          if (entry.epoch != _epoch) {
+            // Dialled on a network that has since changed: dial again.
+            if (!entry.closed &&
+                entry.refCount == 0 &&
+                entry.pendingWaiters == 0) {
+              _evictAndClose(entry);
+            }
+            waiterCompleter.complete(
+              acquire(
+                key,
+                dial: dial,
+                isAlive: isAlive,
+                close: close,
+                cancel: cancel,
+              ),
+            );
             return;
           }
           if (entry.closed || !entry.isAlive(entry.value)) {
@@ -352,7 +411,7 @@ final class HopPool<T extends Object> {
           disposeCancel();
           if (waiterSettled) return;
           waiterSettled = true;
-          flight!.waiters--;
+          joined.waiters--;
           if (!waiterCompleter.isCompleted) {
             waiterCompleter.completeError(e, s);
           }
@@ -361,6 +420,38 @@ final class HopPool<T extends Object> {
     );
 
     return waiterCompleter.future;
+  }
+
+  /// The current network epoch, for [install].
+  int get epoch => _epoch;
+
+  /// Makes [value], dialled during [dialEpoch], the pooled session for [key]:
+  /// the next acquisition of [key] gets it, and the entry it replaces closes
+  /// once its leases are released. Refused (and [value] closed) when the
+  /// network changed since [dialEpoch] or the pool is shutting down.
+  bool install(
+    HopPoolKey key,
+    T value, {
+    required int dialEpoch,
+    required bool Function(T value) isAlive,
+    required FutureOr<void> Function(T value) close,
+  }) {
+    if (_disposed || dialEpoch != _epoch) {
+      unawaited(Future.sync(() => close(value)).catchError((_) {}));
+      return false;
+    }
+    final replaced = _entries[key];
+    final entry = _PoolEntry<T>(key, value, isAlive, close, dialEpoch);
+    _liveEntries.add(entry);
+    _entries[key] = entry;
+    if (replaced != null) {
+      replaced.superseded = true;
+      if (replaced.refCount == 0 && replaced.pendingWaiters == 0) {
+        _evictAndClose(replaced);
+      }
+    }
+    _scheduleIdleOrClose(entry);
+    return true;
   }
 
   void _releaseEntry(_PoolEntry<T> entry) {
@@ -397,7 +488,11 @@ final class HopPool<T extends Object> {
     if (identical(_entries[entry.key], entry)) {
       _entries.remove(entry.key);
     }
-    unawaited(Future.sync(() => entry.close(entry.value)).catchError((_) {}));
+    late final Future<void> pending;
+    pending = Future.sync(() => entry.close(entry.value))
+        .catchError((_) {})
+        .whenComplete(() => _pendingCloses.remove(pending));
+    _pendingCloses.add(pending);
   }
 
   void _invalidateEntry(_PoolEntry<T> entry) {
@@ -411,10 +506,12 @@ final class HopPool<T extends Object> {
     }
   }
 
-  /// Marks every pooled entry and in-flight dial as superseded and removes all
-  /// entries from active lookup (e.g. on device network change). Idle entries
-  /// close immediately; in-use entries close once their active leases release.
+  /// Starts a new network epoch (e.g. on device network change): every pooled
+  /// entry and in-flight dial leaves lookup, and a dial started before this
+  /// call hands no new lease out. Idle entries close immediately; in-use
+  /// entries close once their active leases release.
   void invalidateAll() {
+    _epoch++;
     for (final flight in List<_InFlight<T>>.of(_inFlight.values)) {
       flight.superseded = true;
     }
@@ -446,10 +543,12 @@ final class HopPool<T extends Object> {
   }
 
   /// Immediately closes all entries regardless of refcount (for app shutdown or
-  /// test teardown).
+  /// test teardown), returning once every close and every cancelled dial
+  /// started before this call has finished.
   Future<void> closeAll() async {
     _closeGeneration++;
-    for (final flight in List<_InFlight<T>>.of(_activeFlights)) {
+    final flights = List<_InFlight<T>>.of(_activeFlights);
+    for (final flight in flights) {
       flight.cancel.cancel();
     }
     _inFlight.clear();
@@ -457,13 +556,11 @@ final class HopPool<T extends Object> {
     _entries.clear();
     _liveEntries.clear();
     for (final entry in snapshot) {
-      if (entry.closed) continue;
-      entry.closed = true;
-      entry.idleTimer?.cancel();
-      entry.idleTimer = null;
-      try {
-        await entry.close(entry.value);
-      } catch (_) {}
+      _evictAndClose(entry);
     }
+    await Future.wait([
+      ...List.of(_pendingCloses),
+      for (final f in flights) f.done,
+    ]);
   }
 }

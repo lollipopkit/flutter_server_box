@@ -226,10 +226,14 @@ mixin _ServerCore on _$ServerNotifier {
   /// A refresh over [transport] succeeded. A latency taken over another
   /// transport goes: it is no reading of this one.
   void _finishRefreshOver(ServerTransport transport) {
+    final same = state.activeTransport == transport;
     state = state.copyWith(
       conn: ServerConn.finished,
       activeTransport: transport,
-      latencyMs: state.activeTransport == transport ? state.latencyMs : null,
+      latencyMs: same ? state.latencyMs : null,
+      // A route recorded for the other transport describes none of this one.
+      activeRouteNodeId: same ? state.activeRouteNodeId : null,
+      activeRouteHasVia: same && state.activeRouteHasVia,
     );
   }
 
@@ -508,10 +512,15 @@ class ServerNotifier extends _$ServerNotifier
   @override
   void updateStatus(ServerStatus status, {StatusLatency? latency}) {
     final sample = status.err != null ? null : latency;
+    final transport = sample?.transport ?? state.activeTransport;
+    final same = transport == state.activeTransport;
     state = state.copyWith(
       status: status,
       latencyMs: status.err != null ? null : (sample?.ms ?? state.latencyMs),
-      activeTransport: sample?.transport ?? state.activeTransport,
+      activeTransport: transport,
+      // A route recorded for the other transport describes none of this one.
+      activeRouteNodeId: same ? state.activeRouteNodeId : null,
+      activeRouteHasVia: same && state.activeRouteHasVia,
     );
     _rememberDist(status);
   }
@@ -728,8 +737,13 @@ class ServerNotifier extends _$ServerNotifier
     if (state.activeTransport != transport) {
       // Clear latencyMs when switching transports: SSH script timing and
       // Monitor HTTP timing are not interchangeable and must not be paired
-      // with the other transport's badge.
-      state = state.copyWith(activeTransport: transport, latencyMs: null);
+      // with the other transport's badge, nor its route.
+      state = state.copyWith(
+        activeTransport: transport,
+        latencyMs: null,
+        activeRouteNodeId: null,
+        activeRouteHasVia: false,
+      );
     }
   }
 
@@ -1468,10 +1482,14 @@ class ServerNotifier extends _$ServerNotifier
         throw const ServerChangedConcurrently();
       }
       TryLimiter.reset(_shellTryId);
-      if (dialed.route != null && dialed.destination != null) {
+      final adopted = _adoptConnectedClient(client);
+      // The route is this dial's only when its client is the one kept.
+      if (identical(adopted, client) &&
+          dialed.route != null &&
+          dialed.destination != null) {
         recordActiveRoute(spi, dialed.route!, dialed.destination!);
       }
-      return _adoptConnectedClient(client);
+      return adopted;
     } catch (err, s) {
       // Authentication is awaited before _setClient, so a failure would leak
       // the newly created client if we only close state.client.

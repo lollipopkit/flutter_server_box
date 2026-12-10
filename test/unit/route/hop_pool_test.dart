@@ -24,7 +24,7 @@ void main() {
   });
 
   group('HopPoolKey', () {
-    test('BLAKE3 digest changes on node, credential, via, or Tailscale edit', () {
+    test('digest changes on node, credential, via, or Tailscale edit', () {
       const cred1 = SshCredential(id: 'c1', user: 'root', pwd: 'pw1');
       const cred2 = SshCredential(id: 'c1', user: 'root', pwd: 'pw2');
       const ts1 = TailscaleAccount(id: 'ts1', name: 'home', authKey: 'k1');
@@ -559,12 +559,87 @@ void main() {
       );
 
       pool.invalidateAll();
-      await pool.closeAll();
+      var closed = false;
+      final closing = pool.closeAll().then((_) => closed = true);
       expect(seenFlightCancel?.isCancelled, isTrue);
+      await pumpEventQueue();
+      // The barrier waits for the cancelled dial and the close of its result.
+      expect(closed, isFalse);
 
       gate.complete(c1);
-      await pendingExpect;
+      await closing;
       expect(c1.closed, isTrue);
+      await pendingExpect;
+    });
+  });
+
+  group('HopPool review regressions', () {
+    test('digest changes when a key is replaced under the same id', () {
+      const cred = SshCredential(id: 'c1', user: 'root', keyIds: ['k1']);
+      const hop = SshNode(id: 'n', host: '10.0.0.1', port: 22, credentialId: 'c1');
+      HopPoolKey keyWith(String pem) => HopPoolKey.forNode(
+        hop,
+        nodesById: {'n': hop},
+        credentialsById: {'c1': cred},
+        tailscaleAccountsById: const {},
+        privateKeyOf: (_) => pem,
+      );
+      expect(keyWith('pem-a'), keyWith('pem-a'));
+      expect(keyWith('pem-a'), isNot(keyWith('pem-b')));
+    });
+
+    test('A -> B -> A dials A again while the first A lease is held', () async {
+      final pool = HopPool<_FakeHopConn>();
+      addTearDown(pool.dispose);
+      const a = HopPoolKey(nodeId: 'n', configDigest: 'a');
+      const b = HopPoolKey(nodeId: 'n', configDigest: 'b');
+      var dials = 0;
+      Future<HopLease<_FakeHopConn>> acquire(HopPoolKey k) => pool.acquire(
+        k,
+        dial: (_) async => _FakeHopConn(++dials),
+        isAlive: (c) => !c.closed,
+        close: (c) => c.close(),
+        cancel: DialCancel(),
+      );
+
+      final a1 = await acquire(a);
+      final b1 = await acquire(b);
+      expect(a1.isSuperseded, isTrue);
+      final a2 = await acquire(a);
+      expect(a2.value.id, isNot(a1.value.id));
+      expect(a2.isSuperseded, isFalse);
+      // The first A session keeps serving its holder until released.
+      expect(a1.value.closed, isFalse);
+      a1.release();
+      expect(a1.value.closed, isTrue);
+      b1.release();
+      a2.release();
+    });
+
+    test('a dial started before invalidateAll hands its waiters a fresh lease', () async {
+      final pool = HopPool<_FakeHopConn>();
+      addTearDown(pool.dispose);
+      const key = HopPoolKey(nodeId: 'n', configDigest: 'd');
+      final gate = Completer<_FakeHopConn>();
+      final first = _FakeHopConn(1);
+      var dials = 0;
+      final pending = pool.acquire(
+        key,
+        dial: (_) {
+          dials++;
+          return dials == 1 ? gate.future : Future.value(_FakeHopConn(2));
+        },
+        isAlive: (c) => !c.closed,
+        close: (c) => c.close(),
+        cancel: DialCancel(),
+      );
+      pool.invalidateAll();
+      gate.complete(first);
+      final lease = await pending;
+      expect(lease.value.id, 2);
+      expect(lease.isSuperseded, isFalse);
+      expect(first.closed, isTrue);
+      lease.release();
     });
   });
 }

@@ -214,6 +214,72 @@ void main() {
       expect(Stores.server.fetch(), order1Servers);
     });
 
+    test('a pre-v53 server op arriving before its jump server is lifted again once it arrives', () {
+      Map<String, Object?> envelope(Spi spi) => {
+        'spi': BackupV2.toJsonValue(spi),
+        'container': const <String, Object?>{},
+        'pve': null,
+      };
+      const target = Spi(
+        id: 's-target',
+        name: 'target',
+        ssh: legacy.SshCredential(ip: '10.0.0.5', user: 'root', pwd: 'pw', jumpIds: ['s-jump']),
+      );
+      EntityRecords.instance.write([
+        (c: 'server', id: target.id, h: h(1), d: envelope(target)),
+      ]);
+      final db = Stores.server.db;
+      expect(PendingRefs.allLegacyJumpServers(db), contains(target.id));
+      Stores.server.dropCache();
+      final pending = Stores.server.routePlanner().candidates(
+        Stores.server.fetchOne(target.id)!,
+      );
+      expect(pending, isNotEmpty);
+      expect(pending.every((c) => c.isPending), isTrue);
+
+      // The jump server itself goes through a proxy: its SSH node is not
+      // `RouteIds.sshNode('s-jump')`.
+      const proxy = SshProxy(
+        id: 'p-jump',
+        name: 'jump-proxy',
+        type: SshProxyType.socks5,
+        host: '127.0.0.1',
+        port: 1080,
+      );
+      const jump = Spi(
+        id: 's-jump',
+        name: 'jump',
+        ssh: legacy.SshCredential(ip: '10.0.0.1', user: 'ops', pwd: 'jp', proxyId: 'p-jump'),
+      );
+      EntityRecords.instance.write([
+        (c: 'ssh_proxy', id: proxy.id, h: h(2), d: proxy.toJson()),
+        (c: 'server', id: jump.id, h: h(3), d: envelope(jump)),
+      ]);
+
+      expect(PendingRefs.allLegacyJumpServers(db), isEmpty);
+      Stores.server.dropCache();
+      Stores.node.dropCache();
+      final planner = Stores.server.routePlanner();
+      final candidates = planner.candidates(Stores.server.fetchOne(target.id)!);
+      expect(candidates, isNotEmpty);
+      expect(candidates.any((c) => c.isPending), isFalse);
+      final jumpNodes = Stores.server.dialableSshNodeIdsOf(jump.id);
+      expect(
+        candidates.map((c) => c.chain[1].id).toSet(),
+        jumpNodes.toSet(),
+      );
+      expect(candidates.first.chain.last.id, proxy.id);
+      // What the first lift left pending is gone with its pending links.
+      final ownedSsh = Stores.node.fetchOwnedBy(target.id).whereType<SshNode>();
+      expect(ownedSsh.every((n) => n.via != null), isTrue);
+      expect(
+        PendingRefs.allNodeVias(db).keys.where(
+          (id) => ownedSsh.every((n) => n.id != id),
+        ),
+        isEmpty,
+      );
+    });
+
     test('replaying a pre-v53 legacy server op never overwrites an object promoted to shared', () {
       // Seed server via legacy put -> deterministic derived IDs.
       Stores.server.put(

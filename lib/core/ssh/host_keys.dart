@@ -24,6 +24,8 @@ class HostKeyPromptInfo {
     required this.fingerprint,
     required this.isMismatch,
     this.previousFingerprint,
+    this.endpoint,
+    this.cancel,
   });
 
   final Spi spi;
@@ -33,6 +35,24 @@ class HostKeyPromptInfo {
   final String fingerprint;
   final bool isMismatch;
   final String? previousFingerprint;
+
+  /// `host:port` of the SSH node presenting [fingerprint], when it is not
+  /// [spi]'s own address.
+  final String? endpoint;
+
+  /// Withdraws the question: the sheet closes itself once this is cancelled.
+  /// Holds closures: never sent to another isolate ([withCancel] strips it).
+  final DialCancel? cancel;
+
+  HostKeyPromptInfo withCancel(DialCancel? cancel) => HostKeyPromptInfo(
+    spi: spi,
+    keyType: keyType,
+    fingerprint: fingerprint,
+    isMismatch: isMismatch,
+    previousFingerprint: previousFingerprint,
+    endpoint: endpoint,
+    cancel: cancel,
+  );
 }
 
 /// What `onVerifyHostKey` decides, and what it writes down when it decides it.
@@ -166,6 +186,12 @@ class NodeHostKeyVerifier {
   final Future<void> Function()? beforeFirstContactPrompt;
   final DialCancel? cancel;
   final PromptQueue _promptQueue;
+
+  bool get _cancelled => cancel?.isCancelled ?? false;
+
+  String get _endpoint => node.host.contains(':')
+      ? '[${node.host}]:${node.port}'
+      : '${node.host}:${node.port}';
 
   /// Whether this node (or a sibling destination node of the same server, or
   /// the legacy server id) already has at least one recorded host key.
@@ -319,9 +345,12 @@ class NodeHostKeyVerifier {
               keyType: keyType,
               fingerprint: fingerprint,
               isMismatch: false,
+              endpoint: _endpoint,
+              cancel: cancel,
             ),
           );
-          if (!accepted) {
+          // A dial cancelled while its sheet was up trusts nothing.
+          if (!accepted || _cancelled) {
             Loggers.app.warning(
               'User rejected new SSH host key for ${spi.name} (${node.id}, $keyType).',
             );
@@ -359,12 +388,24 @@ class NodeHostKeyVerifier {
     }
     try {
       return await _promptQueue.add<SSHHostkeyVerdict>(
-        () => _resolveMismatchUnlocked(
-          storageKey,
-          keyType,
-          fingerprint,
-          previous,
-        ),
+        () async {
+          // Another dial may have replaced the pin while this one waited.
+          final rechecked = await _checkKnownPins(
+            _authoritativePins(),
+            storageKey,
+            keyType,
+            fingerprint,
+          );
+          if (rechecked?.verdict == SSHHostkeyVerdict.accept) {
+            return SSHHostkeyVerdict.accept;
+          }
+          return _resolveMismatchUnlocked(
+            storageKey,
+            keyType,
+            fingerprint,
+            rechecked?.previous ?? previous,
+          );
+        },
         cancel: cancel,
       );
     } on DialCancelledException {
@@ -385,7 +426,7 @@ class NodeHostKeyVerifier {
       );
       return SSHHostkeyVerdict.mismatch;
     }
-    if (cancel != null && cancel!.isCancelled) {
+    if (_cancelled) {
       return SSHHostkeyVerdict.reject;
     }
     final accepted = await prompt(
@@ -395,9 +436,11 @@ class NodeHostKeyVerifier {
         fingerprint: fingerprint,
         isMismatch: true,
         previousFingerprint: previous,
+        endpoint: _endpoint,
+        cancel: cancel,
       ),
     );
-    if (!accepted) {
+    if (!accepted || _cancelled) {
       return SSHHostkeyVerdict.reject;
     }
     cache[storageKey] = fingerprint;
@@ -648,6 +691,10 @@ class _PendingHostKeyPrompt {
   final String question;
 
   final answer = Completer<bool>();
+
+  /// The dialog closed because the attempt that raised it was cancelled: its
+  /// answer is no one's decision, so an attempt that joined asks again.
+  var withdrawn = false;
 }
 
 /// Shows at most one host key dialog per server at a time.
@@ -674,7 +721,11 @@ Future<bool> promptHostKeyExclusively(
   while (true) {
     final pending = _pendingHostKeyPrompts[server];
     if (pending == null) break;
-    if (pending.question == question) return pending.answer.future;
+    if (pending.question == question) {
+      final answer = await pending.answer.future;
+      if (!pending.withdrawn) return answer;
+      continue;
+    }
     // Whatever that dialog answers, and whether it fails, belongs to the
     // attempt that raised it. This one only needs the screen back.
     await pending.answer.future.then<void>((_) {}, onError: (Object _) {});
@@ -692,6 +743,9 @@ Future<bool> promptHostKeyExclusively(
     }
     rethrow;
   }
+  running = running.whenComplete(
+    () => entry.withdrawn = info.cancel?.isCancelled ?? false,
+  );
   entry.answer.complete(running);
   try {
     return await running;

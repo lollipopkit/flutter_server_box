@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:dartssh2/dartssh2.dart';
 import 'package:server_box/core/ssh/direct_socket.dart';
+import 'package:server_box/core/ssh/half_close.dart';
 import 'package:server_box/core/ssh/local_tunnel.dart';
 
 /// Bidirectional byte stream produced by a `NodeDialer` (#2107).
@@ -156,10 +157,12 @@ final class SocketRouteTransport implements RouteTransport {
 /// `DirectSshSocket`, `SSHForwardChannel`, `TailscaleSocket`,
 /// `ProxyCommandSocket`, or `OwningSocket`), with optional teardown callback
 /// for releasing pooled hop leases.
+///
+/// Half-closes a [HalfClosableSshSocket] or an SSH channel (EOF); any other
+/// socket closes both directions on [closeWrite].
 final class SshSocketRouteTransport implements RouteTransport {
   SshSocketRouteTransport(
     this._socket, {
-    this.halfClose = true,
     String? remoteIp,
     this.onDestroy,
   }) : _remoteIp =
@@ -188,7 +191,8 @@ final class SshSocketRouteTransport implements RouteTransport {
   }
 
   @override
-  final bool halfClose;
+  bool get halfClose =>
+      _socket is HalfClosableSshSocket || _socket is SSHForwardChannel;
 
   @override
   String? get remoteIp => _remoteIp;
@@ -203,7 +207,10 @@ final class SshSocketRouteTransport implements RouteTransport {
   Future<void> get done => _socket.done;
 
   @override
-  Future<void> closeWrite() => _socket.close();
+  Future<void> closeWrite() => switch (_socket) {
+    final HalfClosableSshSocket s => s.closeWrite(),
+    final s => s.close(),
+  };
 
   @override
   Future<void> flush() => _socket.flush();

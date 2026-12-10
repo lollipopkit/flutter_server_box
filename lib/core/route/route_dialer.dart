@@ -105,38 +105,31 @@ final class RouteDialer {
 
     // Partition into consecutive same-protocol runs (#2107 Strategy).
     final runs = _partitionProtocolRuns(candidates);
+    // The pending candidate dialing stopped at, reported after any recovery.
+    RouteCandidate? stoppedAt;
 
     for (var runIdx = 0; runIdx < runs.length; runIdx++) {
       final run = runs[runIdx];
       final isLastRun = runIdx == runs.length - 1;
       rootCancel.throwIfCancelled();
 
-      // Any pending/invalid candidate fails closed immediately (#2107 Failures).
-      for (final c in run) {
-        if (c.isPending) {
-          final err = RouteConfigurationException(
-            'Route ${c.route.nodeId} has unresolved reference ${c.pendingRefNodeId}',
-            nodeId: c.pendingRefNodeId,
-          );
-          failures.add(
-            RouteAttemptFailure(
-              route: c.route,
-              failingNodeId: c.pendingRefNodeId,
-              failureClass: DialFailureClass.configuration,
-              error: err,
-              stackTrace: StackTrace.current,
-            ),
-          );
-          throw RouteDialException(failures);
-        }
-      }
+      // A pending/invalid candidate fails closed when dialing reaches it
+      // (#2107 Failures): the routes before it are tried, none after it.
+      final pendingIdx = run.indexWhere((c) => c.isPending);
+      final reachable = pendingIdx < 0 ? run : run.sublist(0, pendingIdx);
 
       final eligible = _filterEligible(
-        run,
+        reachable,
         excludedNodes: excludedNodes,
         excludedCredentials: excludedCredentials,
       );
-      if (eligible.isEmpty) continue;
+      if (eligible.isEmpty) {
+        if (pendingIdx >= 0) {
+          stoppedAt = run[pendingIdx];
+          break;
+        }
+        continue;
+      }
 
       final Connection? winner;
       if (mode == DialMode.race &&
@@ -171,6 +164,10 @@ final class RouteDialer {
           priorFailures: List.unmodifiable(failures),
         );
       }
+      if (pendingIdx >= 0) {
+        stoppedAt = run[pendingIdx];
+        break;
+      }
     }
 
     rootCancel.throwIfCancelled();
@@ -197,12 +194,13 @@ final class RouteDialer {
                 (failingNodeId == null || n.id == failingNodeId),
           );
           if (!hasMismatchedSshNode) return false;
-          final usesExcludedCred = c.chain.any(
+          // Only the mismatched node's own exclusion is lifted.
+          return !c.chain.any(
             (n) =>
-                n.credentialId != null &&
-                excludedCredentials.contains(n.credentialId!),
+                (n.id != failingNodeId && excludedNodes.contains(n.id)) ||
+                (n.credentialId != null &&
+                    excludedCredentials.contains(n.credentialId!)),
           );
-          return !usesExcludedCred;
         }).firstOrNull;
         if (match != null) {
           retryCandidate = match;
@@ -238,7 +236,26 @@ final class RouteDialer {
       }
     }
 
+    if (stoppedAt != null) _recordPending(stoppedAt, failures);
     throw RouteDialException(failures);
+  }
+
+  static void _recordPending(
+    RouteCandidate c,
+    List<RouteAttemptFailure> failures,
+  ) {
+    failures.add(
+      RouteAttemptFailure(
+        route: c.route,
+        failingNodeId: c.pendingRefNodeId,
+        failureClass: DialFailureClass.configuration,
+        error: RouteConfigurationException(
+          'Route ${c.route.nodeId} has unresolved reference ${c.pendingRefNodeId}',
+          nodeId: c.pendingRefNodeId,
+        ),
+        stackTrace: StackTrace.current,
+      ),
+    );
   }
 
   /// Splits [candidates] into consecutive runs of the same destination kind.
@@ -531,6 +548,7 @@ final class RouteDialer {
         final conn = await _authenticateVerified(
           winner,
           context: context,
+          sshSiblingIds: sshSiblingIds,
           cancel: authCancel,
         );
         return conn;
@@ -866,6 +884,7 @@ final class RouteDialer {
       return await _authenticateVerified(
         verified,
         context: context,
+        sshSiblingIds: sshSiblingIds,
         cancel: cancel,
       );
     } catch (_) {
@@ -909,6 +928,8 @@ final class RouteDialer {
           siblingNodeIds: sshSiblingIds,
           cancel: cancel,
           beforeFirstContactPrompt: beforeFirstContactPrompt,
+          // A race asks for no passphrase before it has a winner.
+          interactiveUnlock: beforeFirstContactPrompt == null,
           deferAuthentication:
               context.awaitSshHandshake || beforeFirstContactPrompt != null,
           awaitHostVerified:
@@ -946,6 +967,7 @@ final class RouteDialer {
   Future<Connection> _authenticateVerified(
     _VerifiedCandidate verified, {
     required RouteDialContext context,
+    required Set<String> sshSiblingIds,
     required DialCancel cancel,
   }) async {
     cancel.throwIfCancelled();
@@ -953,6 +975,16 @@ final class RouteDialer {
       case _VerifiedLocal(:final candidate, :final node):
         return LocalConnection(route: candidate.route, destination: node);
       case _VerifiedSsh(:final candidate, :final node, :final handle):
+        if (handle.needsUnlock) {
+          // Won without its locked keys: dial it again, asking for them now.
+          verified.destroy();
+          return _dialSingleCandidate(
+            candidate,
+            context: context,
+            sshSiblingIds: sshSiblingIds,
+            cancel: cancel,
+          );
+        }
         if (authenticateSsh case final customAuth?) {
           return customAuth(candidate, handle, cancel: cancel);
         }

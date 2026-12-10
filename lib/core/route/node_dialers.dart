@@ -176,36 +176,58 @@ final class RouteDialContext {
   /// `SSHClient` immediately so callers await `client.authenticated` themselves.
   final bool awaitSshHandshake;
 
+  RouteDialContext _copy({
+    Duration? timeout,
+    bool? returnHostKeyMismatchDirectly,
+  }) => RouteDialContext(
+    spi: spi,
+    nodesById: nodesById,
+    credentialsById: credentialsById,
+    tailscaleAccountsById: tailscaleAccountsById,
+    privateKeysByKeyId: privateKeysByKeyId,
+    knownHostFingerprints: knownHostFingerprints,
+    hostCertAuthorities: hostCertAuthorities,
+    serverNamesById: serverNamesById,
+    hookServersById: hookServersById,
+    tailscaleStateRoot: tailscaleStateRoot,
+    timeout: timeout ?? this.timeout,
+    onStatus: onStatus,
+    onKeyboardInteractive: onKeyboardInteractive,
+    onHostKeyAccepted: onHostKeyAccepted,
+    onHostKeyPrompt: onHostKeyPrompt,
+    unattended: unattended,
+    promptQueue: promptQueue,
+    sshHopPool: sshHopPool,
+    monitorHopPool: monitorHopPool,
+    dialers: dialers,
+    returnHostKeyMismatchDirectly:
+        returnHostKeyMismatchDirectly ?? this.returnHostKeyMismatchDirectly,
+    awaitSshHandshake: awaitSshHandshake,
+  );
+
   /// Returns a copy of this context with [returnHostKeyMismatchDirectly] set
   /// to false so both destination SSH nodes and upstream SSH bastion hops
   /// prompt interactively to confirm a changed host key.
-  RouteDialContext withMismatchPrompt() {
-    if (!returnHostKeyMismatchDirectly) return this;
-    return RouteDialContext(
-      spi: spi,
-      nodesById: nodesById,
-      credentialsById: credentialsById,
-      tailscaleAccountsById: tailscaleAccountsById,
-      privateKeysByKeyId: privateKeysByKeyId,
-      knownHostFingerprints: knownHostFingerprints,
-      hostCertAuthorities: hostCertAuthorities,
-      serverNamesById: serverNamesById,
-      hookServersById: hookServersById,
-      tailscaleStateRoot: tailscaleStateRoot,
-      timeout: timeout,
-      onStatus: onStatus,
-      onKeyboardInteractive: onKeyboardInteractive,
-      onHostKeyAccepted: onHostKeyAccepted,
-      onHostKeyPrompt: onHostKeyPrompt,
-      unattended: unattended,
-      promptQueue: promptQueue,
-      sshHopPool: sshHopPool,
-      monitorHopPool: monitorHopPool,
-      dialers: dialers,
-      returnHostKeyMismatchDirectly: false,
-      awaitSshHandshake: awaitSshHandshake,
-    );
+  RouteDialContext withMismatchPrompt() => returnHostKeyMismatchDirectly
+      ? _copy(returnHostKeyMismatchDirectly: false)
+      : this;
+
+  /// Returns a copy of this context whose hops get [timeout].
+  RouteDialContext withTimeout(Duration timeout) =>
+      timeout == this.timeout ? this : _copy(timeout: timeout);
+
+  /// The key material [ref] (`route.SshCredential.keyRefsAt`) names: from the
+  /// preloaded map when there is one (worker isolates), else the key store.
+  String? keyMaterial(String ref) {
+    if (privateKeysByKeyId case final preloaded?) return preloaded[ref];
+    if (!ref.startsWith('id:') || !getIt.isRegistered<PrivateKeyStore>()) {
+      return null;
+    }
+    return Stores.key.fetchOne(ref.substring(3))?.key;
   }
+
+  /// [keyMaterial] of a stored key, for pool keys.
+  String? storedKeyMaterial(String keyId) => keyMaterial('id:$keyId');
 
   route.SshCredential? sshCredentialOf(SshNode node) {
     final c = credentialsById[node.credentialId];
@@ -265,10 +287,10 @@ final class RouteDialContext {
     return false;
   }
 
-  /// Whether authenticating or verifying [node] as an SSH hop is likely to
-  /// require user interaction (no recorded host-key pin / cert CA, or no
-  /// noninteractive auth material) — such hops are never launched in parallel
-  /// during a race (#2107 Dial layer).
+  /// Whether authenticating or verifying [node] as an SSH hop may require
+  /// user interaction (no recorded host-key pin / cert CA, a key that needs a
+  /// passphrase, or no noninteractive auth material) — such hops are never
+  /// launched in parallel during a race (#2107 Dial layer).
   bool sshHopRequiresInteraction(SshNode node) {
     // An unpinned bastion hop could raise a first-contact host-key prompt
     // while a direct route is still verifying, so keep it out of parallel races.
@@ -277,26 +299,51 @@ final class RouteDialContext {
     }
     final cred = sshCredentialOf(node);
     if (cred == null) return true;
-    final hasPwd = cred.pwd != null && cred.pwd!.isNotEmpty;
-    if (hasPwd) return false;
-    final hasAgent = cred.identityAgent != null && cred.identityAgent!.isNotEmpty;
-    if (hasAgent) return false;
-    if (cred.keyIds.isNotEmpty) {
-      for (final kid in cred.keyIds) {
-        final raw = privateKeysByKeyId != null
-            ? privateKeysByKeyId![kid]
-            : (getIt.isRegistered<PrivateKeyStore>()
-                  ? Stores.key.fetchOne(kid)?.key
-                  : null);
-        if (raw != null && !PrivateKeyUnlock.isLocked(raw)) {
-          return false;
-        }
+    var usableKey = false;
+    final material = _hopKeyMaterial(node, cred);
+    for (final ref in cred.keyRefsAt(node.id)) {
+      final raw = material[ref];
+      if (raw == null) continue;
+      if (PrivateKeyUnlock.isLocked(raw) && !PrivateKeyUnlock.isOpen(ref)) {
+        // The hop unlocks its keys before authenticating, whatever else it
+        // holds: a prompt mid-race.
+        if (unattended == null) return true;
+      } else {
+        usableKey = true;
       }
-      // All configured keys are encrypted (may prompt for passphrase).
-      return true;
     }
-    if (cred.identityFiles.isNotEmpty) return false;
-    return true;
+    if (usableKey) return false;
+    if (cred.pwd?.isNotEmpty == true) return false;
+    return cred.identityAgent?.isNotEmpty != true;
+  }
+
+  /// [node]'s keys by `keyRefsAt` reference: [keyMaterial], or on the main
+  /// isolate its `IdentityFile`s read now, expanded against [node].
+  Map<String, String> _hopKeyMaterial(SshNode node, route.SshCredential cred) {
+    if (privateKeysByKeyId != null || cred.keyIds.isNotEmpty) {
+      return {
+        for (final ref in cred.keyRefsAt(node.id)) ref: ?keyMaterial(ref),
+      };
+    }
+    if (cred.identityFiles.isEmpty) return const {};
+    try {
+      final read = resolvePrivateKeys(
+        legacy.SshCredential(
+          ip: node.host,
+          port: node.port,
+          user: cred.user,
+          identityFiles: cred.identityFiles,
+        ),
+        originalHost: spiForNode(node).name,
+      );
+      return {
+        for (final e in read.entries)
+          route.SshCredential.identityFileRef(e.key.substring(5), node.id):
+              e.value,
+      };
+    } catch (_) {
+      return const {};
+    }
   }
 }
 
@@ -779,6 +826,7 @@ final class SshHopDialer implements NodeDialer {
       nodesById: context.nodesById,
       credentialsById: context.credentialsById,
       tailscaleAccountsById: context.tailscaleAccountsById,
+      privateKeyOf: context.storedKeyMaterial,
     );
 
     bool clientAlive(SSHClient c) => !c.isClosed;
@@ -875,7 +923,6 @@ final class SshHopDialer implements NodeDialer {
       );
       return SshSocketRouteTransport(
         channel,
-        halfClose: true,
         onDestroy: lease.release,
       );
     } catch (e, s) {
@@ -1139,12 +1186,19 @@ final class VerifiedSshHandle {
     required this.transport,
     required this.deferredIdentity,
     this.alreadyAuthenticated = false,
+    this.needsUnlock = false,
   });
 
   final SSHClient client;
   final RouteTransport transport;
   final bool deferredIdentity;
   final bool alreadyAuthenticated;
+
+  /// Verified without a key that needs a passphrase (a race asks nothing
+  /// before it has a winner): [client] holds no such key, so authenticating
+  /// it is not what the user configured. The winner is unlocked and dialled
+  /// again instead.
+  final bool needsUnlock;
 }
 
 /// Performs TCP/transport KEX + host-key / host-certificate verification on
@@ -1159,6 +1213,7 @@ Future<VerifiedSshHandle> verifySshOverTransport(
   Future<void> Function()? beforeFirstContactPrompt,
   bool deferAuthentication = true,
   bool awaitHostVerified = true,
+  bool interactiveUnlock = true,
 }) async {
   final cred = context.sshCredentialOf(node);
   if (cred == null) {
@@ -1197,14 +1252,14 @@ Future<VerifiedSshHandle> verifySshOverTransport(
     beforeFirstContactPrompt: beforeFirstContactPrompt,
     cancel: cancel,
     promptQueue: context.promptQueue,
-    prompt: context.onHostKeyPrompt ??
-        (info) {
-          if (context.unattended case final gate?) {
-            gate.decline();
-            return Future.value(false);
-          }
-          return showHostKeyPrompt(info);
-        },
+    prompt: (info) {
+      // Unattended dials never ask, a custom prompt included.
+      if (context.unattended case final gate?) {
+        gate.decline();
+        return Future.value(false);
+      }
+      return (context.onHostKeyPrompt ?? showHostKeyPrompt)(info);
+    },
   );
 
   // When debug dial hooks are active, delegate client creation directly to the
@@ -1262,7 +1317,7 @@ Future<VerifiedSshHandle> verifySshOverTransport(
   }
 
   final onKb = context.onKeyboardInteractive;
-  final keyRefs = legacyShape.keyRefs;
+  final keyRefs = cred.keyRefsAt(node.id);
   final SSHAgentClient? agent;
   try {
     agent = await openSshAgent(
@@ -1273,10 +1328,18 @@ Future<VerifiedSshHandle> verifySshOverTransport(
           onKb != null,
       originalHost: nodeSpi.name,
     );
-    cancel.throwIfCancelled();
   } catch (_) {
     transport.destroy();
     rethrow;
+  }
+  if (cancel.isCancelled) {
+    try {
+      await agent?.close();
+    } catch (_) {
+    } finally {
+      transport.destroy();
+    }
+    throw const DialCancelledException();
   }
 
   // Prepare auth material (keys) ahead of client construction, matching
@@ -1285,23 +1348,34 @@ Future<VerifiedSshHandle> verifySshOverTransport(
   // interactive passphrase prompts go through `context.promptQueue`).
   final openedKeys = <String>[];
   var deferredIdentity = false;
+  var needsUnlock = false;
+  // Not unlocking interactively: a key that needs a passphrase is skipped
+  // without asking, and the handle says so.
+  final unlockGate =
+      context.unattended ?? (interactiveUnlock ? null : NonInteractiveSsh());
   Object? lastKeyErr;
-  Future<void> openKey(String cacheKey, String label, String raw) async {
+  Future<void> openKey(String cacheKey, String raw) async {
     cancel.throwIfCancelled();
-    final needsPrompt = PrivateKeyUnlock.isLocked(raw);
+    final label = privateKeyDisplayName(cacheKey);
+    final needsPrompt =
+        PrivateKeyUnlock.isLocked(raw) && !PrivateKeyUnlock.isOpen(cacheKey);
     Future<String> unlock() => PrivateKeyUnlock.open(
       raw,
       cacheKey: cacheKey,
       keyName: label,
-      unattended: context.unattended,
+      unattended: unlockGate,
     );
     try {
-      final pem = needsPrompt && context.unattended == null
+      final pem = needsPrompt && unlockGate == null
           ? await context.promptQueue.add(unlock, cancel: cancel)
           : await unlock();
       openedKeys.add(pem);
     } on SshInteractionRequired {
-      deferredIdentity = true;
+      if (context.unattended != null) {
+        deferredIdentity = true;
+      } else {
+        needsUnlock = true;
+      }
     } on DialCancelledException {
       rethrow;
     } catch (e, s) {
@@ -1323,7 +1397,7 @@ Future<VerifiedSshHandle> verifySshOverTransport(
           cancel.throwIfCancelled();
           final pem = preloaded[ref];
           if (pem != null && pem.isNotEmpty) {
-            await openKey(ref, ref, pem);
+            await openKey(ref, pem);
           }
         }
       } else {
@@ -1335,7 +1409,15 @@ Future<VerifiedSshHandle> verifySshOverTransport(
           cancel.throwIfCancelled();
           for (final entry in resolved.entries) {
             if (entry.value.isNotEmpty) {
-              await openKey(entry.key, entry.key, entry.value);
+              // Cached under the node's reference: a tokenized IdentityFile
+              // is a different file on another node.
+              final ref = entry.key.startsWith('path:')
+                  ? route.SshCredential.identityFileRef(
+                      entry.key.substring(5),
+                      node.id,
+                    )
+                  : entry.key;
+              await openKey(ref, entry.value);
             }
           }
         } catch (e, s) {
@@ -1353,6 +1435,7 @@ Future<VerifiedSshHandle> verifySshOverTransport(
       }
       if (openedKeys.isEmpty &&
           !deferredIdentity &&
+          !needsUnlock &&
           cred.pwd?.isNotEmpty != true &&
           agent == null) {
         if (lastKeyErr case final err?) {
@@ -1438,7 +1521,9 @@ Future<VerifiedSshHandle> verifySshOverTransport(
         : (request) async {
             try {
               return await context.promptQueue.add(
-                () async => await onKb(nodeSpi, request),
+                // With this node's credential: the handler answers a password
+                // prompt from `spi.ssh.pwd`.
+                () async => await onKb(nodeSpi.copyWith(ssh: legacyShape), request),
                 cancel: cancel,
               );
             } on DialCancelledException {
@@ -1509,6 +1594,7 @@ Future<VerifiedSshHandle> verifySshOverTransport(
       client: client,
       transport: transport,
       deferredIdentity: deferredIdentity,
+      needsUnlock: needsUnlock,
     );
   } catch (e, s) {
     client.close();
@@ -1553,7 +1639,7 @@ MonitorHttpClient buildMonitorClientForNode(
       (node.via != null && viaNode is! TailscaleNode)
       ? (uri, timeout, cancel) => openTransportChainForNode(
           node,
-          context: context,
+          context: context.withTimeout(timeout),
           cancel: cancel ?? DialCancel(),
         )
       : null;

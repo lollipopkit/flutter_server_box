@@ -195,7 +195,7 @@ void main() {
   Future<TerminalSession> onPoller(WidgetTester tester, _PollerClient client) async {
     final spi = spiFixture(id: 'srv', name: 'web-01', ip: '10.0.0.1', user: 'u');
     final session = TerminalSession(source: ServerSource(spi))
-      ..adopt(client)
+      ..adopt(client, viaHop: false)
       ..bindForeground(FakeShellSession());
     await show(
       tester,

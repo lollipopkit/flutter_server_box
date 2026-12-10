@@ -116,6 +116,10 @@ abstract final class PrivateKeyUnlock {
     }
   }
 
+  /// Whether the key named [cacheKey] was opened this run, so [open] returns
+  /// without asking.
+  static bool isOpen(String cacheKey) => _opened.containsKey(cacheKey);
+
   /// Forgets an opened key, which the next connection will ask for again.
   ///
   /// Called when the key changes or goes away: the passphrase held here is for

@@ -27,12 +27,14 @@ import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/file/file_ref.dart';
 import 'package:server_box/data/model/route/credential.dart' as route;
 import 'package:server_box/data/model/route/node.dart';
+import 'package:server_box/data/model/route/route_graph.dart' show RouteCandidate;
 import 'package:server_box/data/model/server/capabilities.dart';
 import 'package:server_box/data/model/server/connect_credential.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/private_key_info.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
+import 'package:server_box/data/model/server/ssh_credential.dart' show SshCredential;
 import 'package:server_box/data/model/server/tailscale_account.dart';
 import 'package:server_box/data/provider/server/monitor_http_source.dart';
 import 'package:server_box/data/store/stores.dart';
@@ -80,8 +82,25 @@ final class _FakeSshClient implements SSHClient {
   final SSHSocket? socketOverride;
   var closed = false;
 
+  /// `host:port` of every [forwardLocal], which answers [_ForwardRefused].
+  final forwarded = <String>[];
+
   @override
   SSHSocket get socket => socketOverride ?? _FakeSocket();
+
+  @override
+  Future<void> get authenticated => Future.value();
+
+  @override
+  Future<SSHForwardChannel> forwardLocal(
+    String remoteHost,
+    int remotePort, {
+    String localHost = 'localhost',
+    int localPort = 0,
+  }) {
+    forwarded.add('$remoteHost:$remotePort');
+    return Future.error(const _ForwardRefused());
+  }
 
   @override
   bool get isClosed => closed;
@@ -91,6 +110,10 @@ final class _FakeSshClient implements SSHClient {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+final class _ForwardRefused implements Exception {
+  const _ForwardRefused();
 }
 
 final class _FakeSocket implements SSHSocket {
@@ -109,6 +132,7 @@ final class _FakeSocket implements SSHSocket {
 
 final class _RecordingDialHooks implements SshDialHooks {
   final List<String> events = [];
+  final List<_FakeSshClient> clients = [];
 
   @override
   Future<SSHSocket> open(SshDialAttempt a) async {
@@ -125,7 +149,9 @@ final class _RecordingDialHooks implements SshDialHooks {
   @override
   Future<SSHClient> client(SshClientAttempt a) async {
     events.add('client:${a.user}');
-    return _FakeSshClient(a.user);
+    final client = _FakeSshClient(a.user);
+    clients.add(client);
+    return client;
   }
 }
 
@@ -1043,9 +1069,16 @@ void main() {
           .then<Object?>((_) => null, onError: (Object e) => e);
       expect(hooks.events.any((e) => e.startsWith('master:')), isFalse);
       expect(hooks.events.any((e) => e.startsWith('open:proxy:')), isTrue);
-      // Forward call on stub `_FakeSshClient` throws NoSuchMethodError after hop auth,
-      // proving it took the pooled SSH hop path rather than ControlMaster.
-      expect(proxyViaErr, isNotNull);
+      // The pooled hop authenticated and forwarded to the target: the path
+      // through p1, not ControlMaster.
+      expect(proxyViaErr, isA<NodeDialFailure>());
+      final failure = proxyViaErr! as NodeDialFailure;
+      expect(failure.error, isA<_ForwardRefused>());
+      expect(failure.nodeId, 'dest');
+      expect(
+        hooks.clients.expand((c) => c.forwarded),
+        ['10.0.0.99:22'],
+      );
     });
 
     test('SshConnection.canUseMosh and extractMoshRemoteHost enforce direct-only Mosh rule', () {
@@ -1371,7 +1404,9 @@ void main() {
         reason: 'capabilities() must populate supportsStreamHalfClose on dial',
       );
 
-      // MonitorHttpDataSource.matches uses value equality for Spi.routes.
+      // A routed source is reused only while the server still needs a routed
+      // Monitor: this one (no node store, so its Monitor is the direct legacy
+      // projection) does not, so the direct client replaces it.
       final spiCopyA = Spi(
         id: 'srv-mon-pool',
         name: 'srv-mon-pool',
@@ -1393,17 +1428,13 @@ void main() {
       );
       expect(
         src.matches(ServerConnectCredentialMonitorHttp(spi: spiCopyB, monitor: monCred)),
-        isTrue,
-      );
-
-      // Invalidation marks existing leases stale so matches() returns false
-      // and the next acquireMonitor dials fresh.
-      leases[0].invalidate();
-      expect(leases[0].isAlive, isFalse);
-      expect(
-        src.matches(ServerConnectCredentialMonitorHttp(spi: spiCopyB, monitor: monCred)),
         isFalse,
       );
+
+      // Invalidation marks existing leases stale and the next acquireMonitor
+      // dials fresh.
+      leases[0].invalidate();
+      expect(leases[0].isAlive, isFalse);
 
       final freshLease = await RouteDialService.acquireMonitor(
         spi,
@@ -1490,14 +1521,15 @@ void main() {
       final stored = Stores.server.fetchOne('srv-xfer-pwd-primary')!;
 
       final creds = SshTransferCreds.forServer(stored);
-      expect(creds.privateKeysByKeyId?.containsKey('k-fallback'), isTrue);
+      final fallbackRef = SshCredential.keyRefForId('k-fallback');
+      expect(creds.privateKeysByKeyId?.containsKey(fallbackRef), isTrue);
 
       // Must NOT prompt interactively (no Navigator in unit test, so an
       // interactive prompt attempt would throw): the locked fallback key is
       // tried unattended and stripped from both privateKeysByKeyId and
       // routeGraph.privateKeys so dialGraph cannot re-inject it.
       await creds.unlockKeys();
-      expect(creds.privateKeysByKeyId?.containsKey('k-fallback'), isFalse);
+      expect(creds.privateKeysByKeyId?.containsKey(fallbackRef), isFalse);
       expect(creds.routeGraph?.privateKeys.containsKey('k-fallback'), isFalse);
     });
 
@@ -1607,6 +1639,156 @@ void main() {
       final res = await dialFuture;
       expect(res.connection.route.nodeId, 'n3');
       expect(n2Transport.destroyed, isTrue);
+    });
+  });
+
+  group('Review regressions', () {
+    RouteDialer okDialer(List<String> started) => RouteDialer(
+      verifySsh: (candidate, {required context, required siblingNodeIds, required cancel, beforeFirstContactPrompt}) async {
+        started.add(candidate.route.nodeId);
+        return VerifiedSshHandle(
+          client: _FakeSshClient(candidate.route.nodeId),
+          transport: _DummyTransport(),
+          deferredIdentity: false,
+        );
+      },
+      authenticateSsh: (candidate, handle, {required cancel}) async => SshConnection(
+        route: candidate.route,
+        destination: candidate.destination as SshNode,
+        client: handle.client,
+      ),
+    );
+
+    ({List<RouteCandidate> candidates, RouteDialContext context}) pendingSetup(
+      List<String> order,
+    ) {
+      const cred = route.SshCredential(id: 'c1', user: 'root', pwd: 'pw');
+      const ok = SshNode(id: 'ok', host: '10.0.0.1', port: 22, credentialId: 'c1');
+      const pending = SshNode(id: 'pend', host: '10.0.0.2', port: 22, credentialId: 'c1');
+      final spi = Spi(
+        id: 'srv-pend',
+        name: 'srv-pend',
+        routes: [for (final id in order) ServerRoute(nodeId: id)],
+      );
+      final nodes = <String, Node>{'ok': ok, 'pend': pending};
+      final creds = <String, route.Credential>{'c1': cred};
+      final candidates = RoutePlanner(
+        nodesById: nodes,
+        credentialsById: creds,
+        tailscaleAccountsById: const {},
+        pendingNodeVias: const {'pend': 'bastion-not-synced'},
+      ).candidates(spi);
+      return (
+        candidates: candidates,
+        context: RouteDialContext(spi: spi, nodesById: nodes, credentialsById: creds),
+      );
+    }
+
+    test('a pending backup route does not block a healthy primary', () async {
+      final setup = pendingSetup(['ok', 'pend']);
+      final started = <String>[];
+      final result = await okDialer(started).dial(
+        setup.candidates,
+        context: setup.context,
+      );
+      expect(result.connection.route.nodeId, 'ok');
+      expect(started, ['ok']);
+    });
+
+    test('a pending route ahead fails closed before any later route', () async {
+      final setup = pendingSetup(['pend', 'ok']);
+      final started = <String>[];
+      await expectLater(
+        okDialer(started).dial(setup.candidates, context: setup.context),
+        throwsA(
+          isA<RouteDialException>().having(
+            (e) => e.failures.single.failureClass,
+            'class',
+            DialFailureClass.configuration,
+          ),
+        ),
+      );
+      expect(started, isEmpty);
+    });
+
+    test('a host key mismatch before a pending route still offers replacement', () async {
+      const cred = route.SshCredential(id: 'c1', user: 'root', pwd: 'pw');
+      const a = SshNode(id: 'a', host: '10.0.0.1', port: 22, credentialId: 'c1');
+      const b = SshNode(id: 'b', host: '10.0.0.2', port: 22, credentialId: 'c1');
+      const c = SshNode(id: 'c', host: '10.0.0.3', port: 22, credentialId: 'c1');
+      const spi = Spi(
+        id: 'srv-mm',
+        name: 'srv-mm',
+        routes: [ServerRoute(nodeId: 'a'), ServerRoute(nodeId: 'b'), ServerRoute(nodeId: 'c')],
+      );
+      final nodes = <String, Node>{'a': a, 'b': b, 'c': c};
+      final creds = <String, route.Credential>{'c1': cred};
+      final candidates = RoutePlanner(
+        nodesById: nodes,
+        credentialsById: creds,
+        tailscaleAccountsById: const {},
+        pendingNodeVias: const {'c': 'bastion-not-synced'},
+      ).candidates(spi);
+      var promptedReplacement = false;
+      final dialer = RouteDialer(
+        verifySsh: (candidate, {required context, required siblingNodeIds, required cancel, beforeFirstContactPrompt}) async {
+          final id = candidate.route.nodeId;
+          if (id == 'a' && context.returnHostKeyMismatchDirectly) {
+            throw NodeDialFailure(
+              nodeId: 'a',
+              failureClass: DialFailureClass.verificationMismatch,
+              error: StateError('mismatch'),
+              stackTrace: StackTrace.current,
+            );
+          }
+          if (id == 'a') promptedReplacement = true;
+          if (id == 'b') throw const SocketException('unreachable');
+          return VerifiedSshHandle(
+            client: _FakeSshClient(id),
+            transport: _DummyTransport(),
+            deferredIdentity: false,
+          );
+        },
+        authenticateSsh: (candidate, handle, {required cancel}) async => SshConnection(
+          route: candidate.route,
+          destination: candidate.destination as SshNode,
+          client: handle.client,
+        ),
+      );
+      final result = await dialer.dial(
+        candidates,
+        context: RouteDialContext(spi: spi, nodesById: nodes, credentialsById: creds),
+      );
+      expect(promptedReplacement, isTrue);
+      expect(result.connection.route.nodeId, 'a');
+    });
+
+    test('a pinned bastion with a password and a locked key stays out of races', () {
+      final lockedPem = generateSshKeyPair([
+        SshKeyAlgorithm.ed25519.name,
+        'bastion-key',
+        'secret',
+      ])[0];
+      const bastion = SshNode(id: 'b', host: '10.0.0.1', port: 22, credentialId: 'c1');
+      final ctx = RouteDialContext(
+        spi: const Spi(id: 'srv-b', name: 'srv-b'),
+        nodesById: {'b': bastion},
+        credentialsById: {
+          'c1': const route.SshCredential(
+            id: 'c1',
+            user: 'jump',
+            pwd: 'pw',
+            keyIds: ['k'],
+          ),
+        },
+        privateKeysByKeyId: {SshCredential.keyRefForId('k'): lockedPem},
+        knownHostFingerprints: {'b::ssh-ed25519': 'SHA256:abc'},
+      );
+      expect(ctx.sshHopRequiresInteraction(bastion), isTrue);
+    });
+
+    test('closeWrite half-closes only sockets that can', () {
+      expect(SshSocketRouteTransport(_FakeSocket()).halfClose, isFalse);
     });
   });
 }

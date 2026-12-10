@@ -206,31 +206,42 @@ class ProxySocket implements SSHSocket {
     final head = SocketHead(transport.stream);
     try {
       cancel?.throwIfCancelled();
-      switch (type) {
-        case ProxyType.socks5:
-          await _handshakeSocks5(
-            sink: transport.sink,
-            flush: transport.flush,
-            head: head,
-            user: user,
-            pwd: pwd,
-            hasAuth: hasAuth,
-            targetHost: targetHost,
-            targetPort: port,
-            remaining: remaining,
-          );
-        case ProxyType.http:
-          await _handshakeHttpConnect(
-            sink: transport.sink,
-            flush: transport.flush,
-            head: head,
-            user: user,
-            pwd: pwd,
-            hasAuth: hasAuth,
-            targetHost: targetHost,
-            targetPort: port,
-            remaining: remaining,
-          );
+      final handshake = switch (type) {
+        ProxyType.socks5 => _handshakeSocks5(
+          sink: transport.sink,
+          flush: transport.flush,
+          head: head,
+          user: user,
+          pwd: pwd,
+          hasAuth: hasAuth,
+          targetHost: targetHost,
+          targetPort: port,
+          remaining: remaining,
+        ),
+        ProxyType.http => _handshakeHttpConnect(
+          sink: transport.sink,
+          flush: transport.flush,
+          head: head,
+          user: user,
+          pwd: pwd,
+          hasAuth: hasAuth,
+          targetHost: targetHost,
+          targetPort: port,
+          remaining: remaining,
+        ),
+      };
+      if (cancel == null) {
+        await handshake;
+      } else {
+        // A write stalled on the link does not end with the transport it was
+        // destroyed under; the cancel does not wait for it.
+        handshake.ignore();
+        await Future.any<void>([
+          handshake,
+          cancel.onCancel.then<void>(
+            (_) => throw const DialCancelledException(),
+          ),
+        ]);
       }
       cancel?.throwIfCancelled();
       final stream = head.rest().map(

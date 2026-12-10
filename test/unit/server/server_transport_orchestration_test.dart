@@ -1281,6 +1281,10 @@ void main() {
     });
 
     test('startAutoRefresh and stopAutoRefresh honour timer generation guards', () {
+      final listInterfaces = ServerConnections.listInterfaces;
+      addTearDown(() => ServerConnections.listInterfaces = listInterfaces);
+      // A real interface list is I/O fake time never completes.
+      ServerConnections.listInterfaces = () async => const [];
       fakeAsync((async) {
         Stores.setting.serverStatusUpdateInterval.put(3);
         final spi = spiFixture(name: 'poll', id: 'poll', ip: '10.0.0.20');

@@ -282,10 +282,13 @@ class TerminalSession {
   /// A monitor-only server has none — its shell is opened lazily and is the
   /// agent's own PTY — so this is where the two diverge without the caller
   /// having to know which it got.
+  /// [viaHop]: the route [client] came over goes through a hop, so Mosh's
+  /// UDP has no direct path to the server and the SSH shell is used.
   void adopt(
     SSHClient? client, {
     MonitorAccess? granted,
     ServerTransport? activeTransport,
+    required bool viaHop,
   }) {
     if (_backend != null) return;
     // A console is opened for itself, by [connect]: nobody else holds one.
@@ -308,7 +311,7 @@ class TerminalSession {
     if (client != null &&
         !client.isClosed &&
         activeTransport != ServerTransport.monitorHttp) {
-      _backend = _sshOrMoshBackend(client);
+      _backend = viaHop ? SshShellBackend(client) : _sshOrMoshBackend(client);
       _ownsBackend = false;
       return;
     }

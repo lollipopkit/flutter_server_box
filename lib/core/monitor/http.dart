@@ -761,8 +761,14 @@ class MonitorHttpClient {
   }
 
   /// Signs into the agent once (called on the winning Monitor candidate after
-  /// [probeHealth] succeeds).
-  Future<void> authenticate() => _login();
+  /// [probeHealth] succeeds). A client disposed before or during it is not
+  /// signed in, and says so.
+  Future<void> authenticate() async {
+    await _login();
+    if (_disposed || _token == null) {
+      throw const MonitorHttpErr(type: MonitorHttpErrType.cancelled);
+    }
+  }
 
   /// Whether this client has not been disposed and can still serve requests.
   bool get isAlive => !_disposed;
@@ -1988,6 +1994,12 @@ class MonitorHttpClient {
     if (_certErr(e.error) case final err?) return err;
     if (e.error case final TailscaleErr tsErr) {
       return MonitorHttpErr(type: MonitorHttpErrType.net, message: tsErr.message);
+    }
+    // A hop of the route ([transportOpener]) that could not carry the
+    // connection; a refused credential or a bad config is not the network.
+    if (e.error case final NodeDialFailure f
+        when f.failureClass == DialFailureClass.unreachable) {
+      return MonitorHttpErr(type: MonitorHttpErrType.net, message: '${f.error}');
     }
     if (e.type == DioExceptionType.cancel) {
       return const MonitorHttpErr(type: MonitorHttpErrType.cancelled);

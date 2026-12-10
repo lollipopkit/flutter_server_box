@@ -5,10 +5,11 @@ import 'dart:typed_data';
 import 'package:dartssh2/dartssh2.dart';
 import 'package:server_box/core/route/loopback_bridge.dart';
 import 'package:server_box/core/route/route_transport.dart';
+import 'package:server_box/core/ssh/half_close.dart';
 import 'package:server_box/core/tailscale/engine.dart';
 
 /// An [SSHSocket] tunnelled over a userspace Tailscale [TailscaleConn].
-final class TailscaleSocket implements SSHSocket {
+final class TailscaleSocket implements HalfClosableSshSocket {
   TailscaleSocket(
     this._conn, {
     required this.accountLabel,
@@ -28,6 +29,9 @@ final class TailscaleSocket implements SSHSocket {
 
   @override
   Future<void> close() => _conn.close();
+
+  @override
+  Future<void> closeWrite() => _conn.closeWrite();
 
   @override
   Future<void> get done => _conn.done;

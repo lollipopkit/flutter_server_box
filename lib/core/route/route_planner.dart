@@ -578,6 +578,7 @@ final class RoutePlanner {
     Spi spi, {
     Map<String, PrivateKeyInfo> privateKeysById = const {},
     Map<String, String> knownHostFingerprints = const {},
+    Map<String, String> serverNamesById = const {},
   }) {
     final nodes = <String, Node>{};
     final credentials = <String, route.Credential>{};
@@ -585,12 +586,16 @@ final class RoutePlanner {
     final keys = <String, PrivateKeyInfo>{};
     final pendingVias = <String, String>{};
     final hostKeys = <String, String>{};
+    final serverNames = <String, String>{};
 
     void visitNode(String nodeId) {
       if (nodes.containsKey(nodeId) || heldNodeIds.contains(nodeId)) return;
       final node = nodesById[nodeId];
       if (node == null) return;
       nodes[nodeId] = node;
+      if (node.ownerServerId case final oid?) {
+        if (serverNamesById[oid] case final name?) serverNames[oid] = name;
+      }
 
       if (node.credentialId case final cid? when !heldCredentialIds.contains(cid)) {
         final cred = credentialsById[cid];
@@ -642,6 +647,7 @@ final class RoutePlanner {
       privateKeys: Map.unmodifiable(keys),
       knownHostFingerprints: Map.unmodifiable(hostKeys),
       pendingNodeVias: Map.unmodifiable(pendingVias),
+      serverNames: Map.unmodifiable(serverNames),
     );
   }
 

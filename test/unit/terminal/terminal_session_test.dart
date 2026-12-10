@@ -481,7 +481,7 @@ void main() {
       final session = TerminalSession(source: const LocalSource());
       // Nothing to adopt: no connection anybody else could be holding, so the
       // shell is this session's own from the start.
-      session.adopt(null);
+      session.adopt(null, viaHop: false);
 
       expect(session.backend, isNotNull);
       // A local process can start another, so tmux and the AI probe are on the
@@ -500,7 +500,7 @@ void main() {
 
     test('closing hangs up the shell it opened', () {
       final session = TerminalSession(source: const LocalSource());
-      session.adopt(null);
+      session.adopt(null, viaHop: false);
 
       session.close();
 
@@ -932,6 +932,7 @@ void main() {
       session.adopt(
         null,
         granted: MonitorAccess.granted,
+        viaHop: false,
       );
 
       expect(session.backend, isNotNull);
@@ -942,7 +943,7 @@ void main() {
 
     test('an agent that granted nothing is not', () {
       final session = TerminalSession(source: ServerSource(monitor));
-      session.adopt(null, granted: MonitorAccess.none);
+      session.adopt(null, granted: MonitorAccess.none, viaHop: false);
 
       expect(session.backend, isNull);
     });
@@ -952,6 +953,7 @@ void main() {
       session.adopt(
         null,
         granted: MonitorAccess.granted,
+        viaHop: false,
       );
 
       // The grant is the agent's, and this server has no agent. Answering
@@ -964,6 +966,7 @@ void main() {
       session.adopt(
         null,
         granted: MonitorAccess.granted,
+        viaHop: false,
       );
 
       session.close();
@@ -987,7 +990,7 @@ void main() {
     // The status poller's connection, adopted: open, and borrowed.
     (TerminalSession, SSHClient) adopted() {
       final client = SSHClient(IdleSshSocket(), username: 'test');
-      final session = TerminalSession(source: ServerSource(ssh))..adopt(client);
+      final session = TerminalSession(source: ServerSource(ssh))..adopt(client, viaHop: false);
       return (session, client);
     }
 
@@ -1047,7 +1050,7 @@ void main() {
       expect(session.spi, isNull, reason: 'nothing of the host applies');
 
       // Nothing to borrow: the status poller holds no console.
-      session.adopt(null);
+      session.adopt(null, viaHop: false);
       expect(session.backend, isNull);
 
       await session.connect();
