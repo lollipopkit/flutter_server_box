@@ -82,31 +82,91 @@ pub fn grant_group_commands(user: Option<&str>, group: &str) -> GrantPermissionC
     GrantPermissionCommands { display, script }
 }
 
+/// Escapes a username for sudoers syntax (`\` before special characters that
+/// sudoers treats as delimiters or directives).
+fn encode_sudoers_user(user: &str) -> String {
+    let mut out = String::with_capacity(user.len());
+    for ch in user.chars() {
+        if matches!(
+            ch,
+            '\\' | ' ' | '\t' | ',' | ':' | '=' | '#' | '"' | '\'' | '(' | ')'
+        ) {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+    out
+}
+
+/// Stable per-account suffix for `/etc/sudoers.d/zz-serverbox-smartctl-*`.
+/// Note: sudoers ignores drop-in files whose names contain `.` or `~`, so
+/// only `[a-zA-Z0-9_-]` are kept verbatim; anything else gets a deterministic
+/// FNV-1a hex suffix to prevent collisions without introducing dots.
+fn sudoers_dropin_suffix(user: &str) -> String {
+    let is_dropin_safe = !user.is_empty()
+        && user
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
+    if is_dropin_safe {
+        return user.to_string();
+    }
+    let slug: String = user
+        .bytes()
+        .map(|b| if b.is_ascii_alphanumeric() || b == b'_' || b == b'-' { b as char } else { '_' })
+        .take(24)
+        .collect();
+    let mut hash: u32 = 0x811c9dc5;
+    for b in user.as_bytes() {
+        hash ^= u32::from(*b);
+        hash = hash.wrapping_mul(0x01000193);
+    }
+    format!("{slug}_{hash:08x}")
+}
+
 /// Builds the privileged script and interactive display command that writes a
-/// `visudo`-validated `0440` `NOPASSWD` drop-in at
-/// `/etc/sudoers.d/zz-serverbox-smartctl` resolving `smartctl` dynamically.
+/// `visudo`-validated `0440` `NOPASSWD` drop-in per account under
+/// `/etc/sudoers.d/zz-serverbox-smartctl-*` resolving `smartctl` dynamically.
 pub fn grant_smartctl_sudoers_commands(user: Option<&str>) -> GrantPermissionCommands {
     let trimmed = user.unwrap_or("").trim();
-    let user_expr = if trimmed.is_empty() {
-        "\"$USER\"".to_string()
-    } else {
-        single_quote(trimmed)
-    };
-    let display = format!(
-        "SMARTCTL=$(PATH=\"$PATH:/usr/sbin:/sbin\" command -v smartctl || echo /usr/sbin/smartctl) \
-         && printf '%s ALL=(root) NOPASSWD: %s\\n' {user_expr} \"$SMARTCTL\" \
-         | sudo tee /etc/sudoers.d/zz-serverbox-smartctl >/dev/null \
-         && sudo chmod 440 /etc/sudoers.d/zz-serverbox-smartctl"
-    );
+    if trimmed.is_empty() {
+        let body = "PATH=\"$PATH:/usr/sbin:/sbin\"; \
+             U=\"$1\"; \
+             SAFE_FILE=$(printf '%s' \"$U\" | tr -c 'A-Za-z0-9_-' '_'); \
+             SMARTCTL=$(command -v smartctl || echo /usr/sbin/smartctl); \
+             TMP=$(mktemp); \
+             printf '%s ALL=(root) NOPASSWD: %s\\n' \"$U\" \"$SMARTCTL\" > \"$TMP\" \
+             && chmod 440 \"$TMP\" \
+             && if command -v visudo >/dev/null 2>&1; then visudo -cf \"$TMP\" >/dev/null || { rm -f \"$TMP\"; exit 1; }; fi \
+             && mv \"$TMP\" \"/etc/sudoers.d/zz-serverbox-smartctl-$SAFE_FILE\"";
+        let display = format!(
+            "TARGET_USER=\"$USER\" && sudo sh -c {} sh \"$TARGET_USER\"",
+            single_quote(body)
+        );
+        let script = "PATH=\"$PATH:/usr/sbin:/sbin\"; \
+             U=\"$USER\"; \
+             SAFE_FILE=$(printf '%s' \"$U\" | tr -c 'A-Za-z0-9_-' '_'); \
+             SMARTCTL=$(command -v smartctl || echo /usr/sbin/smartctl); \
+             TMP=$(mktemp); \
+             printf '%s ALL=(root) NOPASSWD: %s\\n' \"$U\" \"$SMARTCTL\" > \"$TMP\" \
+             && chmod 440 \"$TMP\" \
+             && if command -v visudo >/dev/null 2>&1; then visudo -cf \"$TMP\" >/dev/null || { rm -f \"$TMP\"; exit 1; }; fi \
+             && mv \"$TMP\" \"/etc/sudoers.d/zz-serverbox-smartctl-$SAFE_FILE\""
+            .to_string();
+        return GrantPermissionCommands { display, script };
+    }
+
+    let encoded_user = single_quote(&encode_sudoers_user(trimmed));
+    let dropin = format!("/etc/sudoers.d/zz-serverbox-smartctl-{}", sudoers_dropin_suffix(trimmed));
     let script = format!(
         "PATH=\"$PATH:/usr/sbin:/sbin\"; \
          SMARTCTL=$(command -v smartctl || echo /usr/sbin/smartctl); \
          TMP=$(mktemp); \
-         printf '%s ALL=(root) NOPASSWD: %s\\n' {user_expr} \"$SMARTCTL\" > \"$TMP\" \
+         printf '%s ALL=(root) NOPASSWD: %s\\n' {encoded_user} \"$SMARTCTL\" > \"$TMP\" \
          && chmod 440 \"$TMP\" \
          && if command -v visudo >/dev/null 2>&1; then visudo -cf \"$TMP\" >/dev/null || {{ rm -f \"$TMP\"; exit 1; }}; fi \
-         && mv \"$TMP\" /etc/sudoers.d/zz-serverbox-smartctl"
+         && mv \"$TMP\" {dropin}"
     );
+    let display = format!("sudo sh -c {}", single_quote(&script));
     GrantPermissionCommands { display, script }
 }
 
@@ -348,11 +408,19 @@ mod tests {
         let weird = grant_group_commands(Some("a b$(id)"), "disk");
         assert!(weird.display.ends_with("sh 'a b$(id)'"));
 
-        let sudo_empty = grant_smartctl_sudoers_commands(None);
-        assert!(sudo_empty.display.contains("\"$USER\""));
-        assert!(sudo_empty.script.contains("\"$USER\""));
+        let sudo_alice = grant_smartctl_sudoers_commands(Some("alice"));
+        assert!(sudo_alice.script.contains("/etc/sudoers.d/zz-serverbox-smartctl-alice"));
+        assert!(sudo_alice.display.contains("visudo -cf"));
+        assert!(sudo_alice.display.contains("/etc/sudoers.d/zz-serverbox-smartctl-alice"));
 
-        let sudo_weird = grant_smartctl_sudoers_commands(Some("a'b"));
-        assert!(sudo_weird.script.contains("'a'\\''b'"));
+        let sudo_empty = grant_smartctl_sudoers_commands(None);
+        assert!(sudo_empty.display.contains("TARGET_USER=\"$USER\""));
+        assert!(sudo_empty.script.contains("zz-serverbox-smartctl-$SAFE_FILE"));
+
+        let sudo_weird = grant_smartctl_sudoers_commands(Some("a b,c"));
+        // Sudoers-escaped spaces and commas, shell-quoted, and dot-free drop-in name.
+        assert!(sudo_weird.script.contains("'a\\ b\\,c'"));
+        assert!(!sudo_weird.script.contains("zz-serverbox-smartctl-a b,c"));
+        assert!(sudo_weird.script.contains("zz-serverbox-smartctl-a_b_c_"));
     }
 }

@@ -41,23 +41,42 @@ final class GrantPermissionOption {
   final String? manualRecheckLabel;
 }
 
-/// Builds Rust-generated commands that add [spi]'s SSH user to [group].
-parser_ffi.GrantPermissionCommands grantGroupCommandsOf(Spi spi, String group) =>
-    parser_ffi.grantGroupCommands(user: spi.ssh?.user, group: group);
+/// Resolves the active authenticated SSH username for [spi]: prefers the live
+/// connected `SSHClient.username` (which reflects failover credentials), then
+/// falls back to `spi.ssh?.user`.
+String? activeSshUserOf(WidgetRef ref, Spi spi) {
+  final srv = ref.read(serverProvider(spi.id));
+  final liveUser = srv.client?.username.trim();
+  if (liveUser != null && liveUser.isNotEmpty) return liveUser;
+  final fallback = spi.ssh?.user.trim();
+  return (fallback != null && fallback.isNotEmpty) ? fallback : null;
+}
 
-/// Builds Rust-generated commands that write `/etc/sudoers.d/zz-serverbox-smartctl`.
-parser_ffi.GrantPermissionCommands grantSmartctlSudoersCommandsOf(Spi spi) =>
-    parser_ffi.grantSmartctlSudoersCommands(user: spi.ssh?.user);
+/// Builds Rust-generated commands that add the active SSH user for [spi] to
+/// [group].
+parser_ffi.GrantPermissionCommands grantGroupCommandsOf(
+  WidgetRef ref,
+  Spi spi,
+  String group,
+) => parser_ffi.grantGroupCommands(user: activeSshUserOf(ref, spi), group: group);
+
+/// Builds Rust-generated commands that write a per-account sudoers drop-in
+/// under `/etc/sudoers.d/zz-serverbox-smartctl-*` for the active SSH user.
+parser_ffi.GrantPermissionCommands grantSmartctlSudoersCommandsOf(
+  WidgetRef ref,
+  Spi spi,
+) => parser_ffi.grantSmartctlSudoersCommands(user: activeSshUserOf(ref, spi));
 
 /// Runs [script] as root without first probing `sudo -n` on non-root accounts
 /// (avoiding a `mail_badpass` root alert email when no password is cached).
 Future<ExecResult?> _runSetupPrivileged(
   BuildContext sheetCtx,
   Spi spi,
+  String? activeUser,
   CommandExec exec,
   String script,
 ) async {
-  if (spi.isRoot) {
+  if (activeUser == 'root' || (activeUser == null && spi.isRoot)) {
     return PrivilegedExec.run(exec, script, isRoot: true);
   }
   final known = SudoPassword.known(spi.id);
@@ -75,7 +94,7 @@ Future<ExecResult?> _runSetupPrivileged(
   final pwd = await SudoPassword.ask(
     sheetCtx,
     spi.id,
-    label: spi.ssh?.user,
+    label: activeUser ?? spi.ssh?.user,
   );
   if (pwd == null) return null;
   final res = await PrivilegedExec.run(
@@ -148,10 +167,17 @@ Future<bool> showGrantPermissionSheet({
           try {
             final notifier = container.read(serverProvider(spi.id).notifier);
             final exec = await notifier.ensureExec();
+            final liveUser =
+                container.read(serverProvider(spi.id)).client?.username.trim();
+            final activeUser =
+                (liveUser != null && liveUser.isNotEmpty)
+                ? liveUser
+                : spi.ssh?.user;
             if (!sheetCtx.mounted) return;
             final result = await _runSetupPrivileged(
               sheetCtx,
               spi,
+              activeUser,
               exec,
               opt.commands.script,
             );

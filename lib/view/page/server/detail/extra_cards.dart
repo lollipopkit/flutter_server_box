@@ -546,14 +546,14 @@ extension on _ServerDetailPageState {
       options: [
         GrantPermissionOption(
           label: l10n.smartPermTabDisk,
-          commands: grantGroupCommandsOf(spi, 'disk'),
+          commands: grantGroupCommandsOf(ref, spi, 'disk'),
           note: isSsh ? l10n.smartPermDiskNote : l10n.smartPermMonitorDiskNote,
           reconnectSsh: true,
           onApplied: isSsh ? () => _setSmartctlSudo(spi.id, enable: false) : null,
         ),
         GrantPermissionOption(
           label: l10n.smartPermTabSudo,
-          commands: grantSmartctlSudoersCommandsOf(spi),
+          commands: grantSmartctlSudoersCommandsOf(ref, spi),
           note: isSsh ? l10n.smartPermSudoNote : l10n.smartPermMonitorSudoNote,
           onApplied: isSsh ? () => _setSmartctlSudo(spi.id, enable: true) : null,
           manualRecheckLabel: isSsh ? l10n.smartPermEnableRecheck : null,
