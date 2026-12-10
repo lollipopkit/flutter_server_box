@@ -131,10 +131,12 @@ typedef MonitorTransportOpener =
 class MonitorHttpClient {
   MonitorHttpClient(
     this.monitor, {
+    this.nodeId,
     this.tailscaleAccount,
     this.tailscaleStateRoot,
     this.transportOpener,
-  });
+  }) : _initialDeviceGen =
+           nodeId == null ? null : MonitorLoginDevices.generationOf(nodeId);
 
   /// For updating an agent too old for this app, which refuses it otherwise:
   /// signs in without asking its protocol. Ask it only what updating needs.
@@ -142,16 +144,28 @@ class MonitorHttpClient {
   /// TODO: remove with `MonitorHttpCredential.legacyUser`.
   MonitorHttpClient.toUpdate(
     this.monitor, {
+    this.nodeId,
     this.tailscaleAccount,
     this.tailscaleStateRoot,
     this.transportOpener,
-  }) : _protocolChecked = true;
+  }) : _protocolChecked = true,
+       _initialDeviceGen =
+           nodeId == null ? null : MonitorLoginDevices.generationOf(nodeId);
 
   static const _connectTimeout = Duration(seconds: 10);
   static const _sendTimeout = Duration(seconds: 30);
   static const _receiveTimeout = Duration(seconds: 30);
 
   final MonitorHttpCredential monitor;
+
+  /// Optional `MonitorNode.id` this client dials, used to scope device tokens
+  /// in [MonitorLoginDevices] per `(nodeId, endpoint)` (#2107).
+  final String? nodeId;
+
+  /// Generation of [nodeId] captured when this client was bound to [monitor.addr],
+  /// so a URL edit occurring before or during `_checkProtocol` / `/login` stops
+  /// the stale response from storing a device token under the edited node.
+  final int? _initialDeviceGen;
   final TailscaleAccount? tailscaleAccount;
   final String? tailscaleStateRoot;
 
@@ -797,17 +811,27 @@ class MonitorHttpClient {
     try {
       await _checkProtocol();
       if (_disposed) return;
-      final resp = await MonitorLoginDevices.signingIn(abandoned: _abandoned.future, monitor.addr, (device) async {
-        final resp = await _object(
-          '/api/v1/login',
-          // TODO: drop `username` with `MonitorHttpCredential.legacyUser`.
-          post: {'username': ?monitor.legacyUser, 'password': pwd, 'device': ?device, 'name': deviceName},
-        );
-        if (resp['device'] case final String issued when issued.isNotEmpty) {
-          await MonitorLoginDevices.remember(monitor.addr, issued);
-        }
-        return resp;
-      });
+      final resp = await MonitorLoginDevices.signingIn(
+        monitor.addr,
+        nodeId: nodeId,
+        abandoned: _abandoned.future,
+        (device) async {
+          final resp = await _object(
+            '/api/v1/login',
+            // TODO: drop `username` with `MonitorHttpCredential.legacyUser`.
+            post: {'username': ?monitor.legacyUser, 'password': pwd, 'device': ?device, 'name': deviceName},
+          );
+          if (resp['device'] case final String issued when issued.isNotEmpty) {
+            await MonitorLoginDevices.remember(
+              monitor.addr,
+              issued,
+              nodeId: nodeId,
+              expectedGeneration: _initialDeviceGen,
+            );
+          }
+          return resp;
+        },
+      );
       if (_disposed) return;
       final token = resp['token'] as String?;
       if (token == null || token.isEmpty) {

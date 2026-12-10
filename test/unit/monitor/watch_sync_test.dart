@@ -2,8 +2,12 @@ import 'dart:async';
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/service/scoped_token.dart';
 import 'package:server_box/core/service/watch_sync.dart';
+import 'package:server_box/data/model/route/credential.dart' as route;
+import 'package:server_box/data/model/route/legacy_spi.dart' show RouteIds;
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/store/stores.dart';
@@ -113,6 +117,16 @@ void main() {
           'expiresAt': inDays(90),
           'certSha256': 'abababababababababababababababababababababababababababababababab',
           'allowInsecure': false,
+          'endpoints': [
+            {
+              'nodeId': RouteIds.monitorNode('a'),
+              'addr': addr,
+              'token': 'watch-token',
+              'expiresAt': inDays(90),
+              'certSha256': 'abababababababababababababababababababababababababababababababab',
+              'allowInsecure': false,
+            },
+          ],
         },
       ]);
       final server = (result['servers'] as List).single as Map;
@@ -604,6 +618,14 @@ void main() {
               'addr': 'https://10.0.0.1:3770',
               'token': 'tok-a-old',
               'expiresAt': futureExpiry,
+              'endpoints': [
+                {
+                  'nodeId': RouteIds.monitorNode('a'),
+                  'addr': 'https://10.0.0.1:3770',
+                  'token': 'tok-a-old',
+                  'expiresAt': futureExpiry,
+                },
+              ],
             },
             {
               'id': 'b',
@@ -611,6 +633,14 @@ void main() {
               'addr': 'https://10.0.0.2:3770',
               'token': 'tok-b-old',
               'expiresAt': futureExpiry,
+              'endpoints': [
+                {
+                  'nodeId': RouteIds.monitorNode('b'),
+                  'addr': 'https://10.0.0.2:3770',
+                  'token': 'tok-b-old',
+                  'expiresAt': futureExpiry,
+                },
+              ],
             },
           ],
         };
@@ -1071,6 +1101,208 @@ void main() {
       await Future<void>.delayed(Duration.zero);
 
       expect(sync.hasSlotFor(doomed.id), isFalse);
+    });
+
+    test('two direct URLs of one Monitor both get independent tokens and revoking one leaves the other working (#2107)', () async {
+      Stores.credential.put(
+        const route.MonitorCredential(id: 'mc-1', name: 'mc-1', pwd: 'secret'),
+      );
+      Stores.node.put(
+        MonitorNode(
+          id: 'mn-lan',
+          name: 'mn-lan',
+          url: Uri.parse('https://10.0.0.1:3770'),
+          credentialId: 'mc-1',
+        ),
+      );
+      Stores.node.put(
+        MonitorNode(
+          id: 'mn-wan',
+          name: 'mn-wan',
+          url: Uri.parse('https://mon.example.com:3770'),
+          credentialId: 'mc-1',
+        ),
+      );
+      // A via-hop MonitorNode must be excluded from Watch direct endpoints.
+      Stores.node.put(
+        const ProxyNode(
+          id: 'px-1',
+          name: 'px-1',
+          type: ProxyType.socks5,
+          host: '10.0.0.9',
+          port: 1080,
+        ),
+      );
+      Stores.node.put(
+        MonitorNode(
+          id: 'mn-via',
+          name: 'mn-via',
+          url: Uri.parse('https://10.0.0.2:3770'),
+          credentialId: 'mc-1',
+          via: 'px-1',
+        ),
+      );
+      const spi = Spi(
+        id: 'srv-multi',
+        name: 'MultiUrl',
+        routes: [
+          ServerRoute(nodeId: 'mn-lan'),
+          ServerRoute(nodeId: 'mn-wan'),
+          ServerRoute(nodeId: 'mn-via'),
+        ],
+      );
+      Stores.server.put(spi);
+
+      expect(
+        SpiRouteQuery.directMonitorEndpointsOf(spi).map((e) => e.nodeId).toList(),
+        ['mn-lan', 'mn-wan'],
+      );
+
+      final issuedClientIds = <String>[];
+      final revokedClientIds = <String>[];
+      Map<String, dynamic>? latestPayload;
+      final bothReady = Completer<void>();
+      final lanRevoked = Completer<void>();
+
+      final sync = WatchSync.forTest(
+        now: () => now,
+        readContext: () async => latestPayload,
+        writeContext: (p) async {
+          latestPayload = p;
+          final servers = (p['servers'] as List).cast<Map<Object?, Object?>>();
+          if (servers.isNotEmpty) {
+            final eps = (servers.first['endpoints'] as List?) ?? const [];
+            if (eps.length == 2 && !bothReady.isCompleted) {
+              bothReady.complete();
+            }
+          }
+        },
+        issueEndpointToken: (s, ep, clientId) async {
+          issuedClientIds.add(clientId);
+          return tok('tok-${ep.nodeId}', endpoint: ep.endpoint);
+        },
+        revokeEndpointToken: (s, ep, clientId, _) async {
+          revokedClientIds.add(clientId);
+          if (clientId == 'watch:srv-multi:mn-lan' && !lanRevoked.isCompleted) {
+            lanRevoked.complete();
+          }
+        },
+      );
+      addTearDown(sync.dispose);
+
+      await sync.push();
+      await bothReady.future.timeout(const Duration(seconds: 2));
+
+      expect(issuedClientIds, [
+        'watch:srv-multi:mn-lan',
+        'watch:srv-multi:mn-wan',
+      ]);
+      final row = (latestPayload!['servers'] as List).single as Map;
+      expect(row['addr'], 'https://10.0.0.1:3770');
+      expect(row['fallbackAddr'], 'https://mon.example.com:3770');
+      expect(row['token'], 'tok-mn-lan');
+      final eps = (row['endpoints'] as List).cast<Map<Object?, Object?>>();
+      expect(eps.map((e) => (e['nodeId'], e['token'])).toList(), [
+        ('mn-lan', 'tok-mn-lan'),
+        ('mn-wan', 'tok-mn-wan'),
+      ]);
+
+      // Remove only `mn-lan` from routes and revoke it: `mn-wan` keeps working.
+      final lanEp = SpiRouteQuery.directMonitorEndpointsOf(spi).first;
+      const updated = Spi(
+        id: 'srv-multi',
+        name: 'MultiUrl',
+        routes: [
+          ServerRoute(nodeId: 'mn-wan'),
+          ServerRoute(nodeId: 'mn-via'),
+        ],
+      );
+      Stores.server.put(updated);
+      sync.revokeEndpoint(spi, lanEp);
+      await lanRevoked.future.timeout(const Duration(seconds: 2));
+      await sync.push();
+
+      expect(revokedClientIds, ['watch:srv-multi:mn-lan']);
+      expect(issuedClientIds, hasLength(2), reason: 'mn-wan must NOT re-mint');
+      final afterRow = (latestPayload!['servers'] as List).single as Map;
+      expect(afterRow['addr'], 'https://mon.example.com:3770');
+      expect(afterRow['token'], 'tok-mn-wan');
+      expect((afterRow['endpoints'] as List).single['nodeId'], 'mn-wan');
+    });
+
+    test('legacy watch:serverId token is kept for first endpoint until per-node token mints, then revoked (#2107)', () async {
+      Stores.credential.put(
+        const route.MonitorCredential(id: 'mc-up', name: 'mc-up', pwd: 'secret'),
+      );
+      Stores.node.put(
+        MonitorNode(
+          id: 'mn-up-1',
+          name: 'mn-up-1',
+          url: Uri.parse('https://10.0.0.10:3770'),
+          credentialId: 'mc-up',
+        ),
+      );
+      const spi = Spi(
+        id: 'srv-up',
+        name: 'Upgrade',
+        routes: [ServerRoute(nodeId: 'mn-up-1')],
+      );
+      Stores.server.put(spi);
+
+      // Legacy pre-#2107 context with no `endpoints` array.
+      final legacyContext = <String, dynamic>{
+        'v': 3,
+        'ts': 1,
+        'servers': [
+          {
+            'id': 'srv-up',
+            'name': 'Upgrade',
+            'addr': 'https://10.0.0.10:3770',
+            'token': 'legacy-tok',
+            'expiresAt': inDays(60),
+            'allowInsecure': false,
+          },
+        ],
+      };
+
+      final releaseMint = Completer<void>();
+      final mintStarted = Completer<void>();
+      final legacyRevoked = Completer<String>();
+      final payloads = <Map<String, dynamic>>[];
+
+      final sync = WatchSync.forTest(
+        now: () => now,
+        readContext: () async => legacyContext,
+        writeContext: (p) async => payloads.add(p),
+        issueEndpointToken: (s, ep, clientId) async {
+          expect(clientId, 'watch:srv-up:mn-up-1');
+          if (!mintStarted.isCompleted) mintStarted.complete();
+          await releaseMint.future;
+          return tok('new-per-node-tok', endpoint: ep.endpoint);
+        },
+        revokeEndpointToken: (s, ep, clientId, _) async {
+          if (!legacyRevoked.isCompleted) legacyRevoked.complete(clientId);
+        },
+      );
+      addTearDown(sync.dispose);
+
+      // While the new per-node mint is still in flight, the first payload keeps
+      // serving the legacy token so the watch stays connected.
+      await sync.push();
+      await mintStarted.future.timeout(const Duration(seconds: 2));
+      expect((payloads.first['servers'] as List).single['token'], 'legacy-tok');
+
+      // Once the new per-node token mints, it activates and revokes `watch:srv-up`.
+      releaseMint.complete();
+      expect(
+        await legacyRevoked.future.timeout(const Duration(seconds: 2)),
+        'watch:srv-up',
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(
+        (payloads.last['servers'] as List).single['token'],
+        'new-per-node-tok',
+      );
     });
   });
 }

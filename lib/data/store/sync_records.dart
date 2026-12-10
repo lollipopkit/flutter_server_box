@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:fl_lib/fl_lib.dart';
+import 'package:server_box/core/monitor/monitor_login_devices.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/data/model/route/credential.dart' as route;
 import 'package:server_box/data/model/route/legacy_spi.dart';
@@ -408,22 +409,29 @@ final class EntityRecords implements SyncTableRecords {
       PendingRefs.clearPendingCredential(db, id);
     }
     final sshNodesToForget = <String>{};
+    final monitorNodesToDrop = <String, String?>{};
     if (store.hasHeldColumn && HeldRows.isReferenced(db, store.table, id)) {
       HeldRows.markHeld(db, store.table, id);
     } else {
       if (store == Stores.node) {
-        if (db.select(
-          "SELECT 1 FROM node WHERE id = ? AND kind = 'ssh' LIMIT 1;",
-          [id],
-        ).isNotEmpty) {
-          sshNodesToForget.add(id);
+        final row = db
+            .select('SELECT kind, url FROM node WHERE id = ? LIMIT 1;', [id])
+            .firstOrNull;
+        if (row?['kind'] == 'ssh') sshNodesToForget.add(id);
+        if (row?['kind'] == 'monitor') {
+          monitorNodesToDrop[id] = row?['url'] as String?;
         }
       } else if (store == Stores.server) {
         for (final row in db.select(
-          "SELECT id FROM node WHERE owner_server_id = ? AND kind = 'ssh';",
+          "SELECT id, kind, url FROM node WHERE owner_server_id = ? AND kind IN ('ssh', 'monitor');",
           [id],
         )) {
-          sshNodesToForget.add(row['id'] as String);
+          final nid = row['id'] as String;
+          if (row['kind'] == 'ssh') {
+            sshNodesToForget.add(nid);
+          } else {
+            monitorNodesToDrop[nid] = row['url'] as String?;
+          }
         }
       }
       db.execute('DELETE FROM ${store.table} WHERE ${store.idColumn} = ?;', [
@@ -440,6 +448,11 @@ final class EntityRecords implements SyncTableRecords {
       for (final nid in sshNodesToForget) {
         unawaited(forgetHostKeyFingerprints(nid));
       }
+    }
+    for (final entry in monitorNodesToDrop.entries) {
+      unawaited(
+        MonitorLoginDevices.dropForNode(entry.key, oldEndpoint: entry.value),
+      );
     }
   }
 
@@ -642,6 +655,7 @@ final class EntityRecords implements SyncTableRecords {
       return true;
     }
 
+    final monitorNodesAfterTx = <String, String?>{};
     try {
       SqliteStore.transact(() {
         final sshNodesBefore = Stores.server.sshNodeAddressesOf(serverId);
@@ -719,6 +733,7 @@ final class EntityRecords implements SyncTableRecords {
           touched.add(Stores.node.table);
           Stores.node.dropCache();
         }
+        monitorNodesAfterTx.addAll(cleaned.monitorNodes);
         if (cleaned.credentialsChanged) {
           touched.add(Stores.credential.table);
           Stores.credential.dropCache();
@@ -787,6 +802,11 @@ final class EntityRecords implements SyncTableRecords {
     } on SqliteException catch (e) {
       Loggers.app.warning('Sync skipped legacy server/${op.id}', e);
       return null;
+    }
+    for (final entry in monitorNodesAfterTx.entries) {
+      unawaited(
+        MonitorLoginDevices.dropForNode(entry.key, oldEndpoint: entry.value),
+      );
     }
     return lifted.spi.withoutLegacyConnectionFields();
   }

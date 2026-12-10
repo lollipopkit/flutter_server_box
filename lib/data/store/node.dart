@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:fl_lib/fl_lib.dart';
+import 'package:server_box/core/monitor/monitor_login_devices.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/data/model/route/credential.dart';
 import 'package:server_box/data/model/route/node.dart';
+import 'package:server_box/data/model/server/monitor/agent_endpoint.dart';
 import 'package:server_box/data/store/credential.dart';
 import 'package:server_box/data/store/entity_store.dart';
 import 'package:server_box/data/store/pending_ref.dart';
@@ -164,6 +168,18 @@ class NodeStore extends EntityStore<Node> {
         break;
     }
 
+    String? prevMonitorUrl;
+    if (item is MonitorNode) {
+      prevMonitorUrl =
+          db
+                  .select(
+                    "SELECT url FROM $table WHERE $idColumn = ? AND kind = 'monitor' LIMIT 1;",
+                    [item.id],
+                  )
+                  .firstOrNull?['url']
+              as String?;
+    }
+
     // `via` is populated in [writeLinks] (or directly here when already present
     // in strict/single-row puts) so batch sync writes never fail on forward
     // references. `credential_id` and `account_id` are required by SQLite
@@ -217,6 +233,17 @@ class NodeStore extends EntityStore<Node> {
         command,
       ],
     );
+    if (prevMonitorUrl != null &&
+        url != null &&
+        normalizeAgentEndpoint(prevMonitorUrl) != normalizeAgentEndpoint(url)) {
+      unawaited(
+        MonitorLoginDevices.dropForNode(
+          item.id,
+          keepEndpoint: url,
+          oldEndpoint: prevMonitorUrl,
+        ),
+      );
+    }
   }
 
   @override
@@ -439,6 +466,13 @@ class NodeStore extends EntityStore<Node> {
     });
     if (existing is SshNode && getIt.isRegistered<SettingStore>()) {
       forgetHostKeyFingerprints(id);
+    } else if (existing is MonitorNode) {
+      unawaited(
+        MonitorLoginDevices.dropForNode(
+          id,
+          oldEndpoint: existing.url.toString(),
+        ),
+      );
     }
     if (notify) invalidate();
   }

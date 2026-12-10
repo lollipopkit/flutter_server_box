@@ -1,4 +1,5 @@
 import 'package:meta/meta.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/data/model/server/monitor/agent_endpoint.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 
@@ -22,6 +23,7 @@ class ScopedToken {
     required this.endpoint,
     this.expiresAt = 0,
     this.opaque = false,
+    this.legacySlot = false,
   });
 
   /// A credential this side knows *about* but cannot read.
@@ -30,13 +32,17 @@ class ScopedToken {
   /// channel answers with the endpoint and the deadline only — everything the
   /// renewal decision needs, without carrying the bytes back across. [token]
   /// is then a placeholder.
-  const ScopedToken.held({required String endpoint, required int expiresAt})
-    : this(
-        token: _heldPlaceholder,
-        endpoint: endpoint,
-        expiresAt: expiresAt,
-        opaque: true,
-      );
+  const ScopedToken.held({
+    required String endpoint,
+    required int expiresAt,
+    bool legacySlot = false,
+  }) : this(
+         token: _heldPlaceholder,
+         endpoint: endpoint,
+         expiresAt: expiresAt,
+         opaque: true,
+         legacySlot: legacySlot,
+       );
 
   static const _heldPlaceholder = 'held';
 
@@ -49,6 +55,11 @@ class ScopedToken {
   /// what happened: the first push issued a real token, and the next one found
   /// it reusable and wrote the placeholder over it.
   final bool opaque;
+
+  /// Whether this token came from a legacy single-slot `watch:$serverId` /
+  /// `widget:$serverId` payload (pre-#2107) and should be kept for the first
+  /// endpoint until that endpoint mints its own per-node token, then revoked.
+  final bool legacySlot;
 
   /// The normalized agent address this was issued by — see
   /// [normalizeAgentEndpoint].
@@ -75,6 +86,14 @@ class ScopedToken {
 
   bool get isEmpty => token.isEmpty;
 
+  ScopedToken copyWith({bool? legacySlot}) => ScopedToken(
+    token: token,
+    endpoint: endpoint,
+    expiresAt: expiresAt,
+    opaque: opaque,
+    legacySlot: legacySlot ?? this.legacySlot,
+  );
+
   /// Whether this can be handed over again as-is for [endpoint].
   ///
   /// [now] is passed in rather than read here so the decision stays a pure
@@ -96,13 +115,63 @@ class ScopedToken {
       other.token == token &&
       other.endpoint == endpoint &&
       other.expiresAt == expiresAt &&
-      other.opaque == opaque;
+      other.opaque == opaque &&
+      other.legacySlot == legacySlot;
 
   @override
-  int get hashCode => Object.hash(token, endpoint, expiresAt, opaque);
+  int get hashCode => Object.hash(token, endpoint, expiresAt, opaque, legacySlot);
 
   @override
   String toString() => 'ScopedToken($endpoint, expires $expiresAt)';
+}
+
+/// Slot key identifying one direct `MonitorNode` endpoint on a server (#2107).
+typedef ScopedEndpointSlotKey = (String serverId, String nodeId);
+
+/// Which of [serverIds]'s direct `MonitorNode` endpoints already hold a token
+/// that can be handed over again, and which have to be issued a fresh one
+/// (#2107).
+///
+/// [existing] holds per-endpoint tokens keyed by `(serverId, nodeId)`.
+/// [legacyExisting] holds pre-#2107 single-slot tokens keyed by `serverId`;
+/// when present and valid for a server's **first** direct endpoint, it is
+/// returned with `legacySlot: true` so the endpoint keeps working until it
+/// mints its own `watch:$serverId:$nodeId` token and revokes the legacy one.
+Map<ScopedEndpointSlotKey, ScopedToken> reusableEndpointTokens({
+  required List<String> serverIds,
+  required Spi? Function(String id) lookup,
+  required Map<ScopedEndpointSlotKey, ScopedToken> existing,
+  required DateTime now,
+  Map<String, ScopedToken> legacyExisting = const {},
+  Set<ScopedEndpointSlotKey> invalidatedSlots = const {},
+  Set<String> invalidatedServerIds = const {},
+  List<DirectMonitorEndpoint> Function(Spi spi)? endpointsOf,
+}) {
+  final resolveEndpoints = endpointsOf ?? SpiRouteQuery.directMonitorEndpointsOf;
+  final reusable = <ScopedEndpointSlotKey, ScopedToken>{};
+  for (final id in serverIds) {
+    if (invalidatedServerIds.contains(id)) continue;
+    final spi = lookup(id);
+    if (spi == null) continue;
+    final endpoints = resolveEndpoints(spi);
+    for (var i = 0; i < endpoints.length; i++) {
+      final ep = endpoints[i];
+      final slotKey = (id, ep.nodeId);
+      if (invalidatedSlots.contains(slotKey)) continue;
+      final held = existing[slotKey];
+      if (held != null && held.servesEndpoint(ep.endpoint, now)) {
+        reusable[slotKey] = held;
+        continue;
+      }
+      if (i == 0) {
+        final legacy = legacyExisting[id];
+        if (legacy != null && legacy.servesEndpoint(ep.endpoint, now)) {
+          reusable[slotKey] = legacy.copyWith(legacySlot: true);
+        }
+      }
+    }
+  }
+  return reusable;
 }
 
 /// Which of [serverIds] already hold a token that can be handed over again,
@@ -122,15 +191,37 @@ Map<String, ScopedToken> reusableScopedTokens({
   final reusable = <String, ScopedToken>{};
   for (final id in serverIds) {
     if (invalidatedIds.contains(id)) continue;
-    final monitor = lookup(id)?.monitorDirect;
+    final spi = lookup(id);
+    if (spi == null) continue;
+    final endpoints = SpiRouteQuery.directMonitorEndpointsOf(spi);
     final held = existing[id];
-    if (monitor == null || held == null) continue;
-    if (held.servesEndpoint(monitor.addr, now)) reusable[id] = held;
+    if (endpoints.isEmpty || held == null) continue;
+    if (held.servesEndpoint(endpoints.first.endpoint, now)) reusable[id] = held;
   }
   return reusable;
 }
 
-/// Hands back the credentials an agent the server is *moving away from* still
+/// Computes the direct Monitor endpoints that [old] had and [next] no longer
+/// uses (removed, disabled, moved behind a `via` hop, changed URL, or server
+/// renamed).
+List<DirectMonitorEndpoint> directMonitorEndpointsLeftBehind(
+  Spi old,
+  Spi next, {
+  List<DirectMonitorEndpoint>? oldEndpoints,
+  List<DirectMonitorEndpoint>? nextEndpoints,
+}) {
+  final previous = oldEndpoints ?? SpiRouteQuery.directMonitorEndpointsOf(old);
+  if (previous.isEmpty) return const [];
+  if (old.id != next.id) return previous;
+  final current = nextEndpoints ?? SpiRouteQuery.directMonitorEndpointsOf(next);
+  final currentByNodeId = {for (final ep in current) ep.nodeId: ep.endpoint};
+  return [
+    for (final ep in previous)
+      if (currentByNodeId[ep.nodeId] != ep.endpoint) ep,
+  ];
+}
+
+/// Hands back the credentials any agent the server is *moving away from* still
 /// holds.
 ///
 /// This is the only moment they can be revoked. Once the record has been
@@ -140,33 +231,40 @@ Map<String, ScopedToken> reusableScopedTokens({
 /// only ever stop *handing out* a credential; the agent-side row stays valid
 /// for up to ninety days.
 ///
-/// Three ways a server moves away from its token, and each leaves a live one
-/// behind:
-///
-/// - its monitor configuration is removed outright;
-/// - its address changes, so the new token is minted somewhere else;
-/// - it is renamed, so the new token is scoped to another `client_id`.
-///
-/// Each surface queues the revoke ahead of its next mint for the server, so
-/// an old address reaching the same agent cannot revoke the replacement.
-/// Neither delays saving the edit if the agent is offline.
+/// Compares direct `MonitorNode` endpoints per `nodeId` so removing or moving
+/// one URL revokes only that endpoint's scoped token and leaves every other
+/// direct URL on the server working (#2107).
 void revokeScopedTokensLeftBehind(
   Spi old,
   Spi next, {
-  required void Function(Spi) queueWatchRevoke,
-  required void Function(Spi) queueWidgetRevoke,
+  void Function(Spi)? queueWatchRevoke,
+  void Function(Spi)? queueWidgetRevoke,
+  void Function(Spi, DirectMonitorEndpoint)? queueWatchEndpointRevoke,
+  void Function(Spi, DirectMonitorEndpoint)? queueWidgetEndpointRevoke,
+  List<DirectMonitorEndpoint>? oldEndpoints,
+  List<DirectMonitorEndpoint>? nextEndpoints,
 }) {
-  final previous = old.monitorDirect;
-  if (previous == null) return;
+  final leftBehind = directMonitorEndpointsLeftBehind(
+    old,
+    next,
+    oldEndpoints: oldEndpoints,
+    nextEndpoints: nextEndpoints,
+  );
+  if (leftBehind.isEmpty) return;
 
-  final current = next.monitorDirect;
-  final movedOn =
-      old.id != next.id ||
-      current == null ||
-      normalizeAgentEndpoint(current.addr) !=
-          normalizeAgentEndpoint(previous.addr);
-  if (!movedOn) return;
+  if (queueWatchEndpointRevoke != null) {
+    for (final ep in leftBehind) {
+      queueWatchEndpointRevoke(old, ep);
+    }
+  } else {
+    queueWatchRevoke?.call(old);
+  }
 
-  queueWatchRevoke(old);
-  queueWidgetRevoke(old);
+  if (queueWidgetEndpointRevoke != null) {
+    for (final ep in leftBehind) {
+      queueWidgetEndpointRevoke(old, ep);
+    }
+  } else {
+    queueWidgetRevoke?.call(old);
+  }
 }

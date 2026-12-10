@@ -1,5 +1,7 @@
 import 'package:server_box/core/tailscale/engine.dart';
 import 'package:server_box/data/model/bmc/bmc_target.dart';
+import 'package:server_box/data/model/route/credential.dart' as route;
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
 
@@ -19,10 +21,12 @@ import 'package:server_box/data/model/server/tailscale_account.dart';
 /// Numbered rather than hashed. A reader following one server through a log
 /// needs to see the same token twice; they do not need it to mean anything.
 abstract final class KnownIdentifiers {
-  /// The identifiers of [servers], [bmcTargets], and [tailscaleAccounts], in
-  /// the order they are stored.
+  /// The identifiers of [servers], [nodes], [credentials], [bmcTargets], and
+  /// [tailscaleAccounts], in the order they are stored (#2107).
   static Map<String, String> of(
     List<Spi> servers, {
+    List<Node> nodes = const [],
+    List<route.Credential> credentials = const [],
     List<BmcTarget> bmcTargets = const [],
     List<TailscaleAccount> tailscaleAccounts = const [],
     Map<String, TailscaleNodeState> tailscaleStates = const {},
@@ -34,6 +38,7 @@ abstract final class KnownIdentifiers {
       final n = i + 1;
       serverNumbers[spi.id] = n;
       _add(out, spi.name, '<server-$n>');
+      // TODO(#2107): remove legacy Spi fallback once PR 7 drops derived getters.
       final ssh = spi.ssh;
       _add(out, ssh?.ip, '<host-$n>');
       _add(out, ssh?.tailcatAddress, '<tailcat-$n>');
@@ -49,6 +54,44 @@ abstract final class KnownIdentifiers {
       _add(out, _hostOf(spi.monitorHttp?.fallbackAddr), '<agent-$n>');
     }
     var nextStandalone = servers.length + 1;
+    for (final node in nodes) {
+      final n = serverNumbers[node.ownerServerId] ?? nextStandalone++;
+      switch (node) {
+        case SshNode():
+          _add(out, node.name, '<node-$n>');
+          _add(out, node.host, '<host-$n>');
+        case MonitorNode():
+          _add(out, node.name, '<node-$n>');
+          final url = node.url.toString();
+          _add(out, url, '<agent-$n>');
+          _add(out, _hostOf(url), '<agent-$n>');
+        case ProxyNode():
+          _add(out, node.name, '<proxy-name-$n>');
+          _add(out, node.host, '<proxy-$n>');
+        case TailcatNode():
+          _add(out, node.name, '<node-$n>');
+          _add(out, node.address, '<tailcat-$n>');
+          _add(out, node.derpMapUrl, '<derp-$n>');
+          _add(out, _hostOf(node.derpMapUrl), '<derp-$n>');
+        case CommandNode():
+          _add(out, node.name, '<node-$n>');
+          _add(out, node.command, '<cmd-$n>');
+        case TailscaleNode() || LocalNode():
+          _add(out, node.name, '<node-$n>');
+      }
+    }
+    for (final cred in credentials) {
+      final n = serverNumbers[cred.ownerServerId] ?? nextStandalone++;
+      _add(out, cred.name, '<cred-$n>');
+      switch (cred) {
+        case route.SshCredential():
+          _add(out, cred.user, '<user-$n>');
+        case route.ProxyCredential():
+          _add(out, cred.user, '<proxy-user-$n>');
+        case route.MonitorCredential():
+          break;
+      }
+    }
     for (final bmc in bmcTargets) {
       final n = serverNumbers[bmc.serverId] ?? nextStandalone++;
       _add(out, bmc.name, '<bmc-name-$n>');

@@ -1766,6 +1766,7 @@ MonitorHttpClient buildMonitorClientForNode(
 
   return MonitorHttpClient(
     legacyMonitor,
+    nodeId: node.id,
     tailscaleAccount: tailscaleAccount,
     tailscaleStateRoot: context.tailscaleStateRoot,
     transportOpener: opener,

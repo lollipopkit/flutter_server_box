@@ -5,93 +5,139 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/foundation.dart';
 import 'package:server_box/core/chan.dart';
 import 'package:server_box/core/monitor/http.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/service/scoped_token.dart';
 import 'package:server_box/core/utils/coalesced.dart';
 import 'package:server_box/data/model/server/monitor/agent_endpoint.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
+import 'package:server_box/data/store/credential.dart';
+import 'package:server_box/data/store/node.dart';
+import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/stores.dart';
+import 'package:sqlite3/sqlite3.dart';
 
 /// Keeps the home-screen widgets' idea of the server list in step with this
-/// app's, and gives them a credential to fetch with.
+/// app's, and gives them per-endpoint credentials to fetch with (#2107).
 ///
-/// Every server with a `monitor` agent is published, with no selection step:
-/// a widget is configured on the home screen, by picking from what this
-/// publishes, and a second list to curate first would only be somewhere to
-/// forget a server. What the user picks *there* is which one a given widget
-/// shows. That is the difference from [WatchSync], where the selection decides
-/// which servers a second device gets credentials for at all.
-///
-/// The split between what goes where is the point of this class:
-///
-/// - The **list** — name, address, certificate handling — is not secret and
-///   goes to a container the widget process can read directly: the iOS App
-///   Group, and Android's shared preferences. A widget that cannot read this
-///   has nothing to offer the configuration screen.
-/// - The **token** never touches either. It goes to the platform's credential
-///   store — the shared Keychain on iOS, a Keystore-wrapped file on Android —
-///   through [MethodChans.publishWidgetServers], and comes back only as
-///   metadata (see [MethodChans.widgetTokenState]).
-///
-/// The token is a [ScopedToken], the same read-only credential the watch
-/// carries and scoped to its own `client_id` so revoking one surface leaves
-/// the other alone.
+/// Only enabled direct `MonitorNode`s (`via == null`) are published; each
+/// `(serverId, nodeId)` endpoint gets its own `widget:$serverId:$nodeId` token
+/// so multiple direct URLs on one server never revoke each other. Legacy
+/// top-level single-endpoint fields continue to carry the first endpoint for
+/// older native widget builds.
 final class WidgetSync {
-  WidgetSync._() : _issueToken = null, _revokeToken = null, _writePayload = null;
+  WidgetSync._()
+    : _issueToken = null,
+      _revokeToken = null,
+      _issueEndpointToken = null,
+      _revokeEndpointToken = null,
+      _writePayload = null;
 
   @visibleForTesting
   WidgetSync.forTest({
-    required Future<ScopedToken> Function(Spi, String) this._issueToken,
-    required Future<void> Function(Spi, MonitorHttpCredential) this._revokeToken,
+    this._issueToken,
+    this._revokeToken,
+    this._issueEndpointToken,
+    this._revokeEndpointToken,
     required Future<void> Function(String) this._writePayload,
   });
 
   static final instance = WidgetSync._();
 
+  /// Non-secret metadata stored in `sync_state` recording which `nodeId` a
+  /// single-endpoint native widget token (`widget:$serverId:$nodeId`) belongs
+  /// to, so single-endpoint native builds (`widgetTokenState` without `nodeId`)
+  /// do not re-mint or re-revoke `widget:$serverId` on every push.
+  static const _upgradedMetaKey = 'local:widget_upgraded_slots';
+
   /// Bumped when the payload shape changes in a way the native side cannot
-  /// read. Additive changes do not need it — both sides ignore keys they do
-  /// not know.
+  /// read. Additive changes (such as `endpoints`) do not need it — both sides
+  /// ignore keys they do not know.
   static const payloadVersion = 1;
 
-  /// Coalesces the burst of store events one server edit produces.
+  /// Coalesces the burst of store events one server/node edit produces.
   static const _pushDebounce = Duration(milliseconds: 500);
 
   StreamSubscription<dynamic>? _serverStoreSub;
+  StreamSubscription<dynamic>? _nodeStoreSub;
+  StreamSubscription<dynamic>? _credStoreSub;
   Timer? _pushDebouncer;
   late final _pushes = Coalesced(_pushOnce);
 
   final Future<ScopedToken> Function(Spi, String)? _issueToken;
   final Future<void> Function(Spi, MonitorHttpCredential)? _revokeToken;
+  final Future<ScopedToken> Function(
+    Spi,
+    DirectMonitorEndpoint,
+    String clientId,
+  )?
+  _issueEndpointToken;
+  final Future<void> Function(
+    Spi,
+    DirectMonitorEndpoint,
+    String clientId,
+  )?
+  _revokeEndpointToken;
   final Future<void> Function(String)? _writePayload;
+
   final _deletions = <String, Future<void>>{};
-  final _edits = <String, Future<void>>{};
+  final _edits = <ScopedEndpointSlotKey, Future<void>>{};
 
   /// The endpoint an edit's revoke covered, so the backstop leaves it alone.
-  final _editedFrom = <String, String>{};
+  final _editedFrom = <ScopedEndpointSlotKey, String>{};
 
   /// Bumped by each edit, so a token minted before one is not published.
-  final _editGens = <String, int>{};
+  final _editGens = <ScopedEndpointSlotKey, int>{};
   final _deletedDuringPush = <String>{};
-  final _invalidatedTokens = <String>{};
+  final _invalidatedSlots = <ScopedEndpointSlotKey>{};
+  final _invalidatedServers = <String>{};
 
-  bool get _supported => _issueToken != null || isIOS || isAndroid;
+  /// Non-secret metadata (`endpoint`, `expiresAt`, opaque placeholder) for
+  /// per-endpoint slots successfully published in this run.
+  final _publishedSlotMeta = <ScopedEndpointSlotKey, ScopedToken>{};
 
-  bool _canPublish(Spi spi) =>
+  /// Servers currently known to still hold an un-upgraded legacy
+  /// `widget:$serverId` token on the native side.
+  final _legacyServerIds = <String>{};
+
+  bool get _supported =>
+      _issueToken != null || _issueEndpointToken != null || isIOS || isAndroid;
+
+  bool _canPublishServer(Spi spi) =>
       !_deletions.containsKey(spi.id) &&
       !_deletedDuringPush.contains(spi.id) &&
-      Stores.server.fetchOneRaw(spi.id)?.monitorDirect != null;
+      _currentEndpointsOf(spi.id).isNotEmpty;
+
+  bool _canPublishSlot(Spi spi, String nodeId) =>
+      !_deletions.containsKey(spi.id) &&
+      !_deletedDuringPush.contains(spi.id) &&
+      _currentEndpointOf(spi.id, nodeId) != null;
+
+  List<DirectMonitorEndpoint> _currentEndpointsOf(String serverId) {
+    final spi = Stores.server.fetchOneRaw(serverId);
+    if (spi == null) return const [];
+    return SpiRouteQuery.directMonitorEndpointsOf(spi);
+  }
+
+  DirectMonitorEndpoint? _currentEndpointOf(String serverId, String nodeId) {
+    for (final ep in _currentEndpointsOf(serverId)) {
+      if (ep.nodeId == nodeId) return ep;
+    }
+    return null;
+  }
 
   Future<void> init() async {
     if (!_supported) return;
     _serverStoreSub ??= Stores.server.watch().listen((_) => _schedulePush());
+    if (getIt.isRegistered<NodeStore>()) {
+      _nodeStoreSub ??= Stores.node.watch().listen((_) => _schedulePush());
+    }
+    if (getIt.isRegistered<CredentialStore>()) {
+      _credStoreSub ??= Stores.credential.watch().listen((_) => _schedulePush());
+    }
     await push();
   }
 
-  /// Rebuilds the payload and hands it to the native side.
-  ///
-  /// Coalesced the same way [WatchSync.push] is: issuing tokens is a request
-  /// per server, and a burst of store events must not turn into a burst of
-  /// those.
   Future<void> push() {
     if (!_supported) return Future.value();
     return _pushes();
@@ -99,114 +145,189 @@ final class WidgetSync {
 
   Future<void> _pushOnce() async {
     _deletedDuringPush.clear();
-    final mintedAt = <String, int>{};
+    final mintedAt = <ScopedEndpointSlotKey, int>{};
+    final legacyRevokesAfterPublish = <(Spi, DirectMonitorEndpoint)>[];
     final servers = monitorServers();
-    final held = await _heldTokens();
-    final tokens = reusableScopedTokens(
+    final (:endpoints, :legacy) = await _heldTokens();
+    final tokens = reusableEndpointTokens(
       serverIds: servers.map((e) => e.id).toList(),
       lookup: Stores.server.fetchOneRaw,
-      existing: held,
+      existing: endpoints,
+      legacyExisting: legacy,
       now: DateTime.now(),
-      invalidatedIds: _invalidatedTokens,
+      invalidatedSlots: _invalidatedSlots,
+      invalidatedServerIds: _invalidatedServers,
     );
 
     for (final spi in servers) {
-      if (!_canPublish(spi) || tokens.containsKey(spi.id)) continue;
-      final monitor = spi.monitorDirect;
-      if (monitor == null) continue;
-      // An edit's revoke at the old address may reach the same agent, and
-      // would revoke a replacement minted before it lands. It pushes again
-      // once it has.
-      if (_edits.containsKey(spi.id)) continue;
-      final endpoint = normalizeAgentEndpoint(monitor.addr);
-      // A backstop, not the real revocation: `revokeScopedTokensLeftBehind`
-      // runs at the edit, while the old *login* is still known, and this only
-      // has the new one to try the old address with. It covers the address
-      // moving without this device seeing the edit — a change arriving over
-      // sync, where nothing local ever held the old credential. Failing is
-      // expected and must not stop the replacement being issued.
-      final previous = held[spi.id];
-      if (previous != null &&
-          previous.endpoint != endpoint &&
-          previous.endpoint != _editedFrom[spi.id]) {
-        await _revokeServer(
-          spi,
-          MonitorHttpCredential(
-            addr: previous.endpoint,
-            pwd: monitor.pwd,
-            legacyUser: monitor.legacyUser,
-            certSha256: monitor.certSha256,
-            allowInsecure: monitor.allowInsecure,
-          ),
-        );
-        if (!_canPublish(spi)) continue;
-      }
-      try {
-        final gen = _editGens[spi.id] ?? 0;
-        final issued = await _issueAt(spi, monitor, endpoint);
-        tokens[spi.id] = issued;
-        mintedAt[spi.id] = gen;
-      } catch (e, s) {
-        // Not fatal, and deliberately not a reason to drop the server from
-        // the list: the widget still has a name and an address to show, and
-        // an agent that is merely unreachable right now will answer the next
-        // push. Publishing nothing would empty the configuration screen for a
-        // temporary failure.
-        Loggers.app.warning('Issue widget token for ${spi.id}', e, s);
-      } finally {
-        // The POST may reach the agent after deletion's or an edit's DELETE,
-        // even when its response is lost. Revoke with the credential it was
-        // minted with, before a later push can mint again.
-        if (!_canPublish(spi) || _movedSince(spi, endpoint)) {
-          tokens.remove(spi.id);
-          await _revokeServer(spi, monitor);
+      if (!_canPublishServer(spi)) continue;
+      final directEndpoints = SpiRouteQuery.directMonitorEndpointsOf(spi);
+      for (final ep in directEndpoints) {
+        final slotKey = (spi.id, ep.nodeId);
+        if (!_canPublishSlot(spi, ep.nodeId)) continue;
+        final existingTok = tokens[slotKey];
+        final upgradingLegacy = existingTok?.legacySlot ?? false;
+        if (existingTok != null && !upgradingLegacy) continue;
+        if (_edits.containsKey(slotKey)) continue;
+
+        final previous = endpoints[slotKey];
+        if (previous != null &&
+            previous.endpoint != ep.endpoint &&
+            previous.endpoint != _editedFrom[slotKey]) {
+          await _revokeEndpoint(
+            spi,
+            DirectMonitorEndpoint(
+              nodeId: ep.nodeId,
+              url: previous.endpoint,
+              pwd: ep.pwd,
+              legacyUser: ep.legacyUser,
+              certSha256: ep.certSha256,
+              allowInsecure: ep.allowInsecure,
+            ),
+            clientId: widgetClientId(spi.id, ep.nodeId),
+          );
+          if (!_canPublishSlot(spi, ep.nodeId)) continue;
+        }
+        try {
+          final gen = _editGens[slotKey] ?? 0;
+          final issued = await _issueAt(spi, ep);
+          tokens[slotKey] = issued;
+          mintedAt[slotKey] = gen;
+          if (upgradingLegacy) {
+            // Defer revoking legacy `widget:$serverId` until `_writePayload`
+            // persists the replacement token on the native side.
+            legacyRevokesAfterPublish.add((
+              spi,
+              DirectMonitorEndpoint(
+                nodeId: ep.nodeId,
+                url: existingTok!.endpoint,
+                pwd: ep.pwd,
+                legacyUser: ep.legacyUser,
+                certSha256: ep.certSha256,
+                allowInsecure: ep.allowInsecure,
+              ),
+            ));
+          }
+        } catch (e, s) {
+          Loggers.app.warning(
+            'Issue widget token for ${spi.id}:${ep.nodeId}',
+            e,
+            s,
+          );
+        } finally {
+          if (!_canPublishSlot(spi, ep.nodeId) ||
+              _movedSince(spi, ep.nodeId, ep.endpoint)) {
+            tokens.remove(slotKey);
+            await _revokeEndpoint(
+              spi,
+              ep,
+              clientId: widgetClientId(spi.id, ep.nodeId),
+            );
+          }
         }
       }
     }
 
-    // Edited after its mint: the edit's revoke covers it, and its own push
-    // mints the replacement.
-    final stale = {
+    final stale = <ScopedEndpointSlotKey>{
       for (final MapEntry(:key, :value) in mintedAt.entries)
         if ((_editGens[key] ?? 0) != value) key,
     };
     stale.forEach(tokens.remove);
-    final published = servers.where(_canPublish).toList();
+
+    final published = servers.where(_canPublishServer).toList();
     try {
       await (_writePayload ?? MethodChans.publishWidgetServers)(
-        jsonEncode(payloadFrom(servers: published, tokens: tokens)),
+        jsonEncode(
+          payloadFrom(servers: published, endpointTokens: tokens),
+        ),
       );
+      final publishedSlots = <ScopedEndpointSlotKey>{
+        for (final spi in published)
+          for (final ep in SpiRouteQuery.directMonitorEndpointsOf(spi))
+            (spi.id, ep.nodeId),
+      };
       final publishedIds = published.map((spi) => spi.id).toSet();
-      bool settled(String id) =>
-          !_deletedDuringPush.contains(id) &&
-          !_edits.containsKey(id) &&
-          !stale.contains(id) &&
-          (!publishedIds.contains(id) || tokens[id]?.opaque == false);
-      _invalidatedTokens.removeWhere(settled);
-      _editedFrom.removeWhere((id, _) => settled(id));
+
+      // Record non-secret slot metadata now that the native side persisted it.
+      final upgradedForDisk = <String, ({String nodeId, String endpoint, int expiresAt})>{};
+      for (final spi in published) {
+        final eps = SpiRouteQuery.directMonitorEndpointsOf(spi);
+        for (var i = 0; i < eps.length; i++) {
+          final ep = eps[i];
+          final slotKey = (spi.id, ep.nodeId);
+          final tok = tokens[slotKey];
+          if (tok == null || tok.isEmpty || tok.legacySlot) continue;
+          _publishedSlotMeta[slotKey] = ScopedToken.held(
+            endpoint: tok.endpoint,
+            expiresAt: tok.expiresAt,
+          );
+          if (i == 0) {
+            upgradedForDisk[spi.id] = (
+              nodeId: ep.nodeId,
+              endpoint: tok.endpoint,
+              expiresAt: tok.expiresAt,
+            );
+            _legacyServerIds.remove(spi.id);
+          }
+        }
+      }
+      _publishedSlotMeta.removeWhere((k, _) => !publishedSlots.contains(k));
+      _writeUpgradedMeta(upgradedForDisk);
+
+      // Now that the replacement token is persisted on the native side,
+      // best-effort revoke any upgraded legacy `widget:$serverId` tokens.
+      for (final (spi, ep) in legacyRevokesAfterPublish) {
+        if (stale.contains((spi.id, ep.nodeId))) continue;
+        unawaited(
+          _revokeEndpoint(
+            spi,
+            ep,
+            clientId: legacyWidgetClientId(spi.id),
+          ),
+        );
+      }
+
+      bool slotSettled(ScopedEndpointSlotKey slotKey) =>
+          !_deletedDuringPush.contains(slotKey.$1) &&
+          !_edits.containsKey(slotKey) &&
+          !stale.contains(slotKey) &&
+          (!publishedSlots.contains(slotKey) ||
+              tokens[slotKey]?.opaque == false);
+      _invalidatedSlots.removeWhere(slotSettled);
+      _editedFrom.removeWhere((slotKey, _) => slotSettled(slotKey));
+      _invalidatedServers.removeWhere((id) {
+        if (_deletedDuringPush.contains(id)) return false;
+        if (!publishedIds.contains(id)) return true;
+        final serverSlots = publishedSlots.where((k) => k.$1 == id);
+        return serverSlots.isNotEmpty && serverSlots.every(slotSettled);
+      });
     } catch (e, s) {
       Loggers.app.warning('Publish widget servers', e, s);
     }
   }
 
-  bool _movedSince(Spi spi, String endpoint) {
-    if (_edits.containsKey(spi.id)) return true;
-    final latest = Stores.server.fetchOneRaw(spi.id)?.monitorDirect;
-    return latest == null || normalizeAgentEndpoint(latest.addr) != endpoint;
+  bool _movedSince(Spi spi, String nodeId, String endpoint) {
+    final slotKey = (spi.id, nodeId);
+    if (_edits.containsKey(slotKey)) return true;
+    final latest = _currentEndpointOf(spi.id, nodeId);
+    return latest == null || latest.endpoint != endpoint;
   }
 
-  Future<ScopedToken> _issueAt(
-    Spi spi,
-    MonitorHttpCredential monitor,
-    String endpoint,
-  ) async {
-    if (_issueToken case final issue?) return issue(spi, endpoint);
-    final client = MonitorHttpClient(monitor);
+  Future<ScopedToken> _issueAt(Spi spi, DirectMonitorEndpoint ep) async {
+    final clientId = widgetClientId(spi.id, ep.nodeId);
+    if (_issueEndpointToken case final issue?) {
+      return issue(spi, ep, clientId);
+    }
+    if (_issueToken case final issue?) return issue(spi, ep.endpoint);
+    final client = MonitorHttpClient(
+      ep.toLegacyCredential(),
+      nodeId: ep.nodeId,
+    );
     try {
-      final issued = await client.issueWatchToken(widgetClientId(spi.id));
+      final issued = await client.issueWatchToken(clientId);
       return ScopedToken(
         token: issued.token,
-        endpoint: endpoint,
+        endpoint: ep.endpoint,
         expiresAt: issued.expiresAt,
       );
     } finally {
@@ -214,96 +335,209 @@ final class WidgetSync {
     }
   }
 
-  /// The agent-side `client_id` a widget token is scoped to.
-  ///
-  /// Distinct from [WatchSync.watchClientId] on purpose. The agent keys
-  /// `watch_tokens` by `(subject, client_id)`, so two client ids are two rows:
-  /// unpairing a watch revokes one and leaves the widgets working, and a
-  /// widget removed from the home screen does not log a watch out.
-  static String widgetClientId(String serverId) => 'widget:$serverId';
+  /// The agent-side `client_id` a widget token is scoped to (#2107).
+  static String widgetClientId(String serverId, [String? nodeId]) =>
+      (nodeId == null || nodeId.isEmpty)
+      ? 'widget:$serverId'
+      : 'widget:$serverId:$nodeId';
 
-  /// Servers a widget could show: it speaks to a `monitor` agent over HTTP and
-  /// has no SSH client of its own.
-  static List<Spi> monitorServers() =>
-      Stores.server.fetch().where((e) => e.monitorDirect != null).toList();
+  /// Legacy pre-#2107 single-slot `client_id` kept for upgrade revocation.
+  static String legacyWidgetClientId(String serverId) => 'widget:$serverId';
 
-  /// What the native side is currently holding, as metadata only.
-  ///
-  /// The token itself is never read back: it lives in the platform credential
-  /// store and this side has no reason to see it again. Only the endpoint it
-  /// belongs to and when it lapses, which is everything the renewal decision
-  /// needs — the token stands in as a non-empty placeholder so
-  /// [ScopedToken.isEmpty] answers correctly.
-  Future<Map<String, ScopedToken>> _heldTokens() async {
+  /// Servers a widget can show: those with at least one enabled direct
+  /// `MonitorNode` (`via == null`).
+  static List<Spi> monitorServers() => Stores.server
+      .fetch()
+      .where((e) => SpiRouteQuery.directMonitorEndpointsOf(e).isNotEmpty)
+      .toList();
+
+  Map<String, ({String nodeId, String endpoint, int expiresAt})>
+  _readUpgradedMeta() {
+    if (!getIt.isRegistered<ServerStore>()) return const {};
     try {
-      final raw = await MethodChans.widgetTokenState();
-      if (raw == null || raw.isEmpty) return {};
-      final decoded = jsonDecode(raw);
-      if (decoded is! List) return {};
-      return {
-        for (final entry in decoded.whereType<Map<Object?, Object?>>())
-          if (entry['id'] is String && entry['endpoint'] is String)
-            entry['id'] as String: ScopedToken.held(
-              endpoint: normalizeAgentEndpoint(entry['endpoint'] as String),
-              expiresAt: switch (entry['expiresAt']) {
-                final num v => v.toInt(),
-                _ => 0,
-              },
-            ),
-      };
-    } catch (e, s) {
-      Loggers.app.info('Could not read the widget token state', e, s);
-      return {};
+      final row = Stores.server.db
+          .select('SELECT v FROM sync_state WHERE k = ? LIMIT 1;', [
+            _upgradedMetaKey,
+          ])
+          .firstOrNull;
+      if (row == null) return const {};
+      final decoded = jsonDecode(row['v'] as String);
+      if (decoded is! Map) return const {};
+      final out = <String, ({String nodeId, String endpoint, int expiresAt})>{};
+      for (final e in decoded.entries) {
+        if (e.key is! String || e.value is! Map) continue;
+        final m = e.value as Map;
+        final nodeId = m['nodeId'];
+        final endpoint = m['endpoint'];
+        if (nodeId is! String || endpoint is! String) continue;
+        out[e.key as String] = (
+          nodeId: nodeId,
+          endpoint: normalizeAgentEndpoint(endpoint),
+          expiresAt: switch (m['expiresAt']) {
+            final num v => v.toInt(),
+            _ => 0,
+          },
+        );
+      }
+      return out;
+    } on SqliteException {
+      return const {};
+    } catch (_) {
+      return const {};
     }
   }
 
-  /// The payload as a pure function of its inputs, so the shape two native
-  /// implementations depend on can be tested without either of them.
+  void _writeUpgradedMeta(
+    Map<String, ({String nodeId, String endpoint, int expiresAt})> meta,
+  ) {
+    if (!getIt.isRegistered<ServerStore>()) return;
+    try {
+      Stores.server.db.execute(
+        'INSERT INTO sync_state (k, v) VALUES (?, ?) '
+        'ON CONFLICT (k) DO UPDATE SET v = excluded.v;',
+        [
+          _upgradedMetaKey,
+          jsonEncode({
+            for (final e in meta.entries)
+              e.key: {
+                'nodeId': e.value.nodeId,
+                'endpoint': e.value.endpoint,
+                'expiresAt': e.value.expiresAt,
+              },
+          }),
+        ],
+      );
+    } on SqliteException {
+      // Historical fixtures may not have `sync_state`.
+    }
+  }
+
+  Future<
+    ({
+      Map<ScopedEndpointSlotKey, ScopedToken> endpoints,
+      Map<String, ScopedToken> legacy,
+    })
+  >
+  _heldTokens() async {
+    final endpoints = <ScopedEndpointSlotKey, ScopedToken>{};
+    final legacy = <String, ScopedToken>{};
+    final upgradedMeta = _readUpgradedMeta();
+    try {
+      final raw = await MethodChans.widgetTokenState();
+      if (raw != null && raw.isNotEmpty) {
+        final decoded = jsonDecode(raw);
+        if (decoded is List) {
+          for (final entry in decoded.whereType<Map<Object?, Object?>>()) {
+            final id = entry['id'];
+            final endpoint = entry['endpoint'];
+            if (id is! String || endpoint is! String) continue;
+            final normalized = normalizeAgentEndpoint(endpoint);
+            final expiresAt = switch (entry['expiresAt']) {
+              final num v => v.toInt(),
+              _ => 0,
+            };
+            final nodeId = entry['nodeId'];
+            if (nodeId is String && nodeId.isNotEmpty) {
+              endpoints[(id, nodeId)] = ScopedToken.held(
+                endpoint: normalized,
+                expiresAt: expiresAt,
+              );
+              _legacyServerIds.remove(id);
+            } else {
+              // Single-endpoint native store confirmed a live credential for
+              // `id` at `normalized`. If local metadata confirms it was already
+              // minted under `widget:$id:$nodeId`, treat it as upgraded so
+              // subsequent pushes do not re-mint or re-revoke `widget:$id`.
+              final upgraded = upgradedMeta[id];
+              if (upgraded != null && upgraded.endpoint == normalized) {
+                endpoints[(id, upgraded.nodeId)] = ScopedToken.held(
+                  endpoint: normalized,
+                  expiresAt: expiresAt,
+                );
+                _legacyServerIds.remove(id);
+              } else {
+                legacy[id] = ScopedToken.held(
+                  endpoint: normalized,
+                  expiresAt: expiresAt,
+                  legacySlot: true,
+                );
+                _legacyServerIds.add(id);
+              }
+            }
+          }
+        }
+      }
+    } catch (e, s) {
+      Loggers.app.info('Could not read the widget token state', e, s);
+    }
+    // Reuse secondary-endpoint tokens published in this process while single-
+    // endpoint native stores only report the primary slot in widgetTokenState.
+    for (final e in _publishedSlotMeta.entries) {
+      if (endpoints.containsKey(e.key) || legacy.containsKey(e.key.$1)) {
+        continue;
+      }
+      endpoints[e.key] = e.value;
+    }
+    return (endpoints: endpoints, legacy: legacy);
+  }
+
+  /// The payload as a pure function of its inputs.
   ///
-  /// A server with no usable token is still published. The widget shows a name
-  /// and says it cannot reach the agent, which is a better answer than a
-  /// configuration screen that has silently lost an entry.
-  ///
-  /// Ordered by name here rather than left in store order, because the one
-  /// place this list is read by a person is a picker on a configuration sheet —
-  /// where alphabetical is what lets someone find a server, and the user's own
-  /// arrangement of their server *list* means nothing.
+  /// Carries an `endpoints` list (one entry per direct `MonitorNode`) AND
+  /// preserves the legacy top-level single-endpoint fields from the first
+  /// endpoint for older native widget builds (#2107).
   @visibleForTesting
   static Map<String, dynamic> payloadFrom({
     required List<Spi> servers,
-    required Map<String, ScopedToken> tokens,
+    Map<String, ScopedToken> tokens = const {},
+    Map<ScopedEndpointSlotKey, ScopedToken>? endpointTokens,
   }) {
     final ordered = [...servers]
       ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     final entries = <Map<String, dynamic>>[];
     for (final spi in ordered) {
-      final monitor = spi.monitorDirect;
-      if (monitor == null) continue;
-      final token = tokens[spi.id];
+      final directEndpoints = SpiRouteQuery.directMonitorEndpointsOf(spi);
+      if (directEndpoints.isEmpty) continue;
+      final firstEp = directEndpoints.first;
+      final firstToken = endpointTokens != null
+          ? endpointTokens[(spi.id, firstEp.nodeId)]
+          : tokens[spi.id];
+      final secondEp = directEndpoints.length > 1 ? directEndpoints[1] : null;
+      final canShareLegacyFallback =
+          secondEp != null &&
+          secondEp.endpoint.isNotEmpty &&
+          secondEp.endpoint != firstEp.endpoint &&
+          secondEp.pwd == firstEp.pwd &&
+          secondEp.certSha256 == firstEp.certSha256 &&
+          secondEp.allowInsecure == firstEp.allowInsecure;
       entries.add({
         'id': spi.id,
         'name': spi.name,
-        'addr': normalizeAgentEndpoint(monitor.addr),
-        if (monitor.fallbackAddr case final f? when f.trim().isNotEmpty)
-          'fallbackAddr': normalizeAgentEndpoint(f),
-        // Only a credential this side actually holds. A reused one lives in
-        // the platform store and comes back as a placeholder
-        // (`ScopedToken.held`); publishing that would write the word "held"
-        // over the real token, and the native side already keeps what it has
-        // when an entry carries none.
-        if (token != null && !token.isEmpty && !token.opaque)
-          'token': token.token,
-        'expiresAt': token?.expiresAt ?? 0,
-        // The certificate this app accepted for a self-signed agent, checked
-        // natively where the system does not trust the certificate.
-        'certSha256': ?monitor.certSha256,
-        // Whether this server was opted in to plaintext HTTP. The widget
-        // asks the same question the app does before every request: Android's
-        // `usesCleartextTraffic` lets the *process* speak plaintext, and is
-        // not a decision about any particular server. Without this the widget
-        // would put a bearer token on the wire for a server whose owner never
-        // agreed to that.
-        'allowInsecure': monitor.allowInsecure,
+        'addr': firstEp.endpoint,
+        if (canShareLegacyFallback) 'fallbackAddr': secondEp.endpoint,
+        if (firstToken != null && !firstToken.isEmpty && !firstToken.opaque)
+          'token': firstToken.token,
+        'expiresAt': firstToken?.expiresAt ?? 0,
+        'certSha256': ?firstEp.certSha256,
+        'allowInsecure': firstEp.allowInsecure,
+        'endpoints': [
+          for (var i = 0; i < directEndpoints.length; i++)
+            () {
+              final ep = directEndpoints[i];
+              final tok = endpointTokens != null
+                  ? endpointTokens[(spi.id, ep.nodeId)]
+                  : (i == 0 ? tokens[spi.id] : null);
+              return {
+                'nodeId': ep.nodeId,
+                'addr': ep.endpoint,
+                if (tok != null && !tok.isEmpty && !tok.opaque)
+                  'token': tok.token,
+                'expiresAt': tok?.expiresAt ?? 0,
+                'certSha256': ?ep.certSha256,
+                'allowInsecure': ep.allowInsecure,
+              };
+            }(),
+        ],
       });
     }
 
@@ -315,63 +549,110 @@ final class WidgetSync {
     _pushDebouncer = Timer(_pushDebounce, () => unawaited(push()));
   }
 
-  /// Revokes the token [old] holds at the address an edit moved away from,
-  /// ahead of the next mint for the server.
-  void revokeEditedServer(Spi old) {
+  /// Revokes a single `(old.id, ep.nodeId)` widget token ahead of the next
+  /// mint for that endpoint without disrupting other endpoints on [old].
+  void revokeEndpoint(Spi old, DirectMonitorEndpoint ep) {
     if (!_supported) return;
-    final monitor = old.monitor;
-    if (monitor == null) return;
-    final id = old.id;
-    _editGens.update(id, (gen) => gen + 1, ifAbsent: () => 1);
-    _invalidatedTokens.add(id);
-    _editedFrom[id] = normalizeAgentEndpoint(monitor.addr);
+    final slotKey = (old.id, ep.nodeId);
+    _editGens.update(slotKey, (gen) => gen + 1, ifAbsent: () => 1);
+    _invalidatedSlots.add(slotKey);
+    _publishedSlotMeta.remove(slotKey);
+    _editedFrom[slotKey] = ep.endpoint;
+    final revokeLegacy = _legacyServerIds.remove(old.id);
     late final Future<void> revoke;
     revoke = Future.wait<void>([
-      ?_edits[id],
-      _revokeServer(old, monitor),
+      ?_edits[slotKey],
+      _revokeEndpoint(
+        old,
+        ep,
+        clientId: widgetClientId(old.id, ep.nodeId),
+      ),
+      if (revokeLegacy)
+        _revokeEndpoint(
+          old,
+          ep,
+          clientId: legacyWidgetClientId(old.id),
+        ),
     ]).then<void>((_) {
-      if (!identical(_edits[id], revoke)) return;
-      _edits.remove(id);
-      if (Stores.server.fetchOneRaw(id)?.monitorDirect != null) unawaited(push());
+      if (!identical(_edits[slotKey], revoke)) return;
+      _edits.remove(slotKey);
+      if (_currentEndpointsOf(old.id).isNotEmpty) unawaited(push());
     });
-    _edits[id] = revoke;
+    _edits[slotKey] = revoke;
+  }
+
+  /// Revokes every direct Monitor endpoint of [old] ahead of the next mint.
+  void revokeEditedServer(Spi old) {
+    if (!_supported) return;
+    final endpoints = SpiRouteQuery.directMonitorEndpointsOf(old);
+    for (final ep in endpoints) {
+      revokeEndpoint(old, ep);
+    }
   }
 
   /// Guards current and future pushes and starts revocation in the background.
-  /// Call the returned function once local deletion settles.
   void Function() beginServerDeletion(Spi spi) {
     if (!_supported) return () {};
     final id = spi.id;
     _deletedDuringPush.add(id);
-    _invalidatedTokens.add(id);
-    final monitor = spi.monitor;
+    _invalidatedServers.add(id);
+    final revokeLegacy = _legacyServerIds.remove(id);
+    final endpoints = SpiRouteQuery.directMonitorEndpointsOf(spi);
+    for (final ep in endpoints) {
+      final slotKey = (id, ep.nodeId);
+      _invalidatedSlots.add(slotKey);
+      _publishedSlotMeta.remove(slotKey);
+    }
     final revoke = Future.wait<void>([
       ?_deletions[id],
-      if (monitor != null) _revokeServer(spi, monitor),
+      for (final ep in endpoints)
+        _revokeEndpoint(
+          spi,
+          ep,
+          clientId: widgetClientId(spi.id, ep.nodeId),
+        ),
+      if (revokeLegacy && endpoints.isNotEmpty)
+        _revokeEndpoint(
+          spi,
+          endpoints.first,
+          clientId: legacyWidgetClientId(spi.id),
+        ),
     ]).then<void>((_) {});
     _deletions[id] = revoke;
     return () {
-      unawaited(revoke.then((_) {
-        if (!identical(_deletions[id], revoke)) return;
-        _deletions.remove(id);
-        if (Stores.server.fetchOneRaw(id)?.monitorDirect != null) unawaited(push());
-      }));
+      unawaited(
+        revoke.then((_) {
+          if (!identical(_deletions[id], revoke)) return;
+          _deletions.remove(id);
+          if (_currentEndpointsOf(id).isNotEmpty) unawaited(push());
+        }),
+      );
     };
   }
 
-  Future<void> _revokeServer(Spi spi, MonitorHttpCredential monitor) async {
+  Future<void> _revokeEndpoint(
+    Spi spi,
+    DirectMonitorEndpoint ep, {
+    required String clientId,
+  }) async {
     MonitorHttpClient? client;
     try {
-      if (_revokeToken case final revoke?) {
-        await revoke(spi, monitor);
+      if (_revokeEndpointToken case final revoke?) {
+        await revoke(spi, ep, clientId);
         return;
       }
-      client = MonitorHttpClient(monitor);
-      await client.revokeWatchToken(widgetClientId(spi.id));
+      if (_revokeToken case final revoke?) {
+        await revoke(spi, ep.toLegacyCredential());
+        return;
+      }
+      client = MonitorHttpClient(ep.toLegacyCredential(), nodeId: ep.nodeId);
+      await client.revokeWatchToken(clientId);
     } catch (e, s) {
-      // The local server must remain deletable while its agent is offline,
-      // and once the record is gone there is no retry target.
-      Loggers.app.warning('Revoke widget token for ${spi.id}', e, s);
+      Loggers.app.warning(
+        'Revoke widget token for ${spi.id}:${ep.nodeId}',
+        e,
+        s,
+      );
     } finally {
       client?.dispose();
     }
@@ -381,7 +662,13 @@ final class WidgetSync {
     _pushDebouncer?.cancel();
     _pushDebouncer = null;
     _pushes.cancelPending();
+    _publishedSlotMeta.clear();
+    _legacyServerIds.clear();
     unawaited(_serverStoreSub?.cancel());
     _serverStoreSub = null;
+    unawaited(_nodeStoreSub?.cancel());
+    _nodeStoreSub = null;
+    unawaited(_credStoreSub?.cancel());
+    _credStoreSub = null;
   }
 }

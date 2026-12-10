@@ -13,6 +13,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/service/scoped_token.dart';
 import 'package:server_box/core/service/watch_sync.dart';
 import 'package:server_box/core/service/widget_sync.dart';
+import 'package:server_box/data/model/route/credential.dart' as route;
+import 'package:server_box/data/model/route/legacy_spi.dart' show RouteIds;
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
@@ -247,6 +250,16 @@ void main() {
           'expiresAt': 1800000000,
           'certSha256': 'abababababababababababababababababababababababababababababababab',
           'allowInsecure': false,
+          'endpoints': [
+            {
+              'nodeId': RouteIds.monitorNode('a'),
+              'addr': addr,
+              'token': 'widget-token',
+              'expiresAt': 1800000000,
+              'certSha256': 'abababababababababababababababababababababababababababababababab',
+              'allowInsecure': false,
+            },
+          ],
         },
       ]);
       // The agent password never leaves this app. A widget gets the scoped
@@ -459,6 +472,93 @@ void main() {
         WidgetSync.widgetClientId('abc'),
         isNot(WatchSync.watchClientId('abc')),
       );
+      expect(WidgetSync.widgetClientId('abc', 'mn-1'), 'widget:abc:mn-1');
+      expect(WatchSync.watchClientId('abc', 'mn-1'), 'watch:abc:mn-1');
+    });
+
+    test('mints per-endpoint widget tokens and excludes via-hop MonitorNodes (#2107)', () async {
+      await openTestDb();
+      addTearDown(() async {
+        await getIt.reset();
+        await closeTestDb();
+      });
+      Stores.credential.put(
+        const route.MonitorCredential(id: 'mc-w', name: 'mc-w', pwd: 'secret'),
+      );
+      Stores.node.put(
+        MonitorNode(
+          id: 'mn-w1',
+          name: 'mn-w1',
+          url: Uri.parse('https://10.0.0.1:3770'),
+          credentialId: 'mc-w',
+        ),
+      );
+      Stores.node.put(
+        MonitorNode(
+          id: 'mn-w2',
+          name: 'mn-w2',
+          url: Uri.parse('https://wan.example.com:3770'),
+          credentialId: 'mc-w',
+        ),
+      );
+      Stores.node.put(
+        const ProxyNode(
+          id: 'px-w',
+          name: 'px-w',
+          type: ProxyType.socks5,
+          host: '10.0.0.8',
+          port: 1080,
+        ),
+      );
+      Stores.node.put(
+        MonitorNode(
+          id: 'mn-w-via',
+          name: 'mn-w-via',
+          url: Uri.parse('https://10.0.0.5:3770'),
+          credentialId: 'mc-w',
+          via: 'px-w',
+        ),
+      );
+      const spi = Spi(
+        id: 'srv-w',
+        name: 'WidgetMulti',
+        routes: [
+          ServerRoute(nodeId: 'mn-w1'),
+          ServerRoute(nodeId: 'mn-w2'),
+          ServerRoute(nodeId: 'mn-w-via'),
+        ],
+      );
+      Stores.server.put(spi);
+
+      final issuedIds = <String>[];
+      Map<String, dynamic>? published;
+      final sync = WidgetSync.forTest(
+        issueEndpointToken: (s, ep, clientId) async {
+          issuedIds.add(clientId);
+          return ScopedToken(
+            token: 'wtok-${ep.nodeId}',
+            endpoint: ep.endpoint,
+            expiresAt: 1900000000,
+          );
+        },
+        revokeEndpointToken: (_, _, _) async {},
+        writePayload: (json) async =>
+            published = jsonDecode(json) as Map<String, dynamic>,
+      );
+      addTearDown(sync.dispose);
+
+      await sync.push();
+
+      expect(issuedIds, ['widget:srv-w:mn-w1', 'widget:srv-w:mn-w2']);
+      final row = entries(published!).single;
+      expect(row['addr'], 'https://10.0.0.1:3770');
+      expect(row['fallbackAddr'], 'https://wan.example.com:3770');
+      expect(row['token'], 'wtok-mn-w1');
+      final eps = (row['endpoints'] as List).cast<Map<Object?, Object?>>();
+      expect(eps.map((e) => (e['nodeId'], e['token'])).toList(), [
+        ('mn-w1', 'wtok-mn-w1'),
+        ('mn-w2', 'wtok-mn-w2'),
+      ]);
     });
   });
 }

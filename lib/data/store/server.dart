@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:fl_pi_llm_ui/fl_pi_llm_ui.dart' show LlmStores;
 import 'package:flutter/foundation.dart' show listEquals;
+import 'package:server_box/core/monitor/monitor_login_devices.dart';
 import 'package:server_box/core/route/route_planner.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/data/model/route/credential.dart' as route;
@@ -346,6 +347,8 @@ class ServerStore extends EntityStore<Spi> {
     List<Node> nodes = const [],
     bool strict = true,
   }) {
+    final sshNodesToForget = <String>{};
+    final monitorNodesToDrop = <String, String?>{};
     SqliteStore.transact(() {
       final at = SyncClock.now();
       final credSync = SyncedTable('credential');
@@ -369,8 +372,11 @@ class ServerStore extends EntityStore<Spi> {
       _writeServerRoutes(spi.id, spi.routes, strict: strict);
       final cleaned = cleanupOrphanedOwned(spi.id, at: at);
       synced.stamp(spi.id, at: at);
-      _scheduleForgetHostKeys(cleaned.sshNodes);
+      sshNodesToForget.addAll(cleaned.sshNodes);
+      monitorNodesToDrop.addAll(cleaned.monitorNodes);
     });
+    _scheduleForgetHostKeys(sshNodesToForget);
+    _scheduleDropMonitorDevices(monitorNodesToDrop);
     _credentials?.invalidate();
     _nodes?.invalidate();
     invalidate();
@@ -595,6 +601,7 @@ class ServerStore extends EntityStore<Spi> {
     if (strict) {
       final cleaned = cleanupOrphanedOwned(item.id, at: SyncClock.now());
       _scheduleForgetHostKeys(cleaned.sshNodes);
+      _scheduleDropMonitorDevices(cleaned.monitorNodes);
     }
     _nodes?.dropCache();
     _credentials?.dropCache();
@@ -713,7 +720,8 @@ class ServerStore extends EntityStore<Spi> {
     // 6. Clean up owned nodes/credentials left unreferenced after this save.
     // The host did not change with the nodes the legacy fields lift to: their
     // keys move to the nodes that replace them, and v52's `serverId::*` too.
-    cleanupOrphanedOwned(item.id, at: at);
+    final cleaned = cleanupOrphanedOwned(item.id, at: at);
+    _scheduleDropMonitorDevices(cleaned.monitorNodes);
     rehomeLiftedHostKeys(item.id, sshNodesBefore);
 
     _nodes?.dropCache();
@@ -799,7 +807,12 @@ class ServerStore extends EntityStore<Spi> {
   ///
   /// [mayDelete] keeps a row it refuses: a synced op older than the row's own
   /// stamp removes nothing the row's own edit has not seen.
-  ({Set<String> sshNodes, bool nodesChanged, bool credentialsChanged})
+  ({
+    Set<String> sshNodes,
+    Map<String, String?> monitorNodes,
+    bool nodesChanged,
+    bool credentialsChanged,
+  })
   cleanupOrphanedOwned(
     String serverId, {
     required int at,
@@ -808,6 +821,7 @@ class ServerStore extends EntityStore<Spi> {
     final nodeSync = SyncedTable('node');
     final credSync = SyncedTable('credential');
     final deletedSshNodes = <String>{};
+    final deletedMonitorNodes = <String, String?>{};
     var deletedAnyNode = false;
     var deletedAnyCred = false;
 
@@ -818,17 +832,24 @@ class ServerStore extends EntityStore<Spi> {
       progress = false;
       final orphans = db
           .select(
-            'SELECT n.id, n.kind FROM node n '
+            'SELECT n.id, n.kind, n.url FROM node n '
             'WHERE n.owner_server_id = ? AND n.held = 0 '
             '  AND NOT EXISTS (SELECT 1 FROM server_route sr WHERE sr.node_id = n.id) '
             '  AND NOT EXISTS (SELECT 1 FROM node other WHERE other.via = n.id);',
             [serverId],
           )
-          .map((r) => (id: r['id'] as String, kind: r['kind'] as String))
+          .map(
+            (r) => (
+              id: r['id'] as String,
+              kind: r['kind'] as String,
+              url: r['url'] as String?,
+            ),
+          )
           .toList();
       for (final o in orphans) {
         if (mayDelete?.call('node', o.id) == false) continue;
         if (o.kind == 'ssh') deletedSshNodes.add(o.id);
+        if (o.kind == 'monitor') deletedMonitorNodes[o.id] = o.url;
         db.execute('DELETE FROM node WHERE id = ?;', [o.id]);
         PendingRefs.clearForNode(db, o.id);
         nodeSync.tombstone(o.id, at: at);
@@ -854,6 +875,7 @@ class ServerStore extends EntityStore<Spi> {
     }
     return (
       sshNodes: deletedSshNodes,
+      monitorNodes: deletedMonitorNodes,
       nodesChanged: deletedAnyNode,
       credentialsChanged: deletedAnyCred,
     );
@@ -953,6 +975,14 @@ class ServerStore extends EntityStore<Spi> {
     if (sshNodeIds.isEmpty || !getIt.isRegistered<SettingStore>()) return;
     for (final nid in sshNodeIds) {
       unawaited(forgetHostKeyFingerprints(nid));
+    }
+  }
+
+  static void _scheduleDropMonitorDevices(Map<String, String?> monitorNodes) {
+    for (final entry in monitorNodes.entries) {
+      unawaited(
+        MonitorLoginDevices.dropForNode(entry.key, oldEndpoint: entry.value),
+      );
     }
   }
 
@@ -1118,6 +1148,7 @@ class ServerStore extends EntityStore<Spi> {
       }
     }
 
+    final monitorNodesAfterTx = <String, String?>{};
     SqliteStore.transact(() {
       final at = SyncClock.now();
       final nodeSync = SyncedTable('node');
@@ -1170,13 +1201,20 @@ class ServerStore extends EntityStore<Spi> {
         synced.stamp(sid, at: at);
       }
 
+      final monitorNodesToDrop = <String, String?>{};
       // Delete external closure nodes (each active node gets its own stamped
       // tombstone; already-held nodes keep their existing tombstone stamp).
       for (final nid in externalClosureNodes) {
-        final wasHeld = db.select(
-          'SELECT 1 FROM node WHERE id = ? AND held = 1 LIMIT 1;',
-          [nid],
-        ).isNotEmpty;
+        final row = db
+            .select(
+              'SELECT held, kind, url FROM node WHERE id = ? LIMIT 1;',
+              [nid],
+            )
+            .firstOrNull;
+        final wasHeld = (row?['held'] as int? ?? 0) == 1;
+        if (row?['kind'] == 'monitor') {
+          monitorNodesToDrop[nid] = row?['url'] as String?;
+        }
         db.execute('DELETE FROM node WHERE id = ?;', [nid]);
         PendingRefs.clearForNode(db, nid);
         if (!wasHeld) {
@@ -1186,11 +1224,22 @@ class ServerStore extends EntityStore<Spi> {
 
       // Clean up owned objects left unreferenced on each affected server.
       for (final sid in affectedServerIds) {
-        sshNodeIdsToForget.addAll(cleanupOrphanedOwned(sid, at: at).sshNodes);
+        final cleaned = cleanupOrphanedOwned(sid, at: at);
+        sshNodeIdsToForget.addAll(cleaned.sshNodes);
+        monitorNodesToDrop.addAll(cleaned.monitorNodes);
       }
 
       // Record individual tombstones for this server's own nodes & credentials.
       for (final nid in ownNodeIds) {
+        final row = db
+            .select(
+              "SELECT url FROM node WHERE id = ? AND kind = 'monitor' LIMIT 1;",
+              [nid],
+            )
+            .firstOrNull;
+        if (row != null) {
+          monitorNodesToDrop[nid] = row['url'] as String?;
+        }
         PendingRefs.clearForNode(db, nid);
         nodeSync.tombstone(nid, at: at);
       }
@@ -1205,7 +1254,9 @@ class ServerStore extends EntityStore<Spi> {
       db.execute('DELETE FROM $table WHERE $idColumn = ?;', [id]);
       PendingRefs.clearForServer(db, id);
       synced.tombstone(id, at: at);
+      monitorNodesAfterTx.addAll(monitorNodesToDrop);
     });
+    _scheduleDropMonitorDevices(monitorNodesAfterTx);
     if (sshNodeIdsToForget.isNotEmpty && getIt.isRegistered<SettingStore>()) {
       for (final nid in sshNodeIdsToForget) {
         forgetHostKeyFingerprints(nid);
