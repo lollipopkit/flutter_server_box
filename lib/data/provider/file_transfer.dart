@@ -110,20 +110,7 @@ class FileTransferNotifier extends _$FileTransferNotifier {
         case MonitorFileRef():
           ids.addAll(ref.tailscaleAccountIds);
         case SshFileRef(:final creds):
-          if (creds.routeGraph case final g?) {
-            for (final id in g.tailscaleAccounts.keys) {
-              final trimmed = id.trim();
-              if (trimmed.isNotEmpty) ids.add(trimmed);
-            }
-          }
-          final sId = creds.spi.ssh?.tailscaleAccountId?.trim();
-          if (sId != null && sId.isNotEmpty) ids.add(sId);
-          if (creds.tailscaleAccountsById case final map?) {
-            for (final id in map.keys) {
-              final trimmed = id.trim();
-              if (trimmed.isNotEmpty) ids.add(trimmed);
-            }
-          }
+          ids.addAll(creds.tailscaleAccountIds);
       }
     }
 
@@ -173,16 +160,7 @@ class FileTransferNotifier extends _$FileTransferNotifier {
     bool usesAccount(FileRef ref) => switch (ref) {
       LocalFileRef() => false,
       MonitorFileRef() => ref.tailscaleAccountIds.contains(targetId),
-      SshFileRef(:final creds) =>
-        (creds.routeGraph?.tailscaleAccounts.keys.any(
-                  (k) => k.trim() == targetId,
-                ) ??
-                false) ||
-            creds.spi.ssh?.tailscaleAccountId?.trim() == targetId ||
-            (creds.tailscaleAccountsById?.keys.any(
-                  (k) => k.trim() == targetId,
-                ) ??
-                false),
+      SshFileRef(:final creds) => creds.tailscaleAccountIds.contains(targetId),
     };
     final matching = [
       for (final item in state.transfers)

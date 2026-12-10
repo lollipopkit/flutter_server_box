@@ -24,6 +24,7 @@ import 'package:server_box/data/model/server/monitor/monitor_capabilities.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/system.dart';
 import 'package:server_box/data/provider/file_transfer.dart';
+import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/view/page/file/file_browser.dart';
@@ -150,6 +151,16 @@ class _ServerFilePageState extends ConsumerState<ServerFilePage> {
     allowMonitorFallback: false,
   ));
   int _resolveGen = 0;
+  String? _lastRouteDigest;
+
+  void _checkRouteChange(Spi? prev, Spi next) {
+    final digest = fileEndpointRouteDigest(next);
+    if (digest != _lastRouteDigest ||
+        (prev != null && !sameFileEndpoint(prev, next))) {
+      _lastRouteDigest = digest;
+      _resolve();
+    }
+  }
 
   Spi get _currentSpi {
     try {
@@ -246,6 +257,7 @@ class _ServerFilePageState extends ConsumerState<ServerFilePage> {
     final gen = ++_resolveGen;
     final server = _currentServer;
     final spi = server?.spi ?? widget.args.spi;
+    _lastRouteDigest = fileEndpointRouteDigest(spi);
     final granted = server?.agentAccess;
     final activeTransport = server?.activeTransport;
     final caps =
@@ -392,10 +404,21 @@ class _ServerFilePageState extends ConsumerState<ServerFilePage> {
       prev,
       next,
     ) {
-      if (prev != null && !sameFileEndpoint(prev, next)) {
-        _resolve();
-      }
+      _checkRouteChange(prev, next);
     });
+    ref.listen(
+      serversProvider.select(
+        (s) => (spi: s.servers[widget.args.spi.id], rev: s.routeRevision),
+      ),
+      (prev, next) {
+        final nextSpi = next.spi;
+        if (nextSpi != null) {
+          _checkRouteChange(prev?.spi, nextSpi);
+        } else {
+          _checkRouteChange(prev?.spi, _currentSpi);
+        }
+      },
+    );
 
     return ListenBuilder(
       listenable: _resolution,
@@ -689,7 +712,11 @@ class _MonitorFilePageState extends ConsumerState<_MonitorFilePage> {
         actionsSink: widget.args.actionsSink,
         onPathChanged: _onPathChanged,
         extraActions: (_) => [transfersBarAction(context)],
-        refOf: (path) => MonitorFileRef.forServer(_spi, path),
+        refOf: (path) => MonitorFileRef.forServer(
+          _spi,
+          path,
+          pinnedNodeId: _backend.activeNodeId,
+        ),
         onOpenFile: (handle, entry, path) =>
             _open(handle, entry, path, forceEditor: false),
         entryActions: (handle, entry, path) => [
@@ -785,33 +812,40 @@ class _MonitorFilePageState extends ConsumerState<_MonitorFilePage> {
 
     final stagingPath = serverStagingPath(_spi.id, path);
     int? oversizedBytes;
-    final (opened, err, cancelled) = await runCancellableDownload<({String? version})?>(
+    final (opened, err, cancelled) = await runCancellableDownload<
+      ({String? version, String? nodeId})?
+    >(
       context,
       fileName: entry.name,
       fn: (onProgress, isCancelled, cancelSignal, beginCommit) async {
-        // Before the bytes: a change in between then reads as a change at
-        // save, never as one silently overwritten.
-        final version = await _backend.versionOf(path);
-        if (isCancelled()) return null;
-        try {
-          await stageStreamToLocalFile(
-            _backend.read(path),
-            stagingPath,
-            maxBytes: downloadCap,
-            onProgress: (bytes) => onProgress(bytes, knownSize),
-            cancelled: isCancelled,
-            cancelSignal: cancelSignal,
-            onBeforeCommit: beginCommit,
-          );
-        } on FileTooLargeException catch (e) {
-          final fresh = await _backend.stat(path, followLinks: true);
-          if (fresh?.size == null || fresh!.size! < e.size) {
-            rethrow;
+        // Run baseline version read and content download on the same pinned
+        // Monitor node so saves cannot target a different agent after failover.
+        return _backend.runPinned((pinned) async {
+          final nodeId = pinned.activeNodeId;
+          // Before the bytes: a change in between then reads as a change at
+          // save, never as one silently overwritten.
+          final version = await pinned.versionOf(path);
+          if (isCancelled()) return null;
+          try {
+            await stageStreamToLocalFile(
+              pinned.read(path),
+              stagingPath,
+              maxBytes: downloadCap,
+              onProgress: (bytes) => onProgress(bytes, knownSize),
+              cancelled: isCancelled,
+              cancelSignal: cancelSignal,
+              onBeforeCommit: beginCommit,
+            );
+          } on FileTooLargeException catch (e) {
+            final fresh = await pinned.stat(path, followLinks: true);
+            if (fresh?.size == null || fresh!.size! < e.size) {
+              rethrow;
+            }
+            oversizedBytes = fresh.size!;
+            return null;
           }
-          oversizedBytes = fresh.size!;
-          return null;
-        }
-        return (version: version,);
+          return (version: version, nodeId: nodeId);
+        });
       },
     );
     if (cancelled || !mounted) return;
@@ -830,26 +864,43 @@ class _MonitorFilePageState extends ConsumerState<_MonitorFilePage> {
     }
     if (err != null || opened == null) return;
     var version = opened.version;
-    await openLocalPreviewOrEditor(
-      context,
-      nativePath: stagingPath,
-      title: entry.name,
-      modified: effectiveModified,
-      forceEditor: forceEditor,
-      openEditor: (ctx) => openRemoteFileEditor(
-        ctx,
-        handle: handle,
-        remotePath: path,
-        localPath: stagingPath,
+    final pinnedSaveBackend = opened.nodeId == null
+        ? null
+        : MonitorFileBackend.forServer(
+            _spi,
+            onlyNodeId: opened.nodeId,
+            permissions: _backend.traits.permissions,
+          );
+    try {
+      await openLocalPreviewOrEditor(
+        context,
+        nativePath: stagingPath,
         title: entry.name,
-        saveBack: () async {
-          final saved = await _saveBack(entry.name, path, stagingPath, version);
-          if (saved == null) return false;
-          version = saved.version;
-          return true;
-        },
-      ),
-    );
+        modified: effectiveModified,
+        forceEditor: forceEditor,
+        openEditor: (ctx) => openRemoteFileEditor(
+          ctx,
+          handle: handle,
+          remotePath: path,
+          localPath: stagingPath,
+          title: entry.name,
+          saveBack: () async {
+            final saved = await _saveBack(
+              entry.name,
+              path,
+              stagingPath,
+              version,
+              backend: pinnedSaveBackend ?? _backend,
+            );
+            if (saved == null) return false;
+            version = saved.version;
+            return true;
+          },
+        ),
+      );
+    } finally {
+      await pinnedSaveBackend?.close();
+    }
   }
 
   /// Writes [localPath] back to [path]; null when it was not written, which
@@ -858,8 +909,9 @@ class _MonitorFilePageState extends ConsumerState<_MonitorFilePage> {
     String name,
     String path,
     String localPath,
-    String? version,
-  ) async {
+    String? version, {
+    required MonitorFileBackend backend,
+  }) async {
     if (!mounted) return null;
     // A failure is the loading dialog's to show.
     Future<_SaveResult> write(String? expected) async {
@@ -867,7 +919,7 @@ class _MonitorFilePageState extends ConsumerState<_MonitorFilePage> {
         fn: () async {
           final bytes = await File(localPath).readAsBytes();
           try {
-            final left = await _backend.writeIfUnchanged(path, bytes, expected);
+            final left = await backend.writeIfUnchanged(path, bytes, expected);
             return _SaveResult.written(left);
           } on MonitorHttpErr catch (e) {
             if (e.type == MonitorHttpErrType.modified) {

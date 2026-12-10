@@ -86,7 +86,7 @@ class PveBackend implements VirtBackend {
       tunnel: dialer.loopback,
       connect: dialer.startConnect,
       user: sshCred?.user ?? spi.ssh?.user,
-      sshKeyId: sshCred?.keyIds.firstOrNull ?? spi.ssh?.firstKeyId,
+      sshKeyId: sshCred != null ? sshCred.keyIds.firstOrNull : spi.ssh?.firstKeyId,
       sshPassword: sshCred?.pwd ?? spi.ssh?.pwd,
       exec: () => ref.read(serverProvider(spi.id).notifier).ensureExec(),
       onClose: dialer.close,

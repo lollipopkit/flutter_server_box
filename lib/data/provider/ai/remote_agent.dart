@@ -8,6 +8,7 @@ import 'package:server_box/core/monitor/http.dart';
 import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/data/model/route/node.dart';
+import 'package:server_box/data/model/server/monitor/agent_endpoint.dart';
 import 'package:server_box/data/model/server/monitor/monitor_agent.dart';
 import 'package:server_box/data/model/server/monitor/monitor_capabilities.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
@@ -61,6 +62,10 @@ abstract final class RemoteAgentTasks {
   /// Servers whose first page is being read: nothing of theirs is listed yet.
   static final loading = ValueNotifier<Set<String>>(const {});
 
+  /// Per-server token of the latest in-flight `_load`, so an older request's
+  /// `finally` never clears a replacement request's loading indicator.
+  static final _loadTokens = <String, Object>{};
+
   /// Servers whose next page is being read.
   static final _loadingMore = <String>{};
 
@@ -92,6 +97,30 @@ abstract final class RemoteAgentTasks {
     return caps != null && caps.features.contains(MonitorFeature.agentMode) && caps.access.ok;
   }
 
+  /// Stable Monitor endpoint URL keys used to tell an in-place route edit of
+  /// the same agent (hop/TLS/credential/fallback change) from retargeting the
+  /// server to a different agent.
+  static Set<String> _monitorIdentityKeys(Spi spi) {
+    final keys = <String>{};
+    for (final node in SpiRouteQuery.enabledMonitorNodesOf(spi)) {
+      final url = normalizeAgentEndpoint(node.url.toString());
+      if (url.isNotEmpty) keys.add(url);
+    }
+    if (keys.isEmpty) {
+      final legacy = spi.monitorOn;
+      if (legacy != null) {
+        final addr = normalizeAgentEndpoint(legacy.addr);
+        if (addr.isNotEmpty) keys.add(addr);
+        final fb = legacy.fallbackAddr;
+        if (fb != null) {
+          final normFb = normalizeAgentEndpoint(fb);
+          if (normFb.isNotEmpty) keys.add(normFb);
+        }
+      }
+    }
+    return keys;
+  }
+
   static _Link? _link(String serverId) {
     final spi = AppContainer.maybeContainer?.read(serversProvider).servers[serverId];
     if (spi == null || !SpiRouteQuery.hasEnabledKind(spi, NodeKind.monitor)) {
@@ -99,10 +128,19 @@ abstract final class RemoteAgentTasks {
       return null;
     }
     final digest = RouteDialService.monitorConfigDigest(spi);
+    final nextKeys = _monitorIdentityKeys(spi);
     final link = _links[serverId];
-    if (link != null && link.digest == digest) return link;
-    _drop(serverId);
-    return _links[serverId] = _Link(serverId, spi, digest);
+    if (link != null) {
+      if (link.digest == digest) return link;
+      // Preserve UI selection, cached tasks, and live event subscribers only
+      // when the updated routes still overlap the same Monitor agent identity.
+      if (link.identityKeys.any(nextKeys.contains)) {
+        link.rebind(spi, digest, nextKeys);
+        return link;
+      }
+      _drop(serverId);
+    }
+    return _links[serverId] = _Link(serverId, spi, digest, nextKeys);
   }
 
   /// Whether [serverId] currently has an enabled Monitor route configured.
@@ -184,11 +222,16 @@ abstract final class RemoteAgentTasks {
   static Future<void> _load(String serverId) async {
     final link = _link(serverId);
     if (link == null) return;
+    final expectedDigest = link.digest;
+    final token = Object();
+    _loadTokens[serverId] = token;
     final first = !tasks.value.containsKey(serverId);
     if (first) loading.value = {...loading.value, serverId};
     try {
       final page = await link.run((c) => c.agentFlows(limit: pageSize));
-      if (!identical(_links[serverId], link)) return;
+      if (!identical(_links[serverId], link) || link.digest != expectedDigest) {
+        return;
+      }
       final had = tasks.value[serverId];
       final fresh = {for (final f in page.flows) f.id};
       final kept = [...page.flows, ...?had?.where((f) => !fresh.contains(f.id))]
@@ -203,9 +246,16 @@ abstract final class RemoteAgentTasks {
       if (errors.value.containsKey(serverId)) errors.value = {...errors.value}..remove(serverId);
     } catch (e) {
       Loggers.app.warning('Agent tasks of $serverId', e);
-      errors.value = {...errors.value, serverId: '$e'};
+      if (identical(_links[serverId], link) && link.digest == expectedDigest) {
+        errors.value = {...errors.value, serverId: '$e'};
+      }
     } finally {
-      if (first) loading.value = {...loading.value}..remove(serverId);
+      if (identical(_loadTokens[serverId], token)) {
+        _loadTokens.remove(serverId);
+        if (loading.value.contains(serverId)) {
+          loading.value = {...loading.value}..remove(serverId);
+        }
+      }
     }
   }
 
@@ -215,11 +265,14 @@ abstract final class RemoteAgentTasks {
     final cursor = more.value[serverId];
     final link = _link(serverId);
     if (cursor == null || link == null || !_loadingMore.add(serverId)) return;
+    final expectedDigest = link.digest;
     try {
       final page = await link.run(
         (c) => c.agentFlows(limit: pageSize, before: cursor),
       );
-      if (!identical(_links[serverId], link)) return;
+      if (!identical(_links[serverId], link) || link.digest != expectedDigest) {
+        return;
+      }
       final had = tasks.value[serverId] ?? const <MonitorAgentFlow>[];
       final known = {for (final f in had) f.id};
       tasks.value = {
@@ -283,6 +336,10 @@ abstract final class RemoteAgentTasks {
 
   static void _drop(String serverId) {
     _links.remove(serverId)?.close();
+    _loadTokens.remove(serverId);
+    if (loading.value.contains(serverId)) {
+      loading.value = {...loading.value}..remove(serverId);
+    }
     if (tasks.value.containsKey(serverId)) tasks.value = {...tasks.value}..remove(serverId);
     if (more.value.containsKey(serverId)) more.value = {...more.value}..remove(serverId);
     if (modes.value.containsKey(serverId)) modes.value = {...modes.value}..remove(serverId);
@@ -305,6 +362,7 @@ abstract final class RemoteAgentTasks {
       l.close();
     }
     _links.clear();
+    _loadTokens.clear();
     _followers = 0;
     _serversSub?.close();
     _serversSub = null;
@@ -327,14 +385,18 @@ abstract final class RemoteAgentTasks {
 /// One server's pooled route Monitor holder and its event stream, reconnected
 /// while followed.
 final class _Link {
-  _Link(this.serverId, this.spi, this.digest);
+  _Link(this.serverId, this.spi, this.digest, this.identityKeys);
 
   final String serverId;
-  final Spi spi;
-  final String digest;
-  late final _holder = RouteMonitorHolder(
+  Spi spi;
+  String digest;
+  Set<String> identityKeys;
+  late RouteMonitorHolder _holder = _createHolder(spi);
+
+  static RouteMonitorHolder _createHolder(Spi spi) => RouteMonitorHolder(
     (cancel) => RouteDialService.acquireMonitor(spi, cancel: cancel),
   );
+
   final events = StreamController<MonitorAgentEvent>.broadcast();
   StreamSubscription<MonitorAgentEvent>? _sub;
   Timer? _retry;
@@ -342,6 +404,35 @@ final class _Link {
   var _running = false;
   var _connected = false;
   var _connectGen = 0;
+
+  /// Rebinds this link to updated route config [nextSpi]/[nextDigest] without
+  /// closing [events] or dropping UI selection state.
+  void rebind(Spi nextSpi, String nextDigest, Set<String> nextIdentityKeys) {
+    final oldHolder = _holder;
+    spi = nextSpi;
+    digest = nextDigest;
+    identityKeys = nextIdentityKeys;
+    _holder = _createHolder(nextSpi);
+    final wasRunning = _running;
+    _connectGen++;
+    _retry?.cancel();
+    _retry = null;
+    final sub = _sub;
+    _sub = null;
+    unawaited(() async {
+      try {
+        await sub?.cancel();
+      } catch (e) {
+        Loggers.app.fine('Agent events of $serverId closed during rebind', e);
+      } finally {
+        oldHolder.release();
+      }
+    }());
+    if (wasRunning) {
+      _backoff = const Duration(seconds: 1);
+      unawaited(_connect());
+    }
+  }
 
   Future<T> run<T>(Future<T> Function(MonitorHttpClient client) action) =>
       _holder.run(action);

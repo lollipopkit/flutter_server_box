@@ -195,6 +195,7 @@ final class RouteDialContext {
     serverNamesById: serverNamesById,
     hookServersById: hookServersById,
     tailscaleStateRoot: tailscaleStateRoot,
+    legacyMonitorUser: legacyMonitorUser,
     timeout: timeout ?? this.timeout,
     onStatus: onStatus,
     onKeyboardInteractive: onKeyboardInteractive,

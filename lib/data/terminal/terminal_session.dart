@@ -212,6 +212,16 @@ class TerminalSession {
     _ => null,
   };
 
+  /// Authenticated SSH username of the currently installed [backend], or null
+  /// when disconnected or backed by a non-SSH transport.
+  String? get connectedSshUser => switch (_backend) {
+    SshShellBackend(:final client) =>
+      client.username.trim().isEmpty ? null : client.username.trim(),
+    MoshShellBackend(:final client) =>
+      client.username.trim().isEmpty ? null : client.username.trim(),
+    _ => null,
+  };
+
   ShellSession? _foreground;
 
   /// Moves on with every [close], so a [connect] that was on its way does not

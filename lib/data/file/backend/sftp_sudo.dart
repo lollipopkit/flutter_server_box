@@ -30,6 +30,11 @@ final class SftpSudoHelper {
   /// Forgets a rejected session sudo password.
   final void Function()? forgetPassword;
 
+  /// Authenticated username of the active SSH connection, when known.
+  /// Prefer this over [SpiRouteQuery.isRootUserOf] so fallback routes with
+  /// different accounts enable or disable sudo according to the live session.
+  final String? connectedUser;
+
   SftpSudoHelper({
     required this.spi,
     required this.exec,
@@ -37,9 +42,14 @@ final class SftpSudoHelper {
     this.knownPassword,
     this.rememberPassword,
     this.forgetPassword,
+    this.connectedUser,
   });
 
-  bool get enabled => !SpiRouteQuery.isRootUserOf(spi);
+  bool get enabled {
+    final user = connectedUser?.trim();
+    if (user != null && user.isNotEmpty) return user != 'root';
+    return !SpiRouteQuery.isRootUserOf(spi);
+  }
 
   Future<String?> ensurePassword({bool force = false}) async {
     if (!enabled) return '';

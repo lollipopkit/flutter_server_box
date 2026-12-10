@@ -361,9 +361,13 @@ extension _Open on _SftpPageState {
         .ensureShellClient();
     _client = client;
     _openedOn = spi;
+    final connectedUser = client.username.trim().isNotEmpty
+        ? client.username.trim()
+        : SpiRouteQuery.primarySshUserOf(spi);
     _sudoHelper = SftpSudoHelper(
       spi: spi,
       exec: SshExec(client),
+      connectedUser: connectedUser,
       knownPassword: () => SudoPassword.known(spi.id),
       forgetPassword: () => SudoPassword.forget(spi.id),
       askPassword: () async {
@@ -371,7 +375,7 @@ extension _Open on _SftpPageState {
         return SudoPassword.ask(
           context,
           spi.id,
-          label: SpiRouteQuery.primarySshUserOf(spi),
+          label: connectedUser,
         );
       },
     );
@@ -451,7 +455,9 @@ extension _Open on _SftpPageState {
   /// the tab was opened with: after an edit the fallback named the old user's
   /// home even though the connection was the new user's.
   Future<String> _homeDir(Spi spi) async {
-    final user = SpiRouteQuery.primarySshUserOf(spi) ?? '';
+    final user = _client.username.trim().isNotEmpty
+        ? _client.username.trim()
+        : (SpiRouteQuery.primarySshUserOf(spi) ?? '');
     String? passwd;
     try {
       final result = await _client.runWithResult(

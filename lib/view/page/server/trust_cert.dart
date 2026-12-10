@@ -62,9 +62,13 @@ Future<void> trustMonitorCert(
       var wroteAny = false;
       for (final node in toPin) {
         // Re-read synchronously right before writing so an edit or deletion
-        // that arrived while the sheet was open is never reverted or recreated.
+        // that arrived while the sheet was open is never reverted or recreated,
+        // and reject pinning if the node's endpoint or previous pin changed.
         final latest = Stores.node.fetchOne(node.id);
         if (latest is! MonitorNode) continue;
+        if (latest.url != node.url || latest.certSha256 != node.certSha256) {
+          continue;
+        }
         Stores.node.put(latest.copyWith(certSha256: () => cert.fingerprint));
         wroteAny = true;
       }

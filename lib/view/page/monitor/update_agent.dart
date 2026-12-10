@@ -139,6 +139,7 @@ final class _UpdateDialogNotifier extends Notifier<_UpdateDialogStateData> {
 
   MonitorHttpClient? _legacyClient;
   RouteMonitorHolder? _routeHolder;
+  Set<String>? _pinnedAgentNodeIds;
   Timer? _timer;
   DateTime? _since;
   var _polling = false;
@@ -187,6 +188,7 @@ final class _UpdateDialogNotifier extends Notifier<_UpdateDialogStateData> {
     _legacyClient = null;
     _routeHolder?.release();
     _routeHolder = null;
+    _pinnedAgentNodeIds = null;
     try {
       if (way == _Way.legacy) {
         final direct = legacyDirect!;
@@ -212,7 +214,18 @@ final class _UpdateDialogNotifier extends Notifier<_UpdateDialogStateData> {
         }
       } else {
         final holder = _routeHolder = RouteMonitorHolder(
-          (cancel) => RouteDialService.acquireMonitor(spi, cancel: cancel),
+          (cancel) => RouteDialService.acquireMonitor(
+            spi,
+            allowedNodeIds: _pinnedAgentNodeIds,
+            cancel: cancel,
+          ),
+        );
+        final lease = await holder.current();
+        // Bind reconnects during polling to the agent that started this update
+        // (and its derived legacy fallback URL, if any), never an independent agent.
+        _pinnedAgentNodeIds = SpiRouteQuery.equivalentMonitorAgentNodeIds(
+          spi,
+          lease.destination.id,
         );
         await holder.run((c) => c.startUpdate(password: password));
       }

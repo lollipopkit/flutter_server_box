@@ -65,15 +65,73 @@ final class MonitorClient: NSObject {
 
     let server: WatchServer
 
-    private lazy var session: URLSession = URLSession(
-        configuration: .default,
-        delegate: self,
-        delegateQueue: nil
-    )
+    private struct Target: Equatable {
+        let base: String
+        let tokenAccount: String
+        let certSha256: String?
+        let allowInsecure: Bool
+    }
+
+    private final class PinnedSessionDelegate: NSObject, URLSessionDelegate {
+        let pin: String?
+
+        init(pin: String?) {
+            self.pin = pin
+        }
+
+        func urlSession(
+            _ session: URLSession,
+            didReceive challenge: URLAuthenticationChallenge,
+            completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+        ) {
+            guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
+                  let trust = challenge.protectionSpace.serverTrust,
+                  !SecTrustEvaluateWithError(trust, nil)
+            else {
+                completionHandler(.performDefaultHandling, nil)
+                return
+            }
+            if certPinAccepts(trust, pin: pin) {
+                completionHandler(.useCredential, URLCredential(trust: trust))
+            } else {
+                completionHandler(.cancelAuthenticationChallenge, nil)
+            }
+        }
+    }
+
+    private var sessions: [String: URLSession] = [:]
+    private let sessionsLock = NSLock()
 
     init(server: WatchServer) {
         self.server = server
         super.init()
+    }
+
+    deinit {
+        sessionsLock.lock()
+        let active = Array(sessions.values)
+        sessions.removeAll()
+        sessionsLock.unlock()
+        for session in active {
+            session.invalidateAndCancel()
+        }
+    }
+
+    private func session(for pin: String?) -> URLSession {
+        let key = pin ?? ""
+        sessionsLock.lock()
+        defer { sessionsLock.unlock() }
+        if let existing = sessions[key] {
+            return existing
+        }
+        let delegate = PinnedSessionDelegate(pin: pin)
+        let created = URLSession(
+            configuration: .default,
+            delegate: delegate,
+            delegateQueue: nil
+        )
+        sessions[key] = created
+        return created
     }
 
     /// Whether a bearer token may go to this URL.
@@ -81,32 +139,70 @@ final class MonitorClient: NSObject {
     /// The same question the phone asks before every request, and the home
     /// widget after it. Loopback counts as secure without TLS — that is the
     /// reverse proxy on the same host, which really is encrypted — and
-    /// everything else in plaintext needs the server's own opt-in. A watch
-    /// carries a credential as real as the phone's; the reason it is a
-    /// narrower one is that it can be revoked separately, not that it matters
-    /// less on the wire.
-    private func isSendable(_ url: URL) -> Bool {
+    /// everything else in plaintext needs the endpoint's own opt-in.
+    private static func isSendable(_ url: URL, allowInsecure: Bool) -> Bool {
         if url.scheme?.lowercased() == "https" { return true }
-        if server.allowInsecure { return true }
+        if allowInsecure { return true }
         guard let host = url.host?.lowercased() else { return false }
         return host == "localhost" || host == "127.0.0.1" || host == "::1"
     }
 
-    /// The server's addresses, trailing slash removed: `addr`, then its
-    /// fallback.
-    private var bases: [String] {
-        var out: [String] = []
+    private static func normalizeBase(_ raw: String) -> String {
+        let addr = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        return addr.hasSuffix("/") ? String(addr.dropLast()) : addr
+    }
+
+    /// Ordered endpoint targets keeping each endpoint's address, scoped token
+    /// account, certificate pin, and plaintext opt-in paired together. Falls
+    /// back to top-level `addr` / `fallbackAddr` for older payloads.
+    private var targets: [Target] {
+        var out: [Target] = []
+        if !server.endpoints.isEmpty {
+            for ep in server.endpoints {
+                let base = Self.normalizeBase(ep.addr)
+                guard !base.isEmpty else { continue }
+                let target = Target(
+                    base: base,
+                    tokenAccount: WatchStore.tokenKey(serverId: server.id, nodeId: ep.nodeId),
+                    certSha256: ep.certSha256,
+                    allowInsecure: ep.allowInsecure
+                )
+                if !out.contains(target) { out.append(target) }
+            }
+            if let fallback = server.fallbackAddr {
+                let base = Self.normalizeBase(fallback)
+                if !base.isEmpty, let primary = out.first,
+                   !out.contains(where: { $0.base == base })
+                {
+                    out.append(
+                        Target(
+                            base: base,
+                            tokenAccount: primary.tokenAccount,
+                            certSha256: primary.certSha256,
+                            allowInsecure: primary.allowInsecure
+                        )
+                    )
+                }
+            }
+            if !out.isEmpty { return out }
+        }
         for raw in [server.addr, server.fallbackAddr ?? ""] {
-            let addr = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-            let base = addr.hasSuffix("/") ? String(addr.dropLast()) : addr
-            if !base.isEmpty && !out.contains(base) { out.append(base) }
+            let base = Self.normalizeBase(raw)
+            guard !base.isEmpty else { continue }
+            let target = Target(
+                base: base,
+                tokenAccount: server.id,
+                certSha256: server.certSha256,
+                allowInsecure: server.allowInsecure
+            )
+            if !out.contains(target) { out.append(target) }
         }
         return out
     }
 
-    /// The address that answered last, tried first: the watch moves between
+    /// The target that answered last, tried first: the watch moves between
     /// the phone's network and its own, and this client lives across both.
-    private var answered: String?
+    private var answered: Target?
     private let answeredLock = NSLock()
 
     // MARK: - Public
@@ -165,12 +261,11 @@ final class MonitorClient: NSObject {
         )
     }
 
-    /// [path] from the first of the server's addresses that can be connected
-    /// to. Only a connection that never opened moves on: an answer, even a
-    /// refusal, came from the agent, and a certificate refused at one address
-    /// is the same certificate at the other.
+    /// [path] from the first of the server's targets that can be connected to.
+    /// Only a connection that never opened moves on: an answer, even a refusal,
+    /// came from the agent, and each endpoint keeps its own token and TLS pin.
     private func get<T: Decodable>(_ path: String) async throws -> T {
-        var ordered = bases
+        var ordered = targets
         answeredLock.lock()
         let last = answered
         answeredLock.unlock()
@@ -178,11 +273,11 @@ final class MonitorClient: NSObject {
             ordered.insert(ordered.remove(at: i), at: 0)
         }
         var unreachable: Error?
-        for base in ordered {
+        for target in ordered {
             do {
-                let value: T = try await get(path, at: base)
+                let value: T = try await get(path, at: target)
                 answeredLock.lock()
-                answered = base
+                answered = target
                 answeredLock.unlock()
                 return value
             } catch let error as URLError where Self.isUnreachable(error) {
@@ -202,20 +297,33 @@ final class MonitorClient: NSObject {
         }
     }
 
-    private func get<T: Decodable>(_ path: String, at base: String) async throws -> T {
-        guard let url = URL(string: base + path) else {
-            throw MonitorError.badUrl(base + path)
+    private func get<T: Decodable>(_ path: String, at target: Target) async throws -> T {
+        guard let url = URL(string: target.base + path) else {
+            throw MonitorError.badUrl(target.base + path)
         }
         var req = URLRequest(url: url)
-        guard isSendable(url) else {
+        guard Self.isSendable(url, allowInsecure: target.allowInsecure) else {
             throw MonitorError.transport("HTTPS required")
         }
-        guard let token = WatchStore.token(for: server.id), !token.isEmpty else {
+        let usedAccount: String
+        let token: String
+        if let scoped = WatchStore.token(for: target.tokenAccount), !scoped.isEmpty {
+            usedAccount = target.tokenAccount
+            token = scoped
+        } else if target.tokenAccount != server.id,
+                  let firstAddr = server.endpoints.first?.addr,
+                  Self.normalizeBase(firstAddr) == target.base,
+                  let legacy = WatchStore.token(for: server.id),
+                  !legacy.isEmpty
+        {
+            usedAccount = server.id
+            token = legacy
+        } else {
             throw MonitorError.http(401, "No read-only watch token")
         }
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         req.setValue(sbmProtocol, forHTTPHeaderField: "X-SBM-Protocol")
-        let data = try await send(req)
+        let data = try await send(req, for: target, tokenAccount: usedAccount)
         do {
             return try JSONDecoder().decode(T.self, from: data)
         } catch {
@@ -225,14 +333,18 @@ final class MonitorClient: NSObject {
 
     // MARK: - Transport
 
-    private func send(_ req: URLRequest) async throws -> Data {
+    private func send(
+        _ req: URLRequest,
+        for target: Target,
+        tokenAccount: String
+    ) async throws -> Data {
         var req = req
         req.timeoutInterval = 10
 
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await session.data(for: req)
+            (data, response) = try await session(for: target.certSha256).data(for: req)
         } catch let error as URLError where Self.isUnreachable(error) {
             throw error
         } catch {
@@ -241,14 +353,9 @@ final class MonitorClient: NSObject {
 
         guard let http = response as? HTTPURLResponse else { return data }
         if http.statusCode == 401 || http.statusCode == 403 {
-            // The agent refused this credential: it was revoked, or the agent
-            // no longer has the record of it. Kept, it is resent on every
-            // refresh for as long as the watch runs, and each one is refused
-            // the same way — while `WatchStore` goes on reporting a token, so
-            // nothing asks the phone for a replacement. Dropping it is what
-            // makes the next sync mint one, which is what the home widget
-            // already does with the same status (`WidgetApi.kt`).
-            WatchStore.setToken(nil, for: server.id)
+            // Drop only the credential that was actually rejected so sibling
+            // endpoints keep working and the next sync re-mints this slot.
+            WatchStore.setToken(nil, for: tokenAccount)
         }
         guard (200 ..< 300).contains(http.statusCode) else {
             // The agent answers errors as `{"error": "..."}`; anything else is
@@ -257,30 +364,6 @@ final class MonitorClient: NSObject {
             throw MonitorError.http(http.statusCode, obj?["error"] as? String ?? "")
         }
         return data
-    }
-}
-
-extension MonitorClient: URLSessionDelegate {
-    func urlSession(
-        _ session: URLSession,
-        didReceive challenge: URLAuthenticationChallenge,
-        completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
-    ) {
-        // Only the certificate check. What the system trusts is trusted; past
-        // that, only the certificate the user accepted for this agent in the
-        // app — a self-signed agent is the common case.
-        guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
-              let trust = challenge.protectionSpace.serverTrust,
-              !SecTrustEvaluateWithError(trust, nil)
-        else {
-            completionHandler(.performDefaultHandling, nil)
-            return
-        }
-        if certPinAccepts(trust, pin: server.certSha256) {
-            completionHandler(.useCredential, URLCredential(trust: trust))
-        } else {
-            completionHandler(.cancelAuthenticationChallenge, nil)
-        }
     }
 }
 

@@ -1,7 +1,29 @@
+import 'dart:convert';
+
 import 'package:meta/meta.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
+import 'package:server_box/core/utils/blake3.dart';
 import 'package:server_box/data/model/server/monitor/agent_endpoint.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
+
+/// Deterministic compact `client_id` for a scoped Watch or Widget token.
+///
+/// When [nodeId] is supplied, hashes `(serverId, nodeId)` with BLAKE3 into a
+/// fixed-width `${prefix}2:<32-hex>` identifier (39–40 bytes), staying well
+/// under the agent's 128-byte `client_id` cap while keeping namespaces
+/// distinct (`watch2:` vs `widget2:`) and never colliding with legacy
+/// `$prefix:$serverId` IDs.
+String scopedEndpointClientId(
+  String prefix,
+  String serverId, [
+  String? nodeId,
+]) {
+  if (nodeId == null || nodeId.isEmpty) return '$prefix:$serverId';
+  final digest = blake3HexDart(
+    utf8.encode('$serverId\x00$nodeId'),
+  ).substring(0, 32);
+  return '${prefix}2:$digest';
+}
 
 /// A read-only credential this app obtained from one `monitor` agent on behalf
 /// of a second surface — an Apple Watch, or a home-screen widget.

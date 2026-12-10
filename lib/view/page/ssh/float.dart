@@ -187,6 +187,7 @@ extension _Utils on _FloatTerminalState {
           (key) => key.worksOn(
             widget.session.source,
             shellUsesAgent: shellUsesAgent,
+            connectedSshUser: widget.session.connectedSshUser,
           ),
         )
         .where(

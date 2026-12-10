@@ -13,7 +13,11 @@ extension VirtualKeySupport on VirtualKey {
   /// the rest of what a key is, rather
   /// than in the page that draws them, so the toolbar and the strip cannot
   /// come to different conclusions about the same button.
-  bool worksOn(TerminalSource source, {bool shellUsesAgent = false}) {
+  bool worksOn(
+    TerminalSource source, {
+    bool shellUsesAgent = false,
+    String? connectedSshUser,
+  }) {
     final spi = switch (source) {
       ServerSource(:final spi) => spi,
       LocalSource() || ConsoleSource() => null,
@@ -28,7 +32,9 @@ extension VirtualKeySupport on VirtualKey {
       VirtualKey.sudo =>
         spi != null &&
             SpiRouteQuery.hasEnabledKind(spi, NodeKind.ssh) &&
-            !SpiRouteQuery.isRootUserOf(spi),
+            (connectedSshUser != null
+                ? connectedSshUser != 'root'
+                : !SpiRouteQuery.isRootUserOf(spi)),
       VirtualKey.tmux => switch (source) {
         // TODO: iOS once the guest's realfs reports its files as root's; see
         // `IulShellBackend.supportsTmux`.

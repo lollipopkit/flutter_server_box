@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:dartssh2/dartssh2.dart';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:server_box/core/route/dial_cancel.dart';
 import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/service/in_flight_work.dart';
@@ -40,6 +41,7 @@ class FileTransferStatus {
 
   final bool autoStart;
   bool _started = false;
+  final _prepareCancel = DialCancel();
 
   /// Starts executing this transfer if it was created with `autoStart: false`.
   void start() {
@@ -175,6 +177,7 @@ class FileTransferStatus {
   /// ended. Answers whether it stopped now.
   bool cancel() {
     if (_disposed) return true;
+    _prepareCancel.cancel();
     if (_committing) {
       _cancelRequested = true;
       notifyListeners();
@@ -189,6 +192,7 @@ class FileTransferStatus {
 
   void dispose() {
     if (_disposed) return;
+    _prepareCancel.cancel();
     if (_committing) {
       _cancelRequested = true;
       return;
@@ -310,17 +314,24 @@ class FileTransferStatus {
       // passphrase on, so a key stored encrypted has to be opened on this side
       // or it fails over there with nothing to say why.
       for (final ref in [_activeJob.from, _activeJob.to]) {
-        if (ref is SshFileRef) await ref.creds.unlockKeys();
-        if (ref is MonitorFileRef) await ref.prepareForIsolate();
+        if (_disposed || _cancelled) return;
+        if (ref is SshFileRef) {
+          await ref.creds.unlockKeys(cancel: _prepareCancel);
+        }
+        if (_disposed || _cancelled) return;
+        if (ref is MonitorFileRef) {
+          await ref.prepareForIsolate(cancel: _prepareCancel);
+        }
       }
       // Unlocking asks for a passphrase, so this await lasts as long as
       // somebody takes to answer it — plenty of time to cancel. `dispose` has
       // already killed a worker that was never started; going on would spawn a
       // fresh isolate for a transfer that is no longer in the list, and it
       // would run to completion with nothing watching it.
-      if (_disposed) return;
+      if (_disposed || _cancelled) return;
       await worker!.init();
     } catch (e, s) {
+      if (_disposed || _cancelled) return;
       Loggers.app.warning('Failed to initialize the transfer worker', e, s);
       onNotify(e);
     }
@@ -434,7 +445,11 @@ class FileTransferStatus {
   /// Whether two ends are the same place, and so can share one session.
   static bool _sameEnd(FileRef a, FileRef b) => switch ((a, b)) {
     (LocalFileRef(), LocalFileRef()) => true,
-    (MonitorFileRef(spi: final x), MonitorFileRef(spi: final y)) => x == y,
+    (
+      MonitorFileRef(spi: final x, pinnedNodeId: final px),
+      MonitorFileRef(spi: final y, pinnedNodeId: final py),
+    ) =>
+      x == y && px == py,
     _ => false,
   };
 
@@ -444,7 +459,8 @@ class FileTransferStatus {
     if (backendFactory case final factory?) return factory(ref);
     return switch (ref) {
       LocalFileRef() => const LocalFileBackend(),
-      MonitorFileRef(:final spi) => MonitorFileBackend.forServer(spi),
+      MonitorFileRef(:final spi, :final pinnedNodeId) =>
+        MonitorFileBackend.forServer(spi, onlyNodeId: pinnedNodeId),
       SshFileRef() => throw StateError('SFTP transfers run in an isolate'),
     };
   }
@@ -507,9 +523,19 @@ class FileTransferStatus {
       'Transfer source over ssh failed before streaming, falling back to monitorHttp',
       originalError,
     );
-    _activeJob = _activeJob.withSource(
-      MonitorFileRef.forServer(from.spi, from.path),
-    );
+    final MonitorFileRef monitorSource;
+    try {
+      monitorSource = MonitorFileRef.forServer(from.spi, from.path);
+    } catch (e, s) {
+      Loggers.app.warning(
+        'Fallback MonitorFileRef construction failed for ${from.spi.name}',
+        e,
+        s,
+      );
+      _failTransfer(originalError);
+      return;
+    }
+    _activeJob = _activeJob.withSource(monitorSource);
     if (!_activeJob.needsIsolate) {
       await _runHere();
       return;

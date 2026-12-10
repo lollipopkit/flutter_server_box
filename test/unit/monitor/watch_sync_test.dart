@@ -1183,7 +1183,8 @@ void main() {
         },
         revokeEndpointToken: (s, ep, clientId, _) async {
           revokedClientIds.add(clientId);
-          if (clientId == 'watch:srv-multi:mn-lan' && !lanRevoked.isCompleted) {
+          if (clientId == WatchSync.watchClientId('srv-multi', 'mn-lan') &&
+              !lanRevoked.isCompleted) {
             lanRevoked.complete();
           }
         },
@@ -1194,9 +1195,12 @@ void main() {
       await bothReady.future.timeout(const Duration(seconds: 2));
 
       expect(issuedClientIds, [
-        'watch:srv-multi:mn-lan',
-        'watch:srv-multi:mn-wan',
+        WatchSync.watchClientId('srv-multi', 'mn-lan'),
+        WatchSync.watchClientId('srv-multi', 'mn-wan'),
       ]);
+      for (final id in issuedClientIds) {
+        expect(id.length, lessThanOrEqualTo(128));
+      }
       final row = (latestPayload!['servers'] as List).single as Map;
       expect(row['addr'], 'https://10.0.0.1:3770');
       // Independent MonitorNodes must not share the primary token via legacy
@@ -1224,7 +1228,7 @@ void main() {
       await lanRevoked.future.timeout(const Duration(seconds: 2));
       await sync.push();
 
-      expect(revokedClientIds, ['watch:srv-multi:mn-lan']);
+      expect(revokedClientIds, [WatchSync.watchClientId('srv-multi', 'mn-lan')]);
       expect(issuedClientIds, hasLength(2), reason: 'mn-wan must NOT re-mint');
       final afterRow = (latestPayload!['servers'] as List).single as Map;
       expect(afterRow['addr'], 'https://mon.example.com:3770');
@@ -1232,7 +1236,7 @@ void main() {
       expect((afterRow['endpoints'] as List).single['nodeId'], 'mn-wan');
     });
 
-    test('legacy watch:serverId token is kept for first endpoint until per-node token mints, then revoked (#2107)', () async {
+    test('legacy watch:serverId token is kept for first endpoint until per-node token is durably written, then revoked (#2107)', () async {
       Stores.credential.put(
         const route.MonitorCredential(id: 'mc-up', name: 'mc-up', pwd: 'secret'),
       );
@@ -1269,15 +1273,26 @@ void main() {
 
       final releaseMint = Completer<void>();
       final mintStarted = Completer<void>();
+      final replacementWriteStarted = Completer<void>();
+      final releaseReplacementWrite = Completer<void>();
       final legacyRevoked = Completer<String>();
       final payloads = <Map<String, dynamic>>[];
 
       final sync = WatchSync.forTest(
         now: () => now,
         readContext: () async => legacyContext,
-        writeContext: (p) async => payloads.add(p),
+        writeContext: (p) async {
+          final servers = (p['servers'] as List).cast<Map<Object?, Object?>>();
+          if (servers.isNotEmpty && servers.single['token'] == 'new-per-node-tok') {
+            if (!replacementWriteStarted.isCompleted) {
+              replacementWriteStarted.complete();
+            }
+            await releaseReplacementWrite.future;
+          }
+          payloads.add(p);
+        },
         issueEndpointToken: (s, ep, clientId) async {
-          expect(clientId, 'watch:srv-up:mn-up-1');
+          expect(clientId, WatchSync.watchClientId('srv-up', 'mn-up-1'));
           if (!mintStarted.isCompleted) mintStarted.complete();
           await releaseMint.future;
           return tok('new-per-node-tok', endpoint: ep.endpoint);
@@ -1294,8 +1309,15 @@ void main() {
       await mintStarted.future.timeout(const Duration(seconds: 2));
       expect((payloads.first['servers'] as List).single['token'], 'legacy-tok');
 
-      // Once the new per-node token mints, it activates and revokes `watch:srv-up`.
+      // Once minted, hold the replacement context write open and verify the
+      // legacy token has NOT been revoked before delivery succeeds.
       releaseMint.complete();
+      await replacementWriteStarted.future.timeout(const Duration(seconds: 2));
+      await Future<void>.delayed(Duration.zero);
+      expect(legacyRevoked.isCompleted, isFalse);
+
+      // Completing the write triggers legacy revocation.
+      releaseReplacementWrite.complete();
       expect(
         await legacyRevoked.future.timeout(const Duration(seconds: 2)),
         'watch:srv-up',
@@ -1304,6 +1326,165 @@ void main() {
       expect(
         (payloads.last['servers'] as List).single['token'],
         'new-per-node-tok',
+      );
+    });
+
+    test('due-for-renewal legacy token is not republished yet still revoked after replacement delivery', () async {
+      Stores.credential.put(
+        const route.MonitorCredential(id: 'mc-exp', name: 'mc-exp', pwd: 'secret'),
+      );
+      Stores.node.put(
+        MonitorNode(
+          id: 'mn-exp-1',
+          name: 'mn-exp-1',
+          url: Uri.parse('https://10.0.0.11:3770'),
+          credentialId: 'mc-exp',
+        ),
+      );
+      const spi = Spi(
+        id: 'srv-exp',
+        name: 'Expiring',
+        routes: [ServerRoute(nodeId: 'mn-exp-1')],
+      );
+      Stores.server.put(spi);
+
+      // Inside the 14-day renewal window: must NOT be republished, yet still
+      // active on the agent and must be revoked once replacement is delivered.
+      final legacyContext = <String, dynamic>{
+        'v': 3,
+        'ts': 1,
+        'servers': [
+          {
+            'id': 'srv-exp',
+            'name': 'Expiring',
+            'addr': 'https://10.0.0.11:3770',
+            'token': 'expiring-legacy-tok',
+            'expiresAt': inDays(5),
+            'allowInsecure': false,
+          },
+        ],
+      };
+
+      final releaseMint = Completer<void>();
+      final mintStarted = Completer<void>();
+      final legacyRevoked = Completer<String>();
+      final payloads = <Map<String, dynamic>>[];
+
+      final sync = WatchSync.forTest(
+        now: () => now,
+        readContext: () async => legacyContext,
+        writeContext: (p) async => payloads.add(p),
+        issueEndpointToken: (s, ep, clientId) async {
+          if (!mintStarted.isCompleted) mintStarted.complete();
+          await releaseMint.future;
+          return tok('fresh-tok', endpoint: ep.endpoint);
+        },
+        revokeEndpointToken: (s, ep, clientId, _) async {
+          if (clientId == 'watch:srv-exp' && !legacyRevoked.isCompleted) {
+            legacyRevoked.complete(clientId);
+          }
+        },
+      );
+      addTearDown(sync.dispose);
+
+      await sync.push();
+      await mintStarted.future.timeout(const Duration(seconds: 2));
+      expect(payloads.first['servers'], isEmpty);
+      expect(legacyRevoked.isCompleted, isFalse);
+
+      releaseMint.complete();
+      expect(
+        await legacyRevoked.future.timeout(const Duration(seconds: 2)),
+        'watch:srv-exp',
+      );
+    });
+
+    test('revokeEndpoint before seeding revokes legacy token only when issuing endpoint matches', () async {
+      Stores.credential.put(
+        const route.MonitorCredential(id: 'mc-un', name: 'mc-un', pwd: 'secret'),
+      );
+      Stores.node.put(
+        MonitorNode(
+          id: 'mn-a',
+          name: 'mn-a',
+          url: Uri.parse('https://10.0.0.20:3770'),
+          credentialId: 'mc-un',
+        ),
+      );
+      Stores.node.put(
+        MonitorNode(
+          id: 'mn-b',
+          name: 'mn-b',
+          url: Uri.parse('https://10.0.0.21:3770'),
+          credentialId: 'mc-un',
+        ),
+      );
+      const spi = Spi(
+        id: 'srv-un',
+        name: 'Unseeded',
+        routes: [ServerRoute(nodeId: 'mn-a'), ServerRoute(nodeId: 'mn-b')],
+      );
+      Stores.server.put(spi);
+      final eps = SpiRouteQuery.directMonitorEndpointsOf(spi);
+
+      final legacyContext = <String, dynamic>{
+        'v': 3,
+        'ts': 1,
+        'servers': [
+          {
+            'id': 'srv-un',
+            'name': 'Unseeded',
+            'addr': 'https://10.0.0.20:3770',
+            'token': 'legacy-unseeded',
+            'expiresAt': inDays(60),
+            'allowInsecure': false,
+          },
+        ],
+      };
+
+      // 1) Editing unrelated node B (before seeding) must NOT revoke the legacy
+      //    token issued by node A. Hold A's upgrade mint open so any legacy
+      //    revocation could only come from B's edit path.
+      final holdUpgradeMint = Completer<ScopedToken>();
+      final revokedB = <(String, String?)>[];
+      final syncB = WatchSync.forTest(
+        now: () => now,
+        readContext: () async => legacyContext,
+        writeContext: (_) async {},
+        issueEndpointToken: (s, ep, _) => holdUpgradeMint.future,
+        revokeEndpointToken: (s, ep, clientId, override) async {
+          revokedB.add((clientId, override ?? ep.endpoint));
+        },
+      );
+      addTearDown(syncB.dispose);
+
+      syncB.revokeEndpoint(spi, eps[1]);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(revokedB.any((r) => r.$1 == 'watch:srv-un'), isFalse);
+
+      // 2) Editing issuing node A directly before any push/seeding resolves the
+      //    legacy issuer from prior context and revokes `watch:srv-un` at A.
+      final revokedA = <(String, String?)>[];
+      final legacyDone = Completer<void>();
+      final syncA = WatchSync.forTest(
+        now: () => now,
+        readContext: () async => legacyContext,
+        writeContext: (_) async {},
+        issueEndpointToken: (s, ep, _) => holdUpgradeMint.future,
+        revokeEndpointToken: (s, ep, clientId, override) async {
+          revokedA.add((clientId, override ?? ep.endpoint));
+          if (clientId == 'watch:srv-un' && !legacyDone.isCompleted) {
+            legacyDone.complete();
+          }
+        },
+      );
+      addTearDown(syncA.dispose);
+
+      syncA.revokeEndpoint(spi, eps[0]);
+      await legacyDone.future.timeout(const Duration(seconds: 2));
+      expect(
+        revokedA,
+        contains(('watch:srv-un', 'https://10.0.0.20:3770')),
       );
     });
   });

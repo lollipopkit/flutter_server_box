@@ -157,10 +157,32 @@ final class PhoneConnMgr: NSObject, ObservableObject, WCSessionDelegate {
         var tokens: [String: String] = [:]
 
         for entry in rawServers {
-            guard let id = entry["id"] as? String,
-                  let addr = (entry["addr"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
-                  !id.isEmpty, !addr.isEmpty
-            else { continue }
+            guard let id = entry["id"] as? String, !id.isEmpty else { continue }
+            var endpoints: [WatchEndpoint] = []
+            if let rawEndpoints = entry["endpoints"] as? [[String: Any]] {
+                for rawEp in rawEndpoints {
+                    guard let nodeId = rawEp["nodeId"] as? String, !nodeId.isEmpty,
+                          let epAddr = (rawEp["addr"] as? String)?
+                              .trimmingCharacters(in: .whitespacesAndNewlines),
+                          !epAddr.isEmpty
+                    else { continue }
+                    endpoints.append(
+                        WatchEndpoint(
+                            nodeId: nodeId,
+                            addr: epAddr,
+                            certSha256: rawEp["certSha256"] as? String,
+                            allowInsecure: rawEp["allowInsecure"] as? Bool ?? false
+                        )
+                    )
+                    // Absent means "no token", clearing any revoked credential.
+                    tokens[WatchStore.tokenKey(serverId: id, nodeId: nodeId)] =
+                        rawEp["token"] as? String ?? ""
+                }
+            }
+            let topAddr = (entry["addr"] as? String)?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let addr = topAddr.isEmpty ? (endpoints.first?.addr ?? "") : topAddr
+            guard !addr.isEmpty else { continue }
             servers.append(
                 WatchServer(
                     id: id,
@@ -170,11 +192,11 @@ final class PhoneConnMgr: NSObject, ObservableObject, WCSessionDelegate {
                         .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
                         .flatMap { $0.isEmpty ? nil : $0 },
                     certSha256: entry["certSha256"] as? String,
-                    allowInsecure: entry["allowInsecure"] as? Bool ?? false
+                    allowInsecure: entry["allowInsecure"] as? Bool ?? false,
+                    endpoints: endpoints
                 )
             )
-            // Absent means "no token", which clears a stored one rather than
-            // leave a revoked credential in place.
+            // Keep the top-level token for fallback / legacy payloads.
             tokens[id] = entry["token"] as? String ?? ""
         }
 

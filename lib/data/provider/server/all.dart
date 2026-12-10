@@ -248,7 +248,7 @@ class ServersNotifier extends _$ServersNotifier {
         : SpiRouteQuery.directMonitorEndpointsOf(old);
     final newOrder = _nextOrderForSave(old, spi);
     try {
-      SqliteStore.transact(() {
+      runStoreTransaction(() {
         if (old == null) {
           Stores.server.put(spi);
           Stores.setting.serverOrder.putSync(newOrder);
@@ -448,7 +448,7 @@ class ServersNotifier extends _$ServersNotifier {
     }
 
     try {
-      SqliteStore.transact(() {
+      runStoreTransaction(() {
         Stores.server.put(spi);
         Stores.setting.serverOrder.putSync(newOrder);
       });
@@ -590,7 +590,7 @@ class ServersNotifier extends _$ServersNotifier {
     final newOrder = _nextOrderForSave(old, newSpi);
     if (newSpi.id != old.id) {
       try {
-        SqliteStore.transact(() {
+        runStoreTransaction(() {
           Stores.server.rename(old, newSpi);
           Stores.setting.serverOrder.putSync(newOrder);
         });

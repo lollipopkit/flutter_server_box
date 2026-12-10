@@ -32,15 +32,19 @@ class MonitorFileBackend implements FileBackend {
   MonitorFileBackend.forServer(
     Spi spi, {
     String? Function()? preferNodeId,
+    String? onlyNodeId,
     this._permissions = false,
   }) : _holder = RouteMonitorHolder(
          (cancel) => RouteDialService.acquireMonitor(
            spi,
            preferNodeId: preferNodeId?.call(),
+           onlyNodeId: onlyNodeId,
            cancel: cancel,
          ),
        ),
        _connection = null,
+       _pinnedClient = null,
+       _pinnedNodeId = null,
        _legacyLease = null;
 
   /// File backend backed by a pre-dialed route [MonitorConnection] (used in
@@ -50,6 +54,18 @@ class MonitorFileBackend implements FileBackend {
     this._permissions = false,
   }) : _holder = null,
        _connection = connection,
+       _pinnedClient = null,
+       _pinnedNodeId = null,
+       _legacyLease = null;
+
+  MonitorFileBackend._pinned(
+    MonitorHttpClient client, {
+    required String? nodeId,
+    required this._permissions,
+  }) : _holder = null,
+       _connection = null,
+       _pinnedClient = client,
+       _pinnedNodeId = nodeId,
        _legacyLease = null;
 
   /// Legacy credential-backed constructor kept for unit tests exercising
@@ -62,6 +78,8 @@ class MonitorFileBackend implements FileBackend {
     String? tailscaleStateRoot,
   }) : _holder = null,
        _connection = null,
+       _pinnedClient = null,
+       _pinnedNodeId = null,
        _legacyLease = MonitorClientLease(
          monitor,
          tailscaleAccount: tailscaleAccount,
@@ -70,9 +88,17 @@ class MonitorFileBackend implements FileBackend {
 
   final RouteMonitorHolder? _holder;
   final MonitorConnection? _connection;
+  final MonitorHttpClient? _pinnedClient;
+  final String? _pinnedNodeId;
   final MonitorClientLease? _legacyLease;
   final bool _permissions;
   bool _closed = false;
+
+  /// The Monitor route node currently held by this backend, if any.
+  String? get activeNodeId =>
+      _pinnedNodeId ??
+      _holder?.currentLease?.route.nodeId ??
+      _connection?.route.nodeId;
 
   /// Ends this backend's transfers at [close]: the session is shared, so
   /// closing the lease alone leaves another holder's client carrying them.
@@ -81,7 +107,41 @@ class MonitorFileBackend implements FileBackend {
   Future<T> _run<T>(Future<T> Function(MonitorHttpClient client) action) {
     if (_holder case final holder?) return holder.run(action);
     if (_connection case final conn?) return action(conn.client);
+    if (_pinnedClient case final client?) return action(client);
     return action(_legacyLease!.client);
+  }
+
+  /// Runs [action] against a single pinned [MonitorFileBackend] bound to the
+  /// currently acquired Monitor client so multi-step operations (such as
+  /// directory replacement and rollback) never split across different agents.
+  Future<T> runPinned<T>(
+    Future<T> Function(MonitorFileBackend pinned) action,
+  ) async {
+    final holder = _holder;
+    if (holder == null) return action(this);
+    final lease = await holder.current();
+    final pinned = MonitorFileBackend._pinned(
+      lease.client,
+      nodeId: lease.route.nodeId,
+      permissions: _permissions,
+    );
+    if (_cancel.isCancelled) {
+      pinned._cancel.cancel();
+    } else {
+      unawaited(
+        _cancel.whenCancel.then((_) {
+          if (!pinned._cancel.isCancelled) pinned._cancel.cancel();
+        }),
+      );
+    }
+    try {
+      return await action(pinned);
+    } catch (e) {
+      if (RouteDialService.isMonitorTransportError(e)) lease.invalidate();
+      rethrow;
+    } finally {
+      if (!pinned._cancel.isCancelled) pinned._cancel.cancel();
+    }
   }
 
   @override
@@ -105,13 +165,23 @@ class MonitorFileBackend implements FileBackend {
   /// button is "retry", and a remembered failure would make that button unable
   /// to fix anything for the life of the tab.
   @override
-  Future<List<String>> reachableRoots() {
-    return _roots ??= _run((c) => c.fsRoots()).onError((Object e, StackTrace s) {
-      _roots = null;
+  Future<List<String>> reachableRoots() => _run((c) {
+    if (identical(_rootsClient, c) && _roots != null) {
+      return _roots!;
+    }
+    _rootsClient = c;
+    late final Future<List<String>> future;
+    future = c.fsRoots().onError((Object e, StackTrace s) {
+      if (identical(_roots, future)) {
+        _roots = null;
+        _rootsClient = null;
+      }
       Error.throwWithStackTrace(e, s);
     });
-  }
+    return _roots = future;
+  });
 
+  MonitorHttpClient? _rootsClient;
   Future<List<String>>? _roots;
 
   @override

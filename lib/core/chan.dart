@@ -94,9 +94,13 @@ abstract final class MethodChans {
   /// preferences), and every `token` is moved into the platform credential
   /// store instead — see `WidgetSync` for why. It is a full replacement, so a
   /// server absent from [payload] has its stored token dropped as well.
-  static Future<void> publishWidgetServers(String payload) async {
-    if (!isIOS && !isAndroid) return;
-    await _channel.invokeMethod('publishWidgetServers', payload);
+  static Future<bool> publishWidgetServers(String payload) async {
+    if (!isIOS && !isAndroid) return false;
+    final ack = await _channel.invokeMethod<bool>(
+      'publishWidgetServers',
+      payload,
+    );
+    return ack == true;
   }
 
   /// Which servers the native side currently holds a widget token for, and

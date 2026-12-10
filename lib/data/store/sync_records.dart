@@ -359,7 +359,7 @@ final class EntityRecords implements SyncTableRecords {
       return false;
     }
 
-    SqliteStore.transact(() {
+    runStoreTransaction(() {
       if (lifted.credential case final cred?) {
         final localCredStamp = stamps[('credential', cred.id)] ?? '';
         // Respect credential-side LWW so a legacy ssh_proxy op never overwrites
@@ -449,10 +449,14 @@ final class EntityRecords implements SyncTableRecords {
         unawaited(forgetHostKeyFingerprints(nid));
       }
     }
-    for (final entry in monitorNodesToDrop.entries) {
-      unawaited(
-        MonitorLoginDevices.dropForNode(entry.key, oldEndpoint: entry.value),
-      );
+    if (monitorNodesToDrop.isNotEmpty) {
+      afterStoreCommit(() {
+        for (final entry in monitorNodesToDrop.entries) {
+          unawaited(
+            MonitorLoginDevices.dropForNode(entry.key, oldEndpoint: entry.value),
+          );
+        }
+      });
     }
   }
 
@@ -503,7 +507,7 @@ final class EntityRecords implements SyncTableRecords {
     if (item == null) return null;
 
     try {
-      SqliteStore.transact(() {
+      runStoreTransaction(() {
         yielded();
         store.write(item);
         store.synced.stamp(id);
@@ -657,7 +661,7 @@ final class EntityRecords implements SyncTableRecords {
 
     final monitorNodesAfterTx = <String, String?>{};
     try {
-      SqliteStore.transact(() {
+      runStoreTransaction(() {
         final sshNodesBefore = Stores.server.sshNodeAddressesOf(serverId);
         final canonicalSpi = lifted.spi.withoutLegacyConnectionFields();
         Stores.server.write(canonicalSpi);
@@ -803,10 +807,14 @@ final class EntityRecords implements SyncTableRecords {
       Loggers.app.warning('Sync skipped legacy server/${op.id}', e);
       return null;
     }
-    for (final entry in monitorNodesAfterTx.entries) {
-      unawaited(
-        MonitorLoginDevices.dropForNode(entry.key, oldEndpoint: entry.value),
-      );
+    if (monitorNodesAfterTx.isNotEmpty) {
+      afterStoreCommit(() {
+        for (final entry in monitorNodesAfterTx.entries) {
+          unawaited(
+            MonitorLoginDevices.dropForNode(entry.key, oldEndpoint: entry.value),
+          );
+        }
+      });
     }
     return lifted.spi.withoutLegacyConnectionFields();
   }
@@ -1061,7 +1069,7 @@ final class EntityRecords implements SyncTableRecords {
           continue;
         }
         void apply() {
-          SqliteStore.transact(() {
+          runStoreTransaction(() {
             yielded();
             Stores.credential.write(item);
             Stores.credential.writeLinks(item);
@@ -1142,7 +1150,7 @@ final class EntityRecords implements SyncTableRecords {
           continue;
         }
         void apply() {
-          SqliteStore.transact(() {
+          runStoreTransaction(() {
             yielded();
             Stores.node.write(item);
             Stores.node.writeLinks(item);

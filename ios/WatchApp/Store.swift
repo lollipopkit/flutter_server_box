@@ -37,17 +37,25 @@ enum WatchStore {
         guard let data = try? JSONEncoder().encode(servers) else { return }
         defaults.set(data, forKey: WatchKeys.servers)
 
-        // A server the phone stopped sending must not leave its token (or a
-        // stale reading) behind on the watch.
-        let live = Set(servers.map(\.id))
-        for id in snapshots().keys where !live.contains(id) {
+        // A server or endpoint the phone stopped sending must not leave its
+        // token (or a stale reading) behind on the watch.
+        let liveServers = Set(servers.map(\.id))
+        var liveTokenAccounts = liveServers
+        for server in servers {
+            for ep in server.endpoints {
+                liveTokenAccounts.insert(tokenKey(serverId: server.id, nodeId: ep.nodeId))
+            }
+        }
+        for id in snapshots().keys where !liveServers.contains(id) {
             removeSnapshot(id: id)
         }
-        for id in tokenAccounts() where !live.contains(id) {
-            setToken(nil, for: id)
+        for account in tokenAccounts() where !liveTokenAccounts.contains(account) {
+            setToken(nil, for: account)
         }
-        for id in tokenAccounts(service: legacyPasswordService) where !live.contains(id) {
-            setToken(nil, for: id)
+        for account in tokenAccounts(service: legacyPasswordService)
+            where !liveTokenAccounts.contains(account)
+        {
+            setToken(nil, for: account)
         }
     }
 
@@ -108,6 +116,11 @@ enum WatchStore {
     }
 
     // MARK: - Tokens
+
+    /// Keychain account identifier for an endpoint-scoped watch token.
+    static func tokenKey(serverId: String, nodeId: String) -> String {
+        "\(serverId):\(nodeId)"
+    }
 
     static func token(for id: String) -> String? {
         let query: [String: Any] = [

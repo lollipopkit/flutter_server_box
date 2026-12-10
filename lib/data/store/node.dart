@@ -236,13 +236,15 @@ class NodeStore extends EntityStore<Node> {
     if (prevMonitorUrl != null &&
         url != null &&
         normalizeAgentEndpoint(prevMonitorUrl) != normalizeAgentEndpoint(url)) {
-      unawaited(
-        MonitorLoginDevices.dropForNode(
-          item.id,
-          keepEndpoint: url,
-          oldEndpoint: prevMonitorUrl,
-        ),
-      );
+      afterStoreCommit(() {
+        unawaited(
+          MonitorLoginDevices.dropForNode(
+            item.id,
+            keepEndpoint: url,
+            oldEndpoint: prevMonitorUrl,
+          ),
+        );
+      });
     }
   }
 
@@ -358,7 +360,7 @@ class NodeStore extends EntityStore<Node> {
   }) {
     late Node promotedRoot;
     var credsChanged = false;
-    SqliteStore.transact(() {
+    runStoreTransaction(() {
       final at = SyncClock.now();
       final credSync = SyncedTable('credential');
       final visited = <String>{};
@@ -459,20 +461,23 @@ class NodeStore extends EntityStore<Node> {
   @override
   void deleteById(String id, {bool notify = true}) {
     final existing = fetchOneRaw(id);
-    SqliteStore.transact(() {
+    runStoreTransaction(() {
       db.execute('DELETE FROM $table WHERE $idColumn = ?;', [id]);
       PendingRefs.clearForNode(db, id);
       synced.tombstone(id);
+      if (existing is MonitorNode) {
+        afterStoreCommit(() {
+          unawaited(
+            MonitorLoginDevices.dropForNode(
+              id,
+              oldEndpoint: existing.url.toString(),
+            ),
+          );
+        });
+      }
     });
     if (existing is SshNode && getIt.isRegistered<SettingStore>()) {
       forgetHostKeyFingerprints(id);
-    } else if (existing is MonitorNode) {
-      unawaited(
-        MonitorLoginDevices.dropForNode(
-          id,
-          oldEndpoint: existing.url.toString(),
-        ),
-      );
     }
     if (notify) invalidate();
   }

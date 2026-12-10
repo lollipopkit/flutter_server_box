@@ -349,7 +349,7 @@ class ServerStore extends EntityStore<Spi> {
   }) {
     final sshNodesToForget = <String>{};
     final monitorNodesToDrop = <String, String?>{};
-    SqliteStore.transact(() {
+    runStoreTransaction(() {
       final at = SyncClock.now();
       final credSync = SyncedTable('credential');
       final nodeSync = SyncedTable('node');
@@ -979,11 +979,15 @@ class ServerStore extends EntityStore<Spi> {
   }
 
   static void _scheduleDropMonitorDevices(Map<String, String?> monitorNodes) {
-    for (final entry in monitorNodes.entries) {
-      unawaited(
-        MonitorLoginDevices.dropForNode(entry.key, oldEndpoint: entry.value),
-      );
-    }
+    if (monitorNodes.isEmpty) return;
+    final snapshot = Map<String, String?>.of(monitorNodes);
+    afterStoreCommit(() {
+      for (final entry in snapshot.entries) {
+        unawaited(
+          MonitorLoginDevices.dropForNode(entry.key, oldEndpoint: entry.value),
+        );
+      }
+    });
   }
 
   @override
@@ -1006,7 +1010,7 @@ class ServerStore extends EntityStore<Spi> {
 
   void renameTag(String from, String to) {
     if (from == to) return;
-    SqliteStore.transact(() {
+    runStoreTransaction(() {
       final owners = db
           .select('SELECT server_id FROM server_tag WHERE tag = ?;', [from])
           .map((r) => r['server_id'] as String)
@@ -1024,7 +1028,7 @@ class ServerStore extends EntityStore<Spi> {
   }
 
   void removeTag(String tag) {
-    SqliteStore.transact(() {
+    runStoreTransaction(() {
       final owners = db
           .select('SELECT server_id FROM server_tag WHERE tag = ?;', [tag])
           .map((r) => r['server_id'] as String)
@@ -1149,7 +1153,7 @@ class ServerStore extends EntityStore<Spi> {
     }
 
     final monitorNodesAfterTx = <String, String?>{};
-    SqliteStore.transact(() {
+    runStoreTransaction(() {
       final at = SyncClock.now();
       final nodeSync = SyncedTable('node');
       final credSync = SyncedTable('credential');
@@ -1276,7 +1280,7 @@ class ServerStore extends EntityStore<Spi> {
 
   @override
   void update(Spi old, Spi neu) {
-    SqliteStore.transact(() {
+    runStoreTransaction(() {
       _requireStored(old);
       super.update(old, neu);
     });
@@ -1321,7 +1325,7 @@ class ServerStore extends EntityStore<Spi> {
     final hadPve = _hasPve(old.id);
 
     try {
-      SqliteStore.transact(() {
+      runStoreTransaction(() {
         _requireStored(old);
         final at = SyncClock.now();
         final nodeSync = SyncedTable('node');

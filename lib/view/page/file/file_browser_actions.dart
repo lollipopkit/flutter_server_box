@@ -331,23 +331,33 @@ extension _Actions on _FileBrowserPageState {
       dropped.add((source: source, destination: destination, isDir: isDir));
     }
     // Not returned from when gone: the Android copies below still go.
-    final settled = mounted
-        ? await settleTakenNames(context, backend, [
+    final settledResult = mounted
+        ? await settleTakenNamesPinned(context, backend, [
             for (final d in dropped)
               (name: d.source.name, isDir: d.isDir, path: d.destination.path),
           ])
         : null;
+    final settled = settledResult?.settled;
+    final pinnedNodeId = settledResult?.pinnedNodeId;
     final queued = <int>[];
     final ends = <Future<bool>>[];
     for (final (:source, :destination, :isDir) in dropped) {
       if (settled == null || !settled.go.contains(destination.path)) continue;
+      final effectiveDest =
+          destination is MonitorFileRef && pinnedNodeId != null
+          ? MonitorFileRef.forServer(
+              destination.spi,
+              destination.path,
+              pinnedNodeId: pinnedNodeId,
+            )
+          : destination;
       final end = Completer<bool>();
       ends.add(end.future);
       queued.add(
         queue.add(
           FileTransfer(
             from: source,
-            to: destination,
+            to: effectiveDest,
             isDir: isDir,
             replace: settled.replacing.containsKey(destination.path),
             approved: settled.replacing[destination.path],

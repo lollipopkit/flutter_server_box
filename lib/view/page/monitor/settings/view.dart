@@ -5,6 +5,7 @@ import 'package:icons_plus/icons_plus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/route/route_dial_service.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/data/model/server/monitor/monitor_capabilities.dart';
 import 'package:server_box/data/model/server/monitor/monitor_push.dart';
 import 'package:server_box/data/model/server/monitor/monitor_settings.dart';
@@ -283,10 +284,15 @@ final class _MonitorSettingsViewState
     extends ConsumerState<MonitorSettingsView> {
   final _stateKey = Object();
   late String _configDigest = RouteDialService.monitorConfigDigest(widget.spi);
+  Set<String>? _allowedAgentNodeIds;
   late var _holder = _createHolder(widget.spi);
 
   RouteMonitorHolder _createHolder(Spi spi) => RouteMonitorHolder(
-    (cancel) => RouteDialService.acquireMonitor(spi, cancel: cancel),
+    (cancel) => RouteDialService.acquireMonitor(
+      spi,
+      allowedNodeIds: _allowedAgentNodeIds,
+      cancel: cancel,
+    ),
   );
 
   /// Bumped by every [_load]. An answer that comes back from an earlier one —
@@ -350,6 +356,7 @@ final class _MonitorSettingsViewState
       return;
     }
     _configDigest = nextDigest;
+    _allowedAgentNodeIds = null;
     final nextHolder = _createHolder(widget.spi);
     _holder.release();
     _holder = nextHolder;
@@ -678,6 +685,14 @@ extension on _MonitorSettingsViewState {
   Future<void> _load() async {
     if (!mounted) return;
     final generation = ++_loadGeneration;
+    // Allow fresh agent selection on reload, then bind subsequent reads and
+    // saves to the agent that populated the form (or its legacy fallback pair).
+    if (_allowedAgentNodeIds != null) {
+      _allowedAgentNodeIds = null;
+      final nextHolder = _createHolder(widget.spi);
+      _holder.release();
+      _holder = nextHolder;
+    }
     final holder = _holder;
     _notifier.startLoad();
     try {
@@ -685,8 +700,14 @@ extension on _MonitorSettingsViewState {
       // would be shown as an error rather than as the reason.
       final lease = await holder.current();
       if (!mounted || generation != _loadGeneration) return;
+      _allowedAgentNodeIds = SpiRouteQuery.equivalentMonitorAgentNodeIds(
+        widget.spi,
+        lease.destination.id,
+      );
       final MonitorCapabilities caps =
-          lease.connection.takeInitialCapabilities() ??
+          lease.connection.takeInitialCapabilities(
+            maxAge: const Duration(seconds: 30),
+          ) ??
           await holder.run((c) => c.capabilities());
       final access = caps.access;
       if (!mounted || generation != _loadGeneration) return;

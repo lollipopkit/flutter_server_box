@@ -259,11 +259,10 @@ import UserNotifications
                 result(nil)
             case "publishWidgetServers":
                 guard let payload = call.arguments as? String else {
-                    result(nil)
+                    result(false)
                     return
                 }
-                Self.publishWidgetServers(payload)
-                result(nil)
+                result(Self.publishWidgetServers(payload))
             case "widgetTokenState":
                 result(Self.widgetTokenState())
             // A `.sbxsrv` the platform handed this app — see [IncomingShare]
@@ -287,12 +286,13 @@ import UserNotifications
     /// agent that happened to be unreachable when it did so must not cost the
     /// widget the credential it was working with — the entry's `expiresAt` is
     /// zero in that case, so nothing here claims it has one either.
-    private static func publishWidgetServers(_ payload: String) {
+    private static func publishWidgetServers(_ payload: String) -> Bool {
         guard let data = payload.data(using: .utf8),
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let raw = root["servers"] as? [[String: Any]]
-        else { return }
+        else { return false }
 
+        var allPersisted = true
         var servers: [WidgetServer] = []
         for entry in raw {
             guard let id = entry["id"] as? String, !id.isEmpty,
@@ -307,10 +307,28 @@ import UserNotifications
             // and an `expiresAt` inherited alongside it would report a working
             // credential and stop anything asking for a real one.
             let sameEndpoint = stored?.addr == addr
+            var tokenPersisted = true
             if let token = entry["token"] as? String, !token.isEmpty {
-                WidgetStore.setToken(token, for: id)
+                tokenPersisted = WidgetStore.setToken(token, for: id)
+                if !tokenPersisted {
+                    allPersisted = false
+                    // When the address changed and storing the new token failed,
+                    // never pair the old endpoint's credential with the new URL:
+                    // clear the old credential, or if clearing also fails keep
+                    // the previous entry intact rather than advancing `addr`.
+                    if !sameEndpoint {
+                        if !WidgetStore.setToken(nil, for: id) {
+                            if let stored { servers.append(stored) }
+                            continue
+                        }
+                    }
+                }
             } else if !sameEndpoint {
-                WidgetStore.setToken(nil, for: id)
+                if !WidgetStore.setToken(nil, for: id) {
+                    allPersisted = false
+                    if let stored { servers.append(stored) }
+                    continue
+                }
             }
             let expiresAt = (entry["expiresAt"] as? NSNumber)?.intValue ?? 0
             servers.append(
@@ -322,19 +340,23 @@ import UserNotifications
                     certSha256: entry["certSha256"] as? String,
                     allowInsecure: entry["allowInsecure"] as? Bool ?? false,
                     // Kept from the stored entry when this push brought no
-                    // token, so a transient failure does not read as "the
-                    // credential is gone".
-                    tokenExpiresAt: expiresAt > 0
+                    // token or replacement storage failed on the same endpoint,
+                    // so a transient failure does not advance metadata or claim
+                    // a missing key.
+                    tokenExpiresAt: (tokenPersisted && expiresAt > 0)
                         ? expiresAt
                         : (sameEndpoint ? stored?.tokenExpiresAt ?? 0 : 0)
                 )
             )
         }
 
-        WidgetStore.setServers(servers)
+        if !WidgetStore.setServers(servers) {
+            allPersisted = false
+        }
         if #available(iOS 14.0, *) {
             WidgetCenter.shared.reloadAllTimelines()
         }
+        return allPersisted
     }
 
     /// What is actually held, as JSON — never the tokens themselves.

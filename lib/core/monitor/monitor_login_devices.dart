@@ -219,10 +219,17 @@ abstract final class MonitorLoginDevices {
 
   /// The token `(nodeId, addr)`'s agent gave this device, if any.
   static Future<String?> of(String addr, {String? nodeId}) async {
+    final expectedGen =
+        (nodeId != null && nodeId.isNotEmpty) ? generationOf(nodeId) : null;
     final all = await _all();
     final key = _storageKey(nodeId, addr);
     if (all[key] case final found?) return found;
     if (nodeId != null && nodeId.isNotEmpty) {
+      // Skip legacy copy if `dropForNode(nodeId)` bumped the generation while
+      // awaiting `_all()`, consistent with `remember`'s stale-write guard.
+      if (expectedGen != null && generationOf(nodeId) != expectedGen) {
+        return null;
+      }
       final legacyKey = normalizeAgentEndpoint(addr);
       if (all[legacyKey] case final legacyToken?) {
         all[key] = legacyToken;

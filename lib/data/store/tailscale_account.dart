@@ -99,7 +99,7 @@ class TailscaleAccountStore extends EntityStore<TailscaleAccount> {
         .map((r) => r['id'] as String)
         .toList();
 
-    SqliteStore.transact(() {
+    runStoreTransaction(() {
       final at = SyncClock.now();
       final nodeSync = SyncedTable('node');
       for (final nid in tsNodeIds) {

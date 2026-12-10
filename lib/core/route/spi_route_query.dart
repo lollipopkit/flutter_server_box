@@ -432,6 +432,31 @@ abstract final class SpiRouteQuery {
         secondary.allowInsecure == primary.allowInsecure;
   }
 
+  /// Monitor node IDs on [spi] that address the same agent as [nodeId]:
+  /// always includes [nodeId], plus its derived legacy fallback peer when
+  /// [isLegacyMonitorFallbackPair] holds. Independent Monitor nodes are never
+  /// grouped together.
+  static Set<String> equivalentMonitorAgentNodeIds(Spi spi, String nodeId) {
+    final ids = <String>{nodeId};
+    final eps = directMonitorEndpointsOf(spi);
+    DirectMonitorEndpoint? anchor;
+    for (final ep in eps) {
+      if (ep.nodeId == nodeId) {
+        anchor = ep;
+        break;
+      }
+    }
+    if (anchor == null) return ids;
+    for (final other in eps) {
+      if (other.nodeId == nodeId) continue;
+      if (isLegacyMonitorFallbackPair(spi.id, anchor, other) ||
+          isLegacyMonitorFallbackPair(spi.id, other, anchor)) {
+        ids.add(other.nodeId);
+      }
+    }
+    return ids;
+  }
+
   /// Human-readable primary address of [spi] derived from its enabled routes.
   static String displayAddrOf(
     Spi spi, {

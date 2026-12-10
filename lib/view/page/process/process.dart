@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/route.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
+import 'package:server_box/core/ssh/exec.dart';
 import 'package:server_box/core/utils/privileged_exec.dart';
 import 'package:server_box/core/utils/refresh_interval.dart';
 import 'package:server_box/core/utils/sudo_password.dart';
@@ -1278,7 +1279,10 @@ extension _ProcessPageActions on _ProcessPageState {
           (exec) => PrivilegedExec.run(
             exec,
             command,
-            isRoot: password == null && SpiRouteQuery.isRootUserOf(spi),
+            isRoot:
+                password == null &&
+                exec is SshExec &&
+                exec.client.username.trim() == 'root',
             password: password,
           ),
         ),

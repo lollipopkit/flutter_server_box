@@ -1224,8 +1224,9 @@ class SSHPageState extends ConsumerState<SSHPage>
         ),
     ];
     // Only where there is a sudo password to insert. This device's shell is
-    // already whoever is running the app.
-    if (widget.args.spi case final spi? when !SpiRouteQuery.isRootUserOf(spi)) {
+    // already whoever is running the app; hide only when the connected shell
+    // is confirmed to be root so non-root failover routes keep the button.
+    if (widget.args.spi != null && _sess.connectedSshUser != 'root') {
       actions.add(
         IconButton(
           onPressed: _insertSudoPassword,

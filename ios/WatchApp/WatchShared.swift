@@ -76,6 +76,38 @@ enum WatchChart: Int, CaseIterable, Identifiable {
     }
 }
 
+/// One direct Monitor endpoint published for a [WatchServer] (#2107).
+///
+/// Each endpoint carries its own address and TLS policy; its bearer credential
+/// lives in the Keychain under `WatchStore.tokenKey(serverId:nodeId:)` so
+/// independent agents never share tokens or certificate pins.
+struct WatchEndpoint: Codable, Hashable {
+    let nodeId: String
+    let addr: String
+    let certSha256: String?
+    let allowInsecure: Bool
+
+    init(
+        nodeId: String,
+        addr: String,
+        certSha256: String? = nil,
+        allowInsecure: Bool = false
+    ) {
+        self.nodeId = nodeId
+        self.addr = addr
+        self.certSha256 = certSha256
+        self.allowInsecure = allowInsecure
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        nodeId = try c.decode(String.self, forKey: .nodeId)
+        addr = try c.decode(String.self, forKey: .addr)
+        certSha256 = try c.decodeIfPresent(String.self, forKey: .certSha256)
+        allowInsecure = try c.decodeIfPresent(Bool.self, forKey: .allowInsecure) ?? false
+    }
+}
+
 /// One server the watch may show.
 struct WatchServer: Codable, Identifiable, Hashable {
     let id: String
@@ -93,6 +125,9 @@ struct WatchServer: Codable, Identifiable, Hashable {
     /// time — the same question the phone asks, answered the same way, since
     /// the credential the watch holds is as good as the one the phone does.
     let allowInsecure: Bool
+    /// Direct Monitor endpoints published by the phone, in priority order.
+    /// Empty for payloads stored by builds predating per-endpoint routes.
+    let endpoints: [WatchEndpoint]
 
     init(
         id: String,
@@ -100,7 +135,8 @@ struct WatchServer: Codable, Identifiable, Hashable {
         addr: String,
         fallbackAddr: String? = nil,
         certSha256: String? = nil,
-        allowInsecure: Bool = false
+        allowInsecure: Bool = false,
+        endpoints: [WatchEndpoint] = []
     ) {
         self.id = id
         self.name = name
@@ -108,13 +144,12 @@ struct WatchServer: Codable, Identifiable, Hashable {
         self.fallbackAddr = fallbackAddr
         self.certSha256 = certSha256
         self.allowInsecure = allowInsecure
+        self.endpoints = endpoints
     }
 
-    /// Hand-written for `allowInsecure` alone: a list stored by a build that
-    /// predates the key would otherwise fail to decode *entirely*, and
-    /// `Store.servers()` answers a decoding failure with an empty list — so
-    /// adding this field would have emptied the watch until the next push.
-    /// Absent reads as false, which is the refusing answer.
+    /// Hand-written for backwards compatibility with lists stored by older
+    /// builds: absent `allowInsecure` reads as false (refusing), absent
+    /// `endpoints` reads as empty (falling back to top-level `addr`).
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
@@ -123,6 +158,7 @@ struct WatchServer: Codable, Identifiable, Hashable {
         fallbackAddr = try c.decodeIfPresent(String.self, forKey: .fallbackAddr)
         certSha256 = try c.decodeIfPresent(String.self, forKey: .certSha256)
         allowInsecure = try c.decodeIfPresent(Bool.self, forKey: .allowInsecure) ?? false
+        endpoints = try c.decodeIfPresent([WatchEndpoint].self, forKey: .endpoints) ?? []
     }
 }
 

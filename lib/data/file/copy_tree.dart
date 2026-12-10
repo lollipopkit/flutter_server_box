@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:fl_lib/fl_lib.dart';
+import 'package:server_box/data/file/backend/monitor.dart';
 import 'package:server_box/data/model/file/file_backend.dart';
 
 /// One file, resolved during a walk: where it is and where it goes.
@@ -350,6 +351,38 @@ typedef AsideHook = Future<bool> Function(String aside, String target);
 /// and must agree first: a caller whose process may be killed between the two
 /// renames puts it back from there.
 Future<void> commitStagedTree(
+  FileBackend dest,
+  StagedTree staged, {
+  required bool replace,
+  FileEntry? approved,
+  bool Function()? cancelled,
+  AsideHook? onAside,
+}) async {
+  // Keep aside move, approval recheck, replacement rename, and rollback bound
+  // to one Monitor agent so a route change mid-commit never splits them.
+  if (dest is MonitorFileBackend) {
+    return dest.runPinned(
+      (pinned) => _commitStagedTree(
+        pinned,
+        staged,
+        replace: replace,
+        approved: approved,
+        cancelled: cancelled,
+        onAside: onAside,
+      ),
+    );
+  }
+  return _commitStagedTree(
+    dest,
+    staged,
+    replace: replace,
+    approved: approved,
+    cancelled: cancelled,
+    onAside: onAside,
+  );
+}
+
+Future<void> _commitStagedTree(
   FileBackend dest,
   StagedTree staged, {
   required bool replace,

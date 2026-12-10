@@ -127,20 +127,21 @@ object WidgetStore {
      * every time, so a server deleted there must not keep a live credential
      * here — and a merge has no way to notice one is gone.
      */
-    fun setServers(context: Context, servers: List<WidgetServer>) {
+    fun setServers(context: Context, servers: List<WidgetServer>): Boolean {
         val arr = JSONArray()
         servers.forEach { arr.put(it.toJson()) }
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val savedList = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_SERVERS, arr.toString())
-            .apply()
+            .commit()
 
         val live = servers.map { it.id }.toSet()
         val tokenPrefs = context.getSharedPreferences(TOKEN_PREFS, Context.MODE_PRIVATE)
         val stale = tokenPrefs.all.keys.filterNot { live.contains(it) }
         if (stale.isNotEmpty()) {
-            tokenPrefs.edit().apply { stale.forEach { remove(it) } }.apply()
+            tokenPrefs.edit().apply { stale.forEach { remove(it) } }.commit()
         }
+        return savedList
     }
 
     // MARK: - Tokens
@@ -169,13 +170,12 @@ object WidgetStore {
         }
     }
 
-    fun setToken(context: Context, id: String, token: String?) {
+    fun setToken(context: Context, id: String, token: String?): Boolean {
         val prefs = context.getSharedPreferences(TOKEN_PREFS, Context.MODE_PRIVATE)
         if (token.isNullOrEmpty()) {
-            prefs.edit().remove(id).apply()
-            return
+            return prefs.edit().remove(id).commit()
         }
-        try {
+        return try {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.ENCRYPT_MODE, secretKey())
             val encrypted = cipher.doFinal(token.toByteArray(Charsets.UTF_8))
@@ -183,12 +183,12 @@ object WidgetStore {
             // ciphertext; GCM with a repeated nonce under one key is broken
             // outright, which is why it is never chosen here.
             val blob = cipher.iv + encrypted
-            prefs.edit().putString(id, Base64.encodeToString(blob, Base64.NO_WRAP)).apply()
+            prefs.edit().putString(id, Base64.encodeToString(blob, Base64.NO_WRAP)).commit()
         } catch (e: Exception) {
-            // Storing nothing is the safe direction: the widget shows that it
-            // cannot reach the agent, and the app publishes again next launch.
+            // Preserve the previous stored credential when replacement fails so
+            // the widget stays working and Dart does not revoke the old token.
             Log.w(TAG, "Could not store a widget token: ${e.message}")
-            prefs.edit().remove(id).apply()
+            false
         }
     }
 
@@ -251,6 +251,7 @@ object WidgetStore {
             val root = JSONObject(payload)
             val raw = root.optJSONArray("servers") ?: JSONArray()
             val servers = ArrayList<WidgetServer>(raw.length())
+            var allPersisted = true
             for (i in 0 until raw.length()) {
                 val entry = raw.optJSONObject(i) ?: continue
                 val parsed = WidgetServer.fromJson(entry) ?: continue
@@ -266,16 +267,32 @@ object WidgetStore {
                 val sameEndpoint = stored?.addr == parsed.addr
 
                 val token = entry.optString("token")
+                var tokenPersisted = true
                 if (token.isNotEmpty()) {
-                    setToken(context, parsed.id, token)
+                    tokenPersisted = setToken(context, parsed.id, token)
+                    if (!tokenPersisted) {
+                        allPersisted = false
+                        // When the address changed and storing the new token
+                        // failed, never pair the old endpoint's token with the
+                        // new address: drop the old token, or if dropping also
+                        // fails keep the stored record rather than advancing `addr`.
+                        if (!sameEndpoint && !setToken(context, parsed.id, null)) {
+                            stored?.let { servers.add(it) }
+                            continue
+                        }
+                    }
                 } else if (!sameEndpoint) {
-                    setToken(context, parsed.id, null)
+                    if (!setToken(context, parsed.id, null)) {
+                        allPersisted = false
+                        stored?.let { servers.add(it) }
+                        continue
+                    }
                 }
 
                 val expiresAt = entry.optLong("expiresAt", 0L)
                 servers.add(
                     parsed.copy(
-                        tokenExpiresAt = if (expiresAt > 0) {
+                        tokenExpiresAt = if (tokenPersisted && expiresAt > 0) {
                             expiresAt
                         } else if (sameEndpoint) {
                             stored?.tokenExpiresAt ?: 0L
@@ -285,8 +302,8 @@ object WidgetStore {
                     )
                 )
             }
-            setServers(context, servers)
-            true
+            if (!setServers(context, servers)) allPersisted = false
+            allPersisted
         } catch (e: Exception) {
             Log.e(TAG, "Could not publish the widget server list: ${e.message}", e)
             false

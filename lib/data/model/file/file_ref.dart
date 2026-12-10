@@ -1,5 +1,6 @@
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:server_box/core/route/dial_cancel.dart';
 import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
@@ -196,6 +197,32 @@ final class MonitorTransferState {
   RouteGraph? preparedRouteGraph;
 }
 
+/// Tailscale account IDs referenced by enabled routes in [graph] whose
+/// destination matches [kind] (optionally restricted to [onlyNodeId]).
+Set<String> tailscaleAccountIdsForRouteKind(
+  RouteGraph graph,
+  NodeKind kind, {
+  String? onlyNodeId,
+}) {
+  final ids = <String>{};
+  for (final r in graph.routes) {
+    if (!r.enabled) continue;
+    if (onlyNodeId != null && r.nodeId != onlyNodeId) continue;
+    final dest = graph.nodes[r.nodeId];
+    if (dest == null || dest.kind != kind) continue;
+    final visited = <String>{};
+    Node? cur = dest;
+    while (cur != null && visited.add(cur.id)) {
+      if (cur is TailscaleNode) {
+        final trimmed = cur.accountId.trim();
+        if (trimmed.isNotEmpty) ids.add(trimmed);
+      }
+      cur = cur.via == null ? null : graph.nodes[cur.via!];
+    }
+  }
+  return ids;
+}
+
 final class MonitorFileRef extends FileRef {
   MonitorFileRef({
     required this.spi,
@@ -205,20 +232,32 @@ final class MonitorFileRef extends FileRef {
     this.dialMode,
     this.tailscale,
     this.hostCertAuthorities = const [],
+    this.pinnedNodeId,
     MonitorTransferState? transferState,
   }) : monitor = monitor ?? spi.monitor,
        _transferState = transferState ?? MonitorTransferState();
 
   /// Captures [spi]'s Monitor routes into an isolate-safe [RouteGraph]
   /// snapshot (#2107 PR 4).
-  factory MonitorFileRef.forServer(Spi spi, String path) {
+  factory MonitorFileRef.forServer(
+    Spi spi,
+    String path, {
+    String? pinnedNodeId,
+  }) {
     if (!SpiRouteQuery.hasEnabledKind(spi, NodeKind.monitor) &&
         spi.monitor == null) {
       throw StateError('${spi.name} has no Monitor to browse');
     }
     final graph = RouteDialService.snapshotGraph(spi);
     final mode = RouteDialService.resolveDialMode(null, spi.dialMode);
-    final tsAccount = graph.tailscaleAccounts.values.firstOrNull;
+    final monitorTsIds = tailscaleAccountIdsForRouteKind(
+      graph,
+      NodeKind.monitor,
+      onlyNodeId: pinnedNodeId,
+    );
+    final tsAccount = monitorTsIds.isEmpty
+        ? null
+        : graph.tailscaleAccounts[monitorTsIds.first];
     final hostCAs = loadHostCertAuthorities();
     return MonitorFileRef(
       spi: spi,
@@ -230,6 +269,7 @@ final class MonitorFileRef extends FileRef {
           ? null
           : MonitorTransferTailscale(account: tsAccount),
       hostCertAuthorities: hostCAs,
+      pinnedNodeId: pinnedNodeId,
     );
   }
 
@@ -248,6 +288,11 @@ final class MonitorFileRef extends FileRef {
 
   final MonitorTransferTailscale? tailscale;
   final List<HostCertAuthority> hostCertAuthorities;
+
+  /// When non-null, binds this transfer endpoint to a specific Monitor route
+  /// node (e.g. the node approved during replacement preflight).
+  final String? pinnedNodeId;
+
   final MonitorTransferState _transferState;
 
   String? get tailscaleStateRoot =>
@@ -261,13 +306,14 @@ final class MonitorFileRef extends FileRef {
 
   /// All Tailscale account IDs referenced by this ref's Monitor routes.
   Set<String> get tailscaleAccountIds {
-    final ids = <String>{};
     if (routeGraph case final g?) {
-      for (final id in g.tailscaleAccounts.keys) {
-        final trimmed = id.trim();
-        if (trimmed.isNotEmpty) ids.add(trimmed);
-      }
+      return tailscaleAccountIdsForRouteKind(
+        g,
+        NodeKind.monitor,
+        onlyNodeId: pinnedNodeId,
+      );
     }
+    final ids = <String>{};
     final mId = monitor?.tailscaleAccountId?.trim();
     if (mId != null && mId.isNotEmpty) ids.add(mId);
     final tId = tailscale?.account.id.trim();
@@ -278,11 +324,16 @@ final class MonitorFileRef extends FileRef {
   /// Resolves the Tailscale state root and unlocks any encrypted SSH jump keys
   /// along Monitor routes on the main isolate before sending this ref across to
   /// a background transfer worker.
-  Future<void> prepareForIsolate() async {
-    if (routeGraph?.tailscaleAccounts.isNotEmpty == true || tailscale != null) {
+  Future<void> prepareForIsolate({DialCancel? cancel}) async {
+    if (cancel?.isCancelled == true) return;
+    final hasTs =
+        tailscaleAccountIds.isNotEmpty || tailscale != null;
+    if (hasTs) {
       _transferState.tailscaleStateRoot ??=
           await TailscaleManager.shared.stateRootDir();
+      if (cancel?.isCancelled == true) return;
       await tailscale?.prepare();
+      if (cancel?.isCancelled == true) return;
     }
     final graph = routeGraph;
     if (graph == null) return;
@@ -292,6 +343,7 @@ final class MonitorFileRef extends FileRef {
     var primaryHopHasFallback = false;
     for (final r in graph.routes) {
       if (!r.enabled) continue;
+      if (pinnedNodeId != null && r.nodeId != pinnedNodeId) continue;
       final dest = graph.nodes[r.nodeId];
       if (dest is! MonitorNode) continue;
       final isPrimary = !sawFirstMonitor;
@@ -323,6 +375,7 @@ final class MonitorFileRef extends FileRef {
     final totalPrimary = mergedKeys.keys.where(primaryRefs.contains).length;
     Object? lastUnlockError;
     for (final ref in mergedKeys.keys.toList()) {
+      if (cancel?.isCancelled == true) return;
       final pem = mergedKeys[ref]!;
       if (!PrivateKeyUnlock.isLocked(pem)) continue;
       final isPrimaryKey = primaryRefs.contains(ref);
@@ -332,6 +385,7 @@ final class MonitorFileRef extends FileRef {
           cacheKey: ref,
           keyName: privateKeyDisplayName(ref),
           unattended: isPrimaryKey ? null : NonInteractiveSsh(),
+          cancel: cancel,
         );
       } on SshInteractionRequired {
         mergedKeys.remove(ref);
@@ -351,6 +405,7 @@ final class MonitorFileRef extends FileRef {
         );
       }
     }
+    if (cancel?.isCancelled == true) return;
     _transferState.privateKeysByKeyId = mergedKeys;
     if (removedRefs.isNotEmpty) {
       _transferState.preparedRouteGraph = RouteGraph(
@@ -395,6 +450,8 @@ final class MonitorFileRef extends FileRef {
     routeGraph: routeGraph,
     dialMode: dialMode,
     tailscale: tailscale,
+    hostCertAuthorities: hostCertAuthorities,
+    pinnedNodeId: pinnedNodeId,
     transferState: _transferState,
   );
 
@@ -403,10 +460,12 @@ final class MonitorFileRef extends FileRef {
       other is MonitorFileRef &&
       other.path == path &&
       other.spi == spi &&
-      other.monitor == monitor;
+      other.monitor == monitor &&
+      other.pinnedNodeId == pinnedNodeId;
 
   @override
-  int get hashCode => Object.hash(MonitorFileRef, spi, monitor, path);
+  int get hashCode =>
+      Object.hash(MonitorFileRef, spi, monitor, path, pinnedNodeId);
 
   @override
   String toString() => 'MonitorFileRef(${spi.id}:$path)';
@@ -645,6 +704,27 @@ class SshTransferCreds {
   Set<String>? _primaryKeyRefs;
   bool _primaryHasFallback = false;
 
+  /// All Tailscale account IDs referenced by this SSH transfer's enabled SSH
+  /// routes (or legacy SSH / jump fields when no [routeGraph] is present).
+  Set<String> get tailscaleAccountIds {
+    if (routeGraph case final g?) {
+      return tailscaleAccountIdsForRouteKind(g, NodeKind.ssh);
+    }
+    final ids = <String>{};
+    void addId(String? raw) {
+      final trimmed = raw?.trim();
+      if (trimmed != null && trimmed.isNotEmpty) ids.add(trimmed);
+    }
+    addId(spi.ssh?.tailscaleAccountId);
+    for (final jump in jumpSpisById?.values ?? const <Spi>[]) {
+      addId(jump.ssh?.tailscaleAccountId);
+    }
+    for (final id in tailscaleAccountsById?.keys ?? const <String>[]) {
+      addId(id);
+    }
+    return ids;
+  }
+
   /// Opens any key in this bundle that is stored encrypted.
   ///
   /// Not in the constructor, for two reasons that point the same way: asking
@@ -654,12 +734,11 @@ class SshTransferCreds {
   ///
   /// Awaited once, where the transfer starts. A key already opened this run
   /// costs nothing here.
-  Future<void> unlockKeys() async {
-    final hasTailscale =
-        (tailscaleAccountsById != null && tailscaleAccountsById!.isNotEmpty) ||
-        (routeGraph != null && routeGraph!.tailscaleAccounts.isNotEmpty);
-    if (hasTailscale) {
+  Future<void> unlockKeys({DialCancel? cancel}) async {
+    if (cancel?.isCancelled == true) return;
+    if (tailscaleAccountIds.isNotEmpty) {
       tailscaleStateRoot ??= await TailscaleManager.shared.stateRootDir();
+      if (cancel?.isCancelled == true) return;
     }
     final keys = privateKeysByKeyId;
     if (keys == null) return;
@@ -679,6 +758,7 @@ class SshTransferCreds {
     final removedRefs = <String>{};
     Object? lastUnlockError;
     for (final ref in keys.keys.toList()) {
+      if (cancel?.isCancelled == true) return;
       final pem = keys[ref]!;
       if (!PrivateKeyUnlock.isLocked(pem)) continue;
       // Without a route graph, every key in `privateKeysByKeyId` (including
@@ -695,6 +775,7 @@ class SshTransferCreds {
           // passphrases without interrupting transfer startup with prompts for
           // routes that may never be tried.
           unattended: isPrimaryKey ? null : NonInteractiveSsh(),
+          cancel: cancel,
         );
       } on SshInteractionRequired {
         // Uncached encrypted key on a secondary route: leave it out so the
@@ -716,6 +797,7 @@ class SshTransferCreds {
         );
       }
     }
+    if (cancel?.isCancelled == true) return;
     if (removedRefs.isNotEmpty && routeGraph != null) {
       final g = routeGraph!;
       routeGraph = RouteGraph(

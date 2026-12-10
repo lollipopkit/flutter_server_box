@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:dartssh2/dartssh2.dart';
@@ -6,6 +7,7 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/route/hop_pool.dart';
 import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/utils/transport_failover.dart';
@@ -108,7 +110,9 @@ Future<_Destination?> _askDestination(
   if (place == null || !context.mounted) return null;
   while (true) {
     final before = _serverOf(ref, place);
-    final beforeDigest = before == null ? null : _routeEndpointDigest(before);
+    final beforeDigest = before == null
+        ? null
+        : fileEndpointRouteDigest(before);
     final picked = await _pickDir(context, ref, place);
     if (picked == null || !context.mounted) return null;
     final after = _serverOf(ref, place);
@@ -118,7 +122,7 @@ Future<_Destination?> _askDestination(
       return null;
     }
     if (sameFileEndpoint(before, after) &&
-        beforeDigest == _routeEndpointDigest(after)) {
+        beforeDigest == fileEndpointRouteDigest(after)) {
       return _last = _Destination(
         place,
         picked.dir,
@@ -142,24 +146,45 @@ bool sameFileEndpoint(Spi a, Spi b) =>
     (a.sshUsage?.fileTransport ?? a.ssh?.fileTransport) ==
         (b.sshUsage?.fileTransport ?? b.ssh?.fileTransport);
 
-/// Captures route-backed destination node contents (URLs/hosts/ports/vias) so
-/// in-place `NodeStore` edits that leave `Spi.routes` IDs unchanged still
-/// invalidate stale picker/probe checks.
-String _routeEndpointDigest(Spi spi) {
+/// Captures the full enabled route graph (destinations, upstream hops,
+/// credentials, dial mode, and file transport) so in-place store edits that
+/// leave `Spi.routes` IDs unchanged still invalidate browsers and stale
+/// destination checks.
+String fileEndpointRouteDigest(Spi spi) {
+  final fileTransport =
+      (spi.sshUsage?.fileTransport ?? spi.ssh?.fileTransport)?.name ?? '';
   final monDigest = SpiRouteQuery.hasEnabledKind(spi, NodeKind.monitor)
       ? RouteDialService.monitorConfigDigest(spi)
       : '';
-  final destinations = SpiRouteQuery.enabledDestinationsOf(spi);
-  final destSig = [
-    for (final node in destinations)
-      switch (node) {
-        SshNode() => 'ssh:${node.id}:${node.host}:${node.port}:${node.via}:${node.credentialId}',
-        MonitorNode() => 'mon:${node.id}:${node.url}:${node.via}:${node.credentialId}',
-        LocalNode() => 'local:${node.id}',
-        ProxyNode() || TailscaleNode() || TailcatNode() || CommandNode() => node.id,
-      },
-  ].join('|');
-  return '$monDigest#$destSig';
+  final graph = RouteDialService.snapshotGraph(spi);
+  final buf = StringBuffer()
+    ..write(fileTransport)
+    ..write('#')
+    ..write(spi.dialMode?.name ?? '')
+    ..write('#')
+    ..write(monDigest);
+  for (final r in graph.routes) {
+    if (!r.enabled) continue;
+    final dest = graph.nodes[r.nodeId];
+    if (dest == null) {
+      buf.write('|r:${r.nodeId}:missing');
+      continue;
+    }
+    buf
+      ..write('|r:${r.nodeId}:')
+      ..write(
+        jsonEncode(
+          routeChainPayload(
+            dest,
+            nodesById: graph.nodes,
+            credentialsById: graph.credentials,
+            tailscaleAccountsById: graph.tailscaleAccounts,
+            pendingNodeVias: graph.pendingNodeVias,
+          ),
+        ),
+      );
+  }
+  return buf.toString();
 }
 
 /// Null when the chosen server is gone since.
@@ -254,10 +279,10 @@ bool sameFileSystem(FileRef a, FileRef b) => switch ((a, b)) {
   (LocalFileRef(), LocalFileRef()) => true,
   (SshFileRef(spi: final x), SshFileRef(spi: final y)) => x == y,
   (
-    MonitorFileRef(spi: final x, monitor: final mx),
-    MonitorFileRef(spi: final y, monitor: final my),
+    MonitorFileRef(spi: final x, monitor: final mx, pinnedNodeId: final px),
+    MonitorFileRef(spi: final y, monitor: final my, pinnedNodeId: final py),
   ) =>
-    x == y && mx == my,
+    x == y && mx == my && px == py,
   _ => false,
 };
 
@@ -308,10 +333,14 @@ Future<void> transferEntriesToDirectory(
         to: targetRefOf(BrowsePath.join(targetDir, entry.name)),
       ),
   ].where((p) => _canSend(p.from, p.to, isDir: p.entry.isDir)).toList();
-  final settled = await settleTakenNames(context, targetBackend, [
-    for (final p in planned)
-      (name: p.entry.name, isDir: p.entry.isDir, path: p.to.path),
-  ]);
+  final (:settled, :pinnedNodeId) = await settleTakenNamesPinned(
+    context,
+    targetBackend,
+    [
+      for (final p in planned)
+        (name: p.entry.name, isDir: p.entry.isDir, path: p.to.path),
+    ],
+  );
   if (settled == null) return;
 
   final queuedIds = <int>[];
@@ -321,11 +350,22 @@ Future<void> transferEntriesToDirectory(
     if (!settled.go.contains(to.path)) continue;
     final approved = settled.replacing[to.path];
     final replace = approved != null;
+    final effectiveTo = to is MonitorFileRef && pinnedNodeId != null
+        ? MonitorFileRef.forServer(
+            to.spi,
+            to.path,
+            pinnedNodeId: pinnedNodeId,
+          )
+        : to;
     // A replacement goes through the transfer, which keeps what is there
     // until the copy can take its place.
-    if (move && sameFileSystem(from, to) && !replace) {
+    if (move && sameFileSystem(from, effectiveTo) && !replace) {
       try {
-        await sourceBackend.rename(entry.fullPath, to.path, replace: false);
+        await sourceBackend.rename(
+          entry.fullPath,
+          effectiveTo.path,
+          replace: false,
+        );
         renamedAny = true;
         continue;
       } on DestinationExistsException {
@@ -343,7 +383,7 @@ Future<void> transferEntriesToDirectory(
       queue.add(
         FileTransfer(
           from: from,
-          to: to,
+          to: effectiveTo,
           isDir: entry.isDir,
           move: move,
           replace: replace,
@@ -411,26 +451,63 @@ Future<SettledNames?> settleTakenNames(
   FileBackend target,
   List<OutgoingEntry> items, {
   bool rethrowTransportErrors = false,
+}) async => (await settleTakenNamesPinned(
+  context,
+  target,
+  items,
+  rethrowTransportErrors: rethrowTransportErrors,
+)).settled;
+
+/// [settleTakenNames] that also pins all Monitor `stat` checks onto a single
+/// agent connection and returns the exact `pinnedNodeId` that answered, so
+/// callers queueing a replacement transfer always bind it to the approved node.
+Future<({SettledNames? settled, String? pinnedNodeId})> settleTakenNamesPinned(
+  BuildContext context,
+  FileBackend target,
+  List<OutgoingEntry> items, {
+  bool rethrowTransportErrors = false,
 }) async {
   final go = <String>{};
   final taken = <(OutgoingEntry, FileEntry)>[];
-  for (final item in items) {
-    try {
-      final existing = await target.stat(item.path);
-      if (existing == null) {
-        go.add(item.path);
-      } else if (existing.isDir != item.isDir) {
-        Toast.error(l10n.nameAlreadyExistsFmt(item.name));
-      } else {
-        taken.add((item, existing));
+  String? pinnedNodeId;
+
+  Future<void> statAll(FileBackend backend) async {
+    if (backend is MonitorFileBackend) pinnedNodeId = backend.activeNodeId;
+    for (final item in items) {
+      try {
+        final existing = await backend.stat(item.path);
+        if (existing == null) {
+          go.add(item.path);
+        } else if (existing.isDir != item.isDir) {
+          Toast.error(l10n.nameAlreadyExistsFmt(item.name));
+        } else {
+          taken.add((item, existing));
+        }
+      } catch (e) {
+        if (rethrowTransportErrors && _isStatTransportFailure(e)) rethrow;
+        Toast.error(libL10n.fail, body: '$e');
       }
+    }
+  }
+
+  if (target is MonitorFileBackend && items.isNotEmpty) {
+    try {
+      await target.runPinned(statAll);
     } catch (e) {
       if (rethrowTransportErrors && _isStatTransportFailure(e)) rethrow;
       Toast.error(libL10n.fail, body: '$e');
     }
+  } else {
+    await statAll(target);
   }
-  if (taken.isEmpty) return (go: go, replacing: const <String, FileEntry>{});
-  if (!context.mounted) return null;
+
+  if (taken.isEmpty) {
+    return (
+      settled: (go: go, replacing: const <String, FileEntry>{}),
+      pinnedNodeId: pinnedNodeId,
+    );
+  }
+  if (!context.mounted) return (settled: null, pinnedNodeId: pinnedNodeId);
   final replace = await context.showSheet<bool>(
     title: libL10n.replace,
     child: Text(
@@ -438,9 +515,17 @@ Future<SettledNames?> settleTakenNames(
     ),
     actions: Btnx.cancelRedOk,
   );
-  if (replace != true) return (go: go, replacing: const <String, FileEntry>{});
+  if (replace != true) {
+    return (
+      settled: (go: go, replacing: const <String, FileEntry>{}),
+      pinnedNodeId: pinnedNodeId,
+    );
+  }
   final replacing = {for (final (item, seen) in taken) item.path: seen};
-  return (go: {...go, ...replacing.keys}, replacing: replacing);
+  return (
+    settled: (go: {...go, ...replacing.keys}, replacing: replacing),
+    pinnedNodeId: pinnedNodeId,
+  );
 }
 
 /// [settleTakenNames] at [destination]'s end, over a backend opened for it.
@@ -590,10 +675,12 @@ FileRef? _alternateTransportRef(WidgetRef ref, FileRef currentRef) {
 FileRef _applyResolvedTransport(FileRef destination, FileRef template) =>
     switch (template) {
       LocalFileRef() => destination,
-      MonitorFileRef(:final spi) => MonitorFileRef.forServer(
-        spi,
-        destination.path,
-      ),
+      MonitorFileRef(:final spi, :final pinnedNodeId) =>
+        MonitorFileRef.forServer(
+          spi,
+          destination.path,
+          pinnedNodeId: pinnedNodeId,
+        ),
       SshFileRef(:final spi) => SshFileRef.forServer(spi, destination.path),
     };
 
@@ -629,19 +716,20 @@ Future<({FileBackend backend, FileRef resolvedRef})> _openBackend(
           !sameFileEndpoint(current, spi)) {
         throw _StaleDestination(spi.name);
       }
-      final beforeDigest = _routeEndpointDigest(current);
+      final beforeDigest = fileEndpointRouteDigest(current);
       final notifier = ref.read(serverProvider(spi.id).notifier);
       final activeNodeId = ref.read(serverProvider(spi.id)).activeRouteNodeId;
       try {
-        final caps = await RouteDialService.probeMonitorCapabilities(
-          current,
-          preferNodeId: activeNodeId,
-        );
+        final (:caps, :nodeId) =
+            await RouteDialService.probeMonitorCapabilitiesWithNode(
+              current,
+              preferNodeId: activeNodeId,
+            );
         final afterProbe = _currentServerSpi(ref, spi.id);
         if (afterProbe == null ||
             !SpiRouteQuery.hasEnabledKind(afterProbe, NodeKind.monitor) ||
             !sameFileEndpoint(afterProbe, spi) ||
-            _routeEndpointDigest(afterProbe) != beforeDigest) {
+            fileEndpointRouteDigest(afterProbe) != beforeDigest) {
           throw _StaleDestination(spi.name);
         }
         notifier.recordAgentCapabilities(afterProbe, caps);
@@ -654,8 +742,15 @@ Future<({FileBackend backend, FileRef resolvedRef})> _openBackend(
             );
           }
           return (
-            backend: MonitorFileBackend.forServer(afterProbe),
-            resolvedRef: MonitorFileRef.forServer(afterProbe, file.path),
+            backend: MonitorFileBackend.forServer(
+              afterProbe,
+              onlyNodeId: nodeId,
+            ),
+            resolvedRef: MonitorFileRef.forServer(
+              afterProbe,
+              file.path,
+              pinnedNodeId: nodeId,
+            ),
           );
         }
         throw const MonitorHttpErr(
@@ -670,7 +765,7 @@ Future<({FileBackend backend, FileRef resolvedRef})> _openBackend(
         final latest = _currentServerSpi(ref, spi.id);
         if (latest == null ||
             !sameFileEndpoint(latest, spi) ||
-            _routeEndpointDigest(latest) != beforeDigest) {
+            fileEndpointRouteDigest(latest) != beforeDigest) {
           throw _StaleDestination(spi.name);
         }
         if (!SpiRouteQuery.hasEnabledKind(latest, NodeKind.ssh)) rethrow;
@@ -742,15 +837,18 @@ Future<({FileBackend backend, FileRef resolvedRef})> _openBackend(
           s,
         );
         final activeNodeId = ref.read(serverProvider(spi.id)).activeRouteNodeId;
+        final beforeFallbackDigest = fileEndpointRouteDigest(latest);
         try {
-          final caps = await RouteDialService.probeMonitorCapabilities(
-            latest,
-            preferNodeId: activeNodeId,
-          );
+          final (:caps, :nodeId) =
+              await RouteDialService.probeMonitorCapabilitiesWithNode(
+                latest,
+                preferNodeId: activeNodeId,
+              );
           final afterProbe = _currentServerSpi(ref, spi.id);
           if (afterProbe == null ||
               !SpiRouteQuery.hasEnabledKind(afterProbe, NodeKind.monitor) ||
-              !sameFileEndpoint(afterProbe, spi)) {
+              !sameFileEndpoint(afterProbe, spi) ||
+              fileEndpointRouteDigest(afterProbe) != beforeFallbackDigest) {
             throw _StaleDestination(spi.name);
           }
           notifier.recordAgentCapabilities(afterProbe, caps);
@@ -761,8 +859,15 @@ Future<({FileBackend backend, FileRef resolvedRef})> _openBackend(
               primaryFailed: true,
             );
             return (
-              backend: MonitorFileBackend.forServer(afterProbe),
-              resolvedRef: MonitorFileRef.forServer(afterProbe, file.path),
+              backend: MonitorFileBackend.forServer(
+                afterProbe,
+                onlyNodeId: nodeId,
+              ),
+              resolvedRef: MonitorFileRef.forServer(
+                afterProbe,
+                file.path,
+                pinnedNodeId: nodeId,
+              ),
             );
           }
         } on _StaleDestination {

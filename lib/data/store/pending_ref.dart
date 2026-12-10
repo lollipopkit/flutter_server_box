@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:server_box/core/monitor/monitor_login_devices.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
+import 'package:server_box/data/store/entity_store.dart';
 import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart' show getIt;
 import 'package:sqlite3/sqlite3.dart';
@@ -563,10 +564,15 @@ abstract final class HeldRows {
         unawaited(forgetHostKeyFingerprints(nid));
       }
     }
-    for (final entry in droppedMonitorNodes.entries) {
-      unawaited(
-        MonitorLoginDevices.dropForNode(entry.key, oldEndpoint: entry.value),
-      );
+    if (droppedMonitorNodes.isNotEmpty) {
+      final snapshot = Map<String, String?>.of(droppedMonitorNodes);
+      afterStoreCommit(() {
+        for (final entry in snapshot.entries) {
+          unawaited(
+            MonitorLoginDevices.dropForNode(entry.key, oldEndpoint: entry.value),
+          );
+        }
+      });
     }
     return purgedTables;
   }

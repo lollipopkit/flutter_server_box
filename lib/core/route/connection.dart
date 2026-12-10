@@ -73,10 +73,20 @@ final class MonitorConnection extends Connection {
   /// immediately issue a duplicate `/api/v1/capabilities` request).
   MonitorCapabilities? initialCapabilities;
 
-  /// Consumes and returns [initialCapabilities] at most once.
-  MonitorCapabilities? takeInitialCapabilities() {
+  /// When [initialCapabilities] was captured.
+  DateTime? initialCapabilitiesAt;
+
+  /// Consumes and returns [initialCapabilities] at most once, optionally
+  /// requiring it to be no older than [maxAge].
+  MonitorCapabilities? takeInitialCapabilities({Duration? maxAge}) {
     final caps = initialCapabilities;
+    final at = initialCapabilitiesAt;
     initialCapabilities = null;
+    initialCapabilitiesAt = null;
+    if (caps == null) return null;
+    if (maxAge != null && at != null && DateTime.now().difference(at) > maxAge) {
+      return null;
+    }
     return caps;
   }
 

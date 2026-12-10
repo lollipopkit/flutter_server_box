@@ -463,7 +463,7 @@ void main() {
       expect(WidgetSync.widgetClientId('abc'), 'widget:abc');
     });
 
-    test('is not the watch app\'s', () {
+    test('is not the watch app\'s and stays under the 128-byte cap', () {
       // The agent keys `watch_tokens` by (subject, client_id), so these being
       // different strings is the whole reason unpairing a watch leaves the
       // widgets working, and removing a widget does not log a watch out. One
@@ -472,11 +472,20 @@ void main() {
         WidgetSync.widgetClientId('abc'),
         isNot(WatchSync.watchClientId('abc')),
       );
-      expect(WidgetSync.widgetClientId('abc', 'mn-1'), 'widget:abc:mn-1');
-      expect(WatchSync.watchClientId('abc', 'mn-1'), 'watch:abc:mn-1');
+      final widgetScoped = WidgetSync.widgetClientId('abc', 'mn-1');
+      final watchScoped = WatchSync.watchClientId('abc', 'mn-1');
+      expect(widgetScoped, startsWith('widget2:'));
+      expect(watchScoped, startsWith('watch2:'));
+      expect(widgetScoped, isNot(watchScoped));
+      expect(widgetScoped.length, lessThanOrEqualTo(128));
+      expect(watchScoped.length, lessThanOrEqualTo(128));
+      final longWidget = WidgetSync.widgetClientId('s' * 80, 'n' * 80);
+      final longWatch = WatchSync.watchClientId('s' * 80, 'n' * 80);
+      expect(longWidget.length, lessThanOrEqualTo(128));
+      expect(longWatch.length, lessThanOrEqualTo(128));
     });
 
-    test('mints per-endpoint widget tokens and excludes via-hop MonitorNodes (#2107)', () async {
+    test('mints only primary direct widget token and excludes secondary & via-hop MonitorNodes (#2107)', () async {
       await openTestDb();
       addTearDown(() async {
         await getIt.reset();
@@ -549,18 +558,102 @@ void main() {
 
       await sync.push();
 
-      expect(issuedIds, ['widget:srv-w:mn-w1', 'widget:srv-w:mn-w2']);
+      expect(issuedIds, [WidgetSync.widgetClientId('srv-w', 'mn-w1')]);
       final row = entries(published!).single;
       expect(row['addr'], 'https://10.0.0.1:3770');
       // Independent MonitorNodes must not share the primary token via legacy
-      // `fallbackAddr`; each receives its own scoped token in `endpoints`.
+      // `fallbackAddr`, and secondary unstored endpoints must not be minted.
       expect(row['fallbackAddr'], isNull);
       expect(row['token'], 'wtok-mn-w1');
       final eps = (row['endpoints'] as List).cast<Map<Object?, Object?>>();
       expect(eps.map((e) => (e['nodeId'], e['token'])).toList(), [
         ('mn-w1', 'wtok-mn-w1'),
-        ('mn-w2', 'wtok-mn-w2'),
       ]);
+    });
+
+    test('omits token when minted endpoint mismatches resolved address', () {
+      final result = WidgetSync.payloadFrom(
+        servers: [monitorSpi(id: 'a', name: 'A', addr: 'https://10.0.0.9:3770')],
+        tokens: {
+          'a': const ScopedToken(
+            token: 'stale-token',
+            endpoint: 'https://10.0.0.1:3770',
+            expiresAt: 1900000000,
+          ),
+        },
+      );
+      final row = entries(result).single;
+      expect(row['addr'], 'https://10.0.0.9:3770');
+      expect(row.containsKey('token'), isFalse);
+      expect(row['expiresAt'], 0);
+      final ep = (row['endpoints'] as List).single as Map;
+      expect(ep.containsKey('token'), isFalse);
+      expect(ep['expiresAt'], 0);
+    });
+
+    test('failed native persistence does not revoke legacy widget token', () async {
+      await openTestDb();
+      addTearDown(() async {
+        await getIt.reset();
+        await closeTestDb();
+      });
+      final spi = monitorSpi(id: 'srv-fail', name: 'Fail');
+      Stores.server.put(spi);
+      final revoked = <String>[];
+      final futureExpiry =
+          DateTime.now().add(const Duration(days: 60)).millisecondsSinceEpoch ~/
+          1000;
+      final sync = WidgetSync.forTest(
+        readTokenState: () async => jsonEncode([
+          {'id': 'srv-fail', 'endpoint': addr, 'expiresAt': futureExpiry},
+        ]),
+        issueEndpointToken: (_, ep, _) async => ScopedToken(
+          token: 'new-tok',
+          endpoint: ep.endpoint,
+          expiresAt: futureExpiry,
+        ),
+        revokeEndpointToken: (_, _, clientId) async => revoked.add(clientId),
+        writePayloadAck: (_) async => false,
+      );
+      addTearDown(sync.dispose);
+
+      await sync.push();
+      await Future<void>.delayed(Duration.zero);
+      expect(revoked, isEmpty);
+    });
+
+    test('revokeEndpoint checks live native token state without a prior push', () async {
+      await openTestDb();
+      addTearDown(() async {
+        await getIt.reset();
+        await closeTestDb();
+      });
+      final spi = monitorSpi(id: 'srv-live', name: 'Live');
+      Stores.server.put(spi);
+      final revoked = <String>[];
+      final legacyRevoked = Completer<void>();
+      final sync = WidgetSync.forTest(
+        readTokenState: () async => jsonEncode([
+          {'id': 'srv-live', 'endpoint': addr, 'expiresAt': 1900000000},
+        ]),
+        issueEndpointToken: (_, ep, _) async => ScopedToken(
+          token: 't',
+          endpoint: ep.endpoint,
+          expiresAt: 1900000000,
+        ),
+        revokeEndpointToken: (_, _, clientId) async {
+          revoked.add(clientId);
+          if (clientId == 'widget:srv-live' && !legacyRevoked.isCompleted) {
+            legacyRevoked.complete();
+          }
+        },
+        writePayload: (_) async {},
+      );
+      addTearDown(sync.dispose);
+
+      sync.revokeEditedServer(spi);
+      await legacyRevoked.future.timeout(const Duration(seconds: 2));
+      expect(revoked, contains('widget:srv-live'));
     });
   });
 }

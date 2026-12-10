@@ -69,7 +69,10 @@ class MonitorHttpDataSource implements ServerDataSource {
   /// Reuses the capabilities snapshot already fetched when the pooled route
   /// connection was dialed so the first poll does not issue a duplicate request.
   Future<MonitorCapabilities> capabilities() {
-    if (_routeLease.connection.takeInitialCapabilities() case final caps?) {
+    if (_routeLease.connection.takeInitialCapabilities(
+          maxAge: const Duration(seconds: 30),
+        )
+        case final caps?) {
       return Future.value(caps);
     }
     return _guardTransport(_client.capabilities);

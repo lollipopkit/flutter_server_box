@@ -152,8 +152,9 @@ enum WidgetStore {
     /// A full replacement rather than a merge because the app publishes the
     /// whole set every time: a server deleted there must not keep a live
     /// credential here, and a merge has no way to notice it is gone.
-    static func setServers(_ servers: [WidgetServer]) {
-        guard let data = try? JSONEncoder().encode(servers) else { return }
+    @discardableResult
+    static func setServers(_ servers: [WidgetServer]) -> Bool {
+        guard let data = try? JSONEncoder().encode(servers) else { return false }
         defaults.set(data, forKey: WidgetKeys.servers)
 
         let live = Set(servers.map(\.id))
@@ -163,6 +164,7 @@ enum WidgetStore {
         for id in tokenAccounts() where !live.contains(id) {
             setToken(nil, for: id)
         }
+        return true
     }
 
     // MARK: - Snapshots
@@ -214,25 +216,38 @@ enum WidgetStore {
         return String(data: data, encoding: .utf8)
     }
 
-    static func setToken(_ token: String?, for id: String) {
+    @discardableResult
+    static func setToken(_ token: String?, for id: String) -> Bool {
         let query = baseQuery(id)
-        SecItemDelete(query as CFDictionary)
-
-        guard let token, !token.isEmpty, let data = token.data(using: .utf8) else { return }
-        var attrs = query
-        attrs[kSecValueData as String] = data
-        // A widget's timeline is refreshed while the device sits locked in a
-        // pocket, so anything stricter than this would fail exactly when the
-        // widget is meant to be updating.
-        attrs[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
-        // A refused write leaves no token and the widget reports that it cannot
-        // reach the agent — which looks like the agent's fault and is not. The
-        // status is the only thing that names the real cause, and a wrong
-        // access group (`-34018`) is the one that has happened.
-        let status = SecItemAdd(attrs as CFDictionary, nil)
-        if status != errSecSuccess {
-            NSLog("[WidgetStore] Could not store a widget token: OSStatus \(status)")
+        guard let token, !token.isEmpty else {
+            let status = SecItemDelete(query as CFDictionary)
+            return status == errSecSuccess || status == errSecItemNotFound
         }
+        guard let data = token.data(using: .utf8) else { return false }
+        // Update in place first so a failed write preserves the previous
+        // credential rather than deleting it before adding the replacement.
+        let updateAttrs: [String: Any] = [
+            kSecValueData as String: data,
+            // A widget's timeline is refreshed while the device sits locked in a
+            // pocket, so anything stricter than this would fail exactly when the
+            // widget is meant to be updating.
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock,
+        ]
+        let updateStatus = SecItemUpdate(query as CFDictionary, updateAttrs as CFDictionary)
+        if updateStatus == errSecSuccess { return true }
+        if updateStatus == errSecItemNotFound {
+            var attrs = query
+            attrs[kSecValueData as String] = data
+            attrs[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+            let addStatus = SecItemAdd(attrs as CFDictionary, nil)
+            if addStatus == errSecSuccess { return true }
+            NSLog("[WidgetStore] Could not store a widget token: OSStatus \(addStatus)")
+            return false
+        }
+        // A refused write preserves the existing credential and reports failure
+        // so Dart does not revoke the old token or advance upgraded metadata.
+        NSLog("[WidgetStore] Could not update a widget token: OSStatus \(updateStatus)")
+        return false
     }
 
     private static func tokenAccounts() -> [String] {

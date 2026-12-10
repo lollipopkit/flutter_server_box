@@ -358,8 +358,8 @@ abstract final class ServerShareUi {
     }
     return SpiRouteQuery.displayAddrOf(
       share.spi,
-      nodesById: nodesById.isEmpty ? null : nodesById,
-      credentialsById: credentialsById.isEmpty ? null : credentialsById,
+      nodesById: nodesById,
+      credentialsById: credentialsById,
     );
   }
 

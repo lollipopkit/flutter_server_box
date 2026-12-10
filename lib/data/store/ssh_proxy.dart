@@ -95,7 +95,7 @@ class SshProxyStore {
         .select('SELECT credential_id FROM node WHERE id = ?;', [item.id])
         .firstOrNull?['credential_id'] as String?;
     try {
-      SqliteStore.transact(() {
+      runStoreTransaction(() {
         final at = SyncClock.now();
         final credSync = SyncedTable('credential');
         final nodeSync = SyncedTable('node');
@@ -149,7 +149,7 @@ class SshProxyStore {
     final credId = db
         .select('SELECT credential_id FROM node WHERE id = ?;', [id])
         .firstOrNull?['credential_id'] as String?;
-    SqliteStore.transact(() {
+    runStoreTransaction(() {
       final at = SyncClock.now();
       final nodeSync = SyncedTable('node');
       final credSync = SyncedTable('credential');

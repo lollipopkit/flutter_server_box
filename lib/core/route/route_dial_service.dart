@@ -442,6 +442,7 @@ abstract final class RouteDialService {
     Spi spi, {
     String? preferNodeId,
     String? onlyNodeId,
+    Set<String>? allowedNodeIds,
     DialMode? mode,
     DialCancel? cancel,
     Duration timeout = const Duration(seconds: 15),
@@ -452,6 +453,11 @@ abstract final class RouteDialService {
     NodeDialerRegistry? dialers,
     RouteDialer dialer = defaultDialer,
   }) async {
+    final Set<String>? effectiveAllowed = onlyNodeId != null
+        ? (allowedNodeIds == null
+            ? {onlyNodeId}
+            : allowedNodeIds.intersection({onlyNodeId}))
+        : allowedNodeIds;
     final (:effectiveSpi, :planner, :serverNames, :hookServers) =
         _prepareFromSpi(
           spi,
@@ -461,7 +467,7 @@ abstract final class RouteDialService {
     final key = _monitorPoolKey(
       effectiveSpi,
       planner,
-      onlyNodeId: onlyNodeId,
+      allowedNodeIds: effectiveAllowed,
     );
     final token = cancel ?? DialCancel();
     final lease = await _sharedRouteMonitorPool.acquire(
@@ -473,7 +479,9 @@ abstract final class RouteDialService {
             preferNodeId: preferNodeId,
             allowed: const {NodeKind.monitor},
           ))
-            if (onlyNodeId == null || c.route.nodeId == onlyNodeId) c,
+            if (effectiveAllowed == null ||
+                effectiveAllowed.contains(c.route.nodeId))
+              c,
         ];
         if (candidates.isEmpty) {
           throw RouteConfigurationException(
@@ -542,6 +550,24 @@ abstract final class RouteDialService {
     DialMode? mode,
     DialCancel? cancel,
     Duration timeout = const Duration(seconds: 15),
+  }) async => (await probeMonitorCapabilitiesWithNode(
+    spi,
+    preferNodeId: preferNodeId,
+    mode: mode,
+    cancel: cancel,
+    timeout: timeout,
+  )).caps;
+
+  /// Like [probeMonitorCapabilities], also returning the [MonitorNode.id] of
+  /// the agent that answered so callers can pin follow-up writes/replacements
+  /// to that exact node.
+  static Future<({MonitorCapabilities caps, String nodeId})>
+  probeMonitorCapabilitiesWithNode(
+    Spi spi, {
+    String? preferNodeId,
+    DialMode? mode,
+    DialCancel? cancel,
+    Duration timeout = const Duration(seconds: 15),
   }) async {
     final lease = await acquireMonitor(
       spi,
@@ -551,8 +577,41 @@ abstract final class RouteDialService {
       timeout: timeout,
     );
     try {
-      return lease.connection.takeInitialCapabilities() ??
-          await lease.client.capabilities();
+      if (cancel?.isCancelled == true) throw const DialCancelledException();
+      if (lease.connection.takeInitialCapabilities(
+            maxAge: const Duration(seconds: 30),
+          )
+          case final cached?) {
+        return (caps: cached, nodeId: lease.route.nodeId);
+      }
+      final capsFuture = lease.client.capabilities();
+      if (cancel == null) {
+        return (caps: await capsFuture, nodeId: lease.route.nodeId);
+      }
+      // Keep cancellation active during the capability HTTP request without
+      // disposing the shared pooled client.
+      final raced = Completer<MonitorCapabilities>();
+      final disposeCancel = cancel.listen(() {
+        if (!raced.isCompleted) {
+          raced.completeError(const DialCancelledException());
+        }
+      });
+      unawaited(
+        capsFuture.then(
+          (caps) {
+            if (!raced.isCompleted) raced.complete(caps);
+          },
+          onError: (Object e, StackTrace s) {
+            if (isMonitorTransportError(e)) lease.invalidate();
+            if (!raced.isCompleted) raced.completeError(e, s);
+          },
+        ),
+      );
+      try {
+        return (caps: await raced.future, nodeId: lease.route.nodeId);
+      } finally {
+        disposeCancel();
+      }
     } catch (e) {
       if (isMonitorTransportError(e)) lease.invalidate();
       rethrow;
@@ -699,6 +758,7 @@ abstract final class RouteDialService {
       await Future.any<void>([
         conn.client.capabilities().timeout(timeout).then((caps) {
           conn.initialCapabilities = caps;
+          conn.initialCapabilitiesAt = DateTime.now();
         }),
         cancel.onCancel,
       ]);
@@ -708,15 +768,15 @@ abstract final class RouteDialService {
   static HopPoolKey _monitorPoolKey(
     Spi spi,
     RoutePlanner planner, {
-    String? onlyNodeId,
+    Set<String>? allowedNodeIds,
   }) {
-    final candidates = [
-      for (final c in planner.candidates(
-        spi,
-        allowed: const {NodeKind.monitor},
-      ))
-        if (onlyNodeId == null || c.route.nodeId == onlyNodeId) c,
-    ];
+    // Always hash the full enabled Monitor route configuration regardless of
+    // `allowedNodeIds` so pinned and unpinned partitions share one consistent
+    // configDigest and never supersede each other in HopPool.
+    final candidates = planner.candidates(
+      spi,
+      allowed: const {NodeKind.monitor},
+    );
     final payload = {
       'dialMode': spi.dialMode?.name,
       'routes': [
@@ -735,10 +795,17 @@ abstract final class RouteDialService {
           },
       ],
     };
+    final String partition;
+    if (allowedNodeIds == null) {
+      partition = '';
+    } else {
+      final sorted = allowedNodeIds.toList()..sort();
+      partition = 'pin:${sorted.join(',')}';
+    }
     return HopPoolKey(
       nodeId: spi.id,
       configDigest: routeConfigDigest(payload),
-      partition: onlyNodeId == null ? '' : 'pin:$onlyNodeId',
+      partition: partition,
     );
   }
 
