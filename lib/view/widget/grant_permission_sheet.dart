@@ -18,7 +18,7 @@ import 'package:server_box/view/page/ssh/page/page.dart';
 final class GrantPermissionOption {
   const GrantPermissionOption({
     required this.label,
-    required this.commands,
+    required this.commandsFor,
     required this.note,
     this.reconnectSsh = false,
     this.onApplied,
@@ -26,7 +26,10 @@ final class GrantPermissionOption {
   });
 
   final String label;
-  final parser_ffi.GrantPermissionCommands commands;
+
+  /// Builds the command pair for the given authenticated SSH username so
+  /// `applyNow` always targets the account on the connection it actually uses.
+  final parser_ffi.GrantPermissionCommands Function(String? user) commandsFor;
   final String note;
 
   /// Group membership changes only take effect on a fresh SSH login session.
@@ -41,31 +44,27 @@ final class GrantPermissionOption {
   final String? manualRecheckLabel;
 }
 
-/// Resolves the active authenticated SSH username for [spi]: prefers the live
-/// connected `SSHClient.username` (which reflects failover credentials), then
-/// falls back to `spi.ssh?.user`.
-String? activeSshUserOf(WidgetRef ref, Spi spi) {
-  final srv = ref.read(serverProvider(spi.id));
+/// Resolves the active authenticated SSH username for [spi] from [container]:
+/// prefers the live connected `SSHClient.username` (which reflects failover
+/// credentials), then falls back to `spi.ssh?.user`.
+String? _activeSshUser(ProviderContainer container, Spi spi) {
+  final srv = container.read(serverProvider(spi.id));
   final liveUser = srv.client?.username.trim();
   if (liveUser != null && liveUser.isNotEmpty) return liveUser;
   final fallback = spi.ssh?.user.trim();
   return (fallback != null && fallback.isNotEmpty) ? fallback : null;
 }
 
-/// Builds Rust-generated commands that add the active SSH user for [spi] to
-/// [group].
-parser_ffi.GrantPermissionCommands grantGroupCommandsOf(
-  WidgetRef ref,
-  Spi spi,
-  String group,
-) => parser_ffi.grantGroupCommands(user: activeSshUserOf(ref, spi), group: group);
+/// Returns a builder for Rust-generated commands that add `user` to [group].
+parser_ffi.GrantPermissionCommands Function(String? user)
+grantGroupCommandsBuilder(String group) =>
+    (user) => parser_ffi.grantGroupCommands(user: user, group: group);
 
-/// Builds Rust-generated commands that write a per-account sudoers drop-in
-/// under `/etc/sudoers.d/zz-serverbox-smartctl-*` for the active SSH user.
-parser_ffi.GrantPermissionCommands grantSmartctlSudoersCommandsOf(
-  WidgetRef ref,
-  Spi spi,
-) => parser_ffi.grantSmartctlSudoersCommands(user: activeSshUserOf(ref, spi));
+/// Returns a builder for Rust-generated commands that write a per-account
+/// sudoers drop-in under `/etc/sudoers.d/zz-serverbox-smartctl-*`.
+parser_ffi.GrantPermissionCommands Function(String? user)
+grantSmartctlSudoersCommandsBuilder() =>
+    (user) => parser_ffi.grantSmartctlSudoersCommands(user: user);
 
 /// Runs [script] as root without first probing `sudo -n` on non-root accounts
 /// (avoiding a `mail_badpass` root alert email when no password is cached).
@@ -139,6 +138,7 @@ Future<bool> showGrantPermissionSheet({
     child: StatefulBuilder(
       builder: (sheetCtx, setSheetState) {
         final opt = options[tab];
+        final displayCmd = opt.commandsFor(_activeSshUser(container, spi)).display;
 
         Future<void> finishSuccess({required bool showToast}) async {
           final notifier = container.read(serverProvider(spi.id).notifier);
@@ -167,19 +167,17 @@ Future<bool> showGrantPermissionSheet({
           try {
             final notifier = container.read(serverProvider(spi.id).notifier);
             final exec = await notifier.ensureExec();
-            final liveUser =
-                container.read(serverProvider(spi.id)).client?.username.trim();
-            final activeUser =
-                (liveUser != null && liveUser.isNotEmpty)
-                ? liveUser
-                : spi.ssh?.user;
+            // Build the script after acquiring `exec` so it always targets the
+            // exact account authenticated on the active connection.
+            final activeUser = _activeSshUser(container, spi);
+            final script = opt.commandsFor(activeUser).script;
             if (!sheetCtx.mounted) return;
             final result = await _runSetupPrivileged(
               sheetCtx,
               spi,
               activeUser,
               exec,
-              opt.commands.script,
+              script,
             );
             if (result == null) {
               if (sheetCtx.mounted) setSheetState(() => running = false);
@@ -241,7 +239,7 @@ Future<bool> showGrantPermissionSheet({
                   children: [
                     Expanded(
                       child: SelectableText(
-                        opt.commands.display,
+                        displayCmd,
                         style: UIs.text12.copyWith(fontFamily: 'monospace'),
                       ),
                     ),
@@ -252,7 +250,7 @@ Future<bool> showGrantPermissionSheet({
                       ),
                       text: libL10n.copy,
                       onTap: () {
-                        Pfs.copy(opt.commands.display);
+                        Pfs.copy(displayCmd);
                         setSheetState(() => copied = true);
                       },
                     ),
@@ -291,7 +289,7 @@ Future<bool> showGrantPermissionSheet({
                                 pageContext,
                                 SshPageArgs(
                                   source: ServerSource(spi),
-                                  initCmd: opt.commands.display,
+                                  initCmd: displayCmd,
                                   notFromTab: true,
                                 ),
                               ),

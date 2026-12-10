@@ -346,7 +346,7 @@ extension _ContainerPageWidgets on _ContainerPageState {
       options: [
         GrantPermissionOption(
           label: 'docker',
-          commands: grantGroupCommandsOf(ref, spi, 'docker'),
+          commandsFor: grantGroupCommandsBuilder('docker'),
           note: l10n.permGrantGroupNote('docker'),
           reconnectSsh: true,
         ),

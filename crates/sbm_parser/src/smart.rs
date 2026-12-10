@@ -131,26 +131,30 @@ pub fn grant_smartctl_sudoers_commands(user: Option<&str>) -> GrantPermissionCom
     if trimmed.is_empty() {
         let body = "PATH=\"$PATH:/usr/sbin:/sbin\"; \
              U=\"$1\"; \
-             SAFE_FILE=$(printf '%s' \"$U\" | tr -c 'A-Za-z0-9_-' '_'); \
+             command -v visudo >/dev/null 2>&1 || { echo 'visudo not found' >&2; exit 1; }; \
+             SAFE_FILE=$(printf '%s' \"$U\" | tr -c 'A-Za-z0-9_-' '_')_$(printf '%s' \"$U\" | cksum | awk '{print $1}'); \
              SMARTCTL=$(command -v smartctl || echo /usr/sbin/smartctl); \
-             TMP=$(mktemp); \
-             printf '%s ALL=(root) NOPASSWD: %s\\n' \"$U\" \"$SMARTCTL\" > \"$TMP\" \
+             TMP=$(mktemp) \
+             && printf '%s ALL=(root) NOPASSWD: %s\\n' \"$U\" \"$SMARTCTL\" > \"$TMP\" \
              && chmod 440 \"$TMP\" \
-             && if command -v visudo >/dev/null 2>&1; then visudo -cf \"$TMP\" >/dev/null || { rm -f \"$TMP\"; exit 1; }; fi \
-             && mv \"$TMP\" \"/etc/sudoers.d/zz-serverbox-smartctl-$SAFE_FILE\"";
+             && visudo -cf \"$TMP\" >/dev/null \
+             && mv \"$TMP\" \"/etc/sudoers.d/zz-serverbox-smartctl-$SAFE_FILE\" \
+             || { rm -f \"$TMP\"; exit 1; }";
         let display = format!(
             "TARGET_USER=\"$USER\" && sudo sh -c {} sh \"$TARGET_USER\"",
             single_quote(body)
         );
         let script = "PATH=\"$PATH:/usr/sbin:/sbin\"; \
              U=\"$USER\"; \
-             SAFE_FILE=$(printf '%s' \"$U\" | tr -c 'A-Za-z0-9_-' '_'); \
+             command -v visudo >/dev/null 2>&1 || { echo 'visudo not found' >&2; exit 1; }; \
+             SAFE_FILE=$(printf '%s' \"$U\" | tr -c 'A-Za-z0-9_-' '_')_$(printf '%s' \"$U\" | cksum | awk '{print $1}'); \
              SMARTCTL=$(command -v smartctl || echo /usr/sbin/smartctl); \
-             TMP=$(mktemp); \
-             printf '%s ALL=(root) NOPASSWD: %s\\n' \"$U\" \"$SMARTCTL\" > \"$TMP\" \
+             TMP=$(mktemp) \
+             && printf '%s ALL=(root) NOPASSWD: %s\\n' \"$U\" \"$SMARTCTL\" > \"$TMP\" \
              && chmod 440 \"$TMP\" \
-             && if command -v visudo >/dev/null 2>&1; then visudo -cf \"$TMP\" >/dev/null || { rm -f \"$TMP\"; exit 1; }; fi \
-             && mv \"$TMP\" \"/etc/sudoers.d/zz-serverbox-smartctl-$SAFE_FILE\""
+             && visudo -cf \"$TMP\" >/dev/null \
+             && mv \"$TMP\" \"/etc/sudoers.d/zz-serverbox-smartctl-$SAFE_FILE\" \
+             || { rm -f \"$TMP\"; exit 1; }"
             .to_string();
         return GrantPermissionCommands { display, script };
     }
@@ -159,12 +163,14 @@ pub fn grant_smartctl_sudoers_commands(user: Option<&str>) -> GrantPermissionCom
     let dropin = format!("/etc/sudoers.d/zz-serverbox-smartctl-{}", sudoers_dropin_suffix(trimmed));
     let script = format!(
         "PATH=\"$PATH:/usr/sbin:/sbin\"; \
+         command -v visudo >/dev/null 2>&1 || {{ echo 'visudo not found' >&2; exit 1; }}; \
          SMARTCTL=$(command -v smartctl || echo /usr/sbin/smartctl); \
-         TMP=$(mktemp); \
-         printf '%s ALL=(root) NOPASSWD: %s\\n' {encoded_user} \"$SMARTCTL\" > \"$TMP\" \
+         TMP=$(mktemp) \
+         && printf '%s ALL=(root) NOPASSWD: %s\\n' {encoded_user} \"$SMARTCTL\" > \"$TMP\" \
          && chmod 440 \"$TMP\" \
-         && if command -v visudo >/dev/null 2>&1; then visudo -cf \"$TMP\" >/dev/null || {{ rm -f \"$TMP\"; exit 1; }}; fi \
-         && mv \"$TMP\" {dropin}"
+         && visudo -cf \"$TMP\" >/dev/null \
+         && mv \"$TMP\" {dropin} \
+         || {{ rm -f \"$TMP\"; exit 1; }}"
     );
     let display = format!("sudo sh -c {}", single_quote(&script));
     GrantPermissionCommands { display, script }

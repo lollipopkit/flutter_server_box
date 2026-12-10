@@ -124,7 +124,7 @@ class VirtHostErrCard extends ConsumerWidget {
                   options: [
                     GrantPermissionOption(
                       label: 'libvirt',
-                      commands: grantGroupCommandsOf(ref, spi, 'libvirt'),
+                      commandsFor: grantGroupCommandsBuilder('libvirt'),
                       note: l10n.permGrantGroupNote('libvirt'),
                       reconnectSsh: true,
                     ),

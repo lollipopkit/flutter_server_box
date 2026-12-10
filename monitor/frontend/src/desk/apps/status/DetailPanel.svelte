@@ -21,7 +21,7 @@
   let smartCopyError = $state('')
   const SMART_DISK_CMD = 'sudo usermod -aG disk <user>'
   const SMART_SUDO_CMD =
-    'sudo sh -c \'PATH="$PATH:/usr/sbin:/sbin"; SMARTCTL=$(command -v smartctl || echo /usr/sbin/smartctl); TMP=$(mktemp); printf "%s ALL=(root) NOPASSWD: %s\\n" "$1" "$SMARTCTL" > "$TMP" && chmod 440 "$TMP" && if command -v visudo >/dev/null 2>&1; then visudo -cf "$TMP" >/dev/null || { rm -f "$TMP"; exit 1; }; fi && SAFE=$(printf "%s" "$1" | tr -c "A-Za-z0-9_-" "_"); mv "$TMP" "/etc/sudoers.d/zz-serverbox-smartctl-$SAFE"\' sh <user>'
+    'sudo sh -c \'PATH="$PATH:/usr/sbin:/sbin"; case "$1" in ""|*[!A-Za-z0-9_.-]*) echo "invalid username" >&2; exit 1;; esac; command -v visudo >/dev/null 2>&1 || { echo "visudo not found" >&2; exit 1; }; SMARTCTL=$(command -v smartctl || echo /usr/sbin/smartctl); SAFE=$(printf "%s" "$1" | tr -c "A-Za-z0-9_-" "_")_$(printf "%s" "$1" | cksum | awk "{print \\$1}"); TMP=$(mktemp) && printf "%s ALL=(root) NOPASSWD: %s\\n" "$1" "$SMARTCTL" > "$TMP" && chmod 440 "$TMP" && visudo -cf "$TMP" >/dev/null && mv "$TMP" "/etc/sudoers.d/zz-serverbox-smartctl-$SAFE" || { rm -f "$TMP"; exit 1; }\' sh <user>'
   const smartCmd = $derived(smartTab === 'disk' ? SMART_DISK_CMD : SMART_SUDO_CMD)
   const smartCopied = $derived(smartCopiedCmd === smartCmd)
 

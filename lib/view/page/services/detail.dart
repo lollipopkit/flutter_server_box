@@ -526,7 +526,7 @@ extension on ServiceDetailView {
                     options: [
                       GrantPermissionOption(
                         label: 'systemd-journal',
-                        commands: grantGroupCommandsOf(ref, spi, 'systemd-journal'),
+                        commandsFor: grantGroupCommandsBuilder('systemd-journal'),
                         note: context.l10n.permGrantGroupNote('systemd-journal'),
                         reconnectSsh: true,
                       ),
