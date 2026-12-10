@@ -10,6 +10,17 @@ import 'package:server_box/core/route/dial_cancel.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 
+/// Returns [client]'s trimmed authenticated username, or null when blank or
+/// when [client] is a partial test double that does not implement `username`.
+String? sshClientUsername(SSHClient client) {
+  try {
+    final user = client.username.trim();
+    return user.isEmpty ? null : user;
+  } on NoSuchMethodError {
+    return null;
+  }
+}
+
 /// Answers [request] for [server], or null to give up. Once [cancel] is
 /// cancelled no one waits for the answer: a question on screen closes itself.
 typedef SSHKeyboardInteractiveHandler =

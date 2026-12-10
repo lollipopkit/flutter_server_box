@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
+import 'package:server_box/core/ssh/auth.dart';
 import 'package:server_box/core/ssh/exec.dart';
 import 'package:server_box/core/utils/privileged_exec.dart';
 import 'package:server_box/core/utils/sudo_password.dart';
@@ -121,8 +122,9 @@ mixin FirewallView<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   /// [script] as root, asking for the sudo password where it is needed.
   /// Null when the user declined to give one.
   Future<ExecResult?> privileged(CommandExec exec, String script) {
-    final liveUser = exec is SshExec && exec.client.username.trim().isNotEmpty
-        ? exec.client.username.trim()
+    final liveUser = exec is SshExec
+        ? (sshClientUsername(exec.client) ??
+              SpiRouteQuery.primarySshUserOf(host.spi))
         : SpiRouteQuery.primarySshUserOf(host.spi);
     return SudoPassword.retry(
       context,

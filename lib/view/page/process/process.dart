@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/route.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
+import 'package:server_box/core/ssh/auth.dart';
 import 'package:server_box/core/ssh/exec.dart';
 import 'package:server_box/core/utils/privileged_exec.dart';
 import 'package:server_box/core/utils/refresh_interval.dart';
@@ -1282,7 +1283,7 @@ extension _ProcessPageActions on _ProcessPageState {
             isRoot:
                 password == null &&
                 exec is SshExec &&
-                exec.client.username.trim() == 'root',
+                sshClientUsername(exec.client) == 'root',
             password: password,
           ),
         ),

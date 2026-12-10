@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/local/files.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
+import 'package:server_box/core/ssh/auth.dart';
 import 'package:server_box/core/ssh/exec.dart';
 import 'package:server_box/core/utils/sudo_password.dart';
 import 'package:server_box/core/utils/transport_failover.dart';
@@ -361,9 +362,8 @@ extension _Open on _SftpPageState {
         .ensureShellClient();
     _client = client;
     _openedOn = spi;
-    final connectedUser = client.username.trim().isNotEmpty
-        ? client.username.trim()
-        : SpiRouteQuery.primarySshUserOf(spi);
+    final connectedUser =
+        sshClientUsername(client) ?? SpiRouteQuery.primarySshUserOf(spi);
     _sudoHelper = SftpSudoHelper(
       spi: spi,
       exec: SshExec(client),
@@ -455,9 +455,8 @@ extension _Open on _SftpPageState {
   /// the tab was opened with: after an edit the fallback named the old user's
   /// home even though the connection was the new user's.
   Future<String> _homeDir(Spi spi) async {
-    final user = _client.username.trim().isNotEmpty
-        ? _client.username.trim()
-        : (SpiRouteQuery.primarySshUserOf(spi) ?? '');
+    final user =
+        sshClientUsername(_client) ?? SpiRouteQuery.primarySshUserOf(spi) ?? '';
     String? passwd;
     try {
       final result = await _client.runWithResult(
