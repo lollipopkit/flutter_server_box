@@ -104,6 +104,10 @@ Future<bool> showGrantPermissionSheet({
 }) async {
   assert(options.isNotEmpty);
   final pageContext = context;
+  // Capture the container and notifier up front so completion bookkeeping
+  // stays valid even if the user navigates away while the privileged script
+  // is running.
+  final container = ProviderScope.containerOf(pageContext, listen: false);
   final hasSshTerminal = !spi.local && spi.ssh != null;
   var tab = 0;
   var copied = false;
@@ -118,9 +122,10 @@ Future<bool> showGrantPermissionSheet({
         final opt = options[tab];
 
         Future<void> finishSuccess({required bool showToast}) async {
+          final notifier = container.read(serverProvider(spi.id).notifier);
           opt.onApplied?.call();
           if (opt.reconnectSsh) {
-            ref.read(serverProvider(spi.id).notifier).closeConnection();
+            notifier.closeConnection();
           }
           applied = true;
           if (sheetCtx.mounted) {
@@ -130,11 +135,7 @@ Future<bool> showGrantPermissionSheet({
           if (onCompleted != null) {
             unawaited(onCompleted());
           } else {
-            unawaited(
-              ref
-                  .read(serverProvider(spi.id).notifier)
-                  .refresh(interactive: true),
-            );
+            unawaited(notifier.refresh(interactive: true));
           }
         }
 
@@ -145,7 +146,7 @@ Future<bool> showGrantPermissionSheet({
             errMsg = null;
           });
           try {
-            final notifier = ref.read(serverProvider(spi.id).notifier);
+            final notifier = container.read(serverProvider(spi.id).notifier);
             final exec = await notifier.ensureExec();
             if (!sheetCtx.mounted) return;
             final result = await _runSetupPrivileged(
@@ -170,7 +171,7 @@ Future<bool> showGrantPermissionSheet({
               return;
             }
             // Always run success bookkeeping even if the user dismissed the
-            // sheet while the privileged script was in flight.
+            // sheet or left the initiating page while the script ran.
             await finishSuccess(showToast: true);
           } catch (e) {
             if (!sheetCtx.mounted) return;
@@ -306,7 +307,7 @@ Future<bool> showGrantPermissionSheet({
                         unawaited(onCompleted());
                       } else {
                         unawaited(
-                          ref
+                          container
                               .read(serverProvider(spi.id).notifier)
                               .refresh(interactive: true),
                         );

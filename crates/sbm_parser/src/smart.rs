@@ -52,19 +52,33 @@ fn format_shell_user(user: Option<&str>) -> (String, bool) {
 /// `user` to `group` (`usermod` or Alpine `addgroup`, with `/usr/sbin:/sbin`
 /// on `PATH`).
 pub fn grant_group_commands(user: Option<&str>, group: &str) -> GrantPermissionCommands {
-    let (u, _) = format_shell_user(user);
+    let (u, is_env_var) = format_shell_user(user);
     let g = if is_safe_shell_ident(group) {
         group.to_string()
     } else {
         single_quote(group)
     };
-    let display = format!("sudo usermod -aG {g} {u}");
     let script = format!(
         "PATH=\"$PATH:/usr/sbin:/sbin\"; \
          if command -v usermod >/dev/null 2>&1; then usermod -aG {g} {u}; \
          elif command -v addgroup >/dev/null 2>&1; then addgroup {u} {g}; \
          else echo \"usermod/addgroup not found\" >&2; exit 1; fi"
     );
+    let display = if is_env_var {
+        format!(
+            "TARGET_USER=\"$USER\" && sudo sh -c 'PATH=\"$PATH:/usr/sbin:/sbin\"; \
+             if command -v usermod >/dev/null 2>&1; then usermod -aG {g} \"$1\"; \
+             elif command -v addgroup >/dev/null 2>&1; then addgroup \"$1\" {g}; \
+             else echo \"usermod/addgroup not found\" >&2; exit 1; fi' sh \"$TARGET_USER\""
+        )
+    } else {
+        format!(
+            "sudo sh -c 'PATH=\"$PATH:/usr/sbin:/sbin\"; \
+             if command -v usermod >/dev/null 2>&1; then usermod -aG {g} \"$1\"; \
+             elif command -v addgroup >/dev/null 2>&1; then addgroup \"$1\" {g}; \
+             else echo \"usermod/addgroup not found\" >&2; exit 1; fi' sh {u}"
+        )
+    };
     GrantPermissionCommands { display, script }
 }
 
@@ -322,14 +336,17 @@ mod tests {
     #[test]
     fn grant_commands_quote_unusual_users_and_expand_empty() {
         let safe = grant_group_commands(Some("alice"), "docker");
-        assert_eq!(safe.display, "sudo usermod -aG docker alice");
+        assert!(safe.display.contains("usermod -aG docker \"$1\""));
+        assert!(safe.display.contains("addgroup \"$1\" docker"));
+        assert!(safe.display.ends_with("sh alice"));
         assert!(safe.script.contains("usermod -aG docker alice"));
 
         let empty = grant_group_commands(Some(""), "disk");
-        assert_eq!(empty.display, "sudo usermod -aG disk $USER");
+        assert!(empty.display.starts_with("TARGET_USER=\"$USER\" && sudo sh -c "));
+        assert!(empty.display.ends_with("sh \"$TARGET_USER\""));
 
         let weird = grant_group_commands(Some("a b$(id)"), "disk");
-        assert_eq!(weird.display, "sudo usermod -aG disk 'a b$(id)'");
+        assert!(weird.display.ends_with("sh 'a b$(id)'"));
 
         let sudo_empty = grant_smartctl_sudoers_commands(None);
         assert!(sudo_empty.display.contains("\"$USER\""));

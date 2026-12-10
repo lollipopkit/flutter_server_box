@@ -10091,6 +10091,7 @@
   "smartPermTabDisk": "disk group",
   "smartPermTabSudo": "NOPASSWD",
   "smartPermDiskNote": "Adds the account to the disk group and reconnects SSH so the new group takes effect immediately.",
+  "smartPermMonitorDiskNote": "Add the Monitor service account to the disk group (SATA/SCSI only) and restart the Monitor service so the new group takes effect.",
   "smartPermSudoNote": "Writes a scoped sudoers file (/etc/sudoers.d/zz-serverbox-smartctl, 0440) and enables passwordless sudo for smartctl.",
   "smartPermMonitorSudoNote": "After writing sudoers, set SBM_SMARTCTL_SUDO=1 on the Monitor service and restart it.",
   "smartPermApply": "Configure now",

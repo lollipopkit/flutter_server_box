@@ -300,6 +300,7 @@ const pt = {
 	smartPermTabDisk: 'grupo disk',
 	smartCopy: 'Copiar',
 	smartCopyFailed: 'Não foi possível copiar para a área de transferência. Copie o texto manualmente.',
+	smartSudoStep: 'Substitua <user> pela conta do serviço Monitor antes de executar, depois defina SBM_SMARTCTL_SUDO=1 no serviço Monitor e reinicie-o.',
 	healthy: 'Saudável',
 	unhealthy: 'Com problemas',
 	model: 'Modelo',

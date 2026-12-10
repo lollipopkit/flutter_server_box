@@ -7788,6 +7788,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get smartPermDiskNote => '将账号加入 disk 组并自动重连 SSH 使新权限立即生效，无需开启免密 sudo。';
 
   @override
+  String get smartPermMonitorDiskNote =>
+      '将 Monitor 服务账号加入 disk 组（仅限 SATA/SCSI），然后重启 Monitor 服务使新权限生效。';
+
+  @override
   String get smartPermSudoNote =>
       '写入独立 sudoers 文件（/etc/sudoers.d/zz-serverbox-smartctl，权限 0440）并自动开启 smartctl 免密 sudo。';
 

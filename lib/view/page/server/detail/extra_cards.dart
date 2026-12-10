@@ -547,7 +547,7 @@ extension on _ServerDetailPageState {
         GrantPermissionOption(
           label: l10n.smartPermTabDisk,
           commands: grantGroupCommandsOf(spi, 'disk'),
-          note: l10n.smartPermDiskNote,
+          note: isSsh ? l10n.smartPermDiskNote : l10n.smartPermMonitorDiskNote,
           reconnectSsh: true,
           onApplied: isSsh ? () => _setSmartctlSudo(spi.id, enable: false) : null,
         ),

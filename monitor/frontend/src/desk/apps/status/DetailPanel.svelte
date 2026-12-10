@@ -635,6 +635,9 @@
             <Icon name={smartCopied ? 'check' : 'content_copy'} size={15} />
           </Button>
         </div>
+        {#if smartTab === 'sudo'}
+          <p class="text-[12px] text-(--text-secondary) leading-relaxed mb-3">{$LL.smartSudoStep()}</p>
+        {/if}
         {#if smartCopyError}
           <p class="text-[12px] text-(--color-danger) mb-3">{smartCopyError}</p>
         {/if}

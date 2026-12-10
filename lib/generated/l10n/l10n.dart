@@ -14087,6 +14087,12 @@ abstract class AppLocalizations {
   /// **'Adds the account to the disk group and reconnects SSH so the new group takes effect immediately.'**
   String get smartPermDiskNote;
 
+  /// No description provided for @smartPermMonitorDiskNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Add the Monitor service account to the disk group (SATA/SCSI only) and restart the Monitor service so the new group takes effect.'**
+  String get smartPermMonitorDiskNote;
+
   /// No description provided for @smartPermSudoNote.
   ///
   /// In en, this message translates to:

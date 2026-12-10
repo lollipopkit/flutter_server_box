@@ -8270,6 +8270,10 @@ class AppLocalizationsFa extends AppLocalizations {
       'Adds the account to the disk group and reconnects SSH so the new group takes effect immediately.';
 
   @override
+  String get smartPermMonitorDiskNote =>
+      'Add the Monitor service account to the disk group (SATA/SCSI only) and restart the Monitor service so the new group takes effect.';
+
+  @override
   String get smartPermSudoNote =>
       'Writes a scoped sudoers file (/etc/sudoers.d/zz-serverbox-smartctl, 0440) and enables passwordless sudo for smartctl.';
 

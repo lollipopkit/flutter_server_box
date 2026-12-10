@@ -508,6 +508,10 @@ extension on ServiceDetailView {
             Btn.text(
               text: context.l10n.smartConfigure,
               onTap: () {
+                final container = ProviderScope.containerOf(
+                  context,
+                  listen: false,
+                );
                 unawaited(
                   showGrantPermissionSheet(
                     context: context,
@@ -528,7 +532,9 @@ extension on ServiceDetailView {
                       ),
                     ],
                     onCompleted: () async {
-                      ref.invalidate(_serviceDetailLogProvider((spi.id, unitKey)));
+                      container.invalidate(
+                        _serviceDetailLogProvider((spi.id, unitKey)),
+                      );
                     },
                   ),
                 );

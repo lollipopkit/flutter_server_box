@@ -1277,6 +1277,10 @@ type RootTranslation = {
 	 */
 	smartCopyFailed: string
 	/**
+	 * R​e​p​l​a​c​e​ ​<​u​s​e​r​>​ ​w​i​t​h​ ​t​h​e​ ​M​o​n​i​t​o​r​ ​s​e​r​v​i​c​e​ ​a​c​c​o​u​n​t​ ​b​e​f​o​r​e​ ​r​u​n​n​i​n​g​,​ ​t​h​e​n​ ​s​e​t​ ​S​B​M​_​S​M​A​R​T​C​T​L​_​S​U​D​O​=​1​ ​o​n​ ​t​h​e​ ​M​o​n​i​t​o​r​ ​s​e​r​v​i​c​e​ ​a​n​d​ ​r​e​s​t​a​r​t​ ​i​t​.
+	 */
+	smartSudoStep: string
+	/**
 	 * H​e​a​l​t​h​y
 	 */
 	healthy: string
@@ -11948,6 +11952,10 @@ export type TranslationFunctions = {
 	 * Unable to copy to clipboard. Copy the text manually.
 	 */
 	smartCopyFailed: () => LocalizedString
+	/**
+	 * Replace <user> with the Monitor service account before running, then set SBM_SMARTCTL_SUDO=1 on the Monitor service and restart it.
+	 */
+	smartSudoStep: () => LocalizedString
 	/**
 	 * Healthy
 	 */

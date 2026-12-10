@@ -305,6 +305,7 @@ const en = {
 	smartPermTabDisk: 'disk group',
 	smartCopy: 'Copy',
 	smartCopyFailed: 'Unable to copy to clipboard. Copy the text manually.',
+	smartSudoStep: 'Replace <user> with the Monitor service account before running, then set SBM_SMARTCTL_SUDO=1 on the Monitor service and restart it.',
 	healthy: 'Healthy',
 	unhealthy: 'Unhealthy',
 	model: 'Model',
