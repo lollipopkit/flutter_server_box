@@ -200,13 +200,15 @@ pub const LINUX: &[CommandSpec] = &[
     CommandSpec {
         key: DISK_SMART,
         // Most distros restrict raw ATA/NVMe ioctls to root, and this runs
-        // as an unprivileged service user — check readability first (a
-        // cheap stat, not a wasted smartctl invocation) and only add
-        // `sudo -n` (non-interactive) when actually needed. This tries
-        // passwordless elevation if the operator has configured a narrow
-        // `NOPASSWD: /usr/sbin/smartctl` sudoers rule; otherwise it fails in
-        // well under a second (no hang, no password prompt) and this
-        // cycle's disk_smart is just empty, same as before this existed.
+        // as an unprivileged service user — check `smartctl` presence and
+        // device readability (`root` or `disk` group) first. Do NOT call
+        // `sudo -n` unless `SBM_SMARTCTL_SUDO=1` is opted in: on Debian/OMV
+        // and similar hosts (`mail_badpass`), a failing `sudo -n` logs an
+        // auth failure and emails `root` on every poll (#2121). Instead,
+        // emit `__SBM_SMARTCTL_NO_PERM__` so the UI can ask the operator to
+        // grant `disk` group access or configure `NOPASSWD: /usr/sbin/smartctl`
+        // and opt in.
+        //
         // Deliberately not just `smartctl ... || sudo -n smartctl ...`:
         // smartctl often exits non-zero even on a *successful* read (e.g.
         // a benign warning), which would double-invoke and duplicate output.
@@ -219,7 +221,7 @@ pub const LINUX: &[CommandSpec] = &[
         // disk that has spun down. Not a full guarantee: device type
         // autodetection can still spin one up, which `-d` would avoid but
         // only if the type were known per device.
-        cmd: r#"for d in $(lsblk -dn -o KNAME,TYPE 2>/dev/null | awk '$2 == "disk" && $1 !~ /^zram/ { print $1 }'); do if [ -r "/dev/$d" ]; then smartctl -n standby -a -j "/dev/$d" 2>/dev/null; else sudo -n smartctl -n standby -a -j "/dev/$d" 2>/dev/null; fi; echo; done"#,
+        cmd: r#"if command -v smartctl >/dev/null 2>&1; then need_perm=0; for d in $(lsblk -dn -o KNAME,TYPE 2>/dev/null | awk '$2 == "disk" && $1 !~ /^zram/ { print $1 }'); do if [ -r "/dev/$d" ]; then smartctl -n standby -a -j "/dev/$d" 2>/dev/null; elif [ "${SBM_SMARTCTL_SUDO:-0}" = 1 ]; then out=$(sudo -n smartctl -n standby -a -j "/dev/$d" 2>/dev/null); if [ -n "$out" ]; then printf '%s\n' "$out"; else need_perm=1; fi; else need_perm=1; fi; echo; done; if [ "$need_perm" = 1 ]; then echo __SBM_SMARTCTL_NO_PERM__; fi; fi"#,
     },
     CommandSpec {
         key: CPU_BRAND,

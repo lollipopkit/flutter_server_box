@@ -300,6 +300,8 @@ const en = {
 	battery: 'Battery',
 	sensors: 'Sensors',
 	smart: 'S.M.A.R.T.',
+	smartNoPerm: 'Permission required',
+	smartNoPermTip: 'The monitor account cannot read block devices for smartctl. Add it to the disk group, or configure NOPASSWD: /usr/sbin/smartctl and set SBM_SMARTCTL_SUDO=1.',
 	healthy: 'Healthy',
 	unhealthy: 'Unhealthy',
 	model: 'Model',

@@ -295,6 +295,8 @@ const ja = {
 	battery: 'バッテリー',
 	sensors: 'センサー',
 	smart: 'S.M.A.R.T.',
+	smartNoPerm: '権限が必要です',
+	smartNoPermTip: 'Monitor アカウントは smartctl 用のブロックデバイスを読み取れません。disk グループに追加するか、NOPASSWD: /usr/sbin/smartctl を設定して SBM_SMARTCTL_SUDO=1 を指定してください。',
 	healthy: '正常',
 	unhealthy: '異常',
 	model: 'モデル',

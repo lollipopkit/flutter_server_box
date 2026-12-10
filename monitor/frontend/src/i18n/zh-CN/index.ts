@@ -299,6 +299,8 @@ const zh_CN = {
 	battery: '电池',
 	sensors: '传感器',
 	smart: 'S.M.A.R.T.',
+	smartNoPerm: '需要权限',
+	smartNoPermTip: 'Monitor 账号无权读取块设备以运行 smartctl。请将账号加入 disk 组，或在 sudoers 中配置 NOPASSWD: /usr/sbin/smartctl 并设置 SBM_SMARTCTL_SUDO=1。',
 	healthy: '健康',
 	unhealthy: '异常',
 	model: '型号',

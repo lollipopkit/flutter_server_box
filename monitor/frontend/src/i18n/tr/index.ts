@@ -295,6 +295,8 @@ const tr = {
 	battery: 'Pil',
 	sensors: 'Sensörler',
 	smart: 'S.M.A.R.T.',
+	smartNoPerm: 'İzin gerekli',
+	smartNoPermTip: 'Monitor hesabı smartctl için blok aygıtlarını okuyamıyor. Hesabı disk grubuna ekleyin veya NOPASSWD: /usr/sbin/smartctl yapılandırıp SBM_SMARTCTL_SUDO=1 ayarlayın.',
 	healthy: 'Sağlıklı',
 	unhealthy: 'Sorunlu',
 	model: 'Model',

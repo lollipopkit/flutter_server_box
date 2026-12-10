@@ -295,6 +295,8 @@ const ru = {
 	battery: 'Батарея',
 	sensors: 'Датчики',
 	smart: 'S.M.A.R.T.',
+	smartNoPerm: 'Требуются права',
+	smartNoPermTip: 'Учётная запись Monitor не может читать блочные устройства для smartctl. Добавьте её в группу disk или настройте NOPASSWD: /usr/sbin/smartctl и задайте SBM_SMARTCTL_SUDO=1.',
 	healthy: 'Исправен',
 	unhealthy: 'Неисправен',
 	model: 'Модель',

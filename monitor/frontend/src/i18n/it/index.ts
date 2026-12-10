@@ -295,6 +295,8 @@ const it = {
 	battery: 'Batteria',
 	sensors: 'Sensori',
 	smart: 'S.M.A.R.T.',
+	smartNoPerm: 'Autorizzazione richiesta',
+	smartNoPermTip: "L'account Monitor non può leggere i dispositivi a blocchi per smartctl. Aggiungilo al gruppo disk oppure configura NOPASSWD: /usr/sbin/smartctl e imposta SBM_SMARTCTL_SUDO=1.",
 	healthy: 'Integro',
 	unhealthy: 'Compromesso',
 	model: 'Modello',

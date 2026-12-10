@@ -7754,6 +7754,67 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsGroupConnections => '连接';
+
+  @override
+  String get smartNoPerm => '需要权限';
+
+  @override
+  String get smartNoPermTip =>
+      '当前账号无权读取块设备以运行 smartctl。请将账号加入 disk 组，或在 sudoers 中配置 NOPASSWD: /usr/sbin/smartctl 后再启用免密 sudo。';
+
+  @override
+  String get smartTrySudo => '启用免密 sudo';
+
+  @override
+  String get smartStopSudo => '停用免密 sudo';
+
+  @override
+  String get smartConfigure => '去配置';
+
+  @override
+  String get smartPermSheetTitle => '配置 S.M.A.R.T. 读取权限';
+
+  @override
+  String get smartPermSheetSub =>
+      'smartctl 需要读取底层块设备。选择授权方式，App 将通过 sudo 自动完成配置并刷新，避免触发 sudo 告警邮件：';
+
+  @override
+  String get smartPermTabDisk => '加入 disk 组';
+
+  @override
+  String get smartPermTabSudo => '配置 NOPASSWD';
+
+  @override
+  String get smartPermDiskNote => '将账号加入 disk 组并自动重连 SSH 使新权限立即生效，无需开启免密 sudo。';
+
+  @override
+  String get smartPermSudoNote =>
+      '写入独立 sudoers 文件（/etc/sudoers.d/zz-serverbox-smartctl，权限 0440）并自动开启 smartctl 免密 sudo。';
+
+  @override
+  String get smartPermMonitorSudoNote =>
+      '写入 sudoers 后，在 Monitor 启动环境设置 SBM_SMARTCTL_SUDO=1 并重启服务。';
+
+  @override
+  String get smartPermApply => '立即配置';
+
+  @override
+  String get smartPermApplying => '正在配置…';
+
+  @override
+  String get smartPermApplied => 'S.M.A.R.T. 权限配置完成';
+
+  @override
+  String get smartPermFailed => '配置失败';
+
+  @override
+  String get smartPermEnableRecheck => '启用免密 sudo 并检测';
+
+  @override
+  String get smartPermRecheck => '重新检测';
+
+  @override
+  String get smartOpenTerminal => '打开 SSH 终端';
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).

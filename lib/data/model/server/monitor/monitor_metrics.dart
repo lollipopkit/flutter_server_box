@@ -65,6 +65,7 @@ class MonitorMetrics {
   final List<MonitorBattery> batteries;
   final List<MonitorSensorItem> sensors;
   final List<MonitorSmartSummary> diskSmart;
+  final bool diskSmartNoPerm;
 
   /// Output of the user's custom commands, in the order they run in. Empty on
   /// agents predating the field, and on any cycle before the first extended
@@ -142,6 +143,7 @@ class MonitorMetrics {
     this.batteries = const [],
     this.sensors = const [],
     this.diskSmart = const [],
+    this.diskSmartNoPerm = false,
     this.customCmds = const [],
   });
 

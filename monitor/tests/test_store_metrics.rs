@@ -46,6 +46,7 @@ fn sample_metrics() -> SystemMetrics {
         batteries: vec![sbm_parser_types_battery(Some(77))],
         sensors: vec![],
         disk_smart: vec![],
+        disk_smart_no_perm: false,
         ips: vec![],
         load_avg: None,
         cpu_freq_mhz: None,

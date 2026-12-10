@@ -295,6 +295,8 @@ const es = {
 	battery: 'Batería',
 	sensors: 'Sensores',
 	smart: 'S.M.A.R.T.',
+	smartNoPerm: 'Permiso requerido',
+	smartNoPermTip: 'La cuenta de Monitor no puede leer dispositivos de bloque para smartctl. Añádela al grupo disk o configura NOPASSWD: /usr/sbin/smartctl y establece SBM_SMARTCTL_SUDO=1.',
 	healthy: 'Saludable',
 	unhealthy: 'Con problemas',
 	model: 'Modelo',

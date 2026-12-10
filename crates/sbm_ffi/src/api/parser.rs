@@ -430,6 +430,13 @@ pub fn uptime_seconds(formatted: String) -> Option<u64> {
     sbm_parser::common::uptime_seconds(&formatted)
 }
 
+/// Whether `DISK_SMART` raw output reported missing block-device read
+/// permission (`sbm_parser::smart::is_no_perm`).
+#[flutter_rust_bridge::frb(sync)]
+pub fn disk_smart_no_perm(raw: String) -> bool {
+    sbm_parser::smart::is_no_perm(&raw)
+}
+
 /// Per-platform collection command manifest (the app's script generation derives from it, versioned with the parsers)
 #[flutter_rust_bridge::frb(sync)]
 pub fn command_specs(system: SystemType) -> Vec<CommandSpec> {
