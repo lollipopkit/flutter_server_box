@@ -24,6 +24,7 @@ List<Object?> routeChainPayload(
   required Map<String, TailscaleAccount> tailscaleAccountsById,
   Map<String, String> pendingNodeVias = const {},
   String? Function(String keyId)? privateKeyOf,
+  String? Function(SshNode node, String path)? identityFileOf,
 }) {
   final payload = <Object?>[];
   final visited = <String>{};
@@ -40,6 +41,14 @@ List<Object?> routeChainPayload(
       'cred': cred?.toJson(),
       if (cred is route.SshCredential && privateKeyOf != null)
         'keys': [for (final kid in cred.keyIds) privateKeyOf(kid)],
+      if (cred is route.SshCredential &&
+          identityFileOf != null &&
+          cur is SshNode &&
+          cred.keyIds.isEmpty &&
+          cred.identityFiles.isNotEmpty)
+        'identityFiles': [
+          for (final path in cred.identityFiles) identityFileOf(cur, path),
+        ],
       'account': account == null
           ? null
           : {
@@ -124,6 +133,7 @@ final class HopPoolKey {
     required Map<String, TailscaleAccount> tailscaleAccountsById,
     Map<String, String> pendingNodeVias = const {},
     String? Function(String keyId)? privateKeyOf,
+    String? Function(SshNode node, String path)? identityFileOf,
     bool unattended = false,
   }) => HopPoolKey(
     nodeId: hopNode.id,
@@ -135,6 +145,7 @@ final class HopPoolKey {
         tailscaleAccountsById: tailscaleAccountsById,
         pendingNodeVias: pendingNodeVias,
         privateKeyOf: privateKeyOf,
+        identityFileOf: identityFileOf,
       ),
     ),
     // A dial that may not ask is never joined by one that may, nor the
@@ -215,6 +226,7 @@ final class HopPool<T extends Object> {
   final Map<HopPoolKey, _InFlight<T>> _inFlight = {};
   final Set<_InFlight<T>> _activeFlights = {};
   final Set<Future<void>> _pendingCloses = {};
+  final Map<String, String> _latestDigestByNode = {};
   var _closeGeneration = 0;
   var _epoch = 0;
   var _disposed = false;
@@ -253,6 +265,7 @@ final class HopPool<T extends Object> {
     // Older-digest entries and dials for the same nodeId leave lookup; their
     // current leases and waiters keep them until released. Different partitions
     // sharing the same configDigest (e.g. interactive vs unattended) coexist.
+    _latestDigestByNode[key.nodeId] = key.configDigest;
     for (final existing in List<_PoolEntry<T>>.of(_entries.values)) {
       if (existing.key.nodeId == key.nodeId &&
           existing.key.configDigest != key.configDigest) {
@@ -387,11 +400,21 @@ final class HopPool<T extends Object> {
             return;
           }
           if (entry.epoch != _epoch) {
-            // Dialled on a network that has since changed: dial again.
+            // Dialled on a network that has since changed: dial again only if
+            // no newer configuration has replaced this node's config digest.
             if (!entry.closed &&
                 entry.refCount == 0 &&
                 entry.pendingWaiters == 0) {
               _evictAndClose(entry);
+            }
+            final currentDigest = _latestDigestByNode[key.nodeId];
+            if (currentDigest != null && currentDigest != key.configDigest) {
+              if (!waiterCompleter.isCompleted) {
+                waiterCompleter.completeError(
+                  const SocketException('Pooled hop configuration superseded'),
+                );
+              }
+              return;
             }
             waiterCompleter.complete(
               acquire(
@@ -429,6 +452,31 @@ final class HopPool<T extends Object> {
           if (waiterSettled) return;
           waiterSettled = true;
           joined.waiters--;
+          // If the dial failed on a network epoch that has since changed (and
+          // neither cancelled, shut down, nor superseded by a newer config),
+          // retry once on the new network instead of failing with the old error.
+          final currentDigest = _latestDigestByNode[key.nodeId];
+          final configStillCurrent =
+              currentDigest == null || currentDigest == key.configDigest;
+          if (!_disposed &&
+              closeGen == _closeGeneration &&
+              !cancel.isCancelled &&
+              e is! DialCancelledException &&
+              joined.epoch != _epoch &&
+              configStillCurrent) {
+            if (!waiterCompleter.isCompleted) {
+              waiterCompleter.complete(
+                acquire(
+                  key,
+                  dial: dial,
+                  isAlive: isAlive,
+                  close: close,
+                  cancel: cancel,
+                ),
+              );
+            }
+            return;
+          }
           if (!waiterCompleter.isCompleted) {
             waiterCompleter.completeError(e, s);
           }
@@ -456,7 +504,9 @@ final class HopPool<T extends Object> {
     required FutureOr<void> Function(T value) close,
     HopLease<T>? replacing,
   }) {
+    final latestDigest = _latestDigestByNode[key.nodeId];
     final hasOtherDigest =
+        (latestDigest != null && latestDigest != key.configDigest) ||
         _entries.keys.any(
           (k) => k.nodeId == key.nodeId && k.configDigest != key.configDigest,
         ) ||
@@ -465,13 +515,15 @@ final class HopPool<T extends Object> {
         );
     final replaced = _entries[key];
     if (_disposed ||
+        idleTimeout <= Duration.zero ||
         dialEpoch != _epoch ||
         !isAlive(value) ||
         hasOtherDigest ||
         (replacing != null && !identical(replaced, replacing._entry))) {
-      unawaited(Future.sync(() => close(value)).catchError((_) {}));
+      _trackClose(() => close(value));
       return false;
     }
+    _latestDigestByNode[key.nodeId] = key.configDigest;
     final inFlight = _inFlight.remove(key);
     if (inFlight != null) {
       inFlight.superseded = true;
@@ -514,6 +566,14 @@ final class HopPool<T extends Object> {
     });
   }
 
+  void _trackClose(FutureOr<void> Function() run) {
+    late final Future<void> pending;
+    pending = Future.sync(run)
+        .catchError((_) {})
+        .whenComplete(() => _pendingCloses.remove(pending));
+    _pendingCloses.add(pending);
+  }
+
   void _evictAndClose(_PoolEntry<T> entry) {
     if (entry.closed) return;
     entry.closed = true;
@@ -523,11 +583,7 @@ final class HopPool<T extends Object> {
     if (identical(_entries[entry.key], entry)) {
       _entries.remove(entry.key);
     }
-    late final Future<void> pending;
-    pending = Future.sync(() => entry.close(entry.value))
-        .catchError((_) {})
-        .whenComplete(() => _pendingCloses.remove(pending));
-    _pendingCloses.add(pending);
+    _trackClose(() => entry.close(entry.value));
   }
 
   void _invalidateEntry(_PoolEntry<T> entry) {
@@ -569,6 +625,7 @@ final class HopPool<T extends Object> {
       flight.cancel.cancel();
     }
     _inFlight.clear();
+    _latestDigestByNode.clear();
     for (final entry in List<_PoolEntry<T>>.of(_liveEntries)) {
       entry.superseded = true;
       if (entry.refCount == 0 && entry.pendingWaiters == 0) {
@@ -590,6 +647,7 @@ final class HopPool<T extends Object> {
     final snapshot = List<_PoolEntry<T>>.of(_liveEntries);
     _entries.clear();
     _liveEntries.clear();
+    _latestDigestByNode.clear();
     for (final entry in snapshot) {
       _evictAndClose(entry);
     }

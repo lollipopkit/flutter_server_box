@@ -183,6 +183,7 @@ final class SshSocketRouteTransport implements RouteTransport {
   final String? _remoteIp;
   final void Function()? onDestroy;
   var _released = false;
+  Future<void>? _writeCloseFuture;
 
   void _releaseOnce() {
     if (_released) return;
@@ -207,7 +208,7 @@ final class SshSocketRouteTransport implements RouteTransport {
   Future<void> get done => _socket.done;
 
   @override
-  Future<void> closeWrite() => switch (_socket) {
+  Future<void> closeWrite() => _writeCloseFuture ??= switch (_socket) {
     final HalfClosableSshSocket s => s.closeWrite(),
     // `SSHForwardChannel.close()` cancels its local stream consumer and fails
     // pending flush barriers immediately; flushing then closing `sink` drains
@@ -217,11 +218,7 @@ final class SshSocketRouteTransport implements RouteTransport {
   };
 
   static Future<void> _closeForwardWrite(SSHForwardChannel channel) async {
-    try {
-      await channel.flush();
-    } on StateError {
-      // Sink was already closed.
-    }
+    await channel.flush();
     await channel.sink.close();
   }
 

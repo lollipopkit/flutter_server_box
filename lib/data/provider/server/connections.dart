@@ -44,7 +44,9 @@ final class ServerConnections {
   /// probe yields to a disconnect issued meanwhile.
   final _disconnects = <String, int>{};
 
-  int _disconnectsOf(String id) => _disconnects[id] ?? 0;
+  int _disconnectsOf(String id) =>
+      (_disconnects[id] ?? 0) +
+      _ref.read(serversProvider.notifier).manualDisconnectGeneration(id);
 
   ServerRefreshScheduler get _refreshes =>
       _refreshScheduler ??= ServerRefreshScheduler(
@@ -55,11 +57,18 @@ final class ServerConnections {
 
   /// If [spi] is specified, refreshes only that server interactively.
   /// If [onlyFailed] is true, refreshes only failed servers.
-  Future<void> refresh({Spi? spi, bool onlyFailed = false}) async {
+  /// If [shouldContinue] is supplied and returns false after the network probe,
+  /// the sweep is skipped.
+  Future<void> refresh({
+    Spi? spi,
+    bool onlyFailed = false,
+    bool Function()? shouldContinue,
+  }) async {
     if (spi != null) {
       final disconnects = _disconnectsOf(spi.id);
       await checkNetworkChange();
       if (_disposed ||
+          (shouldContinue != null && !shouldContinue()) ||
           disconnects != _disconnectsOf(spi.id) ||
           !_ref.read(serversProvider).servers.containsKey(spi.id)) {
         return;
@@ -73,7 +82,7 @@ final class ServerConnections {
     // Before the snapshot: a poll must not start on routes a detected change
     // is about to retire.
     await checkNetworkChange();
-    if (_disposed) return;
+    if (_disposed || (shouldContinue != null && !shouldContinue())) return;
     final serversState = _ref.read(serversProvider);
     final serversToRefresh = <MapEntry<String, Spi>>[];
     final idsToResetLimiter = <String>[];
@@ -157,7 +166,9 @@ final class ServerConnections {
       if (generation != _autoRefreshGeneration) return;
       _autoRefreshTimer = Timer(Duration(seconds: duration), () async {
         try {
-          await refresh();
+          await refresh(
+            shouldContinue: () => generation == _autoRefreshGeneration,
+          );
         } catch (e, s) {
           Loggers.app.warning('Auto refresh failed', e, s);
         } finally {
@@ -187,7 +198,7 @@ final class ServerConnections {
   }
 
   void closeOneServer(String id) {
-    _disconnects[id] = _disconnectsOf(id) + 1;
+    _disconnects[id] = (_disconnects[id] ?? 0) + 1;
     final sessionId = TermSessionManager.statusSessionId(id);
     final spi = _ref.read(serversProvider).servers[id];
     if (spi == null) {

@@ -478,8 +478,7 @@ final class _TunnelChannelRouteTransport implements RouteTransport {
   String? get remoteIp => null;
 
   @override
-  bool get halfClose =>
-      _channel is MonitorTunnelChannel ? _channel.halfClose : true;
+  bool get halfClose => true;
 
   @override
   Stream<Uint8List> get stream => _stream;
@@ -493,7 +492,12 @@ final class _TunnelChannelRouteTransport implements RouteTransport {
   @override
   Future<void> closeWrite() async {
     if (_channel case final MonitorTunnelChannel mon) {
-      await mon.closeWrite();
+      // Legacy Monitor relays without `streamHalfClose` still keep reading
+      // remote replies after the local writer sends EOF; only propagate a
+      // write-side half-close when the relay supports it.
+      if (mon.halfClose) {
+        await mon.closeWrite();
+      }
     } else {
       await _channel.sink.close();
     }

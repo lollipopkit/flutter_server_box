@@ -239,7 +239,12 @@ mixin _ServerCore on _$ServerNotifier {
       latencyMs: same ? state.latencyMs : null,
       // A route recorded for the other transport describes none of this one.
       activeRouteNodeId: same ? state.activeRouteNodeId : null,
-      activeRouteHasVia: same && state.activeRouteHasVia,
+      // Polling a retained hop SSH client after `onNetworkChanged` keeps
+      // `activeRouteNodeId` cleared for the next dial while restoring `(via)`.
+      activeRouteHasVia:
+          transport == ServerTransport.ssh && state.client != null
+          ? state.clientViaHop
+          : (same && state.activeRouteHasVia),
     );
   }
 
@@ -527,7 +532,12 @@ class ServerNotifier extends _$ServerNotifier
       activeTransport: transport,
       // A route recorded for the other transport describes none of this one.
       activeRouteNodeId: same ? state.activeRouteNodeId : null,
-      activeRouteHasVia: same && state.activeRouteHasVia,
+      activeRouteHasVia:
+          sample != null &&
+              transport == ServerTransport.ssh &&
+              state.client != null
+          ? state.clientViaHop
+          : (same && state.activeRouteHasVia),
     );
     _rememberDist(status);
   }
@@ -823,6 +833,7 @@ class ServerNotifier extends _$ServerNotifier
   void _closeMonitorSource() {
     _openingMonitorSource = null;
     _openingMonitorCred = null;
+    _openingMonitorDigest = null;
     _monitorSource?.close();
     _monitorSource = null;
     _lastCapabilitiesAt = null;

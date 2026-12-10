@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/route/dial_cancel.dart';
@@ -824,6 +825,151 @@ void main() {
       fallbackLease.release();
       replacementLease.release();
       nextLease.release();
+    });
+
+    test('HopPoolKey.forNode hashes identityFile contents when keyIds is empty', () {
+      const hop = SshNode(
+        id: 'b-idfile',
+        host: '10.0.0.1',
+        port: 22,
+        credentialId: 'c-idfile',
+      );
+      const cred = SshCredential(
+        id: 'c-idfile',
+        user: 'root',
+        identityFiles: ['/tmp/id_ed25519'],
+      );
+      final k1 = HopPoolKey.forNode(
+        hop,
+        nodesById: {'b-idfile': hop},
+        credentialsById: {'c-idfile': cred},
+        tailscaleAccountsById: const {},
+        identityFileOf: (_, _) => 'PEM-V1',
+      );
+      final k2 = HopPoolKey.forNode(
+        hop,
+        nodesById: {'b-idfile': hop},
+        credentialsById: {'c-idfile': cred},
+        tailscaleAccountsById: const {},
+        identityFileOf: (_, _) => 'PEM-V2',
+      );
+      expect(k1, isNot(equals(k2)));
+    });
+
+    test('stale config epoch retry never supersedes a newer config digest', () async {
+      final pool = HopPool<_FakeHopConn>();
+      addTearDown(pool.dispose);
+
+      const keyOld = HopPoolKey(nodeId: 'n-race', configDigest: 'old');
+      const keyNew = HopPoolKey(nodeId: 'n-race', configDigest: 'new');
+
+      final oldGate = Completer<_FakeHopConn>();
+      var oldDials = 0;
+      final oldPending = pool.acquire(
+        keyOld,
+        dial: (_) {
+          oldDials++;
+          return oldGate.future;
+        },
+        isAlive: (c) => !c.closed,
+        close: (c) => c.close(),
+        cancel: DialCancel(),
+      );
+
+      // Network changes, then newer config B is acquired while old A is still dialing.
+      pool.invalidateAll();
+      final oldFailed = expectLater(oldPending, throwsA(isA<SocketException>()));
+      final newConn = _FakeHopConn(2);
+      final newLease = await pool.acquire(
+        keyNew,
+        dial: (_) async => newConn,
+        isAlive: (c) => !c.closed,
+        close: (c) => c.close(),
+        cancel: DialCancel(),
+      );
+
+      // Now old A resolves; it must NOT retry across the epoch bump or supersede keyNew.
+      final oldConn = _FakeHopConn(1);
+      oldGate.complete(oldConn);
+      await oldFailed;
+      expect(oldDials, 1);
+      expect(newLease.isSuperseded, isFalse);
+      expect(newConn.closed, isFalse);
+      expect(oldConn.closed, isTrue);
+      newLease.release();
+    });
+
+    test('in-flight dial error across onNetworkChanged retries once automatically', () async {
+      final pool = HopPool<_FakeHopConn>();
+      addTearDown(pool.dispose);
+
+      const key = HopPoolKey(nodeId: 'n-err-retry', configDigest: 'd1');
+      final firstGate = Completer<_FakeHopConn>();
+      var calls = 0;
+      final freshConn = _FakeHopConn(2);
+
+      final pending = pool.acquire(
+        key,
+        dial: (_) {
+          calls++;
+          if (calls == 1) return firstGate.future;
+          return Future.value(freshConn);
+        },
+        isAlive: (c) => !c.closed,
+        close: (c) => c.close(),
+        cancel: DialCancel(),
+      );
+
+      pool.invalidateAll();
+      firstGate.completeError(StateError('stale socket failed'));
+
+      final lease = await pending;
+      expect(calls, 2);
+      expect(identical(lease.value, freshConn), isTrue);
+      lease.release();
+    });
+
+    test('install rejects non-positive idleTimeout without superseding and closeAll awaits rejected close', () async {
+      final pool = HopPool<_FakeHopConn>(idleTimeout: Duration.zero);
+      addTearDown(pool.dispose);
+
+      const key = HopPoolKey(nodeId: 'n-zero', configDigest: 'd1');
+      final liveConn = _FakeHopConn(1);
+      final liveLease = await pool.acquire(
+        key,
+        dial: (_) async => liveConn,
+        isAlive: (c) => !c.closed,
+        close: (c) => c.close(),
+        cancel: DialCancel(),
+      );
+
+      final closeStarted = Completer<void>();
+      final closeFinish = Completer<void>();
+      final rejectedConn = _FakeHopConn(2);
+      final installed = pool.install(
+        key,
+        rejectedConn,
+        dialEpoch: pool.epoch,
+        isAlive: (c) => !c.closed,
+        close: (c) {
+          c.close();
+          closeStarted.complete();
+          return closeFinish.future;
+        },
+        replacing: liveLease,
+      );
+      expect(installed, isFalse);
+      expect(liveLease.isSuperseded, isFalse);
+      await closeStarted.future;
+
+      var closeAllDone = false;
+      final closeAllFuture = pool.closeAll().then((_) => closeAllDone = true);
+      await Future<void>.delayed(Duration.zero);
+      expect(closeAllDone, isFalse);
+      closeFinish.complete();
+      await closeAllFuture;
+      expect(closeAllDone, isTrue);
+      liveLease.release();
     });
   });
 }

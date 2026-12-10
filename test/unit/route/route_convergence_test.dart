@@ -10,6 +10,7 @@ import 'package:server_box/data/model/app/share/server_share.dart';
 import 'package:server_box/data/model/route/credential.dart' as route;
 import 'package:server_box/data/model/route/legacy_spi.dart';
 import 'package:server_box/data/model/route/node.dart';
+import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart' as legacy;
 import 'package:server_box/data/model/server/ssh_proxy.dart';
@@ -832,6 +833,166 @@ void main() {
       expect(PendingRefs.allLegacyJumpServers(db).containsKey('s-clear-b'), isTrue);
       PendingRefs.clearAll(db);
       expect(PendingRefs.allLegacyJumpServers(db), isEmpty);
+    });
+
+    test('chained legacy jumps T -> J -> K(via proxy P) converge across (T, J, K) order', () {
+      SyncedStores.install();
+      final db = SqliteDb.instance;
+
+      const proxy = SshProxy(
+        id: 'p-chain',
+        name: 'ChainProxy',
+        host: '10.9.0.1',
+        port: 1080,
+      );
+      final kLegacy = const Spi(
+        id: 'k-chain',
+        name: 'K',
+        ssh: legacy.SshCredential(ip: '10.0.0.3', proxyId: 'p-chain'),
+      ).toJson();
+      final jLegacy = const Spi(
+        id: 'j-chain',
+        name: 'J',
+        ssh: legacy.SshCredential(ip: '10.0.0.2', jumpIds: ['k-chain']),
+      ).toJson();
+      final tLegacy = const Spi(
+        id: 't-chain',
+        name: 'T',
+        ssh: legacy.SshCredential(ip: '10.0.0.1', jumpIds: ['j-chain']),
+      ).toJson();
+
+      // Arrive out of order: T, then J, then K, then proxy P.
+      EntityRecords.instance.write([
+        (
+          h: h(10),
+          c: 'server',
+          id: 't-chain',
+          d: {'spi': tLegacy, 'container': const <String, Object?>{}, 'pve': null},
+        ),
+      ]);
+      expect(PendingRefs.allLegacyJumpServers(db), contains('t-chain'));
+
+      EntityRecords.instance.write([
+        (
+          h: h(20),
+          c: 'server',
+          id: 'j-chain',
+          d: {'spi': jLegacy, 'container': const <String, Object?>{}, 'pve': null},
+        ),
+      ]);
+      // J is still pending K, so T must stay retained and NOT complete against J's provisional node.
+      expect(PendingRefs.allLegacyJumpServers(db), contains('j-chain'));
+      expect(PendingRefs.allLegacyJumpServers(db), contains('t-chain'));
+
+      EntityRecords.instance.write([
+        (
+          h: h(30),
+          c: 'server',
+          id: 'k-chain',
+          d: {'spi': kLegacy, 'container': const <String, Object?>{}, 'pve': null},
+        ),
+      ]);
+      EntityRecords.instance.write([
+        (
+          h: h(40),
+          c: 'ssh_proxy',
+          id: 'p-chain',
+          d: proxy.toJson(),
+        ),
+      ]);
+
+      expect(PendingRefs.allLegacyJumpServers(db), isEmpty);
+      expect(PendingRefs.allNodeVias(db), isEmpty);
+      final tServer = Stores.server.fetchOne('t-chain')!;
+      final planner = RoutePlanner(
+        nodesById: {for (final n in Stores.node.fetch()) n.id: n},
+        credentialsById: {for (final c in Stores.credential.fetch()) c.id: c},
+        tailscaleAccountsById: const {},
+        pendingNodeVias: PendingRefs.allNodeVias(db),
+      );
+      final candidates = planner.candidates(tServer, allowed: const {NodeKind.ssh});
+      expect(candidates, hasLength(1));
+      expect(candidates.first.isPending, isFalse);
+      // Full hop chain from target outward: J -> K -> P.
+      expect(candidates.first.hops.map((n) => n.kind).toList(), [
+        NodeKind.ssh,
+        NodeKind.ssh,
+        NodeKind.proxy,
+      ]);
+    });
+
+    test('legacy server replay does not restore pending via on a monitor node edited direct by newer v53 op', () {
+      SyncedStores.install();
+      final db = SqliteDb.instance;
+
+      final targetLegacy = const Spi(
+        id: 's-lww-mon',
+        name: 'LwwMon',
+        ssh: legacy.SshCredential(ip: '10.0.0.50', jumpIds: ['j-lww']),
+        monitorHttp: MonitorHttpCredential(
+          addr: 'https://10.0.0.50:3770',
+          tailscaleAccountId: 'ts-missing',
+        ),
+      ).toJson();
+      final jumpLegacy = const Spi(
+        id: 'j-lww',
+        name: 'JumpLww',
+        ssh: legacy.SshCredential(ip: '10.0.0.51'),
+      ).toJson();
+
+      EntityRecords.instance.write([
+        (
+          h: h(10),
+          c: 'server',
+          id: 's-lww-mon',
+          d: {'spi': targetLegacy, 'container': const <String, Object?>{}, 'pve': null},
+        ),
+      ]);
+      final monNodeId = RouteIds.monitorNode(
+        's-lww-mon',
+        via: RouteIds.tailscaleNode('ts-missing'),
+      );
+      expect(PendingRefs.allNodeVias(db)[monNodeId], isNotNull);
+
+      // A newer v53 node op updates Monitor node M to direct (clears via).
+      final existingMon = Stores.node.fetchOne(monNodeId) as MonitorNode;
+      final directMon = existingMon.copyWith(via: () => null);
+      EntityRecords.instance.write([
+        (
+          h: h(20),
+          c: 'node',
+          id: monNodeId,
+          d: directMon.toJson(),
+        ),
+      ]);
+      expect(PendingRefs.allNodeVias(db)[monNodeId], isNull);
+
+      // Jump server arrives, triggering replay of `s-lww-mon` at h(10).
+      EntityRecords.instance.write([
+        (
+          h: h(30),
+          c: 'server',
+          id: 'j-lww',
+          d: {'spi': jumpLegacy, 'container': const <String, Object?>{}, 'pve': null},
+        ),
+      ]);
+
+      // Monitor node M must stay direct with no restored pending via ref.
+      expect(PendingRefs.allNodeVias(db)[monNodeId], isNull);
+      final monAfter = Stores.node.fetchOne(monNodeId) as MonitorNode;
+      expect(monAfter.via, isNull);
+      final serverAfter = Stores.server.fetchOne('s-lww-mon')!;
+      final monCandidates = RoutePlanner(
+        nodesById: {for (final n in Stores.node.fetch()) n.id: n},
+        credentialsById: {for (final c in Stores.credential.fetch()) c.id: c},
+        tailscaleAccountsById: const {},
+        pendingNodeVias: PendingRefs.allNodeVias(db),
+      ).candidates(
+        serverAfter,
+        allowed: const {NodeKind.monitor},
+      );
+      expect(monCandidates, hasLength(1));
+      expect(monCandidates.first.isPending, isFalse);
     });
   });
 }

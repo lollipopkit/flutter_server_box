@@ -10,6 +10,7 @@ mixin _MonitorStatus on _ScriptStatus {
   MonitorHttpDataSource? _monitorSource;
   Future<MonitorHttpDataSource>? _openingMonitorSource;
   ServerConnectCredentialMonitorHttp? _openingMonitorCred;
+  String? _openingMonitorDigest;
 
   /// How often a connected monitor agent's `/capabilities` is re-queried.
   ///
@@ -40,16 +41,19 @@ mixin _MonitorStatus on _ScriptStatus {
     if (!RouteDialService.usesRouteMonitorDial(credential.spi)) {
       _openingMonitorSource = null;
       _openingMonitorCred = null;
+      _openingMonitorDigest = null;
       existing?.close();
       _monitorSource = null;
       _lastCapabilitiesAt = null;
       return _monitorSource = MonitorHttpDataSource(credential);
     }
 
+    final targetDigest = RouteDialService.monitorConfigDigest(credential.spi);
     final inFlight = _openingMonitorSource;
     final inFlightCred = _openingMonitorCred;
     if (inFlight != null &&
         inFlightCred != null &&
+        _openingMonitorDigest == targetDigest &&
         inFlightCred.monitor == credential.monitor &&
         listEquals(inFlightCred.spi.routes, credential.spi.routes)) {
       return inFlight;
@@ -96,12 +100,14 @@ mixin _MonitorStatus on _ScriptStatus {
     }();
     _openingMonitorSource = opening;
     _openingMonitorCred = credential;
+    _openingMonitorDigest = targetDigest;
     try {
       return await opening;
     } finally {
       if (identical(_openingMonitorSource, opening)) {
         _openingMonitorSource = null;
         _openingMonitorCred = null;
+        _openingMonitorDigest = null;
       }
     }
   }

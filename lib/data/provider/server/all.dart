@@ -159,7 +159,14 @@ class ServersNotifier extends _$ServersNotifier {
     return null;
   }
 
+  final _manualDisconnectGenerations = <String, int>{};
+
+  int manualDisconnectGeneration(String id) =>
+      _manualDisconnectGenerations[id] ?? 0;
+
   void markManualDisconnected(String id) {
+    _manualDisconnectGenerations[id] =
+        (_manualDisconnectGenerations[id] ?? 0) + 1;
     if (state.manualDisconnectedIds.contains(id)) return;
     state = state.copyWith(
       manualDisconnectedIds: {...state.manualDisconnectedIds, id},

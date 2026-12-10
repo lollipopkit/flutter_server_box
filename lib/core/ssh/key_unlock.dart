@@ -108,6 +108,7 @@ abstract final class PrivateKeyUnlock {
     if (_declined.contains(cacheKey)) throw _locked(keyName);
 
     cancel?.throwIfCancelled();
+    final startGen = _generation[cacheKey] ?? 0;
     var ask = _inFlight[cacheKey];
     // A withdrawn ask may still be opening an answer given just before: its
     // result is waited for rather than a second dialog put up beside it.
@@ -118,6 +119,21 @@ abstract final class PrivateKeyUnlock {
         if (cancel != null) cancel.onCancel,
       ]);
       cancel?.throwIfCancelled();
+      // If `forget` bumped the generation while waiting, this caller's `pem`
+      // is stale: do not read or join the new key's state, and never cache our
+      // stale answer under the newer generation.
+      if ((_generation[cacheKey] ?? 0) != startGen) {
+        final stale = _Ask();
+        stale.future = _ask(
+          pem,
+          cacheKey: cacheKey,
+          keyName: keyName,
+          prompt: prompt ?? _showSheet,
+          withdrawn: stale.withdrawn,
+          expectedGeneration: startGen,
+        );
+        return stale.join(cancel);
+      }
       if (_opened[cacheKey] case final opened?) return opened;
       if (_declined.contains(cacheKey)) throw _locked(keyName);
       if (identical(_inFlight[cacheKey], withdrawnAsk)) {
@@ -133,6 +149,7 @@ abstract final class PrivateKeyUnlock {
         keyName: keyName,
         prompt: prompt ?? _showSheet,
         withdrawn: started.withdrawn,
+        expectedGeneration: startGen,
       );
       _inFlight[cacheKey] = started;
       unawaited(
@@ -212,8 +229,9 @@ abstract final class PrivateKeyUnlock {
     required String keyName,
     required PassphrasePrompt prompt,
     required DialCancel withdrawn,
+    int? expectedGeneration,
   }) async {
-    final generation = _generation[cacheKey] ?? 0;
+    final generation = expectedGeneration ?? (_generation[cacheKey] ?? 0);
     bool current() => (_generation[cacheKey] ?? 0) == generation;
 
     final kept = KeyPassphrases.read(pem);
@@ -277,6 +295,7 @@ abstract final class PrivateKeyUnlock {
       }
     }
 
+    withdrawn.throwIfCancelled();
     if (current()) _declined.add(cacheKey);
     throw _locked(keyName);
   }

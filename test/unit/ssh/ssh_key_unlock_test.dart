@@ -5,11 +5,13 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/route/dial_cancel.dart';
+import 'package:server_box/core/ssh/identities.dart';
 import 'package:server_box/core/ssh/key_passphrase.dart';
 import 'package:server_box/core/ssh/key_unlock.dart';
 import 'package:server_box/core/ssh/keygen.dart';
 import 'package:server_box/core/ssh/noninteractive.dart';
 import 'package:server_box/data/model/app/error.dart';
+import 'package:server_box/data/model/route/credential.dart' as route;
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/src/rust/api/digest.dart';
 
@@ -475,6 +477,107 @@ void main() {
       expect(seen!.isCancelled, isFalse);
       answer.complete(passphrase);
       expect(await pinned, isNotEmpty);
+    });
+
+    test('forget during withdrawn wait does not cache stale pem under new generation', () async {
+      final secondPair = generateSshKeyPair([
+        SshKeyAlgorithm.ed25519.name,
+        'test2',
+        'other-pass',
+      ]);
+      final newLockedPem = secondPair[0];
+
+      final askStarted = Completer<void>();
+      final askRelease = Completer<String?>();
+      final firstCancel = DialCancel();
+      final first = PrivateKeyUnlock.open(
+        lockedPem,
+        cacheKey: 'k-rot',
+        keyName: 'k-rot',
+        prompt: ({required keyName, required retry, required withdrawn}) {
+          if (!askStarted.isCompleted) askStarted.complete();
+          return askRelease.future;
+        },
+        cancel: firstCancel,
+      );
+      final firstErr = expectLater(first, throwsA(isA<DialCancelledException>()));
+      await askStarted.future;
+      firstCancel.cancel();
+      await firstErr;
+
+      // Second caller arrives with old `lockedPem` while withdrawn ask is still finishing.
+      final staleFuture = PrivateKeyUnlock.open(
+        lockedPem,
+        cacheKey: 'k-rot',
+        keyName: 'k-rot',
+        prompt: ({required keyName, required retry, required withdrawn}) async =>
+            passphrase,
+      );
+
+      // Key is replaced and opened under the new generation while staleFuture waits.
+      PrivateKeyUnlock.forget('k-rot');
+      final openedNew = await PrivateKeyUnlock.open(
+        newLockedPem,
+        cacheKey: 'k-rot',
+        keyName: 'k-rot',
+        prompt: ({required keyName, required retry, required withdrawn}) async =>
+            'other-pass',
+      );
+      askRelease.complete(null);
+
+      final openedOld = await staleFuture;
+      expect(openedOld, isNot(equals(openedNew)));
+      // Cache must still hold the new key's decrypted PEM, not stale `openedOld`.
+      final cached = await PrivateKeyUnlock.open(
+        newLockedPem,
+        cacheKey: 'k-rot',
+        keyName: 'k-rot',
+        prompt: ({required keyName, required retry, required withdrawn}) async =>
+            fail('should return cached new key'),
+      );
+      expect(cached, openedNew);
+    });
+
+    test('cancelling after max wrong guesses does not mark key declined', () async {
+      var attempts = 0;
+      final cancel = DialCancel();
+      final future = PrivateKeyUnlock.open(
+        lockedPem,
+        cacheKey: 'k-max-cancel',
+        keyName: 'k-max-cancel',
+        cancel: cancel,
+        prompt: ({required keyName, required retry, required withdrawn}) async {
+          attempts++;
+          if (attempts == PrivateKeyUnlock.maxAttempts) {
+            // Cancel right as the final wrong guess starts decrypting.
+            scheduleMicrotask(cancel.cancel);
+          }
+          return 'wrong-$attempts';
+        },
+      );
+      await expectLater(future, throwsA(isA<DialCancelledException>()));
+
+      // Must NOT have been recorded in `_declined`: next open asks again.
+      var reasked = false;
+      final opened = await PrivateKeyUnlock.open(
+        lockedPem,
+        cacheKey: 'k-max-cancel',
+        keyName: 'k-max-cancel',
+        prompt: ({required keyName, required retry, required withdrawn}) async {
+          reasked = true;
+          return passphrase;
+        },
+      );
+      expect(reasked, isTrue);
+      expect(opened, isNotEmpty);
+    });
+
+    test('identityFileRef and privateKeyDisplayName handle colons in nodeId unambiguously', () {
+      final ref1 = route.SshCredential.identityFileRef('~/.ssh/%h_key', 'ssh:10.0.0.1:22');
+      final ref2 = route.SshCredential.identityFileRef('10.0.0.1:22:~/.ssh/%h_key', 'ssh');
+      expect(ref1, isNot(equals(ref2)));
+      expect(privateKeyDisplayName(ref1), '~/.ssh/%h_key');
+      expect(privateKeyDisplayName(ref2), '10.0.0.1:22:~/.ssh/%h_key');
     });
   });
 }

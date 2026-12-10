@@ -300,16 +300,37 @@ final class RouteDialContext {
     final cred = sshCredentialOf(node);
     if (cred == null) return true;
     var usableKey = false;
-    final material = _hopKeyMaterial(node, cred);
-    for (final ref in cred.keyRefsAt(node.id)) {
-      final raw = material[ref];
-      if (raw == null) continue;
-      if (PrivateKeyUnlock.isLocked(raw) && !PrivateKeyUnlock.isOpen(ref)) {
-        // The hop unlocks its keys before authenticating, whatever else it
-        // holds: a prompt mid-race.
+    final keyRefs = cred.keyRefsAt(node.id);
+    if (privateKeysByKeyId == null &&
+        cred.keyIds.isEmpty &&
+        cred.identityFiles.isNotEmpty) {
+      // Never block the main isolate reading IdentityFile off disk during
+      // race classification. If every file key is already unlocked in memory
+      // it is usable without prompting; otherwise in interactive mode defer
+      // the hop to sequential fallback where async resolution runs.
+      var anyUnopened = false;
+      for (final ref in keyRefs) {
+        if (PrivateKeyUnlock.isOpen(ref)) {
+          usableKey = true;
+        } else {
+          anyUnopened = true;
+        }
+      }
+      if (anyUnopened) {
         if (unattended == null) return true;
-      } else {
         usableKey = true;
+      }
+    } else {
+      for (final ref in keyRefs) {
+        final raw = keyMaterial(ref);
+        if (raw == null) continue;
+        if (PrivateKeyUnlock.isLocked(raw) && !PrivateKeyUnlock.isOpen(ref)) {
+          // The hop unlocks its keys before authenticating, whatever else it
+          // holds: a prompt mid-race.
+          if (unattended == null) return true;
+        } else {
+          usableKey = true;
+        }
       }
     }
     if (usableKey) return false;
@@ -317,33 +338,65 @@ final class RouteDialContext {
     return cred.identityAgent?.isNotEmpty != true;
   }
 
-  /// [node]'s keys by `keyRefsAt` reference: [keyMaterial], or on the main
-  /// isolate its `IdentityFile`s read now, expanded against [node].
-  Map<String, String> _hopKeyMaterial(SshNode node, route.SshCredential cred) {
-    if (privateKeysByKeyId != null || cred.keyIds.isNotEmpty) {
-      return {
-        for (final ref in cred.keyRefsAt(node.id)) ref: ?keyMaterial(ref),
-      };
+  /// Resolves `IdentityFile` material for every [SshNode] along [root]'s
+  /// `via` chain asynchronously (or from [privateKeysByKeyId] when preloaded)
+  /// so hop pool keys reflect on-disk key rotations without blocking the main
+  /// isolate.
+  Future<Map<String, String>> resolveChainIdentityFiles(
+    Node root, {
+    required DialCancel cancel,
+  }) async {
+    final resolved = <String, String>{};
+    final visited = <String>{};
+    Node? cur = root;
+    while (cur != null && visited.add(cur.id)) {
+      cancel.throwIfCancelled();
+      if (cur is SshNode) {
+        final cred = sshCredentialOf(cur);
+        if (cred != null &&
+            cred.keyIds.isEmpty &&
+            cred.identityFiles.isNotEmpty) {
+          if (privateKeysByKeyId case final preloaded?) {
+            for (final path in cred.identityFiles) {
+              final ref = route.SshCredential.identityFileRef(path, cur.id);
+              final pem = preloaded[ref];
+              if (pem != null) resolved[ref] = pem;
+            }
+          } else {
+            try {
+              final read = await _raceCancel(
+                resolvePrivateKeysAsync(
+                  legacy.SshCredential(
+                    ip: cur.host,
+                    port: cur.port,
+                    user: cred.user,
+                    identityFiles: cred.identityFiles,
+                  ),
+                  originalHost: spiForNode(cur).name,
+                ),
+                cancel,
+                onLateComplete: (_) {},
+              );
+              for (final e in read.entries) {
+                if (e.key.startsWith('path:')) {
+                  resolved[route.SshCredential.identityFileRef(
+                    e.key.substring(5),
+                    cur.id,
+                  )] = e.value;
+                }
+              }
+            } on DialCancelledException {
+              rethrow;
+            } catch (_) {
+              // Unreadable/missing files stay absent from the digest; the
+              // actual auth path surfaces the localized error.
+            }
+          }
+        }
+      }
+      cur = cur.via == null ? null : nodesById[cur.via!];
     }
-    if (cred.identityFiles.isEmpty) return const {};
-    try {
-      final read = resolvePrivateKeys(
-        legacy.SshCredential(
-          ip: node.host,
-          port: node.port,
-          user: cred.user,
-          identityFiles: cred.identityFiles,
-        ),
-        originalHost: spiForNode(node).name,
-      );
-      return {
-        for (final e in read.entries)
-          route.SshCredential.identityFileRef(e.key.substring(5), node.id):
-              e.value,
-      };
-    } catch (_) {
-      return const {};
-    }
+    return resolved;
   }
 }
 
@@ -821,12 +874,18 @@ final class SshHopDialer implements NodeDialer {
       );
     }
 
+    final identityFiles = await context.resolveChainIdentityFiles(
+      node,
+      cancel: cancel,
+    );
     final key = HopPoolKey.forNode(
       node,
       nodesById: context.nodesById,
       credentialsById: context.credentialsById,
       tailscaleAccountsById: context.tailscaleAccountsById,
       privateKeyOf: context.storedKeyMaterial,
+      identityFileOf: (sshNode, path) =>
+          identityFiles[route.SshCredential.identityFileRef(path, sshNode.id)],
       unattended: context.unattended != null,
     );
 
@@ -882,6 +941,7 @@ final class SshHopDialer implements NodeDialer {
             context: context,
             via: via,
             cancel: flightCancel,
+            preResolvedIdentityFiles: identityFiles,
           );
         },
         isAlive: clientAlive,
@@ -963,12 +1023,18 @@ final class MonitorHopDialer implements NodeDialer {
     }
     cancel.throwIfCancelled();
 
+    final identityFiles = await context.resolveChainIdentityFiles(
+      node,
+      cancel: cancel,
+    );
     final key = HopPoolKey.forNode(
       node,
       nodesById: context.nodesById,
       credentialsById: context.credentialsById,
       tailscaleAccountsById: context.tailscaleAccountsById,
       privateKeyOf: context.storedKeyMaterial,
+      identityFileOf: (sshNode, path) =>
+          identityFiles[route.SshCredential.identityFileRef(path, sshNode.id)],
       unattended: context.unattended != null,
     );
 
@@ -1063,6 +1129,7 @@ Future<SSHClient> dialAuthenticatedSshNode(
   required RouteDialContext context,
   RouteTransport? via,
   required DialCancel cancel,
+  Map<String, String>? preResolvedIdentityFiles,
 }) async {
   final transport =
       via ??
@@ -1078,6 +1145,7 @@ Future<SSHClient> dialAuthenticatedSshNode(
     siblingNodeIds: const {},
     cancel: cancel,
     deferAuthentication: true,
+    preResolvedIdentityFiles: preResolvedIdentityFiles,
   );
   try {
     if (!verified.alreadyAuthenticated) {
@@ -1217,6 +1285,7 @@ Future<VerifiedSshHandle> verifySshOverTransport(
   bool deferAuthentication = true,
   bool awaitHostVerified = true,
   bool interactiveUnlock = true,
+  Map<String, String>? preResolvedIdentityFiles,
 }) async {
   final cred = context.sshCredentialOf(node);
   if (cred == null) {
@@ -1400,6 +1469,16 @@ Future<VerifiedSshHandle> verifySshOverTransport(
         for (final ref in keyRefs) {
           cancel.throwIfCancelled();
           final pem = preloaded[ref];
+          if (pem != null && pem.isNotEmpty) {
+            await openKey(ref, pem);
+          }
+        }
+      } else if (preResolvedIdentityFiles != null &&
+          cred.keyIds.isEmpty &&
+          keyRefs.any((ref) => preResolvedIdentityFiles[ref]?.isNotEmpty == true)) {
+        for (final ref in keyRefs) {
+          cancel.throwIfCancelled();
+          final pem = preResolvedIdentityFiles[ref];
           if (pem != null && pem.isNotEmpty) {
             await openKey(ref, pem);
           }

@@ -499,11 +499,27 @@ abstract final class RouteDialService {
       allowed: const {NodeKind.monitor},
     )) {
       if (c.route.nodeId == lease.route.nodeId) break;
-      if (c.isPending) continue;
+      // A fresh dial in route order stops at the first pending route, so never
+      // promote a lower route past an unresolved higher-priority route.
+      if (c.isPending) break;
       if (_monitorRefused[c.route.nodeId] == refusalKey(c)) continue;
       ahead.add(c);
     }
     if (ahead.isEmpty) return false;
+
+    void recordMonitorRefusals(Iterable<RouteAttemptFailure> failures) {
+      for (final f in failures) {
+        if (f.failureClass != DialFailureClass.authentication) continue;
+        for (final c in ahead) {
+          // Record only the Monitor destination's own credential refusal, not
+          // an upstream SSH bastion's authentication failure.
+          if (c.route.nodeId == f.route.nodeId &&
+              f.failingNodeId == c.destination.id) {
+            _monitorRefused[c.route.nodeId] = refusalKey(c);
+          }
+        }
+      }
+    }
 
     final pool = _sharedRouteMonitorPool;
     final dialEpoch = pool.epoch;
@@ -526,16 +542,10 @@ abstract final class RouteDialService {
         ),
         cancel: cancel,
       );
+      recordMonitorRefusals(res.priorFailures);
       conn = res.connection as MonitorConnection;
     } on RouteDialException catch (e) {
-      for (final f in e.failures) {
-        if (f.failureClass != DialFailureClass.authentication) continue;
-        for (final c in ahead) {
-          if (c.route.nodeId == f.route.nodeId) {
-            _monitorRefused[c.route.nodeId] = refusalKey(c);
-          }
-        }
-      }
+      recordMonitorRefusals(e.failures);
       return false;
     }
     await _readMonitorCapabilities(conn, timeout: timeout, cancel: cancel);
@@ -569,21 +579,26 @@ abstract final class RouteDialService {
   }
 
   static HopPoolKey _monitorPoolKey(Spi spi, RoutePlanner planner) {
+    final candidates = planner.candidates(
+      spi,
+      allowed: const {NodeKind.monitor},
+    );
     final payload = {
       'dialMode': spi.dialMode?.name,
       'routes': [
-        for (final r in spi.routes)
-          if (r.enabled && planner.nodesById[r.nodeId] is MonitorNode)
-            {
-              'route': r.nodeId,
+        for (final c in candidates)
+          {
+            'route': c.route.nodeId,
+            'pendingRef': ?c.pendingRefNodeId,
+            if (!c.isPending)
               'chain': routeChainPayload(
-                planner.nodesById[r.nodeId]!,
+                c.destination,
                 nodesById: planner.nodesById,
                 credentialsById: planner.credentialsById,
                 tailscaleAccountsById: planner.tailscaleAccountsById,
                 pendingNodeVias: planner.pendingNodeVias,
               ),
-            },
+          },
       ],
     };
     return HopPoolKey(nodeId: spi.id, configDigest: routeConfigDigest(payload));

@@ -111,8 +111,11 @@ final class SshCredential extends Credential {
   }
 
   /// [keyRefsAt]'s reference for [path] used on [nodeId].
+  ///
+  /// Tokenized paths include a length-prefixed [nodeId] so colons in [nodeId]
+  /// or [path] can neither collide nor parse ambiguously.
   static String identityFileRef(String path, String nodeId) =>
-      path.contains('%') ? 'path@$nodeId:$path' : 'path:$path';
+      path.contains('%') ? 'path@${nodeId.length}:$nodeId:$path' : 'path:$path';
 
   @override
   CredentialKind get kind => CredentialKind.ssh;

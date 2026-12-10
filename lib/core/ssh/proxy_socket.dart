@@ -249,18 +249,14 @@ class ProxySocket implements SSHSocket {
       );
       return _TransportProxyWrapper(transport, stream);
     } on SSHErr catch (e) {
-      try {
-        await head.cancel();
-      } catch (_) {}
+      unawaited(head.cancel().catchError((_) {}));
       transport.destroy();
       if (e.type == SSHErrType.auth) {
         throw ProxyDenialException(e.message ?? 'Proxy denied connection', cause: e);
       }
       rethrow;
     } catch (_) {
-      try {
-        await head.cancel();
-      } catch (_) {}
+      unawaited(head.cancel().catchError((_) {}));
       transport.destroy();
       if (cancel != null && cancel.isCancelled) {
         throw const DialCancelledException();
