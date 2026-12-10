@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/monitor/terminal.dart';
+import 'package:server_box/core/route/dial_cancel.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
@@ -828,6 +829,7 @@ void main() {
               SSHUserInfoRequest('2FA', '', [
                 SSHUserInfoPrompt('OTP: ', false),
               ]),
+              DialCancel(),
             );
             throw SSHAuthFailError('All authentication methods failed');
           },

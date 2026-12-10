@@ -6,10 +6,17 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/app_navigator.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/route/dial_cancel.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 
+/// Answers [request] for [server], or null to give up. Once [cancel] is
+/// cancelled no one waits for the answer: a question on screen closes itself.
 typedef SSHKeyboardInteractiveHandler =
-    FutureOr<List<String>?> Function(Spi server, SSHUserInfoRequest request);
+    FutureOr<List<String>?> Function(
+      Spi server,
+      SSHUserInfoRequest request,
+      DialCancel cancel,
+    );
 
 abstract final class KeyboardInteractiveAuth {
   static const promptTimeout = Duration(minutes: 3);
@@ -25,6 +32,7 @@ abstract final class KeyboardInteractiveAuth {
     void Function()? onInteractionRequired,
     void Function()? onCancelled,
     Duration timeout = promptTimeout,
+    DialCancel? cancel,
   }) {
     final prepared = _prepareRequest(spi, request);
     if (prepared.pendingPrompts.isEmpty) {
@@ -49,6 +57,15 @@ abstract final class KeyboardInteractiveAuth {
     );
     _dialogQueue.add(queued);
     queued.timeoutTimer = Timer(timeout, () => _cancelRequest(queued));
+    // Withdrawn, not refused: [onCancelled] is the person's own dismissal.
+    if (cancel != null) {
+      final disposeCancel = cancel.listen(() => _cancelRequest(queued));
+      unawaited(
+        queued.result.future
+            .then<void>((_) {}, onError: (Object _) {})
+            .whenComplete(disposeCancel),
+      );
+    }
     unawaited(_drainQueue());
     return queued.result.future;
   }

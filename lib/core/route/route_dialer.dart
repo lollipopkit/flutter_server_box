@@ -768,6 +768,9 @@ final class RouteDialer {
             verified.destroy();
             return;
           }
+          // What verification set up (a keyboard-interactive question for
+          // authentication) listens to this, which the race lets go of.
+          verified.verifyCancel = childCancel;
           // Recheck exclusions before accepting the winner: a sibling attempt
           // sharing the same proxy/hop may have excluded it while verifying.
           if (_isExcluded(
@@ -971,6 +974,28 @@ final class RouteDialer {
     required DialCancel cancel,
   }) async {
     cancel.throwIfCancelled();
+    final disposeLink = switch (verified.verifyCancel) {
+      final verifyCancel? => cancel.listen(verifyCancel.cancel),
+      null => null,
+    };
+    try {
+      return await _authenticate(
+        verified,
+        context: context,
+        sshSiblingIds: sshSiblingIds,
+        cancel: cancel,
+      );
+    } finally {
+      disposeLink?.call();
+    }
+  }
+
+  Future<Connection> _authenticate(
+    _VerifiedCandidate verified, {
+    required RouteDialContext context,
+    required Set<String> sshSiblingIds,
+    required DialCancel cancel,
+  }) async {
     switch (verified) {
       case _VerifiedLocal(:final candidate, :final node):
         return LocalConnection(route: candidate.route, destination: node);
@@ -1145,15 +1170,19 @@ final class RouteDialer {
 }
 
 sealed class _VerifiedCandidate {
-  const _VerifiedCandidate(this.candidate);
+  _VerifiedCandidate(this.candidate);
 
   final RouteCandidate candidate;
+
+  /// The cancel it was verified under, when that is not the one it is
+  /// authenticated under (a race's branch): cancelled with the latter.
+  DialCancel? verifyCancel;
 
   void destroy();
 }
 
 final class _VerifiedLocal extends _VerifiedCandidate {
-  const _VerifiedLocal(super.candidate, this.node);
+  _VerifiedLocal(super.candidate, this.node);
 
   final LocalNode node;
 
@@ -1162,7 +1191,7 @@ final class _VerifiedLocal extends _VerifiedCandidate {
 }
 
 final class _VerifiedSsh extends _VerifiedCandidate {
-  const _VerifiedSsh(super.candidate, this.node, this.handle);
+  _VerifiedSsh(super.candidate, this.node, this.handle);
 
   final SshNode node;
   final VerifiedSshHandle handle;
@@ -1175,7 +1204,7 @@ final class _VerifiedSsh extends _VerifiedCandidate {
 }
 
 final class _VerifiedMonitor extends _VerifiedCandidate {
-  const _VerifiedMonitor(super.candidate, this.node, this.client);
+  _VerifiedMonitor(super.candidate, this.node, this.client);
 
   final MonitorNode node;
   final MonitorHttpClient client;

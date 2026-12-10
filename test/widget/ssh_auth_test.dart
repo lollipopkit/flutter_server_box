@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart' as app_locale;
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/route/dial_cancel.dart';
 import 'package:server_box/core/ssh/auth.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/core/utils/transport_failover.dart';
@@ -322,6 +323,47 @@ void main() {
     expect(cancelled, isFalse);
   });
 
+  testWidgets('a dial cancelled while it asks closes the dialog, refusing nothing', (tester) async {
+    late BuildContext context;
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: const [LibLocalizations.delegate],
+        supportedLocales: LibLocalizations.supportedLocales,
+        home: Builder(
+          builder: (ctx) {
+            context = ctx;
+            ctx.setLibL10n();
+            return const Scaffold(body: SizedBox());
+          },
+        ),
+      ),
+    );
+
+    var cancelled = false;
+    final dial = DialCancel();
+    final resultFuture =
+        KeyboardInteractiveAuth.handle(
+              _spi,
+              SSHUserInfoRequest('OTP', '', [
+                SSHUserInfoPrompt('Verification code:', false),
+              ]),
+              context: context,
+              onCancelled: () => cancelled = true,
+              cancel: dial,
+            )
+            as Future<List<String>?>;
+
+    // `pumpAndSettle` never returns with a text field on screen.
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('OTP'), findsOneWidget);
+    dial.cancel();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(await resultFuture, isNull);
+    expect(find.text('OTP'), findsNothing);
+    expect(cancelled, isFalse);
+  });
+
   testWidgets('a Cancel the timeout overtakes is still a cancellation', (
     tester,
   ) async {
@@ -577,7 +619,7 @@ void main() {
       final session = TerminalSession(
         source: ServerSource(_spi),
         sshDialer: (spi, {onKeyboardInteractive}) async {
-          await onKeyboardInteractive?.call(spi, request);
+          await onKeyboardInteractive?.call(spi, request, DialCancel());
           throw SSHAuthFailError('All authentication methods failed');
         },
       );
@@ -593,7 +635,7 @@ void main() {
       final session = TerminalSession(
         source: ServerSource(_spi),
         sshDialer: (spi, {onKeyboardInteractive}) async {
-          await onKeyboardInteractive?.call(spi, request);
+          await onKeyboardInteractive?.call(spi, request, DialCancel());
           return client;
         },
       );
@@ -608,7 +650,7 @@ void main() {
       final session = TerminalSession(
         source: ServerSource(_spi),
         sshDialer: (spi, {onKeyboardInteractive}) async {
-          await onKeyboardInteractive?.call(spi, request);
+          await onKeyboardInteractive?.call(spi, request, DialCancel());
           throw const SocketException('peer closed after cancel');
         },
       );

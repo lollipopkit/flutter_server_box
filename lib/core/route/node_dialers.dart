@@ -827,6 +827,7 @@ final class SshHopDialer implements NodeDialer {
       credentialsById: context.credentialsById,
       tailscaleAccountsById: context.tailscaleAccountsById,
       privateKeyOf: context.storedKeyMaterial,
+      unattended: context.unattended != null,
     );
 
     bool clientAlive(SSHClient c) => !c.isClosed;
@@ -967,6 +968,8 @@ final class MonitorHopDialer implements NodeDialer {
       nodesById: context.nodesById,
       credentialsById: context.credentialsById,
       tailscaleAccountsById: context.tailscaleAccountsById,
+      privateKeyOf: context.storedKeyMaterial,
+      unattended: context.unattended != null,
     );
 
     final HopLease<MonitorHttpClient> lease;
@@ -1364,6 +1367,7 @@ Future<VerifiedSshHandle> verifySshOverTransport(
       cacheKey: cacheKey,
       keyName: label,
       unattended: unlockGate,
+      cancel: cancel,
     );
     try {
       final pem = needsPrompt && unlockGate == null
@@ -1523,7 +1527,11 @@ Future<VerifiedSshHandle> verifySshOverTransport(
               return await context.promptQueue.add(
                 // With this node's credential: the handler answers a password
                 // prompt from `spi.ssh.pwd`.
-                () async => await onKb(nodeSpi.copyWith(ssh: legacyShape), request),
+                () async => await onKb(
+                  nodeSpi.copyWith(ssh: legacyShape),
+                  request,
+                  cancel,
+                ),
                 cancel: cancel,
               );
             } on DialCancelledException {

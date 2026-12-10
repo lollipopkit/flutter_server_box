@@ -6,15 +6,21 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/app_navigator.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/route/dial_cancel.dart';
 import 'package:server_box/core/ssh/key_passphrase.dart';
 import 'package:server_box/core/ssh/noninteractive.dart';
 import 'package:server_box/core/utils/transport_failover.dart';
 import 'package:server_box/data/model/app/error.dart';
 
 /// Asks for a key's passphrase and answers with it, or null if the person
-/// declined. Throws when it cannot ask at all.
+/// declined. Throws when it cannot ask at all. Closes itself once [withdrawn]
+/// is cancelled: no one is waiting for the answer any more.
 typedef PassphrasePrompt =
-    Future<String?> Function({required String keyName, required bool retry});
+    Future<String?> Function({
+      required String keyName,
+      required bool retry,
+      required DialCancel withdrawn,
+    });
 
 /// Opening a private key that is stored encrypted.
 ///
@@ -31,7 +37,7 @@ abstract final class PrivateKeyUnlock {
 
   /// The ask in progress for a key, so several servers reaching for the same
   /// one at the same moment produce one dialog rather than a stack of them.
-  static final _inFlight = <String, Future<String>>{};
+  static final _inFlight = <String, _Ask>{};
 
   /// Keys whose prompt was refused, or answered wrongly until it gave up.
   ///
@@ -70,12 +76,17 @@ abstract final class PrivateKeyUnlock {
   /// [cacheKey] names the key — `SshCredential.keyRef`, so a key referred to by
   /// id and the same key referred to by path are not confused for one another.
   /// [keyName] is what to call it when asking.
+  ///
+  /// [cancel]: this caller stops waiting once it is cancelled; the dialog
+  /// closes when every caller waiting on it has (one without [cancel] waits
+  /// for the answer), and that is no refusal.
   static Future<String> open(
     String pem, {
     required String cacheKey,
     required String keyName,
     PassphrasePrompt? prompt,
     NonInteractiveSsh? unattended,
+    DialCancel? cancel,
   }) async {
     if (!isLocked(pem)) return pem;
 
@@ -85,7 +96,8 @@ abstract final class PrivateKeyUnlock {
     if (unattended != null) {
       // Never join an interactive prompt or register a refusal in its cache.
       return _ask(pem, cacheKey: cacheKey, keyName: keyName,
-        prompt: ({required keyName, required retry}) async {
+        withdrawn: DialCancel(),
+        prompt: ({required keyName, required retry, required withdrawn}) async {
           unattended.decline();
           throw SshInteractionRequired();
         });
@@ -95,25 +107,46 @@ abstract final class PrivateKeyUnlock {
     // same dialog up again.
     if (_declined.contains(cacheKey)) throw _locked(keyName);
 
-    final inFlight = _inFlight[cacheKey];
-    if (inFlight != null) return inFlight;
-
-    final attempt = _ask(
-      pem,
-      cacheKey: cacheKey,
-      keyName: keyName,
-      prompt: prompt ?? _showSheet,
-    );
-    _inFlight[cacheKey] = attempt;
-    try {
-      return await attempt;
-    } finally {
-      // Identity, not presence: [forget] may have dropped this one and a later
-      // connection put its own ask in its place, which this must not remove.
-      if (identical(_inFlight[cacheKey], attempt)) {
-        unawaited(_inFlight.remove(cacheKey));
+    cancel?.throwIfCancelled();
+    var ask = _inFlight[cacheKey];
+    // A withdrawn ask may still be opening an answer given just before: its
+    // result is waited for rather than a second dialog put up beside it.
+    while (ask != null && ask.withdrawn.isCancelled) {
+      final withdrawnAsk = ask;
+      await Future.any<void>([
+        withdrawnAsk.future.then<void>((_) {}, onError: (Object _) {}),
+        if (cancel != null) cancel.onCancel,
+      ]);
+      cancel?.throwIfCancelled();
+      if (_opened[cacheKey] case final opened?) return opened;
+      if (identical(_inFlight[cacheKey], withdrawnAsk)) {
+        _inFlight.remove(cacheKey);
       }
+      ask = _inFlight[cacheKey];
     }
+    if (ask == null) {
+      final started = ask = _Ask();
+      started.future = _ask(
+        pem,
+        cacheKey: cacheKey,
+        keyName: keyName,
+        prompt: prompt ?? _showSheet,
+        withdrawn: started.withdrawn,
+      );
+      _inFlight[cacheKey] = started;
+      unawaited(
+        started.future.then<void>((_) {}, onError: (Object _) {}).whenComplete(
+          () {
+            // Identity, not presence: [forget] may have dropped this one and a
+            // later connection put its own ask in its place.
+            if (identical(_inFlight[cacheKey], started)) {
+              _inFlight.remove(cacheKey);
+            }
+          },
+        ),
+      );
+    }
+    return ask.join(cancel);
   }
 
   /// Whether the key named [cacheKey] was opened this run, so [open] returns
@@ -177,6 +210,7 @@ abstract final class PrivateKeyUnlock {
     required String cacheKey,
     required String keyName,
     required PassphrasePrompt prompt,
+    required DialCancel withdrawn,
   }) async {
     final generation = _generation[cacheKey] ?? 0;
     bool current() => (_generation[cacheKey] ?? 0) == generation;
@@ -203,8 +237,15 @@ abstract final class PrivateKeyUnlock {
     // answering empty from looping for ever.
     while (guesses < maxAttempts && rounds < maxAttempts * 3) {
       rounds++;
-      final passphrase = await prompt(keyName: keyName, retry: guesses > 0);
+      withdrawn.throwIfCancelled();
+      final passphrase = await prompt(
+        keyName: keyName,
+        retry: guesses > 0,
+        withdrawn: withdrawn,
+      );
       if (passphrase == null) {
+        // Closed because nobody waits any more: no one declined.
+        withdrawn.throwIfCancelled();
         _declined.add(cacheKey);
         throw _locked(keyName, cancelled: true);
       }
@@ -242,14 +283,17 @@ abstract final class PrivateKeyUnlock {
   static Future<String?> _showSheet({
     required String keyName,
     required bool retry,
+    required DialCancel withdrawn,
   }) async {
     final context = AppNavigator.context;
     if (context == null || !context.mounted) throw _locked(keyName);
 
     final controller = TextEditingController();
+    void Function()? disposeWithdrawn;
     // Disposed with the field, not when the dialog answers. See [DisposeWith].
-    return await context.showSheet<String>(
+    final answer = await context.showSheet<String>(
       title: libL10n.authRequired,
+      onShown: (close) => disposeWithdrawn = withdrawn.listen(close),
       childBuilder: (dialogContext) => DisposeWith(
         notifiers: [controller],
         child: Column(
@@ -291,6 +335,55 @@ abstract final class PrivateKeyUnlock {
         ),
       ],
     );
+    disposeWithdrawn?.call();
+    return answer;
+  }
+}
+
+/// One passphrase dialog for a key and the callers waiting on its answer.
+final class _Ask {
+  /// Cancelled once no caller waits: the dialog closes itself.
+  final withdrawn = DialCancel();
+  late final Future<String> future;
+  var _waiters = 0;
+
+  /// A caller without a cancel waits for the answer whatever happens.
+  var _pinned = false;
+
+  Future<String> join(DialCancel? cancel) {
+    if (cancel == null) {
+      _pinned = true;
+      return future;
+    }
+    _waiters++;
+    final answer = Completer<String>();
+    var left = false;
+    void leave() {
+      if (left) return;
+      left = true;
+      _waiters--;
+      if (_waiters <= 0 && !_pinned) withdrawn.cancel();
+    }
+
+    final disposeCancel = cancel.listen(() {
+      leave();
+      if (!answer.isCompleted) {
+        answer.completeError(const DialCancelledException());
+      }
+    });
+    future.then<void>(
+      (value) {
+        disposeCancel();
+        left = true;
+        if (!answer.isCompleted) answer.complete(value);
+      },
+      onError: (Object e, StackTrace s) {
+        disposeCancel();
+        left = true;
+        if (!answer.isCompleted) answer.completeError(e, s);
+      },
+    );
+    return answer.future;
   }
 }
 

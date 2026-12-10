@@ -57,7 +57,8 @@ extension GlobalAgentServerTools on GlobalAgentToolService {
         opened = await genClient(
           spi,
           timeout: Duration(seconds: Stores.setting.timeout.fetch()),
-          onKeyboardInteractive: KeyboardInteractiveAuth.handle,
+          onKeyboardInteractive: (server, request, cancel) =>
+              KeyboardInteractiveAuth.handle(server, request, cancel: cancel),
           // Wraps rather than replaces the default, which is what writes the
           // key to storage. Only called when the user was actually asked, so a
           // host already known reports no fingerprint.

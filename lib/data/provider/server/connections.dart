@@ -225,13 +225,25 @@ final class ServerConnections {
     if (_disposed) return false;
     final fp = ([
       for (final iface in ifaces)
-        for (final addr in iface.addresses) '${iface.name}=${addr.address}',
+        for (final addr in iface.addresses) '${iface.name}=${_networkOf(addr)}',
     ]..sort()).join('|');
     final prev = _lastNetworkFingerprint;
     _lastNetworkFingerprint = fp;
     if (prev == null || prev == fp) return false;
     onNetworkChanged();
     return true;
+  }
+
+  /// The network [addr] says this device is on: an IPv4 address, or an IPv6
+  /// address's /64 prefix — temporary (privacy) addresses rotate within it
+  /// without the network changing.
+  static String _networkOf(InternetAddress addr) {
+    if (addr.type != InternetAddressType.IPv6) return addr.address;
+    final raw = addr.rawAddress;
+    return [
+      for (var i = 0; i < 8; i += 2)
+        ((raw[i] << 8) | raw[i + 1]).toRadixString(16),
+    ].join(':');
   }
 
   /// Drops active-route stickiness, primary cooldown, and pooled route

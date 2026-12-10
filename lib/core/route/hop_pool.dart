@@ -116,10 +116,11 @@ final class HopPoolKey {
     required Map<String, TailscaleAccount> tailscaleAccountsById,
     Map<String, String> pendingNodeVias = const {},
     String? Function(String keyId)? privateKeyOf,
+    bool unattended = false,
   }) => HopPoolKey(
     nodeId: hopNode.id,
-    configDigest: routeConfigDigest(
-      routeChainPayload(
+    configDigest: routeConfigDigest({
+      'chain': routeChainPayload(
         hopNode,
         nodesById: nodesById,
         credentialsById: credentialsById,
@@ -127,7 +128,10 @@ final class HopPoolKey {
         pendingNodeVias: pendingNodeVias,
         privateKeyOf: privateKeyOf,
       ),
-    ),
+      // A dial that may not ask is never joined by one that may, nor the
+      // other way round: each dials with what it is allowed to do.
+      'unattended': unattended,
+    }),
   );
 
   @override

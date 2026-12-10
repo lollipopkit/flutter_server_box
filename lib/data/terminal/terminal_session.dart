@@ -489,7 +489,11 @@ class TerminalSession {
     // next crumb never arrives.
     Diag.crumb(SbDiag.terminal, 'open ssh shell', data: {'session': session});
     var userCancelledKi = false;
-    FutureOr<List<String>?> onKi(Spi s, SSHUserInfoRequest req) {
+    FutureOr<List<String>?> onKi(
+      Spi s,
+      SSHUserInfoRequest req,
+      DialCancel cancel,
+    ) {
       if (closes != _closes) return null;
       return KeyboardInteractiveAuth.handle(
         s,
@@ -498,6 +502,7 @@ class TerminalSession {
         onCancelled: () {
           if (closes == _closes) userCancelledKi = true;
         },
+        cancel: cancel,
       );
     }
 

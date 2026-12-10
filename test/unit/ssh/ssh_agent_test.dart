@@ -267,7 +267,7 @@ void main() {
     test('one that is not there leaves the server\'s own prompt', () async {
       final client = await _createClient(
         identityAgent: '${dir.path}/missing.sock',
-        onKeyboardInteractive: (_, _) async => null,
+        onKeyboardInteractive: (_, _, _) async => null,
       );
 
       expect(client.identityAgent, isNull);

@@ -158,13 +158,14 @@ mixin _SshStatus on _ScriptStatus {
       final dialed = await _dialSshForServer(
         spi,
         timeout: _timeout,
-        onKeyboardInteractive: (server, request) {
+        onKeyboardInteractive: (server, request, cancel) {
           keyboardInteractiveRequested = true;
           if (!interactive) return null;
           return KeyboardInteractiveAuth.handle(
             server,
             request,
             onCancelled: () => userCancelled = true,
+            cancel: cancel,
           );
         },
       );

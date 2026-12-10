@@ -75,11 +75,12 @@ class TransferHostKeyPrompt {
   const TransferHostKeyPrompt({required this.id, required this.info});
 }
 
-/// The dial that asked [TransferHostKeyPrompt] `id` was cancelled.
-class TransferHostKeyWithdrawn {
+/// The dial that asked prompt `id` ([TransferHostKeyPrompt],
+/// [TransferKeyboardInteractivePrompt]) was cancelled.
+class TransferPromptWithdrawn {
   final int id;
 
-  const TransferHostKeyWithdrawn(this.id);
+  const TransferPromptWithdrawn(this.id);
 }
 
 class TransferHostKeyResponse {
@@ -174,8 +175,8 @@ Future<SSHClient> _connectSsh(
         privateKeysByKeyId: creds.privateKeysByKeyId,
         tailscaleStateRoot: creds.tailscaleStateRoot,
         hostCertAuthorities: creds.hostCertAuthorities ?? const [],
-        onKeyboardInteractive: (server, request) =>
-            _requestKeyboardInteractive(mainSendPort, server, request),
+        onKeyboardInteractive: (server, request, cancel) =>
+            _requestKeyboardInteractive(mainSendPort, server, request, cancel),
         onHostKeyPrompt: (info) => _requestHostKey(mainSendPort, info),
         onHostKeyAccepted: (storageKey, fingerprint) {
           mainSendPort.send(
@@ -202,8 +203,8 @@ Future<SSHClient> _connectSsh(
     tailscaleStateRoot: creds.tailscaleStateRoot,
     knownHostFingerprints: creds.knownHostFingerprints,
     hostCertAuthorities: creds.hostCertAuthorities,
-    onKeyboardInteractive: (server, request) =>
-        _requestKeyboardInteractive(mainSendPort, server, request),
+    onKeyboardInteractive: (server, request, cancel) =>
+        _requestKeyboardInteractive(mainSendPort, server, request, cancel),
     onHostKeyPrompt: (info) => _requestHostKey(mainSendPort, info),
     onHostKeyAccepted: (storageKey, fingerprint) {
       mainSendPort.send(
@@ -227,6 +228,7 @@ Future<List<String>?> _requestKeyboardInteractive(
   SendPort mainSendPort,
   Spi spi,
   SSHUserInfoRequest request,
+  DialCancel cancel,
 ) async {
   final id = _promptSequence++;
   final completer = Completer<List<String>?>();
@@ -240,6 +242,10 @@ Future<List<String>?> _requestKeyboardInteractive(
       expiresAt: expiresAt,
     ),
   );
+  final disposeCancel = cancel.listen(() {
+    mainSendPort.send(TransferPromptWithdrawn(id));
+    if (!completer.isCompleted) completer.complete(null);
+  });
   try {
     return await completer.future.timeout(
       KeyboardInteractiveAuth.promptTimeout,
@@ -247,6 +253,7 @@ Future<List<String>?> _requestKeyboardInteractive(
   } on TimeoutException {
     return null;
   } finally {
+    disposeCancel();
     _keyboardInteractiveResponses.remove(id);
   }
 }
@@ -261,7 +268,7 @@ Future<bool> _requestHostKey(
   // The cancel stays here (it holds closures); the main isolate is told.
   mainSendPort.send(TransferHostKeyPrompt(id: id, info: info.withCancel(null)));
   final disposeCancel = info.cancel?.listen(() {
-    mainSendPort.send(TransferHostKeyWithdrawn(id));
+    mainSendPort.send(TransferPromptWithdrawn(id));
     if (!completer.isCompleted) completer.complete(false);
   });
   try {
@@ -364,6 +371,11 @@ class FileTransferWorker {
     if (ready != null && !ready.isCompleted) {
       ready.complete(null);
     }
+    // The isolate that asked is killed before it could withdraw them.
+    for (final cancel in List.of(_promptCancels.values)) {
+      cancel.cancel();
+    }
+    _promptCancels.clear();
     _closeTailscaleConns();
     final isolate = _isolate;
     _isolate = null;
@@ -506,8 +518,8 @@ class FileTransferWorker {
     isolateSendPort.send(job);
   }
 
-  /// Host key questions from the worker still open, by prompt id.
-  final _hostKeyCancels = <int, DialCancel>{};
+  /// Questions from the worker still open, by prompt id.
+  final _promptCancels = <int, DialCancel>{};
 
   /// Handles prompts and notifications sent by the worker isolate.
   Future<void> mainMessageHandler(
@@ -515,24 +527,33 @@ class FileTransferWorker {
     SendPort isolateSendPort,
   ) async {
     switch (data) {
-      case TransferHostKeyWithdrawn(:final id):
-        _hostKeyCancels.remove(id)?.cancel();
+      case TransferPromptWithdrawn(:final id):
+        _promptCancels.remove(id)?.cancel();
         return;
       case final TransferKeyboardInteractivePrompt prompt:
-        final responses = await PromptQueue.shared.add(() async {
-          try {
-            final timeout = prompt.expiresAt.difference(DateTime.now());
-            if (timeout <= Duration.zero) return null;
-            return await KeyboardInteractiveAuth.handle(
-              prompt.spi,
-              prompt.request,
-              timeout: timeout,
-            );
-          } catch (e, s) {
-            Loggers.app.warning('Transfer interactive auth failed', e, s);
-            return null;
-          }
-        });
+        final cancel = _promptCancels[prompt.id] = DialCancel();
+        final List<String>? responses;
+        try {
+          responses = await PromptQueue.shared.add(() async {
+            try {
+              final timeout = prompt.expiresAt.difference(DateTime.now());
+              if (timeout <= Duration.zero) return null;
+              return await KeyboardInteractiveAuth.handle(
+                prompt.spi,
+                prompt.request,
+                timeout: timeout,
+                cancel: cancel,
+              );
+            } catch (e, s) {
+              Loggers.app.warning('Transfer interactive auth failed', e, s);
+              return null;
+            }
+          }, cancel: cancel);
+        } on DialCancelledException {
+          return;
+        } finally {
+          _promptCancels.remove(prompt.id);
+        }
         if (_disposed) return;
         isolateSendPort.send(
           TransferKeyboardInteractiveResponse(
@@ -542,7 +563,7 @@ class FileTransferWorker {
         );
         return;
       case final TransferHostKeyPrompt prompt:
-        final cancel = _hostKeyCancels[prompt.id] = DialCancel();
+        final cancel = _promptCancels[prompt.id] = DialCancel();
         final bool accepted;
         try {
           accepted = await PromptQueue.shared.add(() async {
@@ -556,7 +577,7 @@ class FileTransferWorker {
         } on DialCancelledException {
           return;
         } finally {
-          _hostKeyCancels.remove(prompt.id);
+          _promptCancels.remove(prompt.id);
         }
         if (_disposed) return;
         isolateSendPort.send(

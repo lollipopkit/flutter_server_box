@@ -1456,12 +1456,14 @@ class ServerNotifier extends _$ServerNotifier
         spi,
         timeout: _timeout,
         unattended: unattended,
-        onKeyboardInteractive: (server, request) => KeyboardInteractiveAuth.handle(
-          server,
-          request,
-          onInteractionRequired: unattended?.decline,
-          onCancelled: () => userCancelled = true,
-        ),
+        onKeyboardInteractive: (server, request, cancel) =>
+            KeyboardInteractiveAuth.handle(
+              server,
+              request,
+              onInteractionRequired: unattended?.decline,
+              onCancelled: () => userCancelled = true,
+              cancel: cancel,
+            ),
       );
       client = dialed.client;
       if (!dialed.alreadyAuthenticated) {
