@@ -21,11 +21,13 @@ import 'package:server_box/data/model/file/browse_path.dart';
 import 'package:server_box/data/model/file/file_backend.dart';
 import 'package:server_box/data/model/file/file_ref.dart';
 import 'package:server_box/data/model/route/node.dart';
+import 'package:server_box/data/model/route/route_graph.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/provider/file_transfer.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/single.dart';
+import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/view/page/file/args.dart';
 import 'package:server_box/view/page/file/file_workspace_scope.dart';
@@ -127,6 +129,7 @@ Future<_Destination?> _askDestination(
         place,
         picked.dir,
         transport: picked.transport,
+        monitorNodeId: picked.monitorNodeId,
       );
     }
   }
@@ -206,7 +209,11 @@ FileRef? _destinationOf(WidgetRef ref, _Destination chosen, FileRef source) {
             SpiRouteQuery.isLocalServer(spi) ? LocalFileRef(chosen.dir) : null,
           ServerTransport.monitorHttp =>
             SpiRouteQuery.hasEnabledKind(spi, NodeKind.monitor)
-                ? MonitorFileRef.forServer(spi, chosen.dir)
+                ? MonitorFileRef.forServer(
+                    spi,
+                    chosen.dir,
+                    pinnedNodeId: chosen.monitorNodeId,
+                  )
                 : null,
           ServerTransport.ssh =>
             SpiRouteQuery.hasEnabledKind(spi, NodeKind.ssh)
@@ -333,14 +340,15 @@ Future<void> transferEntriesToDirectory(
         to: targetRefOf(BrowsePath.join(targetDir, entry.name)),
       ),
   ].where((p) => _canSend(p.from, p.to, isDir: p.entry.isDir)).toList();
-  final (:settled, :pinnedNodeId) = await settleTakenNamesPinned(
-    context,
-    targetBackend,
-    [
-      for (final p in planned)
-        (name: p.entry.name, isDir: p.entry.isDir, path: p.to.path),
-    ],
-  );
+  final (:settled, :pinnedNodeId, :pinnedGraph) =
+      await settleTakenNamesPinned(
+        context,
+        targetBackend,
+        [
+          for (final p in planned)
+            (name: p.entry.name, isDir: p.entry.isDir, path: p.to.path),
+        ],
+      );
   if (settled == null) return;
 
   final queuedIds = <int>[];
@@ -351,11 +359,7 @@ Future<void> transferEntriesToDirectory(
     final approved = settled.replacing[to.path];
     final replace = approved != null;
     final effectiveTo = to is MonitorFileRef && pinnedNodeId != null
-        ? MonitorFileRef.forServer(
-            to.spi,
-            to.path,
-            pinnedNodeId: pinnedNodeId,
-          )
+        ? to.withPinnedNode(pinnedNodeId, routeGraph: pinnedGraph)
         : to;
     // A replacement goes through the transfer, which keeps what is there
     // until the copy can take its place.
@@ -459,9 +463,11 @@ Future<SettledNames?> settleTakenNames(
 )).settled;
 
 /// [settleTakenNames] that also pins all Monitor `stat` checks onto a single
-/// agent connection and returns the exact `pinnedNodeId` that answered, so
-/// callers queueing a replacement transfer always bind it to the approved node.
-Future<({SettledNames? settled, String? pinnedNodeId})> settleTakenNamesPinned(
+/// agent connection, verifies the answering route configuration did not change
+/// while the replacement sheet was open, and returns the exact answering
+/// `pinnedNodeId` and frozen `pinnedGraph` snapshot for queueing.
+Future<({SettledNames? settled, String? pinnedNodeId, RouteGraph? pinnedGraph})>
+settleTakenNamesPinned(
   BuildContext context,
   FileBackend target,
   List<OutgoingEntry> items, {
@@ -470,9 +476,16 @@ Future<({SettledNames? settled, String? pinnedNodeId})> settleTakenNamesPinned(
   final go = <String>{};
   final taken = <(OutgoingEntry, FileEntry)>[];
   String? pinnedNodeId;
+  RouteGraph? pinnedGraph;
+  String? pinnedRouteSignature;
+  final targetSpi = target is MonitorFileBackend ? target.serverSpi : null;
 
   Future<void> statAll(FileBackend backend) async {
-    if (backend is MonitorFileBackend) pinnedNodeId = backend.activeNodeId;
+    if (backend is MonitorFileBackend) {
+      pinnedNodeId = backend.activeNodeId;
+      pinnedGraph = backend.activeRouteGraph;
+      pinnedRouteSignature = backend.activeRouteSignature;
+    }
     for (final item in items) {
       try {
         final existing = await backend.stat(item.path);
@@ -505,9 +518,12 @@ Future<({SettledNames? settled, String? pinnedNodeId})> settleTakenNamesPinned(
     return (
       settled: (go: go, replacing: const <String, FileEntry>{}),
       pinnedNodeId: pinnedNodeId,
+      pinnedGraph: pinnedGraph,
     );
   }
-  if (!context.mounted) return (settled: null, pinnedNodeId: pinnedNodeId);
+  if (!context.mounted) {
+    return (settled: null, pinnedNodeId: pinnedNodeId, pinnedGraph: pinnedGraph);
+  }
   final replace = await context.showSheet<bool>(
     title: libL10n.replace,
     child: Text(
@@ -519,12 +535,33 @@ Future<({SettledNames? settled, String? pinnedNodeId})> settleTakenNamesPinned(
     return (
       settled: (go: go, replacing: const <String, FileEntry>{}),
       pinnedNodeId: pinnedNodeId,
+      pinnedGraph: pinnedGraph,
     );
+  }
+  // Reject replacement approval if the answering Monitor node's URL, hop, or
+  // credential changed in place while the confirmation sheet was open.
+  if (targetSpi != null &&
+      pinnedNodeId != null &&
+      pinnedRouteSignature != null) {
+    final liveSpi = getIt.isRegistered<ServerStore>()
+        ? Stores.server.fetchOneRaw(targetSpi.id)
+        : targetSpi;
+    final liveSig = liveSpi == null
+        ? null
+        : RouteDialService.routeChainSignatureFor(
+            RouteDialService.snapshotGraph(liveSpi),
+            pinnedNodeId!,
+          );
+    if (liveSig != pinnedRouteSignature) {
+      Toast.error(libL10n.fail, body: '${_StaleDestination(targetSpi.name)}');
+      return (settled: null, pinnedNodeId: null, pinnedGraph: null);
+    }
   }
   final replacing = {for (final (item, seen) in taken) item.path: seen};
   return (
     settled: (go: {...go, ...replacing.keys}, replacing: replacing),
     pinnedNodeId: pinnedNodeId,
+    pinnedGraph: pinnedGraph,
   );
 }
 
@@ -563,14 +600,22 @@ Future<({SettledNames settled, FileRef resolvedRef})?> _settleTakenAt(
           resolvedRef: opened.resolvedRef,
         );
       }
-      final settled = await settleTakenNames(
-        context,
-        opened.backend,
-        effectiveItems,
-        rethrowTransportErrors: raiseTransportErrors,
-      );
+      final (:settled, :pinnedNodeId, :pinnedGraph) =
+          await settleTakenNamesPinned(
+            context,
+            opened.backend,
+            effectiveItems,
+            rethrowTransportErrors: raiseTransportErrors,
+          );
       if (settled == null) return null;
-      return (settled: settled, resolvedRef: opened.resolvedRef);
+      final resolvedRef =
+          opened.resolvedRef is MonitorFileRef && pinnedNodeId != null
+          ? (opened.resolvedRef as MonitorFileRef).withPinnedNode(
+              pinnedNodeId,
+              routeGraph: pinnedGraph,
+            )
+          : opened.resolvedRef;
+      return (settled: settled, resolvedRef: resolvedRef);
     } finally {
       unawaited(opened.backend.close().catchError((_) {}));
     }
@@ -675,12 +720,31 @@ FileRef? _alternateTransportRef(WidgetRef ref, FileRef currentRef) {
 FileRef _applyResolvedTransport(FileRef destination, FileRef template) =>
     switch (template) {
       LocalFileRef() => destination,
-      MonitorFileRef(:final spi, :final pinnedNodeId) =>
-        MonitorFileRef.forServer(
-          spi,
-          destination.path,
-          pinnedNodeId: pinnedNodeId,
-        ),
+      MonitorFileRef(
+        :final spi,
+        :final monitor,
+        :final routeGraph,
+        :final dialMode,
+        :final tailscale,
+        :final hostCertAuthorities,
+        :final pinnedNodeId,
+      ) =>
+        routeGraph != null
+            ? MonitorFileRef(
+                spi: spi,
+                monitor: monitor,
+                path: destination.path,
+                routeGraph: routeGraph,
+                dialMode: dialMode,
+                tailscale: tailscale,
+                hostCertAuthorities: hostCertAuthorities,
+                pinnedNodeId: pinnedNodeId,
+              )
+            : MonitorFileRef.forServer(
+                spi,
+                destination.path,
+                pinnedNodeId: pinnedNodeId,
+              ),
       SshFileRef(:final spi) => SshFileRef.forServer(spi, destination.path),
     };
 
@@ -709,7 +773,7 @@ Future<({FileBackend backend, FileRef resolvedRef})> _openBackend(
   switch (file) {
     case LocalFileRef():
       return (backend: const LocalFileBackend(), resolvedRef: file);
-    case MonitorFileRef(:final spi):
+    case MonitorFileRef(:final spi, :final pinnedNodeId):
       final current = _currentServerSpi(ref, spi.id);
       if (current == null ||
           !SpiRouteQuery.hasEnabledKind(current, NodeKind.monitor) ||
@@ -723,7 +787,8 @@ Future<({FileBackend backend, FileRef resolvedRef})> _openBackend(
         final (:caps, :nodeId) =
             await RouteDialService.probeMonitorCapabilitiesWithNode(
               current,
-              preferNodeId: activeNodeId,
+              preferNodeId: pinnedNodeId ?? activeNodeId,
+              onlyNodeId: pinnedNodeId,
             );
         final afterProbe = _currentServerSpi(ref, spi.id);
         if (afterProbe == null ||
@@ -741,16 +806,14 @@ Future<({FileBackend backend, FileRef resolvedRef})> _openBackend(
               primaryFailed: true,
             );
           }
+          final snapshotRef = MonitorFileRef.forServer(
+            afterProbe,
+            file.path,
+            pinnedNodeId: nodeId,
+          );
           return (
-            backend: MonitorFileBackend.forServer(
-              afterProbe,
-              onlyNodeId: nodeId,
-            ),
-            resolvedRef: MonitorFileRef.forServer(
-              afterProbe,
-              file.path,
-              pinnedNodeId: nodeId,
-            ),
+            backend: MonitorFileBackend.forRef(snapshotRef),
+            resolvedRef: snapshotRef,
           );
         }
         throw const MonitorHttpErr(
@@ -858,16 +921,14 @@ Future<({FileBackend backend, FileRef resolvedRef})> _openBackend(
               ServerTransport.monitorHttp,
               primaryFailed: true,
             );
+            final snapshotRef = MonitorFileRef.forServer(
+              afterProbe,
+              file.path,
+              pinnedNodeId: nodeId,
+            );
             return (
-              backend: MonitorFileBackend.forServer(
-                afterProbe,
-                onlyNodeId: nodeId,
-              ),
-              resolvedRef: MonitorFileRef.forServer(
-                afterProbe,
-                file.path,
-                pinnedNodeId: nodeId,
-              ),
+              backend: MonitorFileBackend.forRef(snapshotRef),
+              resolvedRef: snapshotRef,
             );
           }
         } on _StaleDestination {
@@ -972,14 +1033,18 @@ Future<List<Future<bool>>?> sendFilesTo(
   final ends = <Future<bool>>[];
   for (final (:source, destination: resolvedDestination) in validPairs) {
     if (!settled.go.contains(resolvedDestination.path)) continue;
+    final pinnedDest = _applyResolvedTransport(
+      resolvedDestination,
+      settledResult.resolvedRef,
+    );
     final end = Completer<bool>();
     ids.add(
       queue.add(
         FileTransfer(
           from: source,
-          to: resolvedDestination,
-          replace: settled.replacing.containsKey(resolvedDestination.path),
-          approved: settled.replacing[resolvedDestination.path],
+          to: pinnedDest,
+          replace: settled.replacing.containsKey(pinnedDest.path),
+          approved: settled.replacing[pinnedDest.path],
         ),
         completer: end,
       ),
@@ -998,13 +1063,22 @@ Future<List<Future<bool>>?> sendFilesTo(
 _Destination? _last;
 
 class _Destination {
-  const _Destination(this.place, this.dir, {this.transport});
+  const _Destination(
+    this.place,
+    this.dir, {
+    this.transport,
+    this.monitorNodeId,
+  });
   final _Place place;
   final String dir;
 
   /// The transport the user actually browsed when picking [dir], or null for
   /// local device destinations.
   final ServerTransport? transport;
+
+  /// The exact Monitor route node ID that answered while picking [dir], if
+  /// browsed over Monitor.
+  final String? monitorNodeId;
 }
 
 /// Somewhere files can be put.
@@ -1046,8 +1120,9 @@ Future<_Place?> _pickPlace(BuildContext context) async {
 }
 
 /// Which directory there, in that place's own browser, paired with the
-/// transport that served it.
-Future<({String dir, ServerTransport? transport})?> _pickDir(
+/// transport and answering Monitor node that served it.
+Future<({String dir, ServerTransport? transport, String? monitorNodeId})?>
+_pickDir(
   BuildContext context,
   WidgetRef ref,
   _Place place,
@@ -1058,22 +1133,36 @@ Future<({String dir, ServerTransport? transport})?> _pickDir(
         context,
         const LocalFilePageArgs(isPickDir: true),
       );
-      return dir == null ? null : (dir: dir, transport: null);
+      return dir == null
+          ? null
+          : (dir: dir, transport: null, monitorNodeId: null);
     // The resolving page, not the SFTP one: a destination reached through its
     // agent's file API is still a place a file can be sent to.
     case _Server(:final spiId):
       final spi = ref.read(serversProvider).servers[spiId];
       if (spi == null) return null;
       ServerTransport? pickedTransport;
+      String? pickedMonitorNodeId;
       final dir = await AppRoutes.openServerFiles(
         context,
-        ServerFilePageArgs(
-          spi: spi,
-          isSelect: true,
-          onTransportChanged: (t) => pickedTransport = t,
+        ServerFilePage.observeMonitorNode(
+          ServerFilePageArgs(
+            spi: spi,
+            isSelect: true,
+            onTransportChanged: (t) => pickedTransport = t,
+          ),
+          (nodeId) => pickedMonitorNodeId = nodeId,
         ),
       );
-      return dir == null ? null : (dir: dir, transport: pickedTransport);
+      return dir == null
+          ? null
+          : (
+              dir: dir,
+              transport: pickedTransport,
+              monitorNodeId: pickedTransport == ServerTransport.monitorHttp
+                  ? pickedMonitorNodeId
+                  : null,
+            );
   }
 }
 

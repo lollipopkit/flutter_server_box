@@ -158,7 +158,8 @@ final class WidgetSync {
   Future<void> _pushOnce() async {
     _deletedDuringPush.clear();
     final mintedAt = <ScopedEndpointSlotKey, int>{};
-    final legacyRevokesAfterPublish = <(Spi, DirectMonitorEndpoint)>[];
+    final legacyRevokesAfterPublish =
+        <({Spi spi, DirectMonitorEndpoint endpoint, String replacementToken})>[];
     final servers = monitorServers();
     final (:endpoints, :legacy) = await _heldTokens();
     final tokens = reusableEndpointTokens(
@@ -217,10 +218,10 @@ final class WidgetSync {
           mintedAt[slotKey] = gen;
           if (legacyEndpointToRevoke != null) {
             // Defer revoking legacy `widget:$serverId` until native storage
-            // acknowledges persistence of the replacement token.
+            // acknowledges persistence of a payload carrying this replacement.
             legacyRevokesAfterPublish.add((
-              spi,
-              DirectMonitorEndpoint(
+              spi: spi,
+              endpoint: DirectMonitorEndpoint(
                 nodeId: ep.nodeId,
                 url: legacyEndpointToRevoke,
                 pwd: ep.pwd,
@@ -228,6 +229,7 @@ final class WidgetSync {
                 certSha256: ep.certSha256,
                 allowInsecure: ep.allowInsecure,
               ),
+              replacementToken: issued.token,
             ));
           }
         } catch (e, s) {
@@ -288,9 +290,11 @@ final class WidgetSync {
     }
 
     try {
-      final encoded = jsonEncode(
-        payloadFrom(servers: published, endpointTokens: tokens),
+      final payloadMap = payloadFrom(
+        servers: published,
+        endpointTokens: tokens,
       );
+      final encoded = jsonEncode(payloadMap);
       final bool persisted;
       if (_writePayloadAck != null) {
         persisted = await _writePayloadAck(encoded);
@@ -306,6 +310,26 @@ final class WidgetSync {
           'metadata update and legacy token revocation',
         );
         return;
+      }
+
+      // Extract the exact per-slot plaintext tokens that were actually emitted
+      // in the acknowledged payload so a concurrent primary reorder never
+      // revokes a legacy token whose replacement was not persisted.
+      final persistedTokens = <ScopedEndpointSlotKey, String>{};
+      final rawEntries = payloadMap['servers'];
+      if (rawEntries is List) {
+        for (final entry in rawEntries.whereType<Map<Object?, Object?>>()) {
+          final serverId = entry['id'];
+          final eps = entry['endpoints'];
+          if (serverId is! String || eps is! List) continue;
+          for (final ep in eps.whereType<Map<Object?, Object?>>()) {
+            final nodeId = ep['nodeId'];
+            final token = ep['token'];
+            if (nodeId is String && token is String && token.isNotEmpty) {
+              persistedTokens[(serverId, nodeId)] = token;
+            }
+          }
+        }
       }
 
       final publishedSlots = <ScopedEndpointSlotKey>{
@@ -338,14 +362,17 @@ final class WidgetSync {
       _writeUpgradedMeta(upgradedForDisk);
 
       // Now that the replacement token is persisted on the native side,
-      // best-effort revoke any upgraded legacy `widget:$serverId` tokens.
-      for (final (spi, ep) in legacyRevokesAfterPublish) {
-        if (stale.contains((spi.id, ep.nodeId))) continue;
+      // best-effort revoke only those legacy `widget:$serverId` tokens whose
+      // replacement was actually carried in the acknowledged payload.
+      for (final item in legacyRevokesAfterPublish) {
+        final slotKey = (item.spi.id, item.endpoint.nodeId);
+        if (stale.contains(slotKey)) continue;
+        if (persistedTokens[slotKey] != item.replacementToken) continue;
         unawaited(
           _revokeEndpoint(
-            spi,
-            ep,
-            clientId: legacyWidgetClientId(spi.id),
+            item.spi,
+            item.endpoint,
+            clientId: legacyWidgetClientId(item.spi.id),
           ),
         );
       }
@@ -378,6 +405,35 @@ final class WidgetSync {
     return latest == null || latest.endpoint != endpoint;
   }
 
+  /// Builds a [MonitorHttpCredential] for [ep], attaching `fallbackAddr` only
+  /// when [spi] carries a recognized legacy primary/fallback pair of the same
+  /// agent so fresh widget minting and revocation still succeed away from LAN
+  /// without ever sharing credentials across independent Monitor nodes.
+  static MonitorHttpCredential _credentialFor(
+    Spi spi,
+    DirectMonitorEndpoint ep,
+  ) {
+    final eps = SpiRouteQuery.directMonitorEndpointsOf(spi);
+    final first = eps.isNotEmpty ? eps.first : null;
+    final second = eps.length > 1 ? eps[1] : null;
+    final fallbackAddr =
+        first != null &&
+            second != null &&
+            first.nodeId == ep.nodeId &&
+            first.endpoint == ep.endpoint &&
+            SpiRouteQuery.isLegacyMonitorFallbackPair(spi.id, ep, second)
+        ? second.endpoint
+        : null;
+    return MonitorHttpCredential(
+      addr: ep.endpoint,
+      fallbackAddr: fallbackAddr,
+      pwd: ep.pwd,
+      legacyUser: ep.legacyUser,
+      certSha256: ep.certSha256,
+      allowInsecure: ep.allowInsecure,
+    );
+  }
+
   Future<ScopedToken> _issueAt(Spi spi, DirectMonitorEndpoint ep) async {
     final clientId = widgetClientId(spi.id, ep.nodeId);
     if (_issueEndpointToken case final issue?) {
@@ -385,7 +441,7 @@ final class WidgetSync {
     }
     if (_issueToken case final issue?) return issue(spi, ep.endpoint);
     final client = MonitorHttpClient(
-      ep.toLegacyCredential(),
+      _credentialFor(spi, ep),
       nodeId: ep.nodeId,
     );
     try {
@@ -739,7 +795,7 @@ final class WidgetSync {
         await revoke(spi, ep.toLegacyCredential());
         return;
       }
-      client = MonitorHttpClient(ep.toLegacyCredential(), nodeId: ep.nodeId);
+      client = MonitorHttpClient(_credentialFor(spi, ep), nodeId: ep.nodeId);
       await client.revokeWatchToken(clientId);
     } catch (e, s) {
       Loggers.app.warning(

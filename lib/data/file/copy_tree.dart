@@ -287,6 +287,50 @@ Future<void> runCopy(
   bool replace = false,
   FileEntry? approved,
 }) async {
+  // Keep the entire Monitor copy (staging creation, file writes, atomic
+  // commit, aside swap/rollback, and failure cleanup) on a single pinned
+  // destination lease so a mid-transfer route change never strands staging on
+  // one agent while committing or cleaning up on another.
+  if (dest is MonitorFileBackend) {
+    final sameBackend = identical(source, dest);
+    return dest.runPinned(
+      (pinnedDest) => _runCopy(
+        plan,
+        sameBackend ? pinnedDest : source,
+        pinnedDest,
+        onProgress: onProgress,
+        cancelled: cancelled,
+        onStaging: onStaging,
+        onAside: onAside,
+        replace: replace,
+        approved: approved,
+      ),
+    );
+  }
+  return _runCopy(
+    plan,
+    source,
+    dest,
+    onProgress: onProgress,
+    cancelled: cancelled,
+    onStaging: onStaging,
+    onAside: onAside,
+    replace: replace,
+    approved: approved,
+  );
+}
+
+Future<void> _runCopy(
+  CopyPlan plan,
+  FileBackend source,
+  FileBackend dest, {
+  required void Function(int transferred) onProgress,
+  bool Function()? cancelled,
+  void Function(String path)? onStaging,
+  AsideHook? onAside,
+  bool replace = false,
+  FileEntry? approved,
+}) async {
   final staged = plan.staged;
   if (staged == null) {
     return _copyItems(

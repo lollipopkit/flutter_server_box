@@ -339,17 +339,14 @@ extension _Actions on _FileBrowserPageState {
         : null;
     final settled = settledResult?.settled;
     final pinnedNodeId = settledResult?.pinnedNodeId;
+    final pinnedGraph = settledResult?.pinnedGraph;
     final queued = <int>[];
     final ends = <Future<bool>>[];
     for (final (:source, :destination, :isDir) in dropped) {
       if (settled == null || !settled.go.contains(destination.path)) continue;
       final effectiveDest =
           destination is MonitorFileRef && pinnedNodeId != null
-          ? MonitorFileRef.forServer(
-              destination.spi,
-              destination.path,
-              pinnedNodeId: pinnedNodeId,
-            )
+          ? destination.withPinnedNode(pinnedNodeId, routeGraph: pinnedGraph)
           : destination;
       final end = Completer<bool>();
       ends.add(end.future);

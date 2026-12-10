@@ -655,5 +655,94 @@ void main() {
       await legacyRevoked.future.timeout(const Duration(seconds: 2));
       expect(revoked, contains('widget:srv-live'));
     });
+
+    test('primary reorder during push does not revoke legacy token whose replacement was omitted', () async {
+      await openTestDb();
+      addTearDown(() async {
+        await getIt.reset();
+        await closeTestDb();
+      });
+      Stores.credential.put(
+        const route.MonitorCredential(id: 'mc-ro', name: 'mc-ro', pwd: 'secret'),
+      );
+      Stores.node.put(
+        MonitorNode(
+          id: 'mn-a',
+          name: 'mn-a',
+          url: Uri.parse('https://10.0.0.40:3770'),
+          credentialId: 'mc-ro',
+        ),
+      );
+      Stores.node.put(
+        MonitorNode(
+          id: 'mn-b',
+          name: 'mn-b',
+          url: Uri.parse('https://10.0.0.41:3770'),
+          credentialId: 'mc-ro',
+        ),
+      );
+      const spiA = Spi(
+        id: 'srv-ro-a',
+        name: 'A',
+        routes: [ServerRoute(nodeId: 'mn-a'), ServerRoute(nodeId: 'mn-b')],
+      );
+      final spiOther = monitorSpi(
+        id: 'srv-ro-b',
+        name: 'B',
+        addr: 'https://10.0.0.42:3770',
+      );
+      Stores.server.put(spiA);
+      Stores.server.put(spiOther);
+
+      final otherStarted = Completer<void>();
+      final releaseOther = Completer<void>();
+      final revoked = <String>[];
+      final futureExpiry =
+          DateTime.now().add(const Duration(days: 60)).millisecondsSinceEpoch ~/
+          1000;
+
+      final sync = WidgetSync.forTest(
+        readTokenState: () async => jsonEncode([
+          {
+            'id': 'srv-ro-a',
+            'endpoint': 'https://10.0.0.40:3770',
+            'expiresAt': futureExpiry,
+          },
+        ]),
+        issueEndpointToken: (s, ep, _) async {
+          if (s.id == 'srv-ro-b') {
+            if (!otherStarted.isCompleted) otherStarted.complete();
+            await releaseOther.future;
+          }
+          return ScopedToken(
+            token: 'new-${s.id}-${ep.nodeId}',
+            endpoint: ep.endpoint,
+            expiresAt: futureExpiry,
+          );
+        },
+        revokeEndpointToken: (_, _, clientId) async => revoked.add(clientId),
+        writePayloadAck: (_) async => true,
+      );
+      addTearDown(sync.dispose);
+
+      final firstPush = sync.push();
+      await otherStarted.future.timeout(const Duration(seconds: 2));
+
+      // Reorder mn-b ahead of mn-a while the push waits on srv-ro-b's mint.
+      Stores.server.put(
+        const Spi(
+          id: 'srv-ro-a',
+          name: 'A',
+          routes: [ServerRoute(nodeId: 'mn-b'), ServerRoute(nodeId: 'mn-a')],
+        ),
+      );
+      releaseOther.complete();
+      await firstPush.timeout(const Duration(seconds: 2));
+      await Future<void>.delayed(Duration.zero);
+
+      // The acknowledged first payload published mn-b (without mn-a's
+      // replacement token), so mn-a's legacy token must NOT be revoked.
+      expect(revoked, isNot(contains('widget:srv-ro-a')));
+    });
   });
 }

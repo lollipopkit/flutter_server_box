@@ -18,6 +18,7 @@ import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/file/file_backend.dart';
 import 'package:server_box/data/model/file/file_ref.dart';
 import 'package:server_box/data/model/route/node.dart' show NodeKind;
+import 'package:server_box/data/model/route/route_graph.dart';
 import 'package:server_box/data/model/server/capabilities.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
 import 'package:server_box/data/model/server/monitor/monitor_capabilities.dart';
@@ -139,6 +140,22 @@ class ServerFilePage extends ConsumerStatefulWidget {
     path: '/files/server',
   );
 
+  static final _pickedNodeObservers = Expando<void Function(String?)>();
+
+  /// Attaches [onNodeChanged] to [args] so directory-picker callers receive
+  /// the exact Monitor route node ID that answered while the user browsed.
+  static ServerFilePageArgs observeMonitorNode(
+    ServerFilePageArgs args,
+    void Function(String? nodeId) onNodeChanged,
+  ) {
+    _pickedNodeObservers[args] = onNodeChanged;
+    return args;
+  }
+
+  static void _notifyMonitorNode(ServerFilePageArgs args, String? nodeId) {
+    _pickedNodeObservers[args]?.call(nodeId);
+  }
+
   @override
   ConsumerState<ServerFilePage> createState() => _ServerFilePageState();
 }
@@ -209,13 +226,20 @@ class _ServerFilePageState extends ConsumerState<ServerFilePage> {
   }
 
   Future<({MonitorCapabilities? caps, Object? error})> _probeMonitor(
-    Spi spi,
-  ) async {
+    Spi spi, {
+    required int expectedGen,
+    required String expectedDigest,
+  }) async {
     final probe =
         widget.probeMonitorCapabilities ?? _defaultProbeMonitorFileCapabilities;
     try {
       final caps = await probe(spi);
-      if (mounted) {
+      // Reject stale capability results before publishing to `serverProvider`
+      // so an in-place route edit that started a newer probe is never
+      // overwritten by the superseded agent's capabilities.
+      if (mounted &&
+          expectedGen == _resolveGen &&
+          fileEndpointRouteDigest(_currentSpi) == expectedDigest) {
         try {
           ref
               .read(serverProvider(spi.id).notifier)
@@ -235,6 +259,10 @@ class _ServerFilePageState extends ConsumerState<ServerFilePage> {
     bool allowSftpFallback = false,
     bool allowMonitorFallback = false,
   }) {
+    // Clear any previously observed Monitor node on every new resolution so
+    // directory-picker callers never pin to a stale node across transport
+    // switches or in-place route edits.
+    ServerFilePage._notifyMonitorNode(widget.args, null);
     _resolution.value = (
       route: route,
       gen: gen,
@@ -257,7 +285,8 @@ class _ServerFilePageState extends ConsumerState<ServerFilePage> {
     final gen = ++_resolveGen;
     final server = _currentServer;
     final spi = server?.spi ?? widget.args.spi;
-    _lastRouteDigest = fileEndpointRouteDigest(spi);
+    final expectedDigest = fileEndpointRouteDigest(spi);
+    _lastRouteDigest = expectedDigest;
     final granted = server?.agentAccess;
     final activeTransport = server?.activeTransport;
     final caps =
@@ -289,8 +318,16 @@ class _ServerFilePageState extends ConsumerState<ServerFilePage> {
       }
       _setResolution(_FileRoute.probing, gen: gen);
       unawaited(() async {
-        final probed = await _probeMonitor(spi);
-        if (!mounted || gen != _resolveGen) return;
+        final probed = await _probeMonitor(
+          spi,
+          expectedGen: gen,
+          expectedDigest: expectedDigest,
+        );
+        if (!mounted ||
+            gen != _resolveGen ||
+            fileEndpointRouteDigest(_currentSpi) != expectedDigest) {
+          return;
+        }
         if (probed.error != null && isTransportFailoverBlocked(probed.error!)) {
           _setResolution(_FileRoute.monitor, gen: gen);
           return;
@@ -327,8 +364,16 @@ class _ServerFilePageState extends ConsumerState<ServerFilePage> {
       }
       _setResolution(_FileRoute.probing, gen: gen);
       unawaited(() async {
-        final probed = await _probeMonitor(spi);
-        if (!mounted || gen != _resolveGen) return;
+        final probed = await _probeMonitor(
+          spi,
+          expectedGen: gen,
+          expectedDigest: expectedDigest,
+        );
+        if (!mounted ||
+            gen != _resolveGen ||
+            fileEndpointRouteDigest(_currentSpi) != expectedDigest) {
+          return;
+        }
         if (probed.caps?.access.ok == true) {
           _recordActiveTransport(spi, ServerTransport.monitorHttp);
           _setResolution(
@@ -365,8 +410,17 @@ class _ServerFilePageState extends ConsumerState<ServerFilePage> {
       'Files over ssh for ${spi.name} failed, falling back to monitorHttp',
       error,
     );
-    final probed = await _probeMonitor(spi);
-    if (!mounted || _resolveGen != expectedGen) return false;
+    final expectedDigest = fileEndpointRouteDigest(spi);
+    final probed = await _probeMonitor(
+      spi,
+      expectedGen: expectedGen,
+      expectedDigest: expectedDigest,
+    );
+    if (!mounted ||
+        _resolveGen != expectedGen ||
+        fileEndpointRouteDigest(_currentSpi) != expectedDigest) {
+      return false;
+    }
     if (probed.caps?.access.ok == true) {
       _recordActiveTransport(
         spi,
@@ -568,17 +622,20 @@ class _LocalServerFilePage extends StatelessWidget {
 /// agent runs as one account with no way to ask for another, so there is no
 /// sudo; it has no shell to unpack an archive in; and a transfer is the same
 /// `FileTransfer` every other pair uses.
-/// [MonitorFileBackend] that hands off to another transport when its very first
-/// directory listing fails with a transport/auth/access error.
-class _InitialFallbackMonitorBackend extends MonitorFileBackend {
-  _InitialFallbackMonitorBackend.forServer(
+/// [MonitorFileBackend] that reports which route node answered directory
+/// listings (for directory-picker pinning) and optionally hands off to another
+/// transport when its very first directory listing fails with a transport error.
+class _BrowserMonitorBackend extends MonitorFileBackend {
+  _BrowserMonitorBackend.forServer(
     super.spi, {
     super.preferNodeId,
     super.permissions,
-    required this.onInitialTransportFailure,
+    this.onInitialTransportFailure,
+    this.onNodeAnswered,
   }) : super.forServer();
 
-  final VoidCallback onInitialTransportFailure;
+  final VoidCallback? onInitialTransportFailure;
+  final void Function(String? nodeId)? onNodeAnswered;
   bool _settled = false;
 
   @override
@@ -586,11 +643,14 @@ class _InitialFallbackMonitorBackend extends MonitorFileBackend {
     try {
       final entries = await super.list(path);
       _settled = true;
+      onNodeAnswered?.call(activeNodeId);
       return entries;
     } catch (e) {
-      if (!_settled && _isMonitorTransportFailure(e)) {
+      if (!_settled &&
+          onInitialTransportFailure != null &&
+          _isMonitorTransportFailure(e)) {
         _settled = true;
-        onInitialTransportFailure();
+        onInitialTransportFailure!();
         return const [];
       }
       _settled = true;
@@ -643,18 +703,14 @@ class _MonitorFilePageState extends ConsumerState<_MonitorFilePage> {
       }
     }
 
-    _backend = onFailure == null
-        ? MonitorFileBackend.forServer(
-            spi,
-            preferNodeId: preferNodeId,
-            permissions: permissions,
-          )
-        : _InitialFallbackMonitorBackend.forServer(
-            spi,
-            preferNodeId: preferNodeId,
-            permissions: permissions,
-            onInitialTransportFailure: onFailure,
-          );
+    _backend = _BrowserMonitorBackend.forServer(
+      spi,
+      preferNodeId: preferNodeId,
+      permissions: permissions,
+      onInitialTransportFailure: onFailure,
+      onNodeAnswered: (nodeId) =>
+          ServerFilePage._notifyMonitorNode(widget.args, nodeId),
+    );
   }
 
   @override
@@ -739,18 +795,26 @@ class _MonitorFilePageState extends ConsumerState<_MonitorFilePage> {
     String path, {
     required bool forceEditor,
   }) async {
-    final resolved = await resolveRegularFile(_backend, entry, path);
+    String? resolvedNodeId;
+    RouteGraph? resolvedGraph;
+    final resolved = await _backend.runPinned((pinned) async {
+      resolvedNodeId = pinned.activeNodeId;
+      resolvedGraph = pinned.activeRouteGraph;
+      return resolveRegularFile(pinned, entry, path);
+    });
     if (resolved == null || !mounted) return;
 
     final kindByName = classifyFilePreviewByName(entry.name);
     final downloadCap = forceEditor
         ? FilePreviewLimits.editorMaxBytes()
         : FilePreviewLimits.downloadCapFor(kindByName);
-    final sourceRef = MonitorFileRef.forServer(_spi, path);
     var knownSize = resolved.size;
     var effectiveModified = resolved.modified;
 
-    Future<void> queueDownload() async {
+    Future<void> queueDownloadFor({
+      required String? nodeId,
+      required RouteGraph? graph,
+    }) async {
       try {
         await LocalFiles.ensure();
       } catch (e, s) {
@@ -766,6 +830,20 @@ class _MonitorFilePageState extends ConsumerState<_MonitorFilePage> {
         [(name: entry.name, isDir: false, path: destPath)],
       );
       if (settled == null || settled.go.isEmpty || !mounted) return;
+      final MonitorFileRef sourceRef;
+      if (nodeId != null && graph != null) {
+        sourceRef = MonitorFileRef.fromGraph(
+          _spi,
+          path,
+          routeGraph: graph,
+          pinnedNodeId: nodeId,
+        );
+      } else {
+        final baseRef = MonitorFileRef.forServer(_spi, path);
+        sourceRef = nodeId == null
+            ? baseRef
+            : baseRef.withPinnedNode(nodeId, routeGraph: graph);
+      }
       ref.read(fileTransferProvider.notifier).add(
         FileTransfer(
           from: sourceRef,
@@ -777,10 +855,45 @@ class _MonitorFilePageState extends ConsumerState<_MonitorFilePage> {
       Toast.show(libL10n.download);
     }
 
+    Future<void> openChunkedFor({
+      required String? nodeId,
+      required RouteGraph? graph,
+      required int totalSize,
+    }) async {
+      final pinnedViewerBackend = nodeId == null
+          ? null
+          : MonitorFileBackend.forServer(
+              _spi,
+              graph: graph,
+              onlyNodeId: nodeId,
+              permissions: _backend.traits.permissions,
+            );
+      try {
+        await openRemoteChunkedViewer(
+          context,
+          backend: pinnedViewerBackend ?? _backend,
+          remotePath: path,
+          title: entry.name,
+          totalSize: totalSize,
+          supportsRandomAccess: true,
+          initialHex: isKnownBinaryPreviewKind(kindByName),
+          onDownload: () => queueDownloadFor(nodeId: nodeId, graph: graph),
+        );
+      } finally {
+        await pinnedViewerBackend?.close();
+      }
+    }
+
     if (downloadCap == null || (knownSize != null && knownSize > downloadCap)) {
       FileEntry? fresh;
+      String? statNodeId;
+      RouteGraph? statGraph;
       try {
-        fresh = await _backend.stat(path, followLinks: true);
+        fresh = await _backend.runPinned((pinned) async {
+          statNodeId = pinned.activeNodeId;
+          statGraph = pinned.activeRouteGraph;
+          return pinned.stat(path, followLinks: true);
+        });
       } catch (e, s) {
         Loggers.app.warning('Failed to stat $path', e, s);
         if (mounted) Toast.error('${libL10n.fail}: ${entry.name}', body: '$e');
@@ -796,15 +909,10 @@ class _MonitorFilePageState extends ConsumerState<_MonitorFilePage> {
       // Reapply the staging decision with the refreshed remote size so a file
       // that shrank below the cap can still open in the editor/preview.
       if (downloadCap == null || knownSize > downloadCap) {
-        await openRemoteChunkedViewer(
-          context,
-          backend: _backend,
-          remotePath: path,
-          title: entry.name,
+        await openChunkedFor(
+          nodeId: statNodeId ?? resolvedNodeId,
+          graph: statGraph ?? resolvedGraph,
           totalSize: knownSize,
-          supportsRandomAccess: true,
-          initialHex: isKnownBinaryPreviewKind(kindByName),
-          onDownload: queueDownload,
         );
         return;
       }
@@ -812,8 +920,10 @@ class _MonitorFilePageState extends ConsumerState<_MonitorFilePage> {
 
     final stagingPath = serverStagingPath(_spi.id, path);
     int? oversizedBytes;
+    String? oversizedNodeId;
+    RouteGraph? oversizedGraph;
     final (opened, err, cancelled) = await runCancellableDownload<
-      ({String? version, String? nodeId})?
+      ({String? version, String? nodeId, RouteGraph? graph})?
     >(
       context,
       fileName: entry.name,
@@ -822,6 +932,7 @@ class _MonitorFilePageState extends ConsumerState<_MonitorFilePage> {
         // Monitor node so saves cannot target a different agent after failover.
         return _backend.runPinned((pinned) async {
           final nodeId = pinned.activeNodeId;
+          final graph = pinned.activeRouteGraph;
           // Before the bytes: a change in between then reads as a change at
           // save, never as one silently overwritten.
           final version = await pinned.versionOf(path);
@@ -842,23 +953,20 @@ class _MonitorFilePageState extends ConsumerState<_MonitorFilePage> {
               rethrow;
             }
             oversizedBytes = fresh.size!;
+            oversizedNodeId = nodeId;
+            oversizedGraph = graph;
             return null;
           }
-          return (version: version, nodeId: nodeId);
+          return (version: version, nodeId: nodeId, graph: graph);
         });
       },
     );
     if (cancelled || !mounted) return;
     if (oversizedBytes != null) {
-      await openRemoteChunkedViewer(
-        context,
-        backend: _backend,
-        remotePath: path,
-        title: entry.name,
+      await openChunkedFor(
+        nodeId: oversizedNodeId ?? resolvedNodeId,
+        graph: oversizedGraph ?? resolvedGraph,
         totalSize: oversizedBytes!,
-        supportsRandomAccess: true,
-        initialHex: isKnownBinaryPreviewKind(kindByName),
-        onDownload: queueDownload,
       );
       return;
     }
@@ -868,6 +976,7 @@ class _MonitorFilePageState extends ConsumerState<_MonitorFilePage> {
         ? null
         : MonitorFileBackend.forServer(
             _spi,
+            graph: opened.graph,
             onlyNodeId: opened.nodeId,
             permissions: _backend.traits.permissions,
           );

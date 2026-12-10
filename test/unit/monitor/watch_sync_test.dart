@@ -1487,5 +1487,89 @@ void main() {
         contains(('watch:srv-un', 'https://10.0.0.20:3770')),
       );
     });
+
+    test('failed legacy cleanup DELETE retries and stays revocable on later exclusion', () async {
+      Stores.credential.put(
+        const route.MonitorCredential(id: 'mc-rf', name: 'mc-rf', pwd: 'secret'),
+      );
+      Stores.node.put(
+        MonitorNode(
+          id: 'mn-rf-1',
+          name: 'mn-rf-1',
+          url: Uri.parse('https://10.0.0.30:3770'),
+          credentialId: 'mc-rf',
+        ),
+      );
+      const spi = Spi(
+        id: 'srv-rf',
+        name: 'RetryFail',
+        routes: [ServerRoute(nodeId: 'mn-rf-1')],
+      );
+      Stores.server.put(spi);
+
+      final legacyContext = <String, dynamic>{
+        'v': 3,
+        'ts': 1,
+        'servers': [
+          {
+            'id': 'srv-rf',
+            'name': 'RetryFail',
+            'addr': 'https://10.0.0.30:3770',
+            'token': 'legacy-tok',
+            'expiresAt': inDays(60),
+            'allowInsecure': false,
+          },
+        ],
+      };
+
+      var failLegacyDelete = true;
+      var legacyAttempts = 0;
+      final exhaustedInitialAttempts = Completer<void>();
+      final excludedLegacyRevoked = Completer<void>();
+      final replacementDelivered = Completer<void>();
+
+      final sync = WatchSync.forTest(
+        now: () => now,
+        readContext: () async => legacyContext,
+        writeContext: (p) async {
+          final servers = (p['servers'] as List).cast<Map<Object?, Object?>>();
+          if (servers.isNotEmpty &&
+              servers.single['token'] == 'new-rf-tok' &&
+              !replacementDelivered.isCompleted) {
+            replacementDelivered.complete();
+          }
+        },
+        issueEndpointToken: (s, ep, _) async =>
+            tok('new-rf-tok', endpoint: ep.endpoint),
+        revokeEndpointToken: (s, ep, clientId, _) async {
+          if (clientId == 'watch:srv-rf') {
+            legacyAttempts++;
+            if (failLegacyDelete) {
+              if (legacyAttempts >= 3 && !exhaustedInitialAttempts.isCompleted) {
+                exhaustedInitialAttempts.complete();
+              }
+              throw StateError('agent offline');
+            }
+            if (!excludedLegacyRevoked.isCompleted) {
+              excludedLegacyRevoked.complete();
+            }
+          }
+        },
+      );
+      addTearDown(sync.dispose);
+
+      await sync.push();
+      await replacementDelivered.future.timeout(const Duration(seconds: 2));
+      // Background cleanup retries bounded times (initial + 2 retries = 3).
+      await exhaustedInitialAttempts.future.timeout(const Duration(seconds: 2));
+      await Future<void>.delayed(Duration.zero);
+
+      // Agent returns online and user excludes the server: legacy token must
+      // still be revoked rather than having been permanently marked handled.
+      failLegacyDelete = false;
+      sync.updateExclusions(['srv-rf']);
+      await excludedLegacyRevoked.future.timeout(const Duration(seconds: 2));
+      expect(legacyAttempts, greaterThanOrEqualTo(4));
+    });
   });
 }

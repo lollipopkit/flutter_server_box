@@ -22,7 +22,7 @@ import 'package:server_box/core/ssh/client.dart';
 import 'package:server_box/core/ssh/mosh.dart';
 import 'package:server_box/core/utils/transport_failover.dart';
 import 'package:server_box/data/model/app/error.dart';
-import 'package:server_box/data/model/route/node.dart' show NodeKind;
+import 'package:server_box/data/model/route/node.dart' show NodeKind, SshNode;
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
 import 'package:server_box/data/model/server/monitor/monitor_capabilities.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
@@ -297,6 +297,7 @@ class TerminalSession {
     MonitorAccess? granted,
     ServerTransport? activeTransport,
     required bool viaHop,
+    String? activeRouteNodeId,
   }) {
     if (_backend != null) return;
     // A console is opened for itself, by [connect]: nobody else holds one.
@@ -319,7 +320,13 @@ class TerminalSession {
     if (client != null &&
         !client.isClosed &&
         activeTransport != ServerTransport.monitorHttp) {
-      _backend = viaHop ? SshShellBackend(client) : _sshOrMoshBackend(client);
+      _backend = viaHop
+          ? SshShellBackend(client)
+          : _sshOrMoshBackend(
+              client,
+              adoptedDirect: true,
+              adoptedRouteNodeId: activeRouteNodeId,
+            );
       _ownsBackend = false;
       return;
     }
@@ -602,6 +609,8 @@ class TerminalSession {
   ShellBackend _sshOrMoshBackend(
     SSHClient client, {
     SshConnection? sshConnection,
+    bool adoptedDirect = false,
+    String? adoptedRouteNodeId,
   }) {
     final server = spi;
     if (server == null || bypassMosh) return SshShellBackend(client);
@@ -630,16 +639,41 @@ class TerminalSession {
         }
         return SshShellBackend(client);
       }
-      final primaryNode = SpiRouteQuery.primarySshNodeOf(server);
-      if (primaryNode != null && effectiveUsage != null) {
-        if (primaryNode.via == null) {
-          return MoshShellBackend.withUsage(
-            client,
-            usage: effectiveUsage,
-            fallbackHost: primaryNode.host,
-          );
+      if (effectiveUsage != null) {
+        final destinations = SpiRouteQuery.enabledDestinationsOf(server);
+        if (destinations.isNotEmpty) {
+          SshNode? targetNode;
+          if (adoptedRouteNodeId != null) {
+            for (final n in destinations) {
+              if (n is SshNode && n.id == adoptedRouteNodeId) {
+                targetNode = n;
+                break;
+              }
+            }
+          }
+          if (targetNode == null && adoptedDirect) {
+            // The poller confirmed the winning route is direct (`viaHop: false`),
+            // so pick the first enabled direct SshNode even if an earlier hop
+            // route failed over to it.
+            for (final n in destinations) {
+              if (n is SshNode && n.via == null) {
+                targetNode = n;
+                break;
+              }
+            }
+          }
+          targetNode ??= SpiRouteQuery.primarySshNodeOf(server);
+          if (targetNode != null) {
+            if (targetNode.via == null) {
+              return MoshShellBackend.withUsage(
+                client,
+                usage: effectiveUsage,
+                fallbackHost: targetNode.host,
+              );
+            }
+            return SshShellBackend(client);
+          }
         }
-        return SshShellBackend(client);
       }
       // TODO(#2107): remove legacy `legacySsh.canUseMosh` fallback once custom
       // `_sshDialer` tests pass route connections directly.

@@ -97,24 +97,45 @@ abstract final class RemoteAgentTasks {
     return caps != null && caps.features.contains(MonitorFeature.agentMode) && caps.access.ok;
   }
 
-  /// Stable Monitor endpoint URL keys used to tell an in-place route edit of
-  /// the same agent (hop/TLS/credential/fallback change) from retargeting the
-  /// server to a different agent.
+  /// Canonical set of normalized endpoint URLs identifying the Monitor agent
+  /// behind [node] on [spi].
+  ///
+  /// Nodes forming a recognized legacy primary/fallback pair share their
+  /// combined URL set so failing over between the pair's LAN and WAN URLs (or
+  /// dropping `fallbackAddr`) stays on the same agent, while editing both URLs
+  /// to a different agent produces a disjoint set and resets cached state.
+  /// Independent Monitor nodes only carry their own URL so failover or route
+  /// edits switching from agent A to agent B are always detected.
+  static Set<String> _agentEndpointsForNode(Spi spi, MonitorNode node) {
+    final equivIds = SpiRouteQuery.equivalentMonitorAgentNodeIds(spi, node.id);
+    final urls = <String>{};
+    if (equivIds.length > 1) {
+      for (final candidate in SpiRouteQuery.enabledMonitorNodesOf(spi)) {
+        if (!equivIds.contains(candidate.id)) continue;
+        final url = normalizeAgentEndpoint(candidate.url.toString());
+        if (url.isNotEmpty) urls.add('url:$url');
+      }
+    }
+    final selfUrl = normalizeAgentEndpoint(node.url.toString());
+    if (selfUrl.isNotEmpty) urls.add('url:$selfUrl');
+    if (urls.isEmpty) urls.add('node:${node.id}');
+    return urls;
+  }
+
   static Set<String> _monitorIdentityKeys(Spi spi) {
     final keys = <String>{};
     for (final node in SpiRouteQuery.enabledMonitorNodesOf(spi)) {
-      final url = normalizeAgentEndpoint(node.url.toString());
-      if (url.isNotEmpty) keys.add(url);
+      keys.addAll(_agentEndpointsForNode(spi, node));
     }
     if (keys.isEmpty) {
       final legacy = spi.monitorOn;
       if (legacy != null) {
         final addr = normalizeAgentEndpoint(legacy.addr);
-        if (addr.isNotEmpty) keys.add(addr);
+        if (addr.isNotEmpty) keys.add('url:$addr');
         final fb = legacy.fallbackAddr;
         if (fb != null) {
           final normFb = normalizeAgentEndpoint(fb);
-          if (normFb.isNotEmpty) keys.add(normFb);
+          if (normFb.isNotEmpty) keys.add('url:$normFb');
         }
       }
     }
@@ -133,8 +154,13 @@ abstract final class RemoteAgentTasks {
     if (link != null) {
       if (link.digest == digest) return link;
       // Preserve UI selection, cached tasks, and live event subscribers only
-      // when the updated routes still overlap the same Monitor agent identity.
-      if (link.identityKeys.any(nextKeys.contains)) {
+      // when the actual responding agent (if known) still shares a URL with the
+      // updated routes — never merely because some other fallback URL overlaps.
+      final activeEndpoints = link.respondingAgentEndpoints;
+      final sameAgent = activeEndpoints != null
+          ? activeEndpoints.any(nextKeys.contains)
+          : link.identityKeys.any(nextKeys.contains);
+      if (sameAgent) {
         link.rebind(spi, digest, nextKeys);
         return link;
       }
@@ -143,18 +169,51 @@ abstract final class RemoteAgentTasks {
     return _links[serverId] = _Link(serverId, spi, digest, nextKeys);
   }
 
+  /// Clears cached task list, pagination cursor, modes, errors, and selection
+  /// for [serverId] without closing its active [_Link] (used when a live link
+  /// switches to a different responding Monitor agent).
+  static void _clearCachedState(String serverId) {
+    _loadTokens.remove(serverId);
+    if (loading.value.contains(serverId)) {
+      loading.value = {...loading.value}..remove(serverId);
+    }
+    if (tasks.value.containsKey(serverId)) {
+      tasks.value = {...tasks.value}..remove(serverId);
+    }
+    if (more.value.containsKey(serverId)) {
+      more.value = {...more.value}..remove(serverId);
+    }
+    if (modes.value.containsKey(serverId)) {
+      modes.value = {...modes.value}..remove(serverId);
+    }
+    if (errors.value.containsKey(serverId)) {
+      errors.value = {...errors.value}..remove(serverId);
+    }
+    if (selected.value?.serverId == serverId) selected.value = null;
+  }
+
   /// Whether [serverId] currently has an enabled Monitor route configured.
   static bool hasServer(String serverId) => _link(serverId) != null;
 
   /// Runs [action] against server [serverId]'s pooled route Monitor client,
-  /// or returns null when [serverId] has no enabled Monitor route.
+  /// or returns null when [serverId] has no enabled Monitor route or when the
+  /// lease switched to a different independent Monitor agent before running
+  /// [action] (preventing stale task IDs or answers from hitting the wrong
+  /// agent).
   static Future<T?> run<T>(
     String serverId,
     Future<T> Function(MonitorHttpClient client) action,
   ) async {
     final link = _link(serverId);
     if (link == null) return null;
-    return link.run(action);
+    try {
+      return await link.run(action, abortOnAgentSwitch: true);
+    } on _AgentSwitchedException {
+      if (identical(_links[serverId], link) && link.isRunning) {
+        unawaited(_load(serverId));
+      }
+      return null;
+    }
   }
 
   /// Server [serverId]'s events while it is followed: `flow`, `removed`,
@@ -223,13 +282,28 @@ abstract final class RemoteAgentTasks {
     final link = _link(serverId);
     if (link == null) return;
     final expectedDigest = link.digest;
+    final initialAgentGen = link.agentGen;
+    int? leaseAgentGen;
     final token = Object();
     _loadTokens[serverId] = token;
     final first = !tasks.value.containsKey(serverId);
     if (first) loading.value = {...loading.value, serverId};
     try {
-      final page = await link.run((c) => c.agentFlows(limit: pageSize));
-      if (!identical(_links[serverId], link) || link.digest != expectedDigest) {
+      final page = await link.run(
+        (c) => c.agentFlows(limit: pageSize),
+        onLeaseRecorded: (switched) {
+          leaseAgentGen = link.agentGen;
+          if (switched && identical(_links[serverId], link)) {
+            _loadTokens.putIfAbsent(serverId, () => token);
+            if (!tasks.value.containsKey(serverId)) {
+              loading.value = {...loading.value, serverId};
+            }
+          }
+        },
+      );
+      if (!identical(_links[serverId], link) ||
+          link.digest != expectedDigest ||
+          link.agentGen != leaseAgentGen) {
         return;
       }
       final had = tasks.value[serverId];
@@ -244,9 +318,13 @@ abstract final class RemoteAgentTasks {
         if (page.next case final n?) more.value = {...more.value, serverId: n};
       }
       if (errors.value.containsKey(serverId)) errors.value = {...errors.value}..remove(serverId);
+      if (loading.value.contains(serverId)) loading.value = {...loading.value}..remove(serverId);
     } catch (e) {
       Loggers.app.warning('Agent tasks of $serverId', e);
-      if (identical(_links[serverId], link) && link.digest == expectedDigest) {
+      if (identical(_links[serverId], link) &&
+          link.digest == expectedDigest &&
+          link.agentGen == (leaseAgentGen ?? initialAgentGen) &&
+          identical(_loadTokens[serverId], token)) {
         errors.value = {...errors.value, serverId: '$e'};
       }
     } finally {
@@ -266,11 +344,15 @@ abstract final class RemoteAgentTasks {
     final link = _link(serverId);
     if (cursor == null || link == null || !_loadingMore.add(serverId)) return;
     final expectedDigest = link.digest;
+    final expectedAgentGen = link.agentGen;
     try {
       final page = await link.run(
         (c) => c.agentFlows(limit: pageSize, before: cursor),
+        abortOnAgentSwitch: true,
       );
-      if (!identical(_links[serverId], link) || link.digest != expectedDigest) {
+      if (!identical(_links[serverId], link) ||
+          link.digest != expectedDigest ||
+          link.agentGen != expectedAgentGen) {
         return;
       }
       final had = tasks.value[serverId] ?? const <MonitorAgentFlow>[];
@@ -282,6 +364,10 @@ abstract final class RemoteAgentTasks {
       };
       more.value = {...more.value}..remove(serverId);
       if (page.next case final n?) more.value = {...more.value, serverId: n};
+    } on _AgentSwitchedException {
+      if (identical(_links[serverId], link) && link.isRunning) {
+        unawaited(_load(serverId));
+      }
     } catch (e) {
       Loggers.app.warning('More agent tasks of $serverId', e);
     } finally {
@@ -382,6 +468,10 @@ abstract final class RemoteAgentTasks {
   }
 }
 
+final class _AgentSwitchedException implements Exception {
+  const _AgentSwitchedException();
+}
+
 /// One server's pooled route Monitor holder and its event stream, reconnected
 /// while followed.
 final class _Link {
@@ -391,6 +481,10 @@ final class _Link {
   Spi spi;
   String digest;
   Set<String> identityKeys;
+  Set<String>? _respondingAgentEndpoints;
+  Set<String>? get respondingAgentEndpoints => _respondingAgentEndpoints;
+  int _agentGen = 0;
+  int get agentGen => _agentGen;
   late RouteMonitorHolder _holder = _createHolder(spi);
 
   static RouteMonitorHolder _createHolder(Spi spi) => RouteMonitorHolder(
@@ -402,8 +496,24 @@ final class _Link {
   Timer? _retry;
   var _backoff = const Duration(seconds: 1);
   var _running = false;
+  bool get isRunning => _running;
   var _connected = false;
   var _connectGen = 0;
+
+  bool _recordRespondingLease(RouteMonitorLease lease) {
+    final nextEndpoints = RemoteAgentTasks._agentEndpointsForNode(
+      spi,
+      lease.destination,
+    );
+    final prevEndpoints = _respondingAgentEndpoints;
+    _respondingAgentEndpoints = nextEndpoints;
+    if (prevEndpoints != null && !prevEndpoints.any(nextEndpoints.contains)) {
+      _agentGen++;
+      RemoteAgentTasks._clearCachedState(serverId);
+      return true;
+    }
+    return false;
+  }
 
   /// Rebinds this link to updated route config [nextSpi]/[nextDigest] without
   /// closing [events] or dropping UI selection state.
@@ -412,6 +522,10 @@ final class _Link {
     spi = nextSpi;
     digest = nextDigest;
     identityKeys = nextIdentityKeys;
+    if (_respondingAgentEndpoints case final active?) {
+      final narrowed = active.intersection(nextIdentityKeys);
+      if (narrowed.isNotEmpty) _respondingAgentEndpoints = narrowed;
+    }
     _holder = _createHolder(nextSpi);
     final wasRunning = _running;
     _connectGen++;
@@ -431,11 +545,29 @@ final class _Link {
     if (wasRunning) {
       _backoff = const Duration(seconds: 1);
       unawaited(_connect());
+      // If a first-page load had not yet populated `tasks`, rebinding invalidates
+      // the in-flight load's digest so we must explicitly fetch a fresh page on
+      // the new holder rather than waiting for `_connected` to become true.
+      if (!RemoteAgentTasks.tasks.value.containsKey(serverId)) {
+        unawaited(RemoteAgentTasks._load(serverId));
+      }
     }
   }
 
-  Future<T> run<T>(Future<T> Function(MonitorHttpClient client) action) =>
-      _holder.run(action);
+  Future<T> run<T>(
+    Future<T> Function(MonitorHttpClient client) action, {
+    bool abortOnAgentSwitch = false,
+    void Function(bool switched)? onLeaseRecorded,
+  }) => _holder.run(
+    action,
+    onLease: (lease) {
+      final switched = _recordRespondingLease(lease);
+      onLeaseRecorded?.call(switched);
+      if (switched && abortOnAgentSwitch) {
+        throw const _AgentSwitchedException();
+      }
+    },
+  );
 
   void start() {
     if (_running) return;
@@ -456,6 +588,7 @@ final class _Link {
       return;
     }
     if (!_running || gen != _connectGen) return;
+    final switchedAgent = _recordRespondingLease(lease);
     _sub = lease.client.agentEvents().listen(
       (e) {
         _backoff = const Duration(seconds: 1);
@@ -471,8 +604,13 @@ final class _Link {
       onDone: _again,
       cancelOnError: true,
     );
-    // Anything missed while it was down: a list read after the stream opened.
-    if (_connected) unawaited(RemoteAgentTasks._load(serverId));
+    // Anything missed while down, after an agent switch, or when a rebind
+    // superseded the initial page load: read a fresh page after stream opens.
+    if (_connected ||
+        switchedAgent ||
+        !RemoteAgentTasks.tasks.value.containsKey(serverId)) {
+      unawaited(RemoteAgentTasks._load(serverId));
+    }
     _connected = true;
   }
 

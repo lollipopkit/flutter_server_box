@@ -459,8 +459,7 @@ class FileTransferStatus {
     if (backendFactory case final factory?) return factory(ref);
     return switch (ref) {
       LocalFileRef() => const LocalFileBackend(),
-      MonitorFileRef(:final spi, :final pinnedNodeId) =>
-        MonitorFileBackend.forServer(spi, onlyNodeId: pinnedNodeId),
+      MonitorFileRef() => MonitorFileBackend.forRef(ref),
       SshFileRef() => throw StateError('SFTP transfers run in an isolate'),
     };
   }

@@ -2,6 +2,7 @@ import 'package:dartssh2/dartssh2.dart';
 import 'package:server_box/core/monitor/http.dart';
 import 'package:server_box/core/route/failures.dart';
 import 'package:server_box/data/model/route/node.dart';
+import 'package:server_box/data/model/route/route_graph.dart';
 import 'package:server_box/data/model/route/server_route.dart';
 import 'package:server_box/data/model/server/monitor/monitor_capabilities.dart';
 
@@ -61,6 +62,7 @@ final class MonitorConnection extends Connection {
     required this.destination,
     required this.client,
     this.initialCapabilities,
+    this.dialedGraph,
     this.onRelease,
   });
 
@@ -68,6 +70,11 @@ final class MonitorConnection extends Connection {
   final MonitorNode destination;
 
   final MonitorHttpClient client;
+
+  /// Frozen [RouteGraph] snapshot captured when this connection was dialed,
+  /// ensuring downstream pinning (e.g. file replacement or chunked download)
+  /// observes the exact route chain that answered rather than later store edits.
+  RouteGraph? dialedGraph;
 
   /// Capabilities read once on connection dial (so status polling does not
   /// immediately issue a duplicate `/api/v1/capabilities` request).

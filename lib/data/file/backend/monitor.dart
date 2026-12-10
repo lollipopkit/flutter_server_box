@@ -7,6 +7,8 @@ import 'package:server_box/core/route/connection.dart';
 import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/file/file_backend.dart';
+import 'package:server_box/data/model/file/file_ref.dart';
+import 'package:server_box/data/model/route/route_graph.dart';
 import 'package:server_box/data/model/server/monitor/monitor_capabilities.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
@@ -29,14 +31,22 @@ class MonitorFileBackend implements FileBackend {
   /// Route-backed file backend sharing the server's pooled [RouteMonitorLease]
   /// via [RouteMonitorHolder] (supports multi-URL and `via`-hop Monitor routes
   /// and automatic failover after transport errors) (#2107 PR 4).
+  ///
+  /// When [graph] is supplied, dialing uses that frozen [RouteGraph] snapshot
+  /// rather than live `Stores` so inline transfers stay bound to the exact
+  /// approved route and Tailscale account captured at queue time.
   MonitorFileBackend.forServer(
     Spi spi, {
+    RouteGraph? graph,
     String? Function()? preferNodeId,
     String? onlyNodeId,
     this._permissions = false,
-  }) : _holder = RouteMonitorHolder(
+  }) : _spi = spi,
+       _graph = graph,
+       _holder = RouteMonitorHolder(
          (cancel) => RouteDialService.acquireMonitor(
            spi,
+           graph: graph,
            preferNodeId: preferNodeId?.call(),
            onlyNodeId: onlyNodeId,
            cancel: cancel,
@@ -45,27 +55,47 @@ class MonitorFileBackend implements FileBackend {
        _connection = null,
        _pinnedClient = null,
        _pinnedNodeId = null,
+       _pinnedGraph = null,
        _legacyLease = null;
+
+  /// Route-backed file backend dialing from [ref]'s captured [RouteGraph]
+  /// snapshot (and optional [MonitorFileRef.pinnedNodeId]), keeping inline
+  /// transfer execution consistent with account-deletion checks and approval.
+  factory MonitorFileBackend.forRef(
+    MonitorFileRef ref, {
+    bool permissions = false,
+  }) => MonitorFileBackend.forServer(
+    ref.spi,
+    graph: ref.effectiveRouteGraph,
+    onlyNodeId: ref.pinnedNodeId,
+    permissions: permissions,
+  );
 
   /// File backend backed by a pre-dialed route [MonitorConnection] (used in
   /// worker isolates dialed via `RouteDialService.dialGraph`) (#2107 PR 4).
   MonitorFileBackend.fromConnection(
     MonitorConnection connection, {
     this._permissions = false,
-  }) : _holder = null,
+  }) : _spi = null,
+       _graph = null,
+       _holder = null,
        _connection = connection,
        _pinnedClient = null,
        _pinnedNodeId = null,
+       _pinnedGraph = null,
        _legacyLease = null;
 
   MonitorFileBackend._pinned(
-    MonitorHttpClient client, {
+    this._pinnedClient,
+    this._spi, {
     required String? nodeId,
+    required RouteGraph? graph,
     required this._permissions,
-  }) : _holder = null,
+  }) : _graph = graph,
+       _holder = null,
        _connection = null,
-       _pinnedClient = client,
        _pinnedNodeId = nodeId,
+       _pinnedGraph = graph,
        _legacyLease = null;
 
   /// Legacy credential-backed constructor kept for unit tests exercising
@@ -76,29 +106,55 @@ class MonitorFileBackend implements FileBackend {
     this._permissions = false,
     TailscaleAccount? tailscaleAccount,
     String? tailscaleStateRoot,
-  }) : _holder = null,
+  }) : _spi = null,
+       _graph = null,
+       _holder = null,
        _connection = null,
        _pinnedClient = null,
        _pinnedNodeId = null,
+       _pinnedGraph = null,
        _legacyLease = MonitorClientLease(
          monitor,
          tailscaleAccount: tailscaleAccount,
          tailscaleStateRoot: tailscaleStateRoot,
        );
 
+  final Spi? _spi;
+  final RouteGraph? _graph;
   final RouteMonitorHolder? _holder;
   final MonitorConnection? _connection;
   final MonitorHttpClient? _pinnedClient;
   final String? _pinnedNodeId;
+  final RouteGraph? _pinnedGraph;
   final MonitorClientLease? _legacyLease;
   final bool _permissions;
   bool _closed = false;
+
+  /// The server associated with this route-backed backend, if any.
+  Spi? get serverSpi => _spi;
 
   /// The Monitor route node currently held by this backend, if any.
   String? get activeNodeId =>
       _pinnedNodeId ??
       _holder?.currentLease?.route.nodeId ??
       _connection?.route.nodeId;
+
+  /// The frozen [RouteGraph] snapshot captured when this backend's current
+  /// Monitor lease was dialed (or passed explicitly), if available.
+  RouteGraph? get activeRouteGraph =>
+      _pinnedGraph ??
+      _graph ??
+      _holder?.currentLease?.connection.dialedGraph ??
+      _connection?.dialedGraph;
+
+  /// Canonical signature of [activeNodeId]'s full route chain inside
+  /// [activeRouteGraph], used to detect in-place node edits during approval.
+  String? get activeRouteSignature {
+    final nodeId = activeNodeId;
+    final graph = activeRouteGraph;
+    if (nodeId == null || graph == null) return null;
+    return RouteDialService.routeChainSignatureFor(graph, nodeId);
+  }
 
   /// Ends this backend's transfers at [close]: the session is shared, so
   /// closing the lease alone leaves another holder's client carrying them.
@@ -120,9 +176,15 @@ class MonitorFileBackend implements FileBackend {
     final holder = _holder;
     if (holder == null) return action(this);
     final lease = await holder.current();
+    final snapshot =
+        _graph ??
+        lease.connection.dialedGraph ??
+        (_spi == null ? null : RouteDialService.snapshotGraph(_spi));
     final pinned = MonitorFileBackend._pinned(
       lease.client,
+      _spi,
       nodeId: lease.route.nodeId,
+      graph: snapshot,
       permissions: _permissions,
     );
     if (_cancel.isCancelled) {

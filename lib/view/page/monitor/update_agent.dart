@@ -140,6 +140,7 @@ final class _UpdateDialogNotifier extends Notifier<_UpdateDialogStateData> {
   MonitorHttpClient? _legacyClient;
   RouteMonitorHolder? _routeHolder;
   Set<String>? _pinnedAgentNodeIds;
+  String? _pinnedConfigDigest;
   Timer? _timer;
   DateTime? _since;
   var _polling = false;
@@ -188,7 +189,15 @@ final class _UpdateDialogNotifier extends Notifier<_UpdateDialogStateData> {
     _legacyClient = null;
     _routeHolder?.release();
     _routeHolder = null;
-    _pinnedAgentNodeIds = null;
+    // Keep the pinned agent across update retries in this dialog session so a
+    // retry after a lost `startUpdate` response cannot switch to an independent
+    // agent B while agent A may already be updating. Reset only if the server's
+    // Monitor route configuration changed.
+    final currentDigest = RouteDialService.monitorConfigDigest(spi);
+    if (_pinnedConfigDigest != currentDigest) {
+      _pinnedAgentNodeIds = null;
+      _pinnedConfigDigest = currentDigest;
+    }
     try {
       if (way == _Way.legacy) {
         final direct = legacyDirect!;
@@ -221,12 +230,14 @@ final class _UpdateDialogNotifier extends Notifier<_UpdateDialogStateData> {
           ),
         );
         final lease = await holder.current();
-        // Bind reconnects during polling to the agent that started this update
-        // (and its derived legacy fallback URL, if any), never an independent agent.
-        _pinnedAgentNodeIds = SpiRouteQuery.equivalentMonitorAgentNodeIds(
+        // Bind retries and reconnects during polling to the agent that received
+        // this update request (and its derived legacy fallback URL, if any),
+        // never an independent agent.
+        _pinnedAgentNodeIds ??= SpiRouteQuery.equivalentMonitorAgentNodeIds(
           spi,
           lease.destination.id,
         );
+        _pinnedConfigDigest = currentDigest;
         await holder.run((c) => c.startUpdate(password: password));
       }
     } on MonitorHttpErr catch (e) {

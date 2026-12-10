@@ -249,21 +249,38 @@ final class MonitorFileRef extends FileRef {
       throw StateError('${spi.name} has no Monitor to browse');
     }
     final graph = RouteDialService.snapshotGraph(spi);
-    final mode = RouteDialService.resolveDialMode(null, spi.dialMode);
+    return MonitorFileRef.fromGraph(
+      spi,
+      path,
+      routeGraph: graph,
+      pinnedNodeId: pinnedNodeId,
+    );
+  }
+
+  /// Builds a [MonitorFileRef] directly from an already-captured [RouteGraph]
+  /// snapshot without requiring live Monitor routes to still be enabled on
+  /// [spi] (e.g. downloading a large file from an already-open viewer).
+  factory MonitorFileRef.fromGraph(
+    Spi spi,
+    String path, {
+    required RouteGraph routeGraph,
+    String? pinnedNodeId,
+  }) {
+    final mode = RouteDialService.resolveDialMode(null, routeGraph.dialMode);
     final monitorTsIds = tailscaleAccountIdsForRouteKind(
-      graph,
+      routeGraph,
       NodeKind.monitor,
       onlyNodeId: pinnedNodeId,
     );
     final tsAccount = monitorTsIds.isEmpty
         ? null
-        : graph.tailscaleAccounts[monitorTsIds.first];
+        : routeGraph.tailscaleAccounts[monitorTsIds.first];
     final hostCAs = loadHostCertAuthorities();
     return MonitorFileRef(
       spi: spi,
       monitor: spi.monitor,
       path: path,
-      routeGraph: graph,
+      routeGraph: routeGraph,
       dialMode: mode,
       tailscale: tsAccount == null
           ? null
@@ -438,6 +455,47 @@ final class MonitorFileRef extends FileRef {
 
   @override
   final String path;
+
+  /// Returns a copy of this ref bound to [nodeId] while preserving the
+  /// captured [routeGraph] snapshot (or replacing it with [routeGraph] if
+  /// supplied), so approval/transfer pinning never silently reloads live
+  /// store edits made after the answering node was inspected.
+  MonitorFileRef withPinnedNode(String nodeId, {RouteGraph? routeGraph}) {
+    final effectiveGraph = routeGraph ?? this.routeGraph;
+    final graphChanged =
+        routeGraph != null && !identical(routeGraph, this.routeGraph);
+    MonitorTransferTailscale? pinnedTs = tailscale;
+    if (effectiveGraph != null) {
+      final tsIds = tailscaleAccountIdsForRouteKind(
+        effectiveGraph,
+        NodeKind.monitor,
+        onlyNodeId: nodeId,
+      );
+      final tsAccount = tsIds.isEmpty
+          ? null
+          : effectiveGraph.tailscaleAccounts[tsIds.first];
+      pinnedTs = tsAccount == null
+          ? null
+          : MonitorTransferTailscale(
+              account: tsAccount,
+              stateRoot: tailscaleStateRoot,
+            );
+    }
+    final nextState = graphChanged
+        ? MonitorTransferState(tailscaleStateRoot: tailscaleStateRoot)
+        : _transferState;
+    return MonitorFileRef(
+      spi: spi,
+      monitor: monitor,
+      path: path,
+      routeGraph: effectiveGraph,
+      dialMode: dialMode,
+      tailscale: pinnedTs,
+      hostCertAuthorities: hostCertAuthorities,
+      pinnedNodeId: nodeId,
+      transferState: nextState,
+    );
+  }
 
   /// Always `/`: the agent describes a POSIX-shaped filesystem whatever it is
   /// running on. A root (`/`) joining a name is the name inside the root, not
