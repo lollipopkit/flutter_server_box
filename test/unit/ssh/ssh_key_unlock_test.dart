@@ -479,7 +479,7 @@ void main() {
       expect(await pinned, isNotEmpty);
     });
 
-    test('forget during withdrawn wait does not cache stale pem under new generation', () async {
+    test('forget during withdrawn wait fails without prompting stale pem and keeps new generation cache', () async {
       final secondPair = generateSshKeyPair([
         SshKeyAlgorithm.ed25519.name,
         'test2',
@@ -506,12 +506,19 @@ void main() {
       await firstErr;
 
       // Second caller arrives with old `lockedPem` while withdrawn ask is still finishing.
+      var stalePrompted = false;
       final staleFuture = PrivateKeyUnlock.open(
         lockedPem,
         cacheKey: 'k-rot',
         keyName: 'k-rot',
-        prompt: ({required keyName, required retry, required withdrawn}) async =>
-            passphrase,
+        prompt: ({required keyName, required retry, required withdrawn}) async {
+          stalePrompted = true;
+          return passphrase;
+        },
+      );
+      final staleErr = expectLater(
+        staleFuture,
+        throwsA(isA<PrivateKeyChangedException>()),
       );
 
       // Key is replaced and opened under the new generation while staleFuture waits.
@@ -525,9 +532,9 @@ void main() {
       );
       askRelease.complete(null);
 
-      final openedOld = await staleFuture;
-      expect(openedOld, isNot(equals(openedNew)));
-      // Cache must still hold the new key's decrypted PEM, not stale `openedOld`.
+      await staleErr;
+      expect(stalePrompted, isFalse);
+      // Cache must still hold the new key's decrypted PEM.
       final cached = await PrivateKeyUnlock.open(
         newLockedPem,
         cacheKey: 'k-rot',
@@ -536,6 +543,56 @@ void main() {
             fail('should return cached new key'),
       );
       expect(cached, openedNew);
+    });
+
+    test('open and isOpen bind cached unlock to PEM revision and re-prompt when bytes change', () async {
+      final secondPair = generateSshKeyPair([
+        SshKeyAlgorithm.ed25519.name,
+        'rotated',
+        'new-pass',
+      ]);
+      final rotatedLockedPem = secondPair[0];
+      const ref = 'path:/tmp/id_ed25519';
+      const label = '/tmp/id_ed25519';
+
+      final labelsSeen = <String>[];
+      final openedV1 = await PrivateKeyUnlock.open(
+        lockedPem,
+        cacheKey: ref,
+        keyName: label,
+        prompt: ({required keyName, required retry, required withdrawn}) async {
+          labelsSeen.add(keyName);
+          return passphrase;
+        },
+      );
+      expect(labelsSeen, [label]);
+      expect(PrivateKeyUnlock.isOpen(ref, pem: lockedPem), isTrue);
+      expect(PrivateKeyUnlock.isOpen(ref, pem: rotatedLockedPem), isFalse);
+
+      // Unchanged bytes reuse cached unlock without prompting.
+      final reusedV1 = await PrivateKeyUnlock.open(
+        lockedPem,
+        cacheKey: ref,
+        keyName: label,
+        prompt: ({required keyName, required retry, required withdrawn}) async =>
+            fail('unchanged bytes must reuse cached unlock'),
+      );
+      expect(reusedV1, openedV1);
+
+      // Rotated bytes under the same path require a fresh unlock with the path label.
+      final openedV2 = await PrivateKeyUnlock.open(
+        rotatedLockedPem,
+        cacheKey: ref,
+        keyName: label,
+        prompt: ({required keyName, required retry, required withdrawn}) async {
+          labelsSeen.add(keyName);
+          return 'new-pass';
+        },
+      );
+      expect(labelsSeen, [label, label]);
+      expect(openedV2, isNot(equals(openedV1)));
+      expect(PrivateKeyUnlock.isOpen(ref, pem: rotatedLockedPem), isTrue);
+      expect(PrivateKeyUnlock.isOpen(ref, pem: lockedPem), isFalse);
     });
 
     test('cancelling after max wrong guesses does not mark key declined', () async {

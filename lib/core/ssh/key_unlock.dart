@@ -22,6 +22,17 @@ typedef PassphrasePrompt =
       required DialCancel withdrawn,
     });
 
+/// Thrown when a key's stored material or generation changed while a caller
+/// was waiting to unlock an obsolete PEM revision.
+final class PrivateKeyChangedException implements Exception {
+  const PrivateKeyChangedException(this.cacheKey);
+
+  final String cacheKey;
+
+  @override
+  String toString() => 'PrivateKeyChangedException($cacheKey)';
+}
+
 /// Opening a private key that is stored encrypted.
 ///
 /// The app stores the key as it was given: one generated here with a
@@ -32,20 +43,24 @@ typedef PassphrasePrompt =
 /// when the key is edited or deleted; the passphrase may outlive the run in
 /// the system vault ([KeyPassphrases]), which is tried before asking.
 abstract final class PrivateKeyUnlock {
-  /// Opened keys, by the reference that named them.
-  static final _opened = <String, String>{};
+  /// Opened keys, by the reference that named them, bound to the encrypted
+  /// source PEM revision (when known) so replacing an on-disk `IdentityFile`
+  /// invalidates the cached unlock automatically.
+  static final _opened = <String, ({String? sourcePem, String openedPem})>{};
 
   /// The ask in progress for a key, so several servers reaching for the same
   /// one at the same moment produce one dialog rather than a stack of them.
   static final _inFlight = <String, _Ask>{};
 
-  /// Keys whose prompt was refused, or answered wrongly until it gave up.
+  /// Keys whose prompt was refused, or answered wrongly until it gave up,
+  /// keyed to the refused PEM revision so rotating an on-disk file re-enables
+  /// prompting.
   ///
   /// Without this, a refusal is forgotten the moment it happens and the next
   /// reconnect asks again — and the status poller reconnects on a timer, so
   /// declining once means a dialog per poll per server sharing the key.
   /// Cleared by [forget], which is what editing the key does.
-  static final _declined = <String>{};
+  static final _declined = <String, String>{};
 
   /// Bumped by [forget]. An ask already on screen when the key is replaced
   /// answers for bytes that are no longer stored, and dropping it from
@@ -91,7 +106,14 @@ abstract final class PrivateKeyUnlock {
     if (!isLocked(pem)) return pem;
 
     final already = _opened[cacheKey];
-    if (already != null) return already;
+    if (already != null) {
+      if (already.sourcePem == null || already.sourcePem == pem) {
+        return already.openedPem;
+      }
+      // On-disk or stored bytes changed under the same reference: drop the
+      // stale unlock before re-prompting.
+      forget(cacheKey);
+    }
 
     if (unattended != null) {
       // Never join an interactive prompt or register a refusal in its cache.
@@ -103,13 +125,24 @@ abstract final class PrivateKeyUnlock {
         });
     }
 
-    // Asked and refused already. Reported the same way, without putting the
-    // same dialog up again.
-    if (_declined.contains(cacheKey)) throw _locked(keyName);
+    // Asked and refused already for these exact bytes. Reported the same way,
+    // without putting the same dialog up again.
+    if (_declined[cacheKey] case final declinedPem?) {
+      if (declinedPem == pem) throw _locked(keyName);
+      _declined.remove(cacheKey);
+    }
 
     cancel?.throwIfCancelled();
-    final startGen = _generation[cacheKey] ?? 0;
     var ask = _inFlight[cacheKey];
+    if (ask != null && ask.sourcePem != pem) {
+      // The bytes changed under this reference while another ask (active or
+      // already withdrawn) was unlocking the older revision: bump generation
+      // and detach the obsolete ask so it cannot poison the cache and this
+      // caller unlocks the current bytes immediately.
+      forget(cacheKey);
+      ask = null;
+    }
+    final startGen = _generation[cacheKey] ?? 0;
     // A withdrawn ask may still be opening an answer given just before: its
     // result is waited for rather than a second dialog put up beside it.
     while (ask != null && ask.withdrawn.isCancelled) {
@@ -120,29 +153,27 @@ abstract final class PrivateKeyUnlock {
       ]);
       cancel?.throwIfCancelled();
       // If `forget` bumped the generation while waiting, this caller's `pem`
-      // is stale: do not read or join the new key's state, and never cache our
-      // stale answer under the newer generation.
+      // is obsolete: fail without prompting so callers reload the current key.
       if ((_generation[cacheKey] ?? 0) != startGen) {
-        final stale = _Ask();
-        stale.future = _ask(
-          pem,
-          cacheKey: cacheKey,
-          keyName: keyName,
-          prompt: prompt ?? _showSheet,
-          withdrawn: stale.withdrawn,
-          expectedGeneration: startGen,
-        );
-        return stale.join(cancel);
+        throw PrivateKeyChangedException(cacheKey);
       }
-      if (_opened[cacheKey] case final opened?) return opened;
-      if (_declined.contains(cacheKey)) throw _locked(keyName);
+      if (_opened[cacheKey] case final opened?) {
+        if (opened.sourcePem == null || opened.sourcePem == pem) {
+          return opened.openedPem;
+        }
+        throw PrivateKeyChangedException(cacheKey);
+      }
+      if (_declined[cacheKey] == pem) throw _locked(keyName);
       if (identical(_inFlight[cacheKey], withdrawnAsk)) {
         _inFlight.remove(cacheKey);
       }
       ask = _inFlight[cacheKey];
+      if (ask != null && ask.sourcePem != pem) {
+        throw PrivateKeyChangedException(cacheKey);
+      }
     }
     if (ask == null) {
-      final started = ask = _Ask();
+      final started = ask = _Ask(pem);
       started.future = _ask(
         pem,
         cacheKey: cacheKey,
@@ -169,7 +200,18 @@ abstract final class PrivateKeyUnlock {
 
   /// Whether the key named [cacheKey] was opened this run, so [open] returns
   /// without asking.
-  static bool isOpen(String cacheKey) => _opened.containsKey(cacheKey);
+  ///
+  /// When [pem] is supplied, returns true only if the cached unlock matches
+  /// that PEM revision (so rotating an on-disk `IdentityFile` requires a fresh
+  /// unlock).
+  static bool isOpen(String cacheKey, {String? pem}) {
+    final entry = _opened[cacheKey];
+    if (entry == null) return false;
+    if (pem != null && entry.sourcePem != null) {
+      return entry.sourcePem == pem;
+    }
+    return true;
+  }
 
   /// Forgets an opened key, which the next connection will ask for again.
   ///
@@ -206,9 +248,13 @@ abstract final class PrivateKeyUnlock {
   ///
   /// The import page verifies the passphrase it was given; throwing that away
   /// and asking again seconds later is the same question twice.
-  static void remember(String cacheKey, String openedPem) {
+  static void remember(
+    String cacheKey,
+    String openedPem, {
+    String? sourcePem,
+  }) {
     _declined.remove(cacheKey);
-    _opened[cacheKey] = openedPem;
+    _opened[cacheKey] = (sourcePem: sourcePem, openedPem: openedPem);
   }
 
   /// [cancelled]: the person dismissed the prompt just now, which no other
@@ -238,7 +284,9 @@ abstract final class PrivateKeyUnlock {
     if (kept != null) {
       try {
         final opened = await compute(decryptPem, [pem, kept]);
-        if (current()) _opened[cacheKey] = opened;
+        if (current()) {
+          _opened[cacheKey] = (sourcePem: pem, openedPem: opened);
+        }
         return opened;
       } on SSHKeyDecryptError {
         // Not for these bytes after all: asked for instead, and replaced by
@@ -265,7 +313,7 @@ abstract final class PrivateKeyUnlock {
       if (passphrase == null) {
         // Closed because nobody waits any more: no one declined.
         withdrawn.throwIfCancelled();
-        if (current()) _declined.add(cacheKey);
+        if (current()) _declined[cacheKey] = pem;
         throw _locked(keyName, cancelled: true);
       }
       if (passphrase.isEmpty) continue;
@@ -284,7 +332,7 @@ abstract final class PrivateKeyUnlock {
         // connection reads whatever is stored now, and must not be handed the
         // key that was replaced while this dialog was up.
         if (current()) {
-          _opened[cacheKey] = opened;
+          _opened[cacheKey] = (sourcePem: pem, openedPem: opened);
           KeyPassphrases.write(pem, passphrase);
         }
         return opened;
@@ -296,7 +344,7 @@ abstract final class PrivateKeyUnlock {
     }
 
     withdrawn.throwIfCancelled();
-    if (current()) _declined.add(cacheKey);
+    if (current()) _declined[cacheKey] = pem;
     throw _locked(keyName);
   }
 
@@ -362,6 +410,11 @@ abstract final class PrivateKeyUnlock {
 
 /// One passphrase dialog for a key and the callers waiting on its answer.
 final class _Ask {
+  _Ask(this.sourcePem);
+
+  /// Encrypted PEM revision this dialog is unlocking.
+  final String sourcePem;
+
   /// Cancelled once no caller waits: the dialog closes itself.
   final withdrawn = DialCancel();
   late final Future<String> future;

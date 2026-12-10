@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:dartssh2/dartssh2.dart';
 import 'package:server_box/core/route/dial_cancel.dart';
+import 'package:server_box/core/ssh/key_unlock.dart' show PrivateKeyChangedException;
 import 'package:server_box/core/ssh/noninteractive.dart';
 import 'package:server_box/core/tailscale/errors.dart';
 import 'package:server_box/core/utils/transport_failover.dart';
@@ -182,7 +183,9 @@ DialFailureClass classifyDialFailure(
       return failureClass;
     case ProxyDenialException():
       return DialFailureClass.proxyDenial;
-    case RouteConfigurationException() || ServerChangedConcurrently():
+    case RouteConfigurationException() ||
+        ServerChangedConcurrently() ||
+        PrivateKeyChangedException():
       return DialFailureClass.configuration;
     case DialCancelledException() ||
         SshAuthCancelled() ||

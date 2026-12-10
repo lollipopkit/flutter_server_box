@@ -843,7 +843,7 @@ extension _Actions on _PrivateKeyEditPageState {
       PrivateKeyUnlock.forget(cacheKey);
       forgetParsedIdentities();
       if (pwd.isNotEmpty && opened != key) {
-        PrivateKeyUnlock.remember(cacheKey, opened);
+        PrivateKeyUnlock.remember(cacheKey, opened, sourcePem: key);
       }
       final originPki = this.pki;
       if (originPki != null) {

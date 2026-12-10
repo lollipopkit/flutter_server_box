@@ -96,11 +96,14 @@ abstract final class RouteDialService {
 
   /// Closes and resets shared hop and Monitor pools (for tests or full teardown).
   @visibleForTesting
-  static Future<void> resetPoolsForTesting() => Future.wait([
-    _sharedRouteMonitorPool.closeAll(),
-    sharedSshHopPool.closeAll(),
-    sharedMonitorHopPool.closeAll(),
-  ]);
+  static Future<void> resetPoolsForTesting() {
+    _monitorRefused.clear();
+    return Future.wait([
+      _sharedRouteMonitorPool.closeAll(),
+      sharedSshHopPool.closeAll(),
+      sharedMonitorHopPool.closeAll(),
+    ]);
+  }
 
   /// Computes the deterministic configuration digest of [spi]'s enabled
   /// Monitor routes (and their full `via` / credential / Tailscale closures).
@@ -443,6 +446,7 @@ abstract final class RouteDialService {
             cancel: flightCancel,
           );
           conn = res.connection as MonitorConnection;
+          _monitorRefused.remove(conn.route.nodeId);
         } on RouteDialException catch (e) {
           Error.throwWithStackTrace(e.primaryError, e.primaryStackTrace);
         }
@@ -471,16 +475,27 @@ abstract final class RouteDialService {
     return RouteMonitorLease._(lease);
   }
 
+  /// Initial backoff after a Monitor route refuses credentials before
+  /// [promoteMonitorAhead] retries it with an unchanged local config digest.
+  static const monitorRefusalInitialBackoff = Duration(minutes: 5);
+
+  /// Cap on exponential backoff for repeated Monitor credential refusals.
+  static const monitorRefusalMaxBackoff = Duration(hours: 1);
+
   /// Dials the enabled Monitor routes ahead of [lease]'s, in route order, and
   /// on success makes that connection the server's pooled one: every holder
   /// of the old lease moves to it on its next acquisition. Signed in before
-  /// anything switches; a route whose credential the agent refused is not
-  /// tried again until its configuration changes. Returns whether it switched.
+  /// anything switches; a route whose credential the agent refused backs off
+  /// exponentially (and resets immediately if its configuration changes) so
+  /// primary failback retries automatically once the remote credential
+  /// recovers without spamming the agent. Returns whether it switched.
   static Future<bool> promoteMonitorAhead(
     Spi spi,
     RouteMonitorLease lease, {
     Duration timeout = const Duration(seconds: 15),
+    DateTime? now,
   }) async {
+    final currentTime = now ?? DateTime.now();
     final (:effectiveSpi, :planner, :serverNames, :hookServers) =
         _prepareFromSpi(spi);
     final key = _monitorPoolKey(effectiveSpi, planner);
@@ -502,7 +517,12 @@ abstract final class RouteDialService {
       // A fresh dial in route order stops at the first pending route, so never
       // promote a lower route past an unresolved higher-priority route.
       if (c.isPending) break;
-      if (_monitorRefused[c.route.nodeId] == refusalKey(c)) continue;
+      final refused = _monitorRefused[c.route.nodeId];
+      if (refused != null &&
+          refused.digest == refusalKey(c) &&
+          currentTime.isBefore(refused.until)) {
+        continue;
+      }
       ahead.add(c);
     }
     if (ahead.isEmpty) return false;
@@ -515,7 +535,23 @@ abstract final class RouteDialService {
           // an upstream SSH bastion's authentication failure.
           if (c.route.nodeId == f.route.nodeId &&
               f.failingNodeId == c.destination.id) {
-            _monitorRefused[c.route.nodeId] = refusalKey(c);
+            final digest = refusalKey(c);
+            final prev = _monitorRefused[c.route.nodeId];
+            final attempts = (prev != null && prev.digest == digest)
+                ? prev.attempts + 1
+                : 1;
+            final shift = (attempts - 1).clamp(0, 6);
+            final rawDelay = Duration(
+              milliseconds: monitorRefusalInitialBackoff.inMilliseconds << shift,
+            );
+            final delay = rawDelay > monitorRefusalMaxBackoff
+                ? monitorRefusalMaxBackoff
+                : rawDelay;
+            _monitorRefused[c.route.nodeId] = (
+              digest: digest,
+              until: currentTime.add(delay),
+              attempts: attempts,
+            );
           }
         }
       }
@@ -548,6 +584,7 @@ abstract final class RouteDialService {
       recordMonitorRefusals(e.failures);
       return false;
     }
+    _monitorRefused.remove(conn.route.nodeId);
     await _readMonitorCapabilities(conn, timeout: timeout, cancel: cancel);
     return pool.install(
       key,
@@ -560,8 +597,9 @@ abstract final class RouteDialService {
   }
 
   /// Monitor routes whose credential the agent refused, by route node id, with
-  /// the configuration digest that was refused.
-  static final _monitorRefused = <String, String>{};
+  /// the refused digest, backoff expiry time, and consecutive refusal count.
+  static final _monitorRefused =
+      <String, ({String digest, DateTime until, int attempts})>{};
 
   /// Populates `client.supportsStreamHalfClose` once per pooled connection
   /// without failing on older agents or transient errors.

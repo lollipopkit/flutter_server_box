@@ -1,9 +1,12 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/route/dial_cancel.dart';
 import 'package:server_box/core/route/hop_pool.dart';
+import 'package:server_box/core/utils/transport_failover.dart';
+import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/route/credential.dart';
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
@@ -921,12 +924,139 @@ void main() {
       );
 
       pool.invalidateAll();
-      firstGate.completeError(StateError('stale socket failed'));
+      firstGate.completeError(const SocketException('stale socket failed'));
 
       final lease = await pending;
       expect(calls, 2);
       expect(identical(lease.value, freshConn), isTrue);
       lease.release();
+    });
+
+    test('in-flight non-network error across onNetworkChanged does not retry and preserves original error', () async {
+      final pool = HopPool<_FakeHopConn>();
+      addTearDown(pool.dispose);
+
+      const keyCancel = HopPoolKey(nodeId: 'n-err-cancel', configDigest: 'd1');
+      final cancelGate = Completer<_FakeHopConn>();
+      var cancelCalls = 0;
+      final cancelErr = SSHErr(
+        type: SSHErrType.noPrivateKey,
+        message: 'locked',
+        cause: const SshAuthCancelled(),
+      );
+      final pendingCancel = pool.acquire(
+        keyCancel,
+        dial: (_) {
+          cancelCalls++;
+          return cancelGate.future;
+        },
+        isAlive: (c) => !c.closed,
+        close: (c) => c.close(),
+        cancel: DialCancel(),
+      );
+      pool.invalidateAll();
+      cancelGate.completeError(cancelErr);
+      await expectLater(pendingCancel, throwsA(same(cancelErr)));
+      expect(cancelCalls, 1);
+
+      const keyAuth = HopPoolKey(nodeId: 'n-err-auth', configDigest: 'd1');
+      final authGate = Completer<_FakeHopConn>();
+      var authCalls = 0;
+      final authErr = SSHAuthFailError('denied');
+      final pendingAuth = pool.acquire(
+        keyAuth,
+        dial: (_) {
+          authCalls++;
+          return authGate.future;
+        },
+        isAlive: (c) => !c.closed,
+        close: (c) => c.close(),
+        cancel: DialCancel(),
+      );
+      pool.invalidateAll();
+      authGate.completeError(authErr);
+      await expectLater(pendingAuth, throwsA(same(authErr)));
+      expect(authCalls, 1);
+    });
+
+    test('captureRevision shares flight for same revision and blocks stale revision from overwriting newer lookup', () async {
+      final pool = HopPool<_FakeHopConn>();
+      addTearDown(pool.dispose);
+
+      final revA1 = pool.captureRevision('n-rev', 'base-A');
+      final revA2 = pool.captureRevision('n-rev', 'base-A');
+      expect(revA1, revA2);
+
+      // Concurrent calls with the same revision share one flight.
+      const keyA = HopPoolKey(nodeId: 'n-rev', configDigest: 'digest-A');
+      final gateA = Completer<_FakeHopConn>();
+      var dialsA = 0;
+      final f1 = pool.acquire(
+        keyA,
+        dial: (_) {
+          dialsA++;
+          return gateA.future;
+        },
+        isAlive: (c) => !c.closed,
+        close: (c) => c.close(),
+        cancel: DialCancel(),
+        revision: revA1,
+      );
+      final f2 = pool.acquire(
+        keyA,
+        dial: (_) {
+          dialsA++;
+          return gateA.future;
+        },
+        isAlive: (c) => !c.closed,
+        close: (c) => c.close(),
+        cancel: DialCancel(),
+        revision: revA2,
+      );
+      final connA = _FakeHopConn(1);
+      gateA.complete(connA);
+      final l1 = await f1;
+      final l2 = await f2;
+      expect(dialsA, 1);
+      expect(identical(l1.value, l2.value), isTrue);
+
+      // Config advances to base-B -> revB > revA1.
+      final revB = pool.captureRevision('n-rev', 'base-B');
+      expect(revB, greaterThan(revA1));
+      const keyB = HopPoolKey(nodeId: 'n-rev', configDigest: 'digest-B');
+      final connB = _FakeHopConn(2);
+      final lB = await pool.acquire(
+        keyB,
+        dial: (_) async => connB,
+        isAlive: (c) => !c.closed,
+        close: (c) => c.close(),
+        cancel: DialCancel(),
+        revision: revB,
+      );
+
+      // A lagging pre-pass finishing with revA1 must NOT overwrite lookup for keyB.
+      var staleDials = 0;
+      await expectLater(
+        pool.acquire(
+          keyA,
+          dial: (_) async {
+            staleDials++;
+            return _FakeHopConn(3);
+          },
+          isAlive: (c) => !c.closed,
+          close: (c) => c.close(),
+          cancel: DialCancel(),
+          revision: revA1,
+        ),
+        throwsA(isA<SocketException>()),
+      );
+      expect(staleDials, 0);
+      expect(lB.isSuperseded, isFalse);
+      expect(pool.hasLive(keyB, isAlive: (c) => !c.closed), isTrue);
+
+      l1.release();
+      l2.release();
+      lB.release();
     });
 
     test('install rejects non-positive idleTimeout without superseding and closeAll awaits rejected close', () async {

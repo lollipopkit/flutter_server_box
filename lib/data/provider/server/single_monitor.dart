@@ -129,6 +129,7 @@ mixin _MonitorStatus on _ScriptStatus {
           spi,
           lease,
           timeout: _timeout,
+          now: now,
         );
       } catch (e, s) {
         Loggers.app.warning('Recheck Monitor routes of ${spi.name}', e, s);

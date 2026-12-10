@@ -324,7 +324,8 @@ final class RouteDialContext {
       for (final ref in keyRefs) {
         final raw = keyMaterial(ref);
         if (raw == null) continue;
-        if (PrivateKeyUnlock.isLocked(raw) && !PrivateKeyUnlock.isOpen(ref)) {
+        if (PrivateKeyUnlock.isLocked(raw) &&
+            !PrivateKeyUnlock.isOpen(ref, pem: raw)) {
           // The hop unlocks its keys before authenticating, whatever else it
           // holds: a prompt mid-race.
           if (unattended == null) return true;
@@ -874,6 +875,16 @@ final class SshHopDialer implements NodeDialer {
       );
     }
 
+    final baseDigest = routeConfigDigest(
+      routeChainPayload(
+        node,
+        nodesById: context.nodesById,
+        credentialsById: context.credentialsById,
+        tailscaleAccountsById: context.tailscaleAccountsById,
+        privateKeyOf: context.storedKeyMaterial,
+      ),
+    );
+    final revision = context.sshHopPool.captureRevision(node.id, baseDigest);
     final identityFiles = await context.resolveChainIdentityFiles(
       node,
       cancel: cancel,
@@ -947,6 +958,7 @@ final class SshHopDialer implements NodeDialer {
         isAlive: clientAlive,
         close: (c) => c.close(),
         cancel: cancel,
+        revision: revision,
       );
     } catch (e, s) {
       if (!dialTookVia) via?.destroy();
@@ -1023,6 +1035,19 @@ final class MonitorHopDialer implements NodeDialer {
     }
     cancel.throwIfCancelled();
 
+    final baseDigest = routeConfigDigest(
+      routeChainPayload(
+        node,
+        nodesById: context.nodesById,
+        credentialsById: context.credentialsById,
+        tailscaleAccountsById: context.tailscaleAccountsById,
+        privateKeyOf: context.storedKeyMaterial,
+      ),
+    );
+    final revision = context.monitorHopPool.captureRevision(
+      node.id,
+      baseDigest,
+    );
     final identityFiles = await context.resolveChainIdentityFiles(
       node,
       cancel: cancel,
@@ -1050,6 +1075,7 @@ final class MonitorHopDialer implements NodeDialer {
         isAlive: (c) => c.isAlive,
         close: (c) => c.dispose(),
         cancel: cancel,
+        revision: revision,
       );
     } catch (e, s) {
       via?.destroy();
@@ -1430,7 +1456,8 @@ Future<VerifiedSshHandle> verifySshOverTransport(
     cancel.throwIfCancelled();
     final label = privateKeyDisplayName(cacheKey);
     final needsPrompt =
-        PrivateKeyUnlock.isLocked(raw) && !PrivateKeyUnlock.isOpen(cacheKey);
+        PrivateKeyUnlock.isLocked(raw) &&
+        !PrivateKeyUnlock.isOpen(cacheKey, pem: raw);
     Future<String> unlock() => PrivateKeyUnlock.open(
       raw,
       cacheKey: cacheKey,
@@ -1450,6 +1477,8 @@ Future<VerifiedSshHandle> verifySshOverTransport(
         needsUnlock = true;
       }
     } on DialCancelledException {
+      rethrow;
+    } on PrivateKeyChangedException {
       rethrow;
     } catch (e, s) {
       if (isSshAuthCancelled(e)) rethrow;
@@ -1504,7 +1533,11 @@ Future<VerifiedSshHandle> verifySshOverTransport(
             }
           }
         } catch (e, s) {
-          if (e is DialCancelledException || isSshAuthCancelled(e)) rethrow;
+          if (e is DialCancelledException ||
+              e is PrivateKeyChangedException ||
+              isSshAuthCancelled(e)) {
+            rethrow;
+          }
           lastKeyErr ??= e;
           if (cred.pwd?.isNotEmpty != true && agent == null) {
             rethrow;

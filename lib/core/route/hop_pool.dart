@@ -2,8 +2,12 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:dartssh2/dartssh2.dart';
 import 'package:server_box/core/route/dial_cancel.dart';
+import 'package:server_box/core/route/failures.dart';
+import 'package:server_box/core/tailscale/errors.dart';
 import 'package:server_box/core/utils/blake3.dart';
+import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/route/credential.dart' as route;
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
@@ -227,9 +231,78 @@ final class HopPool<T extends Object> {
   final Set<_InFlight<T>> _activeFlights = {};
   final Set<Future<void>> _pendingCloses = {};
   final Map<String, String> _latestDigestByNode = {};
+  final Map<String, ({String baseDigest, int revision})> _capturedByNode = {};
+  final Map<String, int> _latestRevisionByNode = {};
+  var _revisionClock = 0;
   var _closeGeneration = 0;
   var _epoch = 0;
   var _disposed = false;
+
+  /// Captures a monotonic configuration revision for [nodeId] before an async
+  /// pre-pass (such as reading `IdentityFile`s from disk).
+  ///
+  /// Concurrent callers observing the same [baseDigest] share the same
+  /// revision so they can share a single flight; once [baseDigest] changes,
+  /// the revision advances so an older pre-pass finishing later cannot
+  /// overwrite lookup state for the newer configuration.
+  int captureRevision(String nodeId, String baseDigest) {
+    final existing = _capturedByNode[nodeId];
+    if (existing != null && existing.baseDigest == baseDigest) {
+      return existing.revision;
+    }
+    final next = ++_revisionClock;
+    _capturedByNode[nodeId] = (baseDigest: baseDigest, revision: next);
+    return next;
+  }
+
+  bool _isRevisionCurrent(String nodeId, int? revision) {
+    if (revision == null) return true;
+    final captured = _capturedByNode[nodeId]?.revision ?? 0;
+    final latest = _latestRevisionByNode[nodeId] ?? 0;
+    return revision >= captured && revision >= latest;
+  }
+
+  /// Whether [error] represents a network/transport failure that should be
+  /// retried once when the network epoch changes mid-dial.
+  ///
+  /// Intentionally narrower than [classifyDialFailure]: only genuine transport
+  /// errors are retried on the same hop, excluding user decisions, auth/config
+  /// failures, unknown errors, and HTTP-level Monitor errors (such as 403/404
+  /// or `relayForbidden`) that should fail over to another route rather than
+  /// re-hitting the same endpoint.
+  static bool _isRetryableNetworkError(Object error) => switch (error) {
+    NodeDialFailure(:final failureClass, :final error) =>
+      failureClass == DialFailureClass.unreachable &&
+      _isRetryableNetworkError(error),
+    RouteDialException(:final failures) =>
+      failures.isNotEmpty &&
+      failures.every(
+        (f) =>
+            f.failureClass == DialFailureClass.unreachable &&
+            _isRetryableNetworkError(f.error),
+      ),
+    SocketException() ||
+    TimeoutException() ||
+    HandshakeException() ||
+    HttpException() ||
+    SSHHandshakeError() => true,
+    SSHSocketError(:final error) => _isRetryableNetworkError(error),
+    SSHAuthAbortError(:final reason) =>
+      reason != null && _isRetryableNetworkError(reason),
+    SSHErr(:final type, :final cause, :final retryable) =>
+      type == SSHErrType.connect &&
+      (cause != null ? _isRetryableNetworkError(cause) : retryable),
+    MonitorHttpErr(:final type) =>
+      type == MonitorHttpErrType.net ||
+      type == MonitorHttpErrType.targetUnreachable,
+    TailscaleErr(:final type) =>
+      type == TailscaleErrType.timeout ||
+      type == TailscaleErrType.dialFailed ||
+      type == TailscaleErrType.eof ||
+      type == TailscaleErrType.io ||
+      type == TailscaleErrType.unavailable,
+    _ => false,
+  };
 
   /// Number of live (non-closed) entries currently held in the pool (for tests).
   int get liveEntryCount => _entries.length;
@@ -256,11 +329,19 @@ final class HopPool<T extends Object> {
     required bool Function(T value) isAlive,
     required FutureOr<void> Function(T value) close,
     required DialCancel cancel,
+    int? revision,
   }) async {
     if (_disposed) {
       throw StateError('HopPool has been disposed');
     }
     cancel.throwIfCancelled();
+
+    if (!_isRevisionCurrent(key.nodeId, revision)) {
+      throw const SocketException('Pooled hop configuration superseded');
+    }
+    if (revision != null) {
+      _latestRevisionByNode[key.nodeId] = revision;
+    }
 
     // Older-digest entries and dials for the same nodeId leave lookup; their
     // current leases and waiters keep them until released. Different partitions
@@ -408,7 +489,8 @@ final class HopPool<T extends Object> {
               _evictAndClose(entry);
             }
             final currentDigest = _latestDigestByNode[key.nodeId];
-            if (currentDigest != null && currentDigest != key.configDigest) {
+            if (!_isRevisionCurrent(key.nodeId, revision) ||
+                (currentDigest != null && currentDigest != key.configDigest)) {
               if (!waiterCompleter.isCompleted) {
                 waiterCompleter.completeError(
                   const SocketException('Pooled hop configuration superseded'),
@@ -423,6 +505,7 @@ final class HopPool<T extends Object> {
                 isAlive: isAlive,
                 close: close,
                 cancel: cancel,
+                revision: revision,
               ),
             );
             return;
@@ -452,18 +535,21 @@ final class HopPool<T extends Object> {
           if (waiterSettled) return;
           waiterSettled = true;
           joined.waiters--;
-          // If the dial failed on a network epoch that has since changed (and
-          // neither cancelled, shut down, nor superseded by a newer config),
-          // retry once on the new network instead of failing with the old error.
+          // If the dial failed with a network error on a network epoch that has
+          // since changed (and neither cancelled, shut down, nor superseded by
+          // a newer config/revision), retry once on the new network instead of
+          // failing with the old socket error. Non-network errors (such as user
+          // cancellations or auth failures) always propagate unchanged.
           final currentDigest = _latestDigestByNode[key.nodeId];
           final configStillCurrent =
-              currentDigest == null || currentDigest == key.configDigest;
+              _isRevisionCurrent(key.nodeId, revision) &&
+              (currentDigest == null || currentDigest == key.configDigest);
           if (!_disposed &&
               closeGen == _closeGeneration &&
               !cancel.isCancelled &&
-              e is! DialCancelledException &&
               joined.epoch != _epoch &&
-              configStillCurrent) {
+              configStillCurrent &&
+              _isRetryableNetworkError(e)) {
             if (!waiterCompleter.isCompleted) {
               waiterCompleter.complete(
                 acquire(
@@ -472,6 +558,7 @@ final class HopPool<T extends Object> {
                   isAlive: isAlive,
                   close: close,
                   cancel: cancel,
+                  revision: revision,
                 ),
               );
             }
@@ -626,6 +713,8 @@ final class HopPool<T extends Object> {
     }
     _inFlight.clear();
     _latestDigestByNode.clear();
+    _capturedByNode.clear();
+    _latestRevisionByNode.clear();
     for (final entry in List<_PoolEntry<T>>.of(_liveEntries)) {
       entry.superseded = true;
       if (entry.refCount == 0 && entry.pendingWaiters == 0) {
@@ -648,6 +737,8 @@ final class HopPool<T extends Object> {
     _entries.clear();
     _liveEntries.clear();
     _latestDigestByNode.clear();
+    _capturedByNode.clear();
+    _latestRevisionByNode.clear();
     for (final entry in snapshot) {
       _evictAndClose(entry);
     }

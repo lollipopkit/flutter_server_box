@@ -1887,5 +1887,141 @@ void main() {
       expect(promptOrder, ['n0']);
       expect(res.connection.route.nodeId, 'n0');
     });
+
+    test('promoteMonitorAhead backs off credential refusal and retries primary after backoff expires without local edit', () async {
+      await openTestDb();
+      addTearDown(closeTestDb);
+      addTearDown(RouteDialService.resetPoolsForTesting);
+
+      var primaryAccepts = false;
+      var primaryLoginCalls = 0;
+      final primaryServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => primaryServer.close(force: true));
+      primaryServer.listen((req) async {
+        if (await answerAgentHealth(req)) return;
+        await req.drain<void>();
+        if (req.uri.path == '/api/v1/login') {
+          primaryLoginCalls++;
+          if (!primaryAccepts) {
+            req.response
+              ..statusCode = HttpStatus.unauthorized
+              ..headers.contentType = ContentType.json
+              ..write(jsonEncode({'error': 'invalid credentials'}));
+          } else {
+            req.response
+              ..statusCode = HttpStatus.ok
+              ..headers.contentType = ContentType.json
+              ..write(jsonEncode({'token': 'primary-tok'}));
+          }
+        } else if (req.uri.path == '/api/v1/capabilities') {
+          req.response
+            ..statusCode = HttpStatus.ok
+            ..headers.contentType = ContentType.json
+            ..write(jsonEncode({'version': '2.0.0', 'features': const <String>[]}));
+        } else {
+          req.response.statusCode = HttpStatus.notFound;
+        }
+        await req.response.close();
+      });
+
+      final fallbackServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => fallbackServer.close(force: true));
+      fallbackServer.listen((req) async {
+        if (await answerAgentHealth(req)) return;
+        await req.drain<void>();
+        if (req.uri.path == '/api/v1/login') {
+          req.response
+            ..statusCode = HttpStatus.ok
+            ..headers.contentType = ContentType.json
+            ..write(jsonEncode({'token': 'fallback-tok'}));
+        } else if (req.uri.path == '/api/v1/capabilities') {
+          req.response
+            ..statusCode = HttpStatus.ok
+            ..headers.contentType = ContentType.json
+            ..write(jsonEncode({'version': '2.0.0', 'features': const <String>[]}));
+        } else {
+          req.response.statusCode = HttpStatus.notFound;
+        }
+        await req.response.close();
+      });
+
+      Stores.credential.put(
+        const route.MonitorCredential(id: 'mc-p', name: 'mc-p', pwd: 'secret'),
+      );
+      Stores.credential.put(
+        const route.MonitorCredential(id: 'mc-f', name: 'mc-f', pwd: 'secret'),
+      );
+      Stores.node.put(
+        MonitorNode(
+          id: 'mn-p',
+          name: 'mn-p',
+          url: Uri.parse('http://127.0.0.1:${primaryServer.port}'),
+          credentialId: 'mc-p',
+        ),
+      );
+      Stores.node.put(
+        MonitorNode(
+          id: 'mn-f',
+          name: 'mn-f',
+          url: Uri.parse('http://127.0.0.1:${fallbackServer.port}'),
+          credentialId: 'mc-f',
+        ),
+      );
+      const spi = Spi(
+        id: 'srv-mon-backoff',
+        name: 'srv-mon-backoff',
+        routes: [ServerRoute(nodeId: 'mn-p'), ServerRoute(nodeId: 'mn-f')],
+      );
+      Stores.server.put(spi);
+
+      // Initial dial lands on fallback because primary refuses auth.
+      final fallbackLease = await RouteDialService.acquireMonitor(
+        spi,
+        timeout: const Duration(seconds: 5),
+      );
+      expect(fallbackLease.route.nodeId, 'mn-f');
+      expect(primaryLoginCalls, 1);
+
+      final t0 = DateTime.utc(2026, 12, 10, 12, 0);
+      // First promotion attempt gets refused and records backoff.
+      expect(
+        await RouteDialService.promoteMonitorAhead(spi, fallbackLease, now: t0),
+        isFalse,
+      );
+      expect(primaryLoginCalls, 2);
+
+      // Within backoff window, repeated promotions are suppressed (no login sent).
+      expect(
+        await RouteDialService.promoteMonitorAhead(
+          spi,
+          fallbackLease,
+          now: t0.add(const Duration(minutes: 2)),
+        ),
+        isFalse,
+      );
+      expect(primaryLoginCalls, 2);
+
+      // Remote agent recovers without any local config edit; once backoff expires,
+      // promoteMonitorAhead retries primary and promotes it.
+      primaryAccepts = true;
+      expect(
+        await RouteDialService.promoteMonitorAhead(
+          spi,
+          fallbackLease,
+          now: t0.add(RouteDialService.monitorRefusalInitialBackoff),
+        ),
+        isTrue,
+      );
+      expect(primaryLoginCalls, 3);
+      expect(fallbackLease.isAlive, isFalse);
+
+      final promotedLease = await RouteDialService.acquireMonitor(
+        spi,
+        timeout: const Duration(seconds: 5),
+      );
+      expect(promotedLease.route.nodeId, 'mn-p');
+      fallbackLease.release();
+      promotedLease.release();
+    });
   });
 }
