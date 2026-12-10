@@ -15,25 +15,31 @@ import 'package:server_box/src/rust/api/digest.dart';
 /// is released, the underlying session is kept briefly for idle reuse (or
 /// closed immediately if superseded by a config edit or pool disposal).
 final class HopLease<T extends Object> {
-  HopLease._(this.key, this.value, this._release, this._isSuperseded);
+  HopLease._(this._pool, this._entry);
 
-  final HopPoolKey key;
-  final T value;
-  final void Function() _release;
-  final bool Function() _isSuperseded;
+  final HopPool<T> _pool;
+  final _PoolEntry<T> _entry;
   var _released = false;
 
+  HopPoolKey get key => _entry.key;
+  T get value => _entry.value;
   bool get isReleased => _released;
 
   /// Whether the underlying pool entry has been superseded/invalidated or
   /// closed (for example after a config edit, transport failure, or network
   /// change).
-  bool get isSuperseded => _isSuperseded();
+  bool get isSuperseded => _entry.superseded || _entry.closed;
+
+  /// Marks this lease's own pool entry unhealthy so the next acquisition
+  /// dials fresh. A newer entry or in-flight dial for the same key is left
+  /// untouched, so a late failure on an old session never evicts its
+  /// replacement. The session closes once its last lease is released.
+  void invalidate() => _pool._invalidateEntry(_entry);
 
   void release() {
     if (_released) return;
     _released = true;
-    _release();
+    _pool._releaseEntry(_entry);
   }
 }
 
@@ -157,6 +163,8 @@ final class HopPool<T extends Object> {
   final Map<HopPoolKey, _PoolEntry<T>> _entries = {};
   final Set<_PoolEntry<T>> _liveEntries = {};
   final Map<HopPoolKey, _InFlight<T>> _inFlight = {};
+  final Set<_InFlight<T>> _activeFlights = {};
+  var _closeGeneration = 0;
   var _disposed = false;
 
   /// Number of live (non-closed) entries currently held in the pool (for tests).
@@ -214,28 +222,31 @@ final class HopPool<T extends Object> {
         cached.idleTimer?.cancel();
         cached.idleTimer = null;
         cached.refCount++;
-        return HopLease._(
-          key,
-          cached.value,
-          () => _releaseEntry(cached),
-          () => cached.superseded || cached.closed,
-        );
+        return HopLease._(this, cached);
       }
       _evictAndClose(cached);
     }
 
-    // 2. Join or start single-flight dial.
+    // 2. Join or start single-flight dial (treat cancelled flights as absent
+    // so new callers start a fresh dial instead of inheriting a cancellation).
+    final closeGen = _closeGeneration;
     var flight = _inFlight[key];
+    if (flight != null && flight.cancel.isCancelled) {
+      flight = null;
+    }
     if (flight == null) {
       final flightCancel = DialCancel();
       final completer = Completer<_PoolEntry<T>>();
       flight = _InFlight<T>(flightCancel, completer.future);
       _inFlight[key] = flight;
+      _activeFlights.add(flight);
 
       unawaited(() async {
         try {
           final value = await dial(flightCancel);
-          if (_disposed || flightCancel.isCancelled) {
+          if (_disposed ||
+              flightCancel.isCancelled ||
+              closeGen != _closeGeneration) {
             try {
               await close(value);
             } catch (_) {}
@@ -262,6 +273,7 @@ final class HopPool<T extends Object> {
             completer.completeError(e, s);
           }
         } finally {
+          _activeFlights.remove(flight);
           if (identical(_inFlight[key], flight)) {
             _inFlight.remove(key);
           }
@@ -305,7 +317,7 @@ final class HopPool<T extends Object> {
           }
           waiterSettled = true;
           flight!.waiters--;
-          if (_disposed) {
+          if (_disposed || closeGen != _closeGeneration) {
             if (!entry.closed &&
                 entry.refCount == 0 &&
                 entry.pendingWaiters == 0) {
@@ -332,12 +344,7 @@ final class HopPool<T extends Object> {
           entry.refCount++;
           if (!waiterCompleter.isCompleted) {
             waiterCompleter.complete(
-              HopLease._(
-                key,
-                entry.value,
-                () => _releaseEntry(entry),
-                () => entry.superseded || entry.closed,
-              ),
+              HopLease._(this, entry),
             );
           }
         },
@@ -393,20 +400,14 @@ final class HopPool<T extends Object> {
     unawaited(Future.sync(() => entry.close(entry.value)).catchError((_) {}));
   }
 
-  /// Marks [key] (and any in-flight dial for it) as superseded and removes it
-  /// from active lookup so the next [acquire] dials fresh. Idle entries close
-  /// immediately; in-use entries close as soon as their active leases release.
-  void invalidateKey(HopPoolKey key) {
-    final flight = _inFlight.remove(key);
-    if (flight != null) {
-      flight.superseded = true;
+  void _invalidateEntry(_PoolEntry<T> entry) {
+    if (entry.closed) return;
+    entry.superseded = true;
+    if (identical(_entries[entry.key], entry)) {
+      _entries.remove(entry.key);
     }
-    final entry = _entries.remove(key);
-    if (entry != null) {
-      entry.superseded = true;
-      if (entry.refCount == 0 && entry.pendingWaiters == 0) {
-        _evictAndClose(entry);
-      }
+    if (entry.refCount == 0 && entry.pendingWaiters == 0) {
+      _evictAndClose(entry);
     }
   }
 
@@ -432,7 +433,7 @@ final class HopPool<T extends Object> {
   /// close as soon as they are released.
   void dispose() {
     _disposed = true;
-    for (final flight in List<_InFlight<T>>.of(_inFlight.values)) {
+    for (final flight in List<_InFlight<T>>.of(_activeFlights)) {
       flight.cancel.cancel();
     }
     _inFlight.clear();
@@ -447,7 +448,8 @@ final class HopPool<T extends Object> {
   /// Immediately closes all entries regardless of refcount (for app shutdown or
   /// test teardown).
   Future<void> closeAll() async {
-    for (final flight in List<_InFlight<T>>.of(_inFlight.values)) {
+    _closeGeneration++;
+    for (final flight in List<_InFlight<T>>.of(_activeFlights)) {
       flight.cancel.cancel();
     }
     _inFlight.clear();

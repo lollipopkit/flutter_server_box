@@ -356,7 +356,7 @@ void main() {
       leaseNew.release();
     });
 
-    test('invalidateKey evicts active entry for new callers without closing in-use lease', () async {
+    test('invalidate evicts the lease entry for new callers without closing in-use lease', () async {
       final pool = HopPool<_FakeHopConn>(
         idleTimeout: const Duration(seconds: 30),
       );
@@ -375,7 +375,7 @@ void main() {
       );
       expect(lease1.isSuperseded, isFalse);
 
-      pool.invalidateKey(key);
+      lease1.invalidate();
       expect(lease1.isSuperseded, isTrue);
       expect(conn1.closed, isFalse, reason: 'active lease must finish cleanly');
 
@@ -393,6 +393,57 @@ void main() {
       expect(conn1.closed, isTrue, reason: 'invalidated entry closes immediately on release');
       expect(conn2.closed, isFalse);
       lease2.release();
+    });
+
+    test('a late invalidate on an old lease leaves its replacement and an in-flight dial alone', () async {
+      final pool = HopPool<_FakeHopConn>(
+        idleTimeout: const Duration(seconds: 30),
+      );
+      addTearDown(pool.dispose);
+
+      const key = HopPoolKey(nodeId: 'srv-mon', configDigest: 'd1');
+      final conn1 = _FakeHopConn(1);
+      final conn2 = _FakeHopConn(2);
+      final conn3 = _FakeHopConn(3);
+      var dials = 0;
+
+      Future<HopLease<_FakeHopConn>> acquire(Future<_FakeHopConn> Function() dial) =>
+          pool.acquire(
+            key,
+            dial: (_) {
+              dials++;
+              return dial();
+            },
+            isAlive: (c) => !c.closed,
+            close: (c) => c.close(),
+            cancel: DialCancel(),
+          );
+
+      final old = await acquire(() async => conn1);
+      old.invalidate();
+
+      // A replacement dial is in flight when the old lease fails again.
+      final gate = Completer<void>();
+      final pending = acquire(() async {
+        await gate.future;
+        return conn2;
+      });
+      await Future<void>.delayed(Duration.zero);
+      old.invalidate();
+      gate.complete();
+      final fresh = await pending;
+      expect(fresh.isSuperseded, isFalse);
+
+      // ...and again once the replacement is pooled.
+      old.invalidate();
+      final shared = await acquire(() async => conn3);
+      expect(identical(shared.value, conn2), isTrue);
+      expect(dials, 2);
+      expect(conn2.closed, isFalse);
+
+      old.release();
+      fresh.release();
+      shared.release();
     });
 
     test('invalidateAll marks all entries superseded and closes idle ones immediately', () async {
@@ -430,6 +481,90 @@ void main() {
 
       lBusy.release();
       expect(cBusy.closed, isTrue);
+    });
+
+    test('new caller starts fresh flight instead of joining a cancelled unwinding flight', () async {
+      final pool = HopPool<_FakeHopConn>(
+        idleTimeout: const Duration(seconds: 30),
+      );
+      addTearDown(pool.dispose);
+
+      const key = HopPoolKey(nodeId: 'cancel-rejoin', configDigest: 'd1');
+      final firstGate = Completer<_FakeHopConn>();
+      final c1 = _FakeHopConn(1);
+      final c2 = _FakeHopConn(2);
+      var dialCalls = 0;
+
+      final cancel1 = DialCancel();
+      final f1 = pool.acquire(
+        key,
+        dial: (_) {
+          dialCalls++;
+          return firstGate.future;
+        },
+        isAlive: (c) => !c.closed,
+        close: (c) => c.close(),
+        cancel: cancel1,
+      );
+      final f1Expect = expectLater(f1, throwsA(isA<DialCancelledException>()));
+      cancel1.cancel();
+      await f1Expect;
+
+      // First flight is still unwinding; second caller must launch a fresh dial.
+      final lease2 = await pool.acquire(
+        key,
+        dial: (_) async {
+          dialCalls++;
+          return c2;
+        },
+        isAlive: (c) => !c.closed,
+        close: (c) => c.close(),
+        cancel: DialCancel(),
+      );
+      expect(dialCalls, 2);
+      expect(identical(lease2.value, c2), isTrue);
+
+      // Late completion of first cancelled flight closes c1 without disturbing c2.
+      firstGate.complete(c1);
+      await Future<void>.delayed(Duration.zero);
+      expect(c1.closed, isTrue);
+      expect(c2.closed, isFalse);
+      lease2.release();
+    });
+
+    test('closeAll cancels invalidated flights and prevents late lease return', () async {
+      final pool = HopPool<_FakeHopConn>(
+        idleTimeout: const Duration(seconds: 30),
+      );
+      addTearDown(pool.dispose);
+
+      const key = HopPoolKey(nodeId: 'inv-shutdown', configDigest: 'd1');
+      final gate = Completer<_FakeHopConn>();
+      DialCancel? seenFlightCancel;
+      final c1 = _FakeHopConn(1);
+
+      final pending = pool.acquire(
+        key,
+        dial: (fc) {
+          seenFlightCancel = fc;
+          return gate.future;
+        },
+        isAlive: (c) => !c.closed,
+        close: (c) => c.close(),
+        cancel: DialCancel(),
+      );
+      final pendingExpect = expectLater(
+        pending,
+        throwsA(isA<DialCancelledException>()),
+      );
+
+      pool.invalidateAll();
+      await pool.closeAll();
+      expect(seenFlightCancel?.isCancelled, isTrue);
+
+      gate.complete(c1);
+      await pendingExpect;
+      expect(c1.closed, isTrue);
     });
   });
 }

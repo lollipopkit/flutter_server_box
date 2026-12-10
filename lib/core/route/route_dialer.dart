@@ -605,8 +605,9 @@ final class RouteDialer {
       recordedAllFailed.complete();
     }
 
-    // Sequential route-order gate for unrecorded candidates once all recorded
-    // candidates have failed.
+    // Sequential route-order gate for unrecorded candidates (and any recorded
+    // candidate that unexpectedly hits first contact, e.g. server offers a new
+    // key algorithm) once all remaining recorded candidates have failed.
     final unrecordedInOrder = [
       for (final c in wave)
         if (!_hasRecordedVerificationKey(c, context, sshSiblingIds)) c,
@@ -614,6 +615,7 @@ final class RouteDialer {
     final unrecordedTurn = <RouteCandidate, Completer<void>>{
       for (final c in unrecordedInOrder) c: Completer<void>(),
     };
+    final demotedToFirstContact = <RouteCandidate>{};
     if (unrecordedInOrder.isNotEmpty) {
       unrecordedTurn[unrecordedInOrder.first]!.complete();
     }
@@ -628,6 +630,25 @@ final class RouteDialer {
           break;
         }
       }
+    }
+
+    void demoteRecordedToFirstContact(RouteCandidate candidate) {
+      if (!demotedToFirstContact.add(candidate)) return;
+      recordedRemaining--;
+      if (recordedRemaining <= 0 && !recordedAllFailed.isCompleted) {
+        recordedAllFailed.complete();
+      }
+      final order = routeOrderOf[candidate] ?? 0;
+      var insertAt = unrecordedInOrder.length;
+      for (var i = 0; i < unrecordedInOrder.length; i++) {
+        if ((routeOrderOf[unrecordedInOrder[i]] ?? 0) > order) {
+          insertAt = i;
+          break;
+        }
+      }
+      unrecordedInOrder.insert(insertAt, candidate);
+      unrecordedTurn[candidate] = Completer<void>();
+      releaseNextUnrecorded(candidate);
     }
 
     Timer? staggerTimer;
@@ -701,19 +722,19 @@ final class RouteDialer {
         sshSiblingIds,
       );
 
-      Future<void> Function()? firstContactGate;
-      if (!isRecorded) {
-        firstContactGate = () async {
-          if (!recordedAllFailed.isCompleted) {
-            await Future.any([recordedAllFailed.future, childCancel.onCancel]);
-          }
-          childCancel.throwIfCancelled();
-          final myTurn = unrecordedTurn[candidate];
-          if (myTurn != null && !myTurn.isCompleted) {
-            await Future.any([myTurn.future, childCancel.onCancel]);
-          }
-          childCancel.throwIfCancelled();
-        };
+      Future<void> firstContactGate() async {
+        if (isRecorded) {
+          demoteRecordedToFirstContact(candidate);
+        }
+        if (!recordedAllFailed.isCompleted) {
+          await Future.any([recordedAllFailed.future, childCancel.onCancel]);
+        }
+        childCancel.throwIfCancelled();
+        final myTurn = unrecordedTurn[candidate];
+        if (myTurn != null && !myTurn.isCompleted) {
+          await Future.any([myTurn.future, childCancel.onCancel]);
+        }
+        childCancel.throwIfCancelled();
       }
 
       unawaited(() async {
@@ -729,6 +750,33 @@ final class RouteDialer {
             verified.destroy();
             return;
           }
+          // Recheck exclusions before accepting the winner: a sibling attempt
+          // sharing the same proxy/hop may have excluded it while verifying.
+          if (_isExcluded(
+            candidate,
+            excludedNodes: excludedNodes,
+            excludedCredentials: excludedCredentials,
+          )) {
+            verified.destroy();
+            childCancel.cancel();
+            activeCount--;
+            failedCandidates.add(candidate);
+            if (isRecorded && !demotedToFirstContact.contains(candidate)) {
+              recordedRemaining--;
+              if (recordedRemaining <= 0 && !recordedAllFailed.isCompleted) {
+                recordedAllFailed.complete();
+              }
+            } else {
+              releaseNextUnrecorded(candidate);
+            }
+            if (nextLaunchIdx >= wave.length && activeCount == 0) {
+              finish();
+            } else if (activeCount == 0 && nextLaunchIdx < wave.length) {
+              final next = wave[nextLaunchIdx++];
+              launchCandidate(next);
+            }
+            return;
+          }
           // Cancel every other branch immediately so their hops/sockets release.
           finish(winner: verified);
         } catch (e, s) {
@@ -736,7 +784,7 @@ final class RouteDialer {
           if (settled) return;
           activeCount--;
           failedCandidates.add(candidate);
-          if (isRecorded) {
+          if (isRecorded && !demotedToFirstContact.contains(candidate)) {
             recordedRemaining--;
             if (recordedRemaining <= 0 && !recordedAllFailed.isCompleted) {
               recordedAllFailed.complete();

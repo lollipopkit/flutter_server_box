@@ -42,42 +42,29 @@ import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/store/tailscale_account.dart';
 import 'package:server_box/src/rust/api/digest.dart';
 
-final class _PooledRouteMonitor {
-  _PooledRouteMonitor(this.connection);
-
-  final MonitorConnection connection;
-  var invalidated = false;
-
-  bool get isAlive => !invalidated && connection.client.isAlive;
-}
-
 /// Reference-counted lease on a route-dialed [MonitorHttpClient] shared across
 /// status polling, `ensureExec`, history seeding, and `ServerTcpDialer` so a
 /// Monitor agent is logged into once per server (#2107).
 final class RouteMonitorLease {
-  RouteMonitorLease._(this._lease, this._pool);
+  RouteMonitorLease._(this._lease);
 
-  final HopLease<_PooledRouteMonitor> _lease;
-  final HopPool<_PooledRouteMonitor> _pool;
+  final HopLease<MonitorConnection> _lease;
 
-  MonitorConnection get connection => _lease.value.connection;
-  MonitorHttpClient get client => _lease.value.connection.client;
-  ServerRoute get route => _lease.value.connection.route;
-  MonitorNode get destination => _lease.value.connection.destination;
+  MonitorConnection get connection => _lease.value;
+  MonitorHttpClient get client => _lease.value.client;
+  ServerRoute get route => _lease.value.route;
+  MonitorNode get destination => _lease.value.destination;
   String get configDigest => _lease.key.configDigest;
 
   bool get isReleased => _lease.isReleased;
   bool get isAlive =>
-      !_lease.isReleased && !_lease.isSuperseded && _lease.value.isAlive;
+      !_lease.isReleased && !_lease.isSuperseded && client.isAlive;
 
-  /// Marks this pooled Monitor connection unhealthy (for example after a
-  /// transport error when leaving a LAN) and evicts it from the pool so the
-  /// next [RouteDialService.acquireMonitor] dials fresh across all Monitor
-  /// routes without disturbing other in-flight readers.
-  void invalidate() {
-    _lease.value.invalidated = true;
-    _pool.invalidateKey(_lease.key);
-  }
+  /// Evicts this lease's pooled connection (for example after a transport
+  /// error when leaving a LAN) so the next [RouteDialService.acquireMonitor]
+  /// dials fresh across all Monitor routes; other holders keep their session
+  /// until they release it.
+  void invalidate() => _lease.invalidate();
 
   void release() => _lease.release();
 }
@@ -100,8 +87,8 @@ abstract final class RouteDialService {
   /// Process-wide pool for route-dialed destination Monitor connections
   /// shared across status polling, `ensureExec`, history seeding, and
   /// `ServerTcpDialer` (#2107).
-  static final HopPool<_PooledRouteMonitor> _sharedRouteMonitorPool =
-      HopPool<_PooledRouteMonitor>(idleTimeout: const Duration(seconds: 60));
+  static final HopPool<MonitorConnection> _sharedRouteMonitorPool =
+      HopPool<MonitorConnection>(idleTimeout: const Duration(seconds: 60));
 
   /// Invalidates all pooled route Monitor and hop sessions on a device network
   /// change so the next dial starts fresh from the top of `Spi.routes` while
@@ -146,12 +133,10 @@ abstract final class RouteDialService {
 
   /// Whether [error] indicates a Monitor transport/network failure that should
   /// evict the active pooled route connection so the next dial fails over to
-  /// another Monitor route (e.g. LAN -> WAN).
+  /// another Monitor route (e.g. LAN -> WAN). A relay's `targetUnreachable`
+  /// is not one: the agent answered, only the address it was asked for did not.
   static bool isMonitorTransportError(Object error) {
-    if (error is MonitorHttpErr) {
-      return error.type == MonitorHttpErrType.net ||
-          error.type == MonitorHttpErrType.targetUnreachable;
-    }
+    if (error is MonitorHttpErr) return error.type == MonitorHttpErrType.net;
     return error is SocketException ||
         error is TimeoutException ||
         error is HandshakeException ||
@@ -433,13 +418,13 @@ abstract final class RouteDialService {
           conn.release();
           throw const DialCancelledException();
         }
-        return _PooledRouteMonitor(conn);
+        return conn;
       },
-      isAlive: (entry) => entry.isAlive,
-      close: (entry) => entry.connection.release(),
+      isAlive: (conn) => conn.client.isAlive,
+      close: (conn) => conn.release(),
       cancel: token,
     );
-    return RouteMonitorLease._(lease, _sharedRouteMonitorPool);
+    return RouteMonitorLease._(lease);
   }
 
   static HopPoolKey _monitorPoolKey(Spi spi, RoutePlanner planner) {
@@ -669,7 +654,7 @@ abstract final class RouteDialService {
       nodesById: graph.nodes,
       credentialsById: graph.credentials,
       tailscaleAccountsById: graph.tailscaleAccounts,
-      privateKeysByKeyId: keyMap.isEmpty ? null : keyMap,
+      privateKeysByKeyId: keyMap,
       knownHostFingerprints: Map<String, String>.of(
         graph.knownHostFingerprints,
       ),
@@ -735,9 +720,31 @@ abstract final class RouteDialService {
         );
       case SshConnection():
         try {
-          final ch = await conn.client
+          token.throwIfCancelled();
+          final forwardFuture = conn.client
               .forwardLocal(remoteHost, remotePort)
               .timeout(timeout);
+          final cancelCompleter = Completer<SSHForwardChannel>();
+          final disposeCancel = token.listen(() {
+            if (!cancelCompleter.isCompleted) {
+              cancelCompleter.completeError(const DialCancelledException());
+            }
+          });
+          final SSHForwardChannel ch;
+          try {
+            ch = await Future.any([
+              forwardFuture.then((channel) {
+                if (token.isCancelled) {
+                  channel.destroy();
+                  throw const DialCancelledException();
+                }
+                return channel;
+              }),
+              cancelCompleter.future,
+            ]);
+          } finally {
+            disposeCancel();
+          }
           return SshSocketRouteTransport(
             ch,
             halfClose: true,

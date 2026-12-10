@@ -479,9 +479,9 @@ class SshTransferCreds {
     final primaryRefs =
         _primaryKeyRefs ?? spi.ssh?.keyRefs.toSet() ?? const <String>{};
     final hasExplicitPrimaryRefs = _primaryKeyRefs != null;
-    final total = primaryRefs.isNotEmpty
+    final total = hasExplicitPrimaryRefs
         ? keys.keys.where(primaryRefs.contains).length
-        : (hasExplicitPrimaryRefs ? 0 : keys.length);
+        : keys.length;
     // Check fallback strictly against the primary route's destination SSH
     // credential (or legacy `spi.ssh`) so an unrelated hop's password never
     // masks a target key unlock failure.
@@ -494,9 +494,11 @@ class SshTransferCreds {
     for (final ref in keys.keys.toList()) {
       final pem = keys[ref]!;
       if (!PrivateKeyUnlock.isLocked(pem)) continue;
+      // Without a route graph, every key in `privateKeysByKeyId` (including
+      // legacy SSH jump keys) is needed for the transfer and must prompt.
       final isPrimaryKey = hasExplicitPrimaryRefs
           ? primaryRefs.contains(ref)
-          : (primaryRefs.isEmpty || primaryRefs.contains(ref));
+          : true;
       try {
         keys[ref] = await PrivateKeyUnlock.open(
           pem,

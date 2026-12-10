@@ -161,11 +161,13 @@ abstract final class LoopbackSocketBridge {
       onError: (_) => teardown(),
       onDone: () {
         if (tornDown) return;
-        transportClosedWrite = true;
         if (transport.halfClose) {
           unawaited(
             transport.closeWrite().then<void>(
-              (_) => maybeDone(),
+              (_) {
+                transportClosedWrite = true;
+                maybeDone();
+              },
               onError: (Object _) => teardown(),
             ),
           );
@@ -204,10 +206,12 @@ abstract final class LoopbackSocketBridge {
       onError: (_) => teardown(),
       onDone: () {
         if (tornDown) return;
-        farClosedWrite = true;
         unawaited(
           bridgedFar.close().then<void>(
-            (_) => maybeDone(),
+            (_) {
+              farClosedWrite = true;
+              maybeDone();
+            },
             onError: (Object _) => teardown(),
           ),
         );

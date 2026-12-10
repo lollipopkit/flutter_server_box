@@ -233,10 +233,48 @@ final class RouteDialContext {
     return Spi(id: node.id, name: node.name ?? node.id);
   }
 
-  /// Whether authenticating [node] as an SSH hop is likely to require user
-  /// interaction (no password, no key/identity file, no agent) — such hops are
-  /// never launched in parallel during a race (#2107 Dial layer).
+  bool _hasRecordedHostKeyOrCertTrust(SshNode node) {
+    final ids = <String>{
+      node.id,
+      if (node.ownerServerId != null) node.ownerServerId!,
+    };
+    for (final k in knownHostFingerprints.keys) {
+      final (id, _) = splitHostKeyStorageKey(k);
+      if (ids.contains(id)) return true;
+    }
+    final lastHop = node.via == null ? null : nodesById[node.via!];
+    if (lastHop is! TailcatNode && hostCertAuthorities.isNotEmpty) {
+      final nodeSpi = spiForNode(node);
+      final primaryHost = nodeSpi.ssh?.ip.trim();
+      final alsoKnownAs =
+          (primaryHost != null &&
+              primaryHost.isNotEmpty &&
+              primaryHost != node.host)
+          ? [primaryHost]
+          : const <String>[];
+      if (HostCertAuthority.trustFor(
+            hostCertAuthorities,
+            host: node.host,
+            port: node.port,
+            alsoKnownAs: alsoKnownAs,
+          ) !=
+          null) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// Whether authenticating or verifying [node] as an SSH hop is likely to
+  /// require user interaction (no recorded host-key pin / cert CA, or no
+  /// noninteractive auth material) — such hops are never launched in parallel
+  /// during a race (#2107 Dial layer).
   bool sshHopRequiresInteraction(SshNode node) {
+    // An unpinned bastion hop could raise a first-contact host-key prompt
+    // while a direct route is still verifying, so keep it out of parallel races.
+    if (unattended == null && !_hasRecordedHostKeyOrCertTrust(node)) {
+      return true;
+    }
     final cred = sshCredentialOf(node);
     if (cred == null) return true;
     final hasPwd = cred.pwd != null && cred.pwd!.isNotEmpty;

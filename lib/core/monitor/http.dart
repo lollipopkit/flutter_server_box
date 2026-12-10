@@ -255,6 +255,9 @@ class MonitorHttpClient {
         e.type == DioExceptionType.connectionTimeout ||
         (e.type == DioExceptionType.connectionError &&
             e.error is SocketException) ||
+        (e.error is NodeDialFailure &&
+            (e.error as NodeDialFailure).failureClass ==
+                DialFailureClass.unreachable) ||
         (e.error is TailscaleErr && (e.error as TailscaleErr).isRetryable);
     if (!neverOpened) return null;
     // Every address tried once for this request: let the failure through.
@@ -322,6 +325,72 @@ class MonitorHttpClient {
           ),
         );
         socket.destroy();
+      } else if (transportOpener case final opener?) {
+        final useTls = uri.isScheme('https') || uri.isScheme('wss');
+        final probeCancel = DialCancel();
+        _probeRouteCancel = probeCancel;
+        void Function()? abortBridge;
+        var timedOutOrAborted = false;
+        try {
+          final transport = await opener(uri, _probeTimeout, probeCancel)
+              .timeout(_probeTimeout);
+          if (_disposed || probeCancel.isCancelled) {
+            transport.destroy();
+            return;
+          }
+          final (:socket, :abort) = await LoopbackSocketBridge.bridge(
+            transport,
+            timeout: _probeTimeout,
+            cancel: probeCancel,
+          );
+          abortBridge = abort;
+          if (_disposed || probeCancel.isCancelled) {
+            abort();
+            socket.destroy();
+            return;
+          }
+          if (useTls) {
+            final handshake = SecureSocket.secure(
+              socket,
+              host: uri.host,
+              onBadCertificate: (cert) =>
+                  certPinAccepts(pin: monitor.certSha256, der: cert.der),
+            );
+            unawaited(
+              handshake.then<void>(
+                (lateSock) {
+                  if (timedOutOrAborted || _disposed) {
+                    lateSock.destroy();
+                  }
+                },
+                onError: (Object _) {},
+              ),
+            );
+            final secure = await handshake.timeout(
+              _probeTimeout,
+              onTimeout: () {
+                timedOutOrAborted = true;
+                probeCancel.cancel();
+                abort();
+                socket.destroy();
+                throw TimeoutException(
+                  'Routed TLS probe timed out',
+                  _probeTimeout,
+                );
+              },
+            );
+            await secure.close();
+          } else {
+            socket.destroy();
+          }
+        } finally {
+          timedOutOrAborted = true;
+          if (identical(_probeRouteCancel, probeCancel)) {
+            _probeRouteCancel = null;
+          }
+          probeCancel.cancel();
+          abortBridge?.call();
+        }
       } else if (tsAccount != null) {
         final useTls = uri.isScheme('https') || uri.isScheme('wss');
         final port = uri.hasPort ? uri.port : (useTls ? 443 : 80);
@@ -412,6 +481,7 @@ class MonitorHttpClient {
   /// The connection [probePrimary] has open, closed by [dispose].
   RawSocket? _probeSocket;
   void Function()? _probeTailscaleAbort;
+  DialCancel? _probeRouteCancel;
 
   /// The certificate a handshake refused, for [_certErr]. Kept, not taken:
   /// the pin is fixed for this client's life (a changed credential is a new
@@ -1886,6 +1956,8 @@ class MonitorHttpClient {
     _probeSocket = null;
     _probeTailscaleAbort?.call();
     _probeTailscaleAbort = null;
+    _probeRouteCancel?.cancel();
+    _probeRouteCancel = null;
     _token = null;
     _loginFuture = null;
   }

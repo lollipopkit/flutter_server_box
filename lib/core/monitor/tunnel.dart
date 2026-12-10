@@ -38,9 +38,16 @@ class MonitorTunnelChannel implements SshTunnelChannel {
   /// PR #2117). When false (older agents), [closeWrite] closes both directions.
   final bool halfClose;
 
-  final _data = StreamController<List<int>>();
+  late final StreamController<List<int>> _data = StreamController<List<int>>(
+    onPause: () => _socketSub?.pause(),
+    onResume: () => _socketSub?.resume(),
+  );
   final _ready = Completer<void>();
   final _done = Completer<void>();
+  final _closed = Completer<void>();
+
+  StreamSubscription<dynamic>? _socketSub;
+  Completer<void>? _outDrain;
 
   bool _finished = false;
   bool _localClosingWrite = false;
@@ -49,6 +56,21 @@ class MonitorTunnelChannel implements SshTunnelChannel {
 
   /// Completes when the relay channel finishes.
   Future<void> get done => _done.future;
+
+  /// Completes once the underlying WebSocket close (including queued outbound
+  /// frames such as `eof`) has finished.
+  Future<void> get closed => _closed.future;
+
+  /// Waits until the outbound WebSocket stream can accept more frames (or the
+  /// channel finishes), applying backpressure for chunked writers.
+  Future<void> flush() {
+    if (_finished) return Future<void>.value();
+    final out = _out;
+    if (out == null || out.isClosed || !out.hasListener || !out.isPaused) {
+      return Future<void>.value();
+    }
+    return (_outDrain ??= Completer<void>()).future;
+  }
 
   /// The Binary frames out, bound to the socket once (`addStream`): the one
   /// way into a dart:io WebSocket that is paced by the connection. `add`
@@ -227,11 +249,16 @@ class MonitorTunnelChannel implements SshTunnelChannel {
     if (!_data.isClosed) unawaited(_data.close());
     // What was still to be read is not: a cancelled upload stops here, with
     // at most a frame or two queued behind it.
+    unawaited(_socketSub?.cancel());
+    _socketSub = null;
     unawaited(_source?.cancel());
     _source = null;
     final sourceDone = _sourceDone;
     _sourceDone = null;
     if (sourceDone != null && !sourceDone.isCompleted) sourceDone.complete();
+    final outDrain = _outDrain;
+    _outDrain = null;
+    if (outDrain != null && !outDrain.isCompleted) outDrain.complete();
     final out = _out;
     if (out != null && !out.isClosed) unawaited(out.close());
     // A WebSocket cannot close while bound, and dart:io has no way to abort
@@ -242,7 +269,10 @@ class MonitorTunnelChannel implements SshTunnelChannel {
       try {
         await _bound;
         await _socket.close();
-      } catch (_) {}
+      } catch (_) {
+      } finally {
+        if (!_closed.isCompleted) _closed.complete();
+      }
     }();
     if (!_ready.isCompleted) {
       // A close before `ready` is the failure this channel reports; a caller
@@ -261,7 +291,7 @@ class MonitorTunnelChannel implements SshTunnelChannel {
   }
 
   void _listen() {
-    _socket.listen(
+    _socketSub = _socket.listen(
       _onFrame,
       onError: (Object e, StackTrace s) {
         Loggers.app.warning('Monitor stream socket error', e, s);
@@ -335,7 +365,12 @@ class MonitorTunnelChannel implements SshTunnelChannel {
     if (existing != null) return existing;
     final out = StreamController<List<int>>(
       onPause: () => _source?.pause(),
-      onResume: () => _source?.resume(),
+      onResume: () {
+        _source?.resume();
+        final drain = _outDrain;
+        _outDrain = null;
+        if (drain != null && !drain.isCompleted) drain.complete();
+      },
     );
     _out = out;
     _bound = _socket.addStream(out.stream).catchError((Object e, StackTrace s) {
@@ -419,7 +454,7 @@ final class MonitorTunnelRouteTransport implements RouteTransport {
   }) : _stream = _channel.stream.map(
          (chunk) => chunk is Uint8List ? chunk : Uint8List.fromList(chunk),
        ) {
-    unawaited(_channel.done.whenComplete(_releaseOnce).catchError((_) {}));
+    unawaited(_channel.closed.whenComplete(_releaseOnce).catchError((_) {}));
   }
 
   final MonitorTunnelChannel _channel;
@@ -452,7 +487,7 @@ final class MonitorTunnelRouteTransport implements RouteTransport {
   Future<void> closeWrite() => _channel.closeWrite();
 
   @override
-  Future<void> flush() async {}
+  Future<void> flush() => _channel.flush();
 
   @override
   void destroy() {

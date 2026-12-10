@@ -54,7 +54,6 @@ final class ServerConnections {
       return;
     }
     unawaited(checkNetworkChange());
-
     final serversState = _ref.read(serversProvider);
     final serversToRefresh = <MapEntry<String, Spi>>[];
     final idsToResetLimiter = <String>[];
@@ -173,53 +172,38 @@ final class ServerConnections {
 
   /// Probes the device's active non-loopback network interfaces and triggers
   /// [onNetworkChanged] whenever the interface/address set changes (for
-  /// example Wi-Fi <-> cellular or VPN switch).
+  /// example Wi-Fi <-> cellular or VPN switch). Concurrent callers share one
+  /// probe.
   ///
   /// The first call records the initial baseline without dropping active
   /// routes. Returns true when a change was detected.
-  Future<bool> checkNetworkChange({
-    Future<List<NetworkInterface>> Function()? listInterfaces,
-  }) {
+  Future<bool> checkNetworkChange() {
     if (_disposed) return Future.value(false);
-    final inFlight = _checkingNetwork;
-    if (inFlight != null && listInterfaces == null) return inFlight;
-    final run = () async {
-      final List<NetworkInterface> ifaces;
-      try {
-        ifaces = await (listInterfaces ??
-            () => NetworkInterface.list(
-              includeLoopback: false,
-              includeLinkLocal: false,
-            ))();
-      } catch (_) {
-        return false;
-      }
-      if (_disposed) return false;
-      final entries = <String>[];
-      for (final iface in ifaces) {
-        for (final addr in iface.addresses) {
-          entries.add('${iface.name}=${addr.address}');
-        }
-      }
-      entries.sort();
-      final fp = entries.join('|');
-      final prev = _lastNetworkFingerprint;
-      _lastNetworkFingerprint = fp;
-      if (prev == null || prev == fp) return false;
-      onNetworkChanged();
-      return true;
-    }();
-    if (listInterfaces == null) {
-      _checkingNetwork = run;
-      unawaited(
-        run.whenComplete(() {
-          if (identical(_checkingNetwork, run)) {
-            _checkingNetwork = null;
-          }
-        }),
+    return _checkingNetwork ??= _probeNetwork().whenComplete(
+      () => _checkingNetwork = null,
+    );
+  }
+
+  Future<bool> _probeNetwork() async {
+    final List<NetworkInterface> ifaces;
+    try {
+      ifaces = await NetworkInterface.list(
+        includeLoopback: false,
+        includeLinkLocal: false,
       );
+    } catch (_) {
+      return false;
     }
-    return run;
+    if (_disposed) return false;
+    final fp = ([
+      for (final iface in ifaces)
+        for (final addr in iface.addresses) '${iface.name}=${addr.address}',
+    ]..sort()).join('|');
+    final prev = _lastNetworkFingerprint;
+    _lastNetworkFingerprint = fp;
+    if (prev == null || prev == fp) return false;
+    onNetworkChanged();
+    return true;
   }
 
   /// Drops active-route stickiness, primary cooldown, and pooled route

@@ -100,8 +100,7 @@ class ServerTcpDialer {
   /// The server's shared client ([MonitorClientLease] or pooled route-dialed
   /// [RouteMonitorLease]), held until [close].
   MonitorClientLease? _monitor;
-  RouteMonitorLease? _routeMonitorLease;
-  Future<RouteMonitorLease>? _openingRouteMonitor;
+  late final _routeMonitor = _RouteMonitorHolder(_acquireRouteMonitor);
   bool _closed = false;
 
   static MonitorAccess? _notRead() => null;
@@ -170,9 +169,7 @@ class ServerTcpDialer {
   /// tunnels already open are not affected.
   void close() {
     _closed = true;
-    _openingRouteMonitor = null;
-    _routeMonitorLease?.release();
-    _routeMonitorLease = null;
+    _routeMonitor.release();
     _monitor?.release();
     _monitor = null;
   }
@@ -322,24 +319,11 @@ class ServerTcpDialer {
         final ssh = await _ssh();
         return _opened(ssh.forward(host, port));
       case ServerConnectCredentialMonitorHttp(:final monitor):
-        final client = await _resolveMonitorClient(monitor);
-        try {
-          return await MonitorTunnelChannel.dial(
-            client: client,
-            remoteHost: host,
-            remotePort: port,
-            halfClose: client.supportsStreamHalfClose,
-            timeout: openTimeout,
-          );
-        } catch (e) {
-          final lease = _routeMonitorLease;
-          if (lease != null &&
-              identical(lease.client, client) &&
-              RouteDialService.isMonitorTransportError(e)) {
-            lease.invalidate();
-          }
-          rethrow;
+        if (_closed) throw StateError('ServerTcpDialer used after close');
+        if (RouteDialService.usesRouteMonitorDial(spi)) {
+          return _routeMonitor.dial(host, port);
         }
+        return _monitorDial(_legacyMonitorClient(monitor), host, port);
       case ServerConnectCredentialLocal():
         return _SocketChannel(
           await Socket.connect(host, port, timeout: openTimeout),
@@ -363,38 +347,17 @@ class ServerTcpDialer {
       case ServerConnectCredentialMonitorHttp(:final monitor):
         // The server's shared client for the tunnel's life rather than one
         // per dial: it holds the login the relay socket is authorised with.
-        final MonitorHttpClient client;
-        RouteMonitorLease? routeLease;
+        // A route-dialed one is acquired again once a transport error or a
+        // network change retires it, so later connections take another route.
         if (RouteDialService.usesRouteMonitorDial(spi)) {
-          routeLease = await RouteDialService.acquireMonitor(
-            spi,
-            preferNodeId: _activeRouteNodeId(),
-            timeout: openTimeout,
-          );
-          client = routeLease.client;
-          release = routeLease.release;
+          final holder = _RouteMonitorHolder(_acquireRouteMonitor);
+          dial = () => holder.dial(host, port);
+          release = holder.release;
         } else {
           final lease = MonitorClientLease(monitor);
-          client = lease.client;
+          dial = () => _monitorDial(lease.client, host, port);
           release = lease.release;
         }
-        dial = () async {
-          try {
-            return await MonitorTunnelChannel.dial(
-              client: client,
-              remoteHost: host,
-              remotePort: port,
-              halfClose: client.supportsStreamHalfClose,
-              timeout: openTimeout,
-            );
-          } catch (e) {
-            if (routeLease != null &&
-                RouteDialService.isMonitorTransportError(e)) {
-              routeLease.invalidate();
-            }
-            rethrow;
-          }
-        };
         // No SSH connection to outlive: the relay socket is opened per
         // accepted connection, and `MonitorTunnelChannel.close` ends it.
         done = Completer<void>().future;
@@ -435,57 +398,33 @@ class ServerTcpDialer {
     }
   }
 
-  Future<MonitorHttpClient> _resolveMonitorClient(
-    MonitorHttpCredential monitor,
-  ) async {
-    if (_closed) throw StateError('ServerTcpDialer used after close');
-    if (RouteDialService.usesRouteMonitorDial(spi)) {
-      final held = _routeMonitorLease;
-      if (held != null && held.isAlive) return held.client;
-      final inFlight = _openingRouteMonitor;
-      if (inFlight != null) {
-        final lease = await inFlight;
-        if (_closed) throw StateError('ServerTcpDialer used after close');
-        return lease.client;
-      }
-      late final Future<RouteMonitorLease> opening;
-      opening = () async {
-        final lease = await RouteDialService.acquireMonitor(
-          spi,
-          preferNodeId: _activeRouteNodeId(),
-          timeout: openTimeout,
-        );
-        if (_closed) {
-          lease.release();
-          throw StateError('ServerTcpDialer used after close');
-        }
-        final previous = _routeMonitorLease;
-        if (previous != null && previous.isAlive) {
-          lease.release();
-          return previous;
-        }
-        _routeMonitorLease = lease;
-        previous?.release();
-        return lease;
-      }();
-      _openingRouteMonitor = opening;
-      try {
-        final lease = await opening;
-        if (_closed) throw StateError('ServerTcpDialer used after close');
-        return lease.client;
-      } finally {
-        if (identical(_openingRouteMonitor, opening)) {
-          _openingRouteMonitor = null;
-        }
-      }
-    }
-    // TODO(#2107): remove legacy MonitorClientLease fallback once PR 4
-    // migrates all Monitor callers to route-layer MonitorConnection.
+  Future<RouteMonitorLease> _acquireRouteMonitor() =>
+      RouteDialService.acquireMonitor(
+        spi,
+        preferNodeId: _activeRouteNodeId(),
+        timeout: openTimeout,
+      );
+
+  // TODO(#2107): remove legacy MonitorClientLease fallback once PR 4
+  // migrates all Monitor callers to route-layer MonitorConnection.
+  MonitorHttpClient _legacyMonitorClient(MonitorHttpCredential monitor) {
     final held = _monitor;
     if (held != null && held.client.monitor == monitor) return held.client;
     held?.release();
     return (_monitor = MonitorClientLease(monitor)).client;
   }
+
+  static Future<SshTunnelChannel> _monitorDial(
+    MonitorHttpClient client,
+    String host,
+    int port,
+  ) => MonitorTunnelChannel.dial(
+    client: client,
+    remoteHost: host,
+    remotePort: port,
+    halfClose: client.supportsStreamHalfClose,
+    timeout: openTimeout,
+  );
 
   /// [opening] within [openTimeout]. A direct-tcpip open cannot be cancelled
   /// through dartssh2, so one that completes late is closed on arrival.
@@ -594,4 +533,55 @@ class _SocketChannel implements SshTunnelChannel {
 
   @override
   Future<void> close() async => _socket.destroy();
+}
+
+/// A [RouteMonitorLease] held across relay dials: acquired again once it stops
+/// being alive (invalidated after a transport error, superseded by an edit or
+/// a network change), with concurrent callers sharing one acquisition.
+final class _RouteMonitorHolder {
+  _RouteMonitorHolder(this._acquire);
+
+  final Future<RouteMonitorLease> Function() _acquire;
+  RouteMonitorLease? _lease;
+  Future<RouteMonitorLease>? _opening;
+  var _released = false;
+
+  Future<RouteMonitorLease> current() async {
+    if (_released) throw StateError('Route monitor lease used after release');
+    final held = _lease;
+    if (held != null && held.isAlive) return held;
+    final lease = await (_opening ??= _open().whenComplete(
+      () => _opening = null,
+    ));
+    if (_released) throw StateError('Route monitor lease used after release');
+    return lease;
+  }
+
+  Future<RouteMonitorLease> _open() async {
+    final lease = await _acquire();
+    if (_released) {
+      lease.release();
+      throw StateError('Route monitor lease used after release');
+    }
+    _lease?.release();
+    return _lease = lease;
+  }
+
+  /// A relay channel to [host]:[port] over the held lease, retiring the lease
+  /// when the agent itself could not be reached.
+  Future<SshTunnelChannel> dial(String host, int port) async {
+    final lease = await current();
+    try {
+      return await ServerTcpDialer._monitorDial(lease.client, host, port);
+    } catch (e) {
+      if (RouteDialService.isMonitorTransportError(e)) lease.invalidate();
+      rethrow;
+    }
+  }
+
+  void release() {
+    _released = true;
+    _lease?.release();
+    _lease = null;
+  }
 }

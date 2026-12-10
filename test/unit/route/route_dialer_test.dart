@@ -14,6 +14,7 @@ import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/route/route_dialer.dart';
 import 'package:server_box/core/route/route_planner.dart';
 import 'package:server_box/core/route/route_transport.dart';
+import 'package:server_box/core/ssh/control_master.dart';
 import 'package:server_box/core/ssh/dial_hooks.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/core/ssh/key_passphrase.dart';
@@ -1020,13 +1021,15 @@ void main() {
         sshHopPool: HopPool<SSHClient>(idleTimeout: Duration.zero),
       );
 
-      await const SshHopDialer().open(
-        jumpDirect,
-        next: const DialTarget(host: '10.0.0.99', port: 22, nodeId: 'dest'),
-        context: ctx,
-        cancel: DialCancel(),
-      );
-      expect(hooks.events.any((e) => e.startsWith('master:')), isTrue);
+      if (controlMasterSupported) {
+        await const SshHopDialer().open(
+          jumpDirect,
+          next: const DialTarget(host: '10.0.0.99', port: 22, nodeId: 'dest'),
+          context: ctx,
+          cancel: DialCancel(),
+        );
+        expect(hooks.events.any((e) => e.startsWith('master:')), isTrue);
+      }
 
       hooks.events.clear();
       // With `via: 'p1'`, ControlMaster must NOT be used; it must open through p1.
@@ -1496,6 +1499,114 @@ void main() {
       await creds.unlockKeys();
       expect(creds.privateKeysByKeyId?.containsKey('k-fallback'), isFalse);
       expect(creds.routeGraph?.privateKeys.containsKey('k-fallback'), isFalse);
+    });
+
+    test('unpinned password bastion stays out of parallel races while pinned bastion races', () {
+      const cred = route.SshCredential(id: 'c1', user: 'jump', pwd: 'pw');
+      const bastion = SshNode(
+        id: 'b-pin',
+        host: '10.0.0.1',
+        port: 22,
+        credentialId: 'c1',
+      );
+      const spi = Spi(id: 'srv-b', name: 'srv-b');
+      final unpinnedCtx = RouteDialContext(
+        spi: spi,
+        nodesById: {'b-pin': bastion},
+        credentialsById: {'c1': cred},
+      );
+      expect(unpinnedCtx.sshHopRequiresInteraction(bastion), isTrue);
+
+      final pinnedCtx = RouteDialContext(
+        spi: spi,
+        nodesById: {'b-pin': bastion},
+        credentialsById: {'c1': cred},
+        knownHostFingerprints: {'b-pin::ssh-ed25519': 'SHA256:abc'},
+      );
+      expect(pinnedCtx.sshHopRequiresInteraction(bastion), isFalse);
+    });
+
+    test('race rechecks proxy exclusion before accepting a concurrent winner', () async {
+      const cred = route.SshCredential(id: 'c1', user: 'root', pwd: 'pw');
+      const p1 = ProxyNode(id: 'p1', type: ProxyType.socks5, host: '10.0.0.1', port: 1080);
+      const p2 = ProxyNode(id: 'p2', type: ProxyType.socks5, host: '10.0.0.2', port: 1080);
+      const n1 = SshNode(id: 'n1', host: '10.1.0.1', port: 22, credentialId: 'c1', via: 'p1');
+      const n2 = SshNode(id: 'n2', host: '10.1.0.2', port: 22, credentialId: 'c1', via: 'p1');
+      const n3 = SshNode(id: 'n3', host: '10.1.0.3', port: 22, credentialId: 'c1', via: 'p2');
+      const spi = Spi(
+        id: 'srv-proxy-race',
+        name: 'srv-proxy-race',
+        routes: [ServerRoute(nodeId: 'n1'), ServerRoute(nodeId: 'n2'), ServerRoute(nodeId: 'n3')],
+      );
+      final nodes = <String, Node>{'p1': p1, 'p2': p2, 'n1': n1, 'n2': n2, 'n3': n3};
+      final creds = <String, route.Credential>{'c1': cred};
+      final candidates = RoutePlanner(
+        nodesById: nodes,
+        credentialsById: creds,
+        tailscaleAccountsById: const {},
+      ).candidates(spi);
+
+      final n2Gate = Completer<void>();
+      final n3Gate = Completer<void>();
+      final n2Transport = _DummyTransport();
+      final dialer = RouteDialer(
+        raceStagger: Duration.zero,
+        verifySsh: (c, {required context, required siblingNodeIds, required cancel, beforeFirstContactPrompt}) async {
+          if (c.route.nodeId == 'n1') {
+            // Wait a tick so n2 is already in flight through p1, then fail with proxyDenial.
+            await Future<void>.delayed(const Duration(milliseconds: 5));
+            throw NodeDialFailure(
+              nodeId: 'p1',
+              failureClass: DialFailureClass.proxyDenial,
+              error: const ProxyDenialException('407 proxy auth required'),
+              stackTrace: StackTrace.current,
+            );
+          }
+          if (c.route.nodeId == 'n2') {
+            await n2Gate.future;
+            return VerifiedSshHandle(
+              client: _FakeSshClient('n2'),
+              transport: n2Transport,
+              deferredIdentity: false,
+            );
+          }
+          await n3Gate.future;
+          return VerifiedSshHandle(
+            client: _FakeSshClient('n3'),
+            transport: _DummyTransport(),
+            deferredIdentity: false,
+          );
+        },
+        authenticateSsh: (c, h, {required cancel}) async => SshConnection(
+          route: c.route,
+          destination: c.destination as SshNode,
+          client: h.client,
+        ),
+      );
+
+      final dialFuture = dialer.dial(
+        candidates,
+        context: RouteDialContext(
+          spi: spi,
+          nodesById: nodes,
+          credentialsById: creds,
+          knownHostFingerprints: {
+            'n1::ssh-ed25519': 'SHA256:a',
+            'n2::ssh-ed25519': 'SHA256:b',
+            'n3::ssh-ed25519': 'SHA256:c',
+          },
+        ),
+        mode: DialMode.race,
+      );
+
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      n2Gate.complete();
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      n3Gate.complete();
+
+      final res = await dialFuture;
+      expect(res.connection.route.nodeId, 'n3');
+      expect(n2Transport.destroyed, isTrue);
     });
   });
 }
