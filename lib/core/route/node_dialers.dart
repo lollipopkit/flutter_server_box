@@ -176,6 +176,37 @@ final class RouteDialContext {
   /// `SSHClient` immediately so callers await `client.authenticated` themselves.
   final bool awaitSshHandshake;
 
+  /// Returns a copy of this context with [returnHostKeyMismatchDirectly] set
+  /// to false so both destination SSH nodes and upstream SSH bastion hops
+  /// prompt interactively to confirm a changed host key.
+  RouteDialContext withMismatchPrompt() {
+    if (!returnHostKeyMismatchDirectly) return this;
+    return RouteDialContext(
+      spi: spi,
+      nodesById: nodesById,
+      credentialsById: credentialsById,
+      tailscaleAccountsById: tailscaleAccountsById,
+      privateKeysByKeyId: privateKeysByKeyId,
+      knownHostFingerprints: knownHostFingerprints,
+      hostCertAuthorities: hostCertAuthorities,
+      serverNamesById: serverNamesById,
+      hookServersById: hookServersById,
+      tailscaleStateRoot: tailscaleStateRoot,
+      timeout: timeout,
+      onStatus: onStatus,
+      onKeyboardInteractive: onKeyboardInteractive,
+      onHostKeyAccepted: onHostKeyAccepted,
+      onHostKeyPrompt: onHostKeyPrompt,
+      unattended: unattended,
+      promptQueue: promptQueue,
+      sshHopPool: sshHopPool,
+      monitorHopPool: monitorHopPool,
+      dialers: dialers,
+      returnHostKeyMismatchDirectly: false,
+      awaitSshHandshake: awaitSshHandshake,
+    );
+  }
+
   route.SshCredential? sshCredentialOf(SshNode node) {
     final c = credentialsById[node.credentialId];
     return c is route.SshCredential ? c : null;
@@ -1090,7 +1121,6 @@ Future<VerifiedSshHandle> verifySshOverTransport(
   Future<void> Function()? beforeFirstContactPrompt,
   bool deferAuthentication = true,
   bool awaitHostVerified = true,
-  bool? returnHostKeyMismatchDirectly,
 }) async {
   final cred = context.sshCredentialOf(node);
   if (cred == null) {
@@ -1125,8 +1155,7 @@ Future<VerifiedSshHandle> verifySshOverTransport(
     cache: context.knownHostFingerprints,
     siblingNodeIds: siblingNodeIds,
     persistCallback: context.onHostKeyAccepted ?? persistHostKeyFingerprint,
-    returnMismatchDirectly:
-        returnHostKeyMismatchDirectly ?? context.returnHostKeyMismatchDirectly,
+    returnMismatchDirectly: context.returnHostKeyMismatchDirectly,
     beforeFirstContactPrompt: beforeFirstContactPrompt,
     cancel: cancel,
     promptQueue: context.promptQueue,

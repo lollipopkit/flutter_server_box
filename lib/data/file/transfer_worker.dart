@@ -182,7 +182,7 @@ Future<SSHClient> _connectSsh(
       unawaited(conn.client.done.catchError((_) {}).whenComplete(conn.release));
       return conn.client;
     } on RouteDialException catch (e) {
-      Error.throwWithStackTrace(e.primaryError, e.primaryStackTrace);
+      RouteDialService.rethrowSshDialException(e, spi: creds.spi);
     }
   }
   final client = await genClient(

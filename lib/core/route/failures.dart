@@ -106,44 +106,34 @@ final class RouteDialException implements Exception {
 
   final List<RouteAttemptFailure> failures;
 
-  /// Representative underlying error for callers that surface a single error
-  /// (prioritizes stopping/security/first-contact errors, otherwise the final
-  /// attempt error).
-  Object get primaryError {
-    if (failures.isEmpty) return const DialCancelledException();
-    for (final f in failures) {
-      if (f.failureClass == DialFailureClass.userDecision ||
-          f.failureClass == DialFailureClass.configuration ||
-          f.failureClass == DialFailureClass.authentication ||
-          f.failureClass == DialFailureClass.verificationMismatch) {
-        return f.error;
+  static const _primaryPriority = <DialFailureClass>[
+    DialFailureClass.userDecision,
+    DialFailureClass.configuration,
+    DialFailureClass.authentication,
+    DialFailureClass.verificationMismatch,
+    DialFailureClass.proxyDenial,
+    DialFailureClass.firstContact,
+  ];
+
+  RouteAttemptFailure? get _primaryFailure {
+    if (failures.isEmpty) return null;
+    for (final cls in _primaryPriority) {
+      for (final f in failures) {
+        if (f.failureClass == cls) return f;
       }
     }
-    for (final f in failures) {
-      if (f.failureClass == DialFailureClass.firstContact) {
-        return f.error;
-      }
-    }
-    return failures.last.error;
+    return failures.last;
   }
 
-  StackTrace get primaryStackTrace {
-    if (failures.isEmpty) return StackTrace.current;
-    for (final f in failures) {
-      if (f.failureClass == DialFailureClass.userDecision ||
-          f.failureClass == DialFailureClass.configuration ||
-          f.failureClass == DialFailureClass.authentication ||
-          f.failureClass == DialFailureClass.verificationMismatch) {
-        return f.stackTrace;
-      }
-    }
-    for (final f in failures) {
-      if (f.failureClass == DialFailureClass.firstContact) {
-        return f.stackTrace;
-      }
-    }
-    return failures.last.stackTrace;
-  }
+  /// Representative underlying error for callers that surface a single error
+  /// (prioritized strictly by tier: userDecision -> configuration ->
+  /// authentication -> verificationMismatch -> proxyDenial -> firstContact ->
+  /// final attempt error).
+  Object get primaryError =>
+      _primaryFailure?.error ?? const DialCancelledException();
+
+  StackTrace get primaryStackTrace =>
+      _primaryFailure?.stackTrace ?? StackTrace.current;
 
   @override
   String toString() =>

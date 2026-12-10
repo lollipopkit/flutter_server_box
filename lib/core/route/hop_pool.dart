@@ -15,14 +15,20 @@ import 'package:server_box/src/rust/api/digest.dart';
 /// is released, the underlying session is kept briefly for idle reuse (or
 /// closed immediately if superseded by a config edit or pool disposal).
 final class HopLease<T extends Object> {
-  HopLease._(this.key, this.value, this._release);
+  HopLease._(this.key, this.value, this._release, this._isSuperseded);
 
   final HopPoolKey key;
   final T value;
   final void Function() _release;
+  final bool Function() _isSuperseded;
   var _released = false;
 
   bool get isReleased => _released;
+
+  /// Whether the underlying pool entry has been superseded/invalidated or
+  /// closed (for example after a config edit, transport failure, or network
+  /// change).
+  bool get isSuperseded => _isSuperseded();
 
   void release() {
     if (_released) return;
@@ -114,6 +120,7 @@ final class _PoolEntry<T extends Object> {
   final FutureOr<void> Function(T) close;
 
   int refCount = 0;
+  int pendingWaiters = 0;
   Timer? idleTimer;
   var closed = false;
   var superseded = false;
@@ -125,6 +132,7 @@ final class _InFlight<T extends Object> {
   final DialCancel cancel;
   final Future<_PoolEntry<T>> future;
   int waiters = 0;
+  int totalListeners = 0;
   var superseded = false;
 }
 
@@ -147,6 +155,7 @@ final class HopPool<T extends Object> {
 
   final Duration idleTimeout;
   final Map<HopPoolKey, _PoolEntry<T>> _entries = {};
+  final Set<_PoolEntry<T>> _liveEntries = {};
   final Map<HopPoolKey, _InFlight<T>> _inFlight = {};
   var _disposed = false;
 
@@ -187,7 +196,7 @@ final class HopPool<T extends Object> {
     for (final existing in List<_PoolEntry<T>>.of(_entries.values)) {
       if (existing.key.nodeId == key.nodeId && existing.key != key) {
         existing.superseded = true;
-        if (existing.refCount == 0) {
+        if (existing.refCount == 0 && existing.pendingWaiters == 0) {
           _evictAndClose(existing);
         }
       }
@@ -205,7 +214,12 @@ final class HopPool<T extends Object> {
         cached.idleTimer?.cancel();
         cached.idleTimer = null;
         cached.refCount++;
-        return HopLease._(key, cached.value, () => _releaseEntry(cached));
+        return HopLease._(
+          key,
+          cached.value,
+          () => _releaseEntry(cached),
+          () => cached.superseded || cached.closed,
+        );
       }
       _evictAndClose(cached);
     }
@@ -231,10 +245,17 @@ final class HopPool<T extends Object> {
             return;
           }
           final entry = _PoolEntry<T>(key, value, isAlive, close)
-            ..superseded = flight!.superseded;
-          _entries[key] = entry;
+            ..superseded = flight!.superseded
+            ..pendingWaiters = flight.totalListeners;
+          _liveEntries.add(entry);
+          if (!entry.superseded) {
+            _entries[key] = entry;
+          }
           if (!completer.isCompleted) {
             completer.complete(entry);
+          }
+          if (entry.refCount == 0 && entry.pendingWaiters == 0) {
+            _scheduleIdleOrClose(entry);
           }
         } catch (e, s) {
           if (!completer.isCompleted) {
@@ -249,6 +270,7 @@ final class HopPool<T extends Object> {
     }
 
     flight.waiters++;
+    flight.totalListeners++;
     final waiterCompleter = Completer<HopLease<T>>();
     var waiterSettled = false;
 
@@ -270,10 +292,13 @@ final class HopPool<T extends Object> {
       flight.future.then<void>(
         (entry) {
           disposeCancel();
+          entry.pendingWaiters = (entry.pendingWaiters - 1).clamp(0, 1 << 30);
           if (waiterSettled) {
             // Waiter cancelled before completion; only schedule idle/close if
             // no other live waiters are still queued behind this same flight.
-            if (!entry.closed && entry.refCount == 0 && flight!.waiters == 0) {
+            if (!entry.closed &&
+                entry.refCount == 0 &&
+                entry.pendingWaiters == 0) {
               _scheduleIdleOrClose(entry);
             }
             return;
@@ -281,13 +306,20 @@ final class HopPool<T extends Object> {
           waiterSettled = true;
           flight!.waiters--;
           if (_disposed) {
+            if (!entry.closed &&
+                entry.refCount == 0 &&
+                entry.pendingWaiters == 0) {
+              _evictAndClose(entry);
+            }
             if (!waiterCompleter.isCompleted) {
               waiterCompleter.completeError(const DialCancelledException());
             }
             return;
           }
           if (entry.closed || !entry.isAlive(entry.value)) {
-            _evictAndClose(entry);
+            if (entry.refCount == 0 && entry.pendingWaiters == 0) {
+              _evictAndClose(entry);
+            }
             if (!waiterCompleter.isCompleted) {
               waiterCompleter.completeError(
                 const SocketException('Pooled hop connection closed'),
@@ -300,7 +332,12 @@ final class HopPool<T extends Object> {
           entry.refCount++;
           if (!waiterCompleter.isCompleted) {
             waiterCompleter.complete(
-              HopLease._(key, entry.value, () => _releaseEntry(entry)),
+              HopLease._(
+                key,
+                entry.value,
+                () => _releaseEntry(entry),
+                () => entry.superseded || entry.closed,
+              ),
             );
           }
         },
@@ -322,7 +359,7 @@ final class HopPool<T extends Object> {
   void _releaseEntry(_PoolEntry<T> entry) {
     if (entry.closed) return;
     entry.refCount = (entry.refCount - 1).clamp(0, 1 << 30);
-    if (entry.refCount == 0) {
+    if (entry.refCount == 0 && entry.pendingWaiters == 0) {
       _scheduleIdleOrClose(entry);
     }
   }
@@ -338,7 +375,7 @@ final class HopPool<T extends Object> {
     }
     entry.idleTimer?.cancel();
     entry.idleTimer = Timer(idleTimeout, () {
-      if (entry.refCount == 0) {
+      if (entry.refCount == 0 && entry.pendingWaiters == 0) {
         _evictAndClose(entry);
       }
     });
@@ -349,10 +386,46 @@ final class HopPool<T extends Object> {
     entry.closed = true;
     entry.idleTimer?.cancel();
     entry.idleTimer = null;
+    _liveEntries.remove(entry);
     if (identical(_entries[entry.key], entry)) {
       _entries.remove(entry.key);
     }
     unawaited(Future.sync(() => entry.close(entry.value)).catchError((_) {}));
+  }
+
+  /// Marks [key] (and any in-flight dial for it) as superseded and removes it
+  /// from active lookup so the next [acquire] dials fresh. Idle entries close
+  /// immediately; in-use entries close as soon as their active leases release.
+  void invalidateKey(HopPoolKey key) {
+    final flight = _inFlight.remove(key);
+    if (flight != null) {
+      flight.superseded = true;
+    }
+    final entry = _entries.remove(key);
+    if (entry != null) {
+      entry.superseded = true;
+      if (entry.refCount == 0 && entry.pendingWaiters == 0) {
+        _evictAndClose(entry);
+      }
+    }
+  }
+
+  /// Marks every pooled entry and in-flight dial as superseded and removes all
+  /// entries from active lookup (e.g. on device network change). Idle entries
+  /// close immediately; in-use entries close once their active leases release.
+  void invalidateAll() {
+    for (final flight in List<_InFlight<T>>.of(_inFlight.values)) {
+      flight.superseded = true;
+    }
+    _inFlight.clear();
+    final snapshot = List<_PoolEntry<T>>.of(_entries.values);
+    _entries.clear();
+    for (final entry in snapshot) {
+      entry.superseded = true;
+      if (entry.refCount == 0 && entry.pendingWaiters == 0) {
+        _evictAndClose(entry);
+      }
+    }
   }
 
   /// Closes every idle entry and cancels every in-flight dial. Active leases
@@ -363,9 +436,9 @@ final class HopPool<T extends Object> {
       flight.cancel.cancel();
     }
     _inFlight.clear();
-    for (final entry in List<_PoolEntry<T>>.of(_entries.values)) {
+    for (final entry in List<_PoolEntry<T>>.of(_liveEntries)) {
       entry.superseded = true;
-      if (entry.refCount == 0) {
+      if (entry.refCount == 0 && entry.pendingWaiters == 0) {
         _evictAndClose(entry);
       }
     }
@@ -378,8 +451,9 @@ final class HopPool<T extends Object> {
       flight.cancel.cancel();
     }
     _inFlight.clear();
-    final snapshot = List<_PoolEntry<T>>.of(_entries.values);
+    final snapshot = List<_PoolEntry<T>>.of(_liveEntries);
     _entries.clear();
+    _liveEntries.clear();
     for (final entry in snapshot) {
       if (entry.closed) continue;
       entry.closed = true;

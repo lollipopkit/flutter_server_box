@@ -1,7 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:dartssh2/dartssh2.dart';
+import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:server_box/core/diag.dart';
 import 'package:server_box/core/monitor/http.dart';
 import 'package:server_box/core/monitor/tunnel.dart';
 import 'package:server_box/core/route/connection.dart';
@@ -14,9 +18,11 @@ import 'package:server_box/core/route/route_planner.dart';
 import 'package:server_box/core/route/route_transport.dart';
 import 'package:server_box/core/ssh/auth.dart';
 import 'package:server_box/core/ssh/client.dart' show GenSSHClientStatus;
+import 'package:server_box/core/ssh/dial_hooks.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/core/ssh/noninteractive.dart';
 import 'package:server_box/data/file/prompt_queue.dart';
+import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/route/credential.dart' as route;
 import 'package:server_box/data/model/route/legacy_spi.dart';
 import 'package:server_box/data/model/route/node.dart';
@@ -24,6 +30,7 @@ import 'package:server_box/data/model/route/route_graph.dart';
 import 'package:server_box/data/model/server/host_cert_authority.dart';
 import 'package:server_box/data/model/server/monitor/monitor_capabilities.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
+import 'package:server_box/data/model/server/ssh_credential.dart' as legacy;
 import 'package:server_box/data/model/server/ssh_proxy.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
 import 'package:server_box/data/store/credential.dart';
@@ -33,6 +40,47 @@ import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/store/tailscale_account.dart';
+import 'package:server_box/src/rust/api/digest.dart';
+
+final class _PooledRouteMonitor {
+  _PooledRouteMonitor(this.connection);
+
+  final MonitorConnection connection;
+  var invalidated = false;
+
+  bool get isAlive => !invalidated && connection.client.isAlive;
+}
+
+/// Reference-counted lease on a route-dialed [MonitorHttpClient] shared across
+/// status polling, `ensureExec`, history seeding, and `ServerTcpDialer` so a
+/// Monitor agent is logged into once per server (#2107).
+final class RouteMonitorLease {
+  RouteMonitorLease._(this._lease, this._pool);
+
+  final HopLease<_PooledRouteMonitor> _lease;
+  final HopPool<_PooledRouteMonitor> _pool;
+
+  MonitorConnection get connection => _lease.value.connection;
+  MonitorHttpClient get client => _lease.value.connection.client;
+  ServerRoute get route => _lease.value.connection.route;
+  MonitorNode get destination => _lease.value.connection.destination;
+  String get configDigest => _lease.key.configDigest;
+
+  bool get isReleased => _lease.isReleased;
+  bool get isAlive =>
+      !_lease.isReleased && !_lease.isSuperseded && _lease.value.isAlive;
+
+  /// Marks this pooled Monitor connection unhealthy (for example after a
+  /// transport error when leaving a LAN) and evicts it from the pool so the
+  /// next [RouteDialService.acquireMonitor] dials fresh across all Monitor
+  /// routes without disturbing other in-flight readers.
+  void invalidate() {
+    _lease.value.invalidated = true;
+    _pool.invalidateKey(_lease.key);
+  }
+
+  void release() => _lease.release();
+}
 
 /// High-level entry points connecting `Spi` / `Stores` / `RouteGraph` snapshots
 /// to [RouteDialer] (#2107).
@@ -49,11 +97,395 @@ abstract final class RouteDialService {
   static HopPool<MonitorHttpClient> get sharedMonitorHopPool =>
       RouteDialContext.sharedMonitorHopPool;
 
-  /// Closes and resets shared hop pools (for tests or full teardown).
+  /// Process-wide pool for route-dialed destination Monitor connections
+  /// shared across status polling, `ensureExec`, history seeding, and
+  /// `ServerTcpDialer` (#2107).
+  static final HopPool<_PooledRouteMonitor> _sharedRouteMonitorPool =
+      HopPool<_PooledRouteMonitor>(idleTimeout: const Duration(seconds: 60));
+
+  /// Invalidates all pooled route Monitor and hop sessions on a device network
+  /// change so the next dial starts fresh from the top of `Spi.routes` while
+  /// allowing active leases to finish cleanly (#2107).
+  static void onNetworkChanged() {
+    _sharedRouteMonitorPool.invalidateAll();
+    sharedSshHopPool.invalidateAll();
+    sharedMonitorHopPool.invalidateAll();
+  }
+
+  /// Closes and resets shared hop and Monitor pools (for tests or full teardown).
   @visibleForTesting
-  static void resetPoolsForTesting() {
-    sharedSshHopPool.closeAll();
-    sharedMonitorHopPool.closeAll();
+  static Future<void> resetPoolsForTesting() => Future.wait([
+    _sharedRouteMonitorPool.closeAll(),
+    sharedSshHopPool.closeAll(),
+    sharedMonitorHopPool.closeAll(),
+  ]);
+
+  /// Computes the deterministic BLAKE3 configuration digest of [spi]'s enabled
+  /// Monitor routes (and their full `via` / credential / Tailscale closures).
+  static String monitorConfigDigest(Spi spi) {
+    final (:effectiveSpi, :planner, serverNames: _, hookServers: _) =
+        _prepareFromSpi(spi);
+    return _monitorPoolKey(effectiveSpi, planner).configDigest;
+  }
+
+  /// Whether [spi] has Monitor routes that require route-layer dialing
+  /// (multiple enabled Monitor routes or any enabled Monitor route traversing
+  /// a `via` hop).
+  static bool usesRouteMonitorDial(Spi spi) {
+    if (spi.routes.isEmpty || !getIt.isRegistered<NodeStore>()) return false;
+    var monitorCount = 0;
+    for (final r in spi.routes) {
+      if (!r.enabled) continue;
+      final n = Stores.node.fetchOne(r.nodeId);
+      if (n is! MonitorNode) continue;
+      monitorCount++;
+      if (n.via != null || monitorCount > 1) return true;
+    }
+    return false;
+  }
+
+  /// Whether [error] indicates a Monitor transport/network failure that should
+  /// evict the active pooled route connection so the next dial fails over to
+  /// another Monitor route (e.g. LAN -> WAN).
+  static bool isMonitorTransportError(Object error) {
+    if (error is MonitorHttpErr) {
+      return error.type == MonitorHttpErrType.net ||
+          error.type == MonitorHttpErrType.targetUnreachable;
+    }
+    return error is SocketException ||
+        error is TimeoutException ||
+        error is HandshakeException ||
+        error is HttpException;
+  }
+
+  /// Diagnostic transport-hop label for [spi]'s leading enabled SSH route.
+  static String diagViaForSpi(Spi spi) {
+    if (spi.routes.isNotEmpty && getIt.isRegistered<NodeStore>()) {
+      for (final r in spi.routes) {
+        if (!r.enabled) continue;
+        final dest = Stores.node.fetchOne(r.nodeId);
+        if (dest is! SshNode) continue;
+        final viaId = dest.via;
+        if (viaId == null) return 'direct';
+        final hop = Stores.node.fetchOne(viaId);
+        return switch (hop) {
+          SshNode() || MonitorNode() => 'jump',
+          ProxyNode() => 'ssh_proxy',
+          TailscaleNode() => 'tailscale',
+          CommandNode() => 'proxy',
+          TailcatNode() => 'tailcat',
+          _ => 'direct',
+        };
+      }
+    }
+    // TODO(#2107): remove legacy Spi `via` inference once PR 7 drops old fields.
+    final ssh = spi.ssh;
+    return switch (ssh) {
+      _ when spi.resolvedJumpIds.isNotEmpty => 'jump',
+      _ when ssh?.proxyId != null && ssh!.proxyId!.trim().isNotEmpty =>
+        'ssh_proxy',
+      _ when ssh?.tailscaleAccountId != null &&
+          ssh!.tailscaleAccountId!.trim().isNotEmpty =>
+        'tailscale',
+      _ when ssh?.proxyCommand != null => 'proxy',
+      _ when ssh?.hasTailcat == true => 'tailcat',
+      _ => 'direct',
+    };
+  }
+
+  /// Converts a [RouteDialException] from an SSH dial into a non-retryable
+  /// [SSHErr] (for configuration/proxy denials) or rethrows the primary error
+  /// with its original stack trace, strictly via typed fields (#2107).
+  static Never rethrowSshDialException(RouteDialException e, {Spi? spi}) {
+    final primary = e.primaryError;
+    if (primary is RouteConfigurationException) {
+      final proxyId = spi?.ssh?.proxyId?.trim();
+      final isMissingProxy =
+          proxyId != null &&
+          proxyId.isNotEmpty &&
+          (primary.nodeId == proxyId ||
+              primary.nodeId == RouteIds.proxyNode(proxyId));
+      final msg = isMissingProxy
+          ? 'SSH proxy not found ($proxyId): ${primary.message}'
+          : primary.message;
+      throw SSHErr(
+        type: SSHErrType.connect,
+        message: msg,
+        cause: primary,
+        retryable: false,
+      );
+    }
+    if (primary is ProxyDenialException) {
+      throw SSHErr(
+        type: SSHErrType.auth,
+        message: primary.message,
+        cause: primary.cause,
+        retryable: false,
+      );
+    }
+    Error.throwWithStackTrace(primary, e.primaryStackTrace);
+  }
+
+  /// Unified SSH dial entry point shared by `genClient`, `ServerNotifier`, and
+  /// `TerminalSession` (#2107):
+  /// - emits `Diag.crumb` telemetry,
+  /// - wires `conn.client.done` to release underlying hop leases / transports,
+  /// - converts `RouteDialException` (`RouteConfigurationException` /
+  ///   `ProxyDenialException`) into non-retryable `SSHErr` strictly via typed
+  ///   fields (never string matching).
+  static Future<SshConnection> dialSsh(
+    Spi spi, {
+    String? preferNodeId,
+    DialMode? mode,
+    DialCancel? cancel,
+    Duration timeout = const Duration(seconds: 5),
+    void Function(GenSSHClientStatus)? onStatus,
+    Map<String, String>? privateKeysByKeyId,
+    Map<String, Spi>? jumpSpisById,
+    Map<String, SshProxy>? proxiesById,
+    Map<String, TailscaleAccount>? tailscaleAccountsById,
+    String? tailscaleStateRoot,
+    SSHKeyboardInteractiveHandler? onKeyboardInteractive,
+    Map<String, String>? knownHostFingerprints,
+    List<HostCertAuthority>? hostCertAuthorities,
+    HostKeyPersistCallback? onHostKeyAccepted,
+    Future<bool> Function(HostKeyPromptInfo info)? onHostKeyPrompt,
+    NonInteractiveSsh? unattended,
+    PromptQueue? promptQueue,
+    HopPool<SSHClient>? sshHopPool,
+    HopPool<MonitorHttpClient>? monitorHopPool,
+    NodeDialerRegistry? dialers,
+    RouteDialer dialer = defaultDialer,
+    bool returnHostKeyMismatchDirectly = true,
+    bool awaitSshHandshake = true,
+  }) async {
+    final via = diagViaForSpi(spi);
+    final ssh = spi.ssh;
+    if (Diag.enabled) {
+      Diag.crumb(
+        SbDiag.server,
+        'ssh connect',
+        data: {
+          'server': Redact.id(spi.id),
+          'host': ssh?.hasTailcat == true
+              ? legacy.SshCredential.tailcatDisplayHost
+              : Redact.host(ssh?.ip ?? spi.name),
+          'via': via,
+        },
+      );
+    }
+
+    onStatus?.call(GenSSHClientStatus.socket);
+
+    // When test dial hooks are active, isolate the hop pool per call unless
+    // the caller supplied one so mock jump clients never bleed across tests.
+    final isolatedPool = sshHopPool == null && SshDialHooks.current != null
+        ? HopPool<SSHClient>(idleTimeout: const Duration(seconds: 30))
+        : null;
+
+    final effectiveMode = resolveDialMode(mode, spi.dialMode);
+    try {
+      final result = await dialSpi(
+        spi,
+        allowed: const {NodeKind.ssh},
+        preferNodeId: preferNodeId,
+        mode: effectiveMode,
+        cancel: cancel,
+        timeout: timeout,
+        onStatus: onStatus,
+        privateKeysByKeyId: privateKeysByKeyId,
+        jumpSpisById: jumpSpisById,
+        proxiesById: proxiesById,
+        tailscaleAccountsById: tailscaleAccountsById,
+        tailscaleStateRoot: tailscaleStateRoot,
+        onKeyboardInteractive: onKeyboardInteractive,
+        knownHostFingerprints: knownHostFingerprints,
+        hostCertAuthorities: hostCertAuthorities,
+        onHostKeyAccepted: onHostKeyAccepted,
+        onHostKeyPrompt: onHostKeyPrompt,
+        unattended: unattended,
+        promptQueue: promptQueue,
+        sshHopPool: sshHopPool ?? isolatedPool ?? sharedSshHopPool,
+        monitorHopPool: monitorHopPool,
+        dialers: dialers,
+        dialer: dialer,
+        returnHostKeyMismatchDirectly: returnHostKeyMismatchDirectly,
+        awaitSshHandshake: awaitSshHandshake,
+      );
+      final conn = result.connection as SshConnection;
+      unawaited(
+        conn.client.done.catchError((_) {}).whenComplete(() {
+          conn.release();
+          isolatedPool?.dispose();
+        }),
+      );
+      return conn;
+    } on RouteDialException catch (e) {
+      isolatedPool?.dispose();
+      final primary = e.primaryError;
+      if (Diag.enabled) {
+        Diag.crumb(
+          SbDiag.server,
+          'ssh connect failed',
+          level: DiagLevel.warning,
+          data: {'via': via, 'at': 'route', 'error': Redact.error(primary)},
+        );
+      }
+      rethrowSshDialException(e, spi: spi);
+    } catch (e) {
+      isolatedPool?.dispose();
+      if (Diag.enabled) {
+        Diag.crumb(
+          SbDiag.server,
+          'ssh connect failed',
+          level: DiagLevel.warning,
+          data: {'via': via, 'at': 'route', 'error': Redact.error(e)},
+        );
+      }
+      rethrow;
+    }
+  }
+
+  /// Acquires a single-flight, reference-counted [RouteMonitorLease] for
+  /// [spi]'s Monitor routes (#2107):
+  /// - concurrent callers (status poll, `ensureExec`, history, `ServerTcpDialer`)
+  ///   share one dial and one login per agent;
+  /// - reads `/capabilities` once after dialing so `supportsStreamHalfClose`
+  ///   is populated before tunneling;
+  /// - callers call `lease.invalidate()` on transport errors to evict stale
+  ///   routes (e.g. LAN -> WAN failover).
+  static Future<RouteMonitorLease> acquireMonitor(
+    Spi spi, {
+    String? preferNodeId,
+    DialMode? mode,
+    DialCancel? cancel,
+    Duration timeout = const Duration(seconds: 15),
+    Map<String, TailscaleAccount>? tailscaleAccountsById,
+    String? tailscaleStateRoot,
+    HopPool<SSHClient>? sshHopPool,
+    HopPool<MonitorHttpClient>? monitorHopPool,
+    NodeDialerRegistry? dialers,
+    RouteDialer dialer = defaultDialer,
+  }) async {
+    final (:effectiveSpi, :planner, :serverNames, :hookServers) =
+        _prepareFromSpi(
+          spi,
+          tailscaleAccountsById: tailscaleAccountsById,
+        );
+
+    final key = _monitorPoolKey(effectiveSpi, planner);
+    final token = cancel ?? DialCancel();
+    final lease = await _sharedRouteMonitorPool.acquire(
+      key,
+      dial: (flightCancel) async {
+        final candidates = planner.candidates(
+          effectiveSpi,
+          preferNodeId: preferNodeId,
+          allowed: const {NodeKind.monitor},
+        );
+        if (candidates.isEmpty) {
+          throw RouteConfigurationException(
+            'No enabled Monitor routes for server ${spi.name}',
+          );
+        }
+        final context = RouteDialContext(
+          spi: effectiveSpi,
+          nodesById: planner.nodesById,
+          credentialsById: planner.credentialsById,
+          tailscaleAccountsById: planner.tailscaleAccountsById,
+          knownHostFingerprints: loadKnownHostFingerprints(),
+          hostCertAuthorities: loadHostCertAuthorities(),
+          serverNamesById: serverNames,
+          hookServersById: hookServers,
+          tailscaleStateRoot: tailscaleStateRoot,
+          timeout: timeout,
+          sshHopPool: sshHopPool,
+          monitorHopPool: monitorHopPool,
+          dialers: dialers,
+        );
+        final MonitorConnection conn;
+        try {
+          final res = await dialer.dial(
+            candidates,
+            context: context,
+            mode: resolveDialMode(mode, effectiveSpi.dialMode),
+            cancel: flightCancel,
+          );
+          conn = res.connection as MonitorConnection;
+        } on RouteDialException catch (e) {
+          Error.throwWithStackTrace(e.primaryError, e.primaryStackTrace);
+        }
+
+        // Populate `client.supportsStreamHalfClose` once per pooled connection
+        // without failing the dial on older agents or transient cap errors,
+        // while aborting promptly if every waiter cancels mid-request.
+        final disposeCapsCancel = flightCancel.listen(conn.release);
+        try {
+          await Future.any<void>([
+            conn.client.capabilities().timeout(timeout).then((_) {}),
+            flightCancel.onCancel,
+          ]);
+        } catch (_) {
+        } finally {
+          disposeCapsCancel();
+        }
+        if (flightCancel.isCancelled) {
+          conn.release();
+          throw const DialCancelledException();
+        }
+        return _PooledRouteMonitor(conn);
+      },
+      isAlive: (entry) => entry.isAlive,
+      close: (entry) => entry.connection.release(),
+      cancel: token,
+    );
+    return RouteMonitorLease._(lease, _sharedRouteMonitorPool);
+  }
+
+  static HopPoolKey _monitorPoolKey(Spi spi, RoutePlanner planner) {
+    final routesPayload = <Object?>[];
+    for (final r in spi.routes) {
+      if (!r.enabled) continue;
+      final dest = planner.nodesById[r.nodeId];
+      if (dest is! MonitorNode) continue;
+      final chainPayload = <Object?>[];
+      final visited = <String>{};
+      Node? cur = dest;
+      while (cur != null && visited.add(cur.id)) {
+        final cred = cur.credentialId == null
+            ? null
+            : planner.credentialsById[cur.credentialId!];
+        final account = cur is TailscaleNode
+            ? planner.tailscaleAccountsById[cur.accountId]
+            : null;
+        chainPayload.add({
+          'node': cur.toJson(),
+          'cred': cred?.toJson(),
+          'account': account == null
+              ? null
+              : {
+                  'id': account.id,
+                  'hostname': account.hostname,
+                  'controlUrl': account.controlUrl,
+                  'ephemeral': account.ephemeral,
+                  'authKey': account.authKey,
+                },
+        });
+        cur = cur.via == null ? null : planner.nodesById[cur.via!];
+      }
+      routesPayload.add({
+        'route': r.nodeId,
+        'chain': chainPayload,
+      });
+    }
+    final payload = {
+      'dialMode': spi.dialMode?.name,
+      'routes': routesPayload,
+    };
+    return HopPoolKey(
+      nodeId: spi.id,
+      configDigest: blake3Hex(data: utf8.encode(jsonEncode(payload))),
+    );
   }
 
   /// Resolves the effective [DialMode] for [overrideMode] / `spi.dialMode`,
@@ -222,11 +654,15 @@ abstract final class RouteDialService {
       ]);
     }
 
-    // Merge pre-unlocked PEMs with any private keys embedded in the snapshot.
-    final keyMap = <String, String>{
-      for (final e in graph.privateKeys.entries) e.key: e.value.key,
-      ...?privateKeysByKeyId,
-    };
+    // When callers supply an explicit unlocked `privateKeysByKeyId` map (e.g.
+    // after `SshTransferCreds.unlockKeys()` filtered out locked secondary keys),
+    // treat it as authoritative so un-unlocked PEMs from `graph.privateKeys`
+    // are never re-injected into a worker isolate without UI.
+    final keyMap = privateKeysByKeyId != null
+        ? Map<String, String>.of(privateKeysByKeyId)
+        : <String, String>{
+            for (final e in graph.privateKeys.entries) e.key: e.value.key,
+          };
 
     final context = RouteDialContext(
       spi: spi,

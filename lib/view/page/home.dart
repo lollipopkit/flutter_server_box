@@ -384,6 +384,7 @@ class _HomePageState extends ConsumerState<HomePage>
     // before it.
     if (state == AppLifecycleState.resumed) {
       unawaited(_consumePending());
+      unawaited(_notifier.checkNetworkChange());
     }
 
     if (isDesktop) return;

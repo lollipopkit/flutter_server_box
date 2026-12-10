@@ -349,6 +349,7 @@ class SshTransferCreds {
       // passphrases for unused fallback routes).
       final primaryCredIds = <String>{};
       final enabledCredIds = <String>{};
+      String? primaryDestCredId;
       var sawFirstEnabledSsh = false;
       for (final r in routeGraph!.routes) {
         if (!r.enabled) continue;
@@ -356,6 +357,7 @@ class SshTransferCreds {
         if (dest is! SshNode) continue;
         final isPrimary = !sawFirstEnabledSsh;
         sawFirstEnabledSsh = true;
+        if (isPrimary) primaryDestCredId = dest.credentialId;
         final visited = <String>{};
         Node? cur = dest;
         while (cur != null && visited.add(cur.id)) {
@@ -366,6 +368,14 @@ class SshTransferCreds {
           }
           cur = cur.via == null ? null : routeGraph!.nodes[cur.via!];
         }
+      }
+      final primaryDestCred = primaryDestCredId == null
+          ? null
+          : routeGraph!.credentials[primaryDestCredId];
+      if (primaryDestCred is route.SshCredential) {
+        _primaryHasFallback =
+            primaryDestCred.pwd?.isNotEmpty == true ||
+            primaryDestCred.identityAgent != null;
       }
       final primaryRefs = <String>{};
       for (final cid in enabledCredIds) {
@@ -405,7 +415,7 @@ class SshTransferCreds {
           }
         }
       }
-      if (primaryRefs.isNotEmpty) {
+      if (sawFirstEnabledSsh) {
         _primaryKeyRefs = primaryRefs;
       }
       if (mergedKeys.isNotEmpty) {
@@ -446,6 +456,7 @@ class SshTransferCreds {
   DialMode? dialMode;
 
   Set<String>? _primaryKeyRefs;
+  bool _primaryHasFallback = false;
 
   /// Opens any key in this bundle that is stored encrypted.
   ///
@@ -465,19 +476,27 @@ class SshTransferCreds {
     }
     final keys = privateKeysByKeyId;
     if (keys == null) return;
-    final primaryRefs = _primaryKeyRefs ?? spi.ssh?.keyRefs.toSet() ?? const <String>{};
+    final primaryRefs =
+        _primaryKeyRefs ?? spi.ssh?.keyRefs.toSet() ?? const <String>{};
+    final hasExplicitPrimaryRefs = _primaryKeyRefs != null;
     final total = primaryRefs.isNotEmpty
         ? keys.keys.where(primaryRefs.contains).length
-        : keys.length;
-    // Check fallback strictly against the target server's own SSH credential so
-    // an unrelated jump hop's password never masks a target key unlock failure.
+        : (hasExplicitPrimaryRefs ? 0 : keys.length);
+    // Check fallback strictly against the primary route's destination SSH
+    // credential (or legacy `spi.ssh`) so an unrelated hop's password never
+    // masks a target key unlock failure.
     final hasFallback =
-        spi.ssh?.pwd?.isNotEmpty == true || spi.ssh?.identityAgent != null;
+        _primaryHasFallback ||
+        spi.ssh?.pwd?.isNotEmpty == true ||
+        spi.ssh?.identityAgent != null;
+    final removedRefs = <String>{};
     Object? lastUnlockError;
     for (final ref in keys.keys.toList()) {
       final pem = keys[ref]!;
       if (!PrivateKeyUnlock.isLocked(pem)) continue;
-      final isPrimaryKey = primaryRefs.isEmpty || primaryRefs.contains(ref);
+      final isPrimaryKey = hasExplicitPrimaryRefs
+          ? primaryRefs.contains(ref)
+          : (primaryRefs.isEmpty || primaryRefs.contains(ref));
       try {
         keys[ref] = await PrivateKeyUnlock.open(
           pem,
@@ -492,6 +511,7 @@ class SshTransferCreds {
         // Uncached encrypted key on a secondary route: leave it out so the
         // isolate skips it without failing primary transfer startup.
         keys.remove(ref);
+        removedRefs.add(ref);
       } on SSHErr catch (e, s) {
         if (PrivateKeyUnlock.isCancelled(e) ||
             (isPrimaryKey && total == 1 && !hasFallback)) {
@@ -499,6 +519,7 @@ class SshTransferCreds {
         }
         if (isPrimaryKey) lastUnlockError ??= e;
         keys.remove(ref);
+        removedRefs.add(ref);
         Loggers.app.warning(
           'Skipping locked transfer SSH key ${privateKeyDisplayName(ref)}',
           e,
@@ -506,7 +527,29 @@ class SshTransferCreds {
         );
       }
     }
-    if (keys.isEmpty && !hasFallback && lastUnlockError != null) {
+    if (removedRefs.isNotEmpty && routeGraph != null) {
+      final g = routeGraph!;
+      routeGraph = RouteGraph(
+        serverId: g.serverId,
+        serverName: g.serverName,
+        routes: g.routes,
+        nodes: g.nodes,
+        credentials: g.credentials,
+        tailscaleAccounts: g.tailscaleAccounts,
+        dialMode: g.dialMode,
+        sshUsage: g.sshUsage,
+        privateKeys: {
+          for (final e in g.privateKeys.entries)
+            if (!removedRefs.contains(e.key)) e.key: e.value,
+        },
+        knownHostFingerprints: g.knownHostFingerprints,
+        pendingNodeVias: g.pendingNodeVias,
+      );
+    }
+    final remainingPrimaryKeys = hasExplicitPrimaryRefs
+        ? keys.keys.where(primaryRefs.contains).length
+        : keys.length;
+    if (remainingPrimaryKeys == 0 && !hasFallback && lastUnlockError != null) {
       throw lastUnlockError;
     }
   }

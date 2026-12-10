@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -9,23 +10,35 @@ import 'package:server_box/core/route/dial_cancel.dart';
 import 'package:server_box/core/route/failures.dart';
 import 'package:server_box/core/route/hop_pool.dart';
 import 'package:server_box/core/route/node_dialers.dart';
+import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/route/route_dialer.dart';
 import 'package:server_box/core/route/route_planner.dart';
 import 'package:server_box/core/route/route_transport.dart';
 import 'package:server_box/core/ssh/dial_hooks.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
+import 'package:server_box/core/ssh/key_passphrase.dart';
+import 'package:server_box/core/ssh/key_unlock.dart';
+import 'package:server_box/core/ssh/keygen.dart';
 import 'package:server_box/core/ssh/mosh.dart';
 import 'package:server_box/core/tailscale/errors.dart';
 import 'package:server_box/data/file/prompt_queue.dart';
 import 'package:server_box/data/model/app/error.dart';
+import 'package:server_box/data/model/file/file_ref.dart';
 import 'package:server_box/data/model/route/credential.dart' as route;
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/capabilities.dart';
+import 'package:server_box/data/model/server/connect_credential.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
+import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
+import 'package:server_box/data/model/server/private_key_info.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
+import 'package:server_box/data/provider/server/monitor_http_source.dart';
+import 'package:server_box/data/store/stores.dart';
 
+import '../../helpers/fake_agent_health.dart';
 import '../../helpers/rust_lib_helper.dart';
+import '../../helpers/test_db.dart';
 
 final class _DummyTransport implements RouteTransport {
   _DummyTransport({this.remoteIp});
@@ -147,7 +160,7 @@ void main() {
 
       final dialer = RouteDialer(
         raceStagger: const Duration(milliseconds: 20),
-        verifySsh: (candidate, {required siblingNodeIds, required cancel, beforeFirstContactPrompt}) async {
+        verifySsh: (candidate, {required context, required siblingNodeIds, required cancel, beforeFirstContactPrompt}) async {
           if (candidate.route.nodeId == 'ssh-slow') {
             cancel.listen(() => slowCancelled = true);
             await Future<void>.delayed(const Duration(milliseconds: 200));
@@ -238,7 +251,7 @@ void main() {
           if (candidate.route.nodeId == 'm2') m2Done = true;
           throw const SocketException('monitor unreachable');
         },
-        verifySsh: (candidate, {required siblingNodeIds, required cancel, beforeFirstContactPrompt}) async {
+        verifySsh: (candidate, {required context, required siblingNodeIds, required cancel, beforeFirstContactPrompt}) async {
           started.add(candidate.route.nodeId);
           if (!m1Done || !m2Done) sshStartedWhileMonitorPending = true;
           return VerifiedSshHandle(
@@ -308,7 +321,7 @@ void main() {
       final order = <String>[];
       final dialer = RouteDialer(
         raceStagger: const Duration(milliseconds: 10),
-        verifySsh: (candidate, {required siblingNodeIds, required cancel, beforeFirstContactPrompt}) async {
+        verifySsh: (candidate, {required context, required siblingNodeIds, required cancel, beforeFirstContactPrompt}) async {
           order.add(candidate.route.nodeId);
           if (candidate.route.nodeId == 'n-direct') {
             await Future<void>.delayed(const Duration(milliseconds: 30));
@@ -388,7 +401,7 @@ void main() {
       final launchOrder = <String>[];
       final dialer = RouteDialer(
         raceStagger: const Duration(milliseconds: 40),
-        verifySsh: (candidate, {required siblingNodeIds, required cancel, beforeFirstContactPrompt}) async {
+        verifySsh: (candidate, {required context, required siblingNodeIds, required cancel, beforeFirstContactPrompt}) async {
           launchOrder.add(candidate.route.nodeId);
           return VerifiedSshHandle(
             client: _FakeSshClient(candidate.route.nodeId),
@@ -452,7 +465,7 @@ void main() {
 
       final dialer = RouteDialer(
         raceStagger: const Duration(milliseconds: 5),
-        verifySsh: (candidate, {required siblingNodeIds, required cancel, beforeFirstContactPrompt}) async {
+        verifySsh: (candidate, {required context, required siblingNodeIds, required cancel, beforeFirstContactPrompt}) async {
           final id = candidate.route.nodeId;
           if (id == 'n-rec') {
             await Future<void>.delayed(const Duration(milliseconds: 50));
@@ -517,7 +530,7 @@ void main() {
       final cancel = DialCancel();
       final dialer = RouteDialer(
         raceStagger: const Duration(milliseconds: 50),
-        verifySsh: (c, {required siblingNodeIds, required cancel, beforeFirstContactPrompt}) async {
+        verifySsh: (c, {required context, required siblingNodeIds, required cancel, beforeFirstContactPrompt}) async {
           await cancel.onCancel;
           throw const DialCancelledException();
         },
@@ -569,7 +582,7 @@ void main() {
       final promptOrder = <String>[];
       final dialer = RouteDialer(
         raceStagger: const Duration(milliseconds: 5),
-        verifySsh: (c, {required siblingNodeIds, required cancel, beforeFirstContactPrompt}) async {
+        verifySsh: (c, {required context, required siblingNodeIds, required cancel, beforeFirstContactPrompt}) async {
           final id = c.route.nodeId;
           if (id == 'u2') {
             // Fails immediately BEFORE u1 finishes connecting.
@@ -647,7 +660,7 @@ void main() {
 
       final visited = <String>[];
       final dialer = RouteDialer(
-        verifySsh: (c, {required siblingNodeIds, required cancel, beforeFirstContactPrompt}) async {
+        verifySsh: (c, {required context, required siblingNodeIds, required cancel, beforeFirstContactPrompt}) async {
           visited.add(c.route.nodeId);
           if (c.route.nodeId == 't-a') {
             throw NodeDialFailure(
@@ -702,7 +715,7 @@ void main() {
       // 1. Mismatch on n1 moves on to n2.
       final visitedMismatch = <String>[];
       final mismatchDialer = RouteDialer(
-        verifySsh: (c, {required siblingNodeIds, required cancel, beforeFirstContactPrompt}) async {
+        verifySsh: (c, {required context, required siblingNodeIds, required cancel, beforeFirstContactPrompt}) async {
           visitedMismatch.add(c.route.nodeId);
           if (c.route.nodeId == 'n1') {
             throw SSHHostkeyMismatch(SSHHostkeyType.ed25519, Uint8List.fromList([1, 2, 3]));
@@ -730,7 +743,7 @@ void main() {
       // 2. User reject on n1 stops immediately (never dials n2).
       final visitedReject = <String>[];
       final rejectDialer = RouteDialer(
-        verifySsh: (c, {required siblingNodeIds, required cancel, beforeFirstContactPrompt}) async {
+        verifySsh: (c, {required context, required siblingNodeIds, required cancel, beforeFirstContactPrompt}) async {
           visitedReject.add(c.route.nodeId);
           throw SSHHostkeyRejected('user declined');
         },
@@ -777,7 +790,7 @@ void main() {
 
       final visited = <String>[];
       final dialer = RouteDialer(
-        verifySsh: (c, {required siblingNodeIds, required cancel, beforeFirstContactPrompt}) async {
+        verifySsh: (c, {required context, required siblingNodeIds, required cancel, beforeFirstContactPrompt}) async {
           visited.add(c.route.nodeId);
           return VerifiedSshHandle(
             client: _FakeSshClient(c.route.nodeId),
@@ -833,7 +846,7 @@ void main() {
 
       final visited = <String>[];
       final dialer = RouteDialer(
-        verifySsh: (c, {required siblingNodeIds, required cancel, beforeFirstContactPrompt}) async {
+        verifySsh: (c, {required context, required siblingNodeIds, required cancel, beforeFirstContactPrompt}) async {
           visited.add(c.route.nodeId);
           if (c.route.nodeId == 'n1') {
             throw NodeDialFailure(
@@ -1145,6 +1158,344 @@ void main() {
       expect(seenPrompt!.previousFingerprint, oldFp);
       expect(seenPrompt!.fingerprint, newFp);
       expect(persisted['${node.id}::ssh-ed25519'], newFp);
+    });
+
+    test('mismatch recovery prompts on bastion hop, prioritizes SSHHostkeyRejected, and respects excludedCredentials', () async {
+      // 1. Mismatch on upstream SSH bastion hop retries with
+      //    context.returnHostKeyMismatchDirectly == false, and if user rejects
+      //    replacement, primaryError surfaces SSHHostkeyRejected (not mismatch).
+      const hop = SshNode(
+        id: 'hop-1',
+        host: '10.0.0.1',
+        port: 22,
+        credentialId: 'c-hop',
+      );
+      const dest1 = SshNode(
+        id: 'dest-1',
+        host: '10.0.0.2',
+        port: 22,
+        credentialId: 'c-dest',
+        via: 'hop-1',
+      );
+      const dest2 = SshNode(
+        id: 'dest-2',
+        host: '10.0.0.3',
+        port: 22,
+        credentialId: 'c-dest',
+      );
+      final creds = <String, route.Credential>{
+        'c-hop': const route.SshCredential(id: 'c-hop', user: 'jump'),
+        'c-dest': const route.SshCredential(id: 'c-dest', user: 'root'),
+      };
+      final nodes = <String, Node>{'hop-1': hop, 'dest-1': dest1, 'dest-2': dest2};
+      const spi = Spi(
+        id: 'srv-hop-mismatch',
+        name: 'srv-hop-mismatch',
+        routes: [ServerRoute(nodeId: 'dest-1'), ServerRoute(nodeId: 'dest-2')],
+      );
+      final candidates = RoutePlanner(
+        nodesById: nodes,
+        credentialsById: creds,
+        tailscaleAccountsById: const {},
+      ).candidates(spi);
+
+      final seenDirectFlags = <bool>[];
+      final rejectDialer = RouteDialer(
+        verifySsh: (c, {required context, required siblingNodeIds, required cancel, beforeFirstContactPrompt}) async {
+          if (c.route.nodeId == 'dest-1') {
+            seenDirectFlags.add(context.returnHostKeyMismatchDirectly);
+            if (context.returnHostKeyMismatchDirectly) {
+              throw NodeDialFailure(
+                nodeId: 'hop-1',
+                failureClass: DialFailureClass.verificationMismatch,
+                error: SSHHostkeyMismatch(
+                  SSHHostkeyType.ed25519,
+                  Uint8List.fromList([1, 2, 3]),
+                ),
+                stackTrace: StackTrace.current,
+                credentialId: 'c-hop',
+              );
+            }
+            throw NodeDialFailure(
+              nodeId: 'hop-1',
+              failureClass: DialFailureClass.userDecision,
+              error: SSHHostkeyRejected('user declined new bastion key'),
+              stackTrace: StackTrace.current,
+              credentialId: 'c-hop',
+            );
+          }
+          throw const SocketException('dest-2 unreachable');
+        },
+        authenticateSsh: (c, h, {required cancel}) async => SshConnection(
+          route: c.route,
+          destination: c.destination as SshNode,
+          client: h.client,
+        ),
+      );
+
+      try {
+        await rejectDialer.dial(
+          candidates,
+          context: RouteDialContext(
+            spi: spi,
+            nodesById: nodes,
+            credentialsById: creds,
+            returnHostKeyMismatchDirectly: true,
+          ),
+          mode: DialMode.sequential,
+        );
+        fail('expected RouteDialException');
+      } on RouteDialException catch (e) {
+        expect(seenDirectFlags, [true, false]);
+        expect(e.primaryError, isA<SSHHostkeyRejected>());
+      }
+
+      // 2. Mismatch recovery skips retrying a candidate whose credential was
+      //    already excluded after an authentication failure on another route.
+      var dest1Calls = 0;
+      final excludedCredDialer = RouteDialer(
+        verifySsh: (c, {required context, required siblingNodeIds, required cancel, beforeFirstContactPrompt}) async {
+          if (c.route.nodeId == 'dest-1') {
+            dest1Calls++;
+            throw NodeDialFailure(
+              nodeId: 'dest-1',
+              failureClass: DialFailureClass.verificationMismatch,
+              error: SSHHostkeyMismatch(
+                SSHHostkeyType.ed25519,
+                Uint8List.fromList([4, 5, 6]),
+              ),
+              stackTrace: StackTrace.current,
+              credentialId: 'c-dest',
+            );
+          }
+          throw NodeDialFailure(
+            nodeId: 'dest-2',
+            failureClass: DialFailureClass.authentication,
+            error: SSHAuthFailError('bad password'),
+            stackTrace: StackTrace.current,
+            credentialId: 'c-dest',
+          );
+        },
+        authenticateSsh: (c, h, {required cancel}) async => SshConnection(
+          route: c.route,
+          destination: c.destination as SshNode,
+          client: h.client,
+        ),
+      );
+
+      try {
+        await excludedCredDialer.dial(
+          candidates,
+          context: RouteDialContext(
+            spi: spi,
+            nodesById: nodes,
+            credentialsById: creds,
+            returnHostKeyMismatchDirectly: true,
+          ),
+          mode: DialMode.sequential,
+        );
+        fail('expected RouteDialException');
+      } on RouteDialException catch (e) {
+        expect(
+          dest1Calls,
+          1,
+          reason: 'must not retry dest-1 when shared credential c-dest already failed auth',
+        );
+        expect(e.primaryError, isA<SSHAuthFailError>());
+      }
+    });
+
+    test('RouteDialService.acquireMonitor deduplicates logins, reads capabilities, and evicts on invalidate/network change', () async {
+      addTearDown(RouteDialService.resetPoolsForTesting);
+
+      var loginCount = 0;
+      var capsCount = 0;
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+
+      server.listen((req) async {
+        if (await answerAgentHealth(req)) return;
+        final path = req.uri.path;
+        if (path == '/api/v1/login') {
+          await req.drain<void>();
+          loginCount++;
+          req.response
+            ..statusCode = HttpStatus.ok
+            ..headers.contentType = ContentType.json
+            ..write(jsonEncode({'token': 'tok-$loginCount'}));
+        } else if (path == '/api/v1/capabilities') {
+          await req.drain<void>();
+          capsCount++;
+          req.response
+            ..statusCode = HttpStatus.ok
+            ..headers.contentType = ContentType.json
+            ..write(
+              jsonEncode({
+                'version': '1.2.0',
+                'features': ['stream_half_close'],
+              }),
+            );
+        } else {
+          await req.drain<void>();
+          req.response.statusCode = HttpStatus.notFound;
+        }
+        await req.response.close();
+      });
+
+      final monCred = MonitorHttpCredential(
+        addr: 'http://127.0.0.1:${server.port}',
+        pwd: 'secret',
+      );
+      final spi = Spi(
+        id: 'srv-mon-pool',
+        name: 'srv-mon-pool',
+        monitorHttp: monCred,
+      );
+
+      // Concurrent acquisitions share one single-flight dial and one login.
+      final leases = await Future.wait([
+        RouteDialService.acquireMonitor(spi, timeout: const Duration(seconds: 5)),
+        RouteDialService.acquireMonitor(spi, timeout: const Duration(seconds: 5)),
+        RouteDialService.acquireMonitor(spi, timeout: const Duration(seconds: 5)),
+      ]);
+      expect(loginCount, 1);
+      expect(capsCount, 1);
+      expect(identical(leases[0].client, leases[1].client), isTrue);
+      expect(identical(leases[0].client, leases[2].client), isTrue);
+      expect(
+        leases[0].client.supportsStreamHalfClose,
+        isTrue,
+        reason: 'capabilities() must populate supportsStreamHalfClose on dial',
+      );
+
+      // MonitorHttpDataSource.matches uses value equality for Spi.routes.
+      final spiCopyA = Spi(
+        id: 'srv-mon-pool',
+        name: 'srv-mon-pool',
+        monitorHttp: monCred,
+        routes: const [ServerRoute(nodeId: 'm1'), ServerRoute(nodeId: 'm2')],
+      );
+      final spiCopyB = Spi(
+        id: 'srv-mon-pool',
+        name: 'srv-mon-pool',
+        monitorHttp: monCred,
+        routes: List<ServerRoute>.of(const [
+          ServerRoute(nodeId: 'm1'),
+          ServerRoute(nodeId: 'm2'),
+        ]),
+      );
+      final src = MonitorHttpDataSource.fromRouteLease(
+        leases[0],
+        credential: ServerConnectCredentialMonitorHttp(spi: spiCopyA, monitor: monCred),
+      );
+      expect(
+        src.matches(ServerConnectCredentialMonitorHttp(spi: spiCopyB, monitor: monCred)),
+        isTrue,
+      );
+
+      // Invalidation marks existing leases stale so matches() returns false
+      // and the next acquireMonitor dials fresh.
+      leases[0].invalidate();
+      expect(leases[0].isAlive, isFalse);
+      expect(
+        src.matches(ServerConnectCredentialMonitorHttp(spi: spiCopyB, monitor: monCred)),
+        isFalse,
+      );
+
+      final freshLease = await RouteDialService.acquireMonitor(
+        spi,
+        timeout: const Duration(seconds: 5),
+      );
+      expect(loginCount, 2);
+      expect(identical(freshLease.client, leases[0].client), isFalse);
+      expect(freshLease.isAlive, isTrue);
+
+      // Network change invalidates the fresh lease as well.
+      RouteDialService.onNetworkChanged();
+      expect(freshLease.isAlive, isFalse);
+
+      src.close();
+      leases[1].release();
+      leases[2].release();
+      freshLease.release();
+    });
+
+    test('SshTransferCreds.unlockKeys skips locked fallback keys when primary route uses password only', () async {
+      await openTestDb();
+      final prevEnabled = KeyPassphrases.enabled;
+      KeyPassphrases.enabled = () => false;
+      PrivateKeyUnlock.forgetAll();
+      addTearDown(() async {
+        KeyPassphrases.enabled = prevEnabled;
+        PrivateKeyUnlock.forgetAll();
+        await closeTestDb();
+      });
+
+      final lockedPem = generateSshKeyPair([
+        SshKeyAlgorithm.ed25519.name,
+        'fallback-key',
+        'secret-passphrase',
+      ])[0];
+      expect(PrivateKeyUnlock.isLocked(lockedPem), isTrue);
+
+      Stores.key.put(
+        PrivateKeyInfo(id: 'k-fallback', name: 'k-fallback', key: lockedPem),
+      );
+      Stores.credential.put(
+        const route.SshCredential(
+          id: 'c-primary',
+          name: 'primary-cred',
+          user: 'root',
+          pwd: 'pw',
+        ),
+      );
+      Stores.credential.put(
+        const route.SshCredential(
+          id: 'c-fallback',
+          name: 'fallback-cred',
+          user: 'root',
+          keyIds: ['k-fallback'],
+        ),
+      );
+      Stores.node.put(
+        const SshNode(
+          id: 'n-primary',
+          name: 'primary-node',
+          host: '10.0.0.1',
+          port: 22,
+          credentialId: 'c-primary',
+        ),
+      );
+      Stores.node.put(
+        const SshNode(
+          id: 'n-fallback',
+          name: 'fallback-node',
+          host: '10.0.0.2',
+          port: 22,
+          credentialId: 'c-fallback',
+        ),
+      );
+      const spi = Spi(
+        id: 'srv-xfer-pwd-primary',
+        name: 'srv-xfer-pwd-primary',
+        routes: [
+          ServerRoute(nodeId: 'n-primary'),
+          ServerRoute(nodeId: 'n-fallback'),
+        ],
+      );
+      Stores.server.put(spi);
+      final stored = Stores.server.fetchOne('srv-xfer-pwd-primary')!;
+
+      final creds = SshTransferCreds.forServer(stored);
+      expect(creds.privateKeysByKeyId?.containsKey('k-fallback'), isTrue);
+
+      // Must NOT prompt interactively (no Navigator in unit test, so an
+      // interactive prompt attempt would throw): the locked fallback key is
+      // tried unattended and stripped from both privateKeysByKeyId and
+      // routeGraph.privateKeys so dialGraph cannot re-inject it.
+      await creds.unlockKeys();
+      expect(creds.privateKeysByKeyId?.containsKey('k-fallback'), isFalse);
+      expect(creds.routeGraph?.privateKeys.containsKey('k-fallback'), isFalse);
     });
   });
 }

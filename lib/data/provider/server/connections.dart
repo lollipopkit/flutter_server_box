@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:fl_lib/fl_lib.dart' hide Provider;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/utils/refresh_interval.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/server/server.dart';
@@ -28,6 +30,9 @@ final class ServerConnections {
   int _autoRefreshGeneration = 0;
   Timer? _autoRefreshTimer;
   ServerRefreshScheduler? _refreshScheduler;
+  String? _lastNetworkFingerprint;
+  Future<bool>? _checkingNetwork;
+  var _disposed = false;
 
   ServerRefreshScheduler get _refreshes =>
       _refreshScheduler ??= ServerRefreshScheduler(
@@ -40,12 +45,15 @@ final class ServerConnections {
   /// If [onlyFailed] is true, refreshes only failed servers.
   Future<void> refresh({Spi? spi, bool onlyFailed = false}) async {
     if (spi != null) {
+      await checkNetworkChange();
+      if (_disposed) return;
       _ref.read(serversProvider.notifier).clearManualDisconnected(spi.id);
       TryLimiter.reset(spi.id);
       final serverNotifier = _ref.read(serverProvider(spi.id).notifier);
       await serverNotifier.refresh(interactive: true);
       return;
     }
+    unawaited(checkNetworkChange());
 
     final serversState = _ref.read(serversProvider);
     final serversToRefresh = <MapEntry<String, Spi>>[];
@@ -90,6 +98,8 @@ final class ServerConnections {
   /// Connects every server, including manually disconnected and non-autoConnect
   /// ones, non-interactively.
   Future<void> connectAll() async {
+    await checkNetworkChange();
+    if (_disposed) return;
     final ids = _ref.read(serversProvider).servers.keys.toList();
     if (ids.isEmpty) return;
     _ref.read(serversProvider.notifier).clearAllManualDisconnected();
@@ -161,14 +171,72 @@ final class ServerConnections {
     TermSessionManager.remove(sessionId);
   }
 
-  /// Drops active-route stickiness and primary cooldown on every server when
-  /// device network connectivity changes so the next dial plans from the top
-  /// of `Spi.routes` (#2107).
+  /// Probes the device's active non-loopback network interfaces and triggers
+  /// [onNetworkChanged] whenever the interface/address set changes (for
+  /// example Wi-Fi <-> cellular or VPN switch).
+  ///
+  /// The first call records the initial baseline without dropping active
+  /// routes. Returns true when a change was detected.
+  Future<bool> checkNetworkChange({
+    Future<List<NetworkInterface>> Function()? listInterfaces,
+  }) {
+    if (_disposed) return Future.value(false);
+    final inFlight = _checkingNetwork;
+    if (inFlight != null && listInterfaces == null) return inFlight;
+    final run = () async {
+      final List<NetworkInterface> ifaces;
+      try {
+        ifaces = await (listInterfaces ??
+            () => NetworkInterface.list(
+              includeLoopback: false,
+              includeLinkLocal: false,
+            ))();
+      } catch (_) {
+        return false;
+      }
+      if (_disposed) return false;
+      final entries = <String>[];
+      for (final iface in ifaces) {
+        for (final addr in iface.addresses) {
+          entries.add('${iface.name}=${addr.address}');
+        }
+      }
+      entries.sort();
+      final fp = entries.join('|');
+      final prev = _lastNetworkFingerprint;
+      _lastNetworkFingerprint = fp;
+      if (prev == null || prev == fp) return false;
+      onNetworkChanged();
+      return true;
+    }();
+    if (listInterfaces == null) {
+      _checkingNetwork = run;
+      unawaited(
+        run.whenComplete(() {
+          if (identical(_checkingNetwork, run)) {
+            _checkingNetwork = null;
+          }
+        }),
+      );
+    }
+    return run;
+  }
+
+  /// Drops active-route stickiness, primary cooldown, and pooled route
+  /// connections on every server when device network connectivity changes so
+  /// the next dial plans from the top of `Spi.routes` (#2107).
   void onNetworkChanged() {
+    if (_disposed) return;
+    RouteDialService.onNetworkChanged();
     final ids = _ref.read(serversProvider).servers.keys.toList();
     for (final id in ids) {
       _ref.read(serverProvider(id).notifier).onNetworkChanged();
     }
+  }
+
+  void _dispose() {
+    _disposed = true;
+    stopAutoRefresh();
   }
 }
 
@@ -179,7 +247,7 @@ final serverConnectionsProvider = Provider<ServerConnections>((ref) {
       .onRefresh(connections.refresh);
   ref.onDispose(() {
     unregister();
-    connections.stopAutoRefresh();
+    connections._dispose();
   });
   return connections;
 });

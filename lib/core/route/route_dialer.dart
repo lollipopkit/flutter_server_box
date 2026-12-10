@@ -17,6 +17,7 @@ import 'package:server_box/data/model/route/server_route.dart';
 typedef SshCandidateVerifier =
     Future<VerifiedSshHandle> Function(
       RouteCandidate candidate, {
+      required RouteDialContext context,
       required Set<String> siblingNodeIds,
       required DialCancel cancel,
       Future<void> Function()? beforeFirstContactPrompt,
@@ -105,7 +106,9 @@ final class RouteDialer {
     // Partition into consecutive same-protocol runs (#2107 Strategy).
     final runs = _partitionProtocolRuns(candidates);
 
-    for (final run in runs) {
+    for (var runIdx = 0; runIdx < runs.length; runIdx++) {
+      final run = runs[runIdx];
+      final isLastRun = runIdx == runs.length - 1;
       rootCancel.throwIfCancelled();
 
       // Any pending/invalid candidate fails closed immediately (#2107 Failures).
@@ -147,6 +150,7 @@ final class RouteDialer {
           excludedCredentials: excludedCredentials,
           failures: failures,
           parentCancel: rootCancel,
+          allowImmediateMismatchPrompt: isLastRun,
         );
       } else {
         winner = await _dialRunSequential(
@@ -157,6 +161,7 @@ final class RouteDialer {
           excludedCredentials: excludedCredentials,
           failures: failures,
           parentCancel: rootCancel,
+          allowImmediateMismatchPrompt: isLastRun,
         );
       }
 
@@ -170,51 +175,65 @@ final class RouteDialer {
 
     rootCancel.throwIfCancelled();
 
-    // Interactive recovery when every route failed and at least one SSH route
-    // hit a host-key mismatch (e.g. reinstalled server): prompt the user once
-    // to confirm key replacement instead of stranding the user.
-    if (context.unattended == null &&
-        context.returnHostKeyMismatchDirectly &&
-        verifySsh == null) {
-      final mismatchedFailure = failures
-          .where((f) => f.failureClass == DialFailureClass.verificationMismatch)
-          .firstOrNull;
-      if (mismatchedFailure != null) {
-        final retryCandidate = candidates
-            .where(
-              (c) =>
-                  !c.isPending &&
-                  c.route.nodeId == mismatchedFailure.route.nodeId &&
-                  c.destinationOrNull is SshNode,
-            )
-            .firstOrNull;
-        if (retryCandidate != null) {
-          final attemptCancel = DialCancel.child(rootCancel);
-          try {
-            final conn = await _dialSingleCandidate(
-              retryCandidate,
-              context: context,
-              sshSiblingIds: sshSiblingIds,
-              cancel: attemptCancel,
-              returnHostKeyMismatchDirectly: false,
-            );
-            return RouteDialResult(
-              connection: conn,
-              priorFailures: List.unmodifiable(failures),
-            );
-          } catch (e, s) {
-            attemptCancel.cancel();
-            _recordAndApplyFailure(
-              retryCandidate,
-              e,
-              s,
-              excludedNodes: excludedNodes,
-              excludedCredentials: excludedCredentials,
-              failures: failures,
-            );
-          } finally {
-            attemptCancel.detach();
+    // Interactive recovery when every route failed and at least one SSH node
+    // (destination or upstream bastion hop) hit a host-key mismatch (e.g.
+    // reinstalled server/bastion): prompt once to confirm key replacement
+    // instead of stranding the user, while skipping any candidate whose chain
+    // references a credential already excluded after an auth failure.
+    if (context.unattended == null && context.returnHostKeyMismatchDirectly) {
+      RouteCandidate? retryCandidate;
+      for (final failure in failures) {
+        if (failure.failureClass != DialFailureClass.verificationMismatch) {
+          continue;
+        }
+        final failingNodeId = failure.failingNodeId;
+        final match = candidates.where((c) {
+          if (c.isPending || c.route.nodeId != failure.route.nodeId) {
+            return false;
           }
+          final hasMismatchedSshNode = c.chain.any(
+            (n) =>
+                n is SshNode &&
+                (failingNodeId == null || n.id == failingNodeId),
+          );
+          if (!hasMismatchedSshNode) return false;
+          final usesExcludedCred = c.chain.any(
+            (n) =>
+                n.credentialId != null &&
+                excludedCredentials.contains(n.credentialId!),
+          );
+          return !usesExcludedCred;
+        }).firstOrNull;
+        if (match != null) {
+          retryCandidate = match;
+          break;
+        }
+      }
+      if (retryCandidate != null) {
+        final attemptCancel = DialCancel.child(rootCancel);
+        try {
+          final conn = await _dialSingleCandidate(
+            retryCandidate,
+            context: context.withMismatchPrompt(),
+            sshSiblingIds: sshSiblingIds,
+            cancel: attemptCancel,
+          );
+          return RouteDialResult(
+            connection: conn,
+            priorFailures: List.unmodifiable(failures),
+          );
+        } catch (e, s) {
+          attemptCancel.cancel();
+          _recordAndApplyFailure(
+            retryCandidate,
+            e,
+            s,
+            excludedNodes: excludedNodes,
+            excludedCredentials: excludedCredentials,
+            failures: failures,
+          );
+        } finally {
+          attemptCancel.detach();
         }
       }
     }
@@ -329,6 +348,7 @@ final class RouteDialer {
     required Set<String> excludedCredentials,
     required List<RouteAttemptFailure> failures,
     required DialCancel parentCancel,
+    bool allowImmediateMismatchPrompt = false,
   }) async {
     final totalEligible = _filterEligible(
       candidates,
@@ -345,21 +365,22 @@ final class RouteDialer {
         continue;
       }
       final attemptCancel = DialCancel.child(parentCancel);
-      // Single-candidate interactive SSH dial can prompt immediately on host
-      // key mismatch (no other route to fail over to).
-      final directMismatch =
-          totalEligible > 1 ||
-          context.unattended != null ||
-          !context.returnHostKeyMismatchDirectly
-              ? context.returnHostKeyMismatchDirectly
-              : false;
+      // Single-candidate interactive dial with no remaining runs/candidates
+      // can prompt immediately on host key mismatch (on the destination or any
+      // SSH bastion hop) since there is no other candidate to fail over to.
+      final attemptContext =
+          allowImmediateMismatchPrompt &&
+              totalEligible == 1 &&
+              context.unattended == null &&
+              context.returnHostKeyMismatchDirectly
+          ? context.withMismatchPrompt()
+          : context;
       try {
         final conn = await _dialSingleCandidate(
           candidate,
-          context: context,
+          context: attemptContext,
           sshSiblingIds: sshSiblingIds,
           cancel: attemptCancel,
-          returnHostKeyMismatchDirectly: directMismatch,
         );
         return conn;
       } catch (e, s) {
@@ -390,6 +411,7 @@ final class RouteDialer {
     required Set<String> excludedCredentials,
     required List<RouteAttemptFailure> failures,
     required DialCancel parentCancel,
+    bool allowImmediateMismatchPrompt = false,
   }) async {
     final raceableRaw = <RouteCandidate>[];
     final deferredSeq = <RouteCandidate>[];
@@ -429,6 +451,8 @@ final class RouteDialer {
         excludedCredentials: excludedCredentials,
         failures: failures,
         parentCancel: parentCancel,
+        allowImmediateMismatchPrompt:
+            allowImmediateMismatchPrompt && deferredSeq.isEmpty,
       );
       if (winner != null) return winner;
     }
@@ -442,6 +466,7 @@ final class RouteDialer {
         excludedCredentials: excludedCredentials,
         failures: failures,
         parentCancel: parentCancel,
+        allowImmediateMismatchPrompt: allowImmediateMismatchPrompt,
       );
     }
     return null;
@@ -456,6 +481,7 @@ final class RouteDialer {
     required Set<String> excludedCredentials,
     required List<RouteAttemptFailure> failures,
     required DialCancel parentCancel,
+    bool allowImmediateMismatchPrompt = false,
   }) async {
     // Remaining pool we may still attempt if the first verified winner fails
     // authentication with a different credential available.
@@ -477,6 +503,7 @@ final class RouteDialer {
           excludedCredentials: excludedCredentials,
           failures: failures,
           parentCancel: parentCancel,
+          allowImmediateMismatchPrompt: allowImmediateMismatchPrompt,
         );
       }
 
@@ -780,14 +807,12 @@ final class RouteDialer {
     required RouteDialContext context,
     required Set<String> sshSiblingIds,
     required DialCancel cancel,
-    bool? returnHostKeyMismatchDirectly,
   }) async {
     final verified = await _verifyCandidate(
       candidate,
       context: context,
       sshSiblingIds: sshSiblingIds,
       cancel: cancel,
-      returnHostKeyMismatchDirectly: returnHostKeyMismatchDirectly,
     );
     try {
       return await _authenticateVerified(
@@ -807,7 +832,6 @@ final class RouteDialer {
     required Set<String> sshSiblingIds,
     required DialCancel cancel,
     Future<void> Function()? beforeFirstContactPrompt,
-    bool? returnHostKeyMismatchDirectly,
   }) async {
     cancel.throwIfCancelled();
     final dest = candidate.destination;
@@ -818,6 +842,7 @@ final class RouteDialer {
         if (verifySsh case final customVerify?) {
           final handle = await customVerify(
             candidate,
+            context: context,
             siblingNodeIds: sshSiblingIds,
             cancel: cancel,
             beforeFirstContactPrompt: beforeFirstContactPrompt,
@@ -840,7 +865,6 @@ final class RouteDialer {
               context.awaitSshHandshake || beforeFirstContactPrompt != null,
           awaitHostVerified:
               context.awaitSshHandshake || beforeFirstContactPrompt != null,
-          returnHostKeyMismatchDirectly: returnHostKeyMismatchDirectly,
         );
         return _VerifiedSsh(candidate, dest, handle);
       case MonitorNode():

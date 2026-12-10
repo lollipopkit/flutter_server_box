@@ -355,5 +355,81 @@ void main() {
       expect(newConn.closed, isFalse);
       leaseNew.release();
     });
+
+    test('invalidateKey evicts active entry for new callers without closing in-use lease', () async {
+      final pool = HopPool<_FakeHopConn>(
+        idleTimeout: const Duration(seconds: 30),
+      );
+      addTearDown(pool.dispose);
+
+      const key = HopPoolKey(nodeId: 'srv-mon', configDigest: 'd1');
+      final conn1 = _FakeHopConn(1);
+      final conn2 = _FakeHopConn(2);
+
+      final lease1 = await pool.acquire(
+        key,
+        dial: (_) async => conn1,
+        isAlive: (c) => !c.closed,
+        close: (c) => c.close(),
+        cancel: DialCancel(),
+      );
+      expect(lease1.isSuperseded, isFalse);
+
+      pool.invalidateKey(key);
+      expect(lease1.isSuperseded, isTrue);
+      expect(conn1.closed, isFalse, reason: 'active lease must finish cleanly');
+
+      final lease2 = await pool.acquire(
+        key,
+        dial: (_) async => conn2,
+        isAlive: (c) => !c.closed,
+        close: (c) => c.close(),
+        cancel: DialCancel(),
+      );
+      expect(identical(lease2.value, conn2), isTrue);
+      expect(lease2.isSuperseded, isFalse);
+
+      lease1.release();
+      expect(conn1.closed, isTrue, reason: 'invalidated entry closes immediately on release');
+      expect(conn2.closed, isFalse);
+      lease2.release();
+    });
+
+    test('invalidateAll marks all entries superseded and closes idle ones immediately', () async {
+      final pool = HopPool<_FakeHopConn>(
+        idleTimeout: const Duration(seconds: 30),
+      );
+      addTearDown(pool.dispose);
+
+      const kIdle = HopPoolKey(nodeId: 'idle-srv', configDigest: 'd1');
+      const kBusy = HopPoolKey(nodeId: 'busy-srv', configDigest: 'd1');
+      final cIdle = _FakeHopConn(1);
+      final cBusy = _FakeHopConn(2);
+
+      final lIdle = await pool.acquire(
+        kIdle,
+        dial: (_) async => cIdle,
+        isAlive: (c) => !c.closed,
+        close: (c) => c.close(),
+        cancel: DialCancel(),
+      );
+      lIdle.release();
+
+      final lBusy = await pool.acquire(
+        kBusy,
+        dial: (_) async => cBusy,
+        isAlive: (c) => !c.closed,
+        close: (c) => c.close(),
+        cancel: DialCancel(),
+      );
+
+      pool.invalidateAll();
+      expect(cIdle.closed, isTrue, reason: 'idle entry closes immediately on invalidateAll');
+      expect(cBusy.closed, isFalse, reason: 'busy entry waits for its active lease');
+      expect(lBusy.isSuperseded, isTrue);
+
+      lBusy.release();
+      expect(cBusy.closed, isTrue);
+    });
   });
 }

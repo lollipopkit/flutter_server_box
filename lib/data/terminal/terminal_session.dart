@@ -16,14 +16,12 @@ import 'package:server_box/core/monitor/http.dart';
 import 'package:server_box/core/monitor/terminal.dart';
 import 'package:server_box/core/route/connection.dart';
 import 'package:server_box/core/route/dial_cancel.dart';
-import 'package:server_box/core/route/failures.dart';
 import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/ssh/auth.dart';
 import 'package:server_box/core/ssh/client.dart';
 import 'package:server_box/core/ssh/mosh.dart';
 import 'package:server_box/core/utils/transport_failover.dart';
 import 'package:server_box/data/model/app/error.dart';
-import 'package:server_box/data/model/route/node.dart' show NodeKind;
 import 'package:server_box/data/model/server/connect_credential.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
 import 'package:server_box/data/model/server/monitor/monitor_capabilities.dart';
@@ -203,7 +201,6 @@ class TerminalSession {
   /// true to the connection it describes.
   ShellBackend? get backend => _backend;
   ShellBackend? _backend;
-  final Set<SSHClient> _connectingClients = {};
   final Set<DialCancel> _dialCancels = {};
 
   /// The [ServerTransport] carried by the currently installed [backend], or
@@ -537,22 +534,13 @@ class TerminalSession {
       final dialCancel = DialCancel();
       _dialCancels.add(dialCancel);
       try {
-        final result = await RouteDialService.dialSpi(
+        sshConn = await RouteDialService.dialSsh(
           server,
-          allowed: const {NodeKind.ssh},
           timeout: Duration(seconds: timeoutSeconds),
           onKeyboardInteractive: onKi,
           cancel: dialCancel,
         );
-        sshConn = result.connection as SshConnection;
         client = sshConn.client;
-        unawaited(
-          client.done.catchError((_) {}).whenComplete(sshConn.release),
-        );
-      } on RouteDialException catch (e) {
-        if (closes != _closes) throw const TerminalSessionClosed();
-        if (userCancelledKi) throw const SshAuthCancelled();
-        Error.throwWithStackTrace(e.primaryError, e.primaryStackTrace);
       } catch (e) {
         if (closes != _closes) throw const TerminalSessionClosed();
         if (userCancelledKi) throw const SshAuthCancelled();
@@ -1000,17 +988,6 @@ class TerminalSession {
       _dialCancels.clear();
       for (final c in cancels) {
         c.cancel();
-      }
-    }
-    if (_connectingClients.isNotEmpty) {
-      final pending = List<SSHClient>.of(_connectingClients);
-      _connectingClients.clear();
-      for (final client in pending) {
-        try {
-          client.close();
-        } catch (e, st) {
-          Loggers.app.warning('Failed to close pending SSH client', e, st);
-        }
       }
     }
     final foreground = _foreground;

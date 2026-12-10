@@ -223,6 +223,7 @@ extension _HomePageLifecycle on _HomePageState {
     final cycle = ++_serverRefreshCycle;
     _notifier.stopAutoRefresh();
     try {
+      await _notifier.checkNetworkChange();
       await _notifier.refresh();
     } catch (error, stackTrace) {
       Loggers.app.warning('Initial server refresh failed', error, stackTrace);

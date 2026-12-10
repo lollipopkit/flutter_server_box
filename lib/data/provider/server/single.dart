@@ -9,8 +9,6 @@ import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:server_box/core/local/server.dart';
 import 'package:server_box/core/monitor/exec.dart';
-import 'package:server_box/core/route/connection.dart';
-import 'package:server_box/core/route/failures.dart';
 import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/ssh/auth.dart';
 import 'package:server_box/core/ssh/decoder.dart';
@@ -363,26 +361,19 @@ class ServerNotifier extends _$ServerNotifier
         destination: null,
       );
     }
-    try {
-      final result = await RouteDialService.dialSpi(
-        spi,
-        allowed: const {NodeKind.ssh},
-        preferNodeId: state.activeRouteNodeId,
-        timeout: timeout,
-        onKeyboardInteractive: onKeyboardInteractive,
-        unattended: unattended,
-      );
-      final conn = result.connection as SshConnection;
-      unawaited(conn.client.done.catchError((_) {}).whenComplete(conn.release));
-      return (
-        client: conn.client,
-        alreadyAuthenticated: true,
-        route: conn.route,
-        destination: conn.destination,
-      );
-    } on RouteDialException catch (e) {
-      Error.throwWithStackTrace(e.primaryError, e.primaryStackTrace);
-    }
+    final conn = await RouteDialService.dialSsh(
+      spi,
+      preferNodeId: state.activeRouteNodeId,
+      timeout: timeout,
+      onKeyboardInteractive: onKeyboardInteractive,
+      unattended: unattended,
+    );
+    return (
+      client: conn.client,
+      alreadyAuthenticated: true,
+      route: conn.route,
+      destination: conn.destination,
+    );
   }
 
   @override
@@ -805,6 +796,8 @@ class ServerNotifier extends _$ServerNotifier
   }
 
   void _closeMonitorSource() {
+    _openingMonitorSource = null;
+    _openingMonitorCred = null;
     _monitorSource?.close();
     _monitorSource = null;
     _lastCapabilitiesAt = null;

@@ -23,9 +23,10 @@ import 'package:server_box/data/model/server/server_exec.dart';
 /// own timeout and kills it there. A cancelled call therefore returns nothing
 /// rather than a partial result — nothing had arrived yet.
 class MonitorExec implements CommandExec {
-  const MonitorExec(this.client);
+  const MonitorExec(this.client, {this.onError});
 
   final MonitorHttpClient client;
+  final void Function(Object error)? onError;
 
   @override
   Future<ExecResult> run(
@@ -47,17 +48,22 @@ class MonitorExec implements CommandExec {
     );
 
     final MonitorExecOutput? out;
-    if (cancel == null) {
-      out = await request;
-    } else {
-      out = await Future.any([request, cancel.then((_) => null)]);
-      if (out == null) {
-        // Abandoned, so nothing is left to report its failure to. Without this
-        // a request that errors after the caller walked away is an unhandled
-        // asynchronous error.
-        unawaited(request.then((_) {}, onError: (_) {}));
-        return const ExecResult(exitCode: null, stdout: '', stderr: '', mayStillRun: true);
+    try {
+      if (cancel == null) {
+        out = await request;
+      } else {
+        out = await Future.any([request, cancel.then((_) => null)]);
+        if (out == null) {
+          // Abandoned, so nothing is left to report its failure to. Without this
+          // a request that errors after the caller walked away is an unhandled
+          // asynchronous error.
+          unawaited(request.then((_) {}, onError: (_) {}));
+          return const ExecResult(exitCode: null, stdout: '', stderr: '', mayStillRun: true);
+        }
       }
+    } catch (e) {
+      onError?.call(e);
+      rethrow;
     }
 
     if (out.truncated) {

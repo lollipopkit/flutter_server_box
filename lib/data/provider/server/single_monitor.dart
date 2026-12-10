@@ -8,6 +8,8 @@ mixin _MonitorStatus on _ScriptStatus {
   /// [ScriptDataSource] made per refresh, as what it reads through is this
   /// notifier's.
   MonitorHttpDataSource? _monitorSource;
+  Future<MonitorHttpDataSource>? _openingMonitorSource;
+  ServerConnectCredentialMonitorHttp? _openingMonitorCred;
 
   /// How often a connected monitor agent's `/capabilities` is re-queried.
   ///
@@ -18,53 +20,70 @@ mixin _MonitorStatus on _ScriptStatus {
 
   DateTime? _lastCapabilitiesAt;
 
-  /// Whether [spi] has Monitor routes that require route-layer dialing
-  /// (multiple Monitor routes or any Monitor route traversing a `via` hop).
-  bool _usesRouteMonitorDial(Spi spi) {
-    if (spi.routes.isEmpty || !getIt.isRegistered<NodeStore>()) return false;
-    var monitorCount = 0;
-    for (final r in spi.routes) {
-      if (!r.enabled) continue;
-      final n = Stores.node.fetchOne(r.nodeId);
-      if (n is! MonitorNode) continue;
-      monitorCount++;
-      if (n.via != null || monitorCount > 1) return true;
-    }
-    return false;
-  }
-
-  /// Resolves the live [MonitorHttpDataSource] for [credential], dialing via
-  /// [RouteDialService.dialSpi] when [credential.spi] uses multi-URL or
-  /// via-hop Monitor routes so `MonitorHttpClient.transportOpener` and route
-  /// racing/failover are used (#2107).
+  /// Resolves the live [MonitorHttpDataSource] for [credential], acquiring a
+  /// single-flight pooled [RouteMonitorLease] via
+  /// [RouteDialService.acquireMonitor] when [credential.spi] uses multi-URL or
+  /// via-hop Monitor routes so `MonitorHttpClient.transportOpener`, shared
+  /// logins, and route racing/failover are used (#2107).
   Future<MonitorHttpDataSource> _ensureMonitorSource(
     ServerConnectCredentialMonitorHttp credential,
   ) async {
     final existing = _monitorSource;
     if (existing != null && existing.matches(credential)) return existing;
-    existing?.close();
-    _monitorSource = null;
-    _lastCapabilitiesAt = null;
-    if (_usesRouteMonitorDial(credential.spi)) {
-      try {
-        final result = await RouteDialService.dialSpi(
-          credential.spi,
-          allowed: const {NodeKind.monitor},
-          preferNodeId: state.activeRouteNodeId,
-          timeout: _timeout,
-        );
-        final conn = result.connection as MonitorConnection;
-        final src = MonitorHttpDataSource.fromConnection(
-          conn,
-          credential: credential,
-        );
-        _monitorSource = src;
-        return src;
-      } on RouteDialException catch (e) {
-        Error.throwWithStackTrace(e.primaryError, e.primaryStackTrace);
+    if (!RouteDialService.usesRouteMonitorDial(credential.spi)) {
+      _openingMonitorSource = null;
+      _openingMonitorCred = null;
+      existing?.close();
+      _monitorSource = null;
+      _lastCapabilitiesAt = null;
+      return _monitorSource = MonitorHttpDataSource(credential);
+    }
+
+    final inFlight = _openingMonitorSource;
+    final inFlightCred = _openingMonitorCred;
+    if (inFlight != null &&
+        inFlightCred != null &&
+        inFlightCred.monitor == credential.monitor &&
+        listEquals(inFlightCred.spi.routes, credential.spi.routes)) {
+      return inFlight;
+    }
+
+    final openGen = _operationGeneration;
+    late final Future<MonitorHttpDataSource> opening;
+    opening = () async {
+      final lease = await RouteDialService.acquireMonitor(
+        credential.spi,
+        preferNodeId: state.activeRouteNodeId,
+        timeout: _timeout,
+      );
+      if (!ref.mounted || openGen != _operationGeneration) {
+        lease.release();
+        throw const ServerChangedConcurrently();
+      }
+      final current = _monitorSource;
+      if (current != null && current.matches(credential)) {
+        lease.release();
+        return current;
+      }
+      final src = MonitorHttpDataSource.fromRouteLease(
+        lease,
+        credential: credential,
+      );
+      _monitorSource = src;
+      _lastCapabilitiesAt = null;
+      current?.close();
+      return src;
+    }();
+    _openingMonitorSource = opening;
+    _openingMonitorCred = credential;
+    try {
+      return await opening;
+    } finally {
+      if (identical(_openingMonitorSource, opening)) {
+        _openingMonitorSource = null;
+        _openingMonitorCred = null;
       }
     }
-    return _monitorSource = MonitorHttpDataSource(credential);
   }
 
   /// Publishes the active Monitor route after a successful status poll or exec.
