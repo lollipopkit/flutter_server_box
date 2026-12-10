@@ -486,15 +486,18 @@ class _NewOnState extends State<_NewOn> {
   }
 
   Future<bool> _start(String serverId, RemoteMessage m) async {
-    final client = RemoteAgentTasks.client(serverId);
-    if (client == null) return false;
+    if (!RemoteAgentTasks.hasServer(serverId)) return false;
     try {
-      final flow = await client.agentStart(
-        m.text,
-        files: m.files,
-        model: m.model,
-        thinkingLevel: m.thinkingLevel,
+      final flow = await RemoteAgentTasks.run(
+        serverId,
+        (client) => client.agentStart(
+          m.text,
+          files: m.files,
+          model: m.model,
+          thinkingLevel: m.thinkingLevel,
+        ),
       );
+      if (flow == null) return false;
       AgentChats.engaged.value = true;
       RemoteAgentTasks.select((serverId: serverId, flowId: flow.id));
       return true;

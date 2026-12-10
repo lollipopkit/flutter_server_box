@@ -748,6 +748,7 @@ class MonitorHttpClient {
       message: info.prettyFingerprint,
       cert: info,
       previousFingerprint: changed ? pin : null,
+      nodeId: nodeId,
     );
   }
 

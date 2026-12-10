@@ -11,7 +11,6 @@ import 'package:server_box/core/route/dial_cancel.dart';
 import 'package:server_box/core/route/failures.dart';
 import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/ssh/auth.dart';
-import 'package:server_box/core/ssh/client.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/core/ssh/native_crypto.dart';
 import 'package:server_box/core/tailscale/bindings.dart';
@@ -166,61 +165,40 @@ Future<SSHClient> _connectSsh(
   SshTransferCreds creds,
   SendPort mainSendPort,
 ) async {
-  if (creds.routeGraph case final graph?) {
-    try {
-      final result = await RouteDialService.dialGraph(
-        graph,
-        allowed: const {NodeKind.ssh},
-        mode: creds.dialMode,
-        privateKeysByKeyId: creds.privateKeysByKeyId,
-        tailscaleStateRoot: creds.tailscaleStateRoot,
-        hostCertAuthorities: creds.hostCertAuthorities ?? const [],
-        onKeyboardInteractive: (server, request, cancel) =>
-            _requestKeyboardInteractive(mainSendPort, server, request, cancel),
-        onHostKeyPrompt: (info) => _requestHostKey(mainSendPort, info),
-        onHostKeyAccepted: (storageKey, fingerprint) {
-          mainSendPort.send(
-            TransferHostKeyAccepted(
-              storageKey: storageKey,
-              fingerprint: fingerprint,
-            ),
-          );
-        },
+  final graph =
+      creds.routeGraph ??
+      RouteDialService.snapshotGraph(
+        creds.spi,
+        knownHostFingerprints: creds.knownHostFingerprints,
+        jumpSpisById: creds.jumpSpisById,
+        proxiesById: creds.proxiesById,
+        tailscaleAccountsById: creds.tailscaleAccountsById,
       );
-      final conn = result.connection as SshConnection;
-      unawaited(conn.client.done.catchError((_) {}).whenComplete(conn.release));
-      return conn.client;
-    } on RouteDialException catch (e) {
-      RouteDialService.rethrowSshDialException(e, spi: creds.spi);
-    }
-  }
-  final client = await genClient(
-    creds.spi,
-    privateKeysByKeyId: creds.privateKeysByKeyId,
-    jumpSpisById: creds.jumpSpisById,
-    proxiesById: creds.proxiesById ?? const {},
-    tailscaleAccountsById: creds.tailscaleAccountsById ?? const {},
-    tailscaleStateRoot: creds.tailscaleStateRoot,
-    knownHostFingerprints: creds.knownHostFingerprints,
-    hostCertAuthorities: creds.hostCertAuthorities,
-    onKeyboardInteractive: (server, request, cancel) =>
-        _requestKeyboardInteractive(mainSendPort, server, request, cancel),
-    onHostKeyPrompt: (info) => _requestHostKey(mainSendPort, info),
-    onHostKeyAccepted: (storageKey, fingerprint) {
-      mainSendPort.send(
-        TransferHostKeyAccepted(
-          storageKey: storageKey,
-          fingerprint: fingerprint,
-        ),
-      );
-    },
-  );
   try {
-    await client.authenticated;
-    return client;
-  } catch (_) {
-    client.close();
-    rethrow;
+    final result = await RouteDialService.dialGraph(
+      graph,
+      allowed: const {NodeKind.ssh},
+      mode: creds.dialMode,
+      privateKeysByKeyId: creds.privateKeysByKeyId,
+      tailscaleStateRoot: creds.tailscaleStateRoot,
+      hostCertAuthorities: creds.hostCertAuthorities ?? const [],
+      onKeyboardInteractive: (server, request, cancel) =>
+          _requestKeyboardInteractive(mainSendPort, server, request, cancel),
+      onHostKeyPrompt: (info) => _requestHostKey(mainSendPort, info),
+      onHostKeyAccepted: (storageKey, fingerprint) {
+        mainSendPort.send(
+          TransferHostKeyAccepted(
+            storageKey: storageKey,
+            fingerprint: fingerprint,
+          ),
+        );
+      },
+    );
+    final conn = result.connection as SshConnection;
+    unawaited(conn.client.done.catchError((_) {}).whenComplete(conn.release));
+    return conn.client;
+  } on RouteDialException catch (e) {
+    RouteDialService.rethrowSshDialException(e, spi: creds.spi);
   }
 }
 
@@ -1247,14 +1225,48 @@ Future<FileBackend> _openBackend(
   switch (ref) {
     case LocalFileRef():
       return const LocalFileBackend();
-    case MonitorFileRef(:final monitor, :final tailscale):
-      // No prompts to marshal, but still a session with a connection pool
-      // behind it, so it is registered for closing like the SSH one.
-      final backend = MonitorFileBackend(
-        monitor,
-        tailscaleAccount: tailscale?.account,
-        tailscaleStateRoot: tailscale?.stateRoot,
-      );
+    case MonitorFileRef(:final dialMode, :final monitor, :final tailscale):
+      final MonitorFileBackend backend;
+      if (ref.effectiveRouteGraph case final graph?) {
+        try {
+          final result = await RouteDialService.dialGraph(
+            graph,
+            allowed: const {NodeKind.monitor},
+            mode: dialMode,
+            privateKeysByKeyId: ref.privateKeysByKeyId,
+            tailscaleStateRoot: ref.tailscaleStateRoot,
+            hostCertAuthorities: ref.hostCertAuthorities,
+            onKeyboardInteractive: (server, request, cancel) =>
+                _requestKeyboardInteractive(
+                  mainSendPort,
+                  server,
+                  request,
+                  cancel,
+                ),
+            onHostKeyPrompt: (info) => _requestHostKey(mainSendPort, info),
+            onHostKeyAccepted: (storageKey, fingerprint) {
+              mainSendPort.send(
+                TransferHostKeyAccepted(
+                  storageKey: storageKey,
+                  fingerprint: fingerprint,
+                ),
+              );
+            },
+          );
+          backend = MonitorFileBackend.fromConnection(
+            result.connection as MonitorConnection,
+          );
+        } on RouteDialException catch (e) {
+          Error.throwWithStackTrace(e.primaryError, e.primaryStackTrace);
+        }
+      } else {
+        // TODO(#2107): remove legacy fallback once all tests pass routeGraph.
+        backend = MonitorFileBackend(
+          monitor!,
+          tailscaleAccount: tailscale?.account,
+          tailscaleStateRoot: tailscale?.stateRoot,
+        );
+      }
       closing.add(backend.close);
       return backend;
     case SshFileRef(:final creds, :final transport):

@@ -14,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart' as app_locale;
 import 'package:server_box/core/monitor/monitor_login_devices.dart';
+import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/monitor/monitor_overview.dart';
@@ -98,6 +99,7 @@ void main() {
   });
 
   tearDown(() async {
+    await RouteDialService.resetPoolsForTesting();
     await agent.close(force: true);
     await getIt.reset();
     await closeTestDb();

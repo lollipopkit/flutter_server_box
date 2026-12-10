@@ -2,6 +2,7 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/utils/privileged_exec.dart';
 import 'package:server_box/core/utils/sudo_password.dart';
 import 'package:server_box/data/model/server/firewall/firewalld.dart';
@@ -122,11 +123,13 @@ mixin FirewallView<T extends ConsumerStatefulWidget> on ConsumerState<T> {
     return SudoPassword.retry(
       context,
       host.spi.id,
-      label: host.spi.ssh?.user,
+      label: SpiRouteQuery.primarySshUserOf(host.spi),
       attempt: (password) => PrivilegedExec.run(
         exec,
         script,
-        isRoot: password == null && (host.probe.root || host.spi.isRoot),
+        isRoot:
+            password == null &&
+            (host.probe.root || SpiRouteQuery.isRootUserOf(host.spi)),
         password: password,
       ),
       rejected: (r) => r.sudoRejected,

@@ -122,6 +122,7 @@ final class RouteDialContext {
     this.serverNamesById = const {},
     this.hookServersById = const {},
     this.tailscaleStateRoot,
+    this.legacyMonitorUser,
     this.timeout = const Duration(seconds: 5),
     this.onStatus,
     this.onKeyboardInteractive,
@@ -140,8 +141,10 @@ final class RouteDialContext {
        sshHopPool = sshHopPool ?? sharedSshHopPool,
        monitorHopPool = monitorHopPool ?? sharedMonitorHopPool;
 
-  static final sharedSshHopPool = HopPool<SSHClient>();
-  static final sharedMonitorHopPool = HopPool<MonitorHttpClient>();
+  static final sharedSshHopPool = HopPool<SSHClient>(timerZone: Zone.root);
+  static final sharedMonitorHopPool = HopPool<MonitorHttpClient>(
+    timerZone: Zone.root,
+  );
 
   final Spi spi;
   final Map<String, Node> nodesById;
@@ -153,6 +156,8 @@ final class RouteDialContext {
   final Map<String, String> serverNamesById;
   final Map<String, Spi> hookServersById;
   final String? tailscaleStateRoot;
+  // TODO(#2107): remove once legacy Monitor basic-auth agents are dropped.
+  final String? legacyMonitorUser;
   final Duration timeout;
   final void Function(GenSSHClientStatus)? onStatus;
   final SSHKeyboardInteractiveHandler? onKeyboardInteractive;
@@ -1637,10 +1642,11 @@ Future<VerifiedSshHandle> verifySshOverTransport(
         : (request) async {
             try {
               return await context.promptQueue.add(
-                // With this node's credential: the handler answers a password
-                // prompt from `spi.ssh.pwd`.
+                // Clear `routes` so the handler answers strictly from this
+                // node's own `legacyShape.pwd` rather than another route's
+                // credential.
                 () async => await onKb(
-                  nodeSpi.copyWith(ssh: legacyShape),
+                  nodeSpi.copyWith(routes: const [], ssh: legacyShape),
                   request,
                   cancel,
                 ),
@@ -1747,6 +1753,9 @@ MonitorHttpClient buildMonitorClientForNode(
   final legacyMonitor = MonitorHttpCredential(
     addr: node.url.toString(),
     pwd: cred?.pwd,
+    // TODO(#2107): remove legacyUser bridge once old Monitor basic-auth agents
+    // are dropped in PR 7.
+    legacyUser: context.legacyMonitorUser ?? context.spi.monitorHttp?.legacyUser,
     certSha256: node.certSha256,
     allowInsecure: node.allowInsecure,
     tailscaleAccountId: viaNode is TailscaleNode ? viaNode.accountId : null,

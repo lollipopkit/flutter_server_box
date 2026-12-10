@@ -5,6 +5,9 @@ import 'package:fl_pi_llm/fl_pi_llm.dart' show LlmPermissionMode;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:server_box/core/monitor/http.dart';
+import 'package:server_box/core/route/route_dial_service.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/monitor/monitor_agent.dart';
 import 'package:server_box/data/model/server/monitor/monitor_capabilities.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
@@ -77,7 +80,9 @@ abstract final class RemoteAgentTasks {
     final all = container.read(serversProvider);
     return [
       for (final id in all.serverOrder)
-        if (all.servers[id] case final spi? when spi.monitorOn != null && _offers(container.read(serverProvider(id))))
+        if (all.servers[id] case final spi?
+            when SpiRouteQuery.hasEnabledKind(spi, NodeKind.monitor) &&
+                _offers(container.read(serverProvider(id))))
           (id: id, name: spi.name),
     ];
   }
@@ -87,24 +92,38 @@ abstract final class RemoteAgentTasks {
     return caps != null && caps.features.contains(MonitorFeature.agentMode) && caps.access.ok;
   }
 
-  /// The client for server [serverId]'s agent, or null when it has none.
-  static MonitorHttpClient? client(String serverId) {
-    final cred = AppContainer.maybeContainer?.read(serversProvider).servers[serverId]?.monitorOn;
-    final link = _links[serverId];
-    if (cred == null) {
+  static _Link? _link(String serverId) {
+    final spi = AppContainer.maybeContainer?.read(serversProvider).servers[serverId];
+    if (spi == null || !SpiRouteQuery.hasEnabledKind(spi, NodeKind.monitor)) {
       _drop(serverId);
       return null;
     }
-    if (link != null && link.client.monitor == cred) return link.client;
+    final digest = RouteDialService.monitorConfigDigest(spi);
+    final link = _links[serverId];
+    if (link != null && link.digest == digest) return link;
     _drop(serverId);
-    return (_links[serverId] = _Link(serverId, MonitorClientLease(cred))).client;
+    return _links[serverId] = _Link(serverId, spi, digest);
+  }
+
+  /// Whether [serverId] currently has an enabled Monitor route configured.
+  static bool hasServer(String serverId) => _link(serverId) != null;
+
+  /// Runs [action] against server [serverId]'s pooled route Monitor client,
+  /// or returns null when [serverId] has no enabled Monitor route.
+  static Future<T?> run<T>(
+    String serverId,
+    Future<T> Function(MonitorHttpClient client) action,
+  ) async {
+    final link = _link(serverId);
+    if (link == null) return null;
+    return link.run(action);
   }
 
   /// Server [serverId]'s events while it is followed: `flow`, `removed`,
   /// `pending`, `output`, `event`, `resync`.
   static Stream<MonitorAgentEvent> events(String serverId) {
-    client(serverId);
-    return _links[serverId]?.events.stream ?? const Stream.empty();
+    final link = _link(serverId);
+    return link?.events.stream ?? const Stream.empty();
   }
 
   /// Keeps the lists current until the matching [unfollow]: what the history
@@ -153,8 +172,8 @@ abstract final class RemoteAgentTasks {
       if (!offering.contains(id)) _drop(id);
     }
     for (final id in offering) {
-      if (client(id) case final _?) {
-        _links[id]!.start();
+      if (_link(id) case final link?) {
+        link.start();
         if (!tasks.value.containsKey(id)) unawaited(_load(id));
       }
     }
@@ -163,13 +182,13 @@ abstract final class RemoteAgentTasks {
   /// Reads server [serverId]'s newest page. What was read before it stays:
   /// a page further down is still where the list left off.
   static Future<void> _load(String serverId) async {
-    final c = client(serverId);
-    if (c == null) return;
+    final link = _link(serverId);
+    if (link == null) return;
     final first = !tasks.value.containsKey(serverId);
     if (first) loading.value = {...loading.value, serverId};
     try {
-      final page = await c.agentFlows(limit: pageSize);
-      if (!identical(_links[serverId]?.client, c)) return;
+      final page = await link.run((c) => c.agentFlows(limit: pageSize));
+      if (!identical(_links[serverId], link)) return;
       final had = tasks.value[serverId];
       final fresh = {for (final f in page.flows) f.id};
       final kept = [...page.flows, ...?had?.where((f) => !fresh.contains(f.id))]
@@ -194,11 +213,13 @@ abstract final class RemoteAgentTasks {
   /// it already.
   static Future<void> loadMore(String serverId) async {
     final cursor = more.value[serverId];
-    final c = client(serverId);
-    if (cursor == null || c == null || !_loadingMore.add(serverId)) return;
+    final link = _link(serverId);
+    if (cursor == null || link == null || !_loadingMore.add(serverId)) return;
     try {
-      final page = await c.agentFlows(limit: pageSize, before: cursor);
-      if (!identical(_links[serverId]?.client, c)) return;
+      final page = await link.run(
+        (c) => c.agentFlows(limit: pageSize, before: cursor),
+      );
+      if (!identical(_links[serverId], link)) return;
       final had = tasks.value[serverId] ?? const <MonitorAgentFlow>[];
       final known = {for (final f in had) f.id};
       tasks.value = {
@@ -221,9 +242,11 @@ abstract final class RemoteAgentTasks {
   /// finds them: the whole list, not only the pages read.
   static Future<Map<String, List<MonitorAgentFlow>>> search(String needle) async {
     final out = <String, List<MonitorAgentFlow>>{};
-    Future<void> one(String id, MonitorHttpClient c) async {
+    Future<void> one(String id, _Link link) async {
       try {
-        out[id] = (await c.agentFlows(limit: pageSize, query: needle)).flows;
+        out[id] = (await link.run(
+          (c) => c.agentFlows(limit: pageSize, query: needle),
+        )).flows;
       } catch (e) {
         Loggers.app.warning('Agent task search on $id', e);
       }
@@ -231,7 +254,7 @@ abstract final class RemoteAgentTasks {
 
     await Future.wait([
       for (final s in servers())
-        if (client(s.id) case final c?) one(s.id, c),
+        if (_link(s.id) case final link?) one(s.id, link),
     ]);
     return out;
   }
@@ -301,30 +324,48 @@ abstract final class RemoteAgentTasks {
   }
 }
 
-/// One server's client (the server's shared one, [MonitorClientLease]) and
-/// its event stream, reconnected while followed.
+/// One server's pooled route Monitor holder and its event stream, reconnected
+/// while followed.
 final class _Link {
-  _Link(this.serverId, this._lease);
+  _Link(this.serverId, this.spi, this.digest);
 
   final String serverId;
-  final MonitorClientLease _lease;
-  MonitorHttpClient get client => _lease.client;
+  final Spi spi;
+  final String digest;
+  late final _holder = RouteMonitorHolder(
+    (cancel) => RouteDialService.acquireMonitor(spi, cancel: cancel),
+  );
   final events = StreamController<MonitorAgentEvent>.broadcast();
   StreamSubscription<MonitorAgentEvent>? _sub;
   Timer? _retry;
   var _backoff = const Duration(seconds: 1);
   var _running = false;
   var _connected = false;
+  var _connectGen = 0;
+
+  Future<T> run<T>(Future<T> Function(MonitorHttpClient client) action) =>
+      _holder.run(action);
 
   void start() {
     if (_running) return;
     _running = true;
-    _connect();
+    unawaited(_connect());
   }
 
-  void _connect() {
+  Future<void> _connect() async {
     if (!_running) return;
-    _sub = client.agentEvents().listen(
+    final gen = ++_connectGen;
+    final RouteMonitorLease lease;
+    try {
+      lease = await _holder.current();
+    } catch (e) {
+      if (!_running || gen != _connectGen) return;
+      Loggers.app.warning('Agent events dial of $serverId', e);
+      _again();
+      return;
+    }
+    if (!_running || gen != _connectGen) return;
+    _sub = lease.client.agentEvents().listen(
       (e) {
         _backoff = const Duration(seconds: 1);
         RemoteAgentTasks._onEvent(serverId, e);
@@ -333,6 +374,7 @@ final class _Link {
       // An error ends the subscription without `onDone`: it reconnects too.
       onError: (Object e) {
         Loggers.app.warning('Agent events of $serverId', e);
+        if (RouteDialService.isMonitorTransportError(e)) lease.invalidate();
         _again();
       },
       onDone: _again,
@@ -346,7 +388,7 @@ final class _Link {
   void _again() {
     _sub = null;
     if (!_running) return;
-    _retry = Timer(_backoff, _connect);
+    _retry = Timer(_backoff, () => unawaited(_connect()));
     final next = _backoff * 2;
     _backoff = next > const Duration(seconds: 30) ? const Duration(seconds: 30) : next;
   }
@@ -355,6 +397,7 @@ final class _Link {
 
   Future<void> _stop() async {
     _running = false;
+    _connectGen++;
     _retry?.cancel();
     final sub = _sub;
     _sub = null;
@@ -367,8 +410,8 @@ final class _Link {
     }
   }
 
-  /// [stop], and lets go of the client once the stream has let go of its
+  /// [stop], and lets go of the route lease once the stream has let go of its
   /// response: released first, the client's forced close broke the response
   /// still being read, and that error had no listener left to go to.
-  void close() => unawaited(_stop().whenComplete(_lease.release));
+  void close() => unawaited(_stop().whenComplete(_holder.release));
 }

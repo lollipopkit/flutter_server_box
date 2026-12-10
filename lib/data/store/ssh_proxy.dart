@@ -168,6 +168,23 @@ class SshProxyStore {
         }
       }
 
+      // Unlink any direct server_route rows referencing this proxy so the
+      // `server_route(node_id)` foreign key never fails at commit.
+      final directServerIds = db
+          .select(
+            'SELECT DISTINCT server_id FROM server_route WHERE node_id = ?;',
+            [id],
+          )
+          .map((r) => r['server_id'] as String)
+          .toList();
+      if (directServerIds.isNotEmpty) {
+        db.execute('DELETE FROM server_route WHERE node_id = ?;', [id]);
+        final serverSync = SyncedTable('server');
+        for (final sid in directServerIds) {
+          serverSync.stamp(sid, at: at);
+        }
+      }
+
       db.execute('DELETE FROM node WHERE id = ?;', [id]);
       nodeSync.tombstone(id, at: at);
 
@@ -201,8 +218,11 @@ class SshProxyStore {
   /// Per-id modification/tombstone timestamps from the backing `node` store.
   Map<String, int> get timestamps => _nodeStore.timestamps;
 
+  /// Distinct active server ids that have a route traversing proxy [id].
+  Set<String> serverIdsUsing(String id) => _nodeStore.dependantsOf(id);
+
   /// How many distinct active servers have a route traversing proxy [id].
-  int serversUsing(String id) => _nodeStore.dependantsOf(id).length;
+  int serversUsing(String id) => serverIdsUsing(id).length;
 
   void dropCache() {
     _nodes?.dropCache();

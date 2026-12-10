@@ -1,5 +1,6 @@
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/widgets.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/data/model/admin/sudo_error.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/store/setting.dart';
@@ -204,7 +205,8 @@ abstract final class SudoPassword {
     if (saved(spi.id) case final saved?) return saved;
     if (_unread.contains(spi.id)) throw SudoPasswordUnreadable(spi.id);
 
-    final pwd = spi.ssh?.pwd;
+    // TODO(#2107): drop legacy `spi.ssh?.pwd` fallback in PR 7.
+    final pwd = SpiRouteQuery.primarySshCredentialOf(spi)?.pwd ?? spi.ssh?.pwd;
     if (pwd == null || pwd.isEmpty) return null;
     return pwd;
   }

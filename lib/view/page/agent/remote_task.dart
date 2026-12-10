@@ -88,14 +88,16 @@ final class _RemoteTaskNotifier extends Notifier<_RemoteTaskState> {
   }
 
   Future<void> load() async {
-    final client = RemoteAgentTasks.client(task.serverId);
-    if (client == null) return;
+    if (!RemoteAgentTasks.hasServer(task.serverId)) return;
     final loadSeq = ++_loadSeq;
     final eventSeq = _eventSeq;
     final pendingSeq = _pendingSeq;
     try {
-      final d = await client.agentFlow(task.flowId);
-      if (!ref.mounted || loadSeq != _loadSeq) return;
+      final d = await RemoteAgentTasks.run(
+        task.serverId,
+        (client) => client.agentFlow(task.flowId),
+      );
+      if (d == null || !ref.mounted || loadSeq != _loadSeq) return;
       if (_eventSeq != eventSeq && !state.loading) return;
       state = state.copyWith(
         flow: d.flow,
@@ -240,11 +242,16 @@ class RemoteTaskView extends ConsumerWidget {
     MonitorAgentAnswer answer,
   ) async {
     final pending = ref.read(_remoteTaskProvider(task)).pending;
-    final client = RemoteAgentTasks.client(task.serverId);
-    if (pending == null || client == null) return;
+    if (pending == null || !RemoteAgentTasks.hasServer(task.serverId)) return;
     await _guard(context, ref, () async {
-      await client.agentAnswer(task.flowId, pending.id, answer);
-      if (context.mounted) {
+      final answered = await RemoteAgentTasks.run(
+        task.serverId,
+        (client) async {
+          await client.agentAnswer(task.flowId, pending.id, answer);
+          return true;
+        },
+      );
+      if (answered == true && context.mounted) {
         ref.read(_remoteTaskProvider(task).notifier).clearPending();
       }
     });
@@ -388,7 +395,10 @@ class RemoteTaskView extends ConsumerWidget {
                       ? () => _guard(
                           context,
                           ref,
-                          () async => RemoteAgentTasks.client(task.serverId)?.agentStop(task.flowId),
+                          () => RemoteAgentTasks.run(
+                            task.serverId,
+                            (client) => client.agentStop(task.flowId),
+                          ),
                         )
                       : null,
                   onSend: (m) => _reply(context, ref, m),
@@ -406,11 +416,20 @@ class RemoteTaskView extends ConsumerWidget {
     WidgetRef ref,
     RemoteMessage m,
   ) async {
-    final client = RemoteAgentTasks.client(task.serverId);
-    if (client == null) return false;
+    if (!RemoteAgentTasks.hasServer(task.serverId)) return false;
     var sent = false;
     await _guard(context, ref, () async {
-      final flow = await client.agentReply(task.flowId, m.text, files: m.files, model: m.model, thinkingLevel: m.thinkingLevel);
+      final flow = await RemoteAgentTasks.run(
+        task.serverId,
+        (client) => client.agentReply(
+          task.flowId,
+          m.text,
+          files: m.files,
+          model: m.model,
+          thinkingLevel: m.thinkingLevel,
+        ),
+      );
+      if (flow == null) return;
       sent = true;
       if (context.mounted) {
         ref.read(_remoteTaskProvider(task).notifier).setFlow(flow);

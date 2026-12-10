@@ -221,7 +221,7 @@ extension on _ServerDetailPageState {
             onTap: () => _showErrDetail(srv, err),
           ),
         // A plaintext fallback, unused until allowed — see `ServerNotice.of`.
-        if (srv.spi.monitorOn?.insecureAddr != null)
+        if (SpiRouteQuery.insecureMonitorEndpointOf(srv.spi) != null)
           Btn.text(
             text: l10n.allowForThisServer,
             onTap: () => _allowInsecure(srv),
@@ -255,17 +255,39 @@ ${err.message ?? 'null'}
 ''';
   }
 
-  /// Saving is the whole of it: `Spi.shouldReconnect` counts a changed
-  /// `monitorHttp` — and `MonitorHttpCredential.==` counts `allowInsecure` —
-  /// so `updateServer` clears the retry limiter and refreshes on its own.
-  /// Reconnecting here as well would be a second attempt at the same thing.
+  /// Permits plaintext HTTP on this server's enabled plaintext Monitor routes
+  /// and refreshes the connection.
   Future<void> _allowInsecure(ServerState srv) async {
-    final monitor = srv.spi.monitorHttp;
-    if (monitor == null) return;
+    final routeNodes =
+        srv.spi.routes.isNotEmpty && getIt.isRegistered<NodeStore>()
+        ? SpiRouteQuery.enabledMonitorNodesOf(srv.spi)
+        : const <MonitorNode>[];
+    // TODO(#2107): remove legacy `monitorHttp` fallback in PR 7.
+    final legacyMonitor = srv.spi.monitorHttp;
+    if (routeNodes.isEmpty && legacyMonitor == null) return;
     try {
+      if (routeNodes.isNotEmpty) {
+        final insecure = [
+          for (final n in routeNodes)
+            if (!n.allowInsecure && !isSecureRemoteEndpoint(n.url)) n,
+        ];
+        final targets = insecure.isNotEmpty ? insecure : routeNodes;
+        for (final node in targets) {
+          Stores.node.put(node.copyWith(allowInsecure: true));
+        }
+        TryLimiter.reset(srv.spi.id);
+        await ref.read(serversProvider.notifier).reloadRoutes();
+        if (!mounted) return;
+        final fresh = ref.read(serversProvider).servers[srv.spi.id] ?? srv.spi;
+        unawaited(ref.read(serverConnectionsProvider).refresh(spi: fresh));
+        return;
+      }
       await ref
           .read(serversProvider.notifier)
-          .updateServer(srv.spi, srv.spi.copyWith(monitorHttp: monitor.allowingInsecure()));
+          .updateServer(
+            srv.spi,
+            srv.spi.copyWith(monitorHttp: legacyMonitor!.allowingInsecure()),
+          );
     } catch (e, s) {
       if (mounted) context.showErrSheet(e, s);
     }
@@ -310,7 +332,10 @@ ${err.message ?? 'null'}
   /// has the row anyway, so there is nothing to explain — and a server with no
   /// agent at all is not what this is about.
   Widget? _buildNoRemoteAccessCard(ServerState srv) {
-    if (srv.spi.monitorHttp == null || srv.spi.ssh != null) return null;
+    if (!SpiRouteQuery.hasEnabledKind(srv.spi, NodeKind.monitor) ||
+        SpiRouteQuery.hasEnabledKind(srv.spi, NodeKind.ssh)) {
+      return null;
+    }
     if (srv.agentAccess == null) return null;
 
     return CardX(
@@ -364,7 +389,7 @@ ${err.message ?? 'null'}
             },
             child: Text(l10n.remoteDesktopTrustCertificate),
           ),
-        if (srv.spi.monitorHttp?.needsInsecureOptIn == true)
+        if (SpiRouteQuery.insecureMonitorEndpointOf(srv.spi) != null)
           TextButton(
             // Closes the dialog itself and leaves the work to the page: an
             // `onPressed` replaces the navigator the button would have

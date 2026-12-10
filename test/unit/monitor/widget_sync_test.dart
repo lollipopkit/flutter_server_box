@@ -552,7 +552,9 @@ void main() {
       expect(issuedIds, ['widget:srv-w:mn-w1', 'widget:srv-w:mn-w2']);
       final row = entries(published!).single;
       expect(row['addr'], 'https://10.0.0.1:3770');
-      expect(row['fallbackAddr'], 'https://wan.example.com:3770');
+      // Independent MonitorNodes must not share the primary token via legacy
+      // `fallbackAddr`; each receives its own scoped token in `endpoints`.
+      expect(row['fallbackAddr'], isNull);
       expect(row['token'], 'wtok-mn-w1');
       final eps = (row['endpoints'] as List).cast<Map<Object?, Object?>>();
       expect(eps.map((e) => (e['nodeId'], e['token'])).toList(), [

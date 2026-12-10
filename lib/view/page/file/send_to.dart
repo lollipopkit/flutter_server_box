@@ -6,7 +6,8 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
-import 'package:server_box/core/monitor/http.dart';
+import 'package:server_box/core/route/route_dial_service.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/utils/transport_failover.dart';
 import 'package:server_box/data/file/backend/local.dart';
 import 'package:server_box/data/file/backend/monitor.dart';
@@ -17,7 +18,7 @@ import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/file/browse_path.dart';
 import 'package:server_box/data/model/file/file_backend.dart';
 import 'package:server_box/data/model/file/file_ref.dart';
-import 'package:server_box/data/model/server/monitor/monitor_capabilities.dart';
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/provider/file_transfer.dart';
@@ -107,6 +108,7 @@ Future<_Destination?> _askDestination(
   if (place == null || !context.mounted) return null;
   while (true) {
     final before = _serverOf(ref, place);
+    final beforeDigest = before == null ? null : _routeEndpointDigest(before);
     final picked = await _pickDir(context, ref, place);
     if (picked == null || !context.mounted) return null;
     final after = _serverOf(ref, place);
@@ -115,7 +117,8 @@ Future<_Destination?> _askDestination(
       Toast.error(libL10n.fail);
       return null;
     }
-    if (sameFileEndpoint(before, after)) {
+    if (sameFileEndpoint(before, after) &&
+        beforeDigest == _routeEndpointDigest(after)) {
       return _last = _Destination(
         place,
         picked.dir,
@@ -135,7 +138,29 @@ Spi? _serverOf(WidgetRef ref, _Place place) => switch (place) {
 /// Whether [a] and [b] reach the same files the same way: the same host and
 /// account, the same transports, the same file transport.
 bool sameFileEndpoint(Spi a, Spi b) =>
-    !a.shouldReconnect(b) && a.ssh?.fileTransport == b.ssh?.fileTransport;
+    !a.shouldReconnect(b) &&
+    (a.sshUsage?.fileTransport ?? a.ssh?.fileTransport) ==
+        (b.sshUsage?.fileTransport ?? b.ssh?.fileTransport);
+
+/// Captures route-backed destination node contents (URLs/hosts/ports/vias) so
+/// in-place `NodeStore` edits that leave `Spi.routes` IDs unchanged still
+/// invalidate stale picker/probe checks.
+String _routeEndpointDigest(Spi spi) {
+  final monDigest = SpiRouteQuery.hasEnabledKind(spi, NodeKind.monitor)
+      ? RouteDialService.monitorConfigDigest(spi)
+      : '';
+  final destinations = SpiRouteQuery.enabledDestinationsOf(spi);
+  final destSig = [
+    for (final node in destinations)
+      switch (node) {
+        SshNode() => 'ssh:${node.id}:${node.host}:${node.port}:${node.via}:${node.credentialId}',
+        MonitorNode() => 'mon:${node.id}:${node.url}:${node.via}:${node.credentialId}',
+        LocalNode() => 'local:${node.id}',
+        ProxyNode() || TailscaleNode() || TailcatNode() || CommandNode() => node.id,
+      },
+  ].join('|');
+  return '$monDigest#$destSig';
+}
 
 /// Null when the chosen server is gone since.
 FileRef? _destinationOf(WidgetRef ref, _Destination chosen, FileRef source) {
@@ -152,13 +177,16 @@ FileRef? _destinationOf(WidgetRef ref, _Destination chosen, FileRef source) {
       // path onto a different filesystem (e.g. a chrooted SFTP root).
       if (chosen.transport case final picked?) {
         final refForPicked = switch (picked) {
-          ServerTransport.local => spi.local ? LocalFileRef(chosen.dir) : null,
+          ServerTransport.local =>
+            SpiRouteQuery.isLocalServer(spi) ? LocalFileRef(chosen.dir) : null,
           ServerTransport.monitorHttp =>
-            spi.monitorOn != null
+            SpiRouteQuery.hasEnabledKind(spi, NodeKind.monitor)
                 ? MonitorFileRef.forServer(spi, chosen.dir)
                 : null,
           ServerTransport.ssh =>
-            spi.sshOn != null ? SshFileRef.forServer(spi, chosen.dir) : null,
+            SpiRouteQuery.hasEnabledKind(spi, NodeKind.ssh)
+                ? SshFileRef.forServer(spi, chosen.dir)
+                : null,
         };
         return refForPicked?.child(source.name);
       }
@@ -542,7 +570,7 @@ FileRef? _alternateTransportRef(WidgetRef ref, FileRef currentRef) {
       final current = _currentServerSpi(ref, spi.id);
       if (current == null ||
           !sameFileEndpoint(current, spi) ||
-          current.sshOn == null) {
+          !SpiRouteQuery.hasEnabledKind(current, NodeKind.ssh)) {
         return null;
       }
       return SshFileRef.forServer(current, path);
@@ -550,7 +578,7 @@ FileRef? _alternateTransportRef(WidgetRef ref, FileRef currentRef) {
       final current = _currentServerSpi(ref, spi.id);
       if (current == null ||
           !sameFileEndpoint(current, spi) ||
-          current.monitorOn == null) {
+          !SpiRouteQuery.hasEnabledKind(current, NodeKind.monitor)) {
         return null;
       }
       return MonitorFileRef.forServer(current, path);
@@ -594,26 +622,26 @@ Future<({FileBackend backend, FileRef resolvedRef})> _openBackend(
   switch (file) {
     case LocalFileRef():
       return (backend: const LocalFileBackend(), resolvedRef: file);
-    case MonitorFileRef(:final spi, :final monitor):
+    case MonitorFileRef(:final spi):
       final current = _currentServerSpi(ref, spi.id);
       if (current == null ||
-          current.monitorOn != monitor ||
+          !SpiRouteQuery.hasEnabledKind(current, NodeKind.monitor) ||
           !sameFileEndpoint(current, spi)) {
         throw _StaleDestination(spi.name);
       }
+      final beforeDigest = _routeEndpointDigest(current);
       final notifier = ref.read(serverProvider(spi.id).notifier);
+      final activeNodeId = ref.read(serverProvider(spi.id)).activeRouteNodeId;
       try {
-        final lease = MonitorClientLease(monitor);
-        final MonitorCapabilities caps;
-        try {
-          caps = await lease.client.capabilities();
-        } finally {
-          lease.release();
-        }
+        final caps = await RouteDialService.probeMonitorCapabilities(
+          current,
+          preferNodeId: activeNodeId,
+        );
         final afterProbe = _currentServerSpi(ref, spi.id);
         if (afterProbe == null ||
-            afterProbe.monitorOn != monitor ||
-            !sameFileEndpoint(afterProbe, spi)) {
+            !SpiRouteQuery.hasEnabledKind(afterProbe, NodeKind.monitor) ||
+            !sameFileEndpoint(afterProbe, spi) ||
+            _routeEndpointDigest(afterProbe) != beforeDigest) {
           throw _StaleDestination(spi.name);
         }
         notifier.recordAgentCapabilities(afterProbe, caps);
@@ -625,7 +653,10 @@ Future<({FileBackend backend, FileRef resolvedRef})> _openBackend(
               primaryFailed: true,
             );
           }
-          return (backend: MonitorFileBackend(monitor), resolvedRef: file);
+          return (
+            backend: MonitorFileBackend.forServer(afterProbe),
+            resolvedRef: MonitorFileRef.forServer(afterProbe, file.path),
+          );
         }
         throw const MonitorHttpErr(
           type: MonitorHttpErrType.notGranted,
@@ -637,10 +668,12 @@ Future<({FileBackend backend, FileRef resolvedRef})> _openBackend(
         // host or deleted while the probe ran, reject instead of dialling the
         // new host with a ref built for the old one.
         final latest = _currentServerSpi(ref, spi.id);
-        if (latest == null || !sameFileEndpoint(latest, spi)) {
+        if (latest == null ||
+            !sameFileEndpoint(latest, spi) ||
+            _routeEndpointDigest(latest) != beforeDigest) {
           throw _StaleDestination(spi.name);
         }
-        if (latest.sshOn == null) rethrow;
+        if (!SpiRouteQuery.hasEnabledKind(latest, NodeKind.ssh)) rethrow;
         Loggers.app.info(
           'Destination check over monitorHttp for ${latest.name} failed, '
           'falling back to ssh',
@@ -649,7 +682,10 @@ Future<({FileBackend backend, FileRef resolvedRef})> _openBackend(
         );
         final backend = await openSshFileBackend(
           await notifier.ensureShellClient(),
-          transport: latest.ssh?.fileTransport ?? SshFileTransport.sftp,
+          transport:
+              latest.sshUsage?.fileTransport ??
+              latest.ssh?.fileTransport ??
+              SshFileTransport.sftp,
           timeout: sftpOperationTimeout(Stores.setting.timeout.fetch()),
         );
         final afterDial = _currentServerSpi(ref, spi.id);
@@ -698,20 +734,22 @@ Future<({FileBackend backend, FileRef resolvedRef})> _openBackend(
         if (latest == null || !sameFileEndpoint(latest, spi)) {
           throw _StaleDestination(spi.name);
         }
-        final monitor = latest.monitorOn;
-        if (monitor == null) rethrow;
+        if (!SpiRouteQuery.hasEnabledKind(latest, NodeKind.monitor)) rethrow;
         Loggers.app.info(
           'Destination check over ssh for ${latest.name} failed, '
           'falling back to monitorHttp',
           e,
           s,
         );
-        final lease = MonitorClientLease(monitor);
+        final activeNodeId = ref.read(serverProvider(spi.id)).activeRouteNodeId;
         try {
-          final caps = await lease.client.capabilities();
+          final caps = await RouteDialService.probeMonitorCapabilities(
+            latest,
+            preferNodeId: activeNodeId,
+          );
           final afterProbe = _currentServerSpi(ref, spi.id);
           if (afterProbe == null ||
-              afterProbe.monitorOn != monitor ||
+              !SpiRouteQuery.hasEnabledKind(afterProbe, NodeKind.monitor) ||
               !sameFileEndpoint(afterProbe, spi)) {
             throw _StaleDestination(spi.name);
           }
@@ -723,7 +761,7 @@ Future<({FileBackend backend, FileRef resolvedRef})> _openBackend(
               primaryFailed: true,
             );
             return (
-              backend: MonitorFileBackend(monitor),
+              backend: MonitorFileBackend.forServer(afterProbe),
               resolvedRef: MonitorFileRef.forServer(afterProbe, file.path),
             );
           }
@@ -731,8 +769,6 @@ Future<({FileBackend backend, FileRef resolvedRef})> _openBackend(
           rethrow;
         } catch (_) {
           // Preserve the primary SSH error when fallback also fails.
-        } finally {
-          lease.release();
         }
         rethrow;
       }
@@ -943,7 +979,7 @@ Future<({String dir, ServerTransport? transport})?> _pickDir(
 /// agent's API would be two different filesystems on hosts where the roots do
 /// not line up.
 FileRef serverFileRef(WidgetRef ref, Spi spi, String path) {
-  if (spi.local) return LocalFileRef(path);
+  if (SpiRouteQuery.isLocalServer(spi)) return LocalFileRef(path);
   final server = ref.read(serverProvider(spi.id));
   if (serverFilesUseAgent(
     spi,

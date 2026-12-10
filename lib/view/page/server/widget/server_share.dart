@@ -5,13 +5,15 @@ import 'package:fl_lib_scan/fl_lib_scan.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/tailscale/manager.dart';
 import 'package:server_box/core/tailscale/tailcat_addr.dart';
 import 'package:server_box/core/utils/app_auth.dart';
 import 'package:server_box/core/utils/server_share_codec.dart';
 import 'package:server_box/data/model/app/share/server_share.dart';
+import 'package:server_box/data/model/route/credential.dart' as route;
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/provider/bmc/targets.dart';
 import 'package:server_box/data/provider/private_key.dart';
 import 'package:server_box/data/provider/server/all.dart';
@@ -303,7 +305,7 @@ abstract final class ServerShareUi {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(share.spi.name, style: UIs.text15Bold),
-          Text(_addrOf(share.spi), style: UIs.text13Grey),
+          Text(_addrOf(share), style: UIs.text13Grey),
           if (share.keys.isNotEmpty) ...[
             UIs.height13,
             Text(l10n.shareIncludesKey, style: UIs.text13Grey),
@@ -339,15 +341,26 @@ abstract final class ServerShareUi {
     }
   }
 
-  static String _addrOf(Spi spi) {
-    final ssh = spi.ssh;
-    if (ssh != null) {
-      final host = (ssh.hasTailcat || ssh.ip.trim().isEmpty)
-          ? SshCredential.tailcatDisplayHost
-          : ssh.ip;
-      return '${ssh.user}@$host:${ssh.port}';
+  static String _addrOf(ServerShare share) {
+    final nodesById = <String, Node>{};
+    for (final raw in share.nodes) {
+      try {
+        final node = Node.fromJson(raw);
+        nodesById[node.id] = node;
+      } catch (_) {}
     }
-    return spi.monitorHttp?.addr ?? '';
+    final credentialsById = <String, route.Credential>{};
+    for (final raw in share.credentials) {
+      try {
+        final cred = route.Credential.fromJson(raw);
+        credentialsById[cred.id] = cred;
+      } catch (_) {}
+    }
+    return SpiRouteQuery.displayAddrOf(
+      share.spi,
+      nodesById: nodesById.isEmpty ? null : nodesById,
+      credentialsById: credentialsById.isEmpty ? null : credentialsById,
+    );
   }
 
   // ------------------------------------------------------------------ parts

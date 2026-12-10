@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/route.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/utils/sudo_password.dart';
 import 'package:server_box/data/admin/shares_manager.dart';
 import 'package:server_box/data/admin/storage_manager.dart';
@@ -14,7 +15,6 @@ import 'package:server_box/data/model/admin/storage.dart';
 import 'package:server_box/data/model/admin/sudo_error.dart';
 import 'package:server_box/data/model/admin/system_user.dart';
 import 'package:server_box/data/model/server/server_exec.dart';
-import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/system.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/view/page/shares/cards.dart';
@@ -217,7 +217,7 @@ final class SharesPage extends ConsumerWidget {
     path: '/shares',
   );
 
-  (String, bool) get _stateKey => (args.spi.id, args.spi.isRoot);
+  (String, bool) get _stateKey => (args.spi.id, SpiRouteQuery.isRootUserOf(args.spi));
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -426,7 +426,7 @@ extension on SharesPage {
       ref,
       (exec, password) => SharesManager.connections(
         exec,
-        isRoot: args.spi.isRoot,
+        isRoot: SpiRouteQuery.isRootUserOf(args.spi),
         password: password,
       ),
     );
@@ -449,7 +449,7 @@ extension on SharesPage {
       final value = await SudoPassword.retryOnRejected(
         context,
         args.spi.id,
-        label: args.spi.ssh?.user,
+        label: SpiRouteQuery.primarySshUserOf(args.spi),
         attempt: (password) async => run(await _exec(ref), password),
       );
       if (value == null) return const _ShareResult.failure(SudoCancelled());
@@ -515,7 +515,7 @@ extension on SharesPage {
       (exec, password) => SharesManager.install(
         exec,
         nfs: nfs,
-        isRoot: args.spi.isRoot,
+        isRoot: SpiRouteQuery.isRootUserOf(args.spi),
         password: password,
       ),
     );
@@ -545,7 +545,7 @@ extension on SharesPage {
         _managedSmb(
           view.smb.where((item) => item.name != share.name).toList(),
         ),
-        isRoot: args.spi.isRoot,
+        isRoot: SpiRouteQuery.isRootUserOf(args.spi),
         password: password,
       ),
     );
@@ -570,7 +570,7 @@ extension on SharesPage {
       (exec, password) => SharesManager.setNfs(
         exec,
         view.nfs.where((item) => item.path != export.path).toList(),
-        isRoot: args.spi.isRoot,
+        isRoot: SpiRouteQuery.isRootUserOf(args.spi),
         password: password,
       ),
     );
@@ -590,7 +590,7 @@ extension on SharesPage {
         exec,
         user,
         value,
-        isRoot: args.spi.isRoot,
+        isRoot: SpiRouteQuery.isRootUserOf(args.spi),
         sudoPassword: sudoPassword,
       ),
     );
@@ -632,7 +632,7 @@ extension on SharesPage {
       (exec, password) => SharesManager.setSmb(
         exec,
         next,
-        isRoot: args.spi.isRoot,
+        isRoot: SpiRouteQuery.isRootUserOf(args.spi),
         password: password,
       ),
     );
@@ -667,7 +667,7 @@ extension on SharesPage {
       (exec, password) => SharesManager.setNfs(
         exec,
         next,
-        isRoot: args.spi.isRoot,
+        isRoot: SpiRouteQuery.isRootUserOf(args.spi),
         password: password,
       ),
     );

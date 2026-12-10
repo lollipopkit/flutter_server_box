@@ -4,11 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icons_plus/icons_plus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
-import 'package:server_box/core/monitor/http.dart';
+import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/data/model/server/monitor/monitor_capabilities.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/monitor/monitor_push.dart';
 import 'package:server_box/data/model/server/monitor/monitor_settings.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/view/page/agent/permissions.dart';
 import 'package:server_box/view/page/monitor/settings/api_tokens.dart';
 import 'package:server_box/view/page/monitor/settings/lists.dart';
@@ -252,24 +252,24 @@ final class MonitorSettingsController extends ChangeNotifier {
 /// instead would stack one copy per choice. The page wrapper is
 /// `MonitorSettingsPage`.
 ///
-/// Leases a shared [MonitorHttpClient] via [MonitorClientLease] rather than
-/// borrowing `ServerNotifier`'s: what this edits is the agent's own
-/// configuration, which is asked of `Spix.monitor` directly —
-/// `ServerConnectCredential.fromSpi` may answer SSH for a server that has both.
+/// Leases a pooled [RouteMonitorLease] via [RouteDialService.acquireMonitor]
+/// rather than borrowing `ServerNotifier`'s: what this edits is the agent's
+/// own configuration across whatever Monitor routes [spi] defines.
 final class MonitorSettingsView extends ConsumerStatefulWidget {
-  final MonitorHttpCredential monitor;
+  final Spi spi;
 
   /// Driven by this view, read by whoever draws the bar. Optional, because a
   /// host with no bar of its own does not need one.
   final MonitorSettingsController? controller;
 
   /// This account's password was changed here. The app logs in with the one it
-  /// stores, so the host saves [newPassword] where it keeps the server.
-  final Future<void> Function(String newPassword)? onOwnPasswordChanged;
+  /// stores, so the host saves [newPassword] on [credentialId] (or the server).
+  final Future<void> Function(String newPassword, String? credentialId)?
+  onOwnPasswordChanged;
 
   const MonitorSettingsView({
     super.key,
-    required this.monitor,
+    required this.spi,
     this.controller,
     this.onOwnPasswordChanged,
   });
@@ -282,11 +282,15 @@ final class MonitorSettingsView extends ConsumerStatefulWidget {
 final class _MonitorSettingsViewState
     extends ConsumerState<MonitorSettingsView> {
   final _stateKey = Object();
-  late var _lease = MonitorClientLease(widget.monitor);
-  MonitorHttpClient get _client => _lease.client;
+  late String _configDigest = RouteDialService.monitorConfigDigest(widget.spi);
+  late var _holder = _createHolder(widget.spi);
+
+  RouteMonitorHolder _createHolder(Spi spi) => RouteMonitorHolder(
+    (cancel) => RouteDialService.acquireMonitor(spi, cancel: cancel),
+  );
 
   /// Bumped by every [_load]. An answer that comes back from an earlier one —
-  /// after the credential was edited under this view, which the tab's key does
+  /// after the server was edited under this view, which the tab's key does
   /// not catch because the server is the same — must not land in the form.
   var _loadGeneration = 0;
   var _applying = false;
@@ -341,12 +345,14 @@ final class _MonitorSettingsViewState
   @override
   void didUpdateWidget(covariant MonitorSettingsView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.monitor == oldWidget.monitor) return;
-    if (_client.monitor != widget.monitor) {
-      final nextLease = MonitorClientLease(widget.monitor);
-      _lease.release();
-      _lease = nextLease;
+    final nextDigest = RouteDialService.monitorConfigDigest(widget.spi);
+    if (widget.spi.id == oldWidget.spi.id && nextDigest == _configDigest) {
+      return;
     }
+    _configDigest = nextDigest;
+    final nextHolder = _createHolder(widget.spi);
+    _holder.release();
+    _holder = nextHolder;
     Future.microtask(_load);
   }
 
@@ -364,7 +370,7 @@ final class _MonitorSettingsViewState
     ]) {
       ctrl.dispose();
     }
-    _lease.release();
+    _holder.release();
     super.dispose();
   }
 
@@ -428,7 +434,10 @@ extension on _MonitorSettingsViewState {
           leading: const Icon(Icons.rule),
           title: Text(llmL10n.permTitle),
           trailing: const Icon(Icons.keyboard_arrow_right),
-          onTap: () => AgentPermissions.route.go(context, MonitorPermissionsSource(_client.monitor)),
+          onTap: () => AgentPermissions.route.go(
+            context,
+            MonitorPermissionsSource(widget.spi),
+          ),
         ).cardx,
       ],
     );
@@ -453,7 +462,7 @@ extension on _MonitorSettingsViewState {
             trailing: const Icon(Icons.keyboard_arrow_right),
             onTap: () => MonitorApiTokensPage.route.go(
               context,
-              MonitorApiTokensArgs(_client.monitor),
+              MonitorApiTokensArgs(widget.spi),
             ),
           ).cardx,
       ],
@@ -578,7 +587,7 @@ extension on _MonitorSettingsViewState {
               pushes: s.pushes,
               push: s.push,
               rateCtrl: _pushRateCtrl,
-              client: _client,
+              run: _holder.run,
               onChanged: _notifier.setPushes,
             ),
           ),
@@ -669,12 +678,16 @@ extension on _MonitorSettingsViewState {
   Future<void> _load() async {
     if (!mounted) return;
     final generation = ++_loadGeneration;
-    final client = _client;
+    final holder = _holder;
     _notifier.startLoad();
     try {
       // First: over a refused connection every request below is a 403, which
       // would be shown as an error rather than as the reason.
-      final caps = await client.capabilities();
+      final lease = await holder.current();
+      if (!mounted || generation != _loadGeneration) return;
+      final MonitorCapabilities caps =
+          lease.connection.takeInitialCapabilities() ??
+          await holder.run((c) => c.capabilities());
       final access = caps.access;
       if (!mounted || generation != _loadGeneration) return;
       _notifier.setCapabilities(
@@ -688,8 +701,8 @@ extension on _MonitorSettingsViewState {
       // Sequential rather than concurrent: both go through the same session,
       // and a first request that has to log in is what the second one waits
       // for anyway.
-      final settings = await client.settings();
-      final push = await client.push();
+      final settings = await holder.run((c) => c.settings());
+      final push = await holder.run((c) => c.push());
       if (!mounted || generation != _loadGeneration) return;
       _applyControllers(settings, push);
       _notifier.applyLoaded(settings: settings, push: push);
@@ -719,8 +732,8 @@ extension on _MonitorSettingsViewState {
     if (s.settingsDirty) {
       final settingsSeq = _notifier.settingsEditSeq;
       try {
-        await _client.saveSettings(
-          _collectSettings(settings, s, retention.value),
+        await _holder.run(
+          (c) => c.saveSettings(_collectSettings(settings, s, retention.value)),
         );
         if (mounted) {
           _notifier.clearSettingsDirty(ifUnchangedSince: settingsSeq);
@@ -736,12 +749,14 @@ extension on _MonitorSettingsViewState {
         // `from_index` an editor needs next are the new positions, so what
         // comes back replaces what is on screen.
         final rate = _pushRateCtrl.text.trim();
-        final saved = await _client.savePush(
-          // Blank is the agent's default of one a minute, expressed as null —
-          // an empty string is not a rate it can read.
-          MonitorPushList(
-            pushes: s.pushes,
-            pushRate: rate.isEmpty ? null : rate,
+        final saved = await _holder.run(
+          (c) => c.savePush(
+            // Blank is the agent's default of one a minute, expressed as null —
+            // an empty string is not a rate it can read.
+            MonitorPushList(
+              pushes: s.pushes,
+              pushRate: rate.isEmpty ? null : rate,
+            ),
           ),
         );
         if (mounted) {
@@ -872,10 +887,15 @@ extension on _MonitorSettingsViewState {
     final change = await askMonitorPasswordChange(context);
     if (change == null || !mounted) return;
     final next = change.next;
+    final String? credentialId;
     try {
-      await _client.changeOwnPassword(
-        currentPassword: change.current,
-        newPassword: next,
+      final lease = await _holder.current();
+      credentialId = lease.destination.credentialId;
+      await _holder.run(
+        (c) => c.changeOwnPassword(
+          currentPassword: change.current,
+          newPassword: next,
+        ),
       );
     } catch (e) {
       Toast.show(monitorPasswordErrText(e));
@@ -883,20 +903,15 @@ extension on _MonitorSettingsViewState {
     }
     var saved = true;
     try {
-      await widget.onOwnPasswordChanged?.call(next);
+      await widget.onOwnPasswordChanged?.call(next, credentialId);
     } catch (e, s) {
       Loggers.app.warning('Saving the new Monitor password failed', e, s);
       saved = false;
     }
     if (!mounted) return;
-    // The session this view holds logged in with the old one, and logs in
-    // again when it expires.
-    final nextCred = widget.monitor.withPwd(next);
-    if (_client.monitor != nextCred) {
-      final nextLease = MonitorClientLease(nextCred);
-      _lease.release();
-      _lease = nextLease;
-    }
+    // The session this view holds logged in with the old password; invalidate
+    // so the next request acquires a fresh lease with the saved credential.
+    _holder.currentLease?.invalidate();
     // Not a success when the app still holds the old password: the agent has
     // the new one, and the next login from here would fail.
     if (saved) {

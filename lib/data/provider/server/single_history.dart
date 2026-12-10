@@ -22,14 +22,13 @@ mixin _History on _MonitorStatus {
     // page then never seeded, and the chart built up from empty exactly where
     // an agent had months of it.
     if (_seededOperation == generation) return;
-    final credential = _historyCredential(spi);
-    if (credential == null) return;
+    if (!SpiRouteQuery.hasEnabledKind(spi, NodeKind.monitor)) return;
     _seededOperation = generation;
     try {
       // Asking for exactly what the buffer holds. Any more is averaged down
       // on the agent's side instead of being carried here and dropped by
       // [StatusHistory.seed] as it walks past the capacity.
-      final source = await _ensureMonitorSource(credential);
+      final source = await _ensureMonitorSource(spi);
       if (!_isRefreshCurrent(generation, spi)) return;
       final samples = await source.fetchHistory(
         minutes: minutes,
@@ -60,23 +59,14 @@ mixin _History on _MonitorStatus {
     DateTime? from,
     DateTime? to,
   }) async {
-    final credential = _historyCredential(state.spi);
-    if (credential == null) return const [];
-    final source = await _ensureMonitorSource(credential);
+    final spi = state.spi;
+    if (!SpiRouteQuery.hasEnabledKind(spi, NodeKind.monitor)) return const [];
+    final source = await _ensureMonitorSource(spi);
     return source.fetchHistory(
       minutes: minutes,
       maxPoints: maxPoints,
       from: from,
       to: to,
     );
-  }
-
-  /// The agent that stores [spi]'s history, the leading transport first;
-  /// null when nothing does — an agent is the only thing that stores any.
-  ServerConnectCredentialMonitorHttp? _historyCredential(Spi spi) {
-    for (final c in ServerConnectCredential.orderedOf(spi)) {
-      if (c is ServerConnectCredentialMonitorHttp) return c;
-    }
-    return null;
   }
 }

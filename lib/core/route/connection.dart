@@ -3,6 +3,7 @@ import 'package:server_box/core/monitor/http.dart';
 import 'package:server_box/core/route/failures.dart';
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/route/server_route.dart';
+import 'package:server_box/data/model/server/monitor/monitor_capabilities.dart';
 
 /// Authenticated session established by `RouteDialer` (#2107).
 sealed class Connection {
@@ -59,6 +60,7 @@ final class MonitorConnection extends Connection {
     required super.route,
     required this.destination,
     required this.client,
+    this.initialCapabilities,
     this.onRelease,
   });
 
@@ -66,6 +68,17 @@ final class MonitorConnection extends Connection {
   final MonitorNode destination;
 
   final MonitorHttpClient client;
+
+  /// Capabilities read once on connection dial (so status polling does not
+  /// immediately issue a duplicate `/api/v1/capabilities` request).
+  MonitorCapabilities? initialCapabilities;
+
+  /// Consumes and returns [initialCapabilities] at most once.
+  MonitorCapabilities? takeInitialCapabilities() {
+    final caps = initialCapabilities;
+    initialCapabilities = null;
+    return caps;
+  }
 
   final void Function()? onRelease;
   var _released = false;

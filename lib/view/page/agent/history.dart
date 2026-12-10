@@ -327,7 +327,10 @@ class _AgentHistoryPanelState extends ConsumerState<AgentHistoryPanel> {
     );
     if (confirmed != true || !mounted) return;
     try {
-      await RemoteAgentTasks.client(ref.serverId)?.agentDelete(ref.flowId);
+      await RemoteAgentTasks.run(
+        ref.serverId,
+        (c) => c.agentDelete(ref.flowId),
+      );
     } catch (e) {
       Toast.show('$e');
     }
@@ -335,7 +338,10 @@ class _AgentHistoryPanelState extends ConsumerState<AgentHistoryPanel> {
 
   Future<void> _stopRemote(RemoteTaskRef ref) async {
     try {
-      await RemoteAgentTasks.client(ref.serverId)?.agentStop(ref.flowId);
+      await RemoteAgentTasks.run(
+        ref.serverId,
+        (c) => c.agentStop(ref.flowId),
+      );
     } catch (e) {
       Toast.show('$e');
     }

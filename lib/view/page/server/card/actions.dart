@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/chan.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/data/model/app/app_link.dart';
 import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
@@ -53,8 +54,8 @@ List<ContextMenuAction> serverActions(
       text: libL10n.copy,
       // What would go on the clipboard, which is the one thing in this list
       // that is worth reading before choosing it.
-      note: spi.displayAddr,
-      onTap: () => Pfs.copy(spi.displayAddr),
+      note: SpiRouteQuery.displayAddrOf(spi),
+      onTap: () => Pfs.copy(SpiRouteQuery.displayAddrOf(spi)),
     ),
     ContextMenuAction(
       icon: Icons.link,
@@ -133,7 +134,7 @@ Future<void> _confirmDelete(
 
 /// Identifies the server in a compact tile menu header.
 Widget serverMenuHead(ServerState srv) {
-  final line = srv.listLine ?? srv.spi.displayAddr;
+  final line = srv.listLine ?? SpiRouteQuery.displayAddrOf(srv.spi);
   return Padding(
     padding: const EdgeInsets.fromLTRB(11, 5, 11, 7),
     child: Row(

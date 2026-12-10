@@ -78,7 +78,10 @@ final class _RemoteComposerNotifier extends Notifier<_RemoteComposerStateData> {
       state = state.copyWith(choices: null, model: null, thinking: null);
     }
     try {
-      final c = await RemoteAgentTasks.client(serverId)?.agentChoices();
+      final c = await RemoteAgentTasks.run(
+        serverId,
+        (client) => client.agentChoices(),
+      );
       if (!ref.mounted || seq != _choicesSeq || _activeServerId != serverId) {
         return;
       }
@@ -211,13 +214,16 @@ class _RemoteComposerState extends ConsumerState<RemoteComposer> {
   /// permissions page does.
   Future<void> _pickMode(LlmPermissionMode mode) async {
     final serverId = widget.serverId;
-    final client = RemoteAgentTasks.client(serverId);
-    if (client == null || _st.savingMode) return;
+    if (!RemoteAgentTasks.hasServer(serverId) || _st.savingMode) return;
     _notifier.setSavingMode(true);
     try {
-      final view = await client.agentPermissions();
-      final saved = await client.saveAgentPermissions(view.permissions.copyWith(defaultMode: mode));
-      RemoteAgentTasks.setDefaultMode(serverId, saved.permissions.mode);
+      await RemoteAgentTasks.run(serverId, (client) async {
+        final view = await client.agentPermissions();
+        final saved = await client.saveAgentPermissions(
+          view.permissions.copyWith(defaultMode: mode),
+        );
+        RemoteAgentTasks.setDefaultMode(serverId, saved.permissions.mode);
+      });
     } catch (e) {
       if (mounted) context.showErrSheet(e);
     } finally {
@@ -255,9 +261,8 @@ class _RemoteComposerState extends ConsumerState<RemoteComposer> {
   Future<void> _send() async {
     final st = _st;
     final text = _text.text.trim();
-    final client = RemoteAgentTasks.client(widget.serverId);
     if ((text.isEmpty && st.files.isEmpty) ||
-        client == null ||
+        !RemoteAgentTasks.hasServer(widget.serverId) ||
         st.sending ||
         widget.blocked ||
         _holdNewTask(st)) {
@@ -268,7 +273,15 @@ class _RemoteComposerState extends ConsumerState<RemoteComposer> {
     final thinking = st.thinking;
     _notifier.setSending(true);
     try {
-      final ids = [for (final f in files) await client.agentUpload(File(f))];
+      final ids = files.isEmpty
+          ? const <String>[]
+          : await RemoteAgentTasks.run(
+                widget.serverId,
+                (client) async => [
+                  for (final f in files) await client.agentUpload(File(f)),
+                ],
+              ) ??
+              const <String>[];
       final sent = await widget.onSend((
         text: text,
         files: ids,

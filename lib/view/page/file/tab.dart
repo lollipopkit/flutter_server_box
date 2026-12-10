@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/inset.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/data/file/transfer.dart';
 import 'package:server_box/data/model/app/tab.dart';
 import 'package:server_box/data/model/app/tag_entry.dart';
@@ -1000,7 +1001,7 @@ class _PickPage extends ConsumerWidget {
             if (state.servers[id] case final spi? when _canBrowse(ref, spi))
               if (needle.isEmpty ||
                   spi.name.toLowerCase().contains(needle) ||
-                  spi.displayAddr.toLowerCase().contains(needle))
+                  SpiRouteQuery.displayAddrOf(spi).toLowerCase().contains(needle))
                 spi,
         ];
 
@@ -1023,7 +1024,7 @@ class _PickPage extends ConsumerWidget {
                 key: ValueKey(spi.id),
                 leading: distIcon(spi.id, size: 24),
                 title: spi.name,
-                subtitle: spi.displayAddr,
+                subtitle: SpiRouteQuery.displayAddrOf(spi),
                 onTap: () => onServer(spi),
               ),
           ],

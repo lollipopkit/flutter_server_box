@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/local/files.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/ssh/exec.dart';
 import 'package:server_box/core/utils/sudo_password.dart';
 import 'package:server_box/core/utils/transport_failover.dart';
@@ -367,7 +368,11 @@ extension _Open on _SftpPageState {
       forgetPassword: () => SudoPassword.forget(spi.id),
       askPassword: () async {
         if (!mounted) return null;
-        return SudoPassword.ask(context, spi.id, label: spi.ssh?.user);
+        return SudoPassword.ask(
+          context,
+          spi.id,
+          label: SpiRouteQuery.primarySshUserOf(spi),
+        );
       },
     );
     _escalation = _SudoEscalation(
@@ -379,7 +384,10 @@ extension _Open on _SftpPageState {
     final home = await _homeDir(spi);
     final backend = await openSshFileBackend(
       _client,
-      transport: spi.ssh?.fileTransport ?? SshFileTransport.sftp,
+      transport:
+          spi.sshUsage?.fileTransport ??
+          spi.ssh?.fileTransport ??
+          SshFileTransport.sftp,
       escalation: _escalation,
       timeout: _opTimeout,
     );
@@ -443,7 +451,7 @@ extension _Open on _SftpPageState {
   /// the tab was opened with: after an edit the fallback named the old user's
   /// home even though the connection was the new user's.
   Future<String> _homeDir(Spi spi) async {
-    final user = spi.ssh?.user ?? '';
+    final user = SpiRouteQuery.primarySshUserOf(spi) ?? '';
     String? passwd;
     try {
       final result = await _client.runWithResult(

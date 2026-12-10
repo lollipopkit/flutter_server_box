@@ -51,8 +51,6 @@ void main() {
     test('direct genClient calls stay confined to core transport layers', () {
       const allowed = <String>{
         'lib/core/ssh/client.dart',
-        'lib/data/file/transfer_worker.dart',
-        'lib/data/provider/ai/global_agent_server.dart',
       };
       final pattern = RegExp(r'\bgenClient\s*\(');
       final matched = <String>{};
@@ -116,7 +114,6 @@ void main() {
       const allowed = <String>{
         'lib/core/monitor/http.dart',
         'lib/core/route/node_dialers.dart',
-        'lib/view/page/monitor/update_agent.dart',
         'lib/core/service/watch_sync.dart',
         'lib/core/service/widget_sync.dart',
       };
@@ -146,18 +143,11 @@ void main() {
 
     test('UI and features read effectiveTransport rather than static spi.transport', () {
       const allowedCore = <String>{
-        'lib/data/model/server/connect_credential.dart',
+        'lib/core/route/spi_route_query.dart',
         'lib/data/model/server/capabilities.dart',
-        'lib/data/provider/server/single.dart',
-        'lib/data/terminal/terminal_session.dart',
-        'lib/view/page/file/server_file.dart',
+        'lib/data/model/server/connect_credential.dart',
       };
-      const allowedWithRuntimeOverride = <String>{
-        'lib/view/page/monitor/update_agent.dart',
-        'lib/view/page/ssh/tab_add.dart',
-        'lib/view/page/remote_desktop/hub.dart',
-        'lib/view/page/virt/console.dart',
-      };
+      const allowedWithRuntimeOverride = <String>{};
 
       final staticTransportPattern = RegExp(
         r'\b(?:spi|server)\s*[?!]?\s*\.\s*transport\b',

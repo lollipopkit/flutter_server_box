@@ -7,8 +7,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/route.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/data/model/app/menu/server_func.dart';
 import 'package:server_box/data/model/app/tab.dart';
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/capabilities.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
@@ -609,7 +611,9 @@ void runServerFunc(
         // the agent's file API. Nor does this device, whose files are read in
         // place.
         final hasOtherWayIn =
-            spi.local || spi.sshOn == null || spi.monitorOn != null;
+            SpiRouteQuery.isLocalServer(spi) ||
+            !SpiRouteQuery.hasEnabledKind(spi, NodeKind.ssh) ||
+            SpiRouteQuery.hasEnabledKind(spi, NodeKind.monitor);
         if (!hasOtherWayIn && !await _ensureSshClient(context, spi.id, ref)) {
           return;
         }
@@ -726,7 +730,9 @@ void runServerFunc(
         // would refuse the transport this button was just made available on —
         // a server carrying both can fall through to the agent, and only
         // `_openTunnel` knows which one the session will end up using.
-        final hasOtherWayIn = spi.sshOn == null || spi.monitorOn != null;
+        final hasOtherWayIn =
+            !SpiRouteQuery.hasEnabledKind(spi, NodeKind.ssh) ||
+            SpiRouteQuery.hasEnabledKind(spi, NodeKind.monitor);
         if (!hasOtherWayIn && !await _ensureSshClient(context, spi.id, ref)) {
           return;
         }

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/route.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/utils/privileged_exec.dart';
 import 'package:server_box/core/utils/refresh_interval.dart';
 import 'package:server_box/core/utils/sudo_password.dart';
@@ -13,7 +14,6 @@ import 'package:server_box/data/model/admin/proc_kill.dart';
 import 'package:server_box/data/model/app/scripts/shell_func.dart';
 import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/server_exec.dart';
-import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/system.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/res/chart_palette.dart';
@@ -1272,13 +1272,13 @@ extension _ProcessPageActions on _ProcessPageState {
     final result = await SudoPassword.retry(
       context,
       spi.id,
-      label: spi.ssh?.user,
+      label: SpiRouteQuery.primarySshUserOf(spi),
       attempt: (password) async => (await context.showLoadingSheet(
         fn: () => _runExec(
           (exec) => PrivilegedExec.run(
             exec,
             command,
-            isRoot: password == null && spi.isRoot,
+            isRoot: password == null && SpiRouteQuery.isRootUserOf(spi),
             password: password,
           ),
         ),

@@ -38,6 +38,7 @@ abstract class ServersState with _$ServersState {
     @Default([]) List<String> serverOrder,
     @Default(<String>{}) Set<String> tags,
     @Default(<String>{}) Set<String> manualDisconnectedIds,
+    @Default(0) int routeRevision,
   }) = _ServersState;
 }
 
@@ -72,9 +73,24 @@ class ServersNotifier extends _$ServersNotifier {
     return _load();
   }
 
-  Future<void> reload({bool refreshConnections = true}) async {
+  Future<void> reload({bool refreshConnections = true}) =>
+      _reload(refreshConnections: refreshConnections, force: false);
+
+  /// Reloads server state and forces subscribers (such as Monitor route digest
+  /// watchers) to re-evaluate even when only backing `Node`/`Credential` rows
+  /// changed.
+  Future<void> reloadRoutes({bool refreshConnections = false}) =>
+      _reload(refreshConnections: refreshConnections, force: true);
+
+  Future<void> _reload({
+    required bool refreshConnections,
+    required bool force,
+  }) async {
     Stores.server.dropCache();
-    final newState = _load();
+    final loaded = _load();
+    final newState = force
+        ? loaded.copyWith(routeRevision: loaded.routeRevision + 1)
+        : loaded;
     final selectedId = ref.read(serverSelectionProvider);
     if (selectedId != null && !newState.servers.containsKey(selectedId)) {
       ref.read(serverSelectionProvider.notifier).select(null);

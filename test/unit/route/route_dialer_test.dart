@@ -29,7 +29,6 @@ import 'package:server_box/data/model/route/credential.dart' as route;
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/route/route_graph.dart' show RouteCandidate;
 import 'package:server_box/data/model/server/capabilities.dart';
-import 'package:server_box/data/model/server/connect_credential.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/private_key_info.dart';
@@ -1449,18 +1448,12 @@ void main() {
       );
       final src = MonitorHttpDataSource.fromRouteLease(
         routedLease,
-        credential: ServerConnectCredentialMonitorHttp(spi: spiCopyA, monitor: monCred),
+        spi: spiCopyA,
       );
-      expect(
-        src.matches(ServerConnectCredentialMonitorHttp(spi: spiCopyB, monitor: monCred)),
-        isTrue,
-      );
+      expect(src.matches(spiCopyB), isTrue);
       routedLease.invalidate();
       expect(routedLease.isAlive, isFalse);
-      expect(
-        src.matches(ServerConnectCredentialMonitorHttp(spi: spiCopyB, monitor: monCred)),
-        isFalse,
-      );
+      expect(src.matches(spiCopyB), isFalse);
 
       // Invalidation marks existing leases stale and the next acquireMonitor
       // dials fresh.

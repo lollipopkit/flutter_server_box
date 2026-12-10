@@ -4,10 +4,14 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/service/self_addr.dart';
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/server/metric.dart';
 import 'package:server_box/data/provider/server/single.dart';
+import 'package:server_box/data/store/node.dart';
+import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/view/page/server/detail/view.dart';
 import 'package:server_box/view/page/server/widget/server_func_btns.dart';
 
@@ -114,6 +118,23 @@ class ServerOpenFuncBar extends ConsumerWidget {
       }
       return parsed.address;
     }
+    if (si.spi.routes.isNotEmpty && getIt.isRegistered<NodeStore>()) {
+      final sshNode = SpiRouteQuery.primarySshNodeOf(si.spi);
+      if (sshNode != null) {
+        final via = sshNode.via == null ? null : Stores.node.fetchOne(sshNode.via!);
+        if (via is! TailcatNode) {
+          final host = sshNode.host.trim();
+          if (host.isNotEmpty) return host;
+        }
+      }
+      final monHost = SpiRouteQuery.enabledMonitorNodesOf(si.spi)
+          .firstOrNull
+          ?.url
+          .host
+          .trim();
+      return monHost != null && monHost.isNotEmpty ? monHost : null;
+    }
+    // TODO(#2107): remove legacy fallback in PR 7.
     final ssh = si.spi.sshOn;
     final sshIp = ssh == null || ssh.hasTailcat ? null : ssh.ip.trim();
     if (sshIp != null && sshIp.isNotEmpty) return sshIp;

@@ -26,10 +26,12 @@ Color? _protocolColor(String label, ColorScheme scheme) {
 }
 
 String _spiProtocol(Spi spi, {ServerTransport? effectiveTransport}) {
-  if (spi.local) return 'Local';
-  final transport = effectiveTransport ?? spi.transport;
+  if (SpiRouteQuery.isLocalServer(spi)) return 'Local';
+  final transport = effectiveTransport ?? SpiRouteQuery.primaryTransportOf(spi);
   if (transport == ServerTransport.monitorHttp) return 'Monitor';
-  if (spi.sshOn?.moshEnabled == true) return 'Mosh';
+  if ((spi.sshUsage?.moshEnabled ?? spi.sshOn?.moshEnabled) == true) {
+    return 'Mosh';
+  }
   return 'SSH';
 }
 
@@ -48,7 +50,7 @@ String _shortShellLabel(String path) {
 
 /// Removes verbose HTTP schemes from monitor addresses for compact cards.
 String _shortServerAddr(Spi spi) {
-  final raw = spi.displayAddr;
+  final raw = SpiRouteQuery.displayAddrOf(spi);
   if (raw.startsWith('https://')) return raw.substring(8);
   if (raw.startsWith('http://')) return raw.substring(7);
   return raw;
@@ -106,7 +108,7 @@ _ServerFilterResult _filterServers({
       if (matchesTagFilter(activeTag, spi.tags) &&
           (needle.isEmpty ||
               spi.name.toLowerCase().contains(needle) ||
-              spi.displayAddr.toLowerCase().contains(needle)))
+              SpiRouteQuery.displayAddrOf(spi).toLowerCase().contains(needle)))
         spi,
   ];
 
@@ -446,7 +448,7 @@ class _Launchpad extends StatelessWidget {
                 distIcon(spi.id, size: 16) ?? SideInitialMark(label: spi.name),
             title: spi.name,
             subtitle: _shortServerAddr(spi),
-            revealSubtitleOnHover: !spi.local,
+            revealSubtitleOnHover: !SpiRouteQuery.isLocalServer(spi),
             badge: switch (liveCounts[spi.id] ?? 0) {
               final count when count > 0 => _LiveCountPill(
                 count: count,
@@ -713,7 +715,7 @@ class _SideBar extends StatelessWidget {
                             SideInitialMark(label: spi.name),
                         title: spi.name,
                         subtitle: _shortServerAddr(spi),
-                        revealSubtitleOnHover: !spi.local,
+                        revealSubtitleOnHover: !SpiRouteQuery.isLocalServer(spi),
                         badge: liveCount > 0
                             ? _LiveCountPill(
                                 count: liveCount,
@@ -1049,7 +1051,7 @@ final class _ServerLaunchTile extends ConsumerWidget {
   final VoidCallback onEdit;
 
   List<ContextMenuAction> _menuActions(WidgetRef ref, bool revealAddress) => [
-    if (!spi.local)
+    if (!SpiRouteQuery.isLocalServer(spi))
       ContextMenuAction(
         icon: revealAddress
             ? Icons.visibility_off_outlined
@@ -1078,7 +1080,8 @@ final class _ServerLaunchTile extends ConsumerWidget {
 
     return Hover(
       builder: (hovered) {
-        final showAddr = spi.local || hovered || revealAddress;
+        final showAddr =
+            SpiRouteQuery.isLocalServer(spi) || hovered || revealAddress;
         return ListTile(
           contentPadding: const EdgeInsets.fromLTRB(13, 0, 4, 0),
           leading: SideRowMark(

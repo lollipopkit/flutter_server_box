@@ -25,6 +25,8 @@ import 'package:server_box/data/model/route/legacy_spi.dart';
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/route/route_graph.dart';
 import 'package:server_box/data/model/server/host_cert_authority.dart';
+import 'package:server_box/data/model/server/monitor/monitor_capabilities.dart';
+import 'package:server_box/data/model/server/private_key_info.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart' as legacy;
 import 'package:server_box/data/model/server/ssh_proxy.dart';
@@ -32,6 +34,7 @@ import 'package:server_box/data/model/server/tailscale_account.dart';
 import 'package:server_box/data/store/credential.dart';
 import 'package:server_box/data/store/node.dart';
 import 'package:server_box/data/store/pending_ref.dart';
+import 'package:server_box/data/store/private_key.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart';
@@ -64,6 +67,75 @@ final class RouteMonitorLease {
   void release() => _lease.release();
 }
 
+/// Lazily acquired, single-flight holder for a [RouteMonitorLease] (#2107 PR 4).
+///
+/// Reuses the live pooled lease across calls, automatically invalidates it on
+/// transport errors (so the next call fails over to another Monitor route),
+/// and re-acquires transparently after network changes or invalidations.
+final class RouteMonitorHolder {
+  RouteMonitorHolder(this._acquire);
+
+  final Future<RouteMonitorLease> Function(DialCancel cancel) _acquire;
+  RouteMonitorLease? _lease;
+  Future<RouteMonitorLease>? _opening;
+  DialCancel? _openCancel;
+  var _released = false;
+
+  /// Currently held live lease, or null if not yet acquired or stale.
+  RouteMonitorLease? get currentLease {
+    final held = _lease;
+    return (!_released && held != null && held.isAlive) ? held : null;
+  }
+
+  /// Currently held live [MonitorHttpClient], or null if not yet acquired.
+  MonitorHttpClient? get currentClient => currentLease?.client;
+
+  /// Acquires (or reuses) a live [RouteMonitorLease], sharing one in-flight
+  /// acquisition across concurrent callers.
+  Future<RouteMonitorLease> current() async {
+    if (_released) throw StateError('RouteMonitorHolder used after release');
+    final held = _lease;
+    if (held != null && held.isAlive) return held;
+    final lease = await (_opening ??= _open().whenComplete(() {
+      _opening = null;
+      _openCancel = null;
+    }));
+    if (_released) throw StateError('RouteMonitorHolder used after release');
+    return lease;
+  }
+
+  Future<RouteMonitorLease> _open() async {
+    final cancel = _openCancel = DialCancel();
+    final lease = await _acquire(cancel);
+    if (_released) {
+      lease.release();
+      throw StateError('RouteMonitorHolder used after release');
+    }
+    _lease?.release();
+    return _lease = lease;
+  }
+
+  /// Runs [action] on the live [MonitorHttpClient], evicting the pooled lease
+  /// if [action] throws a Monitor transport error.
+  Future<T> run<T>(Future<T> Function(MonitorHttpClient client) action) async {
+    final lease = await current();
+    try {
+      return await action(lease.client);
+    } catch (e) {
+      if (RouteDialService.isMonitorTransportError(e)) lease.invalidate();
+      rethrow;
+    }
+  }
+
+  void release() {
+    _released = true;
+    _openCancel?.cancel();
+    _openCancel = null;
+    _lease?.release();
+    _lease = null;
+  }
+}
+
 /// High-level entry points connecting `Spi` / `Stores` / `RouteGraph` snapshots
 /// to [RouteDialer] (#2107).
 abstract final class RouteDialService {
@@ -83,7 +155,10 @@ abstract final class RouteDialService {
   /// shared across status polling, `ensureExec`, history seeding, and
   /// `ServerTcpDialer` (#2107).
   static final HopPool<MonitorConnection> _sharedRouteMonitorPool =
-      HopPool<MonitorConnection>(idleTimeout: const Duration(seconds: 60));
+      HopPool<MonitorConnection>(
+        idleTimeout: const Duration(seconds: 60),
+        timerZone: Zone.root,
+      );
 
   /// Invalidates all pooled route Monitor and hop sessions on a device network
   /// change so the next dial starts fresh from the top of `Spi.routes` while
@@ -96,6 +171,9 @@ abstract final class RouteDialService {
 
   /// Closes and resets shared hop and Monitor pools (for tests or full teardown).
   @visibleForTesting
+  static int activeMonitorLeasesForTesting(String serverId) =>
+      _sharedRouteMonitorPool.activeLeasesFor(serverId);
+
   static Future<void> resetPoolsForTesting() {
     _monitorRefused.clear();
     return Future.wait([
@@ -148,34 +226,6 @@ abstract final class RouteDialService {
           String digest,
         })
       >{};
-
-  /// Whether [spi]'s Monitor must be dialled through the route layer: unless
-  /// its one enabled Monitor route is the direct node the legacy projection
-  /// (`MonitorHttpCredential`) dials — the first Monitor route, enabled, with
-  /// no `via` and no `via` still pending sync.
-  static bool usesRouteMonitorDial(Spi spi) {
-    if (spi.routes.isEmpty || !getIt.isRegistered<NodeStore>()) return false;
-    final db = getIt.isRegistered<ServerStore>() ? Stores.server.db : null;
-    var seenMonitor = false;
-    var enabledMonitors = 0;
-    for (final r in spi.routes) {
-      final n = Stores.node.fetchOne(r.nodeId);
-      if (n is! MonitorNode) continue;
-      final first = !seenMonitor;
-      seenMonitor = true;
-      if (!r.enabled) {
-        if (first) return true;
-        continue;
-      }
-      enabledMonitors++;
-      if (enabledMonitors > 1 ||
-          n.via != null ||
-          (db != null && PendingRefs.nodeViaOf(db, n.id) != null)) {
-        return true;
-      }
-    }
-    return false;
-  }
 
   /// Whether [error] indicates a Monitor transport/network failure that should
   /// evict the active pooled route connection so the next dial fails over to
@@ -391,6 +441,7 @@ abstract final class RouteDialService {
   static Future<RouteMonitorLease> acquireMonitor(
     Spi spi, {
     String? preferNodeId,
+    String? onlyNodeId,
     DialMode? mode,
     DialCancel? cancel,
     Duration timeout = const Duration(seconds: 15),
@@ -407,16 +458,23 @@ abstract final class RouteDialService {
           tailscaleAccountsById: tailscaleAccountsById,
         );
 
-    final key = _monitorPoolKey(effectiveSpi, planner);
+    final key = _monitorPoolKey(
+      effectiveSpi,
+      planner,
+      onlyNodeId: onlyNodeId,
+    );
     final token = cancel ?? DialCancel();
     final lease = await _sharedRouteMonitorPool.acquire(
       key,
       dial: (flightCancel) async {
-        final candidates = planner.candidates(
-          effectiveSpi,
-          preferNodeId: preferNodeId,
-          allowed: const {NodeKind.monitor},
-        );
+        final candidates = [
+          for (final c in planner.candidates(
+            effectiveSpi,
+            preferNodeId: preferNodeId,
+            allowed: const {NodeKind.monitor},
+          ))
+            if (onlyNodeId == null || c.route.nodeId == onlyNodeId) c,
+        ];
         if (candidates.isEmpty) {
           throw RouteConfigurationException(
             'No enabled Monitor routes for server ${spi.name}',
@@ -473,6 +531,34 @@ abstract final class RouteDialService {
       cancel: token,
     );
     return RouteMonitorLease._(lease);
+  }
+
+  /// Acquires a pooled Monitor lease for [spi], reads `/api/v1/capabilities`
+  /// (reusing any capabilities snapshot captured during dialing), invalidates
+  /// the lease on transport failure, and releases the lease before returning.
+  static Future<MonitorCapabilities> probeMonitorCapabilities(
+    Spi spi, {
+    String? preferNodeId,
+    DialMode? mode,
+    DialCancel? cancel,
+    Duration timeout = const Duration(seconds: 15),
+  }) async {
+    final lease = await acquireMonitor(
+      spi,
+      preferNodeId: preferNodeId,
+      mode: mode,
+      cancel: cancel,
+      timeout: timeout,
+    );
+    try {
+      return lease.connection.takeInitialCapabilities() ??
+          await lease.client.capabilities();
+    } catch (e) {
+      if (isMonitorTransportError(e)) lease.invalidate();
+      rethrow;
+    } finally {
+      lease.release();
+    }
   }
 
   /// Initial backoff after a Monitor route refuses credentials before
@@ -601,8 +687,9 @@ abstract final class RouteDialService {
   static final _monitorRefused =
       <String, ({String digest, DateTime until, int attempts})>{};
 
-  /// Populates `client.supportsStreamHalfClose` once per pooled connection
-  /// without failing on older agents or transient errors.
+  /// Populates `client.supportsStreamHalfClose` and caches the fetched
+  /// `MonitorCapabilities` on [conn] once per pooled connection without
+  /// failing on older agents or transient errors.
   static Future<void> _readMonitorCapabilities(
     MonitorConnection conn, {
     required Duration timeout,
@@ -610,17 +697,26 @@ abstract final class RouteDialService {
   }) async {
     try {
       await Future.any<void>([
-        conn.client.capabilities().timeout(timeout).then((_) {}),
+        conn.client.capabilities().timeout(timeout).then((caps) {
+          conn.initialCapabilities = caps;
+        }),
         cancel.onCancel,
       ]);
     } catch (_) {}
   }
 
-  static HopPoolKey _monitorPoolKey(Spi spi, RoutePlanner planner) {
-    final candidates = planner.candidates(
-      spi,
-      allowed: const {NodeKind.monitor},
-    );
+  static HopPoolKey _monitorPoolKey(
+    Spi spi,
+    RoutePlanner planner, {
+    String? onlyNodeId,
+  }) {
+    final candidates = [
+      for (final c in planner.candidates(
+        spi,
+        allowed: const {NodeKind.monitor},
+      ))
+        if (onlyNodeId == null || c.route.nodeId == onlyNodeId) c,
+    ];
     final payload = {
       'dialMode': spi.dialMode?.name,
       'routes': [
@@ -639,7 +735,11 @@ abstract final class RouteDialService {
           },
       ],
     };
-    return HopPoolKey(nodeId: spi.id, configDigest: routeConfigDigest(payload));
+    return HopPoolKey(
+      nodeId: spi.id,
+      configDigest: routeConfigDigest(payload),
+      partition: onlyNodeId == null ? '' : 'pin:$onlyNodeId',
+    );
   }
 
   /// Resolves the effective [DialMode] for [overrideMode] / `spi.dialMode`,
@@ -730,6 +830,7 @@ abstract final class RouteDialService {
       serverNamesById: serverNames,
       hookServersById: hookServers,
       tailscaleStateRoot: tailscaleStateRoot,
+      legacyMonitorUser: effectiveSpi.monitorHttp?.legacyUser,
       timeout: timeout,
       onStatus: onStatus,
       onKeyboardInteractive: onKeyboardInteractive,
@@ -749,6 +850,35 @@ abstract final class RouteDialService {
       context: context,
       mode: resolveDialMode(mode, effectiveSpi.dialMode),
       cancel: cancel,
+    );
+  }
+
+  /// Builds a self-contained, isolate-safe [RouteGraph] snapshot for [spi]
+  /// (covering both live store-backed servers and unmigrated in-memory [Spi]
+  /// fixtures lifted via [LegacySpi.lift]) (#2107 PR 4).
+  static RouteGraph snapshotGraph(
+    Spi spi, {
+    Map<String, String>? knownHostFingerprints,
+    Map<String, Spi>? jumpSpisById,
+    Map<String, SshProxy>? proxiesById,
+    Map<String, TailscaleAccount>? tailscaleAccountsById,
+  }) {
+    final (:effectiveSpi, :planner, :serverNames, hookServers: _) =
+        _prepareFromSpi(
+          spi,
+          jumpSpisById: jumpSpisById,
+          proxiesById: proxiesById,
+          tailscaleAccountsById: tailscaleAccountsById,
+        );
+    final allKeys = getIt.isRegistered<PrivateKeyStore>()
+        ? {for (final k in Stores.key.fetch()) k.id: k}
+        : const <String, PrivateKeyInfo>{};
+    return planner.snapshot(
+      effectiveSpi,
+      privateKeysById: allKeys,
+      knownHostFingerprints:
+          knownHostFingerprints ?? loadKnownHostFingerprints(),
+      serverNamesById: serverNames,
     );
   }
 
@@ -831,6 +961,7 @@ abstract final class RouteDialService {
       hostCertAuthorities: hostCertAuthorities,
       serverNamesById: {...graph.serverNames, graph.serverId: graph.serverName},
       tailscaleStateRoot: tailscaleStateRoot,
+      legacyMonitorUser: graph.legacyMonitorUser,
       timeout: timeout,
       onStatus: onStatus,
       onKeyboardInteractive: onKeyboardInteractive,

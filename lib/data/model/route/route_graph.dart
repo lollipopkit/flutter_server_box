@@ -168,6 +168,7 @@ final class RouteGraph {
     this.knownHostFingerprints = const {},
     this.pendingNodeVias = const {},
     this.serverNames = const {},
+    this.legacyMonitorUser,
   });
 
   final String serverId;
@@ -187,6 +188,10 @@ final class RouteGraph {
   /// Names of the servers owning [nodes], by id: what `%n` expands to for a
   /// hop another server owns (ProxyCommand, IdentityFile, ControlPath).
   final Map<String, String> serverNames;
+
+  /// Legacy pre-v2 Monitor basic-auth username carried for isolate workers.
+  // TODO(#2107): remove once legacy Monitor basic-auth agents are dropped.
+  final String? legacyMonitorUser;
 
   Map<String, dynamic> toJson() => {
     'serverId': serverId,
@@ -210,6 +215,8 @@ final class RouteGraph {
       'knownHostFingerprints': knownHostFingerprints,
     if (pendingNodeVias.isNotEmpty) 'pendingNodeVias': pendingNodeVias,
     if (serverNames.isNotEmpty) 'serverNames': serverNames,
+    if (legacyMonitorUser != null && legacyMonitorUser!.isNotEmpty)
+      'legacyMonitorUser': legacyMonitorUser,
   };
 
   factory RouteGraph.fromJson(Map<String, dynamic> json) => RouteGraph(
@@ -270,6 +277,7 @@ final class RouteGraph {
           in (json['serverNames'] as Map? ?? const <String, dynamic>{}).entries)
         e.key as String: e.value as String,
     },
+    legacyMonitorUser: json['legacyMonitorUser'] as String?,
   );
 }
 

@@ -1,4 +1,8 @@
+import 'dart:convert';
+
 import 'package:meta/meta.dart';
+import 'package:server_box/core/utils/blake3.dart';
+import 'package:server_box/core/utils/secure_endpoint.dart';
 import 'package:server_box/data/model/route/credential.dart' as route;
 import 'package:server_box/data/model/route/legacy_spi.dart' show RouteIds;
 import 'package:server_box/data/model/route/node.dart';
@@ -202,6 +206,25 @@ abstract final class SpiRouteQuery {
     return ordered;
   }
 
+  /// Leading enabled [ServerTransport] of [spi] in route priority order,
+  /// falling back to `spi.transport` when no routes are enabled.
+  static ServerTransport primaryTransportOf(
+    Spi spi, {
+    Map<String, Node>? nodesById,
+  }) =>
+      orderedTransportsOf(spi, nodesById: nodesById).firstOrNull ??
+      spi.transport;
+
+  /// Second enabled [ServerTransport] of [spi] in route priority order, or
+  /// null when only one transport is configured.
+  static ServerTransport? fallbackTransportOf(
+    Spi spi, {
+    Map<String, Node>? nodesById,
+  }) {
+    final ordered = orderedTransportsOf(spi, nodesById: nodesById);
+    return ordered.length > 1 ? ordered[1] : null;
+  }
+
   /// First enabled [SshNode] in [spi.routes], if any.
   static SshNode? primarySshNodeOf(
     Spi spi, {
@@ -268,6 +291,30 @@ abstract final class SpiRouteQuery {
     for (final node in enabledDestinationsOf(spi, nodesById: nodesById))
       if (node is MonitorNode) node,
   ];
+
+  /// First enabled [MonitorNode] of [spi] whose URL is plaintext HTTP without
+  /// `allowInsecure`, along with whether it is the leading Monitor route.
+  static ({String addr, bool isPrimary})? insecureMonitorEndpointOf(
+    Spi spi, {
+    Map<String, Node>? nodesById,
+  }) {
+    if (_usesRoutes(spi, nodesById)) {
+      final nodes = enabledMonitorNodesOf(spi, nodesById: nodesById);
+      for (var i = 0; i < nodes.length; i++) {
+        final node = nodes[i];
+        if (node.allowInsecure) continue;
+        if (!isSecureRemoteEndpoint(node.url)) {
+          return (addr: node.url.toString(), isPrimary: i == 0);
+        }
+      }
+      return null;
+    }
+    // TODO(#2107): remove legacy fallback in PR 7.
+    final legacy = spi.monitorOn;
+    final plain = legacy?.insecureAddr;
+    if (plain == null) return null;
+    return (addr: plain, isPrimary: plain == legacy!.addr);
+  }
 
   /// Enabled direct (`via == null` and not pending a `via`) `MonitorNode`
   /// endpoints of [spi], in route order, deduplicated by `nodeId`.
@@ -354,6 +401,37 @@ abstract final class SpiRouteQuery {
     return out;
   }
 
+  static String _pureRouteHash(List<String> parts) {
+    final bytes = <int>[];
+    for (var i = 0; i < parts.length; i++) {
+      if (i > 0) bytes.add(0);
+      bytes.addAll(utf8.encode(parts[i]));
+    }
+    return blake3HexDart(bytes);
+  }
+
+  /// Whether [primary] and [secondary] are the derived primary/fallback pair
+  /// of one legacy `MonitorHttpCredential` (same Monitor agent at two URLs,
+  /// sharing one token store). Independent `MonitorNode`s return false so one
+  /// agent's scoped token is never sent to a different agent as `fallbackAddr`.
+  static bool isLegacyMonitorFallbackPair(
+    String serverId,
+    DirectMonitorEndpoint primary,
+    DirectMonitorEndpoint secondary,
+  ) {
+    if (secondary.endpoint.isEmpty || secondary.endpoint == primary.endpoint) {
+      return false;
+    }
+    if (primary.nodeId != _pureRouteHash([serverId, 'monitor-node', '']) ||
+        secondary.nodeId !=
+            _pureRouteHash([serverId, 'monitor-node-alt', ''])) {
+      return false;
+    }
+    return secondary.pwd == primary.pwd &&
+        secondary.certSha256 == primary.certSha256 &&
+        secondary.allowInsecure == primary.allowInsecure;
+  }
+
   /// Human-readable primary address of [spi] derived from its enabled routes.
   static String displayAddrOf(
     Spi spi, {
@@ -386,15 +464,13 @@ abstract final class SpiRouteQuery {
             hasCredStore: hasCredStore,
           );
           final user = cred is route.SshCredential ? cred.user : null;
-          if (viaNode is TailcatNode) {
-            return user == null || user.isEmpty ? 'tailcat' : '$user@tailcat';
-          }
           final trimmedHost = first.host.trim();
-          final host =
-              trimmedHost.contains(':') && !trimmedHost.startsWith('[')
-              ? '[$trimmedHost]'
-              : trimmedHost;
-          final hostPort = first.port == 22 ? host : '$host:${first.port}';
+          final host = (viaNode is TailcatNode || trimmedHost.isEmpty)
+              ? 'tailcat'
+              : (trimmedHost.contains(':') && !trimmedHost.startsWith('[')
+                    ? '[$trimmedHost]'
+                    : trimmedHost);
+          final hostPort = '$host:${first.port}';
           return user == null || user.isEmpty ? hostPort : '$user@$hostPort';
         case ProxyNode() || TailscaleNode() || TailcatNode() || CommandNode():
           break;

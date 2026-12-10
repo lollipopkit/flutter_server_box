@@ -4,7 +4,8 @@ import 'dart:io';
 import 'package:dartssh2/dartssh2.dart';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
-import 'package:server_box/core/monitor/http.dart';
+import 'package:server_box/core/route/route_dial_service.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/service/in_flight_work.dart';
 import 'package:server_box/core/tailscale/manager.dart';
 import 'package:server_box/core/utils/transport_failover.dart';
@@ -16,11 +17,9 @@ import 'package:server_box/data/file/transfer_worker.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/file/file_backend.dart';
 import 'package:server_box/data/model/file/file_ref.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
+import 'package:server_box/data/model/route/node.dart' show NodeKind;
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
-import 'package:server_box/data/store/stores.dart';
-import 'package:server_box/data/store/tailscale_account.dart';
 
 /// One transfer, and everything a list has to say about it.
 class FileTransferStatus {
@@ -29,7 +28,7 @@ class FileTransferStatus {
     required this.notifyListeners,
     this.completer,
     @visibleForTesting
-    Future<bool> Function(MonitorHttpCredential monitor)? probeMonitorAccess,
+    Future<bool> Function(Spi spi)? probeMonitorAccess,
     @visibleForTesting this.backendFactory,
     @visibleForTesting this.startWorker = true,
     this.autoStart = true,
@@ -74,7 +73,7 @@ class FileTransferStatus {
 
   final FileTransfer job;
   FileTransfer _activeJob;
-  final Future<bool> Function(MonitorHttpCredential monitor) _probeMonitorAccess;
+  final Future<bool> Function(Spi spi) _probeMonitorAccess;
   @visibleForTesting
   final FileBackend Function(FileRef ref)? backendFactory;
   @visibleForTesting
@@ -312,7 +311,7 @@ class FileTransferStatus {
       // or it fails over there with nothing to say why.
       for (final ref in [_activeJob.from, _activeJob.to]) {
         if (ref is SshFileRef) await ref.creds.unlockKeys();
-        if (ref is MonitorFileRef) await ref.tailscale?.prepare();
+        if (ref is MonitorFileRef) await ref.prepareForIsolate();
       }
       // Unlocking asks for a passphrase, so this await lasts as long as
       // somebody takes to answer it — plenty of time to cancel. `dispose` has
@@ -445,31 +444,14 @@ class FileTransferStatus {
     if (backendFactory case final factory?) return factory(ref);
     return switch (ref) {
       LocalFileRef() => const LocalFileBackend(),
-      // On the main isolate, omit explicit Tailscale overrides when the store
-      // is registered so this backend shares the server's `MonitorClientLease`
-      // with status polling and the Monitor tab.
-      MonitorFileRef(:final monitor, :final tailscale) =>
-        getIt.isRegistered<TailscaleAccountStore>()
-            ? MonitorFileBackend(monitor)
-            : MonitorFileBackend(
-                monitor,
-                tailscaleAccount: tailscale?.account,
-                tailscaleStateRoot: tailscale?.stateRoot,
-              ),
+      MonitorFileRef(:final spi) => MonitorFileBackend.forServer(spi),
       SshFileRef() => throw StateError('SFTP transfers run in an isolate'),
     };
   }
 
-  static Future<bool> _defaultProbeMonitorAccess(
-    MonitorHttpCredential monitor,
-  ) async {
-    final lease = MonitorClientLease(monitor);
-    try {
-      final caps = await lease.client.capabilities();
-      return caps.access.ok;
-    } finally {
-      lease.release();
-    }
+  static Future<bool> _defaultProbeMonitorAccess(Spi spi) async {
+    final caps = await RouteDialService.probeMonitorCapabilities(spi);
+    return caps.access.ok;
   }
 
   bool _canFallbackToMonitor(dynamic event) {
@@ -500,7 +482,8 @@ class FileTransferStatus {
   /// fails the transfer, to be sent again somewhere chosen.
   bool _hasMonitorFallbackCandidate() {
     final from = _activeJob.from;
-    return from is SshFileRef && from.spi.monitorOn != null;
+    return from is SshFileRef &&
+        SpiRouteQuery.hasEnabledKind(from.spi, NodeKind.monitor);
   }
 
   Future<void> _fallbackToMonitor(dynamic originalError) async {
@@ -510,7 +493,7 @@ class FileTransferStatus {
     final from = _activeJob.from as SshFileRef;
     var ok = false;
     try {
-      ok = await _probeMonitorAccess(from.spi.monitorOn!);
+      ok = await _probeMonitorAccess(from.spi);
     } catch (e, s) {
       Loggers.app.warning('Fallback transfer probe over monitorHttp failed', e, s);
     }

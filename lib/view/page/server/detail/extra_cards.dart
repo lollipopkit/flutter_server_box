@@ -934,8 +934,8 @@ extension on _ServerDetailPageState {
 
     final canQueryVirt =
         srv.client != null ||
-        srv.spi.monitorOn != null ||
-        srv.spi.local ||
+        SpiRouteQuery.hasEnabledKind(srv.spi, NodeKind.monitor) ||
+        SpiRouteQuery.isLocalServer(srv.spi) ||
         _virtSubscribed.contains(srv.spi.id);
     if (!canQueryVirt) {
       return _buildReadoutCard(

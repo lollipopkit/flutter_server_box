@@ -7,15 +7,15 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:server_box/core/local/server.dart';
 import 'package:server_box/core/monitor/http.dart';
 import 'package:server_box/core/monitor/tunnel.dart';
+import 'package:server_box/core/route/dial_cancel.dart';
 import 'package:server_box/core/route/loopback_bridge.dart';
 import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/route/route_transport.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/ssh/local_tunnel.dart';
 import 'package:server_box/core/utils/transport_failover.dart';
 import 'package:server_box/data/model/app/error.dart';
-import 'package:server_box/data/model/server/connect_credential.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 
 /// An open SSH connection, as far as [ServerTcpDialer] needs one: a way to
@@ -97,10 +97,8 @@ class ServerTcpDialer {
   final ServerTransport? Function() _activeTransport;
   final String? Function() _activeRouteNodeId;
 
-  /// The server's shared client ([MonitorClientLease] or pooled route-dialed
-  /// [RouteMonitorLease]), held until [close].
-  MonitorClientLease? _monitor;
-  late final _routeMonitor = _RouteMonitorHolder(_acquireRouteMonitor);
+  /// The server's shared pooled [RouteMonitorLease] holder, held until [close].
+  late final _routeMonitor = RouteMonitorHolder(_acquireRouteMonitor);
   bool _closed = false;
 
   static MonitorAccess? _notRead() => null;
@@ -109,9 +107,9 @@ class ServerTcpDialer {
 
   /// A byte stream to [host]:[port].
   Future<ServerTcpChannel> open(String host, int port) =>
-      _either((credential) async {
-        final channel = await _channelOver(credential, host, port);
-        return ServerTcpChannel._(credential.transport, channel);
+      _either((transport) async {
+        final channel = await _channelOver(transport, host, port);
+        return ServerTcpChannel._(transport, channel);
       });
 
   /// A `dart:io` [Socket] to [host]:[port], for what needs one — an
@@ -120,11 +118,11 @@ class ServerTcpDialer {
   /// Local is a direct socket. Otherwise a loopback socket pair whose far end
   /// is bridged to the channel: `SecureSocket` only wraps a socket `dart:io`
   /// made itself, so a channel cannot be handed over as one.
-  Future<Socket> connect(String host, int port) => _either((credential) async {
-    if (credential is ServerConnectCredentialLocal) {
+  Future<Socket> connect(String host, int port) => _either((transport) async {
+    if (transport == ServerTransport.local) {
       return Socket.connect(host, port, timeout: openTimeout);
     }
-    return _socketPair(await _channelOver(credential, host, port));
+    return _socketPair(await _channelOver(transport, host, port));
   });
 
   /// [connect] in the shape `HttpClient.connectionFactory` returns.
@@ -163,36 +161,34 @@ class ServerTcpDialer {
   /// what the first accepted socket is carried over; later ones dial again.
   /// The tunnel closes itself when an SSH connection under it ends.
   Future<SshLocalTunnel> loopback(String host, int port) =>
-      _either((credential) => _loopbackOver(credential, host, port));
+      _either((transport) => _loopbackOver(transport, host, port));
 
-  /// Releases the monitor client [open] and [connect] share. Channels and
+  /// Releases the monitor lease [open] and [connect] share. Channels and
   /// tunnels already open are not affected.
   void close() {
     _closed = true;
     _routeMonitor.release();
-    _monitor?.release();
-    _monitor = null;
   }
 
   /// Tries the leading transport, then the other — preferring the fallback
   /// first when the status poller has already failed over to it.
   Future<T> _either<T>(
-    Future<T> Function(ServerConnectCredential credential) over,
+    Future<T> Function(ServerTransport transport) over,
   ) async {
     if (_closed) throw StateError('ServerTcpDialer used after close');
-    final candidates = ServerConnectCredential.orderedOf(
+    final candidates = SpiRouteQuery.orderedTransportsOf(
       spi,
       prefer: _activeTransport(),
     );
-    final firstCred = candidates.isEmpty
-        ? ServerConnectCredential.fromSpi(spi)
+    final firstTransport = candidates.isEmpty
+        ? SpiRouteQuery.primaryTransportOf(spi)
         : candidates.first;
-    final secondCred = candidates.length > 1 ? candidates[1] : null;
+    final secondTransport = candidates.length > 1 ? candidates[1] : null;
 
     final ServerTcpErr first;
     final StackTrace firstTrace;
     try {
-      return await _attempt(firstCred, over);
+      return await _attempt(firstTransport, over);
     } on ServerTcpErr catch (e, s) {
       first = e;
       firstTrace = s;
@@ -205,7 +201,7 @@ class ServerTcpDialer {
     // Blocked errors (e.g. certChanged/certUnconfirmed/SSHHostkeyError) must
     // surface directly rather than silently failing over to another transport.
     final cause = first.cause;
-    if (secondCred == null ||
+    if (secondTransport == null ||
         _closed ||
         (cause != null && isTransportFailoverBlocked(cause))) {
       Error.throwWithStackTrace(first, firstTrace);
@@ -213,13 +209,13 @@ class ServerTcpDialer {
     if (first.type == ServerTcpErrType.dial) {
       Loggers.app.info(
         'TCP over ${first.transport.name} for ${spi.name} failed, '
-        'falling back to ${secondCred.transport.name}',
+        'falling back to ${secondTransport.name}',
         first.cause,
         firstTrace,
       );
     }
     try {
-      return await _attempt(secondCred, over);
+      return await _attempt(secondTransport, over);
     } on ServerTcpErr catch (second, s) {
       // What was actually tried is the better answer; a transport skipped
       // before anything was dialled is the context.
@@ -232,14 +228,13 @@ class ServerTcpDialer {
   }
 
   Future<T> _attempt<T>(
-    ServerConnectCredential credential,
-    Future<T> Function(ServerConnectCredential credential) over,
+    ServerTransport transport,
+    Future<T> Function(ServerTransport transport) over,
   ) async {
-    final transport = credential.transport;
-    final refusal = _refusal(credential, transport);
+    final refusal = _refusal(transport);
     if (refusal != null) throw refusal;
     try {
-      return await over(credential);
+      return await over(transport);
     } on ServerTcpErr {
       rethrow;
     } catch (e, s) {
@@ -265,17 +260,14 @@ class ServerTcpDialer {
     }
   }
 
-  /// Why [credential] cannot carry a connection, decided without dialling;
+  /// Why [transport] cannot carry a connection, decided without dialling;
   /// null when it may.
   ///
   /// An agent's grant that has not been read yet is not a "no". Nothing has
   /// asked this agent, and treating "not looked" as "cannot" would hide a
   /// server that can, which is the same mistake the server list refuses to
   /// make.
-  ServerTcpErr? _refusal(
-    ServerConnectCredential credential,
-    ServerTransport transport,
-  ) {
+  ServerTcpErr? _refusal(ServerTransport transport) {
     if (!transports.contains(transport)) {
       return ServerTcpErr(
         type: ServerTcpErrType.notOffered,
@@ -283,10 +275,10 @@ class ServerTcpDialer {
         message: 'Not used for this connection',
       );
     }
-    switch (credential) {
-      case ServerConnectCredentialSsh():
+    switch (transport) {
+      case ServerTransport.ssh:
         return null;
-      case ServerConnectCredentialMonitorHttp():
+      case ServerTransport.monitorHttp:
         // Asked before dialling: an agent that refuses this connection
         // answers 403. Finding that out at the dial would be after a loopback
         // listener had been handed to a client.
@@ -299,7 +291,7 @@ class ServerTcpDialer {
           );
         }
         return null;
-      case ServerConnectCredentialLocal():
+      case ServerTransport.local:
         if (LocalServer.isSupported) return null;
         return ServerTcpErr(
           type: ServerTcpErrType.localUnsupported,
@@ -310,21 +302,18 @@ class ServerTcpDialer {
   }
 
   Future<SshTunnelChannel> _channelOver(
-    ServerConnectCredential credential,
+    ServerTransport transport,
     String host,
     int port,
   ) async {
-    switch (credential) {
-      case ServerConnectCredentialSsh():
+    switch (transport) {
+      case ServerTransport.ssh:
         final ssh = await _ssh();
         return _opened(ssh.forward(host, port));
-      case ServerConnectCredentialMonitorHttp(:final monitor):
+      case ServerTransport.monitorHttp:
         if (_closed) throw StateError('ServerTcpDialer used after close');
-        if (RouteDialService.usesRouteMonitorDial(spi)) {
-          return _routeMonitor.dial(host, port);
-        }
-        return _monitorDial(_legacyMonitorClient(monitor), host, port);
-      case ServerConnectCredentialLocal():
+        return _routeMonitor.run((client) => _monitorDial(client, host, port));
+      case ServerTransport.local:
         return _SocketChannel(
           await Socket.connect(host, port, timeout: openTimeout),
         );
@@ -332,36 +321,29 @@ class ServerTcpDialer {
   }
 
   Future<SshLocalTunnel> _loopbackOver(
-    ServerConnectCredential credential,
+    ServerTransport transport,
     String host,
     int port,
   ) async {
     final SshTunnelDialer dial;
     final Future<void> done;
     void Function()? release;
-    switch (credential) {
-      case ServerConnectCredentialSsh():
+    switch (transport) {
+      case ServerTransport.ssh:
         final ssh = await _ssh();
         dial = () => _opened(ssh.forward(host, port));
         done = ssh.done;
-      case ServerConnectCredentialMonitorHttp(:final monitor):
-        // The server's shared client for the tunnel's life rather than one
-        // per dial: it holds the login the relay socket is authorised with.
-        // A route-dialed one is acquired again once a transport error or a
-        // network change retires it, so later connections take another route.
-        if (RouteDialService.usesRouteMonitorDial(spi)) {
-          final holder = _RouteMonitorHolder(_acquireRouteMonitor);
-          dial = () => holder.dial(host, port);
-          release = holder.release;
-        } else {
-          final lease = MonitorClientLease(monitor);
-          dial = () => _monitorDial(lease.client, host, port);
-          release = lease.release;
-        }
+      case ServerTransport.monitorHttp:
+        // The server's shared pooled route lease for the tunnel's life rather
+        // than one per dial: acquired again once a transport error or network
+        // change retires it, so later connections take another route.
+        final holder = RouteMonitorHolder(_acquireRouteMonitor);
+        dial = () => holder.run((client) => _monitorDial(client, host, port));
+        release = holder.release;
         // No SSH connection to outlive: the relay socket is opened per
         // accepted connection, and `MonitorTunnelChannel.close` ends it.
         done = Completer<void>().future;
-      case ServerConnectCredentialLocal():
+      case ServerTransport.local:
         dial = () async => _SocketChannel(
           await Socket.connect(host, port, timeout: openTimeout),
         );
@@ -398,21 +380,13 @@ class ServerTcpDialer {
     }
   }
 
-  Future<RouteMonitorLease> _acquireRouteMonitor() =>
+  Future<RouteMonitorLease> _acquireRouteMonitor(DialCancel cancel) =>
       RouteDialService.acquireMonitor(
         spi,
         preferNodeId: _activeRouteNodeId(),
+        cancel: cancel,
         timeout: openTimeout,
       );
-
-  // TODO(#2107): remove legacy MonitorClientLease fallback once PR 4
-  // migrates all Monitor callers to route-layer MonitorConnection.
-  MonitorHttpClient _legacyMonitorClient(MonitorHttpCredential monitor) {
-    final held = _monitor;
-    if (held != null && held.client.monitor == monitor) return held.client;
-    held?.release();
-    return (_monitor = MonitorClientLease(monitor)).client;
-  }
 
   static Future<SshTunnelChannel> _monitorDial(
     MonitorHttpClient client,
@@ -541,55 +515,4 @@ class _SocketChannel implements SshTunnelChannel {
 
   @override
   Future<void> close() async => _socket.destroy();
-}
-
-/// A [RouteMonitorLease] held across relay dials: acquired again once it stops
-/// being alive (invalidated after a transport error, superseded by an edit or
-/// a network change), with concurrent callers sharing one acquisition.
-final class _RouteMonitorHolder {
-  _RouteMonitorHolder(this._acquire);
-
-  final Future<RouteMonitorLease> Function() _acquire;
-  RouteMonitorLease? _lease;
-  Future<RouteMonitorLease>? _opening;
-  var _released = false;
-
-  Future<RouteMonitorLease> current() async {
-    if (_released) throw StateError('Route monitor lease used after release');
-    final held = _lease;
-    if (held != null && held.isAlive) return held;
-    final lease = await (_opening ??= _open().whenComplete(
-      () => _opening = null,
-    ));
-    if (_released) throw StateError('Route monitor lease used after release');
-    return lease;
-  }
-
-  Future<RouteMonitorLease> _open() async {
-    final lease = await _acquire();
-    if (_released) {
-      lease.release();
-      throw StateError('Route monitor lease used after release');
-    }
-    _lease?.release();
-    return _lease = lease;
-  }
-
-  /// A relay channel to [host]:[port] over the held lease, retiring the lease
-  /// when the agent itself could not be reached.
-  Future<SshTunnelChannel> dial(String host, int port) async {
-    final lease = await current();
-    try {
-      return await ServerTcpDialer._monitorDial(lease.client, host, port);
-    } catch (e) {
-      if (RouteDialService.isMonitorTransportError(e)) lease.invalidate();
-      rethrow;
-    }
-  }
-
-  void release() {
-    _released = true;
-    _lease?.release();
-    _lease = null;
-  }
 }

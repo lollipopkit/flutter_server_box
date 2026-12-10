@@ -3,9 +3,11 @@ import 'dart:async';
 import 'package:riverpod/riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:server_box/core/monitor/http.dart';
+import 'package:server_box/core/route/route_dial_service.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/monitor/monitor_capabilities.dart';
 import 'package:server_box/data/model/server/monitor/monitor_overview.dart';
-import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/server/agent_poll.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/single.dart';
@@ -54,8 +56,7 @@ final class MonitorOverviewState {
 
 /// One server's `monitor` agent for the Monitor tab: its firing rules and
 /// notifications, polled while something shows them, and the audit log and
-/// what is open on it, read when asked. On the server's shared client
-/// ([MonitorClientLease]).
+/// what is open on it, read when asked. Backed by a pooled [RouteMonitorLease].
 @riverpod
 class MonitorOverviewNotifier extends _$MonitorOverviewNotifier {
   static const watched = {
@@ -70,9 +71,7 @@ class MonitorOverviewNotifier extends _$MonitorOverviewNotifier {
   static const _polled = {MonitorFeature.alerts, MonitorFeature.desk, MonitorFeature.update};
 
   AgentPoll? _poll;
-
-  /// The client alone, for an agent with nothing to poll (`audit`, `live`).
-  MonitorClientLease? _lease;
+  RouteMonitorHolder? _holder;
 
   /// What this build found the agent offers.
   Set<String> _features = const {};
@@ -80,8 +79,19 @@ class MonitorOverviewNotifier extends _$MonitorOverviewNotifier {
   @override
   MonitorOverviewState build(String serverId) {
     _poll = null;
-    _lease = null;
-    final cred = ref.watch(serversProvider.select((s) => s.servers[serverId]?.monitorOn));
+    _holder = null;
+    // Compare by value (config digest) so unrelated edits or status polls
+    // do not tear down the poll or re-authenticate.
+    final digest = ref.watch(
+      serversProvider.select((s) {
+        final spi = s.servers[serverId];
+        if (spi == null || !SpiRouteQuery.hasEnabledKind(spi, NodeKind.monitor)) {
+          return null;
+        }
+        return RouteDialService.monitorConfigDigest(spi);
+      }),
+    );
+    final spi = digest == null ? null : ref.read(serversProvider).servers[serverId];
     // A string, which compares by value: a set built in the selector is a
     // new one on every status poll, and rebuilt this — a new client, a new
     // sign-in — every few seconds.
@@ -92,39 +102,56 @@ class MonitorOverviewNotifier extends _$MonitorOverviewNotifier {
     );
     final features = offered.isEmpty ? const <String>{} : offered.split(',').toSet();
     _features = features;
-    if (cred == null || features.isEmpty) return const MonitorOverviewState();
+    if (spi == null || features.isEmpty) return const MonitorOverviewState();
+
+    final holder = _holder = RouteMonitorHolder(
+      (cancel) => RouteDialService.acquireMonitor(
+        spi,
+        preferNodeId: ref.mounted ? ref.read(serverProvider(serverId)).activeRouteNodeId : null,
+        cancel: cancel,
+      ),
+    );
     // A disposed notifier answers nothing more: what was asked before it went
-    // finds no client (see [_required], [checkUpdate]).
+    // finds no client (see [_run], [checkUpdate]).
     ref.onDispose(() {
+      _poll?.dispose();
       _poll = null;
-      _lease = null;
+      holder.release();
+      _holder = null;
     });
     if (features.any(_polled.contains)) {
-      final poll = _poll = AgentPoll(cred, every: _pollInterval, read: _read);
-      ref.onDispose(poll.dispose);
-    } else {
-      final lease = _lease = MonitorClientLease(cred);
-      ref.onDispose(lease.release);
+      _poll = AgentPoll(every: _pollInterval, read: _read);
     }
     return MonitorOverviewState(features: features);
   }
 
-  MonitorHttpClient get _required {
-    final client = _poll?.client ?? _lease?.client;
-    if (client == null) throw StateError('No monitor agent for $serverId');
-    return client;
+  Future<T> _run<T>(Future<T> Function(MonitorHttpClient client) action) {
+    final holder = _holder;
+    if (holder == null) throw StateError('No monitor agent for $serverId');
+    return holder.run(action);
   }
 
   Future<void> refresh() => _poll?.refresh() ?? Future.value();
 
-  Future<void> _read(MonitorHttpClient client, bool Function() current) async {
+  Future<void> _read(bool Function() current) async {
+    final holder = _holder;
+    if (holder == null) return;
     try {
       // One after the other: the first signs the client in, and two at once
       // would both find it signed out.
-      final alerts = _features.contains(MonitorFeature.alerts) ? await client.alerts() : null;
-      final notices = _features.contains(MonitorFeature.desk) ? await client.notices() : null;
-      final update = _features.contains(MonitorFeature.update) ? await client.update() : null;
-      if (current()) state = state.copyWith(alerts: alerts, notices: notices, update: update);
+      final result = await holder.run((client) async {
+        final alerts = _features.contains(MonitorFeature.alerts) ? await client.alerts() : null;
+        final notices = _features.contains(MonitorFeature.desk) ? await client.notices() : null;
+        final update = _features.contains(MonitorFeature.update) ? await client.update() : null;
+        return (alerts: alerts, notices: notices, update: update);
+      });
+      if (current()) {
+        state = state.copyWith(
+          alerts: result.alerts,
+          notices: result.notices,
+          update: result.update,
+        );
+      }
     } catch (e) {
       if (current()) state = state.copyWith(error: '$e');
     }
@@ -142,26 +169,29 @@ class MonitorOverviewNotifier extends _$MonitorOverviewNotifier {
         notices: MonitorNotices(notices: marked, unread: marked.where((n) => !n.read).length),
       );
     }
-    await _required.markNoticesRead(ids: ids, all: all);
+    await _run((c) => c.markNoticesRead(ids: ids, all: all));
   }
 
   Future<MonitorAuditPage> audit({int? before, String? kind, String? result}) =>
-      _required.audit(before: before, kind: kind, result: result);
+      _run((c) => c.audit(before: before, kind: kind, result: result));
 
-  Future<MonitorLive> live() => _required.live();
+  Future<MonitorLive> live() => _run((c) => c.live());
 
   /// Has the agent read its releases again (at most once a minute).
   Future<void> checkUpdate() async {
-    final poll = _poll;
-    final update = await _required.update(check: true);
-    if (ref.mounted && identical(poll, _poll)) state = state.copyWith(update: update);
+    final holder = _holder;
+    final update = await _run((c) => c.update(check: true));
+    if (ref.mounted && identical(holder, _holder)) {
+      state = state.copyWith(update: update);
+    }
   }
 
-  Future<void> endSession(String id) => _required.endSession(id);
+  Future<void> endSession(String id) => _run((c) => c.endSession(id));
 
-  Future<void> endConnection(String id) => _required.endConnection(id);
+  Future<void> endConnection(String id) => _run((c) => c.endConnection(id));
 
-  Future<void> forgetDevice(int id) => _required.forgetDevice(id);
+  Future<void> forgetDevice(int id) => _run((c) => c.forgetDevice(id));
 
-  Future<void> revokeWatchToken(String clientId) => _required.revokeWatchToken(clientId);
+  Future<void> revokeWatchToken(String clientId) =>
+      _run((c) => c.revokeWatchToken(clientId));
 }

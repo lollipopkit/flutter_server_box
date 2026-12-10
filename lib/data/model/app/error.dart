@@ -261,6 +261,7 @@ class MonitorHttpErr extends Err<MonitorHttpErrType> {
     super.message,
     this.cert,
     this.previousFingerprint,
+    this.nodeId,
   });
 
   /// The certificate the agent presented, for [MonitorHttpErrType.certUnconfirmed]
@@ -269,6 +270,9 @@ class MonitorHttpErr extends Err<MonitorHttpErrType> {
 
   /// The fingerprint that was pinned, for [MonitorHttpErrType.certChanged].
   final String? previousFingerprint;
+
+  /// Route `MonitorNode.id` whose connection produced this error, when known.
+  final String? nodeId;
 
   @override
   String? get solution => switch (type) {

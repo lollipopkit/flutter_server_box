@@ -3,7 +3,11 @@ import 'dart:async';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:server_box/core/diag.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
+import 'package:server_box/data/store/node.dart';
+import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/src/rust/api/snippet.dart' as ffi;
 import 'package:xterm_plus/core.dart';
 
@@ -126,6 +130,27 @@ extension SnippetX on Snippet {
   /// no SSH credential, or one without a password — and a script that asks
   /// for it is refused rather than run with a hole in it.
   static ffi.SnippetContext _context(Spi? spi) {
+    if (spi != null) {
+      final node = SpiRouteQuery.primarySshNodeOf(spi);
+      if (node != null) {
+        final cred = SpiRouteQuery.primarySshCredentialOf(spi);
+        final viaNode = node.via != null && getIt.isRegistered<NodeStore>()
+            ? Stores.node.fetchOne(node.via!)
+            : null;
+        final trimmedHost = node.host.trim();
+        return ffi.SnippetContext(
+          host: (viaNode is TailcatNode || trimmedHost.isEmpty)
+              ? null
+              : trimmedHost,
+          port: node.port.toString(),
+          user: cred?.user,
+          pwd: cred?.pwd,
+          id: spi.id,
+          name: spi.name,
+        );
+      }
+    }
+    // TODO(#2107): drop legacy `spi?.ssh` fallback in PR 7.
     final ssh = spi?.ssh;
     return ffi.SnippetContext(
       host: (ssh == null || ssh.hasTailcat || ssh.ip.trim().isEmpty)

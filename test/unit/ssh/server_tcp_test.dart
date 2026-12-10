@@ -14,6 +14,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/ssh/local_tunnel.dart';
 import 'package:server_box/core/utils/server_tcp.dart';
 import 'package:server_box/data/model/app/error.dart';
@@ -36,7 +37,10 @@ void main() {
     echo = await _Echo.start();
   });
 
-  tearDown(() => echo.close());
+  tearDown(() async {
+    await RouteDialService.resetPoolsForTesting();
+    await echo.close();
+  });
 
   group('SSH', () {
     test('a channel and a socket both go through forwardLocal', () async {
@@ -647,6 +651,10 @@ class _FakeAgent {
         logins++;
         await request.drain<void>();
         return _json(request, {'token': 'test-token'});
+      }
+      if (request.uri.path == '/api/v1/capabilities') {
+        await request.drain<void>();
+        return _json(request, {'access': {'ok': !_noGrant}});
       }
       if (request.uri.path == '/api/v1/ws-ticket') {
         await request.drain<void>();

@@ -250,7 +250,13 @@ void main() {
     'LocalFilePage': (c) => LocalFilePage.route.go(c),
     'PermissionsPage': (c) => AgentPermissions.route.go(
       c,
-      MonitorPermissionsSource(MonitorHttpCredential(addr: 'http://127.0.0.1:9', pwd: 'p')),
+      MonitorPermissionsSource(
+        const Spi(
+          id: 'perm',
+          name: 'perm',
+          monitorHttp: MonitorHttpCredential(addr: 'http://127.0.0.1:9', pwd: 'p'),
+        ),
+      ),
     ),
     'MonitorCorsPage': (c) => MonitorCorsPage.route.go(
       c,
@@ -261,7 +267,7 @@ void main() {
       MonitorPushEditArgs(
         entry: pushEntry,
         pushTypes: const ['bark'],
-        client: monitor(),
+        run: <T>(fn) => fn(monitor()),
       ),
     ),
     'MonitorPushListPage': (c) {
@@ -273,7 +279,7 @@ void main() {
           pushes: const [pushEntry],
           push: const MonitorPushList(pushTypes: ['bark']),
           rateCtrl: rate,
-          client: monitor(),
+          run: <T>(fn) => fn(monitor()),
           onChanged: (_) {},
         ),
       );
@@ -289,14 +295,28 @@ void main() {
     'MonitorSettingsPage': (c) => MonitorSettingsPage.route.go(
       c,
       MonitorSettingsArgs(
-        monitor: MonitorHttpCredential(addr: 'http://127.0.0.1:9', pwd: 'p'),
+        spi: Spi(
+          id: 'way-back-monitor',
+          name: 'web',
+          monitorHttp: const MonitorHttpCredential(
+            addr: 'http://127.0.0.1:9',
+            pwd: 'p',
+          ),
+        ),
         subtitle: 'web',
       ),
     ),
     'MonitorApiTokensPage': (c) => MonitorApiTokensPage.route.go(
       c,
-      const MonitorApiTokensArgs(
-        MonitorHttpCredential(addr: 'http://127.0.0.1:9', pwd: 'p'),
+      MonitorApiTokensArgs(
+        Spi(
+          id: 'way-back-monitor',
+          name: 'web',
+          monitorHttp: const MonitorHttpCredential(
+            addr: 'http://127.0.0.1:9',
+            pwd: 'p',
+          ),
+        ),
       ),
     ),
     'PortForwardPage': (c) {

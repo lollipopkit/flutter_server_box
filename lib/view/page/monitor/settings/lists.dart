@@ -17,7 +17,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icons_plus/icons_plus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
-import 'package:server_box/core/monitor/http.dart';
 import 'package:server_box/data/model/server/monitor/monitor_push.dart';
 import 'package:server_box/data/model/server/monitor/monitor_settings.dart';
 import 'package:server_box/data/res/url.dart';
@@ -360,9 +359,10 @@ final class MonitorPushListArgs {
   /// what marks the push half dirty.
   final TextEditingController rateCtrl;
 
-  /// Borrowed, not owned: a test send goes through the same session the list
-  /// was loaded with, so a withheld credential resolves against the same agent.
-  final MonitorHttpClient client;
+  /// Executes a Monitor request through the settings view's pooled route
+  /// holder so test sends re-acquire automatically after password changes or
+  /// network switches.
+  final MonitorClientRunner run;
 
   final void Function(List<MonitorPushEntry>) onChanged;
 
@@ -370,7 +370,7 @@ final class MonitorPushListArgs {
     required this.pushes,
     required this.push,
     required this.rateCtrl,
-    required this.client,
+    required this.run,
     required this.onChanged,
   });
 }
@@ -471,7 +471,7 @@ final class _MonitorPushListPageState
       MonitorPushEditArgs(
         entry: entry,
         pushTypes: push?.pushTypes ?? const [],
-        client: widget.args.client,
+        run: widget.args.run,
       ),
     );
     if (edited == null || !mounted) return;

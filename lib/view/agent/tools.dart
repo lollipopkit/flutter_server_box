@@ -4,6 +4,7 @@ import 'package:fl_pi_llm_ui/fl_pi_llm_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/local/device.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/data/model/ai/agent_command.dart';
 import 'package:server_box/data/provider/ai/agent_scope.dart';
 import 'package:server_box/data/provider/ai/global_agent_tools.dart';
@@ -49,7 +50,8 @@ abstract final class AgentTools {
     if (id.isEmpty || id == LocalDevice.id) return false;
     final container = AppContainer.maybeContainer;
     if (container == null) return false;
-    return container.read(serversProvider).servers[id]?.local ?? false;
+    final spi = container.read(serversProvider).servers[id];
+    return spi != null && SpiRouteQuery.isLocalServer(spi);
   }
 
   static AgentCommand commandFor(

@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/app_navigator.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/route/dial_cancel.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 
 /// Answers [request] for [server], or null to give up. Once [cancel] is
@@ -136,7 +137,10 @@ abstract final class KeyboardInteractiveAuth {
     final responses = List<String?>.filled(request.prompts.length, null);
     final pendingIndexes = <int>[];
     final pendingPrompts = <SSHUserInfoPrompt>[];
-    final password = spi.ssh?.pwd;
+    final routeCred = SpiRouteQuery.primarySshCredentialOf(spi);
+    final password = routeCred != null
+        ? routeCred.pwd
+        : (spi.routes.isEmpty ? spi.ssh?.pwd : null);
     var usedStoredPassword = false;
 
     for (var i = 0; i < request.prompts.length; i++) {

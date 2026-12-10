@@ -6,8 +6,10 @@ import 'dart:typed_data';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:server_box/core/monitor/http.dart';
 import 'package:server_box/core/monitor/ws_frames.dart';
+import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/terminal/shell_backend.dart';
 
 /// A shell from a `monitor` agent, with no SSH anywhere in it.
@@ -35,9 +37,22 @@ import 'package:server_box/data/model/terminal/shell_backend.dart';
 /// survive. The client reports how many bytes it has rendered and the agent
 /// replays only the gap.
 class MonitorShellBackend implements ShellBackend {
-  MonitorShellBackend(this.monitor);
+  /// Route-backed terminal backend sharing the server's pooled
+  /// [RouteMonitorLease] via [RouteMonitorHolder], re-acquiring across Monitor
+  /// routes on reconnect (#2107 PR 4).
+  MonitorShellBackend.forServer(
+    Spi spi, {
+    this._preferNodeId,
+  }) : _spi = spi,
+       monitor = null;
 
-  final MonitorHttpCredential monitor;
+  // TODO(#2107): remove legacy MonitorHttpCredential constructor once e2e tests
+  // construct MonitorShellBackend.forServer directly.
+  MonitorShellBackend(this.monitor) : _spi = null, _preferNodeId = null;
+
+  final Spi? _spi;
+  final String? Function()? _preferNodeId;
+  final MonitorHttpCredential? monitor;
 
   MonitorShellSession? _session;
   bool _closed = false;
@@ -67,11 +82,18 @@ class MonitorShellBackend implements ShellBackend {
       );
     }
     _session?.close();
-    final session = MonitorShellSession._(
-      MonitorClientLease(monitor),
-      cols: width,
-      rows: height,
-    );
+    final session = _spi != null
+        ? MonitorShellSession._route(
+            _spi,
+            preferNodeId: _preferNodeId,
+            cols: width,
+            rows: height,
+          )
+        : MonitorShellSession._legacy(
+            MonitorClientLease(monitor!),
+            cols: width,
+            rows: height,
+          );
     _session = session;
     try {
       await session._start();
@@ -115,7 +137,27 @@ class MonitorShellBackend implements ShellBackend {
 
 /// One PTY on the agent, kept alive across reconnects.
 class MonitorShellSession implements ShellSession {
-  MonitorShellSession._(this._lease, {required this._cols, required this._rows});
+  MonitorShellSession._route(
+    Spi spi, {
+    String? Function()? preferNodeId,
+    required this._cols,
+    required this._rows,
+  }) : _legacyLease = null {
+    _holder = RouteMonitorHolder(
+      (cancel) => RouteDialService.acquireMonitor(
+        spi,
+        preferNodeId: preferNodeId?.call(),
+        onlyNodeId: _handle != null ? _pinnedNodeId : null,
+        cancel: cancel,
+      ),
+    );
+  }
+
+  MonitorShellSession._legacy(
+    this._legacyLease, {
+    required this._cols,
+    required this._rows,
+  }) : _holder = null;
 
   /// Missing this much heartbeat means the link is gone. The agent sends one
   /// every 15s; three misses rather than one, so a stalled radio isn't
@@ -130,7 +172,9 @@ class MonitorShellSession implements ShellSession {
   /// screen isn't a silent mix of old and new output.
   static const _reset = [0x1b, 0x63];
 
-  final MonitorClientLease _lease;
+  late final RouteMonitorHolder? _holder;
+  final MonitorClientLease? _legacyLease;
+  String? _pinnedNodeId;
 
   final _output = StreamController<Uint8List>.broadcast();
   final _done = Completer<void>();
@@ -198,7 +242,29 @@ class MonitorShellSession implements ShellSession {
 
   Future<void> _connect() async {
     if (_finished) return;
-    final socket = await _lease.client.openTerminal();
+    final WebSocket socket;
+    if (_holder case final holder?) {
+      // Once a PTY handle is established, reconnects must stay on the exact
+      // agent node that issued the handle so another agent never responds
+      // `session_gone` and terminates recovery.
+      if (_handle != null &&
+          _pinnedNodeId != null &&
+          holder.currentLease != null &&
+          holder.currentLease!.route.nodeId != _pinnedNodeId) {
+        holder.release();
+      }
+      final lease = await holder.current();
+      if (_finished) return;
+      _pinnedNodeId ??= lease.route.nodeId;
+      try {
+        socket = await lease.client.openTerminal();
+      } catch (e) {
+        if (RouteDialService.isMonitorTransportError(e)) lease.invalidate();
+        rethrow;
+      }
+    } else {
+      socket = await _legacyLease!.client.openTerminal();
+    }
     if (_finished) {
       unawaited(socket.close());
       return;
@@ -429,7 +495,8 @@ class MonitorShellSession implements ShellSession {
     );
     _ready = null;
     unawaited(_output.close());
-    _lease.release();
+    _holder?.release();
+    _legacyLease?.release();
     if (!_done.isCompleted) _done.complete();
   }
 }

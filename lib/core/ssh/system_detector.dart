@@ -1,5 +1,6 @@
 import 'package:dartssh2/dartssh2.dart';
 import 'package:fl_lib/fl_lib.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/ssh/exec.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/system.dart';
@@ -14,9 +15,10 @@ class SystemDetector {
   /// The configured system type, or the one the probes tell: `uname` first,
   /// then Windows' `ver`. Linux when neither says.
   static Future<SystemType> detect(SSHClient client, Spi spi) async {
+    final addr = SpiRouteQuery.displayAddrOf(spi);
     final configured = spi.customSystemType;
     if (configured != null) {
-      dprint('Using custom system type ${configured.name} for ${spi.displayAddr}');
+      dprint('Using custom system type ${configured.name} for $addr');
       return configured;
     }
 
@@ -28,15 +30,15 @@ class SystemDetector {
       final ver = (await exec.run(
         ffi.systemProbeVer(),
         isWindows: true,
-        logLabel: 'ver detection for ${spi.displayAddr}',
+        logLabel: 'ver detection for $addr',
       )).stdout;
       if (ffi.systemFromVer(output: ver) case final windows?) return SystemType.of(windows);
     } catch (e, stackTrace) {
-      Loggers.app.warning('System detection failed for ${spi.displayAddr}: $e\n$stackTrace');
+      Loggers.app.warning('System detection failed for $addr: $e\n$stackTrace');
     }
 
     // Preserve the historical Linux default when neither probe succeeds.
-    dprint('Defaulting to Linux system type for ${spi.displayAddr}');
+    dprint('Defaulting to Linux system type for $addr');
     return SystemType.linux;
   }
 }

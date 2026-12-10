@@ -47,7 +47,7 @@ void main() {
                     args: MonitorPushEditArgs(
                       entry: entry,
                       pushTypes: const ['webhook', 'bark', 'smtp'],
-                      client: client,
+                      run: <T>(fn) => fn(client),
                     ),
                   ),
                 ),

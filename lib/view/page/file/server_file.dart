@@ -7,7 +7,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/local/files.dart';
-import 'package:server_box/core/monitor/http.dart';
+import 'package:server_box/core/route/route_dial_service.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/utils/transport_failover.dart';
 import 'package:server_box/data/file/backend/local.dart';
 import 'package:server_box/data/file/backend/monitor.dart';
@@ -16,10 +17,10 @@ import 'package:server_box/data/file/transfer.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/file/file_backend.dart';
 import 'package:server_box/data/model/file/file_ref.dart';
+import 'package:server_box/data/model/route/node.dart' show NodeKind;
 import 'package:server_box/data/model/server/capabilities.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
 import 'package:server_box/data/model/server/monitor/monitor_capabilities.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/system.dart';
 import 'package:server_box/data/provider/file_transfer.dart';
@@ -53,9 +54,13 @@ bool serverFilesUseAgent(
   MonitorAccess? granted, {
   ServerTransport? activeTransport,
 }) {
-  if (spi.monitorOn == null || granted?.ok != true) return false;
+  if (!SpiRouteQuery.hasEnabledKind(spi, NodeKind.monitor) ||
+      granted?.ok != true) {
+    return false;
+  }
   if (activeTransport == ServerTransport.monitorHttp) return true;
-  if (activeTransport == ServerTransport.ssh && spi.sshOn != null) {
+  if (activeTransport == ServerTransport.ssh &&
+      SpiRouteQuery.hasEnabledKind(spi, NodeKind.ssh)) {
     return false;
   }
   return ServerCapabilities.filesViaAgent(spi);
@@ -104,18 +109,10 @@ bool _isMonitorTransportFailure(Object error) {
 
 /// Probes a monitor agent's capabilities for file browsing fallback.
 typedef MonitorFileCapabilitiesProbe =
-    Future<MonitorCapabilities> Function(MonitorHttpCredential monitor);
+    Future<MonitorCapabilities> Function(Spi spi);
 
-Future<MonitorCapabilities> _defaultProbeMonitorFileCapabilities(
-  MonitorHttpCredential monitor,
-) async {
-  final lease = MonitorClientLease(monitor);
-  try {
-    return await lease.client.capabilities();
-  } finally {
-    lease.release();
-  }
-}
+Future<MonitorCapabilities> _defaultProbeMonitorFileCapabilities(Spi spi) =>
+    RouteDialService.probeMonitorCapabilities(spi);
 
 /// A server's files, whichever way they are reached.
 ///
@@ -133,7 +130,7 @@ class ServerFilePage extends ConsumerStatefulWidget {
 
   final ServerFilePageArgs args;
 
-  /// Injectable probe for tests; defaults to querying [MonitorClientLease].
+  /// Injectable probe for tests; defaults to querying [RouteDialService.acquireMonitor].
   final MonitorFileCapabilitiesProbe? probeMonitorCapabilities;
 
   static const route = AppRouteArg<String, ServerFilePageArgs>(
@@ -202,12 +199,11 @@ class _ServerFilePageState extends ConsumerState<ServerFilePage> {
 
   Future<({MonitorCapabilities? caps, Object? error})> _probeMonitor(
     Spi spi,
-    MonitorHttpCredential monitor,
   ) async {
     final probe =
         widget.probeMonitorCapabilities ?? _defaultProbeMonitorFileCapabilities;
     try {
-      final caps = await probe(monitor);
+      final caps = await probe(spi);
       if (mounted) {
         try {
           ref
@@ -255,7 +251,7 @@ class _ServerFilePageState extends ConsumerState<ServerFilePage> {
     final caps =
         server?.capabilities ?? ServerCapabilities.ofSpi(spi, granted: granted);
 
-    if (spi.local) {
+    if (SpiRouteQuery.isLocalServer(spi)) {
       _setResolution(
         caps.files ? _FileRoute.local : _FileRoute.unavailable,
         gen: gen,
@@ -263,10 +259,10 @@ class _ServerFilePageState extends ConsumerState<ServerFilePage> {
       return;
     }
 
-    final hasSsh = spi.sshOn != null;
-    final monitor = spi.monitorOn;
+    final hasSsh = SpiRouteQuery.hasEnabledKind(spi, NodeKind.ssh);
+    final hasMonitor = SpiRouteQuery.hasEnabledKind(spi, NodeKind.monitor);
 
-    if (monitor == null) {
+    if (!hasMonitor) {
       _setResolution(
         hasSsh ? _FileRoute.sftp : _FileRoute.unavailable,
         gen: gen,
@@ -281,7 +277,7 @@ class _ServerFilePageState extends ConsumerState<ServerFilePage> {
       }
       _setResolution(_FileRoute.probing, gen: gen);
       unawaited(() async {
-        final probed = await _probeMonitor(spi, monitor);
+        final probed = await _probeMonitor(spi);
         if (!mounted || gen != _resolveGen) return;
         if (probed.error != null && isTransportFailoverBlocked(probed.error!)) {
           _setResolution(_FileRoute.monitor, gen: gen);
@@ -299,11 +295,12 @@ class _ServerFilePageState extends ConsumerState<ServerFilePage> {
 
     // Dual-transport server: follow active failover unless retrying from the
     // configured lead transport.
+    final primaryIsMonitor =
+        SpiRouteQuery.primaryTransportOf(spi) == ServerTransport.monitorHttp;
     final preferMonitor = forceLead
-        ? spi.transport == ServerTransport.monitorHttp
+        ? primaryIsMonitor
         : activeTransport == ServerTransport.monitorHttp ||
-              (activeTransport == null &&
-                  spi.transport == ServerTransport.monitorHttp);
+              (activeTransport == null && primaryIsMonitor);
 
     if (preferMonitor) {
       if (!forceLead &&
@@ -318,7 +315,7 @@ class _ServerFilePageState extends ConsumerState<ServerFilePage> {
       }
       _setResolution(_FileRoute.probing, gen: gen);
       unawaited(() async {
-        final probed = await _probeMonitor(spi, monitor);
+        final probed = await _probeMonitor(spi);
         if (!mounted || gen != _resolveGen) return;
         if (probed.caps?.access.ok == true) {
           _recordActiveTransport(spi, ServerTransport.monitorHttp);
@@ -351,13 +348,12 @@ class _ServerFilePageState extends ConsumerState<ServerFilePage> {
     if (_resolveGen != expectedGen) return false;
     if (isTransportFailoverBlocked(error)) return false;
     final spi = _currentSpi;
-    final monitor = spi.monitorOn;
-    if (monitor == null) return false;
+    if (!SpiRouteQuery.hasEnabledKind(spi, NodeKind.monitor)) return false;
     Loggers.app.info(
       'Files over ssh for ${spi.name} failed, falling back to monitorHttp',
       error,
     );
-    final probed = await _probeMonitor(spi, monitor);
+    final probed = await _probeMonitor(spi);
     if (!mounted || _resolveGen != expectedGen) return false;
     if (probed.caps?.access.ok == true) {
       _recordActiveTransport(
@@ -374,7 +370,7 @@ class _ServerFilePageState extends ConsumerState<ServerFilePage> {
   void _fallbackMonitorToSsh(int expectedGen) {
     if (!mounted || _resolveGen != expectedGen) return;
     final spi = _currentSpi;
-    if (spi.sshOn == null) return;
+    if (!SpiRouteQuery.hasEnabledKind(spi, NodeKind.ssh)) return;
     Loggers.app.info(
       'Initial monitor file listing for ${spi.name} failed, '
       'falling back to ssh',
@@ -406,7 +402,9 @@ class _ServerFilePageState extends ConsumerState<ServerFilePage> {
       builder: () {
         final res = _resolution.value;
         final spi = _currentSpi;
-        final dualTransport = spi.sshOn != null && spi.monitorOn != null;
+        final dualTransport =
+            SpiRouteQuery.hasEnabledKind(spi, NodeKind.ssh) &&
+            SpiRouteQuery.hasEnabledKind(spi, NodeKind.monitor);
         return switch (res.route) {
           _FileRoute.local => _LocalServerFilePage(args: widget.args),
           _FileRoute.monitor => _MonitorFilePage(
@@ -550,11 +548,12 @@ class _LocalServerFilePage extends StatelessWidget {
 /// [MonitorFileBackend] that hands off to another transport when its very first
 /// directory listing fails with a transport/auth/access error.
 class _InitialFallbackMonitorBackend extends MonitorFileBackend {
-  _InitialFallbackMonitorBackend(
-    super.monitor, {
+  _InitialFallbackMonitorBackend.forServer(
+    super.spi, {
+    super.preferNodeId,
     super.permissions,
     required this.onInitialTransportFailure,
-  });
+  }) : super.forServer();
 
   final VoidCallback onInitialTransportFailure;
   bool _settled = false;
@@ -605,18 +604,31 @@ class _MonitorFilePageState extends ConsumerState<_MonitorFilePage> {
   @override
   void initState() {
     super.initState();
-    // The agent itself, respecting whether Monitor is enabled.
-    final monitor = _spi.monitorOn;
-    if (monitor == null) {
-      throw StateError('${_spi.name} has no Monitor to browse');
+    final spi = _spi;
+    if (!SpiRouteQuery.hasEnabledKind(spi, NodeKind.monitor)) {
+      throw StateError('${spi.name} has no Monitor to browse');
     }
-    final server = ref.read(serverProvider(_spi.id));
+    final server = ref.read(serverProvider(spi.id));
     final permissions = server.status.system != SystemType.windows;
     final onFailure = widget.onInitialTransportFailure;
+    String? preferNodeId() {
+      if (!mounted) return null;
+      try {
+        return ref.read(serverProvider(spi.id)).activeRouteNodeId;
+      } catch (_) {
+        return null;
+      }
+    }
+
     _backend = onFailure == null
-        ? MonitorFileBackend(monitor, permissions: permissions)
-        : _InitialFallbackMonitorBackend(
-            monitor,
+        ? MonitorFileBackend.forServer(
+            spi,
+            preferNodeId: preferNodeId,
+            permissions: permissions,
+          )
+        : _InitialFallbackMonitorBackend.forServer(
+            spi,
+            preferNodeId: preferNodeId,
             permissions: permissions,
             onInitialTransportFailure: onFailure,
           );

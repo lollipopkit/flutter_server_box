@@ -7,6 +7,7 @@ import 'package:dio/io.dart';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:server_box/core/pve/console.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/ssh/local_tunnel.dart';
 import 'package:server_box/core/utils/cert_fingerprint.dart';
 import 'package:server_box/data/model/app/error.dart';
@@ -77,14 +78,16 @@ class PveBackend implements VirtBackend {
   /// writing a confirmed certificate to `Stores.pve`.
   factory PveBackend.of(Ref ref, Spi spi, PveConfig config) {
     final dialer = ref.serverTcpDialer(spi);
+    final sshCred = SpiRouteQuery.primarySshCredentialOf(spi);
+    // TODO(#2107): drop legacy `spi.ssh` fallback in PR 7.
     return PveBackend(
       serverId: spi.id,
       config: config,
       tunnel: dialer.loopback,
       connect: dialer.startConnect,
-      user: spi.ssh?.user,
-      sshKeyId: spi.ssh?.firstKeyId,
-      sshPassword: spi.ssh?.pwd,
+      user: sshCred?.user ?? spi.ssh?.user,
+      sshKeyId: sshCred?.keyIds.firstOrNull ?? spi.ssh?.firstKeyId,
+      sshPassword: sshCred?.pwd ?? spi.ssh?.pwd,
       exec: () => ref.read(serverProvider(spi.id).notifier).ensureExec(),
       onClose: dialer.close,
       onCertConfirmed: (fingerprint) {

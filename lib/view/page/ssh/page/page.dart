@@ -12,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/monitor/terminal.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/ssh/exec.dart';
 import 'package:server_box/core/ssh/mosh.dart';
 import 'package:server_box/core/utils/app_auth.dart';
@@ -21,7 +22,6 @@ import 'package:server_box/core/wake_lock.dart';
 import 'package:server_box/data/model/ai/agent_command.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/app/keybinding.dart';
-import 'package:server_box/data/model/server/connect_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/snippet.dart';
 import 'package:server_box/data/model/terminal/shell_backend.dart';
@@ -672,10 +672,12 @@ class SSHPageState extends ConsumerState<SSHPage>
     TermSessionManager.add(
       id: _sessionId,
       title: widget.args.source.label,
-      subtitle: widget.args.spi?.displayAddr ?? '',
+      subtitle: widget.args.spi == null
+          ? ''
+          : SpiRouteQuery.displayAddrOf(widget.args.spi!),
       // Each shell on this device is its own session.
       serverId: switch (widget.args.spi) {
-        final spi? when !spi.local => spi.id,
+        final spi? when !SpiRouteQuery.isLocalServer(spi) => spi.id,
         _ => null,
       },
       startTimeMs: _sessionStartMs,
@@ -1223,7 +1225,7 @@ class SSHPageState extends ConsumerState<SSHPage>
     ];
     // Only where there is a sudo password to insert. This device's shell is
     // already whoever is running the app.
-    if (widget.args.spi case final spi? when !spi.isRoot) {
+    if (widget.args.spi case final spi? when !SpiRouteQuery.isRootUserOf(spi)) {
       actions.add(
         IconButton(
           onPressed: _insertSudoPassword,

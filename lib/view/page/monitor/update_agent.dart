@@ -5,8 +5,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/monitor/http.dart';
+import 'package:server_box/core/route/route_dial_service.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/data/model/app/error.dart';
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
+import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/monitor/monitor_overview.dart';
 import 'package:server_box/data/model/server/server_exec.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
@@ -133,7 +137,8 @@ final class _UpdateDialogNotifier extends Notifier<_UpdateDialogStateData> {
   /// When to stop waiting for an agent that does not come back.
   static const _giveUp = Duration(minutes: 15);
 
-  MonitorHttpClient? _client;
+  MonitorHttpClient? _legacyClient;
+  RouteMonitorHolder? _routeHolder;
   Timer? _timer;
   DateTime? _since;
   var _polling = false;
@@ -143,11 +148,19 @@ final class _UpdateDialogNotifier extends Notifier<_UpdateDialogStateData> {
     ref.onDispose(() {
       _timer?.cancel();
       _timer = null;
-      _client?.dispose();
-      _client = null;
+      _legacyClient?.dispose();
+      _legacyClient = null;
+      _routeHolder?.release();
+      _routeHolder = null;
     });
     return _UpdateDialogStateData(askPassword: _key.initialAskPassword);
   }
+
+  static MonitorHttpCredential? _legacyDirectCredential(Spi spi) =>
+      SpiRouteQuery.directMonitorEndpointsOf(spi)
+          .firstOrNull
+          ?.toLegacyCredential() ??
+      spi.monitorOn; // TODO(#2107): remove legacy fallback in PR 7.
 
   Future<void> start({
     required Spi spi,
@@ -155,24 +168,53 @@ final class _UpdateDialogNotifier extends Notifier<_UpdateDialogStateData> {
     required String user,
     required String? password,
   }) async {
-    final monitor = spi.monitorOn;
-    if (monitor == null) return;
+    if (!SpiRouteQuery.hasEnabledKind(spi, NodeKind.monitor)) return;
+    final MonitorHttpCredential? legacyDirect;
+    if (way == _Way.legacy) {
+      legacyDirect = _legacyDirectCredential(spi);
+      if (legacyDirect == null) {
+        state = state.copyWith(
+          phase: _Phase.idle,
+          error: l10n.funcUnavailableFmt(l10n.monitorUpdateNow),
+        );
+        return;
+      }
+    } else {
+      legacyDirect = null;
+    }
     state = state.copyWith(phase: _Phase.starting, error: null);
-    _client?.dispose();
-    final client = _client = way == _Way.legacy
-        ? MonitorHttpClient.toUpdate(user.isNotEmpty ? monitor.withLegacyUser(user) : monitor)
-        : MonitorHttpClient(monitor);
+    _legacyClient?.dispose();
+    _legacyClient = null;
+    _routeHolder?.release();
+    _routeHolder = null;
     try {
       if (way == _Way.legacy) {
-        final out = await client.exec(rust.monitorStartUpdateScript(), stdin: password == null ? null : '$password\n');
+        final direct = legacyDirect!;
+        final client = _legacyClient = MonitorHttpClient.toUpdate(
+          user.isNotEmpty ? direct.withLegacyUser(user) : direct,
+        );
+        final out = await client.exec(
+          rust.monitorStartUpdateScript(),
+          stdin: password == null ? null : '$password\n',
+        );
         if (out.exitCode == rust.monitorUpdateSudoRefusedExit()) {
           throw const MonitorHttpErr(type: MonitorHttpErrType.sudoRefused);
         }
         if (out.exitCode != 0) {
-          throw CommandFailed('update', ExecResult(exitCode: out.exitCode, stdout: out.stdout, stderr: out.stderr));
+          throw CommandFailed(
+            'update',
+            ExecResult(
+              exitCode: out.exitCode,
+              stdout: out.stdout,
+              stderr: out.stderr,
+            ),
+          );
         }
       } else {
-        await client.startUpdate(password: password);
+        final holder = _routeHolder = RouteMonitorHolder(
+          (cancel) => RouteDialService.acquireMonitor(spi, cancel: cancel),
+        );
+        await holder.run((c) => c.startUpdate(password: password));
       }
     } on MonitorHttpErr catch (e) {
       if (!ref.mounted) return;
@@ -200,11 +242,19 @@ final class _UpdateDialogNotifier extends Notifier<_UpdateDialogStateData> {
   }
 
   Future<void> _poll(Spi spi) async {
-    final client = _client;
-    if (client == null || _polling || !ref.mounted || state.phase != _Phase.running) return;
+    final legacyClient = _legacyClient;
+    final routeHolder = _routeHolder;
+    if ((legacyClient == null && routeHolder == null) ||
+        _polling ||
+        !ref.mounted ||
+        state.phase != _Phase.running) {
+      return;
+    }
     _polling = true;
     try {
-      final update = await client.update();
+      final update = routeHolder != null
+          ? await routeHolder.run((c) => c.update())
+          : await legacyClient!.update();
       if (!ref.mounted) return;
       final run = update.run;
       state = state.copyWith(
@@ -275,26 +325,31 @@ class _UpdateDialogState extends ConsumerState<_UpdateDialog> {
   }
 
   _Way _pickWay() {
-    final monitor = widget.spi.monitorOn;
+    final hasMonitor = SpiRouteQuery.hasEnabledKind(
+      widget.spi,
+      NodeKind.monitor,
+    );
+    final hasSsh = SpiRouteQuery.hasEnabledKind(widget.spi, NodeKind.ssh);
     if (_command == null) return _Way.shown;
     final server = _readServerState();
     final access = widget.access ?? server?.agentAccess;
-    final effectiveTransport = server?.effectiveTransport ?? widget.spi.transport;
+    final effectiveTransport =
+        server?.effectiveTransport ?? SpiRouteQuery.primaryTransportOf(widget.spi);
     final monitorActive = effectiveTransport == ServerTransport.monitorHttp;
     if (_update != null &&
         _install == MonitorInstall.script &&
-        monitor != null &&
+        hasMonitor &&
         (access?.ok == true ||
-            (access == null &&
-                (widget.spi.sshOn == null || monitorActive)))) {
+            (access == null && (!hasSsh || monitorActive)))) {
       return _Way.agent;
     }
     if (widget.reason is MonitorTooOld &&
-        monitor != null &&
-        (widget.spi.sshOn == null || monitorActive)) {
+        hasMonitor &&
+        _UpdateDialogNotifier._legacyDirectCredential(widget.spi) != null &&
+        (!hasSsh || monitorActive)) {
       return _Way.legacy;
     }
-    if (widget.spi.sshOn != null) return _Way.ssh;
+    if (hasSsh) return _Way.ssh;
     return _Way.shown;
   }
 

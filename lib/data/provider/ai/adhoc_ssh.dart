@@ -2,6 +2,7 @@ import 'package:dartssh2/dartssh2.dart';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:meta/meta.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/ssh/adhoc_prompt.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
@@ -22,6 +23,7 @@ class AdHocSshSession {
     required this.id,
     required this.spi,
     required this.client,
+    this.nodeId,
     this.fingerprint,
   });
 
@@ -40,11 +42,23 @@ class AdHocSshSession {
 
   final SSHClient client;
 
+  /// The dialed [SshNode.id] under which the accepted host key was persisted,
+  /// if different from [spi.id].
+  final String? nodeId;
+
   /// The host key the user accepted, when they were asked. Null for a host
   /// already known, which is not asked about again.
   final String? fingerprint;
 
-  String get label => '${spi.ssh?.user}@${spi.ssh?.ip}:${spi.ssh?.port}';
+  String get label {
+    final node = SpiRouteQuery.primarySshNodeOf(spi);
+    final cred = SpiRouteQuery.primarySshCredentialOf(spi);
+    if (node != null) {
+      return '${cred?.user}@${node.host}:${node.port}';
+    }
+    // TODO(#2107): remove legacy fallback in PR 7.
+    return '${spi.ssh?.user}@${spi.ssh?.ip}:${spi.ssh?.port}';
+  }
 
   /// Builds the unsaved server this session runs on.
   static Spi spiFor({
@@ -110,7 +124,7 @@ class AdHocSshSessions extends _$AdHocSshSessions {
       hold.closed = session;
       return;
     }
-    forgetHostKeyFingerprints(session.spi.id);
+    _forgetHostKeys(session);
   }
 
   /// Sessions an `add_server` is saving: a host key closed meanwhile waits
@@ -134,7 +148,15 @@ class AdHocSshSessions extends _$AdHocSshSessions {
     if (hold == null || --hold.count > 0) return;
     _held.remove(id);
     if (hold.closed case final closed? when !hold.committed) {
-      forgetHostKeyFingerprints(closed.spi.id);
+      _forgetHostKeys(closed);
+    }
+  }
+
+  void _forgetHostKeys(AdHocSshSession session) {
+    forgetHostKeyFingerprints(session.spi.id);
+    final nodeId = session.nodeId;
+    if (nodeId != null && nodeId != session.spi.id) {
+      forgetHostKeyFingerprints(nodeId);
     }
   }
 
