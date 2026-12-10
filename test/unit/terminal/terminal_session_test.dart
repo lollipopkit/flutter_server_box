@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/monitor/terminal.dart';
+import 'package:server_box/core/route/dial_cancel.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
@@ -481,7 +482,7 @@ void main() {
       final session = TerminalSession(source: const LocalSource());
       // Nothing to adopt: no connection anybody else could be holding, so the
       // shell is this session's own from the start.
-      session.adopt(null);
+      session.adopt(null, viaHop: false);
 
       expect(session.backend, isNotNull);
       // A local process can start another, so tmux and the AI probe are on the
@@ -500,7 +501,7 @@ void main() {
 
     test('closing hangs up the shell it opened', () {
       final session = TerminalSession(source: const LocalSource());
-      session.adopt(null);
+      session.adopt(null, viaHop: false);
 
       session.close();
 
@@ -828,6 +829,7 @@ void main() {
               SSHUserInfoRequest('2FA', '', [
                 SSHUserInfoPrompt('OTP: ', false),
               ]),
+              DialCancel(),
             );
             throw SSHAuthFailError('All authentication methods failed');
           },
@@ -932,6 +934,7 @@ void main() {
       session.adopt(
         null,
         granted: MonitorAccess.granted,
+        viaHop: false,
       );
 
       expect(session.backend, isNotNull);
@@ -942,7 +945,7 @@ void main() {
 
     test('an agent that granted nothing is not', () {
       final session = TerminalSession(source: ServerSource(monitor));
-      session.adopt(null, granted: MonitorAccess.none);
+      session.adopt(null, granted: MonitorAccess.none, viaHop: false);
 
       expect(session.backend, isNull);
     });
@@ -952,6 +955,7 @@ void main() {
       session.adopt(
         null,
         granted: MonitorAccess.granted,
+        viaHop: false,
       );
 
       // The grant is the agent's, and this server has no agent. Answering
@@ -964,6 +968,7 @@ void main() {
       session.adopt(
         null,
         granted: MonitorAccess.granted,
+        viaHop: false,
       );
 
       session.close();
@@ -987,7 +992,7 @@ void main() {
     // The status poller's connection, adopted: open, and borrowed.
     (TerminalSession, SSHClient) adopted() {
       final client = SSHClient(IdleSshSocket(), username: 'test');
-      final session = TerminalSession(source: ServerSource(ssh))..adopt(client);
+      final session = TerminalSession(source: ServerSource(ssh))..adopt(client, viaHop: false);
       return (session, client);
     }
 
@@ -1047,7 +1052,7 @@ void main() {
       expect(session.spi, isNull, reason: 'nothing of the host applies');
 
       // Nothing to borrow: the status poller holds no console.
-      session.adopt(null);
+      session.adopt(null, viaHop: false);
       expect(session.backend, isNull);
 
       await session.connect();

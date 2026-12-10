@@ -14,6 +14,9 @@ import 'package:server_box/core/diag.dart';
 import 'package:server_box/core/local/server.dart';
 import 'package:server_box/core/monitor/http.dart';
 import 'package:server_box/core/monitor/terminal.dart';
+import 'package:server_box/core/route/connection.dart';
+import 'package:server_box/core/route/dial_cancel.dart';
+import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/ssh/auth.dart';
 import 'package:server_box/core/ssh/client.dart';
 import 'package:server_box/core/ssh/mosh.dart';
@@ -198,7 +201,7 @@ class TerminalSession {
   /// true to the connection it describes.
   ShellBackend? get backend => _backend;
   ShellBackend? _backend;
-  final Set<SSHClient> _connectingClients = {};
+  final Set<DialCancel> _dialCancels = {};
 
   /// The [ServerTransport] carried by the currently installed [backend], or
   /// null when disconnected or backed by a non-server source.
@@ -279,10 +282,13 @@ class TerminalSession {
   /// A monitor-only server has none — its shell is opened lazily and is the
   /// agent's own PTY — so this is where the two diverge without the caller
   /// having to know which it got.
+  /// [viaHop]: the route [client] came over goes through a hop, so Mosh's
+  /// UDP has no direct path to the server and the SSH shell is used.
   void adopt(
     SSHClient? client, {
     MonitorAccess? granted,
     ServerTransport? activeTransport,
+    required bool viaHop,
   }) {
     if (_backend != null) return;
     // A console is opened for itself, by [connect]: nobody else holds one.
@@ -305,7 +311,7 @@ class TerminalSession {
     if (client != null &&
         !client.isClosed &&
         activeTransport != ServerTransport.monitorHttp) {
-      _backend = _sshOrMoshBackend(client);
+      _backend = viaHop ? SshShellBackend(client) : _sshOrMoshBackend(client);
       _ownsBackend = false;
       return;
     }
@@ -483,7 +489,11 @@ class TerminalSession {
     // next crumb never arrives.
     Diag.crumb(SbDiag.terminal, 'open ssh shell', data: {'session': session});
     var userCancelledKi = false;
-    FutureOr<List<String>?> onKi(Spi s, SSHUserInfoRequest req) {
+    FutureOr<List<String>?> onKi(
+      Spi s,
+      SSHUserInfoRequest req,
+      DialCancel cancel,
+    ) {
       if (closes != _closes) return null;
       return KeyboardInteractiveAuth.handle(
         s,
@@ -492,6 +502,7 @@ class TerminalSession {
         onCancelled: () {
           if (closes == _closes) userCancelledKi = true;
         },
+        cancel: cancel,
       );
     }
 
@@ -506,6 +517,7 @@ class TerminalSession {
     }
 
     final SSHClient client;
+    SshConnection? sshConn;
     if (_sshDialer != null) {
       try {
         client = await _sshDialer(server, onKeyboardInteractive: onKi);
@@ -527,46 +539,34 @@ class TerminalSession {
         final configured = Stores.setting.timeout.fetch();
         if (configured > 0) timeoutSeconds = configured;
       } catch (_) {}
+      final dialCancel = DialCancel();
+      _dialCancels.add(dialCancel);
       try {
-        client = await genClient(
+        sshConn = await RouteDialService.dialSsh(
           server,
           timeout: Duration(seconds: timeoutSeconds),
           onKeyboardInteractive: onKi,
+          cancel: dialCancel,
         );
+        client = sshConn.client;
       } catch (e) {
-        if (closes != _closes) throw const TerminalSessionClosed();
-        if (userCancelledKi) throw const SshAuthCancelled();
-        rethrow;
-      }
-      if (closes != _closes) {
-        try {
-          client.close();
-        } catch (_) {}
-        throw const TerminalSessionClosed();
-      }
-      _connectingClients.add(client);
-      try {
-        await client.authenticated;
-      } catch (e) {
-        try {
-          client.close();
-        } catch (_) {}
         if (closes != _closes) throw const TerminalSessionClosed();
         if (userCancelledKi) throw const SshAuthCancelled();
         rethrow;
       } finally {
-        _connectingClients.remove(client);
+        _dialCancels.remove(dialCancel);
       }
       if (closes != _closes) {
         try {
           client.close();
         } catch (_) {}
+        sshConn.release();
         throw const TerminalSessionClosed();
       }
       checkCancelled(client);
     }
     Diag.crumb(SbDiag.terminal, 'ssh shell ready', data: {'session': session});
-    return _sshOrMoshBackend(client);
+    return _sshOrMoshBackend(client, sshConnection: sshConn);
   }
 
   Future<({MonitorAccess? access, MonitorHttpErr? err})> _probeMonitorAccess(
@@ -585,10 +585,23 @@ class TerminalSession {
     }
   }
 
-  ShellBackend _sshOrMoshBackend(SSHClient client) {
+  ShellBackend _sshOrMoshBackend(
+    SSHClient client, {
+    SshConnection? sshConnection,
+  }) {
     final ssh = spi?.sshOn;
-    if (!bypassMosh && ssh != null && ssh.canUseMosh) {
-      return MoshShellBackend(client, ssh);
+    if (!bypassMosh && ssh != null && ssh.moshEnabled) {
+      if (sshConnection != null) {
+        if (sshConnection.canUseMosh) {
+          return MoshShellBackend.forConnection(sshConnection, ssh);
+        }
+        return SshShellBackend(client);
+      }
+      // TODO(#2107): remove legacy `ssh.canUseMosh` fallback once custom
+      // `_sshDialer` tests pass route connections directly.
+      if (ssh.canUseMosh) {
+        return MoshShellBackend(client, ssh);
+      }
     }
     return SshShellBackend(client);
   }
@@ -978,15 +991,11 @@ class TerminalSession {
       data: {'session': Redact.id(source.id), 'owns': '$_ownsBackend'},
     );
     _closes++;
-    if (_connectingClients.isNotEmpty) {
-      final pending = List<SSHClient>.of(_connectingClients);
-      _connectingClients.clear();
-      for (final client in pending) {
-        try {
-          client.close();
-        } catch (e, st) {
-          Loggers.app.warning('Failed to close pending SSH client', e, st);
-        }
+    if (_dialCancels.isNotEmpty) {
+      final cancels = List<DialCancel>.of(_dialCancels);
+      _dialCancels.clear();
+      for (final c in cancels) {
+        c.cancel();
       }
     }
     final foreground = _foreground;

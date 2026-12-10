@@ -27,6 +27,13 @@ bool isSshAuthCancelled(Object error) => switch (error) {
 /// Whether [error] represents a security/verification rejection, explicit
 /// cancellation, interaction gate, or superseded server change that must not
 /// trigger silent failover to another transport.
+///
+/// Both `SSHHostkeyError` (including `SSHHostkeyMismatch` / `SSHHostkeyRejected`)
+/// and Monitor's `certChanged` / `certUnconfirmed` block legacy single-address
+/// transport failover symmetrically. Inside `RouteDialer`, `classifyDialFailure`
+/// tells them apart: `SSHHostkeyMismatch` and `certChanged` are
+/// `verificationMismatch` (the candidate is excluded), `SSHHostkeyRejected` is
+/// `userDecision` (dialing stops), `certUnconfirmed` is `firstContact`.
 bool isTransportFailoverBlocked(Object error) => switch (error) {
   ServerChangedConcurrently() => true,
   SSHHostkeyError() => true,

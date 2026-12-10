@@ -4,8 +4,12 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dartssh2/dartssh2.dart';
+import 'package:server_box/core/route/dial_cancel.dart';
+import 'package:server_box/core/route/failures.dart';
+import 'package:server_box/core/route/route_transport.dart';
 import 'package:server_box/core/ssh/socks5.dart';
 import 'package:server_box/data/model/app/error.dart';
+import 'package:server_box/data/model/route/node.dart' show ProxyType;
 import 'package:server_box/data/model/server/ssh_proxy.dart';
 
 /// An [SSHSocket] tunnelled through a SOCKS5 (RFC 1928 / RFC 1929) or
@@ -98,18 +102,24 @@ class ProxySocket implements SSHSocket {
       switch (proxy.type) {
         case SshProxyType.socks5:
           await _handshakeSocks5(
-            socket: socket,
+            sink: socket,
+            flush: socket.flush,
             head: head,
-            proxy: proxy,
+            user: proxy.user,
+            pwd: proxy.pwd,
+            hasAuth: proxy.hasAuth,
             targetHost: targetHost,
             targetPort: port,
             remaining: remaining,
           );
         case SshProxyType.http:
           await _handshakeHttpConnect(
-            socket: socket,
+            sink: socket,
+            flush: socket.flush,
             head: head,
-            proxy: proxy,
+            user: proxy.user,
+            pwd: proxy.pwd,
+            hasAuth: proxy.hasAuth,
             targetHost: targetHost,
             targetPort: port,
             remaining: remaining,
@@ -133,30 +143,157 @@ class ProxySocket implements SSHSocket {
     }
   }
 
+  /// Runs the SOCKS5 or HTTP CONNECT handshake over an already-opened
+  /// [transport] (which may itself traverse SSH, Tailscale, or another proxy)
+  /// and returns a [RouteTransport] carrying the tunnelled stream (#2107).
+  static Future<RouteTransport> connectOverTransport(
+    RouteTransport transport, {
+    required ProxyType type,
+    String? user,
+    String? pwd,
+    required String host,
+    required int port,
+    Duration? timeout,
+    DialCancel? cancel,
+  }) async {
+    final targetHost = SshProxy.stripBrackets(host);
+    if (!SshProxy.isValidHost(targetHost) || port < 1 || port > 65535) {
+      transport.destroy();
+      throw SSHErr(
+        type: SSHErrType.connect,
+        message: 'Invalid proxy target: $host:$port',
+      );
+    }
+    final hasAuth =
+        (user != null && user.isNotEmpty) || (pwd != null && pwd.isNotEmpty);
+    switch (type) {
+      case ProxyType.socks5:
+        if (!SshProxy.isValidSocks5Auth(user, pwd)) {
+          transport.destroy();
+          throw const ProxyDenialException(
+            'SOCKS5 authentication requires both username and password (1-255 bytes each)',
+          );
+        }
+        try {
+          _encodeSocks5Address(targetHost);
+        } catch (_) {
+          transport.destroy();
+          rethrow;
+        }
+      case ProxyType.http:
+        if (hasAuth && (user ?? '').contains(':')) {
+          transport.destroy();
+          throw const ProxyDenialException(
+            'HTTP proxy username cannot contain ":"',
+          );
+        }
+    }
+
+    final overallTimeout = timeout ?? _defaultTimeout;
+    final stopwatch = Stopwatch()..start();
+    Duration remaining() {
+      cancel?.throwIfCancelled();
+      final left = overallTimeout - stopwatch.elapsed;
+      if (left <= Duration.zero) {
+        throw TimeoutException(
+          'Proxy connection timed out after ${overallTimeout.inSeconds}s',
+        );
+      }
+      return left;
+    }
+
+    final disposeCancel = cancel?.listen(transport.destroy);
+    final head = SocketHead(transport.stream);
+    try {
+      cancel?.throwIfCancelled();
+      final handshake = switch (type) {
+        ProxyType.socks5 => _handshakeSocks5(
+          sink: transport.sink,
+          flush: transport.flush,
+          head: head,
+          user: user,
+          pwd: pwd,
+          hasAuth: hasAuth,
+          targetHost: targetHost,
+          targetPort: port,
+          remaining: remaining,
+        ),
+        ProxyType.http => _handshakeHttpConnect(
+          sink: transport.sink,
+          flush: transport.flush,
+          head: head,
+          user: user,
+          pwd: pwd,
+          hasAuth: hasAuth,
+          targetHost: targetHost,
+          targetPort: port,
+          remaining: remaining,
+        ),
+      };
+      if (cancel == null) {
+        await handshake;
+      } else {
+        // A write stalled on the link does not end with the transport it was
+        // destroyed under; the cancel does not wait for it.
+        handshake.ignore();
+        await Future.any<void>([
+          handshake,
+          cancel.onCancel.then<void>(
+            (_) => throw const DialCancelledException(),
+          ),
+        ]);
+      }
+      cancel?.throwIfCancelled();
+      final stream = head.rest().map(
+        (chunk) => chunk is Uint8List ? chunk : Uint8List.fromList(chunk),
+      );
+      return _TransportProxyWrapper(transport, stream);
+    } on SSHErr catch (e) {
+      unawaited(head.cancel().catchError((_) {}));
+      transport.destroy();
+      if (e.type == SSHErrType.auth) {
+        throw ProxyDenialException(e.message ?? 'Proxy denied connection', cause: e);
+      }
+      rethrow;
+    } catch (_) {
+      unawaited(head.cancel().catchError((_) {}));
+      transport.destroy();
+      if (cancel != null && cancel.isCancelled) {
+        throw const DialCancelledException();
+      }
+      rethrow;
+    } finally {
+      disposeCancel?.call();
+    }
+  }
+
   static Future<void> _handshakeSocks5({
-    required Socket socket,
+    required StreamSink<List<int>> sink,
+    required Future<void> Function() flush,
     required SocketHead head,
-    required SshProxy proxy,
+    required String? user,
+    required String? pwd,
+    required bool hasAuth,
     required String targetHost,
     required int targetPort,
     required Duration Function() remaining,
   }) async {
-    final useAuth = proxy.hasAuth;
-    if (!SshProxy.isValidSocks5Auth(proxy.user, proxy.pwd)) {
+    final useAuth = hasAuth;
+    if (!SshProxy.isValidSocks5Auth(user, pwd)) {
       throw SSHErr(
         type: SSHErrType.auth,
         message:
             'SOCKS5 authentication requires both username and password (1-255 bytes each)',
       );
     }
-    final userBytes = useAuth ? utf8.encode(proxy.user!) : const <int>[];
-    final pwdBytes = useAuth ? utf8.encode(proxy.pwd!) : const <int>[];
+    final userBytes = useAuth ? utf8.encode(user!) : const <int>[];
+    final pwdBytes = useAuth ? utf8.encode(pwd!) : const <int>[];
 
     // 1. Greeting & auth method selection (RFC 1928 §3).
-    socket.add(
+    sink.add(
       useAuth ? const [0x05, 0x02, 0x00, 0x02] : const [0x05, 0x01, 0x00],
     );
-    await socket.flush().timeout(remaining());
+    await flush().timeout(remaining());
 
     final choice = await head.take(2).timeout(remaining());
     if (choice[0] != 0x05) {
@@ -171,14 +308,14 @@ class ProxySocket implements SSHSocket {
         break;
       case 0x02 when useAuth:
         // RFC 1929 username/password subnegotiation.
-        socket.add(<int>[
+        sink.add(<int>[
           0x01,
           userBytes.length,
           ...userBytes,
           pwdBytes.length,
           ...pwdBytes,
         ]);
-        await socket.flush().timeout(remaining());
+        await flush().timeout(remaining());
         final authReply = await head.take(2).timeout(remaining());
         if (authReply[0] != 0x01 || authReply[1] != 0x00) {
           throw SSHErr(
@@ -201,7 +338,7 @@ class ProxySocket implements SSHSocket {
 
     // 2. CONNECT request (RFC 1928 §4).
     final addrPayload = _encodeSocks5Address(targetHost);
-    socket.add(<int>[
+    sink.add(<int>[
       0x05,
       0x01,
       0x00,
@@ -209,7 +346,7 @@ class ProxySocket implements SSHSocket {
       (targetPort >> 8) & 0xFF,
       targetPort & 0xFF,
     ]);
-    await socket.flush().timeout(remaining());
+    await flush().timeout(remaining());
 
     // 3. Reply (RFC 1928 §6).
     final header = await head.take(4).timeout(remaining());
@@ -249,9 +386,12 @@ class ProxySocket implements SSHSocket {
   }
 
   static Future<void> _handshakeHttpConnect({
-    required Socket socket,
+    required StreamSink<List<int>> sink,
+    required Future<void> Function() flush,
     required SocketHead head,
-    required SshProxy proxy,
+    required String? user,
+    required String? pwd,
+    required bool hasAuth,
     required String targetHost,
     required int targetPort,
     required Duration Function() remaining,
@@ -261,16 +401,16 @@ class ProxySocket implements SSHSocket {
       ..write('CONNECT $authority HTTP/1.1\r\n')
       ..write('Host: $authority\r\n');
 
-    if (proxy.hasAuth) {
-      final user = proxy.user ?? '';
-      final pwd = proxy.pwd ?? '';
-      final token = base64Encode(utf8.encode('$user:$pwd'));
+    if (hasAuth) {
+      final u = user ?? '';
+      final p = pwd ?? '';
+      final token = base64Encode(utf8.encode('$u:$p'));
       req.write('Proxy-Authorization: Basic $token\r\n');
     }
     req.write('\r\n');
 
-    socket.add(utf8.encode(req.toString()));
-    await socket.flush().timeout(remaining());
+    sink.add(utf8.encode(req.toString()));
+    await flush().timeout(remaining());
 
     // Skip interim 1xx informational responses (e.g. 103 Early Hints) until
     // the final response, enforcing one shared timeout and total header budget.
@@ -409,4 +549,35 @@ class ProxySocket implements SSHSocket {
 
   @override
   String toString() => 'ProxySocket($_proxyLabel -> $_target)';
+}
+
+final class _TransportProxyWrapper implements RouteTransport {
+  _TransportProxyWrapper(this._inner, this._stream);
+
+  final RouteTransport _inner;
+  final Stream<Uint8List> _stream;
+
+  @override
+  String? get remoteIp => null;
+
+  @override
+  bool get halfClose => _inner.halfClose;
+
+  @override
+  Stream<Uint8List> get stream => _stream;
+
+  @override
+  StreamSink<List<int>> get sink => _inner.sink;
+
+  @override
+  Future<void> get done => _inner.done;
+
+  @override
+  Future<void> closeWrite() => _inner.closeWrite();
+
+  @override
+  Future<void> flush() => _inner.flush();
+
+  @override
+  void destroy() => _inner.destroy();
 }

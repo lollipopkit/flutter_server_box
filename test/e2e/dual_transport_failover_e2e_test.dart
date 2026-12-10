@@ -838,16 +838,9 @@ void main() {
         final session = TerminalSession(source: ServerSource(spi));
         addTearDown(session.close);
 
-        await expectLater(
-          session.connect(),
-          throwsA(
-            isA<SSHAuthAbortError>().having(
-              (e) => e.reason,
-              'reason',
-              isA<SSHHostkeyError>(),
-            ),
-          ),
-        );
+        // The only route mismatches, so the user is asked to replace the key;
+        // with no screen to ask on, that is a refusal.
+        await expectLater(session.connect(), throwsA(isA<SSHHostkeyRejected>()));
         expect(
           monitorProxy.accepted,
           0,

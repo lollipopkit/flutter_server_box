@@ -1,7 +1,10 @@
 import 'package:server_box/core/local/server.dart';
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/connect_credential.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
+import 'package:server_box/data/store/node.dart';
+import 'package:server_box/data/store/stores.dart';
 
 /// What a way of reaching a server can do.
 ///
@@ -114,6 +117,20 @@ abstract interface class ServerCapabilities {
   static bool filesViaAgent(Spi spi) =>
       spi.sshOn == null || spi.transport == ServerTransport.monitorHttp;
 
+  /// Capabilities for a single route destination [NodeKind] (#2107).
+  static ServerCapabilities? ofNodeKind(
+    NodeKind kind, {
+    MonitorAccess? granted,
+  }) => switch (kind) {
+    NodeKind.ssh => const SshCapabilities(),
+    NodeKind.monitor => MonitorHttpCapabilities(granted ?? MonitorAccess.none),
+    NodeKind.local => LocalCapabilities(supported: LocalServer.isSupported),
+    NodeKind.proxy ||
+    NodeKind.tailscale ||
+    NodeKind.tailcat ||
+    NodeKind.command => null,
+  };
+
   /// What a server can do across every way it is reachable.
   ///
   /// The union, not the preferred transport's answer. A server carrying both
@@ -125,10 +142,33 @@ abstract interface class ServerCapabilities {
   /// Which transport a given feature ends up using is decided where it is
   /// used, by whichever can carry it. That is the whole reason these are
   /// questions about a server rather than about a connection.
+  ///
+  /// When [spi.routes] is populated and destination nodes are available (from
+  /// [nodesById] or [Stores.node]), computes the union directly over the
+  /// enabled routes' destination kinds (#2107).
   static ServerCapabilities ofSpi(
     Spi spi, {
     MonitorAccess? granted,
+    Map<String, Node>? nodesById,
   }) {
+    if (spi.routes.isNotEmpty) {
+      final hasNodeStore =
+          nodesById == null && getIt.isRegistered<NodeStore>();
+      final seenKinds = <NodeKind>{};
+      ServerCapabilities? acc;
+      for (final route in spi.routes) {
+        if (!route.enabled) continue;
+        final node = nodesById != null
+            ? nodesById[route.nodeId]
+            : (hasNodeStore ? Stores.node.fetchOne(route.nodeId) : null);
+        if (node == null || !seenKinds.add(node.kind)) continue;
+        final caps = ofNodeKind(node.kind, granted: granted);
+        if (caps == null) continue;
+        acc = acc == null ? caps : UnionCapabilities(acc, caps);
+      }
+      if (acc != null) return acc;
+    }
+
     final primary = of(
       ServerConnectCredential.fromSpi(spi),
       granted: granted,

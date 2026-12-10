@@ -1,7 +1,9 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/route/failures.dart';
 import 'package:server_box/core/utils/transport_failover.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/server/connect_credential.dart';
@@ -49,8 +51,6 @@ void main() {
     test('direct genClient calls stay confined to core transport layers', () {
       const allowed = <String>{
         'lib/core/ssh/client.dart',
-        'lib/data/provider/server/single.dart',
-        'lib/data/terminal/terminal_session.dart',
         'lib/data/file/transfer_worker.dart',
         'lib/data/provider/ai/global_agent_server.dart',
       };
@@ -112,9 +112,10 @@ void main() {
       );
     });
 
-    test('direct MonitorHttpClient construction stays confined to lease/sync layers', () {
+    test('direct MonitorHttpClient construction stays confined to route/lease/sync layers', () {
       const allowed = <String>{
         'lib/core/monitor/http.dart',
+        'lib/core/route/node_dialers.dart',
         'lib/view/page/monitor/update_agent.dart',
         'lib/core/service/watch_sync.dart',
         'lib/core/service/widget_sync.dart',
@@ -284,8 +285,13 @@ void main() {
       );
       for (final blocked in <Object>[
         const ServerChangedConcurrently(),
-        SSHHostkeyError('mismatch'),
-        SSHAuthAbortError('hostkey', SSHHostkeyError('mismatch')),
+        SSHHostkeyMismatch(
+          SSHHostkeyType.ed25519,
+          Uint8List.fromList([1, 2, 3]),
+        ),
+        SSHHostkeyRejected('user declined'),
+        SSHHostkeyError('untyped hostkey error'),
+        SSHAuthAbortError('hostkey', SSHHostkeyRejected('user declined')),
         const SSHErr(type: SSHErrType.passwordChangeRequired),
         const MonitorHttpErr(type: MonitorHttpErrType.certChanged),
         const MonitorHttpErr(type: MonitorHttpErrType.certUnconfirmed),
@@ -304,6 +310,26 @@ void main() {
         );
         expect(calls, 1, reason: 'must not fail over on $blocked');
       }
+
+      // Per #2107 Failures: inside the multi-route dialer (`classifyDialFailure`),
+      // BOTH SSHHostkeyMismatch and MonitorHttpErrType.certChanged map
+      // symmetrically to `verificationMismatch` (excluding only the mismatched
+      // node without sending credentials).
+      expect(
+        classifyDialFailure(
+          SSHHostkeyMismatch(
+            SSHHostkeyType.ed25519,
+            Uint8List.fromList([1, 2, 3]),
+          ),
+        ),
+        DialFailureClass.verificationMismatch,
+      );
+      expect(
+        classifyDialFailure(
+          const MonitorHttpErr(type: MonitorHttpErrType.certChanged),
+        ),
+        DialFailureClass.verificationMismatch,
+      );
     });
   });
 }

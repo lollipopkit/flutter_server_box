@@ -6,6 +6,10 @@ import 'dart:typed_data';
 import 'package:dartssh2/dartssh2.dart';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:server_box/core/route/connection.dart';
+import 'package:server_box/core/route/dial_cancel.dart';
+import 'package:server_box/core/route/failures.dart';
+import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/ssh/auth.dart';
 import 'package:server_box/core/ssh/client.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
@@ -23,6 +27,7 @@ import 'package:server_box/data/file/prompt_queue.dart';
 import 'package:server_box/data/file/transfer.dart';
 import 'package:server_box/data/model/file/file_backend.dart';
 import 'package:server_box/data/model/file/file_ref.dart';
+import 'package:server_box/data/model/route/node.dart' show NodeKind;
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/src/rust/frb_generated.dart';
@@ -68,6 +73,14 @@ class TransferHostKeyPrompt {
   final HostKeyPromptInfo info;
 
   const TransferHostKeyPrompt({required this.id, required this.info});
+}
+
+/// The dial that asked prompt `id` ([TransferHostKeyPrompt],
+/// [TransferKeyboardInteractivePrompt]) was cancelled.
+class TransferPromptWithdrawn {
+  final int id;
+
+  const TransferPromptWithdrawn(this.id);
 }
 
 class TransferHostKeyResponse {
@@ -153,6 +166,34 @@ Future<SSHClient> _connectSsh(
   SshTransferCreds creds,
   SendPort mainSendPort,
 ) async {
+  if (creds.routeGraph case final graph?) {
+    try {
+      final result = await RouteDialService.dialGraph(
+        graph,
+        allowed: const {NodeKind.ssh},
+        mode: creds.dialMode,
+        privateKeysByKeyId: creds.privateKeysByKeyId,
+        tailscaleStateRoot: creds.tailscaleStateRoot,
+        hostCertAuthorities: creds.hostCertAuthorities ?? const [],
+        onKeyboardInteractive: (server, request, cancel) =>
+            _requestKeyboardInteractive(mainSendPort, server, request, cancel),
+        onHostKeyPrompt: (info) => _requestHostKey(mainSendPort, info),
+        onHostKeyAccepted: (storageKey, fingerprint) {
+          mainSendPort.send(
+            TransferHostKeyAccepted(
+              storageKey: storageKey,
+              fingerprint: fingerprint,
+            ),
+          );
+        },
+      );
+      final conn = result.connection as SshConnection;
+      unawaited(conn.client.done.catchError((_) {}).whenComplete(conn.release));
+      return conn.client;
+    } on RouteDialException catch (e) {
+      RouteDialService.rethrowSshDialException(e, spi: creds.spi);
+    }
+  }
   final client = await genClient(
     creds.spi,
     privateKeysByKeyId: creds.privateKeysByKeyId,
@@ -162,8 +203,8 @@ Future<SSHClient> _connectSsh(
     tailscaleStateRoot: creds.tailscaleStateRoot,
     knownHostFingerprints: creds.knownHostFingerprints,
     hostCertAuthorities: creds.hostCertAuthorities,
-    onKeyboardInteractive: (server, request) =>
-        _requestKeyboardInteractive(mainSendPort, server, request),
+    onKeyboardInteractive: (server, request, cancel) =>
+        _requestKeyboardInteractive(mainSendPort, server, request, cancel),
     onHostKeyPrompt: (info) => _requestHostKey(mainSendPort, info),
     onHostKeyAccepted: (storageKey, fingerprint) {
       mainSendPort.send(
@@ -187,6 +228,7 @@ Future<List<String>?> _requestKeyboardInteractive(
   SendPort mainSendPort,
   Spi spi,
   SSHUserInfoRequest request,
+  DialCancel cancel,
 ) async {
   final id = _promptSequence++;
   final completer = Completer<List<String>?>();
@@ -200,13 +242,19 @@ Future<List<String>?> _requestKeyboardInteractive(
       expiresAt: expiresAt,
     ),
   );
+  final disposeCancel = cancel.listen(() {
+    mainSendPort.send(TransferPromptWithdrawn(id));
+    if (!completer.isCompleted) completer.complete(null);
+  });
   try {
     return await completer.future.timeout(
       KeyboardInteractiveAuth.promptTimeout,
     );
   } on TimeoutException {
+    mainSendPort.send(TransferPromptWithdrawn(id));
     return null;
   } finally {
+    disposeCancel();
     _keyboardInteractiveResponses.remove(id);
   }
 }
@@ -218,14 +266,21 @@ Future<bool> _requestHostKey(
   final id = _promptSequence++;
   final completer = Completer<bool>();
   _hostKeyResponses[id] = completer;
-  mainSendPort.send(TransferHostKeyPrompt(id: id, info: info));
+  // The cancel stays here (it holds closures); the main isolate is told.
+  mainSendPort.send(TransferHostKeyPrompt(id: id, info: info.withCancel(null)));
+  final disposeCancel = info.cancel?.listen(() {
+    mainSendPort.send(TransferPromptWithdrawn(id));
+    if (!completer.isCompleted) completer.complete(false);
+  });
   try {
     return await completer.future.timeout(
       KeyboardInteractiveAuth.promptTimeout,
     );
   } on TimeoutException {
+    mainSendPort.send(TransferPromptWithdrawn(id));
     return false;
   } finally {
+    disposeCancel?.call();
     _hostKeyResponses.remove(id);
   }
 }
@@ -318,6 +373,11 @@ class FileTransferWorker {
     if (ready != null && !ready.isCompleted) {
       ready.complete(null);
     }
+    // The isolate that asked is killed before it could withdraw them.
+    for (final cancel in List.of(_promptCancels.values)) {
+      cancel.cancel();
+    }
+    _promptCancels.clear();
     _closeTailscaleConns();
     final isolate = _isolate;
     _isolate = null;
@@ -460,27 +520,42 @@ class FileTransferWorker {
     isolateSendPort.send(job);
   }
 
+  /// Questions from the worker still open, by prompt id.
+  final _promptCancels = <int, DialCancel>{};
+
   /// Handles prompts and notifications sent by the worker isolate.
   Future<void> mainMessageHandler(
     dynamic data,
     SendPort isolateSendPort,
   ) async {
     switch (data) {
+      case TransferPromptWithdrawn(:final id):
+        _promptCancels.remove(id)?.cancel();
+        return;
       case final TransferKeyboardInteractivePrompt prompt:
-        final responses = await PromptQueue.shared.add(() async {
-          try {
-            final timeout = prompt.expiresAt.difference(DateTime.now());
-            if (timeout <= Duration.zero) return null;
-            return await KeyboardInteractiveAuth.handle(
-              prompt.spi,
-              prompt.request,
-              timeout: timeout,
-            );
-          } catch (e, s) {
-            Loggers.app.warning('Transfer interactive auth failed', e, s);
-            return null;
-          }
-        });
+        final cancel = _promptCancels[prompt.id] = DialCancel();
+        final List<String>? responses;
+        try {
+          responses = await PromptQueue.shared.add(() async {
+            try {
+              final timeout = prompt.expiresAt.difference(DateTime.now());
+              if (timeout <= Duration.zero) return null;
+              return await KeyboardInteractiveAuth.handle(
+                prompt.spi,
+                prompt.request,
+                timeout: timeout,
+                cancel: cancel,
+              );
+            } catch (e, s) {
+              Loggers.app.warning('Transfer interactive auth failed', e, s);
+              return null;
+            }
+          }, cancel: cancel);
+        } on DialCancelledException {
+          return;
+        } finally {
+          _promptCancels.remove(prompt.id);
+        }
         if (_disposed) return;
         isolateSendPort.send(
           TransferKeyboardInteractiveResponse(
@@ -490,14 +565,22 @@ class FileTransferWorker {
         );
         return;
       case final TransferHostKeyPrompt prompt:
-        final accepted = await PromptQueue.shared.add(() async {
-          try {
-            return await showHostKeyPrompt(prompt.info);
-          } catch (e, s) {
-            Loggers.app.warning('Transfer host key prompt failed', e, s);
-            return false;
-          }
-        });
+        final cancel = _promptCancels[prompt.id] = DialCancel();
+        final bool accepted;
+        try {
+          accepted = await PromptQueue.shared.add(() async {
+            try {
+              return await showHostKeyPrompt(prompt.info.withCancel(cancel));
+            } catch (e, s) {
+              Loggers.app.warning('Transfer host key prompt failed', e, s);
+              return false;
+            }
+          }, cancel: cancel);
+        } on DialCancelledException {
+          return;
+        } finally {
+          _promptCancels.remove(prompt.id);
+        }
         if (_disposed) return;
         isolateSendPort.send(
           TransferHostKeyResponse(id: prompt.id, accepted: accepted),

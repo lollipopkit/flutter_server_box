@@ -159,7 +159,14 @@ class ServersNotifier extends _$ServersNotifier {
     return null;
   }
 
+  final _manualDisconnectGenerations = <String, int>{};
+
+  int manualDisconnectGeneration(String id) =>
+      _manualDisconnectGenerations[id] ?? 0;
+
   void markManualDisconnected(String id) {
+    _manualDisconnectGenerations[id] =
+        (_manualDisconnectGenerations[id] ?? 0) + 1;
     if (state.manualDisconnectedIds.contains(id)) return;
     state = state.copyWith(
       manualDisconnectedIds: {...state.manualDisconnectedIds, id},
@@ -170,11 +177,6 @@ class ServersNotifier extends _$ServersNotifier {
     if (!state.manualDisconnectedIds.contains(id)) return;
     final next = Set<String>.from(state.manualDisconnectedIds)..remove(id);
     state = state.copyWith(manualDisconnectedIds: next);
-  }
-
-  void clearAllManualDisconnected() {
-    if (state.manualDisconnectedIds.isEmpty) return;
-    state = state.copyWith(manualDisconnectedIds: const <String>{});
   }
 
   /// Atomically persists a server edit together with its PVE config, linked

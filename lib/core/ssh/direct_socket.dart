@@ -3,11 +3,12 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dartssh2/dartssh2.dart';
+import 'package:server_box/core/ssh/half_close.dart';
 
 /// Direct TCP [SSHSocket] that caches the resolved numeric peer IP at connect
 /// time so Mosh UDP sessions can dial the exact same IP/address family (even
 /// after `alterUrl` failover or DNS round-robin) without touching a closed socket.
-class DirectSshSocket implements SSHSocket {
+class DirectSshSocket implements HalfClosableSshSocket {
   DirectSshSocket._(this._socket, this.remoteIp, this.remotePort);
 
   final Socket _socket;
@@ -40,6 +41,10 @@ class DirectSshSocket implements SSHSocket {
 
   @override
   Future<void> close() => _socket.close();
+
+  /// `dart:io` closes only the write direction.
+  @override
+  Future<void> closeWrite() => _socket.close();
 
   @override
   Future<void> get done => _socket.done;

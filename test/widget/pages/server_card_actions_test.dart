@@ -6,6 +6,7 @@ import 'package:server_box/core/extension/context/locale.dart' as app_locale;
 import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/server/all.dart';
+import 'package:server_box/data/provider/server/connections.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/res/status.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
@@ -65,8 +66,16 @@ class _FakeServersNotifier extends ServersNotifier {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  setUp(openTestDb);
-  tearDown(closeTestDb);
+  final listInterfaces = ServerConnections.listInterfaces;
+  setUp(() async {
+    await openTestDb();
+    // A real interface list is I/O the widget test's fake time never completes.
+    ServerConnections.listInterfaces = () async => const [];
+  });
+  tearDown(() async {
+    ServerConnections.listInterfaces = listInterfaces;
+    await closeTestDb();
+  });
 
   Future<(BuildContext, WidgetRef)> pumpHost(
     WidgetTester tester, {

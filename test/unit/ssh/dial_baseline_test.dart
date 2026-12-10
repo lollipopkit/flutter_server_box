@@ -463,11 +463,9 @@ void main() {
     );
     // Decision (#2107 PR 2): malformed `alterUrl` (`ops@[::1` on `bad-alter`)
     // is discarded during v52 -> v53 migration instead of dialing a broken
-    // bracketed host. Every other case must match the frozen v52 baseline
-    // verbatim.
+    // bracketed host.
     final badAlterActual = recorded.remove('bad-alter') as Map<String, Object?>;
     expected.remove('bad-alter');
-    expect(recorded, expected);
     final badAlterSsh = badAlterActual['ssh'] as Map<String, Object?>;
     expect(badAlterSsh['none'], [
       'open bad-alter: direct 10.0.0.20:22',
@@ -482,6 +480,59 @@ void main() {
       'open bad-alter: direct 10.0.0.20:22',
       '= failed: SocketException',
     ]);
+
+    // In PR 3 (#2107), `genClient` dials through `RouteDialService` /
+    // `RouteDialer`. Every case must still emit every recorded v52 event in
+    // order, with only the documented `_routeExtras` (trying a jump's alterUrl
+    // after its primary connected and failed to forward) added on SSH.
+    final problems = <String>[];
+    for (final id in expected.keys) {
+      final expCase = expected[id]! as Map<String, Object?>;
+      final actCase = recorded[id]! as Map<String, Object?>;
+      expect(actCase['transports'], expCase['transports'], reason: id);
+      expect(actCase['monitor'], expCase['monitor'], reason: '$id monitor');
+      final expSsh = expCase['ssh']! as Map<String, Object?>;
+      final actSsh = actCase['ssh']! as Map<String, Object?>;
+      for (final scenario in _Scenario.values) {
+        final expEvents = (expSsh[scenario.name]! as List).cast<String>();
+        final actEvents = (actSsh[scenario.name]! as List).cast<String>();
+        final allowedExtras =
+            _routeExtras[id]?[scenario.name] ?? const <String>[];
+        if (allowedExtras.isEmpty) {
+          if (!listEquals(actEvents, expEvents)) {
+            problems.add(
+              '$id ssh ${scenario.name}:\n'
+              '  expected: $expEvents\n'
+              '  actual:   $actEvents',
+            );
+          }
+          continue;
+        }
+        var at = 0;
+        final extra = <String>[];
+        for (final e in actEvents) {
+          if (at < expEvents.length && e == expEvents[at]) {
+            at++;
+          } else {
+            extra.add(e);
+          }
+        }
+        final comparableExtras = [
+          for (final e in extra) _comparable(e),
+        ];
+        if (at != expEvents.length) {
+          problems.add(
+            '$id ssh ${scenario.name} misses ${expEvents.skip(at).toList()} (actual: $actEvents)',
+          );
+        }
+        if (!listEquals(comparableExtras, allowedExtras)) {
+          problems.add(
+            '$id ssh ${scenario.name} extra $comparableExtras != $allowedExtras',
+          );
+        }
+      }
+    }
+    expect(problems, isEmpty, reason: problems.join('\n'));
   });
 
   test('the migrated routes perform every recorded attempt', () {
@@ -957,6 +1008,9 @@ final class _Socket implements SSHSocket {
   final String desc;
 
   @override
+  Future<void> get done => Future.value();
+
+  @override
   void destroy() {}
 
   @override
@@ -979,6 +1033,12 @@ final class _Client implements SSHClient {
 
   @override
   Future<void> get authenticated async {}
+
+  @override
+  Future<void> get done => Future.value();
+
+  @override
+  bool get isClosed => false;
 
   @override
   Future<SSHForwardChannel> forwardLocal(

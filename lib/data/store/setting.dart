@@ -11,6 +11,7 @@ import 'package:server_box/data/model/app/motion.dart';
 import 'package:server_box/data/model/app/tab.dart';
 import 'package:server_box/data/model/app/tag_entry.dart';
 import 'package:server_box/data/model/app/tray.dart';
+import 'package:server_box/data/model/route/server_route.dart';
 import 'package:server_box/data/model/server/host_cert_authority.dart';
 import 'package:server_box/data/model/server/server_picker_sort.dart';
 import 'package:server_box/data/model/server/server_sort.dart';
@@ -155,7 +156,16 @@ class SettingStore extends SqliteStore with ThemeSettings {
 
   late final editorFontFamily = propertyDefault('editorFontFamily', '');
 
-  /// Trusted SSH host key fingerprints keyed by `serverId::keyType`.
+  /// Default route dial strategy (`sequential` or `race`) when a server leaves
+  /// `Spi.dialMode` unset (#2107).
+  late final dialMode = propertyDefault<DialMode>(
+    'dialMode',
+    DialMode.sequential,
+    fromObj: DialMode.tryFromName,
+    toObj: (v) => v?.name,
+  );
+
+  /// Trusted SSH host key fingerprints keyed by `nodeId::keyType`.
   late final sshKnownHostFingerprints = propertyDefault<Map<String, String>>(
     'sshKnownHostFingerprints',
     const {},

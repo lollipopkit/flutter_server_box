@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:server_box/core/monitor/http.dart';
 import 'package:server_box/core/monitor/ws_frames.dart';
+import 'package:server_box/core/route/route_transport.dart';
 import 'package:server_box/core/ssh/local_tunnel.dart';
 import 'package:server_box/data/model/app/error.dart';
 
@@ -28,14 +30,47 @@ import 'package:server_box/data/model/app/error.dart';
 /// `ready`, `error` or `exit`; and Binary frames are the bytes of the
 /// connection, both ways.
 class MonitorTunnelChannel implements SshTunnelChannel {
-  MonitorTunnelChannel._(this._socket);
+  MonitorTunnelChannel._(this._socket, {required this.halfClose});
 
   final WebSocket _socket;
 
-  final _data = StreamController<List<int>>();
+  /// Whether this relay negotiated `halfClose: true` (`stream_half_close`,
+  /// PR #2117). When false (older agents), [closeWrite] closes both directions.
+  final bool halfClose;
+
+  late final StreamController<List<int>> _data = StreamController<List<int>>(
+    onPause: () => _socketSub?.pause(),
+    onResume: () => _socketSub?.resume(),
+  );
   final _ready = Completer<void>();
+  final _done = Completer<void>();
+  final _closed = Completer<void>();
+
+  StreamSubscription<dynamic>? _socketSub;
+  Completer<void>? _outDrain;
 
   bool _finished = false;
+  bool _localClosingWrite = false;
+  bool _localEofSent = false;
+  bool _remoteEof = false;
+
+  /// Completes when the relay channel finishes.
+  Future<void> get done => _done.future;
+
+  /// Completes once the underlying WebSocket close (including queued outbound
+  /// frames such as `eof`) has finished.
+  Future<void> get closed => _closed.future;
+
+  /// Waits until the outbound WebSocket stream can accept more frames (or the
+  /// channel finishes), applying backpressure for chunked writers.
+  Future<void> flush() {
+    if (_finished) return Future<void>.value();
+    final out = _out;
+    if (out == null || out.isClosed || !out.hasListener || !out.isPaused) {
+      return Future<void>.value();
+    }
+    return (_outDrain ??= Completer<void>()).future;
+  }
 
   /// The Binary frames out, bound to the socket once (`addStream`): the one
   /// way into a dart:io WebSocket that is paced by the connection. `add`
@@ -69,11 +104,18 @@ class MonitorTunnelChannel implements SshTunnelChannel {
     required MonitorHttpClient client,
     required String remoteHost,
     required int remotePort,
+    bool halfClose = false,
     Duration timeout = const Duration(seconds: 15),
   }) => _start(
     client,
-    {'type': 'open', 'host': remoteHost, 'port': remotePort},
-    timeout,
+    {
+      'type': 'open',
+      'host': remoteHost,
+      'port': remotePort,
+      if (halfClose) 'halfClose': true,
+    },
+    halfClose: halfClose,
+    timeout: timeout,
   );
 
   /// Takes over the connection the agent's listener announced as [id] — see
@@ -81,17 +123,44 @@ class MonitorTunnelChannel implements SshTunnelChannel {
   static Future<MonitorTunnelChannel> accept({
     required MonitorHttpClient client,
     required String id,
+    bool halfClose = false,
     Duration timeout = const Duration(seconds: 15),
-  }) => _start(client, {'type': 'accept', 'id': id}, timeout);
+  }) => _start(
+    client,
+    {
+      'type': 'accept',
+      'id': id,
+      if (halfClose) 'halfClose': true,
+    },
+    halfClose: halfClose,
+    timeout: timeout,
+  );
 
   /// Opens the relay, says which connection it is for, and waits for `ready`.
   static Future<MonitorTunnelChannel> _start(
     MonitorHttpClient client,
-    Map<String, Object> request,
-    Duration timeout,
-  ) async {
+    Map<String, Object> request, {
+    required bool halfClose,
+    required Duration timeout,
+  }) async {
     final socket = await client.openStream(timeout: timeout);
-    final channel = MonitorTunnelChannel._(socket);
+    return attachWebSocket(
+      socket,
+      request,
+      halfClose: halfClose,
+      timeout: timeout,
+    );
+  }
+
+  /// Attaches [MonitorTunnelChannel] to an already-opened relay [WebSocket]
+  /// (used by [_start] and unit tests exercising half-close frames directly).
+  static Future<MonitorTunnelChannel> attachWebSocket(
+    WebSocket socket,
+    Map<String, Object> request, {
+    bool halfClose = false,
+    Duration timeout = const Duration(seconds: 15),
+  }) async {
+    final channel = MonitorTunnelChannel._(socket, halfClose: halfClose);
     channel._listen();
     socket.add(jsonEncode(request));
     try {
@@ -114,6 +183,39 @@ class MonitorTunnelChannel implements SshTunnelChannel {
 
   @override
   Stream<List<int>> get stream => _data.stream;
+
+  /// Shuts down only the outbound write half when [halfClose] was negotiated
+  /// (flushing queued binary frames, then sending `{"type":"eof"}` while
+  /// keeping [stream] open for the peer's remaining response). Against older
+  /// agents (`halfClose == false`), closes both directions.
+  Future<void> closeWrite() async {
+    if (_finished) return;
+    if (!halfClose) {
+      await close();
+      return;
+    }
+    if (_localClosingWrite) return;
+    _localClosingWrite = true;
+    final out = _out;
+    if (out != null && !out.isClosed) {
+      await out.close();
+    }
+    try {
+      await _bound;
+    } catch (_) {}
+    if (!_finished) {
+      try {
+        _socket.add(jsonEncode(const {'type': 'eof'}));
+        _localEofSent = true;
+      } catch (_) {
+        _finish();
+        return;
+      }
+      if (_remoteEof) {
+        _finish();
+      }
+    }
+  }
 
   /// Nothing buffered: a remote desktop's frames are sent as they are produced,
   /// and the shell's habit of queueing a paste would only make a stalled link
@@ -147,11 +249,16 @@ class MonitorTunnelChannel implements SshTunnelChannel {
     if (!_data.isClosed) unawaited(_data.close());
     // What was still to be read is not: a cancelled upload stops here, with
     // at most a frame or two queued behind it.
+    unawaited(_socketSub?.cancel());
+    _socketSub = null;
     unawaited(_source?.cancel());
     _source = null;
     final sourceDone = _sourceDone;
     _sourceDone = null;
     if (sourceDone != null && !sourceDone.isCompleted) sourceDone.complete();
+    final outDrain = _outDrain;
+    _outDrain = null;
+    if (outDrain != null && !outDrain.isCompleted) outDrain.complete();
     final out = _out;
     if (out != null && !out.isClosed) unawaited(out.close());
     // A WebSocket cannot close while bound, and dart:io has no way to abort
@@ -162,7 +269,10 @@ class MonitorTunnelChannel implements SshTunnelChannel {
       try {
         await _bound;
         await _socket.close();
-      } catch (_) {}
+      } catch (_) {
+      } finally {
+        if (!_closed.isCompleted) _closed.complete();
+      }
     }();
     if (!_ready.isCompleted) {
       // A close before `ready` is the failure this channel reports; a caller
@@ -175,10 +285,13 @@ class MonitorTunnelChannel implements SshTunnelChannel {
         ),
       );
     }
+    if (!_done.isCompleted) {
+      _done.complete();
+    }
   }
 
   void _listen() {
-    _socket.listen(
+    _socketSub = _socket.listen(
       _onFrame,
       onError: (Object e, StackTrace s) {
         Loggers.app.warning('Monitor stream socket error', e, s);
@@ -191,7 +304,9 @@ class MonitorTunnelChannel implements SshTunnelChannel {
 
   void _onFrame(dynamic event) {
     if (event is List<int>) {
-      if (!_data.isClosed) _data.add(event);
+      if (!_data.isClosed) {
+        _data.add(event is Uint8List ? event : Uint8List.fromList(event));
+      }
       return;
     }
     if (event is! String) {
@@ -225,6 +340,14 @@ class MonitorTunnelChannel implements SshTunnelChannel {
           Loggers.app.warning('Monitor stream error: $message');
         }
         _finish();
+      case 'eof':
+        // Target closed its write side: finish the read stream without cutting
+        // off our outbound writes (when halfClose was negotiated).
+        _remoteEof = true;
+        if (!_data.isClosed) unawaited(_data.close());
+        if (!halfClose || _localEofSent) {
+          _finish();
+        }
       case 'exit':
         _finish();
       default:
@@ -242,7 +365,12 @@ class MonitorTunnelChannel implements SshTunnelChannel {
     if (existing != null) return existing;
     final out = StreamController<List<int>>(
       onPause: () => _source?.pause(),
-      onResume: () => _source?.resume(),
+      onResume: () {
+        _source?.resume();
+        final drain = _outDrain;
+        _outDrain = null;
+        if (drain != null && !drain.isCompleted) drain.complete();
+      },
     );
     _out = out;
     _bound = _socket.addStream(out.stream).catchError((Object e, StackTrace s) {
@@ -253,7 +381,7 @@ class MonitorTunnelChannel implements SshTunnelChannel {
   }
 
   void _write(List<int> data) {
-    if (_finished || data.isEmpty) return;
+    if (_finished || _localClosingWrite || data.isEmpty) return;
     final out = _outgoing();
     if (out.isClosed) return;
     monitorWsFrames(data).forEach(out.add);
@@ -315,4 +443,54 @@ class _DirectSink implements StreamSink<List<int>> {
 
   @override
   Future<void> get done => Future<void>.value();
+}
+
+/// Adapts [MonitorTunnelChannel] into a [RouteTransport] with accurate
+/// half-close semantics and optional hop-lease teardown (#2107).
+final class MonitorTunnelRouteTransport implements RouteTransport {
+  MonitorTunnelRouteTransport(
+    this._channel, {
+    this.onDestroy,
+  }) : _stream = _channel.stream.map(
+         (chunk) => chunk is Uint8List ? chunk : Uint8List.fromList(chunk),
+       ) {
+    unawaited(_channel.closed.whenComplete(_releaseOnce).catchError((_) {}));
+  }
+
+  final MonitorTunnelChannel _channel;
+  final Stream<Uint8List> _stream;
+  final void Function()? onDestroy;
+  var _released = false;
+
+  void _releaseOnce() {
+    if (_released) return;
+    _released = true;
+    onDestroy?.call();
+  }
+
+  @override
+  String? get remoteIp => null;
+
+  @override
+  bool get halfClose => _channel.halfClose;
+
+  @override
+  Stream<Uint8List> get stream => _stream;
+
+  @override
+  StreamSink<List<int>> get sink => _channel.sink;
+
+  @override
+  Future<void> get done => _channel.done;
+
+  @override
+  Future<void> closeWrite() => _channel.closeWrite();
+
+  @override
+  Future<void> flush() => _channel.flush();
+
+  @override
+  void destroy() {
+    unawaited(_channel.close().whenComplete(_releaseOnce));
+  }
 }

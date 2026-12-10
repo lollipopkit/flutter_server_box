@@ -6,15 +6,32 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/app_navigator.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/route/dial_cancel.dart';
 import 'package:server_box/core/ssh/key_passphrase.dart';
 import 'package:server_box/core/ssh/noninteractive.dart';
 import 'package:server_box/core/utils/transport_failover.dart';
 import 'package:server_box/data/model/app/error.dart';
 
 /// Asks for a key's passphrase and answers with it, or null if the person
-/// declined. Throws when it cannot ask at all.
+/// declined. Throws when it cannot ask at all. Closes itself once [withdrawn]
+/// is cancelled: no one is waiting for the answer any more.
 typedef PassphrasePrompt =
-    Future<String?> Function({required String keyName, required bool retry});
+    Future<String?> Function({
+      required String keyName,
+      required bool retry,
+      required DialCancel withdrawn,
+    });
+
+/// Thrown when a key's stored material or generation changed while a caller
+/// was waiting to unlock an obsolete PEM revision.
+final class PrivateKeyChangedException implements Exception {
+  const PrivateKeyChangedException(this.cacheKey);
+
+  final String cacheKey;
+
+  @override
+  String toString() => 'PrivateKeyChangedException($cacheKey)';
+}
 
 /// Opening a private key that is stored encrypted.
 ///
@@ -26,20 +43,24 @@ typedef PassphrasePrompt =
 /// when the key is edited or deleted; the passphrase may outlive the run in
 /// the system vault ([KeyPassphrases]), which is tried before asking.
 abstract final class PrivateKeyUnlock {
-  /// Opened keys, by the reference that named them.
-  static final _opened = <String, String>{};
+  /// Opened keys, by the reference that named them, bound to the encrypted
+  /// source PEM revision (when known) so replacing an on-disk `IdentityFile`
+  /// invalidates the cached unlock automatically.
+  static final _opened = <String, ({String? sourcePem, String openedPem})>{};
 
   /// The ask in progress for a key, so several servers reaching for the same
   /// one at the same moment produce one dialog rather than a stack of them.
-  static final _inFlight = <String, Future<String>>{};
+  static final _inFlight = <String, _Ask>{};
 
-  /// Keys whose prompt was refused, or answered wrongly until it gave up.
+  /// Keys whose prompt was refused, or answered wrongly until it gave up,
+  /// keyed to the refused PEM revision so rotating an on-disk file re-enables
+  /// prompting.
   ///
   /// Without this, a refusal is forgotten the moment it happens and the next
   /// reconnect asks again — and the status poller reconnects on a timer, so
   /// declining once means a dialog per poll per server sharing the key.
   /// Cleared by [forget], which is what editing the key does.
-  static final _declined = <String>{};
+  static final _declined = <String, String>{};
 
   /// Bumped by [forget]. An ask already on screen when the key is replaced
   /// answers for bytes that are no longer stored, and dropping it from
@@ -70,50 +91,126 @@ abstract final class PrivateKeyUnlock {
   /// [cacheKey] names the key — `SshCredential.keyRef`, so a key referred to by
   /// id and the same key referred to by path are not confused for one another.
   /// [keyName] is what to call it when asking.
+  ///
+  /// [cancel]: this caller stops waiting once it is cancelled; the dialog
+  /// closes when every caller waiting on it has (one without [cancel] waits
+  /// for the answer), and that is no refusal.
   static Future<String> open(
     String pem, {
     required String cacheKey,
     required String keyName,
     PassphrasePrompt? prompt,
     NonInteractiveSsh? unattended,
+    DialCancel? cancel,
   }) async {
     if (!isLocked(pem)) return pem;
 
     final already = _opened[cacheKey];
-    if (already != null) return already;
+    if (already != null) {
+      if (already.sourcePem == null || already.sourcePem == pem) {
+        return already.openedPem;
+      }
+      // On-disk or stored bytes changed under the same reference: drop the
+      // stale unlock before re-prompting.
+      forget(cacheKey);
+    }
 
     if (unattended != null) {
       // Never join an interactive prompt or register a refusal in its cache.
       return _ask(pem, cacheKey: cacheKey, keyName: keyName,
-        prompt: ({required keyName, required retry}) async {
+        withdrawn: DialCancel(),
+        prompt: ({required keyName, required retry, required withdrawn}) async {
           unattended.decline();
           throw SshInteractionRequired();
         });
     }
 
-    // Asked and refused already. Reported the same way, without putting the
-    // same dialog up again.
-    if (_declined.contains(cacheKey)) throw _locked(keyName);
+    // Asked and refused already for these exact bytes. Reported the same way,
+    // without putting the same dialog up again.
+    if (_declined[cacheKey] case final declinedPem?) {
+      if (declinedPem == pem) throw _locked(keyName);
+      _declined.remove(cacheKey);
+    }
 
-    final inFlight = _inFlight[cacheKey];
-    if (inFlight != null) return inFlight;
-
-    final attempt = _ask(
-      pem,
-      cacheKey: cacheKey,
-      keyName: keyName,
-      prompt: prompt ?? _showSheet,
-    );
-    _inFlight[cacheKey] = attempt;
-    try {
-      return await attempt;
-    } finally {
-      // Identity, not presence: [forget] may have dropped this one and a later
-      // connection put its own ask in its place, which this must not remove.
-      if (identical(_inFlight[cacheKey], attempt)) {
-        unawaited(_inFlight.remove(cacheKey));
+    cancel?.throwIfCancelled();
+    var ask = _inFlight[cacheKey];
+    if (ask != null && ask.sourcePem != pem) {
+      // The bytes changed under this reference while another ask (active or
+      // already withdrawn) was unlocking the older revision: bump generation
+      // and detach the obsolete ask so it cannot poison the cache and this
+      // caller unlocks the current bytes immediately.
+      forget(cacheKey);
+      ask = null;
+    }
+    final startGen = _generation[cacheKey] ?? 0;
+    // A withdrawn ask may still be opening an answer given just before: its
+    // result is waited for rather than a second dialog put up beside it.
+    while (ask != null && ask.withdrawn.isCancelled) {
+      final withdrawnAsk = ask;
+      await Future.any<void>([
+        withdrawnAsk.future.then<void>((_) {}, onError: (Object _) {}),
+        if (cancel != null) cancel.onCancel,
+      ]);
+      cancel?.throwIfCancelled();
+      // If `forget` bumped the generation while waiting, this caller's `pem`
+      // is obsolete: fail without prompting so callers reload the current key.
+      if ((_generation[cacheKey] ?? 0) != startGen) {
+        throw PrivateKeyChangedException(cacheKey);
+      }
+      if (_opened[cacheKey] case final opened?) {
+        if (opened.sourcePem == null || opened.sourcePem == pem) {
+          return opened.openedPem;
+        }
+        throw PrivateKeyChangedException(cacheKey);
+      }
+      if (_declined[cacheKey] == pem) throw _locked(keyName);
+      if (identical(_inFlight[cacheKey], withdrawnAsk)) {
+        _inFlight.remove(cacheKey);
+      }
+      ask = _inFlight[cacheKey];
+      if (ask != null && ask.sourcePem != pem) {
+        throw PrivateKeyChangedException(cacheKey);
       }
     }
+    if (ask == null) {
+      final started = ask = _Ask(pem);
+      started.future = _ask(
+        pem,
+        cacheKey: cacheKey,
+        keyName: keyName,
+        prompt: prompt ?? _showSheet,
+        withdrawn: started.withdrawn,
+        expectedGeneration: startGen,
+      );
+      _inFlight[cacheKey] = started;
+      unawaited(
+        started.future.then<void>((_) {}, onError: (Object _) {}).whenComplete(
+          () {
+            // Identity, not presence: [forget] may have dropped this one and a
+            // later connection put its own ask in its place.
+            if (identical(_inFlight[cacheKey], started)) {
+              _inFlight.remove(cacheKey);
+            }
+          },
+        ),
+      );
+    }
+    return ask.join(cancel);
+  }
+
+  /// Whether the key named [cacheKey] was opened this run, so [open] returns
+  /// without asking.
+  ///
+  /// When [pem] is supplied, returns true only if the cached unlock matches
+  /// that PEM revision (so rotating an on-disk `IdentityFile` requires a fresh
+  /// unlock).
+  static bool isOpen(String cacheKey, {String? pem}) {
+    final entry = _opened[cacheKey];
+    if (entry == null) return false;
+    if (pem != null && entry.sourcePem != null) {
+      return entry.sourcePem == pem;
+    }
+    return true;
   }
 
   /// Forgets an opened key, which the next connection will ask for again.
@@ -151,9 +248,13 @@ abstract final class PrivateKeyUnlock {
   ///
   /// The import page verifies the passphrase it was given; throwing that away
   /// and asking again seconds later is the same question twice.
-  static void remember(String cacheKey, String openedPem) {
+  static void remember(
+    String cacheKey,
+    String openedPem, {
+    String? sourcePem,
+  }) {
     _declined.remove(cacheKey);
-    _opened[cacheKey] = openedPem;
+    _opened[cacheKey] = (sourcePem: sourcePem, openedPem: openedPem);
   }
 
   /// [cancelled]: the person dismissed the prompt just now, which no other
@@ -173,15 +274,19 @@ abstract final class PrivateKeyUnlock {
     required String cacheKey,
     required String keyName,
     required PassphrasePrompt prompt,
+    required DialCancel withdrawn,
+    int? expectedGeneration,
   }) async {
-    final generation = _generation[cacheKey] ?? 0;
+    final generation = expectedGeneration ?? (_generation[cacheKey] ?? 0);
     bool current() => (_generation[cacheKey] ?? 0) == generation;
 
     final kept = KeyPassphrases.read(pem);
     if (kept != null) {
       try {
         final opened = await compute(decryptPem, [pem, kept]);
-        if (current()) _opened[cacheKey] = opened;
+        if (current()) {
+          _opened[cacheKey] = (sourcePem: pem, openedPem: opened);
+        }
         return opened;
       } on SSHKeyDecryptError {
         // Not for these bytes after all: asked for instead, and replaced by
@@ -199,9 +304,16 @@ abstract final class PrivateKeyUnlock {
     // answering empty from looping for ever.
     while (guesses < maxAttempts && rounds < maxAttempts * 3) {
       rounds++;
-      final passphrase = await prompt(keyName: keyName, retry: guesses > 0);
+      withdrawn.throwIfCancelled();
+      final passphrase = await prompt(
+        keyName: keyName,
+        retry: guesses > 0,
+        withdrawn: withdrawn,
+      );
       if (passphrase == null) {
-        _declined.add(cacheKey);
+        // Closed because nobody waits any more: no one declined.
+        withdrawn.throwIfCancelled();
+        if (current()) _declined[cacheKey] = pem;
         throw _locked(keyName, cancelled: true);
       }
       if (passphrase.isEmpty) continue;
@@ -220,7 +332,7 @@ abstract final class PrivateKeyUnlock {
         // connection reads whatever is stored now, and must not be handed the
         // key that was replaced while this dialog was up.
         if (current()) {
-          _opened[cacheKey] = opened;
+          _opened[cacheKey] = (sourcePem: pem, openedPem: opened);
           KeyPassphrases.write(pem, passphrase);
         }
         return opened;
@@ -231,21 +343,25 @@ abstract final class PrivateKeyUnlock {
       }
     }
 
-    _declined.add(cacheKey);
+    withdrawn.throwIfCancelled();
+    if (current()) _declined[cacheKey] = pem;
     throw _locked(keyName);
   }
 
   static Future<String?> _showSheet({
     required String keyName,
     required bool retry,
+    required DialCancel withdrawn,
   }) async {
     final context = AppNavigator.context;
     if (context == null || !context.mounted) throw _locked(keyName);
 
     final controller = TextEditingController();
+    void Function()? disposeWithdrawn;
     // Disposed with the field, not when the dialog answers. See [DisposeWith].
-    return await context.showSheet<String>(
+    final answer = await context.showSheet<String>(
       title: libL10n.authRequired,
+      onShown: (close) => disposeWithdrawn = withdrawn.listen(close),
       childBuilder: (dialogContext) => DisposeWith(
         notifiers: [controller],
         child: Column(
@@ -287,6 +403,60 @@ abstract final class PrivateKeyUnlock {
         ),
       ],
     );
+    disposeWithdrawn?.call();
+    return answer;
+  }
+}
+
+/// One passphrase dialog for a key and the callers waiting on its answer.
+final class _Ask {
+  _Ask(this.sourcePem);
+
+  /// Encrypted PEM revision this dialog is unlocking.
+  final String sourcePem;
+
+  /// Cancelled once no caller waits: the dialog closes itself.
+  final withdrawn = DialCancel();
+  late final Future<String> future;
+  var _waiters = 0;
+
+  /// A caller without a cancel waits for the answer whatever happens.
+  var _pinned = false;
+
+  Future<String> join(DialCancel? cancel) {
+    if (cancel == null) {
+      _pinned = true;
+      return future;
+    }
+    _waiters++;
+    final answer = Completer<String>();
+    var left = false;
+    void leave() {
+      if (left) return;
+      left = true;
+      _waiters--;
+      if (_waiters <= 0 && !_pinned) withdrawn.cancel();
+    }
+
+    final disposeCancel = cancel.listen(() {
+      leave();
+      if (!answer.isCompleted) {
+        answer.completeError(const DialCancelledException());
+      }
+    });
+    future.then<void>(
+      (value) {
+        disposeCancel();
+        left = true;
+        if (!answer.isCompleted) answer.complete(value);
+      },
+      onError: (Object e, StackTrace s) {
+        disposeCancel();
+        left = true;
+        if (!answer.isCompleted) answer.completeError(e, s);
+      },
+    );
+    return answer.future;
   }
 }
 

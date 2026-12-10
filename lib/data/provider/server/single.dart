@@ -9,8 +9,8 @@ import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:server_box/core/local/server.dart';
 import 'package:server_box/core/monitor/exec.dart';
+import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/ssh/auth.dart';
-import 'package:server_box/core/ssh/client.dart';
 import 'package:server_box/core/ssh/decoder.dart';
 import 'package:server_box/core/ssh/exec.dart';
 import 'package:server_box/core/ssh/noninteractive.dart';
@@ -20,6 +20,7 @@ import 'package:server_box/core/utils/transport_failover.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/app/scripts/cmd_types.dart';
 import 'package:server_box/data/model/app/scripts/shell_func.dart';
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/capabilities.dart';
 import 'package:server_box/data/model/server/connect_credential.dart';
 import 'package:server_box/data/model/server/connection_stat.dart';
@@ -40,6 +41,7 @@ import 'package:server_box/data/provider/server/monitor_http_source.dart';
 import 'package:server_box/data/provider/server/script_source.dart';
 import 'package:server_box/data/provider/server/try_limiter.dart';
 import 'package:server_box/data/res/status.dart';
+import 'package:server_box/data/store/node.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/terminal/persistent_shell.dart';
 import 'package:server_box/data/terminal/session_manager.dart';
@@ -114,6 +116,19 @@ abstract class ServerState with _$ServerState {
     /// Used so dual-transport features (terminal, files, exec) can follow an
     /// active failover without paying the dead primary's connect timeout again.
     ServerTransport? activeTransport,
+
+    /// Destination node id of the active winning route, or null before any
+    /// route has answered or after disconnect / network change (#2107).
+    String? activeRouteNodeId,
+
+    /// Whether the active winning route traverses a hop (`destination.via != null`).
+    @Default(false) bool activeRouteHasVia,
+
+    /// Whether [client] itself was dialled through an upstream hop
+    /// (`destination.via != null`). Bound to [client]'s lifetime so network
+    /// changes or Monitor failover do not erase it while [client] remains open
+    /// for terminal adoption (#2107).
+    @Default(false) bool clientViaHop,
   }) = _ServerState;
 
   const ServerState._();
@@ -132,12 +147,16 @@ abstract class ServerState with _$ServerState {
   /// configured primary before any poll has answered.
   ServerTransport get effectiveTransport => activeTransport ?? spi.transport;
 
-  /// Short display name for [effectiveTransport] (`monitor` / `SSH` / `localhost`).
-  String get transportLabel => switch (effectiveTransport) {
-    ServerTransport.monitorHttp => 'monitor',
-    ServerTransport.ssh => 'SSH',
-    ServerTransport.local => 'localhost',
-  };
+  /// Short display name for [effectiveTransport] (`monitor` / `SSH` / `localhost`),
+  /// marked when the active winning route traverses a `via` hop (#2107).
+  String get transportLabel {
+    final base = switch (effectiveTransport) {
+      ServerTransport.monitorHttp => 'monitor',
+      ServerTransport.ssh => 'SSH',
+      ServerTransport.local => 'localhost',
+    };
+    return activeRouteHasVia ? '$base (via)' : base;
+  }
 
   /// [transportLabel] with the agent version appended only when the effective
   /// transport is actually Monitor (never `SSH v1.x.x` after a failover).
@@ -185,7 +204,18 @@ mixin _ServerCore on _$ServerNotifier {
   int get _operationGeneration;
   Duration get _timeout;
   DateTime Function() get _clock;
-  SshClientFactory get _sshClientFactory;
+  Future<({SSHClient client, bool alreadyAuthenticated, ServerRoute? route, Node? destination})>
+  _dialSshForServer(
+    Spi spi, {
+    required Duration timeout,
+    SSHKeyboardInteractiveHandler? onKeyboardInteractive,
+  });
+  void recordActiveRoute(
+    Spi spi,
+    ServerRoute route,
+    Node destination, {
+    bool primaryFailed = false,
+  });
   bool _isRefreshCurrent(int operation, Spi spi);
   bool _beginRefresh(Spi spi);
   void updateConnection(ServerConn conn);
@@ -196,26 +226,35 @@ mixin _ServerCore on _$ServerNotifier {
     bool setErr = false,
     SystemType? system,
   });
-  void _setClient(SSHClient? client);
+  void _setClient(SSHClient? client, {bool viaHop = false});
   void _markSshVerified();
 
   /// A refresh over [transport] succeeded. A latency taken over another
   /// transport goes: it is no reading of this one.
   void _finishRefreshOver(ServerTransport transport) {
+    final same = state.activeTransport == transport;
     state = state.copyWith(
       conn: ServerConn.finished,
       activeTransport: transport,
-      latencyMs: state.activeTransport == transport ? state.latencyMs : null,
+      latencyMs: same ? state.latencyMs : null,
+      // A route recorded for the other transport describes none of this one.
+      activeRouteNodeId: same ? state.activeRouteNodeId : null,
+      // Polling a retained hop SSH client after `onNetworkChanged` keeps
+      // `activeRouteNodeId` cleared for the next dial while restoring `(via)`.
+      activeRouteHasVia:
+          transport == ServerTransport.ssh && state.client != null
+          ? state.clientViaHop
+          : (same && state.activeRouteHasVia),
     );
   }
 
-  SSHClient _adoptConnectedClient(SSHClient client) {
+  SSHClient _adoptConnectedClient(SSHClient client, {bool viaHop = false}) {
     final concurrent = state.client;
     if (concurrent != null && !concurrent.isClosed) {
       client.close();
       return concurrent;
     }
-    _setClient(client);
+    _setClient(client, viaHop: viaHop);
     _markSshVerified();
     return client;
   }
@@ -281,7 +320,7 @@ class ServerNotifier extends _$ServerNotifier
   ServerNotifier({
     SshClientFactory? sshClientFactory,
     DateTime Function()? clock,
-  })  : _sshClientFactory = sshClientFactory ?? _defaultSshClientFactory,
+  })  : _customSshClientFactory = sshClientFactory,
         _clock = clock ?? DateTime.now;
 
   /// How long background polls stay on a working fallback transport before
@@ -295,8 +334,7 @@ class ServerNotifier extends _$ServerNotifier
 
   static const _sshProbeTimeout = Duration(seconds: 2);
 
-  @override
-  final SshClientFactory _sshClientFactory;
+  final SshClientFactory? _customSshClientFactory;
 
   @override
   final DateTime Function() _clock;
@@ -316,17 +354,42 @@ class ServerNotifier extends _$ServerNotifier
     return at != null && _clock().difference(at) < sshLivenessWindow;
   }
 
-  static Future<SSHClient> _defaultSshClientFactory(
+  @override
+  Future<({SSHClient client, bool alreadyAuthenticated, ServerRoute? route, Node? destination})>
+  _dialSshForServer(
     Spi spi, {
     required Duration timeout,
     SSHKeyboardInteractiveHandler? onKeyboardInteractive,
     NonInteractiveSsh? unattended,
-  }) => genClient(
-    spi,
-    timeout: timeout,
-    onKeyboardInteractive: onKeyboardInteractive,
-    unattended: unattended,
-  );
+  }) async {
+    if (_customSshClientFactory case final custom?) {
+      final client = await custom(
+        spi,
+        timeout: timeout,
+        onKeyboardInteractive: onKeyboardInteractive,
+        unattended: unattended,
+      );
+      return (
+        client: client,
+        alreadyAuthenticated: false,
+        route: null,
+        destination: null,
+      );
+    }
+    final conn = await RouteDialService.dialSsh(
+      spi,
+      preferNodeId: state.activeRouteNodeId,
+      timeout: timeout,
+      onKeyboardInteractive: onKeyboardInteractive,
+      unattended: unattended,
+    );
+    return (
+      client: conn.client,
+      alreadyAuthenticated: true,
+      route: conn.route,
+      destination: conn.destination,
+    );
+  }
 
   @override
   int _operationGeneration = 0;
@@ -389,8 +452,11 @@ class ServerNotifier extends _$ServerNotifier
       return last.copyWith(
         conn: ServerConn.disconnected,
         client: null,
+        clientViaHop: false,
         latencyMs: null,
         activeTransport: null,
+        activeRouteNodeId: null,
+        activeRouteHasVia: false,
       );
     }
 
@@ -458,10 +524,20 @@ class ServerNotifier extends _$ServerNotifier
   @override
   void updateStatus(ServerStatus status, {StatusLatency? latency}) {
     final sample = status.err != null ? null : latency;
+    final transport = sample?.transport ?? state.activeTransport;
+    final same = transport == state.activeTransport;
     state = state.copyWith(
       status: status,
       latencyMs: status.err != null ? null : (sample?.ms ?? state.latencyMs),
-      activeTransport: sample?.transport ?? state.activeTransport,
+      activeTransport: transport,
+      // A route recorded for the other transport describes none of this one.
+      activeRouteNodeId: same ? state.activeRouteNodeId : null,
+      activeRouteHasVia:
+          sample != null &&
+              transport == ServerTransport.ssh &&
+              state.client != null
+          ? state.clientViaHop
+          : (same && state.activeRouteHasVia),
     );
     _rememberDist(status);
   }
@@ -543,7 +619,7 @@ class ServerNotifier extends _$ServerNotifier
   }
 
   @override
-  void _setClient(SSHClient? client) {
+  void _setClient(SSHClient? client, {bool viaHop = false}) {
     if (!identical(state.client, client)) {
       unawaited(_disposePersistentShell());
       _usePersistentShellForStatus = true;
@@ -554,7 +630,10 @@ class ServerNotifier extends _$ServerNotifier
       _forgetInstalledScript(extended: true);
     }
     _client = client;
-    state = state.copyWith(client: client);
+    state = state.copyWith(
+      client: client,
+      clientViaHop: client != null && viaHop,
+    );
   }
 
   /// The record behind this server was edited.
@@ -618,10 +697,13 @@ class ServerNotifier extends _$ServerNotifier
     state = state.copyWith(
       spi: spi,
       client: null,
+      clientViaHop: false,
       conn: ServerConn.disconnected,
       // The edit may have pointed this server at another machine entirely.
       latencyMs: null,
       activeTransport: null,
+      activeRouteNodeId: null,
+      activeRouteHasVia: false,
       // Including at another agent, whose retention and oldest reading are
       // not this one's. Kept, they decide which windows the range picker
       // offers until the next capabilities fetch lands.
@@ -676,12 +758,82 @@ class ServerNotifier extends _$ServerNotifier
     if (state.activeTransport != transport) {
       // Clear latencyMs when switching transports: SSH script timing and
       // Monitor HTTP timing are not interchangeable and must not be paired
-      // with the other transport's badge.
-      state = state.copyWith(activeTransport: transport, latencyMs: null);
+      // with the other transport's badge, nor its route.
+      state = state.copyWith(
+        activeTransport: transport,
+        latencyMs: null,
+        activeRouteNodeId: null,
+        activeRouteHasVia: false,
+      );
+    }
+  }
+
+  /// Records the winning [route] and [destination] from a route-layer dial so
+  /// subsequent operations stick to the working route, label it by destination
+  /// kind (marked when it has a `via`), and apply primary retry cooldown when
+  /// a lower-priority route won (#2107).
+  @override
+  void recordActiveRoute(
+    Spi spi,
+    ServerRoute route,
+    Node destination, {
+    bool primaryFailed = false,
+  }) {
+    if (!ref.mounted || !state.spi.sameConfigAs(spi)) return;
+    final transport = switch (destination.kind) {
+      NodeKind.monitor => ServerTransport.monitorHttp,
+      NodeKind.local => ServerTransport.local,
+      _ => ServerTransport.ssh,
+    };
+    final firstEnabledId =
+        spi.routes.where((r) => r.enabled).firstOrNull?.nodeId;
+    final isPrimaryRoute =
+        firstEnabledId == null || route.nodeId == firstEnabledId;
+    if (!isPrimaryRoute) {
+      final now = _clock();
+      final until = _primaryCooldownUntil;
+      final enteringFallback = state.activeRouteNodeId != route.nodeId;
+      if (primaryFailed ||
+          (enteringFallback && (until == null || !now.isBefore(until)))) {
+        _primaryCooldownUntil = now.add(primaryRetryCooldown);
+      }
+    } else {
+      _primaryCooldownUntil = null;
+    }
+    final hasVia = destination.via != null;
+    final switchingTransport = state.activeTransport != transport;
+    if (switchingTransport ||
+        state.activeRouteNodeId != route.nodeId ||
+        state.activeRouteHasVia != hasVia) {
+      state = state.copyWith(
+        activeTransport: transport,
+        activeRouteNodeId: route.nodeId,
+        activeRouteHasVia: hasVia,
+        latencyMs: switchingTransport ? null : state.latencyMs,
+      );
+    }
+  }
+
+  /// Clears active-route stickiness and primary cooldown on a device network
+  /// change so the next dial plans again from the top of `spi.routes` (#2107).
+  void onNetworkChanged() {
+    if (!ref.mounted) return;
+    _primaryCooldownUntil = null;
+    if (state.activeTransport != null ||
+        state.activeRouteNodeId != null ||
+        state.activeRouteHasVia) {
+      state = state.copyWith(
+        activeTransport: null,
+        activeRouteNodeId: null,
+        activeRouteHasVia: false,
+      );
     }
   }
 
   void _closeMonitorSource() {
+    _openingMonitorSource = null;
+    _openingMonitorCred = null;
+    _openingMonitorDigest = null;
     _monitorSource?.close();
     _monitorSource = null;
     _lastCapabilitiesAt = null;
@@ -696,7 +848,7 @@ class ServerNotifier extends _$ServerNotifier
     if (client == null) return;
     client.close();
     _client = null;
-    state = state.copyWith(client: null);
+    state = state.copyWith(client: null, clientViaHop: false);
   }
 
   @override
@@ -721,9 +873,12 @@ class ServerNotifier extends _$ServerNotifier
     state = state.copyWith(
       status: status,
       client: shouldClose ? null : client,
+      clientViaHop: shouldClose ? false : state.clientViaHop,
       conn: ServerConn.failed,
       latencyMs: null,
       activeTransport: null,
+      activeRouteNodeId: null,
+      activeRouteHasVia: false,
     );
   }
 
@@ -738,9 +893,12 @@ class ServerNotifier extends _$ServerNotifier
     _forgetInstalledScript(extended: false);
     state = state.copyWith(
       client: null,
+      clientViaHop: false,
       conn: ServerConn.disconnected,
       latencyMs: null,
       activeTransport: null,
+      activeRouteNodeId: null,
+      activeRouteHasVia: false,
     );
   }
 
@@ -1153,7 +1311,10 @@ class ServerNotifier extends _$ServerNotifier
         if (!ref.mounted || !_isRefreshCurrent(gen, spi)) {
           throw const ServerChangedConcurrently();
         }
-        final source = _monitorSourceFor(credential);
+        final source = await _ensureMonitorSource(credential);
+        if (!ref.mounted || !_isRefreshCurrent(gen, spi)) {
+          throw const ServerChangedConcurrently();
+        }
         // A GET the agent answers only to an authenticated caller, so it
         // covers both halves of "can this reach the machine": the agent is up,
         // the login still works, and the agent actually grants remote access.
@@ -1170,6 +1331,7 @@ class ServerNotifier extends _$ServerNotifier
               message: 'Monitor agent refused remote access',
             );
           }
+          _recordWinningMonitorRoute(spi, source);
         }
         return source.exec;
       case ServerConnectCredentialLocal():
@@ -1314,18 +1476,23 @@ class ServerNotifier extends _$ServerNotifier
     SSHClient? client;
     var userCancelled = false;
     try {
-      client = await _sshClientFactory(
+      final dialed = await _dialSshForServer(
         spi,
         timeout: _timeout,
         unattended: unattended,
-        onKeyboardInteractive: (server, request) => KeyboardInteractiveAuth.handle(
-          server,
-          request,
-          onInteractionRequired: unattended?.decline,
-          onCancelled: () => userCancelled = true,
-        ),
+        onKeyboardInteractive: (server, request, cancel) =>
+            KeyboardInteractiveAuth.handle(
+              server,
+              request,
+              onInteractionRequired: unattended?.decline,
+              onCancelled: () => userCancelled = true,
+              cancel: cancel,
+            ),
       );
-      await client.authenticated;
+      client = dialed.client;
+      if (!dialed.alreadyAuthenticated) {
+        await client.authenticated;
+      }
       // A dismissed prompt ends the attempt even when another method got in.
       if (userCancelled) throw const SshAuthCancelled();
       // Checked after, as every await in the refresh paths already does.
@@ -1341,7 +1508,17 @@ class ServerNotifier extends _$ServerNotifier
         throw const ServerChangedConcurrently();
       }
       TryLimiter.reset(_shellTryId);
-      return _adoptConnectedClient(client);
+      final adopted = _adoptConnectedClient(
+        client,
+        viaHop: dialed.destination?.via != null,
+      );
+      // The route is this dial's only when its client is the one kept.
+      if (identical(adopted, client) &&
+          dialed.route != null &&
+          dialed.destination != null) {
+        recordActiveRoute(spi, dialed.route!, dialed.destination!);
+      }
+      return adopted;
     } catch (err, s) {
       // Authentication is awaited before _setClient, so a failure would leak
       // the newly created client if we only close state.client.

@@ -439,10 +439,13 @@ abstract final class LegacySpi {
       final hasCmd = trimmedCmd != null && trimmedCmd.isNotEmpty;
       final hasTailcat = ssh.hasTailcat;
 
+      final otherJumpIds = [
+        for (final jumpId in jumpIds)
+          if (jumpId != serverId) jumpId,
+      ];
       final resolvedJumpNodeIds = <String>[];
-      if (jumpIds.isNotEmpty && resolveJumpNodes != null) {
-        for (final jumpId in jumpIds) {
-          if (jumpId == serverId) continue;
+      if (resolveJumpNodes != null) {
+        for (final jumpId in otherJumpIds) {
           for (final jn in resolveJumpNodes(jumpId)) {
             if (!resolvedJumpNodeIds.contains(jn)) {
               resolvedJumpNodeIds.add(jn);
@@ -451,7 +454,25 @@ abstract final class LegacySpi {
         }
       }
 
-      if (resolvedJumpNodeIds.isNotEmpty) {
+      if (otherJumpIds.isNotEmpty && resolvedJumpNodeIds.isEmpty) {
+        // No jump server resolves: v52 refused to dial ("jump server not
+        // found"), so the routes stay pending on the first one instead of
+        // going direct around it.
+        final primaryHost = ssh.ip.trim();
+        if (primaryHost.isNotEmpty) {
+          final pendingJump = RouteIds.sshNode(otherJumpIds.first);
+          addSshPair(
+            primaryHost: primaryHost,
+            primaryPort: ssh.port,
+            primaryVia: null,
+            altVia: null,
+            primaryEnabled: sshRouteEnabled,
+            altEnabled: sshRouteEnabled,
+            pendingPrimaryViaTarget: pendingJump,
+            pendingAltViaTarget: pendingJump,
+          );
+        }
+      } else if (resolvedJumpNodeIds.isNotEmpty) {
         final primaryHost = ssh.ip.trim();
         if (primaryHost.isNotEmpty) {
           for (final jn in resolvedJumpNodeIds) {

@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/monitor/exec.dart';
 import 'package:server_box/core/monitor/monitor_login_devices.dart';
+import 'package:server_box/core/route/dial_cancel.dart';
 import 'package:server_box/core/ssh/exec.dart';
 import 'package:server_box/core/utils/transport_failover.dart';
 import 'package:server_box/data/model/app/error.dart';
@@ -565,6 +566,7 @@ void main() {
                 await onKeyboardInteractive?.call(
                   spi,
                   SSHUserInfoRequest('2FA', '', const []),
+                  DialCancel(),
                 );
                 throw authErr;
               },
@@ -1166,6 +1168,7 @@ void main() {
                   await onKeyboardInteractive?.call(
                     spi,
                     SSHUserInfoRequest('2FA', '', const []),
+                    DialCancel(),
                   );
                   throw SSHAuthFailError('2FA required');
                 },
@@ -1281,6 +1284,10 @@ void main() {
     });
 
     test('startAutoRefresh and stopAutoRefresh honour timer generation guards', () {
+      final listInterfaces = ServerConnections.listInterfaces;
+      addTearDown(() => ServerConnections.listInterfaces = listInterfaces);
+      // A real interface list is I/O fake time never completes.
+      ServerConnections.listInterfaces = () async => const [];
       fakeAsync((async) {
         Stores.setting.serverStatusUpdateInterval.put(3);
         final spi = spiFixture(name: 'poll', id: 'poll', ip: '10.0.0.20');

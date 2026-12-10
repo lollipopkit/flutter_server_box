@@ -167,6 +167,7 @@ final class RouteGraph {
     this.privateKeys = const {},
     this.knownHostFingerprints = const {},
     this.pendingNodeVias = const {},
+    this.serverNames = const {},
   });
 
   final String serverId;
@@ -182,6 +183,10 @@ final class RouteGraph {
 
   /// Nodes whose `via` target has not yet arrived locally (or is held).
   final Map<String, String> pendingNodeVias;
+
+  /// Names of the servers owning [nodes], by id: what `%n` expands to for a
+  /// hop another server owns (ProxyCommand, IdentityFile, ControlPath).
+  final Map<String, String> serverNames;
 
   Map<String, dynamic> toJson() => {
     'serverId': serverId,
@@ -204,6 +209,7 @@ final class RouteGraph {
     if (knownHostFingerprints.isNotEmpty)
       'knownHostFingerprints': knownHostFingerprints,
     if (pendingNodeVias.isNotEmpty) 'pendingNodeVias': pendingNodeVias,
+    if (serverNames.isNotEmpty) 'serverNames': serverNames,
   };
 
   factory RouteGraph.fromJson(Map<String, dynamic> json) => RouteGraph(
@@ -257,6 +263,11 @@ final class RouteGraph {
       for (final e
           in (json['pendingNodeVias'] as Map? ?? const <String, dynamic>{})
               .entries)
+        e.key as String: e.value as String,
+    },
+    serverNames: {
+      for (final e
+          in (json['serverNames'] as Map? ?? const <String, dynamic>{}).entries)
         e.key as String: e.value as String,
     },
   );

@@ -28,6 +28,7 @@ extension _Init on SSHPageState {
         shared,
         granted: allowAdoptMonitor ? granted : null,
         activeTransport: allowAdoptMonitor ? activeTransport : ServerTransport.ssh,
+        viaHop: serverState?.clientViaHop ?? false,
       );
       if (_sess.backend case final backend?) return backend;
     }

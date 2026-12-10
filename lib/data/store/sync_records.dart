@@ -197,9 +197,15 @@ final class EntityRecords implements SyncTableRecords {
     }
 
     // Pass 3: materialize any pending records/refs whose dependencies arrived
-    // and purge held rows that are no longer referenced.
-    final resolvedTables = resolvePendingRefs();
-    touched.addAll(resolvedTables);
+    // and replay any legacy jump-target servers once their jump servers become
+    // dialable, looping to a fixed point so v53 jump routes materialized by
+    // `resolvePendingRefs` unblock waiting pre-v53 targets (and vice versa).
+    while (true) {
+      final resolvedTables = resolvePendingRefs();
+      touched.addAll(resolvedTables);
+      final replayed = _replayLegacyJumpServers(touched);
+      if (resolvedTables.isEmpty && !replayed) break;
+    }
     final purgedTables = HeldRows.purgeUnreferenced(SqliteDb.instance);
     touched.addAll(purgedTables);
 
@@ -530,13 +536,18 @@ final class EntityRecords implements SyncTableRecords {
   /// tombstones.
   ///
   /// TODO(#2107): remove once pre-v53 peers are no longer supported.
+  ///
+  /// [replay]: the same op lifted again once a jump server it names arrived
+  /// (`PendingRefs.setLegacyJumpServer`): what it lifted before at the same
+  /// stamp is replaced, and the envelope's other parts are not applied again.
   static Spi? _applyLegacyServerOp(
     SyncOp op,
     String serverId,
     Map<String, dynamic> spiMap,
     Map<Object?, Object?> envelope,
-    Set<String> touched,
-  ) {
+    Set<String> touched, {
+    bool replay = false,
+  }) {
     final rawSpi = Stores.server.fromJson(spiMap);
     if (rawSpi == null) return null;
     // Rewrite legacy proxyId and tailscaleAccountId through recorded aliases
@@ -595,7 +606,7 @@ final class EntityRecords implements SyncTableRecords {
 
     final lifted = LegacySpi.lift(
       spi,
-      resolveJumpNodes: Stores.server.dialableSshNodeIdsOf,
+      resolveJumpNodes: (jid) => _resolvedJumpSshNodeIds(db, jid),
       proxyExists: proxyExists,
       tailscaleAccountName: tailscaleName,
     );
@@ -607,11 +618,15 @@ final class EntityRecords implements SyncTableRecords {
         [objId],
       ).isNotEmpty;
       if (shared) return false;
-      // Respect per-object LWW (including tombstones).
+      // Respect per-object LWW (including tombstones). A replay replaces what
+      // the same op lifted earlier at its own HLC stamp.
       final existingHlc =
           SyncRecorder.stampsOf([(table, objId)])[(table, objId)] ?? '';
-      if (existingHlc.isNotEmpty && op.h.compareTo(existingHlc) <= 0) {
-        return false;
+      if (existingHlc.isNotEmpty) {
+        final order = op.h.compareTo(existingHlc);
+        if (replay ? order < 0 : order <= 0) {
+          return false;
+        }
       }
       final tombRow = db
           .select(
@@ -621,7 +636,8 @@ final class EntityRecords implements SyncTableRecords {
           .firstOrNull;
       if (tombRow != null) {
         final deletedAt = tombRow['deleted_at'] as int? ?? 0;
-        if (SyncRecorder.msOf(op.h) <= deletedAt) return false;
+        final opMs = SyncRecorder.msOf(op.h);
+        if (replay ? opMs < deletedAt : opMs <= deletedAt) return false;
       }
       return true;
     }
@@ -634,12 +650,14 @@ final class EntityRecords implements SyncTableRecords {
         Stores.server.synced.stamp(serverId);
         if (serverId != op.id) SyncRecorder.record(op.c, op.id);
         Stores.server.dropCache();
-        Stores.container.restoreOne(
-          serverId,
-          envelope['container'] ?? const <String, Object?>{},
-          notify: false,
-        );
-        Stores.pve.restoreOne(serverId, envelope['pve'], notify: false);
+        if (!replay) {
+          Stores.container.restoreOne(
+            serverId,
+            envelope['container'] ?? const <String, Object?>{},
+            notify: false,
+          );
+          Stores.pve.restoreOne(serverId, envelope['pve'], notify: false);
+        }
 
         for (final tsNode in lifted.sharedTailscaleNodes) {
           final exists = db.select(
@@ -677,6 +695,7 @@ final class EntityRecords implements SyncTableRecords {
           writtenNodes.add(node);
           touched.add(Stores.node.table);
         }
+        final writtenNodeIds = {for (final node in writtenNodes) node.id};
         for (final node in writtenNodes) {
           Stores.node.writeLinks(node);
           Stores.node.synced.stamp(node.id);
@@ -691,7 +710,9 @@ final class EntityRecords implements SyncTableRecords {
           mayDelete: (table, id) {
             final stamp =
                 SyncRecorder.stampsOf([(table, id)])[(table, id)] ?? '';
-            return op.h.compareTo(stamp) > 0;
+            final order = op.h.compareTo(stamp);
+            // A replay replaces what the same op lifted before.
+            return replay ? order >= 0 : order > 0;
           },
         );
         if (cleaned.nodesChanged) {
@@ -711,9 +732,19 @@ final class EntityRecords implements SyncTableRecords {
         );
 
         for (final pts in lifted.pendingTailscaleNodes) {
-          PendingRefs.setPendingNode(db, pts.id, pts.toJson(), hlc: op.h);
+          if (lifted.pendingViaRefs.any(
+            (pvr) =>
+                pvr.targetNodeId == pts.id &&
+                writtenNodeIds.contains(pvr.nodeId),
+          )) {
+            PendingRefs.setPendingNode(db, pts.id, pts.toJson(), hlc: op.h);
+          }
         }
         for (final pvr in lifted.pendingViaRefs) {
+          // Respect per-node LWW: a node skipped by `canWriteDerived` (for
+          // example a newer edit that made it direct) must not have its old
+          // pending `via` restored on replay.
+          if (!writtenNodeIds.contains(pvr.nodeId)) continue;
           // Do not create a dead pending link for a legacy ssh_proxy that
           // already carries a winning tombstone on this device.
           final deletedAsLegacyProxy =
@@ -729,20 +760,28 @@ final class EntityRecords implements SyncTableRecords {
             PendingRefs.setNodeVia(db, pvr.nodeId, pvr.targetNodeId);
           }
         }
-        // Fail closed when a legacy synced server names jump server(s) that
-        // have not arrived locally yet: keep a pending via pointing at the
-        // jump server's primary SSH node ID instead of silently dialing direct.
-        final rawJumpIds = spi.ssh?.resolvedJumpIds ?? const <String>[];
-        if (rawJumpIds.isNotEmpty) {
-          final hasResolvedJump = rawJumpIds.any(
-            (jid) => Stores.server.dialableSshNodeIdsOf(jid).isNotEmpty,
-          );
-          if (!hasResolvedJump) {
-            final pendingTarget = RouteIds.sshNode(rawJumpIds.first);
-            for (final sshNodeId in lifted.ownSshNodeIds) {
-              PendingRefs.setNodeVia(db, sshNodeId, pendingTarget);
-            }
-          }
+        // Keep the op for replay until EVERY referenced jump server has
+        // settled dialable SSH nodes, so multi-jump and chained-jump targets
+        // converge identically regardless of arrival order.
+        final jumpIds = [
+          for (final jid in spi.ssh?.resolvedJumpIds ?? const <String>[])
+            if (jid != serverId) jid,
+        ];
+        final resolvedJumpIds = [
+          for (final jid in jumpIds)
+            if (_resolvedJumpSshNodeIds(db, jid).isNotEmpty) jid,
+        ];
+        if (jumpIds.isNotEmpty && resolvedJumpIds.length < jumpIds.length) {
+          PendingRefs.setLegacyJumpServer(db, serverId, {
+            'c': op.c,
+            'id': op.id,
+            'h': op.h,
+            'spi': spiMap,
+            'jumpIds': jumpIds,
+            'resolvedJumpIds': resolvedJumpIds,
+          });
+        } else {
+          PendingRefs.clearLegacyJumpServer(db, serverId);
         }
       });
     } on SqliteException catch (e) {
@@ -750,6 +789,105 @@ final class EntityRecords implements SyncTableRecords {
       return null;
     }
     return lifted.spi.withoutLegacyConnectionFields();
+  }
+
+  /// Returns [jumpServerId]'s dialable SSH node IDs only once [jumpServerId]
+  /// has no pending legacy jump replay or pending server routes of its own.
+  ///
+  /// While a jump server is still waiting on its own upstream jump (for example
+  /// `J -> K` before `K` arrives), its lifted SSH node IDs are provisional and
+  /// will be replaced on replay; binding dependents (`T -> J`) to those
+  /// provisional IDs would pin `T` to a doomed node across out-of-order syncs.
+  static List<String> _resolvedJumpSshNodeIds(
+    Database db,
+    String jumpServerId,
+  ) {
+    final pendingLegacy = PendingRefs.allLegacyJumpServers(db)[jumpServerId];
+    if (pendingLegacy != null) {
+      final h = pendingLegacy['h'] as String?;
+      final stamp = SyncRecorder.stampsOf([
+        (Stores.server.table, jumpServerId),
+      ])[(Stores.server.table, jumpServerId)];
+      if (h != null && stamp == h) {
+        return const [];
+      }
+      PendingRefs.clearLegacyJumpServer(db, jumpServerId);
+    }
+    if (PendingRefs.allServerRoutes(db).containsKey(jumpServerId)) {
+      return const [];
+    }
+    return Stores.server.dialableSshNodeIdsOf(jumpServerId);
+  }
+
+  /// Lifts again each kept pre-v53 server op one of whose jump servers is
+  /// here now, at its own stamp, so every device derives the same routes. An
+  /// op the server has moved on from (a newer edit, a delete) is dropped.
+  ///
+  /// TODO(#2107): remove with pre-v53 sync support.
+  static bool _replayLegacyJumpServers(Set<String> touched) {
+    final db = SqliteDb.instance;
+    // Repeated: a replayed server may be the jump server another waits for.
+    var anyReplayed = false;
+    var progress = true;
+    while (progress) {
+      progress = false;
+      for (final MapEntry(key: serverId, value: rec)
+          in PendingRefs.allLegacyJumpServers(db).entries) {
+        final h = rec['h'] as String?;
+        final stamp =
+            SyncRecorder.stampsOf([(Stores.server.table, serverId)])[(
+              Stores.server.table,
+              serverId,
+            )];
+        final spiMap = rec['spi'];
+        if (h == null || stamp != h || spiMap is! Map) {
+          PendingRefs.clearLegacyJumpServer(db, serverId);
+          progress = true;
+          continue;
+        }
+        final jumpIds = [
+          for (final j in rec['jumpIds'] as List? ?? const []) j as String,
+        ];
+        final prevResolved = {
+          for (final j in rec['resolvedJumpIds'] as List? ?? const [])
+            j as String,
+        };
+        final hasNewDialableJump = jumpIds.any(
+          (jid) =>
+              !prevResolved.contains(jid) &&
+              _resolvedJumpSshNodeIds(db, jid).isNotEmpty,
+        );
+        if (!hasNewDialableJump) {
+          continue;
+        }
+        final SyncOp op = (
+          c: rec['c'] as String? ?? Stores.server.table,
+          id: rec['id'] as String? ?? serverId,
+          h: h,
+          d: null,
+        );
+        final applied = SyncRecorder.receiving(
+          h,
+          () => _applyLegacyServerOp(
+            op,
+            serverId,
+            Map<String, dynamic>.from(spiMap),
+            const {},
+            touched,
+            replay: true,
+          ),
+        );
+        // One that cannot be written is not tried again.
+        if (applied == null) {
+          PendingRefs.clearLegacyJumpServer(db, serverId);
+        } else {
+          anyReplayed = true;
+        }
+        touched.add(Stores.server.table);
+        progress = true;
+      }
+    }
+    return anyReplayed;
   }
 
   static void _rewriteAliasedIds(String table, Map<String, dynamic> map) {

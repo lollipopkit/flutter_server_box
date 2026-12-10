@@ -195,7 +195,7 @@ Subsystem sftp internal-sftp
 
         final termSession = TerminalSession(source: ServerSource(spi));
         try {
-          termSession.adopt(client);
+          termSession.adopt(client, viaHop: false);
           expect(termSession.backend, isA<MoshShellBackend>());
 
           final shell = await termSession.openShell();
@@ -313,7 +313,7 @@ Subsystem sftp internal-sftp
         final client = await connectTestSsh(spi);
         final termSession = TerminalSession(source: ServerSource(spi));
         try {
-          termSession.adopt(client);
+          termSession.adopt(client, viaHop: false);
           await expectLater(
             termSession.openShell(),
             throwsA(
@@ -328,7 +328,7 @@ Subsystem sftp internal-sftp
           // User clicks "Use SSH": bypass Mosh and reuse the live SSH client.
           termSession.bypassMosh = true;
           termSession.dropBackend(alive: true);
-          termSession.adopt(client);
+          termSession.adopt(client, viaHop: false);
           expect(termSession.backend, isA<SshShellBackend>());
 
           final sshShell = await termSession.openShell();

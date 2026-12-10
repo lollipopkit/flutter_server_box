@@ -10,6 +10,7 @@ import 'package:server_box/data/model/app/share/server_share.dart';
 import 'package:server_box/data/model/route/credential.dart' as route;
 import 'package:server_box/data/model/route/legacy_spi.dart';
 import 'package:server_box/data/model/route/node.dart';
+import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart' as legacy;
 import 'package:server_box/data/model/server/ssh_proxy.dart';
@@ -212,6 +213,72 @@ void main() {
       expect(HeldRows.heldIds(SqliteDb.instance, 'node'), isEmpty);
       expect(Stores.node.fetch(), order1Nodes);
       expect(Stores.server.fetch(), order1Servers);
+    });
+
+    test('a pre-v53 server op arriving before its jump server is lifted again once it arrives', () {
+      Map<String, Object?> envelope(Spi spi) => {
+        'spi': BackupV2.toJsonValue(spi),
+        'container': const <String, Object?>{},
+        'pve': null,
+      };
+      const target = Spi(
+        id: 's-target',
+        name: 'target',
+        ssh: legacy.SshCredential(ip: '10.0.0.5', user: 'root', pwd: 'pw', jumpIds: ['s-jump']),
+      );
+      EntityRecords.instance.write([
+        (c: 'server', id: target.id, h: h(1), d: envelope(target)),
+      ]);
+      final db = Stores.server.db;
+      expect(PendingRefs.allLegacyJumpServers(db), contains(target.id));
+      Stores.server.dropCache();
+      final pending = Stores.server.routePlanner().candidates(
+        Stores.server.fetchOne(target.id)!,
+      );
+      expect(pending, isNotEmpty);
+      expect(pending.every((c) => c.isPending), isTrue);
+
+      // The jump server itself goes through a proxy: its SSH node is not
+      // `RouteIds.sshNode('s-jump')`.
+      const proxy = SshProxy(
+        id: 'p-jump',
+        name: 'jump-proxy',
+        type: SshProxyType.socks5,
+        host: '127.0.0.1',
+        port: 1080,
+      );
+      const jump = Spi(
+        id: 's-jump',
+        name: 'jump',
+        ssh: legacy.SshCredential(ip: '10.0.0.1', user: 'ops', pwd: 'jp', proxyId: 'p-jump'),
+      );
+      EntityRecords.instance.write([
+        (c: 'ssh_proxy', id: proxy.id, h: h(2), d: proxy.toJson()),
+        (c: 'server', id: jump.id, h: h(3), d: envelope(jump)),
+      ]);
+
+      expect(PendingRefs.allLegacyJumpServers(db), isEmpty);
+      Stores.server.dropCache();
+      Stores.node.dropCache();
+      final planner = Stores.server.routePlanner();
+      final candidates = planner.candidates(Stores.server.fetchOne(target.id)!);
+      expect(candidates, isNotEmpty);
+      expect(candidates.any((c) => c.isPending), isFalse);
+      final jumpNodes = Stores.server.dialableSshNodeIdsOf(jump.id);
+      expect(
+        candidates.map((c) => c.chain[1].id).toSet(),
+        jumpNodes.toSet(),
+      );
+      expect(candidates.first.chain.last.id, proxy.id);
+      // What the first lift left pending is gone with its pending links.
+      final ownedSsh = Stores.node.fetchOwnedBy(target.id).whereType<SshNode>();
+      expect(ownedSsh.every((n) => n.via != null), isTrue);
+      expect(
+        PendingRefs.allNodeVias(db).keys.where(
+          (id) => ownedSsh.every((n) => n.id != id),
+        ),
+        isEmpty,
+      );
     });
 
     test('replaying a pre-v53 legacy server op never overwrites an object promoted to shared', () {
@@ -696,6 +763,236 @@ void main() {
             'sshKnownHostFingerprints',
           )];
       expect(settingStampAfter, settingStampBefore);
+    });
+
+    test('multi-jump pre-v53 server converges across arrival orders and clearForServer/clearAll purge kept ops', () {
+      SyncedStores.install();
+      final db = SqliteDb.instance;
+
+      final targetLegacy = const Spi(
+        id: 's-multi-jump',
+        name: 'MultiJump',
+        ssh: legacy.SshCredential(
+          ip: '10.0.0.99',
+          jumpIds: ['j-1', 'j-2'],
+        ),
+      ).toJson();
+      final j1Legacy = const Spi(
+        id: 'j-1',
+        name: 'Jump1',
+        ssh: legacy.SshCredential(ip: '10.0.0.1'),
+      ).toJson();
+      final j2Legacy = const Spi(
+        id: 'j-2',
+        name: 'Jump2',
+        ssh: legacy.SshCredential(ip: '10.0.0.2'),
+      ).toJson();
+
+      // Target arrives first, then secondary jump j-2, then primary jump j-1.
+      EntityRecords.instance.write([
+        (
+          h: h(10),
+          c: 'server',
+          id: 's-multi-jump',
+          d: {'spi': targetLegacy, 'container': const <String, Object?>{}, 'pve': null},
+        ),
+      ]);
+      expect(PendingRefs.allLegacyJumpServers(db).containsKey('s-multi-jump'), isTrue);
+
+      EntityRecords.instance.write([
+        (
+          h: h(20),
+          c: 'server',
+          id: 'j-2',
+          d: {'spi': j2Legacy, 'container': const <String, Object?>{}, 'pve': null},
+        ),
+      ]);
+      // Still waiting for j-1 so multi-jump target will converge once j-1 arrives.
+      expect(PendingRefs.allLegacyJumpServers(db).containsKey('s-multi-jump'), isTrue);
+      final afterJ2 = Stores.server.fetchOne('s-multi-jump')!;
+      expect(afterJ2.routes, hasLength(1));
+
+      EntityRecords.instance.write([
+        (
+          h: h(30),
+          c: 'server',
+          id: 'j-1',
+          d: {'spi': j1Legacy, 'container': const <String, Object?>{}, 'pve': null},
+        ),
+      ]);
+      // Both jump servers arrived: target replayed to 2 jump routes and cleared.
+      expect(PendingRefs.allLegacyJumpServers(db).containsKey('s-multi-jump'), isFalse);
+      final afterBoth = Stores.server.fetchOne('s-multi-jump')!;
+      expect(afterBoth.routes, hasLength(2));
+
+      // Verify clearForServer and clearAll both remove legacyJumpServer records.
+      PendingRefs.setLegacyJumpServer(db, 's-clear-a', {'h': h(40), 'spi': targetLegacy});
+      PendingRefs.setLegacyJumpServer(db, 's-clear-b', {'h': h(41), 'spi': targetLegacy});
+      PendingRefs.clearForServer(db, 's-clear-a');
+      expect(PendingRefs.allLegacyJumpServers(db).containsKey('s-clear-a'), isFalse);
+      expect(PendingRefs.allLegacyJumpServers(db).containsKey('s-clear-b'), isTrue);
+      PendingRefs.clearAll(db);
+      expect(PendingRefs.allLegacyJumpServers(db), isEmpty);
+    });
+
+    test('chained legacy jumps T -> J -> K(via proxy P) converge across (T, J, K) order', () {
+      SyncedStores.install();
+      final db = SqliteDb.instance;
+
+      const proxy = SshProxy(
+        id: 'p-chain',
+        name: 'ChainProxy',
+        host: '10.9.0.1',
+        port: 1080,
+      );
+      final kLegacy = const Spi(
+        id: 'k-chain',
+        name: 'K',
+        ssh: legacy.SshCredential(ip: '10.0.0.3', proxyId: 'p-chain'),
+      ).toJson();
+      final jLegacy = const Spi(
+        id: 'j-chain',
+        name: 'J',
+        ssh: legacy.SshCredential(ip: '10.0.0.2', jumpIds: ['k-chain']),
+      ).toJson();
+      final tLegacy = const Spi(
+        id: 't-chain',
+        name: 'T',
+        ssh: legacy.SshCredential(ip: '10.0.0.1', jumpIds: ['j-chain']),
+      ).toJson();
+
+      // Arrive out of order: T, then J, then K, then proxy P.
+      EntityRecords.instance.write([
+        (
+          h: h(10),
+          c: 'server',
+          id: 't-chain',
+          d: {'spi': tLegacy, 'container': const <String, Object?>{}, 'pve': null},
+        ),
+      ]);
+      expect(PendingRefs.allLegacyJumpServers(db), contains('t-chain'));
+
+      EntityRecords.instance.write([
+        (
+          h: h(20),
+          c: 'server',
+          id: 'j-chain',
+          d: {'spi': jLegacy, 'container': const <String, Object?>{}, 'pve': null},
+        ),
+      ]);
+      // J is still pending K, so T must stay retained and NOT complete against J's provisional node.
+      expect(PendingRefs.allLegacyJumpServers(db), contains('j-chain'));
+      expect(PendingRefs.allLegacyJumpServers(db), contains('t-chain'));
+
+      EntityRecords.instance.write([
+        (
+          h: h(30),
+          c: 'server',
+          id: 'k-chain',
+          d: {'spi': kLegacy, 'container': const <String, Object?>{}, 'pve': null},
+        ),
+      ]);
+      EntityRecords.instance.write([
+        (
+          h: h(40),
+          c: 'ssh_proxy',
+          id: 'p-chain',
+          d: proxy.toJson(),
+        ),
+      ]);
+
+      expect(PendingRefs.allLegacyJumpServers(db), isEmpty);
+      expect(PendingRefs.allNodeVias(db), isEmpty);
+      final tServer = Stores.server.fetchOne('t-chain')!;
+      final planner = RoutePlanner(
+        nodesById: {for (final n in Stores.node.fetch()) n.id: n},
+        credentialsById: {for (final c in Stores.credential.fetch()) c.id: c},
+        tailscaleAccountsById: const {},
+        pendingNodeVias: PendingRefs.allNodeVias(db),
+      );
+      final candidates = planner.candidates(tServer, allowed: const {NodeKind.ssh});
+      expect(candidates, hasLength(1));
+      expect(candidates.first.isPending, isFalse);
+      // Full hop chain from target outward: J -> K -> P.
+      expect(candidates.first.hops.map((n) => n.kind).toList(), [
+        NodeKind.ssh,
+        NodeKind.ssh,
+        NodeKind.proxy,
+      ]);
+    });
+
+    test('legacy server replay does not restore pending via on a monitor node edited direct by newer v53 op', () {
+      SyncedStores.install();
+      final db = SqliteDb.instance;
+
+      final targetLegacy = const Spi(
+        id: 's-lww-mon',
+        name: 'LwwMon',
+        ssh: legacy.SshCredential(ip: '10.0.0.50', jumpIds: ['j-lww']),
+        monitorHttp: MonitorHttpCredential(
+          addr: 'https://10.0.0.50:3770',
+          tailscaleAccountId: 'ts-missing',
+        ),
+      ).toJson();
+      final jumpLegacy = const Spi(
+        id: 'j-lww',
+        name: 'JumpLww',
+        ssh: legacy.SshCredential(ip: '10.0.0.51'),
+      ).toJson();
+
+      EntityRecords.instance.write([
+        (
+          h: h(10),
+          c: 'server',
+          id: 's-lww-mon',
+          d: {'spi': targetLegacy, 'container': const <String, Object?>{}, 'pve': null},
+        ),
+      ]);
+      final monNodeId = RouteIds.monitorNode(
+        's-lww-mon',
+        via: RouteIds.tailscaleNode('ts-missing'),
+      );
+      expect(PendingRefs.allNodeVias(db)[monNodeId], isNotNull);
+
+      // A newer v53 node op updates Monitor node M to direct (clears via).
+      final existingMon = Stores.node.fetchOne(monNodeId) as MonitorNode;
+      final directMon = existingMon.copyWith(via: () => null);
+      EntityRecords.instance.write([
+        (
+          h: h(20),
+          c: 'node',
+          id: monNodeId,
+          d: directMon.toJson(),
+        ),
+      ]);
+      expect(PendingRefs.allNodeVias(db)[monNodeId], isNull);
+
+      // Jump server arrives, triggering replay of `s-lww-mon` at h(10).
+      EntityRecords.instance.write([
+        (
+          h: h(30),
+          c: 'server',
+          id: 'j-lww',
+          d: {'spi': jumpLegacy, 'container': const <String, Object?>{}, 'pve': null},
+        ),
+      ]);
+
+      // Monitor node M must stay direct with no restored pending via ref.
+      expect(PendingRefs.allNodeVias(db)[monNodeId], isNull);
+      final monAfter = Stores.node.fetchOne(monNodeId) as MonitorNode;
+      expect(monAfter.via, isNull);
+      final serverAfter = Stores.server.fetchOne('s-lww-mon')!;
+      final monCandidates = RoutePlanner(
+        nodesById: {for (final n in Stores.node.fetch()) n.id: n},
+        credentialsById: {for (final c in Stores.credential.fetch()) c.id: c},
+        tailscaleAccountsById: const {},
+        pendingNodeVias: PendingRefs.allNodeVias(db),
+      ).candidates(
+        serverAfter,
+        allowed: const {NodeKind.monitor},
+      );
+      expect(monCandidates, hasLength(1));
+      expect(monCandidates.first.isPending, isFalse);
     });
   });
 }

@@ -11,6 +11,7 @@ import 'package:server_box/core/ssh/config.dart';
 import 'package:server_box/core/ssh/dial_hooks.dart';
 import 'package:server_box/core/ssh/owning_socket.dart';
 import 'package:server_box/data/model/app/error.dart';
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/src/rust/api/control_master.dart';
 
@@ -28,6 +29,42 @@ bool get controlMasterSupported => isLinux || isMacOS;
 ///
 /// Throws [SSHErr] when a master refuses the stream: the target it cannot
 /// reach, a connection of the caller's own through [jump] cannot either.
+/// Opens a forwarded stream to [host]:[port] through the external OpenSSH
+/// ControlMaster configured on [jump] (`SshNode.controlPath`).
+///
+/// Only permitted when [jump] has no `via` hop (#2107 Other): an `SshNode`
+/// with a `via` never uses an external ControlMaster because nothing can verify
+/// which upstream path that master took.
+Future<SSHSocket?> openThroughMasterNode(
+  SshNode jump, {
+  required String user,
+  required String originalHost,
+  required String host,
+  required int port,
+  required Duration timeout,
+  Spi? hookServer,
+}) async {
+  final template = jump.controlPath;
+  if (template == null ||
+      jump.via != null ||
+      !controlMasterSupported ||
+      jump.host.trim().isEmpty ||
+      host.trim().isEmpty) {
+    return null;
+  }
+  return _openThroughControlPath(
+    template: template,
+    hostname: jump.host,
+    remoteUser: user,
+    originalHost: originalHost,
+    jumpPort: jump.port,
+    host: host,
+    port: port,
+    timeout: timeout,
+    hookServer: hookServer,
+  );
+}
+
 Future<SSHSocket?> openThroughMaster(
   Spi jump, {
   required String host,
@@ -51,21 +88,51 @@ Future<SSHSocket?> openThroughMaster(
       host.trim().isEmpty) {
     return null;
   }
-  final path = SSHConfig.expandControlPath(
-    template,
+  return _openThroughControlPath(
+    template: template,
     hostname: ssh.ip,
     remoteUser: ssh.user,
     originalHost: jump.name,
-    port: ssh.port,
+    jumpPort: ssh.port,
+    host: host,
+    port: port,
+    timeout: timeout,
+    hookServer: jump,
+  );
+}
+
+Future<SSHSocket?> _openThroughControlPath({
+  required String template,
+  required String hostname,
+  required String remoteUser,
+  required String originalHost,
+  required int jumpPort,
+  required String host,
+  required int port,
+  required Duration timeout,
+  Spi? hookServer,
+}) async {
+  final path = SSHConfig.expandControlPath(
+    template,
+    hostname: hostname,
+    remoteUser: remoteUser,
+    originalHost: originalHost,
+    port: jumpPort,
   );
   if (path == null) {
-    Loggers.app.info('ControlPath $template of ${jump.name} names nothing');
+    Loggers.app.info('ControlPath $template of $originalHost names nothing');
     return null;
   }
-  if (SshDialHooks.current case final hooks?) {
+  if (SshDialHooks.current case final hooks? when hookServer != null) {
     return hooks.master(
       // The template, not [path]: that names this machine's home directory.
-      SshDialAttempt(via: SshDialVia.master, server: jump, host: host, port: port, through: template),
+      SshDialAttempt(
+        via: SshDialVia.master,
+        server: hookServer,
+        host: host,
+        port: port,
+        through: template,
+      ),
     );
   }
   if (await FileSystemEntity.type(path) != FileSystemEntityType.unixDomainSock) {
@@ -105,7 +172,7 @@ Future<SSHSocket?> openThroughMaster(
       }
       throw SSHErr(
         type: SSHErrType.connect,
-        message: 'OpenSSH master ${jump.name}: channel open failed: ${e.message}',
+        message: 'OpenSSH master $originalHost: channel open failed: ${e.message}',
         cause: e,
         retryable: true,
       );
