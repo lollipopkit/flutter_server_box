@@ -641,5 +641,189 @@ void main() {
       expect(first.closed, isTrue);
       lease.release();
     });
+
+    test('interactive and unattended partitions coexist without superseding each other', () async {
+      final pool = HopPool<_FakeHopConn>();
+      addTearDown(pool.dispose);
+
+      const cred = SshCredential(id: 'c1', user: 'root', pwd: 'pw');
+      const hop = SshNode(id: 'b1', host: '10.0.0.1', port: 22, credentialId: 'c1');
+      final interactiveKey = HopPoolKey.forNode(
+        hop,
+        nodesById: {'b1': hop},
+        credentialsById: {'c1': cred},
+        tailscaleAccountsById: const {},
+        unattended: false,
+      );
+      final unattendedKey = HopPoolKey.forNode(
+        hop,
+        nodesById: {'b1': hop},
+        credentialsById: {'c1': cred},
+        tailscaleAccountsById: const {},
+        unattended: true,
+      );
+      expect(interactiveKey.configDigest, unattendedKey.configDigest);
+      expect(interactiveKey, isNot(unattendedKey));
+
+      final interactiveGate = Completer<_FakeHopConn>();
+      final interactiveConn = _FakeHopConn(1);
+      final unattendedConn = _FakeHopConn(2);
+
+      final interactivePending = pool.acquire(
+        interactiveKey,
+        dial: (_) => interactiveGate.future,
+        isAlive: (c) => !c.closed,
+        close: (c) => c.close(),
+        cancel: DialCancel(),
+      );
+      // Background poll acquiring the unattended partition must NOT supersede
+      // the in-flight interactive dial.
+      final unattendedLease = await pool.acquire(
+        unattendedKey,
+        dial: (_) async => unattendedConn,
+        isAlive: (c) => !c.closed,
+        close: (c) => c.close(),
+        cancel: DialCancel(),
+      );
+      interactiveGate.complete(interactiveConn);
+      final interactiveLease = await interactivePending;
+
+      expect(interactiveLease.isSuperseded, isFalse);
+      expect(unattendedLease.isSuperseded, isFalse);
+      expect(interactiveConn.closed, isFalse);
+      expect(unattendedConn.closed, isFalse);
+
+      // A genuine config edit supersedes BOTH partitions.
+      const editedHop = SshNode(id: 'b1', host: '10.0.0.9', port: 22, credentialId: 'c1');
+      final editedKey = HopPoolKey.forNode(
+        editedHop,
+        nodesById: {'b1': editedHop},
+        credentialsById: {'c1': cred},
+        tailscaleAccountsById: const {},
+      );
+      final editedLease = await pool.acquire(
+        editedKey,
+        dial: (_) async => _FakeHopConn(3),
+        isAlive: (c) => !c.closed,
+        close: (c) => c.close(),
+        cancel: DialCancel(),
+      );
+      expect(interactiveLease.isSuperseded, isTrue);
+      expect(unattendedLease.isSuperseded, isTrue);
+
+      interactiveLease.release();
+      unattendedLease.release();
+      editedLease.release();
+    });
+
+    test('install refuses stale config digest or superseded replacing lease and supersedes in-flight dial', () async {
+      final pool = HopPool<_FakeHopConn>();
+      addTearDown(pool.dispose);
+
+      const keyOld = HopPoolKey(nodeId: 'srv-m', configDigest: 'old');
+      const keyNew = HopPoolKey(nodeId: 'srv-m', configDigest: 'new');
+
+      // 1. Stale digest rejected when newer digest exists for the same nodeId.
+      final newLease = await pool.acquire(
+        keyNew,
+        dial: (_) async => _FakeHopConn(1),
+        isAlive: (c) => !c.closed,
+        close: (c) => c.close(),
+        cancel: DialCancel(),
+      );
+      final staleConn = _FakeHopConn(2);
+      final installedStale = pool.install(
+        keyOld,
+        staleConn,
+        dialEpoch: pool.epoch,
+        isAlive: (c) => !c.closed,
+        close: (c) => c.close(),
+      );
+      expect(installedStale, isFalse);
+      expect(staleConn.closed, isTrue);
+
+      // 2. Replacing lease already superseded -> refused.
+      final fallbackLease = await pool.acquire(
+        keyNew,
+        dial: (_) async => fail('reuses existing'),
+        isAlive: (c) => !c.closed,
+        close: (c) => c.close(),
+        cancel: DialCancel(),
+      );
+      fallbackLease.invalidate();
+      final replacementLease = await pool.acquire(
+        keyNew,
+        dial: (_) async => _FakeHopConn(3),
+        isAlive: (c) => !c.closed,
+        close: (c) => c.close(),
+        cancel: DialCancel(),
+      );
+      final latePromo = _FakeHopConn(4);
+      final installedLate = pool.install(
+        keyNew,
+        latePromo,
+        dialEpoch: pool.epoch,
+        isAlive: (c) => !c.closed,
+        close: (c) => c.close(),
+        replacing: fallbackLease,
+      );
+      expect(installedLate, isFalse);
+      expect(latePromo.closed, isTrue);
+
+      // 3. Dead candidate refused without superseding the live entry.
+      final deadPromo = _FakeHopConn(5)..close();
+      final installedDead = pool.install(
+        keyNew,
+        deadPromo,
+        dialEpoch: pool.epoch,
+        isAlive: (c) => !c.closed,
+        close: (c) => c.close(),
+        replacing: replacementLease,
+      );
+      expect(installedDead, isFalse);
+      expect(replacementLease.isSuperseded, isFalse);
+
+      // 4. Valid promotion supersedes replacing lease AND any in-flight dial
+      //    for the same key.
+      const keyPromoFlight = HopPoolKey(nodeId: 'srv-mf', configDigest: 'd1');
+      final flightGate = Completer<_FakeHopConn>();
+      final flightConn = _FakeHopConn(6);
+      final pendingFlight = pool.acquire(
+        keyPromoFlight,
+        dial: (_) => flightGate.future,
+        isAlive: (c) => !c.closed,
+        close: (c) => c.close(),
+        cancel: DialCancel(),
+      );
+      final promoConn = _FakeHopConn(7);
+      final installedOk = pool.install(
+        keyPromoFlight,
+        promoConn,
+        dialEpoch: pool.epoch,
+        isAlive: (c) => !c.closed,
+        close: (c) => c.close(),
+      );
+      expect(installedOk, isTrue);
+
+      flightGate.complete(flightConn);
+      final supersededFlightLease = await pendingFlight;
+      expect(supersededFlightLease.isSuperseded, isTrue);
+
+      final nextLease = await pool.acquire(
+        keyPromoFlight,
+        dial: (_) async => fail('must return promoted connection'),
+        isAlive: (c) => !c.closed,
+        close: (c) => c.close(),
+        cancel: DialCancel(),
+      );
+      expect(identical(nextLease.value, promoConn), isTrue);
+
+      supersededFlightLease.release();
+      expect(flightConn.closed, isTrue);
+      newLease.release();
+      fallbackLease.release();
+      replacementLease.release();
+      nextLease.release();
+    });
   });
 }

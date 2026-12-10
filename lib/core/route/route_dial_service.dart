@@ -517,6 +517,8 @@ abstract final class RouteDialService {
           nodesById: planner.nodesById,
           credentialsById: planner.credentialsById,
           tailscaleAccountsById: planner.tailscaleAccountsById,
+          knownHostFingerprints: loadKnownHostFingerprints(),
+          hostCertAuthorities: loadHostCertAuthorities(),
           serverNamesById: serverNames,
           hookServersById: hookServers,
           timeout: timeout,
@@ -543,6 +545,7 @@ abstract final class RouteDialService {
       dialEpoch: dialEpoch,
       isAlive: (c) => c.client.isAlive,
       close: (c) => c.release(),
+      replacing: lease._lease,
     );
   }
 

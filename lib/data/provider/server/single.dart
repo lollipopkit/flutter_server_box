@@ -123,6 +123,12 @@ abstract class ServerState with _$ServerState {
 
     /// Whether the active winning route traverses a hop (`destination.via != null`).
     @Default(false) bool activeRouteHasVia,
+
+    /// Whether [client] itself was dialled through an upstream hop
+    /// (`destination.via != null`). Bound to [client]'s lifetime so network
+    /// changes or Monitor failover do not erase it while [client] remains open
+    /// for terminal adoption (#2107).
+    @Default(false) bool clientViaHop,
   }) = _ServerState;
 
   const ServerState._();
@@ -220,7 +226,7 @@ mixin _ServerCore on _$ServerNotifier {
     bool setErr = false,
     SystemType? system,
   });
-  void _setClient(SSHClient? client);
+  void _setClient(SSHClient? client, {bool viaHop = false});
   void _markSshVerified();
 
   /// A refresh over [transport] succeeded. A latency taken over another
@@ -237,13 +243,13 @@ mixin _ServerCore on _$ServerNotifier {
     );
   }
 
-  SSHClient _adoptConnectedClient(SSHClient client) {
+  SSHClient _adoptConnectedClient(SSHClient client, {bool viaHop = false}) {
     final concurrent = state.client;
     if (concurrent != null && !concurrent.isClosed) {
       client.close();
       return concurrent;
     }
-    _setClient(client);
+    _setClient(client, viaHop: viaHop);
     _markSshVerified();
     return client;
   }
@@ -441,6 +447,7 @@ class ServerNotifier extends _$ServerNotifier
       return last.copyWith(
         conn: ServerConn.disconnected,
         client: null,
+        clientViaHop: false,
         latencyMs: null,
         activeTransport: null,
         activeRouteNodeId: null,
@@ -602,7 +609,7 @@ class ServerNotifier extends _$ServerNotifier
   }
 
   @override
-  void _setClient(SSHClient? client) {
+  void _setClient(SSHClient? client, {bool viaHop = false}) {
     if (!identical(state.client, client)) {
       unawaited(_disposePersistentShell());
       _usePersistentShellForStatus = true;
@@ -613,7 +620,10 @@ class ServerNotifier extends _$ServerNotifier
       _forgetInstalledScript(extended: true);
     }
     _client = client;
-    state = state.copyWith(client: client);
+    state = state.copyWith(
+      client: client,
+      clientViaHop: client != null && viaHop,
+    );
   }
 
   /// The record behind this server was edited.
@@ -677,6 +687,7 @@ class ServerNotifier extends _$ServerNotifier
     state = state.copyWith(
       spi: spi,
       client: null,
+      clientViaHop: false,
       conn: ServerConn.disconnected,
       // The edit may have pointed this server at another machine entirely.
       latencyMs: null,
@@ -826,7 +837,7 @@ class ServerNotifier extends _$ServerNotifier
     if (client == null) return;
     client.close();
     _client = null;
-    state = state.copyWith(client: null);
+    state = state.copyWith(client: null, clientViaHop: false);
   }
 
   @override
@@ -851,6 +862,7 @@ class ServerNotifier extends _$ServerNotifier
     state = state.copyWith(
       status: status,
       client: shouldClose ? null : client,
+      clientViaHop: shouldClose ? false : state.clientViaHop,
       conn: ServerConn.failed,
       latencyMs: null,
       activeTransport: null,
@@ -870,6 +882,7 @@ class ServerNotifier extends _$ServerNotifier
     _forgetInstalledScript(extended: false);
     state = state.copyWith(
       client: null,
+      clientViaHop: false,
       conn: ServerConn.disconnected,
       latencyMs: null,
       activeTransport: null,
@@ -1484,7 +1497,10 @@ class ServerNotifier extends _$ServerNotifier
         throw const ServerChangedConcurrently();
       }
       TryLimiter.reset(_shellTryId);
-      final adopted = _adoptConnectedClient(client);
+      final adopted = _adoptConnectedClient(
+        client,
+        viaHop: dialed.destination?.via != null,
+      );
       // The route is this dial's only when its client is the one kept.
       if (identical(adopted, client) &&
           dialed.route != null &&

@@ -763,5 +763,75 @@ void main() {
           )];
       expect(settingStampAfter, settingStampBefore);
     });
+
+    test('multi-jump pre-v53 server converges across arrival orders and clearForServer/clearAll purge kept ops', () {
+      SyncedStores.install();
+      final db = SqliteDb.instance;
+
+      final targetLegacy = const Spi(
+        id: 's-multi-jump',
+        name: 'MultiJump',
+        ssh: legacy.SshCredential(
+          ip: '10.0.0.99',
+          jumpIds: ['j-1', 'j-2'],
+        ),
+      ).toJson();
+      final j1Legacy = const Spi(
+        id: 'j-1',
+        name: 'Jump1',
+        ssh: legacy.SshCredential(ip: '10.0.0.1'),
+      ).toJson();
+      final j2Legacy = const Spi(
+        id: 'j-2',
+        name: 'Jump2',
+        ssh: legacy.SshCredential(ip: '10.0.0.2'),
+      ).toJson();
+
+      // Target arrives first, then secondary jump j-2, then primary jump j-1.
+      EntityRecords.instance.write([
+        (
+          h: h(10),
+          c: 'server',
+          id: 's-multi-jump',
+          d: {'spi': targetLegacy, 'container': const <String, Object?>{}, 'pve': null},
+        ),
+      ]);
+      expect(PendingRefs.allLegacyJumpServers(db).containsKey('s-multi-jump'), isTrue);
+
+      EntityRecords.instance.write([
+        (
+          h: h(20),
+          c: 'server',
+          id: 'j-2',
+          d: {'spi': j2Legacy, 'container': const <String, Object?>{}, 'pve': null},
+        ),
+      ]);
+      // Still waiting for j-1 so multi-jump target will converge once j-1 arrives.
+      expect(PendingRefs.allLegacyJumpServers(db).containsKey('s-multi-jump'), isTrue);
+      final afterJ2 = Stores.server.fetchOne('s-multi-jump')!;
+      expect(afterJ2.routes, hasLength(1));
+
+      EntityRecords.instance.write([
+        (
+          h: h(30),
+          c: 'server',
+          id: 'j-1',
+          d: {'spi': j1Legacy, 'container': const <String, Object?>{}, 'pve': null},
+        ),
+      ]);
+      // Both jump servers arrived: target replayed to 2 jump routes and cleared.
+      expect(PendingRefs.allLegacyJumpServers(db).containsKey('s-multi-jump'), isFalse);
+      final afterBoth = Stores.server.fetchOne('s-multi-jump')!;
+      expect(afterBoth.routes, hasLength(2));
+
+      // Verify clearForServer and clearAll both remove legacyJumpServer records.
+      PendingRefs.setLegacyJumpServer(db, 's-clear-a', {'h': h(40), 'spi': targetLegacy});
+      PendingRefs.setLegacyJumpServer(db, 's-clear-b', {'h': h(41), 'spi': targetLegacy});
+      PendingRefs.clearForServer(db, 's-clear-a');
+      expect(PendingRefs.allLegacyJumpServers(db).containsKey('s-clear-a'), isFalse);
+      expect(PendingRefs.allLegacyJumpServers(db).containsKey('s-clear-b'), isTrue);
+      PendingRefs.clearAll(db);
+      expect(PendingRefs.allLegacyJumpServers(db), isEmpty);
+    });
   });
 }

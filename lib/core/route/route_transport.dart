@@ -209,8 +209,21 @@ final class SshSocketRouteTransport implements RouteTransport {
   @override
   Future<void> closeWrite() => switch (_socket) {
     final HalfClosableSshSocket s => s.closeWrite(),
+    // `SSHForwardChannel.close()` cancels its local stream consumer and fails
+    // pending flush barriers immediately; flushing then closing `sink` drains
+    // queued chunks through `_uploadLoop` before `SSH_MSG_CHANNEL_EOF`.
+    final SSHForwardChannel s => _closeForwardWrite(s),
     final s => s.close(),
   };
+
+  static Future<void> _closeForwardWrite(SSHForwardChannel channel) async {
+    try {
+      await channel.flush();
+    } on StateError {
+      // Sink was already closed.
+    }
+    await channel.sink.close();
+  }
 
   @override
   Future<void> flush() => _socket.flush();

@@ -353,6 +353,7 @@ abstract final class PendingRefs {
 
   static void clearForServer(Database db, String serverId) {
     clearServerRoutes(db, serverId);
+    clearLegacyJumpServer(db, serverId);
   }
 
   static void clearAll(Database db) {
@@ -362,6 +363,7 @@ abstract final class PendingRefs {
       serverRoutePrefix,
       pendingNodePrefix,
       pendingCredPrefix,
+      legacyJumpServerPrefix,
     ]) {
       _deletePrefix(db, prefix);
     }

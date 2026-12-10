@@ -64,9 +64,13 @@ mixin _MonitorStatus on _ScriptStatus {
         timeout: _timeout,
       );
       var lease = await acquire();
-      // Superseded while this waited (a network change): never installed.
+      // Superseded while this waited (a network change): never installed,
+      // and avoid dialing again if the notifier was disposed or edited.
       if (!lease.isAlive) {
         lease.release();
+        if (!ref.mounted || openGen != _operationGeneration) {
+          throw const ServerChangedConcurrently();
+        }
         lease = await acquire();
       }
       if (!ref.mounted ||

@@ -619,9 +619,6 @@ final class RouteDialer {
       }
     }
     final recordedAllFailed = Completer<void>();
-    if (recordedRemaining == 0) {
-      recordedAllFailed.complete();
-    }
 
     // Sequential route-order gate for unrecorded candidates (and any recorded
     // candidate that unexpectedly hits first contact, e.g. server offers a new
@@ -634,11 +631,12 @@ final class RouteDialer {
       for (final c in unrecordedInOrder) c: Completer<void>(),
     };
     final demotedToFirstContact = <RouteCandidate>{};
-    if (unrecordedInOrder.isNotEmpty) {
-      unrecordedTurn[unrecordedInOrder.first]!.complete();
-    }
 
-    void releaseNextUnrecorded(RouteCandidate _) {
+    void releaseNextUnrecorded() {
+      // Only open first-contact turns once no recorded-key candidate remains
+      // active; otherwise a higher-priority recorded candidate that later
+      // demotes to first contact would be overtaken by a lower-priority route.
+      if (!recordedAllFailed.isCompleted) return;
       // Always scan from index 0 so out-of-order failures (e.g. u2 failing
       // before u1) never release u3 ahead of an earlier pending candidate u1.
       for (final next in unrecordedInOrder) {
@@ -650,12 +648,20 @@ final class RouteDialer {
       }
     }
 
-    void demoteRecordedToFirstContact(RouteCandidate candidate) {
-      if (!demotedToFirstContact.add(candidate)) return;
-      recordedRemaining--;
+    void completeRecordedIfDone() {
       if (recordedRemaining <= 0 && !recordedAllFailed.isCompleted) {
         recordedAllFailed.complete();
+        releaseNextUnrecorded();
       }
+    }
+
+    completeRecordedIfDone();
+
+    void demoteRecordedToFirstContact(RouteCandidate candidate) {
+      if (!demotedToFirstContact.add(candidate)) return;
+      // Insert in route order BEFORE completing `recordedAllFailed` so this
+      // candidate claims its ordered turn ahead of lower-priority unrecorded
+      // candidates.
       final order = routeOrderOf[candidate] ?? 0;
       var insertAt = unrecordedInOrder.length;
       for (var i = 0; i < unrecordedInOrder.length; i++) {
@@ -666,7 +672,9 @@ final class RouteDialer {
       }
       unrecordedInOrder.insert(insertAt, candidate);
       unrecordedTurn[candidate] = Completer<void>();
-      releaseNextUnrecorded(candidate);
+      recordedRemaining--;
+      completeRecordedIfDone();
+      releaseNextUnrecorded();
     }
 
     Timer? staggerTimer;
@@ -713,11 +721,9 @@ final class RouteDialer {
         failedCandidates.add(candidate);
         if (_hasRecordedVerificationKey(candidate, context, sshSiblingIds)) {
           recordedRemaining--;
-          if (recordedRemaining <= 0 && !recordedAllFailed.isCompleted) {
-            recordedAllFailed.complete();
-          }
+          completeRecordedIfDone();
         } else {
-          releaseNextUnrecorded(candidate);
+          releaseNextUnrecorded();
         }
         if (nextLaunchIdx >= wave.length && activeCount == 0) {
           finish();
@@ -784,11 +790,9 @@ final class RouteDialer {
             failedCandidates.add(candidate);
             if (isRecorded && !demotedToFirstContact.contains(candidate)) {
               recordedRemaining--;
-              if (recordedRemaining <= 0 && !recordedAllFailed.isCompleted) {
-                recordedAllFailed.complete();
-              }
+              completeRecordedIfDone();
             } else {
-              releaseNextUnrecorded(candidate);
+              releaseNextUnrecorded();
             }
             if (nextLaunchIdx >= wave.length && activeCount == 0) {
               finish();
@@ -807,11 +811,9 @@ final class RouteDialer {
           failedCandidates.add(candidate);
           if (isRecorded && !demotedToFirstContact.contains(candidate)) {
             recordedRemaining--;
-            if (recordedRemaining <= 0 && !recordedAllFailed.isCompleted) {
-              recordedAllFailed.complete();
-            }
+            completeRecordedIfDone();
           } else {
-            releaseNextUnrecorded(candidate);
+            releaseNextUnrecorded();
           }
 
           final shouldStop = _recordAndApplyFailure(

@@ -102,10 +102,18 @@ final class HopPoolKey {
   const HopPoolKey({
     required this.nodeId,
     required this.configDigest,
+    this.partition = '',
   });
 
   final String nodeId;
   final String configDigest;
+
+  /// Optional isolation partition within the same `(nodeId, configDigest)`
+  /// (e.g. `'unattended'` vs interactive). Partitions share the same config
+  /// digest so they never join each other's dials and never supersede each
+  /// other's cached sessions, while a real config edit changes [configDigest]
+  /// and supersedes every partition for [nodeId].
+  final String partition;
 
   /// Computes a deterministic digest for [hopNode] and its full `via` closure
   /// ([routeChainPayload]).
@@ -119,8 +127,8 @@ final class HopPoolKey {
     bool unattended = false,
   }) => HopPoolKey(
     nodeId: hopNode.id,
-    configDigest: routeConfigDigest({
-      'chain': routeChainPayload(
+    configDigest: routeConfigDigest(
+      routeChainPayload(
         hopNode,
         nodesById: nodesById,
         credentialsById: credentialsById,
@@ -128,24 +136,26 @@ final class HopPoolKey {
         pendingNodeVias: pendingNodeVias,
         privateKeyOf: privateKeyOf,
       ),
-      // A dial that may not ask is never joined by one that may, nor the
-      // other way round: each dials with what it is allowed to do.
-      'unattended': unattended,
-    }),
+    ),
+    // A dial that may not ask is never joined by one that may, nor the
+    // other way round, without evicting the other partition's pooled session.
+    partition: unattended ? 'unattended' : '',
   );
 
   @override
   bool operator ==(Object other) =>
       other is HopPoolKey &&
       other.nodeId == nodeId &&
-      other.configDigest == configDigest;
+      other.configDigest == configDigest &&
+      other.partition == partition;
 
   @override
-  int get hashCode => Object.hash(nodeId, configDigest);
+  int get hashCode => Object.hash(nodeId, configDigest, partition);
 
   @override
   String toString() =>
-      'HopPoolKey($nodeId@${configDigest.substring(0, configDigest.length.clamp(0, 8))})';
+      'HopPoolKey($nodeId@${configDigest.substring(0, configDigest.length.clamp(0, 8))}'
+      '${partition.isEmpty ? '' : ':$partition'})';
 }
 
 final class _PoolEntry<T extends Object> {
@@ -241,9 +251,11 @@ final class HopPool<T extends Object> {
     cancel.throwIfCancelled();
 
     // Older-digest entries and dials for the same nodeId leave lookup; their
-    // current leases and waiters keep them until released.
+    // current leases and waiters keep them until released. Different partitions
+    // sharing the same configDigest (e.g. interactive vs unattended) coexist.
     for (final existing in List<_PoolEntry<T>>.of(_entries.values)) {
-      if (existing.key.nodeId == key.nodeId && existing.key != key) {
+      if (existing.key.nodeId == key.nodeId &&
+          existing.key.configDigest != key.configDigest) {
         existing.superseded = true;
         _entries.remove(existing.key);
         if (existing.refCount == 0 && existing.pendingWaiters == 0) {
@@ -252,7 +264,8 @@ final class HopPool<T extends Object> {
       }
     }
     for (final entry in List.of(_inFlight.entries)) {
-      if (entry.key.nodeId == key.nodeId && entry.key != key) {
+      if (entry.key.nodeId == key.nodeId &&
+          entry.key.configDigest != key.configDigest) {
         entry.value.superseded = true;
         _inFlight.remove(entry.key);
       }
@@ -432,19 +445,37 @@ final class HopPool<T extends Object> {
   /// Makes [value], dialled during [dialEpoch], the pooled session for [key]:
   /// the next acquisition of [key] gets it, and the entry it replaces closes
   /// once its leases are released. Refused (and [value] closed) when the
-  /// network changed since [dialEpoch] or the pool is shutting down.
+  /// network changed since [dialEpoch], the pool is shutting down, a newer
+  /// config digest already exists for `key.nodeId`, or [replacing] is no
+  /// longer the active pooled entry for [key].
   bool install(
     HopPoolKey key,
     T value, {
     required int dialEpoch,
     required bool Function(T value) isAlive,
     required FutureOr<void> Function(T value) close,
+    HopLease<T>? replacing,
   }) {
-    if (_disposed || dialEpoch != _epoch) {
+    final hasOtherDigest =
+        _entries.keys.any(
+          (k) => k.nodeId == key.nodeId && k.configDigest != key.configDigest,
+        ) ||
+        _inFlight.keys.any(
+          (k) => k.nodeId == key.nodeId && k.configDigest != key.configDigest,
+        );
+    final replaced = _entries[key];
+    if (_disposed ||
+        dialEpoch != _epoch ||
+        !isAlive(value) ||
+        hasOtherDigest ||
+        (replacing != null && !identical(replaced, replacing._entry))) {
       unawaited(Future.sync(() => close(value)).catchError((_) {}));
       return false;
     }
-    final replaced = _entries[key];
+    final inFlight = _inFlight.remove(key);
+    if (inFlight != null) {
+      inFlight.superseded = true;
+    }
     final entry = _PoolEntry<T>(key, value, isAlive, close, dialEpoch);
     _liveEntries.add(entry);
     _entries[key] = entry;

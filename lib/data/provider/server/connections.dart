@@ -223,10 +223,10 @@ final class ServerConnections {
       return false;
     }
     if (_disposed) return false;
-    final fp = ([
+    final fp = ({
       for (final iface in ifaces)
         for (final addr in iface.addresses) '${iface.name}=${_networkOf(addr)}',
-    ]..sort()).join('|');
+    }.toList()..sort()).join('|');
     final prev = _lastNetworkFingerprint;
     _lastNetworkFingerprint = fp;
     if (prev == null || prev == fp) return false;

@@ -1404,28 +1404,59 @@ void main() {
         reason: 'capabilities() must populate supportsStreamHalfClose on dial',
       );
 
-      // A routed source is reused only while the server still needs a routed
-      // Monitor: this one (no node store, so its Monitor is the direct legacy
-      // projection) does not, so the direct client replaces it.
+      // Routed MonitorHttpDataSource.matches returns true for distinct Spi
+      // instances with equal routes and matching config digest, and false once
+      // the underlying lease is invalidated.
+      await openTestDb();
+      addTearDown(closeTestDb);
+      Stores.credential.put(
+        const route.MonitorCredential(id: 'mc-pool', name: 'mc-pool', pwd: 'secret'),
+      );
+      Stores.node.put(
+        MonitorNode(
+          id: 'm1',
+          name: 'm1',
+          url: Uri.parse('http://127.0.0.1:${server.port}'),
+          credentialId: 'mc-pool',
+        ),
+      );
+      Stores.node.put(
+        MonitorNode(
+          id: 'm2',
+          name: 'm2',
+          url: Uri.parse('http://127.0.0.1:${server.port}'),
+          credentialId: 'mc-pool',
+        ),
+      );
       final spiCopyA = Spi(
-        id: 'srv-mon-pool',
-        name: 'srv-mon-pool',
+        id: 'srv-mon-pool-routed',
+        name: 'srv-mon-pool-routed',
         monitorHttp: monCred,
         routes: const [ServerRoute(nodeId: 'm1'), ServerRoute(nodeId: 'm2')],
       );
       final spiCopyB = Spi(
-        id: 'srv-mon-pool',
-        name: 'srv-mon-pool',
+        id: 'srv-mon-pool-routed',
+        name: 'srv-mon-pool-routed',
         monitorHttp: monCred,
         routes: List<ServerRoute>.of(const [
           ServerRoute(nodeId: 'm1'),
           ServerRoute(nodeId: 'm2'),
         ]),
       );
+      final routedLease = await RouteDialService.acquireMonitor(
+        spiCopyA,
+        timeout: const Duration(seconds: 5),
+      );
       final src = MonitorHttpDataSource.fromRouteLease(
-        leases[0],
+        routedLease,
         credential: ServerConnectCredentialMonitorHttp(spi: spiCopyA, monitor: monCred),
       );
+      expect(
+        src.matches(ServerConnectCredentialMonitorHttp(spi: spiCopyB, monitor: monCred)),
+        isTrue,
+      );
+      routedLease.invalidate();
+      expect(routedLease.isAlive, isFalse);
       expect(
         src.matches(ServerConnectCredentialMonitorHttp(spi: spiCopyB, monitor: monCred)),
         isFalse,
@@ -1440,7 +1471,7 @@ void main() {
         spi,
         timeout: const Duration(seconds: 5),
       );
-      expect(loginCount, 2);
+      expect(loginCount, 3);
       expect(identical(freshLease.client, leases[0].client), isFalse);
       expect(freshLease.isAlive, isTrue);
 
@@ -1449,6 +1480,7 @@ void main() {
       expect(freshLease.isAlive, isFalse);
 
       src.close();
+      leases[0].release();
       leases[1].release();
       leases[2].release();
       freshLease.release();
@@ -1789,6 +1821,71 @@ void main() {
 
     test('closeWrite half-closes only sockets that can', () {
       expect(SshSocketRouteTransport(_FakeSocket()).halfClose, isFalse);
+    });
+
+    test('recorded candidate demoted to first contact prompts ahead of lower-priority unrecorded candidate', () async {
+      const cred = route.SshCredential(id: 'c1', user: 'root', pwd: 'pw');
+      const n0 = SshNode(id: 'n0', host: '10.0.0.1', port: 22, credentialId: 'c1');
+      const n1 = SshNode(id: 'n1', host: '10.0.0.2', port: 22, credentialId: 'c1');
+      const spi = Spi(
+        id: 'srv-demote-order',
+        name: 'srv-demote-order',
+        routes: [ServerRoute(nodeId: 'n0'), ServerRoute(nodeId: 'n1')],
+      );
+      final nodes = <String, Node>{'n0': n0, 'n1': n1};
+      final creds = <String, route.Credential>{'c1': cred};
+      final candidates = RoutePlanner(
+        nodesById: nodes,
+        credentialsById: creds,
+        tailscaleAccountsById: const {},
+      ).candidates(spi);
+
+      final n1Waiting = Completer<void>();
+      final promptOrder = <String>[];
+      final dialer = RouteDialer(
+        raceStagger: Duration.zero,
+        verifySsh: (c, {required context, required siblingNodeIds, required cancel, beforeFirstContactPrompt}) async {
+          if (c.route.nodeId == 'n1') {
+            // n1 (unrecorded, lower priority) reaches first-contact gate first.
+            n1Waiting.complete();
+            await beforeFirstContactPrompt!.call();
+            promptOrder.add('n1');
+            return VerifiedSshHandle(
+              client: _FakeSshClient('n1'),
+              transport: _DummyTransport(),
+              deferredIdentity: false,
+            );
+          }
+          // n0 (recorded for ssh-rsa, higher priority) waits until n1 is parked
+          // at the gate, then unexpectedly hits first contact (e.g. ssh-ed25519).
+          await n1Waiting.future;
+          await beforeFirstContactPrompt!.call();
+          promptOrder.add('n0');
+          return VerifiedSshHandle(
+            client: _FakeSshClient('n0'),
+            transport: _DummyTransport(),
+            deferredIdentity: false,
+          );
+        },
+        authenticateSsh: (c, h, {required cancel}) async => SshConnection(
+          route: c.route,
+          destination: c.destination as SshNode,
+          client: h.client,
+        ),
+      );
+
+      final res = await dialer.dial(
+        candidates,
+        context: RouteDialContext(
+          spi: spi,
+          nodesById: nodes,
+          credentialsById: creds,
+          knownHostFingerprints: {'n0::ssh-rsa': 'SHA256:old-rsa'},
+        ),
+        mode: DialMode.race,
+      );
+      expect(promptOrder, ['n0']);
+      expect(res.connection.route.nodeId, 'n0');
     });
   });
 }

@@ -180,7 +180,13 @@ mixin _SshStatus on _ScriptStatus {
         return const _RefreshStopped();
       }
       // The route is this dial's only when its client is the one kept.
-      if (identical(_adoptConnectedClient(client), client) &&
+      if (identical(
+            _adoptConnectedClient(
+              client,
+              viaHop: dialed.destination?.via != null,
+            ),
+            client,
+          ) &&
           dialed.route != null &&
           dialed.destination != null) {
         recordActiveRoute(spi, dialed.route!, dialed.destination!);

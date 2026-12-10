@@ -43,7 +43,7 @@ Future<TerminalSession?> showSnippetRun(
       server.client,
       granted: granted,
       activeTransport: activeTransport,
-      viaHop: server.activeRouteHasVia,
+      viaHop: server.clientViaHop,
     );
 
   // Whether there is a shell to carry on with: none until one is bound, and
@@ -145,7 +145,7 @@ class _SnippetRunPageState extends ConsumerState<SnippetRunPage> {
         server.client,
         granted: _granted,
         activeTransport: _activeTransport,
-        viaHop: server.activeRouteHasVia,
+        viaHop: server.clientViaHop,
       );
   }
 

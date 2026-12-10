@@ -119,6 +119,7 @@ abstract final class PrivateKeyUnlock {
       ]);
       cancel?.throwIfCancelled();
       if (_opened[cacheKey] case final opened?) return opened;
+      if (_declined.contains(cacheKey)) throw _locked(keyName);
       if (identical(_inFlight[cacheKey], withdrawnAsk)) {
         _inFlight.remove(cacheKey);
       }
@@ -246,7 +247,7 @@ abstract final class PrivateKeyUnlock {
       if (passphrase == null) {
         // Closed because nobody waits any more: no one declined.
         withdrawn.throwIfCancelled();
-        _declined.add(cacheKey);
+        if (current()) _declined.add(cacheKey);
         throw _locked(keyName, cancelled: true);
       }
       if (passphrase.isEmpty) continue;
@@ -276,7 +277,7 @@ abstract final class PrivateKeyUnlock {
       }
     }
 
-    _declined.add(cacheKey);
+    if (current()) _declined.add(cacheKey);
     throw _locked(keyName);
   }
 

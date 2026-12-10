@@ -718,18 +718,33 @@ Future<bool> promptHostKeyExclusively(
   // file as binary and skip it.
   final question = '${info.keyType}\x00${info.fingerprint}';
 
+  final cancel = info.cancel;
   while (true) {
+    if (cancel?.isCancelled == true) return false;
     final pending = _pendingHostKeyPrompts[server];
     if (pending == null) break;
     if (pending.question == question) {
-      final answer = await pending.answer.future;
-      if (!pending.withdrawn) return answer;
+      final answer = cancel == null
+          ? await pending.answer.future
+          : await Future.any<bool?>([
+              pending.answer.future,
+              cancel.onCancel.then<bool?>((_) => null),
+            ]);
+      if (cancel?.isCancelled == true) return false;
+      if (!pending.withdrawn) return answer ?? false;
       continue;
     }
     // Whatever that dialog answers, and whether it fails, belongs to the
     // attempt that raised it. This one only needs the screen back.
-    await pending.answer.future.then<void>((_) {}, onError: (Object _) {});
+    final done = pending.answer.future.then<void>((_) {}, onError: (Object _) {});
+    if (cancel == null) {
+      await done;
+    } else {
+      await Future.any<void>([done, cancel.onCancel]);
+      if (cancel.isCancelled) return false;
+    }
   }
+  if (cancel?.isCancelled == true) return false;
 
   final entry = _PendingHostKeyPrompt(question);
   _pendingHostKeyPrompts[server] = entry;

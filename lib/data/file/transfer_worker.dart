@@ -251,6 +251,7 @@ Future<List<String>?> _requestKeyboardInteractive(
       KeyboardInteractiveAuth.promptTimeout,
     );
   } on TimeoutException {
+    mainSendPort.send(TransferPromptWithdrawn(id));
     return null;
   } finally {
     disposeCancel();
@@ -276,6 +277,7 @@ Future<bool> _requestHostKey(
       KeyboardInteractiveAuth.promptTimeout,
     );
   } on TimeoutException {
+    mainSendPort.send(TransferPromptWithdrawn(id));
     return false;
   } finally {
     disposeCancel?.call();
