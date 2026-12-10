@@ -26,6 +26,16 @@ final class TrayIcon: NSObject, NSMenuDelegate {
     private var statusItem: NSStatusItem?
     private var channel: FlutterMethodChannel?
 
+    /// Mirrors `Stores.setting.trayKeepRunning` on macOS so window close can be
+    /// intercepted natively even when `nativeapi`'s close hook is bypassed.
+    var keepRunning = false
+    /// Set when quitting via the tray menu or `NSApplication.terminate(_:)`.
+    var isQuitting = false
+
+    var shouldHideOnClose: Bool {
+        keepRunning && !isQuitting
+    }
+
     /// Rebuilt whole on every update, because that is what a menu is: there is
     /// no API for editing one item, and the Dart side already withholds a push
     /// that would change nothing.
@@ -46,6 +56,14 @@ final class TrayIcon: NSObject, NSMenuDelegate {
                 result(nil)
             case "destroy":
                 self.destroy()
+                result(nil)
+            case "setKeepRunning":
+                if let value = call.arguments as? Bool {
+                    self.keepRunning = value
+                }
+                result(nil)
+            case "prepareQuit":
+                self.isQuitting = true
                 result(nil)
             default:
                 result(FlutterMethodNotImplemented)
@@ -157,6 +175,9 @@ final class TrayIcon: NSObject, NSMenuDelegate {
 
     @objc private func onCommand(_ sender: NSMenuItem) {
         guard let method = sender.representedObject as? String else { return }
+        if method == "quit" {
+            isQuitting = true
+        }
         channel?.invokeMethod(method, arguments: nil)
     }
 
