@@ -286,6 +286,7 @@ pub(super) async fn collect_metrics(
     let script_due = extended_due || !native_status_available(system);
     let mut custom_cmds = Vec::new();
     let mut extended_refreshed = false;
+    let mut smart_no_perm = false;
     if script_due {
         let execution = match execute_commands(system, extended_due).await {
             Ok(execution) => execution,
@@ -310,6 +311,9 @@ pub(super) async fn collect_metrics(
         for (key, value) in segments {
             raw.entry(key).or_insert(value);
         }
+        smart_no_perm = raw
+            .get(sbm_parser::commands::DISK_SMART)
+            .is_some_and(|s| sbm_parser::smart::is_no_perm(s));
         let scripted = sbm_parser::parse_status(system, &raw);
         if native_status_available(system) {
             status.amd = scripted.amd;
@@ -346,6 +350,11 @@ pub(super) async fn collect_metrics(
         disk_counts_network,
     );
     metrics.custom_cmds = refreshed_custom_cmds(custom_cmds, prev_metrics, extended_refreshed);
+    metrics.disk_smart_no_perm = if extended_refreshed {
+        smart_no_perm
+    } else {
+        prev_metrics.is_some_and(|p| p.disk_smart_no_perm)
+    };
     Ok(metrics)
 }
 

@@ -922,6 +922,7 @@ mod tests {
             batteries: Vec::new(),
             sensors: Vec::new(),
             disk_smart: Vec::new(),
+            disk_smart_no_perm: false,
             ips: Vec::new(),
             load_avg: None,
             cpu_freq_mhz: None,

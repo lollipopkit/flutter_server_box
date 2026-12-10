@@ -14,13 +14,16 @@ import 'package:server_box/data/model/container/image.dart';
 import 'package:server_box/data/model/container/ps.dart';
 import 'package:server_box/data/model/container/status.dart';
 import 'package:server_box/data/model/container/type.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/container.dart';
 import 'package:server_box/data/provider/server/agent_poll.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/terminal/terminal_source.dart';
 import 'package:server_box/view/page/container/resource_views.dart';
 import 'package:server_box/view/page/ssh/page/page.dart';
+import 'package:server_box/view/page/ssh/present_server.dart';
 import 'package:server_box/view/widget/actions_sink.dart';
+import 'package:server_box/view/widget/grant_permission_sheet.dart';
 
 part 'actions.dart';
 part 'types.dart';
@@ -303,6 +306,13 @@ extension _ContainerPageWidgets on _ContainerPageState {
       _ContainerTabs.settings => null,
     };
     if (error == null) return UIs.centerLoading;
+    final spi = widget.args.spi;
+    final effectiveTransport = ref.watchPresentEffectiveTransport(spi.id);
+    final canGrantDocker =
+        spi.sshOn != null &&
+        effectiveTransport == ServerTransport.ssh &&
+        (error.type == ContainerErrType.sudoPasswordRequired ||
+            error.type == ContainerErrType.sudoPasswordIncorrect);
     return PageIssueView(
       title: error.title,
       explain: error.solution,
@@ -317,6 +327,40 @@ extension _ContainerPageWidgets on _ContainerPageState {
       onRetry: _containerActionsBusy
           ? null
           : () => _refreshContainerTab(tab, showLoading: true),
+      suggestion: canGrantDocker
+          ? Btn.text(
+              text: l10n.permGrantGroupTitle('docker'),
+              onTap: () => unawaited(_showDockerGroupSheet(tab)),
+            )
+          : null,
+    );
+  }
+
+  Future<void> _showDockerGroupSheet(_ContainerTabs tab) async {
+    final spi = widget.args.spi;
+    final effectiveTransport = ref.readPresentServer(spi.id)?.effectiveTransport;
+    await showGrantPermissionSheet(
+      context: context,
+      ref: ref,
+      spi: spi,
+      title: l10n.permGrantGroupTitle('docker'),
+      subtitle: l10n.permGrantGroupSub('docker'),
+      canApplyInApp:
+          spi.sshOn != null && effectiveTransport == ServerTransport.ssh,
+      appliedToast: l10n.permGrantGroupApplied('docker'),
+      options: [
+        GrantPermissionOption(
+          label: 'docker',
+          commandsFor: grantGroupCommandsBuilder('docker'),
+          note: l10n.permGrantGroupNote('docker'),
+          reconnectSsh: true,
+        ),
+      ],
+      onCompleted: () async {
+        if (!mounted) return;
+        _containerNotifier.resetSudoProbe();
+        await _refreshContainerTab(tab, showLoading: true);
+      },
     );
   }
 

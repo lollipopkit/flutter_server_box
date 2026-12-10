@@ -270,6 +270,71 @@ void main() {
       expect(e.message, contains('Permission denied'));
       expect(e.message, contains('sudo: not found'));
     });
+
+    test('reset clears _viaSudo so the next load retries direct access',
+        () async {
+      var directAllowed = false;
+      final exec = _Exec((call) {
+        if (call.entry == 'sh') {
+          return directAllowed ? _ok(_overview()) : _ok(_refused());
+        }
+        if (call.entry == 'sudo -n sh') {
+          return _fail('sudo: a password is required\n');
+        }
+        return _fail('unexpected $call');
+      });
+      final virt = LibvirtBackend(serverId: 's', exec: () async => exec);
+      expect(
+        (await _err(virt.load())).type,
+        VirtErrType.sudoPasswordRequired,
+      );
+      expect(virt.needsSudo, isTrue);
+
+      directAllowed = true;
+      exec.calls.clear();
+      await virt.reset();
+      expect(virt.needsSudo, isFalse);
+
+      expect((await virt.load()).guests, hasLength(3));
+      expect(virt.needsSudo, isFalse);
+      expect(exec.calls.map((c) => c.entry), ['sh', 'sh']);
+    });
+
+    test('reset preserves sudo fallback when direct access is still denied',
+        () async {
+      const password = 'hunter2';
+      final exec = _Exec((call) {
+        if (call.entry == 'sh') return _ok(_refused());
+        if (call.entry == 'sudo -n sh') {
+          return _fail('sudo: a password is required\n');
+        }
+        if (call.entry == "sudo -S -p '' sh") {
+          if (call.stdin != '$password\n') return _fail('Sorry, try again.\n');
+          return _ok(_overview());
+        }
+        return _fail('unexpected $call');
+      });
+      final virt = LibvirtBackend(
+        serverId: 's',
+        exec: () async => exec,
+        knownSudoPassword: () => password,
+      );
+      expect((await virt.load()).guests, hasLength(3));
+      expect(virt.needsSudo, isTrue);
+
+      exec.calls.clear();
+      await virt.reset();
+      expect(virt.needsSudo, isFalse);
+
+      expect((await virt.load()).guests, hasLength(3));
+      expect(virt.needsSudo, isTrue);
+      // Retried direct access first, then fell back to sudo with the preserved password.
+      expect(exec.calls.first.entry, 'sh');
+      expect(
+        exec.calls.where((c) => c.entry == "sudo -S -p '' sh"),
+        isNotEmpty,
+      );
+    });
   });
 
   test('no virsh: the probe says so, the overview is notInstalled', () async {

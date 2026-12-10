@@ -134,10 +134,15 @@ extension on _ServerDetailPageState {
     final flat = ss.disk.isEmpty ? const <({Disk disk, int depth})>[] : _flattenDisks(ss.disk);
     final smartEnabled = !_cardsOff.contains(ServerDetailCards.smart.name);
     final smarts = smartEnabled ? ss.diskSmart : const <DiskSmart>[];
-    final smartErr = smartEnabled && smarts.isEmpty ? ss.sectionErrs['smart'] : null;
+    final smartNoPerm = smartEnabled && ss.diskSmartNoPerm;
+    final smartErr =
+        smartEnabled && smarts.isEmpty && !smartNoPerm ? ss.sectionErrs['smart'] : null;
     final blocks = ss.blockDevices;
 
     if (flat.isEmpty && smarts.isEmpty && blocks.isEmpty) {
+      if (smartNoPerm) {
+        return _buildSmartNoPermCard(srv);
+      }
       if (smartErr != null) {
         return _buildFailedCard(
           cardKey: 'smart',
@@ -217,6 +222,7 @@ extension on _ServerDetailPageState {
             style: _layoutStyle,
             onTap: openBlockDevicesSheet,
           ),
+        if (smartNoPerm) _buildSmartNoPermNotice(srv),
         if (smartErr != null)
           Padding(
             padding: EdgeInsets.fromLTRB(
@@ -485,9 +491,113 @@ extension on _ServerDetailPageState {
   /// whether anything is failing — and the rows are what to look at once the
   /// answer is no longer "all of them passed". The attributes behind a drive
   /// are two dozen numbers and stay one tap away.
+  Widget _buildSmartNoPermCard(ServerState srv) {
+    return _buildReadoutCard(
+      cardKey: 'smart',
+      icon: ServerDetailCards.smart.icon,
+      title: l10n.diskHealth,
+      headline: (value: l10n.smartNoPerm, note: 'smartctl'),
+      extra: [_buildSmartNoPermNotice(srv)],
+    );
+  }
+
+  Widget _buildSmartNoPermNotice(ServerState srv) {
+    final scheme = Theme.of(context).colorScheme;
+    final padH = _layoutStyle == StatusLayoutStyle.crisp ? 4.0 : 16.0;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(padH, 4, padH, 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Icon(
+            Icons.warning_amber_rounded,
+            size: 16,
+            color: scheme.tertiary,
+          ),
+          UIs.width7,
+          Expanded(
+            child: Text(
+              '${l10n.diskHealth}: ${l10n.smartNoPerm}',
+              style: UIs.text12Grey,
+            ),
+          ),
+          Btn.text(
+            text: l10n.smartConfigure,
+            onTap: () => _showSmartPermSheet(srv),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showSmartPermSheet(ServerState srv) async {
+    final spi = srv.spi;
+    final isSsh =
+        spi.sshOn != null && srv.effectiveTransport == ServerTransport.ssh;
+    final sudoProp = Stores.setting.smartctlSudoServers;
+
+    await showGrantPermissionSheet(
+      context: context,
+      ref: ref,
+      spi: spi,
+      title: l10n.smartPermSheetTitle,
+      subtitle: l10n.smartPermSheetSub,
+      canApplyInApp: isSsh,
+      appliedToast: l10n.smartPermApplied,
+      options: [
+        GrantPermissionOption(
+          label: l10n.smartPermTabDisk,
+          commandsFor: grantGroupCommandsBuilder('disk'),
+          note: isSsh ? l10n.smartPermDiskNote : l10n.smartPermMonitorDiskNote,
+          reconnectSsh: true,
+          onApplied: isSsh ? () => _setSmartctlSudo(spi.id, enable: false) : null,
+        ),
+        GrantPermissionOption(
+          label: l10n.smartPermTabSudo,
+          commandsFor: grantSmartctlSudoersCommandsBuilder(),
+          note: isSsh ? l10n.smartPermSudoNote : l10n.smartPermMonitorSudoNote,
+          onApplied: isSsh ? () => _setSmartctlSudo(spi.id, enable: true) : null,
+          manualRecheckLabel: isSsh ? l10n.smartPermEnableRecheck : null,
+        ),
+      ],
+      extraContent: (refreshSheet) {
+        if (!isSsh || !sudoProp.fetch().contains(spi.id)) {
+          return UIs.placeholder;
+        }
+        return Padding(
+          padding: const EdgeInsets.only(top: 7),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Btn.text(
+              text: l10n.smartStopSudo,
+              onTap: () {
+                _setSmartctlSudo(spi.id, enable: false);
+                refreshSheet();
+              },
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  void _setSmartctlSudo(String id, {required bool enable}) {
+    final prop = Stores.setting.smartctlSudoServers;
+    final list = List<String>.from(prop.fetch());
+    if (enable) {
+      if (!list.contains(id)) list.add(id);
+    } else {
+      list.remove(id);
+    }
+    prop.put(list);
+  }
+
   Widget? _buildDiskSmart(ServerState srv) {
     final smarts = srv.status.diskSmart;
     if (smarts.isEmpty) {
+      if (srv.status.diskSmartNoPerm) {
+        return _buildSmartNoPermCard(srv);
+      }
       // `smartctl` is missing, or is there and refused: both are why this card
       // was empty, and neither was ever said. A host with no drives it can read
       // still gets nothing.

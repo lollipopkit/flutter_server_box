@@ -430,6 +430,39 @@ pub fn uptime_seconds(formatted: String) -> Option<u64> {
     sbm_parser::common::uptime_seconds(&formatted)
 }
 
+/// Pair of commands for granting a Linux permission (`display` for terminal/copy,
+/// `script` for root execution via `PrivilegedExec`).
+pub struct GrantPermissionCommands {
+    pub display: String,
+    pub script: String,
+}
+
+impl From<sbm_parser::smart::GrantPermissionCommands> for GrantPermissionCommands {
+    fn from(c: sbm_parser::smart::GrantPermissionCommands) -> Self {
+        Self { display: c.display, script: c.script }
+    }
+}
+
+/// Whether `DISK_SMART` raw output reported missing block-device read
+/// permission (`sbm_parser::smart::is_no_perm`).
+#[flutter_rust_bridge::frb(sync)]
+pub fn disk_smart_no_perm(raw: String) -> bool {
+    sbm_parser::smart::is_no_perm(&raw)
+}
+
+/// Builds the display command and privileged script to add `user` to `group`.
+#[flutter_rust_bridge::frb(sync)]
+pub fn grant_group_commands(user: Option<String>, group: String) -> GrantPermissionCommands {
+    sbm_parser::smart::grant_group_commands(user.as_deref(), &group).into()
+}
+
+/// Builds the display command and privileged script to configure a `visudo`-
+/// validated `NOPASSWD` sudoers drop-in for `smartctl`.
+#[flutter_rust_bridge::frb(sync)]
+pub fn grant_smartctl_sudoers_commands(user: Option<String>) -> GrantPermissionCommands {
+    sbm_parser::smart::grant_smartctl_sudoers_commands(user.as_deref()).into()
+}
+
 /// Per-platform collection command manifest (the app's script generation derives from it, versioned with the parsers)
 #[flutter_rust_bridge::frb(sync)]
 pub fn command_specs(system: SystemType) -> Vec<CommandSpec> {
