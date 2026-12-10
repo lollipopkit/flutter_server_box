@@ -17,19 +17,28 @@
   const { kind, metrics: m, history, onOpenTerminal }: Props = $props()
 
   let smartTab = $state<'disk' | 'sudo'>('disk')
-  let smartCopied = $state(false)
+  let smartCopiedCmd = $state<string | null>(null)
+  let smartCopyError = $state('')
   const SMART_DISK_CMD = 'sudo usermod -aG disk <user>'
   const SMART_SUDO_CMD =
-    'echo "<user> ALL=(root) NOPASSWD: $(command -v smartctl || echo /usr/sbin/smartctl)" | sudo tee /etc/sudoers.d/zz-serverbox-smartctl && sudo chmod 440 /etc/sudoers.d/zz-serverbox-smartctl'
+    'SMARTCTL=$(PATH="$PATH:/usr/sbin:/sbin" command -v smartctl || echo /usr/sbin/smartctl) && printf \'%s ALL=(root) NOPASSWD: %s\\n\' \'<user>\' "$SMARTCTL" | sudo tee /etc/sudoers.d/zz-serverbox-smartctl >/dev/null && sudo chmod 440 /etc/sudoers.d/zz-serverbox-smartctl'
   const smartCmd = $derived(smartTab === 'disk' ? SMART_DISK_CMD : SMART_SUDO_CMD)
+  const smartCopied = $derived(smartCopiedCmd === smartCmd)
 
   async function copySmartCmd() {
-    if (!navigator.clipboard?.writeText) return
+    const cmd = smartCmd
+    smartCopyError = ''
+    if (!navigator.clipboard?.writeText) {
+      smartCopiedCmd = null
+      smartCopyError = $LL.smartCopyFailed()
+      return
+    }
     try {
-      await navigator.clipboard.writeText(smartCmd)
-      smartCopied = true
+      await navigator.clipboard.writeText(cmd)
+      if (smartCmd === cmd) smartCopiedCmd = cmd
     } catch {
-      smartCopied = false
+      smartCopiedCmd = null
+      smartCopyError = $LL.smartCopyFailed()
     }
   }
 
@@ -598,7 +607,7 @@
       </Card>
     {/each}
   {:else if kind === 'smart'}
-    {#if !m?.disk_smart?.length && m?.disk_smart_no_perm}
+    {#if m?.disk_smart_no_perm}
       <Card>
         <div class="flex items-center justify-between gap-[7px] mb-2">
           <h3 class="truncate text-[15px] font-semibold text-(--text-primary)">smartctl</h3>
@@ -614,17 +623,21 @@
             value={smartTab}
             onchange={(v) => {
               smartTab = v
-              smartCopied = false
+              smartCopiedCmd = null
+              smartCopyError = ''
             }}
             block
           />
         </div>
-        <div class="flex items-start justify-between gap-2 rounded-[10px] border border-(--hairline) bg-(--bg-secondary) p-3 mb-3">
+        <div class="flex items-start justify-between gap-2 rounded-[10px] border border-(--border-hairline) bg-(--surface-field) p-3 mb-3">
           <code class="text-[12px] font-mono break-all text-(--text-primary)">{smartCmd}</code>
           <Button variant="ghost" size="sm" aria-label={$LL.smartCopy()} onclick={() => void copySmartCmd()}>
             <Icon name={smartCopied ? 'check' : 'content_copy'} size={15} />
           </Button>
         </div>
+        {#if smartCopyError}
+          <p class="text-[12px] text-(--color-danger) mb-3">{smartCopyError}</p>
+        {/if}
         {#if onOpenTerminal}
           <div class="flex justify-end">
             <Button variant="secondary" size="sm" onclick={onOpenTerminal}>

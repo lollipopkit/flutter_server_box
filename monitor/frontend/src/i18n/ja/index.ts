@@ -299,6 +299,7 @@ const ja = {
 	smartNoPermTip: 'Monitor アカウントは smartctl 用のブロックデバイスを読み取れません。<user> を実際の実行アカウントに置き換えて disk グループに追加するか、NOPASSWD: /usr/sbin/smartctl と SBM_SMARTCTL_SUDO=1 を設定した後、Monitor サービスを再起動してください。',
 	smartPermTabDisk: 'disk グループ',
 	smartCopy: 'コピー',
+	smartCopyFailed: 'クリップボードにコピーできませんでした。手動でコピーしてください。',
 	healthy: '正常',
 	unhealthy: '異常',
 	model: 'モデル',

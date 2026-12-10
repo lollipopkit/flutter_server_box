@@ -75,12 +75,18 @@
   const sudoers = $derived(`${view.account ?? 'serverbox'} ALL=(root) NOPASSWD: /usr/sbin/smartctl, /usr/sbin/zpool scrub *, /usr/sbin/mdadm --action=check *`)
 
   async function copySudoers() {
-    if (!navigator.clipboard?.writeText) return
+    error = ''
+    if (!navigator.clipboard?.writeText) {
+      copied = false
+      error = $LL.smartCopyFailed()
+      return
+    }
     try {
       await navigator.clipboard.writeText(sudoers)
       copied = true
-    } catch {
+    } catch (e) {
       copied = false
+      error = errorText(e)
     }
   }
 </script>

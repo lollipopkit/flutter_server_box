@@ -351,7 +351,7 @@ pub(super) async fn collect_metrics(
     );
     metrics.custom_cmds = refreshed_custom_cmds(custom_cmds, prev_metrics, extended_refreshed);
     metrics.disk_smart_no_perm = if extended_refreshed {
-        metrics.disk_smart.is_empty() && smart_no_perm
+        smart_no_perm
     } else {
         prev_metrics.is_some_and(|p| p.disk_smart_no_perm)
     };

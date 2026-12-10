@@ -299,6 +299,7 @@ const id = {
 	smartNoPermTip: 'Akun Monitor tidak dapat membaca perangkat blok untuk smartctl. Ganti <user> dengan akun agen, tambahkan ke grup disk (atau konfigurasikan NOPASSWD: /usr/sbin/smartctl dan atur SBM_SMARTCTL_SUDO=1), lalu mulai ulang layanan Monitor.',
 	smartPermTabDisk: 'grup disk',
 	smartCopy: 'Salin',
+	smartCopyFailed: 'Tidak dapat menyalin ke papan klip. Salin teks secara manual.',
 	healthy: 'Sehat',
 	unhealthy: 'Bermasalah',
 	model: 'Model',

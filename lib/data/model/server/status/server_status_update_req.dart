@@ -188,9 +188,7 @@ void _noteFailedSections(
   }
   final smartRaw = raw['diskSmart']?.trim() ?? '';
   final smartNoPerm =
-      status.diskSmart.isEmpty &&
-      smartRaw.isNotEmpty &&
-      ffi.diskSmartNoPerm(raw: smartRaw);
+      smartRaw.isNotEmpty && ffi.diskSmartNoPerm(raw: smartRaw);
   ss.diskSmartNoPerm = smartNoPerm;
   if (!smartNoPerm) {
     check(const ['diskSmart'], const ['smart'], status.diskSmart.isNotEmpty);

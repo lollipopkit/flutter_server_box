@@ -299,6 +299,7 @@ const ru = {
 	smartNoPermTip: 'Учётная запись Monitor не может читать блочные устройства для smartctl. Замените <user> на учётную запись агента, добавьте её в группу disk (или настройте NOPASSWD: /usr/sbin/smartctl и задайте SBM_SMARTCTL_SUDO=1), затем перезапустите службу Monitor.',
 	smartPermTabDisk: 'группа disk',
 	smartCopy: 'Копировать',
+	smartCopyFailed: 'Не удалось скопировать в буфер обмена. Скопируйте текст вручную.',
 	healthy: 'Исправен',
 	unhealthy: 'Неисправен',
 	model: 'Модель',

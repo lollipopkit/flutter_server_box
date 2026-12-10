@@ -335,7 +335,6 @@ extension _ContainerPageWidgets on _ContainerPageState {
 
   Future<void> _showDockerGroupSheet(_ContainerTabs tab) async {
     final spi = widget.args.spi;
-    final user = safeShellUserOf(spi);
     await showGrantPermissionSheet(
       context: context,
       ref: ref,
@@ -347,13 +346,15 @@ extension _ContainerPageWidgets on _ContainerPageState {
       options: [
         GrantPermissionOption(
           label: 'docker',
-          displayCmd: 'sudo usermod -aG docker $user',
-          script: addUserToGroupScript(user, 'docker'),
+          commands: grantGroupCommandsOf(spi, 'docker'),
           note: l10n.permGrantGroupNote('docker'),
           reconnectSsh: true,
         ),
       ],
-      onCompleted: () => _refreshContainerTab(tab, showLoading: true),
+      onCompleted: () async {
+        if (!mounted) return;
+        await _refreshContainerTab(tab, showLoading: true);
+      },
     );
   }
 

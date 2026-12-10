@@ -299,6 +299,7 @@ const nl = {
 	smartNoPermTip: 'Het Monitor-account kan blokapparaten voor smartctl niet lezen. Vervang <user> door het agentaccount, voeg het toe aan de groep disk (of configureer NOPASSWD: /usr/sbin/smartctl en stel SBM_SMARTCTL_SUDO=1 in) en herstart de Monitor-service.',
 	smartPermTabDisk: 'groep disk',
 	smartCopy: 'Kopiëren',
+	smartCopyFailed: 'Kan niet naar het klembord kopiëren. Kopieer de tekst handmatig.',
 	healthy: 'Gezond',
 	unhealthy: 'Ongezond',
 	model: 'Model',

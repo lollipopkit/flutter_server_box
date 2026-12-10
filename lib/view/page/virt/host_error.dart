@@ -112,7 +112,6 @@ class VirtHostErrCard extends ConsumerWidget {
           Btn.text(
             text: l10n.permGrantGroupTitle('libvirt'),
             onTap: () {
-              final user = safeShellUserOf(spi);
               unawaited(
                 showGrantPermissionSheet(
                   context: context,
@@ -125,8 +124,7 @@ class VirtHostErrCard extends ConsumerWidget {
                   options: [
                     GrantPermissionOption(
                       label: 'libvirt',
-                      displayCmd: 'sudo usermod -aG libvirt $user',
-                      script: addUserToGroupScript(user, 'libvirt'),
+                      commands: grantGroupCommandsOf(spi, 'libvirt'),
                       note: l10n.permGrantGroupNote('libvirt'),
                       reconnectSsh: true,
                     ),

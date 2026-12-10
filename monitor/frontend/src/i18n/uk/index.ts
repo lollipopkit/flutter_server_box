@@ -299,6 +299,7 @@ const uk = {
 	smartNoPermTip: 'Обліковий запис Monitor не може читати блокові пристрої для smartctl. Замініть <user> на обліковий запис агента, додайте його до групи disk (або налаштуйте NOPASSWD: /usr/sbin/smartctl і встановіть SBM_SMARTCTL_SUDO=1), а потім перезапустіть службу Monitor.',
 	smartPermTabDisk: 'група disk',
 	smartCopy: 'Копіювати',
+	smartCopyFailed: 'Не вдалося скопіювати до буфера обміну. Скопіюйте текст вручну.',
 	healthy: 'Справний',
 	unhealthy: 'Несправний',
 	model: 'Модель',

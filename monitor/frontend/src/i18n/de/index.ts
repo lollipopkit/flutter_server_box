@@ -299,6 +299,7 @@ const de = {
 	smartNoPermTip: 'Das Monitor-Konto kann Blockgeräte für smartctl nicht lesen. Ersetzen Sie <user> durch das Agent-Konto, fügen Sie es der Gruppe disk hinzu (oder konfigurieren Sie NOPASSWD: /usr/sbin/smartctl und setzen Sie SBM_SMARTCTL_SUDO=1) und starten Sie den Monitor-Dienst neu.',
 	smartPermTabDisk: 'Gruppe disk',
 	smartCopy: 'Kopieren',
+	smartCopyFailed: 'Kopieren in die Zwischenablage fehlgeschlagen. Bitte manuell kopieren.',
 	healthy: 'Gesund',
 	unhealthy: 'Fehlerhaft',
 	model: 'Modell',

@@ -303,6 +303,7 @@ const zh_CN = {
 	smartNoPermTip: 'Monitor 账号无权读取块设备以运行 smartctl。请将 <user> 替换为实际运行账号，将其加入 disk 组（或在 sudoers 中配置 NOPASSWD: /usr/sbin/smartctl 并设置 SBM_SMARTCTL_SUDO=1），然后重启 Monitor 服务。',
 	smartPermTabDisk: 'disk 组',
 	smartCopy: '复制',
+	smartCopyFailed: '无法写入剪贴板，请手动复制。',
 	healthy: '健康',
 	unhealthy: '异常',
 	model: '型号',

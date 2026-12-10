@@ -508,7 +508,6 @@ extension on ServiceDetailView {
             Btn.text(
               text: context.l10n.smartConfigure,
               onTap: () {
-                final user = safeShellUserOf(spi);
                 unawaited(
                   showGrantPermissionSheet(
                     context: context,
@@ -523,8 +522,7 @@ extension on ServiceDetailView {
                     options: [
                       GrantPermissionOption(
                         label: 'systemd-journal',
-                        displayCmd: 'sudo usermod -aG systemd-journal $user',
-                        script: addUserToGroupScript(user, 'systemd-journal'),
+                        commands: grantGroupCommandsOf(spi, 'systemd-journal'),
                         note: context.l10n.permGrantGroupNote('systemd-journal'),
                         reconnectSsh: true,
                       ),

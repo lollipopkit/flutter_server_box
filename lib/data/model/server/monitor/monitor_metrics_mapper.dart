@@ -467,7 +467,7 @@ void _applySmart(ServerStatus ss, MonitorMetrics m) {
         ),
       )
       .toList();
-  ss.diskSmartNoPerm = ss.diskSmart.isEmpty && m.diskSmartNoPerm;
+  ss.diskSmartNoPerm = m.diskSmartNoPerm;
 }
 
 /// The same commands the SSH path reads out of the status script's output,

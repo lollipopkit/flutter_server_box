@@ -134,7 +134,7 @@ extension on _ServerDetailPageState {
     final flat = ss.disk.isEmpty ? const <({Disk disk, int depth})>[] : _flattenDisks(ss.disk);
     final smartEnabled = !_cardsOff.contains(ServerDetailCards.smart.name);
     final smarts = smartEnabled ? ss.diskSmart : const <DiskSmart>[];
-    final smartNoPerm = smartEnabled && smarts.isEmpty && ss.diskSmartNoPerm;
+    final smartNoPerm = smartEnabled && ss.diskSmartNoPerm;
     final smartErr =
         smartEnabled && smarts.isEmpty && !smartNoPerm ? ss.sectionErrs['smart'] : null;
     final blocks = ss.blockDevices;
@@ -532,7 +532,6 @@ extension on _ServerDetailPageState {
 
   Future<void> _showSmartPermSheet(ServerState srv) async {
     final spi = srv.spi;
-    final user = safeShellUserOf(spi);
     final isSsh = !spi.local && srv.effectiveTransport == ServerTransport.ssh;
     final sudoProp = Stores.setting.smartctlSudoServers;
 
@@ -547,23 +546,17 @@ extension on _ServerDetailPageState {
       options: [
         GrantPermissionOption(
           label: l10n.smartPermTabDisk,
-          displayCmd: 'sudo usermod -aG disk $user',
-          script: addUserToGroupScript(user, 'disk'),
+          commands: grantGroupCommandsOf(spi, 'disk'),
           note: l10n.smartPermDiskNote,
           reconnectSsh: true,
           onApplied: isSsh ? () => _setSmartctlSudo(spi.id, enable: false) : null,
         ),
         GrantPermissionOption(
           label: l10n.smartPermTabSudo,
-          displayCmd:
-              'echo "$user ALL=(root) NOPASSWD: \$(command -v smartctl || echo /usr/sbin/smartctl)" | sudo tee /etc/sudoers.d/zz-serverbox-smartctl && sudo chmod 440 /etc/sudoers.d/zz-serverbox-smartctl',
-          script: writeSudoersDropInScript(
-            dropInFile: 'zz-serverbox-smartctl',
-            prelude: 'SMARTCTL=\$(command -v smartctl || echo /usr/sbin/smartctl); ',
-            ruleExpr: '"$user ALL=(root) NOPASSWD: \$SMARTCTL"',
-          ),
+          commands: grantSmartctlSudoersCommandsOf(spi),
           note: isSsh ? l10n.smartPermSudoNote : l10n.smartPermMonitorSudoNote,
           onApplied: isSsh ? () => _setSmartctlSudo(spi.id, enable: true) : null,
+          manualRecheckLabel: isSsh ? l10n.smartPermEnableRecheck : null,
         ),
       ],
       extraContent: (refreshSheet) {

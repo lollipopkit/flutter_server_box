@@ -299,6 +299,7 @@ const ko = {
 	smartNoPermTip: 'Monitor 계정이 smartctl용 블록 장치를 읽을 수 없습니다. <user>를 실제 실행 계정으로 바꾸어 disk 그룹에 추가하거나 NOPASSWD: /usr/sbin/smartctl과 SBM_SMARTCTL_SUDO=1을 설정한 뒤 Monitor 서비스를 재시작하세요.',
 	smartPermTabDisk: 'disk 그룹',
 	smartCopy: '복사',
+	smartCopyFailed: '클립보드에 복사할 수 없습니다. 직접 복사해 주세요.',
 	healthy: '정상',
 	unhealthy: '이상',
 	model: '모델',

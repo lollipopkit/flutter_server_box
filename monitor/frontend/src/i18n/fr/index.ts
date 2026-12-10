@@ -299,6 +299,7 @@ const fr = {
 	smartNoPermTip: "Le compte Monitor ne peut pas lire les périphériques bloc pour smartctl. Remplacez <user> par le compte de l'agent, ajoutez-le au groupe disk (ou configurez NOPASSWD: /usr/sbin/smartctl et définissez SBM_SMARTCTL_SUDO=1), puis redémarrez le service Monitor.",
 	smartPermTabDisk: 'groupe disk',
 	smartCopy: 'Copier',
+	smartCopyFailed: 'Impossible de copier dans le presse-papiers. Copiez le texte manuellement.',
 	healthy: 'Sain',
 	unhealthy: 'Défaillant',
 	model: 'Modèle',

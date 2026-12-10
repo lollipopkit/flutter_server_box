@@ -410,10 +410,14 @@
         return m?.disk_smart?.length
           ? {
               icon: 'shield_lock',
-              color: m.disk_smart.every((d) => d.healthy !== false) ? 'var(--color-success)' : 'var(--color-danger)',
+              color: m.disk_smart.every((d) => d.healthy !== false)
+                ? m.disk_smart_no_perm
+                  ? 'var(--color-warning)'
+                  : 'var(--color-success)'
+                : 'var(--color-danger)',
               label: $LL.smart(),
               value: `${m.disk_smart.filter((d) => d.healthy !== false).length} / ${m.disk_smart.length}`,
-              sub: $LL.healthy(),
+              sub: m.disk_smart_no_perm ? $LL.smartNoPerm() : $LL.healthy(),
               onclick: () => (detail = 'smart'),
             }
           : m?.disk_smart_no_perm

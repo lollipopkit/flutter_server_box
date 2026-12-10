@@ -10,6 +10,7 @@ import 'package:server_box/data/model/server/server_exec.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/terminal/terminal_source.dart';
+import 'package:server_box/src/rust/api/parser.dart' as parser_ffi;
 import 'package:server_box/view/page/ssh/page/page.dart';
 
 /// One configurable way to grant a non-root account access to a Linux resource
@@ -17,60 +18,78 @@ import 'package:server_box/view/page/ssh/page/page.dart';
 final class GrantPermissionOption {
   const GrantPermissionOption({
     required this.label,
-    required this.displayCmd,
-    required this.script,
+    required this.commands,
     required this.note,
     this.reconnectSsh = false,
     this.onApplied,
+    this.manualRecheckLabel,
   });
 
   final String label;
-  final String displayCmd;
-  final String script;
+  final parser_ffi.GrantPermissionCommands commands;
   final String note;
 
   /// Group membership changes only take effect on a fresh SSH login session.
   final bool reconnectSsh;
 
-  /// Optional extra hook run right after the script succeeds (e.g. opting a
-  /// server into `SBM_SMARTCTL_SUDO=1`).
+  /// Optional extra hook run right after the script succeeds (or when the user
+  /// explicitly confirms manual setup via [manualRecheckLabel]).
   final VoidCallback? onApplied;
+
+  /// Optional label for an explicit post-manual-setup action (e.g. "Enable &
+  /// Recheck" for `NOPASSWD` after running the command in a terminal).
+  final String? manualRecheckLabel;
 }
 
-/// Safe POSIX username for shell interpolation; falls back to `$USER` when
-/// absent or containing unexpected characters.
-String safeShellUserOf(Spi spi) {
-  final u = spi.ssh?.user ?? '';
-  if (RegExp(r'^[a-zA-Z0-9._-]+$').hasMatch(u)) return u;
-  return r'$USER';
+/// Builds Rust-generated commands that add [spi]'s SSH user to [group].
+parser_ffi.GrantPermissionCommands grantGroupCommandsOf(Spi spi, String group) =>
+    parser_ffi.grantGroupCommands(user: spi.ssh?.user, group: group);
+
+/// Builds Rust-generated commands that write `/etc/sudoers.d/zz-serverbox-smartctl`.
+parser_ffi.GrantPermissionCommands grantSmartctlSudoersCommandsOf(Spi spi) =>
+    parser_ffi.grantSmartctlSudoersCommands(user: spi.ssh?.user);
+
+/// Runs [script] as root without first probing `sudo -n` on non-root accounts
+/// (avoiding a `mail_badpass` root alert email when no password is cached).
+Future<ExecResult?> _runSetupPrivileged(
+  BuildContext sheetCtx,
+  Spi spi,
+  CommandExec exec,
+  String script,
+) async {
+  if (spi.isRoot) {
+    return PrivilegedExec.run(exec, script, isRoot: true);
+  }
+  final known = SudoPassword.known(spi.id);
+  if (known != null) {
+    final res = await PrivilegedExec.run(
+      exec,
+      script,
+      isRoot: false,
+      password: known,
+    );
+    if (!res.sudoRejected) return res;
+    SudoPassword.forget(spi.id);
+  }
+  if (!sheetCtx.mounted) return null;
+  final pwd = await SudoPassword.ask(
+    sheetCtx,
+    spi.id,
+    label: spi.ssh?.user,
+  );
+  if (pwd == null) return null;
+  final res = await PrivilegedExec.run(
+    exec,
+    script,
+    isRoot: false,
+    password: pwd,
+  );
+  if (res.sudoRejected) SudoPassword.forget(spi.id);
+  return res;
 }
-
-/// Builds a distro-compatible script (`usermod` or Alpine `addgroup`) that adds
-/// [user] to [group].
-String addUserToGroupScript(String user, String group) =>
-    'PATH="\$PATH:/usr/sbin:/sbin"; '
-    'if command -v usermod >/dev/null 2>&1; then usermod -aG $group $user; '
-    'elif command -v addgroup >/dev/null 2>&1; then addgroup $user $group; '
-    'else echo "usermod/addgroup not found" >&2; exit 1; fi';
-
-/// Builds a `visudo`-validated script that writes a `0440` `NOPASSWD` drop-in
-/// under `/etc/sudoers.d/[dropInFile]`.
-String writeSudoersDropInScript({
-  required String dropInFile,
-  required String ruleExpr,
-  String prelude = '',
-}) =>
-    'PATH="\$PATH:/usr/sbin:/sbin"; '
-    '$prelude'
-    'TMP=\$(mktemp); '
-    'printf \'%s\\n\' $ruleExpr > "\$TMP" '
-    '&& chmod 440 "\$TMP" '
-    '&& if command -v visudo >/dev/null 2>&1; then visudo -cf "\$TMP" >/dev/null || { rm -f "\$TMP"; exit 1; }; fi '
-    '&& mv "\$TMP" /etc/sudoers.d/$dropInFile';
 
 /// Unified bottom sheet that guides and applies Linux permission setup in-app
-/// via `PrivilegedExec` + `SudoPassword.retry`, with copyable command and an
-/// SSH terminal fallback.
+/// via `PrivilegedExec`, with copyable command and an SSH terminal fallback.
 Future<bool> showGrantPermissionSheet({
   required BuildContext context,
   required WidgetRef ref,
@@ -98,6 +117,27 @@ Future<bool> showGrantPermissionSheet({
       builder: (sheetCtx, setSheetState) {
         final opt = options[tab];
 
+        Future<void> finishSuccess({required bool showToast}) async {
+          opt.onApplied?.call();
+          if (opt.reconnectSsh) {
+            ref.read(serverProvider(spi.id).notifier).closeConnection();
+          }
+          applied = true;
+          if (sheetCtx.mounted) {
+            pageContext.popSheet();
+          }
+          if (showToast) Toast.show(appliedToast);
+          if (onCompleted != null) {
+            unawaited(onCompleted());
+          } else {
+            unawaited(
+              ref
+                  .read(serverProvider(spi.id).notifier)
+                  .refresh(interactive: true),
+            );
+          }
+        }
+
         Future<void> applyNow() async {
           if (running) return;
           setSheetState(() {
@@ -108,17 +148,11 @@ Future<bool> showGrantPermissionSheet({
             final notifier = ref.read(serverProvider(spi.id).notifier);
             final exec = await notifier.ensureExec();
             if (!sheetCtx.mounted) return;
-            final result = await SudoPassword.retry(
+            final result = await _runSetupPrivileged(
               sheetCtx,
-              spi.id,
-              label: spi.ssh?.user,
-              attempt: (password) => PrivilegedExec.run(
-                exec,
-                opt.script,
-                isRoot: password == null && spi.isRoot,
-                password: password,
-              ),
-              rejected: (r) => r.sudoRejected,
+              spi,
+              exec,
+              opt.commands.script,
             );
             if (result == null) {
               if (sheetCtx.mounted) setSheetState(() => running = false);
@@ -137,20 +171,7 @@ Future<bool> showGrantPermissionSheet({
             }
             // Always run success bookkeeping even if the user dismissed the
             // sheet while the privileged script was in flight.
-            opt.onApplied?.call();
-            if (opt.reconnectSsh) {
-              notifier.closeConnection();
-            }
-            applied = true;
-            if (sheetCtx.mounted) {
-              pageContext.popSheet();
-            }
-            Toast.show(appliedToast);
-            if (onCompleted != null) {
-              unawaited(onCompleted());
-            } else {
-              unawaited(notifier.refresh(interactive: true));
-            }
+            await finishSuccess(showToast: true);
           } catch (e) {
             if (!sheetCtx.mounted) return;
             setSheetState(() {
@@ -193,7 +214,7 @@ Future<bool> showGrantPermissionSheet({
                   children: [
                     Expanded(
                       child: SelectableText(
-                        opt.displayCmd,
+                        opt.commands.display,
                         style: UIs.text12.copyWith(fontFamily: 'monospace'),
                       ),
                     ),
@@ -204,7 +225,7 @@ Future<bool> showGrantPermissionSheet({
                       ),
                       text: libL10n.copy,
                       onTap: () {
-                        Pfs.copy(opt.displayCmd);
+                        Pfs.copy(opt.commands.display);
                         setSheetState(() => copied = true);
                       },
                     ),
@@ -225,30 +246,38 @@ Future<bool> showGrantPermissionSheet({
             ],
             if (extraContent != null) extraContent(() => setSheetState(() {})),
             UIs.height13,
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
+            Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 8,
+              runSpacing: 8,
               children: [
-                if (hasSshTerminal) ...[
+                if (hasSshTerminal)
                   Btn.text(
                     text: l10n.smartOpenTerminal,
                     onTap: running
                         ? null
                         : () {
+                            // Opening the terminal does NOT mark setup applied.
                             pageContext.popSheet();
                             unawaited(
                               SSHPage.route.go(
                                 pageContext,
                                 SshPageArgs(
                                   source: ServerSource(spi),
-                                  initCmd: opt.displayCmd,
+                                  initCmd: opt.commands.display,
                                   notFromTab: true,
                                 ),
                               ),
                             );
                           },
                   ),
-                  UIs.width7,
-                ],
+                if (canApplyInApp && opt.manualRecheckLabel != null)
+                  Btn.text(
+                    text: opt.manualRecheckLabel!,
+                    onTap: running
+                        ? null
+                        : () => unawaited(finishSuccess(showToast: false)),
+                  ),
                 if (canApplyInApp)
                   FilledButton(
                     onPressed: running ? null : applyNow,

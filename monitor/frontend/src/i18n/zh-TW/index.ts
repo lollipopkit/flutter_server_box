@@ -299,6 +299,7 @@ const zh_TW = {
 	smartNoPermTip: 'Monitor 帳號無權讀取區塊裝置以執行 smartctl。請將 <user> 替換為實際執行帳號，將其加入 disk 群組（或在 sudoers 中設定 NOPASSWD: /usr/sbin/smartctl 並設定 SBM_SMARTCTL_SUDO=1），然後重新啟動 Monitor 服務。',
 	smartPermTabDisk: 'disk 群組',
 	smartCopy: '複製',
+	smartCopyFailed: '無法寫入剪貼簿，請手動複製。',
 	healthy: '健康',
 	unhealthy: '異常',
 	model: '型號',

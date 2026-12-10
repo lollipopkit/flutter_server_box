@@ -2,6 +2,7 @@
 //!
 //! Input is multi-block `smartctl -a -j` JSON (blank-line separated)
 
+use crate::script::shell_quote_unix as single_quote;
 use crate::types::*;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -15,6 +16,84 @@ pub const NO_PERM_MARKER: &str = "__SBM_SMARTCTL_NO_PERM__";
 /// rather than missing `smartctl` or empty hardware.
 pub fn is_no_perm(raw: &str) -> bool {
     raw.lines().any(|line| line.trim() == NO_PERM_MARKER)
+}
+
+/// Pair of commands for granting a Linux permission: `script` runs as root via
+/// `PrivilegedExec` (`sudo -S sh`), while `display` is shown for copying or
+/// pasting into an interactive SSH terminal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GrantPermissionCommands {
+    pub display: String,
+    pub script: String,
+}
+
+fn is_safe_shell_ident(s: &str) -> bool {
+    !s.is_empty()
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+}
+
+/// Formats a username for POSIX shell commands:
+/// - Empty username -> `\$USER` (or `$USER` expanded by the remote shell).
+/// - Safe POSIX identifier -> bare word (`alice`).
+/// - Any other stored string -> single-quoted word (no shell expansion).
+fn format_shell_user(user: Option<&str>) -> (String, bool) {
+    let trimmed = user.unwrap_or("").trim();
+    if trimmed.is_empty() {
+        ("$USER".to_string(), true)
+    } else if is_safe_shell_ident(trimmed) {
+        (trimmed.to_string(), false)
+    } else {
+        (single_quote(trimmed), false)
+    }
+}
+
+/// Builds the privileged script and interactive display command that adds
+/// `user` to `group` (`usermod` or Alpine `addgroup`, with `/usr/sbin:/sbin`
+/// on `PATH`).
+pub fn grant_group_commands(user: Option<&str>, group: &str) -> GrantPermissionCommands {
+    let (u, _) = format_shell_user(user);
+    let g = if is_safe_shell_ident(group) {
+        group.to_string()
+    } else {
+        single_quote(group)
+    };
+    let display = format!("sudo usermod -aG {g} {u}");
+    let script = format!(
+        "PATH=\"$PATH:/usr/sbin:/sbin\"; \
+         if command -v usermod >/dev/null 2>&1; then usermod -aG {g} {u}; \
+         elif command -v addgroup >/dev/null 2>&1; then addgroup {u} {g}; \
+         else echo \"usermod/addgroup not found\" >&2; exit 1; fi"
+    );
+    GrantPermissionCommands { display, script }
+}
+
+/// Builds the privileged script and interactive display command that writes a
+/// `visudo`-validated `0440` `NOPASSWD` drop-in at
+/// `/etc/sudoers.d/zz-serverbox-smartctl` resolving `smartctl` dynamically.
+pub fn grant_smartctl_sudoers_commands(user: Option<&str>) -> GrantPermissionCommands {
+    let trimmed = user.unwrap_or("").trim();
+    let user_expr = if trimmed.is_empty() {
+        "\"$USER\"".to_string()
+    } else {
+        single_quote(trimmed)
+    };
+    let display = format!(
+        "SMARTCTL=$(PATH=\"$PATH:/usr/sbin:/sbin\" command -v smartctl || echo /usr/sbin/smartctl) \
+         && printf '%s ALL=(root) NOPASSWD: %s\\n' {user_expr} \"$SMARTCTL\" \
+         | sudo tee /etc/sudoers.d/zz-serverbox-smartctl >/dev/null \
+         && sudo chmod 440 /etc/sudoers.d/zz-serverbox-smartctl"
+    );
+    let script = format!(
+        "PATH=\"$PATH:/usr/sbin:/sbin\"; \
+         SMARTCTL=$(command -v smartctl || echo /usr/sbin/smartctl); \
+         TMP=$(mktemp); \
+         printf '%s ALL=(root) NOPASSWD: %s\\n' {user_expr} \"$SMARTCTL\" > \"$TMP\" \
+         && chmod 440 \"$TMP\" \
+         && if command -v visudo >/dev/null 2>&1; then visudo -cf \"$TMP\" >/dev/null || {{ rm -f \"$TMP\"; exit 1; }}; fi \
+         && mv \"$TMP\" /etc/sudoers.d/zz-serverbox-smartctl"
+    );
+    GrantPermissionCommands { display, script }
 }
 
 /// Physical disk device name patterns (Dart `_physicalDiskPatterns`)
@@ -238,5 +317,25 @@ mod tests {
         assert!(parse(&raw).is_empty());
         assert!(!is_no_perm(""));
         assert!(!is_no_perm("{}"));
+    }
+
+    #[test]
+    fn grant_commands_quote_unusual_users_and_expand_empty() {
+        let safe = grant_group_commands(Some("alice"), "docker");
+        assert_eq!(safe.display, "sudo usermod -aG docker alice");
+        assert!(safe.script.contains("usermod -aG docker alice"));
+
+        let empty = grant_group_commands(Some(""), "disk");
+        assert_eq!(empty.display, "sudo usermod -aG disk $USER");
+
+        let weird = grant_group_commands(Some("a b$(id)"), "disk");
+        assert_eq!(weird.display, "sudo usermod -aG disk 'a b$(id)'");
+
+        let sudo_empty = grant_smartctl_sudoers_commands(None);
+        assert!(sudo_empty.display.contains("\"$USER\""));
+        assert!(sudo_empty.script.contains("\"$USER\""));
+
+        let sudo_weird = grant_smartctl_sudoers_commands(Some("a'b"));
+        assert!(sudo_weird.script.contains("'a'\\''b'"));
     }
 }

@@ -1261,7 +1261,7 @@ type RootTranslation = {
 	 */
 	smartNoPerm: string
 	/**
-	 * T​h​e​ ​m​o​n​i​t​o​r​ ​a​c​c​o​u​n​t​ ​c​a​n​n​o​t​ ​r​e​a​d​ ​b​l​o​c​k​ ​d​e​v​i​c​e​s​ ​f​o​r​ ​s​m​a​r​t​c​t​l​.​ ​R​e​p​l​a​c​e​ ​<​u​s​e​r​>​ ​w​i​t​h​ ​t​h​e​ ​a​g​e​n​t​ ​a​c​c​o​u​n​t​,​ ​a​d​d​ ​i​t​ ​t​o​ ​t​h​e​ ​d​i​s​k​ ​g​r​o​u​p​ ​(​o​r​ ​c​o​n​f​i​g​u​r​e​ ​N​O​P​A​S​S​W​D​:​ ​/​u​s​r​/​s​b​i​n​/​s​m​a​r​t​c​t​l​ ​a​n​d​ ​s​e​t​ ​S​B​M​_​S​M​A​R​T​C​T​L​_​S​U​D​O​=​1​)​,​ ​t​h​e​n​ ​r​e​s​t​a​r​t​ ​t​h​e​ ​m​o​n​i​t​o​r​ ​s​e​r​v​i​c​e​.
+	 * T​h​e​ ​m​o​n​i​t​o​r​ ​a​c​c​o​u​n​t​ ​c​a​n​n​o​t​ ​r​e​a​d​ ​b​l​o​c​k​ ​d​e​v​i​c​e​s​ ​f​o​r​ ​s​m​a​r​t​c​t​l​.​ ​R​e​p​l​a​c​e​ ​<​u​s​e​r​>​ ​w​i​t​h​ ​t​h​e​ ​a​g​e​n​t​ ​a​c​c​o​u​n​t​ ​a​n​d​ ​a​d​d​ ​i​t​ ​t​o​ ​t​h​e​ ​d​i​s​k​ ​g​r​o​u​p​ ​(​S​A​T​A​/​S​C​S​I​ ​o​n​l​y​;​ ​N​V​M​e​ ​a​d​m​i​n​ ​i​o​c​t​l​s​ ​r​e​q​u​i​r​e​ ​N​O​P​A​S​S​W​D​:​ ​/​u​s​r​/​s​b​i​n​/​s​m​a​r​t​c​t​l​ ​a​n​d​ ​S​B​M​_​S​M​A​R​T​C​T​L​_​S​U​D​O​=​1​)​,​ ​t​h​e​n​ ​r​e​s​t​a​r​t​ ​t​h​e​ ​m​o​n​i​t​o​r​ ​s​e​r​v​i​c​e​.
 	 */
 	smartNoPermTip: string
 	/**
@@ -1272,6 +1272,10 @@ type RootTranslation = {
 	 * C​o​p​y
 	 */
 	smartCopy: string
+	/**
+	 * U​n​a​b​l​e​ ​t​o​ ​c​o​p​y​ ​t​o​ ​c​l​i​p​b​o​a​r​d​.​ ​C​o​p​y​ ​t​h​e​ ​t​e​x​t​ ​m​a​n​u​a​l​l​y​.
+	 */
+	smartCopyFailed: string
 	/**
 	 * H​e​a​l​t​h​y
 	 */
@@ -11929,7 +11933,7 @@ export type TranslationFunctions = {
 	 */
 	smartNoPerm: () => LocalizedString
 	/**
-	 * The monitor account cannot read block devices for smartctl. Replace <user> with the agent account, add it to the disk group (or configure NOPASSWD: /usr/sbin/smartctl and set SBM_SMARTCTL_SUDO=1), then restart the monitor service.
+	 * The monitor account cannot read block devices for smartctl. Replace <user> with the agent account and add it to the disk group (SATA/SCSI only; NVMe admin ioctls require NOPASSWD: /usr/sbin/smartctl and SBM_SMARTCTL_SUDO=1), then restart the monitor service.
 	 */
 	smartNoPermTip: () => LocalizedString
 	/**
@@ -11940,6 +11944,10 @@ export type TranslationFunctions = {
 	 * Copy
 	 */
 	smartCopy: () => LocalizedString
+	/**
+	 * Unable to copy to clipboard. Copy the text manually.
+	 */
+	smartCopyFailed: () => LocalizedString
 	/**
 	 * Healthy
 	 */

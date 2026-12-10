@@ -299,6 +299,7 @@ const tr = {
 	smartNoPermTip: 'Monitor hesabı smartctl için blok aygıtlarını okuyamıyor. <user> yerine ajan hesabını yazın, hesabı disk grubuna ekleyin (veya NOPASSWD: /usr/sbin/smartctl yapılandırıp SBM_SMARTCTL_SUDO=1 ayarlayın) ve Monitor hizmetini yeniden başlatın.',
 	smartPermTabDisk: 'disk grubu',
 	smartCopy: 'Kopyala',
+	smartCopyFailed: 'Panoya kopyalanamadı. Metni elle kopyalayın.',
 	healthy: 'Sağlıklı',
 	unhealthy: 'Sorunlu',
 	model: 'Model',

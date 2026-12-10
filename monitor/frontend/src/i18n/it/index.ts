@@ -299,6 +299,7 @@ const it = {
 	smartNoPermTip: "L'account Monitor non può leggere i dispositivi a blocchi per smartctl. Sostituisci <user> con l'account dell'agente, aggiungilo al gruppo disk (oppure configura NOPASSWD: /usr/sbin/smartctl e imposta SBM_SMARTCTL_SUDO=1), quindi riavvia il servizio Monitor.",
 	smartPermTabDisk: 'gruppo disk',
 	smartCopy: 'Copia',
+	smartCopyFailed: 'Impossibile copiare negli appunti. Copia il testo manualmente.',
 	healthy: 'Integro',
 	unhealthy: 'Compromesso',
 	model: 'Modello',
