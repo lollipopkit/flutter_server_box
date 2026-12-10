@@ -532,7 +532,8 @@ extension on _ServerDetailPageState {
 
   Future<void> _showSmartPermSheet(ServerState srv) async {
     final spi = srv.spi;
-    final isSsh = !spi.local && srv.effectiveTransport == ServerTransport.ssh;
+    final isSsh =
+        spi.sshOn != null && srv.effectiveTransport == ServerTransport.ssh;
     final sudoProp = Stores.setting.smartctlSudoServers;
 
     await showGrantPermissionSheet(

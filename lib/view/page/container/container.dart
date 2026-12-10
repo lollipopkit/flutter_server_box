@@ -14,12 +14,14 @@ import 'package:server_box/data/model/container/image.dart';
 import 'package:server_box/data/model/container/ps.dart';
 import 'package:server_box/data/model/container/status.dart';
 import 'package:server_box/data/model/container/type.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/container.dart';
 import 'package:server_box/data/provider/server/agent_poll.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/terminal/terminal_source.dart';
 import 'package:server_box/view/page/container/resource_views.dart';
 import 'package:server_box/view/page/ssh/page/page.dart';
+import 'package:server_box/view/page/ssh/present_server.dart';
 import 'package:server_box/view/widget/actions_sink.dart';
 import 'package:server_box/view/widget/grant_permission_sheet.dart';
 
@@ -305,9 +307,10 @@ extension _ContainerPageWidgets on _ContainerPageState {
     };
     if (error == null) return UIs.centerLoading;
     final spi = widget.args.spi;
+    final effectiveTransport = ref.watchPresentEffectiveTransport(spi.id);
     final canGrantDocker =
-        !spi.local &&
-        spi.ssh != null &&
+        spi.sshOn != null &&
+        effectiveTransport == ServerTransport.ssh &&
         (error.type == ContainerErrType.sudoPasswordRequired ||
             error.type == ContainerErrType.sudoPasswordIncorrect);
     return PageIssueView(
@@ -335,13 +338,15 @@ extension _ContainerPageWidgets on _ContainerPageState {
 
   Future<void> _showDockerGroupSheet(_ContainerTabs tab) async {
     final spi = widget.args.spi;
+    final effectiveTransport = ref.readPresentServer(spi.id)?.effectiveTransport;
     await showGrantPermissionSheet(
       context: context,
       ref: ref,
       spi: spi,
       title: l10n.permGrantGroupTitle('docker'),
       subtitle: l10n.permGrantGroupSub('docker'),
-      canApplyInApp: !spi.local && spi.ssh != null,
+      canApplyInApp:
+          spi.sshOn != null && effectiveTransport == ServerTransport.ssh,
       appliedToast: l10n.permGrantGroupApplied('docker'),
       options: [
         GrantPermissionOption(
@@ -353,6 +358,7 @@ extension _ContainerPageWidgets on _ContainerPageState {
       ],
       onCompleted: () async {
         if (!mounted) return;
+        _containerNotifier.resetSudoProbe();
         await _refreshContainerTab(tab, showLoading: true);
       },
     );

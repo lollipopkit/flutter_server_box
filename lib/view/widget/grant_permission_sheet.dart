@@ -4,6 +4,7 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/ssh/exec.dart';
 import 'package:server_box/core/utils/privileged_exec.dart';
 import 'package:server_box/core/utils/sudo_password.dart';
 import 'package:server_box/data/model/server/server_exec.dart';
@@ -44,14 +45,16 @@ final class GrantPermissionOption {
   final String? manualRecheckLabel;
 }
 
-/// Resolves the active authenticated SSH username for [spi] from [container]:
-/// prefers the live connected `SSHClient.username` (which reflects failover
-/// credentials), then falls back to `spi.ssh?.user`.
-String? _activeSshUser(ProviderContainer container, Spi spi) {
-  final srv = container.read(serverProvider(spi.id));
+/// Resolves the active authenticated SSH username from [srv] when SSH is the
+/// effective transport: prefers the live connected `SSHClient.username` (which
+/// reflects failover credentials), then falls back to `srv.spi.sshOn?.user`.
+/// Returns `null` when SSH is not the active transport so display commands
+/// never target an unrelated SSH account.
+String? _activeSshUser(ServerState srv) {
+  if (srv.effectiveTransport != ServerTransport.ssh) return null;
   final liveUser = srv.client?.username.trim();
   if (liveUser != null && liveUser.isNotEmpty) return liveUser;
-  final fallback = spi.ssh?.user.trim();
+  final fallback = srv.spi.sshOn?.user.trim();
   return (fallback != null && fallback.isNotEmpty) ? fallback : null;
 }
 
@@ -66,16 +69,17 @@ parser_ffi.GrantPermissionCommands Function(String? user)
 grantSmartctlSudoersCommandsBuilder() =>
     (user) => parser_ffi.grantSmartctlSudoersCommands(user: user);
 
-/// Runs [script] as root without first probing `sudo -n` on non-root accounts
-/// (avoiding a `mail_badpass` root alert email when no password is cached).
+/// Runs [script] as root over [exec] without first probing `sudo -n` on
+/// non-root accounts (avoiding a `mail_badpass` root alert email when no
+/// password is cached).
 Future<ExecResult?> _runSetupPrivileged(
   BuildContext sheetCtx,
   Spi spi,
-  String? activeUser,
-  CommandExec exec,
+  String activeUser,
+  SshExec exec,
   String script,
 ) async {
-  if (activeUser == 'root' || (activeUser == null && spi.isRoot)) {
+  if (activeUser == 'root') {
     return PrivilegedExec.run(exec, script, isRoot: true);
   }
   final known = SudoPassword.known(spi.id);
@@ -93,7 +97,7 @@ Future<ExecResult?> _runSetupPrivileged(
   final pwd = await SudoPassword.ask(
     sheetCtx,
     spi.id,
-    label: activeUser ?? spi.ssh?.user,
+    label: activeUser,
   );
   if (pwd == null) return null;
   final res = await PrivilegedExec.run(
@@ -126,11 +130,11 @@ Future<bool> showGrantPermissionSheet({
   // stays valid even if the user navigates away while the privileged script
   // is running.
   final container = ProviderScope.containerOf(pageContext, listen: false);
-  final hasSshTerminal = !spi.local && spi.ssh != null;
   var tab = 0;
   var copied = false;
   var running = false;
   var applied = false;
+  var sshExecUnavailable = false;
   String? errMsg;
 
   await pageContext.showSheet<void>(
@@ -138,7 +142,16 @@ Future<bool> showGrantPermissionSheet({
     child: StatefulBuilder(
       builder: (sheetCtx, setSheetState) {
         final opt = options[tab];
-        final displayCmd = opt.commandsFor(_activeSshUser(container, spi)).display;
+        final srv = container.read(serverProvider(spi.id));
+        final hasSshTerminal = srv.spi.sshOn != null;
+        final sshActive =
+            !sshExecUnavailable &&
+            hasSshTerminal &&
+            srv.effectiveTransport == ServerTransport.ssh;
+        final canApplyNow = canApplyInApp && sshActive;
+        final displayCmd = opt
+            .commandsFor(sshActive ? _activeSshUser(srv) : null)
+            .display;
 
         Future<void> finishSuccess({required bool showToast}) async {
           final notifier = container.read(serverProvider(spi.id).notifier);
@@ -167,9 +180,27 @@ Future<bool> showGrantPermissionSheet({
           try {
             final notifier = container.read(serverProvider(spi.id).notifier);
             final exec = await notifier.ensureExec();
-            // Build the script after acquiring `exec` so it always targets the
-            // exact account authenticated on the active connection.
-            final activeUser = _activeSshUser(container, spi);
+            if (exec is! SshExec) {
+              if (!sheetCtx.mounted) return;
+              setSheetState(() {
+                running = false;
+                sshExecUnavailable = true;
+                errMsg = l10n.smartPermFailed;
+              });
+              return;
+            }
+            // Derive the target account directly from the SSH executor that
+            // runs the script so command generation and execution cannot target
+            // different users or transports.
+            final activeUser = exec.client.username.trim();
+            if (activeUser.isEmpty) {
+              if (!sheetCtx.mounted) return;
+              setSheetState(() {
+                running = false;
+                errMsg = l10n.smartPermFailed;
+              });
+              return;
+            }
             final script = opt.commandsFor(activeUser).script;
             if (!sheetCtx.mounted) return;
             final result = await _runSetupPrivileged(
@@ -296,14 +327,14 @@ Future<bool> showGrantPermissionSheet({
                             );
                           },
                   ),
-                if (canApplyInApp && opt.manualRecheckLabel != null)
+                if (canApplyNow && opt.manualRecheckLabel != null)
                   Btn.text(
                     text: opt.manualRecheckLabel!,
                     onTap: running
                         ? null
                         : () => unawaited(finishSuccess(showToast: false)),
                   ),
-                if (canApplyInApp)
+                if (canApplyNow)
                   FilledButton(
                     onPressed: running ? null : applyNow,
                     child: running

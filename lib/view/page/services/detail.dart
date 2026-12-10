@@ -11,6 +11,7 @@ import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/services.dart';
 import 'package:server_box/data/terminal/terminal_source.dart';
 import 'package:server_box/view/page/ssh/page/page.dart';
+import 'package:server_box/view/page/ssh/present_server.dart';
 import 'package:server_box/view/widget/grant_permission_sheet.dart';
 
 final class ServiceDetailPageArgs {
@@ -492,7 +493,9 @@ extension on ServiceDetailView {
     final log = logState.log;
     if (!logState.loading && log == null) return null;
     const lines = 5;
-    final canGrantJournal = !spi.local && spi.ssh != null;
+    final effectiveTransport = ref.watchPresentEffectiveTransport(spi.id);
+    final canGrantJournal =
+        spi.sshOn != null && effectiveTransport == ServerTransport.ssh;
     final body = switch (log) {
       null => const SizedBox(height: 60, child: UIs.centerLoading),
       ServiceLog(unreadable: true) => Row(

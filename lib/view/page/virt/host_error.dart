@@ -5,9 +5,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/data/model/app/error.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/virt/virt.dart';
 import 'package:server_box/view/page/server/edit/edit.dart';
+import 'package:server_box/view/page/ssh/present_server.dart';
 import 'package:server_box/view/page/virt/common.dart';
 import 'package:server_box/view/widget/cert_sheet.dart';
 import 'package:server_box/view/widget/grant_permission_sheet.dart';
@@ -104,7 +106,13 @@ class VirtHostErrCard extends ConsumerWidget {
     VirtHostNotifier notifier,
   ) {
     final spi = ref.read(serversProvider).servers[serverId];
-    final canGrant = spi != null && !spi.local && spi.ssh != null;
+    final effectiveTransport = spi == null
+        ? null
+        : ref.watchPresentEffectiveTransport(serverId);
+    final canGrant =
+        spi != null &&
+        spi.sshOn != null &&
+        effectiveTransport == ServerTransport.ssh;
     return Wrap(
       spacing: 8,
       children: [
