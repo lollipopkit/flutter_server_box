@@ -18,14 +18,19 @@
 
   let smartTab = $state<'disk' | 'sudo'>('disk')
   let smartCopied = $state(false)
-  const SMART_DISK_CMD = 'sudo usermod -aG disk serverbox'
+  const SMART_DISK_CMD = 'sudo usermod -aG disk <user>'
   const SMART_SUDO_CMD =
-    "echo 'serverbox ALL=(root) NOPASSWD: /usr/sbin/smartctl' | sudo tee /etc/sudoers.d/zz-serverbox-smartctl && sudo chmod 440 /etc/sudoers.d/zz-serverbox-smartctl"
+    'echo "<user> ALL=(root) NOPASSWD: $(command -v smartctl || echo /usr/sbin/smartctl)" | sudo tee /etc/sudoers.d/zz-serverbox-smartctl && sudo chmod 440 /etc/sudoers.d/zz-serverbox-smartctl'
   const smartCmd = $derived(smartTab === 'disk' ? SMART_DISK_CMD : SMART_SUDO_CMD)
 
-  function copySmartCmd() {
-    navigator.clipboard?.writeText(smartCmd).catch(() => {})
-    smartCopied = true
+  async function copySmartCmd() {
+    if (!navigator.clipboard?.writeText) return
+    try {
+      await navigator.clipboard.writeText(smartCmd)
+      smartCopied = true
+    } catch {
+      smartCopied = false
+    }
   }
 
   const labels = $derived(history.map((p) => p.timestamp))
@@ -603,7 +608,7 @@
         <div class="mb-3">
           <SegmentedControl
             options={[
-              { value: 'disk', label: 'disk group' },
+              { value: 'disk', label: $LL.smartPermTabDisk() },
               { value: 'sudo', label: 'NOPASSWD' },
             ]}
             value={smartTab}
@@ -616,7 +621,7 @@
         </div>
         <div class="flex items-start justify-between gap-2 rounded-[10px] border border-(--hairline) bg-(--bg-secondary) p-3 mb-3">
           <code class="text-[12px] font-mono break-all text-(--text-primary)">{smartCmd}</code>
-          <Button variant="ghost" size="sm" onclick={copySmartCmd}>
+          <Button variant="ghost" size="sm" aria-label={$LL.smartCopy()} onclick={() => void copySmartCmd()}>
             <Icon name={smartCopied ? 'check' : 'content_copy'} size={15} />
           </Button>
         </div>

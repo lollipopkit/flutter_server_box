@@ -120,12 +120,12 @@ Future<bool> showGrantPermissionSheet({
               ),
               rejected: (r) => r.sudoRejected,
             );
-            if (!sheetCtx.mounted) return;
             if (result == null) {
-              setSheetState(() => running = false);
+              if (sheetCtx.mounted) setSheetState(() => running = false);
               return;
             }
             if (!result.succeeded) {
+              if (!sheetCtx.mounted) return;
               final detail = result.stderr.trim().isNotEmpty
                   ? result.stderr.trim()
                   : result.stdout.trim();
@@ -135,12 +135,16 @@ Future<bool> showGrantPermissionSheet({
               });
               return;
             }
+            // Always run success bookkeeping even if the user dismissed the
+            // sheet while the privileged script was in flight.
             opt.onApplied?.call();
             if (opt.reconnectSsh) {
               notifier.closeConnection();
             }
             applied = true;
-            pageContext.popSheet();
+            if (sheetCtx.mounted) {
+              pageContext.popSheet();
+            }
             Toast.show(appliedToast);
             if (onCompleted != null) {
               unawaited(onCompleted());

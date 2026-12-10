@@ -73,11 +73,15 @@
 
   let copied = $state(false)
   const sudoers = $derived(`${view.account ?? 'serverbox'} ALL=(root) NOPASSWD: /usr/sbin/smartctl, /usr/sbin/zpool scrub *, /usr/sbin/mdadm --action=check *`)
-  const sudoersInstallCmd = $derived(`echo '${sudoers}' | sudo tee /etc/sudoers.d/zz-serverbox-storage && sudo chmod 440 /etc/sudoers.d/zz-serverbox-storage`)
 
-  function copySudoers() {
-    navigator.clipboard?.writeText(sudoersInstallCmd).catch(() => {})
-    copied = true
+  async function copySudoers() {
+    if (!navigator.clipboard?.writeText) return
+    try {
+      await navigator.clipboard.writeText(sudoers)
+      copied = true
+    } catch {
+      copied = false
+    }
   }
 </script>
 
@@ -87,7 +91,7 @@
       <p>{$LL.storageMaintenanceSudo()}</p>
       <div class="flex items-start justify-between gap-2 rounded-(--radius-md) bg-(--surface-field) p-[9px]">
         <pre class="lk-mono overflow-x-auto text-[11.5px] whitespace-pre">{sudoers}</pre>
-        <Button variant="ghost" size="sm" onclick={copySudoers}>
+        <Button variant="ghost" size="sm" aria-label={$LL.smartCopy()} onclick={() => void copySudoers()}>
           <Icon name={copied ? 'check' : 'content_copy'} size={15} />
         </Button>
       </div>

@@ -556,11 +556,11 @@ extension on _ServerDetailPageState {
         GrantPermissionOption(
           label: l10n.smartPermTabSudo,
           displayCmd:
-              "echo '$user ALL=(root) NOPASSWD: /usr/sbin/smartctl' | sudo tee /etc/sudoers.d/zz-serverbox-smartctl && sudo chmod 440 /etc/sudoers.d/zz-serverbox-smartctl",
+              'echo "$user ALL=(root) NOPASSWD: \$(command -v smartctl || echo /usr/sbin/smartctl)" | sudo tee /etc/sudoers.d/zz-serverbox-smartctl && sudo chmod 440 /etc/sudoers.d/zz-serverbox-smartctl',
           script: writeSudoersDropInScript(
             dropInFile: 'zz-serverbox-smartctl',
             prelude: 'SMARTCTL=\$(command -v smartctl || echo /usr/sbin/smartctl); ',
-            ruleExpr: "'$user ALL=(root) NOPASSWD: '\$SMARTCTL",
+            ruleExpr: '"$user ALL=(root) NOPASSWD: \$SMARTCTL"',
           ),
           note: isSsh ? l10n.smartPermSudoNote : l10n.smartPermMonitorSudoNote,
           onApplied: isSsh ? () => _setSmartctlSudo(spi.id, enable: true) : null,
