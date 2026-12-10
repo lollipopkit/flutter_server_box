@@ -295,6 +295,8 @@ const zh_TW = {
 	battery: '電池',
 	sensors: '感測器',
 	smart: 'S.M.A.R.T.',
+	smartNoPerm: '需要權限',
+	smartNoPermTip: 'Monitor 帳號無權讀取區塊裝置以執行 smartctl。請將帳號加入 disk 群組，或在 sudoers 中設定 NOPASSWD: /usr/sbin/smartctl 並設定 SBM_SMARTCTL_SUDO=1。',
 	healthy: '健康',
 	unhealthy: '異常',
 	model: '型號',

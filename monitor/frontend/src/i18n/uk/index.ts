@@ -295,6 +295,8 @@ const uk = {
 	battery: 'Батарея',
 	sensors: 'Датчики',
 	smart: 'S.M.A.R.T.',
+	smartNoPerm: 'Потрібен дозвіл',
+	smartNoPermTip: 'Обліковий запис Monitor не може читати блокові пристрої для smartctl. Додайте його до групи disk або налаштуйте NOPASSWD: /usr/sbin/smartctl і встановіть SBM_SMARTCTL_SUDO=1.',
 	healthy: 'Справний',
 	unhealthy: 'Несправний',
 	model: 'Модель',

@@ -14026,6 +14026,120 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Connections'**
   String get settingsGroupConnections;
+
+  /// No description provided for @smartNoPerm.
+  ///
+  /// In en, this message translates to:
+  /// **'Permission required'**
+  String get smartNoPerm;
+
+  /// No description provided for @smartNoPermTip.
+  ///
+  /// In en, this message translates to:
+  /// **'This account cannot read block devices for smartctl. Add it to the disk group, or configure NOPASSWD: /usr/sbin/smartctl in sudoers before enabling passwordless sudo.'**
+  String get smartNoPermTip;
+
+  /// No description provided for @smartTrySudo.
+  ///
+  /// In en, this message translates to:
+  /// **'Use passwordless sudo'**
+  String get smartTrySudo;
+
+  /// No description provided for @smartStopSudo.
+  ///
+  /// In en, this message translates to:
+  /// **'Disable passwordless sudo'**
+  String get smartStopSudo;
+
+  /// No description provided for @smartConfigure.
+  ///
+  /// In en, this message translates to:
+  /// **'Configure'**
+  String get smartConfigure;
+
+  /// No description provided for @smartPermSheetTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Configure S.M.A.R.T. access'**
+  String get smartPermSheetTitle;
+
+  /// No description provided for @smartPermSheetSub.
+  ///
+  /// In en, this message translates to:
+  /// **'smartctl needs read access to block devices. Choose how to grant permission without triggering sudo alert emails:'**
+  String get smartPermSheetSub;
+
+  /// No description provided for @smartPermTabDisk.
+  ///
+  /// In en, this message translates to:
+  /// **'disk group'**
+  String get smartPermTabDisk;
+
+  /// No description provided for @smartPermTabSudo.
+  ///
+  /// In en, this message translates to:
+  /// **'NOPASSWD'**
+  String get smartPermTabSudo;
+
+  /// No description provided for @smartPermDiskNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Adds the account to the disk group and reconnects SSH so the new group takes effect immediately.'**
+  String get smartPermDiskNote;
+
+  /// No description provided for @smartPermSudoNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Writes a scoped sudoers file (/etc/sudoers.d/zz-serverbox-smartctl, 0440) and enables passwordless sudo for smartctl.'**
+  String get smartPermSudoNote;
+
+  /// No description provided for @smartPermMonitorSudoNote.
+  ///
+  /// In en, this message translates to:
+  /// **'After writing sudoers, set SBM_SMARTCTL_SUDO=1 on the Monitor service and restart it.'**
+  String get smartPermMonitorSudoNote;
+
+  /// No description provided for @smartPermApply.
+  ///
+  /// In en, this message translates to:
+  /// **'Configure now'**
+  String get smartPermApply;
+
+  /// No description provided for @smartPermApplying.
+  ///
+  /// In en, this message translates to:
+  /// **'Configuring…'**
+  String get smartPermApplying;
+
+  /// No description provided for @smartPermApplied.
+  ///
+  /// In en, this message translates to:
+  /// **'S.M.A.R.T. access configured'**
+  String get smartPermApplied;
+
+  /// No description provided for @smartPermFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Configuration failed'**
+  String get smartPermFailed;
+
+  /// No description provided for @smartPermEnableRecheck.
+  ///
+  /// In en, this message translates to:
+  /// **'Enable & Recheck'**
+  String get smartPermEnableRecheck;
+
+  /// No description provided for @smartPermRecheck.
+  ///
+  /// In en, this message translates to:
+  /// **'Recheck'**
+  String get smartPermRecheck;
+
+  /// No description provided for @smartOpenTerminal.
+  ///
+  /// In en, this message translates to:
+  /// **'Open SSH Terminal'**
+  String get smartOpenTerminal;
 }
 
 class _AppLocalizationsDelegate

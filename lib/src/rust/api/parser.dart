@@ -74,6 +74,11 @@ bool diskIsStorage({
 BigInt? uptimeSeconds({required String formatted}) =>
     RustLib.instance.api.crateApiParserUptimeSeconds(formatted: formatted);
 
+/// Whether `DISK_SMART` raw output reported missing block-device read
+/// permission (`sbm_parser::smart::is_no_perm`).
+bool diskSmartNoPerm({required String raw}) =>
+    RustLib.instance.api.crateApiParserDiskSmartNoPerm(raw: raw);
+
 /// Per-platform collection command manifest (the app's script generation derives from it, versioned with the parsers)
 List<CommandSpec> commandSpecs({required SystemType system}) =>
     RustLib.instance.api.crateApiParserCommandSpecs(system: system);

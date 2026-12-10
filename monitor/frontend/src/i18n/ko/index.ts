@@ -295,6 +295,8 @@ const ko = {
 	battery: '배터리',
 	sensors: '센서',
 	smart: 'S.M.A.R.T.',
+	smartNoPerm: '권한 필요',
+	smartNoPermTip: 'Monitor 계정이 smartctl용 블록 장치를 읽을 수 없습니다. disk 그룹에 추가하거나 NOPASSWD: /usr/sbin/smartctl을 설정하고 SBM_SMARTCTL_SUDO=1을 지정하세요.',
 	healthy: '정상',
 	unhealthy: '이상',
 	model: '모델',

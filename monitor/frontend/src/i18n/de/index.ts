@@ -295,6 +295,8 @@ const de = {
 	battery: 'Akku',
 	sensors: 'Sensoren',
 	smart: 'S.M.A.R.T.',
+	smartNoPerm: 'Berechtigung erforderlich',
+	smartNoPermTip: 'Das Monitor-Konto kann Blockgeräte für smartctl nicht lesen. Fügen Sie es der Gruppe disk hinzu oder konfigurieren Sie NOPASSWD: /usr/sbin/smartctl und setzen Sie SBM_SMARTCTL_SUDO=1.',
 	healthy: 'Gesund',
 	unhealthy: 'Fehlerhaft',
 	model: 'Modell',

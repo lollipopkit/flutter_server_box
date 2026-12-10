@@ -295,6 +295,8 @@ const id = {
 	battery: 'Baterai',
 	sensors: 'Sensor',
 	smart: 'S.M.A.R.T.',
+	smartNoPerm: 'Izin diperlukan',
+	smartNoPermTip: 'Akun Monitor tidak dapat membaca perangkat blok untuk smartctl. Tambahkan ke grup disk, atau konfigurasikan NOPASSWD: /usr/sbin/smartctl dan atur SBM_SMARTCTL_SUDO=1.',
 	healthy: 'Sehat',
 	unhealthy: 'Bermasalah',
 	model: 'Model',

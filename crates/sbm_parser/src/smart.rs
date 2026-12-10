@@ -6,6 +6,17 @@ use crate::types::*;
 use serde_json::Value;
 use std::collections::BTreeMap;
 
+/// Sentinel emitted by [`crate::commands::DISK_SMART`] when `smartctl` is
+/// installed but the account cannot read the block devices (neither `root`,
+/// in the `disk` group, nor opted into `SBM_SMARTCTL_SUDO=1`).
+pub const NO_PERM_MARKER: &str = "__SBM_SMARTCTL_NO_PERM__";
+
+/// Whether raw `DISK_SMART` output indicates missing device read permission
+/// rather than missing `smartctl` or empty hardware.
+pub fn is_no_perm(raw: &str) -> bool {
+    raw.lines().any(|line| line.trim() == NO_PERM_MARKER)
+}
+
 /// Physical disk device name patterns (Dart `_physicalDiskPatterns`)
 fn is_physical_disk(device: &str) -> bool {
     let rest = |prefix: &str| device.strip_prefix(prefix);
@@ -214,4 +225,18 @@ fn extract_temperature(data: &Value, attrs: &BTreeMap<String, SmartAttribute>) -
         return Some(v);
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_perm_marker_detected_and_ignored_by_parse() {
+        let raw = format!("\n\n{NO_PERM_MARKER}\n");
+        assert!(is_no_perm(&raw));
+        assert!(parse(&raw).is_empty());
+        assert!(!is_no_perm(""));
+        assert!(!is_no_perm("{}"));
+    }
 }

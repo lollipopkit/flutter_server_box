@@ -1203,4 +1203,35 @@ void main() {
     final emptySlotX = rtl.cellRect(rtl.cols - 1).center.dx;
     expect(rtl.hitTest(Offset(emptySlotX, lastRowY)), isNull);
   });
+
+  testWidgets('smartctl permission notice opens setup sheet with tabs and apply CTA', (
+    tester,
+  ) async {
+    final notifier = await pump(
+      tester,
+      size: const Size(1280, 900),
+      status: () {
+        final s = richStatus();
+        s.diskSmart = const [];
+        s.diskSmartNoPerm = true;
+        return s;
+      },
+    );
+    await settle(tester);
+
+    final cfgBtn = find.text(app_locale.l10n.smartConfigure);
+    expect(cfgBtn, findsOneWidget);
+    await tester.ensureVisible(cfgBtn);
+    await tester.tap(cfgBtn);
+    await settle(tester);
+
+    expect(find.text(app_locale.l10n.smartPermSheetTitle), findsOneWidget);
+    expect(find.text(app_locale.l10n.smartPermApply), findsOneWidget);
+
+    await tester.tap(find.text(app_locale.l10n.smartPermTabSudo));
+    await settle(tester);
+    expect(find.textContaining('/etc/sudoers.d/zz-serverbox-smartctl'), findsWidgets);
+
+    notifier.state = notifier.state.copyWith(conn: ServerConn.disconnected);
+  });
 }

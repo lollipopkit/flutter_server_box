@@ -295,6 +295,8 @@ const nl = {
 	battery: 'Batterij',
 	sensors: 'Sensoren',
 	smart: 'S.M.A.R.T.',
+	smartNoPerm: 'Machtiging vereist',
+	smartNoPermTip: 'Het Monitor-account kan blokapparaten voor smartctl niet lezen. Voeg het toe aan de groep disk of configureer NOPASSWD: /usr/sbin/smartctl en stel SBM_SMARTCTL_SUDO=1 in.',
 	healthy: 'Gezond',
 	unhealthy: 'Ongezond',
 	model: 'Model',

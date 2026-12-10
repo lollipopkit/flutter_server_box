@@ -515,6 +515,7 @@ class ServerNotifier extends _$ServerNotifier
       history: source.history,
     );
     status.diskUsage = source.diskUsage;
+    status.diskSmartNoPerm = source.diskSmartNoPerm;
     status.blockDevices = source.blockDevices;
     status.swapAreas = source.swapAreas;
     status.osId = source.osId;

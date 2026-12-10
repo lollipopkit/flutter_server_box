@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Badge, Card, Icon } from '../../lk'
+  import { Badge, Button, Card, Icon, SegmentedControl } from '../../lk'
   import LineChart from '../../../components/LineChart.svelte'
   import { LL } from '../../../i18n/i18n-svelte'
   import { DATE_TIME, fmtBytes, fmtBytesPerSec, fmtDate, fmtGpuPower, fmtPercent } from '../../../lib/format'
@@ -11,9 +11,22 @@
     kind: DetailKind
     metrics: SystemMetrics | null
     history: HistoryPoint[]
+    onOpenTerminal?: () => void
   }
 
-  const { kind, metrics: m, history }: Props = $props()
+  const { kind, metrics: m, history, onOpenTerminal }: Props = $props()
+
+  let smartTab = $state<'disk' | 'sudo'>('disk')
+  let smartCopied = $state(false)
+  const SMART_DISK_CMD = 'sudo usermod -aG disk serverbox'
+  const SMART_SUDO_CMD =
+    "echo 'serverbox ALL=(root) NOPASSWD: /usr/sbin/smartctl' | sudo tee /etc/sudoers.d/zz-serverbox-smartctl && sudo chmod 440 /etc/sudoers.d/zz-serverbox-smartctl"
+  const smartCmd = $derived(smartTab === 'disk' ? SMART_DISK_CMD : SMART_SUDO_CMD)
+
+  function copySmartCmd() {
+    navigator.clipboard?.writeText(smartCmd).catch(() => {})
+    smartCopied = true
+  }
 
   const labels = $derived(history.map((p) => p.timestamp))
   const chartOne = 'var(--color-accent)'
@@ -580,6 +593,43 @@
       </Card>
     {/each}
   {:else if kind === 'smart'}
+    {#if !m?.disk_smart?.length && m?.disk_smart_no_perm}
+      <Card>
+        <div class="flex items-center justify-between gap-[7px] mb-2">
+          <h3 class="truncate text-[15px] font-semibold text-(--text-primary)">smartctl</h3>
+          <Badge tone="warning">{$LL.smartNoPerm()}</Badge>
+        </div>
+        <p class="text-[13px] text-(--text-secondary) leading-relaxed mb-3">{$LL.smartNoPermTip()}</p>
+        <div class="mb-3">
+          <SegmentedControl
+            options={[
+              { value: 'disk', label: 'disk group' },
+              { value: 'sudo', label: 'NOPASSWD' },
+            ]}
+            value={smartTab}
+            onchange={(v) => {
+              smartTab = v
+              smartCopied = false
+            }}
+            block
+          />
+        </div>
+        <div class="flex items-start justify-between gap-2 rounded-[10px] border border-(--hairline) bg-(--bg-secondary) p-3 mb-3">
+          <code class="text-[12px] font-mono break-all text-(--text-primary)">{smartCmd}</code>
+          <Button variant="ghost" size="sm" onclick={copySmartCmd}>
+            <Icon name={smartCopied ? 'check' : 'content_copy'} size={15} />
+          </Button>
+        </div>
+        {#if onOpenTerminal}
+          <div class="flex justify-end">
+            <Button variant="secondary" size="sm" onclick={onOpenTerminal}>
+              <Icon name="terminal" size={15} />
+              {$LL.terminal()}
+            </Button>
+          </div>
+        {/if}
+      </Card>
+    {/if}
     {#each m?.disk_smart ?? [] as disk (disk.device)}
       <Card>
         <div class="flex items-center justify-between gap-[7px] mb-3">

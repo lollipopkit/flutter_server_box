@@ -134,10 +134,15 @@ extension on _ServerDetailPageState {
     final flat = ss.disk.isEmpty ? const <({Disk disk, int depth})>[] : _flattenDisks(ss.disk);
     final smartEnabled = !_cardsOff.contains(ServerDetailCards.smart.name);
     final smarts = smartEnabled ? ss.diskSmart : const <DiskSmart>[];
-    final smartErr = smartEnabled && smarts.isEmpty ? ss.sectionErrs['smart'] : null;
+    final smartNoPerm = smartEnabled && smarts.isEmpty && ss.diskSmartNoPerm;
+    final smartErr =
+        smartEnabled && smarts.isEmpty && !smartNoPerm ? ss.sectionErrs['smart'] : null;
     final blocks = ss.blockDevices;
 
     if (flat.isEmpty && smarts.isEmpty && blocks.isEmpty) {
+      if (smartNoPerm) {
+        return _buildSmartNoPermCard(srv);
+      }
       if (smartErr != null) {
         return _buildFailedCard(
           cardKey: 'smart',
@@ -217,6 +222,7 @@ extension on _ServerDetailPageState {
             style: _layoutStyle,
             onTap: openBlockDevicesSheet,
           ),
+        if (smartNoPerm) _buildSmartNoPermNotice(srv),
         if (smartErr != null)
           Padding(
             padding: EdgeInsets.fromLTRB(
@@ -485,9 +491,306 @@ extension on _ServerDetailPageState {
   /// whether anything is failing — and the rows are what to look at once the
   /// answer is no longer "all of them passed". The attributes behind a drive
   /// are two dozen numbers and stay one tap away.
+  Widget _buildSmartNoPermCard(ServerState srv) {
+    return _buildReadoutCard(
+      cardKey: 'smart',
+      icon: ServerDetailCards.smart.icon,
+      title: l10n.diskHealth,
+      headline: (value: l10n.smartNoPerm, note: 'smartctl'),
+      extra: [_buildSmartNoPermNotice(srv)],
+    );
+  }
+
+  Widget _buildSmartNoPermNotice(ServerState srv) {
+    final scheme = Theme.of(context).colorScheme;
+    final padH = _layoutStyle == StatusLayoutStyle.crisp ? 4.0 : 16.0;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(padH, 4, padH, 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Icon(
+            Icons.warning_amber_rounded,
+            size: 16,
+            color: scheme.tertiary,
+          ),
+          UIs.width7,
+          Expanded(
+            child: Text(
+              '${l10n.diskHealth}: ${l10n.smartNoPerm}',
+              style: UIs.text12Grey,
+            ),
+          ),
+          Btn.text(
+            text: l10n.smartConfigure,
+            onTap: () => _showSmartPermSheet(srv),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _smartUserOf(Spi spi) {
+    final u = spi.ssh?.user ?? '';
+    if (RegExp(r'^[a-zA-Z0-9._-]+$').hasMatch(u)) return u;
+    return r'$USER';
+  }
+
+  Future<void> _showSmartPermSheet(ServerState srv) async {
+    final pageContext = context;
+    final spi = srv.spi;
+    final user = _smartUserOf(spi);
+    final diskScript =
+        'PATH="\$PATH:/usr/sbin:/sbin"; '
+        'if command -v usermod >/dev/null 2>&1; then usermod -aG disk $user; '
+        'elif command -v addgroup >/dev/null 2>&1; then addgroup $user disk; '
+        'else echo "usermod/addgroup not found" >&2; exit 1; fi';
+    final sudoScript =
+        'PATH="\$PATH:/usr/sbin:/sbin"; '
+        'SMARTCTL=\$(command -v smartctl || echo /usr/sbin/smartctl); '
+        'TMP=\$(mktemp); '
+        "printf '%s\\n' '$user ALL=(root) NOPASSWD: '\$SMARTCTL > \"\$TMP\" "
+        '&& chmod 440 "\$TMP" '
+        '&& if command -v visudo >/dev/null 2>&1; then visudo -cf "\$TMP" >/dev/null || { rm -f "\$TMP"; exit 1; }; fi '
+        '&& mv "\$TMP" /etc/sudoers.d/zz-serverbox-smartctl';
+    final diskDisplayCmd = 'sudo usermod -aG disk $user';
+    final sudoDisplayCmd =
+        "echo '$user ALL=(root) NOPASSWD: /usr/sbin/smartctl' | sudo tee /etc/sudoers.d/zz-serverbox-smartctl && sudo chmod 440 /etc/sudoers.d/zz-serverbox-smartctl";
+    final isSsh = !spi.local && srv.effectiveTransport == ServerTransport.ssh;
+    final hasSshTerminal = !spi.local && spi.ssh != null;
+    final sudoProp = Stores.setting.smartctlSudoServers;
+    var tab = 0;
+    var copied = false;
+    var running = false;
+    String? errMsg;
+
+    await pageContext.showSheet<void>(
+      title: l10n.smartPermSheetTitle,
+      child: StatefulBuilder(
+        builder: (sheetCtx, setSheetState) {
+          final displayCmd = tab == 0 ? diskDisplayCmd : sudoDisplayCmd;
+          final script = tab == 0 ? diskScript : sudoScript;
+          final note = tab == 0
+              ? l10n.smartPermDiskNote
+              : (isSsh ? l10n.smartPermSudoNote : l10n.smartPermMonitorSudoNote);
+          final sudoEnabled = sudoProp.fetch().contains(spi.id);
+
+          Future<void> applyNow() async {
+            if (running) return;
+            setSheetState(() {
+              running = true;
+              errMsg = null;
+            });
+            try {
+              final notifier = ref.read(serverProvider(spi.id).notifier);
+              final exec = await notifier.ensureExec();
+              if (!sheetCtx.mounted) return;
+              final result = await SudoPassword.retry(
+                sheetCtx,
+                spi.id,
+                label: spi.ssh?.user,
+                attempt: (password) => PrivilegedExec.run(
+                  exec,
+                  script,
+                  isRoot: password == null && spi.isRoot,
+                  password: password,
+                ),
+                rejected: (r) => r.sudoRejected,
+              );
+              if (!sheetCtx.mounted) return;
+              if (result == null) {
+                // User cancelled the sudo password prompt.
+                setSheetState(() => running = false);
+                return;
+              }
+              if (!result.succeeded) {
+                final detail = result.stderr.trim().isNotEmpty
+                    ? result.stderr.trim()
+                    : result.stdout.trim();
+                setSheetState(() {
+                  running = false;
+                  errMsg = detail.isNotEmpty ? detail : l10n.smartPermFailed;
+                });
+                return;
+              }
+              if (isSsh) {
+                _setSmartctlSudo(spi.id, enable: tab == 1);
+                if (tab == 0) {
+                  // Group membership takes effect on a new SSH login session.
+                  notifier.closeConnection();
+                }
+              }
+              pageContext.popSheet();
+              Toast.show(l10n.smartPermApplied);
+              unawaited(notifier.refresh(interactive: true));
+            } catch (e) {
+              if (!sheetCtx.mounted) return;
+              setSheetState(() {
+                running = false;
+                errMsg = e.toString();
+              });
+            }
+          }
+
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(l10n.smartPermSheetSub, style: UIs.text13Grey),
+              UIs.height13,
+              SegmentedTabs<int>(
+                expand: true,
+                selected: tab,
+                onSelected: (v) {
+                  if (running) return;
+                  setSheetState(() {
+                    tab = v;
+                    copied = false;
+                    errMsg = null;
+                  });
+                },
+                segments: [
+                  SegmentedTab(value: 0, label: l10n.smartPermTabDisk),
+                  SegmentedTab(value: 1, label: l10n.smartPermTabSudo),
+                ],
+              ),
+              UIs.height13,
+              CardX(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: SelectableText(
+                          displayCmd,
+                          style: UIs.text12.copyWith(fontFamily: 'monospace'),
+                        ),
+                      ),
+                      Btn.icon(
+                        icon: Icon(
+                          copied ? Icons.check : Icons.copy,
+                          size: 18,
+                        ),
+                        text: libL10n.copy,
+                        onTap: () {
+                          Pfs.copy(displayCmd);
+                          setSheetState(() => copied = true);
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              UIs.height7,
+              Text(note, style: UIs.text12Grey),
+              if (errMsg case final err?) ...[
+                UIs.height7,
+                Text(
+                  err,
+                  style: UIs.text12.copyWith(
+                    color: Theme.of(sheetCtx).colorScheme.error,
+                  ),
+                ),
+              ],
+              if (isSsh && sudoEnabled) ...[
+                UIs.height7,
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Btn.text(
+                    text: l10n.smartStopSudo,
+                    onTap: running
+                        ? null
+                        : () {
+                            _setSmartctlSudo(spi.id, enable: false);
+                            setSheetState(() {});
+                          },
+                  ),
+                ),
+              ],
+              UIs.height13,
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  if (hasSshTerminal) ...[
+                    Btn.text(
+                      text: l10n.smartOpenTerminal,
+                      onTap: running
+                          ? null
+                          : () {
+                              pageContext.popSheet();
+                              unawaited(
+                                SSHPage.route.go(
+                                  pageContext,
+                                  SshPageArgs(
+                                    source: ServerSource(spi),
+                                    initCmd: displayCmd,
+                                    notFromTab: true,
+                                  ),
+                                ),
+                              );
+                            },
+                    ),
+                    UIs.width7,
+                  ],
+                  if (isSsh)
+                    FilledButton(
+                      onPressed: running ? null : applyNow,
+                      child: running
+                          ? Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                ),
+                                UIs.width7,
+                                Text(l10n.smartPermApplying),
+                              ],
+                            )
+                          : Text(l10n.smartPermApply),
+                    )
+                  else
+                    FilledButton(
+                      onPressed: () {
+                        pageContext.popSheet();
+                        unawaited(
+                          ref
+                              .read(serverProvider(spi.id).notifier)
+                              .refresh(interactive: true),
+                        );
+                      },
+                      child: Text(l10n.smartPermRecheck),
+                    ),
+                ],
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  void _setSmartctlSudo(String id, {required bool enable}) {
+    final prop = Stores.setting.smartctlSudoServers;
+    final list = List<String>.from(prop.fetch());
+    if (enable) {
+      if (!list.contains(id)) list.add(id);
+    } else {
+      list.remove(id);
+    }
+    prop.put(list);
+  }
+
   Widget? _buildDiskSmart(ServerState srv) {
     final smarts = srv.status.diskSmart;
     if (smarts.isEmpty) {
+      if (srv.status.diskSmartNoPerm) {
+        return _buildSmartNoPermCard(srv);
+      }
       // `smartctl` is missing, or is there and refused: both are why this card
       // was empty, and neither was ever said. A host with no drives it can read
       // still gets nothing.
