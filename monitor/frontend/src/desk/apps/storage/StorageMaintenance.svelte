@@ -3,7 +3,7 @@
   /// checked, SMART self-tests, each weekly or monthly. It runs without a
   /// password, so it says what sudo must allow when the agent is not root.
 
-  import { Button, Card, Group, Input, Row, Select } from '../../lk'
+  import { Button, Card, Group, Icon, Input, Row, Select } from '../../lk'
   import { errorText } from '../../../lib/errorText'
   import { LL } from '../../../i18n/i18n-svelte'
   import { api } from '../../../lib/api'
@@ -71,14 +71,26 @@
     }
   }
 
+  let copied = $state(false)
   const sudoers = $derived(`${view.account ?? 'serverbox'} ALL=(root) NOPASSWD: /usr/sbin/smartctl, /usr/sbin/zpool scrub *, /usr/sbin/mdadm --action=check *`)
+  const sudoersInstallCmd = $derived(`echo '${sudoers}' | sudo tee /etc/sudoers.d/zz-serverbox-storage && sudo chmod 440 /etc/sudoers.d/zz-serverbox-storage`)
+
+  function copySudoers() {
+    navigator.clipboard?.writeText(sudoersInstallCmd).catch(() => {})
+    copied = true
+  }
 </script>
 
 <div class="space-y-[13px]">
   {#if view.account !== 'root'}
     <Card class="space-y-[7px] text-[13px] text-(--text-secondary)">
       <p>{$LL.storageMaintenanceSudo()}</p>
-      <pre class="lk-mono overflow-x-auto rounded-(--radius-md) bg-(--surface-field) p-[9px] text-[11.5px] whitespace-pre">{sudoers}</pre>
+      <div class="flex items-start justify-between gap-2 rounded-(--radius-md) bg-(--surface-field) p-[9px]">
+        <pre class="lk-mono overflow-x-auto text-[11.5px] whitespace-pre">{sudoers}</pre>
+        <Button variant="ghost" size="sm" onclick={copySudoers}>
+          <Icon name={copied ? 'check' : 'content_copy'} size={15} />
+        </Button>
+      </div>
     </Card>
   {/if}
   {#if error}<Card class="text-[13px] text-(--color-danger)"><p>{error}</p></Card>{/if}

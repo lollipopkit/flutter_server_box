@@ -8319,4 +8319,24 @@ class AppLocalizationsNl extends AppLocalizations {
 
   @override
   String get smartOpenTerminal => 'Open SSH Terminal';
+
+  @override
+  String permGrantGroupTitle(String group) {
+    return 'Grant $group group access';
+  }
+
+  @override
+  String permGrantGroupSub(String group) {
+    return 'Add this account to the $group group and reconnect SSH so access works without prompting for sudo every time.';
+  }
+
+  @override
+  String permGrantGroupNote(String group) {
+    return 'Adds the account to the $group group and reconnects SSH so the new group takes effect immediately.';
+  }
+
+  @override
+  String permGrantGroupApplied(String group) {
+    return 'Added to $group group';
+  }
 }

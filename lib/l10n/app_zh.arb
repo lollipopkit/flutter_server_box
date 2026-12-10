@@ -2333,5 +2333,9 @@
   "smartPermFailed": "配置失败",
   "smartPermEnableRecheck": "启用免密 sudo 并检测",
   "smartPermRecheck": "重新检测",
-  "smartOpenTerminal": "打开 SSH 终端"
+  "smartOpenTerminal": "打开 SSH 终端",
+  "permGrantGroupTitle": "加入 {group} 权限组",
+  "permGrantGroupSub": "将当前账号加入 {group} 组并自动重连 SSH，之后无需反复输入 sudo 密码。",
+  "permGrantGroupNote": "将账号加入 {group} 组并自动重连 SSH，使新权限立即生效。",
+  "permGrantGroupApplied": "已加入 {group} 组"
 }

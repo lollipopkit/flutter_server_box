@@ -14140,6 +14140,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Open SSH Terminal'**
   String get smartOpenTerminal;
+
+  /// No description provided for @permGrantGroupTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Grant {group} group access'**
+  String permGrantGroupTitle(String group);
+
+  /// No description provided for @permGrantGroupSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Add this account to the {group} group and reconnect SSH so access works without prompting for sudo every time.'**
+  String permGrantGroupSub(String group);
+
+  /// No description provided for @permGrantGroupNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Adds the account to the {group} group and reconnects SSH so the new group takes effect immediately.'**
+  String permGrantGroupNote(String group);
+
+  /// No description provided for @permGrantGroupApplied.
+  ///
+  /// In en, this message translates to:
+  /// **'Added to {group} group'**
+  String permGrantGroupApplied(String group);
 }
 
 class _AppLocalizationsDelegate

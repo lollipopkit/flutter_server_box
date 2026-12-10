@@ -10,6 +10,7 @@ import 'package:server_box/data/provider/virt/virt.dart';
 import 'package:server_box/view/page/server/edit/edit.dart';
 import 'package:server_box/view/page/virt/common.dart';
 import 'package:server_box/view/widget/cert_sheet.dart';
+import 'package:server_box/view/widget/grant_permission_sheet.dart';
 
 /// A host's failure where its guests would be, with the one action that
 /// answers it.
@@ -74,10 +75,7 @@ class VirtHostErrCard extends ConsumerWidget {
         onTap: () => unawaited(virtConfirmCert(context, notifier, err)),
       ),
       VirtErrType.sudoPasswordRequired ||
-      VirtErrType.sudoPasswordRejected => Btn.text(
-        text: libL10n.sudoPassword,
-        onTap: () => unawaited(virtAskSudo(context, notifier)),
-      ),
+      VirtErrType.sudoPasswordRejected => _sudoActions(context, ref, notifier),
       // Nothing answers it: no server to edit, nothing to retry against.
       VirtErrType.serverRemoved => UIs.placeholder,
       VirtErrType.notConfigured => Btn.text(
@@ -98,6 +96,52 @@ class VirtHostErrCard extends ConsumerWidget {
         onTap: () => unawaited(notifier.reconnect()),
       ),
     };
+  }
+
+  Widget _sudoActions(
+    BuildContext context,
+    WidgetRef ref,
+    VirtHostNotifier notifier,
+  ) {
+    final spi = ref.read(serversProvider).servers[serverId];
+    final canGrant = spi != null && !spi.local && spi.ssh != null;
+    return Wrap(
+      spacing: 8,
+      children: [
+        if (canGrant)
+          Btn.text(
+            text: l10n.permGrantGroupTitle('libvirt'),
+            onTap: () {
+              final user = safeShellUserOf(spi);
+              unawaited(
+                showGrantPermissionSheet(
+                  context: context,
+                  ref: ref,
+                  spi: spi,
+                  title: l10n.permGrantGroupTitle('libvirt'),
+                  subtitle: l10n.permGrantGroupSub('libvirt'),
+                  canApplyInApp: true,
+                  appliedToast: l10n.permGrantGroupApplied('libvirt'),
+                  options: [
+                    GrantPermissionOption(
+                      label: 'libvirt',
+                      displayCmd: 'sudo usermod -aG libvirt $user',
+                      script: addUserToGroupScript(user, 'libvirt'),
+                      note: l10n.permGrantGroupNote('libvirt'),
+                      reconnectSsh: true,
+                    ),
+                  ],
+                  onCompleted: () => notifier.reconnect(),
+                ),
+              );
+            },
+          ),
+        Btn.text(
+          text: libL10n.sudoPassword,
+          onTap: () => unawaited(virtAskSudo(context, notifier)),
+        ),
+      ],
+    );
   }
 }
 

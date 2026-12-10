@@ -10099,5 +10099,37 @@
   "smartPermFailed": "Configuration failed",
   "smartPermEnableRecheck": "Enable & Recheck",
   "smartPermRecheck": "Recheck",
-  "smartOpenTerminal": "Open SSH Terminal"
+  "smartOpenTerminal": "Open SSH Terminal",
+  "permGrantGroupTitle": "Grant {group} group access",
+  "@permGrantGroupTitle": {
+    "placeholders": {
+      "group": {
+        "type": "String"
+      }
+    }
+  },
+  "permGrantGroupSub": "Add this account to the {group} group and reconnect SSH so access works without prompting for sudo every time.",
+  "@permGrantGroupSub": {
+    "placeholders": {
+      "group": {
+        "type": "String"
+      }
+    }
+  },
+  "permGrantGroupNote": "Adds the account to the {group} group and reconnects SSH so the new group takes effect immediately.",
+  "@permGrantGroupNote": {
+    "placeholders": {
+      "group": {
+        "type": "String"
+      }
+    }
+  },
+  "permGrantGroupApplied": "Added to {group} group",
+  "@permGrantGroupApplied": {
+    "placeholders": {
+      "group": {
+        "type": "String"
+      }
+    }
+  }
 }

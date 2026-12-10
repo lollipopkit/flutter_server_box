@@ -7815,6 +7815,26 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get smartOpenTerminal => '打开 SSH 终端';
+
+  @override
+  String permGrantGroupTitle(String group) {
+    return '加入 $group 权限组';
+  }
+
+  @override
+  String permGrantGroupSub(String group) {
+    return '将当前账号加入 $group 组并自动重连 SSH，之后无需反复输入 sudo 密码。';
+  }
+
+  @override
+  String permGrantGroupNote(String group) {
+    return '将账号加入 $group 组并自动重连 SSH，使新权限立即生效。';
+  }
+
+  @override
+  String permGrantGroupApplied(String group) {
+    return '已加入 $group 组';
+  }
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).

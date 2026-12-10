@@ -515,9 +515,11 @@ pub fn merge_zpool_status(pools: &mut [Pool], stdout: &str) {
 pub const UNATTENDED: &str = r#"S=; [ "$(id -u)" = 0 ] || S="sudo -n";"#;
 
 /// Every disk's SMART reading, each after a `### <path>` line; read by
-/// [`parse_health`]. Root's (raw disk access): run as root, or unattended
-/// (its `$S`). `-n standby` leaves a disk that has spun down asleep.
-pub const HEALTH_COMMAND: &str = r####"command -v smartctl >/dev/null || exit 0; S=; [ "$(id -u)" = 0 ] || S="sudo -n"; for d in $(lsblk -dn -o PATH,TYPE | awk '$2 == "disk" && $1 !~ /zram/ { print $1 }'); do echo "### $d"; $S smartctl -n standby -a -j "$d"; done; true"####;
+/// [`parse_health`]. Checks `[ -r "$d" ]` first so accounts in the `disk`
+/// group read directly without invoking `sudo -n` (which would trigger
+/// `mail_badpass` alerts on hosts without `NOPASSWD`). `-n standby` leaves a
+/// disk that has spun down asleep.
+pub const HEALTH_COMMAND: &str = r####"command -v smartctl >/dev/null || exit 0; for d in $(lsblk -dn -o PATH,TYPE | awk '$2 == "disk" && $1 !~ /zram/ { print $1 }'); do echo "### $d"; if [ -r "$d" ]; then smartctl -n standby -a -j "$d"; elif [ "$(id -u)" = 0 ]; then smartctl -n standby -a -j "$d"; else sudo -n smartctl -n standby -a -j "$d"; fi; done; true"####;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DiskHealth {

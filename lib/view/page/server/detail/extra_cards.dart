@@ -530,247 +530,60 @@ extension on _ServerDetailPageState {
     );
   }
 
-  String _smartUserOf(Spi spi) {
-    final u = spi.ssh?.user ?? '';
-    if (RegExp(r'^[a-zA-Z0-9._-]+$').hasMatch(u)) return u;
-    return r'$USER';
-  }
-
   Future<void> _showSmartPermSheet(ServerState srv) async {
-    final pageContext = context;
     final spi = srv.spi;
-    final user = _smartUserOf(spi);
-    final diskScript =
-        'PATH="\$PATH:/usr/sbin:/sbin"; '
-        'if command -v usermod >/dev/null 2>&1; then usermod -aG disk $user; '
-        'elif command -v addgroup >/dev/null 2>&1; then addgroup $user disk; '
-        'else echo "usermod/addgroup not found" >&2; exit 1; fi';
-    final sudoScript =
-        'PATH="\$PATH:/usr/sbin:/sbin"; '
-        'SMARTCTL=\$(command -v smartctl || echo /usr/sbin/smartctl); '
-        'TMP=\$(mktemp); '
-        "printf '%s\\n' '$user ALL=(root) NOPASSWD: '\$SMARTCTL > \"\$TMP\" "
-        '&& chmod 440 "\$TMP" '
-        '&& if command -v visudo >/dev/null 2>&1; then visudo -cf "\$TMP" >/dev/null || { rm -f "\$TMP"; exit 1; }; fi '
-        '&& mv "\$TMP" /etc/sudoers.d/zz-serverbox-smartctl';
-    final diskDisplayCmd = 'sudo usermod -aG disk $user';
-    final sudoDisplayCmd =
-        "echo '$user ALL=(root) NOPASSWD: /usr/sbin/smartctl' | sudo tee /etc/sudoers.d/zz-serverbox-smartctl && sudo chmod 440 /etc/sudoers.d/zz-serverbox-smartctl";
+    final user = safeShellUserOf(spi);
     final isSsh = !spi.local && srv.effectiveTransport == ServerTransport.ssh;
-    final hasSshTerminal = !spi.local && spi.ssh != null;
     final sudoProp = Stores.setting.smartctlSudoServers;
-    var tab = 0;
-    var copied = false;
-    var running = false;
-    String? errMsg;
 
-    await pageContext.showSheet<void>(
+    await showGrantPermissionSheet(
+      context: context,
+      ref: ref,
+      spi: spi,
       title: l10n.smartPermSheetTitle,
-      child: StatefulBuilder(
-        builder: (sheetCtx, setSheetState) {
-          final displayCmd = tab == 0 ? diskDisplayCmd : sudoDisplayCmd;
-          final script = tab == 0 ? diskScript : sudoScript;
-          final note = tab == 0
-              ? l10n.smartPermDiskNote
-              : (isSsh ? l10n.smartPermSudoNote : l10n.smartPermMonitorSudoNote);
-          final sudoEnabled = sudoProp.fetch().contains(spi.id);
-
-          Future<void> applyNow() async {
-            if (running) return;
-            setSheetState(() {
-              running = true;
-              errMsg = null;
-            });
-            try {
-              final notifier = ref.read(serverProvider(spi.id).notifier);
-              final exec = await notifier.ensureExec();
-              if (!sheetCtx.mounted) return;
-              final result = await SudoPassword.retry(
-                sheetCtx,
-                spi.id,
-                label: spi.ssh?.user,
-                attempt: (password) => PrivilegedExec.run(
-                  exec,
-                  script,
-                  isRoot: password == null && spi.isRoot,
-                  password: password,
-                ),
-                rejected: (r) => r.sudoRejected,
-              );
-              if (!sheetCtx.mounted) return;
-              if (result == null) {
-                // User cancelled the sudo password prompt.
-                setSheetState(() => running = false);
-                return;
-              }
-              if (!result.succeeded) {
-                final detail = result.stderr.trim().isNotEmpty
-                    ? result.stderr.trim()
-                    : result.stdout.trim();
-                setSheetState(() {
-                  running = false;
-                  errMsg = detail.isNotEmpty ? detail : l10n.smartPermFailed;
-                });
-                return;
-              }
-              if (isSsh) {
-                _setSmartctlSudo(spi.id, enable: tab == 1);
-                if (tab == 0) {
-                  // Group membership takes effect on a new SSH login session.
-                  notifier.closeConnection();
-                }
-              }
-              pageContext.popSheet();
-              Toast.show(l10n.smartPermApplied);
-              unawaited(notifier.refresh(interactive: true));
-            } catch (e) {
-              if (!sheetCtx.mounted) return;
-              setSheetState(() {
-                running = false;
-                errMsg = e.toString();
-              });
-            }
-          }
-
-          return Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(l10n.smartPermSheetSub, style: UIs.text13Grey),
-              UIs.height13,
-              SegmentedTabs<int>(
-                expand: true,
-                selected: tab,
-                onSelected: (v) {
-                  if (running) return;
-                  setSheetState(() {
-                    tab = v;
-                    copied = false;
-                    errMsg = null;
-                  });
-                },
-                segments: [
-                  SegmentedTab(value: 0, label: l10n.smartPermTabDisk),
-                  SegmentedTab(value: 1, label: l10n.smartPermTabSudo),
-                ],
-              ),
-              UIs.height13,
-              CardX(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: SelectableText(
-                          displayCmd,
-                          style: UIs.text12.copyWith(fontFamily: 'monospace'),
-                        ),
-                      ),
-                      Btn.icon(
-                        icon: Icon(
-                          copied ? Icons.check : Icons.copy,
-                          size: 18,
-                        ),
-                        text: libL10n.copy,
-                        onTap: () {
-                          Pfs.copy(displayCmd);
-                          setSheetState(() => copied = true);
-                        },
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              UIs.height7,
-              Text(note, style: UIs.text12Grey),
-              if (errMsg case final err?) ...[
-                UIs.height7,
-                Text(
-                  err,
-                  style: UIs.text12.copyWith(
-                    color: Theme.of(sheetCtx).colorScheme.error,
-                  ),
-                ),
-              ],
-              if (isSsh && sudoEnabled) ...[
-                UIs.height7,
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Btn.text(
-                    text: l10n.smartStopSudo,
-                    onTap: running
-                        ? null
-                        : () {
-                            _setSmartctlSudo(spi.id, enable: false);
-                            setSheetState(() {});
-                          },
-                  ),
-                ),
-              ],
-              UIs.height13,
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  if (hasSshTerminal) ...[
-                    Btn.text(
-                      text: l10n.smartOpenTerminal,
-                      onTap: running
-                          ? null
-                          : () {
-                              pageContext.popSheet();
-                              unawaited(
-                                SSHPage.route.go(
-                                  pageContext,
-                                  SshPageArgs(
-                                    source: ServerSource(spi),
-                                    initCmd: displayCmd,
-                                    notFromTab: true,
-                                  ),
-                                ),
-                              );
-                            },
-                    ),
-                    UIs.width7,
-                  ],
-                  if (isSsh)
-                    FilledButton(
-                      onPressed: running ? null : applyNow,
-                      child: running
-                          ? Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const SizedBox(
-                                  width: 14,
-                                  height: 14,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                ),
-                                UIs.width7,
-                                Text(l10n.smartPermApplying),
-                              ],
-                            )
-                          : Text(l10n.smartPermApply),
-                    )
-                  else
-                    FilledButton(
-                      onPressed: () {
-                        pageContext.popSheet();
-                        unawaited(
-                          ref
-                              .read(serverProvider(spi.id).notifier)
-                              .refresh(interactive: true),
-                        );
-                      },
-                      child: Text(l10n.smartPermRecheck),
-                    ),
-                ],
-              ),
-            ],
-          );
-        },
-      ),
+      subtitle: l10n.smartPermSheetSub,
+      canApplyInApp: isSsh,
+      appliedToast: l10n.smartPermApplied,
+      options: [
+        GrantPermissionOption(
+          label: l10n.smartPermTabDisk,
+          displayCmd: 'sudo usermod -aG disk $user',
+          script: addUserToGroupScript(user, 'disk'),
+          note: l10n.smartPermDiskNote,
+          reconnectSsh: true,
+          onApplied: isSsh ? () => _setSmartctlSudo(spi.id, enable: false) : null,
+        ),
+        GrantPermissionOption(
+          label: l10n.smartPermTabSudo,
+          displayCmd:
+              "echo '$user ALL=(root) NOPASSWD: /usr/sbin/smartctl' | sudo tee /etc/sudoers.d/zz-serverbox-smartctl && sudo chmod 440 /etc/sudoers.d/zz-serverbox-smartctl",
+          script: writeSudoersDropInScript(
+            dropInFile: 'zz-serverbox-smartctl',
+            prelude: 'SMARTCTL=\$(command -v smartctl || echo /usr/sbin/smartctl); ',
+            ruleExpr: "'$user ALL=(root) NOPASSWD: '\$SMARTCTL",
+          ),
+          note: isSsh ? l10n.smartPermSudoNote : l10n.smartPermMonitorSudoNote,
+          onApplied: isSsh ? () => _setSmartctlSudo(spi.id, enable: true) : null,
+        ),
+      ],
+      extraContent: (refreshSheet) {
+        if (!isSsh || !sudoProp.fetch().contains(spi.id)) {
+          return UIs.placeholder;
+        }
+        return Padding(
+          padding: const EdgeInsets.only(top: 7),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Btn.text(
+              text: l10n.smartStopSudo,
+              onTap: () {
+                _setSmartctlSudo(spi.id, enable: false);
+                refreshSheet();
+              },
+            ),
+          ),
+        );
+      },
     );
   }
 

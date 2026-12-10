@@ -21,6 +21,7 @@ import 'package:server_box/data/terminal/terminal_source.dart';
 import 'package:server_box/view/page/container/resource_views.dart';
 import 'package:server_box/view/page/ssh/page/page.dart';
 import 'package:server_box/view/widget/actions_sink.dart';
+import 'package:server_box/view/widget/grant_permission_sheet.dart';
 
 part 'actions.dart';
 part 'types.dart';
@@ -303,6 +304,12 @@ extension _ContainerPageWidgets on _ContainerPageState {
       _ContainerTabs.settings => null,
     };
     if (error == null) return UIs.centerLoading;
+    final spi = widget.args.spi;
+    final canGrantDocker =
+        !spi.local &&
+        spi.ssh != null &&
+        (error.type == ContainerErrType.sudoPasswordRequired ||
+            error.type == ContainerErrType.sudoPasswordIncorrect);
     return PageIssueView(
       title: error.title,
       explain: error.solution,
@@ -317,6 +324,36 @@ extension _ContainerPageWidgets on _ContainerPageState {
       onRetry: _containerActionsBusy
           ? null
           : () => _refreshContainerTab(tab, showLoading: true),
+      suggestion: canGrantDocker
+          ? Btn.text(
+              text: l10n.permGrantGroupTitle('docker'),
+              onTap: () => unawaited(_showDockerGroupSheet(tab)),
+            )
+          : null,
+    );
+  }
+
+  Future<void> _showDockerGroupSheet(_ContainerTabs tab) async {
+    final spi = widget.args.spi;
+    final user = safeShellUserOf(spi);
+    await showGrantPermissionSheet(
+      context: context,
+      ref: ref,
+      spi: spi,
+      title: l10n.permGrantGroupTitle('docker'),
+      subtitle: l10n.permGrantGroupSub('docker'),
+      canApplyInApp: !spi.local && spi.ssh != null,
+      appliedToast: l10n.permGrantGroupApplied('docker'),
+      options: [
+        GrantPermissionOption(
+          label: 'docker',
+          displayCmd: 'sudo usermod -aG docker $user',
+          script: addUserToGroupScript(user, 'docker'),
+          note: l10n.permGrantGroupNote('docker'),
+          reconnectSsh: true,
+        ),
+      ],
+      onCompleted: () => _refreshContainerTab(tab, showLoading: true),
     );
   }
 
