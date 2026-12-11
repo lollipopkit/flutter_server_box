@@ -23,6 +23,7 @@ import 'package:server_box/core/ssh/mosh.dart';
 import 'package:server_box/core/utils/transport_failover.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/route/node.dart' show NodeKind, SshNode;
+import 'package:server_box/data/model/route/route_graph.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
 import 'package:server_box/data/model/server/monitor/monitor_capabilities.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
@@ -471,6 +472,7 @@ class TerminalSession {
                 return MonitorShellBackend.forServer(
                   server,
                   onlyNodeId: probe.nodeId,
+                  routeGraph: probe.graph,
                 );
               }
               if (probe.err case final err?) throw err;
@@ -589,7 +591,9 @@ class TerminalSession {
     return _sshOrMoshBackend(client, sshConnection: sshConn);
   }
 
-  Future<({MonitorAccess? access, String? nodeId, Object? err})>
+  Future<
+    ({MonitorAccess? access, String? nodeId, RouteGraph? graph, Object? err})
+  >
   _probeMonitorAccess(
     Spi server, {
     void Function(MonitorCapabilities caps)? onCapabilities,
@@ -597,15 +601,15 @@ class TerminalSession {
     final dialCancel = DialCancel();
     _dialCancels.add(dialCancel);
     try {
-      final (:caps, :nodeId, graph: _) =
+      final (:caps, :nodeId, :graph) =
           await RouteDialService.probeMonitorCapabilitiesWithNode(
             server,
             cancel: dialCancel,
           );
       onCapabilities?.call(caps);
-      return (access: caps.access, nodeId: nodeId, err: null);
+      return (access: caps.access, nodeId: nodeId, graph: graph, err: null);
     } catch (e) {
-      return (access: null, nodeId: null, err: e);
+      return (access: null, nodeId: null, graph: null, err: e);
     } finally {
       _dialCancels.remove(dialCancel);
     }

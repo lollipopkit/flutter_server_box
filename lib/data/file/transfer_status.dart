@@ -38,7 +38,7 @@ class FileTransferStatus {
   }) : id = _nextId++,
        _activeJob = job,
        _probeMonitorAccess = probeMonitorAccess != null
-           ? ((spi) async => (
+           ? ((spi, {cancel}) async => (
                ok: await probeMonitorAccess(spi),
                nodeId: null,
                graph: null,
@@ -84,8 +84,9 @@ class FileTransferStatus {
   final FileTransfer job;
   FileTransfer _activeJob;
   final Future<({bool ok, String? nodeId, RouteGraph? graph})> Function(
-    Spi spi,
-  )
+    Spi spi, {
+    DialCancel? cancel,
+  })
   _probeMonitorAccess;
   @visibleForTesting
   final FileBackend Function(FileRef ref)? backendFactory;
@@ -518,9 +519,12 @@ class FileTransferStatus {
   }
 
   static Future<({bool ok, String? nodeId, RouteGraph? graph})>
-  _defaultProbeMonitorAccess(Spi spi) async {
+  _defaultProbeMonitorAccess(Spi spi, {DialCancel? cancel}) async {
     final (:caps, :nodeId, :graph) =
-        await RouteDialService.probeMonitorCapabilitiesWithNode(spi);
+        await RouteDialService.probeMonitorCapabilitiesWithNode(
+          spi,
+          cancel: cancel,
+        );
     return (ok: caps.access.ok, nodeId: nodeId, graph: graph);
   }
 
@@ -567,7 +571,7 @@ class FileTransferStatus {
       graph: null,
     );
     try {
-      probed = await _probeMonitorAccess(from.spi);
+      probed = await _probeMonitorAccess(from.spi, cancel: _prepareCancel);
     } catch (e, s) {
       Loggers.app.warning('Fallback transfer probe over monitorHttp failed', e, s);
     }

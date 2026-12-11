@@ -8,6 +8,7 @@ import 'package:server_box/core/monitor/http.dart';
 import 'package:server_box/core/monitor/ws_frames.dart';
 import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/data/model/app/error.dart';
+import 'package:server_box/data/model/route/route_graph.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/terminal/shell_backend.dart';
@@ -44,6 +45,7 @@ class MonitorShellBackend implements ShellBackend {
     Spi spi, {
     this._preferNodeId,
     this._onlyNodeId,
+    this._routeGraph,
   }) : _spi = spi,
        monitor = null;
 
@@ -52,11 +54,13 @@ class MonitorShellBackend implements ShellBackend {
   MonitorShellBackend(this.monitor)
     : _spi = null,
       _preferNodeId = null,
-      _onlyNodeId = null;
+      _onlyNodeId = null,
+      _routeGraph = null;
 
   final Spi? _spi;
   final String? Function()? _preferNodeId;
   final String? _onlyNodeId;
+  final RouteGraph? _routeGraph;
   final MonitorHttpCredential? monitor;
 
   MonitorShellSession? _session;
@@ -92,6 +96,7 @@ class MonitorShellBackend implements ShellBackend {
             _spi,
             preferNodeId: _preferNodeId,
             onlyNodeId: _onlyNodeId,
+            routeGraph: _routeGraph,
             cols: width,
             rows: height,
           )
@@ -147,13 +152,16 @@ class MonitorShellSession implements ShellSession {
     Spi spi, {
     String? Function()? preferNodeId,
     String? onlyNodeId,
+    RouteGraph? routeGraph,
     required this._cols,
     required this._rows,
   }) : _legacyLease = null,
        _pinnedNodeId = onlyNodeId {
+    _routeGraph = routeGraph;
     _holder = RouteMonitorHolder(
       (cancel) => RouteDialService.acquireMonitor(
         spi,
+        graph: _routeGraph,
         preferNodeId: preferNodeId?.call(),
         onlyNodeId: _pinnedNodeId,
         cancel: cancel,
@@ -183,6 +191,7 @@ class MonitorShellSession implements ShellSession {
   late final RouteMonitorHolder? _holder;
   final MonitorClientLease? _legacyLease;
   String? _pinnedNodeId;
+  RouteGraph? _routeGraph;
 
   final _output = StreamController<Uint8List>.broadcast();
   final _done = Completer<void>();
@@ -264,6 +273,7 @@ class MonitorShellSession implements ShellSession {
       final lease = await holder.current();
       if (_finished) return;
       _pinnedNodeId ??= lease.route.nodeId;
+      _routeGraph ??= lease.connection.dialedGraph;
       try {
         socket = await lease.client.openTerminal();
       } catch (e) {

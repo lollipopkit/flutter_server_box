@@ -56,8 +56,13 @@ final class RouteMonitorLease {
   String get configDigest => _lease.key.configDigest;
 
   bool get isReleased => _lease.isReleased;
+  bool get isSuperseded => _lease.isSuperseded;
   bool get isAlive =>
       !_lease.isReleased && !_lease.isSuperseded && client.isAlive;
+
+  /// Retains an independent lease on the exact same pooled connection until
+  /// released, even if the originating holder replaces or releases its lease.
+  RouteMonitorLease retain() => RouteMonitorLease._(_lease.retain());
 
   /// Evicts this lease's pooled connection (for example after a transport
   /// error when leaving a LAN) so the next [RouteDialService.acquireMonitor]
@@ -105,6 +110,18 @@ final class RouteMonitorHolder {
     return lease;
   }
 
+  /// Acquires a live lease and immediately retains an independent reference on
+  /// its exact pool entry, so a concurrent failover or holder release cannot
+  /// dispose the client while the caller's operation is still running.
+  Future<RouteMonitorLease> retainCurrent() async {
+    while (true) {
+      if (_released) throw StateError('RouteMonitorHolder used after release');
+      final lease = await current();
+      if (_released) throw StateError('RouteMonitorHolder used after release');
+      if (!lease.isReleased && !lease.isSuperseded) return lease.retain();
+    }
+  }
+
   Future<RouteMonitorLease> _open() async {
     final cancel = _openCancel = DialCancel();
     final lease = await _acquire(cancel);
@@ -116,19 +133,22 @@ final class RouteMonitorHolder {
     return _lease = lease;
   }
 
-  /// Runs [action] on the live [MonitorHttpClient], evicting the pooled lease
-  /// if [action] throws a Monitor transport error.
+  /// Runs [action] on the live [MonitorHttpClient] while holding an
+  /// independent retained lease on its pool entry, evicting the entry if
+  /// [action] throws a Monitor transport error.
   Future<T> run<T>(
     Future<T> Function(MonitorHttpClient client) action, {
     void Function(RouteMonitorLease lease)? onLease,
   }) async {
-    final lease = await current();
-    onLease?.call(lease);
+    final retained = await retainCurrent();
     try {
-      return await action(lease.client);
+      onLease?.call(retained);
+      return await action(retained.client);
     } catch (e) {
-      if (RouteDialService.isMonitorTransportError(e)) lease.invalidate();
+      if (RouteDialService.isMonitorTransportError(e)) retained.invalidate();
       rethrow;
+    } finally {
+      retained.release();
     }
   }
 
@@ -478,14 +498,17 @@ abstract final class RouteDialService {
     if (node.via == null) return null;
     final Map<String, Node> nodesById;
     final Map<String, String> pendingNodeVias;
+    final Map<String, TailscaleAccount> tailscaleAccountsById;
     if (graph != null) {
       nodesById = graph.nodes;
       pendingNodeVias = graph.pendingNodeVias;
+      tailscaleAccountsById = graph.tailscaleAccounts;
     } else {
       final (:planner, effectiveSpi: _, serverNames: _, hookServers: _) =
           _prepareFromSpi(spi);
       nodesById = planner.nodesById;
       pendingNodeVias = planner.pendingNodeVias;
+      tailscaleAccountsById = planner.tailscaleAccountsById;
     }
     final hops = <Map<String, Object?>>[];
     final visited = <String>{node.id};
@@ -516,10 +539,33 @@ abstract final class RouteDialService {
               .toString()
               .trim(),
         },
-        TailscaleNode() => {
-          'kind': 'tailscale',
-          'accountId': hop.accountId.trim(),
-        },
+        TailscaleNode() => () {
+          final accountId = hop.accountId.trim();
+          final account = tailscaleAccountsById[accountId];
+          final rawControl = account?.controlUrl?.trim() ?? '';
+          String? controlUrl;
+          if (account != null) {
+            if (rawControl.isEmpty) {
+              controlUrl = '';
+            } else {
+              final uri = Uri.tryParse(rawControl);
+              controlUrl = uri != null
+                  ? uri
+                        .replace(
+                          scheme: uri.scheme.toLowerCase(),
+                          host: uri.host.toLowerCase(),
+                        )
+                        .toString()
+                        .replaceFirst(RegExp(r'/+$'), '')
+                  : rawControl.replaceFirst(RegExp(r'/+$'), '');
+            }
+          }
+          return <String, Object?>{
+            'kind': 'tailscale',
+            'accountId': accountId,
+            'controlUrl': ?controlUrl,
+          };
+        }(),
         ProxyNode() => {
           'kind': 'proxy',
           'type': hop.type.name,

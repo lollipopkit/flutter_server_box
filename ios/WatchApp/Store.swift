@@ -24,7 +24,39 @@ enum WatchStore {
     }
 
     private static let keychainService = "tech.lolli.toolbox.watch.monitor.token"
+    private static let endpointKeychainService = "tech.lolli.toolbox.watch.monitor.endpointToken"
     private static let legacyPasswordService = "tech.lolli.toolbox.watch.monitor"
+
+    /// Distinguishes bare compatibility tokens from per-endpoint tokens so a
+    /// server ID containing `:` can never collide with another server's
+    /// `(serverId, nodeId)` Keychain entry.
+    enum TokenAccount: Hashable {
+        case legacy(serverId: String)
+        case endpoint(serverId: String, nodeId: String)
+
+        var service: String {
+            switch self {
+            case .legacy:
+                return WatchStore.keychainService
+            case .endpoint:
+                return WatchStore.endpointKeychainService
+            }
+        }
+
+        var account: String {
+            switch self {
+            case .legacy(let serverId):
+                return serverId
+            case .endpoint(let serverId, let nodeId):
+                return WatchStore.endpointAccount(serverId: serverId, nodeId: nodeId)
+            }
+        }
+    }
+
+    struct SetServersResult {
+        let listPersisted: Bool
+        let cleanupSucceeded: Bool
+    }
 
     // MARK: - Servers
 
@@ -34,31 +66,58 @@ enum WatchStore {
     }
 
     @discardableResult
-    static func setServers(_ servers: [WatchServer]) -> Bool {
-        guard let data = try? JSONEncoder().encode(servers) else { return false }
+    static func setServers(_ servers: [WatchServer]) -> SetServersResult {
+        guard let data = try? JSONEncoder().encode(servers) else {
+            return SetServersResult(listPersisted: false, cleanupSucceeded: false)
+        }
         defaults.set(data, forKey: WatchKeys.servers)
 
         // A server or endpoint the phone stopped sending must not leave its
         // token (or a stale reading) behind on the watch.
         let liveServers = Set(servers.map(\.id))
-        var liveTokenAccounts = liveServers
+        var liveEndpointAccounts: Set<String> = []
         for server in servers {
             for ep in server.endpoints {
-                liveTokenAccounts.insert(tokenKey(serverId: server.id, nodeId: ep.nodeId))
+                liveEndpointAccounts.insert(
+                    endpointAccount(serverId: server.id, nodeId: ep.nodeId)
+                )
             }
         }
         for id in snapshots().keys where !liveServers.contains(id) {
             removeSnapshot(id: id)
         }
-        for account in tokenAccounts() where !liveTokenAccounts.contains(account) {
-            setToken(nil, for: account)
+        var cleanupSucceeded = true
+        if let accounts = tokenAccounts(service: endpointKeychainService) {
+            for account in accounts where !liveEndpointAccounts.contains(account) {
+                if !deleteKeychainItem(service: endpointKeychainService, account: account) {
+                    cleanupSucceeded = false
+                }
+            }
+        } else {
+            cleanupSucceeded = false
         }
-        for account in tokenAccounts(service: legacyPasswordService)
-            where !liveTokenAccounts.contains(account)
-        {
-            setToken(nil, for: account)
+        if let accounts = tokenAccounts(service: keychainService) {
+            for account in accounts where !liveServers.contains(account) {
+                if !deleteKeychainItem(service: keychainService, account: account) {
+                    cleanupSucceeded = false
+                }
+            }
+        } else {
+            cleanupSucceeded = false
         }
-        return true
+        if let accounts = tokenAccounts(service: legacyPasswordService) {
+            for account in accounts where !liveServers.contains(account) {
+                if !deleteKeychainItem(service: legacyPasswordService, account: account) {
+                    cleanupSucceeded = false
+                }
+            }
+        } else {
+            cleanupSucceeded = false
+        }
+        return SetServersResult(
+            listPersisted: true,
+            cleanupSucceeded: cleanupSucceeded
+        )
     }
 
     // MARK: - Selection
@@ -119,16 +178,17 @@ enum WatchStore {
 
     // MARK: - Tokens
 
-    /// Keychain account identifier for an endpoint-scoped watch token.
-    static func tokenKey(serverId: String, nodeId: String) -> String {
-        "\(serverId):\(nodeId)"
+    /// Length-prefixed Keychain account for an endpoint-scoped watch token,
+    /// injective even when `serverId` or `nodeId` contains `:`.
+    static func endpointAccount(serverId: String, nodeId: String) -> String {
+        "\(serverId.utf8.count):\(serverId):\(nodeId)"
     }
 
-    static func token(for id: String) -> String? {
+    static func token(for account: TokenAccount) -> String? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: keychainService,
-            kSecAttrAccount as String: id,
+            kSecAttrService as String: account.service,
+            kSecAttrAccount as String: account.account,
             kSecReturnData as String: true,
             kSecMatchLimit as String: kSecMatchLimitOne,
         ]
@@ -140,22 +200,24 @@ enum WatchStore {
     }
 
     @discardableResult
-    static func setToken(_ token: String?, for id: String) -> Bool {
+    static func setToken(_ token: String?, for account: TokenAccount) -> Bool {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: keychainService,
-            kSecAttrAccount as String: id,
+            kSecAttrService as String: account.service,
+            kSecAttrAccount as String: account.account,
         ]
-        let legacyQuery: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: legacyPasswordService,
-            kSecAttrAccount as String: id,
-        ]
+        let legacyServerId: String? = switch account {
+        case .legacy(let serverId): serverId
+        case .endpoint: nil
+        }
 
         guard let token, !token.isEmpty else {
-            let deleteStatus = SecItemDelete(query as CFDictionary)
-            SecItemDelete(legacyQuery as CFDictionary)
-            return deleteStatus == errSecSuccess || deleteStatus == errSecItemNotFound
+            var deleted = deleteKeychainItem(service: account.service, account: account.account)
+            if let legacyServerId {
+                deleted = deleteKeychainItem(service: legacyPasswordService, account: legacyServerId)
+                    && deleted
+            }
+            return deleted
         }
         guard let data = token.data(using: .utf8) else { return false }
         // Update in place first so a failed Keychain write preserves any
@@ -174,17 +236,26 @@ enum WatchStore {
             status = SecItemAdd(addAttrs as CFDictionary, nil)
         }
         if status == errSecSuccess {
-            SecItemDelete(legacyQuery as CFDictionary)
+            if let legacyServerId {
+                deleteKeychainItem(service: legacyPasswordService, account: legacyServerId)
+            }
             return true
         }
         return false
     }
 
-    private static func tokenAccounts() -> [String] {
-        tokenAccounts(service: keychainService)
+    @discardableResult
+    private static func deleteKeychainItem(service: String, account: String) -> Bool {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+        ]
+        let status = SecItemDelete(query as CFDictionary)
+        return status == errSecSuccess || status == errSecItemNotFound
     }
 
-    private static func tokenAccounts(service: String) -> [String] {
+    private static func tokenAccounts(service: String) -> [String]? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -192,9 +263,13 @@ enum WatchStore {
             kSecMatchLimit as String: kSecMatchLimitAll,
         ]
         var items: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &items) == errSecSuccess,
+        let status = SecItemCopyMatching(query as CFDictionary, &items)
+        if status == errSecItemNotFound {
+            return []
+        }
+        guard status == errSecSuccess,
               let entries = items as? [[String: Any]]
-        else { return [] }
+        else { return nil }
         return entries.compactMap { $0[kSecAttrAccount as String] as? String }
     }
 }

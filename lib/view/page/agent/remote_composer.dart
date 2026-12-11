@@ -134,6 +134,7 @@ class RemoteComposer extends ConsumerStatefulWidget {
     this.flow,
     this.blocked = false,
     this.onStop,
+    this.expectedAgentEndpoints,
   });
 
   final String serverId;
@@ -151,6 +152,10 @@ class RemoteComposer extends ConsumerStatefulWidget {
 
   /// Where set, an empty box's button stops the task instead.
   final VoidCallback? onStop;
+
+  /// Optional Monitor agent identity that owns [flow], preventing attachment
+  /// uploads from landing on a replacement agent after a route edit.
+  final Set<String>? expectedAgentEndpoints;
 
   @override
   ConsumerState<RemoteComposer> createState() => _RemoteComposerState();
@@ -273,15 +278,20 @@ class _RemoteComposerState extends ConsumerState<RemoteComposer> {
     final thinking = st.thinking;
     _notifier.setSending(true);
     try {
-      final ids = files.isEmpty
-          ? const <String>[]
-          : await RemoteAgentTasks.run(
-                widget.serverId,
-                (client) async => [
-                  for (final f in files) await client.agentUpload(File(f)),
-                ],
-              ) ??
-              const <String>[];
+      final List<String> ids;
+      if (files.isEmpty) {
+        ids = const <String>[];
+      } else {
+        final uploaded = await RemoteAgentTasks.run(
+          widget.serverId,
+          (client) async => [
+            for (final f in files) await client.agentUpload(File(f)),
+          ],
+          expectedAgentEndpoints: widget.expectedAgentEndpoints,
+        );
+        if (uploaded == null) return;
+        ids = uploaded;
+      }
       final sent = await widget.onSend((
         text: text,
         files: ids,

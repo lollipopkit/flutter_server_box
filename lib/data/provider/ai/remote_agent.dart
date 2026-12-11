@@ -73,6 +73,11 @@ abstract final class RemoteAgentTasks {
   /// Tasks read per page.
   static const pageSize = 50;
 
+  /// Per-server endpoint identities of the agent that supplied the currently
+  /// cached [tasks] list, used to bind task-scoped replies/actions even across
+  /// full link replacements.
+  static final _tasksAgentEndpoints = <String, Set<String>>{};
+
   static final _links = <String, _Link>{};
   static int _followers = 0;
   static ProviderSubscription<ServersState>? _serversSub;
@@ -113,10 +118,21 @@ abstract final class RemoteAgentTasks {
     MonitorNode node, {
     RouteGraph? graph,
   }) {
-    final equivIds = SpiRouteQuery.equivalentMonitorAgentNodeIds(spi, node.id);
+    final equivIds = SpiRouteQuery.equivalentMonitorAgentNodeIds(
+      spi,
+      node.id,
+      graph: graph,
+    );
     final urls = <String>{};
     if (equivIds.length > 1) {
-      for (final candidate in SpiRouteQuery.enabledMonitorNodesOf(spi)) {
+      final nodes = graph != null
+          ? [
+              for (final r in graph.routes)
+                if (r.enabled && graph.nodes[r.nodeId] is MonitorNode)
+                  graph.nodes[r.nodeId]! as MonitorNode,
+            ]
+          : SpiRouteQuery.enabledMonitorNodesOf(spi);
+      for (final candidate in nodes) {
         if (!equivIds.contains(candidate.id)) continue;
         final url = normalizeAgentEndpoint(candidate.url.toString());
         if (url.isNotEmpty) urls.add('url:$url');
@@ -189,6 +205,7 @@ abstract final class RemoteAgentTasks {
   /// switches to a different responding Monitor agent).
   static void _clearCachedState(String serverId) {
     _loadTokens.remove(serverId);
+    _tasksAgentEndpoints.remove(serverId);
     if (loading.value.contains(serverId)) {
       loading.value = {...loading.value}..remove(serverId);
     }
@@ -207,6 +224,15 @@ abstract final class RemoteAgentTasks {
     if (selected.value?.serverId == serverId) selected.value = null;
   }
 
+  /// Normalized endpoint identities of the Monitor agent currently associated
+  /// with [serverId]'s open tasks, or null if no agent has answered yet.
+  static Set<String>? agentEndpointsOf(String serverId) {
+    final eps =
+        _links[serverId]?.respondingAgentEndpoints ??
+        _tasksAgentEndpoints[serverId];
+    return eps == null ? null : Set<String>.unmodifiable(eps);
+  }
+
   /// Whether [serverId] currently has an enabled Monitor route configured.
   static bool hasServer(String serverId) => _link(serverId) != null;
 
@@ -215,14 +241,29 @@ abstract final class RemoteAgentTasks {
   /// lease switched to a different independent Monitor agent before running
   /// [action] (preventing stale task IDs or answers from hitting the wrong
   /// agent).
+  ///
+  /// When [expectedAgentEndpoints] is supplied, the call is bound to that
+  /// specific agent identity even if `_link` replaced the server's link after
+  /// an in-place route edit.
   static Future<T?> run<T>(
     String serverId,
-    Future<T> Function(MonitorHttpClient client) action,
-  ) async {
+    Future<T> Function(MonitorHttpClient client) action, {
+    Set<String>? expectedAgentEndpoints,
+    void Function(Set<String> endpoints)? onAgentEndpoints,
+  }) async {
     final link = _link(serverId);
     if (link == null) return null;
+    if (expectedAgentEndpoints != null) {
+      final known = link.respondingAgentEndpoints ?? link.identityKeys;
+      if (!known.any(expectedAgentEndpoints.contains)) return null;
+    }
     try {
-      return await link.run(action, abortOnAgentSwitch: true);
+      return await link.run(
+        action,
+        abortOnAgentSwitch: true,
+        expectedAgentEndpoints: expectedAgentEndpoints,
+        onAgentEndpoints: onAgentEndpoints,
+      );
     } on _AgentSwitchedException {
       if (identical(_links[serverId], link) && link.isRunning) {
         unawaited(_load(serverId));
@@ -299,6 +340,7 @@ abstract final class RemoteAgentTasks {
     final expectedDigest = link.digest;
     final initialAgentGen = link.agentGen;
     int? leaseAgentGen;
+    Set<String>? leaseEndpoints;
     final token = Object();
     _loadTokens[serverId] = token;
     final first = !tasks.value.containsKey(serverId);
@@ -306,6 +348,7 @@ abstract final class RemoteAgentTasks {
     try {
       final page = await link.run(
         (c) => c.agentFlows(limit: pageSize),
+        onAgentEndpoints: (eps) => leaseEndpoints = eps,
         onLeaseRecorded: (switched) {
           leaseAgentGen = link.agentGen;
           if (switched && identical(_links[serverId], link)) {
@@ -320,6 +363,9 @@ abstract final class RemoteAgentTasks {
           link.digest != expectedDigest ||
           link.agentGen != leaseAgentGen) {
         return;
+      }
+      if (leaseEndpoints != null) {
+        _tasksAgentEndpoints[serverId] = leaseEndpoints!;
       }
       final had = tasks.value[serverId];
       final fresh = {for (final f in page.flows) f.id};
@@ -394,13 +440,28 @@ abstract final class RemoteAgentTasks {
 
   /// Tasks whose title or last line has [needle], per server, as each agent
   /// finds them: the whole list, not only the pages read.
-  static Future<Map<String, List<MonitorAgentFlow>>> search(String needle) async {
-    final out = <String, List<MonitorAgentFlow>>{};
+  /// Searches every server's remote tasks and returns each server's matching
+  /// flows paired with the answering Monitor agent's endpoint identities.
+  static Future<
+    Map<
+      String,
+      ({List<MonitorAgentFlow> flows, Set<String>? agentEndpoints})
+    >
+  >
+  searchWithAgents(String needle) async {
+    final out =
+        <
+          String,
+          ({List<MonitorAgentFlow> flows, Set<String>? agentEndpoints})
+        >{};
     Future<void> one(String id, _Link link) async {
       try {
-        out[id] = (await link.run(
+        Set<String>? answeredEndpoints;
+        final page = await link.run(
           (c) => c.agentFlows(limit: pageSize, query: needle),
-        )).flows;
+          onAgentEndpoints: (eps) => answeredEndpoints = eps,
+        );
+        out[id] = (flows: page.flows, agentEndpoints: answeredEndpoints);
       } catch (e) {
         Loggers.app.warning('Agent task search on $id', e);
       }
@@ -411,6 +472,13 @@ abstract final class RemoteAgentTasks {
         if (_link(s.id) case final link?) one(s.id, link),
     ]);
     return out;
+  }
+
+  static Future<Map<String, List<MonitorAgentFlow>>> search(
+    String needle,
+  ) async {
+    final found = await searchWithAgents(needle);
+    return {for (final entry in found.entries) entry.key: entry.value.flows};
   }
 
   static void _onEvent(String serverId, MonitorAgentEvent e) {
@@ -438,6 +506,7 @@ abstract final class RemoteAgentTasks {
   static void _drop(String serverId) {
     _links.remove(serverId)?.close();
     _loadTokens.remove(serverId);
+    _tasksAgentEndpoints.remove(serverId);
     if (loading.value.contains(serverId)) {
       loading.value = {...loading.value}..remove(serverId);
     }
@@ -464,6 +533,7 @@ abstract final class RemoteAgentTasks {
     }
     _links.clear();
     _loadTokens.clear();
+    _tasksAgentEndpoints.clear();
     _followers = 0;
     _serversSub?.close();
     _serversSub = null;
@@ -590,6 +660,8 @@ final class _Link {
   Future<T> run<T>(
     Future<T> Function(MonitorHttpClient client) action, {
     bool abortOnAgentSwitch = false,
+    Set<String>? expectedAgentEndpoints,
+    void Function(Set<String> endpoints)? onAgentEndpoints,
     void Function(bool switched)? onLeaseRecorded,
   }) {
     final holder = _holder;
@@ -598,12 +670,21 @@ final class _Link {
       action,
       onLease: (lease) {
         if (!identical(holder, _holder)) {
-          if (abortOnAgentSwitch) {
+          if (abortOnAgentSwitch || expectedAgentEndpoints != null) {
             throw const _AgentSwitchedException();
           }
           return;
         }
         final switched = _recordRespondingLease(lease);
+        final activeEndpoints = _respondingAgentEndpoints;
+        if (expectedAgentEndpoints != null &&
+            (activeEndpoints == null ||
+                !activeEndpoints.any(expectedAgentEndpoints.contains))) {
+          throw const _AgentSwitchedException();
+        }
+        if (activeEndpoints != null) {
+          onAgentEndpoints?.call(Set<String>.unmodifiable(activeEndpoints));
+        }
         final genChanged = switched || _agentGen != expectedAgentGen;
         onLeaseRecorded?.call(genChanged);
         if (genChanged && abortOnAgentSwitch) {

@@ -148,10 +148,11 @@ object WidgetStore {
         val live = servers.map { it.id }.toSet()
         val tokenPrefs = context.getSharedPreferences(TOKEN_PREFS, Context.MODE_PRIVATE)
         val stale = tokenPrefs.all.keys.filterNot { live.contains(it) }
+        var cleanedStale = true
         if (stale.isNotEmpty()) {
-            tokenPrefs.edit().apply { stale.forEach { remove(it) } }.commit()
+            cleanedStale = tokenPrefs.edit().apply { stale.forEach { remove(it) } }.commit()
         }
-        return savedList
+        return savedList && cleanedStale
     }
 
     // MARK: - Tokens

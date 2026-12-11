@@ -52,6 +52,9 @@ final class PhoneConnMgr: NSObject, ObservableObject, WCSessionDelegate {
         // here already; the delegate callback for it is not guaranteed to
         // arrive again, so waiting for one loses the configuration.
         ingest(session.receivedApplicationContext)
+        DispatchQueue.main.async { [weak self] in
+            self?.sendPendingAckIfNeeded()
+        }
         requestLatestData()
     }
 
@@ -59,7 +62,12 @@ final class PhoneConnMgr: NSObject, ObservableObject, WCSessionDelegate {
         // Right after activation the phone app is usually not in the
         // foreground, so `isReachable` is false and the request below would be
         // dropped. Asking again when it flips is what actually gets an answer.
-        if session.isReachable { requestLatestData() }
+        if session.isReachable {
+            DispatchQueue.main.async { [weak self] in
+                self?.sendPendingAckIfNeeded()
+            }
+            requestLatestData()
+        }
     }
 
     func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
@@ -99,13 +107,83 @@ final class PhoneConnMgr: NSObject, ObservableObject, WCSessionDelegate {
 
     // MARK: - Payload
 
+    struct EndpointId: Hashable {
+        let serverId: String
+        let nodeId: String
+    }
+
+    struct ParsedPayload {
+        let servers: [WatchServer]
+        let endpointTokens: [EndpointId: String]
+        let legacyTokens: [String: String]
+        let replacementEndpoints: Set<EndpointId>
+    }
+
+    private struct PendingAck {
+        let stamp: Int64
+        var storedEndpoints: Set<EndpointId>
+    }
+
     /// The `ts` of the newest payload accepted (even if some token writes failed,
     /// so an older delayed payload can never roll back the displayed server list).
     private var latestStamp: Int64 = 0
 
-    /// The `ts` of the newest payload whose tokens and server list all persisted
-    /// cleanly; equal timestamps are allowed to retry until fully persisted.
+    /// The `ts` of the newest payload whose tokens, server list, and stale
+    /// Keychain cleanup all persisted cleanly; equal timestamps are allowed to
+    /// retry until fully persisted.
     private var fullyPersistedStamp: Int64 = 0
+
+    /// Undelivered `ackContext` tracked separately from local persistence so a
+    /// duplicate delivery or session recovery retries the ACK without rewriting
+    /// already-persisted tokens.
+    private var pendingAck: PendingAck?
+
+    private func sendPendingAckIfNeeded() {
+        guard let ack = pendingAck,
+              !ack.storedEndpoints.isEmpty,
+              let session,
+              session.activationState == .activated
+        else { return }
+        let encodedEndpoints: [[String: String]] = ack.storedEndpoints
+            .sorted { ($0.serverId, $0.nodeId) < ($1.serverId, $1.nodeId) }
+            .map { ["serverId": $0.serverId, "nodeId": $0.nodeId] }
+        let payload: [String: Any] = [
+            "action": "ackContext",
+            "ts": ack.stamp,
+            "storedEndpoints": encodedEndpoints,
+        ]
+        var queued = false
+        do {
+            try session.updateApplicationContext(payload)
+            queued = true
+        } catch {
+            NSLog("Watch ackContext updateApplicationContext failed: %@", error.localizedDescription)
+        }
+        if queued {
+            pendingAck = nil
+            if session.isReachable {
+                session.sendMessage(payload, replyHandler: nil, errorHandler: nil)
+            }
+        } else if session.isReachable {
+            let expectedStamp = ack.stamp
+            let expectedEndpoints = ack.storedEndpoints
+            session.sendMessage(
+                payload,
+                replyHandler: { [weak self] reply in
+                    guard reply["acked"] as? Bool == true else { return }
+                    DispatchQueue.main.async {
+                        guard let self,
+                              let current = self.pendingAck,
+                              current.stamp == expectedStamp,
+                              current.storedEndpoints == expectedEndpoints
+                        else { return }
+                        self.pendingAck = nil
+                    }
+                },
+                errorHandler: nil
+            )
+        }
+    }
 
     /// Applies a payload from the phone, ignoring one that carries no server
     /// list at all (an empty reply, or a message about something else), and one
@@ -124,52 +202,63 @@ final class PhoneConnMgr: NSObject, ObservableObject, WCSessionDelegate {
             // A phone that predates the stamp sends none; there is nothing to
             // order those by, so they apply as they always did.
             //
-            // Equal counts as seen. The phone's revision strictly increases per
-            // snapshot, so the same one arriving twice is the same payload
-            // reaching here by two of the routes above, and applying it again
-            // only costs a widget reload.
-            if stamp != 0 && (stamp < self.latestStamp || stamp <= self.fullyPersistedStamp) {
+            // Equal counts as seen when already fully persisted, while still
+            // retrying any pending ACK for that revision without rewriting tokens.
+            if stamp != 0 && stamp < self.latestStamp {
+                return
+            }
+            if stamp != 0 && stamp <= self.fullyPersistedStamp {
+                self.sendPendingAckIfNeeded()
                 return
             }
 
             var allTokensPersisted = true
-            var storedKeys: [String] = []
-            for (id, token) in parsed.tokens {
-                let ok = WatchStore.setToken(token, for: id)
+            var storedEndpoints: Set<EndpointId> = []
+            for (endpoint, token) in parsed.endpointTokens {
+                let ok = WatchStore.setToken(
+                    token,
+                    for: .endpoint(serverId: endpoint.serverId, nodeId: endpoint.nodeId)
+                )
                 if !ok {
                     allTokensPersisted = false
-                } else if parsed.replacementKeys.contains(id) {
-                    storedKeys.append(id)
+                } else if parsed.replacementEndpoints.contains(endpoint) {
+                    storedEndpoints.insert(endpoint)
                 }
             }
-            let serversPersisted = WatchStore.setServers(parsed.servers)
-            if serversPersisted {
+            for (serverId, token) in parsed.legacyTokens {
+                if !WatchStore.setToken(token, for: .legacy(serverId: serverId)) {
+                    allTokensPersisted = false
+                }
+            }
+            let result = WatchStore.setServers(parsed.servers)
+            if result.listPersisted {
                 self.latestStamp = max(self.latestStamp, stamp)
             }
-            if allTokensPersisted && serversPersisted {
+            if allTokensPersisted && result.listPersisted && result.cleanupSucceeded {
                 self.fullyPersistedStamp = max(self.fullyPersistedStamp, stamp)
             }
-            if serversPersisted {
+            if result.listPersisted {
                 self.servers = parsed.servers
                 // The widget reads the same container and would otherwise keep
                 // showing a server that is no longer configured.
                 WidgetCenter.shared.reloadAllTimelines()
-                // Acknowledge persisted endpoint keys back to the phone so it
-                // only revokes legacy `watch:<serverId>` credentials after the
-                // watch Keychain actually holds their replacements.
-                if !storedKeys.isEmpty, let session = self.session,
-                   session.activationState == .activated
-                {
-                    let ack: [String: Any] = [
-                        "action": "ackContext",
-                        "ts": stamp,
-                        "storedKeys": storedKeys,
-                    ]
-                    try? session.updateApplicationContext(ack)
-                    if session.isReachable {
-                        session.sendMessage(ack, replyHandler: nil, errorHandler: nil)
+                // Acknowledge persisted endpoint credentials back to the phone
+                // so it only revokes legacy `watch:<serverId>` credentials
+                // after the watch Keychain actually holds their replacements.
+                if !storedEndpoints.isEmpty {
+                    if let existing = self.pendingAck, existing.stamp == stamp {
+                        self.pendingAck = PendingAck(
+                            stamp: stamp,
+                            storedEndpoints: existing.storedEndpoints.union(storedEndpoints)
+                        )
+                    } else if self.pendingAck == nil || stamp == 0 || stamp > (self.pendingAck?.stamp ?? 0) {
+                        self.pendingAck = PendingAck(
+                            stamp: stamp,
+                            storedEndpoints: storedEndpoints
+                        )
                     }
                 }
+                self.sendPendingAckIfNeeded()
             }
         }
     }
@@ -183,14 +272,15 @@ final class PhoneConnMgr: NSObject, ObservableObject, WCSessionDelegate {
     /// Go-compat endpoint, which the agent no longer serves, so honouring it
     /// would only produce a page that fails a moment later instead of a list
     /// that is honestly empty.
-    static func parse(_ payload: [String: Any]) -> (servers: [WatchServer], tokens: [String: String], replacementKeys: Set<String>)? {
+    static func parse(_ payload: [String: Any]) -> ParsedPayload? {
         // Distinguishes "the phone says there are none" from "this isn't a
         // configuration payload"; only the latter is ignored.
         guard let rawServers = payload["servers"] as? [[String: Any]] else { return nil }
 
         var servers: [WatchServer] = []
-        var tokens: [String: String] = [:]
-        var replacementKeys: Set<String> = []
+        var endpointTokens: [EndpointId: String] = [:]
+        var legacyTokens: [String: String] = [:]
+        var replacementEndpoints: Set<EndpointId> = []
 
         for entry in rawServers {
             guard let id = entry["id"] as? String, !id.isEmpty else { continue }
@@ -211,12 +301,12 @@ final class PhoneConnMgr: NSObject, ObservableObject, WCSessionDelegate {
                         )
                     )
                     // Absent means "no token", clearing any revoked credential.
-                    let key = WatchStore.tokenKey(serverId: id, nodeId: nodeId)
+                    let endpointId = EndpointId(serverId: id, nodeId: nodeId)
                     let epToken = rawEp["token"] as? String ?? ""
-                    tokens[key] = epToken
+                    endpointTokens[endpointId] = epToken
                     let isLegacy = rawEp["legacy"] as? Bool ?? false
                     if !isLegacy && !epToken.isEmpty {
-                        replacementKeys.insert(key)
+                        replacementEndpoints.insert(endpointId)
                     }
                 }
             }
@@ -237,10 +327,16 @@ final class PhoneConnMgr: NSObject, ObservableObject, WCSessionDelegate {
                     endpoints: endpoints
                 )
             )
-            // Keep the top-level token for fallback / legacy payloads.
-            tokens[id] = entry["token"] as? String ?? ""
+            // Keep the top-level token in its own legacy namespace so it can
+            // never overwrite an endpoint-scoped credential.
+            legacyTokens[id] = entry["token"] as? String ?? ""
         }
 
-        return (servers, tokens, replacementKeys)
+        return ParsedPayload(
+            servers: servers,
+            endpointTokens: endpointTokens,
+            legacyTokens: legacyTokens,
+            replacementEndpoints: replacementEndpoints
+        )
     }
 }

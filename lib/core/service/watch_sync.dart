@@ -143,10 +143,10 @@ final class WatchSync {
   /// revoked by a successful DELETE in this run.
   final Set<String> _handledLegacyServers = {};
 
-  /// Most recent watch-confirmed `ackContext` timestamps by `"$serverId:$nodeId"`
-  /// key, so an ACK arriving while a context write is still returning is never
-  /// dropped.
-  final Map<String, int> _ackedEndpointStamps = {};
+  /// Most recent watch-confirmed `ackContext` timestamps by `(serverId, nodeId)`
+  /// slot key, so an ACK arriving while a context write is still returning is
+  /// never dropped and server IDs containing `:` cannot collide.
+  final Map<ScopedEndpointSlotKey, int> _ackedEndpointStamps = {};
 
   /// Whether `_seedFromContext()` has completed a full context read and seeded
   /// reusable per-node tokens. Kept separate from `_priorLegacyDiscovered` so
@@ -342,9 +342,10 @@ final class WatchSync {
 
   void _ensurePersistedLegacyLoaded() {
     if (_persistedLegacyLoaded) return;
+    final persisted = _readPersistedPendingLegacy();
+    if (persisted == null) return;
     _persistedLegacyLoaded = true;
     final nowSec = _now().millisecondsSinceEpoch ~/ 1000;
-    final persisted = _readPersistedPendingLegacy();
     var pruned = false;
     final kept = <String, _PersistedWatchLegacy>{};
     for (final entry in persisted.entries) {
@@ -370,7 +371,7 @@ final class WatchSync {
     if (pruned) _writePersistedPendingLegacy(kept);
   }
 
-  Map<String, _PersistedWatchLegacy> _readPersistedPendingLegacy() {
+  Map<String, _PersistedWatchLegacy>? _readPersistedPendingLegacy() {
     if (!getIt.isRegistered<ServerStore>()) return const {};
     try {
       final rows = Stores.server.db.select(
@@ -401,8 +402,9 @@ final class WatchSync {
         }
       }
       return out;
-    } catch (_) {
-      return const {};
+    } catch (e, s) {
+      Loggers.app.warning('Failed to read pending watch legacy revoke', e, s);
+      return null;
     }
   }
 
@@ -446,9 +448,9 @@ final class WatchSync {
     String? replacementNodeId,
     int? deliveredStamp,
   }) {
-    final existing = Map<String, _PersistedWatchLegacy>.of(
-      _readPersistedPendingLegacy(),
-    );
+    final read = _readPersistedPendingLegacy();
+    if (read == null) return false;
+    final existing = Map<String, _PersistedWatchLegacy>.of(read);
     final prev = existing[serverId];
     final next = (
       endpoint: normalizeAgentEndpoint(endpoint),
@@ -462,9 +464,9 @@ final class WatchSync {
   }
 
   void _removePersistedPendingLegacy(String serverId) {
-    final existing = Map<String, _PersistedWatchLegacy>.of(
-      _readPersistedPendingLegacy(),
-    );
+    final read = _readPersistedPendingLegacy();
+    if (read == null) return;
+    final existing = Map<String, _PersistedWatchLegacy>.of(read);
     if (existing.remove(serverId) != null) {
       _writePersistedPendingLegacy(existing);
     }
@@ -1064,21 +1066,30 @@ final class WatchSync {
     }
   }
 
-  /// Persists any pending legacy issuers (and their replacement node/revision)
-  /// to `sync_state` before overwriting the watch application context with
-  /// replacement per-node tokens. Returns false if SQLite persistence failed so
-  /// callers defer overwriting the only remaining legacy issuer record.
+  /// Persists a durable issuer record in `sync_state` for every unrevoked,
+  /// unexpired legacy token omitted or replaced by [payload] (along with any
+  /// replacement node/revision delivered in [payload]). Returns false if SQLite
+  /// persistence fails so callers defer overwriting the watch application
+  /// context while it is still the only record of that legacy issuer.
   bool _persistPendingLegacyBeforeWrite(Map<String, dynamic> payload) {
-    if (_pendingLegacyCleanups.isEmpty) return true;
+    if (_priorLegacyTokens.isEmpty && _pendingLegacyCleanups.isEmpty) {
+      return true;
+    }
     final stamp = switch (payload['ts']) {
       final num v => v.toInt(),
       _ => 0,
     };
+    final nowSec = _now().millisecondsSinceEpoch ~/ 1000;
     final delivered = _extractDeliveredReplacementTokens(payload);
+    final preservedLegacyEndpoints = _extractCarriedLegacyEndpoints(payload);
+
+    final deliveredByServer =
+        <String, (ScopedEndpointSlotKey, _PendingLegacyCleanup)>{};
     for (final entry in _pendingLegacyCleanups.entries) {
       final key = entry.key;
       final pending = entry.value;
       if (delivered[key] != pending.replacementToken) continue;
+      deliveredByServer[key.$1] = (key, pending);
       final serverId = key.$1;
       final priorExp = _priorLegacyTokens[serverId]?.expiresAt ?? 0;
       final ok = _upsertPersistedPendingLegacy(
@@ -1090,7 +1101,48 @@ final class WatchSync {
       );
       if (!ok) return false;
     }
+
+    for (final entry in _priorLegacyTokens.entries) {
+      final serverId = entry.key;
+      final legacyTok = entry.value;
+      if (_handledLegacyServers.contains(serverId)) continue;
+      if (legacyTok.expiresAt > 0 && nowSec >= legacyTok.expiresAt) continue;
+      if (deliveredByServer.containsKey(serverId)) continue;
+      final carried = preservedLegacyEndpoints[serverId];
+      if (carried != null && carried.contains(legacyTok.endpoint)) continue;
+      final ok = _upsertPersistedPendingLegacy(
+        serverId,
+        legacyTok.endpoint,
+        legacyTok.expiresAt,
+      );
+      if (!ok) return false;
+    }
     return true;
+  }
+
+  static Map<String, Set<String>> _extractCarriedLegacyEndpoints(
+    Map<String, dynamic> payload,
+  ) {
+    final servers = payload['servers'];
+    if (servers is! List) return const {};
+    final carried = <String, Set<String>>{};
+    for (final entry in servers.whereType<Map<Object?, Object?>>()) {
+      final serverId = entry['id'];
+      final eps = entry['endpoints'];
+      if (serverId is! String || eps is! List) continue;
+      for (final ep in eps.whereType<Map<Object?, Object?>>()) {
+        if (ep['legacy'] != true) continue;
+        final token = ep['token'];
+        final addr = ep['addr'];
+        if (token is String && token.isNotEmpty && addr is String) {
+          final norm = normalizeAgentEndpoint(addr);
+          if (norm.isNotEmpty) {
+            (carried[serverId] ??= <String>{}).add(norm);
+          }
+        }
+      }
+    }
+    return carried;
   }
 
   static Map<ScopedEndpointSlotKey, String> _extractDeliveredReplacementTokens(
@@ -1126,7 +1178,7 @@ final class WatchSync {
       final pending = entry.value;
       if (delivered[key] == pending.replacementToken) {
         pending.deliveredStamp ??= stamp;
-        final ackStamp = _ackedEndpointStamps['${key.$1}:${key.$2}'];
+        final ackStamp = _ackedEndpointStamps[key];
         final stampMatches =
             ackStamp != null &&
             (pending.deliveredStamp! <= 0 ||
@@ -1140,9 +1192,9 @@ final class WatchSync {
     }
   }
 
-  /// Processes a watch-side `ackContext` confirming which endpoint-scoped keys
-  /// (`"$serverId:$nodeId"`) the watch Keychain persisted, then starts legacy
-  /// `watch:$serverId` revocation for those confirmed servers.
+  /// Processes a watch-side `ackContext` confirming which structured
+  /// `(serverId, nodeId)` endpoints the watch Keychain persisted, then starts
+  /// legacy `watch:$serverId` revocation for those confirmed servers.
   @visibleForTesting
   void handleWatchAck(Map<String, dynamic> ack) {
     if (_disposed || ack['action'] != 'ackContext') return;
@@ -1151,17 +1203,25 @@ final class WatchSync {
       final num v => v.toInt(),
       _ => 0,
     };
-    final rawKeys = ack['storedKeys'];
-    if (rawKeys is! List) return;
-    final storedKeys = <String>{
-      for (final k in rawKeys)
-        if (k is String && k.contains(':')) k,
-    };
-    if (storedKeys.isEmpty) return;
-    for (final k in storedKeys) {
-      final prev = _ackedEndpointStamps[k];
+    final rawEndpoints = ack['storedEndpoints'];
+    if (rawEndpoints is! List) return;
+    final storedEndpoints = <ScopedEndpointSlotKey>{};
+    for (final raw in rawEndpoints) {
+      if (raw is! Map<Object?, Object?>) continue;
+      final serverId = raw['serverId'];
+      final nodeId = raw['nodeId'];
+      if (serverId is String &&
+          serverId.isNotEmpty &&
+          nodeId is String &&
+          nodeId.isNotEmpty) {
+        storedEndpoints.add((serverId, nodeId));
+      }
+    }
+    if (storedEndpoints.isEmpty) return;
+    for (final slotKey in storedEndpoints) {
+      final prev = _ackedEndpointStamps[slotKey];
       if (prev == null || ackStamp > prev) {
-        _ackedEndpointStamps[k] = ackStamp;
+        _ackedEndpointStamps[slotKey] = ackStamp;
       }
     }
 
@@ -1172,7 +1232,7 @@ final class WatchSync {
       final deliveredStamp = pending.deliveredStamp;
       if (deliveredStamp == null) continue;
       if (deliveredStamp > 0 && ackStamp < deliveredStamp) continue;
-      if (!storedKeys.contains('${key.$1}:${key.$2}')) continue;
+      if (!storedEndpoints.contains(key)) continue;
       startedServers.add(key.$1);
       if (pending.inFlight || pending.retryTimer != null) continue;
       unawaited(_runLegacyCleanup(key, pending));
@@ -1182,7 +1242,7 @@ final class WatchSync {
     // when the replayed ACK matches the exact persisted replacement delivery
     // node ID and revision for that legacy issuer (never an older ACK from a
     // different agent previously bound to the same node ID).
-    final persisted = _readPersistedPendingLegacy();
+    final persisted = _readPersistedPendingLegacy() ?? const {};
     for (final entry in persisted.entries) {
       final serverId = entry.key;
       final record = entry.value;
@@ -1197,7 +1257,7 @@ final class WatchSync {
           (deliveredStamp > 0 && ackStamp < deliveredStamp)) {
         continue;
       }
-      if (!storedKeys.contains('$serverId:$repNodeId')) continue;
+      if (!storedEndpoints.contains((serverId, repNodeId))) continue;
       if (_slots[(serverId, repNodeId)]?.needsLegacyUpgrade == true) continue;
       final spi = Stores.server.fetchOneRaw(serverId);
       if (spi == null) continue;
@@ -1731,7 +1791,7 @@ final class WatchSync {
   Future<Map<String, dynamic>> _onWatchAsked(Map<String, dynamic> msg) async {
     if (msg['action'] == 'ackContext') {
       handleWatchAck(msg);
-      return const {};
+      return const {'acked': true};
     }
     if (msg['action'] != 'requestData') return const {};
 

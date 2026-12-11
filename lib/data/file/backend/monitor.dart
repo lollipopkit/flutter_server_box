@@ -196,16 +196,19 @@ class MonitorFileBackend implements FileBackend {
   ) async {
     final holder = _holder;
     if (holder == null) return action(this);
-    final lease = await holder.current();
+    // Retain an independent lease on the exact acquired pool entry so a
+    // concurrent network change or failover on this holder cannot dispose
+    // the client before `action` and its cleanup finish.
+    final retained = await holder.retainCurrent();
     final snapshot =
         _graph ??
-        lease.connection.dialedGraph ??
+        retained.connection.dialedGraph ??
         (_spi == null ? null : RouteDialService.snapshotGraph(_spi));
     final pinned = MonitorFileBackend._pinned(
-      lease.client,
+      retained.client,
       _spi,
-      lease.invalidate,
-      nodeId: lease.route.nodeId,
+      retained.invalidate,
+      nodeId: retained.route.nodeId,
       graph: snapshot,
       permissions: _permissions,
     );
@@ -217,11 +220,12 @@ class MonitorFileBackend implements FileBackend {
     try {
       return await action(pinned);
     } catch (e) {
-      if (RouteDialService.isMonitorTransportError(e)) lease.invalidate();
+      if (RouteDialService.isMonitorTransportError(e)) retained.invalidate();
       rethrow;
     } finally {
       _pinnedCancels.remove(pinned._cancel);
       if (!pinned._cancel.isCancelled) pinned._cancel.cancel();
+      retained.release();
     }
   }
 

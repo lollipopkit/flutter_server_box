@@ -28,6 +28,7 @@ final class _RemoteTaskState {
     this.output = const [],
     this.error,
     this.loading = true,
+    this.agentEndpoints,
   });
 
   final MonitorAgentFlow? flow;
@@ -40,6 +41,11 @@ final class _RemoteTaskState {
   final Object? error;
   final bool loading;
 
+  /// Normalized endpoint identities of the Monitor agent that supplied this
+  /// task, used to prevent replies or control actions from going to a
+  /// replacement agent after an in-place route edit.
+  final Set<String>? agentEndpoints;
+
   _RemoteTaskState copyWith({
     Object? flow = _unset,
     List<LlmEntry>? entries,
@@ -48,6 +54,7 @@ final class _RemoteTaskState {
     List<String>? output,
     Object? error = _unset,
     bool? loading,
+    Object? agentEndpoints = _unset,
   }) => _RemoteTaskState(
     flow: identical(flow, _unset) ? this.flow : flow as MonitorAgentFlow?,
     entries: entries ?? this.entries,
@@ -60,6 +67,9 @@ final class _RemoteTaskState {
     output: output ?? this.output,
     error: identical(error, _unset) ? this.error : error,
     loading: loading ?? this.loading,
+    agentEndpoints: identical(agentEndpoints, _unset)
+        ? this.agentEndpoints
+        : agentEndpoints as Set<String>?,
   );
 }
 
@@ -83,8 +93,11 @@ final class _RemoteTaskNotifier extends Notifier<_RemoteTaskState> {
       _events = null;
       RemoteAgentTasks.unfollow();
     });
+    final initialAgentEndpoints = RemoteAgentTasks.agentEndpointsOf(
+      task.serverId,
+    );
     Future.microtask(load);
-    return const _RemoteTaskState();
+    return _RemoteTaskState(agentEndpoints: initialAgentEndpoints);
   }
 
   Future<void> load() async {
@@ -92,10 +105,14 @@ final class _RemoteTaskNotifier extends Notifier<_RemoteTaskState> {
     final loadSeq = ++_loadSeq;
     final eventSeq = _eventSeq;
     final pendingSeq = _pendingSeq;
+    final expectedEndpoints = state.agentEndpoints;
+    Set<String>? answeredEndpoints;
     try {
       final d = await RemoteAgentTasks.run(
         task.serverId,
         (client) => client.agentFlow(task.flowId),
+        expectedAgentEndpoints: expectedEndpoints,
+        onAgentEndpoints: (eps) => answeredEndpoints = eps,
       );
       if (d == null || !ref.mounted || loadSeq != _loadSeq) return;
       if (_eventSeq != eventSeq && !state.loading) return;
@@ -106,6 +123,7 @@ final class _RemoteTaskNotifier extends Notifier<_RemoteTaskState> {
         output: d.output?.lines ?? const [],
         error: null,
         loading: false,
+        agentEndpoints: state.agentEndpoints ?? answeredEndpoints,
       );
     } catch (e) {
       if (!ref.mounted || loadSeq != _loadSeq) return;
@@ -241,8 +259,14 @@ class RemoteTaskView extends ConsumerWidget {
     WidgetRef ref,
     MonitorAgentAnswer answer,
   ) async {
-    final pending = ref.read(_remoteTaskProvider(task)).pending;
-    if (pending == null || !RemoteAgentTasks.hasServer(task.serverId)) return;
+    final st = ref.read(_remoteTaskProvider(task));
+    final pending = st.pending;
+    final expectedAgent = st.agentEndpoints;
+    if (pending == null ||
+        expectedAgent == null ||
+        !RemoteAgentTasks.hasServer(task.serverId)) {
+      return;
+    }
     await _guard(context, ref, () async {
       final answered = await RemoteAgentTasks.run(
         task.serverId,
@@ -250,6 +274,7 @@ class RemoteTaskView extends ConsumerWidget {
           await client.agentAnswer(task.flowId, pending.id, answer);
           return true;
         },
+        expectedAgentEndpoints: expectedAgent,
       );
       if (answered == true && context.mounted) {
         ref.read(_remoteTaskProvider(task).notifier).clearPending();
@@ -370,8 +395,12 @@ class RemoteTaskView extends ConsumerWidget {
 
   Widget _buildReply(BuildContext context, WidgetRef ref, _RemoteTaskState st) {
     final flow = st.flow;
-    // A sudo password is answered in its card, never as a reply.
-    final blocked = st.pending?.kind == MonitorAgentAsk.sudo || flow == null;
+    // A sudo password is answered in its card, never as a reply. Also keep the
+    // composer blocked until the task's owning agent identity is verified.
+    final blocked =
+        st.pending?.kind == MonitorAgentAsk.sudo ||
+        flow == null ||
+        st.agentEndpoints == null;
     // Running, and not waiting on the person: an empty box stops it.
     final running = (flow?.status.active ?? false) && st.pending == null;
     // Inset and as wide as the messages above it, as a chat's composer is.
@@ -391,13 +420,15 @@ class RemoteTaskView extends ConsumerWidget {
                   flow: flow,
                   blocked: blocked,
                   hint: context.l10n.agentRemoteReplyHint(_server),
-                  onStop: running
+                  expectedAgentEndpoints: st.agentEndpoints,
+                  onStop: running && st.agentEndpoints != null
                       ? () => _guard(
                           context,
                           ref,
                           () => RemoteAgentTasks.run(
                             task.serverId,
                             (client) => client.agentStop(task.flowId),
+                            expectedAgentEndpoints: st.agentEndpoints,
                           ),
                         )
                       : null,
@@ -416,7 +447,10 @@ class RemoteTaskView extends ConsumerWidget {
     WidgetRef ref,
     RemoteMessage m,
   ) async {
-    if (!RemoteAgentTasks.hasServer(task.serverId)) return false;
+    final expectedAgent = ref.read(_remoteTaskProvider(task)).agentEndpoints;
+    if (expectedAgent == null || !RemoteAgentTasks.hasServer(task.serverId)) {
+      return false;
+    }
     var sent = false;
     await _guard(context, ref, () async {
       final flow = await RemoteAgentTasks.run(
@@ -428,6 +462,7 @@ class RemoteTaskView extends ConsumerWidget {
           model: m.model,
           thinkingLevel: m.thinkingLevel,
         ),
+        expectedAgentEndpoints: expectedAgent,
       );
       if (flow == null) return;
       sent = true;

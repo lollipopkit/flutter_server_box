@@ -643,44 +643,46 @@ class _BrowserMonitorBackend extends MonitorFileBackend {
     this.onInitialTransportFailure,
   }) : super.forServer();
 
-  static const _maxListedRouteCache = 8;
-
   final VoidCallback? onInitialTransportFailure;
-  final _lastListedByPath =
-      <String, ({int seq, String? nodeId, RouteGraph? graph})>{};
-  final _latestSeqByPath = <String, int>{};
+  ({int seq, String path, String? nodeId, RouteGraph? graph})? _completingRoute;
   int _listSeq = 0;
   bool _settled = false;
 
-  /// Returns the answering route captured for the latest completed `list(path)`.
-  ({int seq, String? nodeId, RouteGraph? graph})? routeForListedPath(
+  /// Returns the answering route and monotonic sequence of the `list(path)`
+  /// result currently delivering its rows synchronously to
+  /// `FileBrowserPage._list()`, or null.
+  ///
+  /// Because `list()` resolves through a synchronous [Completer], only the
+  /// exact listing whose rows the browser accepts triggers `onPathChanged`
+  /// while `_completingRoute` is populated; concurrent autocomplete lookups
+  /// never call `onPathChanged` and leave zero cached state behind.
+  ({int seq, String? nodeId, RouteGraph? graph})? completingRouteForPath(
     String path,
-  ) => _lastListedByPath[path];
-
-  void _recordListedRoute(
-    String path,
-    ({int seq, String? nodeId, RouteGraph? graph}) route,
   ) {
-    _lastListedByPath.remove(path);
-    _lastListedByPath[path] = route;
-    while (_lastListedByPath.length > _maxListedRouteCache) {
-      final evicted = _lastListedByPath.keys.first;
-      _lastListedByPath.remove(evicted);
-      _latestSeqByPath.remove(evicted);
-    }
+    final active = _completingRoute;
+    if (active == null || active.path != path) return null;
+    return (seq: active.seq, nodeId: active.nodeId, graph: active.graph);
   }
 
   @override
   Future<void> close() {
-    _lastListedByPath.clear();
-    _latestSeqByPath.clear();
+    _completingRoute = null;
     return super.close();
   }
 
   @override
-  Future<List<FileEntry>> list(String path) async {
+  Future<List<FileEntry>> list(String path) {
     final seq = ++_listSeq;
-    _latestSeqByPath[path] = seq;
+    final completer = Completer<List<FileEntry>>.sync();
+    unawaited(_listInto(path, seq, completer));
+    return completer.future;
+  }
+
+  Future<void> _listInto(
+    String path,
+    int seq,
+    Completer<List<FileEntry>> completer,
+  ) async {
     try {
       String? answeredNodeId;
       RouteGraph? answeredGraph;
@@ -690,26 +692,30 @@ class _BrowserMonitorBackend extends MonitorFileBackend {
         return pinned.list(path);
       });
       _settled = true;
-      // Ignore superseded slow listings so an older agent's response never
-      // overwrites the route recorded for a newer listing of the same path.
-      if (_latestSeqByPath[path] == seq) {
-        _recordListedRoute(path, (
-          seq: seq,
-          nodeId: answeredNodeId,
-          graph: answeredGraph,
-        ));
+      final prev = _completingRoute;
+      _completingRoute = (
+        seq: seq,
+        path: path,
+        nodeId: answeredNodeId,
+        graph: answeredGraph,
+      );
+      try {
+        completer.complete(entries);
+      } finally {
+        _completingRoute = prev;
       }
-      return entries;
-    } catch (e) {
+    } catch (e, s) {
+      if (completer.isCompleted) return;
       if (!_settled &&
           onInitialTransportFailure != null &&
           _isMonitorTransportFailure(e)) {
         _settled = true;
         onInitialTransportFailure!();
-        return const [];
+        completer.complete(const []);
+        return;
       }
       _settled = true;
-      rethrow;
+      completer.completeError(e, s);
     }
   }
 }
@@ -795,8 +801,12 @@ class _MonitorFilePageState extends ConsumerState<_MonitorFilePage> {
   }
 
   void _onPathChanged(String path) {
-    final listed = _backend.routeForListedPath(path);
-    if (listed != null && listed.seq >= _displayedSeq) {
+    final listed = _backend.completingRouteForPath(path);
+    if (listed != null) {
+      // Ignore a slower refresh whose `Future` was already superseded by a
+      // newer listing in `FutureBuilder`, while never advancing `_displayedSeq`
+      // from autocomplete lookups (which do not invoke `onPathChanged`).
+      if (listed.seq < _displayedSeq) return;
       _displayedSeq = listed.seq;
       _displayedNodeId = listed.nodeId;
       _displayedGraph = listed.graph;
@@ -812,7 +822,7 @@ class _MonitorFilePageState extends ConsumerState<_MonitorFilePage> {
         _displayedNodeId,
         sig,
       );
-    } else if (listed == null) {
+    } else {
       _displayedNodeId = null;
       _displayedGraph = null;
       ServerFilePage._notifyMonitorNode(widget.args, path, null, null);
@@ -856,7 +866,7 @@ class _MonitorFilePageState extends ConsumerState<_MonitorFilePage> {
             : MonitorFileRef.forServer(
                 _spi,
                 path,
-                pinnedNodeId: _displayedNodeId ?? _backend.activeNodeId,
+                pinnedNodeId: _displayedNodeId,
               ),
         onOpenFile: (handle, entry, path) =>
             _open(handle, entry, path, forceEditor: false),

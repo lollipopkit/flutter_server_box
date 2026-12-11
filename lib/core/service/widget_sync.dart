@@ -302,12 +302,42 @@ final class WidgetSync {
     }
 
     try {
+      // Write-ahead journal every legacy issuer whose replacement is about to
+      // overwrite native storage (initially unconfirmed), so a crash right
+      // after native persistence never loses the legacy issuer record. If the
+      // journal write fails for a server, omit its replacement token from this
+      // publish so native keeps the existing legacy credential intact while
+      // other servers whose records persisted still publish normally.
+      final publishedPrimaryNodes = <String, String>{
+        for (final spi in published)
+          if (_widgetEndpointsOf(spi).firstOrNull case final ep?)
+            spi.id: ep.nodeId,
+      };
+      for (final item in legacyRevokesAfterPublish) {
+        final slotKey = (item.spi.id, item.endpoint.nodeId);
+        if (stale.contains(slotKey)) continue;
+        if (publishedPrimaryNodes[item.spi.id] != item.endpoint.nodeId) {
+          continue;
+        }
+        final tok = tokens[slotKey];
+        if (tok == null || tok.token != item.replacementToken) continue;
+        final journaled = _upsertPendingLegacyMeta(
+          item.spi.id,
+          item.endpoint.endpoint,
+          item.legacyExpiresAt,
+          confirmed: false,
+          replacementNodeId: item.endpoint.nodeId,
+        );
+        if (!journaled) {
+          tokens.remove(slotKey);
+          stale.add(slotKey);
+        }
+      }
+
       final payloadMap = payloadFrom(
         servers: published,
         endpointTokens: tokens,
       );
-      // Extract the exact per-slot plaintext tokens that will be emitted in
-      // this payload so we can journal legacy issuers ahead of native storage.
       final emittedTokens = <ScopedEndpointSlotKey, String>{};
       final rawEntries = payloadMap['servers'];
       if (rawEntries is List) {
@@ -324,23 +354,6 @@ final class WidgetSync {
           }
         }
       }
-
-      // Write-ahead journal every legacy issuer whose replacement is about to
-      // overwrite native storage (initially unconfirmed), so a crash right
-      // after native persistence never loses the legacy issuer record.
-      for (final item in legacyRevokesAfterPublish) {
-        final slotKey = (item.spi.id, item.endpoint.nodeId);
-        if (stale.contains(slotKey)) continue;
-        if (emittedTokens[slotKey] != item.replacementToken) continue;
-        _upsertPendingLegacyMeta(
-          item.spi.id,
-          item.endpoint.endpoint,
-          item.legacyExpiresAt,
-          confirmed: false,
-          replacementNodeId: item.endpoint.nodeId,
-        );
-      }
-
       final encoded = jsonEncode(payloadMap);
       final bool persisted;
       if (_writePayloadAck != null) {
@@ -640,7 +653,7 @@ final class WidgetSync {
       bool confirmed,
       String? replacementNodeId,
     })
-  >
+  >?
   _readPendingLegacyMeta() {
     if (!getIt.isRegistered<ServerStore>()) return const {};
     try {
@@ -693,14 +706,13 @@ final class WidgetSync {
       }
       if (pruned) _writePendingLegacyMeta(out);
       return out;
-    } on SqliteException {
-      return const {};
-    } catch (_) {
-      return const {};
+    } catch (e, s) {
+      Loggers.app.warning('Failed to read pending widget legacy meta', e, s);
+      return null;
     }
   }
 
-  void _writePendingLegacyMeta(
+  bool _writePendingLegacyMeta(
     Map<
       String,
       ({
@@ -712,14 +724,14 @@ final class WidgetSync {
     >
     meta,
   ) {
-    if (!getIt.isRegistered<ServerStore>()) return;
+    if (!getIt.isRegistered<ServerStore>()) return true;
     try {
       if (meta.isEmpty) {
         Stores.server.db.execute(
           'DELETE FROM sync_state WHERE k = ?;',
           [_pendingLegacyMetaKey],
         );
-        return;
+        return true;
       }
       Stores.server.db.execute(
         'INSERT INTO sync_state (k, v) VALUES (?, ?) '
@@ -737,20 +749,24 @@ final class WidgetSync {
           }),
         ],
       );
-    } on SqliteException {
-      // Historical fixtures may not have `sync_state`.
+      return true;
+    } catch (e, s) {
+      Loggers.app.warning('Failed to persist pending widget legacy meta', e, s);
+      return false;
     }
   }
 
-  void _upsertPendingLegacyMeta(
+  bool _upsertPendingLegacyMeta(
     String serverId,
     String endpoint,
     int expiresAt, {
     required bool confirmed,
     String? replacementNodeId,
   }) {
+    final read = _readPendingLegacyMeta();
+    if (read == null) return false;
     final normalized = normalizeAgentEndpoint(endpoint);
-    final existing = Map.of(_readPendingLegacyMeta());
+    final existing = Map.of(read);
     final prev = existing[serverId];
     final next = (
       endpoint: normalized,
@@ -758,13 +774,15 @@ final class WidgetSync {
       confirmed: confirmed || (prev?.confirmed ?? false),
       replacementNodeId: replacementNodeId ?? prev?.replacementNodeId,
     );
-    if (prev == next) return;
+    if (prev == next) return true;
     existing[serverId] = next;
-    _writePendingLegacyMeta(existing);
+    return _writePendingLegacyMeta(existing);
   }
 
   void _removePendingLegacyMeta(String serverId) {
-    final existing = Map.of(_readPendingLegacyMeta());
+    final read = _readPendingLegacyMeta();
+    if (read == null) return;
+    final existing = Map.of(read);
     if (existing.remove(serverId) != null) {
       _writePendingLegacyMeta(existing);
     }
@@ -794,7 +812,7 @@ final class WidgetSync {
     Set<String> skipServerIds = const {},
   }) async {
     final pending = _readPendingLegacyMeta();
-    if (pending.isEmpty) return;
+    if (pending == null || pending.isEmpty) return;
     final hasUnconfirmed = pending.values.any((e) => !e.confirmed);
     final nativeHeld = hasUnconfirmed
         ? await _heldTokens(useUpgradedMetaFallback: false)
@@ -853,7 +871,7 @@ final class WidgetSync {
   /// metadata holds an unrevoked legacy `widget:$serverId` token, returning
   /// its normalized issuing endpoint or null.
   Future<String?> _liveLegacyEndpointFor(String serverId) async {
-    final pending = _readPendingLegacyMeta()[serverId];
+    final pending = _readPendingLegacyMeta()?[serverId];
     if (pending != null) return pending.endpoint;
     final raw = await _readNativeTokenState();
     if (raw == null || raw.isEmpty) return null;

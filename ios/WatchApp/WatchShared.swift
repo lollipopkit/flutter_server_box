@@ -79,8 +79,8 @@ enum WatchChart: Int, CaseIterable, Identifiable {
 /// One direct Monitor endpoint published for a [WatchServer] (#2107).
 ///
 /// Each endpoint carries its own address and TLS policy; its bearer credential
-/// lives in the Keychain under `WatchStore.tokenKey(serverId:nodeId:)` so
-/// independent agents never share tokens or certificate pins.
+/// lives in the Keychain under `WatchStore.TokenAccount.endpoint(serverId:nodeId:)`
+/// so independent agents never share tokens or certificate pins.
 struct WatchEndpoint: Codable, Hashable {
     let nodeId: String
     let addr: String

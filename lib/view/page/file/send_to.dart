@@ -363,15 +363,42 @@ Future<void> transferEntriesToDirectory(
         to: targetRefOf(BrowsePath.join(targetDir, entry.name)),
       ),
   ].where((p) => _canSend(p.from, p.to, isDir: p.entry.isDir)).toList();
-  final (:settled, :pinnedNodeId, :pinnedGraph) =
-      await settleTakenNamesPinned(
-        context,
-        targetBackend,
-        [
-          for (final p in planned)
-            (name: p.entry.name, isDir: p.entry.isDir, path: p.to.path),
-        ],
-      );
+  if (planned.isEmpty) return;
+
+  // For route-backed Monitor targets, preflight strictly on the route captured
+  // by the target pane rather than the live browser backend so a failover
+  // cannot check filenames or queue writes on a different agent.
+  MonitorFileBackend? pinnedPreflightBackend;
+  FileBackend preflightTarget = targetBackend;
+  if (targetBackend is MonitorFileBackend &&
+      targetBackend.serverSpi != null &&
+      planned.first.to is MonitorFileRef) {
+    final targetRef = planned.first.to as MonitorFileRef;
+    if (targetRef.pinnedNodeId == null) {
+      Toast.error(libL10n.fail);
+      return;
+    }
+    pinnedPreflightBackend = MonitorFileBackend.forRef(targetRef);
+    preflightTarget = pinnedPreflightBackend;
+  }
+
+  final ({SettledNames? settled, String? pinnedNodeId, RouteGraph? pinnedGraph})
+  preflight;
+  try {
+    preflight = await settleTakenNamesPinned(
+      context,
+      preflightTarget,
+      [
+        for (final p in planned)
+          (name: p.entry.name, isDir: p.entry.isDir, path: p.to.path),
+      ],
+    );
+  } finally {
+    if (pinnedPreflightBackend != null) {
+      unawaited(pinnedPreflightBackend.close().catchError((_) {}));
+    }
+  }
+  final (:settled, :pinnedNodeId, :pinnedGraph) = preflight;
   if (settled == null) return;
 
   final queuedIds = <int>[];
@@ -400,7 +427,10 @@ Future<void> transferEntriesToDirectory(
       if (!settled.go.contains(to.path)) continue;
       final approved = settled.replacing[to.path];
       final replace = approved != null;
-      final effectiveTo = to is MonitorFileRef && pinnedNodeId != null
+      final effectiveTo =
+          to is MonitorFileRef &&
+              pinnedNodeId != null &&
+              (to.pinnedNodeId == null || to.pinnedNodeId == pinnedNodeId)
           ? to.withPinnedNode(pinnedNodeId, routeGraph: pinnedGraph)
           : to;
       // A replacement goes through the transfer, which keeps what is there
@@ -1287,17 +1317,29 @@ _pickDir(
           },
         ),
       );
-      final acceptedSamePath =
-          pickedTransport == ServerTransport.monitorHttp &&
-          pickedMonitorPath == dir;
-      return dir == null
-          ? null
-          : (
-              dir: dir,
-              transport: pickedTransport,
-              monitorNodeId: acceptedSamePath ? pickedMonitorNodeId : null,
-              monitorRouteSignature: acceptedSamePath ? pickedMonitorSig : null,
-            );
+      if (dir == null) return null;
+      if (pickedTransport == ServerTransport.monitorHttp) {
+        final hasConfirmedListing =
+            pickedMonitorPath == dir &&
+            pickedMonitorNodeId != null &&
+            pickedMonitorSig != null;
+        if (!hasConfirmedListing) {
+          Toast.error(libL10n.fail);
+          return null;
+        }
+        return (
+          dir: dir,
+          transport: pickedTransport,
+          monitorNodeId: pickedMonitorNodeId,
+          monitorRouteSignature: pickedMonitorSig,
+        );
+      }
+      return (
+        dir: dir,
+        transport: pickedTransport,
+        monitorNodeId: null,
+        monitorRouteSignature: null,
+      );
   }
 }
 

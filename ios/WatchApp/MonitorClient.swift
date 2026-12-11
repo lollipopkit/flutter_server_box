@@ -67,7 +67,11 @@ final class MonitorClient: NSObject {
 
     private struct Target: Equatable {
         let base: String
-        let tokenAccount: String
+        let tokenAccount: WatchStore.TokenAccount
+        /// True only for the first endpoint and its recognized legacy
+        /// `fallbackAddr` sibling so independent Monitor nodes never read a
+        /// server's bare compatibility token.
+        let allowsLegacyFallback: Bool
         let certSha256: String?
         let allowInsecure: Bool
     }
@@ -163,7 +167,8 @@ final class MonitorClient: NSObject {
                 guard !base.isEmpty else { continue }
                 let target = Target(
                     base: base,
-                    tokenAccount: WatchStore.tokenKey(serverId: server.id, nodeId: ep.nodeId),
+                    tokenAccount: .endpoint(serverId: server.id, nodeId: ep.nodeId),
+                    allowsLegacyFallback: out.isEmpty,
                     certSha256: ep.certSha256,
                     allowInsecure: ep.allowInsecure
                 )
@@ -178,6 +183,7 @@ final class MonitorClient: NSObject {
                         Target(
                             base: base,
                             tokenAccount: primary.tokenAccount,
+                            allowsLegacyFallback: primary.allowsLegacyFallback,
                             certSha256: primary.certSha256,
                             allowInsecure: primary.allowInsecure
                         )
@@ -191,7 +197,8 @@ final class MonitorClient: NSObject {
             guard !base.isEmpty else { continue }
             let target = Target(
                 base: base,
-                tokenAccount: server.id,
+                tokenAccount: .legacy(serverId: server.id),
+                allowsLegacyFallback: false,
                 certSha256: server.certSha256,
                 allowInsecure: server.allowInsecure
             )
@@ -305,18 +312,16 @@ final class MonitorClient: NSObject {
         guard Self.isSendable(url, allowInsecure: target.allowInsecure) else {
             throw MonitorError.transport("HTTPS required")
         }
-        let usedAccount: String
+        let usedAccount: WatchStore.TokenAccount
         let token: String
         if let scoped = WatchStore.token(for: target.tokenAccount), !scoped.isEmpty {
             usedAccount = target.tokenAccount
             token = scoped
-        } else if target.tokenAccount != server.id,
-                  let firstAddr = server.endpoints.first?.addr,
-                  Self.normalizeBase(firstAddr) == target.base,
-                  let legacy = WatchStore.token(for: server.id),
+        } else if target.allowsLegacyFallback,
+                  let legacy = WatchStore.token(for: .legacy(serverId: server.id)),
                   !legacy.isEmpty
         {
-            usedAccount = server.id
+            usedAccount = .legacy(serverId: server.id)
             token = legacy
         } else {
             throw MonitorError.http(401, "No read-only watch token")
@@ -336,7 +341,7 @@ final class MonitorClient: NSObject {
     private func send(
         _ req: URLRequest,
         for target: Target,
-        tokenAccount: String
+        tokenAccount: WatchStore.TokenAccount
     ) async throws -> Data {
         var req = req
         req.timeoutInterval = 10

@@ -68,9 +68,14 @@ final class _AgentHistorySearchState {
   /// last answered; null while nothing is typed.
   final Set<String>? found;
 
-  /// Per server, its tasks that match what was typed, as the agents last
-  /// answered; null while nothing is typed or before they have.
-  final Map<String, List<MonitorAgentFlow>>? remoteFound;
+  /// Per server, its tasks that match what was typed paired with the answering
+  /// agent's endpoint identities, as the agents last answered; null while
+  /// nothing is typed or before they have.
+  final Map<
+    String,
+    ({List<MonitorAgentFlow> flows, Set<String>? agentEndpoints})
+  >?
+  remoteFound;
 
   /// The servers are being searched for what was typed.
   final bool searching;
@@ -83,7 +88,11 @@ final class _AgentHistorySearchState {
     found: identical(found, _unset) ? this.found : found as Set<String>?,
     remoteFound: identical(remoteFound, _unset)
         ? this.remoteFound
-        : remoteFound as Map<String, List<MonitorAgentFlow>>?,
+        : remoteFound
+              as Map<
+                String,
+                ({List<MonitorAgentFlow> flows, Set<String>? agentEndpoints})
+              >?,
     searching: searching ?? this.searching,
   );
 }
@@ -112,8 +121,13 @@ final class _AgentHistorySearchNotifier
       final (hits, remote) = await (
         _searchLocal(needle, scope),
         withRemote
-            ? RemoteAgentTasks.search(needle)
-            : Future.value(<String, List<MonitorAgentFlow>>{}),
+            ? RemoteAgentTasks.searchWithAgents(needle)
+            : Future.value(
+                <
+                  String,
+                  ({List<MonitorAgentFlow> flows, Set<String>? agentEndpoints})
+                >{},
+              ),
       ).wait;
       if (!ref.mounted || query != _query) return;
       state = _AgentHistorySearchState(
@@ -312,7 +326,13 @@ class _AgentHistoryPanelState extends ConsumerState<AgentHistoryPanel> {
     }
   }
 
-  Future<void> _deleteRemote(RemoteTaskRef ref, String title, String server) async {
+  Future<void> _deleteRemote(
+    RemoteTaskRef ref,
+    String title,
+    String server, {
+    required Set<String>? expectedAgent,
+  }) async {
+    if (expectedAgent == null) return;
     final confirmed = await context.showSheet<bool>(
       title: context.l10n.askAiDeleteConversationTitle,
       child: Text(context.l10n.agentDeleteRemoteTip(server)),
@@ -330,17 +350,23 @@ class _AgentHistoryPanelState extends ConsumerState<AgentHistoryPanel> {
       await RemoteAgentTasks.run(
         ref.serverId,
         (c) => c.agentDelete(ref.flowId),
+        expectedAgentEndpoints: expectedAgent,
       );
     } catch (e) {
       Toast.show('$e');
     }
   }
 
-  Future<void> _stopRemote(RemoteTaskRef ref) async {
+  Future<void> _stopRemote(
+    RemoteTaskRef ref, {
+    required Set<String>? expectedAgent,
+  }) async {
+    if (expectedAgent == null) return;
     try {
       await RemoteAgentTasks.run(
         ref.serverId,
         (c) => c.agentStop(ref.flowId),
+        expectedAgentEndpoints: expectedAgent,
       );
     } catch (e) {
       Toast.show('$e');
@@ -635,14 +661,29 @@ class _AgentHistoryPanelState extends ConsumerState<AgentHistoryPanel> {
             if (source == null || source == server.id)
               // Typed: what the agent found in all its tasks, once it has
               // answered; the pages read until then.
-              for (final flow in switch (remoteFound?[server.id]) {
-                final found? when needle.isNotEmpty => found,
-                _ => [
-                  for (final f in RemoteAgentTasks.tasks.value[server.id] ?? const <MonitorAgentFlow>[])
-                    if (needle.isEmpty || f.title.toLowerCase().contains(needle)) f,
+              ...switch (remoteFound?[server.id]) {
+                final found? when needle.isNotEmpty => [
+                  for (final flow in found.flows)
+                    _RemoteRow(
+                      server.id,
+                      server.name,
+                      flow,
+                      found.agentEndpoints,
+                    ),
                 ],
-              })
-                _RemoteRow(server.id, server.name, flow),
+                _ => [
+                  for (final f in RemoteAgentTasks.tasks.value[server.id] ??
+                      const <MonitorAgentFlow>[])
+                    if (needle.isEmpty ||
+                        f.title.toLowerCase().contains(needle))
+                      _RemoteRow(
+                        server.id,
+                        server.name,
+                        f,
+                        RemoteAgentTasks.agentEndpointsOf(server.id),
+                      ),
+                ],
+              },
         ]..sort((a, b) => b.at.compareTo(a.at));
         // A server with pages not read yet may have tasks between the rows
         // shown: nothing older than its oldest read is shown until they are.
@@ -829,7 +870,7 @@ class _AgentHistoryPanelState extends ConsumerState<AgentHistoryPanel> {
         },
         onMenu: (at) => _showRowMenu(chat, at),
       ),
-      _RemoteRow(:final serverId, :final server, :final flow) => SideBarTile(
+      _RemoteRow(:final serverId, :final server, :final flow, :final agentEndpoints) => SideBarTile(
         title: flow.title.isEmpty ? context.l10n.askAiUntitledConversation : flow.title,
         leading: switch (flow.status) {
           MonitorAgentStatus.waiting => const AgentActivityMark(AgentActivity.waiting, size: 13),
@@ -849,24 +890,45 @@ class _AgentHistoryPanelState extends ConsumerState<AgentHistoryPanel> {
           RemoteAgentTasks.select((serverId: serverId, flowId: flow.id));
           _closeIfSheet();
         },
-        onMenu: (at) => _showRemoteMenu(serverId, server, flow, at),
+        onMenu: (at) => _showRemoteMenu(
+          serverId,
+          server,
+          flow,
+          agentEndpoints,
+          at,
+        ),
       ),
     };
   }
 
-  void _showRemoteMenu(String serverId, String server, MonitorAgentFlow flow, Offset? at) {
+  void _showRemoteMenu(
+    String serverId,
+    String server,
+    MonitorAgentFlow flow,
+    Set<String>? agentEndpoints,
+    Offset? at,
+  ) {
     final ref = (serverId: serverId, flowId: flow.id);
     showContextMenu(
       context,
       [
         if (flow.status.active)
-          ContextMenuAction(text: libL10n.stop, icon: Icons.stop_circle_outlined, onTap: () => _stopRemote(ref))
+          ContextMenuAction(
+            text: libL10n.stop,
+            icon: Icons.stop_circle_outlined,
+            onTap: () => _stopRemote(ref, expectedAgent: agentEndpoints),
+          )
         else
           ContextMenuAction(
             text: libL10n.delete,
             icon: Icons.delete_outline,
             destructive: true,
-            onTap: () => _deleteRemote(ref, flow.title, server),
+            onTap: () => _deleteRemote(
+              ref,
+              flow.title,
+              server,
+              expectedAgent: agentEndpoints,
+            ),
           ),
       ],
       title: flow.title,
@@ -986,10 +1048,11 @@ final class _LocalRow extends _Row {
 }
 
 final class _RemoteRow extends _Row {
-  const _RemoteRow(this.serverId, this.server, this.flow);
+  const _RemoteRow(this.serverId, this.server, this.flow, this.agentEndpoints);
   final String serverId;
   final String server;
   final MonitorAgentFlow flow;
+  final Set<String>? agentEndpoints;
   @override
   DateTime get at => flow.updatedAt;
   @override

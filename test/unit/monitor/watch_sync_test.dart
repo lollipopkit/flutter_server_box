@@ -1326,7 +1326,9 @@ void main() {
       sync.handleWatchAck({
         'action': 'ackContext',
         'ts': payloads.last['ts'],
-        'storedKeys': ['srv-up:mn-up-1'],
+        'storedEndpoints': [
+          {'serverId': 'srv-up', 'nodeId': 'mn-up-1'},
+        ],
       });
       expect(
         await legacyRevoked.future.timeout(const Duration(seconds: 2)),
@@ -1419,7 +1421,9 @@ void main() {
       sync.handleWatchAck({
         'action': 'ackContext',
         'ts': ts,
-        'storedKeys': ['srv-exp:mn-exp-1'],
+        'storedEndpoints': [
+          {'serverId': 'srv-exp', 'nodeId': 'mn-exp-1'},
+        ],
       });
       expect(
         await legacyRevoked.future.timeout(const Duration(seconds: 2)),
@@ -1593,7 +1597,9 @@ void main() {
       sync.handleWatchAck({
         'action': 'ackContext',
         'ts': ts,
-        'storedKeys': ['srv-rf:mn-rf-1'],
+        'storedEndpoints': [
+          {'serverId': 'srv-rf', 'nodeId': 'mn-rf-1'},
+        ],
       });
       // Background cleanup retries bounded times (initial + 2 retries = 3).
       await exhaustedInitialAttempts.future.timeout(const Duration(seconds: 2));
