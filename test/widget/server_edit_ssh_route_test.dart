@@ -488,9 +488,18 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text(app_locale.l10n.routeEditorSimple));
       await tester.pumpAndSettle();
+      final revBefore =
+          Stores.server.db
+              .select('SELECT rev FROM server WHERE id = ?;', ['srv-parked'])
+              .single['rev'] as int;
       await tester.tap(find.widgetWithText(FilledButton, libL10n.save));
       await tester.pumpAndSettle();
 
+      final revAfter =
+          Stores.server.db
+              .select('SELECT rev FROM server WHERE id = ?;', ['srv-parked'])
+              .single['rev'] as int;
+      expect(revAfter, greaterThan(revBefore));
       final saved = Stores.server.fetchOne('srv-parked')!;
       expect(
         saved.routes,

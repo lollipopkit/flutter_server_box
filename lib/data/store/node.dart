@@ -272,15 +272,25 @@ class NodeStore extends EntityStore<Node> {
   }
 
   /// Updates [item] in one transaction while preserving any unresolved pending
-  /// `via` reference in `sync_state` when [item.via] is null (#2107).
+  /// `via` or optional proxy `credential` reference in `sync_state` when the
+  /// corresponding field on [item] is null (#2107).
   ///
   /// Maps unique-name constraint failures to [DuplicateNameException] just like
   /// [EntityStore.put].
-  void updatePreservingPendingVia(Node item) {
+  void updatePreservingPendingLinks(
+    Node item, {
+    bool preservePendingVia = false,
+    bool preservePendingCred = false,
+  }) {
     try {
       runStoreTransaction(() {
         write(item);
-        writeLinks(item, strict: true, preservePendingVia: true);
+        writeLinks(
+          item,
+          strict: true,
+          preservePendingVia: preservePendingVia,
+          preservePendingCred: preservePendingCred,
+        );
         synced.stamp(idOf(item));
       });
     } on SqliteException catch (e) {
@@ -297,6 +307,7 @@ class NodeStore extends EntityStore<Node> {
     Node item, {
     bool strict = false,
     bool preservePendingVia = false,
+    bool preservePendingCred = false,
   }) {
     final via = item.via;
     if (via != null && via.isNotEmpty) {
@@ -348,7 +359,9 @@ class NodeStore extends EntityStore<Node> {
           'UPDATE node SET credential_id = NULL, credential_kind = NULL WHERE id = ?;',
           [item.id],
         );
-        PendingRefs.clearNodeCred(db, item.id);
+        if (!preservePendingCred) {
+          PendingRefs.clearNodeCred(db, item.id);
+        }
       }
     }
   }
@@ -574,11 +587,48 @@ class NodeStore extends EntityStore<Node> {
       }
     }
 
-    void visit(String id) {
+    void visit(String id, {bool isRoot = false}) {
       if (!visitedNodes.add(id)) return;
       final node = fetchOneRaw(id);
-      if (node == null) return;
-      if (node.via case final viaId?) visit(viaId);
+      if (node == null) {
+        if (!isRoot) {
+          // Active destination's upstream hop is missing or held: surface it
+          // so the UI disables promotion instead of crashing in promoteToShared.
+          items.add(
+            NodePromotePreviewItem(
+              id: id,
+              isCredential: false,
+              defaultName: id,
+              isMissingOrHeld: true,
+            ),
+          );
+        }
+        return;
+      }
+      if (node.via case final viaId?) {
+        visit(viaId);
+      } else if (PendingRefs.nodeViaOf(db, id) case final pendingVia?) {
+        items.add(
+          NodePromotePreviewItem(
+            id: pendingVia,
+            isCredential: false,
+            defaultName: pendingVia,
+            isMissingOrHeld: true,
+          ),
+        );
+      }
+      if (node.credentialId == null) {
+        if (PendingRefs.allNodeCreds(db)[id] case final pendingCred?) {
+          items.add(
+            NodePromotePreviewItem(
+              id: pendingCred,
+              isCredential: true,
+              defaultName: pendingCred,
+              isMissingOrHeld: true,
+            ),
+          );
+        }
+      }
 
       String? sshUser;
       if (node.credentialId case final cid?) {
@@ -617,7 +667,7 @@ class NodeStore extends EntityStore<Node> {
       );
     }
 
-    visit(nodeId);
+    visit(nodeId, isRoot: true);
     return items;
   }
 
@@ -646,9 +696,17 @@ class NodeStore extends EntityStore<Node> {
           throw StateError('Node not found: $id');
         }
         // Promote upstream `via` first so the graph never momentarily has a
-        // shared node pointing at an owned one.
+        // shared node pointing at an owned one. Refuse to promote while any
+        // pending `via` or optional proxy `credential` link is unresolved so
+        // `writeLinks(strict: true)` cannot silently clear it.
         if (node.via case final viaId?) {
           promoteNode(viaId);
+        } else if (PendingRefs.nodeViaOf(db, id) case final pendingVia?) {
+          throw StateError('Node $id has unresolved pending via: $pendingVia');
+        }
+        if (node.credentialId == null &&
+            PendingRefs.allNodeCreds(db).containsKey(id)) {
+          throw StateError('Node $id has unresolved pending credential');
         }
 
         String? sshUser;
@@ -804,6 +862,7 @@ final class NodePromotePreviewItem {
     required this.defaultName,
     this.nodeKind,
     this.credentialKind,
+    this.isMissingOrHeld = false,
   });
 
   final String id;
@@ -811,4 +870,8 @@ final class NodePromotePreviewItem {
   final String defaultName;
   final NodeKind? nodeKind;
   final CredentialKind? credentialKind;
+
+  /// True when an upstream hop in the promotion closure is missing, held, or
+  /// pending sync; callers must disable promotion confirmation.
+  final bool isMissingOrHeld;
 }

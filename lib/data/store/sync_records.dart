@@ -65,6 +65,11 @@ abstract final class ServerSyncRecords {
     EntityRecords.instance._credentialsBefore = null;
     final nodesBefore = EntityRecords.instance._nodesBefore;
     EntityRecords.instance._nodesBefore = null;
+    final pendingNodeViasBefore = EntityRecords.instance._pendingNodeViasBefore;
+    EntityRecords.instance._pendingNodeViasBefore = null;
+    final pendingNodeCredsBefore =
+        EntityRecords.instance._pendingNodeCredsBefore;
+    EntityRecords.instance._pendingNodeCredsBefore = null;
     // The preset may have come before or after its theme.
     if (won.any((op) => op.c == SyncThemes.c) || written.contains('kv:${Stores.setting.name}')) SyncThemes.reselect();
     final servers = written.contains(Stores.server.table);
@@ -87,6 +92,8 @@ abstract final class ServerSyncRecords {
       tailscaleAccountsBefore: tailscaleAccountsBefore,
       credentialsBefore: credentialsBefore,
       nodesBefore: nodesBefore,
+      pendingNodeViasBefore: pendingNodeViasBefore,
+      pendingNodeCredsBefore: pendingNodeCredsBefore,
       fromSync: true,
     );
   }
@@ -114,6 +121,8 @@ final class EntityRecords implements SyncTableRecords {
   /// changed route topology even when the route providers were never built.
   List<route.Credential>? _credentialsBefore;
   List<Node>? _nodesBefore;
+  Map<String, String>? _pendingNodeViasBefore;
+  Map<String, String>? _pendingNodeCredsBefore;
 
   @override
   bool claims(String c) =>
@@ -175,6 +184,12 @@ final class EntityRecords implements SyncTableRecords {
     );
     _credentialsBefore = touchesTopology ? Stores.credential.fetch() : null;
     _nodesBefore = touchesTopology ? Stores.node.fetch() : null;
+    _pendingNodeViasBefore = touchesTopology
+        ? PendingRefs.allNodeVias(Stores.node.db)
+        : null;
+    _pendingNodeCredsBefore = touchesTopology
+        ? PendingRefs.allNodeCreds(Stores.node.db)
+        : null;
 
     // Order parents before dependants within a batch to minimize pending hops,
     // and topologically order legacy server ops by `jumpIds` so jump hosts are

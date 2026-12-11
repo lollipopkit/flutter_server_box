@@ -269,22 +269,27 @@ extension _Discovery on _ServerEditPageState {
     required Map<String, TailscaleNode> pendingTs,
   }) {
     final derivedId = RouteIds.tailscaleNode(accountId);
-    final existing =
-        Stores.node.fetchOneRaw(derivedId) ??
-        Stores.node
-            .fetchShared(kind: NodeKind.tailscale)
-            .firstWhereOrNull(
-              (n) => n is TailscaleNode && n.accountId == accountId,
-            );
-    if (existing is TailscaleNode && existing.isShared) {
-      return existing.id;
+    final existingById = Stores.node.fetchOneRaw(derivedId);
+    if (existingById is TailscaleNode &&
+        existingById.isShared &&
+        existingById.accountId == accountId) {
+      return existingById.id;
     }
-    pendingTs[derivedId] = TailscaleNode(
-      id: derivedId,
+    final existingByAccount = Stores.node
+        .fetchShared(kind: NodeKind.tailscale)
+        .firstWhereOrNull(
+          (n) => n is TailscaleNode && n.accountId == accountId,
+        );
+    if (existingByAccount != null) {
+      return existingByAccount.id;
+    }
+    final stagedId = '__pending_ts_$accountId';
+    pendingTs[stagedId] = TailscaleNode(
+      id: stagedId,
       name: accountName,
       accountId: accountId,
     );
-    return derivedId;
+    return stagedId;
   }
 
   void _initWithDraft(ServerDraft draft, {String? tailscaleAccountId}) {

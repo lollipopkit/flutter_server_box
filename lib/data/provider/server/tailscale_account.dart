@@ -121,7 +121,6 @@ class TailscaleAccountNotifier extends _$TailscaleAccountNotifier {
         .cancelUsingTailscaleAccount(account.id, account: account);
 
     Stores.tailscaleAccount.invalidate();
-    ref.read(routeNodesProvider.notifier).reload();
     state = state.copyWith(
       accounts: state.accounts.where((e) => e.id != account.id).toList(),
     );
@@ -132,6 +131,15 @@ class TailscaleAccountNotifier extends _$TailscaleAccountNotifier {
             Loggers.app.warning('tailscale delete cleanup (${account.id})', e, s);
           }),
     );
+    try {
+      ref.read(routeNodesProvider.notifier).reload();
+    } catch (e, s) {
+      Loggers.app.warning(
+        'Reload route nodes after deleting Tailscale account ${account.id}',
+        e,
+        s,
+      );
+    }
 
     if (affectedIds.isNotEmpty) {
       for (final serverId in affectedIds) {

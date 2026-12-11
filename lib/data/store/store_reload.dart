@@ -27,6 +27,9 @@ abstract final class StoreReload {
     List<TailscaleAccount>? tailscaleAccountsBefore,
     List<route.Credential>? credentialsBefore,
     List<Node>? nodesBefore,
+    Map<String, String>? pendingNodeViasBefore,
+    Map<String, String>? pendingNodeCredsBefore,
+    bool serverRecordsRewritten,
   })?
   reload;
 
@@ -35,6 +38,9 @@ abstract final class StoreReload {
     List<TailscaleAccount>? tailscaleAccountsBefore,
     List<route.Credential>? credentialsBefore,
     List<Node>? nodesBefore,
+    Map<String, String>? pendingNodeViasBefore,
+    Map<String, String>? pendingNodeCredsBefore,
+    bool serverRecordsRewritten = true,
   }) {
     if (rewritten.isEmpty) return;
     final reload = StoreReload.reload;
@@ -47,6 +53,9 @@ abstract final class StoreReload {
       tailscaleAccountsBefore: tailscaleAccountsBefore,
       credentialsBefore: credentialsBefore,
       nodesBefore: nodesBefore,
+      pendingNodeViasBefore: pendingNodeViasBefore,
+      pendingNodeCredsBefore: pendingNodeCredsBefore,
+      serverRecordsRewritten: serverRecordsRewritten,
     );
   }
 }

@@ -411,14 +411,127 @@ final class RouteDraftState {
   }) {
     final nodes = Map<String, Node>.from(storeNodes)
       ..removeWhere((_, n) => n.ownerServerId == serverId);
+    final pendingAliasRemap = <String, String>{};
     for (final e in pendingTailscaleNodes.entries) {
-      nodes.putIfAbsent(e.key, () => e.value);
+      final existing = nodes[e.key];
+      if (existing is TailscaleNode &&
+          existing.isShared &&
+          existing.accountId == e.value.accountId) {
+        continue;
+      }
+      if (existing == null) {
+        nodes[e.key] = e.value;
+      } else {
+        final aliasId = uniquePendingTailscaleAlias(e.value.accountId, nodes);
+        nodes[aliasId] = TailscaleNode(
+          id: aliasId,
+          name: e.value.name,
+          accountId: e.value.accountId,
+        );
+        pendingAliasRemap[e.key] = aliasId;
+      }
     }
-    nodes.addAll(ownedNodes);
+    if (pendingAliasRemap.isEmpty) {
+      nodes.addAll(ownedNodes);
+    } else {
+      for (final e in ownedNodes.entries) {
+        nodes[e.key] = _remapVia(e.value, pendingAliasRemap);
+      }
+    }
     final creds = Map<String, rc.Credential>.from(storeCreds)
       ..removeWhere((_, c) => c.ownerServerId == serverId)
       ..addAll(ownedCredentials);
     return (nodesById: nodes, credsById: creds);
+  }
+
+  /// Picks a draft-local Tailscale alias ID guaranteed to be absent from
+  /// [occupiedNodes] (including both stored nodes and aliases created earlier
+  /// in the same merge).
+  static String uniquePendingTailscaleAlias(
+    String accountId,
+    Map<String, Node> occupiedNodes,
+  ) {
+    var candidate = '__pending_ts_$accountId';
+    var suffix = 1;
+    while (occupiedNodes.containsKey(candidate)) {
+      candidate = '__pending_ts_${accountId}_$suffix';
+      suffix++;
+    }
+    return candidate;
+  }
+
+  static Node _remapVia(Node node, Map<String, String> remap) {
+    final via = node.via;
+    if (via == null) return node;
+    final mapped = remap[via];
+    if (mapped == null) return node;
+    return switch (node) {
+      SshNode n => SshNode(
+        id: n.id,
+        name: n.name,
+        ownerServerId: n.ownerServerId,
+        host: n.host,
+        port: n.port,
+        credentialId: n.credentialId,
+        via: mapped,
+        legacyAlgorithms: n.legacyAlgorithms,
+        controlPath: n.controlPath,
+      ),
+      MonitorNode n => MonitorNode(
+        id: n.id,
+        name: n.name,
+        ownerServerId: n.ownerServerId,
+        url: n.url,
+        credentialId: n.credentialId,
+        certSha256: n.certSha256,
+        allowInsecure: n.allowInsecure,
+        via: mapped,
+      ),
+      ProxyNode n => ProxyNode(
+        id: n.id,
+        name: n.name,
+        ownerServerId: n.ownerServerId,
+        type: n.type,
+        host: n.host,
+        port: n.port,
+        credentialId: n.credentialId,
+        via: mapped,
+      ),
+      TailscaleNode() || TailcatNode() || CommandNode() || LocalNode() => node,
+    };
+  }
+
+  /// Deterministic snapshot of the upstream hop chain starting at [viaNodeId],
+  /// covering hop IDs and endpoint details so TLS certificate review detects
+  /// both hop switches and concurrent edits to a hop's host/port.
+  static String hopEndpointSnapshot(
+    String? viaNodeId,
+    Map<String, Node> nodesById,
+  ) {
+    if (viaNodeId == null) return '';
+    final parts = <String>[];
+    final seen = <String>{};
+    String? cur = viaNodeId;
+    while (cur != null && seen.add(cur)) {
+      final n = nodesById[cur];
+      if (n == null) {
+        parts.add('missing:$cur');
+        break;
+      }
+      parts.add(switch (n) {
+        SshNode(:final id, :final host, :final port) => 'ssh:$id:$host:$port',
+        MonitorNode(:final id, :final url) => 'mon:$id:$url',
+        ProxyNode(:final id, :final type, :final host, :final port) =>
+          'proxy:$id:${type.name}:$host:$port',
+        TailscaleNode(:final id, :final accountId) => 'ts:$id:$accountId',
+        TailcatNode(:final id, :final address, :final derpMapUrl) =>
+          'tc:$id:$address:${derpMapUrl ?? ''}',
+        CommandNode(:final id, :final command) => 'cmd:$id:$command',
+        LocalNode(:final id) => 'local:$id',
+      });
+      cur = n.via;
+    }
+    return parts.join('>');
   }
 
   /// Builds a [RoutePlanner] against the merged draft + store topology.

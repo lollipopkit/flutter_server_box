@@ -17,6 +17,7 @@ import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/provider/server/ssh_proxy.dart';
 import 'package:server_box/data/provider/server/tailscale_account.dart';
 import 'package:server_box/data/provider/server/try_limiter.dart';
+import 'package:server_box/data/store/pending_ref.dart';
 import 'package:server_box/data/store/store_reload.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/store/tailscale_account.dart';
@@ -34,6 +35,9 @@ void _reload(
   List<TailscaleAccount>? tailscaleAccountsBefore,
   List<route.Credential>? credentialsBefore,
   List<Node>? nodesBefore,
+  Map<String, String>? pendingNodeViasBefore,
+  Map<String, String>? pendingNodeCredsBefore,
+  bool serverRecordsRewritten = true,
 }) {
   final providers = AppContainer.maybeContainer;
 
@@ -152,7 +156,9 @@ void _reload(
         reloadRouteTopology = true;
       case ReloadedStore.nodes:
         providers.read(routeNodesProvider.notifier).reload();
-        if (nodesBefore == null) {
+        if (nodesBefore == null ||
+            pendingNodeViasBefore == null ||
+            pendingNodeCredsBefore == null) {
           topologyDiffUnknown = true;
         } else {
           final prevNodes = {for (final n in nodesBefore) n.id: n};
@@ -169,6 +175,24 @@ void _reload(
               ownerServerId: null,
             );
             if (prev != next) {
+              affectedTopologyServers.addAll(Stores.node.dependantsOf(id));
+            }
+          }
+          final nextPendingVias = PendingRefs.allNodeVias(Stores.node.db);
+          for (final id in {
+            ...pendingNodeViasBefore.keys,
+            ...nextPendingVias.keys,
+          }) {
+            if (pendingNodeViasBefore[id] != nextPendingVias[id]) {
+              affectedTopologyServers.addAll(Stores.node.dependantsOf(id));
+            }
+          }
+          final nextPendingCreds = PendingRefs.allNodeCreds(Stores.node.db);
+          for (final id in {
+            ...pendingNodeCredsBefore.keys,
+            ...nextPendingCreds.keys,
+          }) {
+            if (pendingNodeCredsBefore[id] != nextPendingCreds[id]) {
               affectedTopologyServers.addAll(Stores.node.dependantsOf(id));
             }
           }
@@ -194,12 +218,11 @@ void _reload(
         TryLimiter.reset(sid);
       }
       final notifier = providers.read(serversProvider.notifier);
+      final broadRefresh =
+          (reloadServers && serverRecordsRewritten) || topologyDiffUnknown;
       if (reloadRouteTopology) {
-        await notifier.reloadRoutes(
-          refreshConnections: reloadServers || topologyDiffUnknown,
-        );
-        if (!reloadServers &&
-            !topologyDiffUnknown &&
+        await notifier.reloadRoutes(refreshConnections: broadRefresh);
+        if (!broadRefresh &&
             affectedTopologyServers.isNotEmpty &&
             identical(AppContainer.maybeContainer, providers)) {
           final serversState = providers.read(serversProvider);

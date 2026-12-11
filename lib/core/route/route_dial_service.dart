@@ -1185,16 +1185,24 @@ abstract final class RouteDialService {
       for (final s in allServers) s.id: s,
     };
     // Fail closed if any hop along the upstream `via` chain still has an
-    // unresolved pending `via` reference in `sync_state`, so certificate
-    // inspection never bypasses a pending jump/proxy/Tailscale hop.
+    // unresolved pending `via` or optional proxy `credential` reference in
+    // `sync_state`, so certificate inspection never bypasses a pending hop or
+    // dials an authenticated proxy without its pending credentials.
     if (getIt.isRegistered<ServerStore>()) {
       final pendingVias = PendingRefs.allNodeVias(Stores.server.db);
+      final pendingCreds = PendingRefs.allNodeCreds(Stores.server.db);
       final seen = <String>{};
       String? cur = viaNodeId;
       while (cur != null && seen.add(cur)) {
         if (pendingVias.containsKey(cur)) {
           throw RouteConfigurationException(
             'Hop node $cur has unresolved pending via reference',
+            nodeId: cur,
+          );
+        }
+        if (pendingCreds.containsKey(cur)) {
+          throw RouteConfigurationException(
+            'Hop node $cur has unresolved pending credential reference',
             nodeId: cur,
           );
         }

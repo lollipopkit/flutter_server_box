@@ -189,6 +189,7 @@ Future<bool> confirmAndDeleteServers(
       if (remaining.isNotEmpty && !context.mounted) return false;
     }
     if (!impactChanged) return true;
+    if (!context.mounted) return false;
   }
   return true;
 }
@@ -519,6 +520,48 @@ Future<Map<String, String>?> showPromoteToSharedSheet(
 }) async {
   final preview = Stores.node.promotePreview(nodeId);
   if (preview.isEmpty) return null;
+
+  final blockedItems = [
+    for (final item in preview)
+      if (item.isMissingOrHeld) item,
+  ];
+  if (blockedItems.isNotEmpty) {
+    final scheme = Theme.of(context).colorScheme;
+    await context.showSheet<void>(
+      title: l10n.routePromoteToShared,
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              l10n.routeErrMissingNode,
+              style: UIs.text13Bold.copyWith(color: scheme.error),
+            ),
+            UIs.height7,
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final item in blockedItems)
+                  Chip(
+                    avatar: Icon(
+                      Icons.warning_amber_rounded,
+                      size: 15,
+                      color: scheme.error,
+                    ),
+                    label: Text('?${item.id}', style: UIs.text12),
+                    visualDensity: VisualDensity.compact,
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+      actions: [Btn.cancel()],
+    );
+    return null;
+  }
 
   final controllers = <String, TextEditingController>{
     for (final item in preview)

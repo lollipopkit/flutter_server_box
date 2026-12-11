@@ -1725,16 +1725,30 @@ extension _Widgets on _ServerEditPageState {
   }
 
   Widget _buildDelBtn() {
-    return IconButton(
-      tooltip: libL10n.delete,
-      onPressed: () async {
-        final cur = spi;
-        if (cur == null) return;
-        final deleted = await confirmAndDeleteServers(context, ref, [cur]);
-        if (!deleted || !mounted) return;
-        context.pop(true);
-      },
-      icon: const Icon(Icons.delete),
+    return _saving.listenVal(
+      (saving) => IconButton(
+        tooltip: libL10n.delete,
+        onPressed: saving
+            ? null
+            : () async {
+                if (_saving.value) return;
+                final cur = spi;
+                if (cur == null) return;
+                _saving.value = true;
+                try {
+                  final deleted = await confirmAndDeleteServers(
+                    context,
+                    ref,
+                    [cur],
+                  );
+                  if (!deleted || !mounted) return;
+                  context.pop(true);
+                } finally {
+                  if (mounted) _saving.value = false;
+                }
+              },
+        icon: const Icon(Icons.delete),
+      ),
     );
   }
 }

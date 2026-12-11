@@ -534,6 +534,7 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
   final _urlCtrl = TextEditingController();
   final _certCtrl = TextEditingController();
   String? _certPinnedUrl;
+  String? _certPinnedHopSnapshot;
   bool _allowInsecure = false;
 
   // Credential ownership for private destination node
@@ -544,6 +545,33 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
   // Hop (via) node id (may live in _draft.ownedNodes or store)
   String? _viaNodeId;
   bool _viaEdited = false;
+
+  String? _currentEffectiveVia() {
+    if (_viaNodeId != null) return _viaNodeId;
+    if (!_viaEdited &&
+        _ownedNodeId != null &&
+        !_draft.clearedPendingViaNodeIds.contains(_ownedNodeId)) {
+      return PendingRefs.nodeViaOf(Stores.node.db, _ownedNodeId!);
+    }
+    return null;
+  }
+
+  Map<String, Node> _liveMergedNodes() {
+    final storeNodes = {for (final n in Stores.node.fetch()) n.id: n};
+    return _draft
+        .mergedMaps(
+          serverId: widget.serverId,
+          storeNodes: storeNodes,
+          storeCreds: const {},
+        )
+        .nodesById;
+  }
+
+  String _liveHopSnapshot([Map<String, Node>? nodesById]) =>
+      RouteDraftState.hopEndpointSnapshot(
+        _currentEffectiveVia(),
+        nodesById ?? _liveMergedNodes(),
+      );
 
   @override
   void initState() {
@@ -590,6 +618,7 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
               _certCtrl.text = certSha256 ?? '';
               if (certSha256 != null && certSha256.isNotEmpty) {
                 _certPinnedUrl = url.toString();
+                _certPinnedHopSnapshot = _liveHopSnapshot(merged.nodesById);
               }
               _allowInsecure = allowInsecure;
               _hydrateCred(merged.credsById[credentialId]);
@@ -872,19 +901,18 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
           (_draft.ownedNodes[_viaNodeId] ?? Stores.node.fetchOneRaw(_viaNodeId!))
               is TailcatNode;
       return [
-        if (!isTailcatVia) ...[
+        if (!isTailcatVia)
           Input(
             controller: _hostCtrl,
             label: libL10n.host,
             icon: Icons.dns_outlined,
           ),
-          Input(
-            controller: _portCtrl,
-            label: libL10n.port,
-            icon: Icons.numbers,
-            type: TextInputType.number,
-          ),
-        ],
+        Input(
+          controller: _portCtrl,
+          label: libL10n.port,
+          icon: Icons.numbers,
+          type: TextInputType.number,
+        ),
         credPicker,
         if (_sharedCredId == null) ...[
           Input(
@@ -982,6 +1010,7 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
           if (_certPinnedUrl != null && v.trim() != _certPinnedUrl) {
             _certCtrl.clear();
             _certPinnedUrl = null;
+            _certPinnedHopSnapshot = null;
           }
         }),
       ),
@@ -1000,7 +1029,13 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
         icon: Icons.verified_user_outlined,
         onChanged: (v) {
           final url = _urlCtrl.text.trim();
-          _certPinnedUrl = (v.trim().isEmpty || url.isEmpty) ? null : url;
+          if (v.trim().isEmpty || url.isEmpty) {
+            _certPinnedUrl = null;
+            _certPinnedHopSnapshot = null;
+          } else {
+            _certPinnedUrl = url;
+            _certPinnedHopSnapshot = _liveHopSnapshot(mergedNodes);
+          }
         },
       ),
       if (!isHttp)
@@ -1033,16 +1068,6 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
       Toast.error(libL10n.fail, body: l10n.monitorHttpsRequired);
       return;
     }
-    String? currentEffectiveVia() {
-      if (_viaNodeId != null) return _viaNodeId;
-      if (!_viaEdited &&
-          _ownedNodeId != null &&
-          !_draft.clearedPendingViaNodeIds.contains(_ownedNodeId)) {
-        return PendingRefs.nodeViaOf(Stores.node.db, _ownedNodeId!);
-      }
-      return null;
-    }
-
     final pendingViaId =
         (!_viaEdited &&
             _ownedNodeId != null &&
@@ -1060,17 +1085,26 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
       Toast.error(l10n.routeErrMissingNode);
       return;
     }
+    final capturedHopSnapshot = RouteDraftState.hopEndpointSnapshot(
+      capturedViaId,
+      mergedNodes,
+    );
     final tsId = viaNode is TailscaleNode ? viaNode.accountId : null;
     final useViaHop = capturedViaId != null && viaNode is! TailscaleNode;
     bool stale() =>
         !mounted ||
         _urlCtrl.text.trim() != raw ||
-        currentEffectiveVia() != capturedViaId;
+        _currentEffectiveVia() != capturedViaId ||
+        _liveHopSnapshot() != capturedHopSnapshot;
+    final pinMatchesScope =
+        _certPinnedUrl == null ||
+        (_certPinnedUrl == raw &&
+            _certPinnedHopSnapshot == capturedHopSnapshot);
     final pin = await reviewServerTlsCert(
       context,
       host: uri.host,
       port: uri.port,
-      pinned: (_certPinnedUrl == null || _certPinnedUrl == raw)
+      pinned: pinMatchesScope
           ? _certCtrl.text.trim().selfNotEmptyOrNull
           : null,
       tailscaleAccountId: tsId,
@@ -1089,6 +1123,7 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
     setState(() {
       _certCtrl.text = pin;
       _certPinnedUrl = raw;
+      _certPinnedHopSnapshot = capturedHopSnapshot;
     });
   }
 
@@ -1098,11 +1133,12 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
     required Map<String, TailscaleAccount> tsAccounts,
     required Map<String, Spi> serversById,
   }) {
-    final hopNode = _viaNodeId == null ? null : mergedNodes[_viaNodeId];
-    final summary = _viaNodeId == null
+    final effectiveViaId = _currentEffectiveVia();
+    final hopNode = effectiveViaId == null ? null : mergedNodes[effectiveViaId];
+    final summary = effectiveViaId == null
         ? l10n.sshRouteDirect
         : hopNode == null
-        ? '?$_viaNodeId'
+        ? '?$effectiveViaId'
         : [
             RouteDraftState.describeNode(
               hopNode,
@@ -1140,7 +1176,7 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
         SheetChoiceTile(
           icon: Icons.near_me_outlined,
           title: l10n.sshRouteDirect,
-          selected: _viaNodeId == null,
+          selected: _currentEffectiveVia() == null,
           onTap: () => sheetCtx.popSheet(_HopCategory.direct),
         ),
         SheetChoiceTile(
@@ -1222,19 +1258,25 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
     Map<String, Node> mergedNodes,
   ) {
     final derivedId = RouteIds.tailscaleNode(acc.id);
-    final existing =
-        Stores.node.fetchOneRaw(derivedId) ??
-        Stores.node
-            .fetchShared(kind: NodeKind.tailscale)
-            .firstWhereOrNull(
-              (n) => n is TailscaleNode && n.accountId == acc.id,
-            );
-    if (existing is TailscaleNode && existing.isShared) {
-      setState(() => _viaNodeId = existing.id);
+    final existingById = Stores.node.fetchOneRaw(derivedId);
+    if (existingById is TailscaleNode &&
+        existingById.isShared &&
+        existingById.accountId == acc.id) {
+      setState(() => _viaNodeId = existingById.id);
       return;
     }
+    final existingByAccount = Stores.node
+        .fetchShared(kind: NodeKind.tailscale)
+        .firstWhereOrNull(
+          (n) => n is TailscaleNode && n.accountId == acc.id,
+        );
+    if (existingByAccount != null) {
+      setState(() => _viaNodeId = existingByAccount.id);
+      return;
+    }
+    final stagedId = '__pending_ts_${acc.id}';
     final pending = TailscaleNode(
-      id: derivedId,
+      id: stagedId,
       name: acc.name,
       accountId: acc.id,
     );
@@ -1242,10 +1284,10 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
       _draft = _draft.copyWith(
         pendingTailscaleNodes: {
           ..._draft.pendingTailscaleNodes,
-          derivedId: pending,
+          stagedId: pending,
         },
       );
-      _viaNodeId = derivedId;
+      _viaNodeId = stagedId;
     });
   }
 
@@ -1562,9 +1604,7 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
           final host = isTailcatVia
               ? legacy.SshCredential.tailcatDisplayHost
               : _hostCtrl.text.trim();
-          final port = isTailcatVia
-              ? (int.tryParse(_portCtrl.text.trim()) ?? 22)
-              : int.tryParse(_portCtrl.text.trim());
+          final port = int.tryParse(_portCtrl.text.trim());
           if (!isTailcatVia &&
               (host.isEmpty || !SshProxy.isValidHost(SshProxy.stripBrackets(host)))) {
             Toast.show(l10n.invalidHostFormat);
@@ -1628,7 +1668,19 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
             );
           }
           final rawCert = _certCtrl.text.trim();
-          final stalePin = _certPinnedUrl != null && _certPinnedUrl != rawUrl;
+          final currentHopSnapshot = _liveHopSnapshot(
+            _draft
+                .mergedMaps(
+                  serverId: widget.serverId,
+                  storeNodes: storeNodes,
+                  storeCreds: const {},
+                )
+                .nodesById,
+          );
+          final stalePin =
+              _certPinnedUrl != null &&
+              (_certPinnedUrl != rawUrl ||
+                  _certPinnedHopSnapshot != currentHopSnapshot);
           final cert = (!stalePin && rawCert.isNotEmpty) ? rawCert : null;
           ownedNodes[nodeId] = MonitorNode(
             id: nodeId,

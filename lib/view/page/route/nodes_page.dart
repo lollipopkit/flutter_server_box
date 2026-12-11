@@ -19,6 +19,7 @@ import 'package:server_box/data/store/pending_ref.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/view/page/route/credentials_page.dart';
 import 'package:server_box/view/page/server/edit/edit.dart';
+import 'package:server_box/view/page/server/edit/route_draft.dart';
 import 'package:server_box/view/widget/cert_sheet.dart';
 import 'package:server_box/view/widget/route_delete_confirm.dart';
 import 'package:server_box/view/widget/search_pill.dart';
@@ -360,16 +361,35 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
 
   ProxyType _proxyType = ProxyType.socks5;
   String? _credentialId;
+  bool _credEdited = false;
   String? _viaNodeId;
   bool _viaEdited = false;
   bool _legacyAlgorithms = false;
   bool _allowInsecure = false;
   String? _certPinnedUrl;
+  String? _certPinnedHopSnapshot;
   Node? _loaded;
   String? _loadedPendingVia;
+  String? _loadedPendingCred;
 
   Node? get _existing => _loaded;
   bool get _embedded => widget.args?.embedded ?? false;
+
+  String? _currentEffectiveVia() {
+    if (_viaNodeId != null) return _viaNodeId;
+    if (!_viaEdited && _existing != null) {
+      return PendingRefs.nodeViaOf(Stores.node.db, _existing!.id);
+    }
+    return null;
+  }
+
+  String _liveHopSnapshot() {
+    final nodesMap = {for (final n in Stores.node.fetch()) n.id: n};
+    return RouteDraftState.hopEndpointSnapshot(
+      _currentEffectiveVia(),
+      nodesMap,
+    );
+  }
 
   @override
   void initState() {
@@ -378,6 +398,9 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
     _loadedPendingVia = cur == null
         ? null
         : PendingRefs.nodeViaOf(Stores.node.db, cur.id);
+    _loadedPendingCred = cur is ProxyNode
+        ? PendingRefs.allNodeCreds(Stores.node.db)[cur.id]
+        : null;
     _kind = cur?.kind ?? widget.args?.initialKind ?? NodeKind.ssh;
     if (cur != null) {
       _nameCtrl.text = cur.name ?? '';
@@ -406,11 +429,12 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
           _urlCtrl.text = url.toString();
           _credentialId = credentialId;
           _certCtrl.text = certSha256 ?? '';
-          if (certSha256 != null && certSha256.isNotEmpty) {
-            _certPinnedUrl = url.toString();
-          }
           _allowInsecure = allowInsecure;
           _viaNodeId = via;
+          if (certSha256 != null && certSha256.isNotEmpty) {
+            _certPinnedUrl = url.toString();
+            _certPinnedHopSnapshot = _liveHopSnapshot();
+          }
         case ProxyNode(
           :final type,
           :final host,
@@ -642,6 +666,7 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
               if (_certPinnedUrl != null && v.trim() != _certPinnedUrl) {
                 _certCtrl.clear();
                 _certPinnedUrl = null;
+                _certPinnedHopSnapshot = null;
               }
             }),
           ),
@@ -652,7 +677,13 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
             icon: Icons.verified_user_outlined,
             onChanged: (v) {
               final url = _urlCtrl.text.trim();
-              _certPinnedUrl = (v.trim().isEmpty || url.isEmpty) ? null : url;
+              if (v.trim().isEmpty || url.isEmpty) {
+                _certPinnedUrl = null;
+                _certPinnedHopSnapshot = null;
+              } else {
+                _certPinnedUrl = url;
+                _certPinnedHopSnapshot = _liveHopSnapshot();
+              }
             },
           ),
           if (!isHttp)
@@ -763,14 +794,25 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
     rc.CredentialKind kind, {
     required bool required,
   }) {
+    final pendingCredId =
+        (!_credEdited &&
+            _existing is ProxyNode &&
+            _credentialId == null)
+        ? PendingRefs.allNodeCreds(Stores.node.db)[_existing!.id]
+        : null;
     final current = _credentialId == null
         ? null
         : sharedCreds.firstWhereOrNull((c) => c.id == _credentialId);
+    final subtitleText = current != null
+        ? (current.name ?? current.derivedLabel)
+        : pendingCredId != null
+        ? '?$pendingCredId'
+        : (required ? libL10n.empty : libL10n.none);
     return ListTile(
       leading: const Icon(Icons.key_outlined),
       title: Text(l10n.settingsCredentials),
       subtitle: Text(
-        current?.name ?? (required ? libL10n.empty : libL10n.none),
+        subtitleText,
         style: current == null ? UIs.text12Grey : null,
       ),
       trailing: Row(
@@ -788,7 +830,10 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
                 ),
               );
               if (created != null && created.kind == kind && mounted) {
-                setState(() => _credentialId = created.id);
+                setState(() {
+                  _credentialId = created.id;
+                  _credEdited = true;
+                });
               }
             },
           ),
@@ -805,7 +850,10 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
             ),
           );
           if (created != null && created.kind == kind && mounted) {
-            setState(() => _credentialId = created.id);
+            setState(() {
+              _credentialId = created.id;
+              _credEdited = true;
+            });
           }
           return;
         }
@@ -818,7 +866,10 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
           clearable: !required,
         );
         if (picked == null || !mounted) return;
-        setState(() => _credentialId = picked.firstOrNull?.id);
+        setState(() {
+          _credentialId = picked.firstOrNull?.id;
+          _credEdited = true;
+        });
       },
     ).cardx;
   }
@@ -944,14 +995,6 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
       return;
     }
     final selfId = _existing?.id;
-    String? currentEffectiveVia() {
-      if (_viaNodeId != null) return _viaNodeId;
-      if (!_viaEdited && selfId != null) {
-        return PendingRefs.nodeViaOf(Stores.node.db, selfId);
-      }
-      return null;
-    }
-
     final pendingViaId = (!_viaEdited && selfId != null && _viaNodeId == null)
         ? PendingRefs.nodeViaOf(Stores.node.db, selfId)
         : null;
@@ -960,30 +1003,35 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
       return;
     }
     final capturedViaId = _viaNodeId;
-    final viaNode = capturedViaId == null
-        ? null
-        : allNodes.firstWhereOrNull((n) => n.id == capturedViaId);
+    final nodesMap = {for (final n in allNodes) n.id: n};
+    final viaNode = capturedViaId == null ? null : nodesMap[capturedViaId];
     if (capturedViaId != null && viaNode == null) {
       Toast.error(l10n.routeErrMissingNode);
       return;
     }
+    final capturedHopSnapshot = RouteDraftState.hopEndpointSnapshot(
+      capturedViaId,
+      nodesMap,
+    );
     final tsId = viaNode is TailscaleNode ? viaNode.accountId : null;
     final useViaHop = capturedViaId != null && viaNode is! TailscaleNode;
-    final nodesMap = useViaHop
-        ? {for (final n in allNodes) n.id: n}
-        : const <String, Node>{};
     final credsMap = useViaHop
         ? {for (final c in ref.read(routeCredentialsProvider)) c.id: c}
         : const <String, rc.Credential>{};
     bool stale() =>
         !mounted ||
         _urlCtrl.text.trim() != raw ||
-        currentEffectiveVia() != capturedViaId;
+        _currentEffectiveVia() != capturedViaId ||
+        _liveHopSnapshot() != capturedHopSnapshot;
+    final pinMatchesScope =
+        _certPinnedUrl == null ||
+        (_certPinnedUrl == raw &&
+            _certPinnedHopSnapshot == capturedHopSnapshot);
     final pin = await reviewServerTlsCert(
       context,
       host: uri.host,
       port: uri.port,
-      pinned: (_certPinnedUrl == null || _certPinnedUrl == raw)
+      pinned: pinMatchesScope
           ? _certCtrl.text.trim().selfNotEmptyOrNull
           : null,
       tailscaleAccountId: tsId,
@@ -1002,6 +1050,7 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
     setState(() {
       _certCtrl.text = pin;
       _certPinnedUrl = raw;
+      _certPinnedHopSnapshot = capturedHopSnapshot;
     });
   }
 
@@ -1094,13 +1143,21 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
           return;
         }
         final rawCert = _certCtrl.text.trim();
-        final stalePin = _certPinnedUrl != null && _certPinnedUrl != rawUrl;
+        final currentHopSnapshot = _liveHopSnapshot();
+        final stalePin =
+            _certPinnedUrl != null &&
+            (_certPinnedUrl != rawUrl ||
+                _certPinnedHopSnapshot != currentHopSnapshot);
         if (stalePin) {
           _certCtrl.clear();
           _certPinnedUrl = null;
+          _certPinnedHopSnapshot = null;
         }
         final cert = (!stalePin && rawCert.isNotEmpty) ? rawCert : null;
-        if (cert != null) _certPinnedUrl = rawUrl;
+        if (cert != null) {
+          _certPinnedUrl = rawUrl;
+          _certPinnedHopSnapshot = currentHopSnapshot;
+        }
         built = MonitorNode(
           id: id,
           name: name,
@@ -1122,9 +1179,7 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
           return;
         }
         if (_proxyType == ProxyType.socks5 && _credentialId != null) {
-          final cred = ref
-              .read(routeCredentialsProvider)
-              .firstWhereOrNull((c) => c.id == _credentialId);
+          final cred = Stores.credential.fetchOneRaw(_credentialId!);
           if (cred is rc.ProxyCredential &&
               !SshProxy.isValidSocks5Auth(cred.user, cred.pwd)) {
             Toast.show('${libL10n.invalid}: ${libL10n.user}/${libL10n.pwd}');
@@ -1172,14 +1227,19 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
     if (_existing != null) {
       Node? observedNode = _existing;
       var observedPendingVia = _loadedPendingVia;
+      var observedPendingCred = _loadedPendingCred;
       while (true) {
         final latestNode = Stores.node.fetchOneRaw(_existing!.id);
         final latestPendingVia = PendingRefs.nodeViaOf(
           Stores.node.db,
           _existing!.id,
         );
+        final latestPendingCred = latestNode is ProxyNode
+            ? PendingRefs.allNodeCreds(Stores.node.db)[_existing!.id]
+            : null;
         if (latestNode == observedNode &&
-            latestPendingVia == observedPendingVia) {
+            latestPendingVia == observedPendingVia &&
+            latestPendingCred == observedPendingCred) {
           break;
         }
         final overwrite = await context.showSheet<bool>(
@@ -1189,25 +1249,71 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
         );
         if (overwrite != true || !mounted) return;
         // Recheck after the confirmation sheet closes: if sync wrote yet
-        // another revision (including its `via` or pending `via`) while the
+        // another revision (including its `via` or pending refs) while the
         // prompt was open, confirm again.
         final afterNode = Stores.node.fetchOneRaw(_existing!.id);
         final afterPendingVia = PendingRefs.nodeViaOf(
           Stores.node.db,
           _existing!.id,
         );
-        if (afterNode == latestNode && afterPendingVia == latestPendingVia) {
+        final afterPendingCred = afterNode is ProxyNode
+            ? PendingRefs.allNodeCreds(Stores.node.db)[_existing!.id]
+            : null;
+        if (afterNode == latestNode &&
+            afterPendingVia == latestPendingVia &&
+            afterPendingCred == latestPendingCred) {
           break;
         }
         observedNode = latestNode;
         observedPendingVia = latestPendingVia;
+        observedPendingCred = latestPendingCred;
+      }
+    }
+
+    // Re-read the selected credential immediately before persisting in case a
+    // concurrent sync modified it while the overwrite prompt was open.
+    if (built is ProxyNode &&
+        built.type == ProxyType.socks5 &&
+        built.credentialId != null) {
+      final cred = Stores.credential.fetchOneRaw(built.credentialId!);
+      if (cred is rc.ProxyCredential &&
+          !SshProxy.isValidSocks5Auth(cred.user, cred.pwd)) {
+        Toast.show('${libL10n.invalid}: ${libL10n.user}/${libL10n.pwd}');
+        return;
+      }
+    }
+
+    // Re-check Monitor cert pin against the latest upstream hop endpoint in
+    // case sync modified the hop while the overwrite prompt was open.
+    var toSave = built;
+    if (toSave is MonitorNode && toSave.certSha256 != null) {
+      final latestHopSnapshot = _liveHopSnapshot();
+      if (_certPinnedUrl != null &&
+          (_certPinnedUrl != toSave.url.toString() ||
+              _certPinnedHopSnapshot != latestHopSnapshot)) {
+        _certCtrl.clear();
+        _certPinnedUrl = null;
+        _certPinnedHopSnapshot = null;
+        toSave = MonitorNode(
+          id: toSave.id,
+          name: toSave.name,
+          url: toSave.url,
+          credentialId: toSave.credentialId,
+          certSha256: null,
+          allowInsecure: toSave.allowInsecure,
+          via: toSave.via,
+        );
       }
     }
 
     try {
       ref
           .read(routeNodesProvider.notifier)
-          .save(built, clearPendingVia: _viaEdited);
+          .save(
+            toSave,
+            clearPendingVia: _viaEdited,
+            clearPendingCred: _credEdited,
+          );
     } on DuplicateNameException catch (e) {
       Toast.error(l10n.nameAlreadyExistsFmt(e.name));
       return;
@@ -1220,14 +1326,18 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
       context.showErrSheet(e, s);
       return;
     }
-    _loaded = built;
-    _loadedPendingVia = PendingRefs.nodeViaOf(Stores.node.db, built.id);
+    _loaded = toSave;
+    _loadedPendingVia = PendingRefs.nodeViaOf(Stores.node.db, toSave.id);
+    _loadedPendingCred = toSave is ProxyNode
+        ? PendingRefs.allNodeCreds(Stores.node.db)[toSave.id]
+        : null;
     _viaEdited = false;
+    _credEdited = false;
     if (_embedded) {
-      widget.args?.onSaved?.call(built);
+      widget.args?.onSaved?.call(toSave);
       Toast.success(libL10n.success);
     } else {
-      context.pop(built);
+      context.pop(toSave);
     }
   }
 }

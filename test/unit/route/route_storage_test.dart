@@ -1013,4 +1013,69 @@ void main() {
     // Subsequent ensure calls reuse the allocated node for acc-a.
     expect(Stores.node.ensureTailscaleNode('acc-a').id, ensuredA.id);
   });
+
+  test('NodeStore.promotePreview reports missing or held upstream hops', () {
+    Stores.server.saveWithOwned(
+      const Spi(
+        id: 'srv-held-hop',
+        name: 'HeldHopSrv',
+        routes: [ServerRoute(nodeId: 'n-dst-h')],
+      ),
+      credentials: const [
+        SshCredential(id: 'c-dst-h', ownerServerId: 'srv-held-hop', user: 'root'),
+      ],
+      nodes: const [
+        SshNode(
+          id: 'n-hop-h',
+          ownerServerId: 'srv-held-hop',
+          host: '10.0.0.1',
+          port: 22,
+          credentialId: 'c-dst-h',
+        ),
+        SshNode(
+          id: 'n-dst-h',
+          ownerServerId: 'srv-held-hop',
+          host: '10.0.0.2',
+          port: 22,
+          credentialId: 'c-dst-h',
+          via: 'n-hop-h',
+        ),
+      ],
+    );
+    // Mark upstream hop held while destination remains active.
+    HeldRows.markHeld(Stores.node.db, 'node', 'n-hop-h');
+    Stores.node.invalidate();
+
+    final preview = Stores.node.promotePreview('n-dst-h');
+    expect(
+      preview.any((item) => item.id == 'n-hop-h' && item.isMissingOrHeld),
+      isTrue,
+    );
+  });
+
+  test('NodeStore.updatePreservingPendingLinks retains proxy pending credential on rename', () {
+    const proxy = ProxyNode(
+      id: 'p-pend',
+      name: 'CorpProxy',
+      type: ProxyType.http,
+      host: 'proxy.example.com',
+      port: 8080,
+    );
+    Stores.node.put(proxy);
+    PendingRefs.setNodeCred(Stores.node.db, 'p-pend', 'missing-cred');
+    expect(PendingRefs.allNodeCreds(Stores.node.db)['p-pend'], 'missing-cred');
+
+    Stores.node.updatePreservingPendingLinks(
+      const ProxyNode(
+        id: 'p-pend',
+        name: 'CorpProxyRenamed',
+        type: ProxyType.http,
+        host: 'proxy.example.com',
+        port: 8080,
+      ),
+      preservePendingCred: true,
+    );
+    expect(Stores.node.fetchOneRaw('p-pend')?.name, 'CorpProxyRenamed');
+    expect(PendingRefs.allNodeCreds(Stores.node.db)['p-pend'], 'missing-cred');
+  });
 }

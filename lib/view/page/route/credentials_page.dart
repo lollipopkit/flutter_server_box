@@ -637,15 +637,7 @@ class _SharedCredentialEditPageState
       case rc.CredentialKind.proxy:
         final user = _userCtrl.text.trim();
         final resolvedUser = user.isEmpty ? null : user;
-        final usedBySocks5 =
-            _existing != null &&
-            ref.read(routeNodesProvider).any(
-              (n) =>
-                  n is ProxyNode &&
-                  n.credentialId == _existing!.id &&
-                  n.type == ProxyType.socks5,
-            );
-        if (usedBySocks5 && !SshProxy.isValidSocks5Auth(resolvedUser, pwd)) {
+        if (!_isValidProxyAuth(resolvedUser, pwd)) {
           Toast.show('${libL10n.invalid}: ${libL10n.user}/${libL10n.pwd}');
           return;
         }
@@ -676,6 +668,14 @@ class _SharedCredentialEditPageState
       }
     }
 
+    // Re-check SOCKS5 references right before persisting in case a concurrent
+    // sync attached a SOCKS5 ProxyNode while the overwrite prompt was open.
+    if (built is rc.ProxyCredential &&
+        !_isValidProxyAuth(built.user, built.pwd)) {
+      Toast.show('${libL10n.invalid}: ${libL10n.user}/${libL10n.pwd}');
+      return;
+    }
+
     try {
       ref.read(routeCredentialsProvider.notifier).save(built);
     } on DuplicateNameException catch (e) {
@@ -692,5 +692,17 @@ class _SharedCredentialEditPageState
     } else {
       context.pop(built);
     }
+  }
+
+  bool _isValidProxyAuth(String? user, String? pwd) {
+    final existing = _existing;
+    if (existing == null) return true;
+    final usedBySocks5 = Stores.node.fetch().any(
+      (n) =>
+          n is ProxyNode &&
+          n.credentialId == existing.id &&
+          n.type == ProxyType.socks5,
+    );
+    return !usedBySocks5 || SshProxy.isValidSocks5Auth(user, pwd);
   }
 }

@@ -27,6 +27,7 @@ import 'package:server_box/data/provider/server/ssh_proxy.dart';
 import 'package:server_box/data/provider/server/try_limiter.dart';
 import 'package:server_box/data/provider/workspace.dart';
 import 'package:server_box/data/store/entity_store.dart';
+import 'package:server_box/data/store/pending_ref.dart';
 import 'package:server_box/data/store/server.dart' show ServerChangedConcurrently;
 import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart';
@@ -297,10 +298,16 @@ class ServersNotifier extends _$ServersNotifier {
     final oldEndpoints = old == null
         ? const <DirectMonitorEndpoint>[]
         : SpiRouteQuery.directMonitorEndpointsOf(old);
+    final clearedExistingPendingVia =
+        old != null &&
+        clearedPendingViaNodeIds.any(
+          (nid) => PendingRefs.nodeViaOf(Stores.node.db, nid) != null,
+        );
     final topologyChanged =
         isRouteSave &&
         (old == null ||
             spi.id != old.id ||
+            clearedExistingPendingVia ||
             !listEquals(old.routes, spi.routes) ||
             old.dialMode != spi.dialMode ||
             (old.sshUsage ?? const SshUsage()) !=
@@ -418,11 +425,39 @@ class ServersNotifier extends _$ServersNotifier {
     final base = Stores.server.routePlanner();
     final nodesById = Map<String, Node>.from(base.nodesById)
       ..removeWhere((_, n) => n.ownerServerId == serverId);
+    final pendingAliasRemap = <String, String>{};
     for (final e in pendingTailscaleNodes.entries) {
-      nodesById.putIfAbsent(e.key, () => e.value);
+      final existing = nodesById[e.key];
+      if (existing is TailscaleNode &&
+          existing.isShared &&
+          existing.accountId == e.value.accountId) {
+        continue;
+      }
+      if (existing == null) {
+        nodesById[e.key] = e.value;
+      } else {
+        // Keep the foreign active node untouched and validate the pending hop
+        // under a collision-free draft-local alias matching the store's
+        // remapping path.
+        var aliasId = '__pending_ts_${e.value.accountId}';
+        var suffix = 1;
+        while (nodesById.containsKey(aliasId)) {
+          aliasId = '__pending_ts_${e.value.accountId}_$suffix';
+          suffix++;
+        }
+        nodesById[aliasId] = TailscaleNode(
+          id: aliasId,
+          name: e.value.name,
+          accountId: e.value.accountId,
+        );
+        pendingAliasRemap[e.key] = aliasId;
+      }
     }
     final pendingVias = Map<String, String>.from(base.pendingNodeVias);
-    for (final n in ownedNodes) {
+    for (final rawNode in ownedNodes) {
+      final n = pendingAliasRemap.isEmpty
+          ? rawNode
+          : _remapNodeViaForDraft(rawNode, pendingAliasRemap);
       nodesById[n.id] = n;
       if (n.via != null || clearedPendingViaNodeIds.contains(n.id)) {
         pendingVias.remove(n.id);
@@ -447,6 +482,47 @@ class ServersNotifier extends _$ServersNotifier {
   /// [spi] as the store reads it back, so [state] holds what a later
   /// `ServerStore.update` compares against (child tables keep no order).
   Spi _committed(Spi spi) => Stores.server.fetchOne(spi.id) ?? spi;
+
+  static Node _remapNodeViaForDraft(Node node, Map<String, String> remap) {
+    final via = node.via;
+    if (via == null) return node;
+    final mapped = remap[via];
+    if (mapped == null) return node;
+    return switch (node) {
+      SshNode n => SshNode(
+        id: n.id,
+        name: n.name,
+        ownerServerId: n.ownerServerId,
+        host: n.host,
+        port: n.port,
+        credentialId: n.credentialId,
+        via: mapped,
+        legacyAlgorithms: n.legacyAlgorithms,
+        controlPath: n.controlPath,
+      ),
+      MonitorNode n => MonitorNode(
+        id: n.id,
+        name: n.name,
+        ownerServerId: n.ownerServerId,
+        url: n.url,
+        credentialId: n.credentialId,
+        certSha256: n.certSha256,
+        allowInsecure: n.allowInsecure,
+        via: mapped,
+      ),
+      ProxyNode n => ProxyNode(
+        id: n.id,
+        name: n.name,
+        ownerServerId: n.ownerServerId,
+        type: n.type,
+        host: n.host,
+        port: n.port,
+        credentialId: n.credentialId,
+        via: mapped,
+      ),
+      TailscaleNode() || TailcatNode() || CommandNode() || LocalNode() => node,
+    };
+  }
 
   List<String> _nextOrderForSave(Spi? old, Spi spi) {
     final newOrder = List<String>.from(state.serverOrder);

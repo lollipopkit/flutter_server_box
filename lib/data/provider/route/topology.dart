@@ -89,18 +89,40 @@ class RouteNodesNotifier extends Notifier<List<Node>> {
   ///
   /// When [clearPendingVia] is false and [node.via] is null, any unresolved
   /// pending `via` reference in `sync_state` is preserved across unrelated edits
-  /// (such as renaming the node).
-  void save(Node node, {bool clearPendingVia = false}) {
-    _validateSharedNode(node);
+  /// (such as renaming the node). Likewise, when [clearPendingCred] is false
+  /// and a [ProxyNode]'s `credentialId` is null, any unresolved pending proxy
+  /// credential reference is preserved.
+  void save(
+    Node node, {
+    bool clearPendingVia = false,
+    bool clearPendingCred = false,
+  }) {
     final existing = Stores.node.fetchOneRaw(node.id);
+    _validateSharedNode(node, existing: existing);
     final hadPendingVia =
         PendingRefs.nodeViaOf(Stores.node.db, node.id) != null;
+    final hadPendingCred =
+        node is ProxyNode &&
+        PendingRefs.allNodeCreds(Stores.node.db).containsKey(node.id);
     final preservePendingVia =
-        existing != null && node.via == null && !clearPendingVia && hadPendingVia;
+        existing != null &&
+        node.via == null &&
+        !clearPendingVia &&
+        hadPendingVia;
+    final preservePendingCred =
+        existing != null &&
+        node is ProxyNode &&
+        node.credentialId == null &&
+        !clearPendingCred &&
+        hadPendingCred;
     if (existing == null) {
       Stores.node.put(node);
-    } else if (preservePendingVia) {
-      Stores.node.updatePreservingPendingVia(node);
+    } else if (preservePendingVia || preservePendingCred) {
+      Stores.node.updatePreservingPendingLinks(
+        node,
+        preservePendingVia: preservePendingVia,
+        preservePendingCred: preservePendingCred,
+      );
     } else {
       Stores.node.update(existing, node);
     }
@@ -112,13 +134,14 @@ class RouteNodesNotifier extends Notifier<List<Node>> {
         existing != null &&
         (existing.withOwnership(name: null, ownerServerId: null) !=
                 node.withOwnership(name: null, ownerServerId: null) ||
-            (clearPendingVia && hadPendingVia));
+            (clearPendingVia && hadPendingVia) ||
+            (clearPendingCred && hadPendingCred));
     if (effectiveChanged) {
       _refreshTopologyAffectedServers(ref, Stores.node.dependantsOf(node.id));
     }
   }
 
-  void _validateSharedNode(Node node) {
+  void _validateSharedNode(Node node, {Node? existing}) {
     final errors = <RouteValidationError>[];
     if (!node.isShared) {
       errors.add(
@@ -259,14 +282,17 @@ class RouteNodesNotifier extends Notifier<List<Node>> {
             cur = next;
             continue;
           }
-          if (pendingVias[cur] case final pendingTarget?) {
-            errors.add(
-              RouteValidationError(
-                kind: RouteValidationErrorKind.pendingReference,
-                nodeId: node.id,
-                relatedId: pendingTarget,
-              ),
-            );
+          final hopChainUnchanged = existing != null && existing.via == node.via;
+          if (!hopChainUnchanged) {
+            if (pendingVias[cur] case final pendingTarget?) {
+              errors.add(
+                RouteValidationError(
+                  kind: RouteValidationErrorKind.pendingReference,
+                  nodeId: node.id,
+                  relatedId: pendingTarget,
+                ),
+              );
+            }
           }
           break;
         }

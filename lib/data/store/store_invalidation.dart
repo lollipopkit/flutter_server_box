@@ -28,6 +28,8 @@ abstract final class StoreInvalidation {
     List<TailscaleAccount>? tailscaleAccountsBefore,
     List<route.Credential>? credentialsBefore,
     List<Node>? nodesBefore,
+    Map<String, String>? pendingNodeViasBefore,
+    Map<String, String>? pendingNodeCredsBefore,
     bool fromSync = false,
   }) {
     if (keys) {
@@ -88,6 +90,9 @@ abstract final class StoreInvalidation {
       tailscaleAccountsBefore: tailscaleAccountsBefore,
       credentialsBefore: credentialsBefore,
       nodesBefore: nodesBefore,
+      pendingNodeViasBefore: pendingNodeViasBefore,
+      pendingNodeCredsBefore: pendingNodeCredsBefore,
+      serverRecordsRewritten: servers || keys || tailscale,
     );
   }
 }
