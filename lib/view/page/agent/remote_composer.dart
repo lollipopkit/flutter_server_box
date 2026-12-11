@@ -120,6 +120,7 @@ typedef RemoteMessage = ({
   List<String> files,
   MonitorAgentModel? model,
   String? thinkingLevel,
+  Set<String>? agentEndpoints,
 });
 
 /// The box a message to a server's Agent mode is written in — a reply to a
@@ -278,6 +279,7 @@ class _RemoteComposerState extends ConsumerState<RemoteComposer> {
     final thinking = st.thinking;
     _notifier.setSending(true);
     try {
+      Set<String>? uploadAgentEndpoints;
       final List<String> ids;
       if (files.isEmpty) {
         ids = const <String>[];
@@ -288,6 +290,8 @@ class _RemoteComposerState extends ConsumerState<RemoteComposer> {
             for (final f in files) await client.agentUpload(File(f)),
           ],
           expectedAgentEndpoints: widget.expectedAgentEndpoints,
+          onAgentEndpoints: (eps) => uploadAgentEndpoints = eps,
+          throwOnAgentSwitch: true,
         );
         if (uploaded == null) return;
         ids = uploaded;
@@ -297,11 +301,14 @@ class _RemoteComposerState extends ConsumerState<RemoteComposer> {
         files: ids,
         model: model != null && !model.same(widget.flow?.model) ? model : null,
         thinkingLevel: thinking,
+        agentEndpoints: uploadAgentEndpoints ?? widget.expectedAgentEndpoints,
       ));
       if (sent && mounted) {
         _text.clear();
         _notifier.clearAfterSend();
       }
+    } on RemoteAgentSwitchedException {
+      if (mounted) Toast.show(context.l10n.agentRemoteGone);
     } catch (e) {
       Toast.show('$e');
     } finally {

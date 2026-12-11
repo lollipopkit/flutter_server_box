@@ -113,6 +113,7 @@ final class _RemoteTaskNotifier extends Notifier<_RemoteTaskState> {
         (client) => client.agentFlow(task.flowId),
         expectedAgentEndpoints: expectedEndpoints,
         onAgentEndpoints: (eps) => answeredEndpoints = eps,
+        throwOnAgentSwitch: expectedEndpoints != null,
       );
       if (d == null || !ref.mounted || loadSeq != _loadSeq) return;
       if (_eventSeq != eventSeq && !state.loading) return;
@@ -232,7 +233,8 @@ class RemoteTaskView extends ConsumerWidget {
   final Widget Function(String title, List<BarAction> actions)? header;
 
   String _say(BuildContext context, Object e) => switch (e) {
-    MonitorHttpErr(type: MonitorHttpErrType.notFound) => context.l10n.agentRemoteGone,
+    MonitorHttpErr(type: MonitorHttpErrType.notFound) ||
+    RemoteAgentSwitchedException() => context.l10n.agentRemoteGone,
     _ => '$e',
   };
 
@@ -262,9 +264,9 @@ class RemoteTaskView extends ConsumerWidget {
     final st = ref.read(_remoteTaskProvider(task));
     final pending = st.pending;
     final expectedAgent = st.agentEndpoints;
-    if (pending == null ||
-        expectedAgent == null ||
-        !RemoteAgentTasks.hasServer(task.serverId)) {
+    if (pending == null || !RemoteAgentTasks.hasServer(task.serverId)) return;
+    if (expectedAgent == null) {
+      if (context.mounted) Toast.show(context.l10n.agentRemoteGone);
       return;
     }
     await _guard(context, ref, () async {
@@ -275,6 +277,7 @@ class RemoteTaskView extends ConsumerWidget {
           return true;
         },
         expectedAgentEndpoints: expectedAgent,
+        throwOnAgentSwitch: true,
       );
       if (answered == true && context.mounted) {
         ref.read(_remoteTaskProvider(task).notifier).clearPending();
@@ -429,6 +432,7 @@ class RemoteTaskView extends ConsumerWidget {
                             task.serverId,
                             (client) => client.agentStop(task.flowId),
                             expectedAgentEndpoints: st.agentEndpoints,
+                            throwOnAgentSwitch: true,
                           ),
                         )
                       : null,
@@ -448,7 +452,9 @@ class RemoteTaskView extends ConsumerWidget {
     RemoteMessage m,
   ) async {
     final expectedAgent = ref.read(_remoteTaskProvider(task)).agentEndpoints;
-    if (expectedAgent == null || !RemoteAgentTasks.hasServer(task.serverId)) {
+    if (!RemoteAgentTasks.hasServer(task.serverId)) return false;
+    if (expectedAgent == null) {
+      if (context.mounted) Toast.show(context.l10n.agentRemoteGone);
       return false;
     }
     var sent = false;
@@ -463,6 +469,7 @@ class RemoteTaskView extends ConsumerWidget {
           thinkingLevel: m.thinkingLevel,
         ),
         expectedAgentEndpoints: expectedAgent,
+        throwOnAgentSwitch: true,
       );
       if (flow == null) return;
       sent = true;

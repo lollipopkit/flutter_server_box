@@ -270,7 +270,7 @@ final class WatchSync {
   Future<Map<String, dynamic>> buildPayload({Duration? waitForMints}) async {
     await _seedFromContextOnce();
 
-    if (waitForMints != null) {
+    if (waitForMints != null && _priorLegacyDiscovered) {
       final missing = <_EndpointTokenSlot>[];
       _readyTokens(syncedServerIds(), missing: missing);
       final running = [
@@ -292,7 +292,7 @@ final class WatchSync {
       lookup: Stores.server.fetchOneRaw,
       endpointTokens: _readyTokens(
         selectedIds,
-        reconcile: waitForMints == null,
+        reconcile: _priorLegacyDiscovered && waitForMints == null,
       ),
       stamp: revision,
     );
@@ -1068,10 +1068,12 @@ final class WatchSync {
 
   /// Persists a durable issuer record in `sync_state` for every unrevoked,
   /// unexpired legacy token omitted or replaced by [payload] (along with any
-  /// replacement node/revision delivered in [payload]). Returns false if SQLite
-  /// persistence fails so callers defer overwriting the watch application
-  /// context while it is still the only record of that legacy issuer.
+  /// replacement node/revision delivered in [payload]). Returns false if initial
+  /// legacy discovery from the watch context has not yet succeeded or if SQLite
+  /// persistence fails, deferring context overwrite while the context is still
+  /// the only record of that legacy issuer.
   bool _persistPendingLegacyBeforeWrite(Map<String, dynamic> payload) {
+    if (!_priorLegacyDiscovered) return false;
     if (_priorLegacyTokens.isEmpty && _pendingLegacyCleanups.isEmpty) {
       return true;
     }
@@ -1193,19 +1195,23 @@ final class WatchSync {
   }
 
   /// Processes a watch-side `ackContext` confirming which structured
-  /// `(serverId, nodeId)` endpoints the watch Keychain persisted, then starts
+  /// `(serverId, nodeId)` endpoints (each carrying its own `ts`, or falling
+  /// back to the top-level `ts`) the watch Keychain persisted, then starts
   /// legacy `watch:$serverId` revocation for those confirmed servers.
+  ///
+  /// Returns false when recovery could not read the SQLite journal so the
+  /// watch keeps the ACK pending and retryable.
   @visibleForTesting
-  void handleWatchAck(Map<String, dynamic> ack) {
-    if (_disposed || ack['action'] != 'ackContext') return;
+  bool handleWatchAck(Map<String, dynamic> ack) {
+    if (_disposed || ack['action'] != 'ackContext') return false;
     _ensurePersistedLegacyLoaded();
     final ackStamp = switch (ack['ts']) {
       final num v => v.toInt(),
       _ => 0,
     };
     final rawEndpoints = ack['storedEndpoints'];
-    if (rawEndpoints is! List) return;
-    final storedEndpoints = <ScopedEndpointSlotKey>{};
+    if (rawEndpoints is! List) return false;
+    final storedEndpoints = <ScopedEndpointSlotKey, int>{};
     for (final raw in rawEndpoints) {
       if (raw is! Map<Object?, Object?>) continue;
       final serverId = raw['serverId'];
@@ -1214,14 +1220,22 @@ final class WatchSync {
           serverId.isNotEmpty &&
           nodeId is String &&
           nodeId.isNotEmpty) {
-        storedEndpoints.add((serverId, nodeId));
+        final epStamp = switch (raw['ts']) {
+          final num v => v.toInt(),
+          _ => ackStamp,
+        };
+        final slotKey = (serverId, nodeId);
+        final prev = storedEndpoints[slotKey];
+        if (prev == null || epStamp > prev) {
+          storedEndpoints[slotKey] = epStamp;
+        }
       }
     }
-    if (storedEndpoints.isEmpty) return;
-    for (final slotKey in storedEndpoints) {
-      final prev = _ackedEndpointStamps[slotKey];
-      if (prev == null || ackStamp > prev) {
-        _ackedEndpointStamps[slotKey] = ackStamp;
+    if (storedEndpoints.isEmpty) return false;
+    for (final entry in storedEndpoints.entries) {
+      final prev = _ackedEndpointStamps[entry.key];
+      if (prev == null || entry.value > prev) {
+        _ackedEndpointStamps[entry.key] = entry.value;
       }
     }
 
@@ -1231,8 +1245,9 @@ final class WatchSync {
       final pending = entry.value;
       final deliveredStamp = pending.deliveredStamp;
       if (deliveredStamp == null) continue;
-      if (deliveredStamp > 0 && ackStamp < deliveredStamp) continue;
-      if (!storedEndpoints.contains(key)) continue;
+      final epAckStamp = storedEndpoints[key];
+      if (epAckStamp == null) continue;
+      if (deliveredStamp > 0 && epAckStamp < deliveredStamp) continue;
       startedServers.add(key.$1);
       if (pending.inFlight || pending.retryTimer != null) continue;
       unawaited(_runLegacyCleanup(key, pending));
@@ -1242,7 +1257,8 @@ final class WatchSync {
     // when the replayed ACK matches the exact persisted replacement delivery
     // node ID and revision for that legacy issuer (never an older ACK from a
     // different agent previously bound to the same node ID).
-    final persisted = _readPersistedPendingLegacy() ?? const {};
+    final persisted = _readPersistedPendingLegacy();
+    if (persisted == null) return false;
     for (final entry in persisted.entries) {
       final serverId = entry.key;
       final record = entry.value;
@@ -1252,12 +1268,15 @@ final class WatchSync {
       }
       final repNodeId = record.replacementNodeId;
       final deliveredStamp = record.deliveredStamp;
+      final epAckStamp = repNodeId == null
+          ? null
+          : storedEndpoints[(serverId, repNodeId)];
       if (repNodeId == null ||
           deliveredStamp == null ||
-          (deliveredStamp > 0 && ackStamp < deliveredStamp)) {
+          epAckStamp == null ||
+          (deliveredStamp > 0 && epAckStamp < deliveredStamp)) {
         continue;
       }
-      if (!storedEndpoints.contains((serverId, repNodeId))) continue;
       if (_slots[(serverId, repNodeId)]?.needsLegacyUpgrade == true) continue;
       final spi = Stores.server.fetchOneRaw(serverId);
       if (spi == null) continue;
@@ -1290,6 +1309,7 @@ final class WatchSync {
       _pendingLegacyCleanups[slotKey] = cleanup;
       unawaited(_runLegacyCleanup(slotKey, cleanup));
     }
+    return true;
   }
 
   /// Runs bounded retries for post-upgrade legacy `watch:$serverId` revocation
@@ -1493,7 +1513,11 @@ final class WatchSync {
     final endpoints = <ScopedEndpointSlotKey, ScopedToken>{};
     final legacy = <String, ScopedToken>{};
     try {
-      if (_readContext == null && _wc == null) return null;
+      // No watch context source configured (e.g. pure in-memory unit tests):
+      // treat as an empty discovery rather than a read failure.
+      if (_readContext == null && _wc == null) {
+        return (endpoints: endpoints, legacy: legacy);
+      }
       final raw = _readContext != null
           ? await _readContext()
           : await _wc?.applicationContext;
@@ -1790,8 +1814,8 @@ final class WatchSync {
 
   Future<Map<String, dynamic>> _onWatchAsked(Map<String, dynamic> msg) async {
     if (msg['action'] == 'ackContext') {
-      handleWatchAck(msg);
-      return const {'acked': true};
+      final ok = handleWatchAck(msg);
+      return {'acked': ok};
     }
     if (msg['action'] != 'requestData') return const {};
 

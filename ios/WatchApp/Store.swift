@@ -27,6 +27,31 @@ enum WatchStore {
     private static let endpointKeychainService = "tech.lolli.toolbox.watch.monitor.endpointToken"
     private static let legacyPasswordService = "tech.lolli.toolbox.watch.monitor"
 
+    /// Serializes Keychain reads, writes, conditional rejection deletes, and
+    /// stale-account cleanup so a stale 401/403 can never race a token renewal.
+    private static let tokenLock = NSLock()
+
+    private struct TokenEnvelope: Codable {
+        let v: Int
+        let t: String
+        let a: [String]
+    }
+
+    struct TokenWriteResult {
+        let tokenPersisted: Bool
+        let cleanupSucceeded: Bool
+    }
+
+    static func normalizeEndpoint(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let stripped = trimmed.hasSuffix("/") ? String(trimmed.dropLast()) : trimmed
+        guard var comps = URLComponents(string: stripped) else { return stripped }
+        if let scheme = comps.scheme { comps.scheme = scheme.lowercased() }
+        if let host = comps.host { comps.host = host.lowercased() }
+        let rebuilt = comps.string ?? stripped
+        return rebuilt.hasSuffix("/") ? String(rebuilt.dropLast()) : rebuilt
+    }
+
     /// Distinguishes bare compatibility tokens from per-endpoint tokens so a
     /// server ID containing `:` can never collide with another server's
     /// `(serverId, nodeId)` Keychain entry.
@@ -86,6 +111,8 @@ enum WatchStore {
         for id in snapshots().keys where !liveServers.contains(id) {
             removeSnapshot(id: id)
         }
+        tokenLock.lock()
+        defer { tokenLock.unlock() }
         var cleanupSucceeded = true
         if let accounts = tokenAccounts(service: endpointKeychainService) {
             for account in accounts where !liveEndpointAccounts.contains(account) {
@@ -105,8 +132,11 @@ enum WatchStore {
         } else {
             cleanupSucceeded = false
         }
+        // `legacyPasswordService` holds obsolete pre-v2 panel passwords that
+        // are never read anymore; clean every remaining account so a prior
+        // deletion failure on a live server is retried automatically.
         if let accounts = tokenAccounts(service: legacyPasswordService) {
-            for account in accounts where !liveServers.contains(account) {
+            for account in accounts {
                 if !deleteKeychainItem(service: legacyPasswordService, account: account) {
                     cleanupSucceeded = false
                 }
@@ -184,7 +214,7 @@ enum WatchStore {
         "\(serverId.utf8.count):\(serverId):\(nodeId)"
     }
 
-    static func token(for account: TokenAccount) -> String? {
+    private static func readRawTokenData(for account: TokenAccount) -> Data? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: account.service,
@@ -196,11 +226,48 @@ enum WatchStore {
         guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
               let data = item as? Data
         else { return nil }
-        return String(data: data, encoding: .utf8)
+        return data
+    }
+
+    private static func decodeStoredToken(_ data: Data) -> (token: String, boundAddresses: [String]?)? {
+        if let env = try? JSONDecoder().decode(TokenEnvelope.self, from: data), env.v == 1 {
+            guard !env.t.isEmpty else { return nil }
+            return (env.t, env.a)
+        }
+        guard let raw = String(data: data, encoding: .utf8), !raw.isEmpty else { return nil }
+        return (raw, nil)
+    }
+
+    /// Reads the stored token for [account] only if it is bound to [address]
+    /// (or is a pre-envelope legacy bare token for `.legacy`), preventing a
+    /// stale credential from being sent after an in-place address change.
+    static func token(for account: TokenAccount, address: String) -> String? {
+        tokenLock.lock()
+        defer { tokenLock.unlock() }
+        guard let data = readRawTokenData(for: account),
+              let decoded = decodeStoredToken(data)
+        else { return nil }
+        if let bound = decoded.boundAddresses {
+            let expected = normalizeEndpoint(address)
+            guard !expected.isEmpty, bound.contains(expected) else { return nil }
+            return decoded.token
+        }
+        switch account {
+        case .legacy:
+            return decoded.token
+        case .endpoint:
+            return nil
+        }
     }
 
     @discardableResult
-    static func setToken(_ token: String?, for account: TokenAccount) -> Bool {
+    static func setToken(
+        _ token: String?,
+        for account: TokenAccount,
+        boundAddresses: [String] = []
+    ) -> TokenWriteResult {
+        tokenLock.lock()
+        defer { tokenLock.unlock() }
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: account.service,
@@ -212,14 +279,29 @@ enum WatchStore {
         }
 
         guard let token, !token.isEmpty else {
-            var deleted = deleteKeychainItem(service: account.service, account: account.account)
-            if let legacyServerId {
-                deleted = deleteKeychainItem(service: legacyPasswordService, account: legacyServerId)
-                    && deleted
-            }
-            return deleted
+            let deleted = deleteKeychainItem(service: account.service, account: account.account)
+            let legacyCleaned = legacyServerId.map {
+                deleteKeychainItem(service: legacyPasswordService, account: $0)
+            } ?? true
+            return TokenWriteResult(
+                tokenPersisted: deleted,
+                cleanupSucceeded: legacyCleaned
+            )
         }
-        guard let data = token.data(using: .utf8) else { return false }
+        let normalizedBound = Array(
+            Set(boundAddresses.map(normalizeEndpoint).filter { !$0.isEmpty })
+        ).sorted()
+        let data: Data?
+        if !normalizedBound.isEmpty {
+            data = try? JSONEncoder().encode(
+                TokenEnvelope(v: 1, t: token, a: normalizedBound)
+            )
+        } else {
+            data = token.data(using: .utf8)
+        }
+        guard let data else {
+            return TokenWriteResult(tokenPersisted: false, cleanupSucceeded: false)
+        }
         // Update in place first so a failed Keychain write preserves any
         // existing working credential rather than deleting it up front.
         let updateAttrs: [String: Any] = [
@@ -236,12 +318,28 @@ enum WatchStore {
             status = SecItemAdd(addAttrs as CFDictionary, nil)
         }
         if status == errSecSuccess {
-            if let legacyServerId {
-                deleteKeychainItem(service: legacyPasswordService, account: legacyServerId)
-            }
-            return true
+            let legacyCleaned = legacyServerId.map {
+                deleteKeychainItem(service: legacyPasswordService, account: $0)
+            } ?? true
+            return TokenWriteResult(
+                tokenPersisted: true,
+                cleanupSucceeded: legacyCleaned
+            )
         }
-        return false
+        return TokenWriteResult(tokenPersisted: false, cleanupSucceeded: false)
+    }
+
+    /// Deletes the Keychain credential for [account] only if it still holds
+    /// [rejectedToken], so an in-flight 401/403 from an older request never
+    /// wipes a newly persisted token renewal.
+    static func deleteTokenIfMatches(_ rejectedToken: String, for account: TokenAccount) {
+        tokenLock.lock()
+        defer { tokenLock.unlock() }
+        guard let data = readRawTokenData(for: account),
+              let decoded = decodeStoredToken(data),
+              decoded.token == rejectedToken
+        else { return }
+        deleteKeychainItem(service: account.service, account: account.account)
     }
 
     @discardableResult

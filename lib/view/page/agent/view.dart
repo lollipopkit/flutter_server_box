@@ -496,11 +496,16 @@ class _NewOnState extends State<_NewOn> {
           model: m.model,
           thinkingLevel: m.thinkingLevel,
         ),
+        expectedAgentEndpoints: m.agentEndpoints,
+        throwOnAgentSwitch: true,
       );
       if (flow == null) return false;
       AgentChats.engaged.value = true;
       RemoteAgentTasks.select((serverId: serverId, flowId: flow.id));
       return true;
+    } on RemoteAgentSwitchedException {
+      if (mounted) Toast.show(context.l10n.agentRemoteGone);
+      return false;
     } catch (e) {
       Toast.show('$e');
       return false;

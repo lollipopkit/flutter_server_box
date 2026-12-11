@@ -1322,7 +1322,19 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       expect(legacyRevoked.isCompleted, isFalse);
 
-      // Watch-side ACK triggers legacy revocation.
+      // An ACK for the same server and revision but a different node ID must
+      // NOT trigger legacy revocation.
+      sync.handleWatchAck({
+        'action': 'ackContext',
+        'ts': payloads.last['ts'],
+        'storedEndpoints': [
+          {'serverId': 'srv-up', 'nodeId': 'mn-other-node'},
+        ],
+      });
+      await Future<void>.delayed(Duration.zero);
+      expect(legacyRevoked.isCompleted, isFalse);
+
+      // Watch-side ACK for the exact replacement node triggers legacy revocation.
       sync.handleWatchAck({
         'action': 'ackContext',
         'ts': payloads.last['ts'],

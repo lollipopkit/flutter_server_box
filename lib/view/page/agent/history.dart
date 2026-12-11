@@ -332,7 +332,10 @@ class _AgentHistoryPanelState extends ConsumerState<AgentHistoryPanel> {
     String server, {
     required Set<String>? expectedAgent,
   }) async {
-    if (expectedAgent == null) return;
+    if (expectedAgent == null) {
+      if (mounted) Toast.show(context.l10n.agentRemoteGone);
+      return;
+    }
     final confirmed = await context.showSheet<bool>(
       title: context.l10n.askAiDeleteConversationTitle,
       child: Text(context.l10n.agentDeleteRemoteTip(server)),
@@ -351,7 +354,10 @@ class _AgentHistoryPanelState extends ConsumerState<AgentHistoryPanel> {
         ref.serverId,
         (c) => c.agentDelete(ref.flowId),
         expectedAgentEndpoints: expectedAgent,
+        throwOnAgentSwitch: true,
       );
+    } on RemoteAgentSwitchedException {
+      if (mounted) Toast.show(context.l10n.agentRemoteGone);
     } catch (e) {
       Toast.show('$e');
     }
@@ -361,13 +367,19 @@ class _AgentHistoryPanelState extends ConsumerState<AgentHistoryPanel> {
     RemoteTaskRef ref, {
     required Set<String>? expectedAgent,
   }) async {
-    if (expectedAgent == null) return;
+    if (expectedAgent == null) {
+      if (mounted) Toast.show(context.l10n.agentRemoteGone);
+      return;
+    }
     try {
       await RemoteAgentTasks.run(
         ref.serverId,
         (c) => c.agentStop(ref.flowId),
         expectedAgentEndpoints: expectedAgent,
+        throwOnAgentSwitch: true,
       );
+    } on RemoteAgentSwitchedException {
+      if (mounted) Toast.show(context.l10n.agentRemoteGone);
     } catch (e) {
       Toast.show('$e');
     }

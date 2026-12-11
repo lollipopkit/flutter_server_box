@@ -65,6 +65,8 @@ final class MonitorClient: NSObject {
 
     let server: WatchServer
 
+    private struct MissingTokenError: Error {}
+
     private struct Target: Equatable {
         let base: String
         let tokenAccount: WatchStore.TokenAccount
@@ -280,6 +282,7 @@ final class MonitorClient: NSObject {
             ordered.insert(ordered.remove(at: i), at: 0)
         }
         var unreachable: Error?
+        var missingToken = false
         for target in ordered {
             do {
                 let value: T = try await get(path, at: target)
@@ -289,9 +292,17 @@ final class MonitorClient: NSObject {
                 return value
             } catch let error as URLError where Self.isUnreachable(error) {
                 unreachable = error
+            } catch is MissingTokenError {
+                missingToken = true
             }
         }
-        throw MonitorError.transport(unreachable?.localizedDescription ?? "")
+        if let unreachable {
+            throw MonitorError.transport(unreachable.localizedDescription)
+        }
+        if missingToken {
+            throw MonitorError.http(401, "No read-only watch token")
+        }
+        throw MonitorError.transport("")
     }
 
     private static func isUnreachable(_ error: URLError) -> Bool {
@@ -314,21 +325,31 @@ final class MonitorClient: NSObject {
         }
         let usedAccount: WatchStore.TokenAccount
         let token: String
-        if let scoped = WatchStore.token(for: target.tokenAccount), !scoped.isEmpty {
+        if let scoped = WatchStore.token(for: target.tokenAccount, address: target.base),
+           !scoped.isEmpty
+        {
             usedAccount = target.tokenAccount
             token = scoped
         } else if target.allowsLegacyFallback,
-                  let legacy = WatchStore.token(for: .legacy(serverId: server.id)),
+                  let legacy = WatchStore.token(
+                      for: .legacy(serverId: server.id),
+                      address: target.base
+                  ),
                   !legacy.isEmpty
         {
             usedAccount = .legacy(serverId: server.id)
             token = legacy
         } else {
-            throw MonitorError.http(401, "No read-only watch token")
+            throw MissingTokenError()
         }
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         req.setValue(sbmProtocol, forHTTPHeaderField: "X-SBM-Protocol")
-        let data = try await send(req, for: target, tokenAccount: usedAccount)
+        let data = try await send(
+            req,
+            for: target,
+            tokenAccount: usedAccount,
+            usedToken: token
+        )
         do {
             return try JSONDecoder().decode(T.self, from: data)
         } catch {
@@ -341,7 +362,8 @@ final class MonitorClient: NSObject {
     private func send(
         _ req: URLRequest,
         for target: Target,
-        tokenAccount: WatchStore.TokenAccount
+        tokenAccount: WatchStore.TokenAccount,
+        usedToken: String
     ) async throws -> Data {
         var req = req
         req.timeoutInterval = 10
@@ -358,9 +380,9 @@ final class MonitorClient: NSObject {
 
         guard let http = response as? HTTPURLResponse else { return data }
         if http.statusCode == 401 || http.statusCode == 403 {
-            // Drop only the credential that was actually rejected so sibling
-            // endpoints keep working and the next sync re-mints this slot.
-            WatchStore.setToken(nil, for: tokenAccount)
+            // Drop only if this exact rejected credential is still stored,
+            // preserving any renewal persisted while this request was in flight.
+            WatchStore.deleteTokenIfMatches(usedToken, for: tokenAccount)
         }
         guard (200 ..< 300).contains(http.statusCode) else {
             // The agent answers errors as `{"error": "..."}`; anything else is

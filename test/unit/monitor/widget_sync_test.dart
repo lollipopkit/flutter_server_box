@@ -696,6 +696,8 @@ void main() {
 
       final otherStarted = Completer<void>();
       final releaseOther = Completer<void>();
+      final mnBStarted = Completer<void>();
+      final releaseMnB = Completer<void>();
       final revoked = <String>[];
       final futureExpiry =
           DateTime.now().add(const Duration(days: 60)).millisecondsSinceEpoch ~/
@@ -713,6 +715,10 @@ void main() {
           if (s.id == 'srv-ro-b') {
             if (!otherStarted.isCompleted) otherStarted.complete();
             await releaseOther.future;
+          }
+          if (s.id == 'srv-ro-a' && ep.nodeId == 'mn-b') {
+            if (!mnBStarted.isCompleted) mnBStarted.complete();
+            await releaseMnB.future;
           }
           return ScopedToken(
             token: 'new-${s.id}-${ep.nodeId}',
@@ -738,11 +744,18 @@ void main() {
       );
       releaseOther.complete();
       await firstPush.timeout(const Duration(seconds: 2));
+      await mnBStarted.future.timeout(const Duration(seconds: 2));
       await Future<void>.delayed(Duration.zero);
 
-      // The acknowledged first payload published mn-b (without mn-a's
-      // replacement token), so mn-a's legacy token must NOT be revoked.
+      // The acknowledged first payload published mn-b without any confirmed
+      // replacement token yet, so mn-a's legacy token must NOT be revoked yet.
       expect(revoked, isNot(contains('widget:srv-ro-a')));
+
+      // Once the follow-up push finishes minting and persisting mn-b's
+      // replacement token, mn-a's displaced legacy token IS revoked cleanly.
+      releaseMnB.complete();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(revoked, contains('widget:srv-ro-a'));
     });
 
     test('partial native persistence records saved slot without reissuing and retries failed legacy delete on deletion', () async {

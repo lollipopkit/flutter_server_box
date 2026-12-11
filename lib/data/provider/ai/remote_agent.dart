@@ -250,12 +250,16 @@ abstract final class RemoteAgentTasks {
     Future<T> Function(MonitorHttpClient client) action, {
     Set<String>? expectedAgentEndpoints,
     void Function(Set<String> endpoints)? onAgentEndpoints,
+    bool throwOnAgentSwitch = false,
   }) async {
     final link = _link(serverId);
     if (link == null) return null;
     if (expectedAgentEndpoints != null) {
       final known = link.respondingAgentEndpoints ?? link.identityKeys;
-      if (!known.any(expectedAgentEndpoints.contains)) return null;
+      if (!known.any(expectedAgentEndpoints.contains)) {
+        if (throwOnAgentSwitch) throw const RemoteAgentSwitchedException();
+        return null;
+      }
     }
     try {
       return await link.run(
@@ -264,10 +268,11 @@ abstract final class RemoteAgentTasks {
         expectedAgentEndpoints: expectedAgentEndpoints,
         onAgentEndpoints: onAgentEndpoints,
       );
-    } on _AgentSwitchedException {
+    } on RemoteAgentSwitchedException {
       if (identical(_links[serverId], link) && link.isRunning) {
         unawaited(_load(serverId));
       }
+      if (throwOnAgentSwitch) rethrow;
       return null;
     }
   }
@@ -425,7 +430,7 @@ abstract final class RemoteAgentTasks {
       };
       more.value = {...more.value}..remove(serverId);
       if (page.next case final n?) more.value = {...more.value, serverId: n};
-    } on _AgentSwitchedException {
+    } on RemoteAgentSwitchedException {
       if (identical(_links[serverId], link) && link.isRunning) {
         unawaited(_load(serverId));
       }
@@ -553,8 +558,10 @@ abstract final class RemoteAgentTasks {
   }
 }
 
-final class _AgentSwitchedException implements Exception {
-  const _AgentSwitchedException();
+/// Raised when an agent-bound remote task action is rejected because the
+/// server switched to a different Monitor agent before the request ran.
+final class RemoteAgentSwitchedException implements Exception {
+  const RemoteAgentSwitchedException();
 }
 
 /// One server's pooled route Monitor holder and its event stream, reconnected
@@ -671,7 +678,7 @@ final class _Link {
       onLease: (lease) {
         if (!identical(holder, _holder)) {
           if (abortOnAgentSwitch || expectedAgentEndpoints != null) {
-            throw const _AgentSwitchedException();
+            throw const RemoteAgentSwitchedException();
           }
           return;
         }
@@ -680,7 +687,7 @@ final class _Link {
         if (expectedAgentEndpoints != null &&
             (activeEndpoints == null ||
                 !activeEndpoints.any(expectedAgentEndpoints.contains))) {
-          throw const _AgentSwitchedException();
+          throw const RemoteAgentSwitchedException();
         }
         if (activeEndpoints != null) {
           onAgentEndpoints?.call(Set<String>.unmodifiable(activeEndpoints));
@@ -688,7 +695,7 @@ final class _Link {
         final genChanged = switched || _agentGen != expectedAgentGen;
         onLeaseRecorded?.call(genChanged);
         if (genChanged && abortOnAgentSwitch) {
-          throw const _AgentSwitchedException();
+          throw const RemoteAgentSwitchedException();
         }
       },
     );

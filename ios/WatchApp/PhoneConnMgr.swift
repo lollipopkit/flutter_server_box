@@ -112,16 +112,16 @@ final class PhoneConnMgr: NSObject, ObservableObject, WCSessionDelegate {
         let nodeId: String
     }
 
-    struct ParsedPayload {
-        let servers: [WatchServer]
-        let endpointTokens: [EndpointId: String]
-        let legacyTokens: [String: String]
-        let replacementEndpoints: Set<EndpointId>
+    struct TokenEntry {
+        let token: String
+        let boundAddresses: [String]
     }
 
-    private struct PendingAck {
-        let stamp: Int64
-        var storedEndpoints: Set<EndpointId>
+    struct ParsedPayload {
+        let servers: [WatchServer]
+        let endpointTokens: [EndpointId: TokenEntry]
+        let legacyTokens: [String: TokenEntry]
+        let replacementEndpoints: Set<EndpointId>
     }
 
     /// The `ts` of the newest payload accepted (even if some token writes failed,
@@ -133,51 +133,63 @@ final class PhoneConnMgr: NSObject, ObservableObject, WCSessionDelegate {
     /// retry until fully persisted.
     private var fullyPersistedStamp: Int64 = 0
 
-    /// Undelivered `ackContext` tracked separately from local persistence so a
-    /// duplicate delivery or session recovery retries the ACK without rewriting
-    /// already-persisted tokens.
-    private var pendingAck: PendingAck?
+    /// Per-endpoint replacement persistence proofs awaiting phone confirmation
+    /// (`reply["acked"] == true`). Keeping each endpoint's own revision stamp
+    /// ensures a partial ACK for revision R2 never replaces R1's proof for
+    /// another endpoint in `applicationContext` or misattributes R2's stamp.
+    private var unconfirmedAcks: [EndpointId: Int64] = [:]
+
+    /// Snapshot of `unconfirmedAcks` most recently accepted by
+    /// `session.updateApplicationContext`, so failed context writes retry on
+    /// duplicate delivery or session recovery without rewriting tokens.
+    private var queuedContextAcks: [EndpointId: Int64] = [:]
 
     private func sendPendingAckIfNeeded() {
-        guard let ack = pendingAck,
-              !ack.storedEndpoints.isEmpty,
+        guard !unconfirmedAcks.isEmpty,
               let session,
               session.activationState == .activated
         else { return }
-        let encodedEndpoints: [[String: String]] = ack.storedEndpoints
-            .sorted { ($0.serverId, $0.nodeId) < ($1.serverId, $1.nodeId) }
-            .map { ["serverId": $0.serverId, "nodeId": $0.nodeId] }
+        let snapshot = unconfirmedAcks
+        let maxStamp = snapshot.values.max() ?? 0
+        let encodedEndpoints: [[String: Any]] = snapshot
+            .sorted { ($0.key.serverId, $0.key.nodeId) < ($1.key.serverId, $1.key.nodeId) }
+            .map {
+                [
+                    "serverId": $0.key.serverId,
+                    "nodeId": $0.key.nodeId,
+                    "ts": $0.value,
+                ]
+            }
         let payload: [String: Any] = [
             "action": "ackContext",
-            "ts": ack.stamp,
+            "ts": maxStamp,
             "storedEndpoints": encodedEndpoints,
         ]
-        var queued = false
-        do {
-            try session.updateApplicationContext(payload)
-            queued = true
-        } catch {
-            NSLog("Watch ackContext updateApplicationContext failed: %@", error.localizedDescription)
-        }
-        if queued {
-            pendingAck = nil
-            if session.isReachable {
-                session.sendMessage(payload, replyHandler: nil, errorHandler: nil)
+        if queuedContextAcks != snapshot {
+            do {
+                try session.updateApplicationContext(payload)
+                queuedContextAcks = snapshot
+            } catch {
+                NSLog("Watch ackContext updateApplicationContext failed: %@", error.localizedDescription)
             }
-        } else if session.isReachable {
-            let expectedStamp = ack.stamp
-            let expectedEndpoints = ack.storedEndpoints
+        }
+        if session.isReachable {
             session.sendMessage(
                 payload,
                 replyHandler: { [weak self] reply in
                     guard reply["acked"] as? Bool == true else { return }
                     DispatchQueue.main.async {
-                        guard let self,
-                              let current = self.pendingAck,
-                              current.stamp == expectedStamp,
-                              current.storedEndpoints == expectedEndpoints
-                        else { return }
-                        self.pendingAck = nil
+                        guard let self else { return }
+                        for (endpoint, sentStamp) in snapshot {
+                            if let current = self.unconfirmedAcks[endpoint],
+                               current <= sentStamp
+                            {
+                                self.unconfirmedAcks.removeValue(forKey: endpoint)
+                            }
+                        }
+                        if self.unconfirmedAcks.isEmpty {
+                            self.queuedContextAcks.removeAll()
+                        }
                     }
                 },
                 errorHandler: nil
@@ -212,50 +224,125 @@ final class PhoneConnMgr: NSObject, ObservableObject, WCSessionDelegate {
                 return
             }
 
+            let previousServers = WatchStore.servers()
+            let previousEndpoints: [EndpointId: String] = {
+                var map: [EndpointId: String] = [:]
+                for server in previousServers {
+                    for ep in server.endpoints {
+                        map[EndpointId(serverId: server.id, nodeId: ep.nodeId)] =
+                            WatchStore.normalizeEndpoint(ep.addr)
+                    }
+                }
+                return map
+            }()
+            let previousServersById: [String: WatchServer] = Dictionary(
+                previousServers.map { ($0.id, $0) },
+                uniquingKeysWith: { _, last in last }
+            )
+
             var allTokensPersisted = true
+            var allCleanupSucceeded = true
             var storedEndpoints: Set<EndpointId> = []
-            for (endpoint, token) in parsed.endpointTokens {
-                let ok = WatchStore.setToken(
-                    token,
-                    for: .endpoint(serverId: endpoint.serverId, nodeId: endpoint.nodeId)
+            var keepPreviousServerIds: Set<String> = []
+            for (endpoint, entry) in parsed.endpointTokens {
+                let write = WatchStore.setToken(
+                    entry.token,
+                    for: .endpoint(serverId: endpoint.serverId, nodeId: endpoint.nodeId),
+                    boundAddresses: entry.boundAddresses
                 )
-                if !ok {
+                if !write.cleanupSucceeded {
+                    allCleanupSucceeded = false
+                }
+                if !write.tokenPersisted {
                     allTokensPersisted = false
+                    // If the endpoint's address changed and storing the new
+                    // token failed, best-effort clear the stale account (and
+                    // Keychain address binding also rejects any address mismatch
+                    // on read).
+                    let nextAddr = entry.boundAddresses.first.map(WatchStore.normalizeEndpoint)
+                    if let prevAddr = previousEndpoints[endpoint],
+                       let nextAddr,
+                       prevAddr != nextAddr
+                    {
+                        _ = WatchStore.setToken(
+                            nil,
+                            for: .endpoint(serverId: endpoint.serverId, nodeId: endpoint.nodeId)
+                        )
+                    }
                 } else if parsed.replacementEndpoints.contains(endpoint) {
                     storedEndpoints.insert(endpoint)
                 }
             }
-            for (serverId, token) in parsed.legacyTokens {
-                if !WatchStore.setToken(token, for: .legacy(serverId: serverId)) {
+            for (serverId, entry) in parsed.legacyTokens {
+                let write = WatchStore.setToken(
+                    entry.token,
+                    for: .legacy(serverId: serverId),
+                    boundAddresses: entry.boundAddresses
+                )
+                if !write.tokenPersisted {
                     allTokensPersisted = false
+                    if let prev = previousServersById[serverId] {
+                        let prevAddrs = Set(
+                            [prev.addr, prev.fallbackAddr ?? ""]
+                                .map(WatchStore.normalizeEndpoint)
+                                .filter { !$0.isEmpty }
+                        )
+                        let nextAddrs = Set(
+                            entry.boundAddresses
+                                .map(WatchStore.normalizeEndpoint)
+                                .filter { !$0.isEmpty }
+                        )
+                        if prevAddrs != nextAddrs {
+                            let cleared = WatchStore.setToken(
+                                nil,
+                                for: .legacy(serverId: serverId)
+                            )
+                            if !cleared.tokenPersisted {
+                                // Both write and clear failed on an address or
+                                // fallbackAddr change: keep the previous server
+                                // record intact so a pre-envelope bare legacy
+                                // token can never be sent to the new address.
+                                keepPreviousServerIds.insert(serverId)
+                            }
+                        }
+                    }
+                }
+                if !write.cleanupSucceeded {
+                    allCleanupSucceeded = false
                 }
             }
-            let result = WatchStore.setServers(parsed.servers)
-            if result.listPersisted {
+            let serversToPersist: [WatchServer] = parsed.servers.map { server in
+                if keepPreviousServerIds.contains(server.id),
+                   let prev = previousServersById[server.id]
+                {
+                    return prev
+                }
+                return server
+            }
+            let result = WatchStore.setServers(serversToPersist)
+            if result.listPersisted && keepPreviousServerIds.isEmpty {
                 self.latestStamp = max(self.latestStamp, stamp)
             }
-            if allTokensPersisted && result.listPersisted && result.cleanupSucceeded {
+            if allTokensPersisted && allCleanupSucceeded && keepPreviousServerIds.isEmpty &&
+                result.listPersisted && result.cleanupSucceeded
+            {
                 self.fullyPersistedStamp = max(self.fullyPersistedStamp, stamp)
             }
             if result.listPersisted {
-                self.servers = parsed.servers
+                self.servers = serversToPersist
                 // The widget reads the same container and would otherwise keep
                 // showing a server that is no longer configured.
                 WidgetCenter.shared.reloadAllTimelines()
                 // Acknowledge persisted endpoint credentials back to the phone
-                // so it only revokes legacy `watch:<serverId>` credentials
-                // after the watch Keychain actually holds their replacements.
-                if !storedEndpoints.isEmpty {
-                    if let existing = self.pendingAck, existing.stamp == stamp {
-                        self.pendingAck = PendingAck(
-                            stamp: stamp,
-                            storedEndpoints: existing.storedEndpoints.union(storedEndpoints)
-                        )
-                    } else if self.pendingAck == nil || stamp == 0 || stamp > (self.pendingAck?.stamp ?? 0) {
-                        self.pendingAck = PendingAck(
-                            stamp: stamp,
-                            storedEndpoints: storedEndpoints
-                        )
+                // with each endpoint's own revision stamp so it only revokes
+                // legacy `watch:<serverId>` credentials after Keychain holds
+                // their replacements.
+                for endpoint in storedEndpoints
+                    where !keepPreviousServerIds.contains(endpoint.serverId)
+                {
+                    let prev = self.unconfirmedAcks[endpoint] ?? 0
+                    if self.unconfirmedAcks[endpoint] == nil || stamp >= prev {
+                        self.unconfirmedAcks[endpoint] = stamp
                     }
                 }
                 self.sendPendingAckIfNeeded()
@@ -278,12 +365,16 @@ final class PhoneConnMgr: NSObject, ObservableObject, WCSessionDelegate {
         guard let rawServers = payload["servers"] as? [[String: Any]] else { return nil }
 
         var servers: [WatchServer] = []
-        var endpointTokens: [EndpointId: String] = [:]
-        var legacyTokens: [String: String] = [:]
+        var endpointTokens: [EndpointId: TokenEntry] = [:]
+        var legacyTokens: [String: TokenEntry] = [:]
         var replacementEndpoints: Set<EndpointId> = []
 
         for entry in rawServers {
             guard let id = entry["id"] as? String, !id.isEmpty else { continue }
+            let fallbackAddr = (entry["fallbackAddr"] as? String)
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .flatMap { $0.isEmpty ? nil : $0 }
+
             var endpoints: [WatchEndpoint] = []
             if let rawEndpoints = entry["endpoints"] as? [[String: Any]] {
                 for rawEp in rawEndpoints {
@@ -292,6 +383,7 @@ final class PhoneConnMgr: NSObject, ObservableObject, WCSessionDelegate {
                               .trimmingCharacters(in: .whitespacesAndNewlines),
                           !epAddr.isEmpty
                     else { continue }
+                    let isFirstEndpoint = endpoints.isEmpty
                     endpoints.append(
                         WatchEndpoint(
                             nodeId: nodeId,
@@ -303,7 +395,14 @@ final class PhoneConnMgr: NSObject, ObservableObject, WCSessionDelegate {
                     // Absent means "no token", clearing any revoked credential.
                     let endpointId = EndpointId(serverId: id, nodeId: nodeId)
                     let epToken = rawEp["token"] as? String ?? ""
-                    endpointTokens[endpointId] = epToken
+                    var boundAddresses = [epAddr]
+                    if isFirstEndpoint, let fallbackAddr {
+                        boundAddresses.append(fallbackAddr)
+                    }
+                    endpointTokens[endpointId] = TokenEntry(
+                        token: epToken,
+                        boundAddresses: boundAddresses
+                    )
                     let isLegacy = rawEp["legacy"] as? Bool ?? false
                     if !isLegacy && !epToken.isEmpty {
                         replacementEndpoints.insert(endpointId)
@@ -319,17 +418,22 @@ final class PhoneConnMgr: NSObject, ObservableObject, WCSessionDelegate {
                     id: id,
                     name: entry["name"] as? String ?? addr,
                     addr: addr,
-                    fallbackAddr: (entry["fallbackAddr"] as? String)
-                        .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-                        .flatMap { $0.isEmpty ? nil : $0 },
+                    fallbackAddr: fallbackAddr,
                     certSha256: entry["certSha256"] as? String,
                     allowInsecure: entry["allowInsecure"] as? Bool ?? false,
                     endpoints: endpoints
                 )
             )
-            // Keep the top-level token in its own legacy namespace so it can
-            // never overwrite an endpoint-scoped credential.
-            legacyTokens[id] = entry["token"] as? String ?? ""
+            // Keep the top-level token in its own legacy namespace bound to its
+            // issuing address (and recognized legacy fallback, if present).
+            var legacyBound = [addr]
+            if let fallbackAddr {
+                legacyBound.append(fallbackAddr)
+            }
+            legacyTokens[id] = TokenEntry(
+                token: entry["token"] as? String ?? "",
+                boundAddresses: legacyBound
+            )
         }
 
         return ParsedPayload(

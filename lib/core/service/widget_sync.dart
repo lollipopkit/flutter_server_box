@@ -171,7 +171,7 @@ final class WidgetSync {
           int legacyExpiresAt,
         })>[];
     final servers = monitorServers();
-    final (:endpoints, :legacy) = await _heldTokens();
+    final (:endpoints, :legacy, :legacyRawAddrs) = await _heldTokens();
     final tokens = reusableEndpointTokens(
       serverIds: servers.map((e) => e.id).toList(),
       lookup: Stores.server.fetchOneRaw,
@@ -302,20 +302,127 @@ final class WidgetSync {
     }
 
     try {
-      // Write-ahead journal every legacy issuer whose replacement is about to
-      // overwrite native storage (initially unconfirmed), so a crash right
-      // after native persistence never loses the legacy issuer record. If the
-      // journal write fails for a server, omit its replacement token from this
-      // publish so native keeps the existing legacy credential intact while
-      // other servers whose records persisted still publish normally.
+      // Write-ahead journal every native legacy issuer that this outgoing
+      // payload will displace — whether by writing a replacement per-node
+      // token OR by changing the primary endpoint address (e.g. reordering
+      // routes from A,B to B,A). If journaling fails for a server, preserve
+      // that server's existing native row (same address, no token) while
+      // continuing to publish all unaffected servers.
+      final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      final preservedLegacyRows = <String, Map<String, dynamic>>{};
+      final displacedLegacyAfterPublish =
+          <
+            ({
+              Spi spi,
+              String legacyEndpoint,
+              int legacyExpiresAt,
+              String? replacementNodeId,
+            })
+          >[];
+      final journaledLegacyServers = <String>{};
       final publishedPrimaryNodes = <String, String>{
         for (final spi in published)
           if (_widgetEndpointsOf(spi).firstOrNull case final ep?)
             spi.id: ep.nodeId,
       };
+      for (final spi in published) {
+        final eps = _widgetEndpointsOf(spi);
+        if (eps.isEmpty) continue;
+        final ep = eps.first;
+        final slotKey = (spi.id, ep.nodeId);
+        final heldLegacy = legacy[spi.id];
+        if (heldLegacy == null) continue;
+        if (heldLegacy.expiresAt > 0 && nowSec >= heldLegacy.expiresAt) {
+          continue;
+        }
+        final tok = tokens[slotKey];
+        final hasReplacement =
+            !stale.contains(slotKey) &&
+            tok != null &&
+            !tok.isEmpty &&
+            !tok.legacySlot;
+        final changesEndpoint = ep.endpoint != heldLegacy.endpoint;
+        if (!hasReplacement && !changesEndpoint) continue;
+        final journaled = _upsertPendingLegacyMeta(
+          spi.id,
+          heldLegacy.endpoint,
+          heldLegacy.expiresAt,
+          confirmed: false,
+          replacementNodeId: hasReplacement ? ep.nodeId : null,
+        );
+        if (!journaled) {
+          tokens.remove(slotKey);
+          stale.add(slotKey);
+          if (changesEndpoint) {
+            final allEps = SpiRouteQuery.directMonitorEndpointsOf(spi);
+            final matchingEp = allEps
+                .where((e) => e.endpoint == heldLegacy.endpoint)
+                .firstOrNull;
+            String? fallbackAddr;
+            if (matchingEp != null && allEps.length > 1) {
+              if (SpiRouteQuery.isLegacyMonitorFallbackPair(
+                spi.id,
+                allEps[0],
+                allEps[1],
+              )) {
+                if (matchingEp.nodeId == allEps[0].nodeId) {
+                  fallbackAddr = allEps[1].endpoint;
+                } else if (matchingEp.nodeId == allEps[1].nodeId) {
+                  fallbackAddr = allEps[0].endpoint;
+                }
+              }
+            }
+            String? certSha256 = matchingEp?.certSha256;
+            bool allowInsecure = matchingEp?.allowInsecure ?? false;
+            if (matchingEp == null) {
+              final legacyMon = spi.monitor;
+              if (legacyMon != null) {
+                final normAddr = normalizeAgentEndpoint(legacyMon.addr);
+                final normFb = legacyMon.fallbackAddr != null
+                    ? normalizeAgentEndpoint(legacyMon.fallbackAddr!)
+                    : '';
+                if (normAddr == heldLegacy.endpoint ||
+                    normFb == heldLegacy.endpoint) {
+                  certSha256 = legacyMon.certSha256;
+                  allowInsecure = legacyMon.allowInsecure;
+                  if (normAddr == heldLegacy.endpoint && normFb.isNotEmpty) {
+                    fallbackAddr = normFb;
+                  } else if (normFb == heldLegacy.endpoint &&
+                      normAddr.isNotEmpty) {
+                    fallbackAddr = normAddr;
+                  }
+                }
+              }
+            }
+            final preservedAddr =
+                legacyRawAddrs[spi.id] ?? heldLegacy.endpoint;
+            preservedLegacyRows[spi.id] = {
+              'id': spi.id,
+              'name': spi.name,
+              'addr': preservedAddr,
+              'fallbackAddr': ?fallbackAddr,
+              'expiresAt': 0,
+              'certSha256': ?certSha256,
+              'allowInsecure': allowInsecure,
+              'endpoints': const <Map<String, dynamic>>[],
+            };
+          }
+        } else {
+          journaledLegacyServers.add(spi.id);
+          if (changesEndpoint) {
+            displacedLegacyAfterPublish.add((
+              spi: spi,
+              legacyEndpoint: heldLegacy.endpoint,
+              legacyExpiresAt: heldLegacy.expiresAt,
+              replacementNodeId: hasReplacement ? ep.nodeId : null,
+            ));
+          }
+        }
+      }
       for (final item in legacyRevokesAfterPublish) {
         final slotKey = (item.spi.id, item.endpoint.nodeId);
         if (stale.contains(slotKey)) continue;
+        if (journaledLegacyServers.contains(item.spi.id)) continue;
         if (publishedPrimaryNodes[item.spi.id] != item.endpoint.nodeId) {
           continue;
         }
@@ -338,6 +445,15 @@ final class WidgetSync {
         servers: published,
         endpointTokens: tokens,
       );
+      if (preservedLegacyRows.isNotEmpty && payloadMap['servers'] is List) {
+        final list = payloadMap['servers'] as List;
+        for (var i = 0; i < list.length; i++) {
+          final entry = list[i];
+          if (entry is Map && preservedLegacyRows.containsKey(entry['id'])) {
+            list[i] = preservedLegacyRows[entry['id']]!;
+          }
+        }
+      }
       final emittedTokens = <ScopedEndpointSlotKey, String>{};
       final rawEntries = payloadMap['servers'];
       if (rawEntries is List) {
@@ -475,6 +591,34 @@ final class WidgetSync {
             item.endpoint,
           ),
         );
+      }
+      // Also confirm and revoke legacy issuers displaced by a primary endpoint
+      // change (e.g. routes reordered from A,B to B,A) ONLY once a replacement
+      // token for the new primary actually persisted on disk. When the new
+      // primary was published without a token yet, keep the journaled legacy
+      // issuer unconfirmed so deletion/edit still discovers it without revoking
+      // the old token prematurely.
+      for (final item in displacedLegacyAfterPublish) {
+        if (attemptedLegacyThisPass.contains(item.spi.id)) continue;
+        final repNodeId = item.replacementNodeId;
+        if (repNodeId == null ||
+            !confirmedSlots.contains((item.spi.id, repNodeId))) {
+          continue;
+        }
+        attemptedLegacyThisPass.add(item.spi.id);
+        _upsertPendingLegacyMeta(
+          item.spi.id,
+          item.legacyEndpoint,
+          item.legacyExpiresAt,
+          confirmed: true,
+          replacementNodeId: repNodeId,
+        );
+        final match = SpiRouteQuery.directMonitorEndpointsOf(item.spi)
+            .where((e) => e.endpoint == item.legacyEndpoint)
+            .firstOrNull;
+        if (match != null) {
+          unawaited(_revokeLegacyAndClearPending(item.spi, match));
+        }
       }
 
       // Retry any confirmed (or post-crash native-verified) pending legacy
@@ -898,11 +1042,13 @@ final class WidgetSync {
     ({
       Map<ScopedEndpointSlotKey, ScopedToken> endpoints,
       Map<String, ScopedToken> legacy,
+      Map<String, String> legacyRawAddrs,
     })
   >
   _heldTokens({bool useUpgradedMetaFallback = true}) async {
     final endpoints = <ScopedEndpointSlotKey, ScopedToken>{};
     final legacy = <String, ScopedToken>{};
+    final legacyRawAddrs = <String, String>{};
     final upgradedMeta = useUpgradedMetaFallback
         ? _readUpgradedMeta()
         : const <String, ({String nodeId, String endpoint, int expiresAt})>{};
@@ -943,6 +1089,7 @@ final class WidgetSync {
                   expiresAt: expiresAt,
                   legacySlot: true,
                 );
+                legacyRawAddrs[id] = endpoint;
               }
             }
           }
@@ -951,7 +1098,11 @@ final class WidgetSync {
         Loggers.app.info('Could not decode the widget token state', e, s);
       }
     }
-    return (endpoints: endpoints, legacy: legacy);
+    return (
+      endpoints: endpoints,
+      legacy: legacy,
+      legacyRawAddrs: legacyRawAddrs,
+    );
   }
 
   /// The payload as a pure function of its inputs.
