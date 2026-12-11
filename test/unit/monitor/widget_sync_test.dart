@@ -845,5 +845,91 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 20));
       expect(revoked, contains('widget:srv-pa'));
     });
+
+    test('failed token-state read defers publish so removed legacy server is not stranded', () async {
+      await openTestDb();
+      addTearDown(() async {
+        await getIt.reset();
+        await closeTestDb();
+      });
+      // Server's only Monitor node is proxied (`via: 'ssh-jump'`), so it is
+      // absent from `published` — yet native still holds a legacy widget token.
+      Stores.credential.put(
+        const route.MonitorCredential(id: 'mc-px', name: 'mc-px', pwd: 'secret'),
+      );
+      Stores.credential.put(
+        const route.SshCredential(id: 'sc-px', name: 'sc-px', user: 'root'),
+      );
+      Stores.node.put(
+        const SshNode(
+          id: 'ssh-jump',
+          name: 'ssh-jump',
+          host: '10.0.0.1',
+          port: 22,
+          credentialId: 'sc-px',
+        ),
+      );
+      Stores.node.put(
+        MonitorNode(
+          id: 'mn-px',
+          name: 'mn-px',
+          url: Uri.parse('https://10.0.0.60:3770'),
+          credentialId: 'mc-px',
+          via: 'ssh-jump',
+        ),
+      );
+      const spi = Spi(
+        id: 'srv-px',
+        name: 'Proxied',
+        routes: [ServerRoute(nodeId: 'mn-px')],
+      );
+      Stores.server.put(spi);
+
+      final futureExpiry =
+          DateTime.now().add(const Duration(days: 60)).millisecondsSinceEpoch ~/
+          1000;
+      var failRead = true;
+      final written = <String>[];
+      final revoked = <String>[];
+
+      final sync = WidgetSync.forTest(
+        readTokenState: () async {
+          if (failRead) throw Exception('channel temporarily unavailable');
+          return jsonEncode([
+            {
+              'id': 'srv-px',
+              'endpoint': 'https://10.0.0.60:3770',
+              'expiresAt': futureExpiry,
+            },
+          ]);
+        },
+        issueEndpointToken: (_, ep, _) async => ScopedToken(
+          token: 'unexpected',
+          endpoint: ep.endpoint,
+          expiresAt: futureExpiry,
+        ),
+        revokeEndpointToken: (_, _, clientId) async => revoked.add(clientId),
+        writePayloadAck: (raw) async {
+          written.add(raw);
+          return true;
+        },
+      );
+      addTearDown(sync.dispose);
+
+      // While native token-state read fails, publish must be deferred so
+      // `srv-px` is not dropped without journaling and revoking its legacy token.
+      await sync.push();
+      expect(written, isEmpty);
+      expect(revoked, isEmpty);
+
+      // Once native token-state read recovers, push publishes the empty list
+      // and revokes the legacy `widget:srv-px` token via the proxied node's
+      // matching credentials.
+      failRead = false;
+      await sync.push();
+      await Future<void>.delayed(Duration.zero);
+      expect(written, hasLength(1));
+      expect(revoked, contains('widget:srv-px'));
+    });
   });
 }

@@ -211,7 +211,6 @@ final class WatchSync {
 
   Future<void> init() async {
     if (!_isEnabled) return;
-    await _setupOnce();
     await push();
   }
 
@@ -236,6 +235,7 @@ final class WatchSync {
       await _setupOnce();
     } catch (e, s) {
       Loggers.app.warning('Watch sync setup failed', e, s);
+      if (!_contextSeeded) _scheduleDiscoveryRetry();
       return;
     }
 
@@ -246,6 +246,7 @@ final class WatchSync {
       paired = await wc.isPaired;
     } catch (e, s) {
       Loggers.app.warning('Watch paired check failed', e, s);
+      if (!_contextSeeded) _scheduleDiscoveryRetry();
       return;
     }
     _paired = paired;

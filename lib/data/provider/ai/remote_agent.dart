@@ -377,7 +377,8 @@ abstract final class RemoteAgentTasks {
       );
       if (!identical(_links[serverId], link) ||
           link.digest != expectedDigest ||
-          link.agentGen != leaseAgentGen) {
+          link.agentGen != leaseAgentGen ||
+          !identical(_loadTokens[serverId], token)) {
         return;
       }
       if (leaseEndpoints != null) {
@@ -783,11 +784,12 @@ final class _Link {
       },
       cancelOnError: true,
     );
-    // Anything missed while down, after an agent switch, or when a rebind
-    // superseded the initial page load: read a fresh page after stream opens.
+    // Anything missed while down, after an agent switch, or when no initial
+    // page load is currently in flight: read a fresh page after stream opens.
     if (_connected ||
         switchedAgent ||
-        !RemoteAgentTasks.tasks.value.containsKey(serverId)) {
+        (!RemoteAgentTasks.tasks.value.containsKey(serverId) &&
+            !RemoteAgentTasks._loadTokens.containsKey(serverId))) {
       unawaited(RemoteAgentTasks._load(serverId));
     }
     _connected = true;

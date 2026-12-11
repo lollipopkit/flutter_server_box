@@ -221,9 +221,11 @@ final class MonitorClient: NSObject {
     ///
     /// History failing is not fatal: an agent that has just started has none,
     /// and a page with live numbers and no chart is better than an error.
+    /// History is always fetched from the exact target that supplied metrics so
+    /// independent agents never get mixed into one reading + chart pair.
     func load() async throws -> (MonitorReading, [HistoryPoint]) {
-        let reading = try await loadMetrics()
-        let history = (try? await loadHistory()) ?? []
+        let (reading, target) = try await loadMetrics()
+        let history = (try? await loadHistory(on: target)) ?? []
         return (reading, history)
     }
 
@@ -234,9 +236,9 @@ final class MonitorClient: NSObject {
         return Double(used) / Double(total) * 100
     }
 
-    private func loadMetrics() async throws -> MonitorReading {
-        let metrics: Metrics = try await get("/api/v1/metrics")
-        return MonitorReading(
+    private func loadMetrics() async throws -> (MonitorReading, Target) {
+        let (metrics, target): (Metrics, Target) = try await getWithTarget("/api/v1/metrics")
+        let reading = MonitorReading(
             name: metrics.server_name,
             // A field the agent did not send must not cost the whole reading.
             // Every one of these was required here while the home widget's
@@ -255,6 +257,7 @@ final class MonitorClient: NSObject {
             netText: "\(formatBytes(Double(metrics.network.rx_bytes))) / \(formatBytes(Double(metrics.network.tx_bytes)))",
             uptime: metrics.uptime
         )
+        return (reading, target)
     }
 
     /// The window, thinned by the agent to what a watch-sized chart can draw.
@@ -264,17 +267,19 @@ final class MonitorClient: NSObject {
     /// covers the newest fifth of the hour rather than the hour. An agent too
     /// old to know the parameter still answers with 300, so the tail is taken
     /// either way.
-    private func loadHistory(minutes: Int = 60) async throws -> [HistoryPoint] {
+    private func loadHistory(minutes: Int = 60, on target: Target) async throws -> [HistoryPoint] {
         let maxPoints = WatchSnapshot.maxSeriesPoints
         return try await get(
-            "/api/v1/metrics/history?minutes=\(minutes)&max_points=\(maxPoints)"
+            "/api/v1/metrics/history?minutes=\(minutes)&max_points=\(maxPoints)",
+            at: target
         )
     }
 
-    /// [path] from the first of the server's targets that can be connected to.
+    /// [path] from the first of the server's targets that can be connected to,
+    /// returning both the decoded value and the exact target that answered.
     /// Only a connection that never opened moves on: an answer, even a refusal,
     /// came from the agent, and each endpoint keeps its own token and TLS pin.
-    private func get<T: Decodable>(_ path: String) async throws -> T {
+    private func getWithTarget<T: Decodable>(_ path: String) async throws -> (T, Target) {
         var ordered = targets
         answeredLock.lock()
         let last = answered
@@ -291,7 +296,7 @@ final class MonitorClient: NSObject {
                 answeredLock.lock()
                 answered = target
                 answeredLock.unlock()
-                return value
+                return (value, target)
             } catch let error as URLError where Self.isUnreachable(error) {
                 unreachable = error
             } catch is MissingTokenError {

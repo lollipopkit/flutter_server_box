@@ -158,11 +158,32 @@ final class WidgetSync {
   }
 
   Future<void> push() {
-    if (!_supported) return Future.value();
+    if (!_supported || _disposed) return Future.value();
     return _pushes();
   }
 
+  Timer? _tokenStateRetryTimer;
+  var _tokenStateRetryAttempts = 0;
+  var _disposed = false;
+  static const _maxTokenStateRetries = 5;
+
+  void _scheduleTokenStateRetry() {
+    if (_disposed ||
+        _tokenStateRetryTimer != null ||
+        _tokenStateRetryAttempts >= _maxTokenStateRetries) {
+      return;
+    }
+    final delaySec = 2 << _tokenStateRetryAttempts;
+    _tokenStateRetryAttempts++;
+    _tokenStateRetryTimer = Timer(Duration(seconds: delaySec), () {
+      _tokenStateRetryTimer = null;
+      if (_disposed) return;
+      unawaited(push());
+    });
+  }
+
   Future<void> _pushOnce() async {
+    if (_disposed) return;
     _deletedDuringPush.clear();
     final mintedAt = <ScopedEndpointSlotKey, int>{};
     final legacyRevokesAfterPublish =
@@ -173,8 +194,20 @@ final class WidgetSync {
           int legacyExpiresAt,
         })>[];
     final servers = monitorServers();
-    final (:endpoints, :legacy, :legacyRawAddrs, readOk: _) =
+    final (:endpoints, :legacy, :legacyRawAddrs, :readOk) =
         await _heldTokens();
+    if (_disposed) return;
+    if (!readOk) {
+      // Never publish a replacement server list when native token state could
+      // not be read: dropping or overwriting a server whose legacy issuer was
+      // not discovered would permanently strand its `widget:<id>` token on the
+      // agent. Retry with bounded backoff instead.
+      _scheduleTokenStateRetry();
+      return;
+    }
+    _tokenStateRetryAttempts = 0;
+    _tokenStateRetryTimer?.cancel();
+    _tokenStateRetryTimer = null;
     final tokens = reusableEndpointTokens(
       serverIds: servers.map((e) => e.id).toList(),
       lookup: Stores.server.fetchOneRaw,
@@ -1095,6 +1128,10 @@ final class WidgetSync {
   Future<String?> _readNativeTokenState() async {
     try {
       if (_readTokenState case final reader?) return await reader();
+      if (_writePayload != null || _writePayloadAck != null) {
+        // Pure in-memory test harness with no native channel reader configured.
+        return '[]';
+      }
       return await MethodChans.widgetTokenState();
     } catch (e, s) {
       Loggers.app.info('Could not read the widget token state', e, s);
@@ -1387,6 +1424,9 @@ final class WidgetSync {
   }
 
   void dispose() {
+    _disposed = true;
+    _tokenStateRetryTimer?.cancel();
+    _tokenStateRetryTimer = null;
     _pushDebouncer?.cancel();
     _pushDebouncer = null;
     _pushes.cancelPending();

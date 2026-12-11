@@ -179,8 +179,16 @@ object WidgetStore {
      * every time, so a server deleted there must not keep a live credential
      * here — and a merge has no way to notice one is gone.
      */
-    @Synchronized
     fun setServers(context: Context, servers: List<WidgetServer>): Boolean {
+        val (savedList, cleanedStale) = setServersWithResult(context, servers)
+        return savedList && cleanedStale
+    }
+
+    @Synchronized
+    private fun setServersWithResult(
+        context: Context,
+        servers: List<WidgetServer>,
+    ): Pair<Boolean, Boolean> {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val priorCommitted = if (hasUncommittedListFailure) {
             lastCommittedListRaw
@@ -205,7 +213,7 @@ object WidgetStore {
             // the committed list still references prior servers.
             lastCommittedListRaw = priorCommitted
             hasUncommittedListFailure = true
-            return false
+            return Pair(false, false)
         }
 
         val live = servers.map { it.id }.toSet()
@@ -235,7 +243,7 @@ object WidgetStore {
                 hasUncommittedTokenFailure = true
             }
         }
-        return savedList && cleanedStale
+        return Pair(true, cleanedStale)
     }
 
     // MARK: - Tokens
@@ -381,6 +389,39 @@ object WidgetStore {
     // MARK: - The channel payload
 
     /**
+     * Ensures any existing stored credential for [id] is bound to [addr] in a
+     * v1 envelope so a subsequent address change cannot inherit an unbound
+     * pre-envelope token if deferred clearing fails. Returns true if no token
+     * exists, the token is already bound, or binding succeeded.
+     */
+    @Synchronized
+    private fun ensureBoundToAddress(context: Context, id: String, addr: String): Boolean {
+        val stored = committedTokenMap(context)[id] ?: return true
+        val rawPlaintext = try {
+            val blob = Base64.decode(stored, Base64.NO_WRAP)
+            if (blob.size <= IV_BYTES) return true
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(
+                Cipher.DECRYPT_MODE,
+                secretKey(),
+                GCMParameterSpec(TAG_BITS, blob, 0, IV_BYTES),
+            )
+            String(cipher.doFinal(blob, IV_BYTES, blob.size - IV_BYTES), Charsets.UTF_8)
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not inspect widget token for address binding: ${e.message}")
+            return false
+        }
+        if (rawPlaintext.startsWith("{")) {
+            val obj = runCatching { JSONObject(rawPlaintext) }.getOrNull()
+            if (obj != null && obj.optInt("__v", 0) == 1 && obj.optString("a").isNotEmpty()) {
+                return true
+            }
+        }
+        if (rawPlaintext.isEmpty()) return true
+        return setToken(context, id, rawPlaintext, boundAddr = addr)
+    }
+
+    /**
      * Splits `WidgetSync`'s payload between the two stores: the list into
      * preferences, every token into the Keystore-backed one.
      *
@@ -393,6 +434,7 @@ object WidgetStore {
             val root = JSONObject(payload)
             val raw = root.optJSONArray("servers") ?: JSONArray()
             val servers = ArrayList<WidgetServer>(raw.length())
+            val deferredClearIds = ArrayList<String>()
             var allPersisted = true
             for (i in 0 until raw.length()) {
                 val entry = raw.optJSONObject(i) ?: continue
@@ -426,20 +468,40 @@ object WidgetStore {
                     )
                     if (!tokenPersisted) {
                         allPersisted = false
-                        // When the address changed and storing the new token
-                        // failed, never pair the old endpoint's token with the
-                        // new address: drop the old token, or if dropping also
-                        // fails keep the stored record rather than advancing `addr`.
-                        if (!sameEndpoint && !setToken(context, parsed.id, null)) {
-                            stored?.let { servers.add(it) }
-                            continue
+                        // Defer clearing the old endpoint's token until the new
+                        // list commits so a failed list commit preserves the
+                        // old working credential; ensure any legacy unbound
+                        // token is bound to `stored.addr` first so the new
+                        // address can never read it even if clearing later fails.
+                        if (!sameEndpoint) {
+                            if (stored != null) {
+                                if (ensureBoundToAddress(context, parsed.id, stored.addr)) {
+                                    deferredClearIds.add(parsed.id)
+                                } else if (!setToken(context, parsed.id, null)) {
+                                    servers.add(stored)
+                                    continue
+                                }
+                            } else if (committedTokenMap(context).containsKey(parsed.id)) {
+                                if (!setToken(context, parsed.id, null)) {
+                                    continue
+                                }
+                            }
                         }
                     }
                 } else if (!sameEndpoint) {
-                    if (!setToken(context, parsed.id, null)) {
-                        allPersisted = false
-                        stored?.let { servers.add(it) }
-                        continue
+                    if (stored != null) {
+                        if (ensureBoundToAddress(context, parsed.id, stored.addr)) {
+                            deferredClearIds.add(parsed.id)
+                        } else if (!setToken(context, parsed.id, null)) {
+                            allPersisted = false
+                            servers.add(stored)
+                            continue
+                        }
+                    } else if (committedTokenMap(context).containsKey(parsed.id)) {
+                        if (!setToken(context, parsed.id, null)) {
+                            allPersisted = false
+                            continue
+                        }
                     }
                 }
 
@@ -464,7 +526,18 @@ object WidgetStore {
                     )
                 )
             }
-            if (!setServers(context, servers)) allPersisted = false
+            val (listCommitted, staleCleaned) = setServersWithResult(context, servers)
+            if (!listCommitted) {
+                return false
+            }
+            if (!staleCleaned) {
+                allPersisted = false
+            }
+            for (clearId in deferredClearIds) {
+                if (!setToken(context, clearId, null)) {
+                    allPersisted = false
+                }
+            }
             allPersisted
         } catch (e: Exception) {
             Log.e(TAG, "Could not publish the widget server list: ${e.message}", e)
