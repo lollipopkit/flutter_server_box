@@ -17,6 +17,7 @@ import 'package:server_box/view/page/server/state_ui.dart';
 import 'package:server_box/view/page/server/widget/server_power.dart';
 import 'package:server_box/view/page/server/widget/server_share.dart';
 import 'package:server_box/view/widget/app_link.dart';
+import 'package:server_box/view/widget/route_delete_confirm.dart';
 
 /// What can be done to one machine without leaving the list.
 ///
@@ -117,14 +118,8 @@ Future<void> _confirmDelete(
   WidgetRef ref,
   Spi spi,
 ) async {
-  final confirmed = await context.showSheet<bool>(
-    title: libL10n.attention,
-    child: Text(
-      libL10n.askContinue('${libL10n.delete} ${libL10n.server}(${spi.name})'),
-    ),
-    actions: Btn.ok(red: true).toList,
-  );
-  if (confirmed != true || !context.mounted) return;
+  final confirmed = await confirmDeleteServers(context, [spi]);
+  if (!confirmed || !context.mounted) return;
   try {
     await ref.read(serversProvider.notifier).delServer(spi.id);
   } catch (e, s) {

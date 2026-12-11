@@ -8,6 +8,8 @@ import 'package:server_box/data/model/app/feature.dart';
 import 'package:server_box/view/page/backup.dart';
 import 'package:server_box/view/page/bmc/credential/list.dart';
 import 'package:server_box/view/page/private_key/list.dart';
+import 'package:server_box/view/page/route/credentials_page.dart';
+import 'package:server_box/view/page/route/nodes_page.dart';
 import 'package:server_box/view/page/setting/about.dart';
 import 'package:server_box/view/page/setting/app_page.dart';
 import 'package:server_box/view/page/setting/entries/home_tabs.dart';
@@ -18,7 +20,6 @@ import 'package:server_box/view/page/setting/platform/ios.dart';
 import 'package:server_box/view/page/setting/seq/known_hosts.dart';
 import 'package:server_box/view/page/setting/seq/srv_orders.dart';
 import 'package:server_box/view/page/setting/seq/virtual_key.dart';
-import 'package:server_box/view/page/ssh/proxy/list.dart';
 import 'package:server_box/view/page/tailscale/list.dart';
 
 /// The menu, built here because every title comes from the l10n of the
@@ -216,6 +217,13 @@ List<SettingsNode> buildSettingsNodes() {
       groupTitle: l10n.settingsGroupConnections,
       children: [
         SettingsNode.leaf(
+          id: 'credentials.shared',
+          title: l10n.sharedCredentials,
+          icon: Icons.badge_outlined,
+          keywords: 'ssh monitor proxy credential password shared',
+          page: () => const SharedCredentialsPage(),
+        ),
+        SettingsNode.leaf(
           id: 'credentials.privateKey',
           title: l10n.privateKey,
           icon: Icons.key_outlined,
@@ -244,11 +252,11 @@ List<SettingsNode> buildSettingsNodes() {
       icon: Icons.lan_outlined,
       children: [
         SettingsNode.leaf(
-          id: 'network.sshProxy',
-          title: l10n.sshProxies,
+          id: 'network.sharedNodes',
+          title: l10n.sharedNodes,
           icon: Icons.alt_route,
-          keywords: 'socks5 http connect proxy jump',
-          page: () => const SshProxiesListPage(),
+          keywords: 'ssh monitor proxy socks5 http tailcat command node hop jump',
+          page: () => const SharedNodesPage(),
         ),
         SettingsNode.leaf(
           id: 'network.tailscale',

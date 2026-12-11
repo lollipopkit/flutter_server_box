@@ -5,10 +5,13 @@ import 'package:server_box/data/model/route/credential.dart';
 import 'package:server_box/data/model/route/legacy_spi.dart';
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
+import 'package:server_box/data/model/server/private_key_info.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart' as legacy;
 import 'package:server_box/data/model/server/tailscale_account.dart';
+import 'package:server_box/data/store/entity_store.dart';
 import 'package:server_box/data/store/pending_ref.dart';
+import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:sqlite3/sqlite3.dart';
 
@@ -554,5 +557,349 @@ void main() {
       credsAfter[RouteIds.monitorCredential('s')],
       greaterThan(credsBefore[RouteIds.monitorCredential('s')]!),
     );
+  });
+
+  test('promoteToShared promotes a shared owned credential once along a via chain and preview matches', () {
+    Stores.server.saveWithOwned(
+      const Spi(id: 's1', name: 'srv', routes: [ServerRoute(nodeId: 'n-dst')]),
+      credentials: const [
+        SshCredential(id: 'c-shared-chain', ownerServerId: 's1', user: 'ops'),
+      ],
+      nodes: const [
+        SshNode(
+          id: 'n-hop',
+          ownerServerId: 's1',
+          host: '10.0.0.1',
+          port: 22,
+          credentialId: 'c-shared-chain',
+        ),
+        SshNode(
+          id: 'n-dst',
+          ownerServerId: 's1',
+          host: '10.0.0.2',
+          port: 22,
+          credentialId: 'c-shared-chain',
+          via: 'n-hop',
+        ),
+      ],
+    );
+
+    final preview = Stores.node.promotePreview('n-dst');
+    expect(preview.where((p) => p.isCredential).map((p) => p.id), ['c-shared-chain']);
+    expect(preview.where((p) => !p.isCredential).map((p) => p.id), ['n-hop', 'n-dst']);
+
+    Stores.node.promoteToShared('n-dst');
+    // The single credential must keep name 'ops' rather than being re-promoted as 'ops (2)'.
+    final cred = Stores.credential.fetchOneRaw('c-shared-chain')!;
+    expect(cred.isShared, isTrue);
+    expect(cred.name, 'ops');
+    expect(Stores.node.fetchOneRaw('n-hop')!.isShared, isTrue);
+    expect(Stores.node.fetchOneRaw('n-dst')!.isShared, isTrue);
+  });
+
+  test('shared credential and shared node refuse deletion while referenced and succeed once detached', () {
+    Stores.credential.put(const SshCredential(id: 'c-sh', name: 'Ops', user: 'ops'));
+    Stores.node.put(
+      const SshNode(
+        id: 'n-sh',
+        name: 'Bastion',
+        host: '1.2.3.4',
+        port: 22,
+        credentialId: 'c-sh',
+      ),
+    );
+    Stores.server.saveWithOwned(
+      const Spi(id: 's1', name: 'App', routes: [ServerRoute(nodeId: 'n-app')]),
+      credentials: const [
+        SshCredential(id: 'c-app', ownerServerId: 's1', user: 'root'),
+      ],
+      nodes: const [
+        SshNode(
+          id: 'n-app',
+          ownerServerId: 's1',
+          host: '10.0.0.5',
+          port: 22,
+          credentialId: 'c-app',
+          via: 'n-sh',
+        ),
+      ],
+    );
+
+    expect(
+      () => Stores.credential.deleteById('c-sh'),
+      throwsA(
+        isA<SharedObjectInUseException>()
+            .having((e) => e.referencingNodeIds, 'nodes', contains('n-sh'))
+            .having((e) => e.affectedServerIds, 'servers', contains('s1')),
+      ),
+    );
+    expect(
+      () => Stores.node.deleteById('n-sh'),
+      throwsA(
+        isA<SharedObjectInUseException>()
+            .having((e) => e.affectedServerIds, 'servers', contains('s1')),
+      ),
+    );
+
+    Stores.server.deleteById('s1');
+    // n-sh still references c-sh, so deleting c-sh is still refused.
+    expect(
+      () => Stores.credential.deleteById('c-sh'),
+      throwsA(
+        isA<SharedObjectInUseException>()
+            .having((e) => e.referencingNodeIds, 'nodes', contains('n-sh')),
+      ),
+    );
+    Stores.node.deleteById('n-sh');
+    Stores.credential.deleteById('c-sh');
+    expect(Stores.node.fetchOneRaw('n-sh'), isNull);
+    expect(Stores.credential.fetchOneRaw('c-sh'), isNull);
+  });
+
+  test('PrivateKeyStore.dependantsOf reports references and deleteById stamps affected credentials', () {
+    Stores.key.put(const PrivateKeyInfo(id: 'k1', name: 'Deploy', key: 'PEM'));
+    Stores.credential.put(
+      const SshCredential(id: 'c-sh', name: 'SharedSSH', user: 'ops', keyIds: ['k1']),
+    );
+    Stores.server.saveWithOwned(
+      const Spi(id: 's1', name: 'App', routes: [ServerRoute(nodeId: 'n1')]),
+      nodes: const [
+        SshNode(
+          id: 'n1',
+          ownerServerId: 's1',
+          host: '10.0.0.5',
+          port: 22,
+          credentialId: 'c-sh',
+        ),
+      ],
+    );
+
+    final impact = Stores.key.dependantsOf('k1');
+    expect(impact.credentialIds, {'c-sh'});
+    expect(impact.sharedCredentialIds, {'c-sh'});
+    expect(impact.affectedServerIds, {'s1'});
+
+    final revBefore = Stores.credential.db
+        .select("SELECT rev FROM credential WHERE id = 'c-sh';")
+        .single['rev'] as int;
+
+    Stores.key.deleteById('k1');
+
+    final revAfter = Stores.credential.db
+        .select("SELECT rev FROM credential WHERE id = 'c-sh';")
+        .single['rev'] as int;
+    expect(revAfter, greaterThan(revBefore));
+    expect((Stores.credential.fetchOneRaw('c-sh') as SshCredential).keyIds, isEmpty);
+  });
+
+  test('ServerStore.dependantsOfMany computes batch transitive dependants excluding deleted servers', () {
+    Stores.server.saveWithOwned(
+      const Spi(id: 'A', name: 'A', routes: [ServerRoute(nodeId: 'nA')]),
+      credentials: const [SshCredential(id: 'cA', ownerServerId: 'A', user: 'root')],
+      nodes: const [
+        SshNode(id: 'nA', ownerServerId: 'A', host: '1.1.1.1', port: 22, credentialId: 'cA'),
+      ],
+    );
+    Stores.server.saveWithOwned(
+      const Spi(id: 'B', name: 'B', routes: [ServerRoute(nodeId: 'nB')]),
+      credentials: const [SshCredential(id: 'cB', ownerServerId: 'B', user: 'root')],
+      nodes: const [
+        SshNode(id: 'nB', ownerServerId: 'B', host: '10.0.0.2', port: 22, credentialId: 'cB', via: 'nA'),
+      ],
+    );
+    Stores.server.saveWithOwned(
+      const Spi(id: 'C', name: 'C', routes: [ServerRoute(nodeId: 'nC')]),
+      credentials: const [SshCredential(id: 'cC', ownerServerId: 'C', user: 'root')],
+      nodes: const [
+        SshNode(id: 'nC', ownerServerId: 'C', host: '10.0.0.3', port: 22, credentialId: 'cC', via: 'nB'),
+      ],
+    );
+
+    final impactA = Stores.server.dependantsOfMany(['A']);
+    expect(impactA.affectedServerIds, {'B', 'C'});
+    expect(impactA.serversLeftWithoutEnabledRoute, {'B', 'C'});
+
+    final impactAB = Stores.server.dependantsOfMany(['A', 'B']);
+    expect(impactAB.affectedServerIds, {'C'});
+    expect(impactAB.serversLeftWithoutEnabledRoute, {'C'});
+  });
+
+  test('deleting shared credential/node/Tailscale account referenced only by held server marks held instead of FK error', () {
+    Stores.tailscaleAccount.put(
+      const TailscaleAccount(id: 'ts-h', name: 'HeldNet'),
+    );
+    final tsNode = Stores.node.ensureTailscaleNode('ts-h', accountName: 'HeldNet');
+    Stores.credential.put(
+      const SshCredential(id: 'c-h', name: 'HeldCred', user: 'root'),
+    );
+    Stores.node.put(
+      SshNode(
+        id: 'n-h',
+        name: 'HeldJump',
+        host: '10.0.0.9',
+        port: 22,
+        credentialId: 'c-h',
+        via: tsNode.id,
+      ),
+    );
+    Stores.server.saveWithOwned(
+      const Spi(id: 's-held', name: 'HeldSrv', routes: [ServerRoute(nodeId: 'n-own')]),
+      nodes: const [
+        SshNode(
+          id: 'n-own',
+          ownerServerId: 's-held',
+          host: '10.0.0.10',
+          port: 22,
+          credentialId: 'c-h',
+          via: 'n-h',
+        ),
+      ],
+    );
+    // Mark the server row held so its owned node is inactive yet physically present.
+    HeldRows.markHeld(Stores.server.db, 'server', 's-held');
+    Stores.server.invalidate();
+    Stores.node.invalidate();
+
+    // Active impact must ignore the held server's owned node.
+    expect(Stores.node.deleteImpact('n-h').referencingNodeIds, isEmpty);
+    expect(Stores.node.deleteImpact('n-h').affectedServerIds, isEmpty);
+
+    // Deleting n-h must mark it held (not crash with FK error).
+    Stores.node.deleteById('n-h');
+    expect(Stores.node.fetchOneRaw('n-h'), isNull);
+    expect(HeldRows.heldIds(Stores.node.db, 'node'), contains('n-h'));
+
+    // Deleting c-h must mark it held because held n-h / held-server n-own still point at it.
+    expect(Stores.credential.deleteImpact('c-h').referencingNodeIds, isEmpty);
+    Stores.credential.deleteById('c-h');
+    expect(Stores.credential.fetchOneRaw('c-h'), isNull);
+    expect(HeldRows.heldIds(Stores.credential.db, 'credential'), contains('c-h'));
+
+    // Deleting ts-h must mark tsNode + ts-h held instead of crashing.
+    expect(Stores.tailscaleAccount.deleteImpact('ts-h').referencingNodeIds, isEmpty);
+    Stores.tailscaleAccount.deleteById('ts-h');
+    expect(Stores.tailscaleAccount.fetchOne('ts-h'), isNull);
+    expect(
+      HeldRows.heldIds(Stores.tailscaleAccount.db, 'tailscale_account'),
+      contains('ts-h'),
+    );
+  });
+
+  test('ServerStore.saveWithOwned rejects foreign-owned credentials and nodes', () {
+    expect(
+      () => Stores.server.saveWithOwned(
+        const Spi(id: 's1', name: 'S1', routes: []),
+        credentials: const [
+          SshCredential(id: 'c-foreign', ownerServerId: 's2', user: 'root'),
+        ],
+      ),
+      throwsArgumentError,
+    );
+    expect(
+      () => Stores.server.saveWithOwned(
+        const Spi(id: 's1', name: 'S1', routes: []),
+        nodes: const [
+          LocalNode(id: 'n-foreign', ownerServerId: 's2'),
+        ],
+      ),
+      throwsArgumentError,
+    );
+  });
+
+  test('ServerStore.saveWithOwned detects concurrent owned credential edits via expectedOwnedCredentials', () {
+    const initialCred = SshCredential(
+      id: 'c1',
+      ownerServerId: 's-conc',
+      user: 'root',
+      pwd: 'p1',
+    );
+    const initialNode = SshNode(
+      id: 'n1',
+      ownerServerId: 's-conc',
+      host: '10.0.0.1',
+      port: 22,
+      credentialId: 'c1',
+    );
+    const initialSpi = Spi(
+      id: 's-conc',
+      name: 'Conc',
+      routes: [ServerRoute(nodeId: 'n1')],
+    );
+    Stores.server.saveWithOwned(
+      initialSpi,
+      credentials: const [initialCred],
+      nodes: const [initialNode],
+    );
+    final loadedByB = Stores.server.fetchOne('s-conc')!;
+
+    // Draft A updates only the password on c1 (server row is unchanged).
+    const updatedCred = SshCredential(
+      id: 'c1',
+      ownerServerId: 's-conc',
+      user: 'root',
+      pwd: 'p2',
+    );
+    Stores.server.saveWithOwned(
+      loadedByB,
+      old: loadedByB,
+      expectedOwnedCredentials: const {'c1': initialCred},
+      expectedOwnedNodes: const {'n1': initialNode},
+      credentials: const [updatedCred],
+      nodes: const [initialNode],
+    );
+
+    // Stale Draft B tries to rename the server while carrying old c1 (p1).
+    expect(
+      () => Stores.server.saveWithOwned(
+        loadedByB.copyWith(name: 'Renamed'),
+        old: loadedByB,
+        expectedOwnedCredentials: const {'c1': initialCred},
+        expectedOwnedNodes: const {'n1': initialNode},
+        credentials: const [initialCred],
+        nodes: const [initialNode],
+      ),
+      throwsA(isA<ServerChangedConcurrently>()),
+    );
+    expect((Stores.credential.fetchOneRaw('c1') as SshCredential).pwd, 'p2');
+  });
+
+  test('ServerStore.saveWithOwned reconciles pending via links when clearedPendingViaNodeIds marks the node', () {
+    const cred = SshCredential(id: 'c-p', ownerServerId: 's-p', user: 'root');
+    const node = SshNode(
+      id: 'n-p',
+      ownerServerId: 's-p',
+      host: '10.0.0.50',
+      port: 22,
+      credentialId: 'c-p',
+    );
+    const spi = Spi(
+      id: 's-p',
+      name: 'PendingHost',
+      routes: [ServerRoute(nodeId: 'n-p')],
+    );
+    Stores.server.saveWithOwned(
+      spi,
+      credentials: const [cred],
+      nodes: const [node],
+    );
+    PendingRefs.setNodeVia(Stores.server.db, 'n-p', 'missing-hop');
+    expect(PendingRefs.hasNodeLinkRef(Stores.server.db, 'n-p'), isTrue);
+
+    // Saving without clearing keeps the untouched pending hop intact.
+    Stores.server.saveWithOwned(
+      spi,
+      credentials: const [cred],
+      nodes: const [node],
+    );
+    expect(PendingRefs.hasNodeLinkRef(Stores.server.db, 'n-p'), isTrue);
+
+    // Explicitly clearing reconciles writeLinks even though node row is equal.
+    Stores.server.saveWithOwned(
+      spi,
+      credentials: const [cred],
+      nodes: const [node],
+      clearedPendingViaNodeIds: const {'n-p'},
+    );
+    expect(PendingRefs.hasNodeLinkRef(Stores.server.db, 'n-p'), isFalse);
   });
 }

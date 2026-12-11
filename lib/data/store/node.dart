@@ -4,11 +4,13 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:server_box/core/monitor/monitor_login_devices.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/data/model/route/credential.dart';
+import 'package:server_box/data/model/route/legacy_spi.dart' show RouteIds;
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/monitor/agent_endpoint.dart';
 import 'package:server_box/data/store/credential.dart';
 import 'package:server_box/data/store/entity_store.dart';
 import 'package:server_box/data/store/pending_ref.dart';
+import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart' show getIt;
 import 'package:server_box/data/store/tailscale_account.dart';
@@ -317,7 +319,10 @@ class NodeStore extends EntityStore<Node> {
     var frontier = <String>{...seedNodeIds};
     final query = includeHeld
         ? 'SELECT id FROM node WHERE via = ?;'
-        : 'SELECT id FROM node WHERE via = ? AND held = 0;';
+        : 'SELECT n.id FROM node n '
+              'LEFT JOIN server s ON s.id = n.owner_server_id '
+              'WHERE n.via = ? AND n.held = 0 '
+              '  AND (s.id IS NULL OR s.held = 0);';
     while (frontier.isNotEmpty) {
       final next = <String>{};
       for (final nid in frontier) {
@@ -331,8 +336,22 @@ class NodeStore extends EntityStore<Node> {
     return closure;
   }
 
+  /// Active (non-held) downstream node IDs depending on [nodeId] via `node.via`
+  /// (excluding [nodeId] itself).
+  Set<String> referencingNodeIds(String nodeId) =>
+      transitiveDependantNodes([nodeId])..remove(nodeId);
+
   /// Active (non-held) server IDs with at least one route traversing [nodeId].
-  Set<String> dependantsOf(String nodeId) {
+  Set<String> dependantsOf(String nodeId) =>
+      deleteImpact(nodeId).affectedServerIds;
+
+  /// Structured dependency impact for deleting or editing [nodeId].
+  ({
+    Set<String> referencingNodeIds,
+    Set<String> affectedServerIds,
+    Set<String> serversLeftWithoutEnabledRoute,
+  })
+  deleteImpact(String nodeId) {
     final closure = transitiveDependantNodes([nodeId]);
     final servers = <String>{};
     for (final nid in closure) {
@@ -345,7 +364,161 @@ class NodeStore extends EntityStore<Node> {
         servers.add(row['server_id'] as String);
       }
     }
-    return servers;
+    final leftEmpty = <String>{};
+    for (final sid in servers) {
+      final remainingEnabled = db
+          .select(
+            'SELECT node_id FROM server_route WHERE server_id = ? AND enabled = 1;',
+            [sid],
+          )
+          .map((r) => r['node_id'] as String)
+          .where((nid) => !closure.contains(nid));
+      if (remainingEnabled.isEmpty) leftEmpty.add(sid);
+    }
+    return (
+      referencingNodeIds: Set<String>.from(closure)..remove(nodeId),
+      affectedServerIds: servers,
+      serversLeftWithoutEnabledRoute: leftEmpty,
+    );
+  }
+
+  /// Finds or atomically creates the canonical shared [TailscaleNode] for
+  /// [accountId] so routes referencing a Tailscale account share one hop node.
+  TailscaleNode ensureTailscaleNode(String accountId, {String? accountName}) {
+    final derivedId = RouteIds.tailscaleNode(accountId);
+    final existingById = fetchOneRaw(derivedId);
+    if (existingById is TailscaleNode && existingById.isShared) {
+      return existingById;
+    }
+    for (final node in fetchShared(kind: NodeKind.tailscale)) {
+      if (node is TailscaleNode && node.accountId == accountId) {
+        return node;
+      }
+    }
+    late TailscaleNode created;
+    runStoreTransaction(() {
+      final again = fetchOneRaw(derivedId);
+      if (again is TailscaleNode && again.isShared) {
+        created = again;
+        return;
+      }
+      final base =
+          (accountName ??
+                  _tailscaleAccounts?.fetchOneRaw(accountId)?.name ??
+                  accountId)
+              .trim();
+      final uniqueName = _uniqueSharedNodeName(
+        base.isEmpty ? accountId : base,
+      );
+      created = TailscaleNode(
+        id: derivedId,
+        name: uniqueName,
+        accountId: accountId,
+      );
+      write(created);
+      writeLinks(created, strict: true);
+      synced.stamp(created.id);
+    });
+    invalidate();
+    return created;
+  }
+
+  /// Dry-run preview of owned credentials and nodes that [promoteToShared]
+  /// would promote for [nodeId], in upstream-first order with their default
+  /// unique shared names.
+  List<NodePromotePreviewItem> promotePreview(String nodeId) {
+    final items = <NodePromotePreviewItem>[];
+    final visitedNodes = <String>{};
+    final visitedCreds = <String>{};
+    final reservedNodeNames = <String>{};
+    final reservedCredNames = <CredentialKind, Set<String>>{};
+
+    String uniqueNodeName(String base) {
+      bool taken(String c) =>
+          reservedNodeNames.contains(c) ||
+          db.select(
+            'SELECT 1 FROM node WHERE name = ? AND held = 0;',
+            [c],
+          ).isNotEmpty;
+      if (!taken(base)) {
+        reservedNodeNames.add(base);
+        return base;
+      }
+      for (var n = 2; ; n++) {
+        final candidate = '$base ($n)';
+        if (!taken(candidate)) {
+          reservedNodeNames.add(candidate);
+          return candidate;
+        }
+      }
+    }
+
+    String uniqueCredName(CredentialKind kind, String base) {
+      final set = reservedCredNames.putIfAbsent(kind, () => <String>{});
+      bool taken(String c) =>
+          set.contains(c) ||
+          db.select(
+            'SELECT 1 FROM credential WHERE kind = ? AND name = ? AND held = 0;',
+            [kind.name, c],
+          ).isNotEmpty;
+      if (!taken(base)) {
+        set.add(base);
+        return base;
+      }
+      for (var n = 2; ; n++) {
+        final candidate = '$base ($n)';
+        if (!taken(candidate)) {
+          set.add(candidate);
+          return candidate;
+        }
+      }
+    }
+
+    void visit(String id) {
+      if (!visitedNodes.add(id)) return;
+      final node = fetchOneRaw(id);
+      if (node == null) return;
+      if (node.via case final viaId?) visit(viaId);
+
+      String? sshUser;
+      if (node.credentialId case final cid?) {
+        final cred = _credentials?.fetchOneRaw(cid);
+        if (cred != null) {
+          if (cred is SshCredential) sshUser = cred.user;
+          if (cred.isOwned && visitedCreds.add(cid)) {
+            items.add(
+              NodePromotePreviewItem(
+                id: cid,
+                isCredential: true,
+                defaultName: uniqueCredName(cred.kind, cred.derivedLabel),
+                credentialKind: cred.kind,
+              ),
+            );
+          }
+        }
+      }
+
+      if (node.isShared) return;
+      String? tsName;
+      if (node is TailscaleNode) {
+        tsName = _tailscaleAccounts?.fetchOneRaw(node.accountId)?.name;
+      }
+      final derived = node.derivedLabel(
+        sshUser: sshUser,
+        tailscaleAccountName: tsName,
+      );
+      items.add(
+        NodePromotePreviewItem(
+          id: id,
+          isCredential: false,
+          defaultName: uniqueNodeName(derived),
+          nodeKind: node.kind,
+        ),
+      );
+    }
+
+    visit(nodeId);
+    return items;
   }
 
   /// Promotes an owned node and its entire transitive `via` + `credential`
@@ -364,6 +537,7 @@ class NodeStore extends EntityStore<Node> {
       final at = SyncClock.now();
       final credSync = SyncedTable('credential');
       final visited = <String>{};
+      final promotedCreds = <String, Credential>{};
 
       void promoteNode(String id) {
         if (!visited.add(id)) return;
@@ -379,10 +553,10 @@ class NodeStore extends EntityStore<Node> {
 
         String? sshUser;
         if (node.credentialId case final cid?) {
-          final cred = _credentials?.fetchOneRaw(cid);
+          final cred = promotedCreds[cid] ?? _credentials?.fetchOneRaw(cid);
           if (cred != null) {
             if (cred is SshCredential) sshUser = cred.user;
-            if (cred.isOwned) {
+            if (cred.isOwned && !promotedCreds.containsKey(cid)) {
               final desiredCredName = (names[cid] ?? cred.derivedLabel).trim();
               final uniqueCredName = _uniqueSharedCredName(
                 cred.kind,
@@ -395,6 +569,7 @@ class NodeStore extends EntityStore<Node> {
               _credentials!.write(promotedCred);
               _credentials.writeLinks(promotedCred, strict: true);
               credSync.stamp(cid, at: at);
+              promotedCreds[cid] = promotedCred;
               credsChanged = true;
             }
           }
@@ -431,6 +606,9 @@ class NodeStore extends EntityStore<Node> {
     });
     invalidate();
     if (credsChanged) _credentials?.invalidate();
+    if (getIt.isRegistered<ServerStore>()) {
+      getIt<ServerStore>().invalidate();
+    }
     return promotedRoot;
   }
 
@@ -461,10 +639,26 @@ class NodeStore extends EntityStore<Node> {
   @override
   void deleteById(String id, {bool notify = true}) {
     final existing = fetchOneRaw(id);
+    if (existing != null && existing.isShared) {
+      final impact = deleteImpact(id);
+      if (impact.referencingNodeIds.isNotEmpty ||
+          impact.affectedServerIds.isNotEmpty) {
+        throw SharedObjectInUseException(
+          objectId: id,
+          affectedServerIds: impact.affectedServerIds,
+          referencingNodeIds: impact.referencingNodeIds,
+        );
+      }
+    }
     runStoreTransaction(() {
-      db.execute('DELETE FROM $table WHERE $idColumn = ?;', [id]);
+      final at = SyncClock.now();
+      if (HeldRows.isReferenced(db, table, id)) {
+        HeldRows.markHeld(db, table, id);
+      } else {
+        db.execute('DELETE FROM $table WHERE $idColumn = ?;', [id]);
+      }
       PendingRefs.clearForNode(db, id);
-      synced.tombstone(id);
+      synced.tombstone(id, at: at);
       if (existing is MonitorNode) {
         afterStoreCommit(() {
           unawaited(
@@ -500,4 +694,21 @@ class NodeStore extends EntityStore<Node> {
 
   @override
   Node decodeJson(Map<String, dynamic> json) => Node.fromJson(json);
+}
+
+/// One owned object that [NodeStore.promoteToShared] would promote to shared.
+final class NodePromotePreviewItem {
+  const NodePromotePreviewItem({
+    required this.id,
+    required this.isCredential,
+    required this.defaultName,
+    this.nodeKind,
+    this.credentialKind,
+  });
+
+  final String id;
+  final bool isCredential;
+  final String defaultName;
+  final NodeKind? nodeKind;
+  final CredentialKind? credentialKind;
 }

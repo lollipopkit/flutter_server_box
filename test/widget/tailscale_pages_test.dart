@@ -323,33 +323,16 @@ void main() {
           .text,
       'nas',
     );
+    // Drafting from a Tailscale peer opens ServerEditPage in Advanced mode
+    // with the peer's SSH route routed through the Tailscale account.
     expect(
-      tester
-          .widget<TextField>(
-            find.descendant(
-              of: serverEdit,
-              matching: textFieldFor(libL10n.host),
-            ),
-          )
-          .controller!
-          .text,
-      '100.64.0.10',
+      find.descendant(of: serverEdit, matching: find.textContaining('100.64.0.10')),
+      findsWidgets,
     );
-
-    final sshAdv = find.text(app_locale.l10n.sshAdvanced);
-    await tester.scrollUntilVisible(
-      sshAdv,
-      300,
-      scrollable: find
-          .byWidgetPredicate(
-            (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
-          )
-          .first,
+    expect(
+      find.descendant(of: serverEdit, matching: find.textContaining('homelab')),
+      findsWidgets,
     );
-    await tester.tap(sshAdv);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 350));
-    expect(find.text('homelab'), findsWidgets);
   });
 
   testWidgets('TailscaleAccountEditPage collapses >5 peers and opens searchable peer sheet', (

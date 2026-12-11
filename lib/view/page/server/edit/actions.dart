@@ -4,10 +4,6 @@ part of 'edit.dart';
 final _hostReg = RegExp(r'^[a-zA-Z0-9\.\-_:%;]+$');
 
 /// The BMC account picker's "create a new one" entry.
-///
-/// A sentinel in the same list as the ids, rather than a second button:
-/// the picker takes one list, and a value `ShortId` cannot produce is
-/// cheaper than a wrapper type for one entry.
 const _kNewEntity = '\u0000new';
 
 extension _Tags on _ServerEditPageState {
@@ -43,19 +39,119 @@ extension _Tags on _ServerEditPageState {
 
 extension _Discovery on _ServerEditPageState {
   /// Fills this form in from a discovered host: only what the source knew,
-  /// and the name only while it is still empty. Its hops are added as
-  /// servers, the ones that are not already, and become its jump servers.
+  /// and the name only while it is still empty.
   Future<void> _onTapDiscover() async {
     final found = await pickDiscoveredHost(context);
     if (!mounted || found == null) return;
     final ssh = found.server.ssh;
     if (ssh == null) return;
 
-    if (found.via.isNotEmpty) {
+    final hasJump = found.via.isNotEmpty;
+    final hasCmd = ssh.proxyCommand != null && ssh.proxyCommand!.trim().isNotEmpty;
+    final hasTs =
+        ssh.tailscaleAccountId != null && ssh.tailscaleAccountId!.trim().isNotEmpty;
+    final hasControlPath =
+        ssh.controlPath != null && ssh.controlPath!.trim().isNotEmpty;
+
+    if (!hasJump && !hasCmd && !hasTs && !hasControlPath) {
+      if (_advancedMode.value) {
+        final cur = _routeDraft.value;
+        final credId = RouteDraftState.newId();
+        final nodeId = RouteDraftState.newId();
+        final ownedCreds = Map<String, rc.Credential>.from(
+          cur.ownedCredentials,
+        )..[credId] = rc.SshCredential(
+          id: credId,
+          ownerServerId: _serverId,
+          user: found.userKnown ? ssh.user : 'root',
+          identityFiles: ssh.resolvedIdentityFiles,
+          identityAgent: ssh.identityAgent,
+          forwardAgent: ssh.forwardAgent,
+        );
+        final ownedNodes = Map<String, Node>.from(cur.ownedNodes)
+          ..[nodeId] = SshNode(
+            id: nodeId,
+            ownerServerId: _serverId,
+            host: ssh.ip,
+            port: ssh.port,
+            credentialId: credId,
+          );
+        _routeDraft.value = cur.copyWith(
+          routes: [...cur.routes, ServerRoute(nodeId: nodeId)],
+          ownedNodes: ownedNodes,
+          ownedCredentials: ownedCreds,
+        );
+      } else {
+        _ipController.text = ssh.ip;
+        _portController.text = '${ssh.port}';
+        if (found.userKnown) _usernameController.text = ssh.user;
+        final files = ssh.resolvedIdentityFiles;
+        if (files.isNotEmpty) {
+          _simpleIdentityFiles = List<String>.from(files);
+          _keyPath.value = files.first;
+          _useKeyAuth.value = true;
+        }
+        if (ssh.identityAgent case final agent?) {
+          _simpleHiddenIdentityAgent = agent;
+          _useAgent.value = true;
+          _identityAgentCtrl.text = agent == SshCredential.authSock ? '' : agent;
+        }
+        if (ssh.forwardAgent) _forwardAgent.value = true;
+      }
+      if (_nameController.text.isEmpty) _nameController.text = found.server.name;
+      return;
+    }
+
+    final baseDraft = _advancedMode.value
+        ? _routeDraft.value
+        : _materializeSimpleDraftLenient();
+    String? viaNodeId;
+    final ownedNodes = Map<String, Node>.from(baseDraft.ownedNodes);
+    final ownedCreds = Map<String, rc.Credential>.from(
+      baseDraft.ownedCredentials,
+    );
+    final pendingTs = Map<String, TailscaleNode>.from(
+      baseDraft.pendingTailscaleNodes,
+    );
+
+    if (hasJump) {
       final notifier = ref.read(serversProvider.notifier);
       final plan = planDiscoveredServers([
         found,
       ], ref.read(serversProvider).servers.values.toList());
+      final resolvedJumpIds = [
+        for (final id in ssh.resolvedJumpIds) plan.ids[id] ?? id,
+      ];
+      final plannedAddById = {
+        for (final hop in plan.add)
+          if (hop.id != found.server.id) hop.id: hop,
+      };
+      // Verify every referenced jump hop can produce an enabled SSH node
+      // before persisting any newly planned jump servers.
+      for (final jumpServerId in resolvedJumpIds) {
+        final planned = plannedAddById[jumpServerId];
+        if (planned != null) {
+          if (planned.ssh?.ip.trim().isEmpty ?? true) {
+            if (mounted) {
+              Toast.error(libL10n.fail, body: l10n.routeErrMissingNode);
+            }
+            return;
+          }
+          continue;
+        }
+        final existingJump = Stores.server.fetchOne(jumpServerId);
+        final hasEnabledSsh =
+            existingJump?.routes.any(
+              (r) => r.enabled && Stores.node.fetchOneRaw(r.nodeId) is SshNode,
+            ) ??
+            false;
+        if (!hasEnabledSsh) {
+          if (mounted) {
+            Toast.error(libL10n.fail, body: l10n.routeErrMissingNode);
+          }
+          return;
+        }
+      }
       try {
         for (final hop in plan.add) {
           if (hop.id != found.server.id) await notifier.addServer(hop);
@@ -64,53 +160,229 @@ extension _Discovery on _ServerEditPageState {
         if (mounted) context.showErrSheet(e, s);
         return;
       }
-      _jumpServers.value = [
-        for (final id in ssh.resolvedJumpIds) plan.ids[id] ?? id,
-      ];
-      _routeMode.value = _SshRouteMode.jump;
-    }
-    _ipController.text = ssh.ip;
-    _portController.text = '${ssh.port}';
-    if (found.userKnown) _usernameController.text = ssh.user;
-    if (ssh.proxyCommand case final cmd?) {
-      _proxyCommandCtrl.text = cmd;
-      if (_jumpServers.value.isEmpty) {
-        _routeMode.value = _SshRouteMode.command;
+      String? prevVia;
+      for (final jumpServerId in resolvedJumpIds) {
+        final jumpServer = Stores.server.fetchOne(jumpServerId);
+        final jumpNodeId = jumpServer?.routes
+            .where((r) => r.enabled)
+            .map((r) => r.nodeId)
+            .firstWhereOrNull((nid) => Stores.node.fetchOneRaw(nid) is SshNode);
+        final jumpNode = jumpNodeId == null
+            ? null
+            : Stores.node.fetchOneRaw(jumpNodeId);
+        if (jumpNode is! SshNode) {
+          if (mounted) {
+            Toast.error(libL10n.fail, body: l10n.routeErrMissingNode);
+          }
+          return;
+        }
+        if (prevVia == null || jumpNode.via == prevVia) {
+          prevVia = jumpNode.id;
+        } else {
+          // Chain multi-hop ProxyJump (e.g. `ProxyJump hop1,hop2`): clone hop2
+          // as an owned intermediate hop routed via hop1, cloning its owned
+          // credential too so ownership rules remain valid.
+          var hopCredId = jumpNode.credentialId;
+          final hopCred = Stores.credential.fetchOneRaw(hopCredId);
+          if (hopCred != null && hopCred.isOwned) {
+            final clonedCredId = RouteDraftState.newId();
+            ownedCreds[clonedCredId] = hopCred
+                .withId(clonedCredId)
+                .withOwnership(name: null, ownerServerId: _serverId);
+            hopCredId = clonedCredId;
+          }
+          final clonedNodeId = RouteDraftState.newId();
+          ownedNodes[clonedNodeId] = SshNode(
+            id: clonedNodeId,
+            ownerServerId: _serverId,
+            host: jumpNode.host,
+            port: jumpNode.port,
+            credentialId: hopCredId,
+            via: prevVia,
+            legacyAlgorithms: jumpNode.legacyAlgorithms,
+          );
+          prevVia = clonedNodeId;
+        }
       }
-    }
-    if (ssh.tailscaleAccountId case final tsId? when tsId.trim().isNotEmpty) {
-      _sshTailscaleAccountId.value = tsId.trim();
-      if (ssh.resolvedJumpIds.isEmpty) {
-        _jumpServers.value = const [];
-        _routeMode.value = _SshRouteMode.tailscale;
+      viaNodeId = prevVia;
+    } else if (hasTs) {
+      final tsId = ssh.tailscaleAccountId!.trim();
+      final tsAcc = Stores.tailscaleAccount.fetchOne(tsId);
+      if (tsAcc != null) {
+        viaNodeId = _stageTailscaleHop(
+          tsAcc.id,
+          accountName: tsAcc.name,
+          pendingTs: pendingTs,
+        );
+      } else {
+        // Keep the missing hop visible in Advanced mode instead of silently
+        // falling back to direct SSH.
+        viaNodeId = RouteIds.tailscaleNode(tsId);
+        Toast.warn(l10n.routeErrMissingTailscale);
       }
-    } else if (found.via.isEmpty &&
-        ssh.proxyCommand == null &&
-        _routeMode.value == _SshRouteMode.tailcat) {
-      _routeMode.value = _SshRouteMode.direct;
+    } else if (hasCmd) {
+      final cmdId = RouteDraftState.newId();
+      ownedNodes[cmdId] = CommandNode(
+        id: cmdId,
+        ownerServerId: _serverId,
+        command: ssh.proxyCommand!.trim(),
+      );
+      viaNodeId = cmdId;
     }
-    if (ssh.controlPath case final path?) _controlPathCtrl.text = path;
+
+    final credId = RouteDraftState.newId();
+    final nodeId = RouteDraftState.newId();
+    ownedCreds[credId] = rc.SshCredential(
+      id: credId,
+      ownerServerId: _serverId,
+      user: found.userKnown ? ssh.user : 'root',
+      identityFiles: ssh.resolvedIdentityFiles,
+      identityAgent: ssh.identityAgent,
+      forwardAgent: ssh.forwardAgent,
+    );
+    ownedNodes[nodeId] = SshNode(
+      id: nodeId,
+      ownerServerId: _serverId,
+      host: ssh.ip,
+      port: ssh.port,
+      credentialId: credId,
+      via: viaNodeId,
+      controlPath: viaNodeId == null && hasControlPath
+          ? ssh.controlPath!.trim()
+          : null,
+    );
+    _routeDraft.value = baseDraft.copyWith(
+      routes: [...baseDraft.routes, ServerRoute(nodeId: nodeId)],
+      ownedNodes: ownedNodes,
+      ownedCredentials: ownedCreds,
+      pendingTailscaleNodes: pendingTs,
+    );
+    _advancedMode.value = true;
     if (_nameController.text.isEmpty) _nameController.text = found.server.name;
   }
 
+  /// Resolves an existing shared [TailscaleNode] for [accountId], or stages a
+  /// pending one in [pendingTs] so nothing is written to SQLite until Save.
+  String _stageTailscaleHop(
+    String accountId, {
+    required String accountName,
+    required Map<String, TailscaleNode> pendingTs,
+  }) {
+    final derivedId = RouteIds.tailscaleNode(accountId);
+    final existing =
+        Stores.node.fetchOneRaw(derivedId) ??
+        Stores.node
+            .fetchShared(kind: NodeKind.tailscale)
+            .firstWhereOrNull(
+              (n) => n is TailscaleNode && n.accountId == accountId,
+            );
+    if (existing is TailscaleNode && existing.isShared) {
+      return existing.id;
+    }
+    pendingTs[derivedId] = TailscaleNode(
+      id: derivedId,
+      name: accountName,
+      accountId: accountId,
+    );
+    return derivedId;
+  }
+
   void _initWithDraft(ServerDraft draft, {String? tailscaleAccountId}) {
-    if (draft.host case final host?) _ipController.text = host;
-    if (draft.port case final port?) _portController.text = '$port';
-    if (draft.user case final user?) _usernameController.text = user;
     _nameController.text = draft.name ?? draft.host ?? '';
     final tsId = tailscaleAccountId?.trim();
     if (tsId != null && tsId.isNotEmpty) {
-      _sshTailscaleAccountId.value = tsId;
-      _routeMode.value = _SshRouteMode.tailscale;
+      final tsAcc = Stores.tailscaleAccount.fetchOne(tsId);
+      final pendingTs = <String, TailscaleNode>{};
+      final String viaId;
+      if (tsAcc != null) {
+        viaId = _stageTailscaleHop(
+          tsAcc.id,
+          accountName: tsAcc.name,
+          pendingTs: pendingTs,
+        );
+      } else {
+        // Never silently downgrade a requested Tailscale draft to direct SSH:
+        // keep the missing hop visible in Advanced mode so the user picks a
+        // replacement or explicitly switches to Direct.
+        viaId = RouteIds.tailscaleNode(tsId);
+        Toast.warn(l10n.routeErrMissingTailscale);
+      }
+      final credId = RouteDraftState.newId();
+      final nodeId = RouteDraftState.newId();
+      _routeDraft.value = RouteDraftState(
+        routes: [ServerRoute(nodeId: nodeId)],
+        ownedCredentials: {
+          credId: rc.SshCredential(
+            id: credId,
+            ownerServerId: _serverId,
+            user: draft.user?.selfNotEmptyOrNull ?? 'root',
+          ),
+        },
+        ownedNodes: {
+          nodeId: SshNode(
+            id: nodeId,
+            ownerServerId: _serverId,
+            host: draft.host?.trim() ?? '',
+            port: draft.port ?? 22,
+            credentialId: credId,
+            via: viaId,
+          ),
+        },
+        pendingTailscaleNodes: pendingTs,
+      );
+      _advancedMode.value = true;
+      return;
     }
+    if (draft.host case final host?) _ipController.text = host;
+    if (draft.port case final port?) _portController.text = '$port';
+    if (draft.user case final user?) _usernameController.text = user;
   }
 }
 
+Node _remapNodeVia(Node node, Map<String, String> remap) {
+  final via = node.via;
+  if (via == null) return node;
+  final mapped = remap[via];
+  if (mapped == null) return node;
+  return switch (node) {
+    SshNode n => SshNode(
+      id: n.id,
+      name: n.name,
+      ownerServerId: n.ownerServerId,
+      host: n.host,
+      port: n.port,
+      credentialId: n.credentialId,
+      via: mapped,
+      legacyAlgorithms: n.legacyAlgorithms,
+      controlPath: n.controlPath,
+    ),
+    MonitorNode n => MonitorNode(
+      id: n.id,
+      name: n.name,
+      ownerServerId: n.ownerServerId,
+      url: n.url,
+      credentialId: n.credentialId,
+      certSha256: n.certSha256,
+      allowInsecure: n.allowInsecure,
+      via: mapped,
+    ),
+    ProxyNode n => ProxyNode(
+      id: n.id,
+      name: n.name,
+      ownerServerId: n.ownerServerId,
+      type: n.type,
+      host: n.host,
+      port: n.port,
+      credentialId: n.credentialId,
+      via: mapped,
+    ),
+    TailscaleNode() || TailcatNode() || CommandNode() || LocalNode() => node,
+  };
+}
+
 extension _Actions on _ServerEditPageState {
-  /// What the agent fields say, or what the server held where this build
-  /// shows none of them: a value from another machine is carried through.
   String? get _identityAgent {
-    if (!sshAgentSupported) return spi?.ssh?.identityAgent;
+    if (!sshAgentSupported) return _simpleHiddenIdentityAgent;
     if (!_useAgent.value) return null;
     return _identityAgentCtrl.text.trim().selfNotEmptyOrNull ??
         SshCredential.authSock;
@@ -135,32 +407,11 @@ extension _Actions on _ServerEditPageState {
         _pendingSudoPassword != null && _pendingSudoPassword!.isNotEmpty;
   }
 
-  /// [Input.onReveal] for [ctrl]: a saved secret shows only after
-  /// [AppAuth.confirm]; one typed on this page shows freely.
   Future<bool> Function() _revealStored(TextEditingController ctrl) =>
-      () async => !_storedSecrets.contains(ctrl) || await AppAuth.confirm();
-
-  Future<void> _onTapScanTailcatQr() async {
-    final raw = ServerEditPage.tailcatQrScannerOverride != null
-        ? await ServerEditPage.tailcatQrScannerOverride!(context)
-        : (await BarcodeScannerPage.route.go(
-            context,
-            args: const BarcodeScannerPageArgs(
-              formats: [BarcodeFormat.qrCode],
-            ),
-          ))?.text;
-    if (!mounted || raw == null || raw.trim().isEmpty) return;
-
-    final parsed = TailcatAddress.extractFromQr(raw);
-    if (parsed == null ||
-        !TailscaleManager.shared.verifyTailcatAddressIfAvailable(parsed)) {
-      Toast.show(l10n.tailcatAddressInvalid);
-      return;
-    }
-
-    _tailcatAddressCtrl.text = parsed;
-    _storedSecrets.remove(_tailcatAddressCtrl);
-  }
+      () async {
+        if (!_storedSecrets.contains(ctrl)) return true;
+        return AppAuth.confirm();
+      };
 
   void _setPendingSudoPassword(String? value) {
     _pendingSudoPassword = value;
@@ -168,22 +419,335 @@ extension _Actions on _ServerEditPageState {
     _hasStoredSudoPassword.value = value != null && value.isNotEmpty;
   }
 
-  /// Picks the account this server's BMC is opened with, or opens the editor
-  /// for a new one.
-  ///
-  /// Creating and editing are the account page's job, reached from here and
-  /// from the account list — the same arrangement the private key picker
-  /// already uses. A dialog owned by this page would be a second copy of that
-  /// form, and the delete and the "used by N servers" warning would only exist
-  /// in one of them.
+  bool get _hasAnySshConfigured {
+    if (!_advancedMode.value) return _useSsh.value && !_local.value;
+    final storeNodes = {for (final n in Stores.node.fetch()) n.id: n};
+    final storeCreds = {for (final c in Stores.credential.fetch()) c.id: c};
+    final draft = _routeDraft.value;
+    final merged = draft.mergedMaps(
+      serverId: _serverId,
+      storeNodes: storeNodes,
+      storeCreds: storeCreds,
+    );
+    return draft.primarySshCredential(
+          allNodes: merged.nodesById,
+          allCreds: merged.credsById,
+        ) !=
+        null;
+  }
+
+  bool get _isMoshBlockedByRoute {
+    if (!_advancedMode.value) return _local.value || !_useSsh.value;
+    final storeNodes = {for (final n in Stores.node.fetch()) n.id: n};
+    return !_routeDraft.value.hasDirectSshRoute(storeNodes);
+  }
+
+  /// Switches between Simple and Advanced route editing modes.
+  void _switchMode(bool toAdvanced) {
+    if (toAdvanced == _advancedMode.value) return;
+    final storeNodes = {for (final n in Stores.node.fetch()) n.id: n};
+    final storeCreds = {for (final c in Stores.credential.fetch()) c.id: c};
+
+    if (toAdvanced) {
+      if (!_local.value && _useSsh.value) {
+        final rawPort = _portController.text.trim();
+        if (rawPort.isNotEmpty) {
+          final parsed = int.tryParse(rawPort);
+          if (parsed == null || parsed < 1 || parsed > 65535) {
+            Toast.show('${libL10n.invalid}: ${libL10n.port}');
+            return;
+          }
+        }
+      }
+      final draft = _materializeSimpleDraftLenient();
+      _routeDraft.value = draft;
+      _advancedMode.value = true;
+      return;
+    }
+
+    final draft = _routeDraft.value;
+    _clearedPendingViaNodeIds.addAll(draft.clearedPendingViaNodeIds);
+    final merged = draft.mergedMaps(
+      serverId: _serverId,
+      storeNodes: storeNodes,
+      storeCreds: storeCreds,
+    );
+    if (!RouteDraftState.isSimple(
+      serverId: _serverId,
+      routes: draft.routes,
+      dialMode: draft.dialMode,
+      allNodes: merged.nodesById,
+      allCreds: merged.credsById,
+    )) {
+      Toast.info(l10n.routeEditorAdvanced);
+      return;
+    }
+    _hydrateSimpleFromDraft(
+      draft,
+      allNodes: merged.nodesById,
+      allCreds: merged.credsById,
+    );
+    _advancedMode.value = false;
+  }
+
+  /// Builds a [RouteDraftState] from the Simple form without rejecting
+  /// half-typed fields, used when switching Simple -> Advanced.
+  RouteDraftState _materializeSimpleDraftLenient() {
+    final ownedNodes = <String, Node>{};
+    final ownedCreds = <String, rc.Credential>{};
+    final routes = <ServerRoute>[];
+
+    final isLocal = _local.value;
+    if (isLocal) {
+      final lid = _simpleLocalNodeId ??= RouteDraftState.newId();
+      ownedNodes[lid] = LocalNode(id: lid, ownerServerId: _serverId);
+      routes.add(ServerRoute(nodeId: lid));
+    }
+
+    for (final method in _methodOrder) {
+      switch (method) {
+        case _Method.ssh:
+          final host = _ipController.text.trim();
+          if (host.isEmpty) continue;
+          final port = int.tryParse(_portController.text.trim()) ?? 22;
+          final cid = _simpleSshCredId ??= RouteDraftState.newId();
+          final nid = _simpleSshNodeId ??= RouteDraftState.newId();
+          final user = _usernameController.text.trim().selfNotEmptyOrNull ?? 'root';
+          ownedCreds[cid] = rc.SshCredential(
+            id: cid,
+            ownerServerId: _serverId,
+            user: user,
+            pwd: _passwordController.text.selfNotEmptyOrNull,
+            keyIds: _useKeyAuth.value ? _keyIds.value : const [],
+            identityFiles:
+                _useKeyAuth.value &&
+                    _keyIds.value.isEmpty &&
+                    _keyPath.value != null
+                ? _simpleIdentityFiles
+                : const [],
+            identityAgent: _identityAgent,
+            forwardAgent: sshAgentSupported
+                ? (_useAgent.value ? _forwardAgent.value : false)
+                : _forwardAgent.value,
+          );
+          ownedNodes[nid] = SshNode(
+            id: nid,
+            ownerServerId: _serverId,
+            host: host,
+            port: port.clamp(1, 65535),
+            credentialId: cid,
+          );
+          routes.add(
+            ServerRoute(nodeId: nid, enabled: !isLocal && _useSsh.value),
+          );
+        case _Method.monitorHttp:
+          final raw = _monitor.addrCtrl.text.trim();
+          final uri = Uri.tryParse(raw);
+          if (uri == null ||
+              (uri.scheme != 'http' && uri.scheme != 'https') ||
+              uri.host.isEmpty) {
+            continue;
+          }
+          final cid = _simpleMonitorCredId ??= RouteDraftState.newId();
+          final nid = _simpleMonitorNodeId ??= RouteDraftState.newId();
+          ownedCreds[cid] = rc.MonitorCredential(
+            id: cid,
+            ownerServerId: _serverId,
+            pwd: _monitor.pwdCtrl.text.selfNotEmptyOrNull,
+          );
+          ownedNodes[nid] = MonitorNode(
+            id: nid,
+            ownerServerId: _serverId,
+            url: uri,
+            credentialId: cid,
+            certSha256: _monitor.pinnedCertForCurrentAddr,
+            allowInsecure: _monitor.allowInsecure.value,
+          );
+          routes.add(
+            ServerRoute(
+              nodeId: nid,
+              enabled: !isLocal && _useMonitorHttp.value,
+            ),
+          );
+      }
+    }
+    return RouteDraftState(
+      routes: routes,
+      ownedNodes: ownedNodes,
+      ownedCredentials: ownedCreds,
+      clearedPendingViaNodeIds: Set<String>.of(_clearedPendingViaNodeIds),
+    );
+  }
+
+  /// Hydrates Simple form controllers from a simple [RouteDraftState].
+  void _hydrateSimpleFromDraft(
+    RouteDraftState draft, {
+    required Map<String, Node> allNodes,
+    required Map<String, rc.Credential> allCreds,
+  }) {
+    _local.value = false;
+    _useSsh.value = false;
+    _useMonitorHttp.value = false;
+    _preferMonitorHttp.value = false;
+    _simpleSshNodeId = null;
+    _simpleSshCredId = null;
+    _simpleMonitorNodeId = null;
+    _simpleMonitorCredId = null;
+    _simpleLocalNodeId = null;
+
+    var sawSsh = false;
+    var sawMonitor = false;
+
+    for (final r in draft.routes) {
+      final node = allNodes[r.nodeId];
+      switch (node) {
+        case LocalNode():
+          if (r.enabled) {
+            _local.value = true;
+            _simpleLocalNodeId = node.id;
+          }
+        case SshNode():
+          sawSsh = true;
+          _useSsh.value = r.enabled;
+          _simpleSshNodeId = node.id;
+          _simpleSshCredId = node.credentialId;
+          _ipController.text = node.host;
+          _portController.text = '${node.port}';
+          final cred = allCreds[node.credentialId];
+          if (cred is rc.SshCredential) {
+            _usernameController.text = cred.user;
+            _passwordController.text = cred.pwd ?? '';
+            if (cred.pwd != null &&
+                cred.pwd!.isNotEmpty &&
+                _persistedCredIdsWithPwd.contains(cred.id)) {
+              _storedSecrets.add(_passwordController);
+            } else {
+              _storedSecrets.remove(_passwordController);
+            }
+            final liveIds = {
+              for (final k in ref.read(privateKeyProvider).keys) k.id,
+            };
+            final validKeyIds = [
+              for (final id in cred.keyIds)
+                if (liveIds.contains(id)) id,
+            ];
+            _keyIds.value = validKeyIds;
+            _simpleIdentityFiles = List<String>.from(cred.identityFiles);
+            _keyPath.value = cred.identityFiles.firstOrNull;
+            _useKeyAuth.value =
+                validKeyIds.isNotEmpty || cred.identityFiles.isNotEmpty;
+            _simpleHiddenIdentityAgent = cred.identityAgent;
+            _useAgent.value = cred.identityAgent != null;
+            _forwardAgent.value = cred.forwardAgent;
+            _identityAgentCtrl.text = switch (cred.identityAgent) {
+              null || SshCredential.authSock => '',
+              final agent => agent,
+            };
+          }
+        case MonitorNode():
+          if (!sawSsh) _preferMonitorHttp.value = true;
+          sawMonitor = true;
+          _useMonitorHttp.value = r.enabled;
+          _simpleMonitorNodeId = node.id;
+          _simpleMonitorCredId = node.credentialId;
+          final cred = allCreds[node.credentialId];
+          _monitor.initFromNode(
+            node,
+            cred is rc.MonitorCredential ? cred : null,
+          );
+          if (cred is rc.MonitorCredential &&
+              cred.pwd != null &&
+              cred.pwd!.isNotEmpty &&
+              _persistedCredIdsWithPwd.contains(cred.id)) {
+            _storedSecrets.add(_monitor.pwdCtrl);
+          } else {
+            _storedSecrets.remove(_monitor.pwdCtrl);
+          }
+        default:
+          break;
+      }
+    }
+
+    if (!sawSsh) {
+      _ipController.clear();
+      _portController.text = '22';
+      _usernameController.clear();
+      _passwordController.clear();
+      _storedSecrets.remove(_passwordController);
+      _keyIds.value = const [];
+      _simpleIdentityFiles = const [];
+      _keyPath.value = null;
+      _useKeyAuth.value = false;
+      _simpleHiddenIdentityAgent = null;
+      _useAgent.value = false;
+      _forwardAgent.value = false;
+      _identityAgentCtrl.clear();
+    }
+    if (!sawMonitor) {
+      _monitor.init(null);
+      _storedSecrets.remove(_monitor.pwdCtrl);
+    }
+
+    if (!sawSsh && !sawMonitor && !_local.value) {
+      _useSsh.value = true;
+    }
+  }
+
+  /// Opens the "Through a server" hop picker to replace a Tailscale hop that
+  /// triggered a `tailscaleTargetNotInPeers` warning.
+  Future<void> _switchNodeHopThroughServer(String carriedNodeId) async {
+    if (!_advancedMode.value) {
+      _switchMode(true);
+    }
+    final current = _routeDraft.value.ownedNodes[carriedNodeId];
+    if (current == null) return;
+    final pickedVia = await pickThroughServerHopSheet(
+      context,
+      ref,
+      excludeServerId: _serverId,
+      currentViaId: current.via,
+    );
+    if (pickedVia == null || !mounted) return;
+    final updated = switch (current) {
+      SshNode n => SshNode(
+        id: n.id,
+        ownerServerId: n.ownerServerId,
+        host: n.host,
+        port: n.port,
+        credentialId: n.credentialId,
+        via: pickedVia,
+        legacyAlgorithms: n.legacyAlgorithms,
+        controlPath: null,
+      ),
+      MonitorNode n => MonitorNode(
+        id: n.id,
+        ownerServerId: n.ownerServerId,
+        url: n.url,
+        credentialId: n.credentialId,
+        certSha256: n.certSha256,
+        allowInsecure: n.allowInsecure,
+        via: pickedVia,
+      ),
+      ProxyNode n => ProxyNode(
+        id: n.id,
+        ownerServerId: n.ownerServerId,
+        type: n.type,
+        host: n.host,
+        port: n.port,
+        credentialId: n.credentialId,
+        via: pickedVia,
+      ),
+      _ => current,
+    };
+    final storeNodes = {for (final n in Stores.node.fetch()) n.id: n};
+    _routeDraft.value = _routeDraft.value
+        .copyWith(ownedNodes: {..._routeDraft.value.ownedNodes, updated.id: updated})
+        .pruned(storeNodes);
+  }
+
   Future<void> _onTapBmcAccount() async {
     final creds = ref.read(bmcCredentialProvider).creds;
     final current = _bmc.credId.value;
-    // `showPickSheet` rather than `showPickSingleSheet`, which answers null
-    // for a dialog that was dismissed *and* for one whose selection was
-    // cleared. Those have to be told apart here, or dismissing would silently
-    // unset the account. This one answers null only for a dismissal, and an
-    // empty list for a clear.
     final picked = await context.showPickSheet<String>(
       title: l10n.bmcAccount,
       items: [...creds.map((e) => e.id), _kNewEntity],
@@ -194,11 +758,6 @@ extension _Actions on _ServerEditPageState {
       },
       multi: false,
       initial: current == null ? null : [current],
-      // An address with no account is a state the whole stack models: the
-      // column is nullable, the key action sets it null, `isComplete` answers
-      // false to it and the tile has a string for it. Without this there was
-      // no way back to it once an account had been picked, short of deleting
-      // the address and the reviewed certificate with it.
       clearable: true,
     );
     if (picked == null || !mounted) return;
@@ -209,158 +768,10 @@ extension _Actions on _ServerEditPageState {
       return;
     }
     final created = await BmcCredentialEditPage.route.go(context);
-    // Whatever the page saved, or null if it was left without saving. Read
-    // rather than assumed: the picker must not point at a record that does not
-    // exist, which the foreign key would refuse at save time anyway.
     if (!mounted) return;
     if (created is BmcCredential) _bmc.credId.value = created.id;
   }
 
-  Future<void> _onAddSshProxy() async {
-    final created = await SshProxyEditPage.route.go(context);
-    if (!mounted) return;
-    if (created is SshProxy) {
-      _proxyId.value = created.id;
-      _routeMode.value = _SshRouteMode.proxy;
-    }
-  }
-
-  Future<void> _onEditSshProxy(SshProxy proxy) async {
-    await SshProxyEditPage.route.go(
-      context,
-      args: SshProxyEditPageArgs(
-        proxy: proxy,
-        onOpenServer: (ctx, spi) => unawaited(
-          ServerEditPage.route.go(ctx, args: ServerEditArgs(spi)),
-        ),
-      ),
-    );
-    if (!mounted) return;
-    final live = ref.read(sshProxyProvider).proxies;
-    if (!live.any((e) => e.id == proxy.id)) {
-      if (_proxyId.value == proxy.id) _proxyId.value = null;
-      final baseline = spi;
-      if (baseline != null && baseline.ssh?.proxyId == proxy.id) {
-        final expected = baseline.copyWith(
-          ssh: baseline.ssh!.copyWith(proxyId: () => null),
-        );
-        final current = ref.read(serversProvider).servers[baseline.id];
-        // TODO(#2107): compare route graph directly once ServerEditPage edits routes.
-        if (current != null &&
-            current.sameConfigAs(expected.copyWith(routes: const []))) {
-          spi = current;
-        }
-      }
-    }
-  }
-
-  Future<void> _onAddTailscaleAccount() async {
-    TailscaleAccount? created;
-    await TailscaleAccountEditPage.route.go(
-      context,
-      args: TailscaleAccountEditPageArgs(onSaved: (acc) => created = acc),
-    );
-    if (!mounted) return;
-    if (created case final acc?) {
-      _sshTailscaleAccountId.value = acc.id;
-      _routeMode.value = _SshRouteMode.tailscale;
-    }
-  }
-
-  Future<void> _onEditTailscaleAccount(TailscaleAccount account) async {
-    await TailscaleAccountEditPage.route.go(
-      context,
-      args: TailscaleAccountEditPageArgs(account: account),
-    );
-    if (!mounted) return;
-    final live = ref.read(tailscaleAccountProvider).accounts;
-    if (!live.any((e) => e.id == account.id)) {
-      if (_sshTailscaleAccountId.value == account.id) {
-        _sshTailscaleAccountId.value = null;
-        if (_routeMode.value == _SshRouteMode.tailscale) {
-          _routeMode.value = _SshRouteMode.direct;
-        }
-      }
-      if (_monitorTailscaleAccountId.value == account.id) {
-        _monitorTailscaleAccountId.value = null;
-      }
-      final baseline = spi;
-      if (baseline != null &&
-          (baseline.ssh?.tailscaleAccountId == account.id ||
-              baseline.monitorHttp?.tailscaleAccountId == account.id)) {
-        final expected = baseline.copyWith(
-          ssh: baseline.ssh?.tailscaleAccountId == account.id
-              ? baseline.ssh!.copyWith(tailscaleAccountId: () => null)
-              : baseline.ssh,
-          monitorHttp: baseline.monitorHttp?.tailscaleAccountId == account.id
-              ? baseline.monitorHttp!.withTailscaleAccountId(null)
-              : baseline.monitorHttp,
-        );
-        final current = ref.read(serversProvider).servers[baseline.id];
-        // TODO(#2107): compare route graph directly once ServerEditPage edits routes.
-        if (current != null &&
-            current.sameConfigAs(expected.copyWith(routes: const []))) {
-          spi = current;
-        }
-      }
-    }
-  }
-
-  Future<void> _onTapMonitorTailscaleAccount() async {
-    final accounts = ref.read(tailscaleAccountProvider).accounts;
-    final current = _monitorTailscaleAccountId.value;
-    final picked = await context.showPickSheet<String>(
-      title: l10n.tailscaleAccount,
-      items: [...accounts.map((e) => e.id), _kNewEntity],
-      display: (id) {
-        if (id == _kNewEntity) return '+ ${libL10n.add}';
-        final acc = accounts.firstWhereOrNull((e) => e.id == id);
-        return acc == null ? id : '${acc.name} (${acc.label})';
-      },
-      multi: false,
-      initial: current == null ? null : [current],
-      clearable: true,
-    );
-    if (picked == null || !mounted) return;
-    final choice = picked.firstOrNull;
-    if (choice != _kNewEntity) {
-      _monitorTailscaleAccountId.value = choice;
-      return;
-    }
-    TailscaleAccount? created;
-    await TailscaleAccountEditPage.route.go(
-      context,
-      args: TailscaleAccountEditPageArgs(onSaved: (acc) => created = acc),
-    );
-    if (!mounted) return;
-    if (created case final acc?) {
-      _monitorTailscaleAccountId.value = acc.id;
-    }
-  }
-
-  Future<void> _onPickSshTailscalePeer(TailscaleAccount account) async {
-    final picked = await pickTailscalePeer(context, account: account);
-    if (!mounted || picked == null) return;
-    _ipController.text = picked.address;
-    if (_nameController.text.trim().isEmpty) {
-      _nameController.text = picked.peer.name;
-    }
-  }
-
-  Future<void> _onPickMonitorTailscalePeer(TailscaleAccount account) async {
-    final picked = await pickTailscalePeer(context, account: account);
-    if (!mounted || picked == null) return;
-    _monitor.addrCtrl.text = formatMonitorUrlForPeer(
-      picked.address,
-      existingUrl: _monitor.addrCtrl.text,
-    );
-    if (_nameController.text.trim().isEmpty) {
-      _nameController.text = picked.peer.name;
-    }
-  }
-
-  /// Fetches the certificate the BMC presents, shows it, and pins it if the
-  /// user agrees.
   Future<void> _onTapBmcCert() async {
     final addr = _bmc.addrCtrl.text.trim();
     final cfg = BmcCfg(addr: addr);
@@ -380,8 +791,6 @@ extension _Actions on _ServerEditPageState {
     }
   }
 
-  /// The same for the agent at the monitor URL; the pin is kept for that
-  /// address only.
   Future<void> _onTapMonitorCert() async {
     final addr = _monitor.tlsAddr ?? _monitor.addrCtrl.text.trim();
     final uri = Uri.tryParse(addr);
@@ -389,167 +798,32 @@ extension _Actions on _ServerEditPageState {
       Toast.error(libL10n.fail, body: l10n.monitorHttpsRequired);
       return;
     }
-    final tsId = _monitorTailscaleAccountId.value?.selfNotEmptyOrNull;
     bool routeChanged() =>
-        !mounted ||
-        (_monitor.tlsAddr ?? _monitor.addrCtrl.text.trim()) != addr ||
-        _monitorTailscaleAccountId.value?.selfNotEmptyOrNull != tsId;
+        !mounted || (_monitor.tlsAddr ?? _monitor.addrCtrl.text.trim()) != addr;
     final pin = await _reviewCert(
       uri.host,
       uri.port,
-      pinned: _monitor.pinnedCertFor(tailscaleAccountId: tsId),
-      tailscaleAccountId: tsId,
+      pinned: _monitor.pinnedCertForCurrentAddr,
       isStale: routeChanged,
     );
     if (pin == null || routeChanged()) return;
-    _monitor.setPinnedCert(addr: addr, pin: pin, tailscaleAccountId: tsId);
+    _monitor.setPinnedCert(addr: addr, pin: pin);
   }
 
-  Future<CertInfo> _fetchMonitorCertViaTailscale(
-    TailscaleAccount account,
-    String host,
-    int port,
-  ) async {
-    const timeout = Duration(seconds: 15);
-    final (:socket, :abort) = await TailscaleManager.shared
-        .connectSocketWithAbort(
-          account,
-          host,
-          port,
-          timeout: timeout,
-        );
-    var timedOut = false;
-    SecureSocket? secure;
-    try {
-      final handshake = SecureSocket.secure(
-        socket,
-        host: host,
-        onBadCertificate: (_) => true,
-      );
-      unawaited(
-        handshake.then<void>(
-          (lateSock) {
-            if (timedOut) lateSock.destroy();
-          },
-          onError: (Object _) {},
-        ),
-      );
-      secure = await handshake.timeout(
-        timeout,
-        onTimeout: () {
-          timedOut = true;
-          abort();
-          throw TimeoutException('Tailscale TLS cert fetch timed out', timeout);
-        },
-      );
-      final peerCert = secure.peerCertificate;
-      if (peerCert == null) {
-        throw const SocketException('No TLS certificate presented by peer');
-      }
-      return certInfoOf(peerCert);
-    } finally {
-      timedOut = true;
-      await secure?.close().catchError((Object _) {});
-      abort();
-    }
-  }
-
-  /// Reads the certificate [host]:[port] presents, shows it, and answers its
-  /// fingerprint if the user accepts it; null otherwise.
-  ///
-  /// The connection here sends nothing — it exists only to read what the far
-  /// end offers — so an impostor at that address learns no password from it.
-  /// That is what makes it safe to accept any certificate for this one step,
-  /// and it is the only step that does.
   Future<String?> _reviewCert(
     String host,
     int port, {
     String? pinned,
-    String? tailscaleAccountId,
     bool Function()? isStale,
-  }) async {
-    final CertInfo info;
-    try {
-      final tsId = tailscaleAccountId?.trim();
-      if (tsId != null && tsId.isNotEmpty) {
-        final tsAccount =
-            ref
-                .read(tailscaleAccountProvider)
-                .accounts
-                .firstWhereOrNull((e) => e.id == tsId) ??
-            Stores.tailscaleAccount.fetchOne(tsId);
-        if (tsAccount == null) {
-          Toast.error(
-            libL10n.fail,
-            body: TailscaleErr.defaultMessage(TailscaleErrType.accountNotFound),
-          );
-          return null;
-        }
-        info = await _fetchMonitorCertViaTailscale(tsAccount, host, port);
-      } else {
-        info = await bmcFetchServerCert(host: host, port: port);
-      }
-    } on TailscaleErr catch (e) {
-      Toast.error(libL10n.fail, body: e.message);
-      return null;
-    } on BmcError catch (e) {
-      Toast.error(libL10n.fail, body: e.message);
-      return null;
-    } catch (e) {
-      Toast.error(libL10n.fail, body: '$e');
-      return null;
-    }
-    if (!mounted || (isStale?.call() ?? false)) return null;
-    if (!mounted) return null;
-
-    final accepted = await showCertTrustSheet(
-      context,
-      cert: info,
-      previous: pinned != info.fingerprint ? pinned : null,
-      source: '$host:$port',
-      // A form field is set; nothing connects until the form is saved.
-      reconnects: false,
-    );
-    // The dialog answers; this page acts on the answer and this page is what
-    // holds the field — see the dialog rules in CLAUDE.md
-    if (!accepted || !mounted) return null;
-    return info.fingerprint;
-  }
-
-  /// Decides how SSH credentials will be persisted on save. Shared by
-  /// [_hasPveLoginUser] and [_buildEffectiveSsh] so validation and persistence
-  /// never disagree.
-  _SshSaveMode _sshSaveMode({required bool useSsh}) {
-    if (_routeMode.value != _SshRouteMode.tailcat) {
-      return _ipController.text.trim().isNotEmpty
-          ? _SshSaveMode.directForm
-          : _SshSaveMode.none;
-    }
-    if (_tailcatAddressCtrl.text.trim().isNotEmpty) {
-      return _SshSaveMode.tailcatForm;
-    }
-    if (!useSsh) {
-      // Keep a parked, stripped Tailcat SSH record (e.g., restored from a plain
-      // backup with SSH disabled) or an existing non-Tailcat SSH config when
-      // the user merely switched to the Tailcat tab without entering an address.
-      if (_isStoredTailcatRecord(spi?.ssh)) {
-        return _SshSaveMode.parkedTailcatForm;
-      }
-      if (spi?.ssh != null) return _SshSaveMode.keepExisting;
-      if (_tailcatDerpMapCtrl.text.trim().isNotEmpty) {
-        return _SshSaveMode.parkedTailcatForm;
-      }
-    }
-    return _SshSaveMode.none;
-  }
-
-  /// Whether saving leaves an SSH user for a PVE password login.
-  bool get _hasPveLoginUser =>
-      _sshSaveMode(useSsh: _useSsh.value && !_local.value) != _SshSaveMode.none;
+  }) => reviewServerTlsCert(
+    context,
+    host: host,
+    port: port,
+    pinned: pinned,
+    isStale: isStale,
+  );
 
   Future<void> _onTapForgetPveCert() async {
-    // The dialog answers; this page clears the field it holds — see the
-    // dialog rules in CLAUDE.md.
     final ok = await context.showSheet<bool>(
       title: l10n.pveCertForget,
       child: Text(l10n.pveCertForgetTip),
@@ -565,8 +839,6 @@ extension _Actions on _ServerEditPageState {
     final stored = !_sudoPasswordDirty && controller.text.isNotEmpty;
     if (!mounted) return;
 
-    // Disposed by the tree, not after this `await`: the dialog's future
-    // completes on the pop, while the field is still mounted and animating.
     await context.showSheet(
       title: libL10n.sudoPwdTitle(libL10n.pwd),
       child: DisposeWith(
@@ -608,10 +880,6 @@ extension _Actions on _ServerEditPageState {
     }
     _setPendingSudoPassword(value);
     if (!mounted) return;
-    // `popSheet`, not `pop`. This runs from the dialog's Save button but
-    // `context` is the *page's*, and `showSheet` puts the dialog on the
-    // root navigator — so in a pane those are two navigators and `pop` closed
-    // the edit page while leaving the dialog on screen.
     context.popSheet();
   }
 
@@ -654,42 +922,6 @@ extension _Actions on _ServerEditPageState {
     };
   }
 
-  String _validationErrorMessage(SpiValidationError error) {
-    switch (error) {
-      case SpiValidationError.jumpServerAndProxyCommandConflict:
-        return l10n.jumpServerAndProxyCommandCannotBeUsedTogether;
-      case SpiValidationError.sshProxyConflict:
-        return l10n.sshProxyConflict;
-      case SpiValidationError.sshTailscaleConflict:
-        return l10n.sshTailscaleConflict;
-      case SpiValidationError.tailcatConflict:
-        return l10n.tailcatConflict;
-      case SpiValidationError.missingSshHost:
-        return '${libL10n.empty} ${libL10n.host}';
-      case SpiValidationError.noConnectionMethod:
-        return l10n.noConnectionMethod;
-    }
-  }
-
-  bool _isInvalidJumpSelection(String? candidateJumpId) {
-    return _areInvalidJumpSelections(
-      candidateJumpId == null ? const [] : [candidateJumpId],
-    );
-  }
-
-  bool _areInvalidJumpSelections(Iterable<String> candidateJumpIds) {
-    final currentServer = spi;
-    return wouldCreateJumpCycleForCandidates(
-      currentServerId: currentServer?.id,
-      candidateJumpIds: candidateJumpIds,
-      serversById: ref.read(serversProvider).servers,
-    );
-  }
-
-  /// Opens the editor, which reads and writes the server's own directory.
-  ///
-  /// Needs a server that exists and can be reached: there is nowhere to put a
-  /// command for a server that has not been saved yet.
   void _onTapCustomItem() async {
     final spi = this.spi;
     if (spi == null) {
@@ -701,201 +933,255 @@ extension _Actions on _ServerEditPageState {
 
   void _onTapDisabledCmdTypes() async {
     final allCmdTypes = ShellCmdType.all;
-
-    // [TimeSeq] depends on the `time` cmd type, so it should be removed from the list
     allCmdTypes.remove(StatusCmdType.time);
-
     await _showCmdTypesDialog(allCmdTypes);
   }
 
-  Future<void> _onSave() async {
-    final form = await _validateForm();
-    if (form == null || !mounted) return;
-    final spi = _buildSpi(form);
-    if (spi.validate() case final error?) {
-      Toast.error(_validationErrorMessage(error));
-      return;
-    }
-    if (!await _persist(spi, form.pve, form.bmc)) return;
-    if (!mounted) return;
-    _reportSaved(form);
-    // Saved either way — the address may well be one TLS is being set up for,
-    // and refusing to store it would be this page deciding that for the user.
-    // But it will not connect as it stands, and the switch that would let it
-    // is on this same page under More, so saying so beats leaving them to find
-    // out from the detail page's error.
-    if (spi.monitorHttp?.needsInsecureOptIn == true) {
-      Toast.warn(
-        l10n.monitorHttpsRequired,
-        body: l10n.monitorAllowInsecureHttpTip,
-      );
-    }
-    context.pop();
-  }
-
-  /// The checks a save makes before anything is built, each saying what is
-  /// wrong. Null when one refused; nothing on the form is changed.
-  Future<_SaveForm?> _validateForm() async {
+  /// Validates Simple-mode fields and builds a [RouteDraftState], returning
+  /// `null` if validation fails.
+  Future<RouteDraftState?> _validateSimpleDraft() async {
     final local = _local.value;
-    // What is going to be dialled, which is what the checks below are about.
-    // The switches themselves are stored as they are: this device parks both
-    // methods rather than turning them off.
-    final useSsh = _useSsh.value && !local;
-    final useMonitorHttp = _useMonitorHttp.value && !local;
-    final useKeyAuth = _useKeyAuth.value;
-    final selectedKeyIds = useKeyAuth ? _keyIds.value : const <String>[];
-    final liveKeysById = {
-      for (final k in ref.read(privateKeyProvider).keys) k.id: k,
-    };
-    final selectedKeys = [
-      for (final id in selectedKeyIds) ?liveKeysById[id],
-    ];
-    final hasMissingKey = selectedKeys.length != selectedKeyIds.length;
+    final useSsh = !local && _useSsh.value;
+    final useMonitor = !local && _useMonitorHttp.value;
+    if (!local && !useSsh && !useMonitor) {
+      Toast.error(l10n.routeErrNoEnabled);
+      return null;
+    }
 
-    // The SSH form is hidden when SSH is switched off, so there is nothing
-    // there to validate — and requiring it is what used to make a
-    // monitor-only server invent a host and a user named `monitor`.
-    String? validatedSshTailscaleId =
-        !useSsh &&
-            _routeMode.value == _SshRouteMode.tailscale &&
-            _sshTailscaleAccountId.value != null &&
-            (ref
-                    .read(tailscaleAccountProvider)
-                    .accounts
-                    .any((e) => e.id == _sshTailscaleAccountId.value) ||
-                (spi != null &&
-                    Stores.server.pendingSshTailscaleIdOf(spi!.id) ==
-                        _sshTailscaleAccountId.value))
-        ? _sshTailscaleAccountId.value
-        : null;
-    if (useSsh) {
-      // Said rather than silently dropped: the chosen key was deleted from
-      // another pane meanwhile, and going on would write a server with no
-      // key and no word about why.
-      if (hasMissingKey) {
+    final ownedNodes = <String, Node>{};
+    final ownedCreds = <String, rc.Credential>{};
+    final routes = <ServerRoute>[];
+
+    if (local) {
+      final lid = _simpleLocalNodeId ??= RouteDraftState.newId();
+      ownedNodes[lid] = LocalNode(id: lid, ownerServerId: _serverId);
+      routes.add(ServerRoute(nodeId: lid));
+    }
+
+    SshNode? builtSshNode;
+    rc.SshCredential? builtSshCred;
+    final hasParkedSsh = !useSsh && _ipController.text.trim().isNotEmpty;
+    if (useSsh || hasParkedSsh) {
+      final selectedKeyIds = _useKeyAuth.value ? _keyIds.value : const <String>[];
+      final liveKeysById = {
+        for (final k in ref.read(privateKeyProvider).keys) k.id: k,
+      };
+      if (useSsh && selectedKeyIds.any((id) => !liveKeysById.containsKey(id))) {
         Toast.show('${libL10n.invalid}: ${libL10n.key}');
         return null;
       }
-      final selectedProxyId = _routeMode.value == _SshRouteMode.proxy
-          ? _proxyId.value
-          : null;
-      final isRetainedPendingProxy =
-          selectedProxyId != null &&
-          spi != null &&
-          Stores.server.pendingProxyIdOf(spi!.id) == selectedProxyId;
-      if (selectedProxyId != null &&
-          !isRetainedPendingProxy &&
-          !ref.read(sshProxyProvider).proxies.any((e) => e.id == selectedProxyId)) {
-        Toast.show('${libL10n.invalid}: ${l10n.sshProxy}');
-        return null;
-      }
-      bool validateSelectedTailscale() {
-        final selectedTailscaleId = _routeMode.value == _SshRouteMode.tailscale
-            ? _sshTailscaleAccountId.value
-            : null;
-        if (_routeMode.value == _SshRouteMode.tailscale &&
-            selectedTailscaleId == null) {
-          Toast.show('${libL10n.empty}: ${l10n.tailscaleAccount}');
-          return false;
-        }
-        final isRetainedPendingTailscale =
-            selectedTailscaleId != null &&
-            spi != null &&
-            Stores.server.pendingSshTailscaleIdOf(spi!.id) ==
-                selectedTailscaleId;
-        if (selectedTailscaleId != null &&
-            !isRetainedPendingTailscale &&
-            !ref
-                .read(tailscaleAccountProvider)
-                .accounts
-                .any((e) => e.id == selectedTailscaleId)) {
-          Toast.show('${libL10n.invalid}: ${l10n.tailscaleAccount}');
-          return false;
-        }
-        validatedSshTailscaleId = selectedTailscaleId;
-        return true;
-      }
 
-      if (!validateSelectedTailscale()) return null;
-      if (_routeMode.value == _SshRouteMode.tailcat) {
-        final tailcatAddr = _tailcatAddressCtrl.text.trim();
-        if (!TailscaleManager.shared.verifyTailcatAddressIfAvailable(
-          tailcatAddr,
-        )) {
-          Toast.show(l10n.tailcatAddressInvalid);
-          return null;
-        }
-        final derpUrl = _tailcatDerpMapCtrl.text.trim();
-        if (!TailcatAddress.isValidDerpMapUrl(derpUrl)) {
-          Toast.show(l10n.tailcatDerpMapUrlInvalid);
-          return null;
-        }
-      } else {
-        if (_ipController.text.isEmpty) {
-          Toast.show('${libL10n.empty} ${libL10n.host}');
-          return null;
-        }
-        if (!_hostReg.hasMatch(_ipController.text)) {
-          Toast.show(l10n.invalidHostFormat);
-          return null;
-        }
-      }
-      // Key auth switched on with no key picked and no password to fall back
-      // on: refused before asking whether no authentication is meant.
-      if (useKeyAuth &&
-          selectedKeys.isEmpty &&
-          _keyPath.value == null &&
-          _passwordController.text.isEmpty) {
-        Toast.show('${libL10n.empty}: ${libL10n.key}');
+      final host = _ipController.text.trim();
+      if (useSsh && host.isEmpty) {
+        Toast.show('${libL10n.empty} ${libL10n.host}');
         return null;
       }
-      // Either key source counts. A server imported with an IdentityFile has
-      // a key and no password, and asking it to confirm "no authentication"
-      // on every save would be asking about something that is not true.
-      // An agent this build cannot reach is carried, not counted.
-      final hasKey =
-          selectedKeys.isNotEmpty ||
-          _keyPath.value != null ||
-          (sshAgentSupported && _identityAgent != null);
-      if (!hasKey && _passwordController.text.isEmpty) {
+      if (useSsh && !_hostReg.hasMatch(host)) {
+        Toast.show(l10n.invalidHostFormat);
+        return null;
+      }
+      final rawPort = _portController.text.trim();
+      final parsedPort = rawPort.isEmpty ? 22 : int.tryParse(rawPort);
+      if (useSsh && (parsedPort == null || parsedPort < 1 || parsedPort > 65535)) {
+        Toast.show('${libL10n.invalid}: ${libL10n.port}');
+        return null;
+      }
+      final port = parsedPort;
+      final hasKeyFile =
+          _useKeyAuth.value &&
+          selectedKeyIds.isEmpty &&
+          _keyPath.value != null &&
+          _simpleIdentityFiles.isNotEmpty;
+      final hasAgent = _identityAgent != null;
+      if (useSsh &&
+          _passwordController.text.isEmpty &&
+          selectedKeyIds.isEmpty &&
+          !hasKeyFile &&
+          !hasAgent) {
         final ok = await context.showSheet<bool>(
           title: libL10n.attention,
           child: Text(libL10n.askContinue(l10n.useNoPwd)),
           actions: Btnx.cancelRedOk,
         );
         if (ok != true || !mounted) return null;
-        // Re-verify the selected Tailscale account in case sync deleted it
-        // while the confirmation sheet was open.
-        if (!validateSelectedTailscale()) return null;
       }
-      if (_routeMode.value == _SshRouteMode.jump &&
-          _areInvalidJumpSelections(_jumpServers.value)) {
-        Toast.show('${libL10n.invalid}: ${l10n.jumpServer}');
+
+      if (host.isNotEmpty &&
+          _hostReg.hasMatch(host) &&
+          port != null &&
+          port >= 1 &&
+          port <= 65535) {
+        final cid = _simpleSshCredId ??= RouteDraftState.newId();
+        final nid = _simpleSshNodeId ??= RouteDraftState.newId();
+        final user = _usernameController.text.trim().selfNotEmptyOrNull ?? 'root';
+        builtSshCred = rc.SshCredential(
+          id: cid,
+          ownerServerId: _serverId,
+          user: user,
+          pwd: _passwordController.text.selfNotEmptyOrNull,
+          keyIds: selectedKeyIds.where(liveKeysById.containsKey).toList(),
+          identityFiles: hasKeyFile ? _simpleIdentityFiles : const [],
+          identityAgent: _identityAgent,
+          forwardAgent: sshAgentSupported
+              ? (_useAgent.value ? _forwardAgent.value : false)
+              : _forwardAgent.value,
+        );
+        builtSshNode = SshNode(
+          id: nid,
+          ownerServerId: _serverId,
+          host: host,
+          port: port,
+          credentialId: cid,
+        );
+      }
+    }
+
+    MonitorNode? builtMonitorNode;
+    rc.MonitorCredential? builtMonitorCred;
+    final hasParkedMonitor =
+        !useMonitor && _monitor.addrCtrl.text.trim().isNotEmpty;
+    if (useMonitor || hasParkedMonitor) {
+      final rawUrl = _monitor.addrCtrl.text.trim();
+      final uri = Uri.tryParse(rawUrl);
+      if (useMonitor &&
+          (uri == null ||
+              (uri.scheme != 'http' && uri.scheme != 'https') ||
+              uri.host.isEmpty)) {
+        Toast.show(libL10n.invalidUrl);
         return null;
       }
+      if (uri != null &&
+          (uri.scheme == 'http' || uri.scheme == 'https') &&
+          uri.host.isNotEmpty) {
+        final cid = _simpleMonitorCredId ??= RouteDraftState.newId();
+        final nid = _simpleMonitorNodeId ??= RouteDraftState.newId();
+        builtMonitorCred = rc.MonitorCredential(
+          id: cid,
+          ownerServerId: _serverId,
+          pwd: _monitor.pwdCtrl.text.selfNotEmptyOrNull,
+        );
+        builtMonitorNode = MonitorNode(
+          id: nid,
+          ownerServerId: _serverId,
+          url: uri,
+          credentialId: cid,
+          certSha256: _monitor.pinnedCertForCurrentAddr,
+          allowInsecure: _monitor.allowInsecure.value,
+        );
+      }
     }
-    // Refused rather than dropped. A coordinate that does not parse is a typo
-    // in something the user meant, and silently saving nothing there would
-    // read as the field not working.
-    final geoText = _geoCtrl.text.trim();
-    final geo = GeoCoord.tryParse(geoText);
-    if (geoText.isNotEmpty && geo == null) {
-      Toast.show('${libL10n.invalid}: ${libL10n.location}');
-      return null;
+
+    for (final method in _methodOrder) {
+      switch (method) {
+        case _Method.ssh:
+          if (builtSshNode != null && builtSshCred != null) {
+            ownedCreds[builtSshCred.id] = builtSshCred;
+            ownedNodes[builtSshNode.id] = builtSshNode;
+            routes.add(ServerRoute(nodeId: builtSshNode.id, enabled: useSsh));
+          }
+        case _Method.monitorHttp:
+          if (builtMonitorNode != null && builtMonitorCred != null) {
+            ownedCreds[builtMonitorCred.id] = builtMonitorCred;
+            ownedNodes[builtMonitorNode.id] = builtMonitorNode;
+            routes.add(
+              ServerRoute(nodeId: builtMonitorNode.id, enabled: useMonitor),
+            );
+          }
+      }
     }
-    final liveSelectedKeyIds = [for (final k in selectedKeys) k.id];
-    final (:ssh, mode: sshMode) = _buildEffectiveSsh(
-      useSsh: useSsh,
-      selectedKeyIds: liveSelectedKeyIds,
-      sshTailscaleAccountId: validatedSshTailscaleId,
+
+    return RouteDraftState(
+      routes: routes,
+      ownedNodes: ownedNodes,
+      ownedCredentials: ownedCreds,
+      clearedPendingViaNodeIds: Set<String>.of(_clearedPendingViaNodeIds),
     );
-    final pve = switch (_pve.validate(
-      hasSshUser: ssh != null,
-      sshKeyId: ssh?.resolvedKeyIds.firstOrNull,
-      stored: Stores.pve.fetch(spi?.id),
+  }
+
+  Future<void> _onSave() async {
+    if (_saving.value) return;
+    _saving.value = true;
+    try {
+      await _onSaveBody();
+    } finally {
+      if (mounted) _saving.value = false;
+    }
+  }
+
+  Future<void> _onSaveBody() async {
+    final storeNodes = {for (final n in Stores.node.fetch()) n.id: n};
+    final storeCreds = {for (final c in Stores.credential.fetch()) c.id: c};
+
+    final RouteDraftState rawDraft;
+    if (_advancedMode.value) {
+      rawDraft = _routeDraft.value;
+    } else {
+      final validated = await _validateSimpleDraft();
+      if (validated == null || !mounted) return;
+      rawDraft = validated;
+    }
+
+    final pruned = rawDraft.pruned(storeNodes);
+    final merged = pruned.mergedMaps(
+      serverId: _serverId,
+      storeNodes: storeNodes,
+      storeCreds: storeCreds,
+    );
+
+    // Validate endpoint syntax for enabled owned nodes across both modes
+    // (Simple -> Advanced switch is intentionally lenient for half-typed hosts).
+    for (final r in pruned.routes) {
+      if (!r.enabled) continue;
+      final n = pruned.ownedNodes[r.nodeId];
+      if (n is SshNode) {
+        final viaNode = n.via == null ? null : merged.nodesById[n.via];
+        if (viaNode is! TailcatNode) {
+          final host = n.host.trim();
+          if (host.isEmpty ||
+              !SshProxy.isValidHost(SshProxy.stripBrackets(host))) {
+            Toast.show(l10n.invalidHostFormat);
+            return;
+          }
+        }
+        if (n.port < 1 || n.port > 65535) {
+          Toast.show('${libL10n.invalid}: ${libL10n.port}');
+          return;
+        }
+      } else if (n is MonitorNode) {
+        if ((n.url.scheme != 'http' && n.url.scheme != 'https') ||
+            n.url.host.isEmpty) {
+          Toast.show(libL10n.invalidUrl);
+          return;
+        }
+      }
+    }
+
+    // Validate optional subsystems (Geo, PVE, BMC, WoL).
+    final geoText = _geoCtrl.text.trim();
+    final GeoCoord? geo;
+    if (geoText.isEmpty) {
+      geo = null;
+    } else {
+      geo = GeoCoord.tryParse(geoText);
+      if (geo == null) {
+        Toast.show('${libL10n.invalid}: ${libL10n.location}');
+        return;
+      }
+    }
+
+    final primarySshCred = pruned.primarySshCredential(
+      allNodes: merged.nodesById,
+      allCreds: merged.credsById,
+    );
+    final PveConfig? pve;
+    switch (_pve.validate(
+      hasSshUser: primarySshCred != null,
+      sshKeyId: primarySshCred?.keyIds.firstOrNull,
+      stored: Stores.pve.fetch(_serverId),
     )) {
-      SectionValid(:final value) => value,
-      SectionInvalid(:final error) => () {
+      case SectionValid(:final value):
+        pve = value;
+      case SectionInvalid(:final error):
         Toast.show(switch (error) {
           PveValidationError.missingSshUser =>
             '${libL10n.empty} ${libL10n.user}: ${l10n.pveAuthToken}',
@@ -903,228 +1189,58 @@ extension _Actions on _ServerEditPageState {
           PveValidationError.missingTokenSecret =>
             '${libL10n.empty} ${l10n.pveTokenSecret}',
         });
-        return null;
-      }(),
-    };
-    if (pve == null && _pve.addrCtrl.text.trim().isNotEmpty) return null;
-
-    final monitorTsId = _monitorTailscaleAccountId.value;
-    final isRetainedMonitorTs =
-        monitorTsId != null &&
-        spi != null &&
-        Stores.server.pendingMonitorTailscaleIdOf(spi!.id) == monitorTsId;
-    final hasValidMonitorTs =
-        monitorTsId != null &&
-        (isRetainedMonitorTs ||
-            ref
-                .read(tailscaleAccountProvider)
-                .accounts
-                .any((e) => e.id == monitorTsId));
-    if (useMonitorHttp && monitorTsId != null && !hasValidMonitorTs) {
-      Toast.show('${libL10n.invalid}: ${l10n.tailscaleAccount}');
-      return null;
+        return;
     }
 
-    final monitorHttp = switch (_monitor.validate(
-      enabled: useMonitorHttp,
-      previous: spi?.monitorHttp,
-      tailscaleAccountId: hasValidMonitorTs ? monitorTsId : null,
-    )) {
-      SectionValid(:final value) => value,
-      SectionInvalid(:final error) => () {
-        switch (error) {
-          case MonitorValidationError.missingAddr:
-            Toast.show('${libL10n.invalid}: Monitor URL');
-        }
-        return null;
-      }(),
-    };
-    if (useMonitorHttp && monitorHttp == null) return null;
+    final BmcCfg? bmc;
+    switch (_bmc.validate()) {
+      case SectionValid(:final value):
+        bmc = value;
+      case SectionInvalid(:final error):
+        Toast.show(switch (error) {
+          BmcValidationError.invalidAddr => l10n.bmcAddrInvalid,
+          BmcValidationError.missingAccount =>
+            '${libL10n.empty} ${l10n.bmcAccount}',
+        });
+        return;
+    }
 
-    final wolResult = _wol.validate();
     final WakeOnLanCfg? wol;
-    switch (wolResult) {
+    switch (_wol.validate()) {
       case SectionValid(:final value):
         wol = value;
       case SectionInvalid(:final error):
         Toast.error(libL10n.fail, body: error?.toString());
-        return null;
+        return;
     }
 
-    final bmcResult = _bmc.validate();
-    final BmcCfg? bmc;
-    switch (bmcResult) {
-      case SectionValid(:final value):
-        bmc = value;
-      case SectionInvalid(:final error):
-        Toast.error(
-          libL10n.fail,
-          body: switch (error) {
-            BmcValidationError.invalidAddr => l10n.bmcAddrInvalid,
-            BmcValidationError.missingAccount => l10n.bmcAccountUnset,
-          },
-        );
-        return null;
-    }
-
-    final moshBlockedByProxy = _isMoshBlockedByRoute();
-    if (useSsh && _moshEnabled.value && !moshBlockedByProxy) {
-      if (!isValidMoshPort(_moshPortCtrl.text)) {
+    final hasDirectSsh = pruned.hasDirectSshRoute(merged.nodesById);
+    final rawMoshPort = _moshPortCtrl.text.trim().selfNotEmptyOrNull;
+    final rawMoshServerPath = _moshServerPathCtrl.text.trim().selfNotEmptyOrNull;
+    if (hasDirectSsh && _moshEnabled.value) {
+      if (rawMoshPort != null && !isValidMoshPort(rawMoshPort)) {
         Toast.error(libL10n.fail, body: '${l10n.moshUdpPort}: 60000:61000');
-        return null;
+        return;
       }
-      if (!isValidMoshServerPath(_moshServerPathCtrl.text)) {
+      if (rawMoshServerPath != null &&
+          !isValidMoshServerPath(rawMoshServerPath)) {
         Toast.error(libL10n.fail, body: l10n.moshServerPath);
-        return null;
+        return;
       }
+    } else if (hasDirectSsh && rawMoshPort != null && !isValidMoshPort(rawMoshPort)) {
+      Toast.error(libL10n.fail, body: '${l10n.moshUdpPort}: 60000:61000');
+      return;
     }
-
-    return (
-      local: local,
-      useSsh: useSsh,
-      useMonitorHttp: useMonitorHttp,
-      selectedKeyIds: liveSelectedKeyIds,
-      ssh: ssh,
-      sshMode: sshMode,
-      geo: geo,
-      monitorHttp: monitorHttp,
-      pve: pve,
-      wol: wol,
-      bmc: bmc,
+    final sshUsage = SshUsage(
+      fileTransport: _fileTransport.value,
+      moshEnabled: hasDirectSsh ? _moshEnabled.value : false,
+      moshPort: hasDirectSsh ? rawMoshPort : spi?.sshUsage?.moshPort,
+      moshServerPath: hasDirectSsh
+          ? rawMoshServerPath
+          : spi?.sshUsage?.moshServerPath,
+      moshPrediction: _moshPrediction.value,
     );
-  }
 
-  bool _isMoshBlockedByRoute() => switch (_routeMode.value) {
-    _SshRouteMode.direct => false,
-    _SshRouteMode.jump => _jumpServers.value.isNotEmpty,
-    _SshRouteMode.proxy => _proxyId.value != null,
-    _SshRouteMode.tailscale => _sshTailscaleAccountId.value != null,
-    _SshRouteMode.command => _proxyCommandCtrl.text.trim().isNotEmpty,
-    _SshRouteMode.tailcat => true,
-  };
-
-  String _defaultTailcatName() {
-    final existingNames = {
-      for (final s in ref.read(serversProvider).servers.values)
-        if (s.id != _serverId) s.name,
-    };
-    const base = SshCredential.tailcatDisplayHost;
-    if (!existingNames.contains(base)) return base;
-    for (var i = 2;; i++) {
-      final candidate = '$base-$i';
-      if (!existingNames.contains(candidate)) return candidate;
-    }
-  }
-
-  /// Builds the effective SSH credential and persistence mode for the current
-  /// form state. Shared by [_validateForm] (for PVE password ownership) and
-  /// [_buildSpi] so validation and persistence always inspect the same record.
-  ({SshCredential? ssh, _SshSaveMode mode}) _buildEffectiveSsh({
-    required bool useSsh,
-    required List<String> selectedKeyIds,
-    required String? sshTailscaleAccountId,
-  }) {
-    final proxyCommandText = _proxyCommandCtrl.text.trim();
-    // Same rule as the agent above: kept when switched off, and absent only
-    // when there is no host (or Tailcat peer) to keep. In Tailcat mode, never
-    // read the hidden `_ipController` and always store an empty `ip`.
-    final sshMode = _sshSaveMode(useSsh: useSsh);
-    final tailcatAddrText = _tailcatAddressCtrl.text.trim();
-    final tailcatDerpText = _tailcatDerpMapCtrl.text.trim();
-    final isTailcat = sshMode == _SshSaveMode.tailcatForm;
-    final isParkedTailcat = sshMode == _SshSaveMode.parkedTailcatForm;
-    final ssh = switch (sshMode) {
-      _SshSaveMode.none => null,
-      _SshSaveMode.keepExisting => spi!.ssh,
-      _SshSaveMode.directForm ||
-      _SshSaveMode.tailcatForm ||
-      _SshSaveMode.parkedTailcatForm => SshCredential(
-        ip: (isTailcat || isParkedTailcat) ? '' : _ipController.text,
-        port: int.tryParse(_portController.text) ?? 22,
-        // Defaulted here and only here, whatever the switch says: a
-        // parked configuration is still one somebody will turn back on.
-        user: _usernameController.text.isEmpty
-            ? 'root'
-            : _usernameController.text,
-        pwd: _passwordController.text.selfNotEmptyOrNull,
-        keyId: selectedKeyIds.firstOrNull,
-        keyIds: selectedKeyIds.isEmpty ? null : selectedKeyIds,
-        // Carried through rather than rebuilt from the form: nothing on
-        // this page can type a path, and dropping it on save would take
-        // away the only credential an imported server has
-        identityFiles: switch ((selectedKeyIds.isEmpty, _keyPath.value)) {
-          (true, final path?) =>
-            path == spi?.ssh?.resolvedIdentityFiles.firstOrNull
-                ? spi!.ssh!.resolvedIdentityFiles
-                : [path],
-          _ => null,
-        },
-        identityAgent: _identityAgent,
-        // Carried where this build shows no field, as the agent is.
-        controlPath: controlMasterSupported
-            ? _controlPathCtrl.text.trim().selfNotEmptyOrNull
-            : spi?.ssh?.controlPath,
-        // Carried where this build shows no agent, as the agent is.
-        forwardAgent: sshAgentSupported
-            ? _identityAgent != null && _forwardAgent.value
-            : spi?.ssh?.forwardAgent ?? false,
-        alterUrl: _altUrlController.text.selfNotEmptyOrNull,
-        jumpIds:
-            _routeMode.value == _SshRouteMode.jump &&
-                _jumpServers.value.isNotEmpty
-            ? _jumpServers.value
-            : null,
-        proxyId:
-            _routeMode.value == _SshRouteMode.proxy &&
-                _proxyId.value != null &&
-                (ref
-                        .read(sshProxyProvider)
-                        .proxies
-                        .any((e) => e.id == _proxyId.value) ||
-                    (spi != null &&
-                        Stores.server.pendingProxyIdOf(spi!.id) ==
-                            _proxyId.value))
-            ? _proxyId.value
-            : null,
-        tailscaleAccountId: sshTailscaleAccountId,
-        proxyCommand: _routeMode.value == _SshRouteMode.command
-            ? proxyCommandText.selfNotEmptyOrNull
-            : null,
-        tailcatAddress: isTailcat ? tailcatAddrText : null,
-        tailcatDerpMapUrl: (isTailcat || isParkedTailcat)
-            ? tailcatDerpText.selfNotEmptyOrNull
-            : null,
-        fileTransport: _fileTransport.value,
-        allowLegacyAlgorithms: _allowLegacyAlgorithms.value,
-        moshEnabled: _isMoshBlockedByRoute() ? false : _moshEnabled.value,
-        moshPort: _isMoshBlockedByRoute()
-            ? spi?.ssh?.moshPort
-            : _moshPortCtrl.text.trim().selfNotEmptyOrNull,
-        moshServerPath: _isMoshBlockedByRoute()
-            ? spi?.ssh?.moshServerPath
-            : _moshServerPathCtrl.text.trim().selfNotEmptyOrNull,
-        moshPrediction: _moshPrediction.value,
-      ),
-    };
-    return (ssh: ssh, mode: sshMode);
-  }
-
-  /// The server the form describes, defaults applied once. Pure: nothing on
-  /// the form is written.
-  Spi _buildSpi(_SaveForm form) {
-    final (
-      :local,
-      :ssh,
-      :sshMode,
-      :geo,
-      :monitorHttp,
-      :wol,
-      selectedKeyIds: _,
-      useSsh: _,
-      bmc: _,
-      useMonitorHttp: _,
-      pve: _,
-    ) = form;
     final custom = ServerCustom(
       preferTempDev: _preferTempDevCtrl.text.selfNotEmptyOrNull,
       tempIsCelsius: _tempIsCelsius.value,
@@ -1134,57 +1250,184 @@ extension _Actions on _ServerEditPageState {
       geo: geo,
       diskCountsNetwork: _diskCountsNetwork.value,
     );
-    final isTailcat = sshMode == _SshSaveMode.tailcatForm;
-    final isParkedTailcat = sshMode == _SshSaveMode.parkedTailcatForm;
 
-    return Spi(
-      name: _nameController.text.isNotEmpty
-          ? _nameController.text
-          : local
-          ? Platform.localHostname
-          : isTailcat
-          ? _defaultTailcatName()
-          : (ssh?.ip.trim().selfNotEmptyOrNull ??
-                monitorHttp?.addr ??
-                (isParkedTailcat ? _defaultTailcatName() : '')),
-      ssh: ssh,
+    final defaultName = pruned.defaultServerName(
+      allNodes: merged.nodesById,
+      localHostname: Platform.localHostname,
+    );
+    final nameBeforeWait = _nameController.text;
+    final draftBeforeWait = _routeDraft.value;
+
+    // Fetch best-effort Tailscale peer lists for save-time peer warning check.
+    final basePlanner = Stores.server.routePlanner();
+    final referencedTsIds = pruned.referencedTailscaleAccountIds(
+      merged.nodesById,
+    );
+    final referencedTsAccounts = [
+      for (final id in referencedTsIds)
+        ?basePlanner.tailscaleAccountsById[id],
+    ];
+    final peerMap = referencedTsAccounts.isEmpty
+        ? null
+        : await TailscaleManager.shared.peerAddressesForSave(
+            referencedTsAccounts,
+          );
+    if (!mounted) return;
+    // If the user edited the name or route draft while awaiting Tailscale peer
+    // lists, stay on the form so edits are never silently discarded.
+    if (_nameController.text != nameBeforeWait ||
+        !identical(_routeDraft.value, draftBeforeWait)) {
+      return;
+    }
+
+    final draftSpi = Spi(
+      id: _serverId,
+      name: _nameController.text.isNotEmpty ? _nameController.text : defaultName,
+      routes: pruned.routes,
+      dialMode: pruned.dialMode,
+      sshUsage: sshUsage.isDefault ? null : sshUsage,
       tags: _tags.value.isEmpty ? null : _tags.value.toList(),
       autoConnect: _autoConnect.value,
       custom: custom,
       wolCfg: wol,
-      monitorHttp: monitorHttp,
-      // Only meaningful with two to order. Storing it for a server with one
-      // way in would leave a preference behind for a transport that is not
-      // configured — which is exactly what `Spix.transport` then has to
-      // ignore, so it is better never written.
-      preferredTransport: ssh != null && monitorHttp != null
-          ? (_preferMonitorHttp.value
-                ? ServerTransport.monitorHttp
-                : ServerTransport.ssh)
-          : null,
-      sshEnabled: _useSsh.value,
-      monitorEnabled: _useMonitorHttp.value,
-      local: local,
       envs: _env.value.isEmpty ? null : _env.value,
-      id: _serverId,
       customSystemType: _systemType.value,
       disabledCmdTypes: _disabledCmdTypes.value.isEmpty
           ? null
           : _disabledCmdTypes.value.toList(),
     );
+
+    final planner = pruned.buildPlanner(
+      serverId: _serverId,
+      basePlanner: basePlanner,
+      tailscalePeersByAccountId: peerMap,
+    );
+    final validation = planner.validate(
+      draftSpi,
+      requireEnabledDestination: true,
+    );
+    if (!validation.isValid) {
+      Toast.error(routeValidationErrorMessage(validation.errors.first));
+      return;
+    }
+
+    if (validation.warnings.isNotEmpty) {
+      final action = await confirmRouteSaveWarnings(
+        context,
+        validation.warnings,
+        nodesById: merged.nodesById,
+        tailscaleAccountsById: basePlanner.tailscaleAccountsById,
+        canSwitchThroughServer: (nodeId) =>
+            pruned.ownedNodes.containsKey(nodeId),
+      );
+      if (!mounted) return;
+      switch (action) {
+        case RouteSaveWarningCancel():
+          return;
+        case RouteSaveWarningSwitchThroughServer(:final nodeId):
+          await _switchNodeHopThroughServer(nodeId);
+          return;
+        case RouteSaveWarningProceed():
+          break;
+      }
+    }
+
+    // Materialize any lazy shared TailscaleNode(s) only once the user commits
+    // to saving, remapping `via` if an existing shared node ID was reused.
+    var finalOwnedNodes = pruned.ownedNodes;
+    var finalNextNodes = merged.nodesById;
+    if (pruned.pendingTailscaleNodes.isNotEmpty) {
+      final remap = <String, String>{};
+      final updatedNext = Map<String, Node>.from(merged.nodesById);
+      for (final entry in pruned.pendingTailscaleNodes.entries) {
+        final ensured = Stores.node.ensureTailscaleNode(
+          entry.value.accountId,
+          accountName: entry.value.name,
+        );
+        updatedNext[ensured.id] = ensured;
+        if (ensured.id != entry.key) {
+          remap[entry.key] = ensured.id;
+          updatedNext.remove(entry.key);
+        }
+      }
+      ref.read(routeNodesProvider.notifier).reload();
+      if (remap.isNotEmpty) {
+        finalOwnedNodes = {
+          for (final e in pruned.ownedNodes.entries)
+            e.key: _remapNodeVia(e.value, remap),
+        };
+        for (final e in finalOwnedNodes.entries) {
+          updatedNext[e.key] = e.value;
+        }
+      }
+      finalNextNodes = updatedNext;
+    }
+
+    final saved = await _persist(
+      draftSpi,
+      ownedCredentials: pruned.ownedCredentials.values.toList(),
+      ownedNodes: finalOwnedNodes.values.toList(),
+      clearedPendingViaNodeIds: pruned.clearedPendingViaNodeIds,
+      oldNodes: storeNodes,
+      nextNodes: finalNextNodes,
+      pve: pve,
+      bmc: bmc,
+    );
+    if (!saved || !mounted) return;
+
+    _reportSaved(
+      pruned: pruned,
+      mergedNodes: merged.nodesById,
+      primarySshCred: primarySshCred,
+      geo: geo,
+      pve: pve,
+      bmc: bmc,
+      wol: wol,
+    );
+
+    // Warn when an enabled Monitor route uses plaintext HTTP without allowInsecure.
+    final needsInsecureOptIn = pruned.routes.any((r) {
+      if (!r.enabled) return false;
+      final n = merged.nodesById[r.nodeId];
+      return n is MonitorNode && n.url.isScheme('http') && !n.allowInsecure;
+    });
+    if (needsInsecureOptIn) {
+      Toast.warn(
+        l10n.monitorHttpsRequired,
+        body: l10n.monitorAllowInsecureHttpTip,
+      );
+    }
+    context.pop();
   }
 
-  /// Writes [spi], its sudo password, and its PVE/BMC configs atomically.
-  /// False when it did not save, having said why.
-  Future<bool> _persist(Spi spi, PveConfig? pve, BmcCfg? bmc) async {
-    // What this save writes: a password set while it runs is still pending.
+  Future<bool> _persist(
+    Spi nextSpi, {
+    required List<rc.Credential> ownedCredentials,
+    required List<Node> ownedNodes,
+    Set<String> clearedPendingViaNodeIds = const {},
+    required Map<String, Node> oldNodes,
+    required Map<String, Node> nextNodes,
+    required PveConfig? pve,
+    required BmcCfg? bmc,
+  }) async {
     final sudoPassword = _pendingSudoPassword;
     final updateSudoPassword = _sudoPasswordDirty;
     try {
       await ref.read(serversProvider.notifier).save(
-        this.spi,
         spi,
-        pve: PveSectionState.keepPinFor(pve, oldSpi: this.spi, nextSpi: spi),
+        nextSpi,
+        expectedOwnedCredentials: _initialOwnedCredentials,
+        expectedOwnedNodes: _initialOwnedNodes,
+        ownedCredentials: ownedCredentials,
+        ownedNodes: ownedNodes,
+        clearedPendingViaNodeIds: clearedPendingViaNodeIds,
+        pve: PveSectionState.keepPinFor(
+          pve,
+          oldSpi: spi,
+          nextSpi: nextSpi,
+          oldNodes: oldNodes,
+          nextNodes: nextNodes,
+        ),
         bmc: bmc,
         sudoPassword: sudoPassword,
         updateSudoPassword: updateSudoPassword,
@@ -1193,6 +1436,11 @@ extension _Actions on _ServerEditPageState {
         _sudoPasswordDirty = false;
         _refreshStoredSudoPasswordState();
       }
+    } on RouteValidationException catch (e) {
+      if (mounted && e.errors.isNotEmpty) {
+        Toast.error(routeValidationErrorMessage(e.errors.first));
+      }
+      return false;
     } on DuplicateServerIdException catch (e) {
       if (mounted) Toast.show('${l10n.sameIdServerExist}: ${e.id}');
       return false;
@@ -1206,97 +1454,65 @@ extension _Actions on _ServerEditPageState {
     return true;
   }
 
-  /// Closes the funnel `edit opened` began, and is the one place that knows
-  /// the whole shape of what was configured. Every value here is an enum or a
-  /// flag this app defines -- no host, no name, no credential -- which is
-  /// what makes "which combinations are actually used" answerable without
-  /// any of them being about a particular server.
-  void _reportSaved(_SaveForm form) {
-    final (
-      :useSsh,
-      :useMonitorHttp,
-      :local,
-      :selectedKeyIds,
-      :geo,
-      monitorHttp: _,
-      pve: _,
-      wol: _,
-      bmc: _,
-      ssh: _,
-      sshMode: _,
-    ) = form;
+  void _reportSaved({
+    required RouteDraftState pruned,
+    required Map<String, Node> mergedNodes,
+    required rc.SshCredential? primarySshCred,
+    required GeoCoord? geo,
+    required PveConfig? pve,
+    required BmcCfg? bmc,
+    required WakeOnLanCfg? wol,
+  }) {
+    final enabledNodes = [
+      for (final r in pruned.routes)
+        if (r.enabled) ?mergedNodes[r.nodeId],
+    ];
+    final hasLocal = enabledNodes.any((n) => n is LocalNode);
+    final hasSsh = enabledNodes.any((n) => n is SshNode);
+    final hasMonitor = enabledNodes.any((n) => n is MonitorNode);
+    final hasHop = enabledNodes.any((n) => n.via != null);
+
     String auth() {
-      if (selectedKeyIds.isNotEmpty || _keyPath.value != null) return 'key';
-      if (_passwordController.text.isNotEmpty) return 'password';
+      if (primarySshCred == null) return 'none';
+      if (primarySshCred.keyIds.isNotEmpty ||
+          primarySshCred.identityFiles.isNotEmpty) {
+        return 'key';
+      }
+      if (primarySshCred.pwd?.isNotEmpty == true) return 'password';
+      if (primarySshCred.identityAgent != null) return 'agent';
       return 'none';
     }
-
-    String via() => switch (_routeMode.value) {
-      _SshRouteMode.jump when _jumpServers.value.isNotEmpty => 'jump',
-      _SshRouteMode.proxy when _proxyId.value != null => 'ssh_proxy',
-      _SshRouteMode.tailscale when _sshTailscaleAccountId.value != null =>
-        'tailscale',
-      _SshRouteMode.command when _proxyCommandCtrl.text.trim().isNotEmpty =>
-        'proxy',
-      _SshRouteMode.tailcat when _tailcatAddressCtrl.text.trim().isNotEmpty =>
-        'tailcat',
-      _ => 'direct',
-    };
 
     Diag.crumb(
       SbDiag.server,
       'edit saved',
       data: {
-        'ssh': '$useSsh',
-        'monitor': '$useMonitorHttp',
-        'local': '$local',
-        // The same two key sources the validation counts: a server imported
-        // with an IdentityFile has its key in `_keyPath` and no `selectedKey`.
-        // `none` is a real third answer -- the save asks the user to confirm
-        // it and then goes ahead.
-        if (useSsh) 'auth': auth(),
-        if (useSsh) 'via': via(),
-        if (useSsh) 'files': _fileTransport.value.name,
-        // Whether one was typed, never what it was — a coordinate is where the
-        // user's machine is.
+        'mode': spi == null ? 'new' : 'existing',
+        'editor': _advancedMode.value ? 'advanced' : 'simple',
+        'routeCount': '${pruned.routes.length}',
+        'transport': hasLocal
+            ? 'local'
+            : hasSsh && hasMonitor
+            ? 'both'
+            : hasMonitor
+            ? 'monitor'
+            : 'ssh',
+        'auth': auth(),
+        'via': hasHop ? 'hop' : 'direct',
+        'pve': pve == null ? 'no' : 'yes',
+        'bmc': bmc == null ? 'no' : 'yes',
+        'wol': wol == null ? 'no' : 'yes',
         'geo': geo == null ? 'no' : 'yes',
       },
     );
   }
 }
 
-/// How [_ServerEditPageState._buildSpi] persists SSH credentials.
-enum _SshSaveMode {
-  none,
-  directForm,
-  tailcatForm,
-  parkedTailcatForm,
-  keepExisting,
-}
-
-/// What [_Actions._validateForm] checked, for the rest of a save.
-typedef _SaveForm = ({
-  bool local,
-  bool useSsh,
-  bool useMonitorHttp,
-  List<String> selectedKeyIds,
-  SshCredential? ssh,
-  _SshSaveMode sshMode,
-  GeoCoord? geo,
-  MonitorHttpCredential? monitorHttp,
-  PveConfig? pve,
-  WakeOnLanCfg? wol,
-  BmcCfg? bmc,
-});
-
 extension _Utils on _ServerEditPageState {
   void _markSSHConfigImportHandled() {
     Stores.setting.firstTimeReadSSHCfg.put(false);
   }
 
-  /// Offers `~/.ssh/config` once, for the first server, when it has hosts:
-  /// in the discovery sheet, where they are picked and their jumps come with
-  /// them.
   Future<void> _checkSSHConfigImport() async {
     final hasExistingServers = ref.read(serversProvider).servers.isNotEmpty;
     var hasHosts = false;
@@ -1304,8 +1520,6 @@ extension _Utils on _ServerEditPageState {
       try {
         hasHosts = (await const SshConfigDiscovery().discover()).hosts.isNotEmpty;
       } catch (e) {
-        // Unreadable here, the sandboxed build's case: nothing to offer
-        // unasked. Settings → SSH config import picks the file by hand.
         dprint('Reading SSH config for the first server: $e');
       }
     }
@@ -1363,16 +1577,11 @@ extension _Utils on _ServerEditPageState {
   void _openSection(ServerEditSection section) {
     switch (section) {
       case ServerEditSection.pve:
-        // The API as the server itself sees it, which every transport can
-        // reach (`ServerTcpDialer`).
         _pve.ensureLocalAddr();
         WidgetsBinding.instance.addPostFrameCallback((_) {
           final ctx = _pve.key.currentContext;
           final object = ctx?.findRenderObject();
           if (ctx == null || !ctx.mounted || object == null) return;
-          // The page's own list only. `Scrollable.ensureVisible` walks every
-          // scrollable above, physics or not — the home's tab `PageView`
-          // included, which it leaves between two tabs.
           Scrollable.maybeOf(ctx)?.position.ensureVisible(
             object,
             duration: const Duration(milliseconds: 300),
@@ -1382,83 +1591,75 @@ extension _Utils on _ServerEditPageState {
     }
   }
 
-  bool _isStoredTailcatRecord(SshCredential? ssh) {
-    if (ssh == null) return false;
-    return ssh.hasTailcat ||
-        (ssh.ip.trim().isEmpty &&
-            ssh.resolvedJumpIds.isEmpty &&
-            (ssh.proxyId?.trim().isEmpty ?? true) &&
-            (ssh.tailscaleAccountId?.trim().isEmpty ?? true) &&
-            (ssh.proxyCommand?.trim().isEmpty ?? true));
-  }
-
   void _initWithSpi(Spi spi) {
     _nameController.text = spi.name;
 
-    final ssh = spi.ssh;
-    if (ssh != null) {
-      final isTailcatRecord = _isStoredTailcatRecord(ssh);
-      _ipController.text = isTailcatRecord ? '' : ssh.ip;
-      _portController.text = ssh.port.toString();
-      _usernameController.text = ssh.user;
-      _passwordController.text = ssh.pwd ?? '';
-      final storedIds = ssh.resolvedKeyIds;
-      if (storedIds.isNotEmpty) {
-        final existingIds = {
-          for (final k in ref.read(privateKeyProvider).keys) k.id,
-        };
-        _useKeyAuth.value = true;
-        _keyIds.value = [
-          for (final id in storedIds)
-            if (existingIds.contains(id)) id,
-        ];
-      }
-      _keyPath.value = ssh.resolvedIdentityFiles.firstOrNull;
-      _useAgent.value = ssh.identityAgent != null;
-      _forwardAgent.value = ssh.forwardAgent;
-      _identityAgentCtrl.text = switch (ssh.identityAgent) {
-        null || SshCredential.authSock => '',
-        final agent => agent,
-      };
-      _altUrlController.text = ssh.alterUrl ?? '';
-      _jumpServers.value = ssh.resolvedJumpIds;
-      final savedProxyId = ssh.proxyId?.trim();
-      // Retain an unresolved/pending proxy ID so unrelated edits never drop it
-      // or switch the route to Direct; cleared only on explicit route change
-      // or confirmed proxy deletion.
-      _proxyId.value =
-          savedProxyId != null && savedProxyId.isNotEmpty ? savedProxyId : null;
-      final savedTsId = ssh.tailscaleAccountId?.trim();
-      _sshTailscaleAccountId.value =
-          savedTsId != null && savedTsId.isNotEmpty ? savedTsId : null;
-      _proxyCommandCtrl.text = ssh.proxyCommand ?? '';
-      _tailcatAddressCtrl.text = ssh.tailcatAddress ?? '';
-      _tailcatDerpMapCtrl.text = ssh.tailcatDerpMapUrl ?? '';
-      if (_jumpServers.value.isNotEmpty) {
-        _routeMode.value = _SshRouteMode.jump;
-      } else if (_proxyId.value != null) {
-        _routeMode.value = _SshRouteMode.proxy;
-      } else if (_sshTailscaleAccountId.value != null) {
-        _routeMode.value = _SshRouteMode.tailscale;
-      } else if (_proxyCommandCtrl.text.trim().isNotEmpty) {
-        _routeMode.value = _SshRouteMode.command;
-      } else if (_tailcatAddressCtrl.text.trim().isNotEmpty || isTailcatRecord) {
-        _routeMode.value = _SshRouteMode.tailcat;
-      } else {
-        _routeMode.value = _SshRouteMode.direct;
-      }
-      _controlPathCtrl.text = ssh.controlPath ?? '';
-      _fileTransport.value = ssh.fileTransport;
-      _allowLegacyAlgorithms.value = ssh.allowLegacyAlgorithms;
-      _moshEnabled.value = ssh.moshEnabled;
-      _moshPortCtrl.text = ssh.moshPort ?? '';
-      _moshServerPathCtrl.text = ssh.moshServerPath ?? '';
-      _moshPrediction.value = ssh.moshPrediction;
+    final allNodes = {for (final n in Stores.node.fetch()) n.id: n};
+    final allCreds = {for (final c in Stores.credential.fetch()) c.id: c};
+    final storedDraft = RouteDraftState.fromStored(
+      spi,
+      allNodes: allNodes,
+      allCreds: allCreds,
+    );
+    if (spi.routes.isNotEmpty) {
+      _initialOwnedCredentials = Map<String, rc.Credential>.of(
+        storedDraft.ownedCredentials,
+      );
+      _initialOwnedNodes = Map<String, Node>.of(storedDraft.ownedNodes);
+    } else {
+      _initialOwnedCredentials = null;
+      _initialOwnedNodes = null;
+    }
+    _clearedPendingViaNodeIds.clear();
+    _persistedCredIdsWithPwd
+      ..clear()
+      ..addAll([
+        for (final c in storedDraft.ownedCredentials.values)
+          if (switch (c) {
+            rc.SshCredential(:final pwd) => pwd != null && pwd.isNotEmpty,
+            rc.MonitorCredential(:final pwd) => pwd != null && pwd.isNotEmpty,
+            rc.ProxyCredential(:final pwd) => pwd != null && pwd.isNotEmpty,
+          })
+            c.id,
+      ]);
+    _routeDraft.value = storedDraft;
+    final merged = storedDraft.mergedMaps(
+      serverId: spi.id,
+      storeNodes: allNodes,
+      storeCreds: allCreds,
+    );
+
+    final simple = RouteDraftState.isSimple(
+      serverId: spi.id,
+      routes: storedDraft.routes,
+      dialMode: storedDraft.dialMode,
+      allNodes: merged.nodesById,
+      allCreds: merged.credsById,
+    );
+    if (simple) {
+      _advancedMode.value = false;
+      _hydrateSimpleFromDraft(
+        storedDraft,
+        allNodes: merged.nodesById,
+        allCreds: merged.credsById,
+      );
+    } else {
+      _advancedMode.value = true;
     }
 
-    /// List in dart is passed by pointer, so you need to copy it here
-    _tags.value = spi.tags?.toSet() ?? {};
+    final usage = spi.sshUsage;
+    _fileTransport.value =
+        usage?.fileTransport ?? spi.ssh?.fileTransport ?? SshFileTransport.sftp;
+    _moshEnabled.value = usage?.moshEnabled ?? spi.ssh?.moshEnabled ?? false;
+    _moshPortCtrl.text = usage?.moshPort ?? spi.ssh?.moshPort ?? '';
+    _moshServerPathCtrl.text =
+        usage?.moshServerPath ?? spi.ssh?.moshServerPath ?? '';
+    _moshPrediction.value =
+        usage?.moshPrediction ??
+        spi.ssh?.moshPrediction ??
+        MoshPrediction.adaptive;
 
+    _tags.value = spi.tags?.toSet() ?? {};
     _autoConnect.value = spi.autoConnect;
 
     final custom = spi.custom;
@@ -1471,35 +1672,12 @@ extension _Utils on _ServerEditPageState {
     }
 
     _pve.init(Stores.pve.fetch(spi.id));
-
-    final monitorHttp = spi.monitorHttp;
-    // The switch, which is configuration *and* the switch: a method with
-    // nothing configured is off however the flag reads, and one that is
-    // configured and switched off shows its fields under a section that says
-    // it is off.
-    //
-    // Read as though the server were not this device: `sshOn`, `monitorOn`
-    // and `transport` all answer "nothing is dialled" for one, and what the
-    // form shows is what turning that off would bring back.
-    final dialled = spi.copyWith(local: false);
-    _local.value = spi.local;
-    _useSsh.value = dialled.sshOn != null;
-    _useMonitorHttp.value = dialled.monitorOn != null;
-    _preferMonitorHttp.value = dialled.transport == ServerTransport.monitorHttp;
-    _monitor.init(monitorHttp);
-    final savedMonitorTsId = monitorHttp?.tailscaleAccountId?.trim();
-    _monitorTailscaleAccountId.value =
-        savedMonitorTsId != null && savedMonitorTsId.isNotEmpty
-        ? savedMonitorTsId
-        : null;
-
     _bmc.init(ref.read(bmcTargetsProvider).forServer(spi.id));
     _wol.init(spi.wolCfg);
 
     _storedSecrets.addAll(
       [
         _passwordController,
-        _tailcatAddressCtrl,
         ..._pve.secretControllers,
         ..._monitor.secretControllers,
         ..._wol.secretControllers,
@@ -1507,10 +1685,8 @@ extension _Utils on _ServerEditPageState {
     );
 
     _env.value = spi.envs ?? {};
-
     _netDevCtrl.text = spi.custom?.netDev ?? '';
     _scriptDirCtrl.text = spi.custom?.scriptDir ?? '';
-
     _systemType.value = spi.customSystemType;
 
     final disabledCmdTypes = spi.disabledCmdTypes?.toSet() ?? {};
@@ -1522,7 +1698,6 @@ extension _Utils on _ServerEditPageState {
   Future<void> _onTapPrivateKey(ValueNotifier<List<String>> keyIds) async {
     final pkis = ref.read(privateKeyProvider).keys;
     final liveIds = {for (final k in pkis) k.id};
-    // Drop stale ids on open so deleted keys do not linger as phantom picks.
     final initial = [
       for (final id in keyIds.value)
         if (liveIds.contains(id)) id,
@@ -1586,8 +1761,8 @@ extension _Utils on _ServerEditPageState {
                     next.remove(pki.id);
                   } else {
                     next.add(pki.id);
-                    // At most one of the two — see `SshCredential.keyPath`
                     _keyPath.value = null;
+                    _simpleIdentityFiles = const [];
                   }
                   keyIds.value = next;
                 },
@@ -1642,6 +1817,7 @@ extension _Utils on _ServerEditPageState {
             !next.contains(created.id)) {
           next.add(created.id);
           _keyPath.value = null;
+          _simpleIdentityFiles = const [];
         }
         keyIds.value = next;
     }

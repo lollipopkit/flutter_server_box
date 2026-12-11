@@ -7,6 +7,7 @@ import 'package:server_box/core/tailscale/manager.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
 import 'package:server_box/data/provider/entity_helpers.dart';
 import 'package:server_box/data/provider/file_transfer.dart';
+import 'package:server_box/data/provider/route/topology.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/provider/server/try_limiter.dart';
@@ -117,6 +118,7 @@ class TailscaleAccountNotifier extends _$TailscaleAccountNotifier {
         .cancelUsingTailscaleAccount(account.id, account: account);
 
     Stores.tailscaleAccount.invalidate();
+    ref.read(routeNodesProvider.notifier).reload();
     state = state.copyWith(
       accounts: state.accounts.where((e) => e.id != account.id).toList(),
     );

@@ -118,6 +118,26 @@ class DuplicateNameException implements Exception {
   String toString() => 'DuplicateNameException: $name';
 }
 
+/// Raised when deleting a shared object (credential, node, or Tailscale
+/// account) that is still referenced by active servers or nodes (#2107).
+class SharedObjectInUseException implements Exception {
+  const SharedObjectInUseException({
+    required this.objectId,
+    this.affectedServerIds = const {},
+    this.referencingNodeIds = const {},
+  });
+
+  final String objectId;
+  final Set<String> affectedServerIds;
+  final Set<String> referencingNodeIds;
+
+  @override
+  String toString() =>
+      'SharedObjectInUseException($objectId, '
+      'servers: ${affectedServerIds.length}, '
+      'nodes: ${referencingNodeIds.length})';
+}
+
 /// One table that carries `updated_at` and `rev`, and the writes that keep
 /// them true.
 ///

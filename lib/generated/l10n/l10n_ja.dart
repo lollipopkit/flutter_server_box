@@ -7969,4 +7969,202 @@ class AppLocalizationsJa extends AppLocalizations {
   String permGrantGroupApplied(String group) {
     return 'Added to $group group';
   }
+
+  @override
+  String get routeDialMode => '接続方式';
+
+  @override
+  String get routeDialModeGlobal => 'グローバル設定に従う';
+
+  @override
+  String get routeDialModeSequential => '順次';
+
+  @override
+  String get routeDialModeRace => '並列競合';
+
+  @override
+  String get routeEditorSimple => 'シンプル';
+
+  @override
+  String get routeEditorAdvanced => '詳細';
+
+  @override
+  String get routeRoutes => 'ルート';
+
+  @override
+  String get routeAddRoute => 'ルートを追加';
+
+  @override
+  String get routeHop => 'ホップ';
+
+  @override
+  String get routeHopThroughServer => 'サーバー経由';
+
+  @override
+  String get routeHopThisDeviceTailscale => 'このデバイスの Tailscale';
+
+  @override
+  String get routePromoteToShared => '共有に昇格';
+
+  @override
+  String get routeSharedBadge => '共有';
+
+  @override
+  String get routePrivateBadge => '専用';
+
+  @override
+  String get routeUseSharedCredential => '共有認証情報を使用';
+
+  @override
+  String get routeUseSharedNode => '共有ノードを使用';
+
+  @override
+  String get routePickServerNode => 'サーバーエンドポイントを選択';
+
+  @override
+  String get sharedCredentials => '共有認証情報';
+
+  @override
+  String get sharedNodes => '共有ノード';
+
+  @override
+  String routeAffectedServers(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count 台のサーバーに影響',
+      zero: 'どのサーバーからも未使用',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeAffectedNodes(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count 個のノードが使用',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteServerAffected(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '他に $count 台のサーバーがこのサーバーを経由しています。該当するルートは削除されます。',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteServerLeftEmpty(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '次の $count 台は有効なルートがなくなります：',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get routeDeleteSharedInUseTitle => '使用中のため削除できません';
+
+  @override
+  String routeDeleteSharedInUseBody(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count 台のサーバーから参照されています。先に参照を外してください。',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteSharedNodesInUse(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count 個のノードから参照されています。先に参照を外してください。',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteKeyInUse(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count 件の認証情報で使用中です。削除するとそれらから外れます。',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get routeErrEmpty => 'ルートを少なくとも 1 つ追加してください。';
+
+  @override
+  String get routeErrNoEnabled => 'ルートを少なくとも 1 つ有効にしてください。';
+
+  @override
+  String get routeErrNonDestination => 'ルートの宛先は SSH、Monitor、またはローカルである必要があります。';
+
+  @override
+  String get routeErrLocalNotSole => 'ローカルルートは他のルートと同時に有効にできません。';
+
+  @override
+  String get routeErrLocalAsVia => 'ローカルノードはホップにできません。';
+
+  @override
+  String get routeErrDeviceLocalHasVia =>
+      'Tailscale、Tailcat、ProxyCommand にはホップを設定できません。';
+
+  @override
+  String get routeErrTailcatOnlySsh => 'Tailcat は SSH のみに対応しています。';
+
+  @override
+  String get routeErrCommandOnlySsh => 'ProxyCommand は SSH のみに対応しています。';
+
+  @override
+  String get routeErrViaCycle => 'ホップチェーンに循環があります。';
+
+  @override
+  String get routeErrMissingNode => '参照されているノードが存在しません。';
+
+  @override
+  String get routeErrMissingCredential => '参照されている認証情報が存在しません。';
+
+  @override
+  String get routeErrMissingTailscale => '参照されている Tailscale アカウントが存在しません。';
+
+  @override
+  String get routeErrPendingRef => '参照されている項目はまだ同期中です。';
+
+  @override
+  String get routeErrCredKindMismatch => '認証情報の種類がノードと一致しません。';
+
+  @override
+  String get routeErrInvalidOwnership => '共有オブジェクトは専用オブジェクトを参照できません。';
+
+  @override
+  String get routeWarnTitle => '保存前にルートを確認してください';
+
+  @override
+  String get routeWarnSaveAnyway => 'このまま保存';
+
+  @override
+  String routeWarnExcessiveDepth(int depth) {
+    return 'ホップチェーンの深さ（$depth）が 8 を超えています。';
+  }
+
+  @override
+  String routeWarnTailnetNoHop(String host) {
+    return '$host は Tailscale アドレスのようですが、Tailscale アカウントやホップが未設定です。';
+  }
+
+  @override
+  String routeWarnTailscaleNotInPeers(String host, String account) {
+    return '$host は $account のピア一覧にありません。別サーバーの Tailscale 経由で到達する場合は「サーバー経由」を使ってください。';
+  }
 }

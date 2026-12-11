@@ -7,6 +7,7 @@ import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/ssh_discovery/ssh_config.dart';
 import 'package:server_box/core/utils/logo_url.dart';
 import 'package:server_box/core/utils/sudo_password.dart';
+import 'package:server_box/data/model/route/server_route.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/res/setting_range.dart';
 import 'package:server_box/data/res/url.dart';
@@ -19,6 +20,7 @@ import 'package:server_box/view/page/setting/group.dart';
 import 'package:server_box/view/page/setting/helpers.dart';
 import 'package:server_box/view/page/setting/tiles.dart';
 import 'package:server_box/view/widget/dist_icon.dart';
+import 'package:server_box/view/widget/route_delete_confirm.dart';
 import 'package:server_box/view/widget/server_picker.dart';
 import 'package:server_box/view/widget/ssh_discovery/view.dart';
 
@@ -48,6 +50,7 @@ extension ServerSettingEntries on AppSettingsHost {
         _buildDistNameMap(),
       ]),
       SettingsGroup(l10n.behaviour, [
+        _buildDialMode(),
         _buildKeepStatusWhenErr(),
         _buildRememberPwdInMem(),
         _buildUpdateInterval(),
@@ -96,6 +99,34 @@ extension ServerSettingEntries on AppSettingsHost {
     );
   }
 
+  SettingsRow _buildDialMode() {
+    final label = l10n.routeDialMode;
+    return SettingsRow(
+      label,
+      () => setting.dialMode.listenable().listenVal((mode) {
+        return ListTile(
+          leading: const Icon(Icons.alt_route),
+          title: Text(label),
+          trailing: SegmentedTabs<DialMode>(
+            selected: mode,
+            onSelected: (v) => setting.dialMode.put(v),
+            segments: [
+              SegmentedTab(
+                value: DialMode.sequential,
+                label: l10n.routeDialModeSequential,
+              ),
+              SegmentedTab(
+                value: DialMode.race,
+                label: l10n.routeDialModeRace,
+              ),
+            ],
+          ),
+        );
+      }),
+      keywords: '${l10n.routeDialModeSequential} ${l10n.routeDialModeRace}',
+    );
+  }
+
   Future<void> _onTapDeleteServers() async {
     final picked = await pickServers(
       context,
@@ -104,14 +135,8 @@ extension ServerSettingEntries on AppSettingsHost {
     );
     if (picked == null || picked.isEmpty || !mounted) return;
 
-    final md = picked.map((e) => '- ${e.name}').join('\n');
-    final sure = await context.showSheet(
-      title: libL10n.attention,
-      child: SimpleMarkdown(data: md),
-      actions: Btnx.cancelRedOk,
-    );
-
-    if (sure != true) return;
+    final sure = await confirmDeleteServers(context, picked);
+    if (!sure || !mounted) return;
     final notifier = ref.read(serversProvider.notifier);
     for (final spi in picked) {
       await notifier.delServer(spi.id);

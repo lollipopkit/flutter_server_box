@@ -72,6 +72,8 @@ abstract final class StoreInvalidation {
       {
         if (servers || keys || proxies || tailscale || credentials || nodes)
           ReloadedStore.servers,
+        if (credentials || servers) ReloadedStore.credentials,
+        if (nodes || servers || tailscale) ReloadedStore.nodes,
         if (keys) ReloadedStore.keys,
         if (proxies || nodes || credentials) ReloadedStore.sshProxies,
         if (tailscale) ReloadedStore.tailscaleAccounts,

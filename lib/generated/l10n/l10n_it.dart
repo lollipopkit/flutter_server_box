@@ -8358,4 +8358,219 @@ class AppLocalizationsIt extends AppLocalizations {
   String permGrantGroupApplied(String group) {
     return 'Added to $group group';
   }
+
+  @override
+  String get routeDialMode => 'Modalità di connessione';
+
+  @override
+  String get routeDialModeGlobal => 'Segui impostazione globale';
+
+  @override
+  String get routeDialModeSequential => 'Sequenziale';
+
+  @override
+  String get routeDialModeRace => 'Competizione';
+
+  @override
+  String get routeEditorSimple => 'Semplice';
+
+  @override
+  String get routeEditorAdvanced => 'Avanzato';
+
+  @override
+  String get routeRoutes => 'Rotte';
+
+  @override
+  String get routeAddRoute => 'Aggiungi rotta';
+
+  @override
+  String get routeHop => 'Hop';
+
+  @override
+  String get routeHopThroughServer => 'Tramite un server';
+
+  @override
+  String get routeHopThisDeviceTailscale => 'Tailscale di questo dispositivo';
+
+  @override
+  String get routePromoteToShared => 'Promuovi a condiviso';
+
+  @override
+  String get routeSharedBadge => 'Condiviso';
+
+  @override
+  String get routePrivateBadge => 'Privato';
+
+  @override
+  String get routeUseSharedCredential => 'Usa credenziale condivisa';
+
+  @override
+  String get routeUseSharedNode => 'Usa nodo condiviso';
+
+  @override
+  String get routePickServerNode => 'Seleziona endpoint server';
+
+  @override
+  String get sharedCredentials => 'Credenziali condivise';
+
+  @override
+  String get sharedNodes => 'Nodi condivisi';
+
+  @override
+  String routeAffectedServers(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Interessa $count server',
+      one: 'Interessa 1 server',
+      zero: 'Non usato da alcun server',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeAffectedNodes(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Usato da $count nodi',
+      one: 'Usato da 1 nodo',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteServerAffected(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          '$count altri server passano da questo server. Le loro rotte interessate saranno rimosse.',
+      one: '1 altro server passa da questo server. Le sue rotte interessate saranno rimosse.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteServerLeftEmpty(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count server rimarranno senza rotte attive:',
+      one: '1 server rimarrà senza rotte attive:',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get routeDeleteSharedInUseTitle =>
+      'Impossibile eliminare mentre è in uso';
+
+  @override
+  String routeDeleteSharedInUseBody(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Ancora usato da $count server. Rimuovi prima i riferimenti.',
+      one: 'Ancora usato da 1 server. Rimuovi prima il riferimento.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteSharedNodesInUse(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Ancora usato da $count nodi. Rimuovi prima i riferimenti.',
+      one: 'Ancora usato da 1 nodo. Rimuovi prima il riferimento.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteKeyInUse(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Usata da $count credenziali. L\'eliminazione rimuoverà questa chiave da tali credenziali.',
+      one: 'Usata da 1 credenziale. L\'eliminazione rimuoverà questa chiave da tale credenziale.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get routeErrEmpty => 'Aggiungi almeno una rotta.';
+
+  @override
+  String get routeErrNoEnabled => 'Abilita almeno una rotta.';
+
+  @override
+  String get routeErrNonDestination =>
+      'La destinazione di una rotta deve essere SSH, Monitor o Locale.';
+
+  @override
+  String get routeErrLocalNotSole =>
+      'Locale non può essere abilitato insieme ad altre rotte.';
+
+  @override
+  String get routeErrLocalAsVia => 'Locale non può essere usato come hop.';
+
+  @override
+  String get routeErrDeviceLocalHasVia =>
+      'Tailscale, Tailcat e ProxyCommand non possono usare un hop.';
+
+  @override
+  String get routeErrTailcatOnlySsh => 'Tailcat supporta solo SSH.';
+
+  @override
+  String get routeErrCommandOnlySsh => 'ProxyCommand supporta solo SSH.';
+
+  @override
+  String get routeErrViaCycle => 'La catena di hop contiene un ciclo.';
+
+  @override
+  String get routeErrMissingNode => 'Un nodo referenziato non esiste più.';
+
+  @override
+  String get routeErrMissingCredential =>
+      'Una credenziale referenziata non esiste più.';
+
+  @override
+  String get routeErrMissingTailscale =>
+      'Un account Tailscale referenziato non esiste più.';
+
+  @override
+  String get routeErrPendingRef =>
+      'Un oggetto referenziato è ancora in sincronizzazione.';
+
+  @override
+  String get routeErrCredKindMismatch =>
+      'Il tipo di credenziale non corrisponde al nodo.';
+
+  @override
+  String get routeErrInvalidOwnership =>
+      'Gli oggetti condivisi non possono riferirsi a oggetti privati.';
+
+  @override
+  String get routeWarnTitle => 'Controlla le rotte prima di salvare';
+
+  @override
+  String get routeWarnSaveAnyway => 'Salva comunque';
+
+  @override
+  String routeWarnExcessiveDepth(int depth) {
+    return 'La profondità della catena di hop ($depth) supera 8.';
+  }
+
+  @override
+  String routeWarnTailnetNoHop(String host) {
+    return '$host sembra un indirizzo Tailscale, ma non ha un account Tailscale o un hop.';
+  }
+
+  @override
+  String routeWarnTailscaleNotInPeers(String host, String account) {
+    return '$host non è tra i peer di $account. Se un altro server lo raggiunge tramite il proprio Tailscale, collegati tramite quel server.';
+  }
 }

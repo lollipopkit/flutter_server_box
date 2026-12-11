@@ -6,6 +6,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:server_box/core/ssh/key_passphrase.dart';
 import 'package:server_box/data/model/server/private_key_info.dart';
 import 'package:server_box/data/provider/entity_helpers.dart';
+import 'package:server_box/data/provider/route/topology.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/store/stores.dart';
 
@@ -52,8 +53,9 @@ class PrivateKeyNotifier extends _$PrivateKeyNotifier {
     // DB cleared/backfilled ssh_key_id and cascaded server_key, but in-memory
     // Spis still hold the deleted keyId until reloaded.
     try {
+      ref.read(routeCredentialsProvider.notifier).reload();
       final serversNotifier = ref.read(serversProvider.notifier);
-      await serversNotifier.reload(refreshConnections: false);
+      await serversNotifier.reloadRoutes(refreshConnections: false);
     } catch (e, s) {
       Loggers.app.warning('Reloading servers after deleting a key', e, s);
     }

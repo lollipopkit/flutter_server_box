@@ -17,10 +17,13 @@ import 'package:server_box/core/utils/app_auth.dart';
 import 'package:server_box/data/model/server/private_key_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/provider/private_key.dart';
+import 'package:server_box/data/provider/route/topology.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/res/misc.dart';
 import 'package:server_box/data/store/entity_store.dart';
+import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/view/widget/group_title.dart';
+import 'package:server_box/view/widget/route_delete_confirm.dart';
 
 const _format = 'text/plain';
 final _whitespaceRegex = RegExp(r'\s+');
@@ -354,21 +357,16 @@ class _PrivateKeyEditPageState extends ConsumerState<PrivateKeyEditPage> {
   }
 
   Future<void> _onTapDelete(PrivateKeyInfo pki) async {
-    // The dialog answers; the page acts on the answer. See the
-    // snippet editor for why not from inside the button.
-    final confirmed = await context.showSheet<bool>(
-      title: libL10n.attention,
-      child: Text(
-        libL10n.askContinue(
-          '${libL10n.delete} ${l10n.privateKey}(${pki.name})',
-        ),
-      ),
-      actions: Btn.ok(red: true).toList,
-    );
-    if (confirmed != true || !mounted) return;
+    final confirmed = await confirmDeletePrivateKey(context, pki);
+    if (!confirmed || !mounted) return;
+    try {
+      await _notifier.delete(pki);
+    } catch (e, s) {
+      if (mounted) context.showErrSheet(e, s);
+      return;
+    }
     PrivateKeyUnlock.forget(SshCredential.keyRefForId(pki.id));
     forgetParsedIdentities();
-    await _notifier.delete(pki);
     if (!mounted) return;
     if (_embedded) {
       widget.args?.onDeleted?.call();
@@ -467,13 +465,20 @@ class _PrivateKeyEditPageState extends ConsumerState<PrivateKeyEditPage> {
     final pki = this.pki;
     final scheme = Theme.of(context).colorScheme;
     final serversState = ref.watch(serversProvider);
-    final linkedServers = pki == null
+    ref.watch(routeCredentialsProvider);
+    ref.watch(routeNodesProvider);
+    final keyDependants = pki == null ? null : Stores.key.dependantsOf(pki.id);
+    final linkedServers = keyDependants == null
         ? const <String>[]
         : [
             for (final id in serversState.serverOrder)
-              if (serversState.servers[id] case final spi?
-                  when spi.ssh?.resolvedKeyIds.contains(pki.id) == true)
-                spi.name,
+              if (keyDependants.affectedServerIds.contains(id) &&
+                  serversState.servers[id] != null)
+                serversState.servers[id]!.name,
+            for (final id in keyDependants.affectedServerIds)
+              if (!serversState.serverOrder.contains(id) &&
+                  serversState.servers[id] != null)
+                serversState.servers[id]!.name,
           ];
     final digest = pki == null ? null : describeSshKey(pki.key);
 

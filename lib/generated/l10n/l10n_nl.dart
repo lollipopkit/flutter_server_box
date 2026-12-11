@@ -8343,4 +8343,221 @@ class AppLocalizationsNl extends AppLocalizations {
   String permGrantGroupApplied(String group) {
     return 'Added to $group group';
   }
+
+  @override
+  String get routeDialMode => 'Verbindingsmodus';
+
+  @override
+  String get routeDialModeGlobal => 'Globale instelling volgen';
+
+  @override
+  String get routeDialModeSequential => 'Sequentieel';
+
+  @override
+  String get routeDialModeRace => 'Race';
+
+  @override
+  String get routeEditorSimple => 'Eenvoudig';
+
+  @override
+  String get routeEditorAdvanced => 'Geavanceerd';
+
+  @override
+  String get routeRoutes => 'Routes';
+
+  @override
+  String get routeAddRoute => 'Route toevoegen';
+
+  @override
+  String get routeHop => 'Hop';
+
+  @override
+  String get routeHopThroughServer => 'Via een server';
+
+  @override
+  String get routeHopThisDeviceTailscale => 'Tailscale van dit apparaat';
+
+  @override
+  String get routePromoteToShared => 'Delen';
+
+  @override
+  String get routeSharedBadge => 'Gedeeld';
+
+  @override
+  String get routePrivateBadge => 'Privé';
+
+  @override
+  String get routeUseSharedCredential => 'Gedeelde inloggegevens gebruiken';
+
+  @override
+  String get routeUseSharedNode => 'Gedeelde node gebruiken';
+
+  @override
+  String get routePickServerNode => 'Server-eindpunt kiezen';
+
+  @override
+  String get sharedCredentials => 'Gedeelde inloggegevens';
+
+  @override
+  String get sharedNodes => 'Gedeelde nodes';
+
+  @override
+  String routeAffectedServers(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Beïnvloedt $count servers',
+      one: 'Beïnvloedt 1 server',
+      zero: 'Door geen server gebruikt',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeAffectedNodes(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Gebruikt door $count nodes',
+      one: 'Gebruikt door 1 node',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteServerAffected(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          '$count andere servers routeren via deze server. Betrokken routes worden verwijderd.',
+      one: '1 andere server routeert via deze server. Betrokken routes worden verwijderd.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteServerLeftEmpty(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count servers houden geen actieve route over:',
+      one: '1 server houdt geen actieve route over:',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get routeDeleteSharedInUseTitle =>
+      'Kan niet verwijderen terwijl in gebruik';
+
+  @override
+  String routeDeleteSharedInUseBody(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Nog in gebruik bij $count servers. Verwijder eerst de verwijzingen.',
+      one: 'Nog in gebruik bij 1 server. Verwijder eerst de verwijzing.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteSharedNodesInUse(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Nog in gebruik bij $count nodes. Verwijder eerst de verwijzingen.',
+      one: 'Nog in gebruik bij 1 node. Verwijder eerst de verwijzing.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteKeyInUse(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Gebruikt door $count inloggegevens. Verwijderen haalt deze sleutel daar weg.',
+      one: 'Gebruikt door 1 inloggegeven. Verwijderen haalt deze sleutel daar weg.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get routeErrEmpty => 'Voeg minstens één route toe.';
+
+  @override
+  String get routeErrNoEnabled => 'Schakel minstens één route in.';
+
+  @override
+  String get routeErrNonDestination =>
+      'Een routebestemming moet SSH, Monitor of Lokaal zijn.';
+
+  @override
+  String get routeErrLocalNotSole =>
+      'Lokaal kan niet samen met andere routes actief zijn.';
+
+  @override
+  String get routeErrLocalAsVia => 'Lokaal kan niet als hop worden gebruikt.';
+
+  @override
+  String get routeErrDeviceLocalHasVia =>
+      'Tailscale, Tailcat en ProxyCommand kunnen geen hop gebruiken.';
+
+  @override
+  String get routeErrTailcatOnlySsh => 'Tailcat ondersteunt alleen SSH.';
+
+  @override
+  String get routeErrCommandOnlySsh => 'ProxyCommand ondersteunt alleen SSH.';
+
+  @override
+  String get routeErrViaCycle => 'De hop-keten bevat een lus.';
+
+  @override
+  String get routeErrMissingNode => 'Een verwezen node bestaat niet meer.';
+
+  @override
+  String get routeErrMissingCredential =>
+      'Verwezen inloggegevens bestaan niet meer.';
+
+  @override
+  String get routeErrMissingTailscale =>
+      'Een verwezen Tailscale-account bestaat niet meer.';
+
+  @override
+  String get routeErrPendingRef =>
+      'Een verwezen object wordt nog gesynchroniseerd.';
+
+  @override
+  String get routeErrCredKindMismatch =>
+      'Het type inloggegevens komt niet overeen met de node.';
+
+  @override
+  String get routeErrInvalidOwnership =>
+      'Gedeelde objecten kunnen niet naar privé-objecten verwijzen.';
+
+  @override
+  String get routeWarnTitle => 'Controleer routes vóór opslaan';
+
+  @override
+  String get routeWarnSaveAnyway => 'Toch opslaan';
+
+  @override
+  String routeWarnExcessiveDepth(int depth) {
+    return 'De diepte van de hop-keten ($depth) is groter dan 8.';
+  }
+
+  @override
+  String routeWarnTailnetNoHop(String host) {
+    return '$host lijkt op een Tailscale-adres, maar heeft geen Tailscale-account of hop.';
+  }
+
+  @override
+  String routeWarnTailscaleNotInPeers(String host, String account) {
+    return '$host staat niet bij de peers van $account. Als een andere server het via eigen Tailscale bereikt, verbind dan via die server.';
+  }
 }

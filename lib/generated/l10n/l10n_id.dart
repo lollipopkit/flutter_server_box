@@ -8269,4 +8269,214 @@ class AppLocalizationsId extends AppLocalizations {
   String permGrantGroupApplied(String group) {
     return 'Added to $group group';
   }
+
+  @override
+  String get routeDialMode => 'Mode koneksi';
+
+  @override
+  String get routeDialModeGlobal => 'Ikuti pengaturan global';
+
+  @override
+  String get routeDialModeSequential => 'Berurutan';
+
+  @override
+  String get routeDialModeRace => 'Balapan';
+
+  @override
+  String get routeEditorSimple => 'Sederhana';
+
+  @override
+  String get routeEditorAdvanced => 'Lanjutan';
+
+  @override
+  String get routeRoutes => 'Rute';
+
+  @override
+  String get routeAddRoute => 'Tambah rute';
+
+  @override
+  String get routeHop => 'Hop';
+
+  @override
+  String get routeHopThroughServer => 'Melalui server';
+
+  @override
+  String get routeHopThisDeviceTailscale => 'Tailscale perangkat ini';
+
+  @override
+  String get routePromoteToShared => 'Jadikan bersama';
+
+  @override
+  String get routeSharedBadge => 'Bersama';
+
+  @override
+  String get routePrivateBadge => 'Pribadi';
+
+  @override
+  String get routeUseSharedCredential => 'Gunakan kredensial bersama';
+
+  @override
+  String get routeUseSharedNode => 'Gunakan node bersama';
+
+  @override
+  String get routePickServerNode => 'Pilih endpoint server';
+
+  @override
+  String get sharedCredentials => 'Kredensial bersama';
+
+  @override
+  String get sharedNodes => 'Node bersama';
+
+  @override
+  String routeAffectedServers(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Memengaruhi $count server',
+      zero: 'Tidak dipakai server mana pun',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeAffectedNodes(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Dipakai oleh $count node',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteServerAffected(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          '$count server lain merutekan melalui server ini. Rute terkait akan dihapus.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteServerLeftEmpty(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count server tidak akan memiliki rute aktif lagi:',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get routeDeleteSharedInUseTitle =>
+      'Tidak dapat dihapus saat digunakan';
+
+  @override
+  String routeDeleteSharedInUseBody(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Masih direferensikan oleh $count server. Hapus referensinya terlebih dahulu.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteSharedNodesInUse(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Masih direferensikan oleh $count node. Hapus referensinya terlebih dahulu.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteKeyInUse(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Dipakai oleh $count kredensial. Menghapus akan melepaskan kunci ini darinya.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get routeErrEmpty => 'Tambahkan setidaknya satu rute.';
+
+  @override
+  String get routeErrNoEnabled => 'Aktifkan setidaknya satu rute.';
+
+  @override
+  String get routeErrNonDestination =>
+      'Tujuan rute harus berupa SSH, Monitor, atau Lokal.';
+
+  @override
+  String get routeErrLocalNotSole =>
+      'Lokal tidak dapat diaktifkan bersamaan dengan rute lain.';
+
+  @override
+  String get routeErrLocalAsVia => 'Lokal tidak dapat digunakan sebagai hop.';
+
+  @override
+  String get routeErrDeviceLocalHasVia =>
+      'Tailscale, Tailcat, dan ProxyCommand tidak dapat menggunakan hop.';
+
+  @override
+  String get routeErrTailcatOnlySsh => 'Tailcat hanya mendukung SSH.';
+
+  @override
+  String get routeErrCommandOnlySsh => 'ProxyCommand hanya mendukung SSH.';
+
+  @override
+  String get routeErrViaCycle => 'Rantai hop mengandung siklus.';
+
+  @override
+  String get routeErrMissingNode => 'Node yang direferensikan tidak lagi ada.';
+
+  @override
+  String get routeErrMissingCredential =>
+      'Kredensial yang direferensikan tidak lagi ada.';
+
+  @override
+  String get routeErrMissingTailscale =>
+      'Akun Tailscale yang direferensikan tidak lagi ada.';
+
+  @override
+  String get routeErrPendingRef =>
+      'Objek yang direferensikan masih disinkronkan.';
+
+  @override
+  String get routeErrCredKindMismatch =>
+      'Jenis kredensial tidak cocok dengan node.';
+
+  @override
+  String get routeErrInvalidOwnership =>
+      'Objek bersama tidak dapat mereferensikan objek pribadi.';
+
+  @override
+  String get routeWarnTitle => 'Periksa rute sebelum menyimpan';
+
+  @override
+  String get routeWarnSaveAnyway => 'Tetap simpan';
+
+  @override
+  String routeWarnExcessiveDepth(int depth) {
+    return 'Kedalaman rantai hop ($depth) melebihi 8.';
+  }
+
+  @override
+  String routeWarnTailnetNoHop(String host) {
+    return '$host tampak seperti alamat Tailscale, tetapi tidak memiliki akun Tailscale atau hop.';
+  }
+
+  @override
+  String routeWarnTailscaleNotInPeers(String host, String account) {
+    return '$host tidak ada di antara peer $account. Jika server lain menjangkaunya lewat Tailscale-nya sendiri, hubungkan melalui server tersebut.';
+  }
 }

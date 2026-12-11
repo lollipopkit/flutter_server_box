@@ -65,6 +65,7 @@ final class TailscaleManager {
   final _scopedRouteAccounts = <Object, TailscaleAccount>{};
   final _deletedAccountIds = <String>{};
   final _loginWatches = <int>{};
+  final _cachedStatus = <String, TailscaleTailnetStatus>{};
   final _refreshChains = <String, Future<void>>{};
   var _reconcileSeq = 0;
   var _opSeq = 0;
@@ -118,6 +119,7 @@ final class TailscaleManager {
     if (trimmed.isEmpty) return;
     _accountMutationSeq[trimmed] = ++_opSeq;
     _deletedAccountIds.add(trimmed);
+    _cachedStatus.remove(trimmed);
     _engine.setAccountDeleted(trimmed, deleted: true);
   }
 
@@ -553,6 +555,7 @@ final class TailscaleManager {
     TailscaleAccount account, {
     Duration timeout = const Duration(seconds: 15),
   }) async {
+    final epoch = _epochs[account.id] ?? 0;
     final raw = await statusJson(account, timeout: timeout);
     final ts_ffi.TailscaleStatusItem item;
     try {
@@ -563,7 +566,87 @@ final class TailscaleManager {
         message: 'Failed to parse Tailscale status: $e',
       );
     }
-    return TailscaleTailnetStatus.fromFfi(item);
+    final parsed = TailscaleTailnetStatus.fromFfi(item);
+    if ((_epochs[account.id] ?? 0) == epoch &&
+        !_deletedAccountIds.contains(account.id)) {
+      _cachedStatus[account.id] = parsed;
+    }
+    return parsed;
+  }
+
+  /// Fetches status only from an already-running handle without calling
+  /// [ensureStarted] (so teardown/disconnect cannot be reversed by a save).
+  Future<TailscaleTailnetStatus?> _fetchStatusIfRunning(
+    TailscaleAccount account, {
+    required Duration timeout,
+  }) async {
+    if (_deletedAccountIds.contains(account.id) ||
+        _closing.containsKey(account.id)) {
+      return null;
+    }
+    final handle = _handles[account.id] ?? _engine.lookupNode(account.id);
+    if (handle <= 0) return null;
+    final epoch = _epochs[account.id] ?? 0;
+    try {
+      final raw = await _engine.statusJson(handle, timeout);
+      final item = (_statusParser ?? _parseStatus)(raw);
+      final parsed = TailscaleTailnetStatus.fromFfi(item);
+      if ((_epochs[account.id] ?? 0) != epoch ||
+          _deletedAccountIds.contains(account.id) ||
+          _closing.containsKey(account.id)) {
+        return null;
+      }
+      _cachedStatus[account.id] = parsed;
+      return parsed;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Cached peer addresses (IPv4, IPv6, DNS names) per account ID from recent
+  /// [fetchStatus] calls, formatted for `RoutePlanner.tailscalePeersByAccountId`.
+  Map<String, Set<String>> cachedPeerAddressesByAccountId() => {
+    for (final entry in _cachedStatus.entries)
+      entry.key: _peerAddressesOf(entry.value),
+  };
+
+  /// Best-effort peer address lookup for save-time validation warnings.
+  ///
+  /// Uses cached peers when available and queries already-running accounts with
+  /// a short timeout; never starts stopped accounts or throws.
+  Future<Map<String, Set<String>>> peerAddressesForSave(
+    Iterable<TailscaleAccount> accounts, {
+    Duration timeout = const Duration(seconds: 2),
+  }) async {
+    final out = cachedPeerAddressesByAccountId();
+    if (!isAvailable) return out;
+    final toFetch = <TailscaleAccount>[
+      for (final acc in accounts)
+        if (!out.containsKey(acc.id) &&
+            stateOf(acc.id).isRunning &&
+            !_closing.containsKey(acc.id) &&
+            !_deletedAccountIds.contains(acc.id))
+          acc,
+    ];
+    if (toFetch.isEmpty) return out;
+    await Future.wait([
+      for (final acc in toFetch)
+        _fetchStatusIfRunning(acc, timeout: timeout).then((status) {
+          if (status != null) out[acc.id] = _peerAddressesOf(status);
+        }),
+    ]);
+    return out;
+  }
+
+  static Set<String> _peerAddressesOf(TailscaleTailnetStatus status) {
+    final addrs = <String>{};
+    for (final peer in status.peers) {
+      if (peer.ipv4 case final v4? when v4.isNotEmpty) addrs.add(v4);
+      if (peer.ipv6 case final v6? when v6.isNotEmpty) addrs.add(v6);
+      if (peer.dnsName case final dns? when dns.isNotEmpty) addrs.add(dns);
+      if (peer.name.isNotEmpty) addrs.add(peer.name);
+    }
+    return addrs;
   }
 
   static ts_ffi.TailscaleStatusItem _parseStatus(String raw) =>
@@ -768,6 +851,7 @@ final class TailscaleManager {
   /// concurrent starts cannot race with directory removal.
   Future<void> disconnect(String accountId, {bool deleteState = false}) {
     _bumpEpoch(accountId);
+    _cachedStatus.remove(accountId);
     final pending = _opening.remove(accountId);
     return _runTrackedClose(accountId, () async {
       final handle = _handles.remove(accountId) ?? _engine.lookupNode(accountId);
@@ -813,6 +897,7 @@ final class TailscaleManager {
     if (orphan && _ownsDir(accountId)) return Future.value();
     if (!orphan && waitFor == null) {
       _bumpEpoch(accountId);
+      _cachedStatus.remove(accountId);
       if (force) _knownAccounts.remove(accountId);
     }
     final pending = (orphan || waitFor != null)
@@ -830,6 +915,7 @@ final class TailscaleManager {
         }
         if (!orphan) {
           _bumpEpoch(accountId);
+          _cachedStatus.remove(accountId);
           if (force) _knownAccounts.remove(accountId);
           deferredPending = _opening.remove(accountId);
         }

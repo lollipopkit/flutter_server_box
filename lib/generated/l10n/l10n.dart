@@ -14170,6 +14170,288 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Added to {group} group'**
   String permGrantGroupApplied(String group);
+
+  /// No description provided for @routeDialMode.
+  ///
+  /// In en, this message translates to:
+  /// **'Dial mode'**
+  String get routeDialMode;
+
+  /// No description provided for @routeDialModeGlobal.
+  ///
+  /// In en, this message translates to:
+  /// **'Follow global setting'**
+  String get routeDialModeGlobal;
+
+  /// No description provided for @routeDialModeSequential.
+  ///
+  /// In en, this message translates to:
+  /// **'Sequential'**
+  String get routeDialModeSequential;
+
+  /// No description provided for @routeDialModeRace.
+  ///
+  /// In en, this message translates to:
+  /// **'Race'**
+  String get routeDialModeRace;
+
+  /// No description provided for @routeEditorSimple.
+  ///
+  /// In en, this message translates to:
+  /// **'Simple'**
+  String get routeEditorSimple;
+
+  /// No description provided for @routeEditorAdvanced.
+  ///
+  /// In en, this message translates to:
+  /// **'Advanced'**
+  String get routeEditorAdvanced;
+
+  /// No description provided for @routeRoutes.
+  ///
+  /// In en, this message translates to:
+  /// **'Routes'**
+  String get routeRoutes;
+
+  /// No description provided for @routeAddRoute.
+  ///
+  /// In en, this message translates to:
+  /// **'Add route'**
+  String get routeAddRoute;
+
+  /// No description provided for @routeHop.
+  ///
+  /// In en, this message translates to:
+  /// **'Hop'**
+  String get routeHop;
+
+  /// No description provided for @routeHopThroughServer.
+  ///
+  /// In en, this message translates to:
+  /// **'Through a server'**
+  String get routeHopThroughServer;
+
+  /// No description provided for @routeHopThisDeviceTailscale.
+  ///
+  /// In en, this message translates to:
+  /// **'This device\'s Tailscale'**
+  String get routeHopThisDeviceTailscale;
+
+  /// No description provided for @routePromoteToShared.
+  ///
+  /// In en, this message translates to:
+  /// **'Promote to shared'**
+  String get routePromoteToShared;
+
+  /// No description provided for @routeSharedBadge.
+  ///
+  /// In en, this message translates to:
+  /// **'Shared'**
+  String get routeSharedBadge;
+
+  /// No description provided for @routePrivateBadge.
+  ///
+  /// In en, this message translates to:
+  /// **'Private'**
+  String get routePrivateBadge;
+
+  /// No description provided for @routeUseSharedCredential.
+  ///
+  /// In en, this message translates to:
+  /// **'Use shared credential'**
+  String get routeUseSharedCredential;
+
+  /// No description provided for @routeUseSharedNode.
+  ///
+  /// In en, this message translates to:
+  /// **'Use shared node'**
+  String get routeUseSharedNode;
+
+  /// No description provided for @routePickServerNode.
+  ///
+  /// In en, this message translates to:
+  /// **'Select server endpoint'**
+  String get routePickServerNode;
+
+  /// No description provided for @sharedCredentials.
+  ///
+  /// In en, this message translates to:
+  /// **'Shared credentials'**
+  String get sharedCredentials;
+
+  /// No description provided for @sharedNodes.
+  ///
+  /// In en, this message translates to:
+  /// **'Shared nodes'**
+  String get sharedNodes;
+
+  /// No description provided for @routeAffectedServers.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{Not used by any server} =1{Affects 1 server} other{Affects {count} servers}}'**
+  String routeAffectedServers(int count);
+
+  /// No description provided for @routeAffectedNodes.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Used by 1 node} other{Used by {count} nodes}}'**
+  String routeAffectedNodes(int count);
+
+  /// No description provided for @routeDeleteServerAffected.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 other server routes through this server. Its affected routes will be removed.} other{{count} other servers route through this server. Their affected routes will be removed.}}'**
+  String routeDeleteServerAffected(int count);
+
+  /// No description provided for @routeDeleteServerLeftEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 server will have no enabled route left:} other{{count} servers will have no enabled route left:}}'**
+  String routeDeleteServerLeftEmpty(int count);
+
+  /// No description provided for @routeDeleteSharedInUseTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Cannot delete while in use'**
+  String get routeDeleteSharedInUseTitle;
+
+  /// No description provided for @routeDeleteSharedInUseBody.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Still referenced by 1 server. Remove its reference first.} other{Still referenced by {count} servers. Remove its references first.}}'**
+  String routeDeleteSharedInUseBody(int count);
+
+  /// No description provided for @routeDeleteSharedNodesInUse.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Still referenced by 1 node. Remove its reference first.} other{Still referenced by {count} nodes. Remove its references first.}}'**
+  String routeDeleteSharedNodesInUse(int count);
+
+  /// No description provided for @routeDeleteKeyInUse.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Used by 1 credential. Deleting removes this key from it.} other{Used by {count} credentials. Deleting removes this key from them.}}'**
+  String routeDeleteKeyInUse(int count);
+
+  /// No description provided for @routeErrEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'Add at least one route.'**
+  String get routeErrEmpty;
+
+  /// No description provided for @routeErrNoEnabled.
+  ///
+  /// In en, this message translates to:
+  /// **'Enable at least one route.'**
+  String get routeErrNoEnabled;
+
+  /// No description provided for @routeErrNonDestination.
+  ///
+  /// In en, this message translates to:
+  /// **'A route destination must be SSH, Monitor, or Local.'**
+  String get routeErrNonDestination;
+
+  /// No description provided for @routeErrLocalNotSole.
+  ///
+  /// In en, this message translates to:
+  /// **'Local cannot be enabled alongside other routes.'**
+  String get routeErrLocalNotSole;
+
+  /// No description provided for @routeErrLocalAsVia.
+  ///
+  /// In en, this message translates to:
+  /// **'Local cannot be used as a hop.'**
+  String get routeErrLocalAsVia;
+
+  /// No description provided for @routeErrDeviceLocalHasVia.
+  ///
+  /// In en, this message translates to:
+  /// **'Tailscale, Tailcat, and ProxyCommand cannot use a hop.'**
+  String get routeErrDeviceLocalHasVia;
+
+  /// No description provided for @routeErrTailcatOnlySsh.
+  ///
+  /// In en, this message translates to:
+  /// **'Tailcat can only carry SSH.'**
+  String get routeErrTailcatOnlySsh;
+
+  /// No description provided for @routeErrCommandOnlySsh.
+  ///
+  /// In en, this message translates to:
+  /// **'ProxyCommand can only carry SSH.'**
+  String get routeErrCommandOnlySsh;
+
+  /// No description provided for @routeErrViaCycle.
+  ///
+  /// In en, this message translates to:
+  /// **'Hop chain contains a cycle.'**
+  String get routeErrViaCycle;
+
+  /// No description provided for @routeErrMissingNode.
+  ///
+  /// In en, this message translates to:
+  /// **'A referenced node no longer exists.'**
+  String get routeErrMissingNode;
+
+  /// No description provided for @routeErrMissingCredential.
+  ///
+  /// In en, this message translates to:
+  /// **'A referenced credential no longer exists.'**
+  String get routeErrMissingCredential;
+
+  /// No description provided for @routeErrMissingTailscale.
+  ///
+  /// In en, this message translates to:
+  /// **'A referenced Tailscale account no longer exists.'**
+  String get routeErrMissingTailscale;
+
+  /// No description provided for @routeErrPendingRef.
+  ///
+  /// In en, this message translates to:
+  /// **'A referenced object is still syncing.'**
+  String get routeErrPendingRef;
+
+  /// No description provided for @routeErrCredKindMismatch.
+  ///
+  /// In en, this message translates to:
+  /// **'Credential type does not match the node.'**
+  String get routeErrCredKindMismatch;
+
+  /// No description provided for @routeErrInvalidOwnership.
+  ///
+  /// In en, this message translates to:
+  /// **'Shared objects cannot reference private objects.'**
+  String get routeErrInvalidOwnership;
+
+  /// No description provided for @routeWarnTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Check routes before saving'**
+  String get routeWarnTitle;
+
+  /// No description provided for @routeWarnSaveAnyway.
+  ///
+  /// In en, this message translates to:
+  /// **'Save anyway'**
+  String get routeWarnSaveAnyway;
+
+  /// No description provided for @routeWarnExcessiveDepth.
+  ///
+  /// In en, this message translates to:
+  /// **'Hop chain depth ({depth}) exceeds 8.'**
+  String routeWarnExcessiveDepth(int depth);
+
+  /// No description provided for @routeWarnTailnetNoHop.
+  ///
+  /// In en, this message translates to:
+  /// **'{host} looks like a Tailscale address, but has no Tailscale account or hop.'**
+  String routeWarnTailnetNoHop(String host);
+
+  /// No description provided for @routeWarnTailscaleNotInPeers.
+  ///
+  /// In en, this message translates to:
+  /// **'{host} is not among {account}\'s peers. If another server reaches it over its own Tailscale, connect through that server instead.'**
+  String routeWarnTailscaleNotInPeers(String host, String account);
 }
 
 class _AppLocalizationsDelegate

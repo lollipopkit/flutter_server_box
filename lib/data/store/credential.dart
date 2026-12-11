@@ -1,3 +1,4 @@
+import 'package:fl_lib/fl_lib.dart';
 import 'package:server_box/data/model/route/credential.dart';
 import 'package:server_box/data/store/entity_store.dart';
 import 'package:server_box/data/store/pending_ref.dart';
@@ -208,38 +209,96 @@ class CredentialStore extends EntityStore<Credential> {
     }
   }
 
-  /// Server IDs that have at least one route traversing a node backed by [id].
+  /// Active (non-held) node IDs directly referencing [credId].
+  Set<String> referencingNodeIds(String credId) => {
+    for (final row in db.select(
+      'SELECT n.id FROM node n '
+      'LEFT JOIN server s ON s.id = n.owner_server_id '
+      'WHERE n.credential_id = ? AND n.held = 0 '
+      '  AND (s.id IS NULL OR s.held = 0);',
+      [credId],
+    ))
+      row['id'] as String,
+  };
+
+  /// Server IDs that have at least one route traversing a node backed by [credId].
   Set<String> dependantsOf(String credId) {
-    final directNodes = {
-      for (final row in db.select(
-        'SELECT id FROM node WHERE credential_id = ? AND held = 0;',
-        [credId],
-      ))
-        row['id'] as String,
-    };
+    final directNodes = referencingNodeIds(credId);
     if (directNodes.isEmpty) return const {};
     return _serversDependingOnNodes(db, directNodes);
+  }
+
+  /// Structured dependency impact for deleting or editing [credId].
+  ({Set<String> referencingNodeIds, Set<String> affectedServerIds})
+  deleteImpact(String credId) {
+    final nodes = referencingNodeIds(credId);
+    final servers = nodes.isEmpty
+        ? const <String>{}
+        : _serversDependingOnNodes(db, nodes);
+    return (referencingNodeIds: nodes, affectedServerIds: servers);
   }
 
   /// How many active (non-held) nodes reference [credId].
   int nodesUsing(String credId) =>
       db.select(
-            'SELECT COUNT(*) AS n FROM node WHERE credential_id = ? AND held = 0;',
+            'SELECT COUNT(*) AS n FROM node n '
+            'LEFT JOIN server s ON s.id = n.owner_server_id '
+            'WHERE n.credential_id = ? AND n.held = 0 '
+            '  AND (s.id IS NULL OR s.held = 0);',
             [credId],
           ).single['n']
           as int;
 
+  @override
+  void deleteById(String id, {bool notify = true}) {
+    final existing = fetchOneRaw(id);
+    if (existing != null && existing.isShared) {
+      final impact = deleteImpact(id);
+      if (impact.referencingNodeIds.isNotEmpty ||
+          impact.affectedServerIds.isNotEmpty) {
+        throw SharedObjectInUseException(
+          objectId: id,
+          affectedServerIds: impact.affectedServerIds,
+          referencingNodeIds: impact.referencingNodeIds,
+        );
+      }
+    }
+    runStoreTransaction(() {
+      final at = SyncClock.now();
+      if (HeldRows.isReferenced(db, table, id)) {
+        HeldRows.markHeld(db, table, id);
+      } else {
+        db.execute('DELETE FROM $table WHERE $idColumn = ?;', [id]);
+      }
+      PendingRefs.clearPendingCredential(db, id);
+      synced.tombstone(id, at: at);
+    });
+    if (notify) invalidate();
+  }
+
   /// Promotes an owned credential to a shared one in place, keeping its [id].
   Credential promoteToShared(String credId, {String? name}) {
-    final cred = fetchOneRaw(credId);
-    if (cred == null) {
-      throw StateError('Credential not found: $credId');
-    }
-    if (cred.isShared) return cred;
-    final desired = (name ?? cred.derivedLabel).trim();
-    final unique = _uniqueSharedName(cred.kind, desired.isEmpty ? cred.derivedLabel : desired);
-    final promoted = cred.withOwnership(name: unique, ownerServerId: null);
-    put(promoted);
+    late Credential promoted;
+    runStoreTransaction(() {
+      final cred = fetchOneRaw(credId);
+      if (cred == null) {
+        throw StateError('Credential not found: $credId');
+      }
+      if (cred.isShared) {
+        promoted = cred;
+        return;
+      }
+      final desired = (name ?? cred.derivedLabel).trim();
+      final unique = _uniqueSharedName(
+        cred.kind,
+        desired.isEmpty ? cred.derivedLabel : desired,
+      );
+      promoted = cred.withOwnership(name: unique, ownerServerId: null);
+      write(promoted);
+      writeLinks(promoted, strict: true);
+      synced.stamp(credId);
+    });
+    invalidate();
     return promoted;
   }
 
@@ -276,7 +335,9 @@ Set<String> _serversDependingOnNodes(Database db, Set<String> seedNodeIds) {
     final next = <String>{};
     for (final nid in frontier) {
       for (final row in db.select(
-        'SELECT id FROM node WHERE via = ? AND held = 0;',
+        'SELECT n.id FROM node n '
+        'LEFT JOIN server s ON s.id = n.owner_server_id '
+        'WHERE n.via = ? AND n.held = 0 AND (s.id IS NULL OR s.held = 0);',
         [nid],
       )) {
         final child = row['id'] as String;

@@ -9,9 +9,11 @@ import 'package:server_box/data/provider/bmc/targets.dart';
 import 'package:server_box/data/provider/container.dart';
 import 'package:server_box/data/provider/file_transfer.dart';
 import 'package:server_box/data/provider/private_key.dart';
+import 'package:server_box/data/provider/route/topology.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/ssh_proxy.dart';
 import 'package:server_box/data/provider/server/tailscale_account.dart';
+import 'package:server_box/data/provider/server/try_limiter.dart';
 import 'package:server_box/data/store/store_reload.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/store/tailscale_account.dart';
@@ -112,10 +114,17 @@ void _reload(
 
   if (providers == null) return;
   var reloadServers = false;
+  var reloadRouteTopology = false;
   for (final store in rewritten) {
     switch (store) {
       case ReloadedStore.servers:
         reloadServers = true;
+      case ReloadedStore.credentials:
+        providers.read(routeCredentialsProvider.notifier).reload();
+        reloadRouteTopology = true;
+      case ReloadedStore.nodes:
+        providers.read(routeNodesProvider.notifier).reload();
+        reloadRouteTopology = true;
       case ReloadedStore.keys:
         providers.read(privateKeyProvider.notifier).reload();
       case ReloadedStore.sshProxies:
@@ -130,12 +139,26 @@ void _reload(
         providers.invalidate(containerProvider);
     }
   }
-  if (reloadServers) {
+  if (reloadServers || reloadRouteTopology) {
+    Future<void> runReload() {
+      final notifier = providers.read(serversProvider.notifier);
+      if (reloadRouteTopology) {
+        final current = providers.read(serversProvider);
+        for (final id in current.servers.keys) {
+          if (!current.manualDisconnectedIds.contains(id)) {
+            TryLimiter.reset(id);
+          }
+        }
+        return notifier.reloadRoutes(refreshConnections: true);
+      }
+      return notifier.reload();
+    }
+
     if (tailscaleReconcile != null) {
       unawaited(
         tailscaleReconcile.then((changedIds) async {
           if (!identical(AppContainer.maybeContainer, providers)) return;
-          await providers.read(serversProvider.notifier).reload();
+          await runReload();
           if (!identical(AppContainer.maybeContainer, providers)) return;
           // Servers whose stored fields did not change are skipped by
           // `ServersNotifier.reload()`, so explicitly reset TryLimiter and
@@ -149,7 +172,7 @@ void _reload(
     } else {
       // Not awaited: the reload reconnects every server, which a merge has no
       // reason to wait for.
-      unawaited(providers.read(serversProvider.notifier).reload());
+      unawaited(runReload());
     }
   }
 }

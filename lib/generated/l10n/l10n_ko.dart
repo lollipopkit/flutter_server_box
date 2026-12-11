@@ -7969,4 +7969,202 @@ class AppLocalizationsKo extends AppLocalizations {
   String permGrantGroupApplied(String group) {
     return 'Added to $group group';
   }
+
+  @override
+  String get routeDialMode => '연결 방식';
+
+  @override
+  String get routeDialModeGlobal => '전역 설정 따르기';
+
+  @override
+  String get routeDialModeSequential => '순차';
+
+  @override
+  String get routeDialModeRace => '경합';
+
+  @override
+  String get routeEditorSimple => '간편';
+
+  @override
+  String get routeEditorAdvanced => '고급';
+
+  @override
+  String get routeRoutes => '경로';
+
+  @override
+  String get routeAddRoute => '경로 추가';
+
+  @override
+  String get routeHop => '홉';
+
+  @override
+  String get routeHopThroughServer => '서버 경유';
+
+  @override
+  String get routeHopThisDeviceTailscale => '이 기기의 Tailscale';
+
+  @override
+  String get routePromoteToShared => '공유 항목으로 승격';
+
+  @override
+  String get routeSharedBadge => '공유';
+
+  @override
+  String get routePrivateBadge => '전용';
+
+  @override
+  String get routeUseSharedCredential => '공유 자격 증명 사용';
+
+  @override
+  String get routeUseSharedNode => '공유 노드 사용';
+
+  @override
+  String get routePickServerNode => '서버 엔드포인트 선택';
+
+  @override
+  String get sharedCredentials => '공유 자격 증명';
+
+  @override
+  String get sharedNodes => '공유 노드';
+
+  @override
+  String routeAffectedServers(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '서버 $count대에 영향',
+      zero: '사용 중인 서버 없음',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeAffectedNodes(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '노드 $count개에서 사용 중',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteServerAffected(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '다른 서버 $count대가 이 서버를 경유합니다. 해당 경로가 함께 삭제됩니다.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteServerLeftEmpty(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '다음 서버 $count대에 활성화된 경로가 남지 않습니다:',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get routeDeleteSharedInUseTitle => '사용 중이라 삭제할 수 없음';
+
+  @override
+  String routeDeleteSharedInUseBody(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '서버 $count대에서 참조 중입니다. 먼저 참조를 해제하세요.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteSharedNodesInUse(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '노드 $count개에서 참조 중입니다. 먼저 참조를 해제하세요.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteKeyInUse(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '자격 증명 $count개에서 사용 중입니다. 삭제하면 해당 자격 증명과 목록에서 이 키가 제거됩니다.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get routeErrEmpty => '경로를 하나 이상 추가하세요.';
+
+  @override
+  String get routeErrNoEnabled => '경로를 하나 이상 활성화하세요.';
+
+  @override
+  String get routeErrNonDestination => '경로 대상은 SSH, Monitor 또는 로컬이어야 합니다.';
+
+  @override
+  String get routeErrLocalNotSole => '로컬 경로는 다른 경로와 함께 활성화할 수 없습니다.';
+
+  @override
+  String get routeErrLocalAsVia => '로컬 노드는 홉으로 사용할 수 없습니다.';
+
+  @override
+  String get routeErrDeviceLocalHasVia =>
+      'Tailscale, Tailcat, ProxyCommand에는 홉을 지정할 수 없습니다.';
+
+  @override
+  String get routeErrTailcatOnlySsh => 'Tailcat은 SSH만 전달할 수 있습니다.';
+
+  @override
+  String get routeErrCommandOnlySsh => 'ProxyCommand는 SSH만 전달할 수 있습니다.';
+
+  @override
+  String get routeErrViaCycle => '홉 체인에 순환이 있습니다.';
+
+  @override
+  String get routeErrMissingNode => '참조된 노드가 더 이상 존재하지 않습니다.';
+
+  @override
+  String get routeErrMissingCredential => '참조된 자격 증명이 더 이상 존재하지 않습니다.';
+
+  @override
+  String get routeErrMissingTailscale => '참조된 Tailscale 계정이 더 이상 존재하지 않습니다.';
+
+  @override
+  String get routeErrPendingRef => '참조된 항목이 아직 동기화 중입니다.';
+
+  @override
+  String get routeErrCredKindMismatch => '자격 증명 유형이 노드와 일치하지 않습니다.';
+
+  @override
+  String get routeErrInvalidOwnership => '공유 항목은 전용 항목을 참조할 수 없습니다.';
+
+  @override
+  String get routeWarnTitle => '저장 전 경로 확인';
+
+  @override
+  String get routeWarnSaveAnyway => '그래도 저장';
+
+  @override
+  String routeWarnExcessiveDepth(int depth) {
+    return '홉 체인 깊이($depth)가 8을 초과합니다.';
+  }
+
+  @override
+  String routeWarnTailnetNoHop(String host) {
+    return '$host는 Tailscale 주소로 보이지만 Tailscale 계정이나 홉이 설정되지 않았습니다.';
+  }
+
+  @override
+  String routeWarnTailscaleNotInPeers(String host, String account) {
+    return '$host는 $account의 피어 목록에 없습니다. 다른 서버의 Tailscale을 통해 접근한다면 해당 서버 경유로 연결하세요.';
+  }
 }

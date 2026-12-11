@@ -1,0 +1,1549 @@
+import 'package:fl_lib/fl_lib.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/local/server.dart';
+import 'package:server_box/core/ssh/agent.dart';
+import 'package:server_box/core/ssh/control_master.dart';
+import 'package:server_box/core/tailscale/manager.dart';
+import 'package:server_box/core/tailscale/tailcat_addr.dart';
+import 'package:server_box/core/utils/app_auth.dart';
+import 'package:server_box/data/model/route/credential.dart' as rc;
+import 'package:server_box/data/model/route/legacy_spi.dart' show RouteIds;
+import 'package:server_box/data/model/route/node.dart';
+import 'package:server_box/data/model/server/private_key_info.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
+import 'package:server_box/data/model/server/ssh_credential.dart' as legacy;
+import 'package:server_box/data/model/server/ssh_proxy.dart';
+import 'package:server_box/data/model/server/tailscale_account.dart';
+import 'package:server_box/data/provider/private_key.dart';
+import 'package:server_box/data/provider/route/topology.dart';
+import 'package:server_box/data/provider/server/all.dart';
+import 'package:server_box/data/provider/server/tailscale_account.dart';
+import 'package:server_box/data/store/stores.dart';
+import 'package:server_box/view/page/route/credentials_page.dart';
+import 'package:server_box/view/page/route/nodes_page.dart';
+import 'package:server_box/view/page/server/edit/route_draft.dart';
+import 'package:server_box/view/page/tailscale/edit.dart';
+import 'package:server_box/view/widget/cert_sheet.dart';
+import 'package:server_box/view/widget/route_delete_confirm.dart';
+
+/// Advanced route list editor shown inside `ServerEditPage` when in Advanced
+/// mode (#2107 Phase 5).
+class RouteEditorSection extends ConsumerWidget {
+  const RouteEditorSection({
+    super.key,
+    required this.serverId,
+    required this.draft,
+    required this.otherIsLocal,
+    required this.tailcatAvailable,
+    required this.persistedCredIdsWithPwd,
+    required this.onChanged,
+    required this.onPromoted,
+  });
+
+  final String serverId;
+  final RouteDraftState draft;
+  final bool otherIsLocal;
+  final bool tailcatAvailable;
+  final Set<String> persistedCredIdsWithPwd;
+  final ValueChanged<RouteDraftState> onChanged;
+  final void Function(Set<String> promotedNodeIds, Set<String> promotedCredIds)
+  onPromoted;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final storeNodes = {
+      for (final n in ref.watch(routeNodesProvider)) n.id: n,
+    };
+    final storeCreds = {
+      for (final c in ref.watch(routeCredentialsProvider)) c.id: c,
+    };
+    final tsAccounts = {
+      for (final a in ref.watch(tailscaleAccountProvider).accounts) a.id: a,
+    };
+    final serversById = ref.watch(serversProvider).servers;
+    final merged = draft.mergedMaps(
+      serverId: serverId,
+      storeNodes: storeNodes,
+      storeCreds: storeCreds,
+    );
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (draft.routes.isEmpty)
+          CardX(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 13),
+              child: Center(
+                child: Text(libL10n.empty, style: UIs.textGrey),
+              ),
+            ),
+          )
+        else
+          ReorderableListView(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            buildDefaultDragHandles: false,
+            onReorderItem: (oldIndex, newIndex) {
+              final next = List<ServerRoute>.from(draft.routes);
+              final moved = next.removeAt(oldIndex);
+              next.insert(newIndex, moved);
+              onChanged(draft.copyWith(routes: next));
+            },
+            children: [
+              for (var i = 0; i < draft.routes.length; i++)
+                _buildRouteRow(
+                  context,
+                  ref,
+                  index: i,
+                  route: draft.routes[i],
+                  allNodes: merged.nodesById,
+                  allCreds: merged.credsById,
+                  tsAccounts: tsAccounts,
+                  serversById: serversById,
+                  storeNodes: storeNodes,
+                  storeCreds: storeCreds,
+                ),
+            ],
+          ),
+        UIs.height7,
+        Row(
+          children: [
+            FilledButton.tonalIcon(
+              onPressed: () => _openAddRoute(context, ref),
+              icon: const Icon(Icons.add, size: 18),
+              label: Text(l10n.routeAddRoute),
+            ),
+          ],
+        ),
+        UIs.height7,
+        _buildDialModeRow(context),
+      ],
+    );
+  }
+
+  Widget _buildDialModeRow(BuildContext context) {
+    final mode = draft.dialMode;
+    final label = switch (mode) {
+      null => l10n.routeDialModeGlobal,
+      DialMode.sequential => l10n.routeDialModeSequential,
+      DialMode.race => l10n.routeDialModeRace,
+    };
+    return ListTile(
+      leading: const Icon(Icons.alt_route),
+      title: Text(l10n.routeDialMode),
+      trailing: ContextMenuButton(
+        actions: () => [
+          ContextMenuAction(
+            text: l10n.routeDialModeGlobal,
+            checked: mode == null,
+            onTap: () => onChanged(draft.copyWith(dialMode: () => null)),
+          ),
+          ContextMenuAction(
+            text: l10n.routeDialModeSequential,
+            checked: mode == DialMode.sequential,
+            onTap: () => onChanged(
+              draft.copyWith(dialMode: () => DialMode.sequential),
+            ),
+          ),
+          ContextMenuAction(
+            text: l10n.routeDialModeRace,
+            checked: mode == DialMode.race,
+            onTap: () => onChanged(
+              draft.copyWith(dialMode: () => DialMode.race),
+            ),
+          ),
+        ],
+        child: ContextMenuButton.value(Text(label)),
+      ),
+    ).cardx;
+  }
+
+  Widget _buildRouteRow(
+    BuildContext context,
+    WidgetRef ref, {
+    required int index,
+    required ServerRoute route,
+    required Map<String, Node> allNodes,
+    required Map<String, rc.Credential> allCreds,
+    required Map<String, TailscaleAccount> tsAccounts,
+    required Map<String, Spi> serversById,
+    required Map<String, Node> storeNodes,
+    required Map<String, rc.Credential> storeCreds,
+  }) {
+    final node = allNodes[route.nodeId];
+    final title = node == null
+        ? route.nodeId
+        : RouteDraftState.describeNode(
+            node,
+            allCreds: allCreds,
+            tsAccounts: tsAccounts,
+            serversById: serversById,
+          );
+    final hopChain = node == null
+        ? null
+        : RouteDraftState.hopChainSummary(
+            node,
+            allNodes: allNodes,
+            allCreds: allCreds,
+            tsAccounts: tsAccounts,
+            serversById: serversById,
+          );
+    final isPersistedOwned =
+        node != null &&
+        node.isOwned &&
+        node is! LocalNode &&
+        _isOwnedClosureSyncedWithStore(
+          node.id,
+          allNodes: allNodes,
+          allCreds: allCreds,
+          storeNodes: storeNodes,
+          storeCreds: storeCreds,
+        );
+    final badge = node == null
+        ? null
+        : (node.isShared ? l10n.routeSharedBadge : l10n.routePrivateBadge);
+
+    return CardX(
+      key: ValueKey('route-$index-${route.nodeId}'),
+      child: ListTile(
+        leading: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ReorderableDragStartListener(
+              index: index,
+              child: const Padding(
+                padding: EdgeInsets.only(right: 6),
+                child: Icon(Icons.drag_indicator, size: 18),
+              ),
+            ),
+            Icon(node == null ? Icons.help_outline : nodeKindIcon(node.kind)),
+          ],
+        ),
+        title: Row(
+          children: [
+            Expanded(
+              child: Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: route.enabled ? null : UIs.textGrey,
+              ),
+            ),
+            if (badge != null) ...[
+              UIs.width7,
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(badge, style: UIs.text11Grey),
+              ),
+            ],
+          ],
+        ),
+        subtitle: hopChain == null
+            ? null
+            : Text(
+                '→ $hopChain',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: UIs.text12Grey,
+              ),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SwitchX(
+              value: route.enabled,
+              onChanged: (v) {
+                final next = List<ServerRoute>.from(draft.routes);
+                next[index] = ServerRoute(nodeId: route.nodeId, enabled: v);
+                onChanged(draft.copyWith(routes: next));
+              },
+            ),
+            ContextMenuButton(
+              actions: () => [
+                ContextMenuAction(
+                  icon: Icons.edit_outlined,
+                  text: libL10n.edit,
+                  onTap: () => _openEditRoute(context, ref, index),
+                ),
+                if (isPersistedOwned)
+                  ContextMenuAction(
+                    icon: Icons.ios_share,
+                    text: l10n.routePromoteToShared,
+                    onTap: () => _promoteNode(context, ref, node.id),
+                  ),
+                ContextMenuAction(
+                  icon: Icons.delete_outline,
+                  text: libL10n.delete,
+                  destructive: true,
+                  onTap: () {
+                    final next = List<ServerRoute>.from(draft.routes)
+                      ..removeAt(index);
+                    onChanged(draft.copyWith(routes: next).pruned(storeNodes));
+                  },
+                ),
+              ],
+            ),
+          ],
+        ),
+        onTap: () => _openEditRoute(context, ref, index),
+      ),
+    );
+  }
+
+  bool _isOwnedClosureSyncedWithStore(
+    String startNodeId, {
+    required Map<String, Node> allNodes,
+    required Map<String, rc.Credential> allCreds,
+    required Map<String, Node> storeNodes,
+    required Map<String, rc.Credential> storeCreds,
+  }) {
+    final seen = <String>{};
+    String? cur = startNodeId;
+    while (cur != null && seen.add(cur)) {
+      final draftNode = allNodes[cur];
+      if (draftNode == null) return false;
+      if (draftNode.isOwned) {
+        final storedNode = storeNodes[cur];
+        if (storedNode == null || storedNode != draftNode) return false;
+      }
+      if (draftNode.credentialId case final cid?) {
+        final draftCred = allCreds[cid];
+        if (draftCred == null) return false;
+        if (draftCred.isOwned) {
+          final storedCred = storeCreds[cid];
+          if (storedCred == null || storedCred != draftCred) return false;
+        }
+      }
+      cur = draftNode.via;
+    }
+    return true;
+  }
+
+  Future<void> _promoteNode(
+    BuildContext context,
+    WidgetRef ref,
+    String nodeId,
+  ) async {
+    final preview = Stores.node.promotePreview(nodeId);
+    final names = await showPromoteToSharedSheet(context, nodeId: nodeId);
+    if (names == null || !context.mounted) return;
+    try {
+      ref.read(routeNodesProvider.notifier).promote(nodeId, names: names);
+      final promotedNodeIds = {
+        for (final item in preview)
+          if (!item.isCredential) item.id,
+      };
+      final promotedCredIds = {
+        for (final item in preview)
+          if (item.isCredential) item.id,
+      };
+      onPromoted(promotedNodeIds, promotedCredIds);
+      Toast.success(libL10n.success);
+    } catch (e, s) {
+      if (context.mounted) context.showErrSheet(e, s);
+    }
+  }
+
+  Future<void> _openAddRoute(BuildContext context, WidgetRef ref) async {
+    final updated = await showRouteItemEditorSheet(
+      context,
+      ref: ref,
+      serverId: serverId,
+      draft: draft,
+      routeIndex: null,
+      allowLocal: LocalServer.isSupported && !otherIsLocal,
+      tailcatAvailable: tailcatAvailable,
+      persistedCredIdsWithPwd: persistedCredIdsWithPwd,
+    );
+    if (updated != null) onChanged(updated);
+  }
+
+  Future<void> _openEditRoute(
+    BuildContext context,
+    WidgetRef ref,
+    int index,
+  ) async {
+    final updated = await showRouteItemEditorSheet(
+      context,
+      ref: ref,
+      serverId: serverId,
+      draft: draft,
+      routeIndex: index,
+      allowLocal: LocalServer.isSupported && !otherIsLocal,
+      tailcatAvailable: tailcatAvailable,
+      persistedCredIdsWithPwd: persistedCredIdsWithPwd,
+    );
+    if (updated != null) onChanged(updated);
+  }
+}
+
+/// Opens a sheet to pick a server's SSH / Monitor destination node as a hop
+/// ("Through a server"), returning the chosen `nodeId` or `null`.
+Future<String?> pickThroughServerHopSheet(
+  BuildContext context,
+  WidgetRef ref, {
+  required String excludeServerId,
+  String? currentViaId,
+}) async {
+  final servers = ref.read(serversProvider).servers;
+  final allNodes = {for (final n in ref.read(routeNodesProvider)) n.id: n};
+  final allCreds = {
+    for (final c in ref.read(routeCredentialsProvider)) c.id: c,
+  };
+  final tsAccounts = {
+    for (final a in ref.read(tailscaleAccountProvider).accounts) a.id: a,
+  };
+
+  final options = <(String nodeId, String title, String subtitle, IconData icon)>[];
+  final seenNodeIds = <String>{};
+  final sortedServers = servers.values.where((s) => s.id != excludeServerId).toList()
+    ..sort((a, b) => a.name.compareTo(b.name));
+
+  bool wouldCycleWithExcludedServer(String startNodeId) {
+    final seen = <String>{};
+    String? cur = startNodeId;
+    while (cur != null && seen.add(cur)) {
+      final node = allNodes[cur];
+      if (node == null) break;
+      if (node.ownerServerId == excludeServerId) return true;
+      cur = node.via;
+    }
+    return false;
+  }
+
+  for (final srv in sortedServers) {
+    for (final r in srv.routes) {
+      if (!r.enabled) continue;
+      final n = allNodes[r.nodeId];
+      if (n == null || (n is! SshNode && n is! MonitorNode)) continue;
+      if (wouldCycleWithExcludedServer(n.id)) continue;
+      if (!seenNodeIds.add(n.id)) continue;
+      final desc = RouteDraftState.describeNode(
+        n,
+        allCreds: allCreds,
+        tsAccounts: tsAccounts,
+        serversById: servers,
+      );
+      options.add((
+        n.id,
+        srv.name,
+        desc,
+        nodeKindIcon(n.kind),
+      ));
+    }
+  }
+
+  if (options.isEmpty) {
+    Toast.show(l10n.noJumpServerAvailable);
+    return null;
+  }
+
+  return showRowsSheet<String>(
+    context,
+    title: l10n.routePickServerNode,
+    rows: (sheetCtx) => [
+      for (final opt in options)
+        SheetChoiceTile(
+          icon: opt.$4,
+          title: opt.$2,
+          subtitle: opt.$3,
+          selected: opt.$1 == currentViaId,
+          onTap: () => sheetCtx.popSheet(opt.$1),
+        ),
+    ],
+  );
+}
+
+/// Opens a sheet to add ([routeIndex] == null) or edit one route and its hop
+/// chain, returning the updated [RouteDraftState] or `null` if cancelled.
+Future<RouteDraftState?> showRouteItemEditorSheet(
+  BuildContext context, {
+  required WidgetRef ref,
+  required String serverId,
+  required RouteDraftState draft,
+  required int? routeIndex,
+  required bool allowLocal,
+  required bool tailcatAvailable,
+  Set<String> persistedCredIdsWithPwd = const {},
+}) {
+  return showResizableSheet<RouteDraftState>(
+    context,
+    restLimit: 0.85,
+    builder: (sheetCtx) => _RouteItemEditorBody(
+      serverId: serverId,
+      initialDraft: draft,
+      routeIndex: routeIndex,
+      allowLocal: allowLocal,
+      tailcatAvailable: tailcatAvailable,
+      persistedCredIdsWithPwd: persistedCredIdsWithPwd,
+    ),
+  );
+}
+
+class _RouteItemEditorBody extends ConsumerStatefulWidget {
+  const _RouteItemEditorBody({
+    required this.serverId,
+    required this.initialDraft,
+    required this.routeIndex,
+    required this.allowLocal,
+    required this.tailcatAvailable,
+    required this.persistedCredIdsWithPwd,
+  });
+
+  final String serverId;
+  final RouteDraftState initialDraft;
+  final int? routeIndex;
+  final bool allowLocal;
+  final bool tailcatAvailable;
+  final Set<String> persistedCredIdsWithPwd;
+
+  @override
+  ConsumerState<_RouteItemEditorBody> createState() =>
+      _RouteItemEditorBodyState();
+}
+
+class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
+  late RouteDraftState _draft;
+  late NodeKind _destKind;
+  String? _sharedNodeId;
+  String? _ownedNodeId;
+
+  // SSH destination fields
+  final _hostCtrl = TextEditingController();
+  final _portCtrl = TextEditingController(text: '22');
+  final _userCtrl = TextEditingController(text: 'root');
+  final _pwdCtrl = TextEditingController();
+  final _controlPathCtrl = TextEditingController();
+  final _agentCtrl = TextEditingController();
+  List<String> _keyIds = [];
+  List<String> _identityFiles = [];
+  bool _forwardAgent = false;
+  bool _legacyAlgorithms = false;
+
+  // Monitor destination fields
+  final _urlCtrl = TextEditingController();
+  final _certCtrl = TextEditingController();
+  bool _allowInsecure = false;
+
+  // Credential ownership for private destination node
+  String? _sharedCredId;
+  String? _ownedCredId;
+  bool _hasStoredPwd = false;
+
+  // Hop (via) node id (may live in _draft.ownedNodes or store)
+  String? _viaNodeId;
+  bool _viaEdited = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _draft = widget.initialDraft;
+    final storeNodes = {for (final n in Stores.node.fetch()) n.id: n};
+    final storeCreds = {for (final c in Stores.credential.fetch()) c.id: c};
+    final merged = _draft.mergedMaps(
+      serverId: widget.serverId,
+      storeNodes: storeNodes,
+      storeCreds: storeCreds,
+    );
+
+    if (widget.routeIndex case final idx?) {
+      final route = _draft.routes[idx];
+      final node = merged.nodesById[route.nodeId];
+      if (node != null) {
+        _destKind = node.kind;
+        if (node.isShared) {
+          _sharedNodeId = node.id;
+        } else {
+          _ownedNodeId = node.id;
+          _viaNodeId = node.via;
+          switch (node) {
+            case SshNode(
+              :final host,
+              :final port,
+              :final credentialId,
+              :final legacyAlgorithms,
+              :final controlPath,
+            ):
+              _hostCtrl.text = host;
+              _portCtrl.text = '$port';
+              _legacyAlgorithms = legacyAlgorithms;
+              _controlPathCtrl.text = controlPath ?? '';
+              _hydrateCred(merged.credsById[credentialId]);
+            case MonitorNode(
+              :final url,
+              :final credentialId,
+              :final certSha256,
+              :final allowInsecure,
+            ):
+              _urlCtrl.text = url.toString();
+              _certCtrl.text = certSha256 ?? '';
+              _allowInsecure = allowInsecure;
+              _hydrateCred(merged.credsById[credentialId]);
+            case LocalNode():
+              break;
+            default:
+              break;
+          }
+        }
+      } else {
+        _destKind = NodeKind.ssh;
+      }
+    } else {
+      _destKind = NodeKind.ssh;
+    }
+  }
+
+  void _hydrateCred(rc.Credential? cred) {
+    if (cred == null) return;
+    if (cred.isShared) {
+      _sharedCredId = cred.id;
+      return;
+    }
+    _ownedCredId = cred.id;
+    switch (cred) {
+      case rc.SshCredential(
+        :final user,
+        :final pwd,
+        :final keyIds,
+        :final identityFiles,
+        :final identityAgent,
+        :final forwardAgent,
+      ):
+        _userCtrl.text = user;
+        _pwdCtrl.text = pwd ?? '';
+        _hasStoredPwd =
+            pwd != null &&
+            pwd.isNotEmpty &&
+            widget.persistedCredIdsWithPwd.contains(cred.id);
+        _keyIds = List<String>.from(keyIds);
+        _identityFiles = List<String>.from(identityFiles);
+        _agentCtrl.text = identityAgent ?? '';
+        _forwardAgent = forwardAgent;
+      case rc.MonitorCredential(:final pwd):
+        _pwdCtrl.text = pwd ?? '';
+        _hasStoredPwd =
+            pwd != null &&
+            pwd.isNotEmpty &&
+            widget.persistedCredIdsWithPwd.contains(cred.id);
+      case rc.ProxyCredential():
+        break;
+    }
+  }
+
+  @override
+  void dispose() {
+    _hostCtrl.dispose();
+    _portCtrl.dispose();
+    _userCtrl.dispose();
+    _pwdCtrl.dispose();
+    _controlPathCtrl.dispose();
+    _agentCtrl.dispose();
+    _urlCtrl.dispose();
+    _certCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final storeNodes = {
+      for (final n in ref.watch(routeNodesProvider)) n.id: n,
+    };
+    final storeCreds = {
+      for (final c in ref.watch(routeCredentialsProvider)) c.id: c,
+    };
+    final tsAccounts = {
+      for (final a in ref.watch(tailscaleAccountProvider).accounts) a.id: a,
+    };
+    final serversById = ref.watch(serversProvider).servers;
+    final pkis = ref.watch(privateKeyProvider).keys;
+    final merged = _draft.mergedMaps(
+      serverId: widget.serverId,
+      storeNodes: storeNodes,
+      storeCreds: storeCreds,
+    );
+
+    final sharedDestNodes = [
+      for (final n in storeNodes.values)
+        if (n.isShared && n.kind == _destKind) n,
+    ]..sort((a, b) => (a.name ?? '').compareTo(b.name ?? ''));
+
+    final neededCredKind = _destKind.credentialKind;
+    final sharedCreds = neededCredKind == null
+        ? const <rc.Credential>[]
+        : [
+            for (final c in storeCreds.values)
+              if (c.isShared && c.kind == neededCredKind) c,
+          ]..sort((a, b) => (a.name ?? '').compareTo(b.name ?? ''));
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(17, 4, 17, 17),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  widget.routeIndex == null ? l10n.routeAddRoute : libL10n.edit,
+                  style: UIs.text18,
+                ),
+              ),
+              Btn.cancel(),
+              UIs.width7,
+              FilledButton(
+                onPressed: () => _onConfirm(storeNodes),
+                child: Text(libL10n.ok),
+              ),
+            ],
+          ),
+          UIs.height13,
+          Flexible(
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (widget.routeIndex == null) ...[
+                    SegmentedTabs<NodeKind>(
+                      expand: true,
+                      selected: _destKind,
+                      onSelected: (v) => setState(() {
+                        _destKind = v;
+                        _sharedNodeId = null;
+                        _sharedCredId = null;
+                        _viaNodeId = null;
+                      }),
+                      segments: [
+                        const SegmentedTab(value: NodeKind.ssh, label: 'SSH'),
+                        SegmentedTab(
+                          value: NodeKind.monitor,
+                          label: l10n.monitorAgent,
+                        ),
+                        if (widget.allowLocal)
+                          SegmentedTab(
+                            value: NodeKind.local,
+                            label: l10n.thisDevice,
+                          ),
+                      ],
+                    ),
+                    UIs.height13,
+                  ],
+                  if (_destKind != NodeKind.local &&
+                      sharedDestNodes.isNotEmpty) ...[
+                    _buildSharedNodePicker(sharedDestNodes),
+                    UIs.height7,
+                  ],
+                  if (_sharedNodeId == null && _destKind != NodeKind.local) ...[
+                    ..._buildPrivateDestFields(
+                      sharedCreds,
+                      pkis,
+                      merged.nodesById,
+                    ),
+                    UIs.height7,
+                    _buildHopTile(
+                      mergedNodes: merged.nodesById,
+                      mergedCreds: merged.credsById,
+                      tsAccounts: tsAccounts,
+                      serversById: serversById,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSharedNodePicker(List<Node> sharedNodes) {
+    final current = _sharedNodeId == null
+        ? null
+        : sharedNodes.firstWhereOrNull((n) => n.id == _sharedNodeId);
+    return ListTile(
+      leading: const Icon(Icons.hub_outlined),
+      title: Text(l10n.routeUseSharedNode),
+      subtitle: Text(
+        current?.name ?? l10n.routePrivateBadge,
+        style: current == null ? UIs.text12Grey : null,
+      ),
+      trailing: const Icon(Icons.keyboard_arrow_right),
+      onTap: () async {
+        final picked = await context.showPickSheet<Node>(
+          title: l10n.sharedNodes,
+          items: sharedNodes,
+          display: (n) => n.name ?? n.derivedLabel(),
+          initial: current == null ? const [] : [current],
+          multi: false,
+          clearable: true,
+        );
+        if (picked == null || !mounted) return;
+        setState(() => _sharedNodeId = picked.firstOrNull?.id);
+      },
+    ).cardx;
+  }
+
+  List<Widget> _buildPrivateDestFields(
+    List<rc.Credential> sharedCreds,
+    List<PrivateKeyInfo> pkis,
+    Map<String, Node> mergedNodes,
+  ) {
+    final credPicker = ListTile(
+      leading: const Icon(Icons.key_outlined),
+      title: Text(l10n.routeUseSharedCredential),
+      subtitle: Text(
+        sharedCreds.firstWhereOrNull((c) => c.id == _sharedCredId)?.name ??
+            l10n.routePrivateBadge,
+        style: _sharedCredId == null ? UIs.text12Grey : null,
+      ),
+      trailing: const Icon(Icons.keyboard_arrow_right),
+      onTap: () async {
+        final expectedKind = _destKind.credentialKind!;
+        if (sharedCreds.isEmpty) {
+          final created = await SharedCredentialEditPage.route.go(
+            context,
+            args: SharedCredentialEditArgs(
+              initialKind: expectedKind,
+              lockKind: true,
+            ),
+          );
+          if (created != null && created.kind == expectedKind && mounted) {
+            setState(() => _sharedCredId = created.id);
+          }
+          return;
+        }
+        final currentCred = sharedCreds.firstWhereOrNull(
+          (c) => c.id == _sharedCredId,
+        );
+        final picked = await context.showPickSheet<rc.Credential>(
+          title: l10n.sharedCredentials,
+          items: sharedCreds,
+          display: (c) => c.name ?? c.derivedLabel,
+          initial: currentCred == null ? const [] : [currentCred],
+          multi: false,
+          clearable: true,
+        );
+        if (picked == null || !mounted) return;
+        setState(() => _sharedCredId = picked.firstOrNull?.id);
+      },
+    ).cardx;
+
+    if (_destKind == NodeKind.ssh) {
+      final isTailcatVia = _viaNodeId != null &&
+          (_draft.ownedNodes[_viaNodeId] ?? Stores.node.fetchOneRaw(_viaNodeId!))
+              is TailcatNode;
+      return [
+        if (!isTailcatVia) ...[
+          Input(
+            controller: _hostCtrl,
+            label: libL10n.host,
+            icon: Icons.dns_outlined,
+          ),
+          Input(
+            controller: _portCtrl,
+            label: libL10n.port,
+            icon: Icons.numbers,
+            type: TextInputType.number,
+          ),
+        ],
+        credPicker,
+        if (_sharedCredId == null) ...[
+          Input(
+            controller: _userCtrl,
+            label: libL10n.user,
+            icon: Icons.person_outline,
+            hint: 'root',
+          ),
+          Input(
+            controller: _pwdCtrl,
+            label: libL10n.pwd,
+            icon: Icons.lock_outline,
+            obscureText: true,
+            onReveal: _hasStoredPwd ? AppAuth.confirm : null,
+          ),
+          ListTile(
+            leading: const Icon(Icons.vpn_key_outlined),
+            title: Text(l10n.privateKey),
+            subtitle: _keyIds.isEmpty
+                ? null
+                : Text(
+                    [
+                      for (final id in _keyIds)
+                        pkis.firstWhereOrNull((k) => k.id == id)?.name ?? id,
+                    ].join(', '),
+                  ),
+            trailing: const Icon(Icons.keyboard_arrow_right),
+            onTap: () async {
+              if (pkis.isEmpty) {
+                Toast.show(l10n.noPrivateKeyTip);
+                return;
+              }
+              final picked = await context.showPickSheet<PrivateKeyInfo>(
+                title: l10n.privateKey,
+                items: pkis,
+                display: (k) => k.name,
+                initial: [
+                  for (final id in _keyIds)
+                    ?pkis.firstWhereOrNull((k) => k.id == id),
+                ],
+                multi: true,
+                clearable: true,
+              );
+              if (picked != null && mounted) {
+                setState(() => _keyIds = [for (final k in picked) k.id]);
+              }
+            },
+          ).cardx,
+          if (sshAgentSupported) ...[
+            Input(
+              controller: _agentCtrl,
+              label: 'IdentityAgent',
+              icon: Icons.badge_outlined,
+              hint: 'SSH_AUTH_SOCK',
+            ),
+            ListTile(
+              leading: const Icon(Icons.forward_outlined),
+              title: const Text('ForwardAgent'),
+              trailing: SwitchX(
+                value: _forwardAgent,
+                onChanged: (v) => setState(() => _forwardAgent = v),
+              ),
+              onTap: () => setState(() => _forwardAgent = !_forwardAgent),
+            ).cardx,
+          ],
+        ],
+        ListTile(
+          leading: const Icon(Icons.history),
+          title: Text(l10n.sshLegacyAlgorithms),
+          trailing: SwitchX(
+            value: _legacyAlgorithms,
+            onChanged: (v) => setState(() => _legacyAlgorithms = v),
+          ),
+          onTap: () => setState(() => _legacyAlgorithms = !_legacyAlgorithms),
+        ).cardx,
+        if (controlMasterSupported && _viaNodeId == null)
+          Input(
+            controller: _controlPathCtrl,
+            label: 'ControlPath',
+            icon: Icons.cable_outlined,
+            hint: '~/.ssh/cm-%r@%h:%p',
+          ),
+      ];
+    }
+
+    // Monitor destination
+    final isHttp = _urlCtrl.text.trim().toLowerCase().startsWith('http://');
+    return [
+      Input(
+        controller: _urlCtrl,
+        label: 'URL',
+        icon: Icons.link,
+        hint: 'https://host:3770',
+        onChanged: (_) => setState(() {}),
+      ),
+      credPicker,
+      if (_sharedCredId == null)
+        Input(
+          controller: _pwdCtrl,
+          label: libL10n.pwd,
+          icon: Icons.lock_outline,
+          obscureText: true,
+          onReveal: _hasStoredPwd ? AppAuth.confirm : null,
+        ),
+      Input(
+        controller: _certCtrl,
+        label: 'TLS SHA-256',
+        icon: Icons.verified_user_outlined,
+      ),
+      if (!isHttp)
+        ListTile(
+          leading: const Icon(Icons.security_outlined),
+          title: Text(l10n.bmcCert),
+          trailing: const Icon(Icons.keyboard_arrow_right),
+          onTap: () => _reviewMonitorCert(mergedNodes),
+        ).cardx,
+      if (isHttp || _allowInsecure)
+        ListTile(
+          leading: const Icon(Icons.warning_amber_rounded),
+          title: Text(l10n.monitorAllowInsecureHttp),
+          trailing: SwitchX(
+            value: _allowInsecure,
+            onChanged: (v) => setState(() => _allowInsecure = v),
+          ),
+          onTap: () => setState(() => _allowInsecure = !_allowInsecure),
+        ).cardx,
+    ];
+  }
+
+  Future<void> _reviewMonitorCert(Map<String, Node> mergedNodes) async {
+    final raw = _urlCtrl.text.trim();
+    final uri = Uri.tryParse(raw);
+    if (uri == null || uri.host.isEmpty || !uri.isScheme('https')) {
+      Toast.error(libL10n.fail, body: l10n.monitorHttpsRequired);
+      return;
+    }
+    final viaNode = _viaNodeId == null ? null : mergedNodes[_viaNodeId];
+    final tsId = viaNode is TailscaleNode ? viaNode.accountId : null;
+    bool stale() => !mounted || _urlCtrl.text.trim() != raw;
+    final pin = await reviewServerTlsCert(
+      context,
+      host: uri.host,
+      port: uri.port,
+      pinned: _certCtrl.text.trim().selfNotEmptyOrNull,
+      tailscaleAccountId: tsId,
+      isStale: stale,
+    );
+    if (pin == null || stale()) return;
+    setState(() => _certCtrl.text = pin);
+  }
+
+  Widget _buildHopTile({
+    required Map<String, Node> mergedNodes,
+    required Map<String, rc.Credential> mergedCreds,
+    required Map<String, TailscaleAccount> tsAccounts,
+    required Map<String, Spi> serversById,
+  }) {
+    final hopNode = _viaNodeId == null ? null : mergedNodes[_viaNodeId];
+    final summary = hopNode == null
+        ? l10n.sshRouteDirect
+        : [
+            RouteDraftState.describeNode(
+              hopNode,
+              allCreds: mergedCreds,
+              tsAccounts: tsAccounts,
+              serversById: serversById,
+            ),
+            ?RouteDraftState.hopChainSummary(
+              hopNode,
+              allNodes: mergedNodes,
+              allCreds: mergedCreds,
+              tsAccounts: tsAccounts,
+              serversById: serversById,
+            ),
+          ].join(' → ');
+
+    return ListTile(
+      leading: const Icon(Icons.alt_route),
+      title: Text(l10n.routeHop),
+      subtitle: Text(summary),
+      trailing: const Icon(Icons.keyboard_arrow_right),
+      onTap: () => _chooseHop(mergedNodes, tsAccounts),
+    ).cardx;
+  }
+
+  Future<void> _chooseHop(
+    Map<String, Node> mergedNodes,
+    Map<String, TailscaleAccount> tsAccounts,
+  ) async {
+    final isSsh = _destKind == NodeKind.ssh;
+    final category = await showRowsSheet<_HopCategory>(
+      context,
+      title: l10n.routeHop,
+      rows: (sheetCtx) => [
+        SheetChoiceTile(
+          icon: Icons.near_me_outlined,
+          title: l10n.sshRouteDirect,
+          selected: _viaNodeId == null,
+          onTap: () => sheetCtx.popSheet(_HopCategory.direct),
+        ),
+        SheetChoiceTile(
+          icon: Icons.dns_outlined,
+          title: l10n.routeHopThroughServer,
+          selected: false,
+          onTap: () => sheetCtx.popSheet(_HopCategory.throughServer),
+        ),
+        SheetChoiceTile(
+          icon: Icons.hub_outlined,
+          title: l10n.routeHopThisDeviceTailscale,
+          selected: false,
+          onTap: () => sheetCtx.popSheet(_HopCategory.tailscale),
+        ),
+        if (isSsh && widget.tailcatAvailable)
+          SheetChoiceTile(
+            icon: Icons.qr_code_2,
+            title: l10n.sshRouteTailcat,
+            selected: false,
+            onTap: () => sheetCtx.popSheet(_HopCategory.tailcat),
+          ),
+        SheetChoiceTile(
+          icon: Icons.alt_route,
+          title: l10n.sshProxy,
+          selected: false,
+          onTap: () => sheetCtx.popSheet(_HopCategory.proxy),
+        ),
+        if (isSsh)
+          SheetChoiceTile(
+            icon: Icons.code,
+            title: l10n.sshRouteCommand,
+            selected: false,
+            onTap: () => sheetCtx.popSheet(_HopCategory.command),
+          ),
+        SheetChoiceTile(
+          icon: Icons.share_outlined,
+          title: l10n.sharedNodes,
+          selected: false,
+          onTap: () => sheetCtx.popSheet(_HopCategory.sharedNode),
+        ),
+      ],
+    );
+    if (category == null || !mounted) return;
+
+    switch (category) {
+      case _HopCategory.direct:
+        setState(() {
+          _viaNodeId = null;
+          _viaEdited = true;
+        });
+      case _HopCategory.throughServer:
+        final picked = await pickThroughServerHopSheet(
+          context,
+          ref,
+          excludeServerId: widget.serverId,
+          currentViaId: _viaNodeId,
+        );
+        if (picked != null && mounted) {
+          setState(() {
+            _viaNodeId = picked;
+            _viaEdited = true;
+          });
+        }
+      case _HopCategory.tailscale:
+        await _pickTailscaleHop(tsAccounts.values.toList(), mergedNodes);
+      case _HopCategory.tailcat:
+        await _pickTailcatHop(mergedNodes);
+      case _HopCategory.proxy:
+        await _pickProxyHop(mergedNodes);
+      case _HopCategory.command:
+        await _pickCommandHop(mergedNodes);
+      case _HopCategory.sharedNode:
+        await _pickSharedNodeHop(mergedNodes);
+    }
+  }
+
+  void _selectTailscaleAccount(
+    TailscaleAccount acc,
+    Map<String, Node> mergedNodes,
+  ) {
+    final derivedId = RouteIds.tailscaleNode(acc.id);
+    final existing =
+        Stores.node.fetchOneRaw(derivedId) ??
+        Stores.node
+            .fetchShared(kind: NodeKind.tailscale)
+            .firstWhereOrNull(
+              (n) => n is TailscaleNode && n.accountId == acc.id,
+            );
+    if (existing is TailscaleNode && existing.isShared) {
+      setState(() => _viaNodeId = existing.id);
+      return;
+    }
+    final pending = TailscaleNode(
+      id: derivedId,
+      name: acc.name,
+      accountId: acc.id,
+    );
+    setState(() {
+      _draft = _draft.copyWith(
+        pendingTailscaleNodes: {
+          ..._draft.pendingTailscaleNodes,
+          derivedId: pending,
+        },
+      );
+      _viaNodeId = derivedId;
+    });
+  }
+
+  Future<void> _pickTailscaleHop(
+    List<TailscaleAccount> accounts,
+    Map<String, Node> mergedNodes,
+  ) async {
+    TailscaleAccount? chosen;
+    if (accounts.isEmpty) {
+      chosen = await TailscaleAccountEditPage.route.go(context);
+    } else {
+      chosen = await showRowsSheet<TailscaleAccount>(
+        context,
+        title: l10n.routeHopThisDeviceTailscale,
+        rows: (sheetCtx) => [
+          for (final acc in accounts)
+            SheetChoiceTile(
+              icon: Icons.hub_outlined,
+              title: acc.name,
+              selected: false,
+              onTap: () => sheetCtx.popSheet(acc),
+            ),
+        ],
+        actions: (sheetCtx) => [
+          Btn.text(
+            text: libL10n.add,
+            onTap: () async {
+              sheetCtx.popSheet();
+              final created = await TailscaleAccountEditPage.route.go(context);
+              if (created != null && mounted) {
+                _selectTailscaleAccount(created, mergedNodes);
+              }
+            },
+          ),
+        ],
+      );
+    }
+    if (chosen == null || !mounted) return;
+    _selectTailscaleAccount(chosen, mergedNodes);
+  }
+
+  Future<void> _pickTailcatHop(Map<String, Node> mergedNodes) async {
+    final existing = _viaNodeId == null ? null : mergedNodes[_viaNodeId];
+    final addrCtrl = TextEditingController(
+      text: existing is TailcatNode ? existing.address : '',
+    );
+    final derpCtrl = TextEditingController(
+      text: existing is TailcatNode ? (existing.derpMapUrl ?? '') : '',
+    );
+    final result = await context.showSheet<({String address, String? derpMapUrl})>(
+      title: l10n.sshRouteTailcat,
+      child: DisposeWith(
+        notifiers: [addrCtrl, derpCtrl],
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Input(
+              controller: addrCtrl,
+              label: l10n.tailcatAddress,
+              icon: Icons.qr_code_2,
+              hint: 'tc...',
+            ),
+            Input(
+              controller: derpCtrl,
+              label: l10n.tailcatDerpMapUrl,
+              icon: Icons.map_outlined,
+              hint: 'https://...',
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        Btn.cancel(),
+        Btn.ok(
+          onTap: () {
+            final addr = addrCtrl.text.trim();
+            if (!TailscaleManager.shared.verifyTailcatAddressIfAvailable(addr)) {
+              Toast.show(l10n.tailcatAddressInvalid);
+              return;
+            }
+            final derp = derpCtrl.text.trim();
+            if (derp.isNotEmpty && !TailcatAddress.isValidDerpMapUrl(derp)) {
+              Toast.show(l10n.tailcatDerpMapUrlInvalid);
+              return;
+            }
+            context.popSheet((
+              address: addr,
+              derpMapUrl: derp.isEmpty ? null : derp,
+            ));
+          },
+        ),
+      ],
+    );
+    if (result == null || !mounted) return;
+    final nodeId = existing is TailcatNode && existing.isOwned
+        ? existing.id
+        : RouteDraftState.newId();
+    final tcNode = TailcatNode(
+      id: nodeId,
+      ownerServerId: widget.serverId,
+      address: result.address,
+      derpMapUrl: result.derpMapUrl,
+    );
+    setState(() {
+      _draft = _draft.copyWith(
+        ownedNodes: {..._draft.ownedNodes, nodeId: tcNode},
+      );
+      _viaNodeId = nodeId;
+      if (_hostCtrl.text.trim().isEmpty) {
+        _hostCtrl.text = legacy.SshCredential.tailcatDisplayHost;
+      }
+    });
+  }
+
+  Future<void> _pickProxyHop(Map<String, Node> mergedNodes) async {
+    final sharedProxies = [
+      for (final n in mergedNodes.values)
+        if (n.isShared && n is ProxyNode) n,
+    ]..sort((a, b) => (a.name ?? '').compareTo(b.name ?? ''));
+    if (sharedProxies.isEmpty) {
+      final created = await SharedNodeEditPage.route.go(
+        context,
+        args: const SharedNodeEditArgs(
+          initialKind: NodeKind.proxy,
+          lockKind: true,
+        ),
+      );
+      if (created is ProxyNode && mounted) {
+        setState(() => _viaNodeId = created.id);
+      }
+      return;
+    }
+    final picked = await showRowsSheet<Node>(
+      context,
+      title: l10n.sshProxy,
+      rows: (sheetCtx) => [
+        for (final p in sharedProxies)
+          SheetChoiceTile(
+            icon: Icons.alt_route,
+            title: p.name ?? p.derivedLabel(),
+            subtitle: p.derivedLabel(),
+            selected: p.id == _viaNodeId,
+            onTap: () => sheetCtx.popSheet(p),
+          ),
+      ],
+      actions: (sheetCtx) => [
+        Btn.text(
+          text: libL10n.add,
+          onTap: () async {
+            sheetCtx.popSheet();
+            final created = await SharedNodeEditPage.route.go(
+              context,
+              args: const SharedNodeEditArgs(
+                initialKind: NodeKind.proxy,
+                lockKind: true,
+              ),
+            );
+            if (created is ProxyNode && mounted) {
+              setState(() => _viaNodeId = created.id);
+            }
+          },
+        ),
+      ],
+    );
+    if (picked != null && mounted) {
+      setState(() => _viaNodeId = picked.id);
+    }
+  }
+
+  Future<void> _pickCommandHop(Map<String, Node> mergedNodes) async {
+    final existing = _viaNodeId == null ? null : mergedNodes[_viaNodeId];
+    final cmdCtrl = TextEditingController(
+      text: existing is CommandNode ? existing.command : '',
+    );
+    final command = await context.showSheet<String>(
+      title: l10n.sshRouteCommand,
+      child: DisposeWith(
+        notifiers: [cmdCtrl],
+        child: Input(
+          controller: cmdCtrl,
+          label: 'ProxyCommand',
+          icon: Icons.code,
+          hint: 'nc -X connect -x proxy:8080 %h %p',
+          maxLines: 3,
+        ),
+      ),
+      actions: [
+        Btn.cancel(),
+        Btn.ok(
+          onTap: () {
+            final cmd = cmdCtrl.text.trim();
+            if (cmd.isEmpty) {
+              Toast.show('${libL10n.empty}: ProxyCommand');
+              return;
+            }
+            context.popSheet(cmd);
+          },
+        ),
+      ],
+    );
+    if (command == null || !mounted) return;
+    final nodeId = existing is CommandNode && existing.isOwned
+        ? existing.id
+        : RouteDraftState.newId();
+    final cmdNode = CommandNode(
+      id: nodeId,
+      ownerServerId: widget.serverId,
+      command: command,
+    );
+    setState(() {
+      _draft = _draft.copyWith(
+        ownedNodes: {..._draft.ownedNodes, nodeId: cmdNode},
+      );
+      _viaNodeId = nodeId;
+    });
+  }
+
+  Future<void> _pickSharedNodeHop(Map<String, Node> mergedNodes) async {
+    final candidates = [
+      for (final n in mergedNodes.values)
+        if (n.isShared &&
+            n is! LocalNode &&
+            n is! TailscaleNode &&
+            (_destKind == NodeKind.ssh ||
+                (n is! TailcatNode && n is! CommandNode)))
+          n,
+    ]..sort((a, b) => (a.name ?? '').compareTo(b.name ?? ''));
+    if (candidates.isEmpty) {
+      final created = await SharedNodeEditPage.route.go(context);
+      final validHop =
+          created != null &&
+          created.isShared &&
+          created is! LocalNode &&
+          created is! TailscaleNode &&
+          (_destKind == NodeKind.ssh ||
+              (created is! TailcatNode && created is! CommandNode));
+      if (validHop && mounted) {
+        setState(() => _viaNodeId = created.id);
+      }
+      return;
+    }
+    final picked = await context.showPickSingleSheet<Node>(
+      title: l10n.sharedNodes,
+      items: candidates,
+      display: (n) => '${n.name ?? n.derivedLabel()} (${nodeKindLabel(n.kind)})',
+      initial: candidates.firstWhereOrNull((n) => n.id == _viaNodeId),
+    );
+    if (picked != null && mounted) {
+      setState(() => _viaNodeId = picked.id);
+    }
+  }
+
+  void _onConfirm(Map<String, Node> storeNodes) {
+    final ownedNodes = Map<String, Node>.from(_draft.ownedNodes);
+    final ownedCreds = Map<String, rc.Credential>.from(_draft.ownedCredentials);
+
+    final String nodeId;
+    if (_sharedNodeId != null) {
+      nodeId = _sharedNodeId!;
+    } else {
+      nodeId = _ownedNodeId ?? RouteDraftState.newId();
+      switch (_destKind) {
+        case NodeKind.local:
+          ownedNodes[nodeId] = LocalNode(
+            id: nodeId,
+            ownerServerId: widget.serverId,
+          );
+        case NodeKind.ssh:
+          final viaNode = _viaNodeId == null
+              ? null
+              : (ownedNodes[_viaNodeId] ?? storeNodes[_viaNodeId]);
+          final isTailcatVia = viaNode is TailcatNode;
+          final host = isTailcatVia
+              ? legacy.SshCredential.tailcatDisplayHost
+              : _hostCtrl.text.trim();
+          final port = isTailcatVia
+              ? (int.tryParse(_portCtrl.text.trim()) ?? 22)
+              : int.tryParse(_portCtrl.text.trim());
+          if (!isTailcatVia &&
+              (host.isEmpty || !SshProxy.isValidHost(SshProxy.stripBrackets(host)))) {
+            Toast.show(l10n.invalidHostFormat);
+            return;
+          }
+          if (port == null || port < 1 || port > 65535) {
+            Toast.show('${libL10n.invalid}: ${libL10n.port}');
+            return;
+          }
+          final String credId;
+          if (_sharedCredId != null) {
+            credId = _sharedCredId!;
+          } else {
+            final user = _userCtrl.text.trim();
+            if (user.isEmpty) {
+              Toast.show('${libL10n.empty}: ${libL10n.user}');
+              return;
+            }
+            credId = _ownedCredId ?? RouteDraftState.newId();
+            final agent = _agentCtrl.text.trim();
+            ownedCreds[credId] = rc.SshCredential(
+              id: credId,
+              ownerServerId: widget.serverId,
+              user: user,
+              pwd: _pwdCtrl.text.isEmpty ? null : _pwdCtrl.text,
+              keyIds: _keyIds,
+              identityFiles: _identityFiles,
+              identityAgent: agent.isEmpty ? null : agent,
+              forwardAgent: _forwardAgent,
+            );
+          }
+          final cp = _controlPathCtrl.text.trim();
+          ownedNodes[nodeId] = SshNode(
+            id: nodeId,
+            ownerServerId: widget.serverId,
+            host: host,
+            port: port,
+            credentialId: credId,
+            via: _viaNodeId,
+            legacyAlgorithms: _legacyAlgorithms,
+            controlPath: _viaNodeId == null && cp.isNotEmpty ? cp : null,
+          );
+        case NodeKind.monitor:
+          final uri = Uri.tryParse(_urlCtrl.text.trim());
+          if (uri == null ||
+              (uri.scheme != 'http' && uri.scheme != 'https') ||
+              uri.host.isEmpty) {
+            Toast.show(libL10n.invalidUrl);
+            return;
+          }
+          final String credId;
+          if (_sharedCredId != null) {
+            credId = _sharedCredId!;
+          } else {
+            credId = _ownedCredId ?? RouteDraftState.newId();
+            ownedCreds[credId] = rc.MonitorCredential(
+              id: credId,
+              ownerServerId: widget.serverId,
+              pwd: _pwdCtrl.text.isEmpty ? null : _pwdCtrl.text,
+            );
+          }
+          final cert = _certCtrl.text.trim();
+          ownedNodes[nodeId] = MonitorNode(
+            id: nodeId,
+            ownerServerId: widget.serverId,
+            url: uri,
+            credentialId: credId,
+            certSha256: cert.isEmpty ? null : cert,
+            allowInsecure: _allowInsecure,
+            via: _viaNodeId,
+          );
+        default:
+          return;
+      }
+    }
+
+    final nextRoutes = List<ServerRoute>.from(_draft.routes);
+    if (widget.routeIndex case final idx?) {
+      nextRoutes[idx] = ServerRoute(
+        nodeId: nodeId,
+        enabled: nextRoutes[idx].enabled,
+      );
+    } else {
+      nextRoutes.add(ServerRoute(nodeId: nodeId, enabled: true));
+    }
+
+    final nextClearedPending = Set<String>.from(_draft.clearedPendingViaNodeIds);
+    if (_sharedNodeId == null && (_viaEdited || _viaNodeId != null)) {
+      nextClearedPending.add(nodeId);
+    }
+
+    final result = _draft
+        .copyWith(
+          routes: nextRoutes,
+          ownedNodes: ownedNodes,
+          ownedCredentials: ownedCreds,
+          clearedPendingViaNodeIds: nextClearedPending,
+        )
+        .pruned(storeNodes);
+    context.popSheet(result);
+  }
+}
+
+enum _HopCategory {
+  direct,
+  throughServer,
+  tailscale,
+  tailcat,
+  proxy,
+  command,
+  sharedNode,
+}

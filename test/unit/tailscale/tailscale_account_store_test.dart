@@ -349,11 +349,24 @@ void main() {
     );
     expect(Stores.tailscaleAccount.serversUsing('a1'), 1);
 
+    // Deleting a referenced Tailscale account is refused until detached (#2107).
+    expect(
+      () => Stores.tailscaleAccount.deleteById('a1'),
+      throwsA(
+        isA<SharedObjectInUseException>().having(
+          (e) => e.affectedServerIds,
+          'affectedServerIds',
+          contains('s1'),
+        ),
+      ),
+    );
+    expect(Stores.tailscaleAccount.fetchOneRaw('a1'), isNotNull);
+
+    // Once no server references it, deleting removes both the account and its
+    // unreferenced shared TailscaleNode.
+    Stores.server.deleteById('s1');
     Stores.tailscaleAccount.deleteById('a1');
-    Stores.server.invalidate();
-    final updated = Stores.server.fetchOneRaw('s1')!;
-    expect(updated.ssh?.tailscaleAccountId, isNull);
-    expect(updated.monitorHttp?.tailscaleAccountId, isNull);
+    expect(Stores.tailscaleAccount.fetchOneRaw('a1'), isNull);
   });
 
   test('TailscaleManager runs multiple accounts side by side with isolated state dirs', () async {
@@ -928,15 +941,11 @@ void main() {
     addTearDown(() => TailscaleManager.shared = prevShared);
 
     Stores.tailscaleAccount.put(keyed);
-    Stores.server.put(
-      Spi(
-        id: 'srv-rollback',
-        name: 'Rollback',
-        ssh: SshCredential(
-          ip: '100.64.0.9',
-          tailscaleAccountId: keyed.id,
-        ),
-      ),
+    // Put a TailscaleNode for the account so the delete transaction deletes
+    // both `node` and `tailscale_account`; the trigger rolls back both.
+    final tsNode = Stores.node.ensureTailscaleNode(
+      keyed.id,
+      accountName: keyed.name,
     );
     Stores.tailscaleAccount.db.execute('''
       CREATE TRIGGER fail_tailscale_delete
@@ -961,15 +970,12 @@ void main() {
     );
     expect(engine.deletedAccountIds, isNot(contains(keyed.id)));
     Stores.tailscaleAccount.dropCache();
-    Stores.server.dropCache();
+    Stores.node.dropCache();
     expect(
       Stores.tailscaleAccount.fetch().any((a) => a.id == keyed.id),
       isTrue,
     );
-    expect(
-      Stores.server.fetch().singleWhere((s) => s.id == 'srv-rollback').ssh?.tailscaleAccountId,
-      keyed.id,
-    );
+    expect(Stores.node.fetchOneRaw(tsNode.id), isNotNull);
     // Account remains usable after rollback.
     expect(await mgr.ensureStarted(keyed), greaterThan(0));
   });

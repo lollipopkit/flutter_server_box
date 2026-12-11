@@ -1,3 +1,4 @@
+// TODO(#2107): remove legacy SSH proxy UI in PR 7 once SharedNodesPage replaces it completely.
 import 'dart:async';
 
 import 'package:fl_lib/fl_lib.dart';

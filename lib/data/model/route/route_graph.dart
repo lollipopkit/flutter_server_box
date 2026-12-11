@@ -112,6 +112,18 @@ final class RouteValidationResult {
       errors.any((e) => e.kind == RouteValidationErrorKind.pendingReference);
 }
 
+/// Thrown when persisting a route-backed server whose topology fails
+/// [RoutePlanner.validate].
+final class RouteValidationException implements Exception {
+  const RouteValidationException(this.errors);
+
+  final List<RouteValidationError> errors;
+
+  @override
+  String toString() =>
+      'RouteValidationException(${errors.map((e) => e.kind.name).join(', ')})';
+}
+
 /// One resolved candidate chain for dialing a destination, ordered from the
 /// destination node back toward this device (`chain.first == destination`).
 final class RouteCandidate {

@@ -58,11 +58,73 @@ class PrivateKeyStore extends EntityStore<PrivateKeyInfo> {
     return existing == null ? incoming : incoming.copyWith(id: existing.id);
   }
 
+  /// Active (non-held) credentials and servers referencing private key [keyId].
+  ({
+    Set<String> credentialIds,
+    Set<String> sharedCredentialIds,
+    Set<String> affectedServerIds,
+  })
+  dependantsOf(String keyId) {
+    final rows = db.select(
+      'SELECT c.id, c.name, c.owner_server_id '
+      'FROM credential_key ck '
+      'JOIN credential c ON c.id = ck.credential_id '
+      'LEFT JOIN server s ON s.id = c.owner_server_id '
+      'WHERE ck.key_id = ? AND c.held = 0 AND (s.id IS NULL OR s.held = 0);',
+      [keyId],
+    );
+    if (rows.isEmpty) {
+      return (
+        credentialIds: const {},
+        sharedCredentialIds: const {},
+        affectedServerIds: const {},
+      );
+    }
+    final credIds = <String>{};
+    final sharedCredIds = <String>{};
+    final servers = <String>{};
+    final credStore = getIt.isRegistered<CredentialStore>()
+        ? getIt<CredentialStore>()
+        : null;
+    for (final row in rows) {
+      final cid = row['id'] as String;
+      credIds.add(cid);
+      if (row['name'] != null) sharedCredIds.add(cid);
+      if (credStore != null) {
+        servers.addAll(credStore.dependantsOf(cid));
+      } else if (row['owner_server_id'] case final sid?) {
+        servers.add(sid as String);
+      }
+    }
+    return (
+      credentialIds: credIds,
+      sharedCredentialIds: sharedCredIds,
+      affectedServerIds: servers,
+    );
+  }
+
   @override
   void deleteById(String id, {bool notify = true}) {
-    SqliteStore.transact(() {
+    final affectedCredIds = db
+        .select(
+          'SELECT DISTINCT ck.credential_id FROM credential_key ck '
+          'JOIN credential c ON c.id = ck.credential_id '
+          'LEFT JOIN server s ON s.id = c.owner_server_id '
+          'WHERE ck.key_id = ? AND c.held = 0 AND (s.id IS NULL OR s.held = 0);',
+          [id],
+        )
+        .map((r) => r['credential_id'] as String)
+        .toList();
+    runStoreTransaction(() {
+      final at = SyncClock.now();
+      final credSync = SyncedTable('credential');
       db.execute('DELETE FROM $table WHERE $idColumn = ?;', [id]);
-      synced.tombstone(id);
+      synced.tombstone(id, at: at);
+      // ON DELETE CASCADE removes `credential_key` rows silently; stamp each
+      // affected credential so peer devices receive the updated key list.
+      for (final cid in affectedCredIds) {
+        credSync.stamp(cid, at: at);
+      }
     });
     if (getIt.isRegistered<CredentialStore>()) {
       getIt<CredentialStore>().invalidate();

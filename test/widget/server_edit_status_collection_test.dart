@@ -5,6 +5,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart' as app_locale;
 import 'package:server_box/data/model/bmc/bmc_cfg.dart';
+import 'package:server_box/data/model/route/credential.dart' as rc;
+import 'package:server_box/data/model/route/legacy_spi.dart';
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/private_key_info.dart';
 import 'package:server_box/data/model/server/pve_config.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
@@ -275,11 +278,32 @@ final class _PersistingServersNotifier extends ServersNotifier {
   Future<void> save(
     Spi? old,
     Spi spi, {
+    Map<String, rc.Credential>? expectedOwnedCredentials,
+    Map<String, Node>? expectedOwnedNodes,
+    List<rc.Credential>? ownedCredentials,
+    List<Node>? ownedNodes,
+    Set<String> clearedPendingViaNodeIds = const {},
     PveConfig? pve,
     BmcCfg? bmc,
     String? sudoPassword,
     bool updateSudoPassword = false,
-  }) => old == null ? addServer(spi) : updateServer(old, spi);
+  }) {
+    final projected = ownedCredentials != null || ownedNodes != null
+        ? LegacySpi.project(
+            base: spi,
+            nodesById: {
+              for (final n in Stores.node.fetch()) n.id: n,
+              for (final n in ownedNodes ?? const <Node>[]) n.id: n,
+            },
+            credentialsById: {
+              for (final c in Stores.credential.fetch()) c.id: c,
+              for (final c in ownedCredentials ?? const <rc.Credential>[])
+                c.id: c,
+            },
+          )
+        : spi;
+    return old == null ? addServer(projected) : updateServer(old, projected);
+  }
 
   @override
   Future<void> updateServer(Spi old, Spi newSpi) async {

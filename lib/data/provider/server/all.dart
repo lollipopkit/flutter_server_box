@@ -1,9 +1,10 @@
 import 'dart:async';
 
 import 'package:fl_lib/fl_lib.dart';
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart' show listEquals, mapEquals;
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+import 'package:server_box/core/route/route_planner.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/service/scoped_token.dart';
 import 'package:server_box/core/service/watch_sync.dart';
@@ -12,12 +13,17 @@ import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/core/utils/sudo_password.dart';
 import 'package:server_box/data/model/bmc/bmc_cfg.dart';
 import 'package:server_box/data/model/bmc/bmc_target.dart';
+import 'package:server_box/data/model/route/credential.dart' as route;
+import 'package:server_box/data/model/route/node.dart';
+import 'package:server_box/data/model/route/route_graph.dart';
 import 'package:server_box/data/model/server/pve_config.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/ai/agent_scope.dart';
 import 'package:server_box/data/provider/bmc/targets.dart';
+import 'package:server_box/data/provider/route/topology.dart';
 import 'package:server_box/data/provider/server/lifecycle.dart';
 import 'package:server_box/data/provider/server/selection.dart';
+import 'package:server_box/data/provider/server/ssh_proxy.dart';
 import 'package:server_box/data/provider/server/try_limiter.dart';
 import 'package:server_box/data/provider/workspace.dart';
 import 'package:server_box/data/store/entity_store.dart';
@@ -196,12 +202,18 @@ class ServersNotifier extends _$ServersNotifier {
     state = state.copyWith(manualDisconnectedIds: next);
   }
 
-  /// Atomically persists a server edit together with its PVE config, linked
+  /// Atomically persists a server edit together with its owned route
+  /// [ownedCredentials] and [ownedNodes] (when provided), PVE config, linked
   /// BMC target, and optional sudo password override, then reloads dependent
   /// providers unconditionally.
   Future<void> save(
     Spi? old,
     Spi spi, {
+    Map<String, route.Credential>? expectedOwnedCredentials,
+    Map<String, Node>? expectedOwnedNodes,
+    List<route.Credential>? ownedCredentials,
+    List<Node>? ownedNodes,
+    Set<String> clearedPendingViaNodeIds = const {},
     PveConfig? pve,
     BmcCfg? bmc,
     String? sudoPassword,
@@ -210,6 +222,11 @@ class ServersNotifier extends _$ServersNotifier {
     () => _save(
       old,
       spi,
+      expectedOwnedCredentials: expectedOwnedCredentials,
+      expectedOwnedNodes: expectedOwnedNodes,
+      ownedCredentials: ownedCredentials,
+      ownedNodes: ownedNodes,
+      clearedPendingViaNodeIds: clearedPendingViaNodeIds,
       pve: pve,
       bmc: bmc,
       sudoPassword: sudoPassword,
@@ -220,12 +237,33 @@ class ServersNotifier extends _$ServersNotifier {
   Future<void> _save(
     Spi? old,
     Spi spi, {
+    Map<String, route.Credential>? expectedOwnedCredentials,
+    Map<String, Node>? expectedOwnedNodes,
+    List<route.Credential>? ownedCredentials,
+    List<Node>? ownedNodes,
+    Set<String> clearedPendingViaNodeIds = const {},
     PveConfig? pve,
     BmcCfg? bmc,
     String? sudoPassword,
     bool updateSudoPassword = false,
   }) async {
-    spi.validateOrThrow();
+    final isRouteSave = ownedCredentials != null || ownedNodes != null;
+    if (isRouteSave) {
+      final creds = ownedCredentials ?? const <route.Credential>[];
+      final nodes = ownedNodes ?? const <Node>[];
+      final planner = _draftRoutePlanner(
+        serverId: spi.id,
+        ownedCredentials: creds,
+        ownedNodes: nodes,
+        clearedPendingViaNodeIds: clearedPendingViaNodeIds,
+      );
+      final validation = planner.validate(spi, requireEnabledDestination: true);
+      if (!validation.isValid) {
+        throw RouteValidationException(validation.errors);
+      }
+    } else {
+      spi.validateOrThrow();
+    }
 
     if (old == null) {
       if (Stores.server.keys().contains(spi.id)) {
@@ -246,15 +284,59 @@ class ServersNotifier extends _$ServersNotifier {
     final oldEndpoints = old == null
         ? const <DirectMonitorEndpoint>[]
         : SpiRouteQuery.directMonitorEndpointsOf(old);
+    final topologyChanged =
+        isRouteSave &&
+        (old == null ||
+            spi.id != old.id ||
+            !listEquals(old.routes, spi.routes) ||
+            old.dialMode != spi.dialMode ||
+            (old.sshUsage ?? const SshUsage()) !=
+                (spi.sshUsage ?? const SshUsage()) ||
+            !mapEquals(
+              {for (final c in Stores.credential.fetchOwnedBy(old.id)) c.id: c},
+              {for (final c in ownedCredentials ?? const <route.Credential>[]) c.id: c},
+            ) ||
+            !mapEquals(
+              {for (final n in Stores.node.fetchOwnedBy(old.id)) n.id: n},
+              {for (final n in ownedNodes ?? const <Node>[]) n.id: n},
+            ));
     final newOrder = _nextOrderForSave(old, spi);
     try {
       runStoreTransaction(() {
-        if (old == null) {
+        if (isRouteSave) {
+          if (old != null && spi.id != old.id) {
+            Stores.server.rename(
+              old,
+              spi,
+              expectedOwnedCredentials: expectedOwnedCredentials,
+              expectedOwnedNodes: expectedOwnedNodes,
+              ownedCredentials: ownedCredentials ?? const [],
+              ownedNodes: ownedNodes ?? const [],
+              clearedPendingViaNodeIds: clearedPendingViaNodeIds,
+              insideTransaction: true,
+            );
+            Stores.setting.serverOrder.putSync(newOrder);
+          } else {
+            Stores.server.saveWithOwned(
+              spi,
+              old: old,
+              expectedOwnedCredentials: expectedOwnedCredentials,
+              expectedOwnedNodes: expectedOwnedNodes,
+              credentials: ownedCredentials ?? const [],
+              nodes: ownedNodes ?? const [],
+              clearedPendingViaNodeIds: clearedPendingViaNodeIds,
+              insideTransaction: true,
+            );
+            if (old == null) {
+              Stores.setting.serverOrder.putSync(newOrder);
+            }
+          }
+        } else if (old == null) {
           Stores.server.put(spi);
           Stores.setting.serverOrder.putSync(newOrder);
         } else if (old != spi) {
           if (spi.id != old.id) {
-            Stores.server.rename(old, spi);
+            Stores.server.rename(old, spi, insideTransaction: true);
             Stores.setting.serverOrder.putSync(newOrder);
           } else {
             Stores.server.update(old, spi);
@@ -268,8 +350,15 @@ class ServersNotifier extends _$ServersNotifier {
       });
     } catch (_) {
       Stores.server.dropCache();
+      Stores.node.dropCache();
+      Stores.credential.dropCache();
       Stores.bmcTarget.dropCache();
       rethrow;
+    }
+    if (isRouteSave || (old != null && spi.id != old.id)) {
+      Stores.credential.invalidate();
+      Stores.node.invalidate();
+      Stores.server.invalidate();
     }
     if (updateSudoPassword) {
       SudoPassword.forget(spi.id);
@@ -277,18 +366,24 @@ class ServersNotifier extends _$ServersNotifier {
 
     if (old == null) {
       _applyAddedState(_committed(spi), newOrder);
-    } else if (old != spi) {
+    } else if (old != spi || topologyChanged) {
       await _applyUpdatedState(
         old,
         _committed(spi),
         newOrder,
         oldEndpoints: oldEndpoints,
+        topologyChanged: topologyChanged,
       );
     }
 
     // Committed: a failed refresh of what derives from it is not a failed save.
     try {
       ref.read(bmcTargetsProvider.notifier).reload();
+      if (topologyChanged || old == null) {
+        ref.read(routeCredentialsProvider.notifier).reload();
+        ref.read(routeNodesProvider.notifier).reload();
+        ref.read(sshProxyProvider.notifier).reload();
+      }
       if (spi.tags case final savedTags?
           when savedTags.isNotEmpty && getIt.isRegistered<SettingStore>()) {
         Stores.setting.ensureServerTagsRegistered(savedTags);
@@ -296,6 +391,38 @@ class ServersNotifier extends _$ServersNotifier {
     } catch (e, s) {
       Loggers.app.warning('Refresh after saving server ${spi.id}', e, s);
     }
+  }
+
+  RoutePlanner _draftRoutePlanner({
+    required String serverId,
+    required List<route.Credential> ownedCredentials,
+    required List<Node> ownedNodes,
+    Set<String> clearedPendingViaNodeIds = const {},
+  }) {
+    final base = Stores.server.routePlanner();
+    final nodesById = Map<String, Node>.from(base.nodesById)
+      ..removeWhere((_, n) => n.ownerServerId == serverId);
+    final pendingVias = Map<String, String>.from(base.pendingNodeVias);
+    for (final n in ownedNodes) {
+      nodesById[n.id] = n;
+      if (n.via != null || clearedPendingViaNodeIds.contains(n.id)) {
+        pendingVias.remove(n.id);
+      }
+    }
+    final credsById = Map<String, route.Credential>.from(base.credentialsById)
+      ..removeWhere((_, c) => c.ownerServerId == serverId);
+    for (final c in ownedCredentials) {
+      credsById[c.id] = c;
+    }
+    return RoutePlanner(
+      nodesById: nodesById,
+      credentialsById: credsById,
+      tailscaleAccountsById: base.tailscaleAccountsById,
+      heldNodeIds: base.heldNodeIds,
+      heldCredentialIds: base.heldCredentialIds,
+      heldTailscaleAccountIds: base.heldTailscaleAccountIds,
+      pendingNodeVias: pendingVias,
+    );
   }
 
   /// [spi] as the store reads it back, so [state] holds what a later
@@ -357,6 +484,7 @@ class ServersNotifier extends _$ServersNotifier {
     Spi newSpi,
     List<String> newOrder, {
     List<DirectMonitorEndpoint>? oldEndpoints,
+    bool topologyChanged = false,
   }) async {
     // Both surfaces revoke in the background with the old credential
     // snapshot, ahead of their next mint for this server.
@@ -390,12 +518,23 @@ class ServersNotifier extends _$ServersNotifier {
       newServers[old.id] = newSpi;
     }
 
+    final indirectIds = topologyChanged
+        ? Stores.server.dependantsOf(newSpi.id).affectedServerIds
+        : const <String>{};
+    for (final sid in indirectIds) {
+      final refreshed = Stores.server.fetchOne(sid);
+      if (refreshed != null) newServers[sid] = refreshed;
+    }
+
     final newTags = _calculateTags(newServers);
     state = state.copyWith(
       servers: newServers,
       serverOrder: newOrder,
       tags: newTags,
       manualDisconnectedIds: newManualDisconnected,
+      routeRevision: topologyChanged
+          ? state.routeRevision + 1
+          : state.routeRevision,
     );
 
     if (newSpi.id != old.id) {
@@ -410,11 +549,20 @@ class ServersNotifier extends _$ServersNotifier {
       SudoPassword.forget(old.id);
     }
 
-    if (newSpi.shouldReconnect(old)) {
+    if (topologyChanged || newSpi.shouldReconnect(old)) {
       TryLimiter.reset(newSpi.id);
-      unawaited(
-        ref.read(serverLifecycleProvider).requestRefresh(spi: newSpi),
-      );
+      if (!newManualDisconnected.contains(newSpi.id)) {
+        unawaited(
+          ref.read(serverLifecycleProvider).requestRefresh(spi: newSpi),
+        );
+      }
+    }
+    for (final sid in indirectIds) {
+      final dep = newServers[sid];
+      if (dep != null && !newManualDisconnected.contains(sid)) {
+        TryLimiter.reset(sid);
+        unawaited(ref.read(serverLifecycleProvider).requestRefresh(spi: dep));
+      }
     }
   }
 
@@ -470,14 +618,14 @@ class ServersNotifier extends _$ServersNotifier {
     final finishLifecycleDeletion = lifecycle.beginDelete(id);
     final finishWidgetDeletion = WidgetSync.instance.beginServerDeletion(deleting);
     final List<String> newOrder;
+    final Set<String> affectedIds;
     try {
       await lifecycle.beforeDelete(id);
       ref.read(workspacesProvider.notifier).removeServer(id);
       await _clearServerData(id);
       newOrder = List<String>.from(state.serverOrder)..remove(id);
       Stores.setting.serverOrder.put(newOrder);
-      Stores.server.deleteById(id);
-      ref.read(bmcTargetsProvider.notifier).reload();
+      affectedIds = Stores.server.deleteByIdReturningAffected(id);
     } finally {
       finishLifecycleDeletion();
       finishWidgetDeletion();
@@ -485,6 +633,12 @@ class ServersNotifier extends _$ServersNotifier {
     }
     final newServers = Map<String, Spi>.from(state.servers);
     newServers.remove(id);
+    for (final sid in affectedIds) {
+      final refreshed = Stores.server.fetchOne(sid);
+      if (refreshed != null) {
+        newServers[sid] = refreshed;
+      }
+    }
 
     final newTags = _calculateTags(newServers);
     final newManualDisconnected = Set<String>.from(state.manualDisconnectedIds)
@@ -499,8 +653,26 @@ class ServersNotifier extends _$ServersNotifier {
       serverOrder: newOrder,
       tags: newTags,
       manualDisconnectedIds: newManualDisconnected,
+      routeRevision: affectedIds.isNotEmpty
+          ? state.routeRevision + 1
+          : state.routeRevision,
     );
+    try {
+      ref.read(bmcTargetsProvider.notifier).reload();
+      ref.read(routeCredentialsProvider.notifier).reload();
+      ref.read(routeNodesProvider.notifier).reload();
+    } catch (e, s) {
+      Loggers.app.warning('Refresh derived stores after deleting server $id', e, s);
+    }
     _clearSudoPasswordOverrideBestEffort(id);
+
+    for (final sid in affectedIds) {
+      final dep = newServers[sid];
+      if (dep != null && !newManualDisconnected.contains(sid)) {
+        TryLimiter.reset(sid);
+        unawaited(lifecycle.requestRefresh(spi: dep));
+      }
+    }
 
     // Now that the row is gone, so the rebuilt lists cannot contain it.
     // Not waited for: on iOS/Android `push` talks to remaining monitor agents

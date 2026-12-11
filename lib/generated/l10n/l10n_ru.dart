@@ -8333,4 +8333,219 @@ class AppLocalizationsRu extends AppLocalizations {
   String permGrantGroupApplied(String group) {
     return 'Added to $group group';
   }
+
+  @override
+  String get routeDialMode => 'Режим подключения';
+
+  @override
+  String get routeDialModeGlobal => 'По глобальной настройке';
+
+  @override
+  String get routeDialModeSequential => 'Последовательно';
+
+  @override
+  String get routeDialModeRace => 'Гонка';
+
+  @override
+  String get routeEditorSimple => 'Простой';
+
+  @override
+  String get routeEditorAdvanced => 'Расширенный';
+
+  @override
+  String get routeRoutes => 'Маршруты';
+
+  @override
+  String get routeAddRoute => 'Добавить маршрут';
+
+  @override
+  String get routeHop => 'Переход';
+
+  @override
+  String get routeHopThroughServer => 'Через сервер';
+
+  @override
+  String get routeHopThisDeviceTailscale => 'Tailscale этого устройства';
+
+  @override
+  String get routePromoteToShared => 'Сделать общим';
+
+  @override
+  String get routeSharedBadge => 'Общий';
+
+  @override
+  String get routePrivateBadge => 'Личный';
+
+  @override
+  String get routeUseSharedCredential => 'Использовать общие учётные данные';
+
+  @override
+  String get routeUseSharedNode => 'Использовать общий узел';
+
+  @override
+  String get routePickServerNode => 'Выберите узел сервера';
+
+  @override
+  String get sharedCredentials => 'Общие учётные данные';
+
+  @override
+  String get sharedNodes => 'Общие узлы';
+
+  @override
+  String routeAffectedServers(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Затрагивает серверов: $count',
+      one: 'Затрагивает 1 сервер',
+      zero: 'Не используется серверами',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeAffectedNodes(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Используется узлами: $count',
+      one: 'Используется 1 узлом',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteServerAffected(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Других серверов через этот сервер: $count. Затронутые маршруты будут удалены.',
+      one: '1 другой сервер подключается через этот сервер. Затронутые маршруты будут удалены.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteServerLeftEmpty(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Останутся без активных маршрутов ($count):',
+      one: '1 сервер останется без активных маршрутов:',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get routeDeleteSharedInUseTitle =>
+      'Нельзя удалить: объект используется';
+
+  @override
+  String routeDeleteSharedInUseBody(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Всё ещё используется серверами ($count). Сначала уберите ссылки.',
+      one: 'Всё ещё используется 1 сервером. Сначала уберите ссылку.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteSharedNodesInUse(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Всё ещё используется узлами ($count). Сначала уберите ссылки.',
+      one: 'Всё ещё используется 1 узлом. Сначала уберите ссылку.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteKeyInUse(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Используется учётными записями ($count). Удаление уберёт этот ключ из них.',
+      one: 'Используется 1 учётной записью. Удаление уберёт этот ключ из неё.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get routeErrEmpty => 'Добавьте хотя бы один маршрут.';
+
+  @override
+  String get routeErrNoEnabled => 'Включите хотя бы один маршрут.';
+
+  @override
+  String get routeErrNonDestination =>
+      'Назначением маршрута может быть только SSH, Monitor или локальный узел.';
+
+  @override
+  String get routeErrLocalNotSole =>
+      'Локальный узел нельзя включать одновременно с другими маршрутами.';
+
+  @override
+  String get routeErrLocalAsVia =>
+      'Локальный узел нельзя использовать как переход.';
+
+  @override
+  String get routeErrDeviceLocalHasVia =>
+      'Tailscale, Tailcat и ProxyCommand не могут использовать переход.';
+
+  @override
+  String get routeErrTailcatOnlySsh => 'Tailcat поддерживает только SSH.';
+
+  @override
+  String get routeErrCommandOnlySsh => 'ProxyCommand поддерживает только SSH.';
+
+  @override
+  String get routeErrViaCycle => 'Цепочка переходов содержит цикл.';
+
+  @override
+  String get routeErrMissingNode => 'Упомянутый узел больше не существует.';
+
+  @override
+  String get routeErrMissingCredential =>
+      'Упомянутые учётные данные больше не существуют.';
+
+  @override
+  String get routeErrMissingTailscale =>
+      'Упомянутый аккаунт Tailscale больше не существует.';
+
+  @override
+  String get routeErrPendingRef => 'Упомянутый объект ещё синхронизируется.';
+
+  @override
+  String get routeErrCredKindMismatch =>
+      'Тип учётных данных не соответствует узлу.';
+
+  @override
+  String get routeErrInvalidOwnership =>
+      'Общие объекты не могут ссылаться на личные объекты.';
+
+  @override
+  String get routeWarnTitle => 'Проверьте маршруты перед сохранением';
+
+  @override
+  String get routeWarnSaveAnyway => 'Всё равно сохранить';
+
+  @override
+  String routeWarnExcessiveDepth(int depth) {
+    return 'Глубина цепочки переходов ($depth) превышает 8.';
+  }
+
+  @override
+  String routeWarnTailnetNoHop(String host) {
+    return '$host похож на адрес Tailscale, но без аккаунта Tailscale и без перехода.';
+  }
+
+  @override
+  String routeWarnTailscaleNotInPeers(String host, String account) {
+    return '$host нет среди узлов $account. Если другой сервер достигает его через свой Tailscale, подключитесь через этот сервер.';
+  }
 }
