@@ -54,6 +54,27 @@ class NodeStore extends EntityStore<Node> {
       .map(_fromRow)
       .toList();
 
+  /// Reads active (non-held) nodes matching [ids] directly from SQLite,
+  /// bypassing the store cache so open transactions see uncommitted writes
+  /// without scanning unrelated rows.
+  Map<String, Node> readByIds(Iterable<String> ids) {
+    final idList = ids.toSet().toList();
+    if (idList.isEmpty) return const {};
+    final placeholders = List.filled(idList.length, '?').join(', ');
+    final rows = db.select(
+      'SELECT n.id, n.kind, n.name, n.owner_server_id, n.via, n.credential_id, '
+      'n.account_id, n.host, n.port, n.legacy_algorithms, n.control_path, '
+      'n.url, n.cert_sha256, n.allow_insecure, n.proxy_type, '
+      'n.tailcat_address, n.tailcat_derp_map_url, n.command '
+      'FROM node n '
+      'LEFT JOIN server s ON s.id = n.owner_server_id '
+      'WHERE n.id IN ($placeholders) AND n.held = 0 '
+      '  AND (s.id IS NULL OR s.held = 0);',
+      idList,
+    );
+    return {for (final row in rows) row['id'] as String: _fromRow(row)};
+  }
+
   /// All shared (named, non-owned, non-held) nodes, optionally filtered by [kind].
   List<Node> fetchShared({NodeKind? kind}) => [
     for (final n in fetch())
@@ -250,8 +271,33 @@ class NodeStore extends EntityStore<Node> {
     }
   }
 
+  /// Updates [item] in one transaction while preserving any unresolved pending
+  /// `via` reference in `sync_state` when [item.via] is null (#2107).
+  ///
+  /// Maps unique-name constraint failures to [DuplicateNameException] just like
+  /// [EntityStore.put].
+  void updatePreservingPendingVia(Node item) {
+    try {
+      runStoreTransaction(() {
+        write(item);
+        writeLinks(item, strict: true, preservePendingVia: true);
+        synced.stamp(idOf(item));
+      });
+    } on SqliteException catch (e) {
+      if (e.extendedResultCode == 2067) {
+        throw DuplicateNameException(nameOf(item) ?? idOf(item));
+      }
+      rethrow;
+    }
+    invalidate();
+  }
+
   @override
-  void writeLinks(Node item, {bool strict = false}) {
+  void writeLinks(
+    Node item, {
+    bool strict = false,
+    bool preservePendingVia = false,
+  }) {
     final via = item.via;
     if (via != null && via.isNotEmpty) {
       final viaExists = db.select(
@@ -269,7 +315,9 @@ class NodeStore extends EntityStore<Node> {
       }
     } else {
       db.execute('UPDATE node SET via = NULL WHERE id = ?;', [item.id]);
-      PendingRefs.clearNodeVia(db, item.id);
+      if (!preservePendingVia) {
+        PendingRefs.clearNodeVia(db, item.id);
+      }
     }
 
     if (item is ProxyNode) {
@@ -342,17 +390,12 @@ class NodeStore extends EntityStore<Node> {
       transitiveDependantNodes([nodeId])..remove(nodeId);
 
   /// Active (non-held) server IDs with at least one route traversing [nodeId].
-  Set<String> dependantsOf(String nodeId) =>
-      deleteImpact(nodeId).affectedServerIds;
-
-  /// Structured dependency impact for deleting or editing [nodeId].
-  ({
-    Set<String> referencingNodeIds,
-    Set<String> affectedServerIds,
-    Set<String> serversLeftWithoutEnabledRoute,
-  })
-  deleteImpact(String nodeId) {
+  Set<String> dependantsOf(String nodeId) {
     final closure = transitiveDependantNodes([nodeId]);
+    return _affectedServersForClosure(closure);
+  }
+
+  Set<String> _affectedServersForClosure(Set<String> closure) {
     final servers = <String>{};
     for (final nid in closure) {
       for (final row in db.select(
@@ -364,6 +407,18 @@ class NodeStore extends EntityStore<Node> {
         servers.add(row['server_id'] as String);
       }
     }
+    return servers;
+  }
+
+  /// Structured dependency impact for deleting or editing [nodeId].
+  ({
+    Set<String> referencingNodeIds,
+    Set<String> affectedServerIds,
+    Set<String> serversLeftWithoutEnabledRoute,
+  })
+  deleteImpact(String nodeId) {
+    final closure = transitiveDependantNodes([nodeId]);
+    final servers = _affectedServersForClosure(closure);
     final leftEmpty = <String>{};
     for (final sid in servers) {
       final remainingEnabled = db
@@ -382,12 +437,77 @@ class NodeStore extends EntityStore<Node> {
     );
   }
 
+  /// Finds or creates the canonical shared [TailscaleNode] for [accountId]
+  /// inside the caller's open transaction (without invalidating caches).
+  ///
+  /// Only returns a shared node whose `accountId` actually matches [accountId].
+  /// If the deterministic derived-ID slot is already occupied by a different
+  /// row (for example after sync/restore remapped an account), allocates a new
+  /// ID instead of returning or overwriting the foreign row.
+  TailscaleNode ensureTailscaleNodeInTx(
+    String accountId, {
+    String? accountName,
+    int? at,
+  }) {
+    final derivedId = RouteIds.tailscaleNode(accountId);
+    final all = readAll();
+    for (final node in all) {
+      if (node.id == derivedId &&
+          node is TailscaleNode &&
+          node.isShared &&
+          node.accountId == accountId) {
+        return node;
+      }
+    }
+    for (final node in all) {
+      if (node is TailscaleNode &&
+          node.isShared &&
+          node.accountId == accountId) {
+        return node;
+      }
+    }
+    // Check whether the deterministic slot is already occupied (active or held)
+    // by a row belonging to a different account or node kind.
+    final slotRow = db
+        .select(
+          'SELECT kind, owner_server_id, account_id FROM node WHERE id = ? LIMIT 1;',
+          [derivedId],
+        )
+        .firstOrNull;
+    final slotReusable =
+        slotRow == null ||
+        (slotRow['kind'] == NodeKind.tailscale.name &&
+            slotRow['owner_server_id'] == null &&
+            slotRow['account_id'] == accountId);
+    final nodeId = slotReusable ? derivedId : ShortId.generate();
+
+    final base =
+        (accountName ??
+                _tailscaleAccounts?.fetchOneRaw(accountId)?.name ??
+                accountId)
+            .trim();
+    final uniqueName = _uniqueSharedNodeName(
+      base.isEmpty ? accountId : base,
+    );
+    final created = TailscaleNode(
+      id: nodeId,
+      name: uniqueName,
+      accountId: accountId,
+    );
+    write(created);
+    writeLinks(created, strict: true);
+    synced.stamp(created.id, at: at);
+    return created;
+  }
+
   /// Finds or atomically creates the canonical shared [TailscaleNode] for
   /// [accountId] so routes referencing a Tailscale account share one hop node.
   TailscaleNode ensureTailscaleNode(String accountId, {String? accountName}) {
     final derivedId = RouteIds.tailscaleNode(accountId);
     final existingById = fetchOneRaw(derivedId);
-    if (existingById is TailscaleNode && existingById.isShared) {
+    if (existingById is TailscaleNode &&
+        existingById.isShared &&
+        existingById.accountId == accountId) {
       return existingById;
     }
     for (final node in fetchShared(kind: NodeKind.tailscale)) {
@@ -397,27 +517,7 @@ class NodeStore extends EntityStore<Node> {
     }
     late TailscaleNode created;
     runStoreTransaction(() {
-      final again = fetchOneRaw(derivedId);
-      if (again is TailscaleNode && again.isShared) {
-        created = again;
-        return;
-      }
-      final base =
-          (accountName ??
-                  _tailscaleAccounts?.fetchOneRaw(accountId)?.name ??
-                  accountId)
-              .trim();
-      final uniqueName = _uniqueSharedNodeName(
-        base.isEmpty ? accountId : base,
-      );
-      created = TailscaleNode(
-        id: derivedId,
-        name: uniqueName,
-        accountId: accountId,
-      );
-      write(created);
-      writeLinks(created, strict: true);
-      synced.stamp(created.id);
+      created = ensureTailscaleNodeInTx(accountId, accountName: accountName);
     });
     invalidate();
     return created;

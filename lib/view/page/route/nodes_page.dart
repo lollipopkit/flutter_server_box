@@ -2,6 +2,7 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/ssh/control_master.dart';
 import 'package:server_box/core/tailscale/manager.dart';
 import 'package:server_box/core/tailscale/tailcat_addr.dart';
@@ -14,6 +15,7 @@ import 'package:server_box/data/provider/route/topology.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/tailscale_account.dart';
 import 'package:server_box/data/store/entity_store.dart';
+import 'package:server_box/data/store/pending_ref.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/view/page/route/credentials_page.dart';
 import 'package:server_box/view/page/server/edit/edit.dart';
@@ -64,6 +66,7 @@ class _SharedNodesPageState extends ConsumerState<SharedNodesPage> {
   NodeKind? _kindFilter;
   String? _selectedId;
   bool _creating = false;
+  GlobalKey _detailKey = GlobalKey();
 
   @override
   void dispose() {
@@ -117,46 +120,72 @@ class _SharedNodesPageState extends ConsumerState<SharedNodesPage> {
           wide: wide,
           selectedId: _creating ? null : active?.id,
         );
-        if (!wide) return listPane;
-
-        final detail = _creating
+        final Widget? activeEditor = _creating
             ? SharedNodeEditPage(
-                key: ValueKey('new-${_kindFilter?.name ?? "any"}'),
+                key: _detailKey,
                 args: SharedNodeEditArgs(
                   initialKind: _kindFilter ?? NodeKind.ssh,
                   embedded: true,
                   onSaved: (saved) => setState(() {
                     _creating = false;
                     _selectedId = saved.id;
+                    _detailKey = GlobalKey();
                   }),
                   onDeleted: () => setState(() {
                     _creating = false;
                     _selectedId = null;
+                    _detailKey = GlobalKey();
                   }),
                 ),
               )
             : active != null
             ? SharedNodeEditPage(
-                key: ValueKey(active.id),
+                key: _detailKey,
                 args: SharedNodeEditArgs(
                   node: active,
                   embedded: true,
                   onSaved: (saved) => setState(() => _selectedId = saved.id),
-                  onDeleted: () => setState(() => _selectedId = null),
+                  onDeleted: () => setState(() {
+                    _selectedId = null;
+                    _detailKey = GlobalKey();
+                  }),
                 ),
               )
-            : EmptyPane(
-                icon: Icons.hub_outlined,
-                title: l10n.sharedNodes,
-                action: FilledButton.icon(
-                  onPressed: () => setState(() {
-                    _creating = true;
-                    _selectedId = null;
-                  }),
-                  icon: const Icon(Icons.add),
-                  label: Text(libL10n.add),
+            : null;
+
+        if (!wide) {
+          if (activeEditor == null) return listPane;
+          return Stack(
+            children: [
+              listPane,
+              Positioned.fill(
+                child: ExcludeFocus(
+                  excluding: true,
+                  child: Offstage(
+                    offstage: true,
+                    child: TickerMode(enabled: false, child: activeEditor),
+                  ),
                 ),
-              );
+              ),
+            ],
+          );
+        }
+
+        final detail =
+            activeEditor ??
+            EmptyPane(
+              icon: Icons.hub_outlined,
+              title: l10n.sharedNodes,
+              action: FilledButton.icon(
+                onPressed: () => setState(() {
+                  _creating = true;
+                  _selectedId = null;
+                  _detailKey = GlobalKey();
+                }),
+                icon: const Icon(Icons.add),
+                label: Text(libL10n.add),
+              ),
+            );
 
         return Row(
           children: [
@@ -244,6 +273,9 @@ class _SharedNodesPageState extends ConsumerState<SharedNodesPage> {
                             ? Text('$count', style: UIs.text12Grey)
                             : null,
                         onTap: () => setState(() {
+                          if (_creating || _selectedId != node.id) {
+                            _detailKey = GlobalKey();
+                          }
                           _creating = false;
                           _selectedId = node.id;
                         }),
@@ -268,6 +300,7 @@ class _SharedNodesPageState extends ConsumerState<SharedNodesPage> {
   void _onAdd(bool wide) {
     if (wide) {
       setState(() {
+        if (!_creating) _detailKey = GlobalKey();
         _creating = true;
         _selectedId = null;
       });
@@ -328,16 +361,23 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
   ProxyType _proxyType = ProxyType.socks5;
   String? _credentialId;
   String? _viaNodeId;
+  bool _viaEdited = false;
   bool _legacyAlgorithms = false;
   bool _allowInsecure = false;
+  String? _certPinnedUrl;
+  Node? _loaded;
+  String? _loadedPendingVia;
 
-  Node? get _existing => widget.args?.node;
+  Node? get _existing => _loaded;
   bool get _embedded => widget.args?.embedded ?? false;
 
   @override
   void initState() {
     super.initState();
-    final cur = _existing;
+    final cur = _loaded = widget.args?.node;
+    _loadedPendingVia = cur == null
+        ? null
+        : PendingRefs.nodeViaOf(Stores.node.db, cur.id);
     _kind = cur?.kind ?? widget.args?.initialKind ?? NodeKind.ssh;
     if (cur != null) {
       _nameCtrl.text = cur.name ?? '';
@@ -366,6 +406,9 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
           _urlCtrl.text = url.toString();
           _credentialId = credentialId;
           _certCtrl.text = certSha256 ?? '';
+          if (certSha256 != null && certSha256.isNotEmpty) {
+            _certPinnedUrl = url.toString();
+          }
           _allowInsecure = allowInsecure;
           _viaNodeId = via;
         case ProxyNode(
@@ -423,10 +466,10 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
     final neededCredKind = _kind.credentialKind;
     final sharedCreds = neededCredKind == null
         ? const <rc.Credential>[]
-        : [
+        : ([
             for (final c in allCreds)
               if (c.isShared && c.kind == neededCredKind) c,
-          ]..sort((a, b) => (a.name ?? '').compareTo(b.name ?? ''));
+          ]..sort((a, b) => (a.name ?? '').compareTo(b.name ?? '')));
 
     final canHaveVia =
         _kind == NodeKind.ssh ||
@@ -595,13 +638,22 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
             label: 'URL',
             icon: Icons.link,
             hint: 'https://host:3770',
-            onChanged: (_) => setState(() {}),
+            onChanged: (v) => setState(() {
+              if (_certPinnedUrl != null && v.trim() != _certPinnedUrl) {
+                _certCtrl.clear();
+                _certPinnedUrl = null;
+              }
+            }),
           ),
           _buildCredentialPicker(sharedCreds, neededCredKind!, required: true),
           Input(
             controller: _certCtrl,
             label: 'TLS SHA-256',
             icon: Icons.verified_user_outlined,
+            onChanged: (v) {
+              final url = _urlCtrl.text.trim();
+              _certPinnedUrl = (v.trim().isEmpty || url.isEmpty) ? null : url;
+            },
           ),
           if (!isHttp)
             ListTile(
@@ -654,13 +706,35 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
           _buildCredentialPicker(sharedCreds, neededCredKind!, required: false),
         ];
       case NodeKind.tailcat:
+        final canScan = ServerEditPage.canScanTailcatQr;
+        final addrInput = Input(
+          controller: _tailcatAddrCtrl,
+          label: l10n.tailcatAddress,
+          icon: Icons.qr_code_2,
+          hint: 'tc...',
+          noWrap: canScan,
+        );
         return [
-          Input(
-            controller: _tailcatAddrCtrl,
-            label: l10n.tailcatAddress,
-            icon: Icons.qr_code_2,
-            hint: 'tc...',
-          ),
+          if (canScan)
+            CardX(
+              clipBehavior: Clip.antiAlias,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 3),
+                child: Row(
+                  children: [
+                    Expanded(child: addrInput),
+                    Btn.icon(
+                      key: const ValueKey('tailcat_scan_qr'),
+                      text: l10n.tailcatScanQr,
+                      icon: const Icon(Icons.qr_code_scanner),
+                      onTap: _onScanTailcatQr,
+                    ),
+                  ],
+                ),
+              ),
+            )
+          else
+            addrInput,
           Input(
             controller: _derpCtrl,
             label: l10n.tailcatDerpMapUrl,
@@ -755,11 +829,17 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
   }) {
     final selfId = _existing?.id;
     final candidates = _validSharedViaCandidates(allNodes, selfId: selfId);
-    final current = _viaNodeId == null
+    final pendingViaId = (!_viaEdited && selfId != null && _viaNodeId == null)
+        ? PendingRefs.nodeViaOf(Stores.node.db, selfId)
+        : null;
+    final effectiveViaId = _viaNodeId ?? pendingViaId;
+    final current = effectiveViaId == null
         ? null
-        : allNodes.firstWhereOrNull((n) => n.id == _viaNodeId);
-    final label = current == null
+        : allNodes.firstWhereOrNull((n) => n.id == effectiveViaId);
+    final label = effectiveViaId == null
         ? l10n.sshRouteDirect
+        : current == null
+        ? '?$effectiveViaId'
         : (current.name ??
               current.derivedLabel(
                 tailscaleAccountName: switch (current) {
@@ -789,23 +869,32 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
                 icon: opt.icon,
                 title: opt.title,
                 subtitle: opt.subtitle,
-                selected: opt.matches(_viaNodeId, allNodes),
+                selected: opt.matches(effectiveViaId, allNodes),
                 onTap: () => sheetCtx.popSheet(opt),
               ),
           ],
         );
         if (picked == null || !mounted) return;
         if (picked.isDirect) {
-          setState(() => _viaNodeId = null);
+          setState(() {
+            _viaNodeId = null;
+            _viaEdited = true;
+          });
         } else if (picked.node != null) {
-          setState(() => _viaNodeId = picked.node!.id);
+          setState(() {
+            _viaNodeId = picked.node!.id;
+            _viaEdited = true;
+          });
         } else if (picked.tailscaleAccountId != null) {
           final tsNode = Stores.node.ensureTailscaleNode(
             picked.tailscaleAccountId!,
             accountName: picked.tailscaleAccountName,
           );
           ref.read(routeNodesProvider.notifier).reload();
-          setState(() => _viaNodeId = tsNode.id);
+          setState(() {
+            _viaNodeId = tsNode.id;
+            _viaEdited = true;
+          });
         }
       },
     ).cardx;
@@ -841,6 +930,12 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
     ]..sort((a, b) => (a.name ?? '').compareTo(b.name ?? ''));
   }
 
+  Future<void> _onScanTailcatQr() async {
+    final parsed = await ServerEditPage.scanTailcatQr(context);
+    if (!mounted || parsed == null) return;
+    setState(() => _tailcatAddrCtrl.text = parsed);
+  }
+
   Future<void> _reviewMonitorCert(List<Node> allNodes) async {
     final raw = _urlCtrl.text.trim();
     final uri = Uri.tryParse(raw);
@@ -848,21 +943,66 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
       Toast.error(libL10n.fail, body: l10n.monitorHttpsRequired);
       return;
     }
-    final viaNode = _viaNodeId == null
+    final selfId = _existing?.id;
+    String? currentEffectiveVia() {
+      if (_viaNodeId != null) return _viaNodeId;
+      if (!_viaEdited && selfId != null) {
+        return PendingRefs.nodeViaOf(Stores.node.db, selfId);
+      }
+      return null;
+    }
+
+    final pendingViaId = (!_viaEdited && selfId != null && _viaNodeId == null)
+        ? PendingRefs.nodeViaOf(Stores.node.db, selfId)
+        : null;
+    if (pendingViaId != null) {
+      Toast.error(l10n.routeErrPendingRef);
+      return;
+    }
+    final capturedViaId = _viaNodeId;
+    final viaNode = capturedViaId == null
         ? null
-        : allNodes.firstWhereOrNull((n) => n.id == _viaNodeId);
+        : allNodes.firstWhereOrNull((n) => n.id == capturedViaId);
+    if (capturedViaId != null && viaNode == null) {
+      Toast.error(l10n.routeErrMissingNode);
+      return;
+    }
     final tsId = viaNode is TailscaleNode ? viaNode.accountId : null;
-    bool stale() => !mounted || _urlCtrl.text.trim() != raw;
+    final useViaHop = capturedViaId != null && viaNode is! TailscaleNode;
+    final nodesMap = useViaHop
+        ? {for (final n in allNodes) n.id: n}
+        : const <String, Node>{};
+    final credsMap = useViaHop
+        ? {for (final c in ref.read(routeCredentialsProvider)) c.id: c}
+        : const <String, rc.Credential>{};
+    bool stale() =>
+        !mounted ||
+        _urlCtrl.text.trim() != raw ||
+        currentEffectiveVia() != capturedViaId;
     final pin = await reviewServerTlsCert(
       context,
       host: uri.host,
       port: uri.port,
-      pinned: _certCtrl.text.trim().selfNotEmptyOrNull,
+      pinned: (_certPinnedUrl == null || _certPinnedUrl == raw)
+          ? _certCtrl.text.trim().selfNotEmptyOrNull
+          : null,
       tailscaleAccountId: tsId,
+      connectSocket: useViaHop
+          ? () => RouteDialService.openTcpViaHop(
+                host: uri.host,
+                port: uri.port,
+                viaNodeId: capturedViaId,
+                nodesById: nodesMap,
+                credentialsById: credsMap,
+              )
+          : null,
       isStale: stale,
     );
     if (pin == null || stale()) return;
-    setState(() => _certCtrl.text = pin);
+    setState(() {
+      _certCtrl.text = pin;
+      _certPinnedUrl = raw;
+    });
   }
 
   void _openServer(Spi spi) {
@@ -900,7 +1040,7 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
     }
   }
 
-  void _onSave() {
+  Future<void> _onSave() async {
     final name = _nameCtrl.text.trim();
     if (name.isEmpty) {
       Toast.show('${libL10n.empty}: ${libL10n.name}');
@@ -953,13 +1093,20 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
           Toast.show('${libL10n.empty}: ${l10n.settingsCredentials}');
           return;
         }
-        final cert = _certCtrl.text.trim();
+        final rawCert = _certCtrl.text.trim();
+        final stalePin = _certPinnedUrl != null && _certPinnedUrl != rawUrl;
+        if (stalePin) {
+          _certCtrl.clear();
+          _certPinnedUrl = null;
+        }
+        final cert = (!stalePin && rawCert.isNotEmpty) ? rawCert : null;
+        if (cert != null) _certPinnedUrl = rawUrl;
         built = MonitorNode(
           id: id,
           name: name,
           url: uri,
           credentialId: _credentialId!,
-          certSha256: cert.isEmpty ? null : cert,
+          certSha256: cert,
           allowInsecure: _allowInsecure,
           via: _viaNodeId,
         );
@@ -973,6 +1120,16 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
         if (port == null || port < 1 || port > 65535) {
           Toast.show('${libL10n.invalid}: ${libL10n.port}');
           return;
+        }
+        if (_proxyType == ProxyType.socks5 && _credentialId != null) {
+          final cred = ref
+              .read(routeCredentialsProvider)
+              .firstWhereOrNull((c) => c.id == _credentialId);
+          if (cred is rc.ProxyCredential &&
+              !SshProxy.isValidSocks5Auth(cred.user, cred.pwd)) {
+            Toast.show('${libL10n.invalid}: ${libL10n.user}/${libL10n.pwd}');
+            return;
+          }
         }
         built = ProxyNode(
           id: id,
@@ -1012,8 +1169,45 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
         return;
     }
 
+    if (_existing != null) {
+      Node? observedNode = _existing;
+      var observedPendingVia = _loadedPendingVia;
+      while (true) {
+        final latestNode = Stores.node.fetchOneRaw(_existing!.id);
+        final latestPendingVia = PendingRefs.nodeViaOf(
+          Stores.node.db,
+          _existing!.id,
+        );
+        if (latestNode == observedNode &&
+            latestPendingVia == observedPendingVia) {
+          break;
+        }
+        final overwrite = await context.showSheet<bool>(
+          title: libL10n.attention,
+          child: Text(const ServerChangedConcurrently().toString()),
+          actions: Btnx.cancelRedOk,
+        );
+        if (overwrite != true || !mounted) return;
+        // Recheck after the confirmation sheet closes: if sync wrote yet
+        // another revision (including its `via` or pending `via`) while the
+        // prompt was open, confirm again.
+        final afterNode = Stores.node.fetchOneRaw(_existing!.id);
+        final afterPendingVia = PendingRefs.nodeViaOf(
+          Stores.node.db,
+          _existing!.id,
+        );
+        if (afterNode == latestNode && afterPendingVia == latestPendingVia) {
+          break;
+        }
+        observedNode = latestNode;
+        observedPendingVia = latestPendingVia;
+      }
+    }
+
     try {
-      ref.read(routeNodesProvider.notifier).save(built);
+      ref
+          .read(routeNodesProvider.notifier)
+          .save(built, clearPendingVia: _viaEdited);
     } on DuplicateNameException catch (e) {
       Toast.error(l10n.nameAlreadyExistsFmt(e.name));
       return;
@@ -1026,6 +1220,9 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
       context.showErrSheet(e, s);
       return;
     }
+    _loaded = built;
+    _loadedPendingVia = PendingRefs.nodeViaOf(Stores.node.db, built.id);
+    _viaEdited = false;
     if (_embedded) {
       widget.args?.onSaved?.call(built);
       Toast.success(libL10n.success);

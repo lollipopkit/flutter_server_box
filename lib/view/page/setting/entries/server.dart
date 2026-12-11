@@ -8,7 +8,6 @@ import 'package:server_box/core/ssh_discovery/ssh_config.dart';
 import 'package:server_box/core/utils/logo_url.dart';
 import 'package:server_box/core/utils/sudo_password.dart';
 import 'package:server_box/data/model/route/server_route.dart';
-import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/res/setting_range.dart';
 import 'package:server_box/data/res/url.dart';
 import 'package:server_box/view/page/server/card/style.dart';
@@ -135,12 +134,8 @@ extension ServerSettingEntries on AppSettingsHost {
     );
     if (picked == null || picked.isEmpty || !mounted) return;
 
-    final sure = await confirmDeleteServers(context, picked);
-    if (!sure || !mounted) return;
-    final notifier = ref.read(serversProvider.notifier);
-    for (final spi in picked) {
-      await notifier.delServer(spi.id);
-    }
+    final deleted = await confirmAndDeleteServers(context, ref, picked);
+    if (!deleted || !mounted) return;
     Toast.success(libL10n.success);
   }
 

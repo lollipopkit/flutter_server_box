@@ -95,9 +95,12 @@ class TailscaleAccountNotifier extends _$TailscaleAccountNotifier {
     }
   }
 
-  /// Deletes [account], detaches routes traversing its `TailscaleNode`s
-  /// atomically via `TailscaleAccountStore.deleteById`, and tears down its
-  /// device-local `tsnet` node and state directory.
+  /// Deletes [account] and its device-local `tsnet` node and state directory.
+  ///
+  /// Throws `SharedObjectInUseException` if any active `TailscaleNode` or
+  /// server still references [account] (clearing the deletion mark and
+  /// rethrowing without detaching those routes — callers must handle the
+  /// exception and ask the user to remove references before retrying).
   void delete(TailscaleAccount account) {
     // Block cross-isolate worker dials before tearing down storage; reverse
     // the native + Dart deletion mark if the transaction fails so the account

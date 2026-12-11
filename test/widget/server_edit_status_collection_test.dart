@@ -282,6 +282,7 @@ final class _PersistingServersNotifier extends ServersNotifier {
     Map<String, Node>? expectedOwnedNodes,
     List<rc.Credential>? ownedCredentials,
     List<Node>? ownedNodes,
+    Map<String, TailscaleNode> pendingTailscaleNodes = const {},
     Set<String> clearedPendingViaNodeIds = const {},
     PveConfig? pve,
     BmcCfg? bmc,

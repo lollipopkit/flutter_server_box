@@ -1730,15 +1730,8 @@ extension _Widgets on _ServerEditPageState {
       onPressed: () async {
         final cur = spi;
         if (cur == null) return;
-        final confirmed = await confirmDeleteServers(context, [cur]);
-        if (!confirmed || !mounted) return;
-        try {
-          await ref.read(serversProvider.notifier).delServer(cur.id);
-        } catch (e, s) {
-          if (mounted) context.showErrSheet(e, s);
-          return;
-        }
-        if (!mounted) return;
+        final deleted = await confirmAndDeleteServers(context, ref, [cur]);
+        if (!deleted || !mounted) return;
         context.pop(true);
       },
       icon: const Icon(Icons.delete),

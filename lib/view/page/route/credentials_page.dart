@@ -5,6 +5,7 @@ import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/ssh/agent.dart';
 import 'package:server_box/core/utils/app_auth.dart';
 import 'package:server_box/data/model/route/credential.dart' as rc;
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/private_key_info.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_proxy.dart';
@@ -45,6 +46,7 @@ class _SharedCredentialsPageState extends ConsumerState<SharedCredentialsPage> {
   rc.CredentialKind? _kindFilter;
   String? _selectedId;
   bool _creating = false;
+  GlobalKey _detailKey = GlobalKey();
 
   @override
   void dispose() {
@@ -96,46 +98,72 @@ class _SharedCredentialsPageState extends ConsumerState<SharedCredentialsPage> {
           wide: wide,
           selectedId: _creating ? null : active?.id,
         );
-        if (!wide) return listPane;
-
-        final detail = _creating
+        final Widget? activeEditor = _creating
             ? SharedCredentialEditPage(
-                key: ValueKey('new-${_kindFilter?.name ?? "any"}'),
+                key: _detailKey,
                 args: SharedCredentialEditArgs(
                   initialKind: _kindFilter ?? rc.CredentialKind.ssh,
                   embedded: true,
                   onSaved: (saved) => setState(() {
                     _creating = false;
                     _selectedId = saved.id;
+                    _detailKey = GlobalKey();
                   }),
                   onDeleted: () => setState(() {
                     _creating = false;
                     _selectedId = null;
+                    _detailKey = GlobalKey();
                   }),
                 ),
               )
             : active != null
             ? SharedCredentialEditPage(
-                key: ValueKey(active.id),
+                key: _detailKey,
                 args: SharedCredentialEditArgs(
                   credential: active,
                   embedded: true,
                   onSaved: (saved) => setState(() => _selectedId = saved.id),
-                  onDeleted: () => setState(() => _selectedId = null),
+                  onDeleted: () => setState(() {
+                    _selectedId = null;
+                    _detailKey = GlobalKey();
+                  }),
                 ),
               )
-            : EmptyPane(
-                icon: Icons.key_outlined,
-                title: l10n.sharedCredentials,
-                action: FilledButton.icon(
-                  onPressed: () => setState(() {
-                    _creating = true;
-                    _selectedId = null;
-                  }),
-                  icon: const Icon(Icons.add),
-                  label: Text(libL10n.add),
+            : null;
+
+        if (!wide) {
+          if (activeEditor == null) return listPane;
+          return Stack(
+            children: [
+              listPane,
+              Positioned.fill(
+                child: ExcludeFocus(
+                  excluding: true,
+                  child: Offstage(
+                    offstage: true,
+                    child: TickerMode(enabled: false, child: activeEditor),
+                  ),
                 ),
-              );
+              ),
+            ],
+          );
+        }
+
+        final detail =
+            activeEditor ??
+            EmptyPane(
+              icon: Icons.key_outlined,
+              title: l10n.sharedCredentials,
+              action: FilledButton.icon(
+                onPressed: () => setState(() {
+                  _creating = true;
+                  _selectedId = null;
+                  _detailKey = GlobalKey();
+                }),
+                icon: const Icon(Icons.add),
+                label: Text(libL10n.add),
+              ),
+            );
 
         return Row(
           children: [
@@ -223,6 +251,9 @@ class _SharedCredentialsPageState extends ConsumerState<SharedCredentialsPage> {
                             ? Text('$count', style: UIs.text12Grey)
                             : null,
                         onTap: () => setState(() {
+                          if (_creating || _selectedId != cred.id) {
+                            _detailKey = GlobalKey();
+                          }
                           _creating = false;
                           _selectedId = cred.id;
                         }),
@@ -247,6 +278,7 @@ class _SharedCredentialsPageState extends ConsumerState<SharedCredentialsPage> {
   void _onAdd(bool wide) {
     if (wide) {
       setState(() {
+        if (!_creating) _detailKey = GlobalKey();
         _creating = true;
         _selectedId = null;
       });
@@ -304,14 +336,15 @@ class _SharedCredentialEditPageState
   final _agentCtrl = TextEditingController();
   List<String> _keyIds = [];
   bool _forwardAgent = false;
+  rc.Credential? _loaded;
 
-  rc.Credential? get _existing => widget.args?.credential;
+  rc.Credential? get _existing => _loaded;
   bool get _embedded => widget.args?.embedded ?? false;
 
   @override
   void initState() {
     super.initState();
-    final cur = _existing;
+    final cur = _loaded = widget.args?.credential;
     _kind = cur?.kind ?? widget.args?.initialKind ?? rc.CredentialKind.ssh;
     if (cur != null) {
       _nameCtrl.text = cur.name ?? '';
@@ -564,7 +597,7 @@ class _SharedCredentialEditPageState
     }
   }
 
-  void _onSave() {
+  Future<void> _onSave() async {
     final name = _nameCtrl.text.trim();
     if (name.isEmpty) {
       Toast.show('${libL10n.empty}: ${libL10n.name}');
@@ -604,7 +637,15 @@ class _SharedCredentialEditPageState
       case rc.CredentialKind.proxy:
         final user = _userCtrl.text.trim();
         final resolvedUser = user.isEmpty ? null : user;
-        if (!SshProxy.isValidSocks5Auth(resolvedUser, pwd)) {
+        final usedBySocks5 =
+            _existing != null &&
+            ref.read(routeNodesProvider).any(
+              (n) =>
+                  n is ProxyNode &&
+                  n.credentialId == _existing!.id &&
+                  n.type == ProxyType.socks5,
+            );
+        if (usedBySocks5 && !SshProxy.isValidSocks5Auth(resolvedUser, pwd)) {
           Toast.show('${libL10n.invalid}: ${libL10n.user}/${libL10n.pwd}');
           return;
         }
@@ -616,6 +657,25 @@ class _SharedCredentialEditPageState
         );
     }
 
+    if (_existing != null) {
+      rc.Credential? observed = _existing;
+      while (true) {
+        final latest = Stores.credential.fetchOneRaw(_existing!.id);
+        if (latest == observed) break;
+        final overwrite = await context.showSheet<bool>(
+          title: libL10n.attention,
+          child: Text(const ServerChangedConcurrently().toString()),
+          actions: Btnx.cancelRedOk,
+        );
+        if (overwrite != true || !mounted) return;
+        // Recheck after the confirmation sheet closes: if sync wrote yet
+        // another revision while the prompt was open, confirm again.
+        final afterPrompt = Stores.credential.fetchOneRaw(_existing!.id);
+        if (afterPrompt == latest) break;
+        observed = latest;
+      }
+    }
+
     try {
       ref.read(routeCredentialsProvider.notifier).save(built);
     } on DuplicateNameException catch (e) {
@@ -625,6 +685,7 @@ class _SharedCredentialEditPageState
       context.showErrSheet(e, s);
       return;
     }
+    _loaded = built;
     if (_embedded) {
       widget.args?.onSaved?.call(built);
       Toast.success(libL10n.success);

@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:server_box/core/tailscale/manager.dart';
+import 'package:server_box/data/model/route/credential.dart' as route;
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
 import 'package:server_box/data/provider/app_container.dart';
 import 'package:server_box/data/provider/bmc/bmc_credential.dart';
@@ -11,6 +13,7 @@ import 'package:server_box/data/provider/file_transfer.dart';
 import 'package:server_box/data/provider/private_key.dart';
 import 'package:server_box/data/provider/route/topology.dart';
 import 'package:server_box/data/provider/server/all.dart';
+import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/provider/server/ssh_proxy.dart';
 import 'package:server_box/data/provider/server/tailscale_account.dart';
 import 'package:server_box/data/provider/server/try_limiter.dart';
@@ -29,6 +32,8 @@ var _tailscaleReloadGen = 0;
 void _reload(
   Set<ReloadedStore> rewritten, {
   List<TailscaleAccount>? tailscaleAccountsBefore,
+  List<route.Credential>? credentialsBefore,
+  List<Node>? nodesBefore,
 }) {
   final providers = AppContainer.maybeContainer;
 
@@ -115,15 +120,59 @@ void _reload(
   if (providers == null) return;
   var reloadServers = false;
   var reloadRouteTopology = false;
+  var topologyDiffUnknown = false;
+  final affectedTopologyServers = <String>{};
   for (final store in rewritten) {
     switch (store) {
       case ReloadedStore.servers:
         reloadServers = true;
       case ReloadedStore.credentials:
         providers.read(routeCredentialsProvider.notifier).reload();
+        if (credentialsBefore == null) {
+          topologyDiffUnknown = true;
+        } else {
+          final prevCreds = {for (final c in credentialsBefore) c.id: c};
+          final nextCreds = {
+            for (final c in providers.read(routeCredentialsProvider)) c.id: c,
+          };
+          for (final id in {...prevCreds.keys, ...nextCreds.keys}) {
+            final prev = prevCreds[id]?.withOwnership(
+              name: null,
+              ownerServerId: null,
+            );
+            final next = nextCreds[id]?.withOwnership(
+              name: null,
+              ownerServerId: null,
+            );
+            if (prev != next) {
+              affectedTopologyServers.addAll(Stores.credential.dependantsOf(id));
+            }
+          }
+        }
         reloadRouteTopology = true;
       case ReloadedStore.nodes:
         providers.read(routeNodesProvider.notifier).reload();
+        if (nodesBefore == null) {
+          topologyDiffUnknown = true;
+        } else {
+          final prevNodes = {for (final n in nodesBefore) n.id: n};
+          final nextNodes = {
+            for (final n in providers.read(routeNodesProvider)) n.id: n,
+          };
+          for (final id in {...prevNodes.keys, ...nextNodes.keys}) {
+            final prev = prevNodes[id]?.withOwnership(
+              name: null,
+              ownerServerId: null,
+            );
+            final next = nextNodes[id]?.withOwnership(
+              name: null,
+              ownerServerId: null,
+            );
+            if (prev != next) {
+              affectedTopologyServers.addAll(Stores.node.dependantsOf(id));
+            }
+          }
+        }
         reloadRouteTopology = true;
       case ReloadedStore.keys:
         providers.read(privateKeyProvider.notifier).reload();
@@ -140,18 +189,31 @@ void _reload(
     }
   }
   if (reloadServers || reloadRouteTopology) {
-    Future<void> runReload() {
+    Future<void> runReload() async {
+      for (final sid in affectedTopologyServers) {
+        TryLimiter.reset(sid);
+      }
       final notifier = providers.read(serversProvider.notifier);
       if (reloadRouteTopology) {
-        final current = providers.read(serversProvider);
-        for (final id in current.servers.keys) {
-          if (!current.manualDisconnectedIds.contains(id)) {
-            TryLimiter.reset(id);
+        await notifier.reloadRoutes(
+          refreshConnections: reloadServers || topologyDiffUnknown,
+        );
+        if (!reloadServers &&
+            !topologyDiffUnknown &&
+            affectedTopologyServers.isNotEmpty &&
+            identical(AppContainer.maybeContainer, providers)) {
+          final serversState = providers.read(serversProvider);
+          for (final sid in affectedTopologyServers) {
+            if (!serversState.servers.containsKey(sid)) continue;
+            if (serversState.manualDisconnectedIds.contains(sid)) continue;
+            final srvNotifier = providers.read(serverProvider(sid).notifier);
+            srvNotifier.closeConnection();
+            unawaited(srvNotifier.refresh());
           }
         }
-        return notifier.reloadRoutes(refreshConnections: true);
+        return;
       }
-      return notifier.reload();
+      await notifier.reload();
     }
 
     if (tailscaleReconcile != null) {

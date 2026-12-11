@@ -8,8 +8,10 @@ import 'package:server_box/data/model/route/credential.dart' as rc;
 import 'package:server_box/data/model/route/legacy_spi.dart' show RouteIds;
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/route/route_graph.dart';
+import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/private_key_info.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
+import 'package:server_box/data/model/server/ssh_credential.dart' as legacy;
 import 'package:server_box/data/model/server/ssh_proxy.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
 import 'package:server_box/data/store/stores.dart';
@@ -17,6 +19,8 @@ import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/route/credentials_page.dart';
 import 'package:server_box/view/page/route/nodes_page.dart';
 import 'package:server_box/view/page/server/edit/edit.dart';
+import 'package:server_box/view/page/server/edit/route_draft.dart';
+import 'package:server_box/view/page/server/edit/route_editor.dart';
 import 'package:server_box/view/page/ssh/proxy/edit.dart';
 import 'package:server_box/view/widget/route_delete_confirm.dart';
 
@@ -477,6 +481,32 @@ void main() {
         find.byWidgetPredicate((w) => w is Input && w.label == libL10n.pwd),
       );
       expect(pwdInput.onReveal, isNotNull);
+
+      // Dismiss route editor sheet, switch back to Simple mode, and save ->
+      // existing owned node/credential IDs and disabled SSH route must persist.
+      await tester.tap(find.text(libL10n.cancel));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(app_locale.l10n.routeEditorSimple));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, libL10n.save));
+      await tester.pumpAndSettle();
+
+      final saved = Stores.server.fetchOne('srv-parked')!;
+      expect(
+        saved.routes,
+        const [
+          ServerRoute(nodeId: 'n-ssh', enabled: false),
+          ServerRoute(nodeId: 'n-mon', enabled: true),
+        ],
+      );
+      expect(
+        (Stores.node.fetchOneRaw('n-ssh') as SshNode?)?.credentialId,
+        'c-ssh',
+      );
+      expect(
+        (Stores.node.fetchOneRaw('n-mon') as MonitorNode?)?.credentialId,
+        'c-mon',
+      );
     },
   );
 
@@ -623,6 +653,98 @@ void main() {
       expect(fieldWithLabel(libL10n.host).controller!.text, 'new.example.com');
       expect(fieldWithLabel(libL10n.user).controller!.text, isEmpty);
       expect(fieldWithLabel(libL10n.pwd).controller!.text, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'SharedNodeEditPage and RouteItemEditor build without throwing for credential-less node kinds',
+    (tester) async {
+      await pumpApp(
+        tester,
+        const SharedNodeEditPage(
+          key: ValueKey('tc-node-edit'),
+          args: SharedNodeEditArgs(initialKind: NodeKind.tailcat),
+        ),
+      );
+      expect(find.text(app_locale.l10n.tailcatAddress), findsOneWidget);
+
+      await pumpApp(
+        tester,
+        const SharedNodeEditPage(
+          key: ValueKey('cmd-node-edit'),
+          args: SharedNodeEditArgs(initialKind: NodeKind.command),
+        ),
+      );
+      expect(find.text('ProxyCommand'), findsOneWidget);
+
+      await pumpApp(
+        tester,
+        Consumer(
+          builder: (context, ref, _) => Scaffold(
+            body: TextButton(
+              onPressed: () => showRouteItemEditorSheet(
+                context,
+                ref: ref,
+                serverId: 'srv-local',
+                draft: const RouteDraftState(),
+                routeIndex: null,
+                allowLocal: true,
+                tailcatAvailable: false,
+              ),
+              child: const Text('OpenEditor'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('OpenEditor'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(app_locale.l10n.thisDevice));
+      await tester.pumpAndSettle();
+      expect(find.text(libL10n.ok), findsOneWidget);
+    },
+  );
+
+  test(
+    'RouteDraftState.fromStored lifts legacy Tailscale hops, alterUrl, and Monitor fallbackAddr',
+    () {
+      const tsAcc = TailscaleAccount(id: 'ts-1', name: 'CorpNet');
+      const spi = Spi(
+        id: 'srv-legacy',
+        name: 'LegacyBox',
+        ssh: legacy.SshCredential(
+          ip: '100.64.0.10',
+          port: 22,
+          user: 'root',
+          alterUrl: 'ops@198.51.100.10:2222',
+          tailscaleAccountId: 'ts-1',
+        ),
+        monitorHttp: MonitorHttpCredential(
+          addr: 'https://100.64.0.10:3770',
+          fallbackAddr: 'https://198.51.100.10:3770',
+          tailscaleAccountId: 'ts-1',
+        ),
+      );
+
+      final draft = RouteDraftState.fromStored(
+        spi,
+        allNodes: const {},
+        allCreds: const {},
+        tailscaleAccounts: const {'ts-1': tsAcc},
+      );
+
+      expect(draft.routes, hasLength(4));
+      expect(draft.pendingTailscaleNodes.values.single.accountId, 'ts-1');
+      final sshNodes = draft.ownedNodes.values.whereType<SshNode>().toList();
+      expect(sshNodes, hasLength(2));
+      expect(sshNodes.map((n) => n.host), ['100.64.0.10', '198.51.100.10']);
+      expect(sshNodes.every((n) => n.via != null), isTrue);
+      final monNodes = draft.ownedNodes.values.whereType<MonitorNode>().toList();
+      expect(monNodes, hasLength(2));
+      expect(
+        monNodes.map((n) => n.url.toString()),
+        ['https://100.64.0.10:3770', 'https://198.51.100.10:3770'],
+      );
+      expect(monNodes.every((n) => n.via != null), isTrue);
     },
   );
 }

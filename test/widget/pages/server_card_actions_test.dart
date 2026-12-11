@@ -57,7 +57,11 @@ class _FakeServersNotifier extends ServersNotifier {
   void markManualDisconnected(String id) {}
 
   @override
-  Future<void> delServer(String id) async {
+  Future<void> delServer(
+    String id, {
+    Set<String>? confirmedAffectedServerIds,
+    Set<String>? confirmedServersLeftWithoutEnabledRoute,
+  }) async {
     if (throwOnDelete) throw StateError('delete failed');
     deletedIds.add(id);
   }

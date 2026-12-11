@@ -331,6 +331,8 @@ extension BackupV2Restore on BackupV2 {
     final restored = _restoredServerGraph(force: force);
     final keysBefore = [for (final k in Stores.key.fetch()) k.key];
     final tailscaleAccountsBefore = Stores.tailscaleAccount.fetch();
+    final credentialsBefore = Stores.credential.fetch();
+    final nodesBefore = Stores.node.fetch();
     // A restore the user started ([force]) is their change, and syncs out; a
     // sync's merge is another device's, stamped as no device's
     // (`SyncRecorder.applying`).
@@ -698,6 +700,8 @@ extension BackupV2Restore on BackupV2 {
       containers: changed.container,
       keysBefore: keysBefore,
       tailscaleAccountsBefore: tailscaleAccountsBefore,
+      credentialsBefore: credentialsBefore,
+      nodesBefore: nodesBefore,
       fromSync: !force,
     );
     _notifySqliteStore(Stores.history, changed.history);

@@ -213,6 +213,7 @@ class ServersNotifier extends _$ServersNotifier {
     Map<String, Node>? expectedOwnedNodes,
     List<route.Credential>? ownedCredentials,
     List<Node>? ownedNodes,
+    Map<String, TailscaleNode> pendingTailscaleNodes = const {},
     Set<String> clearedPendingViaNodeIds = const {},
     PveConfig? pve,
     BmcCfg? bmc,
@@ -226,6 +227,7 @@ class ServersNotifier extends _$ServersNotifier {
       expectedOwnedNodes: expectedOwnedNodes,
       ownedCredentials: ownedCredentials,
       ownedNodes: ownedNodes,
+      pendingTailscaleNodes: pendingTailscaleNodes,
       clearedPendingViaNodeIds: clearedPendingViaNodeIds,
       pve: pve,
       bmc: bmc,
@@ -241,6 +243,7 @@ class ServersNotifier extends _$ServersNotifier {
     Map<String, Node>? expectedOwnedNodes,
     List<route.Credential>? ownedCredentials,
     List<Node>? ownedNodes,
+    Map<String, TailscaleNode> pendingTailscaleNodes = const {},
     Set<String> clearedPendingViaNodeIds = const {},
     PveConfig? pve,
     BmcCfg? bmc,
@@ -248,19 +251,24 @@ class ServersNotifier extends _$ServersNotifier {
     bool updateSudoPassword = false,
   }) async {
     final isRouteSave = ownedCredentials != null || ownedNodes != null;
-    if (isRouteSave) {
+    void validateDraftRoute() {
       final creds = ownedCredentials ?? const <route.Credential>[];
       final nodes = ownedNodes ?? const <Node>[];
       final planner = _draftRoutePlanner(
         serverId: spi.id,
         ownedCredentials: creds,
         ownedNodes: nodes,
+        pendingTailscaleNodes: pendingTailscaleNodes,
         clearedPendingViaNodeIds: clearedPendingViaNodeIds,
       );
       final validation = planner.validate(spi, requireEnabledDestination: true);
       if (!validation.isValid) {
         throw RouteValidationException(validation.errors);
       }
+    }
+
+    if (isRouteSave) {
+      validateDraftRoute();
     } else {
       spi.validateOrThrow();
     }
@@ -277,6 +285,11 @@ class ServersNotifier extends _$ServersNotifier {
         await ref.read(serverLifecycleProvider).beforeRename(old.id, spi.id);
         if (state.servers.containsKey(spi.id)) {
           throw DuplicateNameException(spi.name);
+        }
+        // Re-validate against a fresh planner after awaiting `beforeRename` so
+        // any concurrent topology changes (e.g. pending `via`) are reflected.
+        if (isRouteSave) {
+          validateDraftRoute();
         }
       }
     }
@@ -312,6 +325,7 @@ class ServersNotifier extends _$ServersNotifier {
               expectedOwnedNodes: expectedOwnedNodes,
               ownedCredentials: ownedCredentials ?? const [],
               ownedNodes: ownedNodes ?? const [],
+              pendingTailscaleNodes: pendingTailscaleNodes,
               clearedPendingViaNodeIds: clearedPendingViaNodeIds,
               insideTransaction: true,
             );
@@ -324,6 +338,7 @@ class ServersNotifier extends _$ServersNotifier {
               expectedOwnedNodes: expectedOwnedNodes,
               credentials: ownedCredentials ?? const [],
               nodes: ownedNodes ?? const [],
+              pendingTailscaleNodes: pendingTailscaleNodes,
               clearedPendingViaNodeIds: clearedPendingViaNodeIds,
               insideTransaction: true,
             );
@@ -397,11 +412,15 @@ class ServersNotifier extends _$ServersNotifier {
     required String serverId,
     required List<route.Credential> ownedCredentials,
     required List<Node> ownedNodes,
+    Map<String, TailscaleNode> pendingTailscaleNodes = const {},
     Set<String> clearedPendingViaNodeIds = const {},
   }) {
     final base = Stores.server.routePlanner();
     final nodesById = Map<String, Node>.from(base.nodesById)
       ..removeWhere((_, n) => n.ownerServerId == serverId);
+    for (final e in pendingTailscaleNodes.entries) {
+      nodesById.putIfAbsent(e.key, () => e.value);
+    }
     final pendingVias = Map<String, String>.from(base.pendingNodeVias);
     for (final n in ownedNodes) {
       nodesById[n.id] = n;
@@ -607,29 +626,74 @@ class ServersNotifier extends _$ServersNotifier {
     _applyAddedState(_committed(spi), newOrder);
   }
 
-  Future<void> delServer(String id) => _mutate(() => _delServer(id));
+  Future<void> delServer(
+    String id, {
+    Set<String>? confirmedAffectedServerIds,
+    Set<String>? confirmedServersLeftWithoutEnabledRoute,
+  }) => _mutate(
+    () => _delServer(
+      id,
+      confirmedAffectedServerIds: confirmedAffectedServerIds,
+      confirmedServersLeftWithoutEnabledRoute:
+          confirmedServersLeftWithoutEnabledRoute,
+    ),
+  );
 
-  Future<void> _delServer(String id) async {
+  Future<void> _delServer(
+    String id, {
+    Set<String>? confirmedAffectedServerIds,
+    Set<String>? confirmedServersLeftWithoutEnabledRoute,
+  }) async {
     final deleting = state.servers[id];
     if (deleting == null) return;
-    // Keep both surfaces from minting while local cleanup still needs the row.
-    WatchSync.instance.revokeServer(deleting);
     final lifecycle = ref.read(serverLifecycleProvider);
     final finishLifecycleDeletion = lifecycle.beginDelete(id);
     final finishWidgetDeletion = WidgetSync.instance.beginServerDeletion(deleting);
-    final List<String> newOrder;
+    var watchRevoked = false;
+    final newOrder = List<String>.from(state.serverOrder)..remove(id);
     final Set<String> affectedIds;
     try {
-      await lifecycle.beforeDelete(id);
-      ref.read(workspacesProvider.notifier).removeServer(id);
-      await _clearServerData(id);
-      newOrder = List<String>.from(state.serverOrder)..remove(id);
-      Stores.setting.serverOrder.put(newOrder);
-      affectedIds = Stores.server.deleteByIdReturningAffected(id);
+      // Commit the SQLite deletion (and impact check) BEFORE any irreversible
+      // side effects (Watch revoke, lifecycle hooks, workspaces, port forwards,
+      // connection stats, terminal chats, serverOrder) so a
+      // DeleteImpactChangedException leaves the server completely untouched.
+      affectedIds = Stores.server.deleteByIdReturningAffected(
+        id,
+        confirmedAffectedServerIds: confirmedAffectedServerIds,
+        confirmedServersLeftWithoutEnabledRoute:
+            confirmedServersLeftWithoutEnabledRoute,
+      );
+      WatchSync.instance.revokeServer(deleting);
+      watchRevoked = true;
+      // Once the DB delete commits, post-commit cleanup steps are best-effort
+      // so a throwing hook or write can never leave the deleted server in UI
+      // state or skip affected-server refreshes.
+      try {
+        await lifecycle.beforeDelete(id);
+      } catch (e, s) {
+        Loggers.app.warning('Run beforeDelete hooks for server $id', e, s);
+      }
+      try {
+        ref.read(workspacesProvider.notifier).removeServer(id);
+      } catch (e, s) {
+        Loggers.app.warning('Remove server $id from workspaces', e, s);
+      }
+      try {
+        await _clearServerData(id);
+      } catch (e, s) {
+        Loggers.app.warning('Clear auxiliary data for server $id', e, s);
+      }
+      try {
+        Stores.setting.serverOrder.put(newOrder);
+      } catch (e, s) {
+        Loggers.app.warning('Persist serverOrder after deleting $id', e, s);
+      }
     } finally {
       finishLifecycleDeletion();
       finishWidgetDeletion();
-      WatchSync.instance.finishServerDeletion(id);
+      if (watchRevoked) {
+        WatchSync.instance.finishServerDeletion(id);
+      }
     }
     final newServers = Map<String, Spi>.from(state.servers);
     newServers.remove(id);

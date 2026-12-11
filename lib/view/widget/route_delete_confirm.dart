@@ -1,4 +1,5 @@
 import 'package:fl_lib/fl_lib.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/data/model/route/credential.dart' as route;
@@ -7,6 +8,8 @@ import 'package:server_box/data/model/route/route_graph.dart';
 import 'package:server_box/data/model/server/private_key_info.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
+import 'package:server_box/data/provider/server/all.dart';
+import 'package:server_box/data/store/entity_store.dart';
 import 'package:server_box/data/store/node.dart' show NodePromotePreviewItem;
 import 'package:server_box/data/store/stores.dart';
 
@@ -19,19 +22,25 @@ Future<bool> confirmDeleteServers(
   BuildContext context,
   List<Spi> targets, {
   int extraNonServerCount = 0,
+  ({
+    Set<String> affectedServerIds,
+    Set<String> serversLeftWithoutEnabledRoute,
+  })?
+  impact,
 }) async {
   if (targets.isEmpty && extraNonServerCount == 0) return false;
 
-  final impact = Stores.server.dependantsOfMany(targets.map((e) => e.id));
+  final effectiveImpact =
+      impact ?? Stores.server.dependantsOfMany(targets.map((e) => e.id));
   final allServers = {
     for (final s in Stores.server.fetch()) s.id: s,
   };
   final affectedNames = [
-    for (final sid in impact.affectedServerIds)
+    for (final sid in effectiveImpact.affectedServerIds)
       allServers[sid]?.name ?? sid,
   ]..sort();
   final leftEmptyNames = [
-    for (final sid in impact.serversLeftWithoutEnabledRoute)
+    for (final sid in effectiveImpact.serversLeftWithoutEnabledRoute)
       allServers[sid]?.name ?? sid,
   ]..sort();
 
@@ -55,62 +64,133 @@ Future<bool> confirmDeleteServers(
 
   final confirmed = await context.showSheet<bool>(
     title: libL10n.attention,
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        lead,
-        if (affectedNames.isNotEmpty) ...[
-          UIs.height13,
-          Text(
-            l10n.routeDeleteServerAffected(affectedNames.length),
-            style: UIs.text13Bold.copyWith(color: scheme.error),
-          ),
-          UIs.height7,
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              for (final name in affectedNames)
-                Chip(
-                  label: Text(name, style: UIs.text12),
-                  visualDensity: VisualDensity.compact,
-                ),
-            ],
-          ),
-        ],
-        if (leftEmptyNames.isNotEmpty) ...[
-          UIs.height13,
-          Text(
-            l10n.routeDeleteServerLeftEmpty(leftEmptyNames.length),
-            style: UIs.text13Bold.copyWith(color: scheme.error),
-          ),
-          UIs.height7,
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              for (final name in leftEmptyNames)
-                Chip(
-                  avatar: Icon(
-                    Icons.warning_amber_rounded,
-                    size: 15,
-                    color: scheme.error,
+    child: SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          lead,
+          if (affectedNames.isNotEmpty) ...[
+            UIs.height13,
+            Text(
+              l10n.routeDeleteServerAffected(affectedNames.length),
+              style: UIs.text13Bold.copyWith(color: scheme.error),
+            ),
+            UIs.height7,
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final name in affectedNames)
+                  Chip(
+                    label: Text(name, style: UIs.text12),
+                    visualDensity: VisualDensity.compact,
                   ),
-                  label: Text(
-                    name,
-                    style: UIs.text12.copyWith(color: scheme.error),
+              ],
+            ),
+          ],
+          if (leftEmptyNames.isNotEmpty) ...[
+            UIs.height13,
+            Text(
+              l10n.routeDeleteServerLeftEmpty(leftEmptyNames.length),
+              style: UIs.text13Bold.copyWith(color: scheme.error),
+            ),
+            UIs.height7,
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final name in leftEmptyNames)
+                  Chip(
+                    avatar: Icon(
+                      Icons.warning_amber_rounded,
+                      size: 15,
+                      color: scheme.error,
+                    ),
+                    label: Text(
+                      name,
+                      style: UIs.text12.copyWith(color: scheme.error),
+                    ),
+                    visualDensity: VisualDensity.compact,
                   ),
-                  visualDensity: VisualDensity.compact,
-                ),
-            ],
-          ),
+              ],
+            ),
+          ],
         ],
-      ],
+      ),
     ),
     actions: Btnx.cancelRedOk,
   );
   return confirmed == true;
+}
+
+/// Confirms and deletes [targets] while guarding against concurrent topology
+/// changes between the confirmation sheet and the store delete transaction.
+///
+/// If another device/sync adds a route depending on a target while the prompt
+/// is open, `ServerStore` rejects the delete with [DeleteImpactChangedException]
+/// and this helper re-prompts with the updated live impact for any remaining
+/// targets (#2107).
+///
+/// Returns `true` when all [targets] (or the non-server confirmation when
+/// [targets] is empty) succeeded, and `false` on cancel or error.
+Future<bool> confirmAndDeleteServers(
+  BuildContext context,
+  WidgetRef ref,
+  List<Spi> targets, {
+  int extraNonServerCount = 0,
+  void Function(String deletedId)? onServerDeleted,
+}) async {
+  if (targets.isEmpty && extraNonServerCount == 0) return false;
+  if (targets.isEmpty) {
+    return confirmDeleteServers(
+      context,
+      const [],
+      extraNonServerCount: extraNonServerCount,
+    );
+  }
+  final remaining = List<Spi>.of(targets);
+  final notifier = ref.read(serversProvider.notifier);
+  while (remaining.isNotEmpty) {
+    final impact = Stores.server.dependantsOfMany(remaining.map((e) => e.id));
+    final confirmed = await confirmDeleteServers(
+      context,
+      remaining,
+      extraNonServerCount: extraNonServerCount,
+      impact: impact,
+    );
+    if (!confirmed || !context.mounted) return false;
+    final confirmedIds = <String>{
+      ...impact.affectedServerIds,
+      for (final s in remaining) s.id,
+    };
+    final confirmedLeftEmptyIds = <String>{
+      ...impact.serversLeftWithoutEnabledRoute,
+      for (final s in remaining) s.id,
+    };
+    var impactChanged = false;
+    while (remaining.isNotEmpty) {
+      final next = remaining.first;
+      try {
+        await notifier.delServer(
+          next.id,
+          confirmedAffectedServerIds: confirmedIds,
+          confirmedServersLeftWithoutEnabledRoute: confirmedLeftEmptyIds,
+        );
+        remaining.removeAt(0);
+        onServerDeleted?.call(next.id);
+      } on DeleteImpactChangedException {
+        impactChanged = true;
+        break;
+      } catch (e, s) {
+        if (context.mounted) context.showErrSheet(e, s);
+        return false;
+      }
+      if (remaining.isNotEmpty && !context.mounted) return false;
+    }
+    if (!impactChanged) return true;
+  }
+  return true;
 }
 
 /// Confirms deleting a shared object (credential, node, or Tailscale account).
@@ -143,53 +223,55 @@ Future<bool> confirmDeleteSharedObject(
 
     await context.showSheet<void>(
       title: l10n.routeDeleteSharedInUseTitle,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (affectedServerIds.isNotEmpty) ...[
-            Text(l10n.routeDeleteSharedInUseBody(affectedServerIds.length)),
-            if (affectedServers.isNotEmpty) ...[
-              UIs.height7,
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  for (final spi in affectedServers)
-                    ActionChip(
-                      label: Text(spi.name, style: UIs.text12),
-                      visualDensity: VisualDensity.compact,
-                      onPressed: onOpenServer == null
-                          ? null
-                          : () {
-                              context.popSheet();
-                              onOpenServer(spi);
-                            },
-                    ),
-                ],
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (affectedServerIds.isNotEmpty) ...[
+              Text(l10n.routeDeleteSharedInUseBody(affectedServerIds.length)),
+              if (affectedServers.isNotEmpty) ...[
+                UIs.height7,
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final spi in affectedServers)
+                      ActionChip(
+                        label: Text(spi.name, style: UIs.text12),
+                        visualDensity: VisualDensity.compact,
+                        onPressed: onOpenServer == null
+                            ? null
+                            : () {
+                                context.popSheet();
+                                onOpenServer(spi);
+                              },
+                      ),
+                  ],
+                ),
+              ],
+            ],
+            if (referencingNodeIds.isNotEmpty && affectedServerIds.isEmpty) ...[
+              Text(
+                l10n.routeDeleteSharedNodesInUse(referencingNodeIds.length),
               ),
+              if (sharedNodeNames.isNotEmpty) ...[
+                UIs.height7,
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final name in sharedNodeNames)
+                      Chip(
+                        label: Text(name, style: UIs.text12),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                  ],
+                ),
+              ],
             ],
           ],
-          if (referencingNodeIds.isNotEmpty && affectedServerIds.isEmpty) ...[
-            Text(
-              l10n.routeDeleteSharedNodesInUse(referencingNodeIds.length),
-            ),
-            if (sharedNodeNames.isNotEmpty) ...[
-              UIs.height7,
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  for (final name in sharedNodeNames)
-                    Chip(
-                      label: Text(name, style: UIs.text12),
-                      visualDensity: VisualDensity.compact,
-                    ),
-                ],
-              ),
-            ],
-          ],
-        ],
+        ),
       ),
       actions: Btnx.oks,
     );
@@ -229,44 +311,46 @@ Future<bool> confirmDeletePrivateKey(
 
   final confirmed = await context.showSheet<bool>(
     title: libL10n.attention,
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(
-          libL10n.askContinue(
-            '${libL10n.delete} ${l10n.privateKey}(${pki.name})',
-          ),
-        ),
-        if (totalCreds > 0) ...[
-          UIs.height13,
+    child: SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
           Text(
-            l10n.routeDeleteKeyInUse(totalCreds),
-            style: UIs.text13Bold.copyWith(color: scheme.error),
-          ),
-          if (sharedCredNames.isNotEmpty || serverNames.isNotEmpty) ...[
-            UIs.height7,
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                for (final name in sharedCredNames)
-                  Chip(
-                    avatar: const Icon(Icons.key_outlined, size: 15),
-                    label: Text(name, style: UIs.text12),
-                    visualDensity: VisualDensity.compact,
-                  ),
-                for (final name in serverNames)
-                  Chip(
-                    avatar: const Icon(Icons.dns_outlined, size: 15),
-                    label: Text(name, style: UIs.text12),
-                    visualDensity: VisualDensity.compact,
-                  ),
-              ],
+            libL10n.askContinue(
+              '${libL10n.delete} ${l10n.privateKey}(${pki.name})',
             ),
+          ),
+          if (totalCreds > 0) ...[
+            UIs.height13,
+            Text(
+              l10n.routeDeleteKeyInUse(totalCreds),
+              style: UIs.text13Bold.copyWith(color: scheme.error),
+            ),
+            if (sharedCredNames.isNotEmpty || serverNames.isNotEmpty) ...[
+              UIs.height7,
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final name in sharedCredNames)
+                    Chip(
+                      avatar: const Icon(Icons.key_outlined, size: 15),
+                      label: Text(name, style: UIs.text12),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  for (final name in serverNames)
+                    Chip(
+                      avatar: const Icon(Icons.dns_outlined, size: 15),
+                      label: Text(name, style: UIs.text12),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                ],
+              ),
+            ],
           ],
         ],
-      ],
+      ),
     ),
     actions: Btnx.cancelRedOk,
   );
@@ -373,37 +457,39 @@ Future<RouteSaveWarningAction> confirmRouteSaveWarnings(
 
   final action = await context.showSheet<RouteSaveWarningAction>(
     title: l10n.routeWarnTitle,
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (var i = 0; i < warnings.length; i++) ...[
-          if (i > 0) UIs.height7,
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(top: 2),
-                child: Icon(
-                  Icons.warning_amber_rounded,
-                  size: 18,
-                  color: scheme.tertiary,
-                ),
-              ),
-              UIs.width7,
-              Expanded(
-                child: Text(
-                  routeValidationWarningMessage(
-                    warnings[i],
-                    nodesById: nodesById,
-                    tailscaleAccountsById: tailscaleAccountsById,
+    child: SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < warnings.length; i++) ...[
+            if (i > 0) UIs.height7,
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Icon(
+                    Icons.warning_amber_rounded,
+                    size: 18,
+                    color: scheme.tertiary,
                   ),
                 ),
-              ),
-            ],
-          ),
+                UIs.width7,
+                Expanded(
+                  child: Text(
+                    routeValidationWarningMessage(
+                      warnings[i],
+                      nodesById: nodesById,
+                      tailscaleAccountsById: tailscaleAccountsById,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
         ],
-      ],
+      ),
     ),
     actions: [
       Btn.cancel(),
@@ -443,21 +529,23 @@ Future<Map<String, String>?> showPromoteToSharedSheet(
     title: l10n.routePromoteToShared,
     child: DisposeWith(
       notifiers: controllers.values.toList(),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (var i = 0; i < preview.length; i++) ...[
-            if (i > 0) UIs.height7,
-            Input(
-              controller: controllers[preview[i].id],
-              label: _promoteItemLabel(preview[i]),
-              icon: preview[i].isCredential
-                  ? Icons.key_outlined
-                  : Icons.hub_outlined,
-            ),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (var i = 0; i < preview.length; i++) ...[
+              if (i > 0) UIs.height7,
+              Input(
+                controller: controllers[preview[i].id],
+                label: _promoteItemLabel(preview[i]),
+                icon: preview[i].isCredential
+                    ? Icons.key_outlined
+                    : Icons.hub_outlined,
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     ),
     actions: [

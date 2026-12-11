@@ -7,7 +7,6 @@ import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/data/model/app/app_link.dart';
 import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/connections.dart';
 import 'package:server_box/data/provider/server/metric.dart';
 import 'package:server_box/data/provider/server/single.dart';
@@ -118,13 +117,7 @@ Future<void> _confirmDelete(
   WidgetRef ref,
   Spi spi,
 ) async {
-  final confirmed = await confirmDeleteServers(context, [spi]);
-  if (!confirmed || !context.mounted) return;
-  try {
-    await ref.read(serversProvider.notifier).delServer(spi.id);
-  } catch (e, s) {
-    if (context.mounted) context.showErrSheet(e, s);
-  }
+  await confirmAndDeleteServers(context, ref, [spi]);
 }
 
 /// Identifies the server in a compact tile menu header.

@@ -8,6 +8,10 @@ import 'package:server_box/data/model/server/monitor/monitor_http_credential.dar
 import 'package:server_box/data/model/server/pve_config.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/wol_cfg.dart';
+import 'package:server_box/data/store/server.dart';
+import 'package:server_box/data/store/stores.dart';
+import 'package:server_box/data/store/tailscale_account.dart';
+import 'package:server_box/view/page/server/edit/route_draft.dart';
 
 /// Typed validation outcome for an optional server-edit form section.
 sealed class SectionResult<T, E> {
@@ -147,46 +151,36 @@ final class PveSectionState {
   }
 
   static String _farEnd(Spi s, Map<String, Node>? nodesById) {
-    if (s.routes.isNotEmpty && nodesById != null) {
-      final parts = <String>[];
-      for (final r in s.routes) {
-        if (!r.enabled) continue;
-        parts.add(_serializeNode(r.nodeId, nodesById, <String>{}));
-      }
-      return parts.join('\u0000');
-    }
-    if (s.local) return 'local';
-    final parts = <String>[];
-    final ssh = s.sshOn;
-    final mon = s.monitorOn;
-    void addSsh() {
-      if (ssh == null) return;
-      final via = [
-        ssh.resolvedJumpIds.join(','),
-        ssh.proxyId?.trim() ?? '',
-        ssh.tailscaleAccountId?.trim() ?? '',
-        ssh.proxyCommand?.trim() ?? '',
-        ssh.tailcatAddress?.trim() ?? '',
-      ].where((e) => e.isNotEmpty).join('|');
-      final cp = ssh.controlPath?.trim() ?? '';
-      parts.add('ssh:${ssh.ip.trim()}:${ssh.port}:$cp:$via');
-      if (ssh.alterUrl case final alt? when alt.trim().isNotEmpty) {
-        parts.add('alt:${alt.trim()}');
-      }
-    }
-
-    void addMon() {
-      if (mon == null) return;
-      final via = mon.tailscaleAccountId?.trim() ?? '';
-      parts.add('mon:${mon.addr.trim()}:$via');
-    }
-
-    if (s.preferredTransport == ServerTransport.monitorHttp) {
-      addMon();
-      addSsh();
+    final List<ServerRoute> routes;
+    final Map<String, Node> nodes;
+    if (s.routes.isNotEmpty) {
+      routes = s.routes;
+      nodes = nodesById ?? const <String, Node>{};
+    } else if (s.hasLegacyConnectionFields) {
+      final draft = RouteDraftState.fromStored(
+        s,
+        allNodes: nodesById ?? const <String, Node>{},
+        allCreds: const <String, rc.Credential>{},
+        tailscaleAccounts: getIt.isRegistered<TailscaleAccountStore>()
+            ? {for (final a in Stores.tailscaleAccount.fetch()) a.id: a}
+            : const {},
+        resolveJumpNodes: getIt.isRegistered<ServerStore>()
+            ? Stores.server.dialableSshNodeIdsOf
+            : null,
+      );
+      routes = draft.routes;
+      nodes = {
+        ...?nodesById,
+        ...draft.pendingTailscaleNodes,
+        ...draft.ownedNodes,
+      };
     } else {
-      addSsh();
-      addMon();
+      return '';
+    }
+    final parts = <String>[];
+    for (final r in routes) {
+      if (!r.enabled) continue;
+      parts.add(_serializeNode(r.nodeId, nodes, <String>{}));
     }
     return parts.join('\u0000');
   }

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/local/server.dart';
+import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/ssh/agent.dart';
 import 'package:server_box/core/ssh/control_master.dart';
 import 'package:server_box/core/tailscale/manager.dart';
@@ -20,9 +21,11 @@ import 'package:server_box/data/provider/private_key.dart';
 import 'package:server_box/data/provider/route/topology.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/tailscale_account.dart';
+import 'package:server_box/data/store/pending_ref.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/view/page/route/credentials_page.dart';
 import 'package:server_box/view/page/route/nodes_page.dart';
+import 'package:server_box/view/page/server/edit/edit.dart';
 import 'package:server_box/view/page/server/edit/route_draft.dart';
 import 'package:server_box/view/page/tailscale/edit.dart';
 import 'package:server_box/view/widget/cert_sheet.dart';
@@ -530,6 +533,7 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
   // Monitor destination fields
   final _urlCtrl = TextEditingController();
   final _certCtrl = TextEditingController();
+  String? _certPinnedUrl;
   bool _allowInsecure = false;
 
   // Credential ownership for private destination node
@@ -584,6 +588,9 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
             ):
               _urlCtrl.text = url.toString();
               _certCtrl.text = certSha256 ?? '';
+              if (certSha256 != null && certSha256.isNotEmpty) {
+                _certPinnedUrl = url.toString();
+              }
               _allowInsecure = allowInsecure;
               _hydrateCred(merged.credsById[credentialId]);
             case LocalNode():
@@ -677,10 +684,10 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
     final neededCredKind = _destKind.credentialKind;
     final sharedCreds = neededCredKind == null
         ? const <rc.Credential>[]
-        : [
+        : ([
             for (final c in storeCreds.values)
               if (c.isShared && c.kind == neededCredKind) c,
-          ]..sort((a, b) => (a.name ?? '').compareTo(b.name ?? ''));
+          ]..sort((a, b) => (a.name ?? '').compareTo(b.name ?? '')));
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(17, 4, 17, 17),
@@ -736,7 +743,7 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
                     UIs.height13,
                   ],
                   if (_destKind != NodeKind.local &&
-                      sharedDestNodes.isNotEmpty) ...[
+                      (sharedDestNodes.isNotEmpty || _sharedNodeId != null)) ...[
                     _buildSharedNodePicker(sharedDestNodes),
                     UIs.height7,
                   ],
@@ -745,6 +752,7 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
                       sharedCreds,
                       pkis,
                       merged.nodesById,
+                      merged.credsById,
                     ),
                     UIs.height7,
                     _buildHopTile(
@@ -767,26 +775,49 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
     final current = _sharedNodeId == null
         ? null
         : sharedNodes.firstWhereOrNull((n) => n.id == _sharedNodeId);
+    final staleShared = _sharedNodeId != null && current == null;
+    final subtitleText = current != null
+        ? (current.name ?? current.derivedLabel())
+        : staleShared
+        ? '?$_sharedNodeId'
+        : l10n.routePrivateBadge;
     return ListTile(
       leading: const Icon(Icons.hub_outlined),
       title: Text(l10n.routeUseSharedNode),
       subtitle: Text(
-        current?.name ?? l10n.routePrivateBadge,
-        style: current == null ? UIs.text12Grey : null,
+        subtitleText,
+        style: staleShared
+            ? UIs.text12.copyWith(color: Theme.of(context).colorScheme.error)
+            : current == null
+            ? UIs.text12Grey
+            : null,
       ),
-      trailing: const Icon(Icons.keyboard_arrow_right),
-      onTap: () async {
-        final picked = await context.showPickSheet<Node>(
-          title: l10n.sharedNodes,
-          items: sharedNodes,
-          display: (n) => n.name ?? n.derivedLabel(),
-          initial: current == null ? const [] : [current],
-          multi: false,
-          clearable: true,
-        );
-        if (picked == null || !mounted) return;
-        setState(() => _sharedNodeId = picked.firstOrNull?.id);
-      },
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (staleShared)
+            IconButton(
+              tooltip: libL10n.clear,
+              icon: const Icon(Icons.close, size: 18),
+              onPressed: () => setState(() => _sharedNodeId = null),
+            ),
+          if (sharedNodes.isNotEmpty) const Icon(Icons.keyboard_arrow_right),
+        ],
+      ),
+      onTap: sharedNodes.isEmpty
+          ? (staleShared ? () => setState(() => _sharedNodeId = null) : null)
+          : () async {
+              final picked = await context.showPickSheet<Node>(
+                title: l10n.sharedNodes,
+                items: sharedNodes,
+                display: (n) => n.name ?? n.derivedLabel(),
+                initial: current == null ? const [] : [current],
+                multi: false,
+                clearable: true,
+              );
+              if (picked == null || !mounted) return;
+              setState(() => _sharedNodeId = picked.firstOrNull?.id);
+            },
     ).cardx;
   }
 
@@ -794,6 +825,7 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
     List<rc.Credential> sharedCreds,
     List<PrivateKeyInfo> pkis,
     Map<String, Node> mergedNodes,
+    Map<String, rc.Credential> mergedCreds,
   ) {
     final credPicker = ListTile(
       leading: const Icon(Icons.key_outlined),
@@ -946,7 +978,12 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
         label: 'URL',
         icon: Icons.link,
         hint: 'https://host:3770',
-        onChanged: (_) => setState(() {}),
+        onChanged: (v) => setState(() {
+          if (_certPinnedUrl != null && v.trim() != _certPinnedUrl) {
+            _certCtrl.clear();
+            _certPinnedUrl = null;
+          }
+        }),
       ),
       credPicker,
       if (_sharedCredId == null)
@@ -961,13 +998,17 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
         controller: _certCtrl,
         label: 'TLS SHA-256',
         icon: Icons.verified_user_outlined,
+        onChanged: (v) {
+          final url = _urlCtrl.text.trim();
+          _certPinnedUrl = (v.trim().isEmpty || url.isEmpty) ? null : url;
+        },
       ),
       if (!isHttp)
         ListTile(
           leading: const Icon(Icons.security_outlined),
           title: Text(l10n.bmcCert),
           trailing: const Icon(Icons.keyboard_arrow_right),
-          onTap: () => _reviewMonitorCert(mergedNodes),
+          onTap: () => _reviewMonitorCert(mergedNodes, mergedCreds),
         ).cardx,
       if (isHttp || _allowInsecure)
         ListTile(
@@ -982,26 +1023,73 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
     ];
   }
 
-  Future<void> _reviewMonitorCert(Map<String, Node> mergedNodes) async {
+  Future<void> _reviewMonitorCert(
+    Map<String, Node> mergedNodes,
+    Map<String, rc.Credential> mergedCreds,
+  ) async {
     final raw = _urlCtrl.text.trim();
     final uri = Uri.tryParse(raw);
     if (uri == null || uri.host.isEmpty || !uri.isScheme('https')) {
       Toast.error(libL10n.fail, body: l10n.monitorHttpsRequired);
       return;
     }
-    final viaNode = _viaNodeId == null ? null : mergedNodes[_viaNodeId];
+    String? currentEffectiveVia() {
+      if (_viaNodeId != null) return _viaNodeId;
+      if (!_viaEdited &&
+          _ownedNodeId != null &&
+          !_draft.clearedPendingViaNodeIds.contains(_ownedNodeId)) {
+        return PendingRefs.nodeViaOf(Stores.node.db, _ownedNodeId!);
+      }
+      return null;
+    }
+
+    final pendingViaId =
+        (!_viaEdited &&
+            _ownedNodeId != null &&
+            _viaNodeId == null &&
+            !_draft.clearedPendingViaNodeIds.contains(_ownedNodeId))
+        ? PendingRefs.nodeViaOf(Stores.node.db, _ownedNodeId!)
+        : null;
+    if (pendingViaId != null) {
+      Toast.error(l10n.routeErrPendingRef);
+      return;
+    }
+    final capturedViaId = _viaNodeId;
+    final viaNode = capturedViaId == null ? null : mergedNodes[capturedViaId];
+    if (capturedViaId != null && viaNode == null) {
+      Toast.error(l10n.routeErrMissingNode);
+      return;
+    }
     final tsId = viaNode is TailscaleNode ? viaNode.accountId : null;
-    bool stale() => !mounted || _urlCtrl.text.trim() != raw;
+    final useViaHop = capturedViaId != null && viaNode is! TailscaleNode;
+    bool stale() =>
+        !mounted ||
+        _urlCtrl.text.trim() != raw ||
+        currentEffectiveVia() != capturedViaId;
     final pin = await reviewServerTlsCert(
       context,
       host: uri.host,
       port: uri.port,
-      pinned: _certCtrl.text.trim().selfNotEmptyOrNull,
+      pinned: (_certPinnedUrl == null || _certPinnedUrl == raw)
+          ? _certCtrl.text.trim().selfNotEmptyOrNull
+          : null,
       tailscaleAccountId: tsId,
+      connectSocket: useViaHop
+          ? () => RouteDialService.openTcpViaHop(
+                host: uri.host,
+                port: uri.port,
+                viaNodeId: capturedViaId,
+                nodesById: mergedNodes,
+                credentialsById: mergedCreds,
+              )
+          : null,
       isStale: stale,
     );
     if (pin == null || stale()) return;
-    setState(() => _certCtrl.text = pin);
+    setState(() {
+      _certCtrl.text = pin;
+      _certPinnedUrl = raw;
+    });
   }
 
   Widget _buildHopTile({
@@ -1011,8 +1099,10 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
     required Map<String, Spi> serversById,
   }) {
     final hopNode = _viaNodeId == null ? null : mergedNodes[_viaNodeId];
-    final summary = hopNode == null
+    final summary = _viaNodeId == null
         ? l10n.sshRouteDirect
+        : hopNode == null
+        ? '?$_viaNodeId'
         : [
             RouteDraftState.describeNode(
               hopNode,
@@ -1205,6 +1295,14 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
     final derpCtrl = TextEditingController(
       text: existing is TailcatNode ? (existing.derpMapUrl ?? '') : '',
     );
+    final canScan = ServerEditPage.canScanTailcatQr;
+    final addrInput = Input(
+      controller: addrCtrl,
+      label: l10n.tailcatAddress,
+      icon: Icons.qr_code_2,
+      hint: 'tc...',
+      noWrap: canScan,
+    );
     final result = await context.showSheet<({String address, String? derpMapUrl})>(
       title: l10n.sshRouteTailcat,
       child: DisposeWith(
@@ -1213,12 +1311,37 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Input(
-              controller: addrCtrl,
-              label: l10n.tailcatAddress,
-              icon: Icons.qr_code_2,
-              hint: 'tc...',
-            ),
+            if (canScan)
+              CardX(
+                clipBehavior: Clip.antiAlias,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 13,
+                    vertical: 3,
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(child: addrInput),
+                      Builder(
+                        builder: (sheetCtx) => Btn.icon(
+                          key: const ValueKey('tailcat_scan_qr'),
+                          text: l10n.tailcatScanQr,
+                          icon: const Icon(Icons.qr_code_scanner),
+                          onTap: () async {
+                            final parsed = await ServerEditPage.scanTailcatQr(
+                              sheetCtx,
+                            );
+                            if (!sheetCtx.mounted || parsed == null) return;
+                            addrCtrl.text = parsed;
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            else
+              addrInput,
             Input(
               controller: derpCtrl,
               label: l10n.tailcatDerpMapUrl,
@@ -1415,6 +1538,13 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
 
     final String nodeId;
     if (_sharedNodeId != null) {
+      final existingShared = storeNodes[_sharedNodeId];
+      if (existingShared == null ||
+          !existingShared.isShared ||
+          existingShared.kind != _destKind) {
+        Toast.error(l10n.routeErrMissingNode);
+        return;
+      }
       nodeId = _sharedNodeId!;
     } else {
       nodeId = _ownedNodeId ?? RouteDraftState.newId();
@@ -1478,7 +1608,8 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
             controlPath: _viaNodeId == null && cp.isNotEmpty ? cp : null,
           );
         case NodeKind.monitor:
-          final uri = Uri.tryParse(_urlCtrl.text.trim());
+          final rawUrl = _urlCtrl.text.trim();
+          final uri = Uri.tryParse(rawUrl);
           if (uri == null ||
               (uri.scheme != 'http' && uri.scheme != 'https') ||
               uri.host.isEmpty) {
@@ -1496,13 +1627,15 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
               pwd: _pwdCtrl.text.isEmpty ? null : _pwdCtrl.text,
             );
           }
-          final cert = _certCtrl.text.trim();
+          final rawCert = _certCtrl.text.trim();
+          final stalePin = _certPinnedUrl != null && _certPinnedUrl != rawUrl;
+          final cert = (!stalePin && rawCert.isNotEmpty) ? rawCert : null;
           ownedNodes[nodeId] = MonitorNode(
             id: nodeId,
             ownerServerId: widget.serverId,
             url: uri,
             credentialId: credId,
-            certSha256: cert.isEmpty ? null : cert,
+            certSha256: cert,
             allowInsecure: _allowInsecure,
             via: _viaNodeId,
           );

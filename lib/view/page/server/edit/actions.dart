@@ -339,47 +339,6 @@ extension _Discovery on _ServerEditPageState {
   }
 }
 
-Node _remapNodeVia(Node node, Map<String, String> remap) {
-  final via = node.via;
-  if (via == null) return node;
-  final mapped = remap[via];
-  if (mapped == null) return node;
-  return switch (node) {
-    SshNode n => SshNode(
-      id: n.id,
-      name: n.name,
-      ownerServerId: n.ownerServerId,
-      host: n.host,
-      port: n.port,
-      credentialId: n.credentialId,
-      via: mapped,
-      legacyAlgorithms: n.legacyAlgorithms,
-      controlPath: n.controlPath,
-    ),
-    MonitorNode n => MonitorNode(
-      id: n.id,
-      name: n.name,
-      ownerServerId: n.ownerServerId,
-      url: n.url,
-      credentialId: n.credentialId,
-      certSha256: n.certSha256,
-      allowInsecure: n.allowInsecure,
-      via: mapped,
-    ),
-    ProxyNode n => ProxyNode(
-      id: n.id,
-      name: n.name,
-      ownerServerId: n.ownerServerId,
-      type: n.type,
-      host: n.host,
-      port: n.port,
-      credentialId: n.credentialId,
-      via: mapped,
-    ),
-    TailscaleNode() || TailcatNode() || CommandNode() || LocalNode() => node,
-  };
-}
-
 extension _Actions on _ServerEditPageState {
   String? get _identityAgent {
     if (!sshAgentSupported) return _simpleHiddenIdentityAgent;
@@ -455,6 +414,18 @@ extension _Actions on _ServerEditPageState {
           final parsed = int.tryParse(rawPort);
           if (parsed == null || parsed < 1 || parsed > 65535) {
             Toast.show('${libL10n.invalid}: ${libL10n.port}');
+            return;
+          }
+        }
+      }
+      if (!_local.value && _useMonitorHttp.value) {
+        final rawUrl = _monitor.addrCtrl.text.trim();
+        if (rawUrl.isNotEmpty) {
+          final uri = Uri.tryParse(rawUrl);
+          if (uri == null ||
+              (uri.scheme != 'http' && uri.scheme != 'https') ||
+              uri.host.isEmpty) {
+            Toast.show(libL10n.invalidUrl);
             return;
           }
         }
@@ -1100,6 +1071,7 @@ extension _Actions on _ServerEditPageState {
 
   Future<void> _onSave() async {
     if (_saving.value) return;
+    FocusManager.instance.primaryFocus?.unfocus();
     _saving.value = true;
     try {
       await _onSaveBody();
@@ -1173,10 +1145,16 @@ extension _Actions on _ServerEditPageState {
       allNodes: merged.nodesById,
       allCreds: merged.credsById,
     );
+    final liveKeyIds = {
+      for (final k in ref.read(privateKeyProvider).keys) k.id,
+    };
+    final liveSshKeyId = primarySshCred?.keyIds.firstWhereOrNull(
+      liveKeyIds.contains,
+    );
     final PveConfig? pve;
     switch (_pve.validate(
       hasSshUser: primarySshCred != null,
-      sshKeyId: primarySshCred?.keyIds.firstOrNull,
+      sshKeyId: liveSshKeyId,
       stored: Stores.pve.fetch(_serverId),
     )) {
       case SectionValid(:final value):
@@ -1332,48 +1310,21 @@ extension _Actions on _ServerEditPageState {
       }
     }
 
-    // Materialize any lazy shared TailscaleNode(s) only once the user commits
-    // to saving, remapping `via` if an existing shared node ID was reused.
-    var finalOwnedNodes = pruned.ownedNodes;
-    var finalNextNodes = merged.nodesById;
-    if (pruned.pendingTailscaleNodes.isNotEmpty) {
-      final remap = <String, String>{};
-      final updatedNext = Map<String, Node>.from(merged.nodesById);
-      for (final entry in pruned.pendingTailscaleNodes.entries) {
-        final ensured = Stores.node.ensureTailscaleNode(
-          entry.value.accountId,
-          accountName: entry.value.name,
-        );
-        updatedNext[ensured.id] = ensured;
-        if (ensured.id != entry.key) {
-          remap[entry.key] = ensured.id;
-          updatedNext.remove(entry.key);
-        }
-      }
-      ref.read(routeNodesProvider.notifier).reload();
-      if (remap.isNotEmpty) {
-        finalOwnedNodes = {
-          for (final e in pruned.ownedNodes.entries)
-            e.key: _remapNodeVia(e.value, remap),
-        };
-        for (final e in finalOwnedNodes.entries) {
-          updatedNext[e.key] = e.value;
-        }
-      }
-      finalNextNodes = updatedNext;
-    }
-
     final saved = await _persist(
       draftSpi,
       ownedCredentials: pruned.ownedCredentials.values.toList(),
-      ownedNodes: finalOwnedNodes.values.toList(),
+      ownedNodes: pruned.ownedNodes.values.toList(),
+      pendingTailscaleNodes: pruned.pendingTailscaleNodes,
       clearedPendingViaNodeIds: pruned.clearedPendingViaNodeIds,
       oldNodes: storeNodes,
-      nextNodes: finalNextNodes,
+      nextNodes: merged.nodesById,
       pve: pve,
       bmc: bmc,
     );
     if (!saved || !mounted) return;
+    if (pruned.pendingTailscaleNodes.isNotEmpty) {
+      ref.read(routeNodesProvider.notifier).reload();
+    }
 
     _reportSaved(
       pruned: pruned,
@@ -1404,6 +1355,7 @@ extension _Actions on _ServerEditPageState {
     Spi nextSpi, {
     required List<rc.Credential> ownedCredentials,
     required List<Node> ownedNodes,
+    Map<String, TailscaleNode> pendingTailscaleNodes = const {},
     Set<String> clearedPendingViaNodeIds = const {},
     required Map<String, Node> oldNodes,
     required Map<String, Node> nextNodes,
@@ -1420,6 +1372,7 @@ extension _Actions on _ServerEditPageState {
         expectedOwnedNodes: _initialOwnedNodes,
         ownedCredentials: ownedCredentials,
         ownedNodes: ownedNodes,
+        pendingTailscaleNodes: pendingTailscaleNodes,
         clearedPendingViaNodeIds: clearedPendingViaNodeIds,
         pve: PveSectionState.keepPinFor(
           pve,
@@ -1596,10 +1549,15 @@ extension _Utils on _ServerEditPageState {
 
     final allNodes = {for (final n in Stores.node.fetch()) n.id: n};
     final allCreds = {for (final c in Stores.credential.fetch()) c.id: c};
+    final allTsAccounts = {
+      for (final a in Stores.tailscaleAccount.fetch()) a.id: a,
+    };
     final storedDraft = RouteDraftState.fromStored(
       spi,
       allNodes: allNodes,
       allCreds: allCreds,
+      tailscaleAccounts: allTsAccounts,
+      resolveJumpNodes: Stores.server.dialableSshNodeIdsOf,
     );
     if (spi.routes.isNotEmpty) {
       _initialOwnedCredentials = Map<String, rc.Credential>.of(

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:server_box/data/model/route/credential.dart';
 import 'package:server_box/data/model/route/node.dart';
@@ -8,6 +9,7 @@ import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/provider/server/ssh_proxy.dart';
 import 'package:server_box/data/provider/server/try_limiter.dart';
+import 'package:server_box/data/store/pending_ref.dart';
 import 'package:server_box/data/store/stores.dart';
 
 /// Reactive view of all active (non-held) route [Credential]s.
@@ -37,8 +39,10 @@ class RouteCredentialsNotifier extends Notifier<List<Credential>> {
     if (cred is ProxyCredential) {
       ref.read(sshProxyProvider.notifier).reload();
     }
-    if (existing != null && existing != cred) {
-      _refreshServers(Stores.credential.dependantsOf(cred.id));
+    if (existing != null &&
+        existing.withOwnership(name: null, ownerServerId: null) !=
+            cred.withOwnership(name: null, ownerServerId: null)) {
+      _refreshTopologyAffectedServers(ref, Stores.credential.dependantsOf(cred.id));
     }
   }
 
@@ -65,24 +69,6 @@ class RouteCredentialsNotifier extends Notifier<List<Credential>> {
     );
     return promoted;
   }
-
-  void _refreshServers(Set<String> serverIds) {
-    if (serverIds.isEmpty) return;
-    final manualDisconnected = ref.read(serversProvider).manualDisconnectedIds;
-    for (final sid in serverIds) {
-      if (!manualDisconnected.contains(sid)) {
-        TryLimiter.reset(sid);
-      }
-    }
-    unawaited(
-      ref.read(serversProvider.notifier).reloadRoutes(refreshConnections: false),
-    );
-    for (final sid in serverIds) {
-      if (!manualDisconnected.contains(sid)) {
-        unawaited(ref.read(serverProvider(sid).notifier).refresh());
-      }
-    }
-  }
 }
 
 /// Reactive view of all active (non-held) route [Node]s.
@@ -100,11 +86,21 @@ class RouteNodesNotifier extends Notifier<List<Node>> {
   }
 
   /// Creates or updates a shared [node] and refreshes affected servers.
-  void save(Node node) {
+  ///
+  /// When [clearPendingVia] is false and [node.via] is null, any unresolved
+  /// pending `via` reference in `sync_state` is preserved across unrelated edits
+  /// (such as renaming the node).
+  void save(Node node, {bool clearPendingVia = false}) {
     _validateSharedNode(node);
     final existing = Stores.node.fetchOneRaw(node.id);
+    final hadPendingVia =
+        PendingRefs.nodeViaOf(Stores.node.db, node.id) != null;
+    final preservePendingVia =
+        existing != null && node.via == null && !clearPendingVia && hadPendingVia;
     if (existing == null) {
       Stores.node.put(node);
+    } else if (preservePendingVia) {
+      Stores.node.updatePreservingPendingVia(node);
     } else {
       Stores.node.update(existing, node);
     }
@@ -112,8 +108,13 @@ class RouteNodesNotifier extends Notifier<List<Node>> {
     if (node is ProxyNode) {
       ref.read(sshProxyProvider.notifier).reload();
     }
-    if (existing != null && existing != node) {
-      _refreshServers(Stores.node.dependantsOf(node.id));
+    final effectiveChanged =
+        existing != null &&
+        (existing.withOwnership(name: null, ownerServerId: null) !=
+                node.withOwnership(name: null, ownerServerId: null) ||
+            (clearPendingVia && hadPendingVia));
+    if (effectiveChanged) {
+      _refreshTopologyAffectedServers(ref, Stores.node.dependantsOf(node.id));
     }
   }
 
@@ -235,9 +236,10 @@ class RouteNodesNotifier extends Notifier<List<Node>> {
             ),
           );
         }
-        // Check for cycles along the `via` chain.
+        // Check for cycles and unresolved pending links along the `via` chain.
         final path = <String>[node.id];
         final seen = <String>{node.id};
+        final pendingVias = PendingRefs.allNodeVias(Stores.node.db);
         var cur = viaId;
         while (true) {
           if (!seen.add(cur)) {
@@ -253,8 +255,20 @@ class RouteNodesNotifier extends Notifier<List<Node>> {
           }
           path.add(cur);
           final next = allNodes[cur]?.via;
-          if (next == null) break;
-          cur = next;
+          if (next != null) {
+            cur = next;
+            continue;
+          }
+          if (pendingVias[cur] case final pendingTarget?) {
+            errors.add(
+              RouteValidationError(
+                kind: RouteValidationErrorKind.pendingReference,
+                nodeId: node.id,
+                relatedId: pendingTarget,
+              ),
+            );
+          }
+          break;
         }
       }
     }
@@ -286,22 +300,27 @@ class RouteNodesNotifier extends Notifier<List<Node>> {
     );
     return promoted;
   }
+}
 
-  void _refreshServers(Set<String> serverIds) {
-    if (serverIds.isEmpty) return;
-    final manualDisconnected = ref.read(serversProvider).manualDisconnectedIds;
-    for (final sid in serverIds) {
-      if (!manualDisconnected.contains(sid)) {
-        TryLimiter.reset(sid);
-      }
+void _refreshTopologyAffectedServers(Ref ref, Set<String> serverIds) {
+  if (serverIds.isEmpty) return;
+  unawaited(() async {
+    try {
+      await ref
+          .read(serversProvider.notifier)
+          .reloadRoutes(refreshConnections: false);
+    } catch (e, s) {
+      Loggers.app.warning('Reload routes after topology change', e, s);
     }
-    unawaited(
-      ref.read(serversProvider.notifier).reloadRoutes(refreshConnections: false),
-    );
+    if (!ref.mounted) return;
+    final serversState = ref.read(serversProvider);
     for (final sid in serverIds) {
-      if (!manualDisconnected.contains(sid)) {
-        unawaited(ref.read(serverProvider(sid).notifier).refresh());
-      }
+      if (!serversState.servers.containsKey(sid)) continue;
+      if (serversState.manualDisconnectedIds.contains(sid)) continue;
+      TryLimiter.reset(sid);
+      final notifier = ref.read(serverProvider(sid).notifier);
+      notifier.closeConnection();
+      unawaited(notifier.refresh());
     }
-  }
+  }());
 }

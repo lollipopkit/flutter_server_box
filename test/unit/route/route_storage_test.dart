@@ -779,6 +779,7 @@ void main() {
     expect(Stores.tailscaleAccount.deleteImpact('ts-h').referencingNodeIds, isEmpty);
     Stores.tailscaleAccount.deleteById('ts-h');
     expect(Stores.tailscaleAccount.fetchOne('ts-h'), isNull);
+    expect(HeldRows.heldIds(Stores.node.db, 'node'), contains(tsNode.id));
     expect(
       HeldRows.heldIds(Stores.tailscaleAccount.db, 'tailscale_account'),
       contains('ts-h'),
@@ -901,5 +902,115 @@ void main() {
       clearedPendingViaNodeIds: const {'n-p'},
     );
     expect(PendingRefs.hasNodeLinkRef(Stores.server.db, 'n-p'), isFalse);
+  });
+
+  test('ServerStore.deleteByIdReturningAffected throws DeleteImpactChangedException when new dependants appear', () {
+    Stores.server.saveWithOwned(
+      const Spi(
+        id: 'bastion',
+        name: 'Bastion',
+        routes: [ServerRoute(nodeId: 'n-b')],
+      ),
+      credentials: const [
+        SshCredential(id: 'c-b', ownerServerId: 'bastion', user: 'root'),
+      ],
+      nodes: const [
+        SshNode(
+          id: 'n-b',
+          ownerServerId: 'bastion',
+          host: '10.0.0.1',
+          port: 22,
+          credentialId: 'c-b',
+        ),
+      ],
+    );
+    Stores.server.saveWithOwned(
+      const Spi(
+        id: 'app',
+        name: 'App',
+        routes: [ServerRoute(nodeId: 'n-a')],
+      ),
+      credentials: const [
+        SshCredential(id: 'c-a', ownerServerId: 'app', user: 'root'),
+      ],
+      nodes: const [
+        SshNode(
+          id: 'n-a',
+          ownerServerId: 'app',
+          host: '10.0.0.2',
+          port: 22,
+          credentialId: 'c-a',
+          via: 'n-b',
+        ),
+      ],
+    );
+
+    // Caller only confirmed an empty impact set -> delete must abort.
+    expect(
+      () => Stores.server.deleteByIdReturningAffected(
+        'bastion',
+        confirmedAffectedServerIds: const {},
+      ),
+      throwsA(
+        isA<DeleteImpactChangedException>().having(
+          (e) => e.affectedServerIds,
+          'affectedServerIds',
+          equals(const {'app'}),
+        ),
+      ),
+    );
+    expect(Stores.server.fetchOne('bastion'), isNotNull);
+    expect(Stores.server.fetchOne('app')!.routes, hasLength(1));
+
+    // Confirming {'app'} for affected but empty for left-empty must still abort
+    // because deleting bastion leaves app with zero enabled routes.
+    expect(
+      () => Stores.server.deleteByIdReturningAffected(
+        'bastion',
+        confirmedAffectedServerIds: const {'app'},
+        confirmedServersLeftWithoutEnabledRoute: const {},
+      ),
+      throwsA(
+        isA<DeleteImpactChangedException>().having(
+          (e) => e.serversLeftWithoutEnabledRoute,
+          'serversLeftWithoutEnabledRoute',
+          equals(const {'app'}),
+        ),
+      ),
+    );
+    expect(Stores.server.fetchOne('bastion'), isNotNull);
+
+    // Confirming {'app'} for both sets lets the delete proceed cleanly.
+    final affected = Stores.server.deleteByIdReturningAffected(
+      'bastion',
+      confirmedAffectedServerIds: const {'app'},
+      confirmedServersLeftWithoutEnabledRoute: const {'app'},
+    );
+    expect(affected, equals(const {'app'}));
+    expect(Stores.server.fetchOne('bastion'), isNull);
+    expect(Stores.server.fetchOne('app')!.routes, isEmpty);
+  });
+
+  test('NodeStore.ensureTailscaleNode does not return or overwrite a derived-ID slot occupied by another account', () {
+    Stores.tailscaleAccount.put(const TailscaleAccount(id: 'acc-a', name: 'A'));
+    Stores.tailscaleAccount.put(const TailscaleAccount(id: 'acc-b', name: 'B'));
+
+    final slotForA = RouteIds.tailscaleNode('acc-a');
+    // Simulate a remapped/restored row occupying acc-a's derived ID with acc-b.
+    Stores.node.put(
+      TailscaleNode(id: slotForA, name: 'RemappedB', accountId: 'acc-b'),
+    );
+
+    final ensuredA = Stores.node.ensureTailscaleNode('acc-a', accountName: 'A');
+    expect(ensuredA.accountId, 'acc-a');
+    expect(ensuredA.id, isNot(slotForA));
+
+    // Existing row for acc-b remains intact and untouched.
+    final rowAtSlotA = Stores.node.fetchOneRaw(slotForA) as TailscaleNode?;
+    expect(rowAtSlotA?.accountId, 'acc-b');
+    expect(rowAtSlotA?.name, 'RemappedB');
+
+    // Subsequent ensure calls reuse the allocated node for acc-a.
+    expect(Stores.node.ensureTailscaleNode('acc-a').id, ensuredA.id);
   });
 }

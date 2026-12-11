@@ -66,6 +66,8 @@ final class TailscaleManager {
   final _deletedAccountIds = <String>{};
   final _loginWatches = <int>{};
   final _cachedStatus = <String, TailscaleTailnetStatus>{};
+  final _cachedStatusAt = <String, DateTime>{};
+  static const _statusCacheTtl = Duration(seconds: 30);
   final _refreshChains = <String, Future<void>>{};
   var _reconcileSeq = 0;
   var _opSeq = 0;
@@ -120,6 +122,7 @@ final class TailscaleManager {
     _accountMutationSeq[trimmed] = ++_opSeq;
     _deletedAccountIds.add(trimmed);
     _cachedStatus.remove(trimmed);
+    _cachedStatusAt.remove(trimmed);
     _engine.setAccountDeleted(trimmed, deleted: true);
   }
 
@@ -570,6 +573,7 @@ final class TailscaleManager {
     if ((_epochs[account.id] ?? 0) == epoch &&
         !_deletedAccountIds.contains(account.id)) {
       _cachedStatus[account.id] = parsed;
+      _cachedStatusAt[account.id] = DateTime.now();
     }
     return parsed;
   }
@@ -597,6 +601,7 @@ final class TailscaleManager {
         return null;
       }
       _cachedStatus[account.id] = parsed;
+      _cachedStatusAt[account.id] = DateTime.now();
       return parsed;
     } catch (_) {
       return null;
@@ -612,29 +617,55 @@ final class TailscaleManager {
 
   /// Best-effort peer address lookup for save-time validation warnings.
   ///
-  /// Uses cached peers when available and queries already-running accounts with
-  /// a short timeout; never starts stopped accounts or throws.
+  /// Uses fresh cached peers when available and queries already-running
+  /// accounts with a short timeout; never starts stopped accounts or throws.
   Future<Map<String, Set<String>>> peerAddressesForSave(
     Iterable<TailscaleAccount> accounts, {
     Duration timeout = const Duration(seconds: 2),
   }) async {
-    final out = cachedPeerAddressesByAccountId();
-    if (!isAvailable) return out;
-    final toFetch = <TailscaleAccount>[
-      for (final acc in accounts)
-        if (!out.containsKey(acc.id) &&
-            stateOf(acc.id).isRunning &&
-            !_closing.containsKey(acc.id) &&
-            !_deletedAccountIds.contains(acc.id))
-          acc,
-    ];
-    if (toFetch.isEmpty) return out;
-    await Future.wait([
-      for (final acc in toFetch)
-        _fetchStatusIfRunning(acc, timeout: timeout).then((status) {
-          if (status != null) out[acc.id] = _peerAddressesOf(status);
-        }),
-    ]);
+    final now = DateTime.now();
+    final requested = accounts.toList();
+    final snapshotEpochs = <String, int>{
+      for (final acc in requested) acc.id: _epochs[acc.id] ?? 0,
+    };
+    final out = <String, Set<String>>{};
+    final toFetch = <TailscaleAccount>[];
+    for (final acc in requested) {
+      if (_deletedAccountIds.contains(acc.id) || _closing.containsKey(acc.id)) {
+        continue;
+      }
+      final cached = _cachedStatus[acc.id];
+      final cachedAt = _cachedStatusAt[acc.id];
+      final fresh =
+          cached != null &&
+          cachedAt != null &&
+          now.difference(cachedAt) <= _statusCacheTtl;
+      if (fresh) {
+        out[acc.id] = _peerAddressesOf(cached);
+      } else {
+        if (cached != null) out[acc.id] = _peerAddressesOf(cached);
+        if (isAvailable && stateOf(acc.id).isRunning) {
+          toFetch.add(acc);
+        }
+      }
+    }
+    if (toFetch.isNotEmpty) {
+      await Future.wait([
+        for (final acc in toFetch)
+          _fetchStatusIfRunning(acc, timeout: timeout).then((status) {
+            if (status != null) out[acc.id] = _peerAddressesOf(status);
+          }),
+      ]);
+      // Revalidate every collected entry against current lifecycle state so
+      // an account deleted or disconnected during the wait is dropped.
+      out.removeWhere((id, _) {
+        if (_deletedAccountIds.contains(id) || _closing.containsKey(id)) {
+          return true;
+        }
+        if ((_epochs[id] ?? 0) != (snapshotEpochs[id] ?? 0)) return true;
+        return !_cachedStatus.containsKey(id);
+      });
+    }
     return out;
   }
 
@@ -852,6 +883,7 @@ final class TailscaleManager {
   Future<void> disconnect(String accountId, {bool deleteState = false}) {
     _bumpEpoch(accountId);
     _cachedStatus.remove(accountId);
+    _cachedStatusAt.remove(accountId);
     final pending = _opening.remove(accountId);
     return _runTrackedClose(accountId, () async {
       final handle = _handles.remove(accountId) ?? _engine.lookupNode(accountId);
@@ -898,6 +930,7 @@ final class TailscaleManager {
     if (!orphan && waitFor == null) {
       _bumpEpoch(accountId);
       _cachedStatus.remove(accountId);
+    _cachedStatusAt.remove(accountId);
       if (force) _knownAccounts.remove(accountId);
     }
     final pending = (orphan || waitFor != null)
@@ -916,6 +949,7 @@ final class TailscaleManager {
         if (!orphan) {
           _bumpEpoch(accountId);
           _cachedStatus.remove(accountId);
+    _cachedStatusAt.remove(accountId);
           if (force) _knownAccounts.remove(accountId);
           deferredPending = _opening.remove(accountId);
         }

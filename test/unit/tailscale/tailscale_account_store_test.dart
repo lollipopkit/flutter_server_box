@@ -11,6 +11,7 @@ import 'package:server_box/core/tailscale/engine.dart';
 import 'package:server_box/core/tailscale/errors.dart';
 import 'package:server_box/core/tailscale/manager.dart';
 import 'package:server_box/core/tailscale/socket.dart';
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
@@ -364,9 +365,16 @@ void main() {
 
     // Once no server references it, deleting removes both the account and its
     // unreferenced shared TailscaleNode.
+    final tsNode = Stores.node
+        .fetchShared(kind: NodeKind.tailscale)
+        .singleWhere((n) => n is TailscaleNode && n.accountId == 'a1');
     Stores.server.deleteById('s1');
     Stores.tailscaleAccount.deleteById('a1');
     expect(Stores.tailscaleAccount.fetchOneRaw('a1'), isNull);
+    expect(
+      Stores.node.db.select('SELECT 1 FROM node WHERE id = ?;', [tsNode.id]),
+      isEmpty,
+    );
   });
 
   test('TailscaleManager runs multiple accounts side by side with isolated state dirs', () async {

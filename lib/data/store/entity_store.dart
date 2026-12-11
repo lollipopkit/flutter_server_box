@@ -138,6 +138,23 @@ class SharedObjectInUseException implements Exception {
       'nodes: ${referencingNodeIds.length})';
 }
 
+/// Raised when deleting a server discovers surviving servers whose routes
+/// would be removed beyond the set the user confirmed (#2107).
+class DeleteImpactChangedException implements Exception {
+  const DeleteImpactChangedException(
+    this.affectedServerIds, {
+    this.serversLeftWithoutEnabledRoute = const {},
+  });
+
+  final Set<String> affectedServerIds;
+  final Set<String> serversLeftWithoutEnabledRoute;
+
+  @override
+  String toString() =>
+      'DeleteImpactChangedException(affected: ${affectedServerIds.length}, '
+      'leftEmpty: ${serversLeftWithoutEnabledRoute.length})';
+}
+
 /// One table that carries `updated_at` and `rev`, and the writes that keep
 /// them true.
 ///

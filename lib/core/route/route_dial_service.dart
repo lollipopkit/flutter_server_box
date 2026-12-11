@@ -11,6 +11,7 @@ import 'package:server_box/core/route/connection.dart';
 import 'package:server_box/core/route/dial_cancel.dart';
 import 'package:server_box/core/route/failures.dart';
 import 'package:server_box/core/route/hop_pool.dart';
+import 'package:server_box/core/route/loopback_bridge.dart';
 import 'package:server_box/core/route/node_dialers.dart';
 import 'package:server_box/core/route/route_dialer.dart';
 import 'package:server_box/core/route/route_planner.dart';
@@ -1153,6 +1154,94 @@ abstract final class RouteDialService {
       configDigest: routeConfigDigest(payload),
       partition: partition,
     );
+  }
+
+  /// Opens a raw TCP stream to [host]:[port] through [viaNodeId]'s upstream
+  /// hop chain (for example, to inspect a Monitor TLS certificate over a proxy
+  /// or jump host before saving) and bridges it onto a loopback [Socket]
+  /// (#2107).
+  static Future<({Socket socket, void Function() abort})> openTcpViaHop({
+    required String host,
+    required int port,
+    required String viaNodeId,
+    required Map<String, Node> nodesById,
+    required Map<String, route.Credential> credentialsById,
+    Map<String, TailscaleAccount>? tailscaleAccountsById,
+    Duration timeout = const Duration(seconds: 15),
+  }) async {
+    final accounts = <String, TailscaleAccount>{...?tailscaleAccountsById};
+    if (getIt.isRegistered<TailscaleAccountStore>()) {
+      for (final a in Stores.tailscaleAccount.fetch()) {
+        accounts.putIfAbsent(a.id, () => a);
+      }
+    }
+    final allServers = getIt.isRegistered<ServerStore>()
+        ? Stores.server.fetch()
+        : const <Spi>[];
+    final serverNames = <String, String>{
+      for (final s in allServers) s.id: s.name,
+    };
+    final hookServers = <String, Spi>{
+      for (final s in allServers) s.id: s,
+    };
+    // Fail closed if any hop along the upstream `via` chain still has an
+    // unresolved pending `via` reference in `sync_state`, so certificate
+    // inspection never bypasses a pending jump/proxy/Tailscale hop.
+    if (getIt.isRegistered<ServerStore>()) {
+      final pendingVias = PendingRefs.allNodeVias(Stores.server.db);
+      final seen = <String>{};
+      String? cur = viaNodeId;
+      while (cur != null && seen.add(cur)) {
+        if (pendingVias.containsKey(cur)) {
+          throw RouteConfigurationException(
+            'Hop node $cur has unresolved pending via reference',
+            nodeId: cur,
+          );
+        }
+        cur = nodesById[cur]?.via;
+      }
+    }
+    const probeId = '__cert_probe__';
+    final probeNode = MonitorNode(
+      id: probeId,
+      url: Uri(scheme: 'https', host: host, port: port),
+      credentialId: '',
+      via: viaNodeId,
+    );
+    final probeSpi = Spi(
+      id: probeId,
+      name: host,
+      routes: const [ServerRoute(nodeId: probeId)],
+    );
+    final context = RouteDialContext(
+      spi: probeSpi,
+      nodesById: {...nodesById, probeId: probeNode},
+      credentialsById: credentialsById,
+      tailscaleAccountsById: accounts,
+      knownHostFingerprints: loadKnownHostFingerprints(),
+      hostCertAuthorities: loadHostCertAuthorities(),
+      serverNamesById: serverNames,
+      hookServersById: hookServers,
+      timeout: timeout,
+      sshHopPool: sharedSshHopPool,
+      monitorHopPool: sharedMonitorHopPool,
+    );
+    final cancel = DialCancel();
+    final transport = await openTransportChainForNode(
+      probeNode,
+      context: context,
+      cancel: cancel,
+    );
+    try {
+      return await LoopbackSocketBridge.bridge(
+        transport,
+        timeout: timeout,
+        cancel: cancel,
+      );
+    } catch (_) {
+      transport.destroy();
+      rethrow;
+    }
   }
 
   /// Resolves the effective [DialMode] for [overrideMode] / `spi.dialMode`,

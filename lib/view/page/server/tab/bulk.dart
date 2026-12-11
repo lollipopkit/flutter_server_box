@@ -151,23 +151,16 @@ extension _Bulk on _ServerPageState {
     ];
     final nonServerCount =
         _selectedBmcIds.length + _selectedUptimerIds.length;
-    final confirmed = await confirmDeleteServers(
+    final deleted = await confirmAndDeleteServers(
       context,
+      ref,
       serverTargets,
       extraNonServerCount: nonServerCount,
+      onServerDeleted: (id) {
+        if (mounted) _uiNotifier.removeSelected(ServerCardItem.keyOf(id));
+      },
     );
-    if (!confirmed || !mounted) return;
-
-    final serverNotifier = ref.read(serversProvider.notifier);
-    for (final id in _selectedServerIds) {
-      try {
-        await serverNotifier.delServer(id);
-      } catch (e, st) {
-        if (mounted) context.showErrSheet(e, st);
-        return;
-      }
-      if (!mounted) return;
-    }
+    if (!deleted || !mounted) return;
     final bmcNotifier = ref.read(bmcTargetsProvider.notifier);
     for (final id in _selectedBmcIds) {
       bmcNotifier.delete(id);

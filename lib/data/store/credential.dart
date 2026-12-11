@@ -48,6 +48,45 @@ class CredentialStore extends EntityStore<Credential> {
     ];
   }
 
+  /// Reads active (non-held) credentials matching [ids] directly from SQLite,
+  /// bypassing the store cache so open transactions see uncommitted writes
+  /// without scanning unrelated rows.
+  Map<String, Credential> readByIds(Iterable<String> ids) {
+    final idList = ids.toSet().toList();
+    if (idList.isEmpty) return const {};
+    final placeholders = List.filled(idList.length, '?').join(', ');
+    final rows = db.select(
+      'SELECT c.id, c.kind, c.name, c.owner_server_id, c.user, c.pwd, '
+      'c.identity_agent, c.forward_agent '
+      'FROM credential c '
+      'LEFT JOIN server s ON s.id = c.owner_server_id '
+      'WHERE c.id IN ($placeholders) AND c.held = 0 '
+      '  AND (s.id IS NULL OR s.held = 0);',
+      idList,
+    );
+    if (rows.isEmpty) return const {};
+    final keys = _groupWhere(
+      'SELECT credential_id, key_id FROM credential_key '
+      'WHERE credential_id IN ($placeholders) ORDER BY ord;',
+      idList,
+      'key_id',
+    );
+    final files = _groupWhere(
+      'SELECT credential_id, path FROM credential_identity_file '
+      'WHERE credential_id IN ($placeholders) ORDER BY ord;',
+      idList,
+      'path',
+    );
+    return {
+      for (final row in rows)
+        row['id'] as String: _fromRow(
+          row,
+          keyIds: keys[row['id']] ?? const [],
+          identityFiles: files[row['id']] ?? const [],
+        ),
+    };
+  }
+
   /// Reads all shared (named, non-owned, non-held) credentials, optionally
   /// filtered by [kind].
   List<Credential> fetchShared({CredentialKind? kind}) => [
@@ -61,9 +100,16 @@ class CredentialStore extends EntityStore<Credential> {
       if (c.ownerServerId == serverId) c,
   ];
 
-  Map<String, List<String>> _group(String sql, String col) {
+  Map<String, List<String>> _group(String sql, String col) =>
+      _groupWhere(sql, const [], col);
+
+  Map<String, List<String>> _groupWhere(
+    String sql,
+    List<Object?> args,
+    String col,
+  ) {
     final out = <String, List<String>>{};
-    for (final row in db.select(sql)) {
+    for (final row in db.select(sql, args)) {
       (out[row['credential_id'] as String] ??= []).add(row[col] as String);
     }
     return out;

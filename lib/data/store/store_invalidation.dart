@@ -1,6 +1,8 @@
 import 'package:server_box/core/ssh/identities.dart';
 import 'package:server_box/core/ssh/key_passphrase.dart';
 import 'package:server_box/core/ssh/key_unlock.dart';
+import 'package:server_box/data/model/route/credential.dart' as route;
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
 import 'package:server_box/data/store/connection_stats.dart';
 import 'package:server_box/data/store/store_reload.dart';
@@ -24,6 +26,8 @@ abstract final class StoreInvalidation {
     bool containers = false,
     Iterable<String>? keysBefore,
     List<TailscaleAccount>? tailscaleAccountsBefore,
+    List<route.Credential>? credentialsBefore,
+    List<Node>? nodesBefore,
     bool fromSync = false,
   }) {
     if (keys) {
@@ -82,6 +86,8 @@ abstract final class StoreInvalidation {
         if (containers) ReloadedStore.containers,
       },
       tailscaleAccountsBefore: tailscaleAccountsBefore,
+      credentialsBefore: credentialsBefore,
+      nodesBefore: nodesBefore,
     );
   }
 }

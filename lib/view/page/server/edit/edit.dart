@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:fl_lib/fl_lib.dart';
+import 'package:fl_lib_scan/fl_lib_scan.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icons_plus/icons_plus.dart';
@@ -17,6 +18,7 @@ import 'package:server_box/core/ssh/mosh.dart'
 import 'package:server_box/core/ssh_discovery/sources.dart';
 import 'package:server_box/core/ssh_discovery/ssh_config.dart';
 import 'package:server_box/core/tailscale/manager.dart';
+import 'package:server_box/core/tailscale/tailcat_addr.dart';
 import 'package:server_box/core/utils/app_auth.dart';
 import 'package:server_box/core/utils/cert_fingerprint.dart';
 import 'package:server_box/core/utils/sudo_password.dart';
@@ -126,6 +128,31 @@ class ServerEditPage extends ConsumerStatefulWidget {
 
   @visibleForTesting
   static bool? tailcatAvailableOverride;
+
+  /// Whether QR scanning for Tailcat addresses is available on this platform
+  /// (or overridden in tests).
+  static bool get canScanTailcatQr =>
+      isMobile || tailcatQrScannerOverride != null;
+
+  /// Scans and validates a Tailcat QR code (or bare `tc...` payload).
+  static Future<String?> scanTailcatQr(BuildContext context) async {
+    final raw = tailcatQrScannerOverride != null
+        ? await tailcatQrScannerOverride!(context)
+        : (await BarcodeScannerPage.route.go(
+            context,
+            args: const BarcodeScannerPageArgs(
+              formats: [BarcodeFormat.qrCode],
+            ),
+          ))?.text;
+    if (raw == null || raw.trim().isEmpty) return null;
+    final parsed = TailcatAddress.extractFromQr(raw);
+    if (parsed == null ||
+        !TailscaleManager.shared.verifyTailcatAddressIfAvailable(parsed)) {
+      Toast.show(l10n.tailcatAddressInvalid);
+      return null;
+    }
+    return parsed;
+  }
 
   @override
   ConsumerState<ServerEditPage> createState() => _ServerEditPageState();
@@ -394,44 +421,49 @@ class _ServerEditPageState extends ConsumerState<ServerEditPage>
     );
 
     return _saving.listenVal(
-      (saving) => AbsorbPointer(
-        absorbing: saving,
-        child: LayoutBuilder(
-          builder: (_, cons) {
-            final twoColumn = cons.maxWidth >= _kTwoColumnWidth;
-            return SingleChildScrollView(
-              padding: EdgeInsets.fromLTRB(
-                twoColumn ? 24 : 13,
-                twoColumn ? 12 : 7,
-                twoColumn ? 24 : 13,
-                34,
-              ),
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: twoColumn ? 1120 : 620),
-                  child: twoColumn
-                      ? Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(flex: 53, child: primaryColumn),
-                            const SizedBox(width: 22),
-                            Expanded(
-                              flex: 47,
-                              child: buildSecondaryColumn(topAligned: true),
-                            ),
-                          ],
-                        )
-                      : Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            primaryColumn,
-                            buildSecondaryColumn(topAligned: false),
-                          ],
-                        ),
+      (saving) => FocusScope(
+        canRequestFocus: !saving,
+        child: AbsorbPointer(
+          absorbing: saving,
+          child: LayoutBuilder(
+            builder: (_, cons) {
+              final twoColumn = cons.maxWidth >= _kTwoColumnWidth;
+              return SingleChildScrollView(
+                padding: EdgeInsets.fromLTRB(
+                  twoColumn ? 24 : 13,
+                  twoColumn ? 12 : 7,
+                  twoColumn ? 24 : 13,
+                  34,
                 ),
-              ),
-            );
-          },
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: twoColumn ? 1120 : 620,
+                    ),
+                    child: twoColumn
+                        ? Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(flex: 53, child: primaryColumn),
+                              const SizedBox(width: 22),
+                              Expanded(
+                                flex: 47,
+                                child: buildSecondaryColumn(topAligned: true),
+                              ),
+                            ],
+                          )
+                        : Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              primaryColumn,
+                              buildSecondaryColumn(topAligned: false),
+                            ],
+                          ),
+                  ),
+                ),
+              );
+            },
+          ),
         ),
       ),
     );
