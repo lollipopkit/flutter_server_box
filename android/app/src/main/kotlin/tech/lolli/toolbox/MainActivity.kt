@@ -369,16 +369,16 @@ class MainActivity: FlutterFragmentActivity() {
                     "publishWidgetServers" -> {
                         val payload = method.arguments as? String
                         if (payload == null) {
-                            result.success(null)
+                            result.success(false)
                             return@setMethodCallHandler
                         }
-                        WidgetStore.publish(applicationContext, payload)
+                        val persisted = WidgetStore.publish(applicationContext, payload)
                         // Every placed widget of either size, not just one: a
                         // republish can change a name, an address or a
                         // credential, and which widget was pointed at which
                         // server is not known here.
                         HomeWidget.broadcastUpdate(applicationContext)
-                        result.success(null)
+                        result.success(persisted)
                     }
                     "widgetTokenState" -> {
                         result.success(WidgetStore.tokenState(applicationContext))

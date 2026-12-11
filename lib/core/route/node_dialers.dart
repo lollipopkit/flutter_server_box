@@ -117,11 +117,13 @@ final class RouteDialContext {
     required this.credentialsById,
     this.tailscaleAccountsById = const {},
     this.privateKeysByKeyId,
+    this.storedPrivateKeysByKeyId,
     Map<String, String>? knownHostFingerprints,
     this.hostCertAuthorities = const [],
     this.serverNamesById = const {},
     this.hookServersById = const {},
     this.tailscaleStateRoot,
+    this.legacyMonitorUser,
     this.timeout = const Duration(seconds: 5),
     this.onStatus,
     this.onKeyboardInteractive,
@@ -140,19 +142,31 @@ final class RouteDialContext {
        sshHopPool = sshHopPool ?? sharedSshHopPool,
        monitorHopPool = monitorHopPool ?? sharedMonitorHopPool;
 
-  static final sharedSshHopPool = HopPool<SSHClient>();
-  static final sharedMonitorHopPool = HopPool<MonitorHttpClient>();
+  static final sharedSshHopPool = HopPool<SSHClient>(timerZone: Zone.root);
+  static final sharedMonitorHopPool = HopPool<MonitorHttpClient>(
+    timerZone: Zone.root,
+  );
 
   final Spi spi;
   final Map<String, Node> nodesById;
   final Map<String, route.Credential> credentialsById;
   final Map<String, TailscaleAccount> tailscaleAccountsById;
+  /// Preloaded key material (both stored `id:` keys and `IdentityFile` paths)
+  /// used in worker isolates where disk/store access is disabled.
   final Map<String, String>? privateKeysByKeyId;
+
+  /// Snapshot-captured stored (`id:`) key material for frozen `RouteGraph`
+  /// acquisitions on the main isolate. Unlike [privateKeysByKeyId], this only
+  /// overrides stored `id:` keys and still allows `IdentityFile` hops to read
+  /// key files asynchronously from disk.
+  final Map<String, String>? storedPrivateKeysByKeyId;
   final Map<String, String> knownHostFingerprints;
   final List<HostCertAuthority> hostCertAuthorities;
   final Map<String, String> serverNamesById;
   final Map<String, Spi> hookServersById;
   final String? tailscaleStateRoot;
+  // TODO(#2107): remove once legacy Monitor basic-auth agents are dropped.
+  final String? legacyMonitorUser;
   final Duration timeout;
   final void Function(GenSSHClientStatus)? onStatus;
   final SSHKeyboardInteractiveHandler? onKeyboardInteractive;
@@ -185,11 +199,13 @@ final class RouteDialContext {
     credentialsById: credentialsById,
     tailscaleAccountsById: tailscaleAccountsById,
     privateKeysByKeyId: privateKeysByKeyId,
+    storedPrivateKeysByKeyId: storedPrivateKeysByKeyId,
     knownHostFingerprints: knownHostFingerprints,
     hostCertAuthorities: hostCertAuthorities,
     serverNamesById: serverNamesById,
     hookServersById: hookServersById,
     tailscaleStateRoot: tailscaleStateRoot,
+    legacyMonitorUser: legacyMonitorUser,
     timeout: timeout ?? this.timeout,
     onStatus: onStatus,
     onKeyboardInteractive: onKeyboardInteractive,
@@ -217,12 +233,13 @@ final class RouteDialContext {
       timeout == this.timeout ? this : _copy(timeout: timeout);
 
   /// The key material [ref] (`route.SshCredential.keyRefsAt`) names: from the
-  /// preloaded map when there is one (worker isolates), else the key store.
+  /// preloaded map when there is one (worker isolates), else snapshot-captured
+  /// stored keys (frozen main-isolate graphs), else the live key store.
   String? keyMaterial(String ref) {
     if (privateKeysByKeyId case final preloaded?) return preloaded[ref];
-    if (!ref.startsWith('id:') || !getIt.isRegistered<PrivateKeyStore>()) {
-      return null;
-    }
+    if (!ref.startsWith('id:')) return null;
+    if (storedPrivateKeysByKeyId case final captured?) return captured[ref];
+    if (!getIt.isRegistered<PrivateKeyStore>()) return null;
     return Stores.key.fetchOne(ref.substring(3))?.key;
   }
 
@@ -1502,6 +1519,15 @@ Future<VerifiedSshHandle> verifySshOverTransport(
             await openKey(ref, pem);
           }
         }
+      } else if (context.storedPrivateKeysByKeyId case final captured?
+          when cred.keyIds.isNotEmpty) {
+        for (final ref in keyRefs) {
+          cancel.throwIfCancelled();
+          final pem = captured[ref];
+          if (pem != null && pem.isNotEmpty) {
+            await openKey(ref, pem);
+          }
+        }
       } else if (preResolvedIdentityFiles != null &&
           cred.keyIds.isEmpty &&
           keyRefs.any((ref) => preResolvedIdentityFiles[ref]?.isNotEmpty == true)) {
@@ -1637,10 +1663,11 @@ Future<VerifiedSshHandle> verifySshOverTransport(
         : (request) async {
             try {
               return await context.promptQueue.add(
-                // With this node's credential: the handler answers a password
-                // prompt from `spi.ssh.pwd`.
+                // Clear `routes` so the handler answers strictly from this
+                // node's own `legacyShape.pwd` rather than another route's
+                // credential.
                 () async => await onKb(
-                  nodeSpi.copyWith(ssh: legacyShape),
+                  nodeSpi.copyWith(routes: const [], ssh: legacyShape),
                   request,
                   cancel,
                 ),
@@ -1747,6 +1774,9 @@ MonitorHttpClient buildMonitorClientForNode(
   final legacyMonitor = MonitorHttpCredential(
     addr: node.url.toString(),
     pwd: cred?.pwd,
+    // TODO(#2107): remove legacyUser bridge once old Monitor basic-auth agents
+    // are dropped in PR 7.
+    legacyUser: context.legacyMonitorUser ?? context.spi.monitorHttp?.legacyUser,
     certSha256: node.certSha256,
     allowInsecure: node.allowInsecure,
     tailscaleAccountId: viaNode is TailscaleNode ? viaNode.accountId : null,
@@ -1766,6 +1796,7 @@ MonitorHttpClient buildMonitorClientForNode(
 
   return MonitorHttpClient(
     legacyMonitor,
+    nodeId: node.id,
     tailscaleAccount: tailscaleAccount,
     tailscaleStateRoot: context.tailscaleStateRoot,
     transportOpener: opener,

@@ -4,6 +4,7 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:server_box/core/diag.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/utils/privileged_exec.dart';
 import 'package:server_box/data/admin/service_manager.dart';
 import 'package:server_box/data/model/admin/service.dart';
@@ -204,7 +205,7 @@ class ServicesNotifier extends _$ServicesNotifier {
     return terminalCommand(
       command,
       needsRoot: manager.needsRoot(unit),
-      isRoot: _spi?.isRoot ?? false,
+      isRoot: _spi != null && SpiRouteQuery.isRootUserOf(_spi!),
     );
   }
 
@@ -219,7 +220,7 @@ class ServicesNotifier extends _$ServicesNotifier {
       manager.unitStatusCommand(unit),
       needsRoot:
           manager.type != ServiceManagerType.systemd && manager.needsRoot(unit),
-      isRoot: _spi?.isRoot ?? false,
+      isRoot: _spi != null && SpiRouteQuery.isRootUserOf(_spi!),
     );
   }
 

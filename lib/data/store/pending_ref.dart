@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:server_box/core/monitor/monitor_login_devices.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
+import 'package:server_box/data/store/entity_store.dart';
 import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart' show getIt;
 import 'package:sqlite3/sqlite3.dart';
@@ -503,6 +505,7 @@ abstract final class HeldRows {
   static Set<String> purgeUnreferenced(Database db) {
     final purgedTables = <String>{};
     final forgottenSshNodes = <String>{};
+    final droppedMonitorNodes = <String, String?>{};
     var progress = true;
     while (progress) {
       progress = false;
@@ -522,17 +525,27 @@ abstract final class HeldRows {
           if (isReferenced(db, table, id)) continue;
           if (table == 'server') {
             for (final row in db.select(
-              "SELECT id FROM node WHERE owner_server_id = ? AND kind = 'ssh';",
+              "SELECT id, kind, url FROM node WHERE owner_server_id = ? AND kind IN ('ssh', 'monitor');",
               [id],
             )) {
-              forgottenSshNodes.add(row['id'] as String);
+              final nid = row['id'] as String;
+              if (row['kind'] == 'ssh') {
+                forgottenSshNodes.add(nid);
+              } else {
+                droppedMonitorNodes[nid] = row['url'] as String?;
+              }
             }
           } else if (table == 'node') {
-            if (db.select(
-              "SELECT 1 FROM node WHERE id = ? AND kind = 'ssh' LIMIT 1;",
-              [id],
-            ).isNotEmpty) {
+            final row = db
+                .select(
+                  'SELECT kind, url FROM node WHERE id = ? LIMIT 1;',
+                  [id],
+                )
+                .firstOrNull;
+            if (row?['kind'] == 'ssh') {
               forgottenSshNodes.add(id);
+            } else if (row?['kind'] == 'monitor') {
+              droppedMonitorNodes[id] = row?['url'] as String?;
             }
           }
           db.execute('DELETE FROM $table WHERE id = ? AND held = 1;', [id]);
@@ -550,6 +563,16 @@ abstract final class HeldRows {
       for (final nid in forgottenSshNodes) {
         unawaited(forgetHostKeyFingerprints(nid));
       }
+    }
+    if (droppedMonitorNodes.isNotEmpty) {
+      final snapshot = Map<String, String?>.of(droppedMonitorNodes);
+      afterStoreCommit(() {
+        for (final entry in snapshot.entries) {
+          unawaited(
+            MonitorLoginDevices.dropForNode(entry.key, oldEndpoint: entry.value),
+          );
+        }
+      });
     }
     return purgedTables;
   }

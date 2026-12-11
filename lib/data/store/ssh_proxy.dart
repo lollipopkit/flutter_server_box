@@ -95,7 +95,7 @@ class SshProxyStore {
         .select('SELECT credential_id FROM node WHERE id = ?;', [item.id])
         .firstOrNull?['credential_id'] as String?;
     try {
-      SqliteStore.transact(() {
+      runStoreTransaction(() {
         final at = SyncClock.now();
         final credSync = SyncedTable('credential');
         final nodeSync = SyncedTable('node');
@@ -149,7 +149,7 @@ class SshProxyStore {
     final credId = db
         .select('SELECT credential_id FROM node WHERE id = ?;', [id])
         .firstOrNull?['credential_id'] as String?;
-    SqliteStore.transact(() {
+    runStoreTransaction(() {
       final at = SyncClock.now();
       final nodeSync = SyncedTable('node');
       final credSync = SyncedTable('credential');
@@ -165,6 +165,23 @@ class SshProxyStore {
         db.execute('UPDATE node SET via = NULL WHERE via = ?;', [id]);
         for (final nid in dependentNodes) {
           nodeSync.stamp(nid, at: at);
+        }
+      }
+
+      // Unlink any direct server_route rows referencing this proxy so the
+      // `server_route(node_id)` foreign key never fails at commit.
+      final directServerIds = db
+          .select(
+            'SELECT DISTINCT server_id FROM server_route WHERE node_id = ?;',
+            [id],
+          )
+          .map((r) => r['server_id'] as String)
+          .toList();
+      if (directServerIds.isNotEmpty) {
+        db.execute('DELETE FROM server_route WHERE node_id = ?;', [id]);
+        final serverSync = SyncedTable('server');
+        for (final sid in directServerIds) {
+          serverSync.stamp(sid, at: at);
         }
       }
 
@@ -201,8 +218,11 @@ class SshProxyStore {
   /// Per-id modification/tombstone timestamps from the backing `node` store.
   Map<String, int> get timestamps => _nodeStore.timestamps;
 
+  /// Distinct active server ids that have a route traversing proxy [id].
+  Set<String> serverIdsUsing(String id) => _nodeStore.dependantsOf(id);
+
   /// How many distinct active servers have a route traversing proxy [id].
-  int serversUsing(String id) => _nodeStore.dependantsOf(id).length;
+  int serversUsing(String id) => serverIdsUsing(id).length;
 
   void dropCache() {
     _nodes?.dropCache();

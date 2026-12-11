@@ -83,60 +83,30 @@ class TailscaleAccountNotifier extends _$TailscaleAccountNotifier {
   }
 
   void refreshAffectedServers(String accountId) {
-    final affected = Stores.server
-        .fetch()
-        .where(
-          (server) =>
-              server.ssh?.tailscaleAccountId == accountId ||
-              server.monitorHttp?.tailscaleAccountId == accountId,
-        )
-        .toList();
-    for (final server in affected) {
-      TryLimiter.reset(server.id);
+    final affectedIds = Stores.tailscaleAccount.serverIdsUsing(accountId);
+    for (final serverId in affectedIds) {
+      TryLimiter.reset(serverId);
       unawaited(
-        ref.read(serverProvider(server.id).notifier).refresh().catchError((Object e, StackTrace s) {
-          Loggers.app.warning('tailscale refresh server (${server.id})', e, s);
+        ref.read(serverProvider(serverId).notifier).refresh().catchError((Object e, StackTrace s) {
+          Loggers.app.warning('tailscale refresh server ($serverId)', e, s);
         }),
       );
     }
   }
 
-  /// Deletes [account], clears `ssh.tailscaleAccountId` and
-  /// `monitorHttp.tailscaleAccountId` on affected servers atomically, and
-  /// tears down its device-local `tsnet` node and state directory.
+  /// Deletes [account], detaches routes traversing its `TailscaleNode`s
+  /// atomically via `TailscaleAccountStore.deleteById`, and tears down its
+  /// device-local `tsnet` node and state directory.
   void delete(TailscaleAccount account) {
     // Block cross-isolate worker dials before tearing down storage; reverse
     // the native + Dart deletion mark if the transaction fails so the account
     // stays usable.
     TailscaleManager.shared.markAccountDeleted(account.id);
 
-    late final List<String> affectedIds;
+    late final Set<String> affectedIds;
     try {
-      SqliteStore.transact(() {
-        final affected = Stores.server
-            .fetch()
-            .where(
-              (server) =>
-                  server.ssh?.tailscaleAccountId == account.id ||
-                  server.monitorHttp?.tailscaleAccountId == account.id,
-            )
-            .toList();
-        affectedIds = [for (final server in affected) server.id];
-        for (final server in affected) {
-          final cleared = server.copyWith(
-            ssh: server.ssh?.tailscaleAccountId == account.id
-                ? server.ssh!.copyWith(tailscaleAccountId: () => null)
-                : server.ssh,
-            monitorHttp: server.monitorHttp?.tailscaleAccountId == account.id
-                ? server.monitorHttp!.withTailscaleAccountId(null)
-                : server.monitorHttp,
-          );
-          Stores.server.write(cleared);
-          Stores.server.writeLinks(cleared, strict: true);
-          Stores.server.synced.stamp(cleared.id);
-        }
-        Stores.tailscaleAccount.deleteById(account.id, notify: false);
-      });
+      affectedIds = Stores.tailscaleAccount.serverIdsUsing(account.id);
+      Stores.tailscaleAccount.deleteById(account.id, notify: false);
     } catch (_) {
       TailscaleManager.shared.clearAccountDeleted(account.id);
       rethrow;
@@ -159,14 +129,13 @@ class TailscaleAccountNotifier extends _$TailscaleAccountNotifier {
     );
 
     if (affectedIds.isNotEmpty) {
-      Stores.server.invalidate();
       for (final serverId in affectedIds) {
         TryLimiter.reset(serverId);
       }
       unawaited(
         ref
             .read(serversProvider.notifier)
-            .reload(refreshConnections: false)
+            .reloadRoutes()
             .catchError((Object e, StackTrace s) {
               Loggers.app.warning('tailscale reload servers after delete', e, s);
             }),

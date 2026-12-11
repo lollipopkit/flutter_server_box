@@ -97,6 +97,19 @@ final class HopLease<T extends Object> {
   /// replacement. The session closes once its last lease is released.
   void invalidate() => _pool._invalidateEntry(_entry);
 
+  /// Retains an independent lease on the exact same pooled entry so callers
+  /// holding a pinned operation keep the underlying session alive even if the
+  /// originating lease is released or replaced.
+  HopLease<T> retain() {
+    if (_released || _entry.closed) {
+      throw StateError('Cannot retain a released or closed HopLease');
+    }
+    _entry.refCount++;
+    _entry.idleTimer?.cancel();
+    _entry.idleTimer = null;
+    return HopLease._(_pool, _entry);
+  }
+
   void release() {
     if (_released) return;
     _released = true;
@@ -222,7 +235,10 @@ final class _InFlight<T extends Object> {
 final class HopPool<T extends Object> {
   HopPool({
     this.idleTimeout = const Duration(seconds: 30),
+    this._timerZone,
   });
+
+  final Zone? _timerZone;
 
   final Duration idleTimeout;
   final Map<HopPoolKey, _PoolEntry<T>> _entries = {};
@@ -646,11 +662,15 @@ final class HopPool<T extends Object> {
       return;
     }
     entry.idleTimer?.cancel();
-    entry.idleTimer = Timer(idleTimeout, () {
+    void onIdle() {
       if (entry.refCount == 0 && entry.pendingWaiters == 0) {
         _evictAndClose(entry);
       }
-    });
+    }
+
+    entry.idleTimer = _timerZone == null
+        ? Timer(idleTimeout, onIdle)
+        : _timerZone.createTimer(idleTimeout, onIdle);
   }
 
   void _trackClose(FutureOr<void> Function() run) {
@@ -702,6 +722,15 @@ final class HopPool<T extends Object> {
         _evictAndClose(entry);
       }
     }
+  }
+
+  /// Number of currently active (unreleased) leases targeting [nodeId].
+  int activeLeasesFor(String nodeId) {
+    var total = 0;
+    for (final entry in _liveEntries) {
+      if (entry.key.nodeId == nodeId) total += entry.refCount;
+    }
+    return total;
   }
 
   /// Closes every idle entry and cancels every in-flight dial. Active leases

@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
@@ -254,7 +255,10 @@ void main() {
     addTearDown(closeTestDb);
     addTearDown(getIt.unregister<SettingStore>);
     final agent = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    addTearDown(() => agent.close(force: true));
+    addTearDown(() async {
+      await RouteDialService.resetPoolsForTesting();
+      await agent.close(force: true);
+    });
     final monitor = Spi(
       id: 'monitor',
       name: 'Monitor host',
@@ -266,13 +270,16 @@ void main() {
     final monitorCalls = <String>[];
     agent.listen((req) async {
       if (await answerAgentHealth(req)) return;
-      final body = jsonDecode(await utf8.decoder.bind(req).join());
+      final raw = await utf8.decoder.bind(req).join();
+      final body = raw.isEmpty ? const <String, dynamic>{} : jsonDecode(raw);
       req.response.headers.contentType = ContentType.json;
       if (req.uri.path == '/api/v1/login') {
         req.response.write(jsonEncode({'token': 'fixture'}));
+      } else if (req.uri.path == '/api/v1/capabilities') {
+        req.response.write(jsonEncode({'access': {'ok': true}}));
       } else if (req.uri.path == '/api/v1/exec' &&
           req.headers.value('authorization') == 'Bearer fixture') {
-        monitorCalls.add(body['cmd'] as String);
+        monitorCalls.add((body as Map<String, dynamic>)['cmd'] as String);
         req.response.write(
           jsonEncode({'stdout': 'monitor output', 'exit_code': 0}),
         );

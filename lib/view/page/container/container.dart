@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/route.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/utils/refresh_interval.dart';
 import 'package:server_box/core/utils/sudo_password.dart';
 import 'package:server_box/data/model/app/error.dart';
@@ -14,7 +15,9 @@ import 'package:server_box/data/model/container/image.dart';
 import 'package:server_box/data/model/container/ps.dart';
 import 'package:server_box/data/model/container/status.dart';
 import 'package:server_box/data/model/container/type.dart';
-import 'package:server_box/data/model/server/server_private_info.dart';
+import 'package:server_box/data/model/route/node.dart' show NodeKind;
+import 'package:server_box/data/model/server/server_private_info.dart'
+    show ServerTransport;
 import 'package:server_box/data/provider/container.dart';
 import 'package:server_box/data/provider/server/agent_poll.dart';
 import 'package:server_box/data/store/stores.dart';
@@ -309,7 +312,7 @@ extension _ContainerPageWidgets on _ContainerPageState {
     final spi = widget.args.spi;
     final effectiveTransport = ref.watchPresentEffectiveTransport(spi.id);
     final canGrantDocker =
-        spi.sshOn != null &&
+        SpiRouteQuery.hasEnabledKind(spi, NodeKind.ssh) &&
         effectiveTransport == ServerTransport.ssh &&
         (error.type == ContainerErrType.sudoPasswordRequired ||
             error.type == ContainerErrType.sudoPasswordIncorrect);
@@ -346,7 +349,8 @@ extension _ContainerPageWidgets on _ContainerPageState {
       title: l10n.permGrantGroupTitle('docker'),
       subtitle: l10n.permGrantGroupSub('docker'),
       canApplyInApp:
-          spi.sshOn != null && effectiveTransport == ServerTransport.ssh,
+          SpiRouteQuery.hasEnabledKind(spi, NodeKind.ssh) &&
+          effectiveTransport == ServerTransport.ssh,
       appliedToast: l10n.permGrantGroupApplied('docker'),
       options: [
         GrantPermissionOption(

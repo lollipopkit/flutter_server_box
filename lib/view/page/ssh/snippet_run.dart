@@ -4,6 +4,7 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/utils/transport_failover.dart';
 import 'package:server_box/data/model/app/tab.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
@@ -44,6 +45,7 @@ Future<TerminalSession?> showSnippetRun(
       granted: granted,
       activeTransport: activeTransport,
       viaHop: server.clientViaHop,
+      activeRouteNodeId: server.activeRouteNodeId,
     );
 
   // Whether there is a shell to carry on with: none until one is bound, and
@@ -146,6 +148,7 @@ class _SnippetRunPageState extends ConsumerState<SnippetRunPage> {
         granted: _granted,
         activeTransport: _activeTransport,
         viaHop: server.clientViaHop,
+        activeRouteNodeId: server.activeRouteNodeId,
       );
   }
 
@@ -317,7 +320,7 @@ class _SnippetRunViewState extends State<_SnippetRunView> {
         // connected Monitor backend whose PTY request failed), exclude the
         // failed transport and fall back to the remaining configured transport.
         final failedTransport = _sess.backendTransport;
-        if (widget.spi.fallbackTransport == null ||
+        if (SpiRouteQuery.fallbackTransportOf(widget.spi) == null ||
             isTransportFailoverBlocked(e) ||
             failedTransport == null) {
           rethrow;

@@ -24,7 +24,7 @@ extension on _ContainerPageState {
     final pwd = await SudoPassword.ask(
       context,
       widget.args.spi.id,
-      label: widget.args.spi.ssh?.user,
+      label: SpiRouteQuery.primarySshUserOf(widget.args.spi),
     );
     return mounted ? pwd : null;
   }

@@ -3,9 +3,12 @@ import 'package:sentry/sentry.dart' as sentry;
 import 'package:server_box/core/service/diagnostics_upload.dart';
 import 'package:server_box/core/service/known_identifiers.dart';
 import 'package:server_box/data/model/bmc/bmc_target.dart';
+import 'package:server_box/data/model/route/credential.dart' as route;
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
+import 'package:server_box/data/model/server/tailscale_account.dart';
 import 'package:server_box/data/store/stores.dart';
 
 import '../../helpers/spi_fixture.dart';
@@ -390,5 +393,121 @@ void main() {
     expect(retainedEvent.message!.formatted, isNot(contains('198.51.100.77')));
     expect(retainedEvent.message!.formatted, contains('<host-1>'));
     expect(retainedEvent.message!.formatted, contains('<tailcat-1>'));
+  });
+
+  test('redacts all route nodes, credentials, proxy hosts, Tailcat, and Tailscale controlUrl (#2107)', () async {
+    await openTestDb();
+    addTearDown(() async {
+      await getIt.reset();
+      await closeTestDb();
+    });
+
+    const tcAddr = 'tc1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq';
+    Stores.tailscaleAccount.put(
+      const TailscaleAccount(
+        id: 'ts-acc-1',
+        name: 'corp-tailnet',
+        hostname: 'laptop-lk',
+        controlUrl: 'https://headscale.corp.example:8443',
+      ),
+    );
+    Stores.credential.put(
+      const route.SshCredential(
+        id: 'sc-1',
+        name: 'ops-key-cred',
+        user: 'bastionops',
+      ),
+    );
+    Stores.credential.put(
+      const route.ProxyCredential(
+        id: 'pc-1',
+        name: 'corp-proxy-cred',
+        user: 'proxyalice',
+      ),
+    );
+    Stores.credential.put(
+      const route.MonitorCredential(
+        id: 'mc-1',
+        name: 'mon-cred-1',
+        pwd: 'pw',
+      ),
+    );
+    Stores.node.put(
+      const ProxyNode(
+        id: 'px-1',
+        name: 'corp-socks',
+        type: ProxyType.socks5,
+        host: 'socks.internal.example',
+        port: 1080,
+        credentialId: 'pc-1',
+      ),
+    );
+    Stores.node.put(
+      const TailcatNode(
+        id: 'tc-node-1',
+        name: 'office-tailcat',
+        address: tcAddr,
+        derpMapUrl: 'https://derp.internal.example/map.json',
+      ),
+    );
+    Stores.node.put(
+      const SshNode(
+        id: 'ssh-node-1',
+        name: 'jump-east',
+        host: 'jump-east.internal.example',
+        port: 2222,
+        credentialId: 'sc-1',
+        via: 'px-1',
+      ),
+    );
+    Stores.node.put(
+      MonitorNode(
+        id: 'mon-node-1',
+        name: 'agent-east',
+        url: Uri.parse('https://agent-east.internal.example:3770'),
+        credentialId: 'mc-1',
+        via: 'ssh-node-1',
+      ),
+    );
+    Stores.server.put(
+      const Spi(
+        id: 'srv-route-1',
+        name: 'edge-server',
+        routes: [
+          ServerRoute(nodeId: 'ssh-node-1'),
+          ServerRoute(nodeId: 'mon-node-1'),
+        ],
+      ),
+    );
+
+    final scrubbed = DiagnosticsUpload.scrubWithStoredIdentifiers(
+      sentry.SentryEvent(
+        message: sentry.SentryMessage(
+          'edge-server failed via corp-socks (socks.internal.example, proxyalice) -> '
+          'jump-east (bastionops@jump-east.internal.example) -> '
+          'agent-east (https://agent-east.internal.example:3770), '
+          'tailcat=$tcAddr derp=https://derp.internal.example/map.json '
+          'ctrl=https://headscale.corp.example:8443',
+        ),
+      ),
+    );
+
+    final msg = scrubbed!.message!.formatted;
+    for (final secret in [
+      'edge-server',
+      'corp-socks',
+      'socks.internal.example',
+      'proxyalice',
+      'jump-east',
+      'bastionops',
+      'jump-east.internal.example',
+      'agent-east',
+      'agent-east.internal.example',
+      tcAddr,
+      'derp.internal.example',
+      'headscale.corp.example',
+    ]) {
+      expect(msg, isNot(contains(secret)), reason: '$secret must be redacted');
+    }
   });
 }

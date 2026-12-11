@@ -5,13 +5,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/route.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/utils/pending_ops.dart';
 import 'package:server_box/core/utils/privileged_exec.dart';
 import 'package:server_box/core/utils/sudo_password.dart';
 import 'package:server_box/data/admin/user_manager.dart';
 import 'package:server_box/data/model/admin/system_user.dart';
 import 'package:server_box/data/model/server/server_exec.dart';
-import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/system.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/view/page/users/group_detail.dart';
@@ -1432,11 +1432,12 @@ extension on _UsersPageState {
         final exec = await ref.read(_provider.notifier).ensureExec();
         if (!mounted) return false;
         final currentUser = _ui.catalog?.currentUser;
-        final isRoot = widget.args.spi.isRoot || currentUser == 'root';
+        final isRoot =
+            SpiRouteQuery.isRootUserOf(widget.args.spi) || currentUser == 'root';
         final res = await SudoPassword.retry(
           context,
           widget.args.spi.id,
-          label: widget.args.spi.ssh?.user ?? currentUser,
+          label: SpiRouteQuery.primarySshUserOf(widget.args.spi) ?? currentUser,
           attempt: (password) => PrivilegedExec.run(
             exec,
             script,

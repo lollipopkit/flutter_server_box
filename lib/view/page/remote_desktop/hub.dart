@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/inset.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/data/model/server/remote_desktop.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/remote_desktop.dart';
@@ -359,7 +360,8 @@ class _DesktopCard extends ConsumerWidget {
   String _routeLabel(BuildContext context, ServerTransport? effectiveTransport) {
     if (profile.serverId == null) return context.l10n.remoteDesktopDirect;
     final name = server?.name ?? fallbackServerId ?? '';
-    final prefix = switch (effectiveTransport ?? server?.transport) {
+    final prefix = switch (effectiveTransport ??
+        (server == null ? null : SpiRouteQuery.primaryTransportOf(server!))) {
       ServerTransport.monitorHttp => 'Monitor',
       ServerTransport.local => 'Local',
       ServerTransport.ssh || null => 'SSH',

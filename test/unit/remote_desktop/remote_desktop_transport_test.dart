@@ -16,6 +16,7 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/data/model/app/menu/server_func.dart';
 import 'package:server_box/data/model/server/capabilities.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
@@ -55,6 +56,10 @@ class _FakeAgent {
       if (request.uri.path == '/api/v1/login') {
         await request.drain<void>();
         return _json(request, {'token': 'test-token'});
+      }
+      if (request.uri.path == '/api/v1/capabilities') {
+        await request.drain<void>();
+        return _json(request, {'access': {'ok': true}});
       }
       if (request.uri.path == '/api/v1/ws-ticket') {
         await request.drain<void>();
@@ -111,6 +116,8 @@ void main() {
     await closeTestDb();
     await tempDir.delete(recursive: true);
   });
+
+  tearDown(() => RouteDialService.resetPoolsForTesting());
 
   setUp(() async {
     for (final spi in Stores.server.fetch()) {

@@ -109,13 +109,57 @@ abstract interface class ServerCapabilities {
 
   /// Whether [spi]'s forwards are served exclusively by its agent (no SSH
   /// enabled to fall back to).
-  static bool forwardsViaAgent(Spi spi) =>
-      spi.sshOn == null && spi.monitorOn != null;
+  static bool forwardsViaAgent(
+    Spi spi, {
+    Map<String, Node>? nodesById,
+  }) {
+    if (spi.routes.isNotEmpty) {
+      final hasNodeStore =
+          nodesById == null && getIt.isRegistered<NodeStore>();
+      if (nodesById != null || hasNodeStore) {
+        var hasSsh = false;
+        var hasMonitor = false;
+        for (final route in spi.routes) {
+          if (!route.enabled) continue;
+          final node = nodesById != null
+              ? nodesById[route.nodeId]
+              : Stores.node.fetchOne(route.nodeId);
+          if (node == null) continue;
+          if (node.kind == NodeKind.ssh) hasSsh = true;
+          if (node.kind == NodeKind.monitor) hasMonitor = true;
+        }
+        return !hasSsh && hasMonitor;
+      }
+    }
+    return spi.sshOn == null && spi.monitorOn != null;
+  }
 
   /// Whether [spi]'s files would be the agent's, should it serve them: it has
   /// no SSH, or the agent leads.
-  static bool filesViaAgent(Spi spi) =>
-      spi.sshOn == null || spi.transport == ServerTransport.monitorHttp;
+  static bool filesViaAgent(
+    Spi spi, {
+    Map<String, Node>? nodesById,
+  }) {
+    if (spi.routes.isNotEmpty) {
+      final hasNodeStore =
+          nodesById == null && getIt.isRegistered<NodeStore>();
+      if (nodesById != null || hasNodeStore) {
+        var hasSsh = false;
+        NodeKind? leadingKind;
+        for (final route in spi.routes) {
+          if (!route.enabled) continue;
+          final node = nodesById != null
+              ? nodesById[route.nodeId]
+              : Stores.node.fetchOne(route.nodeId);
+          if (node == null) continue;
+          leadingKind ??= node.kind;
+          if (node.kind == NodeKind.ssh) hasSsh = true;
+        }
+        return !hasSsh || leadingKind == NodeKind.monitor;
+      }
+    }
+    return spi.sshOn == null || spi.transport == ServerTransport.monitorHttp;
+  }
 
   /// Capabilities for a single route destination [NodeKind] (#2107).
   static ServerCapabilities? ofNodeKind(

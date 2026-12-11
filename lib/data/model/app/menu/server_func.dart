@@ -2,7 +2,9 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:icons_plus/icons_plus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/data/model/app/feature.dart';
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/capabilities.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
@@ -265,9 +267,11 @@ enum ServerFuncBtn {
     // A forward on a server whose agent leads goes through the agent alone,
     // SSH or not, so the agent is what would have to change.
     final agentOnly =
-        spi.sshOn == null ||
+        !SpiRouteQuery.hasEnabledKind(spi, NodeKind.ssh) ||
         (this == portForward && ServerCapabilities.forwardsViaAgent(spi));
-    if (!agentOnly || spi.monitorOn == null || granted == null) {
+    if (!agentOnly ||
+        !SpiRouteQuery.hasEnabledKind(spi, NodeKind.monitor) ||
+        granted == null) {
       return generic;
     }
     // The agent's one account may do anything the agent can; what it refuses

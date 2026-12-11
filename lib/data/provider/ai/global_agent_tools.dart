@@ -4,7 +4,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:dartssh2/dartssh2.dart';
 import 'package:fl_lib/fl_lib.dart' hide Provider;
 import 'package:fl_pi_llm/fl_pi_llm.dart' show LlmException;
 import 'package:fl_tty/fl_tty.dart';
@@ -13,9 +12,11 @@ import 'package:riverpod/riverpod.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/local/device.dart';
 import 'package:server_box/core/monitor/exec.dart';
+import 'package:server_box/core/route/connection.dart';
+import 'package:server_box/core/route/route_dial_service.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/ssh/adhoc_prompt.dart';
 import 'package:server_box/core/ssh/auth.dart';
-import 'package:server_box/core/ssh/client.dart';
 import 'package:server_box/core/ssh/exec.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/data/file/backend/monitor.dart';
@@ -23,6 +24,7 @@ import 'package:server_box/data/file/backend/ssh.dart';
 import 'package:server_box/data/model/ai/agent_command.dart';
 import 'package:server_box/data/model/app/tab.dart';
 import 'package:server_box/data/model/file/file_backend.dart';
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
@@ -250,7 +252,7 @@ class GlobalAgentToolService {
     return [
       for (final id in servers.serverOrder)
         if (servers.servers[id] case final spi?
-            when !spi.local || LocalDevice.isOffered)
+            when !SpiRouteQuery.isLocalServer(spi) || LocalDevice.isOffered)
           GlobalAgentServerContext(
             id: id,
             name: spi.name,
@@ -410,16 +412,19 @@ class GlobalAgentToolService {
     if (stored != spi || !notifier.isExecCurrent(exec, spi)) {
       throw LlmException('${spi.name} changed while connecting; try again.');
     }
-    final transport = spi.ssh?.fileTransport ?? SshFileTransport.sftp;
-    final monitor = spi.monitorOn;
+    // TODO(#2107): drop legacy `spi.ssh?.fileTransport` fallback in PR 7.
+    final transport =
+        spi.sshUsage?.fileTransport ??
+        spi.ssh?.fileTransport ??
+        SshFileTransport.sftp;
     final Future<FileBackend> Function()? openFileBackend = switch (exec) {
       SshExec(:final client) => () => openSshFileBackend(
         client,
         transport: transport,
         timeout: _sftpTimeout,
       ),
-      MonitorExec() when monitor != null => () async =>
-          MonitorFileBackend(monitor),
+      MonitorExec() when SpiRouteQuery.hasEnabledKind(spi, NodeKind.monitor) =>
+        () async => MonitorFileBackend.forServer(spi),
       _ => null,
     };
     return (
@@ -451,7 +456,7 @@ class GlobalAgentToolService {
     if (spi == null) {
       throw LlmException('Configured server not found: $serverId');
     }
-    if (spi.local) _requireLocalExecConsent();
+    if (SpiRouteQuery.isLocalServer(spi)) _requireLocalExecConsent();
     return _ref.read(serverProvider(serverId));
   }
 

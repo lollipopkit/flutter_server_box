@@ -4,8 +4,10 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/utils/sudo_password.dart';
 import 'package:server_box/data/model/admin/service.dart';
+import 'package:server_box/data/model/route/node.dart' show NodeKind;
 import 'package:server_box/data/model/server/server_exec.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/services.dart';
@@ -495,7 +497,8 @@ extension on ServiceDetailView {
     const lines = 5;
     final effectiveTransport = ref.watchPresentEffectiveTransport(spi.id);
     final canGrantJournal =
-        spi.sshOn != null && effectiveTransport == ServerTransport.ssh;
+        SpiRouteQuery.hasEnabledKind(spi, NodeKind.ssh) &&
+        effectiveTransport == ServerTransport.ssh;
     final body = switch (log) {
       null => const SizedBox(height: 60, child: UIs.centerLoading),
       ServiceLog(unreadable: true) => Row(
@@ -845,7 +848,7 @@ abstract final class ServiceUi {
     final result = await SudoPassword.retry(
       context,
       spi.id,
-      label: spi.ssh?.user,
+      label: SpiRouteQuery.primarySshUserOf(spi),
       attempt: (password) async => (await context.showLoadingSheet(
         fn: () => notifier.runAction(unit, action, password: password),
         timeout: timeout,

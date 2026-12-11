@@ -99,7 +99,7 @@ class TailscaleAccountStore extends EntityStore<TailscaleAccount> {
         .map((r) => r['id'] as String)
         .toList();
 
-    SqliteStore.transact(() {
+    runStoreTransaction(() {
       final at = SyncClock.now();
       final nodeSync = SyncedTable('node');
       for (final nid in tsNodeIds) {
@@ -130,9 +130,9 @@ class TailscaleAccountStore extends EntityStore<TailscaleAccount> {
     if (notify) invalidate();
   }
 
-  /// How many distinct non-held servers reach any route traversing a
+  /// Distinct non-held server ids that reach any route traversing a
   /// `TailscaleNode` referencing [id].
-  int serversUsing(String id) {
+  Set<String> serverIdsUsing(String id) {
     final seedNodes = {
       for (final row in db.select(
         "SELECT id FROM node WHERE kind = 'tailscale' AND account_id = ? AND held = 0;",
@@ -140,7 +140,7 @@ class TailscaleAccountStore extends EntityStore<TailscaleAccount> {
       ))
         row['id'] as String,
     };
-    if (seedNodes.isEmpty) return 0;
+    if (seedNodes.isEmpty) return const {};
     final closure = <String>{...seedNodes};
     var frontier = <String>{...seedNodes};
     while (frontier.isNotEmpty) {
@@ -167,6 +167,10 @@ class TailscaleAccountStore extends EntityStore<TailscaleAccount> {
         servers.add(row['server_id'] as String);
       }
     }
-    return servers.length;
+    return servers;
   }
+
+  /// How many distinct non-held servers reach any route traversing a
+  /// `TailscaleNode` referencing [id].
+  int serversUsing(String id) => serverIdsUsing(id).length;
 }

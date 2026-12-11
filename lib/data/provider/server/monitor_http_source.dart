@@ -3,63 +3,43 @@ import 'package:server_box/core/monitor/exec.dart';
 import 'package:server_box/core/monitor/http.dart';
 import 'package:server_box/core/route/connection.dart';
 import 'package:server_box/core/route/route_dial_service.dart';
-import 'package:server_box/data/model/server/connect_credential.dart';
 import 'package:server_box/data/model/server/monitor/monitor_capabilities.dart';
 import 'package:server_box/data/model/server/monitor/monitor_metrics.dart';
 import 'package:server_box/data/model/server/monitor/monitor_metrics_mapper.dart';
 import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/server_exec.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/status/status_history.dart';
 import 'package:server_box/data/provider/server/data_source.dart';
 
-/// Reads status from a `monitor` agent's HTTP API.
+/// Reads status from a `monitor` agent's HTTP API over a pooled
+/// [RouteMonitorLease] (#2107).
 ///
 /// Transport failover is orchestrated by `ServerNotifier._refreshStatus`; this
 /// data source reports monitor failures directly to its caller.
 class MonitorHttpDataSource implements ServerDataSource {
-  // TODO(#2107): remove legacy MonitorClientLease constructor once PR 4
-  // migrates all Monitor callers to route-layer MonitorConnection.
-  MonitorHttpDataSource(this.credential)
-    : _lease = MonitorClientLease(credential.monitor),
-      _routeLease = null;
-
-  /// Creates a data source backed by a pooled route-dialed [RouteMonitorLease]
-  /// (supporting `via` hops via `MonitorHttpClient.transportOpener`, shared
-  /// logins, and multi-URL Monitor routes) (#2107).
   MonitorHttpDataSource.fromRouteLease(
-    RouteMonitorLease routeLease, {
-    required this.credential,
-  }) : _lease = null,
-       _routeLease = routeLease;
+    this._routeLease, {
+    required this.spi,
+  });
 
-  final ServerConnectCredentialMonitorHttp credential;
-  final MonitorClientLease? _lease;
-  final RouteMonitorLease? _routeLease;
-  MonitorHttpClient get _client => _routeLease?.client ?? _lease!.client;
+  final Spi spi;
+  final RouteMonitorLease _routeLease;
+  MonitorHttpClient get _client => _routeLease.client;
 
-  /// Route connection metadata when backed by a route-layer [RouteMonitorLease].
-  MonitorConnection? get routeConnection => _routeLease?.connection;
+  /// Route connection metadata for the active pooled lease.
+  MonitorConnection get routeConnection => _routeLease.connection;
 
-  RouteMonitorLease? get routeLease => _routeLease;
+  RouteMonitorLease get routeLease => _routeLease;
 
-  /// Whether this source was built from the same connection config and its
-  /// underlying route lease (if any) is still live, i.e. whether it can be
-  /// reused across a refresh or must be rebuilt instead.
-  bool matches(ServerConnectCredentialMonitorHttp other) {
-    // A source of the other kind is never reused: a routed lease once the
-    // route turns direct (its hop removed), or the direct client once it
-    // needs one (a hop added, or one still pending sync).
-    final needsRoute = RouteDialService.usesRouteMonitorDial(other.spi);
-    if ((_routeLease != null) != needsRoute) return false;
-    if (_routeLease case final lease?) {
-      if (!lease.isAlive ||
-          lease.configDigest !=
-              RouteDialService.monitorConfigDigest(other.spi)) {
-        return false;
-      }
+  /// Whether this source's underlying route lease is still live and matches
+  /// [other]'s current Monitor route configuration.
+  bool matches(Spi other) {
+    if (!_routeLease.isAlive) return false;
+    if (_routeLease.configDigest != RouteDialService.monitorConfigDigest(other)) {
+      return false;
     }
-    return credential.monitor == other.monitor &&
-        listEquals(credential.spi.routes, other.spi.routes);
+    return listEquals(spi.routes, other.routes);
   }
 
   /// Runs commands through the agent, on the session the status poll already
@@ -70,8 +50,7 @@ class MonitorHttpDataSource implements ServerDataSource {
   );
 
   void _onTransportError(Object error) {
-    if (_routeLease != null &&
-        RouteDialService.isMonitorTransportError(error)) {
+    if (RouteDialService.isMonitorTransportError(error)) {
       _routeLease.invalidate();
     }
   }
@@ -87,11 +66,17 @@ class MonitorHttpDataSource implements ServerDataSource {
 
   /// What the agent says it allows, and what it runs on.
   ///
-  /// Cheap and already authenticated, so it rides along with the status poll
-  /// rather than being a connect-time step that could go stale the moment the
-  /// agent's config changes.
-  Future<MonitorCapabilities> capabilities() =>
-      _guardTransport(_client.capabilities);
+  /// Reuses the capabilities snapshot already fetched when the pooled route
+  /// connection was dialed so the first poll does not issue a duplicate request.
+  Future<MonitorCapabilities> capabilities() {
+    if (_routeLease.connection.takeInitialCapabilities(
+          maxAge: const Duration(seconds: 30),
+        )
+        case final caps?) {
+      return Future.value(caps);
+    }
+    return _guardTransport(_client.capabilities);
+  }
 
   /// How long the last [fetchStatus] spent on its request, in milliseconds.
   ///
@@ -204,8 +189,7 @@ class MonitorHttpDataSource implements ServerDataSource {
 
   @override
   void close() {
-    _routeLease?.release();
-    _lease?.release();
+    _routeLease.release();
   }
 
   static int? _epochMs(String iso) =>

@@ -5,6 +5,104 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:server_box/data/store/pending_ref.dart';
 import 'package:sqlite3/sqlite3.dart';
 
+/// Stack of deferred post-commit callbacks for nested savepoints started via
+/// [runStoreTransaction]. Each nested frame merges into its parent on commit
+/// and is discarded on rollback; only when the outermost transaction commits
+/// are callbacks executed.
+final _afterCommitStack = <List<void Function()>>[];
+int _outerCommitNonceSeq = 0;
+
+void _runPostCommitCallbacks(List<void Function()> callbacks) {
+  for (final cb in callbacks) {
+    try {
+      cb();
+    } catch (e, s) {
+      Loggers.app.warning('Store post-commit callback failed', e, s);
+    }
+  }
+}
+
+void _flushOrDeferOuterCommit(List<void Function()> callbacks) {
+  if (callbacks.isEmpty) return;
+  Database? db;
+  try {
+    db = SqliteDb.instance;
+  } catch (_) {
+    _runPostCommitCallbacks(callbacks);
+    return;
+  }
+  if (db.autocommit) {
+    _runPostCommitCallbacks(callbacks);
+    return;
+  }
+  // An outer `SqliteStore.transact` (e.g. from `fl_lib`'s `SyncRecords.write`)
+  // is still open. Write a commit sentinel inside that open transaction so the
+  // microtask running after the synchronous transaction exits can tell whether
+  // SQLite committed or rolled back the outer transaction.
+  final sentinelKey = 'local:tx_commit_${++_outerCommitNonceSeq}';
+  var sentinelWritten = false;
+  try {
+    db.execute(
+      'INSERT OR REPLACE INTO sync_state (k, v) VALUES (?, ?);',
+      [sentinelKey, '1'],
+    );
+    sentinelWritten = true;
+  } on SqliteException {
+    // Historical test fixtures may not have `sync_state`.
+  }
+  final pending = List<void Function()>.of(callbacks);
+  final capturedDb = db;
+  scheduleMicrotask(() {
+    if (sentinelWritten) {
+      try {
+        final rows = capturedDb.select(
+          'SELECT 1 FROM sync_state WHERE k = ? LIMIT 1;',
+          [sentinelKey],
+        );
+        if (rows.isEmpty) return;
+        capturedDb.execute(
+          'DELETE FROM sync_state WHERE k = ?;',
+          [sentinelKey],
+        );
+      } catch (_) {
+        return;
+      }
+    }
+    _runPostCommitCallbacks(pending);
+  });
+}
+
+/// Runs [body] inside `SqliteStore.transact`, deferring callbacks registered
+/// via [afterStoreCommit] until the outermost transaction commits.
+T runStoreTransaction<T>(T Function() body) {
+  final frame = <void Function()>[];
+  _afterCommitStack.add(frame);
+  final T result;
+  try {
+    result = SqliteStore.transact(body);
+  } catch (_) {
+    _afterCommitStack.removeLast();
+    rethrow;
+  }
+  _afterCommitStack.removeLast();
+  if (_afterCommitStack.isNotEmpty) {
+    _afterCommitStack.last.addAll(frame);
+  } else {
+    _flushOrDeferOuterCommit(frame);
+  }
+  return result;
+}
+
+/// Schedules [callback] to run once the outermost transaction commits, or
+/// immediately if no transaction is active.
+void afterStoreCommit(void Function() callback) {
+  if (_afterCommitStack.isNotEmpty) {
+    _afterCommitStack.last.add(callback);
+  } else {
+    _flushOrDeferOuterCommit([callback]);
+  }
+}
+
 /// Raised when a write would collide with a `UNIQUE` column.
 ///
 /// Names are unique in the schema rather than in the two pages that can create
@@ -230,7 +328,7 @@ abstract class EntityStore<T extends Object> {
   /// Writes [item], as one transaction with its child rows.
   void put(T item) {
     try {
-      SqliteStore.transact(() {
+      runStoreTransaction(() {
         write(item);
         writeLinks(item, strict: true);
         synced.stamp(idOf(item));
@@ -291,7 +389,7 @@ abstract class EntityStore<T extends Object> {
   void delete(T item) => deleteById(idOf(item));
 
   void deleteById(String id, {bool notify = true}) {
-    SqliteStore.transact(() {
+    runStoreTransaction(() {
       // Children go with it: every child table declares ON DELETE CASCADE, so
       // this is one statement rather than the six the old code hand-wrote —
       // and the four it forgot.
@@ -309,7 +407,7 @@ abstract class EntityStore<T extends Object> {
   /// store is a store at the call site, whichever shape backs it. Failure is a
   /// throw, so this only ever answers true.
   Future<bool> clear() async {
-    SqliteStore.transact(() {
+    runStoreTransaction(() {
       for (final id in keys()) {
         synced.tombstone(id);
       }
@@ -323,7 +421,7 @@ abstract class EntityStore<T extends Object> {
   /// Bumps the parent after a child row changed, so an edit to a tag or an env
   /// is a change to the server that owns it.
   void touch(String id) {
-    SqliteStore.transact(() => synced.stamp(id));
+    runStoreTransaction(() => synced.stamp(id));
     invalidate();
   }
 
@@ -404,7 +502,7 @@ abstract class EntityStore<T extends Object> {
         .toSet();
 
     var changed = false;
-    SqliteStore.transact(() {
+    runStoreTransaction(() {
       final written = <T>[];
       for (final id in {...records, ...current.keys}) {
         final bakTs = incoming[id];
@@ -503,7 +601,7 @@ abstract class EntityStore<T extends Object> {
           // Savepoint per record so a failure in a child-table write rolls
           // back the parent upsert and child DELETEs instead of leaving a
           // half-written row committed.
-          SqliteStore.transact(() {
+          runStoreTransaction(() {
             write(resolved);
             synced.stamp(idOf(resolved), at: at);
           });
@@ -544,7 +642,7 @@ abstract class EntityStore<T extends Object> {
     bool notify = true,
     bool fromSync = false,
   }) {
-    SqliteStore.transact(() {
+    runStoreTransaction(() {
       for (final id in keys()) {
         synced.tombstone(id);
       }

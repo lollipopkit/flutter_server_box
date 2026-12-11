@@ -8,21 +8,25 @@ import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/monitor/http.dart';
 import 'package:server_box/data/model/server/monitor/monitor_push.dart';
 
+/// Runs a single request against a server's pooled route [MonitorHttpClient].
+typedef MonitorClientRunner =
+    Future<T> Function<T>(Future<T> Function(MonitorHttpClient client) action);
+
 final class MonitorPushEditArgs {
   final MonitorPushEntry entry;
 
   /// The types this agent can deliver through, as it reported them.
   final List<String> pushTypes;
 
-  /// Borrowed, not owned: the page that opened this one keeps it and disposes
-  /// it. A test send goes through the same session the list was loaded with,
-  /// so a withheld credential resolves against the same agent.
-  final MonitorHttpClient client;
+  /// Executes a test send through the settings page's pooled route holder so
+  /// withheld credentials resolve against the same agent and survive password
+  /// changes or network switches.
+  final MonitorClientRunner run;
 
   const MonitorPushEditArgs({
     required this.entry,
     required this.pushTypes,
-    required this.client,
+    required this.run,
   });
 }
 
@@ -384,10 +388,10 @@ final class _PushEditNotifier extends Notifier<_PushEditState> {
     state = state.copyWith(headers: next);
   }
 
-  Future<void> test(MonitorHttpClient client, MonitorPushEntry entry) async {
+  Future<void> test(MonitorClientRunner run, MonitorPushEntry entry) async {
     state = state.copyWith(testing: true, testResult: null);
     try {
-      final result = await client.testPush(entry, l10n.pushTestMessage);
+      final result = await run((c) => c.testPush(entry, l10n.pushTestMessage));
       if (!ref.mounted) return;
       state = state.copyWith(
         testing: false,
@@ -758,7 +762,7 @@ extension on _MonitorPushEditPageState {
   Future<void> _onTest() async {
     final entry = _collect();
     if (entry == null) return;
-    await _notifier.test(widget.args.client, entry);
+    await _notifier.test(widget.args.run, entry);
   }
 
   void _onSave() {

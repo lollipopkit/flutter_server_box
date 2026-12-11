@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:fl_lib/fl_lib.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:server_box/data/model/server/ssh_proxy.dart';
@@ -51,52 +50,32 @@ class SshProxyNotifier extends _$SshProxyNotifier {
       ],
     );
     if (!old.sameTargetAs(fresh)) {
-      final affected = Stores.server
-          .fetch()
-          .where((server) => server.ssh?.proxyId == fresh.id)
-          .toList();
-      for (final server in affected) {
-        TryLimiter.reset(server.id);
+      final affectedIds = Stores.sshProxy.serverIdsUsing(fresh.id);
+      for (final serverId in affectedIds) {
+        TryLimiter.reset(serverId);
         unawaited(
-          ref.read(serverProvider(server.id).notifier).refresh(),
+          ref.read(serverProvider(serverId).notifier).refresh(),
         );
       }
     }
   }
 
-  /// Deletes [proxy] and clears `ssh.proxyId` on affected servers atomically so
-  /// their sync stamps advance and [ServerStore]'s cache never holds a
-  /// dangling foreign key.
+  /// Deletes [proxy] and detaches nodes traversing it atomically via
+  /// `SshProxyStore.deleteById`.
   void delete(SshProxy proxy) {
-    final affected = Stores.server
-        .fetch()
-        .where((server) => server.ssh?.proxyId == proxy.id)
-        .toList();
-
-    SqliteStore.transact(() {
-      for (final server in affected) {
-        final cleared = server.copyWith(
-          ssh: server.ssh?.copyWith(proxyId: () => null),
-        );
-        Stores.server.write(cleared);
-        Stores.server.writeLinks(cleared, strict: true);
-        Stores.server.synced.stamp(cleared.id);
-      }
-      Stores.sshProxy.deleteById(proxy.id, notify: false);
-    });
-
+    final affectedIds = Stores.sshProxy.serverIdsUsing(proxy.id);
+    Stores.sshProxy.deleteById(proxy.id, notify: false);
     Stores.sshProxy.invalidate();
     state = state.copyWith(
       proxies: state.proxies.where((e) => e.id != proxy.id).toList(),
     );
 
-    if (affected.isNotEmpty) {
-      Stores.server.invalidate();
-      for (final server in affected) {
-        TryLimiter.reset(server.id);
+    if (affectedIds.isNotEmpty) {
+      for (final serverId in affectedIds) {
+        TryLimiter.reset(serverId);
       }
       unawaited(
-        ref.read(serversProvider.notifier).reload(refreshConnections: false),
+        ref.read(serversProvider.notifier).reloadRoutes(),
       );
     }
   }

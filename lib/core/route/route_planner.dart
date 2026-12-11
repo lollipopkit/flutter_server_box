@@ -648,6 +648,7 @@ final class RoutePlanner {
       knownHostFingerprints: Map.unmodifiable(hostKeys),
       pendingNodeVias: Map.unmodifiable(pendingVias),
       serverNames: Map.unmodifiable(serverNames),
+      legacyMonitorUser: spi.monitorHttp?.legacyUser,
     );
   }
 

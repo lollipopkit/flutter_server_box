@@ -10,6 +10,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:server_box/core/local/server.dart';
 import 'package:server_box/core/monitor/exec.dart';
 import 'package:server_box/core/route/route_dial_service.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/ssh/auth.dart';
 import 'package:server_box/core/ssh/decoder.dart';
 import 'package:server_box/core/ssh/exec.dart';
@@ -22,11 +23,9 @@ import 'package:server_box/data/model/app/scripts/cmd_types.dart';
 import 'package:server_box/data/model/app/scripts/shell_func.dart';
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/capabilities.dart';
-import 'package:server_box/data/model/server/connect_credential.dart';
 import 'package:server_box/data/model/server/connection_stat.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
 import 'package:server_box/data/model/server/monitor/monitor_capabilities.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/server_exec.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
@@ -41,7 +40,6 @@ import 'package:server_box/data/provider/server/monitor_http_source.dart';
 import 'package:server_box/data/provider/server/script_source.dart';
 import 'package:server_box/data/provider/server/try_limiter.dart';
 import 'package:server_box/data/res/status.dart';
-import 'package:server_box/data/store/node.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/terminal/persistent_shell.dart';
 import 'package:server_box/data/terminal/session_manager.dart';
@@ -145,7 +143,8 @@ abstract class ServerState with _$ServerState {
 
   /// The transport currently carrying this server, falling back to the
   /// configured primary before any poll has answered.
-  ServerTransport get effectiveTransport => activeTransport ?? spi.transport;
+  ServerTransport get effectiveTransport =>
+      activeTransport ?? SpiRouteQuery.primaryTransportOf(spi);
 
   /// Short display name for [effectiveTransport] (`monitor` / `SSH` / `localhost`),
   /// marked when the active winning route traverses a `via` hop (#2107).
@@ -745,15 +744,17 @@ class ServerNotifier extends _$ServerNotifier
     bool primaryFailed = false,
   }) {
     if (!ref.mounted || !state.spi.sameConfigAs(spi)) return;
-    if (transport == spi.fallbackTransport) {
+    final primary = SpiRouteQuery.primaryTransportOf(spi);
+    final fallback = SpiRouteQuery.fallbackTransportOf(spi);
+    if (fallback != null && transport == fallback) {
       final now = _clock();
       final until = _primaryCooldownUntil;
-      final enteringFallback = state.activeTransport != spi.fallbackTransport;
+      final enteringFallback = state.activeTransport != fallback;
       if (primaryFailed ||
           (enteringFallback && (until == null || !now.isBefore(until)))) {
         _primaryCooldownUntil = now.add(primaryRetryCooldown);
       }
-    } else if (transport == spi.transport) {
+    } else if (transport == primary) {
       _primaryCooldownUntil = null;
     }
     if (state.activeTransport != transport) {
@@ -833,7 +834,7 @@ class ServerNotifier extends _$ServerNotifier
 
   void _closeMonitorSource() {
     _openingMonitorSource = null;
-    _openingMonitorCred = null;
+    _openingMonitorRoutes = null;
     _openingMonitorDigest = null;
     _monitorSource?.close();
     _monitorSource = null;
@@ -998,9 +999,9 @@ class ServerNotifier extends _$ServerNotifier
 
   bool _inPrimaryCooldown(Spi spi) {
     final until = _primaryCooldownUntil;
-    return until != null &&
-        state.activeTransport == spi.fallbackTransport &&
-        _clock().isBefore(until);
+    if (until == null || !_clock().isBefore(until)) return false;
+    final fallback = SpiRouteQuery.fallbackTransportOf(spi);
+    return fallback != null && state.activeTransport == fallback;
   }
 
   /// [interactive] only reaches the SSH path: it gates prompting the user for
@@ -1011,17 +1012,18 @@ class ServerNotifier extends _$ServerNotifier
     required int operation,
   }) async {
     final spi = state.spi;
-    final primary = ServerConnectCredential.fromSpi(spi);
-    if (primary is ServerConnectCredentialLocal) {
+    if (SpiRouteQuery.isLocalServer(spi)) {
       await _refreshStatusLocal(interactive: interactive, operation: operation);
       return;
     }
     if (!_beginRefresh(spi)) return;
 
+    final primary = SpiRouteQuery.primaryTransportOf(spi);
+    final fallback = SpiRouteQuery.fallbackTransportOf(spi);
     final preferFallback = !interactive && _inPrimaryCooldown(spi);
-    final candidates = ServerConnectCredential.orderedOf(
+    final candidates = SpiRouteQuery.orderedTransportsOf(
       spi,
-      prefer: preferFallback ? spi.fallbackTransport : null,
+      prefer: preferFallback ? fallback : null,
     );
     final first = candidates.isEmpty ? primary : candidates.first;
     final second = candidates.length > 1 ? candidates[1] : null;
@@ -1063,13 +1065,13 @@ class ServerNotifier extends _$ServerNotifier
     }
     if (firstOutcome.closeClient) {
       _closeCurrentClient(onlyIf: firstOutcome.failedClient);
-    } else if (first is ServerConnectCredentialSsh) {
+    } else if (first == ServerTransport.ssh) {
       _forgetInstalledScript(extended: false);
     }
 
     Loggers.app.info(
-      'Status refresh over ${first.transport.name} for ${spi.name} failed, '
-      'falling back to ${second.transport.name}',
+      'Status refresh over ${first.name} for ${spi.name} failed, '
+      'falling back to ${second.name}',
       firstOutcome.cause ?? firstOutcome.err,
       firstOutcome.stack,
     );
@@ -1133,19 +1135,18 @@ class ServerNotifier extends _$ServerNotifier
   }
 
   Future<_RefreshOutcome> _tryRefreshTransport(
-    ServerConnectCredential credential, {
+    ServerTransport transport, {
     required bool interactive,
     required int operation,
     required bool hasFallback,
-  }) => switch (credential) {
-    ServerConnectCredentialSsh() => _refreshStatusSsh(
+  }) => switch (transport) {
+    ServerTransport.ssh => _refreshStatusSsh(
       interactive: interactive,
       operation: operation,
       hasFallback: hasFallback,
     ),
-    ServerConnectCredentialMonitorHttp(:final monitor) =>
-      _refreshStatusMonitorHttp(monitor, operation),
-    ServerConnectCredentialLocal() => Future.value(const _RefreshStopped()),
+    ServerTransport.monitorHttp => _refreshStatusMonitorHttp(operation),
+    ServerTransport.local => Future.value(const _RefreshStopped()),
   };
 
   void _commitRefreshFailure(
@@ -1166,7 +1167,7 @@ class ServerNotifier extends _$ServerNotifier
     );
     if (failure.removeSession) {
       TermSessionManager.remove(_statusSessionId);
-    } else if (!spi.local) {
+    } else if (!SpiRouteQuery.isLocalServer(spi)) {
       TermSessionManager.updateStatus(
         _statusSessionId,
         TermSessionStatus.disconnected,
@@ -1216,12 +1217,14 @@ class ServerNotifier extends _$ServerNotifier
   Future<CommandExec> _ensureExec({VoidCallback? onSshDial, NonInteractiveSsh? unattended}) async {
     final gen = _operationGeneration;
     final spi = state.spi;
-    final candidates = ServerConnectCredential.orderedOf(
+    final primary = SpiRouteQuery.primaryTransportOf(spi);
+    final fallback = SpiRouteQuery.fallbackTransportOf(spi);
+    final candidates = SpiRouteQuery.orderedTransportsOf(
       spi,
-      prefer: _inPrimaryCooldown(spi) ? spi.fallbackTransport : null,
+      prefer: _inPrimaryCooldown(spi) ? fallback : null,
     );
     if (candidates.isEmpty) {
-      candidates.add(ServerConnectCredential.fromSpi(spi));
+      candidates.add(primary);
     }
 
     void checkCurrent() {
@@ -1230,16 +1233,16 @@ class ServerNotifier extends _$ServerNotifier
       }
     }
 
-    final result = await tryTransports<CommandExec>(
+    final result = await tryServerTransports<CommandExec>(
       candidates,
       logContext: 'Exec for ${spi.name}',
       shouldFallback: (_) {
         checkCurrent();
         return true;
       },
-      run: (credential, {required hasNext}) async {
+      run: (transport, {required hasNext}) async {
         final exec = await _execOver(
-          credential,
+          transport,
           spi: spi,
           gen: gen,
           onSshDial: onSshDial,
@@ -1253,14 +1256,15 @@ class ServerNotifier extends _$ServerNotifier
         checkCurrent();
         return exec;
       },
-      onSuccess: (credential, _) {
+      onSuccess: (transport, _) {
         if (candidates.length > 1) {
           final primaryFailed =
-              credential.transport == spi.fallbackTransport &&
-              candidates.first.transport == spi.transport;
+              fallback != null &&
+              transport == fallback &&
+              candidates.first == primary;
           recordActiveTransport(
             spi,
-            credential.transport,
+            transport,
             primaryFailed: primaryFailed,
           );
         }
@@ -1270,15 +1274,15 @@ class ServerNotifier extends _$ServerNotifier
   }
 
   Future<CommandExec> _execOver(
-    ServerConnectCredential credential, {
+    ServerTransport transport, {
     required Spi spi,
     required int gen,
     bool probe = false,
     NonInteractiveSsh? unattended,
     VoidCallback? onSshDial,
   }) async {
-    switch (credential) {
-      case ServerConnectCredentialSsh():
+    switch (transport) {
+      case ServerTransport.ssh:
         final existing = state.client;
         if (probe &&
             existing != null &&
@@ -1308,11 +1312,11 @@ class ServerNotifier extends _$ServerNotifier
               : await _ensureShellClient(unattended: unattended),
           sudoPassword: () => SudoPassword.known(spi.id),
         );
-      case ServerConnectCredentialMonitorHttp():
+      case ServerTransport.monitorHttp:
         if (!ref.mounted || !_isRefreshCurrent(gen, spi)) {
           throw const ServerChangedConcurrently();
         }
-        final source = await _ensureMonitorSource(credential);
+        final source = await _ensureMonitorSource(spi);
         if (!ref.mounted || !_isRefreshCurrent(gen, spi)) {
           throw const ServerChangedConcurrently();
         }
@@ -1335,7 +1339,7 @@ class ServerNotifier extends _$ServerNotifier
           _recordWinningMonitorRoute(spi, source);
         }
         return source.exec;
-      case ServerConnectCredentialLocal():
+      case ServerTransport.local:
         if (!LocalServer.isSupported) {
           throw const LocalServerErr(type: LocalServerErrType.unsupported);
         }
@@ -1355,7 +1359,7 @@ class ServerNotifier extends _$ServerNotifier
     }
     // Nothing is held open, so the only way one stops being current is the
     // server stopping being this device — which the check above already saw.
-    if (exec is ProcessExec) return spi.local;
+    if (exec is ProcessExec) return SpiRouteQuery.isLocalServer(spi);
     return false;
   }
 
@@ -1449,10 +1453,7 @@ class ServerNotifier extends _$ServerNotifier
     final spi = state.spi;
     final gen = _operationGeneration;
     final origSpi = spi;
-    // [Spix.sshOn], not the stored credential: SSH switched off, or parked
-    // behind `Spi.local`, is configuration the user asked this app not to
-    // dial.
-    if (spi.sshOn == null) {
+    if (!SpiRouteQuery.hasEnabledKind(spi, NodeKind.ssh)) {
       throw SSHErr(
         type: SSHErrType.connect,
         message: 'No SSH credential configured for ${spi.name}',

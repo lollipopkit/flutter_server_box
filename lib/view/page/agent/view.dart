@@ -486,18 +486,31 @@ class _NewOnState extends State<_NewOn> {
   }
 
   Future<bool> _start(String serverId, RemoteMessage m) async {
-    final client = RemoteAgentTasks.client(serverId);
-    if (client == null) return false;
+    if (!RemoteAgentTasks.hasServer(serverId)) return false;
     try {
-      final flow = await client.agentStart(
-        m.text,
-        files: m.files,
-        model: m.model,
-        thinkingLevel: m.thinkingLevel,
+      Set<String>? startedAgentEndpoints;
+      final flow = await RemoteAgentTasks.run(
+        serverId,
+        (client) => client.agentStart(
+          m.text,
+          files: m.files,
+          model: m.model,
+          thinkingLevel: m.thinkingLevel,
+        ),
+        expectedAgentEndpoints: m.agentEndpoints,
+        onAgentEndpoints: (eps) => startedAgentEndpoints = eps,
+        throwOnAgentSwitch: true,
       );
+      if (flow == null) return false;
       AgentChats.engaged.value = true;
-      RemoteAgentTasks.select((serverId: serverId, flowId: flow.id));
+      RemoteAgentTasks.select(
+        (serverId: serverId, flowId: flow.id),
+        agentEndpoints: startedAgentEndpoints ?? m.agentEndpoints,
+      );
       return true;
+    } on RemoteAgentSwitchedException {
+      if (mounted) Toast.show(context.l10n.agentRemoteGone);
+      return false;
     } catch (e) {
       Toast.show('$e');
       return false;

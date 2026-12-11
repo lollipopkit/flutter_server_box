@@ -190,6 +190,7 @@ extension _VirtualKey on SSHPageState {
         (key) => !key.worksOn(
           widget.args.source,
           shellUsesAgent: shellUsesAgent,
+          connectedSshUser: _sess.connectedSshUser,
         ),
       ),
     );

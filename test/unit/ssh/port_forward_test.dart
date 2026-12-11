@@ -8,8 +8,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/extension/context/locale.dart';
-import 'package:server_box/core/monitor/http.dart';
 import 'package:server_box/core/monitor/listener.dart';
+import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/ssh/local_tunnel.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
@@ -490,10 +490,22 @@ void main() {
           const timeout = Duration(seconds: 2);
           await start.timeout(timeout);
           expect(notifier.state.activeForwards[config.id]?.isActive, isTrue);
-          final lease = MonitorClientLease(spi.monitor!);
-          final originalClient = lease.client;
-          lease.release();
-          final stillHeld = MonitorClientLease(spi.monitor!);
+          expect(
+            RouteDialService.activeMonitorLeasesForTesting(serverId),
+            1,
+          );
+          final probe = await RouteDialService.acquireMonitor(spi);
+          final originalClient = probe.client;
+          expect(
+            RouteDialService.activeMonitorLeasesForTesting(serverId),
+            2,
+          );
+          probe.release();
+          expect(
+            RouteDialService.activeMonitorLeasesForTesting(serverId),
+            1,
+          );
+          final stillHeld = await RouteDialService.acquireMonitor(spi);
           try {
             expect(stillHeld.client, same(originalClient));
           } finally {
@@ -509,14 +521,12 @@ void main() {
           try {
             await serverWs!.close().timeout(timeout);
             await ended.future.timeout(timeout);
-            final replacement = MonitorClientLease(spi.monitor!);
-            try {
-              expect(replacement.client, isNot(same(originalClient)));
-              expect(notifier.state.configs, [config]);
-              expect(acceptRequests, 0);
-            } finally {
-              replacement.release();
-            }
+            expect(
+              RouteDialService.activeMonitorLeasesForTesting(serverId),
+              0,
+            );
+            expect(notifier.state.configs, [config]);
+            expect(acceptRequests, 0);
           } finally {
             sub.close();
           }
@@ -536,6 +546,7 @@ void main() {
       } finally {
         HttpOverrides.global = savedHttpOverrides;
         container.dispose();
+        await RouteDialService.resetPoolsForTesting();
         await serverWs?.close().catchError((_) {});
         await fakeMonitor.close(force: true);
         await getIt.reset();

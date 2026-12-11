@@ -3,7 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/route.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/data/admin/firewall.dart';
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/firewall/firewalld.dart';
 import 'package:server_box/data/model/server/firewall/ufw.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
@@ -166,14 +168,51 @@ final class FirewallPage extends ConsumerWidget {
 /// in on. The agent's from its
 /// address; what is in front of it — a reverse proxy, a NAT — is not known.
 /// None for this device.
-List<FirewallAccess> _accessesFor(Spi spi, FirewallProbeResult probe) => [
-  if (spi.sshOn case final ssh?)
-    probe.ssh ?? FirewallAccess(via: FirewallAccessVia.ssh, port: ssh.port),
-  if (spi.monitorOn case final monitor?)
-    for (final port in {
-      for (final addr in monitor.addrs)
-        if (Uri.tryParse(addr.trim()) case final uri? when uri.hasAuthority)
-          uri.port,
-    })
-      FirewallAccess(via: FirewallAccessVia.monitor, port: port),
-];
+List<FirewallAccess> _accessesFor(Spi spi, FirewallProbeResult probe) {
+  final destinations = SpiRouteQuery.enabledDestinationsOf(spi);
+  if (destinations.isNotEmpty) {
+    final out = <FirewallAccess>[];
+    var emittedProbeSsh = false;
+    final sshPorts = <int>{};
+    final monitorPorts = <int>{};
+    for (final node in destinations) {
+      switch (node) {
+        case SshNode():
+          if (probe.ssh != null) {
+            if (!emittedProbeSsh) {
+              emittedProbeSsh = true;
+              out.add(probe.ssh!);
+            }
+          } else if (sshPorts.add(node.port)) {
+            out.add(FirewallAccess(via: FirewallAccessVia.ssh, port: node.port));
+          }
+        case MonitorNode():
+          if (node.url.hasAuthority && monitorPorts.add(node.url.port)) {
+            out.add(
+              FirewallAccess(via: FirewallAccessVia.monitor, port: node.url.port),
+            );
+          }
+        case LocalNode() ||
+            ProxyNode() ||
+            TailscaleNode() ||
+            TailcatNode() ||
+            CommandNode():
+          break;
+      }
+    }
+    return out;
+  }
+  // Fallback for unmigrated in-memory Spi fixtures without routes.
+  // TODO(#2107): remove fallback in PR 7.
+  return [
+    if (spi.sshOn case final ssh?)
+      probe.ssh ?? FirewallAccess(via: FirewallAccessVia.ssh, port: ssh.port),
+    if (spi.monitorOn case final monitor?)
+      for (final port in {
+        for (final addr in monitor.addrs)
+          if (Uri.tryParse(addr.trim()) case final uri? when uri.hasAuthority)
+            uri.port,
+      })
+        FirewallAccess(via: FirewallAccessVia.monitor, port: port),
+  ];
+}

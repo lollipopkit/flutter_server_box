@@ -82,7 +82,7 @@ mixin _SshStatus on _ScriptStatus {
       TermSessionManager.add(
         id: _statusSessionId,
         title: spi.name,
-        subtitle: spi.displayAddr,
+        subtitle: SpiRouteQuery.displayAddrOf(spi),
         serverId: spi.id,
         startTimeMs: DateTime.now().millisecondsSinceEpoch,
         disconnect: () => _disconnectStatusSession(spi.id),
@@ -117,7 +117,7 @@ mixin _SshStatus on _ScriptStatus {
       _statusSessionId,
       TermSessionStatus.connected,
       title: spi.name,
-      subtitle: spi.displayAddr,
+      subtitle: SpiRouteQuery.displayAddrOf(spi),
     );
     // Reset retries only after status preparation succeeds.
     TryLimiter.reset(spi.id);
@@ -193,7 +193,7 @@ mixin _SshStatus on _ScriptStatus {
       }
 
       final spentTime = elapsed.elapsedMilliseconds;
-      if (spi.resolvedJumpIds.isEmpty) {
+      if (dialed.destination?.via == null) {
         Loggers.app.info('Connected to ${spi.name} in $spentTime ms.');
       } else {
         Loggers.app.info('Jump to ${spi.name} in $spentTime ms.');
@@ -204,7 +204,7 @@ mixin _SshStatus on _ScriptStatus {
       TermSessionManager.add(
         id: _statusSessionId,
         title: spi.name,
-        subtitle: spi.displayAddr,
+        subtitle: SpiRouteQuery.displayAddrOf(spi),
         serverId: spi.id,
         startTimeMs: startedAt.millisecondsSinceEpoch,
         disconnect: () => _disconnectStatusSession(spi.id),

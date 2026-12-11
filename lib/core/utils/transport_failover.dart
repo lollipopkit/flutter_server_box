@@ -3,6 +3,7 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:server_box/core/ssh/noninteractive.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/server/connect_credential.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/store/server.dart' show ServerChangedConcurrently;
 
 /// Thrown when the user explicitly dismisses an interactive SSH authentication
@@ -134,6 +135,79 @@ Future<TransportAttemptResult<T>> tryTransports<T>(
         Loggers.app.info(
           '$logContext over ${current.transport.name} failed, '
           'falling back to ${next.transport.name}',
+          e,
+          s,
+        );
+      }
+    }
+  }
+
+  Error.throwWithStackTrace(firstError!, firstStack!);
+}
+
+/// Result of [tryServerTransports]: the value returned, the [ServerTransport]
+/// that succeeded, and whether an earlier transport failed before it succeeded.
+typedef ServerTransportAttemptResult<T> = ({
+  ServerTransport transport,
+  T value,
+  bool failedOver,
+});
+
+/// Route-oriented counterpart to [tryTransports] over [ServerTransport]
+/// candidates returned by `SpiRouteQuery.orderedTransportsOf` (#2107 PR 4).
+Future<ServerTransportAttemptResult<T>> tryServerTransports<T>(
+  List<ServerTransport> candidates, {
+  required Future<T> Function(
+    ServerTransport transport, {
+    required bool hasNext,
+  })
+  run,
+  bool Function(Object error)? shouldFallback,
+  void Function(
+    ServerTransport failed,
+    ServerTransport next,
+    Object error,
+    StackTrace stack,
+  )?
+  onFallback,
+  void Function(ServerTransport transport, T value)? onSuccess,
+  String? logContext,
+  bool rethrowFirst = false,
+}) async {
+  if (candidates.isEmpty) {
+    throw StateError('No transport candidates available');
+  }
+
+  Object? firstError;
+  StackTrace? firstStack;
+
+  for (var i = 0; i < candidates.length; i++) {
+    final current = candidates[i];
+    final hasNext = i + 1 < candidates.length;
+    try {
+      final value = await run(current, hasNext: hasNext);
+      onSuccess?.call(current, value);
+      return (transport: current, value: value, failedOver: i > 0);
+    } catch (e, s) {
+      firstError ??= e;
+      firstStack ??= s;
+      final canContinue =
+          hasNext &&
+          !isTransportFailoverBlocked(e) &&
+          (shouldFallback?.call(e) ?? true);
+      if (!canContinue) {
+        if (rethrowFirst && !isTransportFailoverBlocked(e)) {
+          Error.throwWithStackTrace(firstError, firstStack);
+        }
+        rethrow;
+      }
+      final next = candidates[i + 1];
+      if (onFallback != null) {
+        onFallback(current, next, e, s);
+      } else if (logContext != null) {
+        Loggers.app.info(
+          '$logContext over ${current.name} failed, '
+          'falling back to ${next.name}',
           e,
           s,
         );

@@ -13,9 +13,11 @@ import 'package:server_box/core/extension/context/locale.dart' show l10n;
 import 'package:server_box/core/local/device.dart';
 import 'package:server_box/core/local/server.dart';
 import 'package:server_box/core/monitor/exec.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/ssh/noninteractive.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/app/scripts/shell_func.dart';
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/server_exec.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
@@ -370,28 +372,36 @@ List<ffi.AppMcpHost> _hosts(
   for (final spi in servers.values)
     // A server with every way there turned off is not one to reach, and this
     // device only with the person's consent, however it is configured.
-    if (spi.local ? LocalDevice.isOffered : spi.sshOn != null || spi.monitorOn != null)
+    if (SpiRouteQuery.isLocalServer(spi)
+        ? LocalDevice.isOffered
+        : SpiRouteQuery.hasEnabledKind(spi, NodeKind.ssh) ||
+            SpiRouteQuery.hasEnabledKind(spi, NodeKind.monitor))
       _host(spi, container.read(serverProvider(spi.id))),
 ];
 
-ffi.AppMcpHost _host(Spi spi, ServerState state) => ffi.AppMcpHost(
-  id: spi.id,
-  name: spi.name,
-  online:
-      state.conn == ServerConn.finished ||
-      state.client?.isClosed == false ||
-      (spi.monitorOn != null && !(state.conn < ServerConn.connected)),
-  transports: [
-    if (spi.local) 'local',
-    if (spi.sshOn != null) 'ssh',
-    if (spi.monitorOn != null) 'monitor',
-  ],
-  // Only what a reading has said: before one, the default would be a guess.
-  system: (spi.customSystemType ??
-          (state.conn == ServerConn.finished ? state.status.system : null))
-      ?.ffi,
-  script: true,
-);
+ffi.AppMcpHost _host(Spi spi, ServerState state) {
+  final hasSsh = SpiRouteQuery.hasEnabledKind(spi, NodeKind.ssh);
+  final hasMonitor = SpiRouteQuery.hasEnabledKind(spi, NodeKind.monitor);
+  final isLocal = SpiRouteQuery.isLocalServer(spi);
+  return ffi.AppMcpHost(
+    id: spi.id,
+    name: spi.name,
+    online:
+        state.conn == ServerConn.finished ||
+        state.client?.isClosed == false ||
+        (hasMonitor && !(state.conn < ServerConn.connected)),
+    transports: [
+      if (isLocal) 'local',
+      if (hasSsh) 'ssh',
+      if (hasMonitor) 'monitor',
+    ],
+    // Only what a reading has said: before one, the default would be a guess.
+    system: (spi.customSystemType ??
+            (state.conn == ServerConn.finished ? state.status.system : null))
+        ?.ffi,
+    script: true,
+  );
+}
 
 ffi.AppMcpRan _failed(ffi.AppMcpFailure failure) => ffi.AppMcpRan(
   stdout: '',
@@ -433,7 +443,7 @@ Future<ffi.AppMcpRan> _run(
     if (spi == null || !unchanged()) {
       return _failed(ffi.AppMcpFailure.hostChanged);
     }
-    if (spi.local && !LocalDevice.isOffered) {
+    if (SpiRouteQuery.isLocalServer(spi) && !LocalDevice.isOffered) {
       return _failed(ffi.AppMcpFailure.unavailable);
     }
     final notifier = container.read(serverProvider(spi.id).notifier);

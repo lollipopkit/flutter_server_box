@@ -4,8 +4,13 @@ import 'package:icons_plus/icons_plus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/route.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
+import 'package:server_box/data/model/route/credential.dart' as route;
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/server/all.dart';
+import 'package:server_box/data/store/credential.dart';
+import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/view/page/monitor/settings/page.dart';
 import 'package:server_box/view/page/server/edit/edit.dart';
 import 'package:server_box/view/page/server/share_status/page.dart';
@@ -31,11 +36,7 @@ final class ServerPageAction {
     Spi spi, {
     VoidCallback? onDeleted,
   }) {
-    // Asked of `spi.monitorOn` rather than of the server's capabilities: this
-    // opens *the agent's* settings, and a server with both transports answers
-    // capability questions as the union of the two. The switch counts too: an
-    // agent switched off is one this app does not talk to.
-    final monitor = spi.monitorOn;
+    final hasMonitor = SpiRouteQuery.hasEnabledKind(spi, NodeKind.monitor);
     return [
       ServerPageAction._(
         Icons.share,
@@ -50,19 +51,20 @@ final class ServerPageAction {
       // Beside Edit: the two are the same kind of thing at different ends of
       // the wire — Edit is this app's record of the server, this is the
       // agent's own configuration — and Edit stays the rightmost.
-      if (monitor != null)
+      if (hasMonitor)
         ServerPageAction._(
           MingCute.settings_2_line,
           context.l10n.monitorSettings,
           () => MonitorSettingsPage.route.go(
             context,
             MonitorSettingsArgs(
-              monitor: monitor,
+              spi: spi,
               subtitle: spi.name,
-              onOwnPasswordChanged: (pwd) => _saveMonitorPassword(
+              onOwnPasswordChanged: (pwd, credId) => _saveMonitorPassword(
                 ProviderScope.containerOf(context, listen: false),
                 spi.id,
                 pwd,
+                credentialId: credId,
               ),
             ),
           ),
@@ -80,14 +82,22 @@ final class ServerPageAction {
 
 /// Keeps [pwd] as the password this app logs in to [id]'s agent with — the
 /// account's own, just changed on the agent.
-///
-/// Read fresh rather than from the [Spi] the page opened with: the server can
-/// have been edited since, and an update from a stale copy is refused.
 Future<void> _saveMonitorPassword(
   ProviderContainer container,
   String id,
-  String pwd,
-) async {
+  String pwd, {
+  String? credentialId,
+}) async {
+  if (credentialId != null && getIt.isRegistered<CredentialStore>()) {
+    final cred = Stores.credential.fetchOne(credentialId);
+    if (cred is route.MonitorCredential) {
+      Stores.credential.put(cred.copyWith(pwd: () => pwd));
+      await container
+          .read(serversProvider.notifier)
+          .reloadRoutes();
+      return;
+    }
+  }
   final current = container.read(serversProvider).servers[id];
   final monitor = current?.monitor;
   if (current == null || monitor == null) return;

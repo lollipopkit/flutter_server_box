@@ -5,11 +5,12 @@ extension GlobalAgentServerTools on GlobalAgentToolService {
   ///
   /// Three things are deliberately not in the model's hands here. The password
   /// is asked for by the app, so it never enters the conversation. The host
-  /// key is asked about by [genClient]'s own prompt — this passes no handler
-  /// for it, because agreement inside a conversation is not agreement by the
-  /// user, and the model has no way to express the latter. And the `Spi` is
-  /// given a real id now rather than when the host is saved, so the key the
-  /// user accepts is filed where a saved server would look for it.
+  /// key is asked about by [RouteDialService.dialSsh]'s own prompt — this
+  /// passes no handler for it, because agreement inside a conversation is not
+  /// agreement by the user, and the model has no way to express the latter.
+  /// And the `Spi` is given a real id now rather than when the host is saved,
+  /// so the key the user accepts is filed where a saved server would look for
+  /// it.
   Future<AgentToolExecutionResult> sshConnect(AgentCommand proposal) async {
     final watch = Stopwatch()..start();
     try {
@@ -52,9 +53,9 @@ extension GlobalAgentServerTools on GlobalAgentToolService {
         credential: credential,
       );
       String? fingerprint;
-      SSHClient? opened;
+      final SshConnection conn;
       try {
-        opened = await genClient(
+        conn = await RouteDialService.dialSsh(
           spi,
           timeout: Duration(seconds: Stores.setting.timeout.fetch()),
           onKeyboardInteractive: (server, request, cancel) =>
@@ -66,23 +67,19 @@ extension GlobalAgentServerTools on GlobalAgentToolService {
             fingerprint = hex;
             await persistHostKeyFingerprint(storageKey, hex);
           },
+          returnHostKeyMismatchDirectly: false,
+          awaitSshHandshake: true,
         );
-        // `genClient` hands back a client before it has authenticated; without
-        // this a wrong password is a session id that fails on first use.
-        await opened.authenticated;
       } catch (e, s) {
-        // The socket is up by the time authentication fails, and nothing else
-        // holds this client — it never reached the registry.
-        opened?.close();
         Loggers.app.warning('Agent ssh_connect', e, s);
         throw LlmException('Cannot connect to $user@$host:$port: $e');
       }
-      final client = opened;
 
       final session = AdHocSshSession(
         id: ShortId.generate(),
         spi: spi,
-        client: client,
+        client: conn.client,
+        nodeId: conn.route.nodeId,
         fingerprint: fingerprint,
       );
       _ref.read(adHocSshSessionsProvider.notifier).add(session);

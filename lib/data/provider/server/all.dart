@@ -4,6 +4,7 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/service/scoped_token.dart';
 import 'package:server_box/core/service/watch_sync.dart';
 import 'package:server_box/core/service/widget_sync.dart';
@@ -37,6 +38,7 @@ abstract class ServersState with _$ServersState {
     @Default([]) List<String> serverOrder,
     @Default(<String>{}) Set<String> tags,
     @Default(<String>{}) Set<String> manualDisconnectedIds,
+    @Default(0) int routeRevision,
   }) = _ServersState;
 }
 
@@ -71,9 +73,24 @@ class ServersNotifier extends _$ServersNotifier {
     return _load();
   }
 
-  Future<void> reload({bool refreshConnections = true}) async {
+  Future<void> reload({bool refreshConnections = true}) =>
+      _reload(refreshConnections: refreshConnections, force: false);
+
+  /// Reloads server state and forces subscribers (such as Monitor route digest
+  /// watchers) to re-evaluate even when only backing `Node`/`Credential` rows
+  /// changed.
+  Future<void> reloadRoutes({bool refreshConnections = false}) =>
+      _reload(refreshConnections: refreshConnections, force: true);
+
+  Future<void> _reload({
+    required bool refreshConnections,
+    required bool force,
+  }) async {
     Stores.server.dropCache();
-    final newState = _load();
+    final loaded = _load();
+    final newState = force
+        ? loaded.copyWith(routeRevision: loaded.routeRevision + 1)
+        : loaded;
     final selectedId = ref.read(serverSelectionProvider);
     if (selectedId != null && !newState.servers.containsKey(selectedId)) {
       ref.read(serverSelectionProvider.notifier).select(null);
@@ -226,9 +243,12 @@ class ServersNotifier extends _$ServersNotifier {
       }
     }
 
+    final oldEndpoints = old == null
+        ? const <DirectMonitorEndpoint>[]
+        : SpiRouteQuery.directMonitorEndpointsOf(old);
     final newOrder = _nextOrderForSave(old, spi);
     try {
-      SqliteStore.transact(() {
+      runStoreTransaction(() {
         if (old == null) {
           Stores.server.put(spi);
           Stores.setting.serverOrder.putSync(newOrder);
@@ -258,7 +278,12 @@ class ServersNotifier extends _$ServersNotifier {
     if (old == null) {
       _applyAddedState(_committed(spi), newOrder);
     } else if (old != spi) {
-      await _applyUpdatedState(old, _committed(spi), newOrder);
+      await _applyUpdatedState(
+        old,
+        _committed(spi),
+        newOrder,
+        oldEndpoints: oldEndpoints,
+      );
     }
 
     // Committed: a failed refresh of what derives from it is not a failed save.
@@ -330,15 +355,17 @@ class ServersNotifier extends _$ServersNotifier {
   Future<void> _applyUpdatedState(
     Spi old,
     Spi newSpi,
-    List<String> newOrder,
-  ) async {
+    List<String> newOrder, {
+    List<DirectMonitorEndpoint>? oldEndpoints,
+  }) async {
     // Both surfaces revoke in the background with the old credential
     // snapshot, ahead of their next mint for this server.
     revokeScopedTokensLeftBehind(
       old,
       newSpi,
-      queueWatchRevoke: WatchSync.instance.revokeEditedServer,
-      queueWidgetRevoke: WidgetSync.instance.revokeEditedServer,
+      oldEndpoints: oldEndpoints,
+      queueWatchEndpointRevoke: WatchSync.instance.revokeEndpoint,
+      queueWidgetEndpointRevoke: WidgetSync.instance.revokeEndpoint,
     );
 
     final newServers = Map<String, Spi>.from(state.servers);
@@ -421,7 +448,7 @@ class ServersNotifier extends _$ServersNotifier {
     }
 
     try {
-      SqliteStore.transact(() {
+      runStoreTransaction(() {
         Stores.server.put(spi);
         Stores.setting.serverOrder.putSync(newOrder);
       });
@@ -559,10 +586,11 @@ class ServersNotifier extends _$ServersNotifier {
       }
     }
     // After the wait, so a reorder published meanwhile is kept.
+    final oldEndpoints = SpiRouteQuery.directMonitorEndpointsOf(old);
     final newOrder = _nextOrderForSave(old, newSpi);
     if (newSpi.id != old.id) {
       try {
-        SqliteStore.transact(() {
+        runStoreTransaction(() {
           Stores.server.rename(old, newSpi);
           Stores.setting.serverOrder.putSync(newOrder);
         });
@@ -575,6 +603,11 @@ class ServersNotifier extends _$ServersNotifier {
     } else {
       Stores.server.update(old, newSpi);
     }
-    await _applyUpdatedState(old, _committed(newSpi), newOrder);
+    await _applyUpdatedState(
+      old,
+      _committed(newSpi),
+      newOrder,
+      oldEndpoints: oldEndpoints,
+    );
   }
 }

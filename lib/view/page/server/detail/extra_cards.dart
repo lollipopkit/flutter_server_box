@@ -533,7 +533,8 @@ extension on _ServerDetailPageState {
   Future<void> _showSmartPermSheet(ServerState srv) async {
     final spi = srv.spi;
     final isSsh =
-        spi.sshOn != null && srv.effectiveTransport == ServerTransport.ssh;
+        SpiRouteQuery.hasEnabledKind(spi, NodeKind.ssh) &&
+        srv.effectiveTransport == ServerTransport.ssh;
     final sudoProp = Stores.setting.smartctlSudoServers;
 
     await showGrantPermissionSheet(
@@ -1044,8 +1045,8 @@ extension on _ServerDetailPageState {
 
     final canQueryVirt =
         srv.client != null ||
-        srv.spi.monitorOn != null ||
-        srv.spi.local ||
+        SpiRouteQuery.hasEnabledKind(srv.spi, NodeKind.monitor) ||
+        SpiRouteQuery.isLocalServer(srv.spi) ||
         _virtSubscribed.contains(srv.spi.id);
     if (!canQueryVirt) {
       return _buildReadoutCard(
