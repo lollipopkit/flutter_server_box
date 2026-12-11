@@ -34,7 +34,9 @@ export function webAppSpec(app: InstalledApp): AppSpec {
     size: m.size,
     minSize: m.min_size,
     opens: m.opens,
-    load: () => import('./WebAppFrame.svelte'),
+    load: app.native_ui
+      ? () => import('./NativeAppView.svelte')
+      : () => import('./WebAppFrame.svelte'),
   })
   return { ...spec, kind: 'web', permissions: app.approved_permissions ?? [] }
 }

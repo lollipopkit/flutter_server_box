@@ -2314,5 +2314,10 @@
   "tailscaleBatchImport": "Batchimport",
   "sshTailscaleConflict": "Tailscale kan niet worden gecombineerd met jumpserver, proxy of ProxyCommand.",
   "settingsNetwork": "Netwerk",
-  "settingsGroupConnections": "Verbindingen"
+  "settingsGroupConnections": "Verbindingen",
+  "plugins": "Plug-ins",
+  "pluginInstallPackage": ".fsba installeren",
+  "pluginMountDevDir": "Ontwikkelmap koppelen",
+  "pluginReload": "Herladen",
+  "pluginPermissions": "Machtigingen"
 }

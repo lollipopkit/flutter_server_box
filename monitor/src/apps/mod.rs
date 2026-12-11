@@ -3,8 +3,7 @@
 
 pub mod catalog;
 pub mod runtime;
-pub mod sign;
-pub mod value;
+pub use sbm_app_runtime::{sign, value};
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -133,7 +132,7 @@ impl Apps {
     /// A package went (removed or replaced): its compiled component too.
     pub fn forget(&self, sha256: &str) {
         self.backends.locked().remove(sha256);
-        let _ = std::fs::remove_file(self.cache.join(format!("{sha256}.cwasm")));
+        sbm_app_runtime::engine::remove_cached_component(sha256, &self.cache);
     }
 
     /// [app]'s own folder, made (0700) when it is not there.

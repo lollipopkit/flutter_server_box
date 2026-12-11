@@ -1,0 +1,41 @@
+package example:native-demo;
+
+interface api {
+  use sbm:app/types@0.1.0.{error};
+
+  /// Returns a brief host summary for AI Agent or direct API calls.
+  ping: func() -> result<string, error>;
+}
+
+interface ui {
+  use sbm:app/types@0.1.0.{error};
+
+  /// Returns a reactive `UiSpec` JSON (template + initial state + derived DAG + sheets).
+  spec: func() -> result<string, error>;
+
+  /// Executes an async business action and returns a `UiActionResult` (`patch` + `effects`).
+  action: func(action-id: string, payload: string) -> result<string, error>;
+
+  /// Returns a declarative `UiNode` JSON tree rendered natively by Flutter and Monitor.
+  render: func() -> result<string, error>;
+
+  /// Returns a compact `UiNode` JSON tree embedded inside server detail pages.
+  card: func() -> result<string, error>;
+
+  /// Handles user actions (`action-id`, JSON `payload`) and returns the next `UiNode` JSON tree.
+  on-event: func(action-id: string, payload: string) -> result<string, error>;
+}
+
+interface hooks {
+  use sbm:app/types@0.1.0.{error};
+
+  /// Fired when a server connection becomes ready.
+  on-server-connected: func(server-id: string) -> result<_, error>;
+}
+
+world native-demo {
+  include sbm:app/imports@0.1.0;
+  export api;
+  export ui;
+  export hooks;
+}

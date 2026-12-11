@@ -10080,5 +10080,10 @@
   "remoteDesktopMiddleClick": "Middle click",
   "remoteDesktopHideKeyboard": "Hide keyboard",
   "settingsNetwork": "Network",
-  "settingsGroupConnections": "Connections"
+  "settingsGroupConnections": "Connections",
+  "plugins": "Plugins",
+  "pluginInstallPackage": "Install .fsba",
+  "pluginMountDevDir": "Mount Dev Folder",
+  "pluginReload": "Reload",
+  "pluginPermissions": "Permissions"
 }

@@ -2314,5 +2314,10 @@
   "tailscaleBatchImport": "Toplu idxal",
   "sshTailscaleConflict": "Tailscale keçid serveri, proksi və ya ProxyCommand ilə birlikdə istifadə edilə bilməz.",
   "settingsNetwork": "Şəbəkə",
-  "settingsGroupConnections": "Bağlantılar"
+  "settingsGroupConnections": "Bağlantılar",
+  "plugins": "Plaginlər",
+  "pluginInstallPackage": ".fsba quraşdır",
+  "pluginMountDevDir": "İnkişaf qovluğunu qoş",
+  "pluginReload": "Yenidən yüklə",
+  "pluginPermissions": "İcazələr"
 }

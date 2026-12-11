@@ -2325,5 +2325,10 @@
   "tailscaleBatchImport": "ورود دسته‌ای",
   "sshTailscaleConflict": "Tailscale را نمی‌توان هم‌زمان با سرور پرش، پروکسی یا ProxyCommand استفاده کرد.",
   "settingsNetwork": "شبکه",
-  "settingsGroupConnections": "اتصال‌ها"
+  "settingsGroupConnections": "اتصال‌ها",
+  "plugins": "افزونه‌ها",
+  "pluginInstallPackage": "نصب .fsba",
+  "pluginMountDevDir": "اتصال پوشه توسعه",
+  "pluginReload": "بارگذاری مجدد",
+  "pluginPermissions": "مجوزها"
 }

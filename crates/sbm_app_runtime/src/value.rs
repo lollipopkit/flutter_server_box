@@ -1,29 +1,13 @@
-//! A component's values as JSON, both ways, by the function's WIT types:
-//! what the frame sends as a call's parameters and gets as its answer.
-//!
-//! | WIT | JSON |
-//! |---|---|
-//! | a function, its parameters | by name, camelCase (`as-root` is `asRoot`), parameters as one object |
-//! | `bool`, integers, floats | boolean, number (64-bit integers beyond 2⁵³ lose precision in a browser) |
-//! | `char`, `string` | string |
-//! | `list<T>`, `tuple<…>` | array |
-//! | `record` | object, fields in camelCase |
-//! | `enum` | string, camelCase |
-//! | `flags` | array of strings, camelCase |
-//! | `variant` | `{ "tag": "<case>", "val": … }` (`val` absent for a case without payload) |
-//! | `option<T>` | `null` or the value |
-//! | `result<T, E>` | `{ "ok": … }` or `{ "err": … }` |
-//!
-//! Resources, streams, futures, maps and an `option` directly inside an
-//! `option` (whose `null` would be ambiguous) are not offered: [`check`]
-//! refuses a function that has them.
+//! Bidirectional JSON <-> WIT component value conversion.
+
+use std::collections::HashSet;
 
 use serde_json::{Map, Value};
 use wasmtime::component::{Type, Val};
 
 const MAX_DEPTH: usize = 64;
 
-/// `kebab-case` as JSON names it: `cache-folder` → `cacheFolder`.
+/// `kebab-case` -> `camelCase`.
 pub fn camel(name: &str) -> String {
     let mut out = String::with_capacity(name.len());
     let mut upper = false;
@@ -40,7 +24,18 @@ pub fn camel(name: &str) -> String {
     out
 }
 
-/// Whether [ty] crosses as JSON; the first that does not, named.
+fn ensure_unique_camel<'a>(kind: &str, names: impl IntoIterator<Item = &'a str>) -> Result<(), String> {
+    let mut seen = HashSet::new();
+    for name in names {
+        let norm = camel(name);
+        if !seen.insert(norm.clone()) {
+            return Err(format!("colliding {kind} `{norm}`"));
+        }
+    }
+    Ok(())
+}
+
+/// Validates that [ty] can cross the JSON boundary.
 pub fn check(ty: &Type) -> Result<(), String> {
     check_at(ty, 0)
 }
@@ -63,14 +58,28 @@ fn check_at(ty: &Type, depth: usize) -> Result<(), String> {
         | Type::Float32
         | Type::Float64
         | Type::Char
-        | Type::String
-        | Type::Enum(_)
-        | Type::Flags(_) => Ok(()),
+        | Type::String => Ok(()),
+        Type::Enum(e) => ensure_unique_camel("enum name", e.names()),
+        Type::Flags(f) => ensure_unique_camel("flag name", f.names()),
         Type::List(l) => check_at(&l.ty(), next),
         Type::FixedLengthList(l) => check_at(&l.ty(), next),
-        Type::Record(r) => r.fields().try_for_each(|f| check_at(&f.ty, next)),
+        Type::Record(r) => {
+            ensure_unique_camel("record field", r.fields().map(|f| f.name))?;
+            for f in r.fields() {
+                check_at(&f.ty, next)?;
+            }
+            Ok(())
+        }
         Type::Tuple(t) => t.types().try_for_each(|t| check_at(&t, next)),
-        Type::Variant(v) => v.cases().try_for_each(|c| c.ty.map_or(Ok(()), |t| check_at(&t, next))),
+        Type::Variant(v) => {
+            ensure_unique_camel("variant case", v.cases().map(|c| c.name))?;
+            for c in v.cases() {
+                if let Some(t) = c.ty {
+                    check_at(&t, next)?;
+                }
+            }
+            Ok(())
+        }
         Type::Option(o) => match o.ty() {
             Type::Option(_) => Err("option<option<…>>".into()),
             inner => check_at(&inner, next),
@@ -85,12 +94,10 @@ fn check_at(ty: &Type, depth: usize) -> Result<(), String> {
     }
 }
 
-/// [v] as [ty]; the path to what does not fit when it does not.
 pub fn from_json(ty: &Type, v: &Value) -> Result<Val, String> {
     from_json_at(ty, v, "$")
 }
 
-/// [v] as parameter [name]'s type.
 pub fn from_json_at_param(ty: &Type, v: &Value, name: &str) -> Result<Val, String> {
     from_json_at(ty, v, &format!("$.{name}"))
 }
@@ -220,7 +227,6 @@ fn from_json_at(ty: &Type, v: &Value, at: &str) -> Result<Val, String> {
     })
 }
 
-/// What the guest answered, as JSON.
 pub fn to_json(v: &Val) -> Value {
     match v {
         Val::Bool(b) => Value::Bool(*b),
@@ -258,7 +264,6 @@ pub fn to_json(v: &Val) -> Value {
             obj.insert(key.into(), side.as_deref().map_or(Value::Null, to_json));
             Value::Object(obj)
         }
-        // Refused by `check` before any call.
         Val::Map(_) | Val::Resource(_) | Val::Future(_) | Val::Stream(_) | Val::ErrorContext(_) => Value::Null,
     }
 }
@@ -278,13 +283,16 @@ mod tests {
     fn answers_become_json() {
         let v = Val::Record(vec![
             ("at".into(), Val::S64(5)),
-            ("items".into(), Val::List(vec![Val::Record(vec![
-                ("is-ok".into(), Val::Bool(true)),
-                ("group".into(), Val::Enum("system-wide".into())),
-                ("count".into(), Val::Option(None)),
-                ("kind".into(), Val::Variant("file-count".into(), Some(Box::new(Val::U32(3))))),
-                ("bare".into(), Val::Variant("none-here".into(), None)),
-            ])])),
+            (
+                "items".into(),
+                Val::List(vec![Val::Record(vec![
+                    ("is-ok".into(), Val::Bool(true)),
+                    ("group".into(), Val::Enum("system-wide".into())),
+                    ("count".into(), Val::Option(None)),
+                    ("kind".into(), Val::Variant("file-count".into(), Some(Box::new(Val::U32(3))))),
+                    ("bare".into(), Val::Variant("none-here".into(), None)),
+                ])]),
+            ),
             ("done".into(), Val::Result(Ok(None))),
         ]);
         assert_eq!(
@@ -295,5 +303,14 @@ mod tests {
                 "done": { "ok": null },
             })
         );
+    }
+
+    #[test]
+    fn check_rejects_colliding_camel_names() {
+        assert!(ensure_unique_camel("record field", ["slot-1", "slot-2"]).is_ok());
+        let err = ensure_unique_camel("record field", ["slot-1", "slot1"]).unwrap_err();
+        assert!(err.contains("colliding record field `slot1`"), "got: {err}");
+        let err2 = ensure_unique_camel("enum name", ["foo-bar", "fooBar"]).unwrap_err();
+        assert!(err2.contains("colliding enum name `fooBar`"), "got: {err2}");
     }
 }

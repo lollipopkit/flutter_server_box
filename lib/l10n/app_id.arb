@@ -2314,5 +2314,10 @@
   "tailscaleBatchImport": "Impor massal",
   "sshTailscaleConflict": "Tailscale tidak dapat digabungkan dengan server jump, proksi, atau ProxyCommand.",
   "settingsNetwork": "Jaringan",
-  "settingsGroupConnections": "Koneksi"
+  "settingsGroupConnections": "Koneksi",
+  "plugins": "Plugin",
+  "pluginInstallPackage": "Pasang .fsba",
+  "pluginMountDevDir": "Kaitkan folder dev",
+  "pluginReload": "Muat ulang",
+  "pluginPermissions": "Izin"
 }

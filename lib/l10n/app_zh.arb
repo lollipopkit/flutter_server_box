@@ -2314,5 +2314,10 @@
   "remoteDesktopMiddleClick": "中键",
   "remoteDesktopHideKeyboard": "收起键盘",
   "settingsNetwork": "网络",
-  "settingsGroupConnections": "连接"
+  "settingsGroupConnections": "连接",
+  "plugins": "插件",
+  "pluginInstallPackage": "安装 .fsba",
+  "pluginMountDevDir": "挂载开发目录",
+  "pluginReload": "热重载",
+  "pluginPermissions": "权限"
 }

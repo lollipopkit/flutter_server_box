@@ -1,0 +1,701 @@
+//! Flutter Rust Bridge bindings for the unified WebAssembly Component Model
+//! plugin runtime (`sbm_app_runtime`).
+
+use std::path::PathBuf;
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
+
+use async_trait::async_trait;
+use flutter_rust_bridge::{frb, DartFnFuture};
+use sbm_app_runtime::manager::{
+    InvokeFailure, ManagerError, PackagePreview, PluginEvent, PluginManager, PluginSnapshot,
+};
+use sbm_app_runtime::package::PackageError;
+use sbm_app_runtime::runtime::{wit, AppError, AppHost, ExecOutput, ExportKind, ExportedMethod, InvokeError};
+use sbm_app_runtime::ui::{
+    parse_ui_action_result, parse_ui_action_result_str, parse_ui_spec, parse_ui_spec_str,
+    parse_ui_tree, parse_ui_tree_str,
+};
+use tokio::sync::{broadcast, watch, Mutex};
+
+const DEV_WATCH_INTERVAL: Duration = Duration::from_millis(600);
+
+struct RuntimeSlot {
+    manager: Arc<PluginManager>,
+    _watcher_stop: watch::Sender<bool>,
+}
+
+static RUNTIME: OnceLock<Mutex<Option<RuntimeSlot>>> = OnceLock::new();
+
+fn slot_lock() -> &'static Mutex<Option<RuntimeSlot>> {
+    RUNTIME.get_or_init(|| Mutex::new(None))
+}
+
+async fn get_manager() -> Result<Arc<PluginManager>, PluginBridgeError> {
+    let guard = slot_lock().lock().await;
+    guard
+        .as_ref()
+        .map(|s| s.manager.clone())
+        .ok_or(PluginBridgeError::NotInitialized)
+}
+
+/// Typed FFI error enum so Dart branches exhaustively without string matching.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PluginBridgeError {
+    NotInitialized,
+    PackageTooLarge,
+    InvalidArchive { detail: String },
+    UnsafePath { path: String },
+    DuplicateEntry { path: String },
+    MissingFile { name: String },
+    InvalidManifest { detail: String },
+    UnsupportedKind { kind: String },
+    UnsupportedApi { version: u32 },
+    BadSignature,
+    ReservedPublisher,
+    PublisherChanged,
+    IdMismatch { expected: String, actual: String },
+    CompileFailed { detail: String },
+    NotFound { id: String },
+    Disabled { id: String },
+    UnknownMethod { method: String },
+    InvalidArguments { detail: String },
+    PermissionDenied { permission: String },
+    AppError { code: String, message: String },
+    Trap { detail: String },
+    DeadlineExceeded,
+    Cancelled,
+    InvalidUiTree { detail: String },
+    PermissionsChanged,
+    Superseded { id: String },
+    Io { detail: String },
+}
+
+impl From<PackageError> for PluginBridgeError {
+    fn from(e: PackageError) -> Self {
+        match e {
+            PackageError::TooLarge => Self::PackageTooLarge,
+            PackageError::InvalidArchive(detail) => Self::InvalidArchive { detail },
+            PackageError::UnsafePath(path) => Self::UnsafePath { path },
+            PackageError::DuplicateEntry(path) => Self::DuplicateEntry { path },
+            PackageError::MissingFile(name) => Self::MissingFile { name: name.to_string() },
+            PackageError::InvalidManifest(detail) => Self::InvalidManifest { detail },
+            PackageError::UnsupportedKind(kind) => Self::UnsupportedKind { kind },
+            PackageError::UnsupportedApi(version) => Self::UnsupportedApi { version },
+            PackageError::BadSignature => Self::BadSignature,
+            PackageError::ReservedPublisher => Self::ReservedPublisher,
+            PackageError::Io(e) => Self::Io { detail: e.to_string() },
+        }
+    }
+}
+
+impl From<ManagerError> for PluginBridgeError {
+    fn from(e: ManagerError) -> Self {
+        match e {
+            ManagerError::Package(p) => p.into(),
+            ManagerError::Compile(detail) => Self::CompileFailed { detail },
+            ManagerError::NotFound(id) => Self::NotFound { id },
+            ManagerError::Disabled(id) => Self::Disabled { id },
+            ManagerError::IdMismatch { expected, actual } => Self::IdMismatch { expected, actual },
+            ManagerError::PublisherChanged => Self::PublisherChanged,
+            ManagerError::PermissionsChanged => Self::PermissionsChanged,
+            ManagerError::Superseded(id) => Self::Superseded { id },
+            ManagerError::Io(e) => Self::Io { detail: e.to_string() },
+        }
+    }
+}
+
+impl From<InvokeFailure> for PluginBridgeError {
+    fn from(f: InvokeFailure) -> Self {
+        match f {
+            InvokeFailure::Manager(m) => m.into(),
+            InvokeFailure::Invoke(i) => match i {
+                InvokeError::UnknownMethod => Self::UnknownMethod { method: String::new() },
+                InvokeError::InvalidArguments(detail) => Self::InvalidArguments { detail },
+                InvokeError::App(AppError::PermissionDenied(permission)) => {
+                    Self::PermissionDenied { permission }
+                }
+                InvokeError::App(app_err) => {
+                    let (code, message) = InvokeError::app_error_code(&app_err);
+                    Self::AppError { code: code.to_string(), message }
+                }
+                InvokeError::Trap(detail) => Self::Trap { detail },
+                InvokeError::DeadlineExceeded => Self::DeadlineExceeded,
+                InvokeError::Cancelled => Self::Cancelled,
+            },
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PluginExportKind {
+    Api,
+    Job,
+    Ui,
+    Hook,
+}
+
+impl From<ExportKind> for PluginExportKind {
+    fn from(k: ExportKind) -> Self {
+        match k {
+            ExportKind::Api => Self::Api,
+            ExportKind::Job => Self::Job,
+            ExportKind::Ui => Self::Ui,
+            ExportKind::Hook => Self::Hook,
+        }
+    }
+}
+
+impl From<PluginExportKind> for ExportKind {
+    fn from(k: PluginExportKind) -> Self {
+        match k {
+            PluginExportKind::Api => Self::Api,
+            PluginExportKind::Job => Self::Job,
+            PluginExportKind::Ui => Self::Ui,
+            PluginExportKind::Hook => Self::Hook,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PluginMethodInfo {
+    pub kind: PluginExportKind,
+    pub name: String,
+    pub params: Vec<String>,
+}
+
+impl From<ExportedMethod> for PluginMethodInfo {
+    fn from(m: ExportedMethod) -> Self {
+        Self { kind: m.kind.into(), name: m.name, params: m.params }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PluginPreview {
+    pub id: String,
+    pub version: String,
+    pub title: String,
+    pub description: Option<String>,
+    pub glyph: String,
+    pub tone: String,
+    pub permissions: Vec<String>,
+    pub signer: Option<String>,
+    pub has_web_ui: bool,
+}
+
+impl From<PackagePreview> for PluginPreview {
+    fn from(p: PackagePreview) -> Self {
+        Self {
+            id: p.id,
+            version: p.version,
+            title: p.title,
+            description: p.description,
+            glyph: p.glyph,
+            tone: p.tone,
+            permissions: p.permissions,
+            signer: p.signer,
+            has_web_ui: p.has_web_ui,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PluginInfo {
+    pub id: String,
+    pub version: String,
+    pub title: String,
+    pub description: Option<String>,
+    pub glyph: String,
+    pub tone: String,
+    pub permissions: Vec<String>,
+    pub approved_permissions: Vec<String>,
+    pub pending_permissions: Vec<String>,
+    pub signer: Option<String>,
+    pub wasm_digest: String,
+    pub generation: u64,
+    pub enabled: bool,
+    pub is_dev: bool,
+    pub has_native_ui: bool,
+    pub has_reactive_ui: bool,
+    pub has_server_card: bool,
+    pub has_web_ui: bool,
+    pub methods: Vec<PluginMethodInfo>,
+    pub source_path: String,
+}
+
+impl From<PluginSnapshot> for PluginInfo {
+    fn from(s: PluginSnapshot) -> Self {
+        Self {
+            id: s.id,
+            version: s.version,
+            title: s.title,
+            description: s.description,
+            glyph: s.glyph,
+            tone: s.tone,
+            permissions: s.permissions,
+            approved_permissions: s.approved_permissions,
+            pending_permissions: s.pending_permissions,
+            signer: s.signer,
+            wasm_digest: s.wasm_digest,
+            generation: s.generation,
+            enabled: s.enabled,
+            is_dev: s.is_dev,
+            has_native_ui: s.has_native_ui,
+            has_reactive_ui: s.has_reactive_ui,
+            has_server_card: s.has_server_card,
+            has_web_ui: s.has_web_ui,
+            methods: s.methods.into_iter().map(Into::into).collect(),
+            source_path: s.source_path,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PluginWatchEvent {
+    Installed { id: String, generation: u64 },
+    Reloaded { id: String, generation: u64 },
+    ReloadFailed { id: String, reason: String },
+    PermissionsChanged { id: String, pending: Vec<String> },
+    Toggled { id: String, enabled: bool },
+    Removed { id: String },
+}
+
+impl From<PluginEvent> for PluginWatchEvent {
+    fn from(e: PluginEvent) -> Self {
+        match e {
+            PluginEvent::Installed { id, generation } => Self::Installed { id, generation },
+            PluginEvent::Reloaded { id, generation } => Self::Reloaded { id, generation },
+            PluginEvent::ReloadFailed { id, reason } => Self::ReloadFailed { id, reason },
+            PluginEvent::PermissionsChanged { id, pending } => Self::PermissionsChanged { id, pending },
+            PluginEvent::Toggled { id, enabled } => Self::Toggled { id, enabled },
+            PluginEvent::Removed { id } => Self::Removed { id },
+        }
+    }
+}
+
+/// Lifecycle event cursor held by Dart; call [`close`] before disposing so any
+/// in-flight [`next_event`] future wakes immediately without leaking tasks.
+#[frb(opaque)]
+pub struct PluginEventCursor {
+    rx: Mutex<broadcast::Receiver<PluginEvent>>,
+    closed: watch::Sender<bool>,
+}
+
+impl PluginEventCursor {
+    /// Signals any awaiting [`next_event`] call to terminate immediately.
+    #[frb(sync)]
+    pub fn close(&self) {
+        let _ = self.closed.send(true);
+    }
+
+    /// Awaits the next plugin lifecycle or hot-reload event; returns `None` when closed.
+    pub async fn next_event(&self) -> Option<PluginWatchEvent> {
+        let mut closed_rx = self.closed.subscribe();
+        if *closed_rx.borrow() {
+            return None;
+        }
+        let mut rx = self.rx.lock().await;
+        loop {
+            tokio::select! {
+                _ = closed_rx.changed() => return None,
+                msg = rx.recv() => match msg {
+                    Ok(ev) => return Some(ev.into()),
+                    Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(broadcast::error::RecvError::Closed) => return None,
+                }
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PluginLogLevel {
+    Debug,
+    Info,
+    Warn,
+    Error,
+}
+
+impl From<wit::sbm::app::host::Level> for PluginLogLevel {
+    fn from(l: wit::sbm::app::host::Level) -> Self {
+        match l {
+            wit::sbm::app::host::Level::Debug => Self::Debug,
+            wit::sbm::app::host::Level::Info => Self::Info,
+            wit::sbm::app::host::Level::Warn => Self::Warn,
+            wit::sbm::app::host::Level::Error => Self::Error,
+        }
+    }
+}
+
+/// Host call forwarded from a Wasm plugin to the Flutter host layer.
+#[derive(Debug, Clone)]
+pub enum PluginHostCall {
+    Log { level: PluginLogLevel, message: String },
+    Exec { script: String, stdin: Option<Vec<u8>> },
+    ExecRoot { script: String },
+    Status,
+    KvGet { key: String },
+    KvSet { key: String, value: String },
+    KvRemove { key: String },
+    HttpFetch {
+        method: String,
+        url: String,
+        headers: Vec<(String, String)>,
+        body: Option<Vec<u8>>,
+        timeout_secs: u32,
+    },
+}
+
+/// Typed reply returned by Dart for a [`PluginHostCall`].
+#[derive(Debug, Clone)]
+pub enum PluginHostReply {
+    Unit,
+    Exec { status: i32, stdout: Vec<u8>, stderr: Vec<u8> },
+    Text { value: String },
+    OptionalText { value: Option<String> },
+    HttpResponse { status: u16, body: Vec<u8> },
+    PermissionDenied { detail: String },
+    Unavailable { detail: String },
+    InvalidArgument { detail: String },
+    Internal { detail: String },
+}
+
+#[derive(Debug, Clone)]
+pub struct PluginInvokeRequest {
+    pub plugin_id: String,
+    pub kind: PluginExportKind,
+    pub method: String,
+    pub args_json: String,
+}
+
+type HostCallback = dyn Fn(PluginHostCall) -> DartFnFuture<PluginHostReply> + Send + Sync;
+
+#[frb(ignore)]
+struct DartHostBridge {
+    callback: Arc<HostCallback>,
+}
+
+fn reply_err(r: PluginHostReply) -> AppError {
+    match r {
+        PluginHostReply::PermissionDenied { detail } => AppError::PermissionDenied(detail),
+        PluginHostReply::Unavailable { detail } => AppError::Unavailable(detail),
+        PluginHostReply::InvalidArgument { detail } => AppError::InvalidArgument(detail),
+        PluginHostReply::Internal { detail } => AppError::Internal(detail),
+        _ => AppError::Internal("unexpected host reply".into()),
+    }
+}
+
+#[async_trait]
+impl AppHost for DartHostBridge {
+    async fn log(&self, level: wit::sbm::app::host::Level, message: String) {
+        let _ = (self.callback)(PluginHostCall::Log { level: level.into(), message }).await;
+    }
+
+    async fn exec(&self, script: String, stdin: Option<Vec<u8>>) -> Result<ExecOutput, AppError> {
+        match (self.callback)(PluginHostCall::Exec { script, stdin }).await {
+            PluginHostReply::Exec { status, stdout, stderr } => Ok(ExecOutput { status, stdout, stderr }),
+            other => Err(reply_err(other)),
+        }
+    }
+
+    async fn exec_root(&self, script: String) -> Result<ExecOutput, AppError> {
+        match (self.callback)(PluginHostCall::ExecRoot { script }).await {
+            PluginHostReply::Exec { status, stdout, stderr } => Ok(ExecOutput { status, stdout, stderr }),
+            other => Err(reply_err(other)),
+        }
+    }
+
+    async fn kv_get(&self, key: String) -> Option<String> {
+        match (self.callback)(PluginHostCall::KvGet { key }).await {
+            PluginHostReply::OptionalText { value } => value,
+            _ => None,
+        }
+    }
+
+    async fn kv_set(&self, key: String, value: String) -> Result<(), AppError> {
+        match (self.callback)(PluginHostCall::KvSet { key, value }).await {
+            PluginHostReply::Unit => Ok(()),
+            other => Err(reply_err(other)),
+        }
+    }
+
+    async fn kv_remove(&self, key: String) {
+        let _ = (self.callback)(PluginHostCall::KvRemove { key }).await;
+    }
+
+    async fn status(&self) -> Result<String, AppError> {
+        match (self.callback)(PluginHostCall::Status).await {
+            PluginHostReply::Text { value } => Ok(value),
+            other => Err(reply_err(other)),
+        }
+    }
+
+    async fn http_fetch(
+        &self,
+        req: wit::sbm::app::http::Request,
+    ) -> Result<wit::sbm::app::http::Response, AppError> {
+        match (self.callback)(PluginHostCall::HttpFetch {
+            method: req.method,
+            url: req.url,
+            headers: req.headers,
+            body: req.body,
+            timeout_secs: req.timeout_secs,
+        })
+        .await
+        {
+            PluginHostReply::HttpResponse { status, body } => {
+                Ok(wit::sbm::app::http::Response { status, body })
+            }
+            other => Err(reply_err(other)),
+        }
+    }
+}
+
+/// Initializes the global plugin manager rooted at [root_dir] and starts the
+/// local dev-directory hot-reload watcher. Safe to call repeatedly.
+pub async fn plugin_init(root_dir: String) -> Result<(), PluginBridgeError> {
+    let mut guard = slot_lock().lock().await;
+    if guard.is_some() {
+        return Ok(());
+    }
+    let root = PathBuf::from(root_dir);
+    let mgr = tokio::task::spawn_blocking(move || PluginManager::new(root))
+        .await
+        .map_err(|e| PluginBridgeError::Io { detail: e.to_string() })??;
+    let mgr = Arc::new(mgr);
+    let watcher_stop = mgr.spawn_dev_watcher(DEV_WATCH_INTERVAL);
+    *guard = Some(RuntimeSlot { manager: mgr, _watcher_stop: watcher_stop });
+    Ok(())
+}
+
+/// Subscribes to plugin installation, hot-reload, permission, toggle, and removal events.
+pub async fn plugin_subscribe_events() -> Result<PluginEventCursor, PluginBridgeError> {
+    let mgr = get_manager().await?;
+    let (closed, _) = watch::channel(false);
+    Ok(PluginEventCursor { rx: Mutex::new(mgr.subscribe()), closed })
+}
+
+/// Inspects a `.fsba` package without installing or compiling it.
+pub async fn plugin_inspect_fsba(bytes: Vec<u8>, locale: String) -> Result<PluginPreview, PluginBridgeError> {
+    let preview = tokio::task::spawn_blocking(move || PluginManager::inspect_fsba(&bytes, &locale))
+        .await
+        .map_err(|e| PluginBridgeError::Io { detail: e.to_string() })??;
+    Ok(preview.into())
+}
+
+/// Inspects a local dev directory without mounting or compiling it.
+pub async fn plugin_inspect_dev_dir(dir: String, locale: String) -> Result<PluginPreview, PluginBridgeError> {
+    let preview = tokio::task::spawn_blocking(move || PluginManager::inspect_dev_dir(&PathBuf::from(dir), &locale))
+        .await
+        .map_err(|e| PluginBridgeError::Io { detail: e.to_string() })??;
+    Ok(preview.into())
+}
+
+/// Installs or atomically upgrades a `.fsba` plugin package.
+pub async fn plugin_install_fsba(
+    bytes: Vec<u8>,
+    locale: String,
+    approve_permissions: bool,
+    reviewed_permissions: Option<Vec<String>>,
+) -> Result<PluginInfo, PluginBridgeError> {
+    let mgr = get_manager().await?;
+    let snap = tokio::task::spawn_blocking(move || {
+        mgr.install_fsba_checked(
+            &bytes,
+            &locale,
+            approve_permissions,
+            reviewed_permissions.as_deref(),
+        )
+    })
+    .await
+    .map_err(|e| PluginBridgeError::Io { detail: e.to_string() })??;
+    Ok(snap.into())
+}
+
+/// Mounts a local development directory (`manifest.json` + `backend.wasm`)
+/// with automatic hot reload on file changes.
+pub async fn plugin_mount_dev_dir(
+    dir: String,
+    locale: String,
+    approve_permissions: bool,
+    reviewed_permissions: Option<Vec<String>>,
+) -> Result<PluginInfo, PluginBridgeError> {
+    let mgr = get_manager().await?;
+    let snap = tokio::task::spawn_blocking(move || {
+        mgr.mount_dev_dir_checked(
+            PathBuf::from(dir),
+            &locale,
+            approve_permissions,
+            reviewed_permissions.as_deref(),
+        )
+    })
+    .await
+    .map_err(|e| PluginBridgeError::Io { detail: e.to_string() })??;
+    Ok(snap.into())
+}
+
+/// Atomically reloads [id] from disk; keeps the previous generation active if
+/// compilation or validation fails and never silently grants new permissions.
+pub async fn plugin_reload(id: String, locale: String) -> Result<PluginInfo, PluginBridgeError> {
+    let mgr = get_manager().await?;
+    let snap = tokio::task::spawn_blocking(move || mgr.reload(&id, &locale))
+        .await
+        .map_err(|e| PluginBridgeError::Io { detail: e.to_string() })??;
+    Ok(snap.into())
+}
+
+/// Explicitly approves permissions for [id], rejecting if the manifest changed
+/// since [expected_permissions] was reviewed by the user.
+pub async fn plugin_approve_permissions(
+    id: String,
+    locale: String,
+    expected_permissions: Option<Vec<String>>,
+) -> Result<PluginInfo, PluginBridgeError> {
+    let mgr = get_manager().await?;
+    let snap = tokio::task::spawn_blocking(move || {
+        mgr.approve_permissions_checked(&id, expected_permissions.as_deref(), &locale)
+    })
+    .await
+    .map_err(|e| PluginBridgeError::Io { detail: e.to_string() })??;
+    Ok(snap.into())
+}
+
+pub async fn plugin_set_enabled(id: String, enabled: bool) -> Result<(), PluginBridgeError> {
+    let mgr = get_manager().await?;
+    tokio::task::spawn_blocking(move || mgr.set_enabled(&id, enabled))
+        .await
+        .map_err(|e| PluginBridgeError::Io { detail: e.to_string() })??;
+    Ok(())
+}
+
+pub async fn plugin_remove(id: String) -> Result<(), PluginBridgeError> {
+    let mgr = get_manager().await?;
+    tokio::task::spawn_blocking(move || mgr.remove(&id))
+        .await
+        .map_err(|e| PluginBridgeError::Io { detail: e.to_string() })??;
+    Ok(())
+}
+
+pub async fn plugin_list(locale: String) -> Result<Vec<PluginInfo>, PluginBridgeError> {
+    let mgr = get_manager().await?;
+    Ok(mgr.list(&locale).into_iter().map(Into::into).collect())
+}
+
+/// Invokes a plugin's exported `api`, `jobs`, or `ui` method and returns the
+/// JSON-encoded answer.
+pub async fn plugin_invoke(
+    req: PluginInvokeRequest,
+    host_call: impl Fn(PluginHostCall) -> DartFnFuture<PluginHostReply> + Send + Sync + 'static,
+) -> Result<String, PluginBridgeError> {
+    let mgr = get_manager().await?;
+    let args: serde_json::Value = if req.args_json.trim().is_empty() {
+        serde_json::json!({})
+    } else {
+        serde_json::from_str(&req.args_json)
+            .map_err(|e| PluginBridgeError::InvalidArguments { detail: e.to_string() })?
+    };
+    let host: Arc<dyn AppHost> = Arc::new(DartHostBridge { callback: Arc::new(host_call) });
+    let val = mgr
+        .invoke(&req.plugin_id, req.kind.into(), &req.method, &args, host)
+        .await
+        .map_err(|err| match err {
+            InvokeFailure::Invoke(InvokeError::UnknownMethod) => {
+                PluginBridgeError::UnknownMethod { method: req.method.clone() }
+            }
+            other => other.into(),
+        })?;
+    if req.kind == PluginExportKind::Ui {
+        let canonical = match req.method.as_str() {
+            "spec" => {
+                let spec = match &val {
+                    serde_json::Value::String(s) => parse_ui_spec_str(s),
+                    other => parse_ui_spec(other),
+                }
+                .map_err(|detail| PluginBridgeError::InvalidUiTree { detail })?;
+                serde_json::to_string(&spec)
+                    .map_err(|e| PluginBridgeError::InvalidUiTree { detail: e.to_string() })?
+            }
+            "action" => {
+                let res = match &val {
+                    serde_json::Value::String(s) => parse_ui_action_result_str(s),
+                    other => parse_ui_action_result(other),
+                }
+                .map_err(|detail| PluginBridgeError::InvalidUiTree { detail })?;
+                serde_json::to_string(&res)
+                    .map_err(|e| PluginBridgeError::InvalidUiTree { detail: e.to_string() })?
+            }
+            _ => {
+                let tree = match &val {
+                    serde_json::Value::String(s) => parse_ui_tree_str(s),
+                    other => parse_ui_tree(other),
+                }
+                .map_err(|detail| PluginBridgeError::InvalidUiTree { detail })?;
+                serde_json::to_string(&tree)
+                    .map_err(|e| PluginBridgeError::InvalidUiTree { detail: e.to_string() })?
+            }
+        };
+        return Ok(canonical);
+    }
+    Ok(val.to_string())
+}
+
+/// Dispatches a lifecycle hook to every enabled plugin exporting `hooks.<hook_name>`.
+/// Returns the list of plugin IDs whose hook completed successfully.
+pub async fn plugin_dispatch_hook(
+    hook_name: String,
+    args_json: String,
+    host_call: impl Fn(String, PluginHostCall) -> DartFnFuture<PluginHostReply> + Send + Sync + 'static,
+) -> Result<Vec<String>, PluginBridgeError> {
+    let mgr = get_manager().await?;
+    let args: serde_json::Value = if args_json.trim().is_empty() {
+        serde_json::json!({})
+    } else {
+        serde_json::from_str(&args_json)
+            .map_err(|e| PluginBridgeError::InvalidArguments { detail: e.to_string() })?
+    };
+    let shared_cb = Arc::new(host_call);
+    let results = mgr
+        .dispatch_hook(&hook_name, &args, |plugin_id| {
+            let pid = plugin_id.to_string();
+            let cb = shared_cb.clone();
+            Arc::new(DartHostBridge {
+                callback: Arc::new(move |call| cb(pid.clone(), call)),
+            })
+        })
+        .await;
+    Ok(results
+        .into_iter()
+        .filter_map(|(id, res)| match res {
+            Ok(_) => Some(id),
+            Err(err) => {
+                log::warn!("plugin hook {hook_name} failed for {id}: {err:?}");
+                None
+            }
+        })
+        .collect())
+}
+
+/// Validates a declarative native UI JSON tree against `sbm_app_runtime::ui`
+/// depth, node-count, and payload-size bounds, returning canonical JSON.
+#[frb(sync)]
+pub fn plugin_validate_ui_json(json_str: String) -> Result<String, PluginBridgeError> {
+    let tree = parse_ui_tree_str(&json_str)
+        .map_err(|detail| PluginBridgeError::InvalidUiTree { detail })?;
+    serde_json::to_string(&tree).map_err(|e| PluginBridgeError::InvalidUiTree { detail: e.to_string() })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validates_declarative_ui_json() {
+        let ok = plugin_validate_ui_json(
+            r#"{"type":"column","children":[{"type":"stat","label":"CPU","value":"10%"},{"type":"listTile","title":"Go","leadingIcon":"refresh","actionId":"go"}]}"#.into(),
+        );
+        assert!(ok.is_ok());
+        assert!(ok.unwrap().contains("leadingIcon"));
+        let bad = plugin_validate_ui_json(r#"{"type":"unknownWidget"}"#.into());
+        assert!(matches!(bad, Err(PluginBridgeError::InvalidUiTree { .. })));
+    }
+}

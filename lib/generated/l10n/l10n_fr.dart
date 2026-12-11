@@ -8313,4 +8313,19 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get settingsGroupConnections => 'Connexions';
+
+  @override
+  String get plugins => 'Extensions';
+
+  @override
+  String get pluginInstallPackage => 'Installer .fsba';
+
+  @override
+  String get pluginMountDevDir => 'Monter un dossier dev';
+
+  @override
+  String get pluginReload => 'Recharger';
+
+  @override
+  String get pluginPermissions => 'Autorisations';
 }

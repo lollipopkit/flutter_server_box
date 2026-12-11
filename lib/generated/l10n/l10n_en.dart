@@ -8184,4 +8184,19 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsGroupConnections => 'Connections';
+
+  @override
+  String get plugins => 'Plugins';
+
+  @override
+  String get pluginInstallPackage => 'Install .fsba';
+
+  @override
+  String get pluginMountDevDir => 'Mount Dev Folder';
+
+  @override
+  String get pluginReload => 'Reload';
+
+  @override
+  String get pluginPermissions => 'Permissions';
 }

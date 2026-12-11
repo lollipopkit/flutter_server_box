@@ -8183,4 +8183,19 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get settingsGroupConnections => 'Koneksi';
+
+  @override
+  String get plugins => 'Plugin';
+
+  @override
+  String get pluginInstallPackage => 'Pasang .fsba';
+
+  @override
+  String get pluginMountDevDir => 'Kaitkan folder dev';
+
+  @override
+  String get pluginReload => 'Muat ulang';
+
+  @override
+  String get pluginPermissions => 'Izin';
 }

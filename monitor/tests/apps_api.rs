@@ -52,6 +52,7 @@ async fn server_and_state(db: sqlx::SqlitePool) -> (TestServer, Arc<AppState>) {
                     .service(web::resource("/apps/{id}/approval").route(web::put().to(apps::approve)))
                     .service(web::resource("/apps/{id}/launch").route(web::get().to(apps::launch)))
                     .service(web::resource("/apps/{id}/call").route(web::post().to(app_backend::call)))
+                    .service(web::resource("/apps/{id}/ui").route(web::post().to(app_backend::ui)))
                     .service(
                         web::resource("/apps/{id}/jobs").route(web::get().to(app_backend::job)).route(web::post().to(app_backend::start_job)),
                     )
@@ -675,4 +676,153 @@ async fn the_shipped_apps_are_installed_on_their_own_and_stay_removed_once_remov
     let r = call(&srv, true, Method::POST, "/api/v1/apps/catalog/serverbox.agent_tools/install", Some((offered(json!(["process", "providers"])), "application/json"))).await;
     assert_eq!(r.status, 200, "{}", r.json);
     assert!(installed(&srv).await.contains(&("serverbox.agent_tools".to_string(), true)));
+}
+
+#[ntex::test]
+async fn native_ui_wasm_app_installs_without_web_ui_and_serves_validated_tree() {
+    let srv = server().await;
+
+    // A pure-Wasm package without `ui/index.html` and without `ui.render` is rejected.
+    let mut bad_m = manifest(&[]);
+    bad_m["kind"] = json!("wasm");
+    bad_m["api"] = json!(2);
+    let no_ui_pkg = package(&[
+        ("manifest.json", bad_m.to_string().into_bytes()),
+        ("backend.wasm", probe()),
+    ]);
+    let rejected = install(&srv, no_ui_pkg).await;
+    assert_eq!((rejected.status, rejected.json["error"].as_str()), (400, Some("invalidBackend")), "{}", rejected.json);
+
+    let wasm = std::env::var("SBM_TEST_NATIVE_DEMO_WASM")
+        .ok()
+        .and_then(|p| std::fs::read(p).ok())
+        .unwrap_or_else(|| {
+            static WASM: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+            WASM.get_or_init(|| {
+                let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/plugin-native-demo");
+                let target = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/app-guests");
+                let status = std::process::Command::new(env!("CARGO"))
+                    .args(["build", "--release", "--target", "wasm32-wasip2", "--manifest-path"])
+                    .arg(dir.join("Cargo.toml"))
+                    .arg("--target-dir")
+                    .arg(&target)
+                    .env_remove("RUSTFLAGS")
+                    .status()
+                    .expect("cargo");
+                assert!(status.success(), "building plugin-native-demo needs `rustup target add wasm32-wasip2`");
+                std::fs::read(target.join("wasm32-wasip2/release/plugin_native_demo.wasm")).unwrap()
+            })
+            .clone()
+        });
+
+    let manifest_bytes = include_bytes!("../examples/plugin-native-demo/manifest.json").to_vec();
+    let native_pkg = package(&[("manifest.json", manifest_bytes), ("backend.wasm", wasm)]);
+    let inst = install(&srv, native_pkg).await;
+    assert_eq!(inst.status, 200, "{}", inst.json);
+    let sha = inst.json["sha256"].as_str().unwrap().to_string();
+
+    // Unapproved native UI app cannot serve UI calls yet.
+    let pre = call(
+        &srv,
+        true,
+        Method::POST,
+        "/api/v1/apps/example.native_demo/ui",
+        Some((json!({ "function": "render", "args": {} }).to_string().into_bytes(), "application/json")),
+    )
+    .await;
+    assert_eq!(pre.status, 404);
+
+    // Approve and verify `GET /api/v1/apps` advertises `native_ui: true`.
+    let approve_body = json!({
+        "sha256": sha,
+        "permissions": ["status"],
+        "current_password": common::PASSWORD,
+    })
+    .to_string()
+    .into_bytes();
+    let appr = call(&srv, true, Method::PUT, "/api/v1/apps/example.native_demo/approval", Some((approve_body, "application/json"))).await;
+    assert_eq!(appr.status, 200, "{}", appr.json);
+
+    let list = call(&srv, true, Method::GET, "/api/v1/apps", None).await;
+    assert_eq!(list.status, 200, "{}", list.json);
+    let entry = list.json["apps"].as_array().unwrap().iter().find(|a| a["id"] == "example.native_demo").expect("listed");
+    assert_eq!(entry["native_ui"], json!(true));
+
+    // `ui.render` returns a validated UiNode tree.
+    let rendered = call(
+        &srv,
+        true,
+        Method::POST,
+        "/api/v1/apps/example.native_demo/ui",
+        Some((json!({ "function": "render", "args": {} }).to_string().into_bytes(), "application/json")),
+    )
+    .await;
+    assert_eq!(rendered.status, 200, "{}", rendered.json);
+    assert_eq!(rendered.json["node"]["type"], "column");
+
+    // `ui.onEvent` updates KV state and returns the updated validated tree.
+    let saved = call(
+        &srv,
+        true,
+        Method::POST,
+        "/api/v1/apps/example.native_demo/ui",
+        Some((
+            json!({
+                "function": "onEvent",
+                "args": { "actionId": "save", "payload": r#"{"values":{"note":"monitor-ok"}}"# }
+            })
+            .to_string()
+            .into_bytes(),
+            "application/json",
+        )),
+    )
+    .await;
+    assert_eq!(saved.status, 200, "{}", saved.json);
+    assert!(saved.json["node"].to_string().contains("monitor-ok"));
+
+    // `ui.spec` returns a validated reactive UiSpec with derived DAG and sheets.
+    let spec_resp = call(
+        &srv,
+        true,
+        Method::POST,
+        "/api/v1/apps/example.native_demo/ui",
+        Some((json!({ "function": "spec", "args": {} }).to_string().into_bytes(), "application/json")),
+    )
+    .await;
+    assert_eq!(spec_resp.status, 200, "{}", spec_resp.json);
+    assert_eq!(spec_resp.json["spec"]["version"], 1);
+    assert!(spec_resp.json["spec"]["sheets"]["metricDetail"].is_object());
+
+    // `ui.action` returns a validated sparse patch + effects envelope.
+    let action_resp = call(
+        &srv,
+        true,
+        Method::POST,
+        "/api/v1/apps/example.native_demo/ui",
+        Some((
+            json!({
+                "function": "action",
+                "args": { "actionId": "save", "payload": r#"{"note":"monitor-reactive"}"# }
+            })
+            .to_string()
+            .into_bytes(),
+            "application/json",
+        )),
+    )
+    .await;
+    assert_eq!(action_resp.status, 200, "{}", action_resp.json);
+    assert_eq!(action_resp.json["result"]["patch"]["note"], "monitor-reactive");
+    assert_eq!(action_resp.json["result"]["effects"][0]["type"], "toast");
+
+    // `ui.card` returns a compact validated card node.
+    let card = call(
+        &srv,
+        true,
+        Method::POST,
+        "/api/v1/apps/example.native_demo/ui",
+        Some((json!({ "function": "card", "args": {} }).to_string().into_bytes(), "application/json")),
+    )
+    .await;
+    assert_eq!(card.status, 200, "{}", card.json);
+    assert_eq!(card.json["node"]["type"], "row");
 }

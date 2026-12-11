@@ -8257,4 +8257,19 @@ class AppLocalizationsNl extends AppLocalizations {
 
   @override
   String get settingsGroupConnections => 'Verbindingen';
+
+  @override
+  String get plugins => 'Plug-ins';
+
+  @override
+  String get pluginInstallPackage => '.fsba installeren';
+
+  @override
+  String get pluginMountDevDir => 'Ontwikkelmap koppelen';
+
+  @override
+  String get pluginReload => 'Herladen';
+
+  @override
+  String get pluginPermissions => 'Machtigingen';
 }

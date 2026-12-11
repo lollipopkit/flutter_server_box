@@ -2314,5 +2314,10 @@
   "tailscaleBatchImport": "Пакетный импорт",
   "sshTailscaleConflict": "Tailscale нельзя совмещать с jump-сервером, прокси или ProxyCommand.",
   "settingsNetwork": "Сеть",
-  "settingsGroupConnections": "Подключения"
+  "settingsGroupConnections": "Подключения",
+  "plugins": "Плагины",
+  "pluginInstallPackage": "Установить .fsba",
+  "pluginMountDevDir": "Подключить папку разработки",
+  "pluginReload": "Перезагрузить",
+  "pluginPermissions": "Разрешения"
 }

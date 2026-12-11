@@ -25,6 +25,7 @@ import 'api/hardware.dart';
 import 'api/iperf.dart';
 import 'api/mosh.dart';
 import 'api/parser.dart';
+import 'api/plugin.dart';
 import 'api/proc.dart';
 import 'api/protocol.dart';
 import 'api/pve.dart';
@@ -79,6 +80,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CrossPlatformFinalizerArg
   get rust_arc_decrement_strong_count_MuxForwardPtr => wire
       .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMuxForward;
+
+  CrossPlatformFinalizerArg
+  get rust_arc_decrement_strong_count_PluginEventCursorPtr => wire
+      .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginEventCursor;
 
   CrossPlatformFinalizerArg
   get rust_arc_decrement_strong_count_PowerWatchPtr => wire
@@ -138,6 +143,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   MuxForward
   dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMuxForward(
+    dynamic raw,
+  );
+
+  @protected
+  PluginEventCursor
+  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginEventCursor(
     dynamic raw,
   );
 
@@ -226,6 +237,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  PluginEventCursor
+  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginEventCursor(
+    dynamic raw,
+  );
+
+  @protected
   PveConsoleChannel
   dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPveConsoleChannel(
     dynamic raw,
@@ -271,8 +288,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  FutureOr<PluginHostReply> Function(String, PluginHostCall)
+  dco_decode_DartFn_Inputs_String_plugin_host_call_Output_plugin_host_reply_AnyhowException(
+    dynamic raw,
+  );
+
+  @protected
   FutureOr<AppMcpRan> Function(AppMcpRun)
   dco_decode_DartFn_Inputs_app_mcp_run_Output_app_mcp_ran_AnyhowException(
+    dynamic raw,
+  );
+
+  @protected
+  FutureOr<PluginHostReply> Function(PluginHostCall)
+  dco_decode_DartFn_Inputs_plugin_host_call_Output_plugin_host_reply_AnyhowException(
     dynamic raw,
   );
 
@@ -321,6 +350,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   MuxForward
   dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMuxForward(
+    dynamic raw,
+  );
+
+  @protected
+  PluginEventCursor
+  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginEventCursor(
     dynamic raw,
   );
 
@@ -639,6 +674,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Plan dco_decode_box_autoadd_plan(dynamic raw);
+
+  @protected
+  PluginInvokeRequest dco_decode_box_autoadd_plugin_invoke_request(dynamic raw);
+
+  @protected
+  PluginWatchEvent dco_decode_box_autoadd_plugin_watch_event(dynamic raw);
 
   @protected
   ProcLoad dco_decode_box_autoadd_proc_load(dynamic raw);
@@ -1337,6 +1378,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<PlanNote> dco_decode_list_plan_note(dynamic raw);
 
   @protected
+  List<PluginInfo> dco_decode_list_plugin_info(dynamic raw);
+
+  @protected
+  List<PluginMethodInfo> dco_decode_list_plugin_method_info(dynamic raw);
+
+  @protected
   List<Pool> dco_decode_list_pool(dynamic raw);
 
   @protected
@@ -1761,6 +1808,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PasswordState? dco_decode_opt_box_autoadd_password_state(dynamic raw);
 
   @protected
+  PluginWatchEvent? dco_decode_opt_box_autoadd_plugin_watch_event(dynamic raw);
+
+  @protected
   ProcLoad? dco_decode_opt_box_autoadd_proc_load(dynamic raw);
 
   @protected
@@ -1963,6 +2013,36 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PlanNote dco_decode_plan_note(dynamic raw);
+
+  @protected
+  PluginBridgeError dco_decode_plugin_bridge_error(dynamic raw);
+
+  @protected
+  PluginExportKind dco_decode_plugin_export_kind(dynamic raw);
+
+  @protected
+  PluginHostCall dco_decode_plugin_host_call(dynamic raw);
+
+  @protected
+  PluginHostReply dco_decode_plugin_host_reply(dynamic raw);
+
+  @protected
+  PluginInfo dco_decode_plugin_info(dynamic raw);
+
+  @protected
+  PluginInvokeRequest dco_decode_plugin_invoke_request(dynamic raw);
+
+  @protected
+  PluginLogLevel dco_decode_plugin_log_level(dynamic raw);
+
+  @protected
+  PluginMethodInfo dco_decode_plugin_method_info(dynamic raw);
+
+  @protected
+  PluginPreview dco_decode_plugin_preview(dynamic raw);
+
+  @protected
+  PluginWatchEvent dco_decode_plugin_watch_event(dynamic raw);
 
   @protected
   Pool dco_decode_pool(dynamic raw);
@@ -2602,6 +2682,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  PluginEventCursor
+  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginEventCursor(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   PowerWatch
   sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPowerWatch(
     SseDeserializer deserializer,
@@ -2682,6 +2768,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   MuxForward
   sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMuxForward(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PluginEventCursor
+  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginEventCursor(
     SseDeserializer deserializer,
   );
 
@@ -2773,6 +2865,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   MuxForward
   sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMuxForward(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PluginEventCursor
+  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginEventCursor(
     SseDeserializer deserializer,
   );
 
@@ -3137,6 +3235,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Plan sse_decode_box_autoadd_plan(SseDeserializer deserializer);
+
+  @protected
+  PluginInvokeRequest sse_decode_box_autoadd_plugin_invoke_request(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PluginWatchEvent sse_decode_box_autoadd_plugin_watch_event(
+    SseDeserializer deserializer,
+  );
 
   @protected
   ProcLoad sse_decode_box_autoadd_proc_load(SseDeserializer deserializer);
@@ -3971,6 +4079,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<PlanNote> sse_decode_list_plan_note(SseDeserializer deserializer);
 
   @protected
+  List<PluginInfo> sse_decode_list_plugin_info(SseDeserializer deserializer);
+
+  @protected
+  List<PluginMethodInfo> sse_decode_list_plugin_method_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<Pool> sse_decode_list_pool(SseDeserializer deserializer);
 
   @protected
@@ -4505,6 +4621,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  PluginWatchEvent? sse_decode_opt_box_autoadd_plugin_watch_event(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   ProcLoad? sse_decode_opt_box_autoadd_proc_load(SseDeserializer deserializer);
 
   @protected
@@ -4779,6 +4900,40 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PlanNote sse_decode_plan_note(SseDeserializer deserializer);
+
+  @protected
+  PluginBridgeError sse_decode_plugin_bridge_error(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PluginExportKind sse_decode_plugin_export_kind(SseDeserializer deserializer);
+
+  @protected
+  PluginHostCall sse_decode_plugin_host_call(SseDeserializer deserializer);
+
+  @protected
+  PluginHostReply sse_decode_plugin_host_reply(SseDeserializer deserializer);
+
+  @protected
+  PluginInfo sse_decode_plugin_info(SseDeserializer deserializer);
+
+  @protected
+  PluginInvokeRequest sse_decode_plugin_invoke_request(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PluginLogLevel sse_decode_plugin_log_level(SseDeserializer deserializer);
+
+  @protected
+  PluginMethodInfo sse_decode_plugin_method_info(SseDeserializer deserializer);
+
+  @protected
+  PluginPreview sse_decode_plugin_preview(SseDeserializer deserializer);
+
+  @protected
+  PluginWatchEvent sse_decode_plugin_watch_event(SseDeserializer deserializer);
 
   @protected
   Pool sse_decode_pool(SseDeserializer deserializer);
@@ -5477,6 +5632,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void
+  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginEventCursor(
+    PluginEventCursor self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
   sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPowerWatch(
     PowerWatch self,
     SseSerializer serializer,
@@ -5575,6 +5737,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void
+  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginEventCursor(
+    PluginEventCursor self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
   sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPveConsoleChannel(
     PveConsoleChannel self,
     SseSerializer serializer,
@@ -5625,8 +5794,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void
+  sse_encode_DartFn_Inputs_String_plugin_host_call_Output_plugin_host_reply_AnyhowException(
+    FutureOr<PluginHostReply> Function(String, PluginHostCall) self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_DartFn_Inputs_app_mcp_run_Output_app_mcp_ran_AnyhowException(
     FutureOr<AppMcpRan> Function(AppMcpRun) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_DartFn_Inputs_plugin_host_call_Output_plugin_host_reply_AnyhowException(
+    FutureOr<PluginHostReply> Function(PluginHostCall) self,
     SseSerializer serializer,
   );
 
@@ -5689,6 +5872,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void
   sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMuxForward(
     MuxForward self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginEventCursor(
+    PluginEventCursor self,
     SseSerializer serializer,
   );
 
@@ -6145,6 +6335,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_box_autoadd_plan(Plan self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_plugin_invoke_request(
+    PluginInvokeRequest self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_plugin_watch_event(
+    PluginWatchEvent self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_box_autoadd_proc_load(
@@ -7209,6 +7411,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_plan_note(List<PlanNote> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_plugin_info(
+    List<PluginInfo> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_plugin_method_info(
+    List<PluginMethodInfo> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_pool(List<Pool> self, SseSerializer serializer);
 
   @protected
@@ -7914,6 +8128,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_plugin_watch_event(
+    PluginWatchEvent? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_proc_load(
     ProcLoad? self,
     SseSerializer serializer,
@@ -8254,6 +8474,60 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_plan_note(PlanNote self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_plugin_bridge_error(
+    PluginBridgeError self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_plugin_export_kind(
+    PluginExportKind self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_plugin_host_call(
+    PluginHostCall self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_plugin_host_reply(
+    PluginHostReply self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_plugin_info(PluginInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_plugin_invoke_request(
+    PluginInvokeRequest self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_plugin_log_level(
+    PluginLogLevel self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_plugin_method_info(
+    PluginMethodInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_plugin_preview(PluginPreview self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_plugin_watch_event(
+    PluginWatchEvent self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_pool(Pool self, SseSerializer serializer);
@@ -9158,6 +9432,22 @@ class RustLibWire implements BaseWire {
       );
 
   void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginEventCursor(
+    int ptr,
+  ) => wasmModule
+      .rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginEventCursor(
+        ptr,
+      );
+
+  void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginEventCursor(
+    int ptr,
+  ) => wasmModule
+      .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginEventCursor(
+        ptr,
+      );
+
+  void
   rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPowerWatch(
     int ptr,
   ) => wasmModule
@@ -9323,6 +9613,16 @@ extension type RustLibWasmModule._(JSObject _) implements JSObject {
 
   external void
   rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMuxForward(
+    int ptr,
+  );
+
+  external void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginEventCursor(
+    int ptr,
+  );
+
+  external void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginEventCursor(
     int ptr,
   );
 

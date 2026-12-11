@@ -1,0 +1,891 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:fl_lib/fl_lib.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/plugin/plugin_service.dart';
+import 'package:server_box/data/model/plugin/ui_node.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
+import 'package:server_box/data/provider/plugin/plugins.dart';
+import 'package:server_box/data/provider/server/all.dart';
+import 'package:server_box/generated/l10n/l10n.dart';
+import 'package:server_box/generated/l10n/l10n_en.dart';
+import 'package:server_box/src/rust/api/plugin.dart' as ffi;
+import 'package:server_box/view/page/plugin/list.dart';
+import 'package:server_box/view/page/plugin/run.dart';
+import 'package:server_box/view/widget/plugin_reactive_view.dart';
+import 'package:server_box/view/widget/plugin_server_card.dart';
+import 'package:server_box/view/widget/plugin_ui.dart';
+
+final class _CardFfiAdapter implements PluginFfiAdapter {
+  int cardCalls = 0;
+  final Set<String> failServerIds;
+  final List<(String method, String? serverId)> invocations = [];
+
+  _CardFfiAdapter({this.failServerIds = const {}});
+
+  @override
+  Future<void> init(String rootDir) async {}
+
+  @override
+  Future<ffi.PluginEventCursor> subscribeEvents() => throw UnimplementedError();
+
+  @override
+  Future<ffi.PluginPreview> inspectFsba(List<int> bytes, String locale) =>
+      throw UnimplementedError();
+
+  @override
+  Future<ffi.PluginPreview> inspectDevDir(String dir, String locale) =>
+      throw UnimplementedError();
+
+  @override
+  Future<ffi.PluginInfo> installFsba(
+    List<int> bytes,
+    String locale, {
+    required bool approvePermissions,
+    List<String>? reviewedPermissions,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<ffi.PluginInfo> mountDevDir(
+    String dir,
+    String locale, {
+    required bool approvePermissions,
+    List<String>? reviewedPermissions,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<ffi.PluginInfo> reload(String id, String locale) =>
+      throw UnimplementedError();
+
+  @override
+  Future<ffi.PluginInfo> approvePermissions(
+    String id,
+    String locale, {
+    List<String>? expectedPermissions,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<void> setEnabled(String id, bool enabled) async {}
+
+  @override
+  Future<void> remove(String id) async {}
+
+  @override
+  Future<List<ffi.PluginInfo>> list(String locale) async => const [];
+
+  @override
+  Future<String> invoke(
+    ffi.PluginInvokeRequest req,
+    FutureOr<ffi.PluginHostReply> Function(ffi.PluginHostCall) hostCall,
+  ) async {
+    cardCalls++;
+    final args = jsonDecode(req.argsJson) as Map<String, Object?>;
+    final sid = args['serverId'] as String?;
+    invocations.add((req.method, sid));
+    if (sid != null && failServerIds.contains(sid)) {
+      throw const ffi.PluginBridgeError.trap(detail: 'server unreachable');
+    }
+    return jsonEncode({
+      'type': 'stat',
+      'label': sid == null ? 'Card load' : 'Server $sid',
+      'value': '#$cardCalls',
+      'tone': 'success',
+    });
+  }
+
+  @override
+  Future<List<String>> dispatchHook(
+    String hookName,
+    String argsJson,
+    FutureOr<ffi.PluginHostReply> Function(String pluginId, ffi.PluginHostCall)
+    hostCall,
+  ) async => const [];
+
+  @override
+  String validateUiJson(String jsonStr) => jsonStr;
+}
+
+final class _EmptyServersNotifier extends ServersNotifier {
+  final ServersState _state;
+
+  _EmptyServersNotifier([this._state = const ServersState()]);
+
+  @override
+  ServersState build() => _state;
+}
+
+final class _StaticPluginsNotifier extends PluginsNotifier {
+  final PluginsState _initial;
+  int reloadCalls = 0;
+  int approveCalls = 0;
+
+  _StaticPluginsNotifier(this._initial);
+
+  @override
+  Future<PluginsState> build() async => _initial;
+
+  @override
+  Future<ffi.PluginInfo> approvePermissions(
+    String id, {
+    List<String>? expectedPermissions,
+  }) async {
+    approveCalls++;
+    final prev = state.asData!.value.byId(id)!;
+    final next = ffi.PluginInfo(
+      id: prev.id,
+      version: prev.version,
+      title: prev.title,
+      description: prev.description,
+      glyph: prev.glyph,
+      tone: prev.tone,
+      permissions: prev.permissions,
+      approvedPermissions: prev.permissions,
+      pendingPermissions: const [],
+      signer: prev.signer,
+      wasmDigest: prev.wasmDigest,
+      generation: prev.generation,
+      enabled: prev.enabled,
+      isDev: prev.isDev,
+      hasNativeUi: prev.hasNativeUi,
+      hasReactiveUi: prev.hasReactiveUi,
+      hasServerCard: prev.hasServerCard,
+      hasWebUi: prev.hasWebUi,
+      methods: prev.methods,
+      sourcePath: prev.sourcePath,
+    );
+    final current = state.asData!.value.plugins;
+    state = AsyncData(
+      PluginsState(
+        plugins: [for (final p in current) p.id == id ? next : p],
+      ),
+    );
+    return next;
+  }
+
+  @override
+  Future<ffi.PluginInfo> reloadPlugin(String id) async {
+    reloadCalls++;
+    final prev = state.asData!.value.byId(id)!;
+    final next = ffi.PluginInfo(
+      id: prev.id,
+      version: prev.version,
+      title: prev.title,
+      description: prev.description,
+      glyph: prev.glyph,
+      tone: prev.tone,
+      permissions: prev.permissions,
+      approvedPermissions: prev.approvedPermissions,
+      pendingPermissions: prev.pendingPermissions,
+      signer: prev.signer,
+      wasmDigest: prev.wasmDigest,
+      generation: prev.generation + BigInt.one,
+      enabled: prev.enabled,
+      isDev: prev.isDev,
+      hasNativeUi: prev.hasNativeUi,
+      hasReactiveUi: prev.hasReactiveUi,
+      hasServerCard: prev.hasServerCard,
+      hasWebUi: prev.hasWebUi,
+      methods: prev.methods,
+      sourcePath: prev.sourcePath,
+    );
+    final current = state.asData!.value.plugins;
+    state = AsyncData(
+      PluginsState(
+        plugins: [for (final p in current) p.id == id ? next : p],
+      ),
+    );
+    return next;
+  }
+}
+
+void main() {
+  testWidgets(
+    'PluginUiView renders native primitives, syncs unfocused values, and drops removed inputs',
+    (tester) async {
+      String? firedId;
+      Map<String, Object?>? firedPayload;
+
+      Widget wrap(PluginUiNode tree) => MaterialApp(
+        localizationsDelegates: appLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: PluginUiView(
+              root: tree,
+              onAction: (id, payload) {
+                firedId = id;
+                firedPayload = payload;
+              },
+            ),
+          ),
+        ),
+      );
+
+      const tree1 = PluginUiColumn(
+        children: [
+          PluginUiCard(
+            title: 'Uptime',
+            children: [
+              PluginUiStat(
+                label: 'CPU',
+                value: '12.5%',
+                tone: PluginUiTone.success,
+              ),
+              PluginUiKvRow(label: 'Host', value: 'node-1', monospace: true),
+              PluginUiInput(id: 'cmd', label: 'Command', value: 'who'),
+              PluginUiInput(
+                id: 'secret',
+                label: 'Token',
+                value: 's3cr3t',
+                obscure: true,
+              ),
+              PluginUiButton(id: 'run', label: 'Run', primary: true),
+            ],
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(wrap(tree1));
+      await tester.pump();
+      await tester.tap(find.text('Run'));
+      await tester.pump();
+
+      expect(firedId, 'run');
+      expect((firedPayload?['values'] as Map?)?['cmd'], 'who');
+      expect((firedPayload?['values'] as Map?)?['secret'], 's3cr3t');
+
+      // Remove `secret` and update `cmd` to verify controller cleanup & sync.
+      const tree2 = PluginUiColumn(
+        children: [
+          PluginUiInput(id: 'cmd', label: 'Command', value: 'uname -a'),
+          PluginUiButton(id: 'run', label: 'Run', icon: 'play'),
+        ],
+      );
+      await tester.pumpWidget(wrap(tree2));
+      await tester.pump();
+      await tester.tap(find.text('Run'));
+      await tester.pump();
+
+      final values = firedPayload?['values'] as Map?;
+      expect(values?['cmd'], 'uname -a');
+      expect(values?.containsKey('secret'), isFalse);
+    },
+  );
+
+  testWidgets('PluginsPage displays plugin card, pending banner, and approves via sheet', (
+    tester,
+  ) async {
+    final plugin = ffi.PluginInfo(
+      id: 'example.uptime',
+      version: '1.0.0',
+      title: 'Uptime',
+      description: null,
+      glyph: 'timer',
+      tone: 'teal',
+      permissions: const ['status', 'process'],
+      approvedPermissions: const ['status'],
+      pendingPermissions: const ['process'],
+      signer: null,
+      wasmDigest: 'abc',
+      generation: BigInt.one,
+      enabled: true,
+      isDev: true,
+      hasNativeUi: false,
+      hasReactiveUi: false,
+      hasServerCard: false,
+      hasWebUi: false,
+      methods: const [],
+      sourcePath: '/tmp/uptime',
+    );
+    final notifier = _StaticPluginsNotifier(PluginsState(plugins: [plugin]));
+
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [pluginsProvider.overrideWith(() => notifier)],
+        child: MaterialApp(
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const PluginsPage(),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('Uptime'), findsOneWidget);
+    expect(find.textContaining('DEV · gen 1'), findsOneWidget);
+    expect(
+      find.text('${AppLocalizationsEn().pluginPermissions} (1)'),
+      findsOneWidget,
+    );
+
+    // Tap the pending-permission strip action to open the risk-grouped sheet,
+    // then confirm approval on a 390px narrow screen with zero overflow.
+    await tester.tap(find.byType(FilledButton).first);
+    await tester.pumpAndSettle();
+    expect(find.text('process'), findsOneWidget);
+    await tester.tap(find.text(libL10n.ok).last);
+    await tester.pumpAndSettle();
+
+    expect(notifier.approveCalls, 1);
+    expect(
+      find.text('${AppLocalizationsEn().pluginPermissions} (1)'),
+      findsNothing,
+    );
+  });
+
+  testWidgets('PluginRunPage approves pending permissions and renders native UI on 390px', (
+    tester,
+  ) async {
+    final adapter = _CardFfiAdapter();
+    final svc = PluginService(ffiAdapter: adapter);
+    final plugin = ffi.PluginInfo(
+      id: 'example.native_demo',
+      version: '1.0.0',
+      title: 'Native Demo',
+      description: null,
+      glyph: 'dashboard',
+      tone: 'teal',
+      permissions: const ['status'],
+      approvedPermissions: const [],
+      pendingPermissions: const ['status'],
+      signer: null,
+      wasmDigest: 'digest',
+      generation: BigInt.one,
+      enabled: true,
+      isDev: false,
+      hasNativeUi: true,
+      hasReactiveUi: false,
+      hasServerCard: true,
+      hasWebUi: false,
+      methods: const [
+        ffi.PluginMethodInfo(
+          kind: ffi.PluginExportKind.ui,
+          name: 'render',
+          params: [],
+        ),
+      ],
+      sourcePath: '/tmp/native_demo.fsba',
+    );
+    final notifier = _StaticPluginsNotifier(PluginsState(plugins: [plugin]));
+
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          pluginServiceProvider.overrideWithValue(svc),
+          pluginsProvider.overrideWith(() => notifier),
+          serversProvider.overrideWith(_EmptyServersNotifier.new),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const PluginRunPage(
+            args: PluginRunArgs('example.native_demo'),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Native Demo'), findsOneWidget);
+    expect(adapter.cardCalls, 1);
+
+    await tester.tap(find.byType(FilledButton).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(libL10n.ok).last);
+    await tester.pumpAndSettle();
+    expect(notifier.approveCalls, 1);
+    expect(adapter.cardCalls, greaterThanOrEqualTo(2));
+  });
+
+  testWidgets('PluginRunPage clears stale UI tree when switching to a failing server', (
+    tester,
+  ) async {
+    final adapter = _CardFfiAdapter(failServerIds: const {'srv-b'});
+    final svc = PluginService(ffiAdapter: adapter);
+    final plugin = ffi.PluginInfo(
+      id: 'example.native_demo',
+      version: '1.0.0',
+      title: 'Native Demo',
+      description: null,
+      glyph: 'dashboard',
+      tone: 'teal',
+      permissions: const ['status'],
+      approvedPermissions: const ['status'],
+      pendingPermissions: const [],
+      signer: null,
+      wasmDigest: 'digest',
+      generation: BigInt.one,
+      enabled: true,
+      isDev: false,
+      hasNativeUi: true,
+      hasReactiveUi: false,
+      hasServerCard: false,
+      hasWebUi: false,
+      methods: const [
+        ffi.PluginMethodInfo(
+          kind: ffi.PluginExportKind.ui,
+          name: 'render',
+          params: ['serverId'],
+        ),
+      ],
+      sourcePath: '/tmp/native_demo.fsba',
+    );
+    final notifier = _StaticPluginsNotifier(PluginsState(plugins: [plugin]));
+    final spiA = Spi(id: 'srv-a', name: 'Alpha');
+    final spiB = Spi(id: 'srv-b', name: 'Beta');
+    final servers = ServersState(
+      servers: {'srv-a': spiA, 'srv-b': spiB},
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          pluginServiceProvider.overrideWithValue(svc),
+          pluginsProvider.overrideWith(() => notifier),
+          serversProvider.overrideWith(() => _EmptyServersNotifier(servers)),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const PluginRunPage(
+            args: PluginRunArgs('example.native_demo', initialServerId: 'srv-a'),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Server srv-a'), findsOneWidget);
+
+    // Switch target server to Beta (whose render fails): Alpha's stale UI must disappear.
+    await tester.tap(find.byType(ActionChip));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Beta'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Server srv-a'), findsNothing);
+    expect(find.textContaining('server unreachable'), findsOneWidget);
+  });
+
+  testWidgets('PluginUiView renders table, tabs, select, and divider primitives', (
+    tester,
+  ) async {
+    String? firedId;
+    Map<String, Object?>? firedPayload;
+
+    const tree = PluginUiColumn(
+      children: [
+        PluginUiTabs(
+          id: 'view_tab',
+          selected: 'overview',
+          options: [
+            PluginUiOption(value: 'overview', label: 'Overview'),
+            PluginUiOption(value: 'procs', label: 'Processes'),
+          ],
+        ),
+        PluginUiDivider(),
+        PluginUiTable(
+          columns: ['PID', 'CMD'],
+          rows: [
+            ['1', 'systemd'],
+            ['99', 'nginx'],
+          ],
+        ),
+        PluginUiSelect(
+          id: 'sort',
+          label: 'Sort',
+          value: 'cpu',
+          options: [
+            PluginUiOption(value: 'cpu', label: 'CPU'),
+            PluginUiOption(value: 'mem', label: 'Memory'),
+          ],
+        ),
+      ],
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: appLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: PluginUiView(
+              root: tree,
+              onAction: (id, payload) {
+                firedId = id;
+                firedPayload = payload;
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('PID'), findsOneWidget);
+    expect(find.text('nginx'), findsOneWidget);
+    expect(find.text('Sort'), findsOneWidget);
+    expect(find.text('CPU'), findsOneWidget);
+    expect(find.byType(Divider), findsOneWidget);
+
+    await tester.tap(find.text('Processes'));
+    await tester.pumpAndSettle();
+    expect(firedId, 'view_tab');
+    expect(firedPayload?['value'], 'procs');
+  });
+
+  testWidgets('PluginUiView renders grid and multi-select chipGroup', (
+    tester,
+  ) async {
+    String? firedId;
+    Map<String, Object?>? firedPayload;
+
+    const tree = PluginUiGrid(
+      columns: 2,
+      spacing: 8,
+      children: [
+        PluginUiStat(label: 'Nodes', value: '4'),
+        PluginUiChipGroup(
+          id: 'filters',
+          multi: true,
+          selected: ['prod'],
+          options: [
+            PluginUiOption(value: 'prod', label: 'Prod'),
+            PluginUiOption(value: 'edge', label: 'Edge'),
+          ],
+        ),
+      ],
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: appLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: PluginUiView(
+            root: tree,
+            onAction: (id, payload) {
+              firedId = id;
+              firedPayload = payload;
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Nodes'), findsOneWidget);
+    await tester.tap(find.text('Edge'));
+    await tester.pumpAndSettle();
+    expect(firedId, 'filters');
+    expect(firedPayload?['selected'], ['prod', 'edge']);
+
+    // Single-select chipGroup emits `value` and 3-column fractional-width grid renders cleanly.
+    const singleTree = PluginUiGrid(
+      columns: 3,
+      spacing: 8,
+      children: [
+        PluginUiStat(label: 'A', value: '1'),
+        PluginUiStat(label: 'B', value: '2'),
+        PluginUiChipGroup(
+          id: 'mode',
+          multi: false,
+          selected: ['fast'],
+          options: [
+            PluginUiOption(value: 'fast', label: 'Fast'),
+            PluginUiOption(value: 'safe', label: 'Safe'),
+          ],
+        ),
+      ],
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: appLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: SizedBox(
+            width: 376.1,
+            child: PluginUiView(
+              root: singleTree,
+              onAction: (id, payload) {
+                firedId = id;
+                firedPayload = payload;
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Safe'));
+    await tester.pumpAndSettle();
+    expect(firedId, 'mode');
+    expect(firedPayload?['value'], 'safe');
+  });
+
+  testWidgets('PluginServerCard loads ui.card and reloads in place on generation bump', (
+    tester,
+  ) async {
+    final adapter = _CardFfiAdapter();
+    final svc = PluginService(ffiAdapter: adapter);
+
+    ffi.PluginInfo makePlugin(
+      int gen, {
+      List<String> approved = const ['status'],
+    }) => ffi.PluginInfo(
+      id: 'example.native_demo',
+      version: '1.0.0',
+      title: 'Native Demo',
+      description: null,
+      glyph: 'dashboard',
+      tone: 'teal',
+      permissions: const ['status', 'process'],
+      approvedPermissions: approved,
+      pendingPermissions: const [],
+      signer: null,
+      wasmDigest: 'digest-$gen',
+      generation: BigInt.from(gen),
+      enabled: true,
+      isDev: false,
+      hasNativeUi: true,
+      hasReactiveUi: false,
+      hasServerCard: true,
+      hasWebUi: false,
+      methods: const [
+        ffi.PluginMethodInfo(
+          kind: ffi.PluginExportKind.ui,
+          name: 'card',
+          params: [],
+        ),
+      ],
+      sourcePath: '/tmp/native_demo.fsba',
+    );
+
+    Widget buildHost(
+      int gen, {
+      String serverId = 'srv-1',
+      List<String> approved = const ['status'],
+    }) => ProviderScope(
+      overrides: [pluginServiceProvider.overrideWithValue(svc)],
+      child: MaterialApp(
+        localizationsDelegates: appLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: PluginServerCard(
+            plugin: makePlugin(gen, approved: approved),
+            serverId: serverId,
+          ),
+        ),
+      ),
+    );
+
+    await tester.pumpWidget(buildHost(1));
+    await tester.pumpAndSettle();
+    expect(find.text('Native Demo'), findsOneWidget);
+    expect(find.text('#1'), findsOneWidget);
+    expect(adapter.cardCalls, 1);
+
+    // Hot reload advances generation and refreshes card in place.
+    await tester.pumpWidget(buildHost(2));
+    await tester.pumpAndSettle();
+    expect(find.text('#2'), findsOneWidget);
+    expect(adapter.cardCalls, 2);
+
+    // Permission approval without a generation bump also refreshes the card.
+    await tester.pumpWidget(buildHost(2, approved: const ['status', 'process']));
+    await tester.pumpAndSettle();
+    expect(find.text('#3'), findsOneWidget);
+    expect(adapter.cardCalls, 3);
+
+    // Switching serverId triggers a clean reload for the new server.
+    await tester.pumpWidget(
+      buildHost(2, serverId: 'srv-2', approved: const ['status', 'process']),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('#4'), findsOneWidget);
+    expect(adapter.cardCalls, 4);
+  });
+
+  testWidgets(
+    'PluginReactiveView runs 0ms local search/sort, opens row sheet with confirm, and preserves state on hot reload',
+    (tester) async {
+      final remoteCalls = <(String, Map<String, Object?>)>[];
+
+      PluginUiSpec makeSpec({String title = 'Tasks'}) => PluginUiSpec(
+        initialState: {
+          'query': '',
+          'sortKey': 'cpu',
+          'sortDesc': true,
+          'selectedPid': '',
+          'selectedCmd': '',
+          'rows': [
+            {'pid': '101', 'cmd': 'nginx', 'cpu': 0.8},
+            {'pid': '202', 'cmd': 'redis', 'cpu': 0.2},
+            // Duplicate itemKey & NaN progress must never crash Flutter.
+            {'pid': '202', 'cmd': 'redis-dup', 'cpu': 'NaN'},
+          ],
+        },
+        derived: const [
+          PluginUiDerived(
+            id: 'visibleRows',
+            source: 'rows',
+            ops: [
+              PluginUiDerivedSearch(queryKey: 'query', fields: ['cmd', 'pid']),
+              PluginUiDerivedSort(
+                fieldKey: 'sortKey',
+                descKey: 'sortDesc',
+                numeric: true,
+              ),
+            ],
+          ),
+          PluginUiDerived(
+            id: 'visibleCount',
+            source: 'visibleRows',
+            ops: [PluginUiDerivedCount()],
+          ),
+        ],
+        root: PluginUiColumn(
+          spacing: 8,
+          children: [
+            PluginUiText(text: title),
+            const PluginUiStat(
+              label: 'Matches',
+              value: '0',
+              valueKey: 'visibleCount',
+            ),
+            const PluginUiSearchBar(
+              id: 'q',
+              bind: 'query',
+              placeholder: 'Filter procs',
+            ),
+            const PluginUiDataTable(
+              id: 'tbl',
+              itemsKey: 'visibleRows',
+              itemKey: 'pid',
+              columns: [
+                PluginUiDataColumn(key: 'pid', label: 'PID', monospace: true),
+                PluginUiDataColumn(
+                  key: 'cmd',
+                  label: 'CMD',
+                  flex: 2,
+                  sortable: true,
+                ),
+                PluginUiDataColumn(
+                  key: 'cpu',
+                  label: 'CPU',
+                  progress: true,
+                  numeric: true,
+                  sortable: true,
+                ),
+              ],
+              sortKeyBind: 'sortKey',
+              sortDescBind: 'sortDesc',
+              rowAction: PluginUiActionOpenSheet(
+                sheet: 'detail',
+                fromRow: {'selectedPid': 'pid', 'selectedCmd': 'cmd'},
+              ),
+            ),
+          ],
+        ),
+        sheets: const {
+          'detail': PluginUiSheetSpec(
+            title: 'Process {{selectedPid}}',
+            body: PluginUiKvRow(
+              label: 'Command',
+              value: '',
+              valueKey: 'selectedCmd',
+              monospace: true,
+            ),
+            submitLabel: 'Kill',
+            submitAction: PluginUiActionRemote(
+              action: 'kill',
+              sendKeys: ['selectedPid'],
+              confirm: PluginUiConfirmSpec(
+                title: 'Confirm Kill',
+                message: 'Kill {{selectedPid}}?',
+                destructive: true,
+              ),
+            ),
+            destructive: true,
+          ),
+        },
+      );
+
+      Widget host(PluginUiSpec spec) => ProviderScope(
+        child: MaterialApp(
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: SingleChildScrollView(
+              padding: const EdgeInsets.all(12),
+              child: PluginReactiveView(
+                sessionId: 'reactive-widget-test',
+                spec: spec,
+                onRemoteAction: (action, payload, {required isPoll}) async {
+                  remoteCalls.add((action, payload));
+                  return const PluginUiActionResult(
+                    patch: {
+                      'rows': [
+                        {'pid': '202', 'cmd': 'redis', 'cpu': 0.2},
+                      ],
+                    },
+                    effects: [PluginUiEffectCloseSheet()],
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.pumpWidget(host(makeSpec()));
+      await tester.pumpAndSettle();
+
+      expect(find.text('nginx'), findsOneWidget);
+      expect(find.text('redis'), findsOneWidget);
+      expect(find.text('3'), findsOneWidget);
+
+      // 0ms local search: filters to nginx with ZERO remote calls.
+      await tester.enterText(find.byType(TextField), 'ngi');
+      await tester.pumpAndSettle();
+      expect(find.text('nginx'), findsOneWidget);
+      expect(find.text('redis'), findsNothing);
+      expect(find.text('1'), findsOneWidget);
+      expect(remoteCalls, isEmpty);
+
+      // Stateful Hot Reload: new spec updates title while keeping typed `ngi` query!
+      await tester.pumpWidget(host(makeSpec(title: 'Tasks v2')));
+      await tester.pumpAndSettle();
+      expect(find.text('Tasks v2'), findsOneWidget);
+      expect(find.text('nginx'), findsOneWidget);
+      expect(find.text('redis'), findsNothing);
+
+      // Tap row -> opens sheet hydrated via `fromRow`, then confirm Kill -> remote call with ONLY `selectedPid`.
+      await tester.tap(find.text('nginx'));
+      await tester.pumpAndSettle();
+      expect(find.text('Process 101'), findsOneWidget);
+      await tester.tap(find.text('Kill'));
+      await tester.pumpAndSettle();
+      expect(find.text('Kill 101?'), findsOneWidget);
+      await tester.tap(find.text(libL10n.ok).last);
+      await tester.pumpAndSettle();
+
+      expect(remoteCalls, hasLength(1));
+      expect(remoteCalls.first.$1, 'kill');
+      expect(remoteCalls.first.$2, {'selectedPid': '101'});
+      // Sparse patch removed nginx; since query is still 'ngi', table is now empty!
+      expect(find.text('nginx'), findsNothing);
+      expect(find.text('0'), findsOneWidget);
+    },
+  );
+}

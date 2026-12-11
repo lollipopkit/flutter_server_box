@@ -2314,5 +2314,10 @@
   "tailscaleBatchImport": "Toplu içe aktar",
   "sshTailscaleConflict": "Tailscale, atlama sunucusu, proxy veya ProxyCommand ile birlikte kullanılamaz.",
   "settingsNetwork": "Ağ",
-  "settingsGroupConnections": "Bağlantılar"
+  "settingsGroupConnections": "Bağlantılar",
+  "plugins": "Eklentiler",
+  "pluginInstallPackage": ".fsba yükle",
+  "pluginMountDevDir": "Geliştirme klasörünü bağla",
+  "pluginReload": "Yeniden yükle",
+  "pluginPermissions": "İzinler"
 }

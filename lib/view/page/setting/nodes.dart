@@ -7,6 +7,7 @@ import 'package:server_box/core/lkc.dart';
 import 'package:server_box/data/model/app/feature.dart';
 import 'package:server_box/view/page/backup.dart';
 import 'package:server_box/view/page/bmc/credential/list.dart';
+import 'package:server_box/view/page/plugin/list.dart';
 import 'package:server_box/view/page/private_key/list.dart';
 import 'package:server_box/view/page/setting/about.dart';
 import 'package:server_box/view/page/setting/app_page.dart';
@@ -82,6 +83,13 @@ List<SettingsNode> buildSettingsNodes() {
           icon: Icons.keyboard_outlined,
           keywords: 'shortcut hotkey keyboard',
           page: () => const KeybindingsPage(embedded: true),
+        ),
+        SettingsNode.leaf(
+          id: 'app.plugins',
+          title: l10n.plugins,
+          icon: Icons.extension_outlined,
+          keywords: 'plugin wasm extension fsba reload',
+          page: () => const PluginsPage(embedded: true),
         ),
         if (isIOS)
           SettingsNode.leaf(

@@ -8182,4 +8182,19 @@ class AppLocalizationsAz extends AppLocalizations {
 
   @override
   String get settingsGroupConnections => 'Bağlantılar';
+
+  @override
+  String get plugins => 'Plaginlər';
+
+  @override
+  String get pluginInstallPackage => '.fsba quraşdır';
+
+  @override
+  String get pluginMountDevDir => 'İnkişaf qovluğunu qoş';
+
+  @override
+  String get pluginReload => 'Yenidən yüklə';
+
+  @override
+  String get pluginPermissions => 'İcazələr';
 }

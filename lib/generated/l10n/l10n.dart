@@ -14026,6 +14026,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Connections'**
   String get settingsGroupConnections;
+
+  /// No description provided for @plugins.
+  ///
+  /// In en, this message translates to:
+  /// **'Plugins'**
+  String get plugins;
+
+  /// No description provided for @pluginInstallPackage.
+  ///
+  /// In en, this message translates to:
+  /// **'Install .fsba'**
+  String get pluginInstallPackage;
+
+  /// No description provided for @pluginMountDevDir.
+  ///
+  /// In en, this message translates to:
+  /// **'Mount Dev Folder'**
+  String get pluginMountDevDir;
+
+  /// No description provided for @pluginReload.
+  ///
+  /// In en, this message translates to:
+  /// **'Reload'**
+  String get pluginReload;
+
+  /// No description provided for @pluginPermissions.
+  ///
+  /// In en, this message translates to:
+  /// **'Permissions'**
+  String get pluginPermissions;
 }
 
 class _AppLocalizationsDelegate

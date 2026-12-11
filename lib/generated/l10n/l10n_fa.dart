@@ -8235,4 +8235,19 @@ class AppLocalizationsFa extends AppLocalizations {
 
   @override
   String get settingsGroupConnections => 'اتصال‌ها';
+
+  @override
+  String get plugins => 'افزونه‌ها';
+
+  @override
+  String get pluginInstallPackage => 'نصب .fsba';
+
+  @override
+  String get pluginMountDevDir => 'اتصال پوشه توسعه';
+
+  @override
+  String get pluginReload => 'بارگذاری مجدد';
+
+  @override
+  String get pluginPermissions => 'مجوزها';
 }

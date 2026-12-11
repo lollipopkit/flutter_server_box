@@ -230,6 +230,46 @@ export const deskApi = {
       70_000,
     ),
 
+  /// Calls one of its `ui` functions (`render` / `onEvent`) and returns the
+  /// validated declarative native UI node tree.
+  appUi: (entry: ServerEntry, id: string, fn: string, args: unknown, sudo?: AppSudo) =>
+    requestFor<{ node: unknown }>(
+      entry,
+      `/apps/${encodeURIComponent(id)}/ui`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ function: fn, args: args ?? {}, sudo }),
+      },
+      undefined,
+      70_000,
+    ),
+
+  /// Fetches a reactive plugin's `ui.spec` definition (`{ spec }`).
+  appUiSpec: (entry: ServerEntry, id: string, args: unknown = {}, sudo?: AppSudo) =>
+    requestFor<{ spec: unknown }>(
+      entry,
+      `/apps/${encodeURIComponent(id)}/ui`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ function: 'spec', args, sudo }),
+      },
+      undefined,
+      70_000,
+    ),
+
+  /// Executes a reactive plugin's `ui.action` handler (`{ result: { patch, effects } }`).
+  appUiAction: (entry: ServerEntry, id: string, args: unknown, sudo?: AppSudo) =>
+    requestFor<{ result: unknown }>(
+      entry,
+      `/apps/${encodeURIComponent(id)}/ui`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ function: 'action', args, sudo }),
+      },
+      undefined,
+      70_000,
+    ),
+
   /// Starts one of its `jobs`; its view.
   startAppJob: (entry: ServerEntry, id: string, fn: string, args: unknown, sudo?: AppSudo) =>
     requestFor<AppJobView>(entry, `/apps/${encodeURIComponent(id)}/jobs`, {

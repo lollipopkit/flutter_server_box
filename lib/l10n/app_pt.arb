@@ -2314,5 +2314,10 @@
   "tailscaleBatchImport": "Importar em lote",
   "sshTailscaleConflict": "Tailscale não pode ser combinado com servidor de salto, proxy ou ProxyCommand.",
   "settingsNetwork": "Rede",
-  "settingsGroupConnections": "Conexões"
+  "settingsGroupConnections": "Conexões",
+  "plugins": "Plugins",
+  "pluginInstallPackage": "Instalar .fsba",
+  "pluginMountDevDir": "Montar pasta dev",
+  "pluginReload": "Recarregar",
+  "pluginPermissions": "Permissões"
 }

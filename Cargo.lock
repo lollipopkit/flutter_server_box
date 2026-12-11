@@ -5698,6 +5698,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "sbm_app_runtime"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "base64 0.22.1",
+ "blake3",
+ "flate2",
+ "hex",
+ "ring",
+ "sbm_plugin_sdk",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "tar",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "wasmtime",
+ "wasmtime-wasi",
+]
+
+[[package]]
 name = "sbm_ffi"
 version = "0.1.0"
 dependencies = [
@@ -5723,6 +5745,7 @@ dependencies = [
  "p256",
  "p384",
  "p521",
+ "sbm_app_runtime",
  "sbm_fs",
  "sbm_mcp",
  "sbm_parser",
@@ -5788,6 +5811,14 @@ dependencies = [
  "serde_json",
  "tempfile",
  "toml_edit",
+]
+
+[[package]]
+name = "sbm_plugin_sdk"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -6111,6 +6142,7 @@ dependencies = [
  "roxmltree",
  "rpassword",
  "rustls",
+ "sbm_app_runtime",
  "sbm_fs",
  "sbm_mcp",
  "sbm_native",

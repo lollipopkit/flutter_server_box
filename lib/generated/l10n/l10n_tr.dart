@@ -8175,4 +8175,19 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get settingsGroupConnections => 'Bağlantılar';
+
+  @override
+  String get plugins => 'Eklentiler';
+
+  @override
+  String get pluginInstallPackage => '.fsba yükle';
+
+  @override
+  String get pluginMountDevDir => 'Geliştirme klasörünü bağla';
+
+  @override
+  String get pluginReload => 'Yeniden yükle';
+
+  @override
+  String get pluginPermissions => 'İzinler';
 }

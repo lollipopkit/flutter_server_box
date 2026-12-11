@@ -17,18 +17,17 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::{Arc, Mutex, OnceLock};
-use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
 use crate::utils::http::Clients;
+use sbm_app_runtime::clock::{Clock, Timed};
+use sbm_app_runtime::engine::{load_component_cached, shared_engine};
 use serde_json::Value;
 use tokio::sync::mpsc;
 use wasmtime::component::types::ComponentItem;
-use wasmtime::component::{Component, ComponentExportIndex, HasSelf, InstancePre, Linker, Resource, ResourceTable, Type, Val};
-use wasmtime::{CallHook, Config, Engine, Store, StoreLimits, StoreLimitsBuilder, UpdateDeadline};
+use wasmtime::component::{ComponentExportIndex, HasSelf, InstancePre, Linker, Resource, ResourceTable, Type, Val};
+use wasmtime::{CallHook, Engine, Store, UpdateDeadline};
 use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 use zeroize::Zeroizing;
 
@@ -51,7 +50,6 @@ use sbm::app::types::Output;
 pub const MAX_MEMORY: usize = 64 << 20;
 /// Core instances in one component (the app, the WASI adapter, shims).
 const MAX_CORE_INSTANCES: usize = 16;
-const TICK: Duration = Duration::from_millis(10);
 /// The guest's own running at most, host calls left out.
 const MAX_GUEST_TIME: Duration = Duration::from_secs(10);
 /// A unary call's longest, a script it runs as root included.
@@ -82,6 +80,8 @@ const FETCH_TIMEOUT: Duration = Duration::from_secs(30);
 pub enum Kind {
     Call,
     Job,
+    Ui,
+    Hook,
 }
 
 /// Why a call did not answer with the app's own value or error.
@@ -111,24 +111,7 @@ pub struct Backend {
 }
 
 fn engine() -> &'static Engine {
-    static ENGINE: OnceLock<Engine> = OnceLock::new();
-    ENGINE.get_or_init(|| {
-        let mut config = Config::new();
-        config.wasm_component_model(true).epoch_interruption(true);
-        let engine = Engine::new(&config).expect("wasmtime engine");
-        let ticker = engine.weak();
-        std::thread::Builder::new()
-            .name("wasm-epoch".into())
-            .spawn(move || {
-                while let Some(engine) = ticker.upgrade() {
-                    engine.increment_epoch();
-                    drop(engine);
-                    std::thread::sleep(TICK);
-                }
-            })
-            .expect("epoch thread");
-        engine
-    })
+    shared_engine()
 }
 
 fn linker() -> &'static Linker<Ctx> {
@@ -167,30 +150,16 @@ impl Backend {
     /// takes or answers what JSON cannot carry.
     pub fn load(bytes: &[u8], sha256: &str, cache: &Path) -> Result<Self, String> {
         let engine = engine();
-        let cached = cache.join(format!("{sha256}.cwasm"));
-        // SAFETY: the file is this agent's own compilation (a protected
-        // directory, named by the source's digest); one from another
-        // wasmtime build is refused by deserialize and compiled again.
-        let component = match unsafe { Component::deserialize_file(engine, &cached) } {
-            Ok(c) => c,
-            Err(_) => {
-                let c = Component::from_binary(engine, bytes).map_err(|e| format!("not a component: {e}"))?;
-                if let Ok(serialized) = c.serialize() {
-                    let _ = std::fs::create_dir_all(cache);
-                    let tmp = cached.with_extension("part");
-                    if std::fs::write(&tmp, serialized).is_ok() {
-                        let _ = std::fs::rename(&tmp, &cached);
-                    }
-                }
-                c
-            }
-        };
+        let component = load_component_cached(engine, bytes, sha256, cache)
+            .map_err(|e| format!("not a component: {e}"))?;
         let pre = linker().instantiate_pre(&component).map_err(|e| format!("imports: {e}"))?;
         let mut methods = BTreeMap::new();
         for (name, item) in component.component_type().exports(engine) {
             let kind = match name.split('@').next().unwrap_or(name).rsplit_once('/') {
                 Some((_, "api")) => Kind::Call,
                 Some((_, "jobs")) => Kind::Job,
+                Some((_, "ui")) => Kind::Ui,
+                Some((_, "hooks")) => Kind::Hook,
                 _ => continue,
             };
             let ComponentItem::ComponentInstance(instance) = item.ty else { continue };
@@ -218,10 +187,28 @@ impl Backend {
         self.methods.keys().filter(|(k, _)| *k == kind).map(|(_, n)| n.as_str()).collect()
     }
 
+    /// Whether the component exports reactive declarative UI (`ui.spec`).
+    pub fn has_reactive_ui(&self) -> bool {
+        self.methods.contains_key(&(Kind::Ui, "spec".into()))
+    }
+
+    /// Whether the component exports declarative native UI (`ui.spec` or `ui.render`).
+    pub fn has_native_ui(&self) -> bool {
+        self.has_reactive_ui() || self.methods.contains_key(&(Kind::Ui, "render".into()))
+    }
+
+    /// Whether the component exports a compact server card (`ui.card`).
+    pub fn has_server_card(&self) -> bool {
+        self.methods.contains_key(&(Kind::Ui, "card".into()))
+    }
+
     /// Runs [name] of [kind] with [args] (an object by parameter name, in
     /// camelCase) as [ctx] allows; its value as JSON. A job's runs until it
     /// returns or its job is cancelled; a call's for [`CALL_WALL`] at most.
-    pub async fn invoke(&self, kind: Kind, name: &str, args: &Value, ctx: Ctx) -> Result<Value, Failure> {
+    pub async fn invoke(&self, kind: Kind, name: &str, args: &Value, mut ctx: Ctx) -> Result<Value, Failure> {
+        if kind == Kind::Hook {
+            ctx.script_cap = Some(sbm_app_runtime::runtime::HOOK_WALL);
+        }
         let method = self.methods.get(&(kind, name.to_string())).ok_or(Failure::Unknown)?;
         let empty = serde_json::Map::new();
         let obj = match args {
@@ -229,7 +216,9 @@ impl Backend {
             Value::Object(o) => o,
             _ => return Err(Failure::Arguments("$: expected an object".into())),
         };
-        if let Some(extra) = obj.keys().find(|k| !method.params.iter().any(|(n, _)| value::camel(n) == **k)) {
+        if kind != Kind::Hook
+            && let Some(extra) = obj.keys().find(|k| !method.params.iter().any(|(n, _)| value::camel(n) == **k))
+        {
             return Err(Failure::Arguments(format!("$: unknown parameter {extra}")));
         }
         let params: Vec<Val> = method
@@ -275,6 +264,9 @@ impl Backend {
                 answer = run => answer?,
                 () = cancel.cancelled() => return Err(Failure::Cancelled),
             },
+            (Kind::Hook, _) => tokio::time::timeout(sbm_app_runtime::runtime::HOOK_WALL, run)
+                .await
+                .map_err(|_| Failure::Deadline)??,
             _ => tokio::time::timeout(CALL_WALL, run).await.map_err(|_| Failure::Deadline)??,
         };
         match answer {
@@ -349,78 +341,17 @@ impl Grant {
     }
 }
 
-/// The time an instance ran on a thread: inside a poll of its call ([`Timed`])
-/// and not in a host call. Waiting to be polled again after a yield (on a
-/// busy agent) and waiting on a host call (a script, a download) do not
-/// count.
-#[derive(Default)]
-struct Clock {
-    ran: Duration,
-    since: Option<Instant>,
-    polled: bool,
-    in_host: bool,
-}
-
-impl Clock {
-    fn run(&mut self) {
-        if self.polled && !self.in_host && self.since.is_none() {
-            self.since = Some(Instant::now());
-        }
-    }
-
-    fn stop(&mut self) {
-        if let Some(at) = self.since.take() {
-            self.ran += at.elapsed();
-        }
-    }
-
-    fn enter_host(&mut self) {
-        self.stop();
-        self.in_host = true;
-    }
-
-    fn leave_host(&mut self) {
-        self.in_host = false;
-        self.run();
-    }
-
-    fn guest(&self) -> Duration {
-        self.ran + self.since.map_or(Duration::ZERO, |at| at.elapsed())
-    }
-}
-
-/// A call's future, its time inside each poll on [clock].
-struct Timed<F> {
-    inner: Pin<Box<F>>,
-    clock: Arc<Mutex<Clock>>,
-}
-
-impl<F: Future> Future for Timed<F> {
-    type Output = F::Output;
-
-    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<F::Output> {
-        {
-            let mut clock = self.clock.locked();
-            clock.polled = true;
-            clock.run();
-        }
-        let out = self.inner.as_mut().poll(cx);
-        let mut clock = self.clock.locked();
-        clock.stop();
-        clock.polled = false;
-        out
-    }
-}
-
 pub struct Ctx {
     wasi: WasiCtx,
     table: ResourceTable,
-    limits: StoreLimits,
+    limits: sbm_app_runtime::runtime::StoreBudgetLimiter,
     /// The guest's own running, for [`MAX_GUEST_TIME`].
     clock: Arc<Mutex<Clock>>,
     grant: Grant,
     password: Option<Zeroizing<String>>,
     job: Option<Arc<Job>>,
+    /// Optional override capping script execution wall time (e.g. for hooks).
+    script_cap: Option<Duration>,
     /// The job's private files, removed with it.
     #[cfg(unix)]
     private: Vec<crate::api::machine::PrivateScript>,
@@ -435,11 +366,16 @@ impl Ctx {
             // network; stdio discarded.
             wasi: WasiCtx::builder().build(),
             table: ResourceTable::new(),
-            limits: StoreLimitsBuilder::new().memory_size(MAX_MEMORY).instances(MAX_CORE_INSTANCES).build(),
+            limits: sbm_app_runtime::runtime::StoreBudgetLimiter::new(
+                MAX_MEMORY,
+                sbm_app_runtime::runtime::MAX_TABLE_ELEMENTS,
+                MAX_CORE_INSTANCES,
+            ),
             clock: Arc::default(),
             grant,
             password,
             job,
+            script_cap: None,
             #[cfg(unix)]
             private: Vec::new(),
         }
@@ -452,6 +388,9 @@ impl Ctx {
     }
 
     fn script_timeout(&self) -> Duration {
+        if let Some(cap) = self.script_cap {
+            return cap;
+        }
         if self.job.is_some() { JOB_SCRIPT_TIMEOUT } else { CALL_WALL }
     }
 

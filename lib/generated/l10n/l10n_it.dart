@@ -8272,4 +8272,19 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get settingsGroupConnections => 'Connessioni';
+
+  @override
+  String get plugins => 'Plugin';
+
+  @override
+  String get pluginInstallPackage => 'Installa .fsba';
+
+  @override
+  String get pluginMountDevDir => 'Monta cartella dev';
+
+  @override
+  String get pluginReload => 'Ricarica';
+
+  @override
+  String get pluginPermissions => 'Permessi';
 }

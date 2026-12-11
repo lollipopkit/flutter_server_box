@@ -2314,5 +2314,10 @@
   "tailscaleBatchImport": "一括インポート",
   "sshTailscaleConflict": "Tailscale は踏み台サーバー、プロキシ、ProxyCommand と併用できません。",
   "settingsNetwork": "ネットワーク",
-  "settingsGroupConnections": "接続"
+  "settingsGroupConnections": "接続",
+  "plugins": "プラグイン",
+  "pluginInstallPackage": ".fsba をインストール",
+  "pluginMountDevDir": "開発フォルダをマウント",
+  "pluginReload": "リロード",
+  "pluginPermissions": "権限"
 }

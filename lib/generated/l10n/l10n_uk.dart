@@ -8246,4 +8246,19 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get settingsGroupConnections => 'Підключення';
+
+  @override
+  String get plugins => 'Плагіни';
+
+  @override
+  String get pluginInstallPackage => 'Встановити .fsba';
+
+  @override
+  String get pluginMountDevDir => 'Підключити папку розробки';
+
+  @override
+  String get pluginReload => 'Перезавантажити';
+
+  @override
+  String get pluginPermissions => 'Дозволи';
 }

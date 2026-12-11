@@ -1,0 +1,1139 @@
+//! Pluggable plugin registry with atomic generation-based hot reload,
+//! explicit permission approval (preventing silent privilege escalation on
+//! upgrade/reload), and non-blocking local development directory watching.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime};
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use thiserror::Error;
+use tokio::sync::{broadcast, watch};
+use wasmtime::Engine;
+
+use crate::engine::{atomic_write_unique, remove_cached_component, shared_engine};
+use crate::package::{LoadedPackage, Manifest, PackageError, load_dev_dir, load_fsba};
+use crate::runtime::{AppHost, ComponentBackend, ExportKind, ExportedMethod, InvokeError};
+
+static ARCHIVE_SEQ: AtomicU64 = AtomicU64::new(1);
+
+/// Source a plugin was loaded from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum PluginSource {
+    /// Installed `.fsba` stored inside the manager's `packages/` directory.
+    Installed { file: PathBuf },
+    /// Mounted local development directory watched for live hot reload.
+    DevDir { dir: PathBuf },
+}
+
+/// Persisted index entry so installed plugins, dev mounts, and approved
+/// permissions restore across restarts.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct RegistryRecord {
+    id: String,
+    source: PluginSource,
+    enabled: bool,
+    #[serde(default)]
+    approved_permissions: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct RegistryDisk {
+    plugins: Vec<RegistryRecord>,
+}
+
+/// Preview metadata produced before installing a `.fsba` or mounting a dev dir,
+/// allowing the UI to display signer and requested permissions for confirmation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PackagePreview {
+    pub id: String,
+    pub version: String,
+    pub title: String,
+    pub description: Option<String>,
+    pub glyph: String,
+    pub tone: String,
+    pub permissions: Vec<String>,
+    pub signer: Option<String>,
+    pub has_web_ui: bool,
+}
+
+/// Public snapshot describing a loaded plugin.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PluginSnapshot {
+    pub id: String,
+    pub version: String,
+    pub title: String,
+    pub description: Option<String>,
+    pub glyph: String,
+    pub tone: String,
+    /// Permissions declared by the current manifest.
+    pub permissions: Vec<String>,
+    /// Subset of [permissions] explicitly approved by the user and granted at runtime.
+    pub approved_permissions: Vec<String>,
+    /// Newly requested permissions waiting for user approval after an upgrade or reload.
+    pub pending_permissions: Vec<String>,
+    pub signer: Option<String>,
+    pub wasm_digest: String,
+    pub generation: u64,
+    pub enabled: bool,
+    pub is_dev: bool,
+    pub has_native_ui: bool,
+    pub has_reactive_ui: bool,
+    pub has_server_card: bool,
+    pub has_web_ui: bool,
+    pub methods: Vec<ExportedMethod>,
+    pub source_path: String,
+}
+
+/// Lifecycle notification pushed whenever plugins change or hot-reload.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PluginEvent {
+    Installed { id: String, generation: u64 },
+    Reloaded { id: String, generation: u64 },
+    ReloadFailed { id: String, reason: String },
+    PermissionsChanged { id: String, pending: Vec<String> },
+    Toggled { id: String, enabled: bool },
+    Removed { id: String },
+}
+
+#[derive(Debug, Error)]
+pub enum ManagerError {
+    #[error(transparent)]
+    Package(#[from] PackageError),
+    #[error("component compilation failed: {0}")]
+    Compile(String),
+    #[error("plugin not found: {0}")]
+    NotFound(String),
+    #[error("plugin is disabled: {0}")]
+    Disabled(String),
+    #[error("manifest id `{actual}` does not match `{expected}`")]
+    IdMismatch { expected: String, actual: String },
+    #[error("signed package cannot be replaced by a different publisher")]
+    PublisherChanged,
+    #[error("manifest permissions changed since review; review again before approving")]
+    PermissionsChanged,
+    #[error("reload superseded by a newer registration for `{0}`")]
+    Superseded(String),
+    #[error("io error: {0}")]
+    Io(#[from] std::io::Error),
+}
+
+struct LivePlugin {
+    reg_id: u64,
+    manifest: Manifest,
+    source: PluginSource,
+    signer: Option<String>,
+    wasm_digest: String,
+    content_digest: String,
+    has_web_ui: bool,
+    enabled: bool,
+    approved_permissions: Vec<String>,
+    generation: u64,
+    backend: Arc<ComponentBackend>,
+    /// Setting this watch channel to `true` cancels in-flight calls belonging
+    /// to this generation when hot-reloaded, disabled, or unloaded.
+    scope_cancel: watch::Sender<bool>,
+}
+
+impl LivePlugin {
+    fn to_record(&self) -> RegistryRecord {
+        RegistryRecord {
+            id: self.manifest.id(),
+            source: self.source.clone(),
+            enabled: self.enabled,
+            approved_permissions: self.approved_permissions.clone(),
+        }
+    }
+
+    fn pending_permissions(&self) -> Vec<String> {
+        let approved: BTreeSet<&str> = self.approved_permissions.iter().map(String::as_str).collect();
+        self.manifest
+            .permissions
+            .iter()
+            .filter(|p| !approved.contains(p.as_str()))
+            .cloned()
+            .collect()
+    }
+
+    fn effective_permissions(&self) -> Vec<String> {
+        let declared: BTreeSet<&str> = self.manifest.permissions.iter().map(String::as_str).collect();
+        self.approved_permissions
+            .iter()
+            .filter(|p| declared.contains(p.as_str()))
+            .cloned()
+            .collect()
+    }
+
+    fn snapshot(&self, locale: &str) -> PluginSnapshot {
+        let (is_dev, source_path) = match &self.source {
+            PluginSource::Installed { file } => (false, file.display().to_string()),
+            PluginSource::DevDir { dir } => (true, dir.display().to_string()),
+        };
+        PluginSnapshot {
+            id: self.manifest.id(),
+            version: self.manifest.version.clone(),
+            title: self.manifest.title_for(locale),
+            description: self.manifest.description_for(locale),
+            glyph: self.manifest.glyph.clone(),
+            tone: self.manifest.tone.clone(),
+            permissions: self.manifest.permissions.clone(),
+            approved_permissions: self.effective_permissions(),
+            pending_permissions: self.pending_permissions(),
+            signer: self.signer.clone(),
+            wasm_digest: self.wasm_digest.clone(),
+            generation: self.generation,
+            enabled: self.enabled,
+            is_dev,
+            has_native_ui: self.backend.has_native_ui(),
+            has_reactive_ui: self.backend.has_reactive_ui(),
+            has_server_card: self.backend.has_server_card(),
+            has_web_ui: self.has_web_ui,
+            methods: self.backend.exported_methods(),
+            source_path,
+        }
+    }
+}
+
+struct RegistryState {
+    plugins: BTreeMap<String, LivePlugin>,
+    /// Records from `registry.json` that could not be restored at startup
+    /// (e.g. dev dir on an unmounted volume). Preserved across subsequent
+    /// registry writes until explicitly removed or replaced.
+    unresolved: BTreeMap<String, RegistryRecord>,
+    next_reg_id: u64,
+}
+
+impl RegistryState {
+    fn new() -> Self {
+        Self {
+            plugins: BTreeMap::new(),
+            unresolved: BTreeMap::new(),
+            next_reg_id: 1,
+        }
+    }
+
+    fn alloc_reg_id(&mut self) -> u64 {
+        let id = self.next_reg_id;
+        self.next_reg_id = self.next_reg_id.saturating_add(1);
+        id
+    }
+
+    fn records(&self) -> Vec<RegistryRecord> {
+        let mut by_id: BTreeMap<String, RegistryRecord> = self.unresolved.clone();
+        for (id, p) in &self.plugins {
+            by_id.insert(id.clone(), p.to_record());
+        }
+        by_id.into_values().collect()
+    }
+}
+
+fn permission_sets_equal(a: &[String], b: &[String]) -> bool {
+    let sa: BTreeSet<&str> = a.iter().map(String::as_str).collect();
+    let sb: BTreeSet<&str> = b.iter().map(String::as_str).collect();
+    sa == sb
+}
+
+/// Manages plugin installation, dev-directory mounts, atomic hot reloads, and
+/// isolated invocation.
+pub struct PluginManager {
+    root: PathBuf,
+    engine: Engine,
+    state: Mutex<RegistryState>,
+    /// Serializes state commits and `registry.json` persistence so concurrent
+    /// installs/reloads/removals never interleave archive ownership or overwrite
+    /// newer registry snapshots.
+    commit_lock: Mutex<()>,
+    events: broadcast::Sender<PluginEvent>,
+}
+
+impl PluginManager {
+    pub fn new(root: PathBuf) -> Result<Self, ManagerError> {
+        Self::with_engine(root, shared_engine().clone())
+    }
+
+    pub fn with_engine(root: PathBuf, engine: Engine) -> Result<Self, ManagerError> {
+        std::fs::create_dir_all(root.join("packages"))?;
+        std::fs::create_dir_all(root.join("cache"))?;
+        let (events, _) = broadcast::channel(64);
+        let mgr = Self {
+            root,
+            engine,
+            state: Mutex::new(RegistryState::new()),
+            commit_lock: Mutex::new(()),
+            events,
+        };
+        mgr.restore_from_disk();
+        Ok(mgr)
+    }
+
+    pub fn subscribe(&self) -> broadcast::Receiver<PluginEvent> {
+        self.events.subscribe()
+    }
+
+    fn cache_dir(&self) -> PathBuf {
+        self.root.join("cache")
+    }
+
+    fn packages_dir(&self) -> PathBuf {
+        self.root.join("packages")
+    }
+
+    fn registry_path(&self) -> PathBuf {
+        self.root.join("registry.json")
+    }
+
+    fn write_registry_records(&self, records: Vec<RegistryRecord>) -> Result<(), ManagerError> {
+        let bytes = serde_json::to_vec_pretty(&RegistryDisk { plugins: records })
+            .map_err(|e| ManagerError::Io(std::io::Error::other(e)))?;
+        atomic_write_unique(&self.registry_path(), &bytes)?;
+        Ok(())
+    }
+
+    fn restore_from_disk(&self) {
+        let Ok(raw) = std::fs::read(self.registry_path()) else { return };
+        let Ok(disk) = serde_json::from_slice::<RegistryDisk>(&raw) else { return };
+        for rec in disk.plugins {
+            let loaded = match &rec.source {
+                PluginSource::Installed { file } => std::fs::read(file)
+                    .map_err(PackageError::Io)
+                    .and_then(|b| load_fsba(&b)),
+                PluginSource::DevDir { dir } => load_dev_dir(dir),
+            };
+            let Ok(pkg) = loaded else {
+                // Keep unresolved record so toggling another plugin does not erase
+                // mounts on temporarily unavailable volumes.
+                self.state
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .unresolved
+                    .insert(rec.id.clone(), rec);
+                continue;
+            };
+            // Prevent manifest tampering on disk from hijacking another plugin's id.
+            if pkg.manifest.id() != rec.id {
+                self.state
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .unresolved
+                    .insert(rec.id.clone(), rec);
+                continue;
+            }
+            let Ok(backend) = ComponentBackend::load_with_engine(
+                self.engine.clone(),
+                &pkg.wasm_bytes,
+                &pkg.wasm_digest,
+                &self.cache_dir(),
+            ) else {
+                self.state
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .unresolved
+                    .insert(rec.id.clone(), rec);
+                continue;
+            };
+            let (tx, _) = watch::channel(false);
+            let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            let reg_id = st.alloc_reg_id();
+            st.plugins.insert(
+                rec.id,
+                LivePlugin {
+                    reg_id,
+                    manifest: pkg.manifest,
+                    source: rec.source,
+                    signer: pkg.signer,
+                    wasm_digest: pkg.wasm_digest,
+                    content_digest: pkg.content_digest,
+                    has_web_ui: pkg.has_web_ui,
+                    enabled: rec.enabled,
+                    approved_permissions: rec.approved_permissions,
+                    generation: 1,
+                    backend: Arc::new(backend),
+                    scope_cancel: tx,
+                },
+            );
+        }
+    }
+
+    /// Inspects a `.fsba` archive without installing or compiling it.
+    pub fn inspect_fsba(bytes: &[u8], locale: &str) -> Result<PackagePreview, ManagerError> {
+        let pkg = load_fsba(bytes)?;
+        Ok(preview_of(&pkg, locale))
+    }
+
+    /// Inspects a local development directory without mounting or compiling it.
+    pub fn inspect_dev_dir(dir: &Path, locale: &str) -> Result<PackagePreview, ManagerError> {
+        let pkg = load_dev_dir(dir)?;
+        Ok(preview_of(&pkg, locale))
+    }
+
+    fn check_publisher_replacement(
+        prev: Option<&LivePlugin>,
+        new_signer: &Option<String>,
+    ) -> Result<(), ManagerError> {
+        if let Some(p) = prev
+            && p.signer.is_some()
+            && &p.signer != new_signer
+        {
+            return Err(ManagerError::PublisherChanged);
+        }
+        Ok(())
+    }
+
+    /// Installs or atomically upgrades a plugin from `.fsba` bytes.
+    ///
+    /// Pass [approve_permissions] = `true` only after the user explicitly
+    /// reviewed and confirmed the requested permissions. When
+    /// [reviewed_permissions] is supplied alongside `approve_permissions = true`,
+    /// installation fails with [`ManagerError::PermissionsChanged`] if the
+    /// package manifest does not match what the user reviewed.
+    pub fn install_fsba(
+        &self,
+        bytes: &[u8],
+        locale: &str,
+        approve_permissions: bool,
+    ) -> Result<PluginSnapshot, ManagerError> {
+        self.install_fsba_checked(bytes, locale, approve_permissions, None)
+    }
+
+    pub fn install_fsba_checked(
+        &self,
+        bytes: &[u8],
+        locale: &str,
+        approve_permissions: bool,
+        reviewed_permissions: Option<&[String]>,
+    ) -> Result<PluginSnapshot, ManagerError> {
+        let pkg = load_fsba(bytes)?;
+        if approve_permissions
+            && let Some(reviewed) = reviewed_permissions
+            && !permission_sets_equal(&pkg.manifest.permissions, reviewed)
+        {
+            return Err(ManagerError::PermissionsChanged);
+        }
+        let id = pkg.manifest.id();
+        // Fast pre-check before compiling Wasm.
+        {
+            let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            Self::check_publisher_replacement(st.plugins.get(&id), &pkg.signer)?;
+        }
+        let backend = ComponentBackend::load_with_engine(
+            self.engine.clone(),
+            &pkg.wasm_bytes,
+            &pkg.wasm_digest,
+            &self.cache_dir(),
+        )
+        .map_err(ManagerError::Compile)?;
+
+        // Write to an installation-unique archive filename so concurrent
+        // installs or removals of the same ID can never clobber or unlink each
+        // other's backing file.
+        let seq = ARCHIVE_SEQ.fetch_add(1, Ordering::Relaxed);
+        let short_digest = &pkg.content_digest[..pkg.content_digest.len().min(12)];
+        let pkg_path = self.packages_dir().join(format!("{id}-{short_digest}-{seq}.fsba"));
+        atomic_write_unique(&pkg_path, bytes)?;
+
+        match self.commit_install(
+            pkg,
+            PluginSource::Installed { file: pkg_path.clone() },
+            Arc::new(backend),
+            locale,
+            approve_permissions,
+        ) {
+            Ok((snapshot, was_existing)) => {
+                self.emit_post_commit(&snapshot, was_existing);
+                Ok(snapshot)
+            }
+            Err(e) => {
+                let _ = std::fs::remove_file(&pkg_path);
+                Err(e)
+            }
+        }
+    }
+
+    /// Mounts a local development directory containing `manifest.json` + `backend.wasm`.
+    pub fn mount_dev_dir(
+        &self,
+        dir: PathBuf,
+        locale: &str,
+        approve_permissions: bool,
+    ) -> Result<PluginSnapshot, ManagerError> {
+        self.mount_dev_dir_checked(dir, locale, approve_permissions, None)
+    }
+
+    pub fn mount_dev_dir_checked(
+        &self,
+        dir: PathBuf,
+        locale: &str,
+        approve_permissions: bool,
+        reviewed_permissions: Option<&[String]>,
+    ) -> Result<PluginSnapshot, ManagerError> {
+        let pkg = load_dev_dir(&dir)?;
+        if approve_permissions
+            && let Some(reviewed) = reviewed_permissions
+            && !permission_sets_equal(&pkg.manifest.permissions, reviewed)
+        {
+            return Err(ManagerError::PermissionsChanged);
+        }
+        let id = pkg.manifest.id();
+        // Fast pre-check before compiling Wasm: unsigned dev dir cannot replace
+        // a signed first-party plugin and inherit its approved permissions.
+        {
+            let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            Self::check_publisher_replacement(st.plugins.get(&id), &pkg.signer)?;
+        }
+        let backend = ComponentBackend::load_with_engine(
+            self.engine.clone(),
+            &pkg.wasm_bytes,
+            &pkg.wasm_digest,
+            &self.cache_dir(),
+        )
+        .map_err(ManagerError::Compile)?;
+
+        let (snapshot, was_existing) = self.commit_install(
+            pkg,
+            PluginSource::DevDir { dir },
+            Arc::new(backend),
+            locale,
+            approve_permissions,
+        )?;
+        self.emit_post_commit(&snapshot, was_existing);
+        Ok(snapshot)
+    }
+
+    /// Atomically reloads [id] from its backing source. If compilation,
+    /// validation, id verification, or registration identity check fails, the
+    /// previous generation remains active untouched. Newly declared permissions
+    /// are never granted silently.
+    pub fn reload(&self, id: &str, locale: &str) -> Result<PluginSnapshot, ManagerError> {
+        let (source, expected_reg_id) = {
+            let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            st.plugins
+                .get(id)
+                .map(|p| (p.source.clone(), p.reg_id))
+                .ok_or_else(|| ManagerError::NotFound(id.to_string()))?
+        };
+        let loaded = match &source {
+            PluginSource::Installed { file } => {
+                let bytes = std::fs::read(file)?;
+                load_fsba(&bytes)
+            }
+            PluginSource::DevDir { dir } => load_dev_dir(dir),
+        };
+        let pkg = match loaded {
+            Ok(p) => p,
+            Err(e) => {
+                let _ = self.events.send(PluginEvent::ReloadFailed {
+                    id: id.to_string(),
+                    reason: e.to_string(),
+                });
+                return Err(e.into());
+            }
+        };
+        let actual_id = pkg.manifest.id();
+        if actual_id != id {
+            let err = ManagerError::IdMismatch {
+                expected: id.to_string(),
+                actual: actual_id,
+            };
+            let _ = self.events.send(PluginEvent::ReloadFailed {
+                id: id.to_string(),
+                reason: err.to_string(),
+            });
+            return Err(err);
+        }
+
+        let backend = match ComponentBackend::load_with_engine(
+            self.engine.clone(),
+            &pkg.wasm_bytes,
+            &pkg.wasm_digest,
+            &self.cache_dir(),
+        ) {
+            Ok(b) => Arc::new(b),
+            Err(e) => {
+                let _ = self.events.send(PluginEvent::ReloadFailed {
+                    id: id.to_string(),
+                    reason: e.clone(),
+                });
+                return Err(ManagerError::Compile(e));
+            }
+        };
+
+        let snapshot = self.commit_reload(id, expected_reg_id, pkg, source, backend, locale)?;
+        self.emit_post_commit(&snapshot, true);
+        Ok(snapshot)
+    }
+
+    /// Explicitly approves all currently declared permissions for [id].
+    ///
+    /// When [expected_permissions] is provided, approval fails with
+    /// [`ManagerError::PermissionsChanged`] if the live manifest changed after
+    /// the user reviewed it. Persistence failures roll back the approval and
+    /// return an error.
+    pub fn approve_permissions(&self, id: &str, locale: &str) -> Result<PluginSnapshot, ManagerError> {
+        self.approve_permissions_checked(id, None, locale)
+    }
+
+    pub fn approve_permissions_checked(
+        &self,
+        id: &str,
+        expected_permissions: Option<&[String]>,
+        locale: &str,
+    ) -> Result<PluginSnapshot, ManagerError> {
+        let _commit_guard = self.commit_lock.lock().unwrap_or_else(|e| e.into_inner());
+        let (records, next_approved) = {
+            let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            let entry = st
+                .plugins
+                .get(id)
+                .ok_or_else(|| ManagerError::NotFound(id.to_string()))?;
+            if let Some(expected) = expected_permissions
+                && !permission_sets_equal(&entry.manifest.permissions, expected)
+            {
+                return Err(ManagerError::PermissionsChanged);
+            }
+            let next_approved = entry.manifest.permissions.clone();
+            let mut records = st.records();
+            if let Some(rec) = records.iter_mut().find(|r| r.id == id) {
+                rec.approved_permissions = next_approved.clone();
+            }
+            (records, next_approved)
+        };
+        // Persist BEFORE mutating live state or emitting PermissionsChanged.
+        self.write_registry_records(records)?;
+
+        let snapshot = {
+            let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            let entry = st
+                .plugins
+                .get_mut(id)
+                .ok_or_else(|| ManagerError::NotFound(id.to_string()))?;
+            entry.approved_permissions = next_approved;
+            entry.snapshot(locale)
+        };
+        let _ = self.events.send(PluginEvent::PermissionsChanged {
+            id: id.to_string(),
+            pending: vec![],
+        });
+        Ok(snapshot)
+    }
+
+    fn emit_post_commit(&self, snapshot: &PluginSnapshot, was_existing: bool) {
+        let _ = self.events.send(if was_existing {
+            PluginEvent::Reloaded {
+                id: snapshot.id.clone(),
+                generation: snapshot.generation,
+            }
+        } else {
+            PluginEvent::Installed {
+                id: snapshot.id.clone(),
+                generation: snapshot.generation,
+            }
+        });
+        if !snapshot.pending_permissions.is_empty() {
+            let _ = self.events.send(PluginEvent::PermissionsChanged {
+                id: snapshot.id.clone(),
+                pending: snapshot.pending_permissions.clone(),
+            });
+        }
+    }
+
+    fn commit_install(
+        &self,
+        pkg: LoadedPackage,
+        source: PluginSource,
+        backend: Arc<ComponentBackend>,
+        locale: &str,
+        approve_permissions: bool,
+    ) -> Result<(PluginSnapshot, bool), ManagerError> {
+        let _commit_guard = self.commit_lock.lock().unwrap_or_else(|e| e.into_inner());
+        let id = pkg.manifest.id();
+        let (records, generation, enabled, approved_permissions) = {
+            let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            let prev = st.plugins.get(&id);
+            Self::check_publisher_replacement(prev, &pkg.signer)?;
+            let (generation, enabled, prev_approved) = match prev {
+                Some(p) => (p.generation + 1, p.enabled, p.approved_permissions.clone()),
+                None => (1, true, Vec::new()),
+            };
+            let approved_permissions = if approve_permissions {
+                pkg.manifest.permissions.clone()
+            } else {
+                let declared: BTreeSet<&str> = pkg.manifest.permissions.iter().map(String::as_str).collect();
+                prev_approved
+                    .into_iter()
+                    .filter(|p| declared.contains(p.as_str()))
+                    .collect()
+            };
+            let mut by_id: BTreeMap<String, RegistryRecord> = st.unresolved.clone();
+            for (k, p) in &st.plugins {
+                by_id.insert(k.clone(), p.to_record());
+            }
+            by_id.insert(
+                id.clone(),
+                RegistryRecord {
+                    id: id.clone(),
+                    source: source.clone(),
+                    enabled,
+                    approved_permissions: approved_permissions.clone(),
+                },
+            );
+            (by_id.into_values().collect(), generation, enabled, approved_permissions)
+        };
+
+        // Persist registry BEFORE committing live state so failures leave the
+        // previous registration and archive completely untouched.
+        self.write_registry_records(records)?;
+
+        let mut stale_fsba: Option<PathBuf> = None;
+        let mut evict_digest: Option<String> = None;
+        let old_cancel: Option<watch::Sender<bool>>;
+        let was_existing: bool;
+        let snapshot: PluginSnapshot;
+
+        {
+            let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            st.unresolved.remove(&id);
+            let prev = st.plugins.remove(&id);
+            was_existing = prev.is_some();
+            let old_digest = match prev {
+                Some(p) => {
+                    if let PluginSource::Installed { file } = p.source
+                        && Some(&file)
+                            != match &source {
+                                PluginSource::Installed { file: f } => Some(f),
+                                PluginSource::DevDir { .. } => None,
+                            }
+                    {
+                        stale_fsba = Some(file);
+                    }
+                    old_cancel = Some(p.scope_cancel);
+                    Some(p.wasm_digest)
+                }
+                None => {
+                    old_cancel = None;
+                    None
+                }
+            };
+
+            let reg_id = st.alloc_reg_id();
+            let (tx, _) = watch::channel(false);
+            let entry = LivePlugin {
+                reg_id,
+                manifest: pkg.manifest,
+                source,
+                signer: pkg.signer,
+                wasm_digest: pkg.wasm_digest,
+                content_digest: pkg.content_digest,
+                has_web_ui: pkg.has_web_ui,
+                enabled,
+                approved_permissions,
+                generation,
+                backend,
+                scope_cancel: tx,
+            };
+            snapshot = entry.snapshot(locale);
+            st.plugins.insert(id, entry);
+
+            if let Some(old) = old_digest
+                && !st.plugins.values().any(|p| p.wasm_digest == old)
+            {
+                evict_digest = Some(old);
+            }
+        }
+
+        if let Some(cancel_tx) = old_cancel {
+            let _ = cancel_tx.send(true);
+        }
+        if let Some(old) = evict_digest {
+            remove_cached_component(&old, &self.cache_dir());
+        }
+        if let Some(path) = stale_fsba {
+            let _ = std::fs::remove_file(path);
+        }
+        Ok((snapshot, was_existing))
+    }
+
+    fn commit_reload(
+        &self,
+        id: &str,
+        expected_reg_id: u64,
+        pkg: LoadedPackage,
+        source: PluginSource,
+        backend: Arc<ComponentBackend>,
+        locale: &str,
+    ) -> Result<PluginSnapshot, ManagerError> {
+        let _commit_guard = self.commit_lock.lock().unwrap_or_else(|e| e.into_inner());
+        let new_digest = pkg.wasm_digest.clone();
+
+        let (records, approved_permissions) = {
+            let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            let Some(prev) = st.plugins.get(id) else {
+                let evict = !st.plugins.values().any(|p| p.wasm_digest == new_digest);
+                drop(st);
+                if evict {
+                    remove_cached_component(&new_digest, &self.cache_dir());
+                }
+                return Err(ManagerError::NotFound(id.to_string()));
+            };
+            if prev.reg_id != expected_reg_id || prev.source != source {
+                let evict = !st.plugins.values().any(|p| p.wasm_digest == new_digest);
+                drop(st);
+                if evict {
+                    remove_cached_component(&new_digest, &self.cache_dir());
+                }
+                return Err(ManagerError::Superseded(id.to_string()));
+            }
+            Self::check_publisher_replacement(Some(prev), &pkg.signer)?;
+
+            // Never silently escalate permissions during a reload.
+            let declared: BTreeSet<&str> = pkg.manifest.permissions.iter().map(String::as_str).collect();
+            let approved_permissions: Vec<String> = prev
+                .approved_permissions
+                .iter()
+                .filter(|p| declared.contains(p.as_str()))
+                .cloned()
+                .collect();
+            let mut records = st.records();
+            if let Some(rec) = records.iter_mut().find(|r| r.id == id) {
+                rec.approved_permissions = approved_permissions.clone();
+            }
+            (records, approved_permissions)
+        };
+
+        self.write_registry_records(records)?;
+
+        let mut evict_digest: Option<String> = None;
+        let old_cancel: watch::Sender<bool>;
+        let snapshot: PluginSnapshot;
+
+        {
+            let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            let prev = st
+                .plugins
+                .remove(id)
+                .ok_or_else(|| ManagerError::NotFound(id.to_string()))?;
+            old_cancel = prev.scope_cancel;
+            let old_digest = prev.wasm_digest;
+
+            let (tx, _) = watch::channel(false);
+            let entry = LivePlugin {
+                reg_id: prev.reg_id,
+                manifest: pkg.manifest,
+                source,
+                signer: pkg.signer,
+                wasm_digest: pkg.wasm_digest,
+                content_digest: pkg.content_digest,
+                has_web_ui: pkg.has_web_ui,
+                enabled: prev.enabled,
+                approved_permissions,
+                generation: prev.generation + 1,
+                backend,
+                scope_cancel: tx,
+            };
+            snapshot = entry.snapshot(locale);
+            st.plugins.insert(id.to_string(), entry);
+
+            if !st.plugins.values().any(|p| p.wasm_digest == old_digest) {
+                evict_digest = Some(old_digest);
+            }
+        }
+
+        let _ = old_cancel.send(true);
+        if let Some(old) = evict_digest {
+            remove_cached_component(&old, &self.cache_dir());
+        }
+        Ok(snapshot)
+    }
+
+    pub fn set_enabled(&self, id: &str, enabled: bool) -> Result<(), ManagerError> {
+        let _commit_guard = self.commit_lock.lock().unwrap_or_else(|e| e.into_inner());
+        let records = {
+            let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            let entry = st
+                .plugins
+                .get(id)
+                .ok_or_else(|| ManagerError::NotFound(id.to_string()))?;
+            if entry.enabled == enabled {
+                return Ok(());
+            }
+            let mut records = st.records();
+            if let Some(rec) = records.iter_mut().find(|r| r.id == id) {
+                rec.enabled = enabled;
+            }
+            records
+        };
+        self.write_registry_records(records)?;
+
+        let cancel_tx = {
+            let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            let entry = st
+                .plugins
+                .get_mut(id)
+                .ok_or_else(|| ManagerError::NotFound(id.to_string()))?;
+            entry.enabled = enabled;
+            if !enabled {
+                Some(entry.scope_cancel.clone())
+            } else {
+                entry.scope_cancel = watch::channel(false).0;
+                None
+            }
+        };
+        if let Some(tx) = cancel_tx {
+            let _ = tx.send(true);
+        }
+        let _ = self.events.send(PluginEvent::Toggled {
+            id: id.to_string(),
+            enabled,
+        });
+        Ok(())
+    }
+
+    pub fn remove(&self, id: &str) -> Result<(), ManagerError> {
+        let _commit_guard = self.commit_lock.lock().unwrap_or_else(|e| e.into_inner());
+        let (records, is_live) = {
+            let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            let is_live = st.plugins.contains_key(id);
+            let is_unresolved = st.unresolved.contains_key(id);
+            if !is_live && !is_unresolved {
+                return Err(ManagerError::NotFound(id.to_string()));
+            }
+            let mut records = st.records();
+            records.retain(|r| r.id != id);
+            (records, is_live)
+        };
+        self.write_registry_records(records)?;
+
+        let (removed, evict_digest) = {
+            let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            let unresolved = st.unresolved.remove(id);
+            if !is_live {
+                if let Some(rec) = unresolved
+                    && let PluginSource::Installed { file } = rec.source
+                {
+                    let _ = std::fs::remove_file(file);
+                }
+                return Ok(());
+            }
+            let removed = st
+                .plugins
+                .remove(id)
+                .ok_or_else(|| ManagerError::NotFound(id.to_string()))?;
+            let evict = if st.plugins.values().any(|p| p.wasm_digest == removed.wasm_digest) {
+                None
+            } else {
+                Some(removed.wasm_digest.clone())
+            };
+            (removed, evict)
+        };
+        let _ = removed.scope_cancel.send(true);
+        if let Some(digest) = evict_digest {
+            remove_cached_component(&digest, &self.cache_dir());
+        }
+        if let PluginSource::Installed { file } = removed.source {
+            let _ = std::fs::remove_file(file);
+        }
+        let _ = self.events.send(PluginEvent::Removed { id: id.to_string() });
+        Ok(())
+    }
+
+    pub fn list(&self, locale: &str) -> Vec<PluginSnapshot> {
+        self.state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .plugins
+            .values()
+            .map(|p| p.snapshot(locale))
+            .collect()
+    }
+
+    pub async fn invoke(
+        &self,
+        id: &str,
+        kind: ExportKind,
+        method: &str,
+        args: &Value,
+        host: Arc<dyn AppHost>,
+    ) -> Result<Value, InvokeFailure> {
+        let (backend, permissions, cancel_rx) = {
+            let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            let entry = st
+                .plugins
+                .get(id)
+                .ok_or_else(|| InvokeFailure::Manager(ManagerError::NotFound(id.to_string())))?;
+            if !entry.enabled {
+                return Err(InvokeFailure::Manager(ManagerError::Disabled(id.to_string())));
+            }
+            (
+                entry.backend.clone(),
+                entry.effective_permissions(),
+                entry.scope_cancel.subscribe(),
+            )
+        };
+        backend
+            .invoke(kind, method, args, permissions, host, Some(cancel_rx))
+            .await
+            .map_err(InvokeFailure::Invoke)
+    }
+
+    /// Dispatches a lifecycle hook (e.g. `onServerConnected`, `onServerStatus`)
+    /// concurrently to every enabled plugin that exports it. Failures and
+    /// timeouts in one plugin are isolated so slow plugins cannot block others.
+    pub async fn dispatch_hook<F>(&self, hook_name: &str, args: &Value, mut host_for: F) -> Vec<(String, Result<Value, InvokeFailure>)>
+    where
+        F: FnMut(&str) -> Arc<dyn AppHost>,
+    {
+        let targets: Vec<(String, Arc<ComponentBackend>, Vec<String>, watch::Receiver<bool>)> = {
+            let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            st.plugins
+                .values()
+                .filter(|p| p.enabled && p.backend.has_method(ExportKind::Hook, hook_name))
+                .map(|p| {
+                    (
+                        p.manifest.id(),
+                        p.backend.clone(),
+                        p.effective_permissions(),
+                        p.scope_cancel.subscribe(),
+                    )
+                })
+                .collect()
+        };
+        if targets.is_empty() {
+            return Vec::new();
+        }
+        let mut join_set = tokio::task::JoinSet::new();
+        for (idx, (id, backend, perms, cancel_rx)) in targets.into_iter().enumerate() {
+            let host = host_for(&id);
+            let hook = hook_name.to_string();
+            let args_cloned = args.clone();
+            join_set.spawn(async move {
+                let res = backend
+                    .invoke(ExportKind::Hook, &hook, &args_cloned, perms, host, Some(cancel_rx))
+                    .await
+                    .map_err(InvokeFailure::Invoke);
+                (idx, id, res)
+            });
+        }
+        let mut indexed = Vec::new();
+        while let Some(joined) = join_set.join_next().await {
+            if let Ok(item) = joined {
+                indexed.push(item);
+            }
+        }
+        indexed.sort_by_key(|(idx, _, _)| *idx);
+        indexed.into_iter().map(|(_, id, res)| (id, res)).collect()
+    }
+
+    /// Scans all mounted dev directories and triggers atomic hot reload for
+    /// any plugin whose `manifest.json` or `backend.wasm` changed on disk.
+    pub fn poll_dev_reloads(&self, locale: &str) -> Vec<String> {
+        let candidates: Vec<(String, PathBuf, String)> = {
+            let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            st.plugins
+                .values()
+                .filter_map(|p| match &p.source {
+                    PluginSource::DevDir { dir } => {
+                        Some((p.manifest.id(), dir.clone(), p.content_digest.clone()))
+                    }
+                    PluginSource::Installed { .. } => None,
+                })
+                .collect()
+        };
+        let mut reloaded = Vec::new();
+        for (id, dir, prev_digest) in candidates {
+            let Ok(pkg) = load_dev_dir(&dir) else { continue };
+            if pkg.content_digest != prev_digest && self.reload(&id, locale).is_ok() {
+                reloaded.push(id);
+            }
+        }
+        reloaded
+    }
+
+    /// Spawns a background dev-directory watcher that polls mounted plugin
+    /// directories every [interval] and triggers atomic hot reloads off the
+    /// Tokio worker threads (`spawn_blocking`). Sending `true` or dropping the
+    /// returned sender stops the watcher cleanly.
+    pub fn spawn_dev_watcher(self: &Arc<Self>, interval: Duration) -> watch::Sender<bool> {
+        let (stop_tx, mut stop_rx) = watch::channel(false);
+        let mgr = Arc::clone(self);
+        tokio::spawn(async move {
+            let mut last_mtimes: BTreeMap<String, (Option<SystemTime>, Option<SystemTime>)> = BTreeMap::new();
+            let mut ticker = tokio::time::interval(interval);
+            ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            loop {
+                tokio::select! {
+                    changed = stop_rx.changed() => {
+                        if changed.is_err() || *stop_rx.borrow() {
+                            break;
+                        }
+                    }
+                    _ = ticker.tick() => {}
+                }
+                let dirs: Vec<(String, PathBuf)> = {
+                    let st = mgr.state.lock().unwrap_or_else(|e| e.into_inner());
+                    st.plugins
+                        .values()
+                        .filter_map(|p| match &p.source {
+                            PluginSource::DevDir { dir } => Some((p.manifest.id(), dir.clone())),
+                            PluginSource::Installed { .. } => None,
+                        })
+                        .collect()
+                };
+                if dirs.is_empty() {
+                    last_mtimes.clear();
+                    continue;
+                }
+                let live_ids: BTreeSet<String> = dirs.iter().map(|(id, _)| id.clone()).collect();
+                last_mtimes.retain(|id, _| live_ids.contains(id));
+
+                let snapshot_prev = last_mtimes.clone();
+                let mgr_bg = Arc::clone(&mgr);
+                let updated = tokio::task::spawn_blocking(move || {
+                    let mut next = snapshot_prev;
+                    for (id, dir) in dirs {
+                        let pair = (
+                            std::fs::metadata(dir.join("manifest.json")).and_then(|m| m.modified()).ok(),
+                            std::fs::metadata(dir.join("backend.wasm")).and_then(|m| m.modified()).ok(),
+                        );
+                        let changed = match next.get(&id) {
+                            Some(prev) => *prev != pair,
+                            None => false,
+                        };
+                        next.insert(id.clone(), pair);
+                        if changed {
+                            let _ = mgr_bg.reload(&id, "en");
+                        }
+                    }
+                    next
+                })
+                .await;
+                if let Ok(next) = updated {
+                    last_mtimes = next;
+                }
+            }
+        });
+        stop_tx
+    }
+}
+
+fn preview_of(pkg: &LoadedPackage, locale: &str) -> PackagePreview {
+    PackagePreview {
+        id: pkg.manifest.id(),
+        version: pkg.manifest.version.clone(),
+        title: pkg.manifest.title_for(locale),
+        description: pkg.manifest.description_for(locale),
+        glyph: pkg.manifest.glyph.clone(),
+        tone: pkg.manifest.tone.clone(),
+        permissions: pkg.manifest.permissions.clone(),
+        signer: pkg.signer.clone(),
+        has_web_ui: pkg.has_web_ui,
+    }
+}
+
+#[derive(Debug)]
+pub enum InvokeFailure {
+    Manager(ManagerError),
+    Invoke(InvokeError),
+}

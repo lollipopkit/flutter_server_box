@@ -1,0 +1,926 @@
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:fl_lib/fl_lib.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/plugin/plugin_catalog.dart';
+import 'package:server_box/core/plugin/plugin_service.dart';
+import 'package:server_box/data/provider/plugin/plugins.dart';
+import 'package:server_box/src/rust/api/plugin.dart' as ffi;
+import 'package:server_box/view/page/plugin/error.dart';
+import 'package:server_box/view/page/plugin/run.dart';
+import 'package:server_box/view/widget/plugin_glyph.dart';
+import 'package:server_box/view/widget/plugin_permission_sheet.dart';
+
+enum _PluginsTab { installed, catalog }
+
+class PluginsPage extends ConsumerStatefulWidget {
+  final bool embedded;
+
+  const PluginsPage({super.key, this.embedded = false});
+
+  @override
+  ConsumerState<PluginsPage> createState() => _PluginsPageState();
+}
+
+class _PluginsPageState extends ConsumerState<PluginsPage> {
+  _PluginsTab _tab = _PluginsTab.installed;
+  bool _installing = false;
+  bool _loadingCatalog = false;
+  String? _catalogUrl;
+  List<PluginCatalogEntry> _catalogEntries = const [];
+
+  Future<void> _installFsbaBytes(
+    BuildContext context,
+    List<int> bytes, {
+    String? expectedId,
+    String? expectedSigner,
+  }) async {
+    final notifier = ref.read(pluginsProvider.notifier);
+    final preview = await notifier.inspectFsba(bytes);
+    if (!context.mounted) return;
+    if (expectedId != null && preview.id != expectedId) {
+      throw ffi.PluginBridgeError.idMismatch(
+        expected: expectedId,
+        actual: preview.id,
+      );
+    }
+    if (expectedSigner != null && preview.signer != expectedSigner) {
+      throw const ffi.PluginBridgeError.badSignature();
+    }
+    final confirmed = await showPluginPermissionSheet(
+      context,
+      title: preview.title,
+      id: preview.id,
+      version: preview.version,
+      permissions: preview.permissions,
+      glyph: preview.glyph,
+      tone: preview.tone,
+      signer: preview.signer,
+    );
+    if (!confirmed || !context.mounted) return;
+    final info = await notifier.installFsba(
+      bytes,
+      approvePermissions: true,
+      reviewedPermissions: preview.permissions,
+    );
+    if (!context.mounted) return;
+    Toast.success('${info.title} v${info.version}');
+    if (mounted && _tab != _PluginsTab.installed) {
+      setState(() => _tab = _PluginsTab.installed);
+    }
+  }
+
+  Future<void> _installFsba(BuildContext context) async {
+    if (_installing) return;
+    final picked = await FilePicker.pickFile(
+      type: FileType.custom,
+      allowedExtensions: const ['fsba'],
+      dialogTitle: l10n.pluginInstallPackage,
+    );
+    final path = picked?.path;
+    if (path == null || !context.mounted) return;
+    setState(() => _installing = true);
+    try {
+      final file = File(path);
+      if (await file.length() > PluginService.maxPackageBytes) {
+        throw const ffi.PluginBridgeError.packageTooLarge();
+      }
+      final bytes = await file.readAsBytes();
+      if (!context.mounted) return;
+      await _installFsbaBytes(context, bytes);
+    } on ffi.PluginBridgeError catch (e) {
+      Toast.error(formatPluginBridgeError(e));
+    } catch (e) {
+      Toast.error(e.toString());
+    } finally {
+      if (mounted) setState(() => _installing = false);
+    }
+  }
+
+  Future<void> _installFromUrl(BuildContext context) async {
+    if (_installing) return;
+    final url = await context.showInputSheet(
+      title: l10n.pluginInstallPackage,
+      hint: 'https://example.com/plugin.fsba',
+    );
+    if (url == null || url.trim().isEmpty || !context.mounted) return;
+    setState(() => _installing = true);
+    try {
+      final svc = ref.read(pluginServiceProvider);
+      final bytes = await svc.downloadFsba(url);
+      if (!context.mounted) return;
+      await _installFsbaBytes(context, bytes);
+    } on ffi.PluginBridgeError catch (e) {
+      Toast.error(formatPluginBridgeError(e));
+    } catch (e) {
+      Toast.error(e.toString());
+    } finally {
+      if (mounted) setState(() => _installing = false);
+    }
+  }
+
+  Future<void> _mountDevDir(BuildContext context) async {
+    if (_installing) return;
+    final dirUri = await FilePicker.pickDirectory(
+      dialogTitle: l10n.pluginMountDevDir,
+    );
+    if (dirUri == null || !context.mounted) return;
+    final dir = dirUri.scheme == 'file' ? dirUri.toFilePath() : dirUri.path;
+    if (dir.isEmpty) return;
+    setState(() => _installing = true);
+    try {
+      final notifier = ref.read(pluginsProvider.notifier);
+      final preview = await notifier.inspectDevDir(dir);
+      if (!context.mounted) return;
+      final confirmed = await showPluginPermissionSheet(
+        context,
+        title: preview.title,
+        id: preview.id,
+        version: preview.version,
+        permissions: preview.permissions,
+        glyph: preview.glyph,
+        tone: preview.tone,
+        signer: preview.signer,
+      );
+      if (!confirmed || !context.mounted) return;
+      final info = await notifier.mountDevDir(
+        dir,
+        approvePermissions: true,
+        reviewedPermissions: preview.permissions,
+      );
+      if (!context.mounted) return;
+      Toast.success('${info.title} (dev)');
+    } on ffi.PluginBridgeError catch (e) {
+      Toast.error(formatPluginBridgeError(e));
+    } catch (e) {
+      Toast.error(e.toString());
+    } finally {
+      if (mounted) setState(() => _installing = false);
+    }
+  }
+
+  Future<void> _loadCatalog(BuildContext context, {String? presetUrl}) async {
+    if (_loadingCatalog) return;
+    var url = presetUrl;
+    if (url == null || url.trim().isEmpty) {
+      url = await context.showInputSheet(
+        title: l10n.plugins,
+        hint: 'https://example.com/catalog.json',
+        initial: _catalogUrl,
+      );
+    }
+    if (url == null || url.trim().isEmpty || !context.mounted) return;
+    setState(() => _loadingCatalog = true);
+    try {
+      final svc = ref.read(pluginServiceProvider);
+      final entries = await PluginCatalog.fetch(
+        svc,
+        url,
+        locale: Localizations.localeOf(context).toLanguageTag(),
+      );
+      if (!mounted) return;
+      setState(() {
+        _catalogUrl = url!.trim();
+        _catalogEntries = entries;
+        _tab = _PluginsTab.catalog;
+      });
+    } on ffi.PluginBridgeError catch (e) {
+      Toast.error(formatPluginBridgeError(e));
+    } catch (e) {
+      Toast.error(e.toString());
+    } finally {
+      if (mounted) setState(() => _loadingCatalog = false);
+    }
+  }
+
+  Future<void> _installCatalogEntry(
+    BuildContext context,
+    PluginCatalogEntry entry,
+  ) async {
+    if (_installing) return;
+    setState(() => _installing = true);
+    try {
+      final svc = ref.read(pluginServiceProvider);
+      final bytes = await PluginCatalog.downloadAndVerify(svc, entry);
+      if (!context.mounted) return;
+      await _installFsbaBytes(
+        context,
+        bytes,
+        expectedId: entry.id,
+        expectedSigner: entry.signedBy,
+      );
+    } on ffi.PluginBridgeError catch (e) {
+      Toast.error(formatPluginBridgeError(e));
+    } catch (e) {
+      Toast.error(e.toString());
+    } finally {
+      if (mounted) setState(() => _installing = false);
+    }
+  }
+
+  Future<void> _approvePending(
+    BuildContext context,
+    ffi.PluginInfo plugin,
+  ) async {
+    final ok = await showPluginPermissionSheet(
+      context,
+      title: plugin.title,
+      id: plugin.id,
+      version: plugin.version,
+      permissions: plugin.permissions,
+      glyph: plugin.glyph,
+      tone: plugin.tone,
+      signer: plugin.signer,
+    );
+    if (!ok || !context.mounted) return;
+    try {
+      await ref
+          .read(pluginsProvider.notifier)
+          .approvePermissions(
+            plugin.id,
+            expectedPermissions: plugin.permissions,
+          );
+    } on ffi.PluginBridgeError catch (e) {
+      Toast.error(formatPluginBridgeError(e));
+    }
+  }
+
+  Future<void> _showAddSheet(BuildContext context) async {
+    final choice = await context.showSheet<String>(
+      title: l10n.pluginInstallPackage,
+      child: Builder(
+        builder: (sheetCtx) => SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.storefront_outlined),
+                title: Text('${l10n.plugins} (Catalog)'),
+                onTap: () => sheetCtx.popSheet('catalog'),
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.file_upload_outlined),
+                title: Text(l10n.pluginInstallPackage),
+                onTap: () => sheetCtx.popSheet('file'),
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.link),
+                title: Text('${l10n.pluginInstallPackage} (URL)'),
+                onTap: () => sheetCtx.popSheet('url'),
+              ),
+              if (isDesktop)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.folder_open_outlined),
+                  title: Text(l10n.pluginMountDevDir),
+                  onTap: () => sheetCtx.popSheet('dir'),
+                ),
+            ],
+          ),
+        ),
+      ),
+      actions: [Btn.cancel()],
+    );
+    if (!context.mounted || choice == null) return;
+    switch (choice) {
+      case 'catalog':
+        if (_catalogEntries.isNotEmpty) {
+          setState(() => _tab = _PluginsTab.catalog);
+        } else {
+          await _loadCatalog(context);
+        }
+      case 'file':
+        await _installFsba(context);
+      case 'url':
+        await _installFromUrl(context);
+      case 'dir':
+        await _mountDevDir(context);
+    }
+  }
+
+  Future<void> _showDevServerSheet(BuildContext context) async {
+    // Capture ProviderContainer rather than WidgetRef so incoming HTTP
+    // reloads keep working after PluginsPage or this sheet closes.
+    final container = ProviderScope.containerOf(context, listen: false);
+    final server = container.read(pluginDevServerProvider);
+    var toggling = false;
+    String? selectedHost;
+
+    await context.showSheet<void>(
+      title: l10n.pluginReload,
+      child: ValueListenableBuilder<bool>(
+        valueListenable: server.runningListenable,
+        builder: (_, running, _) => StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            final endpoints = server.endpoints;
+            if (endpoints.isNotEmpty &&
+                !endpoints.any((e) => e.host == selectedHost)) {
+              selectedHost = endpoints.first.host;
+            }
+            final activeHost = selectedHost ?? server.bindHost;
+            final cliCmd = server.devCliCommand(host: activeHost);
+            final curlCmd = server.curlCommand(host: activeHost);
+            final uniqueLabels =
+                endpoints.map((e) => e.label).toSet().length == endpoints.length;
+
+            return SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 10,
+                children: [
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      running && activeHost != null
+                          ? 'http://$activeHost:${server.port}'
+                          : 'Off',
+                      style: const TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 12,
+                      ),
+                    ),
+                    trailing: SwitchX(
+                      value: running,
+                      onChanged: toggling
+                          ? null
+                          : (enable) async {
+                              toggling = true;
+                              if (ctx.mounted) setSheetState(() {});
+                              try {
+                                if (enable) {
+                                  final svc = container.read(
+                                    pluginServiceProvider,
+                                  );
+                                  await server.start(
+                                    allowNetwork: true,
+                                    logStream: svc.devLogs.map(
+                                      (e) => e.toJson(),
+                                    ),
+                                    onReload: (bytes) => container
+                                        .read(pluginsProvider.notifier)
+                                        .installFsba(
+                                          bytes,
+                                          approvePermissions: false,
+                                        ),
+                                  );
+                                } else {
+                                  await server.stop();
+                                }
+                              } catch (e) {
+                                Toast.error(e.toString());
+                              } finally {
+                                toggling = false;
+                                if (ctx.mounted) setSheetState(() {});
+                              }
+                            },
+                    ),
+                  ),
+                  if (running && endpoints.length > 1)
+                    if (endpoints.length == 2 && uniqueLabels)
+                      SegmentedTabs<String>(
+                        expand: true,
+                        segments: [
+                          for (final ep in endpoints)
+                            SegmentedTab(value: ep.host, label: ep.label),
+                        ],
+                        selected: activeHost ?? endpoints.first.host,
+                        onSelected: (next) =>
+                            setSheetState(() => selectedHost = next),
+                      )
+                    else
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          for (final ep in endpoints)
+                            ChoiceChip(
+                              label: Text('${ep.label} · ${ep.host}'),
+                              selected: ep.host == activeHost,
+                              onSelected: (on) {
+                                if (on) {
+                                  setSheetState(() => selectedHost = ep.host);
+                                }
+                              },
+                            ),
+                        ],
+                      ),
+                  if (cliCmd != null) ...[
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: Theme.of(ctx).colorScheme.surfaceContainerHigh,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: SelectableText(
+                        cliCmd,
+                        style: const TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 11,
+                        ),
+                      ),
+                    ),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      children: [
+                        Btn.text(
+                          text: '${libL10n.copy} CLI',
+                          onTap: () {
+                            Pfs.copy(cliCmd);
+                            Toast.show(libL10n.copy);
+                          },
+                        ),
+                        if (curlCmd != null)
+                          Btn.text(
+                            text: '${libL10n.copy} curl',
+                            onTap: () {
+                              Pfs.copy(curlCmd);
+                              Toast.show(libL10n.copy);
+                            },
+                          ),
+                      ],
+                    ),
+                    ValueListenableBuilder<int>(
+                      valueListenable: server.logRevisionListenable,
+                      builder: (_, _, _) {
+                        final logs = server.recentLogs;
+                        if (logs.isEmpty) return const SizedBox.shrink();
+                        return Container(
+                          constraints: const BoxConstraints(maxHeight: 120),
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: Theme.of(ctx)
+                                .colorScheme
+                                .surfaceContainerLowest,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: ListView.builder(
+                            shrinkWrap: true,
+                            itemCount: logs.length,
+                            itemBuilder: (_, i) {
+                              final evt = logs[logs.length - 1 - i];
+                              final lvl = (evt['level'] ?? 'info')
+                                  .toString()
+                                  .toUpperCase();
+                              final pid = evt['pluginId'] ?? '';
+                              final msg = evt['message'] ?? '';
+                              return Text(
+                                '[$lvl] $pid $msg',
+                                style: const TextStyle(
+                                  fontFamily: 'monospace',
+                                  fontSize: 10.5,
+                                ),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              );
+                            },
+                          ),
+                        );
+                      },
+                    ),
+                  ],
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+      actions: Btnx.oks,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final asyncState = ref.watch(pluginsProvider);
+    final devServer = ref.watch(pluginDevServerProvider);
+    final actions = [
+      if (_installing || _loadingCatalog)
+        const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 8),
+          child: SizedLoading.small,
+        ),
+      ValueListenableBuilder<bool>(
+        valueListenable: devServer.runningListenable,
+        builder: (ctx, devRunning, _) => Btn.icon(
+          icon: Badge(
+            isLabelVisible: devRunning,
+            smallSize: 7,
+            backgroundColor: PluginGlyphBadge.resolveTone(ctx, 'ok'),
+            child: Icon(
+              Icons.wifi_tethering_outlined,
+              color: devRunning ? Theme.of(ctx).colorScheme.primary : null,
+            ),
+          ),
+          text: l10n.pluginReload,
+          onTap: () => _showDevServerSheet(ctx),
+        ),
+      ),
+      Btn.icon(
+        icon: const Icon(Icons.add),
+        text: l10n.pluginInstallPackage,
+        onTap: _installing ? null : () => _showAddSheet(context),
+      ),
+    ];
+
+    final body = asyncState.when(
+      loading: () => const Center(child: SizedLoading.medium),
+      error: (err, _) => Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text(
+            err is ffi.PluginBridgeError
+                ? formatPluginBridgeError(err)
+                : err.toString(),
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
+        ),
+      ),
+      data: (data) =>
+          _buildContent(context, data, widget.embedded ? actions : null),
+    );
+
+    if (widget.embedded) return body;
+    return Scaffold(
+      appBar: CustomAppBar(title: Text(l10n.plugins), actions: actions),
+      body: body,
+    );
+  }
+
+  Widget _buildContent(
+    BuildContext context,
+    PluginsState data,
+    List<Widget>? inlineActions,
+  ) {
+    final catalogById = {for (final e in _catalogEntries) e.id: e};
+    return ListView(
+      padding: const EdgeInsets.all(13),
+      children: [
+        if (inlineActions != null) ...[
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: inlineActions,
+          ),
+          const SizedBox(height: 8),
+        ],
+        SegmentedTabs<_PluginsTab>(
+          expand: true,
+          segments: [
+            SegmentedTab(
+              value: _PluginsTab.installed,
+              label: '${l10n.plugins} (${data.plugins.length})',
+            ),
+            SegmentedTab(
+              value: _PluginsTab.catalog,
+              label: _catalogEntries.isEmpty
+                  ? 'Catalog'
+                  : 'Catalog (${_catalogEntries.length})',
+            ),
+          ],
+          selected: _tab,
+          onSelected: (next) => setState(() => _tab = next),
+        ),
+        const SizedBox(height: 10),
+        if (data.lastReloadError case final err?) ...[
+          CardX(
+            child: ListTile(
+              leading: Icon(
+                Icons.warning_amber_rounded,
+                color: Theme.of(context).colorScheme.error,
+              ),
+              title: Text(data.lastReloadPluginId ?? l10n.pluginReload),
+              subtitle: Text(err),
+            ),
+          ),
+          const SizedBox(height: 10),
+        ],
+        if (_tab == _PluginsTab.installed)
+          ..._buildInstalledList(context, data, catalogById)
+        else
+          ..._buildCatalogList(context, data),
+      ],
+    );
+  }
+
+  List<Widget> _buildInstalledList(
+    BuildContext context,
+    PluginsState data,
+    Map<String, PluginCatalogEntry> catalogById,
+  ) {
+    if (data.plugins.isEmpty) {
+      return [
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 48, horizontal: 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 14,
+            children: [
+              Icon(
+                Icons.extension_outlined,
+                size: 40,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+              Text(libL10n.empty, style: UIs.text13Grey),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                alignment: WrapAlignment.center,
+                children: [
+                  FilledButton.icon(
+                    onPressed: _loadingCatalog
+                        ? null
+                        : () => _loadCatalog(context),
+                    icon: const Icon(Icons.storefront_outlined, size: 18),
+                    label: const Text('Catalog'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: _installing ? null : () => _installFsba(context),
+                    icon: const Icon(Icons.file_upload_outlined, size: 18),
+                    label: Text(l10n.pluginInstallPackage),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ];
+    }
+    return [
+      for (final plugin in data.plugins) ...[
+        _buildPluginCard(context, plugin, catalogById[plugin.id]),
+        const SizedBox(height: 10),
+      ],
+    ];
+  }
+
+  List<Widget> _buildCatalogList(BuildContext context, PluginsState data) {
+    final installedById = {for (final p in data.plugins) p.id: p};
+    if (_catalogEntries.isEmpty) {
+      return [
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 44, horizontal: 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 12,
+            children: [
+              Icon(
+                Icons.storefront_outlined,
+                size: 40,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+              FilledButton.icon(
+                onPressed: _loadingCatalog ? null : () => _loadCatalog(context),
+                icon: const Icon(Icons.link, size: 18),
+                label: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 240),
+                  child: Text(
+                    _catalogUrl ?? 'Catalog URL',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ];
+    }
+
+    return [
+      Row(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          Btn.text(
+            text: libL10n.refresh,
+            onTap: _loadingCatalog
+                ? null
+                : () => _loadCatalog(context, presetUrl: _catalogUrl),
+          ),
+          Btn.text(
+            text: libL10n.edit,
+            onTap: _loadingCatalog ? null : () => _loadCatalog(context),
+          ),
+        ],
+      ),
+      const SizedBox(height: 6),
+      for (final entry in _catalogEntries) ...[
+        Builder(
+          builder: (ctx) {
+            final cur = installedById[entry.id];
+            final hasUpdate =
+                cur != null &&
+                PluginCatalog.isUpdateAvailable(entry.version, cur.version);
+            final upToDate = cur != null && !hasUpdate;
+            return CardX(
+              child: ListTile(
+                leading: const PluginGlyphBadge(glyph: 'extension', tone: 'blue'),
+                title: Row(
+                  spacing: 6,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        entry.title,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    if (entry.signedBy != null)
+                      Icon(
+                        Icons.verified,
+                        size: 14,
+                        color: PluginGlyphBadge.resolveTone(ctx, 'ok'),
+                      ),
+                  ],
+                ),
+                subtitle: Text(
+                  'v${entry.version} · ${entry.id}',
+                  style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                trailing: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 96),
+                  child: upToDate
+                      ? Text(
+                          'v${cur.version}',
+                          style: UIs.text12Grey,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        )
+                      : FilledButton.tonal(
+                          onPressed: _installing
+                              ? null
+                              : () => _installCatalogEntry(ctx, entry),
+                          child: Text(
+                            hasUpdate ? 'v${entry.version}' : libL10n.ok,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                ),
+              ),
+            );
+          },
+        ),
+        const SizedBox(height: 8),
+      ],
+    ];
+  }
+
+  Widget _buildPluginCard(
+    BuildContext context,
+    ffi.PluginInfo plugin,
+    PluginCatalogEntry? catalogEntry,
+  ) {
+    final scheme = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final hasPending = plugin.pendingPermissions.isNotEmpty;
+    final hasUpdate =
+        !hasPending &&
+        catalogEntry != null &&
+        PluginCatalog.isUpdateAvailable(catalogEntry.version, plugin.version);
+    final warnColor = PluginGlyphBadge.resolveTone(context, 'warn');
+    final okColor = PluginGlyphBadge.resolveTone(context, 'ok');
+
+    return CardX(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ListTile(
+            leading: PluginGlyphBadge(glyph: plugin.glyph, tone: plugin.tone),
+            title: Row(
+              spacing: 6,
+              children: [
+                Flexible(
+                  child: Text(
+                    plugin.title,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                if (plugin.signer != null)
+                  Icon(Icons.verified, size: 14, color: okColor),
+                if (plugin.isDev)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 5,
+                      vertical: 1,
+                    ),
+                    decoration: BoxDecoration(
+                      color: scheme.primaryContainer,
+                      borderRadius: BorderRadius.circular(5),
+                    ),
+                    child: Text(
+                      'DEV · gen ${plugin.generation}',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w600,
+                        color: scheme.onPrimaryContainer,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            subtitle: Text(
+              'v${plugin.version} · ${plugin.id}',
+              style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            trailing: SwitchX(
+              value: plugin.enabled,
+              onChanged: (v) async {
+                try {
+                  await ref
+                      .read(pluginsProvider.notifier)
+                      .setEnabled(plugin.id, enabled: v);
+                } on ffi.PluginBridgeError catch (e) {
+                  Toast.error(formatPluginBridgeError(e));
+                } catch (e) {
+                  Toast.error(e.toString());
+                }
+              },
+            ),
+            onTap: () => PluginRunPage.route.go(
+              context,
+              args: PluginRunArgs(plugin.id),
+            ),
+          ),
+          if (hasPending)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              decoration: BoxDecoration(
+                color: warnColor.withValues(alpha: 0.14),
+              ),
+              child: Row(
+                spacing: 8,
+                children: [
+                  Icon(Icons.gpp_maybe_outlined, size: 16, color: warnColor),
+                  Expanded(
+                    child: Text(
+                      '${l10n.pluginPermissions} (${plugin.pendingPermissions.length})',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: warnColor,
+                      ),
+                    ),
+                  ),
+                  FilledButton.tonal(
+                    onPressed: () => _approvePending(context, plugin),
+                    style: FilledButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      backgroundColor: warnColor,
+                      foregroundColor: dark ? Colors.black : Colors.white,
+                    ),
+                    child: Text(libL10n.ok),
+                  ),
+                ],
+              ),
+            )
+          else if (hasUpdate)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              decoration: BoxDecoration(
+                border: Border(
+                  top: BorderSide(
+                    width: Hairline.thickness,
+                    color: Hairline.color(context),
+                  ),
+                ),
+              ),
+              child: Row(
+                spacing: 8,
+                children: [
+                  Icon(Icons.system_update_alt, size: 15, color: scheme.primary),
+                  Expanded(
+                    child: Text(
+                      'v${catalogEntry.version}',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: scheme.primary,
+                      ),
+                    ),
+                  ),
+                  FilledButton.tonal(
+                    onPressed: _installing
+                        ? null
+                        : () => _installCatalogEntry(context, catalogEntry),
+                    style: FilledButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    child: Text(libL10n.ok),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}

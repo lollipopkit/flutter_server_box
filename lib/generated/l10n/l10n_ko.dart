@@ -7883,4 +7883,19 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get settingsGroupConnections => '연결';
+
+  @override
+  String get plugins => '플러그인';
+
+  @override
+  String get pluginInstallPackage => '.fsba 설치';
+
+  @override
+  String get pluginMountDevDir => '개발 폴더 마운트';
+
+  @override
+  String get pluginReload => '다시 로드';
+
+  @override
+  String get pluginPermissions => '권한';
 }

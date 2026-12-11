@@ -8247,4 +8247,19 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get settingsGroupConnections => 'Подключения';
+
+  @override
+  String get plugins => 'Плагины';
+
+  @override
+  String get pluginInstallPackage => 'Установить .fsba';
+
+  @override
+  String get pluginMountDevDir => 'Подключить папку разработки';
+
+  @override
+  String get pluginReload => 'Перезагрузить';
+
+  @override
+  String get pluginPermissions => 'Разрешения';
 }

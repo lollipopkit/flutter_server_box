@@ -2314,5 +2314,10 @@
   "tailscaleBatchImport": "일괄 가져오기",
   "sshTailscaleConflict": "Tailscale은 점프 서버, 프록시 또는 ProxyCommand와 함께 사용할 수 없습니다.",
   "settingsNetwork": "네트워크",
-  "settingsGroupConnections": "연결"
+  "settingsGroupConnections": "연결",
+  "plugins": "플러그인",
+  "pluginInstallPackage": ".fsba 설치",
+  "pluginMountDevDir": "개발 폴더 마운트",
+  "pluginReload": "다시 로드",
+  "pluginPermissions": "권한"
 }

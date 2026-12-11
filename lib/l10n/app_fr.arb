@@ -2314,5 +2314,10 @@
   "tailscaleBatchImport": "Import groupé",
   "sshTailscaleConflict": "Tailscale ne peut pas être combiné avec un serveur rebond, un proxy ou ProxyCommand.",
   "settingsNetwork": "Réseau",
-  "settingsGroupConnections": "Connexions"
+  "settingsGroupConnections": "Connexions",
+  "plugins": "Extensions",
+  "pluginInstallPackage": "Installer .fsba",
+  "pluginMountDevDir": "Monter un dossier dev",
+  "pluginReload": "Recharger",
+  "pluginPermissions": "Autorisations"
 }

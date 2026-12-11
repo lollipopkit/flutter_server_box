@@ -170,6 +170,67 @@ pub async fn call(
     }
 }
 
+/// Invokes a declarative native UI function (`ui.render` / `ui.onEvent`) on an
+/// approved `wasm` app and validates the resulting [`sbm_app_runtime::ui::UiNode`]
+/// tree against shared depth and node-count bounds.
+pub async fn ui(
+    req: HttpRequest,
+    id: web::types::Path<String>,
+    body: Json<CallBody, Max<MAX_REQUEST>>,
+    state: Arc<AppState>,
+) -> Result<HttpResponse, WebError> {
+    let mut body = body.into_inner();
+    let Ok(_slot) = state.apps.calls.clone().try_acquire_owned() else {
+        return Ok(refusal(429, "unavailable", "busy"));
+    };
+    let sudo = body.sudo.is_some();
+    let (backend, ctx) = match prepare(&req, &state, &id, &mut body).await {
+        Ok(v) => v,
+        Err(r) => return Ok(r),
+    };
+    if sudo {
+        record(&req, &state, format!("app {} ui.{} as root", id.as_str(), body.function)).await;
+    }
+    match backend.invoke(Kind::Ui, &body.function, &body.args, ctx).await {
+        Ok(value) => match body.function.as_str() {
+            "spec" => {
+                let parsed = match &value {
+                    Value::String(s) => sbm_app_runtime::ui::parse_ui_spec_str(s),
+                    other => sbm_app_runtime::ui::parse_ui_spec(other),
+                };
+                match parsed {
+                    Ok(spec) => Ok(HttpResponse::Ok().json(&json!({ "spec": spec }))),
+                    Err(e) => Ok(refusal(422, "invalidUiTree", e)),
+                }
+            }
+            "action" => {
+                let parsed = match &value {
+                    Value::String(s) => sbm_app_runtime::ui::parse_ui_action_result_str(s),
+                    other => sbm_app_runtime::ui::parse_ui_action_result(other),
+                };
+                match parsed {
+                    Ok(result) => Ok(HttpResponse::Ok().json(&json!({ "result": result }))),
+                    Err(e) => Ok(refusal(422, "invalidUiTree", e)),
+                }
+            }
+            _ => {
+                let parsed = match &value {
+                    Value::String(s) => sbm_app_runtime::ui::parse_ui_tree_str(s),
+                    other => sbm_app_runtime::ui::parse_ui_tree(other),
+                };
+                match parsed {
+                    Ok(node) => Ok(HttpResponse::Ok().json(&json!({ "node": node }))),
+                    Err(e) => Ok(refusal(422, "invalidUiTree", e)),
+                }
+            }
+        },
+        Err(f) => {
+            let (status, r) = failure(f);
+            Ok(refusal(status, &r.error, r.message))
+        }
+    }
+}
+
 pub async fn start_job(
     req: HttpRequest,
     id: web::types::Path<String>,

@@ -365,6 +365,10 @@ pub fn configure_api(cfg: &mut web::ServiceConfig<Agent>) {
                     .route(web::post().to(crate::api::app_backend::call)),
             )
             .service(
+                web::resource("/apps/{id}/ui")
+                    .route(web::post().to(crate::api::app_backend::ui)),
+            )
+            .service(
                 web::resource("/apps/{id}/jobs")
                     .route(web::get().to(crate::api::app_backend::job))
                     .route(web::post().to(crate::api::app_backend::start_job)),
