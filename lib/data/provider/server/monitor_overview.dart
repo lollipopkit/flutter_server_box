@@ -6,6 +6,7 @@ import 'package:server_box/core/monitor/http.dart';
 import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/data/model/route/node.dart';
+import 'package:server_box/data/model/route/route_graph.dart';
 import 'package:server_box/data/model/server/monitor/monitor_capabilities.dart';
 import 'package:server_box/data/model/server/monitor/monitor_overview.dart';
 import 'package:server_box/data/provider/server/agent_poll.dart';
@@ -19,7 +20,15 @@ part 'monitor_overview.g.dart';
 const _pollInterval = Duration(minutes: 1);
 
 final class MonitorOverviewState {
-  const MonitorOverviewState({this.features = const {}, this.alerts, this.notices, this.update, this.error});
+  const MonitorOverviewState({
+    this.features = const {},
+    this.alerts,
+    this.notices,
+    this.update,
+    this.updateNodeId,
+    this.updateGraph,
+    this.error,
+  });
 
   /// What the agent offers of `alerts`, `audit`, `live`, `desk` (its
   /// notifications) and `update`, as its capabilities said; empty for an
@@ -35,6 +44,13 @@ final class MonitorOverviewState {
   /// Null until the first answer, and when the agent has no `update`.
   final MonitorUpdate? update;
 
+  /// Monitor route node ID that supplied [update], used to pin the update
+  /// dialog's first `POST /update/run` to the agent the operator inspected.
+  final String? updateNodeId;
+
+  /// Dial-time [RouteGraph] snapshot captured when [update] was read.
+  final RouteGraph? updateGraph;
+
   /// Why the last read failed; what came before is kept.
   final String? error;
 
@@ -44,12 +60,16 @@ final class MonitorOverviewState {
     MonitorAlerts? alerts,
     MonitorNotices? notices,
     MonitorUpdate? update,
+    String? updateNodeId,
+    RouteGraph? updateGraph,
     String? error,
   }) => MonitorOverviewState(
     features: features,
     alerts: alerts ?? this.alerts,
     notices: notices ?? this.notices,
     update: update ?? this.update,
+    updateNodeId: updateNodeId ?? this.updateNodeId,
+    updateGraph: updateGraph ?? this.updateGraph,
     error: error,
   );
 }
@@ -139,17 +159,27 @@ class MonitorOverviewNotifier extends _$MonitorOverviewNotifier {
     try {
       // One after the other: the first signs the client in, and two at once
       // would both find it signed out.
-      final result = await holder.run((client) async {
-        final alerts = _features.contains(MonitorFeature.alerts) ? await client.alerts() : null;
-        final notices = _features.contains(MonitorFeature.desk) ? await client.notices() : null;
-        final update = _features.contains(MonitorFeature.update) ? await client.update() : null;
-        return (alerts: alerts, notices: notices, update: update);
-      });
+      String? answeringNodeId;
+      RouteGraph? answeringGraph;
+      final result = await holder.run(
+        (client) async {
+          final alerts = _features.contains(MonitorFeature.alerts) ? await client.alerts() : null;
+          final notices = _features.contains(MonitorFeature.desk) ? await client.notices() : null;
+          final update = _features.contains(MonitorFeature.update) ? await client.update() : null;
+          return (alerts: alerts, notices: notices, update: update);
+        },
+        onLease: (lease) {
+          answeringNodeId = lease.route.nodeId;
+          answeringGraph = lease.connection.dialedGraph;
+        },
+      );
       if (current()) {
         state = state.copyWith(
           alerts: result.alerts,
           notices: result.notices,
           update: result.update,
+          updateNodeId: result.update != null ? answeringNodeId : null,
+          updateGraph: result.update != null ? answeringGraph : null,
         );
       }
     } catch (e) {
@@ -180,9 +210,22 @@ class MonitorOverviewNotifier extends _$MonitorOverviewNotifier {
   /// Has the agent read its releases again (at most once a minute).
   Future<void> checkUpdate() async {
     final holder = _holder;
-    final update = await _run((c) => c.update(check: true));
+    if (holder == null) throw StateError('No monitor agent for $serverId');
+    String? answeringNodeId;
+    RouteGraph? answeringGraph;
+    final update = await holder.run(
+      (c) => c.update(check: true),
+      onLease: (lease) {
+        answeringNodeId = lease.route.nodeId;
+        answeringGraph = lease.connection.dialedGraph;
+      },
+    );
     if (ref.mounted && identical(holder, _holder)) {
-      state = state.copyWith(update: update);
+      state = state.copyWith(
+        update: update,
+        updateNodeId: answeringNodeId,
+        updateGraph: answeringGraph,
+      );
     }
   }
 

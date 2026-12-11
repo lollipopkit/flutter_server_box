@@ -43,15 +43,20 @@ class MonitorShellBackend implements ShellBackend {
   MonitorShellBackend.forServer(
     Spi spi, {
     this._preferNodeId,
+    this._onlyNodeId,
   }) : _spi = spi,
        monitor = null;
 
   // TODO(#2107): remove legacy MonitorHttpCredential constructor once e2e tests
   // construct MonitorShellBackend.forServer directly.
-  MonitorShellBackend(this.monitor) : _spi = null, _preferNodeId = null;
+  MonitorShellBackend(this.monitor)
+    : _spi = null,
+      _preferNodeId = null,
+      _onlyNodeId = null;
 
   final Spi? _spi;
   final String? Function()? _preferNodeId;
+  final String? _onlyNodeId;
   final MonitorHttpCredential? monitor;
 
   MonitorShellSession? _session;
@@ -86,6 +91,7 @@ class MonitorShellBackend implements ShellBackend {
         ? MonitorShellSession._route(
             _spi,
             preferNodeId: _preferNodeId,
+            onlyNodeId: _onlyNodeId,
             cols: width,
             rows: height,
           )
@@ -140,14 +146,16 @@ class MonitorShellSession implements ShellSession {
   MonitorShellSession._route(
     Spi spi, {
     String? Function()? preferNodeId,
+    String? onlyNodeId,
     required this._cols,
     required this._rows,
-  }) : _legacyLease = null {
+  }) : _legacyLease = null,
+       _pinnedNodeId = onlyNodeId {
     _holder = RouteMonitorHolder(
       (cancel) => RouteDialService.acquireMonitor(
         spi,
         preferNodeId: preferNodeId?.call(),
-        onlyNodeId: _handle != null ? _pinnedNodeId : null,
+        onlyNodeId: _pinnedNodeId,
         cancel: cancel,
       ),
     );

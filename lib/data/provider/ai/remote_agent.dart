@@ -8,6 +8,7 @@ import 'package:server_box/core/monitor/http.dart';
 import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/data/model/route/node.dart';
+import 'package:server_box/data/model/route/route_graph.dart';
 import 'package:server_box/data/model/server/monitor/agent_endpoint.dart';
 import 'package:server_box/data/model/server/monitor/monitor_agent.dart';
 import 'package:server_box/data/model/server/monitor/monitor_capabilities.dart';
@@ -97,16 +98,21 @@ abstract final class RemoteAgentTasks {
     return caps != null && caps.features.contains(MonitorFeature.agentMode) && caps.access.ok;
   }
 
-  /// Canonical set of normalized endpoint URLs identifying the Monitor agent
+  /// Canonical set of normalized endpoint identities for the Monitor agent
   /// behind [node] on [spi].
   ///
-  /// Nodes forming a recognized legacy primary/fallback pair share their
+  /// Nodes forming a recognized legacy direct primary/fallback pair share their
   /// combined URL set so failing over between the pair's LAN and WAN URLs (or
   /// dropping `fallbackAddr`) stays on the same agent, while editing both URLs
   /// to a different agent produces a disjoint set and resets cached state.
-  /// Independent Monitor nodes only carry their own URL so failover or route
-  /// edits switching from agent A to agent B are always detected.
-  static Set<String> _agentEndpointsForNode(Spi spi, MonitorNode node) {
+  /// Independent Monitor nodes scope non-direct URLs with their upstream `via`
+  /// routing path so two agents sharing a loopback URL over different SSH hops
+  /// never collide.
+  static Set<String> _agentEndpointsForNode(
+    Spi spi,
+    MonitorNode node, {
+    RouteGraph? graph,
+  }) {
     final equivIds = SpiRouteQuery.equivalentMonitorAgentNodeIds(spi, node.id);
     final urls = <String>{};
     if (equivIds.length > 1) {
@@ -117,8 +123,17 @@ abstract final class RemoteAgentTasks {
       }
     }
     final selfUrl = normalizeAgentEndpoint(node.url.toString());
-    if (selfUrl.isNotEmpty) urls.add('url:$selfUrl');
-    if (urls.isEmpty) urls.add('node:${node.id}');
+    final viaKey = RouteDialService.monitorViaRoutingKeyFor(
+      spi,
+      node,
+      graph: graph,
+    );
+    if (selfUrl.isNotEmpty) {
+      urls.add(viaKey == null ? 'url:$selfUrl' : 'via:$viaKey|url:$selfUrl');
+    }
+    if (urls.isEmpty) {
+      urls.add(viaKey == null ? 'node:${node.id}' : 'via:$viaKey|node:${node.id}');
+    }
     return urls;
   }
 
@@ -500,16 +515,34 @@ final class _Link {
   var _connected = false;
   var _connectGen = 0;
 
-  bool _recordRespondingLease(RouteMonitorLease lease) {
+  bool _recordRespondingLease(
+    RouteMonitorLease lease, {
+    bool fromConnect = false,
+  }) {
     final nextEndpoints = RemoteAgentTasks._agentEndpointsForNode(
       spi,
       lease.destination,
+      graph: lease.connection.dialedGraph,
     );
     final prevEndpoints = _respondingAgentEndpoints;
     _respondingAgentEndpoints = nextEndpoints;
     if (prevEndpoints != null && !prevEndpoints.any(nextEndpoints.contains)) {
       _agentGen++;
       RemoteAgentTasks._clearCachedState(serverId);
+      final oldSub = _sub;
+      _sub = null;
+      if (oldSub != null) {
+        unawaited(oldSub.cancel().catchError((_) {}));
+      }
+      if (!fromConnect) {
+        _connectGen++;
+        _retry?.cancel();
+        _retry = null;
+        if (_running) {
+          _backoff = const Duration(seconds: 1);
+          unawaited(_connect());
+        }
+      }
       return true;
     }
     return false;
@@ -558,16 +591,27 @@ final class _Link {
     Future<T> Function(MonitorHttpClient client) action, {
     bool abortOnAgentSwitch = false,
     void Function(bool switched)? onLeaseRecorded,
-  }) => _holder.run(
-    action,
-    onLease: (lease) {
-      final switched = _recordRespondingLease(lease);
-      onLeaseRecorded?.call(switched);
-      if (switched && abortOnAgentSwitch) {
-        throw const _AgentSwitchedException();
-      }
-    },
-  );
+  }) {
+    final holder = _holder;
+    final expectedAgentGen = _agentGen;
+    return holder.run(
+      action,
+      onLease: (lease) {
+        if (!identical(holder, _holder)) {
+          if (abortOnAgentSwitch) {
+            throw const _AgentSwitchedException();
+          }
+          return;
+        }
+        final switched = _recordRespondingLease(lease);
+        final genChanged = switched || _agentGen != expectedAgentGen;
+        onLeaseRecorded?.call(genChanged);
+        if (genChanged && abortOnAgentSwitch) {
+          throw const _AgentSwitchedException();
+        }
+      },
+    );
+  }
 
   void start() {
     if (_running) return;
@@ -588,20 +632,25 @@ final class _Link {
       return;
     }
     if (!_running || gen != _connectGen) return;
-    final switchedAgent = _recordRespondingLease(lease);
+    final switchedAgent = _recordRespondingLease(lease, fromConnect: true);
     _sub = lease.client.agentEvents().listen(
       (e) {
+        if (!_running || gen != _connectGen) return;
         _backoff = const Duration(seconds: 1);
         RemoteAgentTasks._onEvent(serverId, e);
         events.add(e);
       },
       // An error ends the subscription without `onDone`: it reconnects too.
       onError: (Object e) {
+        if (!_running || gen != _connectGen) return;
         Loggers.app.warning('Agent events of $serverId', e);
         if (RouteDialService.isMonitorTransportError(e)) lease.invalidate();
         _again();
       },
-      onDone: _again,
+      onDone: () {
+        if (!_running || gen != _connectGen) return;
+        _again();
+      },
       cancelOnError: true,
     );
     // Anything missed while down, after an agent switch, or when a rebind

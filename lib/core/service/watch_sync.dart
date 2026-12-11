@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/foundation.dart';
@@ -12,6 +13,7 @@ import 'package:server_box/data/model/server/monitor/monitor_http_credential.dar
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/store/credential.dart';
 import 'package:server_box/data/store/node.dart';
+import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:watch_connectivity/watch_connectivity.dart';
 
@@ -101,12 +103,19 @@ final class WatchSync {
   /// fresh watch does not start from an empty list.
   static const _defaultMintWait = Duration(seconds: 5);
 
+  /// Non-secret metadata persisted in `sync_state` recording unrevoked legacy
+  /// `watch:$serverId` issuers across app restarts until DELETE succeeds or
+  /// the token expires.
+  static const _pendingLegacyMetaKey = 'local:watch_pending_legacy_revokes';
+
   /// One instance for the whole app: [MethodChannel.setMethodCallHandler] keeps
   /// a single handler, so a second `WatchConnectivity` would silently take the
   /// callbacks over — including the responder the watch depends on.
   WatchConnectivity? _wc;
 
   StreamSubscription<Map<String, dynamic>>? _activationSub;
+  StreamSubscription<Map<String, dynamic>>? _messageSub;
+  StreamSubscription<Map<String, dynamic>>? _contextSub;
   StreamSubscription<dynamic>? _serverStoreSub;
   StreamSubscription<dynamic>? _nodeStoreSub;
   StreamSubscription<dynamic>? _credStoreSub;
@@ -119,22 +128,32 @@ final class WatchSync {
   /// Servers currently undergoing deletion; blocks mints across all their slots.
   final Set<String> _deletingServers = {};
 
-  /// Legacy `watch:$serverId` revocations deferred until a context write
-  /// containing the replacement per-node token succeeds durably, and kept
-  /// active through bounded retries until DELETE succeeds.
+  /// Legacy `watch:$serverId` revocations deferred until the watch confirms
+  /// Keychain storage of the replacement per-node token (via `ackContext`), and
+  /// kept active through bounded retries until DELETE succeeds.
   final Map<ScopedEndpointSlotKey, _PendingLegacyCleanup>
   _pendingLegacyCleanups = {};
 
   /// Legacy `watch:$serverId` tokens observed in prior delivered watch context
-  /// (retained independently of exclusion so excluding a server before seeding
-  /// or after a failed background cleanup DELETE still revokes its legacy
-  /// token at the issuing endpoint).
+  /// or restored from persisted `sync_state` metadata (retained until DELETE
+  /// succeeds or known expiry).
   final Map<String, ScopedToken> _priorLegacyTokens = {};
 
   /// Server IDs whose legacy `watch:$serverId` token has been confirmed
   /// revoked by a successful DELETE in this run.
   final Set<String> _handledLegacyServers = {};
-  var _priorContextRead = false;
+
+  /// Most recent watch-confirmed `ackContext` timestamps by `"$serverId:$nodeId"`
+  /// key, so an ACK arriving while a context write is still returning is never
+  /// dropped.
+  final Map<String, int> _ackedEndpointStamps = {};
+
+  /// Whether `_seedFromContext()` has completed a full context read and seeded
+  /// reusable per-node tokens. Kept separate from `_priorLegacyDiscovered` so
+  /// an early endpoint edit never skips full seeding of unrelated nodes.
+  var _contextSeeded = false;
+  var _priorLegacyDiscovered = false;
+  var _persistedLegacyLoaded = false;
 
   bool _hasActiveLegacyRevokeFor(String serverId) {
     final legacyId = legacyWatchClientId(serverId);
@@ -185,8 +204,9 @@ final class WatchSync {
     if (_writeContext case final writeContext?) {
       final payload = await buildPayload();
       if (_disposed) return;
+      if (!_persistPendingLegacyBeforeWrite(payload)) return;
+      _markDeliveredLegacyCleanups(payload);
       await writeContext(payload);
-      if (!_disposed) _flushDeliveredLegacyCleanups(payload);
       return;
     }
 
@@ -214,6 +234,8 @@ final class WatchSync {
 
     final payload = await buildPayload();
     if (_disposed) return;
+    if (!_persistPendingLegacyBeforeWrite(payload)) return;
+    _markDeliveredLegacyCleanups(payload);
 
     Diag.crumb(SbDiag.sync, 'watch push');
     try {
@@ -222,7 +244,6 @@ final class WatchSync {
       Loggers.app.warning('Failed to update watch application context', e, s);
       return;
     }
-    if (!_disposed) _flushDeliveredLegacyCleanups(payload);
 
     try {
       if (await wc.isReachable) await wc.sendMessage(payload);
@@ -313,13 +334,150 @@ final class WatchSync {
   }
 
   Future<void> _seedFromContextOnce() {
-    return _contextSeed ??= _seedFromContext();
+    if (_contextSeeded) return Future.value();
+    return _contextSeed ??= _seedFromContext().whenComplete(() {
+      if (!_contextSeeded) _contextSeed = null;
+    });
+  }
+
+  void _ensurePersistedLegacyLoaded() {
+    if (_persistedLegacyLoaded) return;
+    _persistedLegacyLoaded = true;
+    final nowSec = _now().millisecondsSinceEpoch ~/ 1000;
+    final persisted = _readPersistedPendingLegacy();
+    var pruned = false;
+    final kept = <String, _PersistedWatchLegacy>{};
+    for (final entry in persisted.entries) {
+      final serverExists =
+          !getIt.isRegistered<ServerStore>() ||
+          Stores.server.fetchOneRaw(entry.key) != null;
+      if (_handledLegacyServers.contains(entry.key) ||
+          (!serverExists && !_deletingServers.contains(entry.key)) ||
+          (entry.value.expiresAt > 0 && nowSec >= entry.value.expiresAt)) {
+        pruned = true;
+        continue;
+      }
+      kept[entry.key] = entry.value;
+      _priorLegacyTokens.putIfAbsent(
+        entry.key,
+        () => ScopedToken.held(
+          endpoint: entry.value.endpoint,
+          expiresAt: entry.value.expiresAt,
+          legacySlot: true,
+        ),
+      );
+    }
+    if (pruned) _writePersistedPendingLegacy(kept);
+  }
+
+  Map<String, _PersistedWatchLegacy> _readPersistedPendingLegacy() {
+    if (!getIt.isRegistered<ServerStore>()) return const {};
+    try {
+      final rows = Stores.server.db.select(
+        'SELECT v FROM sync_state WHERE k = ? LIMIT 1;',
+        [_pendingLegacyMetaKey],
+      );
+      if (rows.isEmpty) return const {};
+      final decoded = jsonDecode(rows.first['v'] as String);
+      if (decoded is! Map) return const {};
+      final out = <String, _PersistedWatchLegacy>{};
+      for (final entry in decoded.entries) {
+        final serverId = entry.key;
+        final val = entry.value;
+        if (serverId is! String || val is! Map) continue;
+        final ep = val['endpoint'];
+        final exp = val['expiresAt'];
+        final repNode = val['replacementNodeId'];
+        final delStamp = val['deliveredStamp'];
+        if (ep is String && ep.isNotEmpty) {
+          out[serverId] = (
+            endpoint: normalizeAgentEndpoint(ep),
+            expiresAt: exp is num ? exp.toInt() : 0,
+            replacementNodeId: repNode is String && repNode.isNotEmpty
+                ? repNode
+                : null,
+            deliveredStamp: delStamp is num ? delStamp.toInt() : null,
+          );
+        }
+      }
+      return out;
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  bool _writePersistedPendingLegacy(
+    Map<String, _PersistedWatchLegacy> entries,
+  ) {
+    if (!getIt.isRegistered<ServerStore>()) return true;
+    try {
+      if (entries.isEmpty) {
+        Stores.server.db.execute(
+          'DELETE FROM sync_state WHERE k = ?;',
+          [_pendingLegacyMetaKey],
+        );
+        return true;
+      }
+      final encoded = jsonEncode({
+        for (final entry in entries.entries)
+          entry.key: {
+            'endpoint': entry.value.endpoint,
+            'expiresAt': entry.value.expiresAt,
+            'replacementNodeId': ?entry.value.replacementNodeId,
+            'deliveredStamp': ?entry.value.deliveredStamp,
+          },
+      });
+      Stores.server.db.execute(
+        'INSERT INTO sync_state (k, v) VALUES (?, ?) '
+        'ON CONFLICT (k) DO UPDATE SET v = excluded.v;',
+        [_pendingLegacyMetaKey, encoded],
+      );
+      return true;
+    } catch (e, s) {
+      Loggers.app.warning('Failed to persist pending watch legacy revoke', e, s);
+      return false;
+    }
+  }
+
+  bool _upsertPersistedPendingLegacy(
+    String serverId,
+    String endpoint,
+    int expiresAt, {
+    String? replacementNodeId,
+    int? deliveredStamp,
+  }) {
+    final existing = Map<String, _PersistedWatchLegacy>.of(
+      _readPersistedPendingLegacy(),
+    );
+    final prev = existing[serverId];
+    final next = (
+      endpoint: normalizeAgentEndpoint(endpoint),
+      expiresAt: expiresAt,
+      replacementNodeId: replacementNodeId ?? prev?.replacementNodeId,
+      deliveredStamp: deliveredStamp ?? prev?.deliveredStamp,
+    );
+    if (prev == next) return true;
+    existing[serverId] = next;
+    return _writePersistedPendingLegacy(existing);
+  }
+
+  void _removePersistedPendingLegacy(String serverId) {
+    final existing = Map<String, _PersistedWatchLegacy>.of(
+      _readPersistedPendingLegacy(),
+    );
+    if (existing.remove(serverId) != null) {
+      _writePersistedPendingLegacy(existing);
+    }
   }
 
   Future<void> _seedFromContext() async {
-    final (:endpoints, :legacy) = await _existingTokens();
+    _ensurePersistedLegacyLoaded();
+    final existing = await _existingTokens();
     if (_disposed) return;
-    _priorContextRead = true;
+    if (existing == null) return;
+    final (:endpoints, :legacy) = existing;
+    _contextSeeded = true;
+    _priorLegacyDiscovered = true;
     final activeLegacy = <String, ScopedToken>{
       for (final entry in legacy.entries)
         if (!_handledLegacyServers.contains(entry.key) &&
@@ -328,6 +486,11 @@ final class WatchSync {
     };
     for (final entry in activeLegacy.entries) {
       _priorLegacyTokens.putIfAbsent(entry.key, () => entry.value);
+      _upsertPersistedPendingLegacy(
+        entry.key,
+        entry.value.endpoint,
+        entry.value.expiresAt,
+      );
     }
     if (endpoints.isEmpty && activeLegacy.isEmpty) return;
 
@@ -371,21 +534,23 @@ final class WatchSync {
       }
     }
 
-    // Track legacy cleanup targets even when the prior legacy token is expired
-    // or inside its renewal window (so it must NOT be republished, yet must
-    // still be revoked once the replacement per-node token is durably written).
-    // Only bind to an endpoint that actually matches the legacy issuer URL so
-    // an unrelated node's credentials are never sent to the old endpoint.
+    // Track legacy cleanup targets for selected servers, AND immediately queue
+    // revocation for any excluded server whose legacy token was discovered now
+    // (for example after an earlier failed context read during exclusion).
     final selectedSet = selectedIds.toSet();
+    final excludedSet = Stores.setting.watchExcludedServerIds.fetch().toSet();
     for (final entry in activeLegacy.entries) {
       final serverId = entry.key;
-      if (!selectedSet.contains(serverId) ||
-          _deletingServers.contains(serverId)) {
-        continue;
-      }
+      if (_deletingServers.contains(serverId)) continue;
       final spi = Stores.server.fetchOneRaw(serverId);
       if (spi == null) continue;
       final eps = SpiRouteQuery.directMonitorEndpointsOf(spi);
+      if (!selectedSet.contains(serverId)) {
+        if (excludedSet.contains(serverId)) {
+          _queuePriorLegacyRevoke(spi, eps, entry.value);
+        }
+        continue;
+      }
       final targetEp = eps
           .where((e) => e.endpoint == entry.value.endpoint)
           .firstOrNull;
@@ -447,7 +612,8 @@ final class WatchSync {
         clientId: legacyWatchClientId(spi.id),
         endpointOverride: endpoint.endpoint,
       );
-    } else if (_priorContextRead) {
+    } else {
+      _ensurePersistedLegacyLoaded();
       if (_priorLegacyTokens[spi.id]?.endpoint == endpoint.endpoint) {
         _queueRevoke(
           slot,
@@ -456,12 +622,12 @@ final class WatchSync {
           clientId: legacyWatchClientId(spi.id),
           endpointOverride: endpoint.endpoint,
         );
+      } else if (!_priorLegacyDiscovered) {
+        // Context has not been read successfully yet: inspect prior context to
+        // check if this edited endpoint is the legacy `watch:$serverId` issuer,
+        // revoking only on exact endpoint match so unrelated nodes stay intact.
+        unawaited(_revokeLegacyEndpointFromPriorContext(spi, endpoint));
       }
-    } else {
-      // Context has not been seeded yet: inspect prior context to check if
-      // this edited endpoint is the legacy `watch:$serverId` issuer, revoking
-      // only on exact endpoint match so unrelated nodes are untouched.
-      unawaited(_revokeLegacyEndpointFromPriorContext(spi, endpoint));
     }
     _reconcileSlot(slot);
   }
@@ -470,12 +636,19 @@ final class WatchSync {
     Spi spi,
     DirectMonitorEndpoint endpoint,
   ) async {
-    final (endpoints: _, :legacy) = await _existingTokens();
-    if (_disposed) return;
-    _priorContextRead = true;
+    _ensurePersistedLegacyLoaded();
+    final existing = await _existingTokens();
+    if (_disposed || existing == null) return;
+    final (endpoints: _, :legacy) = existing;
+    _priorLegacyDiscovered = true;
     for (final entry in legacy.entries) {
       if (_handledLegacyServers.contains(entry.key)) continue;
       _priorLegacyTokens.putIfAbsent(entry.key, () => entry.value);
+      _upsertPersistedPendingLegacy(
+        entry.key,
+        entry.value.endpoint,
+        entry.value.expiresAt,
+      );
     }
     final priorLegacy = _priorLegacyTokens[spi.id];
     if (priorLegacy == null || priorLegacy.endpoint != endpoint.endpoint) {
@@ -577,18 +750,50 @@ final class WatchSync {
       _reconcileSlot(slot);
     }
     if (!queuedLegacyRevoke) {
-      if (_priorContextRead) {
-        final priorLegacy = _priorLegacyTokens[spi.id];
-        if (priorLegacy != null) {
-          _queuePriorLegacyRevoke(spi, endpoints, priorLegacy);
-        }
-      } else {
-        // Context has not been seeded yet (e.g. server excluded immediately
-        // after upgrade): read prior context independently of reuse
-        // eligibility so any legacy `watch:$serverId` token is still revoked.
+      _ensurePersistedLegacyLoaded();
+      final priorLegacy = _priorLegacyTokens[spi.id];
+      if (priorLegacy != null) {
+        _queuePriorLegacyRevoke(spi, endpoints, priorLegacy);
+      } else if (!_priorLegacyDiscovered) {
+        // Context has not been read successfully yet (e.g. server excluded
+        // immediately after upgrade or after a transient read failure): read
+        // prior context independently of reuse eligibility so any legacy
+        // `watch:$serverId` token is still discovered and revoked.
         unawaited(_revokeLegacyFromPriorContext(spi, endpoints));
       }
     }
+  }
+
+  /// Resolves a verified credential for [legacyEndpoint] on [spi], returning
+  /// null when only unrelated Monitor nodes are configured so another node's
+  /// login is never sent to [legacyEndpoint].
+  static DirectMonitorEndpoint? _verifiedLegacyCredentialFor(
+    Spi spi,
+    List<DirectMonitorEndpoint> endpoints,
+    String legacyEndpoint,
+  ) {
+    final matching = endpoints
+        .where((e) => e.endpoint == legacyEndpoint)
+        .firstOrNull;
+    if (matching != null) return matching;
+    final legacy = spi.monitor;
+    if (legacy != null) {
+      final normAddr = normalizeAgentEndpoint(legacy.addr);
+      final normFb = legacy.fallbackAddr != null
+          ? normalizeAgentEndpoint(legacy.fallbackAddr!)
+          : '';
+      if (normAddr == legacyEndpoint || normFb == legacyEndpoint) {
+        return DirectMonitorEndpoint(
+          nodeId: '',
+          url: legacyEndpoint,
+          pwd: legacy.pwd,
+          legacyUser: legacy.legacyUser,
+          certSha256: legacy.certSha256,
+          allowInsecure: legacy.allowInsecure,
+        );
+      }
+    }
+    return null;
   }
 
   void _queuePriorLegacyRevoke(
@@ -596,20 +801,18 @@ final class WatchSync {
     List<DirectMonitorEndpoint> endpoints,
     ScopedToken legacyToken,
   ) {
-    final matching = endpoints
-        .where((e) => e.endpoint == legacyToken.endpoint)
-        .firstOrNull;
-    final target =
-        matching ??
-        endpoints.firstOrNull ??
-        DirectMonitorEndpoint(
-          nodeId: '',
-          url: legacyToken.endpoint,
-          pwd: spi.monitor?.pwd,
-          legacyUser: spi.monitor?.legacyUser,
-          certSha256: spi.monitor?.certSha256,
-          allowInsecure: spi.monitor?.allowInsecure ?? false,
-        );
+    final target = _verifiedLegacyCredentialFor(
+      spi,
+      endpoints,
+      legacyToken.endpoint,
+    );
+    if (target == null) {
+      Loggers.app.info(
+        'Skipping legacy watch revoke for ${spi.id}: no matching credential '
+        'for ${legacyToken.endpoint}',
+      );
+      return;
+    }
     final slot = _slot((spi.id, target.nodeId));
     _queueRevoke(
       slot,
@@ -626,12 +829,19 @@ final class WatchSync {
     Spi spi,
     List<DirectMonitorEndpoint> fallbackEndpoints,
   ) async {
-    final (endpoints: _, :legacy) = await _existingTokens();
-    if (_disposed) return;
-    _priorContextRead = true;
+    _ensurePersistedLegacyLoaded();
+    final existing = await _existingTokens();
+    if (_disposed || existing == null) return;
+    final (endpoints: _, :legacy) = existing;
+    _priorLegacyDiscovered = true;
     for (final entry in legacy.entries) {
       if (_handledLegacyServers.contains(entry.key)) continue;
       _priorLegacyTokens.putIfAbsent(entry.key, () => entry.value);
+      _upsertPersistedPendingLegacy(
+        entry.key,
+        entry.value.endpoint,
+        entry.value.expiresAt,
+      );
     }
     final priorLegacy = _priorLegacyTokens[spi.id];
     if (priorLegacy == null) return;
@@ -835,13 +1045,14 @@ final class WatchSync {
 
       slot.activate(token: minted.copyWith(legacySlot: false), key: key);
 
-      // Defer revoking the pre-#2107 `watch:$serverId` token until a context
-      // write containing this replacement per-node token succeeds durably, so
-      // a failed delivery never leaves the watch with a 401 token.
+      // Defer revoking the pre-#2107 `watch:$serverId` token until the watch
+      // acknowledges persisting this replacement per-node token in Keychain.
       if (upgradingLegacy && legacyEndpointToRevoke != null) {
-        final key = (spi.id, ep.nodeId);
-        _pendingLegacyCleanups.remove(key)?.cancelTimer();
-        _pendingLegacyCleanups[key] = _PendingLegacyCleanup(
+        final slotKey = (spi.id, ep.nodeId);
+        final priorExp = _priorLegacyTokens[spi.id]?.expiresAt ?? 0;
+        _upsertPersistedPendingLegacy(spi.id, legacyEndpointToRevoke, priorExp);
+        _pendingLegacyCleanups.remove(slotKey)?.cancelTimer();
+        _pendingLegacyCleanups[slotKey] = _PendingLegacyCleanup(
           spi: spi,
           endpoint: ep,
           legacyEndpoint: legacyEndpointToRevoke,
@@ -853,10 +1064,40 @@ final class WatchSync {
     }
   }
 
-  void _flushDeliveredLegacyCleanups(Map<String, dynamic> payload) {
-    if (_pendingLegacyCleanups.isEmpty) return;
+  /// Persists any pending legacy issuers (and their replacement node/revision)
+  /// to `sync_state` before overwriting the watch application context with
+  /// replacement per-node tokens. Returns false if SQLite persistence failed so
+  /// callers defer overwriting the only remaining legacy issuer record.
+  bool _persistPendingLegacyBeforeWrite(Map<String, dynamic> payload) {
+    if (_pendingLegacyCleanups.isEmpty) return true;
+    final stamp = switch (payload['ts']) {
+      final num v => v.toInt(),
+      _ => 0,
+    };
+    final delivered = _extractDeliveredReplacementTokens(payload);
+    for (final entry in _pendingLegacyCleanups.entries) {
+      final key = entry.key;
+      final pending = entry.value;
+      if (delivered[key] != pending.replacementToken) continue;
+      final serverId = key.$1;
+      final priorExp = _priorLegacyTokens[serverId]?.expiresAt ?? 0;
+      final ok = _upsertPersistedPendingLegacy(
+        serverId,
+        pending.legacyEndpoint,
+        priorExp,
+        replacementNodeId: key.$2,
+        deliveredStamp: pending.deliveredStamp ?? stamp,
+      );
+      if (!ok) return false;
+    }
+    return true;
+  }
+
+  static Map<ScopedEndpointSlotKey, String> _extractDeliveredReplacementTokens(
+    Map<String, dynamic> payload,
+  ) {
     final servers = payload['servers'];
-    if (servers is! List) return;
+    if (servers is! List) return const {};
     final delivered = <ScopedEndpointSlotKey, String>{};
     for (final entry in servers.whereType<Map<Object?, Object?>>()) {
       final serverId = entry['id'];
@@ -870,19 +1111,131 @@ final class WatchSync {
         }
       }
     }
+    return delivered;
+  }
+
+  void _markDeliveredLegacyCleanups(Map<String, dynamic> payload) {
+    if (_pendingLegacyCleanups.isEmpty) return;
+    final stamp = switch (payload['ts']) {
+      final num v => v.toInt(),
+      _ => 0,
+    };
+    final delivered = _extractDeliveredReplacementTokens(payload);
     for (final entry in List.of(_pendingLegacyCleanups.entries)) {
       final key = entry.key;
       final pending = entry.value;
-      if (delivered[key] != pending.replacementToken) continue;
+      if (delivered[key] == pending.replacementToken) {
+        pending.deliveredStamp ??= stamp;
+        final ackStamp = _ackedEndpointStamps['${key.$1}:${key.$2}'];
+        final stampMatches =
+            ackStamp != null &&
+            (pending.deliveredStamp! <= 0 ||
+                ackStamp >= pending.deliveredStamp!);
+        if (stampMatches &&
+            !pending.inFlight &&
+            pending.retryTimer == null) {
+          unawaited(_runLegacyCleanup(key, pending));
+        }
+      }
+    }
+  }
+
+  /// Processes a watch-side `ackContext` confirming which endpoint-scoped keys
+  /// (`"$serverId:$nodeId"`) the watch Keychain persisted, then starts legacy
+  /// `watch:$serverId` revocation for those confirmed servers.
+  @visibleForTesting
+  void handleWatchAck(Map<String, dynamic> ack) {
+    if (_disposed || ack['action'] != 'ackContext') return;
+    _ensurePersistedLegacyLoaded();
+    final ackStamp = switch (ack['ts']) {
+      final num v => v.toInt(),
+      _ => 0,
+    };
+    final rawKeys = ack['storedKeys'];
+    if (rawKeys is! List) return;
+    final storedKeys = <String>{
+      for (final k in rawKeys)
+        if (k is String && k.contains(':')) k,
+    };
+    if (storedKeys.isEmpty) return;
+    for (final k in storedKeys) {
+      final prev = _ackedEndpointStamps[k];
+      if (prev == null || ackStamp > prev) {
+        _ackedEndpointStamps[k] = ackStamp;
+      }
+    }
+
+    final startedServers = <String>{};
+    for (final entry in List.of(_pendingLegacyCleanups.entries)) {
+      final key = entry.key;
+      final pending = entry.value;
+      final deliveredStamp = pending.deliveredStamp;
+      if (deliveredStamp == null) continue;
+      if (deliveredStamp > 0 && ackStamp < deliveredStamp) continue;
+      if (!storedKeys.contains('${key.$1}:${key.$2}')) continue;
+      startedServers.add(key.$1);
       if (pending.inFlight || pending.retryTimer != null) continue;
       unawaited(_runLegacyCleanup(key, pending));
+    }
+
+    // Also flush persisted legacy revocations surviving a phone restart ONLY
+    // when the replayed ACK matches the exact persisted replacement delivery
+    // node ID and revision for that legacy issuer (never an older ACK from a
+    // different agent previously bound to the same node ID).
+    final persisted = _readPersistedPendingLegacy();
+    for (final entry in persisted.entries) {
+      final serverId = entry.key;
+      final record = entry.value;
+      if (startedServers.contains(serverId) ||
+          _handledLegacyServers.contains(serverId)) {
+        continue;
+      }
+      final repNodeId = record.replacementNodeId;
+      final deliveredStamp = record.deliveredStamp;
+      if (repNodeId == null ||
+          deliveredStamp == null ||
+          (deliveredStamp > 0 && ackStamp < deliveredStamp)) {
+        continue;
+      }
+      if (!storedKeys.contains('$serverId:$repNodeId')) continue;
+      if (_slots[(serverId, repNodeId)]?.needsLegacyUpgrade == true) continue;
+      final spi = Stores.server.fetchOneRaw(serverId);
+      if (spi == null) continue;
+      final eps = SpiRouteQuery.directMonitorEndpointsOf(spi);
+      final repEp = eps.where((e) => e.nodeId == repNodeId).firstOrNull;
+      if (repEp == null) continue;
+      final hasLegacyPair =
+          eps.length > 1 &&
+          SpiRouteQuery.isLegacyMonitorFallbackPair(spi.id, eps[0], eps[1]);
+      final pairMatchesLegacy =
+          hasLegacyPair &&
+          (eps[0].endpoint == record.endpoint ||
+              eps[1].endpoint == record.endpoint);
+      final sameAgent =
+          repEp.endpoint == record.endpoint ||
+          (pairMatchesLegacy &&
+              (repEp.nodeId == eps[0].nodeId ||
+                  repEp.nodeId == eps[1].nodeId));
+      if (!sameAgent) continue;
+      final credEp = _verifiedLegacyCredentialFor(spi, eps, record.endpoint);
+      if (credEp == null) continue;
+      final slotKey = (serverId, repNodeId);
+      if (_pendingLegacyCleanups.containsKey(slotKey)) continue;
+      final cleanup = _PendingLegacyCleanup(
+        spi: spi,
+        endpoint: credEp,
+        legacyEndpoint: record.endpoint,
+        replacementToken: '',
+      )..deliveredStamp = deliveredStamp;
+      _pendingLegacyCleanups[slotKey] = cleanup;
+      unawaited(_runLegacyCleanup(slotKey, cleanup));
     }
   }
 
   /// Runs bounded retries for post-upgrade legacy `watch:$serverId` revocation
   /// without clearing the working replacement token. Keeps the legacy issuer
-  /// tracked in [_priorLegacyTokens] if DELETE fails so excluding/deleting the
-  /// server later still revokes the old credential.
+  /// persisted in `sync_state` and [_priorLegacyTokens] if DELETE fails so a
+  /// later exclusion, deletion, or restart still revokes the old credential.
   Future<void> _runLegacyCleanup(
     ScopedEndpointSlotKey key,
     _PendingLegacyCleanup pending,
@@ -911,6 +1264,7 @@ final class WatchSync {
     if (succeeded) {
       _pendingLegacyCleanups.remove(key);
       _priorLegacyTokens.remove(key.$1);
+      _removePersistedPendingLegacy(key.$1);
       _handledLegacyServers.add(key.$1);
       return;
     }
@@ -929,17 +1283,19 @@ final class WatchSync {
       return;
     }
     // Exhausted background retries: release the pre-edit `Spi` snapshot, but
-    // keep the legacy endpoint recorded (and NOT marked handled) so a later
-    // exclusion or deletion still revokes `watch:$serverId` once reachable.
+    // keep the legacy endpoint persisted (and NOT marked handled) so a later
+    // exclusion, deletion, or restart still revokes `watch:$serverId`.
     _pendingLegacyCleanups.remove(key);
+    final priorExp = _priorLegacyTokens[key.$1]?.expiresAt ?? 0;
     _priorLegacyTokens.putIfAbsent(
       key.$1,
       () => ScopedToken.held(
         endpoint: pending.legacyEndpoint,
-        expiresAt: 0,
+        expiresAt: priorExp,
         legacySlot: true,
       ),
     );
+    _upsertPersistedPendingLegacy(key.$1, pending.legacyEndpoint, priorExp);
   }
 
   Future<bool> _stepRevoke(_EndpointTokenSlot slot) async {
@@ -975,6 +1331,7 @@ final class WatchSync {
 
     if (succeeded && request.clientId == legacyWatchClientId(slot.serverId)) {
       _priorLegacyTokens.remove(slot.serverId);
+      _removePersistedPendingLegacy(slot.serverId);
       _handledLegacyServers.add(slot.serverId);
     }
 
@@ -1013,7 +1370,7 @@ final class WatchSync {
         return await issueToken(spi, ep.endpoint);
       }
       final client = MonitorHttpClient(
-        ep.toLegacyCredential(),
+        _credentialFor(spi, ep),
         nodeId: ep.nodeId,
       );
       try {
@@ -1070,12 +1427,13 @@ final class WatchSync {
     ({
       Map<ScopedEndpointSlotKey, ScopedToken> endpoints,
       Map<String, ScopedToken> legacy,
-    })
+    })?
   >
   _existingTokens() async {
     final endpoints = <ScopedEndpointSlotKey, ScopedToken>{};
     final legacy = <String, ScopedToken>{};
     try {
+      if (_readContext == null && _wc == null) return null;
       final raw = _readContext != null
           ? await _readContext()
           : await _wc?.applicationContext;
@@ -1128,7 +1486,7 @@ final class WatchSync {
       return (endpoints: endpoints, legacy: legacy);
     } catch (e, s) {
       Loggers.app.info('Could not reuse the current watch token context', e, s);
-      return (endpoints: endpoints, legacy: legacy);
+      return null;
     }
   }
 
@@ -1196,6 +1554,45 @@ final class WatchSync {
     }
   }
 
+  /// Builds a [MonitorHttpCredential] for [ep] (or [endpointOverride]),
+  /// attaching `fallbackAddr` ONLY when [spi] carries a recognized legacy
+  /// primary/fallback pair of that same agent so minting and revoking a
+  /// specific `clientId` can fall back to the alternate URL without ever
+  /// sharing credentials across independent Monitor nodes.
+  static MonitorHttpCredential _credentialFor(
+    Spi spi,
+    DirectMonitorEndpoint ep, {
+    String? endpointOverride,
+  }) {
+    final eps = SpiRouteQuery.directMonitorEndpointsOf(spi);
+    final first = eps.isNotEmpty ? eps.first : null;
+    final second = eps.length > 1 ? eps[1] : null;
+    final hasLegacyPair =
+        first != null &&
+        second != null &&
+        SpiRouteQuery.isLegacyMonitorFallbackPair(spi.id, first, second);
+    final override = endpointOverride?.trim();
+    final targetAddr = (override != null && override.isNotEmpty)
+        ? normalizeAgentEndpoint(override)
+        : ep.endpoint;
+    String? fallbackAddr;
+    if (hasLegacyPair) {
+      if (targetAddr == first.endpoint) {
+        fallbackAddr = second.endpoint;
+      } else if (targetAddr == second.endpoint) {
+        fallbackAddr = first.endpoint;
+      }
+    }
+    return MonitorHttpCredential(
+      addr: targetAddr,
+      fallbackAddr: fallbackAddr,
+      pwd: ep.pwd,
+      legacyUser: ep.legacyUser,
+      certSha256: ep.certSha256,
+      allowInsecure: ep.allowInsecure,
+    );
+  }
+
   Future<void> _revokeEndpoint(
     Spi spi,
     DirectMonitorEndpoint ep, {
@@ -1210,18 +1607,11 @@ final class WatchSync {
       await revokeToken(spi, endpointOverride ?? ep.endpoint);
       return;
     }
-    final revocationEndpoint = endpointOverride?.trim();
-    final credential = revocationEndpoint == null ||
-            revocationEndpoint.isEmpty ||
-            revocationEndpoint == ep.endpoint
-        ? ep.toLegacyCredential()
-        : MonitorHttpCredential(
-            addr: revocationEndpoint,
-            pwd: ep.pwd,
-            legacyUser: ep.legacyUser,
-            certSha256: ep.certSha256,
-            allowInsecure: ep.allowInsecure,
-          );
+    final credential = _credentialFor(
+      spi,
+      ep,
+      endpointOverride: endpointOverride,
+    );
     final client = MonitorHttpClient(credential, nodeId: ep.nodeId);
     try {
       await client.revokeWatchToken(clientId);
@@ -1270,19 +1660,31 @@ final class WatchSync {
       if (ready.isEmpty) continue;
 
       final (firstEp, firstTok) = ready.first;
-      // Only expose a second direct endpoint in the legacy top-level
-      // `fallbackAddr` field when both URLs are the derived primary/fallback
-      // pair of the same legacy Monitor agent (never an independent second
-      // MonitorNode, which does not share `firstEp`'s token store).
-      final secondEp = directEndpoints.length > 1 ? directEndpoints[1] : null;
-      final canShareLegacyFallback =
-          secondEp != null &&
-          SpiRouteQuery.isLegacyMonitorFallbackPair(spi.id, firstEp, secondEp);
+      // Identify a recognized legacy primary/fallback pair from the configured
+      // direct routes so publishing either ready member preserves the other
+      // address of that same agent (never pairing independent MonitorNodes).
+      final hasLegacyPair =
+          directEndpoints.length > 1 &&
+          SpiRouteQuery.isLegacyMonitorFallbackPair(
+            spi.id,
+            directEndpoints[0],
+            directEndpoints[1],
+          );
+      final String? legacyFallbackUrl;
+      if (!hasLegacyPair) {
+        legacyFallbackUrl = null;
+      } else if (firstEp.nodeId == directEndpoints[0].nodeId) {
+        legacyFallbackUrl = directEndpoints[1].url;
+      } else if (firstEp.nodeId == directEndpoints[1].nodeId) {
+        legacyFallbackUrl = directEndpoints[0].url;
+      } else {
+        legacyFallbackUrl = null;
+      }
       servers.add({
         'id': spi.id,
         'name': spi.name,
         'addr': firstEp.url,
-        if (canShareLegacyFallback) 'fallbackAddr': secondEp.url,
+        'fallbackAddr': ?legacyFallbackUrl,
         'token': firstTok.token,
         'expiresAt': firstTok.expiresAt,
         'certSha256': ?firstEp.certSha256,
@@ -1327,15 +1729,19 @@ final class WatchSync {
       : _slots.keys.any((k) => k.$1 == serverId);
 
   Future<Map<String, dynamic>> _onWatchAsked(Map<String, dynamic> msg) async {
+    if (msg['action'] == 'ackContext') {
+      handleWatchAck(msg);
+      return const {};
+    }
     if (msg['action'] != 'requestData') return const {};
 
     final payload = await buildPayload(waitForMints: _mintWait);
+    if (!_persistPendingLegacyBeforeWrite(payload)) return const {};
+    _markDeliveredLegacyCleanups(payload);
     if (_writeContext case final writeContext?) {
       unawaited(
         writeContext(payload).then(
-          (_) {
-            if (!_disposed) _flushDeliveredLegacyCleanups(payload);
-          },
+          (_) {},
           onError: (Object e, StackTrace s) =>
               Loggers.app.warning('Watch context refresh', e, s),
         ),
@@ -1343,9 +1749,7 @@ final class WatchSync {
     } else if (_wc case final wc?) {
       unawaited(
         wc.updateApplicationContext(payload).then(
-          (_) {
-            if (!_disposed) _flushDeliveredLegacyCleanups(payload);
-          },
+          (_) {},
           onError: (Object e, StackTrace s) =>
               Loggers.app.warning('Watch context refresh', e, s),
         ),
@@ -1374,6 +1778,13 @@ final class WatchSync {
     _wc = wc;
 
     wc.messageResponder = _onWatchAsked;
+    _messageSub = wc.messageStream.listen(handleWatchAck);
+    _contextSub = wc.contextStream.listen(handleWatchAck);
+    try {
+      for (final ctx in await wc.receivedApplicationContexts) {
+        handleWatchAck(ctx);
+      }
+    } catch (_) {}
     _activationSub = wc.activationStream.listen((event) {
       if (event['isActivated'] == true) unawaited(push());
     });
@@ -1403,6 +1814,7 @@ final class WatchSync {
     _deletingServers.clear();
     _priorLegacyTokens.clear();
     _handledLegacyServers.clear();
+    _ackedEndpointStamps.clear();
     for (final pending in _pendingLegacyCleanups.values) {
       pending.cancelTimer();
     }
@@ -1410,6 +1822,10 @@ final class WatchSync {
     _contextSeed = null;
     unawaited(_activationSub?.cancel());
     _activationSub = null;
+    unawaited(_messageSub?.cancel());
+    _messageSub = null;
+    unawaited(_contextSub?.cancel());
+    _contextSub = null;
     unawaited(_serverStoreSub?.cancel());
     _serverStoreSub = null;
     unawaited(_nodeStoreSub?.cancel());
@@ -1424,6 +1840,13 @@ final class WatchSync {
 
 enum _SlotPhase { idle, minting, active, revoking }
 
+typedef _PersistedWatchLegacy = ({
+  String endpoint,
+  int expiresAt,
+  String? replacementNodeId,
+  int? deliveredStamp,
+});
+
 final class _PendingLegacyCleanup {
   _PendingLegacyCleanup({
     required this.spi,
@@ -1436,6 +1859,7 @@ final class _PendingLegacyCleanup {
   final DirectMonitorEndpoint endpoint;
   final String legacyEndpoint;
   final String replacementToken;
+  int? deliveredStamp;
   int attempts = 0;
   DateTime? deadline;
   bool inFlight = false;

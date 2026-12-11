@@ -75,6 +75,9 @@ object WidgetStore {
         /** When the stored token lapses, seconds since epoch. Zero means there
          *  is none — the app could not reach the agent when it last published. */
         val tokenExpiresAt: Long,
+        /** Monitor route node ID whose endpoint-scoped token (`widget2:...`) is
+         *  stored in Keystore, or null for legacy `widget:<serverId>`. */
+        val nodeId: String? = null,
     ) {
         fun toJson(): JSONObject = JSONObject()
             .put("id", id)
@@ -85,11 +88,17 @@ object WidgetStore {
             // Absent rather than `null`: `optString` reads a JSON null as "null".
             .apply { certSha256?.let { put("certSha256", it) } }
             .apply { fallbackAddr?.let { put("fallbackAddr", it) } }
+            .apply { nodeId?.let { put("nodeId", it) } }
 
         companion object {
             fun fromJson(o: JSONObject): WidgetServer? {
                 val id = o.optString("id").takeIf { it.isNotEmpty() } ?: return null
                 val addr = o.optString("addr").takeIf { it.isNotEmpty() } ?: return null
+                val directNodeId = o.optString("nodeId").takeIf { it.isNotEmpty() }
+                val endpointNodeId = directNodeId ?: o.optJSONArray("endpoints")
+                    ?.optJSONObject(0)
+                    ?.optString("nodeId")
+                    ?.takeIf { it.isNotEmpty() }
                 return WidgetServer(
                     id = id,
                     name = o.optString("name").takeIf { it.isNotEmpty() } ?: addr,
@@ -100,6 +109,7 @@ object WidgetStore {
                     certSha256 = o.optString("certSha256").takeIf { it.isNotEmpty() },
                     allowInsecure = o.optBoolean("allowInsecure", false),
                     tokenExpiresAt = o.optLong("tokenExpiresAt", 0L),
+                    nodeId = endpointNodeId,
                 )
             }
         }
@@ -290,6 +300,13 @@ object WidgetStore {
                 }
 
                 val expiresAt = entry.optLong("expiresAt", 0L)
+                val persistedNodeId = if (token.isNotEmpty() && tokenPersisted) {
+                    parsed.nodeId
+                } else if (sameEndpoint) {
+                    stored?.nodeId
+                } else {
+                    null
+                }
                 servers.add(
                     parsed.copy(
                         tokenExpiresAt = if (tokenPersisted && expiresAt > 0) {
@@ -298,7 +315,8 @@ object WidgetStore {
                             stored?.tokenExpiresAt ?: 0L
                         } else {
                             0L
-                        }
+                        },
+                        nodeId = persistedNodeId,
                     )
                 )
             }
@@ -328,6 +346,7 @@ object WidgetStore {
                     .put("id", server.id)
                     .put("endpoint", server.addr)
                     .put("expiresAt", server.tokenExpiresAt)
+                    .apply { server.nodeId?.let { put("nodeId", it) } }
             )
         }
         return arr.toString()

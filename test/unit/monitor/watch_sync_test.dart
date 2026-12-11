@@ -1316,8 +1316,18 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       expect(legacyRevoked.isCompleted, isFalse);
 
-      // Completing the write triggers legacy revocation.
+      // Completing the phone-side context write must NOT revoke legacy until
+      // the watch acknowledges Keychain storage via `ackContext`.
       releaseReplacementWrite.complete();
+      await Future<void>.delayed(Duration.zero);
+      expect(legacyRevoked.isCompleted, isFalse);
+
+      // Watch-side ACK triggers legacy revocation.
+      sync.handleWatchAck({
+        'action': 'ackContext',
+        'ts': payloads.last['ts'],
+        'storedKeys': ['srv-up:mn-up-1'],
+      });
       expect(
         await legacyRevoked.future.timeout(const Duration(seconds: 2)),
         'watch:srv-up',
@@ -1370,10 +1380,19 @@ void main() {
       final legacyRevoked = Completer<String>();
       final payloads = <Map<String, dynamic>>[];
 
+      final replacementWritten = Completer<int>();
       final sync = WatchSync.forTest(
         now: () => now,
         readContext: () async => legacyContext,
-        writeContext: (p) async => payloads.add(p),
+        writeContext: (p) async {
+          payloads.add(p);
+          final servers = (p['servers'] as List).cast<Map<Object?, Object?>>();
+          if (servers.isNotEmpty &&
+              servers.single['token'] == 'fresh-tok' &&
+              !replacementWritten.isCompleted) {
+            replacementWritten.complete((p['ts'] as num).toInt());
+          }
+        },
         issueEndpointToken: (s, ep, clientId) async {
           if (!mintStarted.isCompleted) mintStarted.complete();
           await releaseMint.future;
@@ -1393,6 +1412,15 @@ void main() {
       expect(legacyRevoked.isCompleted, isFalse);
 
       releaseMint.complete();
+      final ts = await replacementWritten.future.timeout(const Duration(seconds: 2));
+      await Future<void>.delayed(Duration.zero);
+      expect(legacyRevoked.isCompleted, isFalse);
+
+      sync.handleWatchAck({
+        'action': 'ackContext',
+        'ts': ts,
+        'storedKeys': ['srv-exp:mn-exp-1'],
+      });
       expect(
         await legacyRevoked.future.timeout(const Duration(seconds: 2)),
         'watch:srv-exp',
@@ -1526,7 +1554,7 @@ void main() {
       var legacyAttempts = 0;
       final exhaustedInitialAttempts = Completer<void>();
       final excludedLegacyRevoked = Completer<void>();
-      final replacementDelivered = Completer<void>();
+      final replacementDelivered = Completer<int>();
 
       final sync = WatchSync.forTest(
         now: () => now,
@@ -1536,7 +1564,7 @@ void main() {
           if (servers.isNotEmpty &&
               servers.single['token'] == 'new-rf-tok' &&
               !replacementDelivered.isCompleted) {
-            replacementDelivered.complete();
+            replacementDelivered.complete((p['ts'] as num).toInt());
           }
         },
         issueEndpointToken: (s, ep, _) async =>
@@ -1559,7 +1587,14 @@ void main() {
       addTearDown(sync.dispose);
 
       await sync.push();
-      await replacementDelivered.future.timeout(const Duration(seconds: 2));
+      final ts = await replacementDelivered.future.timeout(
+        const Duration(seconds: 2),
+      );
+      sync.handleWatchAck({
+        'action': 'ackContext',
+        'ts': ts,
+        'storedKeys': ['srv-rf:mn-rf-1'],
+      });
       // Background cleanup retries bounded times (initial + 2 retries = 3).
       await exhaustedInitialAttempts.future.timeout(const Duration(seconds: 2));
       await Future<void>.delayed(Duration.zero);
@@ -1570,6 +1605,31 @@ void main() {
       sync.updateExclusions(['srv-rf']);
       await excludedLegacyRevoked.future.timeout(const Duration(seconds: 2));
       expect(legacyAttempts, greaterThanOrEqualTo(4));
+    });
+
+    test('payloadFrom keeps primary address as fallbackAddr when only legacy fallback mint succeeds', () {
+      final spi = monitorSpi(
+        id: 'srv-pair',
+        name: 'Pair',
+        addr: 'https://10.0.0.60:3770',
+        fallbackAddr: 'https://wan.example.com:3770',
+      );
+      Stores.server.put(spi);
+      final eps = SpiRouteQuery.directMonitorEndpointsOf(spi);
+      expect(eps, hasLength(2));
+
+      final payload = WatchSync.payloadFrom(
+        selectedIds: ['srv-pair'],
+        lookup: Stores.server.fetchOneRaw,
+        endpointTokens: {
+          ('srv-pair', eps[1].nodeId): tok('tok-wan', endpoint: eps[1].endpoint),
+        },
+        stamp: 42,
+      );
+      final row = (payload['servers'] as List).single as Map;
+      expect(row['addr'], 'https://wan.example.com:3770');
+      expect(row['fallbackAddr'], 'https://10.0.0.60:3770');
+      expect(row['token'], 'tok-wan');
     });
   });
 }

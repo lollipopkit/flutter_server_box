@@ -744,5 +744,93 @@ void main() {
       // replacement token), so mn-a's legacy token must NOT be revoked.
       expect(revoked, isNot(contains('widget:srv-ro-a')));
     });
+
+    test('partial native persistence records saved slot without reissuing and retries failed legacy delete on deletion', () async {
+      await openTestDb();
+      addTearDown(() async {
+        await getIt.reset();
+        await closeTestDb();
+      });
+      final spiA = monitorSpi(id: 'srv-pa', name: 'A', addr: 'https://10.0.0.51:3770');
+      final spiB = monitorSpi(id: 'srv-pb', name: 'B', addr: 'https://10.0.0.52:3770');
+      Stores.server.put(spiA);
+      Stores.server.put(spiB);
+
+      final futureExpiry =
+          DateTime.now().add(const Duration(days: 60)).millisecondsSinceEpoch ~/
+          1000;
+      var nativeState = [
+        {'id': 'srv-pa', 'endpoint': 'https://10.0.0.51:3770', 'expiresAt': futureExpiry},
+        {'id': 'srv-pb', 'endpoint': 'https://10.0.0.52:3770', 'expiresAt': futureExpiry},
+      ];
+      final issued = <String>[];
+      final revoked = <String>[];
+      var failLegacyDelete = true;
+
+      final sync = WidgetSync.forTest(
+        readTokenState: () async => jsonEncode(nativeState),
+        issueEndpointToken: (s, ep, clientId) async {
+          issued.add(clientId);
+          return ScopedToken(
+            token: 'new-${s.id}',
+            endpoint: ep.endpoint,
+            expiresAt: futureExpiry,
+          );
+        },
+        revokeEndpointToken: (s, ep, clientId) async {
+          revoked.add(clientId);
+          if (clientId == 'widget:srv-pa' && failLegacyDelete) {
+            throw StateError('offline');
+          }
+        },
+        writePayloadAck: (_) async {
+          // Simulate native saving A (with nodeId) while B fails.
+          nativeState = [
+            {
+              'id': 'srv-pa',
+              'nodeId': RouteIds.monitorNode('srv-pa'),
+              'endpoint': 'https://10.0.0.51:3770',
+              'expiresAt': futureExpiry,
+            },
+            {
+              'id': 'srv-pb',
+              'endpoint': 'https://10.0.0.52:3770',
+              'expiresAt': futureExpiry,
+            },
+          ];
+          return false;
+        },
+      );
+      addTearDown(sync.dispose);
+
+      await sync.push().timeout(const Duration(seconds: 2));
+      await Future<void>.delayed(Duration.zero);
+
+      // A's replacement persisted -> A's legacy DELETE attempted (failed, kept
+      // pending). B failed -> B's legacy DELETE NOT attempted.
+      expect(revoked, ['widget:srv-pa']);
+      expect(issued, hasLength(2));
+
+      // Second push: A must NOT be reissued (its persisted nodeId is known),
+      // while B retries minting.
+      await sync.push().timeout(const Duration(seconds: 2));
+      await Future<void>.delayed(Duration.zero);
+      expect(
+        issued.where((c) => c == WidgetSync.widgetClientId('srv-pa', RouteIds.monitorNode('srv-pa'))),
+        hasLength(1),
+      );
+      expect(
+        issued.where((c) => c == WidgetSync.widgetClientId('srv-pb', RouteIds.monitorNode('srv-pb'))),
+        hasLength(2),
+      );
+
+      // Agent comes back online and user deletes A: persisted pending legacy
+      // revoke must still fire `widget:srv-pa` during server deletion.
+      failLegacyDelete = false;
+      revoked.clear();
+      sync.beginServerDeletion(spiA);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(revoked, contains('widget:srv-pa'));
+    });
   });
 }

@@ -140,20 +140,29 @@ class ServerFilePage extends ConsumerStatefulWidget {
     path: '/files/server',
   );
 
-  static final _pickedNodeObservers = Expando<void Function(String?)>();
+  static final _pickedNodeObservers = Expando<
+      void Function(String? path, String? nodeId, String? routeSignature)
+  >();
 
   /// Attaches [onNodeChanged] to [args] so directory-picker callers receive
-  /// the exact Monitor route node ID that answered while the user browsed.
+  /// the exact directory path, Monitor route node ID, and chain signature of
+  /// the displayed directory listing atomically.
   static ServerFilePageArgs observeMonitorNode(
     ServerFilePageArgs args,
-    void Function(String? nodeId) onNodeChanged,
+    void Function(String? path, String? nodeId, String? routeSignature)
+    onNodeChanged,
   ) {
     _pickedNodeObservers[args] = onNodeChanged;
     return args;
   }
 
-  static void _notifyMonitorNode(ServerFilePageArgs args, String? nodeId) {
-    _pickedNodeObservers[args]?.call(nodeId);
+  static void _notifyMonitorNode(
+    ServerFilePageArgs args,
+    String? path,
+    String? nodeId, [
+    String? routeSignature,
+  ]) {
+    _pickedNodeObservers[args]?.call(path, nodeId, routeSignature);
   }
 
   @override
@@ -262,7 +271,7 @@ class _ServerFilePageState extends ConsumerState<ServerFilePage> {
     // Clear any previously observed Monitor node on every new resolution so
     // directory-picker callers never pin to a stale node across transport
     // switches or in-place route edits.
-    ServerFilePage._notifyMonitorNode(widget.args, null);
+    ServerFilePage._notifyMonitorNode(widget.args, null, null);
     _resolution.value = (
       route: route,
       gen: gen,
@@ -622,28 +631,74 @@ class _LocalServerFilePage extends StatelessWidget {
 /// agent runs as one account with no way to ask for another, so there is no
 /// sudo; it has no shell to unpack an archive in; and a transfer is the same
 /// `FileTransfer` every other pair uses.
-/// [MonitorFileBackend] that reports which route node answered directory
-/// listings (for directory-picker pinning) and optionally hands off to another
-/// transport when its very first directory listing fails with a transport error.
+/// [MonitorFileBackend] that records which route node and snapshot served each
+/// listed path (so displayed-listing pinning ignores autocomplete requests) and
+/// optionally hands off to another transport when its very first directory
+/// listing fails with a transport error.
 class _BrowserMonitorBackend extends MonitorFileBackend {
   _BrowserMonitorBackend.forServer(
     super.spi, {
     super.preferNodeId,
     super.permissions,
     this.onInitialTransportFailure,
-    this.onNodeAnswered,
   }) : super.forServer();
 
+  static const _maxListedRouteCache = 8;
+
   final VoidCallback? onInitialTransportFailure;
-  final void Function(String? nodeId)? onNodeAnswered;
+  final _lastListedByPath =
+      <String, ({int seq, String? nodeId, RouteGraph? graph})>{};
+  final _latestSeqByPath = <String, int>{};
+  int _listSeq = 0;
   bool _settled = false;
+
+  /// Returns the answering route captured for the latest completed `list(path)`.
+  ({int seq, String? nodeId, RouteGraph? graph})? routeForListedPath(
+    String path,
+  ) => _lastListedByPath[path];
+
+  void _recordListedRoute(
+    String path,
+    ({int seq, String? nodeId, RouteGraph? graph}) route,
+  ) {
+    _lastListedByPath.remove(path);
+    _lastListedByPath[path] = route;
+    while (_lastListedByPath.length > _maxListedRouteCache) {
+      final evicted = _lastListedByPath.keys.first;
+      _lastListedByPath.remove(evicted);
+      _latestSeqByPath.remove(evicted);
+    }
+  }
+
+  @override
+  Future<void> close() {
+    _lastListedByPath.clear();
+    _latestSeqByPath.clear();
+    return super.close();
+  }
 
   @override
   Future<List<FileEntry>> list(String path) async {
+    final seq = ++_listSeq;
+    _latestSeqByPath[path] = seq;
     try {
-      final entries = await super.list(path);
+      String? answeredNodeId;
+      RouteGraph? answeredGraph;
+      final entries = await runPinned((pinned) async {
+        answeredNodeId = pinned.activeNodeId;
+        answeredGraph = pinned.activeRouteGraph;
+        return pinned.list(path);
+      });
       _settled = true;
-      onNodeAnswered?.call(activeNodeId);
+      // Ignore superseded slow listings so an older agent's response never
+      // overwrites the route recorded for a newer listing of the same path.
+      if (_latestSeqByPath[path] == seq) {
+        _recordListedRoute(path, (
+          seq: seq,
+          nodeId: answeredNodeId,
+          graph: answeredGraph,
+        ));
+      }
       return entries;
     } catch (e) {
       if (!_settled &&
@@ -674,7 +729,10 @@ class _MonitorFilePage extends ConsumerStatefulWidget {
 }
 
 class _MonitorFilePageState extends ConsumerState<_MonitorFilePage> {
-  late final MonitorFileBackend _backend;
+  late final _BrowserMonitorBackend _backend;
+  String? _displayedNodeId;
+  RouteGraph? _displayedGraph;
+  int _displayedSeq = 0;
 
   Spi get _spi {
     try {
@@ -708,8 +766,6 @@ class _MonitorFilePageState extends ConsumerState<_MonitorFilePage> {
       preferNodeId: preferNodeId,
       permissions: permissions,
       onInitialTransportFailure: onFailure,
-      onNodeAnswered: (nodeId) =>
-          ServerFilePage._notifyMonitorNode(widget.args, nodeId),
     );
   }
 
@@ -739,6 +795,28 @@ class _MonitorFilePageState extends ConsumerState<_MonitorFilePage> {
   }
 
   void _onPathChanged(String path) {
+    final listed = _backend.routeForListedPath(path);
+    if (listed != null && listed.seq >= _displayedSeq) {
+      _displayedSeq = listed.seq;
+      _displayedNodeId = listed.nodeId;
+      _displayedGraph = listed.graph;
+      final sig = (_displayedNodeId != null && _displayedGraph != null)
+          ? RouteDialService.routeChainSignatureFor(
+              _displayedGraph!,
+              _displayedNodeId!,
+            )
+          : null;
+      ServerFilePage._notifyMonitorNode(
+        widget.args,
+        path,
+        _displayedNodeId,
+        sig,
+      );
+    } else if (listed == null) {
+      _displayedNodeId = null;
+      _displayedGraph = null;
+      ServerFilePage._notifyMonitorNode(widget.args, path, null, null);
+    }
     widget.args.onPathChanged?.call(path);
     if (Stores.setting.sftpOpenLastPath.fetch()) {
       Stores.history.sftpLastPath.put(_spi.id, path);
@@ -768,11 +846,18 @@ class _MonitorFilePageState extends ConsumerState<_MonitorFilePage> {
         actionsSink: widget.args.actionsSink,
         onPathChanged: _onPathChanged,
         extraActions: (_) => [transfersBarAction(context)],
-        refOf: (path) => MonitorFileRef.forServer(
-          _spi,
-          path,
-          pinnedNodeId: _backend.activeNodeId,
-        ),
+        refOf: (path) => (_displayedNodeId != null && _displayedGraph != null)
+            ? MonitorFileRef.fromGraph(
+                _spi,
+                path,
+                routeGraph: _displayedGraph!,
+                pinnedNodeId: _displayedNodeId,
+              )
+            : MonitorFileRef.forServer(
+                _spi,
+                path,
+                pinnedNodeId: _displayedNodeId ?? _backend.activeNodeId,
+              ),
         onOpenFile: (handle, entry, path) =>
             _open(handle, entry, path, forceEditor: false),
         entryActions: (handle, entry, path) => [
@@ -795,220 +880,261 @@ class _MonitorFilePageState extends ConsumerState<_MonitorFilePage> {
     String path, {
     required bool forceEditor,
   }) async {
-    String? resolvedNodeId;
-    RouteGraph? resolvedGraph;
-    final resolved = await _backend.runPinned((pinned) async {
-      resolvedNodeId = pinned.activeNodeId;
-      resolvedGraph = pinned.activeRouteGraph;
-      return resolveRegularFile(pinned, entry, path);
-    });
-    if (resolved == null || !mounted) return;
-
-    final kindByName = classifyFilePreviewByName(entry.name);
-    final downloadCap = forceEditor
-        ? FilePreviewLimits.editorMaxBytes()
-        : FilePreviewLimits.downloadCapFor(kindByName);
-    var knownSize = resolved.size;
-    var effectiveModified = resolved.modified;
-
-    Future<void> queueDownloadFor({
-      required String? nodeId,
-      required RouteGraph? graph,
-    }) async {
-      try {
-        await LocalFiles.ensure();
-      } catch (e, s) {
-        Loggers.app.warning('Prepare ${Paths.file}', e, s);
-        if (mounted) context.showErrSheet(e, s);
-        return;
-      }
-      if (!mounted) return;
-      final destPath = serverLocalPath(_spi.id, path);
-      final settled = await settleTakenNames(
-        context,
-        const LocalFileBackend(),
-        [(name: entry.name, isDir: false, path: destPath)],
+    // Bind the entire file open (metadata resolution, size re-stat, staging,
+    // chunked viewer, download, and editor save-back) to the agent that
+    // supplied the displayed directory entry so a mid-open route switch fails
+    // cleanly instead of opening another agent's bytes with this entry's
+    // metadata.
+    var resolvedNodeId = _displayedNodeId;
+    var resolvedGraph = _displayedGraph;
+    MonitorFileBackend? ownedOpenBackend;
+    if (resolvedNodeId != null) {
+      ownedOpenBackend = MonitorFileBackend.forServer(
+        _spi,
+        graph: resolvedGraph,
+        onlyNodeId: resolvedNodeId,
+        permissions: _backend.traits.permissions,
       );
-      if (settled == null || settled.go.isEmpty || !mounted) return;
-      final MonitorFileRef sourceRef;
-      if (nodeId != null && graph != null) {
-        sourceRef = MonitorFileRef.fromGraph(
-          _spi,
-          path,
-          routeGraph: graph,
-          pinnedNodeId: nodeId,
-        );
-      } else {
-        final baseRef = MonitorFileRef.forServer(_spi, path);
-        sourceRef = nodeId == null
-            ? baseRef
-            : baseRef.withPinnedNode(nodeId, routeGraph: graph);
-      }
-      ref.read(fileTransferProvider.notifier).add(
-        FileTransfer(
-          from: sourceRef,
-          to: LocalFileRef(destPath),
-          replace: settled.replacing.containsKey(destPath),
-          approved: settled.replacing[destPath],
-        ),
-      );
-      Toast.show(libL10n.download);
     }
 
-    Future<void> openChunkedFor({
-      required String? nodeId,
-      required RouteGraph? graph,
-      required int totalSize,
-    }) async {
-      final pinnedViewerBackend = nodeId == null
-          ? null
-          : MonitorFileBackend.forServer(
+    try {
+      final FileEntry? resolved;
+      try {
+        if (ownedOpenBackend != null) {
+          resolved = await ownedOpenBackend.runPinned((pinned) {
+            resolvedNodeId ??= pinned.activeNodeId;
+            resolvedGraph ??= pinned.activeRouteGraph;
+            return resolveRegularFile(pinned, entry, path);
+          });
+        } else {
+          resolved = await _backend.runPinned((pinned) {
+            resolvedNodeId = pinned.activeNodeId;
+            resolvedGraph = pinned.activeRouteGraph;
+            return resolveRegularFile(pinned, entry, path);
+          });
+          if (resolvedNodeId != null) {
+            ownedOpenBackend = MonitorFileBackend.forServer(
               _spi,
-              graph: graph,
-              onlyNodeId: nodeId,
+              graph: resolvedGraph,
+              onlyNodeId: resolvedNodeId,
               permissions: _backend.traits.permissions,
             );
-      try {
-        await openRemoteChunkedViewer(
-          context,
-          backend: pinnedViewerBackend ?? _backend,
-          remotePath: path,
-          title: entry.name,
-          totalSize: totalSize,
-          supportsRandomAccess: true,
-          initialHex: isKnownBinaryPreviewKind(kindByName),
-          onDownload: () => queueDownloadFor(nodeId: nodeId, graph: graph),
-        );
-      } finally {
-        await pinnedViewerBackend?.close();
-      }
-    }
-
-    if (downloadCap == null || (knownSize != null && knownSize > downloadCap)) {
-      FileEntry? fresh;
-      String? statNodeId;
-      RouteGraph? statGraph;
-      try {
-        fresh = await _backend.runPinned((pinned) async {
-          statNodeId = pinned.activeNodeId;
-          statGraph = pinned.activeRouteGraph;
-          return pinned.stat(path, followLinks: true);
-        });
+          }
+        }
       } catch (e, s) {
-        Loggers.app.warning('Failed to stat $path', e, s);
+        Loggers.app.warning('Failed to open $path on pinned Monitor route', e, s);
         if (mounted) Toast.error('${libL10n.fail}: ${entry.name}', body: '$e');
         return;
       }
-      if (!mounted) return;
-      if (fresh == null || fresh.kind != FileKind.file || fresh.size == null) {
-        Toast.error('${libL10n.fail}: ${entry.name}');
-        return;
+      if (resolved == null || !mounted) return;
+      final openBackend = ownedOpenBackend ?? _backend;
+
+      final kindByName = classifyFilePreviewByName(entry.name);
+      final downloadCap = forceEditor
+          ? FilePreviewLimits.editorMaxBytes()
+          : FilePreviewLimits.downloadCapFor(kindByName);
+      var knownSize = resolved.size;
+      var effectiveModified = resolved.modified;
+
+      Future<void> queueDownloadFor({
+        required String? nodeId,
+        required RouteGraph? graph,
+      }) async {
+        try {
+          await LocalFiles.ensure();
+        } catch (e, s) {
+          Loggers.app.warning('Prepare ${Paths.file}', e, s);
+          if (mounted) context.showErrSheet(e, s);
+          return;
+        }
+        if (!mounted) return;
+        final destPath = serverLocalPath(_spi.id, path);
+        final settled = await settleTakenNames(
+          context,
+          const LocalFileBackend(),
+          [(name: entry.name, isDir: false, path: destPath)],
+        );
+        if (settled == null || settled.go.isEmpty || !mounted) return;
+        final MonitorFileRef sourceRef;
+        if (nodeId != null && graph != null) {
+          sourceRef = MonitorFileRef.fromGraph(
+            _spi,
+            path,
+            routeGraph: graph,
+            pinnedNodeId: nodeId,
+          );
+        } else {
+          final baseRef = MonitorFileRef.forServer(_spi, path);
+          sourceRef = nodeId == null
+              ? baseRef
+              : baseRef.withPinnedNode(nodeId, routeGraph: graph);
+        }
+        ref.read(fileTransferProvider.notifier).add(
+          FileTransfer(
+            from: sourceRef,
+            to: LocalFileRef(destPath),
+            replace: settled.replacing.containsKey(destPath),
+            approved: settled.replacing[destPath],
+          ),
+        );
+        Toast.show(libL10n.download);
       }
-      knownSize = fresh.size!;
-      effectiveModified = fresh.modified ?? effectiveModified;
-      // Reapply the staging decision with the refreshed remote size so a file
-      // that shrank below the cap can still open in the editor/preview.
-      if (downloadCap == null || knownSize > downloadCap) {
+
+      Future<void> openChunkedFor({
+        required String? nodeId,
+        required RouteGraph? graph,
+        required int totalSize,
+      }) async {
+        final pinnedViewerBackend = nodeId == null
+            ? null
+            : MonitorFileBackend.forServer(
+                _spi,
+                graph: graph,
+                onlyNodeId: nodeId,
+                permissions: _backend.traits.permissions,
+              );
+        try {
+          await openRemoteChunkedViewer(
+            context,
+            backend: pinnedViewerBackend ?? openBackend,
+            remotePath: path,
+            title: entry.name,
+            totalSize: totalSize,
+            supportsRandomAccess: true,
+            initialHex: isKnownBinaryPreviewKind(kindByName),
+            onDownload: () => queueDownloadFor(nodeId: nodeId, graph: graph),
+          );
+        } finally {
+          await pinnedViewerBackend?.close();
+        }
+      }
+
+      if (downloadCap == null || (knownSize != null && knownSize > downloadCap)) {
+        FileEntry? fresh;
+        try {
+          fresh = await openBackend.runPinned((pinned) {
+            resolvedNodeId ??= pinned.activeNodeId;
+            resolvedGraph ??= pinned.activeRouteGraph;
+            return pinned.stat(path, followLinks: true);
+          });
+        } catch (e, s) {
+          Loggers.app.warning('Failed to stat $path', e, s);
+          if (mounted) Toast.error('${libL10n.fail}: ${entry.name}', body: '$e');
+          return;
+        }
+        if (!mounted) return;
+        if (fresh == null || fresh.kind != FileKind.file || fresh.size == null) {
+          Toast.error('${libL10n.fail}: ${entry.name}');
+          return;
+        }
+        knownSize = fresh.size!;
+        effectiveModified = fresh.modified ?? effectiveModified;
+        // Reapply the staging decision with the refreshed remote size so a file
+        // that shrank below the cap can still open in the editor/preview.
+        if (downloadCap == null || knownSize > downloadCap) {
+          await openChunkedFor(
+            nodeId: resolvedNodeId,
+            graph: resolvedGraph,
+            totalSize: knownSize,
+          );
+          return;
+        }
+      }
+
+      final stagingPath = serverStagingPath(_spi.id, path);
+      int? oversizedBytes;
+      final (opened, err, cancelled) = await runCancellableDownload<
+        ({String? version, String? nodeId, RouteGraph? graph})?
+      >(
+        context,
+        fileName: entry.name,
+        fn: (onProgress, isCancelled, cancelSignal, beginCommit) async {
+          // Run baseline version read and content download on the exact same
+          // pinned Monitor route that supplied the entry metadata.
+          return openBackend.runPinned((pinned) async {
+            final nodeId = resolvedNodeId ?? pinned.activeNodeId;
+            final graph = resolvedGraph ?? pinned.activeRouteGraph;
+            // Before the bytes: a change in between then reads as a change at
+            // save, never as one silently overwritten.
+            final version = await pinned.versionOf(path);
+            if (isCancelled()) return null;
+            try {
+              await stageStreamToLocalFile(
+                pinned.read(path),
+                stagingPath,
+                maxBytes: downloadCap,
+                onProgress: (bytes) => onProgress(bytes, knownSize),
+                cancelled: isCancelled,
+                cancelSignal: cancelSignal,
+                onBeforeCommit: beginCommit,
+              );
+            } on FileTooLargeException catch (e) {
+              final fresh = await pinned.stat(path, followLinks: true);
+              if (fresh?.size == null || fresh!.size! < e.size) {
+                rethrow;
+              }
+              oversizedBytes = fresh.size!;
+              resolvedNodeId ??= nodeId;
+              resolvedGraph ??= graph;
+              return null;
+            }
+            return (version: version, nodeId: nodeId, graph: graph);
+          });
+        },
+      );
+      if (cancelled || !mounted) return;
+      if (oversizedBytes != null) {
         await openChunkedFor(
-          nodeId: statNodeId ?? resolvedNodeId,
-          graph: statGraph ?? resolvedGraph,
-          totalSize: knownSize,
+          nodeId: resolvedNodeId,
+          graph: resolvedGraph,
+          totalSize: oversizedBytes!,
         );
         return;
       }
-    }
-
-    final stagingPath = serverStagingPath(_spi.id, path);
-    int? oversizedBytes;
-    String? oversizedNodeId;
-    RouteGraph? oversizedGraph;
-    final (opened, err, cancelled) = await runCancellableDownload<
-      ({String? version, String? nodeId, RouteGraph? graph})?
-    >(
-      context,
-      fileName: entry.name,
-      fn: (onProgress, isCancelled, cancelSignal, beginCommit) async {
-        // Run baseline version read and content download on the same pinned
-        // Monitor node so saves cannot target a different agent after failover.
-        return _backend.runPinned((pinned) async {
-          final nodeId = pinned.activeNodeId;
-          final graph = pinned.activeRouteGraph;
-          // Before the bytes: a change in between then reads as a change at
-          // save, never as one silently overwritten.
-          final version = await pinned.versionOf(path);
-          if (isCancelled()) return null;
-          try {
-            await stageStreamToLocalFile(
-              pinned.read(path),
-              stagingPath,
-              maxBytes: downloadCap,
-              onProgress: (bytes) => onProgress(bytes, knownSize),
-              cancelled: isCancelled,
-              cancelSignal: cancelSignal,
-              onBeforeCommit: beginCommit,
+      if (err != null || opened == null) return;
+      var version = opened.version;
+      final saveNodeId = opened.nodeId ?? resolvedNodeId;
+      final saveGraph = opened.graph ?? resolvedGraph;
+      final pinnedSaveBackend = saveNodeId == null
+          ? null
+          : MonitorFileBackend.forServer(
+              _spi,
+              graph: saveGraph,
+              onlyNodeId: saveNodeId,
+              permissions: _backend.traits.permissions,
             );
-          } on FileTooLargeException catch (e) {
-            final fresh = await pinned.stat(path, followLinks: true);
-            if (fresh?.size == null || fresh!.size! < e.size) {
-              rethrow;
-            }
-            oversizedBytes = fresh.size!;
-            oversizedNodeId = nodeId;
-            oversizedGraph = graph;
-            return null;
-          }
-          return (version: version, nodeId: nodeId, graph: graph);
-        });
-      },
-    );
-    if (cancelled || !mounted) return;
-    if (oversizedBytes != null) {
-      await openChunkedFor(
-        nodeId: oversizedNodeId ?? resolvedNodeId,
-        graph: oversizedGraph ?? resolvedGraph,
-        totalSize: oversizedBytes!,
-      );
-      return;
-    }
-    if (err != null || opened == null) return;
-    var version = opened.version;
-    final pinnedSaveBackend = opened.nodeId == null
-        ? null
-        : MonitorFileBackend.forServer(
-            _spi,
-            graph: opened.graph,
-            onlyNodeId: opened.nodeId,
-            permissions: _backend.traits.permissions,
-          );
-    try {
-      await openLocalPreviewOrEditor(
-        context,
-        nativePath: stagingPath,
-        title: entry.name,
-        modified: effectiveModified,
-        forceEditor: forceEditor,
-        openEditor: (ctx) => openRemoteFileEditor(
-          ctx,
-          handle: handle,
-          remotePath: path,
-          localPath: stagingPath,
+      try {
+        await openLocalPreviewOrEditor(
+          context,
+          nativePath: stagingPath,
           title: entry.name,
-          saveBack: () async {
-            final saved = await _saveBack(
-              entry.name,
-              path,
-              stagingPath,
-              version,
-              backend: pinnedSaveBackend ?? _backend,
-            );
-            if (saved == null) return false;
-            version = saved.version;
-            return true;
-          },
-        ),
-      );
+          modified: effectiveModified,
+          forceEditor: forceEditor,
+          openEditor: (ctx) => openRemoteFileEditor(
+            ctx,
+            handle: handle,
+            remotePath: path,
+            localPath: stagingPath,
+            title: entry.name,
+            saveBack: () async {
+              final saved = await _saveBack(
+                entry.name,
+                path,
+                stagingPath,
+                version,
+                backend: pinnedSaveBackend ?? openBackend,
+              );
+              if (saved == null) return false;
+              version = saved.version;
+              return true;
+            },
+          ),
+        );
+      } finally {
+        await pinnedSaveBackend?.close();
+      }
     } finally {
-      await pinnedSaveBackend?.close();
+      await ownedOpenBackend?.close();
     }
   }
 

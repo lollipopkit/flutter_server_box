@@ -468,7 +468,10 @@ class TerminalSession {
                       'fallback': 'true',
                   },
                 );
-                return MonitorShellBackend.forServer(server);
+                return MonitorShellBackend.forServer(
+                  server,
+                  onlyNodeId: probe.nodeId,
+                );
               }
               if (probe.err case final err?) throw err;
               throw const TerminalRemoteAccessUnavailable();
@@ -586,21 +589,23 @@ class TerminalSession {
     return _sshOrMoshBackend(client, sshConnection: sshConn);
   }
 
-  Future<({MonitorAccess? access, Object? err})> _probeMonitorAccess(
+  Future<({MonitorAccess? access, String? nodeId, Object? err})>
+  _probeMonitorAccess(
     Spi server, {
     void Function(MonitorCapabilities caps)? onCapabilities,
   }) async {
     final dialCancel = DialCancel();
     _dialCancels.add(dialCancel);
     try {
-      final caps = await RouteDialService.probeMonitorCapabilities(
-        server,
-        cancel: dialCancel,
-      );
+      final (:caps, :nodeId, graph: _) =
+          await RouteDialService.probeMonitorCapabilitiesWithNode(
+            server,
+            cancel: dialCancel,
+          );
       onCapabilities?.call(caps);
-      return (access: caps.access, err: null);
+      return (access: caps.access, nodeId: nodeId, err: null);
     } catch (e) {
-      return (access: null, err: e);
+      return (access: null, nodeId: null, err: e);
     } finally {
       _dialCancels.remove(dialCancel);
     }

@@ -107,7 +107,29 @@ Future<_Destination?> _askDestination(
   WidgetRef ref, {
   bool reuse = false,
 }) async {
-  if (reuse && _last != null) return _last;
+  if (reuse && _last != null) {
+    final remembered = _last!;
+    var routeValid = true;
+    if (remembered.transport == ServerTransport.monitorHttp) {
+      final spi = _serverOf(ref, remembered.place);
+      final nodeId = remembered.monitorNodeId;
+      final expectedSig = remembered.monitorRouteSignature;
+      if (spi == null ||
+          !SpiRouteQuery.hasEnabledKind(spi, NodeKind.monitor) ||
+          nodeId == null ||
+          expectedSig == null) {
+        routeValid = false;
+      } else {
+        final liveSig = RouteDialService.routeChainSignatureFor(
+          RouteDialService.snapshotGraph(spi),
+          nodeId,
+        );
+        if (liveSig != expectedSig) routeValid = false;
+      }
+    }
+    if (routeValid) return remembered;
+    _last = null;
+  }
   final place = await _pickPlace(context);
   if (place == null || !context.mounted) return null;
   while (true) {
@@ -130,6 +152,7 @@ Future<_Destination?> _askDestination(
         picked.dir,
         transport: picked.transport,
         monitorNodeId: picked.monitorNodeId,
+        monitorRouteSignature: picked.monitorRouteSignature,
       );
     }
   }
@@ -353,48 +376,84 @@ Future<void> transferEntriesToDirectory(
 
   final queuedIds = <int>[];
   var renamedAny = false;
+  MonitorFileBackend? pinnedRenameBackend;
 
-  for (final (:entry, :from, :to) in planned) {
-    if (!settled.go.contains(to.path)) continue;
-    final approved = settled.replacing[to.path];
-    final replace = approved != null;
-    final effectiveTo = to is MonitorFileRef && pinnedNodeId != null
-        ? to.withPinnedNode(pinnedNodeId, routeGraph: pinnedGraph)
-        : to;
-    // A replacement goes through the transfer, which keeps what is there
-    // until the copy can take its place.
-    if (move && sameFileSystem(from, effectiveTo) && !replace) {
-      try {
-        await sourceBackend.rename(
-          entry.fullPath,
-          effectiveTo.path,
-          replace: false,
-        );
-        renamedAny = true;
-        continue;
-      } on DestinationExistsException {
-        Toast.error(l10n.nameAlreadyExistsFmt(entry.name));
-        continue;
-      } catch (e) {
-        if (!_isCrossDeviceError(e)) {
-          Toast.error(libL10n.fail, body: '$e');
+  bool sameVerifiedMonitorRoute(MonitorFileRef a, MonitorFileRef b) {
+    if (a.spi.id != b.spi.id || a.pinnedNodeId == null) return false;
+    if (a.pinnedNodeId != b.pinnedNodeId) return false;
+    final graphA = a.effectiveRouteGraph;
+    final graphB = b.effectiveRouteGraph;
+    if (graphA == null || graphB == null) return false;
+    final sigA = RouteDialService.routeChainSignatureFor(
+      graphA,
+      a.pinnedNodeId!,
+    );
+    final sigB = RouteDialService.routeChainSignatureFor(
+      graphB,
+      b.pinnedNodeId!,
+    );
+    return sigA != null && sigA == sigB;
+  }
+
+  try {
+    for (final (:entry, :from, :to) in planned) {
+      if (!settled.go.contains(to.path)) continue;
+      final approved = settled.replacing[to.path];
+      final replace = approved != null;
+      final effectiveTo = to is MonitorFileRef && pinnedNodeId != null
+          ? to.withPinnedNode(pinnedNodeId, routeGraph: pinnedGraph)
+          : to;
+      // A replacement goes through the transfer, which keeps what is there
+      // until the copy can take its place. For Monitor moves, only take the
+      // direct rename fast path when source and preflight destination match
+      // the exact same pinned Monitor route, and execute rename through a
+      // backend restricted to that route.
+      final canDirectMove =
+          move &&
+          !replace &&
+          sameFileSystem(from, effectiveTo) &&
+          (from is! MonitorFileRef ||
+              effectiveTo is! MonitorFileRef ||
+              sameVerifiedMonitorRoute(from, effectiveTo));
+      if (canDirectMove) {
+        try {
+          final renameBackend =
+              effectiveTo is MonitorFileRef
+              ? (pinnedRenameBackend ??= MonitorFileBackend.forRef(effectiveTo))
+              : sourceBackend;
+          await renameBackend.rename(
+            entry.fullPath,
+            effectiveTo.path,
+            replace: false,
+          );
+          renamedAny = true;
           continue;
+        } on DestinationExistsException {
+          Toast.error(l10n.nameAlreadyExistsFmt(entry.name));
+          continue;
+        } catch (e) {
+          if (!_isCrossDeviceError(e)) {
+            Toast.error(libL10n.fail, body: '$e');
+            continue;
+          }
         }
       }
-    }
 
-    queuedIds.add(
-      queue.add(
-        FileTransfer(
-          from: from,
-          to: effectiveTo,
-          isDir: entry.isDir,
-          move: move,
-          replace: replace,
-          approved: approved,
+      queuedIds.add(
+        queue.add(
+          FileTransfer(
+            from: from,
+            to: effectiveTo,
+            isDir: entry.isDir,
+            move: move,
+            replace: replace,
+            approved: approved,
+          ),
         ),
-      ),
-    );
+      );
+    }
+  } finally {
+    await pinnedRenameBackend?.close();
   }
 
   if (renamedAny) {
@@ -780,11 +839,48 @@ Future<({FileBackend backend, FileRef resolvedRef})> _openBackend(
           !sameFileEndpoint(current, spi)) {
         throw _StaleDestination(spi.name);
       }
+      // Verify the destination ref's captured Monitor route snapshot still
+      // matches the live route graph before probing, so an in-place node edit
+      // made between picking and opening never silently probes a different agent.
+      if (file.effectiveRouteGraph case final capturedGraph?) {
+        final liveGraph = RouteDialService.snapshotGraph(current);
+        if (pinnedNodeId != null) {
+          final capturedSig = RouteDialService.routeChainSignatureFor(
+            capturedGraph,
+            pinnedNodeId,
+          );
+          final liveSig = RouteDialService.routeChainSignatureFor(
+            liveGraph,
+            pinnedNodeId,
+          );
+          if (capturedSig == null || capturedSig != liveSig) {
+            throw _StaleDestination(spi.name);
+          }
+        } else {
+          final capturedRoutes = [
+            for (final r in capturedGraph.routes)
+              if (r.enabled && capturedGraph.nodes[r.nodeId] is MonitorNode)
+                '${r.nodeId}:${RouteDialService.routeChainSignatureFor(capturedGraph, r.nodeId)}',
+          ];
+          final liveRoutes = [
+            for (final r in liveGraph.routes)
+              if (r.enabled && liveGraph.nodes[r.nodeId] is MonitorNode)
+                '${r.nodeId}:${RouteDialService.routeChainSignatureFor(liveGraph, r.nodeId)}',
+          ];
+          if (capturedRoutes.length != liveRoutes.length ||
+              !Iterable.generate(
+                capturedRoutes.length,
+                (i) => capturedRoutes[i] == liveRoutes[i],
+              ).every((ok) => ok)) {
+            throw _StaleDestination(spi.name);
+          }
+        }
+      }
       final beforeDigest = fileEndpointRouteDigest(current);
       final notifier = ref.read(serverProvider(spi.id).notifier);
       final activeNodeId = ref.read(serverProvider(spi.id)).activeRouteNodeId;
       try {
-        final (:caps, :nodeId) =
+        final (:caps, :nodeId, :graph) =
             await RouteDialService.probeMonitorCapabilitiesWithNode(
               current,
               preferNodeId: pinnedNodeId ?? activeNodeId,
@@ -806,11 +902,18 @@ Future<({FileBackend backend, FileRef resolvedRef})> _openBackend(
               primaryFailed: true,
             );
           }
-          final snapshotRef = MonitorFileRef.forServer(
-            afterProbe,
-            file.path,
-            pinnedNodeId: nodeId,
-          );
+          final snapshotRef = graph != null
+              ? MonitorFileRef.fromGraph(
+                  afterProbe,
+                  file.path,
+                  routeGraph: graph,
+                  pinnedNodeId: nodeId,
+                )
+              : MonitorFileRef.forServer(
+                  afterProbe,
+                  file.path,
+                  pinnedNodeId: nodeId,
+                );
           return (
             backend: MonitorFileBackend.forRef(snapshotRef),
             resolvedRef: snapshotRef,
@@ -902,7 +1005,7 @@ Future<({FileBackend backend, FileRef resolvedRef})> _openBackend(
         final activeNodeId = ref.read(serverProvider(spi.id)).activeRouteNodeId;
         final beforeFallbackDigest = fileEndpointRouteDigest(latest);
         try {
-          final (:caps, :nodeId) =
+          final (:caps, :nodeId, :graph) =
               await RouteDialService.probeMonitorCapabilitiesWithNode(
                 latest,
                 preferNodeId: activeNodeId,
@@ -921,11 +1024,18 @@ Future<({FileBackend backend, FileRef resolvedRef})> _openBackend(
               ServerTransport.monitorHttp,
               primaryFailed: true,
             );
-            final snapshotRef = MonitorFileRef.forServer(
-              afterProbe,
-              file.path,
-              pinnedNodeId: nodeId,
-            );
+            final snapshotRef = graph != null
+                ? MonitorFileRef.fromGraph(
+                    afterProbe,
+                    file.path,
+                    routeGraph: graph,
+                    pinnedNodeId: nodeId,
+                  )
+                : MonitorFileRef.forServer(
+                    afterProbe,
+                    file.path,
+                    pinnedNodeId: nodeId,
+                  );
             return (
               backend: MonitorFileBackend.forRef(snapshotRef),
               resolvedRef: snapshotRef,
@@ -1068,6 +1178,7 @@ class _Destination {
     this.dir, {
     this.transport,
     this.monitorNodeId,
+    this.monitorRouteSignature,
   });
   final _Place place;
   final String dir;
@@ -1079,6 +1190,10 @@ class _Destination {
   /// The exact Monitor route node ID that answered while picking [dir], if
   /// browsed over Monitor.
   final String? monitorNodeId;
+
+  /// Canonical route-chain signature of [monitorNodeId] when picked, so
+  /// in-place URL/hop edits invalidate remembered-destination reuse.
+  final String? monitorRouteSignature;
 }
 
 /// Somewhere files can be put.
@@ -1120,8 +1235,15 @@ Future<_Place?> _pickPlace(BuildContext context) async {
 }
 
 /// Which directory there, in that place's own browser, paired with the
-/// transport and answering Monitor node that served it.
-Future<({String dir, ServerTransport? transport, String? monitorNodeId})?>
+/// transport, answering Monitor node, and route-chain signature that served it.
+Future<
+  ({
+    String dir,
+    ServerTransport? transport,
+    String? monitorNodeId,
+    String? monitorRouteSignature,
+  })?
+>
 _pickDir(
   BuildContext context,
   WidgetRef ref,
@@ -1135,14 +1257,21 @@ _pickDir(
       );
       return dir == null
           ? null
-          : (dir: dir, transport: null, monitorNodeId: null);
+          : (
+              dir: dir,
+              transport: null,
+              monitorNodeId: null,
+              monitorRouteSignature: null,
+            );
     // The resolving page, not the SFTP one: a destination reached through its
     // agent's file API is still a place a file can be sent to.
     case _Server(:final spiId):
       final spi = ref.read(serversProvider).servers[spiId];
       if (spi == null) return null;
       ServerTransport? pickedTransport;
+      String? pickedMonitorPath;
       String? pickedMonitorNodeId;
+      String? pickedMonitorSig;
       final dir = await AppRoutes.openServerFiles(
         context,
         ServerFilePage.observeMonitorNode(
@@ -1151,17 +1280,23 @@ _pickDir(
             isSelect: true,
             onTransportChanged: (t) => pickedTransport = t,
           ),
-          (nodeId) => pickedMonitorNodeId = nodeId,
+          (path, nodeId, sig) {
+            pickedMonitorPath = path;
+            pickedMonitorNodeId = nodeId;
+            pickedMonitorSig = sig;
+          },
         ),
       );
+      final acceptedSamePath =
+          pickedTransport == ServerTransport.monitorHttp &&
+          pickedMonitorPath == dir;
       return dir == null
           ? null
           : (
               dir: dir,
               transport: pickedTransport,
-              monitorNodeId: pickedTransport == ServerTransport.monitorHttp
-                  ? pickedMonitorNodeId
-                  : null,
+              monitorNodeId: acceptedSamePath ? pickedMonitorNodeId : null,
+              monitorRouteSignature: acceptedSamePath ? pickedMonitorSig : null,
             );
   }
 }

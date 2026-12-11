@@ -33,8 +33,9 @@ enum WatchStore {
         return (try? JSONDecoder().decode([WatchServer].self, from: data)) ?? []
     }
 
-    static func setServers(_ servers: [WatchServer]) {
-        guard let data = try? JSONEncoder().encode(servers) else { return }
+    @discardableResult
+    static func setServers(_ servers: [WatchServer]) -> Bool {
+        guard let data = try? JSONEncoder().encode(servers) else { return false }
         defaults.set(data, forKey: WatchKeys.servers)
 
         // A server or endpoint the phone stopped sending must not leave its
@@ -57,6 +58,7 @@ enum WatchStore {
         {
             setToken(nil, for: account)
         }
+        return true
     }
 
     // MARK: - Selection
@@ -137,27 +139,45 @@ enum WatchStore {
         return String(data: data, encoding: .utf8)
     }
 
-    static func setToken(_ token: String?, for id: String) {
+    @discardableResult
+    static func setToken(_ token: String?, for id: String) -> Bool {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: keychainService,
             kSecAttrAccount as String: id,
         ]
-        SecItemDelete(query as CFDictionary)
         let legacyQuery: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: legacyPasswordService,
             kSecAttrAccount as String: id,
         ]
-        SecItemDelete(legacyQuery as CFDictionary)
 
-        guard let token, !token.isEmpty, let data = token.data(using: .utf8) else { return }
-        var attrs = query
-        attrs[kSecValueData as String] = data
-        // The watch is unlocked whenever it is on the wrist, and a refresh may
-        // run while the screen is off; anything stricter would fail there.
-        attrs[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
-        SecItemAdd(attrs as CFDictionary, nil)
+        guard let token, !token.isEmpty else {
+            let deleteStatus = SecItemDelete(query as CFDictionary)
+            SecItemDelete(legacyQuery as CFDictionary)
+            return deleteStatus == errSecSuccess || deleteStatus == errSecItemNotFound
+        }
+        guard let data = token.data(using: .utf8) else { return false }
+        // Update in place first so a failed Keychain write preserves any
+        // existing working credential rather than deleting it up front.
+        let updateAttrs: [String: Any] = [
+            kSecValueData as String: data,
+            // The watch is unlocked whenever it is on the wrist, and a refresh may
+            // run while the screen is off; anything stricter would fail there.
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock,
+        ]
+        var status = SecItemUpdate(query as CFDictionary, updateAttrs as CFDictionary)
+        if status == errSecItemNotFound {
+            var addAttrs = query
+            addAttrs[kSecValueData as String] = data
+            addAttrs[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+            status = SecItemAdd(addAttrs as CFDictionary, nil)
+        }
+        if status == errSecSuccess {
+            SecItemDelete(legacyQuery as CFDictionary)
+            return true
+        }
+        return false
     }
 
     private static func tokenAccounts() -> [String] {

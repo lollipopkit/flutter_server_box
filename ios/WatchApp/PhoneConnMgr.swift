@@ -99,10 +99,13 @@ final class PhoneConnMgr: NSObject, ObservableObject, WCSessionDelegate {
 
     // MARK: - Payload
 
-    /// The `ts` of the newest payload applied.
-    ///
-    /// Only ever touched on the main queue, which is also where it is compared.
-    private var appliedAt: Int64 = 0
+    /// The `ts` of the newest payload accepted (even if some token writes failed,
+    /// so an older delayed payload can never roll back the displayed server list).
+    private var latestStamp: Int64 = 0
+
+    /// The `ts` of the newest payload whose tokens and server list all persisted
+    /// cleanly; equal timestamps are allowed to retry until fully persisted.
+    private var fullyPersistedStamp: Int64 = 0
 
     /// Applies a payload from the phone, ignoring one that carries no server
     /// list at all (an empty reply, or a message about something else), and one
@@ -125,17 +128,49 @@ final class PhoneConnMgr: NSObject, ObservableObject, WCSessionDelegate {
             // snapshot, so the same one arriving twice is the same payload
             // reaching here by two of the routes above, and applying it again
             // only costs a widget reload.
-            if stamp != 0 && stamp <= self.appliedAt { return }
-            self.appliedAt = max(self.appliedAt, stamp)
-
-            for (id, token) in parsed.tokens {
-                WatchStore.setToken(token, for: id)
+            if stamp != 0 && (stamp < self.latestStamp || stamp <= self.fullyPersistedStamp) {
+                return
             }
-            WatchStore.setServers(parsed.servers)
-            self.servers = parsed.servers
-            // The widget reads the same container and would otherwise keep
-            // showing a server that is no longer configured.
-            WidgetCenter.shared.reloadAllTimelines()
+
+            var allTokensPersisted = true
+            var storedKeys: [String] = []
+            for (id, token) in parsed.tokens {
+                let ok = WatchStore.setToken(token, for: id)
+                if !ok {
+                    allTokensPersisted = false
+                } else if parsed.replacementKeys.contains(id) {
+                    storedKeys.append(id)
+                }
+            }
+            let serversPersisted = WatchStore.setServers(parsed.servers)
+            if serversPersisted {
+                self.latestStamp = max(self.latestStamp, stamp)
+            }
+            if allTokensPersisted && serversPersisted {
+                self.fullyPersistedStamp = max(self.fullyPersistedStamp, stamp)
+            }
+            if serversPersisted {
+                self.servers = parsed.servers
+                // The widget reads the same container and would otherwise keep
+                // showing a server that is no longer configured.
+                WidgetCenter.shared.reloadAllTimelines()
+                // Acknowledge persisted endpoint keys back to the phone so it
+                // only revokes legacy `watch:<serverId>` credentials after the
+                // watch Keychain actually holds their replacements.
+                if !storedKeys.isEmpty, let session = self.session,
+                   session.activationState == .activated
+                {
+                    let ack: [String: Any] = [
+                        "action": "ackContext",
+                        "ts": stamp,
+                        "storedKeys": storedKeys,
+                    ]
+                    try? session.updateApplicationContext(ack)
+                    if session.isReachable {
+                        session.sendMessage(ack, replyHandler: nil, errorHandler: nil)
+                    }
+                }
+            }
         }
     }
 
@@ -148,13 +183,14 @@ final class PhoneConnMgr: NSObject, ObservableObject, WCSessionDelegate {
     /// Go-compat endpoint, which the agent no longer serves, so honouring it
     /// would only produce a page that fails a moment later instead of a list
     /// that is honestly empty.
-    static func parse(_ payload: [String: Any]) -> (servers: [WatchServer], tokens: [String: String])? {
+    static func parse(_ payload: [String: Any]) -> (servers: [WatchServer], tokens: [String: String], replacementKeys: Set<String>)? {
         // Distinguishes "the phone says there are none" from "this isn't a
         // configuration payload"; only the latter is ignored.
         guard let rawServers = payload["servers"] as? [[String: Any]] else { return nil }
 
         var servers: [WatchServer] = []
         var tokens: [String: String] = [:]
+        var replacementKeys: Set<String> = []
 
         for entry in rawServers {
             guard let id = entry["id"] as? String, !id.isEmpty else { continue }
@@ -175,8 +211,13 @@ final class PhoneConnMgr: NSObject, ObservableObject, WCSessionDelegate {
                         )
                     )
                     // Absent means "no token", clearing any revoked credential.
-                    tokens[WatchStore.tokenKey(serverId: id, nodeId: nodeId)] =
-                        rawEp["token"] as? String ?? ""
+                    let key = WatchStore.tokenKey(serverId: id, nodeId: nodeId)
+                    let epToken = rawEp["token"] as? String ?? ""
+                    tokens[key] = epToken
+                    let isLegacy = rawEp["legacy"] as? Bool ?? false
+                    if !isLegacy && !epToken.isEmpty {
+                        replacementKeys.insert(key)
+                    }
                 }
             }
             let topAddr = (entry["addr"] as? String)?
@@ -200,6 +241,6 @@ final class PhoneConnMgr: NSObject, ObservableObject, WCSessionDelegate {
             tokens[id] = entry["token"] as? String ?? ""
         }
 
-        return (servers, tokens)
+        return (servers, tokens, replacementKeys)
     }
 }

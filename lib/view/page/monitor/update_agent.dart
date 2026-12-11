@@ -9,6 +9,7 @@ import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/route/node.dart';
+import 'package:server_box/data/model/route/route_graph.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/monitor/monitor_overview.dart';
@@ -54,10 +55,23 @@ final class MonitorOutdated extends MonitorUpdateReason {
 /// not end it, and this dialog follows its log across the restart. Over SSH
 /// the command runs in a terminal, which the restart leaves alone. A
 /// container or a NixOS module is updated its own way, said instead.
-Future<void> showMonitorUpdate(BuildContext context, Spi spi, MonitorUpdateReason reason, {MonitorAccess? access}) {
+Future<void> showMonitorUpdate(
+  BuildContext context,
+  Spi spi,
+  MonitorUpdateReason reason, {
+  MonitorAccess? access,
+  String? agentNodeId,
+  RouteGraph? agentGraph,
+}) {
   return context.showSheet<void>(
     title: '${l10n.monitorUpdateAgent} · ${spi.name}',
-    child: _UpdateDialog(spi: spi, reason: reason, access: access),
+    child: _UpdateDialog(
+      spi: spi,
+      reason: reason,
+      access: access,
+      agentNodeId: agentNodeId,
+      agentGraph: agentGraph,
+    ),
   );
 }
 
@@ -140,7 +154,7 @@ final class _UpdateDialogNotifier extends Notifier<_UpdateDialogStateData> {
   MonitorHttpClient? _legacyClient;
   RouteMonitorHolder? _routeHolder;
   Set<String>? _pinnedAgentNodeIds;
-  String? _pinnedConfigDigest;
+  RouteGraph? _pinnedGraph;
   Timer? _timer;
   DateTime? _since;
   var _polling = false;
@@ -169,6 +183,8 @@ final class _UpdateDialogNotifier extends Notifier<_UpdateDialogStateData> {
     required _Way way,
     required String user,
     required String? password,
+    String? agentNodeId,
+    RouteGraph? agentGraph,
   }) async {
     if (!SpiRouteQuery.hasEnabledKind(spi, NodeKind.monitor)) return;
     final MonitorHttpCredential? legacyDirect;
@@ -189,14 +205,18 @@ final class _UpdateDialogNotifier extends Notifier<_UpdateDialogStateData> {
     _legacyClient = null;
     _routeHolder?.release();
     _routeHolder = null;
-    // Keep the pinned agent across update retries in this dialog session so a
-    // retry after a lost `startUpdate` response cannot switch to an independent
-    // agent B while agent A may already be updating. Reset only if the server's
-    // Monitor route configuration changed.
-    final currentDigest = RouteDialService.monitorConfigDigest(spi);
-    if (_pinnedConfigDigest != currentDigest) {
-      _pinnedAgentNodeIds = null;
-      _pinnedConfigDigest = currentDigest;
+    // Bind the very first update request to the agent shown in the dialog (when
+    // supplied from Overview) and freeze its RouteGraph snapshot so neither
+    // retries nor mid-restart sync edits under the same node ID can silently
+    // switch startUpdate or status polling to a different agent.
+    if (way == _Way.agent && _pinnedAgentNodeIds == null && agentNodeId != null) {
+      final frozenGraph = agentGraph ?? RouteDialService.snapshotGraph(spi);
+      _pinnedGraph ??= frozenGraph;
+      _pinnedAgentNodeIds = SpiRouteQuery.equivalentMonitorAgentNodeIds(
+        spi,
+        agentNodeId,
+        graph: frozenGraph,
+      );
     }
     try {
       if (way == _Way.legacy) {
@@ -225,19 +245,26 @@ final class _UpdateDialogNotifier extends Notifier<_UpdateDialogStateData> {
         final holder = _routeHolder = RouteMonitorHolder(
           (cancel) => RouteDialService.acquireMonitor(
             spi,
+            graph: _pinnedGraph,
             allowedNodeIds: _pinnedAgentNodeIds,
             cancel: cancel,
           ),
         );
         final lease = await holder.current();
-        // Bind retries and reconnects during polling to the agent that received
-        // this update request (and its derived legacy fallback URL, if any),
-        // never an independent agent.
+        // Bind retries and reconnects during polling to the exact frozen
+        // RouteGraph and agent that received this update request (plus its
+        // derived legacy fallback URL, if any), never an independent agent or
+        // a later sync edit under the same node ID.
+        final frozenGraph =
+            _pinnedGraph ??
+            lease.connection.dialedGraph ??
+            RouteDialService.snapshotGraph(spi);
+        _pinnedGraph = frozenGraph;
         _pinnedAgentNodeIds ??= SpiRouteQuery.equivalentMonitorAgentNodeIds(
           spi,
           lease.destination.id,
+          graph: frozenGraph,
         );
-        _pinnedConfigDigest = currentDigest;
         await holder.run((c) => c.startUpdate(password: password));
       }
     } on MonitorHttpErr catch (e) {
@@ -314,11 +341,19 @@ final class _UpdateDialogNotifier extends Notifier<_UpdateDialogStateData> {
 }
 
 class _UpdateDialog extends ConsumerStatefulWidget {
-  const _UpdateDialog({required this.spi, required this.reason, required this.access});
+  const _UpdateDialog({
+    required this.spi,
+    required this.reason,
+    required this.access,
+    this.agentNodeId,
+    this.agentGraph,
+  });
 
   final Spi spi;
   final MonitorUpdateReason reason;
   final MonitorAccess? access;
+  final String? agentNodeId;
+  final RouteGraph? agentGraph;
 
   @override
   ConsumerState<_UpdateDialog> createState() => _UpdateDialogState();
@@ -529,6 +564,8 @@ class _UpdateDialogState extends ConsumerState<_UpdateDialog> {
                   way: _way,
                   user: _user.text.trim(),
                   password: s.askPassword ? _password.text : null,
+                  agentNodeId: widget.agentNodeId,
+                  agentGraph: widget.agentGraph,
                 ),
               ),
       ),

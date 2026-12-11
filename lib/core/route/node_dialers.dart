@@ -117,6 +117,7 @@ final class RouteDialContext {
     required this.credentialsById,
     this.tailscaleAccountsById = const {},
     this.privateKeysByKeyId,
+    this.storedPrivateKeysByKeyId,
     Map<String, String>? knownHostFingerprints,
     this.hostCertAuthorities = const [],
     this.serverNamesById = const {},
@@ -150,7 +151,15 @@ final class RouteDialContext {
   final Map<String, Node> nodesById;
   final Map<String, route.Credential> credentialsById;
   final Map<String, TailscaleAccount> tailscaleAccountsById;
+  /// Preloaded key material (both stored `id:` keys and `IdentityFile` paths)
+  /// used in worker isolates where disk/store access is disabled.
   final Map<String, String>? privateKeysByKeyId;
+
+  /// Snapshot-captured stored (`id:`) key material for frozen `RouteGraph`
+  /// acquisitions on the main isolate. Unlike [privateKeysByKeyId], this only
+  /// overrides stored `id:` keys and still allows `IdentityFile` hops to read
+  /// key files asynchronously from disk.
+  final Map<String, String>? storedPrivateKeysByKeyId;
   final Map<String, String> knownHostFingerprints;
   final List<HostCertAuthority> hostCertAuthorities;
   final Map<String, String> serverNamesById;
@@ -190,6 +199,7 @@ final class RouteDialContext {
     credentialsById: credentialsById,
     tailscaleAccountsById: tailscaleAccountsById,
     privateKeysByKeyId: privateKeysByKeyId,
+    storedPrivateKeysByKeyId: storedPrivateKeysByKeyId,
     knownHostFingerprints: knownHostFingerprints,
     hostCertAuthorities: hostCertAuthorities,
     serverNamesById: serverNamesById,
@@ -223,12 +233,13 @@ final class RouteDialContext {
       timeout == this.timeout ? this : _copy(timeout: timeout);
 
   /// The key material [ref] (`route.SshCredential.keyRefsAt`) names: from the
-  /// preloaded map when there is one (worker isolates), else the key store.
+  /// preloaded map when there is one (worker isolates), else snapshot-captured
+  /// stored keys (frozen main-isolate graphs), else the live key store.
   String? keyMaterial(String ref) {
     if (privateKeysByKeyId case final preloaded?) return preloaded[ref];
-    if (!ref.startsWith('id:') || !getIt.isRegistered<PrivateKeyStore>()) {
-      return null;
-    }
+    if (!ref.startsWith('id:')) return null;
+    if (storedPrivateKeysByKeyId case final captured?) return captured[ref];
+    if (!getIt.isRegistered<PrivateKeyStore>()) return null;
     return Stores.key.fetchOne(ref.substring(3))?.key;
   }
 
@@ -1504,6 +1515,15 @@ Future<VerifiedSshHandle> verifySshOverTransport(
         for (final ref in keyRefs) {
           cancel.throwIfCancelled();
           final pem = preloaded[ref];
+          if (pem != null && pem.isNotEmpty) {
+            await openKey(ref, pem);
+          }
+        }
+      } else if (context.storedPrivateKeysByKeyId case final captured?
+          when cred.keyIds.isNotEmpty) {
+        for (final ref in keyRefs) {
+          cancel.throwIfCancelled();
+          final pem = captured[ref];
           if (pem != null && pem.isNotEmpty) {
             await openKey(ref, pem);
           }

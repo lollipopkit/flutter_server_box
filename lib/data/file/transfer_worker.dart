@@ -1133,61 +1133,78 @@ Future<void> _copy(FileTransfer job, SendPort mainSendPort) async {
     }
     mainSendPort.send(FileTransferStage.connected);
 
-    final moveSnapshot = job.move
-        ? await snapshotSourceTree(source, job.from.path)
-        : null;
-    final plan = await planCopy(
-      source,
-      job.from.path,
-      job.to.path,
-      isDir: job.isDir,
-    );
-    mainSendPort.send(plan.totalBytes);
-    mainSendPort.send(FileTransferStage.loading);
-
-    final intervalMs = Duration(
-      seconds: job.progressUpdateIntervalSeconds,
-    ).inMilliseconds;
-    var lastUpdateMs = -intervalMs;
-    final progressWatch = Stopwatch()..start();
-    final total = plan.totalBytes;
-
-    await runCopy(
-      plan,
-      source,
-      dest,
-      replace: job.replace,
-      // Reported per file, so a transfer killed mid-write leaves a name this
-      // side can sweep. `write` cleans up after its own failures; being killed
-      // is not one of them.
-      onStaging: (path) => mainSendPort.send(TransferStaging(path)),
-      onAside: (aside, target) => _askAside(mainSendPort, aside, target),
-      approved: job.approved,
-      onProgress: (transferred) {
-        final elapsedMs = progressWatch.elapsedMilliseconds;
-        final done = total > 0 && transferred >= total;
-        if (elapsedMs - lastUpdateMs < intervalMs && !done) return;
-        lastUpdateMs = elapsedMs;
-        mainSendPort.send(
-          FileTransferProgress(
-            // Without a total there is no percentage, only bytes. Reported as
-            // zero rather than as a guess that would run past 100.
-            percent: total == 0
-                ? 0
-                : ((transferred / total * 100 * 10).roundToDouble() / 10)
-                      .clamp(0, 100)
-                      .toDouble(),
-            transferredBytes: transferred,
-          ),
-        );
-      },
-    );
-    if (moveSnapshot != null) {
-      await removeMovedSource(
-        source,
+    Future<void> executeWorkerCopy(
+      FileBackend copySource,
+      FileBackend copyDest,
+    ) async {
+      final moveSnapshot = job.move
+          ? await snapshotSourceTree(copySource, job.from.path)
+          : null;
+      final plan = await planCopy(
+        copySource,
         job.from.path,
-        snapshot: moveSnapshot,
+        job.to.path,
+        isDir: job.isDir,
       );
+      mainSendPort.send(plan.totalBytes);
+      mainSendPort.send(FileTransferStage.loading);
+
+      final intervalMs = Duration(
+        seconds: job.progressUpdateIntervalSeconds,
+      ).inMilliseconds;
+      var lastUpdateMs = -intervalMs;
+      final progressWatch = Stopwatch()..start();
+      final total = plan.totalBytes;
+
+      await runCopy(
+        plan,
+        copySource,
+        copyDest,
+        replace: job.replace,
+        // Reported per file, so a transfer killed mid-write leaves a name this
+        // side can sweep. `write` cleans up after its own failures; being killed
+        // is not one of them.
+        onStaging: (path) => mainSendPort.send(TransferStaging(path)),
+        onAside: (aside, target) => _askAside(mainSendPort, aside, target),
+        approved: job.approved,
+        onProgress: (transferred) {
+          final elapsedMs = progressWatch.elapsedMilliseconds;
+          final done = total > 0 && transferred >= total;
+          if (elapsedMs - lastUpdateMs < intervalMs && !done) return;
+          lastUpdateMs = elapsedMs;
+          mainSendPort.send(
+            FileTransferProgress(
+              // Without a total there is no percentage, only bytes. Reported as
+              // zero rather than as a guess that would run past 100.
+              percent: total == 0
+                  ? 0
+                  : ((transferred / total * 100 * 10).roundToDouble() / 10)
+                        .clamp(0, 100)
+                        .toDouble(),
+              transferredBytes: transferred,
+            ),
+          );
+        },
+      );
+      if (moveSnapshot != null) {
+        await removeMovedSource(
+          copySource,
+          job.from.path,
+          snapshot: moveSnapshot,
+        );
+      }
+    }
+
+    if (source is MonitorFileBackend) {
+      final sameBackend = identical(source, dest);
+      await source.runPinned(
+        (pinnedSource) => executeWorkerCopy(
+          pinnedSource,
+          sameBackend ? pinnedSource : dest,
+        ),
+      );
+    } else {
+      await executeWorkerCopy(source, dest);
     }
 
     spentTime = watch.elapsed;

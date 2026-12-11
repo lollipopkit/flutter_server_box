@@ -307,8 +307,22 @@ import UserNotifications
             // and an `expiresAt` inherited alongside it would report a working
             // credential and stop anything asking for a real one.
             let sameEndpoint = stored?.addr == addr
+            let entryNodeId: String? = {
+                if let direct = entry["nodeId"] as? String, !direct.isEmpty {
+                    return direct
+                }
+                if let eps = entry["endpoints"] as? [[String: Any]],
+                   let first = eps.first,
+                   let nid = first["nodeId"] as? String, !nid.isEmpty
+                {
+                    return nid
+                }
+                return nil
+            }()
+            let token = entry["token"] as? String
+            let hasNewToken = token != nil && !(token!.isEmpty)
             var tokenPersisted = true
-            if let token = entry["token"] as? String, !token.isEmpty {
+            if let token, !token.isEmpty {
                 tokenPersisted = WidgetStore.setToken(token, for: id)
                 if !tokenPersisted {
                     allPersisted = false
@@ -331,6 +345,9 @@ import UserNotifications
                 }
             }
             let expiresAt = (entry["expiresAt"] as? NSNumber)?.intValue ?? 0
+            let persistedNodeId: String? = (hasNewToken && tokenPersisted)
+                ? entryNodeId
+                : (sameEndpoint ? stored?.nodeId : nil)
             servers.append(
                 WidgetServer(
                     id: id,
@@ -345,7 +362,8 @@ import UserNotifications
                     // a missing key.
                     tokenExpiresAt: (tokenPersisted && expiresAt > 0)
                         ? expiresAt
-                        : (sameEndpoint ? stored?.tokenExpiresAt ?? 0 : 0)
+                        : (sameEndpoint ? stored?.tokenExpiresAt ?? 0 : 0),
+                    nodeId: persistedNodeId
                 )
             )
         }
@@ -369,11 +387,15 @@ import UserNotifications
     private static func widgetTokenState() -> String {
         let held = WidgetStore.servers().compactMap { server -> [String: Any]? in
             guard WidgetStore.token(for: server.id) != nil else { return nil }
-            return [
+            var item: [String: Any] = [
                 "id": server.id,
                 "endpoint": server.addr,
                 "expiresAt": server.tokenExpiresAt,
             ]
+            if let nodeId = server.nodeId, !nodeId.isEmpty {
+                item["nodeId"] = nodeId
+            }
+            return item
         }
         guard let data = try? JSONSerialization.data(withJSONObject: held),
               let json = String(data: data, encoding: .utf8)

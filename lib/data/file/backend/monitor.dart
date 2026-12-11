@@ -38,6 +38,7 @@ class MonitorFileBackend implements FileBackend {
   MonitorFileBackend.forServer(
     Spi spi, {
     RouteGraph? graph,
+    Map<String, String>? privateKeysByKeyId,
     String? Function()? preferNodeId,
     String? onlyNodeId,
     this._permissions = false,
@@ -47,6 +48,7 @@ class MonitorFileBackend implements FileBackend {
          (cancel) => RouteDialService.acquireMonitor(
            spi,
            graph: graph,
+           privateKeysByKeyId: privateKeysByKeyId,
            preferNodeId: preferNodeId?.call(),
            onlyNodeId: onlyNodeId,
            cancel: cancel,
@@ -56,6 +58,7 @@ class MonitorFileBackend implements FileBackend {
        _pinnedClient = null,
        _pinnedNodeId = null,
        _pinnedGraph = null,
+       _onTransportError = null,
        _legacyLease = null;
 
   /// Route-backed file backend dialing from [ref]'s captured [RouteGraph]
@@ -67,6 +70,7 @@ class MonitorFileBackend implements FileBackend {
   }) => MonitorFileBackend.forServer(
     ref.spi,
     graph: ref.effectiveRouteGraph,
+    privateKeysByKeyId: ref.privateKeysByKeyId,
     onlyNodeId: ref.pinnedNodeId,
     permissions: permissions,
   );
@@ -83,11 +87,13 @@ class MonitorFileBackend implements FileBackend {
        _pinnedClient = null,
        _pinnedNodeId = null,
        _pinnedGraph = null,
+       _onTransportError = null,
        _legacyLease = null;
 
   MonitorFileBackend._pinned(
     this._pinnedClient,
-    this._spi, {
+    this._spi,
+    this._onTransportError, {
     required String? nodeId,
     required RouteGraph? graph,
     required this._permissions,
@@ -113,6 +119,7 @@ class MonitorFileBackend implements FileBackend {
        _pinnedClient = null,
        _pinnedNodeId = null,
        _pinnedGraph = null,
+       _onTransportError = null,
        _legacyLease = MonitorClientLease(
          monitor,
          tailscaleAccount: tailscaleAccount,
@@ -126,6 +133,7 @@ class MonitorFileBackend implements FileBackend {
   final MonitorHttpClient? _pinnedClient;
   final String? _pinnedNodeId;
   final RouteGraph? _pinnedGraph;
+  final void Function()? _onTransportError;
   final MonitorClientLease? _legacyLease;
   final bool _permissions;
   bool _closed = false;
@@ -160,10 +168,23 @@ class MonitorFileBackend implements FileBackend {
   /// closing the lease alone leaves another holder's client carrying them.
   final _cancel = CancelToken();
 
-  Future<T> _run<T>(Future<T> Function(MonitorHttpClient client) action) {
+  /// Active child cancel tokens created by [runPinned], removed on completion
+  /// so repeated `runPinned` calls never retain closed closures on `_cancel`.
+  final _pinnedCancels = <CancelToken>{};
+
+  Future<T> _run<T>(Future<T> Function(MonitorHttpClient client) action) async {
     if (_holder case final holder?) return holder.run(action);
     if (_connection case final conn?) return action(conn.client);
-    if (_pinnedClient case final client?) return action(client);
+    if (_pinnedClient case final client?) {
+      try {
+        return await action(client);
+      } catch (e) {
+        if (RouteDialService.isMonitorTransportError(e)) {
+          _onTransportError?.call();
+        }
+        rethrow;
+      }
+    }
     return action(_legacyLease!.client);
   }
 
@@ -183,6 +204,7 @@ class MonitorFileBackend implements FileBackend {
     final pinned = MonitorFileBackend._pinned(
       lease.client,
       _spi,
+      lease.invalidate,
       nodeId: lease.route.nodeId,
       graph: snapshot,
       permissions: _permissions,
@@ -190,11 +212,7 @@ class MonitorFileBackend implements FileBackend {
     if (_cancel.isCancelled) {
       pinned._cancel.cancel();
     } else {
-      unawaited(
-        _cancel.whenCancel.then((_) {
-          if (!pinned._cancel.isCancelled) pinned._cancel.cancel();
-        }),
-      );
+      _pinnedCancels.add(pinned._cancel);
     }
     try {
       return await action(pinned);
@@ -202,6 +220,7 @@ class MonitorFileBackend implements FileBackend {
       if (RouteDialService.isMonitorTransportError(e)) lease.invalidate();
       rethrow;
     } finally {
+      _pinnedCancels.remove(pinned._cancel);
       if (!pinned._cancel.isCancelled) pinned._cancel.cancel();
     }
   }
@@ -343,7 +362,19 @@ class MonitorFileBackend implements FileBackend {
 
   @override
   Stream<List<int>> read(String path, {int offset = 0}) async* {
-    yield* await _run((c) => c.fsRead(path, offset: offset, cancel: _cancel));
+    try {
+      final stream = await _run(
+        (c) => c.fsRead(path, offset: offset, cancel: _cancel),
+      );
+      await for (final chunk in stream) {
+        yield chunk;
+      }
+    } catch (e) {
+      if (RouteDialService.isMonitorTransportError(e)) {
+        _onTransportError?.call();
+      }
+      rethrow;
+    }
   }
 
   @override
@@ -409,6 +440,10 @@ class MonitorFileBackend implements FileBackend {
     if (_closed) return;
     _closed = true;
     _cancel.cancel();
+    for (final child in _pinnedCancels.toList()) {
+      if (!child.isCancelled) child.cancel();
+    }
+    _pinnedCancels.clear();
     _holder?.release();
     _connection?.release();
     _legacyLease?.release();

@@ -287,30 +287,14 @@ Future<void> runCopy(
   bool replace = false,
   FileEntry? approved,
 }) async {
-  // Keep the entire Monitor copy (staging creation, file writes, atomic
-  // commit, aside swap/rollback, and failure cleanup) on a single pinned
-  // destination lease so a mid-transfer route change never strands staging on
-  // one agent while committing or cleaning up on another.
-  if (dest is MonitorFileBackend) {
-    final sameBackend = identical(source, dest);
-    return dest.runPinned(
-      (pinnedDest) => _runCopy(
-        plan,
-        sameBackend ? pinnedDest : source,
-        pinnedDest,
-        onProgress: onProgress,
-        cancelled: cancelled,
-        onStaging: onStaging,
-        onAside: onAside,
-        replace: replace,
-        approved: approved,
-      ),
-    );
-  }
-  return _runCopy(
+  // Keep Monitor source reads and Monitor destination staging/commit/rollback
+  // on pinned leases so a mid-transfer route change never reads from one agent
+  // after planning on another, or strands staging on one agent while committing
+  // or cleaning up on another.
+  Future<void> runWith(FileBackend s, FileBackend d) => _runCopy(
     plan,
-    source,
-    dest,
+    s,
+    d,
     onProgress: onProgress,
     cancelled: cancelled,
     onStaging: onStaging,
@@ -318,6 +302,23 @@ Future<void> runCopy(
     replace: replace,
     approved: approved,
   );
+
+  if (dest is MonitorFileBackend) {
+    final sameBackend = identical(source, dest);
+    return dest.runPinned((pinnedDest) {
+      if (sameBackend) return runWith(pinnedDest, pinnedDest);
+      if (source is MonitorFileBackend) {
+        return source.runPinned(
+          (pinnedSource) => runWith(pinnedSource, pinnedDest),
+        );
+      }
+      return runWith(source, pinnedDest);
+    });
+  }
+  if (source is MonitorFileBackend) {
+    return source.runPinned((pinnedSource) => runWith(pinnedSource, dest));
+  }
+  return runWith(source, dest);
 }
 
 Future<void> _runCopy(

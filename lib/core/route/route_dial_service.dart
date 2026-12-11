@@ -463,9 +463,146 @@ abstract final class RouteDialService {
     );
   }
 
+  /// Canonical hash of the upstream `via` hop path (routing targets without
+  /// credentials) for [node] on [spi] (or [graph] when provided), or null when
+  /// [node] is direct (`node.via == null`).
+  ///
+  /// Used by `RemoteAgentTasks` to distinguish independent Monitor nodes that
+  /// share a loopback URL (e.g. `http://127.0.0.1:3779`) reached through
+  /// different upstream SSH/relay/Tailscale hops.
+  static String? monitorViaRoutingKeyFor(
+    Spi spi,
+    MonitorNode node, {
+    RouteGraph? graph,
+  }) {
+    if (node.via == null) return null;
+    final Map<String, Node> nodesById;
+    final Map<String, String> pendingNodeVias;
+    if (graph != null) {
+      nodesById = graph.nodes;
+      pendingNodeVias = graph.pendingNodeVias;
+    } else {
+      final (:planner, effectiveSpi: _, serverNames: _, hookServers: _) =
+          _prepareFromSpi(spi);
+      nodesById = planner.nodesById;
+      pendingNodeVias = planner.pendingNodeVias;
+    }
+    final hops = <Map<String, Object?>>[];
+    final visited = <String>{node.id};
+    String? curId = node.via;
+    while (curId != null && visited.add(curId)) {
+      final hop = nodesById[curId];
+      if (hop == null) {
+        hops.add({
+          'kind': 'missing',
+          'id': curId,
+          'pending': ?pendingNodeVias[curId],
+        });
+        break;
+      }
+      hops.add(switch (hop) {
+        SshNode() => {
+          'kind': 'ssh',
+          'host': hop.host.trim().toLowerCase(),
+          'port': hop.port,
+        },
+        MonitorNode() => {
+          'kind': 'monitor',
+          'url': hop.url
+              .replace(
+                scheme: hop.url.scheme.toLowerCase(),
+                host: hop.url.host.toLowerCase(),
+              )
+              .toString()
+              .trim(),
+        },
+        TailscaleNode() => {
+          'kind': 'tailscale',
+          'accountId': hop.accountId.trim(),
+        },
+        ProxyNode() => {
+          'kind': 'proxy',
+          'type': hop.type.name,
+          'host': hop.host.trim().toLowerCase(),
+          'port': hop.port,
+        },
+        CommandNode() => {
+          'kind': 'command',
+          'command': hop.command,
+        },
+        TailcatNode() => {
+          'kind': 'tailcat',
+          'address': hop.address,
+          'derpMapUrl': hop.derpMapUrl,
+        },
+        LocalNode() => {'kind': 'local'},
+      });
+      curId = hop.via;
+    }
+    return routeConfigDigest({'hops': hops});
+  }
+
+  /// Computes a deterministic digest of the host-trust (`knownHostFingerprints`)
+  /// and private-key PEM inputs effective for SSH hops along enabled Monitor
+  /// routes in [effectiveSpi]/[planner], or empty string when no SSH hop exists.
+  static String _monitorSshTrustAndKeyDigest(
+    Spi effectiveSpi,
+    RoutePlanner planner, {
+    required Map<String, String> knownHostFingerprints,
+    required Map<String, String> privateKeysByKeyId,
+    Set<String>? allowedNodeIds,
+  }) {
+    final sshHops = <SshNode>[];
+    final visited = <String>{};
+    for (final r in effectiveSpi.routes) {
+      if (!r.enabled) continue;
+      if (allowedNodeIds != null && !allowedNodeIds.contains(r.nodeId)) {
+        continue;
+      }
+      final dest = planner.nodesById[r.nodeId];
+      if (dest is! MonitorNode) continue;
+      String? curId = dest.via;
+      while (curId != null && visited.add(curId)) {
+        final hop = planner.nodesById[curId];
+        if (hop == null) break;
+        if (hop is SshNode) sshHops.add(hop);
+        curId = hop.via;
+      }
+    }
+    if (sshHops.isEmpty) return '';
+    sshHops.sort((a, b) => a.id.compareTo(b.id));
+    final hostEntries = <String, String>{};
+    final keyEntries = <String, String>{};
+    for (final hop in sshHops) {
+      final hostIds = <String>{
+        hop.id,
+        if (hop.ownerServerId != null) hop.ownerServerId!,
+      };
+      for (final entry in knownHostFingerprints.entries) {
+        final (id, _) = splitHostKeyStorageKey(entry.key);
+        if (hostIds.contains(id)) {
+          hostEntries[entry.key] = entry.value;
+        }
+      }
+      final cred = planner.credentialsById[hop.credentialId];
+      if (cred is route.SshCredential) {
+        for (final ref in cred.keyRefsAt(hop.id)) {
+          keyEntries[ref] = privateKeysByKeyId[ref] ?? '';
+        }
+      }
+    }
+    final sortedHosts = hostEntries.keys.toList()..sort();
+    final sortedKeys = keyEntries.keys.toList()..sort();
+    return routeConfigDigest({
+      'hosts': [for (final k in sortedHosts) [k, hostEntries[k]]],
+      'keys': [for (final k in sortedKeys) [k, keyEntries[k]]],
+    });
+  }
+
   static Future<RouteMonitorLease> acquireMonitor(
     Spi spi, {
     RouteGraph? graph,
+    Map<String, String>? privateKeysByKeyId,
     String? preferNodeId,
     String? onlyNodeId,
     Set<String>? allowedNodeIds,
@@ -518,22 +655,47 @@ abstract final class RouteDialService {
     }
     final (:effectiveSpi, :planner, :serverNames, :hookServers) = prepared;
 
+    final Map<String, String>? preloadedKeyMap = privateKeysByKeyId != null
+        ? Map<String, String>.of(privateKeysByKeyId)
+        : null;
+    final Map<String, String>? capturedStoredKeyMap =
+        preloadedKeyMap == null && graph != null
+        ? <String, String>{
+            for (final e in graph.privateKeys.entries)
+              legacy.SshCredential.keyRefForId(e.key): e.value.key,
+          }
+        : null;
+
+    final liveHostKeys = loadKnownHostFingerprints();
+    final liveStoredKeys = getIt.isRegistered<PrivateKeyStore>()
+        ? <String, String>{
+            for (final k in Stores.key.fetch())
+              legacy.SshCredential.keyRefForId(k.id): k.key,
+          }
+        : const <String, String>{};
+    final effectiveHostKeys = graph?.knownHostFingerprints ?? liveHostKeys;
+    final effectiveKeysForPool =
+        preloadedKeyMap ?? capturedStoredKeyMap ?? liveStoredKeys;
+
     final baseKey = _monitorPoolKey(
       effectiveSpi,
       planner,
       allowedNodeIds: effectiveAllowed,
+      knownHostFingerprints: effectiveHostKeys,
+      privateKeysByKeyId: effectiveKeysForPool,
     );
     final HopPoolKey key;
-    if (graph != null) {
+    if (graph != null || preloadedKeyMap != null) {
       final liveSpi = getIt.isRegistered<ServerStore>()
           ? Stores.server.fetchOne(effectiveSpi.id)
           : spi;
       final matchesLive =
           liveSpi != null &&
           monitorConfigDigest(liveSpi) == baseKey.configDigest;
-      // When a frozen snapshot differs from live store config, isolate its pool
-      // nodeId so queued transfers never evict live polling/browser connections
-      // (and further live edits never supersede the snapshot transfer).
+      // When a frozen snapshot (or explicit key override) differs from live
+      // store config, host-key trust, or SSH keys, isolate its pool nodeId so
+      // queued transfers never reuse a differently-authenticated warm lease or
+      // evict live connections.
       key = matchesLive
           ? baseKey
           : HopPoolKey(
@@ -582,6 +744,8 @@ abstract final class RouteDialService {
           nodesById: planner.nodesById,
           credentialsById: planner.credentialsById,
           tailscaleAccountsById: planner.tailscaleAccountsById,
+          privateKeysByKeyId: preloadedKeyMap,
+          storedPrivateKeysByKeyId: capturedStoredKeyMap,
           knownHostFingerprints: hostKeys,
           hostCertAuthorities: loadHostCertAuthorities(),
           serverNamesById: serverNames,
@@ -649,10 +813,10 @@ abstract final class RouteDialService {
     timeout: timeout,
   )).caps;
 
-  /// Like [probeMonitorCapabilities], also returning the [MonitorNode.id] of
-  /// the agent that answered so callers can pin follow-up writes/replacements
-  /// to that exact node.
-  static Future<({MonitorCapabilities caps, String nodeId})>
+  /// Like [probeMonitorCapabilities], also returning the [MonitorNode.id] and
+  /// dial-time [RouteGraph] of the agent that answered so callers can pin
+  /// follow-up writes/transfers/PTY opens to that exact route.
+  static Future<({MonitorCapabilities caps, String nodeId, RouteGraph? graph})>
   probeMonitorCapabilitiesWithNode(
     Spi spi, {
     String? preferNodeId,
@@ -675,11 +839,19 @@ abstract final class RouteDialService {
             maxAge: const Duration(seconds: 30),
           )
           case final cached?) {
-        return (caps: cached, nodeId: lease.route.nodeId);
+        return (
+          caps: cached,
+          nodeId: lease.route.nodeId,
+          graph: lease.connection.dialedGraph,
+        );
       }
       final capsFuture = lease.client.capabilities();
       if (cancel == null) {
-        return (caps: await capsFuture, nodeId: lease.route.nodeId);
+        return (
+          caps: await capsFuture,
+          nodeId: lease.route.nodeId,
+          graph: lease.connection.dialedGraph,
+        );
       }
       // Keep cancellation active during the capability HTTP request without
       // disposing the shared pooled client.
@@ -701,7 +873,11 @@ abstract final class RouteDialService {
         ),
       );
       try {
-        return (caps: await raced.future, nodeId: lease.route.nodeId);
+        return (
+          caps: await raced.future,
+          nodeId: lease.route.nodeId,
+          graph: lease.connection.dialedGraph,
+        );
       } finally {
         disposeCancel();
       }
@@ -873,16 +1049,36 @@ abstract final class RouteDialService {
     Spi spi,
     RoutePlanner planner, {
     Set<String>? allowedNodeIds,
+    Map<String, String>? knownHostFingerprints,
+    Map<String, String>? privateKeysByKeyId,
   }) {
-    // Always hash the full enabled Monitor route configuration regardless of
-    // `allowedNodeIds` so pinned and unpinned partitions share one consistent
-    // configDigest and never supersede each other in HopPool.
+    // Always hash the full enabled Monitor route configuration (plus SSH hop
+    // host-key trust and stored key material) regardless of `allowedNodeIds`
+    // so pinned and unpinned partitions share one consistent configDigest,
+    // while key or host-trust rotations cleanly retire stale warm leases.
     final candidates = planner.candidates(
       spi,
       allowed: const {NodeKind.monitor},
     );
+    final effectiveHostKeys =
+        knownHostFingerprints ?? loadKnownHostFingerprints();
+    final effectiveKeys =
+        privateKeysByKeyId ??
+        (getIt.isRegistered<PrivateKeyStore>()
+            ? <String, String>{
+                for (final k in Stores.key.fetch())
+                  legacy.SshCredential.keyRefForId(k.id): k.key,
+              }
+            : const <String, String>{});
+    final sshTrustDigest = _monitorSshTrustAndKeyDigest(
+      spi,
+      planner,
+      knownHostFingerprints: effectiveHostKeys,
+      privateKeysByKeyId: effectiveKeys,
+    );
     final payload = {
       'dialMode': spi.dialMode?.name,
+      if (sshTrustDigest.isNotEmpty) 'sshTrust': sshTrustDigest,
       'routes': [
         for (final c in candidates)
           {
@@ -904,7 +1100,7 @@ abstract final class RouteDialService {
       partition = '';
     } else {
       final sorted = allowedNodeIds.toList()..sort();
-      partition = 'pin:${sorted.join(',')}';
+      partition = 'pin:${jsonEncode(sorted)}';
     }
     return HopPoolKey(
       nodeId: spi.id,

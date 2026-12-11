@@ -6,6 +6,7 @@ import 'package:server_box/core/utils/secure_endpoint.dart';
 import 'package:server_box/data/model/route/credential.dart' as route;
 import 'package:server_box/data/model/route/legacy_spi.dart' show RouteIds;
 import 'package:server_box/data/model/route/node.dart';
+import 'package:server_box/data/model/route/route_graph.dart';
 import 'package:server_box/data/model/server/connect_credential.dart';
 import 'package:server_box/data/model/server/monitor/agent_endpoint.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
@@ -436,9 +437,29 @@ abstract final class SpiRouteQuery {
   /// always includes [nodeId], plus its derived legacy fallback peer when
   /// [isLegacyMonitorFallbackPair] holds. Independent Monitor nodes are never
   /// grouped together.
-  static Set<String> equivalentMonitorAgentNodeIds(Spi spi, String nodeId) {
+  ///
+  /// When [graph] is supplied, equivalence is computed strictly from [graph]'s
+  /// frozen routes, nodes, and credentials rather than live stores.
+  static Set<String> equivalentMonitorAgentNodeIds(
+    Spi spi,
+    String nodeId, {
+    RouteGraph? graph,
+  }) {
     final ids = <String>{nodeId};
-    final eps = directMonitorEndpointsOf(spi);
+    final effectiveSpi = graph == null
+        ? spi
+        : Spi(
+            id: graph.serverId,
+            name: graph.serverName,
+            routes: graph.routes,
+            dialMode: graph.dialMode,
+            sshUsage: graph.sshUsage,
+          );
+    final eps = directMonitorEndpointsOf(
+      effectiveSpi,
+      nodesById: graph?.nodes,
+      credentialsById: graph?.credentials,
+    );
     DirectMonitorEndpoint? anchor;
     for (final ep in eps) {
       if (ep.nodeId == nodeId) {
@@ -449,8 +470,8 @@ abstract final class SpiRouteQuery {
     if (anchor == null) return ids;
     for (final other in eps) {
       if (other.nodeId == nodeId) continue;
-      if (isLegacyMonitorFallbackPair(spi.id, anchor, other) ||
-          isLegacyMonitorFallbackPair(spi.id, other, anchor)) {
+      if (isLegacyMonitorFallbackPair(effectiveSpi.id, anchor, other) ||
+          isLegacyMonitorFallbackPair(effectiveSpi.id, other, anchor)) {
         ids.add(other.nodeId);
       }
     }

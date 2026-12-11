@@ -3,7 +3,8 @@ import 'dart:io';
 
 import 'package:dartssh2/dartssh2.dart';
 import 'package:fl_lib/fl_lib.dart';
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/foundation.dart'
+    show listEquals, mapEquals, visibleForTesting;
 import 'package:server_box/core/route/dial_cancel.dart';
 import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
@@ -18,7 +19,8 @@ import 'package:server_box/data/file/transfer_worker.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/file/file_backend.dart';
 import 'package:server_box/data/model/file/file_ref.dart';
-import 'package:server_box/data/model/route/node.dart' show NodeKind;
+import 'package:server_box/data/model/route/node.dart' show MonitorNode, NodeKind;
+import 'package:server_box/data/model/route/route_graph.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
 
@@ -35,7 +37,13 @@ class FileTransferStatus {
     this.autoStart = true,
   }) : id = _nextId++,
        _activeJob = job,
-       _probeMonitorAccess = probeMonitorAccess ?? _defaultProbeMonitorAccess {
+       _probeMonitorAccess = probeMonitorAccess != null
+           ? ((spi) async => (
+               ok: await probeMonitorAccess(spi),
+               nodeId: null,
+               graph: null,
+             ))
+           : _defaultProbeMonitorAccess {
     if (autoStart) start();
   }
 
@@ -75,7 +83,10 @@ class FileTransferStatus {
 
   final FileTransfer job;
   FileTransfer _activeJob;
-  final Future<bool> Function(Spi spi) _probeMonitorAccess;
+  final Future<({bool ok, String? nodeId, RouteGraph? graph})> Function(
+    Spi spi,
+  )
+  _probeMonitorAccess;
   @visibleForTesting
   final FileBackend Function(FileRef ref)? backendFactory;
   @visibleForTesting
@@ -360,50 +371,70 @@ class FileTransferStatus {
     try {
       onNotify(FileTransferStage.preparing);
       final watch = Stopwatch()..start();
-      final moveSnapshot = active.move
-          ? await snapshotSourceTree(source, active.from.path)
-          : null;
-      final plan = await planCopy(
-        source,
-        active.from.path,
-        active.to.path,
-        isDir: active.isDir,
-      );
-      onNotify(plan.totalBytes);
-      onNotify(FileTransferStage.loading);
-
-      final total = plan.totalBytes;
-      await runCopy(
-        plan,
-        source,
-        dest,
-        replace: active.replace,
-        // As the isolate path reports it, and for the same reason: `write`
-        // cleans up after its own failures, and a cancellation is not one of
-        // them. Without this a local copy stopped part-way left its
-        // `.sb-part-…` beside the destination, which is the thing staging was
-        // introduced to avoid.
-        onStaging: (path) => onNotify(TransferStaging(path)),
-        onAside: (aside, target) async => _onAside(TransferAside(aside, target)),
-        approved: active.approved,
-        cancelled: () => _cancelled,
-        onProgress: (transferred) => onNotify(
-          FileTransferProgress(
-            percent: total == 0
-                ? 0
-                : (transferred / total * 100).clamp(0, 100).toDouble(),
-            transferredBytes: transferred,
-          ),
-        ),
-      );
-      if (moveSnapshot != null) {
-        await removeMovedSource(
-          source,
+      Future<void> executeCopy(
+        FileBackend copySource,
+        FileBackend copyDest,
+      ) async {
+        final moveSnapshot = active.move
+            ? await snapshotSourceTree(copySource, active.from.path)
+            : null;
+        final plan = await planCopy(
+          copySource,
           active.from.path,
-          snapshot: moveSnapshot,
-          // Cancelling during the copy's last await must not start deleting.
-          cancelled: () => _cancelled,
+          active.to.path,
+          isDir: active.isDir,
         );
+        onNotify(plan.totalBytes);
+        onNotify(FileTransferStage.loading);
+
+        final total = plan.totalBytes;
+        await runCopy(
+          plan,
+          copySource,
+          copyDest,
+          replace: active.replace,
+          // As the isolate path reports it, and for the same reason: `write`
+          // cleans up after its own failures, and a cancellation is not one of
+          // them. Without this a local copy stopped part-way left its
+          // `.sb-part-…` beside the destination, which is the thing staging was
+          // introduced to avoid.
+          onStaging: (path) => onNotify(TransferStaging(path)),
+          onAside: (aside, target) async =>
+              _onAside(TransferAside(aside, target)),
+          approved: active.approved,
+          cancelled: () => _cancelled,
+          onProgress: (transferred) => onNotify(
+            FileTransferProgress(
+              percent: total == 0
+                  ? 0
+                  : (transferred / total * 100).clamp(0, 100).toDouble(),
+              transferredBytes: transferred,
+            ),
+          ),
+        );
+        if (moveSnapshot != null) {
+          await removeMovedSource(
+            copySource,
+            active.from.path,
+            snapshot: moveSnapshot,
+            // Cancelling during the copy's last await must not start deleting.
+            cancelled: () => _cancelled,
+          );
+        }
+      }
+
+      // Pin a Monitor source before snapshotting/planning so move verification,
+      // planning, reading, and post-move removal stay on the exact same agent.
+      if (source is MonitorFileBackend) {
+        final sameBackend = identical(source, dest);
+        await source.runPinned(
+          (pinnedSource) => executeCopy(
+            pinnedSource,
+            sameBackend ? pinnedSource : dest,
+          ),
+        );
+      } else {
+        await executeCopy(source, dest);
       }
 
       spentTime = watch.elapsed;
@@ -445,13 +476,35 @@ class FileTransferStatus {
   /// Whether two ends are the same place, and so can share one session.
   static bool _sameEnd(FileRef a, FileRef b) => switch ((a, b)) {
     (LocalFileRef(), LocalFileRef()) => true,
-    (
-      MonitorFileRef(spi: final x, pinnedNodeId: final px),
-      MonitorFileRef(spi: final y, pinnedNodeId: final py),
-    ) =>
-      x == y && px == py,
+    (final MonitorFileRef aRef, final MonitorFileRef bRef) =>
+      _sameMonitorEnd(aRef, bRef),
     _ => false,
   };
+
+  static bool _sameMonitorEnd(MonitorFileRef a, MonitorFileRef b) {
+    if (a.spi != b.spi || a.pinnedNodeId != b.pinnedNodeId) return false;
+    if (!mapEquals(a.privateKeysByKeyId, b.privateKeysByKeyId)) return false;
+    final graphA = a.effectiveRouteGraph;
+    final graphB = b.effectiveRouteGraph;
+    if (identical(graphA, graphB)) return true;
+    if (graphA == null || graphB == null) return false;
+    if (a.pinnedNodeId case final nodeId?) {
+      final sigA = RouteDialService.routeChainSignatureFor(graphA, nodeId);
+      final sigB = RouteDialService.routeChainSignatureFor(graphB, nodeId);
+      return sigA != null && sigA == sigB;
+    }
+    final routesA = [
+      for (final r in graphA.routes)
+        if (r.enabled && graphA.nodes[r.nodeId] is MonitorNode)
+          '${r.nodeId}:${RouteDialService.routeChainSignatureFor(graphA, r.nodeId)}',
+    ];
+    final routesB = [
+      for (final r in graphB.routes)
+        if (r.enabled && graphB.nodes[r.nodeId] is MonitorNode)
+          '${r.nodeId}:${RouteDialService.routeChainSignatureFor(graphB, r.nodeId)}',
+    ];
+    return listEquals(routesA, routesB);
+  }
 
   /// An `SshFileRef` never reaches here — [FileTransfer.needsIsolate] is
   /// exactly the question "is either end SSH".
@@ -464,9 +517,11 @@ class FileTransferStatus {
     };
   }
 
-  static Future<bool> _defaultProbeMonitorAccess(Spi spi) async {
-    final caps = await RouteDialService.probeMonitorCapabilities(spi);
-    return caps.access.ok;
+  static Future<({bool ok, String? nodeId, RouteGraph? graph})>
+  _defaultProbeMonitorAccess(Spi spi) async {
+    final (:caps, :nodeId, :graph) =
+        await RouteDialService.probeMonitorCapabilitiesWithNode(spi);
+    return (ok: caps.access.ok, nodeId: nodeId, graph: graph);
   }
 
   bool _canFallbackToMonitor(dynamic event) {
@@ -506,14 +561,18 @@ class FileTransferStatus {
     worker = null;
 
     final from = _activeJob.from as SshFileRef;
-    var ok = false;
+    ({bool ok, String? nodeId, RouteGraph? graph}) probed = (
+      ok: false,
+      nodeId: null,
+      graph: null,
+    );
     try {
-      ok = await _probeMonitorAccess(from.spi);
+      probed = await _probeMonitorAccess(from.spi);
     } catch (e, s) {
       Loggers.app.warning('Fallback transfer probe over monitorHttp failed', e, s);
     }
     if (_disposed || _cancelled) return;
-    if (!ok) {
+    if (!probed.ok) {
       _failTransfer(originalError);
       return;
     }
@@ -524,7 +583,18 @@ class FileTransferStatus {
     );
     final MonitorFileRef monitorSource;
     try {
-      monitorSource = MonitorFileRef.forServer(from.spi, from.path);
+      monitorSource = (probed.nodeId != null && probed.graph != null)
+          ? MonitorFileRef.fromGraph(
+              from.spi,
+              from.path,
+              routeGraph: probed.graph!,
+              pinnedNodeId: probed.nodeId,
+            )
+          : MonitorFileRef.forServer(
+              from.spi,
+              from.path,
+              pinnedNodeId: probed.nodeId,
+            );
     } catch (e, s) {
       Loggers.app.warning(
         'Fallback MonitorFileRef construction failed for ${from.spi.name}',

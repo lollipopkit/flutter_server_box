@@ -56,6 +56,9 @@ struct WidgetServer: Codable, Identifiable, Hashable {
     /// When the stored token lapses, seconds since epoch. Zero means there is
     /// no token — the app could not reach the agent when it last published.
     let tokenExpiresAt: Int
+    /// Monitor route node ID whose endpoint-scoped token (`widget2:...`) is
+    /// currently stored in Keychain, or nil for legacy `widget:<serverId>`.
+    let nodeId: String?
 
     var hasToken: Bool { tokenExpiresAt > 0 }
 }
