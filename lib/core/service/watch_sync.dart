@@ -169,6 +169,28 @@ final class WatchSync {
   /// Lazily seeded once from the existing watch application context.
   Future<void>? _contextSeed;
 
+  /// Bounded retry timer scheduled when initial context discovery fails so the
+  /// watch recovers without waiting for an unrelated store change or pull.
+  Timer? _discoveryRetryTimer;
+  var _discoveryRetryAttempts = 0;
+  static const _maxDiscoveryRetries = 5;
+
+  void _scheduleDiscoveryRetry() {
+    if (_disposed ||
+        _contextSeeded ||
+        _discoveryRetryTimer != null ||
+        _discoveryRetryAttempts >= _maxDiscoveryRetries) {
+      return;
+    }
+    final delaySec = 2 << _discoveryRetryAttempts;
+    _discoveryRetryAttempts++;
+    _discoveryRetryTimer = Timer(Duration(seconds: delaySec), () {
+      _discoveryRetryTimer = null;
+      if (_disposed || _contextSeeded) return;
+      unawaited(push());
+    });
+  }
+
   /// Completes once [_wc] is either connected or known to be unavailable, so
   /// callers racing app startup wait rather than silently doing nothing.
   Future<void>? _ready;
@@ -476,10 +498,16 @@ final class WatchSync {
     _ensurePersistedLegacyLoaded();
     final existing = await _existingTokens();
     if (_disposed) return;
-    if (existing == null) return;
+    if (existing == null) {
+      _scheduleDiscoveryRetry();
+      return;
+    }
     final (:endpoints, :legacy) = existing;
     _contextSeeded = true;
     _priorLegacyDiscovered = true;
+    _discoveryRetryAttempts = 0;
+    _discoveryRetryTimer?.cancel();
+    _discoveryRetryTimer = null;
     final activeLegacy = <String, ScopedToken>{
       for (final entry in legacy.entries)
         if (!_handledLegacyServers.contains(entry.key) &&
@@ -1903,6 +1931,8 @@ final class WatchSync {
       pending.cancelTimer();
     }
     _pendingLegacyCleanups.clear();
+    _discoveryRetryTimer?.cancel();
+    _discoveryRetryTimer = null;
     _contextSeed = null;
     unawaited(_activationSub?.cancel());
     _activationSub = null;

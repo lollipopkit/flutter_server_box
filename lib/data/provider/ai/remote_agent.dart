@@ -37,6 +37,13 @@ abstract final class RemoteAgentTasks {
   /// this device. Exclusive with `AgentChats.of(null)`: picking one clears
   /// the other.
   static final selected = ValueNotifier<RemoteTaskRef?>(null);
+  static RemoteTaskRef? _selectedForEndpoints;
+  static Set<String>? _selectedAgentEndpoints;
+
+  /// Returns the Monitor agent endpoint identities explicitly captured when
+  /// [ref] was selected (e.g. from a search result row), or null.
+  static Set<String>? selectedAgentEndpointsFor(RemoteTaskRef ref) =>
+      _selectedForEndpoints == ref ? _selectedAgentEndpoints : null;
 
   /// Where a new conversation is made: null for this device, else the id of
   /// a server whose agent runs it as a task. Kept while the app runs.
@@ -221,7 +228,11 @@ abstract final class RemoteAgentTasks {
     if (errors.value.containsKey(serverId)) {
       errors.value = {...errors.value}..remove(serverId);
     }
-    if (selected.value?.serverId == serverId) selected.value = null;
+    if (selected.value?.serverId == serverId) {
+      _selectedForEndpoints = null;
+      _selectedAgentEndpoints = null;
+      selected.value = null;
+    }
   }
 
   /// Normalized endpoint identities of the Monitor agent currently associated
@@ -466,7 +477,9 @@ abstract final class RemoteAgentTasks {
           (c) => c.agentFlows(limit: pageSize, query: needle),
           onAgentEndpoints: (eps) => answeredEndpoints = eps,
         );
-        out[id] = (flows: page.flows, agentEndpoints: answeredEndpoints);
+        if (answeredEndpoints != null) {
+          out[id] = (flows: page.flows, agentEndpoints: answeredEndpoints);
+        }
       } catch (e) {
         Loggers.app.warning('Agent task search on $id', e);
       }
@@ -499,6 +512,8 @@ abstract final class RemoteAgentTasks {
         list.removeWhere((x) => x.id == id);
         tasks.value = {...tasks.value, serverId: list};
         if (selected.value case (serverId: final s, flowId: final f) when s == serverId && f == id) {
+          _selectedForEndpoints = null;
+          _selectedAgentEndpoints = null;
           selected.value = null;
         }
       case MonitorAgentResyncEvent():
@@ -520,13 +535,30 @@ abstract final class RemoteAgentTasks {
     if (modes.value.containsKey(serverId)) modes.value = {...modes.value}..remove(serverId);
     // A server no longer listed has nothing to say why it is not.
     if (errors.value.containsKey(serverId)) errors.value = {...errors.value}..remove(serverId);
-    if (selected.value?.serverId == serverId) selected.value = null;
+    if (selected.value?.serverId == serverId) {
+      _selectedForEndpoints = null;
+      _selectedAgentEndpoints = null;
+      selected.value = null;
+    }
   }
 
-  /// Shows task [ref] in the Agent's pane.
-  static void select(RemoteTaskRef? ref) {
+  /// Shows task [ref] in the Agent's pane, optionally carrying the Monitor
+  /// [agentEndpoints] that supplied [ref] (for example from a search result
+  /// row) so opening the task binds to that exact agent identity.
+  static void select(RemoteTaskRef? ref, {Set<String>? agentEndpoints}) {
     if (ref != null) {
-      AgentChats.onAppScopeSelected = () => selected.value = null;
+      AgentChats.onAppScopeSelected = () {
+        _selectedForEndpoints = null;
+        _selectedAgentEndpoints = null;
+        selected.value = null;
+      };
+      _selectedForEndpoints = ref;
+      _selectedAgentEndpoints = agentEndpoints == null
+          ? null
+          : Set<String>.unmodifiable(agentEndpoints);
+    } else {
+      _selectedForEndpoints = null;
+      _selectedAgentEndpoints = null;
     }
     selected.value = ref;
   }
@@ -553,6 +585,8 @@ abstract final class RemoteAgentTasks {
     more.value = const {};
     modes.value = const {};
     loading.value = const {};
+    _selectedForEndpoints = null;
+    _selectedAgentEndpoints = null;
     selected.value = null;
     AgentChats.onAppScopeSelected = null;
   }
@@ -679,6 +713,14 @@ final class _Link {
         if (!identical(holder, _holder)) {
           if (abortOnAgentSwitch || expectedAgentEndpoints != null) {
             throw const RemoteAgentSwitchedException();
+          }
+          if (onAgentEndpoints != null) {
+            final leaseEndpoints = RemoteAgentTasks._agentEndpointsForNode(
+              spi,
+              lease.destination,
+              graph: lease.connection.dialedGraph,
+            );
+            onAgentEndpoints(Set<String>.unmodifiable(leaseEndpoints));
           }
           return;
         }

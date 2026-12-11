@@ -66,6 +66,7 @@ final class MonitorClient: NSObject {
     let server: WatchServer
 
     private struct MissingTokenError: Error {}
+    private struct PlaintextRefusedError: Error {}
 
     private struct Target: Equatable {
         let base: String
@@ -283,6 +284,7 @@ final class MonitorClient: NSObject {
         }
         var unreachable: Error?
         var missingToken = false
+        var plaintextRefused = false
         for target in ordered {
             do {
                 let value: T = try await get(path, at: target)
@@ -294,6 +296,8 @@ final class MonitorClient: NSObject {
                 unreachable = error
             } catch is MissingTokenError {
                 missingToken = true
+            } catch is PlaintextRefusedError {
+                plaintextRefused = true
             }
         }
         if let unreachable {
@@ -301,6 +305,9 @@ final class MonitorClient: NSObject {
         }
         if missingToken {
             throw MonitorError.http(401, "No read-only watch token")
+        }
+        if plaintextRefused {
+            throw MonitorError.transport("HTTPS required")
         }
         throw MonitorError.transport("")
     }
@@ -321,7 +328,7 @@ final class MonitorClient: NSObject {
         }
         var req = URLRequest(url: url)
         guard Self.isSendable(url, allowInsecure: target.allowInsecure) else {
-            throw MonitorError.transport("HTTPS required")
+            throw PlaintextRefusedError()
         }
         let usedAccount: WatchStore.TokenAccount
         let token: String

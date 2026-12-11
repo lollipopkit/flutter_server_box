@@ -201,9 +201,11 @@ object WidgetStore {
             // SharedPreferencesImpl updates its in-memory map even when the
             // disk write returns false; retain the last disk-committed list so
             // readback via `servers()` / `tokenState()` never confirms an
-            // uncommitted metadata write.
+            // uncommitted metadata write, and skip stale-token pruning while
+            // the committed list still references prior servers.
             lastCommittedListRaw = priorCommitted
             hasUncommittedListFailure = true
+            return false
         }
 
         val live = servers.map { it.id }.toSet()
@@ -394,6 +396,13 @@ object WidgetStore {
             var allPersisted = true
             for (i in 0 until raw.length()) {
                 val entry = raw.optJSONObject(i) ?: continue
+                if (entry.optBoolean("preserveStored", false)) {
+                    val preserveId = entry.optString("id")
+                    if (preserveId.isNotEmpty()) {
+                        server(context, preserveId)?.let { servers.add(it) }
+                    }
+                    continue
+                }
                 val parsed = WidgetServer.fromJson(entry) ?: continue
 
                 // Only while the entry still names the endpoint the stored

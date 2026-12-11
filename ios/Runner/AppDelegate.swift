@@ -295,9 +295,14 @@ import UserNotifications
         var allPersisted = true
         var servers: [WidgetServer] = []
         for entry in raw {
-            guard let id = entry["id"] as? String, !id.isEmpty,
-                  let addr = entry["addr"] as? String, !addr.isEmpty
-            else { continue }
+            guard let id = entry["id"] as? String, !id.isEmpty else { continue }
+            if entry["preserveStored"] as? Bool == true {
+                if let stored = WidgetStore.server(id: id) {
+                    servers.append(stored)
+                }
+                continue
+            }
+            guard let addr = entry["addr"] as? String, !addr.isEmpty else { continue }
 
             let stored = WidgetStore.server(id: id)
             // Only while the entry still names the endpoint the stored

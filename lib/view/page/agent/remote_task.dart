@@ -93,9 +93,9 @@ final class _RemoteTaskNotifier extends Notifier<_RemoteTaskState> {
       _events = null;
       RemoteAgentTasks.unfollow();
     });
-    final initialAgentEndpoints = RemoteAgentTasks.agentEndpointsOf(
-      task.serverId,
-    );
+    final initialAgentEndpoints =
+        RemoteAgentTasks.selectedAgentEndpointsFor(task) ??
+        RemoteAgentTasks.agentEndpointsOf(task.serverId);
     Future.microtask(load);
     return _RemoteTaskState(agentEndpoints: initialAgentEndpoints);
   }

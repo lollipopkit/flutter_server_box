@@ -320,7 +320,11 @@ final class PhoneConnMgr: NSObject, ObservableObject, WCSessionDelegate {
                 return server
             }
             let result = WatchStore.setServers(serversToPersist)
-            if result.listPersisted && keepPreviousServerIds.isEmpty {
+            if result.listPersisted {
+                // Advance ordering even on a partial update with retained rows
+                // so delayed older payloads cannot roll back removals, while
+                // keeping `fullyPersistedStamp` unchanged so this revision can
+                // still retry.
                 self.latestStamp = max(self.latestStamp, stamp)
             }
             if allTokensPersisted && allCleanupSucceeded && keepPreviousServerIds.isEmpty &&

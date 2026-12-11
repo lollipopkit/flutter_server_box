@@ -899,7 +899,10 @@ class _AgentHistoryPanelState extends ConsumerState<AgentHistoryPanel> {
         onTap: () {
           // Off this device's chat first: picking that clears a task.
           AgentChats.startNew(_scope);
-          RemoteAgentTasks.select((serverId: serverId, flowId: flow.id));
+          RemoteAgentTasks.select(
+            (serverId: serverId, flowId: flow.id),
+            agentEndpoints: agentEndpoints,
+          );
           _closeIfSheet();
         },
         onMenu: (at) => _showRemoteMenu(
