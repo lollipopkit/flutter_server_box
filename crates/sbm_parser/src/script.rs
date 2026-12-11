@@ -20,7 +20,7 @@ use std::collections::HashMap;
 /// changes: the name is what decides whether a server reuses the copy it
 /// already has. Two builds writing different scripts under one name is the
 /// failure this exists to prevent.
-pub const SCRIPT_VERSION: u32 = 93;
+pub const SCRIPT_VERSION: u32 = 94;
 
 pub const SCRIPT_DIR_TMP_UNIX: &str = "/tmp/server_box";
 pub const SCRIPT_DIR_HOME_UNIX: &str = "~/.config/server_box";

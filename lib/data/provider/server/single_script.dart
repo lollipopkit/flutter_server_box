@@ -77,11 +77,15 @@ mixin _ScriptStatus on _ServerCore {
     _extendedFetchedAt = DateTime.now();
     final spi = state.spi;
     try {
-      final cmd = ShellFunc.statusExt.exec(
+      final baseCmd = ShellFunc.statusExt.exec(
         spi.id,
         systemType: state.status.system,
         customDir: spi.custom?.scriptDir,
       );
+      final useSudo =
+          state.status.system != SystemType.windows &&
+          Stores.setting.smartctlSudoServers.fetch().contains(spi.id);
+      final cmd = useSudo ? 'SBM_SMARTCTL_SUDO=1 $baseCmd' : baseCmd;
       final raw = await run(cmd);
       // The cache belongs to the notifier, not to this run: without the check
       // a refresh against the address the server used to have would leave the

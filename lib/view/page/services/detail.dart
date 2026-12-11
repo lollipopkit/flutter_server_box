@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -5,11 +7,14 @@ import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/utils/sudo_password.dart';
 import 'package:server_box/data/model/admin/service.dart';
+import 'package:server_box/data/model/route/node.dart' show NodeKind;
 import 'package:server_box/data/model/server/server_exec.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/services.dart';
 import 'package:server_box/data/terminal/terminal_source.dart';
 import 'package:server_box/view/page/ssh/page/page.dart';
+import 'package:server_box/view/page/ssh/present_server.dart';
+import 'package:server_box/view/widget/grant_permission_sheet.dart';
 
 final class ServiceDetailPageArgs {
   const ServiceDetailPageArgs({required this.spi, required this.unitKey});
@@ -224,7 +229,7 @@ extension on ServiceDetailView {
               ?_buildProblem(context, ref, unit),
               _buildTiles(context, unit, columns: 2),
               const SizedBox(height: 17),
-              ?_buildLog(context, logState),
+              ?_buildLog(context, ref, unit, logState),
             ],
           ),
         ),
@@ -313,7 +318,7 @@ extension on ServiceDetailView {
         ],
         _buildTiles(context, unit, columns: 2),
         const SizedBox(height: 17),
-        ?_buildLog(context, logState),
+        ?_buildLog(context, ref, unit, logState),
         if (definition != null)
           _linkTile(
             context,
@@ -481,15 +486,67 @@ extension on ServiceDetailView {
 
   /// Null where the manager keeps no log by unit: an empty box there would
   /// read as a unit that never said anything.
-  Widget? _buildLog(BuildContext context, _ServiceDetailLogState logState) {
+  Widget? _buildLog(
+    BuildContext context,
+    WidgetRef ref,
+    ServiceUnit unit,
+    _ServiceDetailLogState logState,
+  ) {
     final log = logState.log;
     if (!logState.loading && log == null) return null;
     const lines = 5;
+    final effectiveTransport = ref.watchPresentEffectiveTransport(spi.id);
+    final canGrantJournal =
+        SpiRouteQuery.hasEnabledKind(spi, NodeKind.ssh) &&
+        effectiveTransport == ServerTransport.ssh;
     final body = switch (log) {
       null => const SizedBox(height: 60, child: UIs.centerLoading),
-      ServiceLog(unreadable: true) => Text(
-        context.l10n.serviceJournalUnreadable,
-        style: UIs.text12Grey,
+      ServiceLog(unreadable: true) => Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Expanded(
+            child: Text(
+              context.l10n.serviceJournalUnreadable,
+              style: UIs.text12Grey,
+            ),
+          ),
+          if (canGrantJournal)
+            Btn.text(
+              text: context.l10n.smartConfigure,
+              onTap: () {
+                final container = ProviderScope.containerOf(
+                  context,
+                  listen: false,
+                );
+                unawaited(
+                  showGrantPermissionSheet(
+                    context: context,
+                    ref: ref,
+                    spi: spi,
+                    title: context.l10n.permGrantGroupTitle('systemd-journal'),
+                    subtitle: context.l10n.permGrantGroupSub('systemd-journal'),
+                    canApplyInApp: true,
+                    appliedToast: context.l10n.permGrantGroupApplied(
+                      'systemd-journal',
+                    ),
+                    options: [
+                      GrantPermissionOption(
+                        label: 'systemd-journal',
+                        commandsFor: grantGroupCommandsBuilder('systemd-journal'),
+                        note: context.l10n.permGrantGroupNote('systemd-journal'),
+                        reconnectSsh: true,
+                      ),
+                    ],
+                    onCompleted: () async {
+                      container.invalidate(
+                        _serviceDetailLogProvider((spi.id, unitKey)),
+                      );
+                    },
+                  ),
+                );
+              },
+            ),
+        ],
       ),
       ServiceLog(lines: []) => Text(libL10n.empty, style: UIs.text12Grey),
       _ => SelectableText.rich(

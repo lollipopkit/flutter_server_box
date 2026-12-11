@@ -656,7 +656,10 @@ class VirtHostNotifier extends _$VirtHostNotifier {
 
   /// Drops the session and loads again: a new login, a new sudo probe.
   Future<void> reconnect() async {
-    await _backend.reset();
+    if (!ref.mounted) return;
+    final backend = _backendOrNull;
+    if (backend == null) return;
+    await backend.reset();
     await refresh();
   }
 
