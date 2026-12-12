@@ -534,7 +534,7 @@ Future<void> persistHostKeyFingerprint(String storageKey, String fingerprint) {
 /// a node replaced by one at the same address is the same host. Synchronous,
 /// so inside a store's transaction it commits or rolls back with the save
 /// (the settings are rows of the same database).
-/// TODO(#2107): remove with the legacy `Spi` fields (PR 7).
+/// TODO(#2107): remove once pre-v53 backup/sync/share compatibility is retired.
 void rehomeHostKeys(
   Map<String, List<String>> homes, {
   Map<String, List<String>> copyOnly = const {},
@@ -803,17 +803,6 @@ Set<String> hostKeyOwnerIds(Spi spi) {
   };
 }
 
-/// The entries of [cache] filed under one of [hostKeyOwnerIds].
-///
-/// TODO(#2107): replace with per-`SshNode` lookup in PR 3.
-Map<String, String> knownHostKeysFor(Spi spi, Map<String, String> cache) {
-  final ids = hostKeyOwnerIds(spi);
-  return {
-    for (final e in cache.entries)
-      if (ids.contains(splitHostKeyStorageKey(e.key).$1)) e.key: e.value,
-  };
-}
-
 String hostKeyStorageKey(Spi spi, String keyType) {
   final base = hostKeyServerId(spi);
   return '$base::$keyType';
@@ -957,23 +946,6 @@ Future<bool> showHostKeyPrompt(
   HostKeyPromptInfo info, {
   BuildContext? context,
 }) => promptHostKeyExclusively(info, () => HostKeySheet.show(info, context));
-
-/// [known] with each entry filed under an SSH node filed under every server
-/// routing to it instead, for a caller comparing hosts server by server.
-///
-/// TODO(#2107): drop once callers compare per SshNode (PR 3).
-Map<String, String> hostKeysByServer(Map<String, String> known) {
-  if (known.isEmpty || !getIt.isRegistered<ServerStore>()) return known;
-  final servers = Stores.server.serversBySshNode();
-  return {
-    for (final e in known.entries)
-      if (splitHostKeyStorageKey(e.key) case (final id, final type))
-        if (type.isEmpty)
-          e.key: e.value
-        else
-          for (final server in servers[id] ?? {id}) '$server::$type': e.value,
-  };
-}
 
 /// The host key a server presents, as its type and OpenSSH fingerprint.
 typedef HostKeyId = ({String type, String fingerprint});

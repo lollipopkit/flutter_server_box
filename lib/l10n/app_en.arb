@@ -595,10 +595,6 @@
   "@extraArgs": {
     "description": "User-facing label or message for extra args."
   },
-  "fallbackAddrs": "Fallback addresses",
-  "@fallbackAddrs": {
-    "description": "Title of the server editor group holding each connection method's fallback address."
-  },
   "fileTooLarge": "File '{file}' too large {size}, max {sizeMax}",
   "changedElsewhereOverwrite": "'{name}' was changed elsewhere after it was opened. Overwrite it?",
   "@changedElsewhereOverwrite": {
@@ -842,22 +838,6 @@
   "@invalidHostFormat": {
     "description": "User-facing label or message for invalid host format."
   },
-  "jumpServer": "Jump server",
-  "@jumpServer": {
-    "description": "User-facing label or message for jump server."
-  },
-  "jumpServersNotFoundFmt": "Jump servers not found for {serverName}: {jumpIds}",
-  "@jumpServersNotFoundFmt": {
-    "description": "Formatted user-facing message for jump servers not found; runtime values are supplied by placeholders.",
-    "placeholders": {
-      "serverName": {
-        "type": "String"
-      },
-      "jumpIds": {
-        "type": "String"
-      }
-    }
-  },
   "nameAlreadyExistsFmt": "\"{name}\" already exists",
   "@nameAlreadyExistsFmt": {
     "description": "Formatted user-facing message for name already exists; runtime values are supplied by placeholders.",
@@ -870,14 +850,6 @@
   "noJumpServerAvailable": "No jump server available.",
   "@noJumpServerAvailable": {
     "description": "User-facing label or message for no jump server available."
-  },
-  "jumpServerAndProxyCommandCannotBeUsedTogether": "Jump server and ProxyCommand cannot be used together.",
-  "@jumpServerAndProxyCommandCannotBeUsedTogether": {
-    "description": "User-facing label or message for jump server and proxy command cannot be used together."
-  },
-  "noConnectionMethod": "Configure SSH, the Monitor, or both",
-  "@noConnectionMethod": {
-    "description": "User-facing label or message for no connection method."
   },
   "keepForeground": "Keep app foreground!",
   "@keepForeground": {
@@ -1129,10 +1101,6 @@
   "proxyCommandNeedsLinux": "ProxyCommand runs in this device's Linux environment. Install a Linux system first.",
   "@proxyCommandNeedsLinux": {
     "description": "Shown when a ProxyCommand is used on a phone with no Linux system installed to run it in."
-  },
-  "proxyCommandMobileTip": "On a phone, the command runs in the selected Linux system. Install the tools it uses (nc, socat, …) there first.",
-  "@proxyCommandMobileTip": {
-    "description": "Note under the ProxyCommand field on Android and iOS."
   },
   "pvePasswordRequired": "PVE password is required. Please set it in server settings.",
   "@pvePasswordRequired": {
@@ -3133,10 +3101,6 @@
   "@connection": {
     "description": "Action label for connection."
   },
-  "connectionTip": "Both can be enabled at once and are tried in the order shown.",
-  "@connectionTip": {
-    "description": "Help text for the connection setting or action."
-  },
   "transportNoneOn": "Enable at least one connection method.",
   "@transportNoneOn": {
     "description": "User-facing label or message for transport none on."
@@ -3184,10 +3148,6 @@
   "sshLegacyAlgorithms": "Legacy algorithms",
   "@sshLegacyAlgorithms": {
     "description": "User-facing label or message for SSH legacy algorithms."
-  },
-  "sshLegacyAlgorithmsTip": "For an old SSH daemon (a router, a switch) that only offers the SHA-1 `ssh-rsa` host key or a SHA-1 key exchange. Less secure; turn it on only for a host that needs it.",
-  "@sshLegacyAlgorithmsTip": {
-    "description": "Help text for the SSH legacy algorithms setting or action."
   },
   "appearanceAndPlace": "Appearance & location",
   "@appearanceAndPlace": {
@@ -9797,27 +9757,14 @@
   "webdavRemoveActiveConfirm": "Clear the saved WebDAV URL and credentials and turn off auto sync? Remote backups will not be deleted.",
   "sshProxy": "Proxy",
   "sshProxies": "Proxies",
-  "sshRoute": "Route",
   "sshRouteDirect": "Direct",
-  "sshRouteJump": "Jump",
   "sshRouteCommand": "Command",
   "sshRouteTailcat": "Tailcat",
   "tailcatAddress": "Tailcat address",
   "tailcatDerpMapUrl": "Custom DERP map URL",
   "tailcatAddressInvalid": "Invalid Tailcat address (expected tc...)",
   "tailcatDerpMapUrlInvalid": "Invalid DERP map URL (use https://, or http:// only for loopback/private hosts, with no embedded credentials)",
-  "tailcatConflict": "Tailcat cannot be used together with jump server, proxy, Tailscale, ProxyCommand, or Mosh.",
   "tailcatScanQr": "Scan Tailcat QR",
-  "sshProxyConflict": "Proxy cannot be used together with jump server or ProxyCommand.",
-  "sshProxySharedTip": "Editing this proxy changes what all associated servers use.",
-  "sshProxyInUse": "{count, plural, =1{1 server uses it. It will switch to direct connection.} other{{count} servers use it. They will switch to direct connection.}}",
-  "@sshProxyInUse": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
   "shareOmittedMissingProxy": "The SSH proxy, because it is not in this device’s proxy store.",
   "shareOmittedTailscale": "The Tailscale network binding.",
   "settingsCredentials": "Credentials",
@@ -9957,16 +9904,7 @@
   "tailscaleStateNeedsApproval": "Approval required",
   "tailscaleStateDisconnected": "Disconnected",
   "tailscaleUnavailable": "Userspace Tailscale is not available in this build.",
-  "tailscaleAccountInUse": "{count, plural, =1{1 server uses it. Its Tailscale binding will be cleared.} other{{count} servers use it. Their Tailscale bindings will be cleared.}}",
-  "@tailscaleAccountInUse": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
   "tailscalePeers": "Peers",
-  "tailscalePickPeer": "Pick peer",
   "tailscaleNoPeers": "No peers in this tailnet.",
   "tailscalePeersOnline": "{online}/{total} online",
   "@tailscalePeersOnline": {
@@ -9996,7 +9934,6 @@
     }
   },
   "tailscaleBatchImport": "Batch import",
-  "sshTailscaleConflict": "Tailscale cannot be combined with jump server, proxy, or ProxyCommand.",
   "termLiveSessions": "{count} live",
   "@termLiveSessions": {
     "description": "Compact pill showing how many terminal sessions are running on a server.",
@@ -10139,7 +10076,6 @@
   "routeDialModeRace": "Race",
   "routeEditorSimple": "Simple",
   "routeEditorAdvanced": "Advanced",
-  "routeRoutes": "Routes",
   "routeAddRoute": "Add route",
   "routeHop": "Hop",
   "routeHopThroughServer": "Through a server",

@@ -492,9 +492,6 @@ class AppLocalizationsUk extends AppLocalizations {
   String get extraArgs => 'Додаткові аргументи';
 
   @override
-  String get fallbackAddrs => 'Запасні адреси';
-
-  @override
   String fileTooLarge(String file, String size, String sizeMax) {
     return 'Розмір файла «$file» — $size, що перевищує обмеження $sizeMax.';
   }
@@ -671,28 +668,12 @@ class AppLocalizationsUk extends AppLocalizations {
       'Недійсний формат хоста. Дозволено лише символи IPv4, IPv6 та домену.';
 
   @override
-  String get jumpServer => 'Стрибковий Сервер';
-
-  @override
-  String jumpServersNotFoundFmt(String serverName, String jumpIds) {
-    return 'Проміжні сервери для $serverName не знайдено: $jumpIds';
-  }
-
-  @override
   String nameAlreadyExistsFmt(String name) {
     return '«$name» вже існує';
   }
 
   @override
   String get noJumpServerAvailable => 'Немає доступного проміжного сервера.';
-
-  @override
-  String get jumpServerAndProxyCommandCannotBeUsedTogether =>
-      'Проміжний сервер і ProxyCommand не можна використовувати разом.';
-
-  @override
-  String get noConnectionMethod =>
-      'Налаштуйте SSH, Monitor або обидва способи.';
 
   @override
   String get keepForeground => 'Тримати застосунок на передньому плані!';
@@ -886,10 +867,6 @@ class AppLocalizationsUk extends AppLocalizations {
   @override
   String get proxyCommandNeedsLinux =>
       'ProxyCommand виконується в середовищі Linux на цьому пристрої. Спочатку встановіть систему Linux.';
-
-  @override
-  String get proxyCommandMobileTip =>
-      'На телефоні команда виконується у вибраній системі Linux. Спочатку встановіть у неї інструменти, які вона використовує (nc, socat, …).';
 
   @override
   String get pvePasswordRequired =>
@@ -2420,10 +2397,6 @@ class AppLocalizationsUk extends AppLocalizations {
   String get connection => 'З\'єднання';
 
   @override
-  String get connectionTip =>
-      'Обидва можуть бути увімкнені одночасно. Порядок — це порядок, у якому до них звертаються.';
-
-  @override
   String get transportNoneOn =>
       'Обидва вимкнені — до цього сервера неможливо під\'єднатися.';
 
@@ -2464,10 +2437,6 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get sshLegacyAlgorithms => 'Застарілі алгоритми';
-
-  @override
-  String get sshLegacyAlgorithmsTip =>
-      'Для старих SSH-серверів, наприклад маршрутизаторів або комутаторів, які пропонують лише SHA-1-ключ хоста `ssh-rsa` або SHA-1-обмін ключами. Менш безпечно; вмикайте лише для хостів, яким це потрібно.';
 
   @override
   String get appearanceAndPlace => 'Вигляд і місце';
@@ -7840,13 +7809,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get sshProxies => 'Проксі';
 
   @override
-  String get sshRoute => 'Маршрут';
-
-  @override
   String get sshRouteDirect => 'Напряму';
-
-  @override
-  String get sshRouteJump => 'Проміжний';
 
   @override
   String get sshRouteCommand => 'Команда';
@@ -7869,36 +7832,7 @@ class AppLocalizationsUk extends AppLocalizations {
       'Недійсний URL карти DERP (використовуйте https://; http:// дозволено лише для loopback або приватних IP-адрес, без вбудованих облікових даних)';
 
   @override
-  String get tailcatConflict =>
-      'Tailcat не можна використовувати разом із jump-сервером, проксі, Tailscale, ProxyCommand або Mosh.';
-
-  @override
   String get tailcatScanQr => 'Сканувати QR Tailcat';
-
-  @override
-  String get sshProxyConflict =>
-      'Проксі не можна використовувати разом із проміжним сервером або ProxyCommand.';
-
-  @override
-  String get sshProxySharedTip =>
-      'Редагування цього проксі вплине на всі пов’язані з ним сервери.';
-
-  @override
-  String sshProxyInUse(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other:
-          '$count сервера використовують його. Вони перемкнуться на пряме підключення.',
-      many:
-          '$count серверів використовують його. Вони перемкнуться на пряме підключення.',
-      few:
-          '$count сервери використовують його. Вони перемкнуться на пряме підключення.',
-      one:
-          '$count сервер використовує його та перемкнеться на пряме підключення.',
-    );
-    return '$_temp0';
-  }
 
   @override
   String get shareOmittedMissingProxy =>
@@ -8126,23 +8060,7 @@ class AppLocalizationsUk extends AppLocalizations {
       'Userspace Tailscale недоступний у цій збірці.';
 
   @override
-  String tailscaleAccountInUse(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other:
-          '$count серверів використовують цей запис. Їхні прив’язки Tailscale буде очищено.',
-      one:
-          '$count сервер використовує цей запис. Його прив’язку Tailscale буде очищено.',
-    );
-    return '$_temp0';
-  }
-
-  @override
   String get tailscalePeers => 'Вузли';
-
-  @override
-  String get tailscalePickPeer => 'Вибрати вузол';
 
   @override
   String get tailscaleNoPeers => 'У цьому tailnet немає вузлів.';
@@ -8164,10 +8082,6 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get tailscaleBatchImport => 'Пакетний імпорт';
-
-  @override
-  String get sshTailscaleConflict =>
-      'Tailscale не можна поєднувати з jump-сервером, проксі або ProxyCommand.';
 
   @override
   String termLiveSessions(int count) {
@@ -8350,9 +8264,6 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get routeEditorAdvanced => 'Розширений';
-
-  @override
-  String get routeRoutes => 'Маршрути';
 
   @override
   String get routeAddRoute => 'Додати маршрут';

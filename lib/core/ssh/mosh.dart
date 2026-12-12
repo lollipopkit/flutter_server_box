@@ -8,7 +8,6 @@ import 'package:server_box/core/route/connection.dart';
 import 'package:server_box/core/route/route_transport.dart';
 import 'package:server_box/core/ssh/direct_socket.dart';
 import 'package:server_box/data/model/route/server_route.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/terminal/shell_backend.dart';
 import 'package:server_box/src/rust/api/mosh.dart' as mosh_ffi;
 import 'package:xterm_plus/ui.dart';
@@ -121,7 +120,7 @@ bool isValidMoshServerPath(String raw) {
   return RegExp(r'^[A-Za-z0-9._/@+-]+$').hasMatch(trimmed);
 }
 
-/// Maps [MoshPrediction] stored on [SshCredential] to the Rust FFI enum.
+/// Maps [MoshPrediction] stored on [SshUsage] to the Rust FFI enum.
 mosh_ffi.MoshPredictionMode toFfiPredictionMode(MoshPrediction mode) =>
     switch (mode) {
       MoshPrediction.never => mosh_ffi.MoshPredictionMode.never,
@@ -296,24 +295,6 @@ String? selectMoshLocaleFromEnv(Map<String, String>? environment) {
 /// [ShellBackend] that bootstraps `mosh-server` over an existing SSH connection
 /// and runs the interactive shell over Mosh's authenticated UDP SSP transport.
 class MoshShellBackend implements ShellBackend {
-  // TODO(#2107): remove legacy SshCredential constructor once tests pass SshUsage.
-  MoshShellBackend(
-    this.client,
-    SshCredential ssh, {
-    this.bootstrapTimeout = const Duration(seconds: 10),
-    this.handshakeTimeout = const Duration(seconds: 10),
-    bool? canUseMoshOverride,
-    String? fallbackHostOverride,
-  }) : usage = SshUsage(
-         fileTransport: ssh.fileTransport,
-         moshEnabled: ssh.moshEnabled,
-         moshPort: ssh.moshPort,
-         moshServerPath: ssh.moshServerPath,
-         moshPrediction: ssh.moshPrediction,
-       ),
-       canUseMosh = canUseMoshOverride ?? ssh.canUseMosh,
-       fallbackHost = fallbackHostOverride ?? ssh.ip;
-
   /// Constructs a [MoshShellBackend] for an established route-layer
   /// [SshConnection], allowing Mosh only when the winning route is a single
   /// `SshNode` without `via` (#2107).
