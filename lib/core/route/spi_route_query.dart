@@ -7,7 +7,6 @@ import 'package:server_box/data/model/route/credential.dart' as route;
 import 'package:server_box/data/model/route/legacy_spi.dart' show RouteIds;
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/route/route_graph.dart';
-import 'package:server_box/data/model/server/connect_credential.dart';
 import 'package:server_box/data/model/server/monitor/agent_endpoint.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
@@ -183,18 +182,23 @@ abstract final class SpiRouteQuery {
         if (!ordered.contains(t)) ordered.add(t);
       }
     } else {
-      // TODO(#2107): remove legacy fallback in PR 7.
-      for (final cred in ServerConnectCredential.orderedOf(
-        spi,
-        prefer: prefer,
-      )) {
-        final t = switch (cred) {
-          ServerConnectCredentialSsh() => ServerTransport.ssh,
-          ServerConnectCredentialMonitorHttp() => ServerTransport.monitorHttp,
-          ServerConnectCredentialLocal() => ServerTransport.local,
-        };
-        if (allowed != null && !allowed.contains(t)) continue;
+      // TODO(#2107): remove legacy fallback in PR 7c.
+      void add(ServerTransport t) {
+        if (allowed != null && !allowed.contains(t)) return;
         if (!ordered.contains(t)) ordered.add(t);
+      }
+      if (spi.local) {
+        add(ServerTransport.local);
+      } else {
+        final hasSsh = spi.sshOn != null;
+        final hasMon = spi.monitorOn != null;
+        if (spi.preferredTransport == ServerTransport.monitorHttp) {
+          if (hasMon) add(ServerTransport.monitorHttp);
+          if (hasSsh) add(ServerTransport.ssh);
+        } else {
+          if (hasSsh) add(ServerTransport.ssh);
+          if (hasMon) add(ServerTransport.monitorHttp);
+        }
       }
     }
     if (prefer != null) {
@@ -362,7 +366,6 @@ abstract final class SpiRouteQuery {
               nodeId: node.id,
               url: rawUrl,
               pwd: cred.pwd,
-              legacyUser: spi.monitorHttp?.legacyUser,
               certSha256: node.certSha256,
               allowInsecure: node.allowInsecure,
             ),

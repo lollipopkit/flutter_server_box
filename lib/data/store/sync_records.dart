@@ -80,7 +80,6 @@ abstract final class ServerSyncRecords {
       credentials: credentials,
       nodes: nodes,
       keys: written.contains(Stores.key.table),
-      proxies: nodes || credentials,
       tailscale: written.contains(Stores.tailscaleAccount.table),
       creds: written.contains(Stores.bmcCredential.table),
       bmcTargets: written.contains(Stores.bmcTarget.table),
@@ -1337,22 +1336,6 @@ final class EntityRecords implements SyncTableRecords {
     }
     return null;
   }
-
-  /// Compatibility entry point kept for backup restore callers.
-  ///
-  /// TODO(#2107): remove in PR 7 once legacy backup callers are retired.
-  static bool resolvePendingServerProxies({
-    Map<String, String> extraAliases = const {},
-    Set<String> deletedProxyIds = const {},
-  }) => resolvePendingRefs(extraNodeAliases: extraAliases).isNotEmpty;
-
-  /// Compatibility entry point kept for backup restore callers.
-  ///
-  /// TODO(#2107): remove in PR 7 once legacy backup callers are retired.
-  static bool resolvePendingServerTailscales({
-    Map<String, String> extraAliases = const {},
-    Set<String> deletedAccountIds = const {},
-  }) => resolvePendingRefs(extraTailscaleAliases: extraAliases).isNotEmpty;
 
   /// The names a table holds once (per `scope` column, its JSON field).
   ///

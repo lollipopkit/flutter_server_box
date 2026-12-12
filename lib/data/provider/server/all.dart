@@ -23,7 +23,6 @@ import 'package:server_box/data/provider/bmc/targets.dart';
 import 'package:server_box/data/provider/route/topology.dart';
 import 'package:server_box/data/provider/server/lifecycle.dart';
 import 'package:server_box/data/provider/server/selection.dart';
-import 'package:server_box/data/provider/server/ssh_proxy.dart';
 import 'package:server_box/data/provider/server/try_limiter.dart';
 import 'package:server_box/data/provider/workspace.dart';
 import 'package:server_box/data/store/credential.dart';
@@ -443,7 +442,6 @@ class ServersNotifier extends _$ServersNotifier {
       if (topologyChanged || old == null) {
         ref.read(routeCredentialsProvider.notifier).reload();
         ref.read(routeNodesProvider.notifier).reload();
-        ref.read(sshProxyProvider.notifier).reload();
       }
       if (spi.tags case final savedTags?
           when savedTags.isNotEmpty && getIt.isRegistered<SettingStore>()) {
@@ -843,17 +841,92 @@ class ServersNotifier extends _$ServersNotifier {
 
   Future<void> addServer(Spi spi) => _mutate(() => _addServer(spi));
 
+  /// Finds a configured server whose primary direct SSH route matches
+  /// `(host, port, user)`.
+  Spi? findByDirectSsh({
+    required String host,
+    required int port,
+    required String user,
+  }) {
+    final hasNodeStore = getIt.isRegistered<NodeStore>();
+    for (final other in state.servers.values) {
+      final node = SpiRouteQuery.primarySshNodeOf(other);
+      final cred = SpiRouteQuery.primarySshCredentialOf(other);
+      final hasPendingVia =
+          node != null &&
+          hasNodeStore &&
+          PendingRefs.nodeViaOf(Stores.node.db, node.id) != null;
+      if (node != null &&
+          cred != null &&
+          node.via == null &&
+          !hasPendingVia &&
+          node.host == host &&
+          node.port == port &&
+          cred.user == user) {
+        return other;
+      }
+      final legacy = other.sshOn;
+      if (node == null &&
+          legacy != null &&
+          !legacy.hasTailcat &&
+          legacy.resolvedJumpIds.isEmpty &&
+          (legacy.proxyId?.trim().isEmpty ?? true) &&
+          (legacy.tailscaleAccountId?.trim().isEmpty ?? true) &&
+          (legacy.proxyCommand?.trim().isEmpty ?? true) &&
+          legacy.ip == host &&
+          legacy.port == port &&
+          legacy.user == user) {
+        return other;
+      }
+    }
+    return null;
+  }
+
   /// Adds [spi] unless another configured server with a different id already
-  /// matches its connection target (`isSameAs`), returning the conflicting
-  /// server when rejected. Existing ids still update in place.
-  Future<Spi?> addServerIfUnique(Spi spi) => _mutate(() async {
+  /// matches its connection target, returning the conflicting server when
+  /// rejected. Existing ids still update in place.
+  Future<Spi?> addServerIfUnique(
+    Spi spi, {
+    List<route.Credential>? ownedCredentials,
+    List<Node>? ownedNodes,
+  }) => _mutate(() async {
     if (!state.servers.containsKey(spi.id)) {
-      final duplicate = state.servers.values
-          .where((other) => other.isSameAs(spi))
-          .firstOrNull;
+      Spi? duplicate;
+      final incomingNode = ownedNodes?.whereType<SshNode>().firstWhereOrNull(
+        (n) => spi.routes.any((r) => r.enabled && r.nodeId == n.id),
+      );
+      final incomingCred = incomingNode == null
+          ? null
+          : ownedCredentials
+                ?.whereType<route.SshCredential>()
+                .firstWhereOrNull((c) => c.id == incomingNode.credentialId);
+      if (incomingNode != null &&
+          incomingCred != null &&
+          incomingNode.via == null) {
+        duplicate = findByDirectSsh(
+          host: incomingNode.host,
+          port: incomingNode.port,
+          user: incomingCred.user,
+        );
+      } else if (spi.routes.isEmpty) {
+        duplicate = state.servers.values
+            .where((other) => other.isSameAs(spi))
+            .firstOrNull;
+      }
       if (duplicate != null) return duplicate;
     }
-    await _addServer(spi);
+    if (ownedCredentials != null || ownedNodes != null) {
+      await _save(
+        state.servers[spi.id],
+        spi,
+        ownedCredentials: ownedCredentials,
+        ownedNodes: ownedNodes,
+        updatePve: false,
+        updateBmc: false,
+      );
+    } else {
+      await _addServer(spi);
+    }
     return null;
   });
 

@@ -1774,9 +1774,7 @@ MonitorHttpClient buildMonitorClientForNode(
   final legacyMonitor = MonitorHttpCredential(
     addr: node.url.toString(),
     pwd: cred?.pwd,
-    // TODO(#2107): remove legacyUser bridge once old Monitor basic-auth agents
-    // are dropped in PR 7.
-    legacyUser: context.legacyMonitorUser ?? context.spi.monitorHttp?.legacyUser,
+    legacyUser: context.legacyMonitorUser,
     certSha256: node.certSha256,
     allowInsecure: node.allowInsecure,
     tailscaleAccountId: viaNode is TailscaleNode ? viaNode.accountId : null,

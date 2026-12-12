@@ -6,17 +6,17 @@ import 'dart:typed_data';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
-import 'package:server_box/data/model/server/ssh_proxy.dart';
 import 'package:server_box/data/store/migrations/all.dart';
 import 'package:server_box/data/store/migrations/m046_ssh_proxy.dart';
 import 'package:server_box/data/store/migrations/m050_tailscale_account.dart';
 import 'package:server_box/data/store/migrations/m051_ssh_tailcat.dart';
 import 'package:server_box/data/store/migrations/m052_server_routes.dart';
+import 'package:server_box/data/store/node.dart';
 import 'package:server_box/data/store/schema.dart';
 import 'package:server_box/data/store/server.dart';
-import 'package:server_box/data/store/ssh_proxy.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/store/tables.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -99,15 +99,15 @@ void main() {
     await const SshTailcatMigration().apply();
     await const ServerRoutesMigration().apply();
 
-    final proxyStore = SshProxyStore();
-    const proxy = SshProxy(
+    final nodeStore = NodeStore();
+    const proxyNode = ProxyNode(
       id: 'p1',
       name: 'socks',
-      type: SshProxyType.socks5,
+      type: ProxyType.socks5,
       host: '127.0.0.1',
       port: 1080,
     );
-    proxyStore.put(proxy);
+    nodeStore.put(proxyNode);
     final serverStore = ServerStore();
     serverStore.put(
       const Spi(
@@ -118,20 +118,19 @@ void main() {
     );
 
     expect(serverStore.fetchOneRaw('s1')!.ssh!.proxyId, 'p1');
-    expect(proxyStore.serversUsing('p1'), 1);
+    expect(nodeStore.dependantsOf('p1'), {'s1'});
 
-    // Deleting the proxy detaches dependent nodes so the server falls back to direct.
-    proxyStore.delete(proxy);
-    final rawVia = SqliteDb.instance
-        .select(
-          'SELECT n.via FROM server_route sr '
-          'JOIN node n ON n.id = sr.node_id '
-          "WHERE sr.server_id = 's1' LIMIT 1;",
-        )
-        .single['via'];
-    expect(rawVia, isNull);
-    expect(ServerStore().fetchOneRaw('s1')!.ssh!.proxyId, isNull);
-    expect(proxyStore.serversUsing('p1'), 0);
+    // Unlinking the server allows deleting the shared proxy node cleanly.
+    serverStore.put(
+      const Spi(
+        id: 's1',
+        name: 'host',
+        ssh: SshCredential(ip: '10.0.0.1'),
+      ),
+    );
+    expect(nodeStore.dependantsOf('p1'), isEmpty);
+    nodeStore.deleteById('p1');
+    expect(nodeStore.fetchOneRaw('p1'), isNull);
   });
 
   test(
@@ -204,19 +203,19 @@ void main() {
       expect(Stores.setting.timeout.fetch(), 12);
 
       // Migrated database accepts new proxies and links existing servers.
-      const proxy = SshProxy(
+      const proxy = ProxyNode(
         id: 'p-new',
         name: 'corp-socks',
-        type: SshProxyType.socks5,
+        type: ProxyType.socks5,
         host: '127.0.0.1',
         port: 1080,
       );
-      Stores.sshProxy.put(proxy);
+      Stores.node.put(proxy);
       Stores.server.put(
         jump!.copyWith(ssh: jump.ssh!.copyWith(proxyId: () => proxy.id)),
       );
       expect(Stores.server.fetchOneRaw('jump-v46')!.ssh!.proxyId, 'p-new');
-      expect(Stores.sshProxy.serversUsing('p-new'), 1);
+      expect(Stores.node.dependantsOf('p-new'), {'jump-v46'});
     },
   );
 }

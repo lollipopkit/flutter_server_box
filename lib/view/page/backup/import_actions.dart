@@ -6,8 +6,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/data/model/app/bak/backup_reader.dart';
+import 'package:server_box/data/model/route/legacy_spi.dart';
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/pve_config.dart';
-import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/snippet.dart';
 import 'package:server_box/data/provider/snippet.dart';
 import 'package:server_box/data/store/store_reload.dart';
@@ -81,7 +82,10 @@ abstract final class BackupImportActions {
       title: libL10n.server,
       // `pve` beside the server's own fields: it is a table of its own, not
       // part of `Spi`, and this is the one place the import shape is shown.
-      modelDef: {...Spix.example.toJson(), 'pve': PveConfig.example.toJson()},
+      modelDef: {
+        ...LegacySpiData.exampleJson,
+        'pve': PveConfig.example.toJson(),
+      },
     );
     if (data == null || !context.mounted) return;
     String text;
@@ -95,46 +99,95 @@ abstract final class BackupImportActions {
     try {
       text = text.trim();
       if (!await _routeImport(context, text)) return;
-      final (spis, err) = await context.showLoadingSheet(
+      final (records, err) = await context.showLoadingSheet(
         fn: () => compute((String val) {
           final list = json.decode(val) as List;
           return [
             for (final e in list)
               (
-                spi: Spi.fromJson(Map<String, dynamic>.from(e as Map)),
+                data: LegacySpiData.fromJson(Map<String, dynamic>.from(e as Map)),
                 pve: PveConfig.fromServerRecord(e),
               ),
           ];
         }, text),
       );
-      if (err != null || spis == null || !context.mounted) return;
+      if (err != null || records == null || !context.mounted) return;
       final sure = await context.showSheet<bool>(
         title: libL10n.import,
-        child: Text(libL10n.askContinue('${spis.length} ${libL10n.server}')),
+        child: Text(libL10n.askContinue('${records.length} ${libL10n.server}')),
         actions: Btnx.oks,
       );
       if (sure == true && context.mounted) {
         final (suc, err) = await context.showLoadingSheet(
           fn: () async {
             final usedIds = <String>{};
-            for (final (:spi, :pve) in spis) {
-              // Preserve valid ids while resolving missing or duplicate ids
-              // within this import.
-              final isIdUsed = spi.id.isEmpty || usedIds.contains(spi.id);
-              final spiWithId = isIdUsed
-                  ? spi.copyWith(id: ShortId.generate())
-                  : spi;
-              Stores.server.put(spiWithId);
+            final prepared = <({LegacySpiData data, PveConfig? pve})>[];
+            for (final (:data, :pve) in records) {
+              final id = data.base.id;
+              final isIdUsed = id.isEmpty || usedIds.contains(id);
+              final resolved = isIdUsed
+                  ? data.withId(ShortId.generate())
+                  : data;
+              usedIds.add(resolved.base.id);
+              prepared.add((data: resolved, pve: pve));
+            }
+            // Topologically order imported servers by `resolvedJumpIds` so
+            // multi-hop jump chains (e.g. C -> B -> A) persist upstream jumps
+            // before downstream targets resolve `dialableSshNodeIdsOf`.
+            final byId = {for (final item in prepared) item.data.base.id: item};
+            final ordered = <({LegacySpiData data, PveConfig? pve})>[];
+            final visited = <String>{};
+            final visiting = <String>{};
+            void visit(String id) {
+              if (!visited.add(id)) return;
+              visiting.add(id);
+              final item = byId[id];
+              if (item != null) {
+                for (final jid in item.data.ssh?.resolvedJumpIds ?? const <String>[]) {
+                  if (byId.containsKey(jid) && !visiting.contains(jid)) {
+                    visit(jid);
+                  }
+                }
+                ordered.add(item);
+              }
+              visiting.remove(id);
+            }
+            for (final item in prepared) {
+              visit(item.data.base.id);
+            }
+            for (final (:data, :pve) in ordered) {
+              if (data.hasLegacyConnectionFields && data.base.routes.isEmpty) {
+                final lifted = LegacySpi.liftData(
+                  data,
+                  resolveJumpNodes: Stores.server.dialableSshNodeIdsOf,
+                  proxyExists: (id) => Stores.node.fetchOne(id) is ProxyNode,
+                  tailscaleAccountName: (id) =>
+                      Stores.tailscaleAccount.fetchOne(id)?.name,
+                );
+                Stores.server.saveWithOwned(
+                  lifted.spi,
+                  credentials: lifted.credentials,
+                  nodes: lifted.nodes,
+                  pendingTailscaleNodes: {
+                    for (final n in lifted.sharedTailscaleNodes) n.id: n,
+                  },
+                );
+              } else {
+                Stores.server.put(data.base);
+              }
               // Only when the record has one: an import adds, and a record
               // without PVE says nothing about a server that already had it.
-              if (pve != null) Stores.pve.put(spiWithId.id, pve);
-              usedIds.add(spiWithId.id);
+              if (pve != null) Stores.pve.put(data.base.id, pve);
             }
             return true;
           },
         );
         if (err != null || suc != true) return;
-        StoreReload.after(const {ReloadedStore.servers});
+        StoreReload.after(const {
+          ReloadedStore.servers,
+          ReloadedStore.nodes,
+          ReloadedStore.credentials,
+        });
         Toast.success(libL10n.success);
       }
     } catch (e, s) {

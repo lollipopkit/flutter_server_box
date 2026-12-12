@@ -23,7 +23,6 @@ import 'package:server_box/data/model/file/file_ref.dart';
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/route/route_graph.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/provider/file_transfer.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/single.dart';
@@ -169,16 +168,14 @@ Spi? _serverOf(WidgetRef ref, _Place place) => switch (place) {
 /// account, the same transports, the same file transport.
 bool sameFileEndpoint(Spi a, Spi b) =>
     !a.shouldReconnect(b) &&
-    (a.sshUsage?.fileTransport ?? a.ssh?.fileTransport) ==
-        (b.sshUsage?.fileTransport ?? b.ssh?.fileTransport);
+    a.sshUsage?.fileTransport == b.sshUsage?.fileTransport;
 
 /// Captures the full enabled route graph (destinations, upstream hops,
 /// credentials, dial mode, and file transport) so in-place store edits that
 /// leave `Spi.routes` IDs unchanged still invalidate browsers and stale
 /// destination checks.
 String fileEndpointRouteDigest(Spi spi) {
-  final fileTransport =
-      (spi.sshUsage?.fileTransport ?? spi.ssh?.fileTransport)?.name ?? '';
+  final fileTransport = spi.sshUsage?.fileTransport.name ?? '';
   final monDigest = SpiRouteQuery.hasEnabledKind(spi, NodeKind.monitor)
       ? RouteDialService.monitorConfigDigest(spi)
       : '';

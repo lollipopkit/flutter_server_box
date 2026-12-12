@@ -80,7 +80,6 @@ import 'package:server_box/view/page/setting/seq/virtual_key.dart';
 import 'package:server_box/view/page/shares/page.dart';
 import 'package:server_box/view/page/snippet/edit.dart';
 import 'package:server_box/view/page/ssh/page/page.dart';
-import 'package:server_box/view/page/ssh/proxy/edit.dart';
 import 'package:server_box/view/page/ssh/snippet_run.dart';
 import 'package:server_box/view/page/ssh/text_view.dart';
 import 'package:server_box/view/page/storage/page.dart';
@@ -434,7 +433,6 @@ void main() {
     ),
     'SharedCredentialEditPage': (c) => SharedCredentialEditPage.route.go(c),
     'SharedNodeEditPage': (c) => SharedNodeEditPage.route.go(c),
-    'SshProxyEditPage': (c) => SshProxyEditPage.route.go(c),
     'TailscaleAccountEditPage': (c) => TailscaleAccountEditPage.route.go(c),
     'WebAppPage': (c) {
       stored();

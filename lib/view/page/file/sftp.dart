@@ -26,7 +26,6 @@ import 'package:server_box/data/model/file/file_backend.dart';
 import 'package:server_box/data/model/file/file_issue.dart';
 import 'package:server_box/data/model/file/file_ref.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/provider/app/session_requests.dart';
 import 'package:server_box/data/provider/file_transfer.dart';
 import 'package:server_box/data/provider/server/single.dart';
@@ -388,10 +387,7 @@ extension _Open on _SftpPageState {
     final home = await _homeDir(spi);
     final backend = await openSshFileBackend(
       _client,
-      transport:
-          spi.sshUsage?.fileTransport ??
-          spi.ssh?.fileTransport ??
-          SshFileTransport.sftp,
+      transport: spi.sshUsage?.fileTransport ?? SshFileTransport.sftp,
       escalation: _escalation,
       timeout: _opTimeout,
     );

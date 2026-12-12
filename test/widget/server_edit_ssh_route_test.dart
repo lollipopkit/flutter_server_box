@@ -12,7 +12,6 @@ import 'package:server_box/data/model/server/monitor/monitor_http_credential.dar
 import 'package:server_box/data/model/server/private_key_info.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart' as legacy;
-import 'package:server_box/data/model/server/ssh_proxy.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
@@ -21,7 +20,6 @@ import 'package:server_box/view/page/route/nodes_page.dart';
 import 'package:server_box/view/page/server/edit/edit.dart';
 import 'package:server_box/view/page/server/edit/route_draft.dart';
 import 'package:server_box/view/page/server/edit/route_editor.dart';
-import 'package:server_box/view/page/ssh/proxy/edit.dart';
 import 'package:server_box/view/widget/route_delete_confirm.dart';
 
 import '../helpers/rust_lib_helper.dart';
@@ -619,54 +617,6 @@ void main() {
       await tester.tap(find.text(libL10n.cancel));
       await tester.pumpAndSettle();
       expect(confirmed, isFalse);
-    },
-  );
-
-  testWidgets(
-    'SshProxyEditPage clears credentials when pasted URI changes endpoint and preserves them when unchanged',
-    (tester) async {
-      const existing = SshProxy(
-        id: 'p-cred',
-        name: 'corp',
-        type: SshProxyType.socks5,
-        host: 'old.example.com',
-        port: 1080,
-        user: 'alice',
-        pwd: 'secret',
-      );
-      Stores.sshProxy.put(existing);
-
-      await pumpApp(
-        tester,
-        const SshProxyEditPage(args: SshProxyEditPageArgs(proxy: existing)),
-      );
-
-      TextField fieldWithLabel(String label) {
-        final input = find.byWidgetPredicate(
-          (w) => w is Input && w.label == label,
-        );
-        return tester.widget<TextField>(
-          find.descendant(of: input, matching: find.byType(TextField)),
-        );
-      }
-
-      await tester.enterText(
-        textFieldFor(libL10n.host),
-        'socks5://old.example.com:1080',
-      );
-      await tester.pump();
-      expect(fieldWithLabel(libL10n.host).controller!.text, 'old.example.com');
-      expect(fieldWithLabel(libL10n.user).controller!.text, 'alice');
-      expect(fieldWithLabel(libL10n.pwd).controller!.text, 'secret');
-
-      await tester.enterText(
-        textFieldFor(libL10n.host),
-        'socks5://new.example.com:1080',
-      );
-      await tester.pump();
-      expect(fieldWithLabel(libL10n.host).controller!.text, 'new.example.com');
-      expect(fieldWithLabel(libL10n.user).controller!.text, isEmpty);
-      expect(fieldWithLabel(libL10n.pwd).controller!.text, isEmpty);
     },
   );
 

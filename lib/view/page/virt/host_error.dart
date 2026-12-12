@@ -4,7 +4,9 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/data/model/app/error.dart';
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/virt/virt.dart';
@@ -111,7 +113,7 @@ class VirtHostErrCard extends ConsumerWidget {
         : ref.watchPresentEffectiveTransport(serverId);
     final canGrant =
         spi != null &&
-        spi.sshOn != null &&
+        SpiRouteQuery.hasEnabledKind(spi, NodeKind.ssh) &&
         effectiveTransport == ServerTransport.ssh;
     return Wrap(
       spacing: 8,

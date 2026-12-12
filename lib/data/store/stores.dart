@@ -22,7 +22,6 @@ import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/server_dist.dart';
 import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/snippet.dart';
-import 'package:server_box/data/store/ssh_proxy.dart';
 import 'package:server_box/data/store/sync_recorder.dart';
 import 'package:server_box/data/store/tables.dart';
 import 'package:server_box/data/store/tailscale_account.dart';
@@ -56,7 +55,6 @@ abstract final class Stores {
   /// Each server's PVE configuration — a child of `server`, see [PveStore].
   static PveStore get pve => getIt<PveStore>();
   static PrivateKeyStore get key => getIt<PrivateKeyStore>();
-  static SshProxyStore get sshProxy => getIt<SshProxyStore>();
   static TailscaleAccountStore get tailscaleAccount =>
       getIt<TailscaleAccountStore>();
   static BmcCredentialStore get bmcCredential => getIt<BmcCredentialStore>();
@@ -153,9 +151,6 @@ abstract final class Stores {
       () => PveStore(onServerChanged: () => server.invalidate()),
     );
     getIt.registerLazySingleton<PrivateKeyStore>(PrivateKeyStore.new);
-    getIt.registerLazySingleton<SshProxyStore>(
-      () => SshProxyStore(nodes: node, credentials: credential),
-    );
     getIt.registerLazySingleton<TailscaleAccountStore>(
       TailscaleAccountStore.new,
     );

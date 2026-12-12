@@ -13,37 +13,43 @@ Riverpod state, `lib/data/model/` and `lib/data/store/` are the data layer.
 Status parsing is not Dart at all — it is a Rust crate shared with the
 server-side Monitor, so both always agree about what a command's output means.
 
-## A server can expose two transports, and features ask rather than test
+## A server is reached through ordered routes, and features ask rather than test
 
-`ServerConnectCredential.fromSpi` selects the preferred transport. A server
-can carry both `SshCredential` and `monitorHttp`; a Monitor-only server has no
-SSH credentials, while a server with both keeps the capabilities from both
-connections.
+`Spi.routes` is an ordered list of destination `Node`s (`SshNode`, `MonitorNode`,
+`LocalNode`); each node links toward this device through `via` hops (`SshNode`,
+`MonitorNode`, `ProxyNode`, `TailscaleNode`, `TailcatNode`, `CommandNode`), and
+authentication lives in separate `Credential`s. A server can carry both SSH and
+Monitor routes; a Monitor-only server has no SSH routes, while a server with
+both keeps the capabilities from both destination kinds.
 
-What a transport can do is asked through `ServerCapabilities`, so a feature
-needing a shell never has to know that "SSH" is the thing that provides one:
+What a server can do is asked through `ServerCapabilities.ofSpi(spi)` (the union
+across enabled destination nodes), so a feature needing a shell never has to
+know that "SSH" is the thing that provides one:
 
 - `SshCapabilities` answers yes to everything except `storedHistory` — one
   connection already carries a shell, a PTY and a channel, and sampling starts
   when the app connects, so a page opened now starts with an empty buffer.
 - `MonitorHttpCapabilities` answers with what the Monitor reported on
-  `GET /api/v1/capabilities`. `byteStream` is false, which is why SFTP and port
-  forwarding are absent: the Monitor has no endpoint that relays a connection to
-  an address the app names. `storedHistory` is true, since the Monitor was
+  `GET /api/v1/capabilities`. `byteStream` is false, whereas `tcpRelay` is true
+  when the agent exposes `/stream/ws` (used for tunnels, PVE, remote desktop,
+  and Monitor-as-a-hop relay). `storedHistory` is true, since the Monitor was
   sampling before the app asked.
 
 `ServerNotifier.ensureExec()` is the single place that decides how a command
-reaches a server. A monitor server never falls back to sshd — falling back
-would mean asking for credentials the user deliberately did not give.
+reaches a server, using `SpiRouteQuery.orderedTransportsOf` and
+`tryServerTransports`. A monitor-only server never falls back to sshd — falling
+back would mean asking for credentials the user deliberately did not give.
 `ensureShellClient()` is the SSH path only, and uses a separate `TryLimiter`
 key so a shell that will not open does not also stop the status page
 refreshing.
 
-Where the SSH byte stream comes from is a separate axis, resolved in `genClient`
-(`lib/core/ssh/client.dart`): direct, through a jump server, or through a
-`ProxyCommand`. The last two are mutually exclusive. Everything above
-`SSHSocket` is identical either way, and the app verifies the host key itself in
-every case.
+Every dial goes through `lib/core/route/` (`RoutePlanner`, `RouteDialService`,
+`RouteDialer`, `NodeDialer`s, and the hop pool): direct, multi-hop SSH bastions,
+Monitor relays, SOCKS5/HTTP proxies, userspace Tailscale, Tailcat, or
+`ProxyCommand` can be composed arbitrarily and dialed sequentially or raced
+(Happy Eyeballs within same-protocol runs). Everything above `RouteTransport` /
+`SSHSocket` is identical either way, and the app verifies host keys per
+`SshNode` in every case.
 
 ## Status parsing lives in Rust, and is pure
 

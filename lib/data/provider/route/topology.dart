@@ -7,7 +7,6 @@ import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/route/route_graph.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/single.dart';
-import 'package:server_box/data/provider/server/ssh_proxy.dart';
 import 'package:server_box/data/provider/server/try_limiter.dart';
 import 'package:server_box/data/store/pending_ref.dart';
 import 'package:server_box/data/store/stores.dart';
@@ -36,9 +35,6 @@ class RouteCredentialsNotifier extends Notifier<List<Credential>> {
       Stores.credential.update(existing, cred);
     }
     state = Stores.credential.fetch();
-    if (cred is ProxyCredential) {
-      ref.read(sshProxyProvider.notifier).reload();
-    }
     if (existing != null &&
         existing.withOwnership(name: null, ownerServerId: null) !=
             cred.withOwnership(name: null, ownerServerId: null)) {
@@ -49,21 +45,14 @@ class RouteCredentialsNotifier extends Notifier<List<Credential>> {
   /// Deletes an unreferenced shared credential. Throws
   /// `SharedObjectInUseException` if any node or server still references it.
   void delete(String id) {
-    final existing = Stores.credential.fetchOneRaw(id);
     Stores.credential.deleteById(id);
     state = Stores.credential.fetch();
-    if (existing is ProxyCredential) {
-      ref.read(sshProxyProvider.notifier).reload();
-    }
   }
 
   /// Promotes an owned credential to shared in place.
   Credential promote(String credId, {String? name}) {
     final promoted = Stores.credential.promoteToShared(credId, name: name);
     state = Stores.credential.fetch();
-    if (promoted is ProxyCredential) {
-      ref.read(sshProxyProvider.notifier).reload();
-    }
     unawaited(
       ref.read(serversProvider.notifier).reloadRoutes(refreshConnections: false),
     );
@@ -127,9 +116,6 @@ class RouteNodesNotifier extends Notifier<List<Node>> {
       Stores.node.update(existing, node);
     }
     state = Stores.node.fetch();
-    if (node is ProxyNode) {
-      ref.read(sshProxyProvider.notifier).reload();
-    }
     final effectiveChanged =
         existing != null &&
         (existing.withOwnership(name: null, ownerServerId: null) !=
@@ -306,12 +292,8 @@ class RouteNodesNotifier extends Notifier<List<Node>> {
   /// Deletes an unreferenced shared node. Throws `SharedObjectInUseException`
   /// if any downstream node or server still references it.
   void delete(String id) {
-    final existing = Stores.node.fetchOneRaw(id);
     Stores.node.deleteById(id);
     state = Stores.node.fetch();
-    if (existing is ProxyNode) {
-      ref.read(sshProxyProvider.notifier).reload();
-    }
   }
 
   /// Promotes an owned node and its upstream closure to shared in one
@@ -320,7 +302,6 @@ class RouteNodesNotifier extends Notifier<List<Node>> {
     final promoted = Stores.node.promoteToShared(nodeId, names: names);
     state = Stores.node.fetch();
     ref.read(routeCredentialsProvider.notifier).reload();
-    ref.read(sshProxyProvider.notifier).reload();
     unawaited(
       ref.read(serversProvider.notifier).reloadRoutes(refreshConnections: false),
     );

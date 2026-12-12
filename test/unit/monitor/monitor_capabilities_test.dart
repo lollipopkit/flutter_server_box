@@ -2,7 +2,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/data/model/app/menu/server_func.dart';
 import 'package:server_box/data/model/server/capabilities.dart';
-import 'package:server_box/data/model/server/connect_credential.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
 import 'package:server_box/data/model/server/monitor/monitor_capabilities.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
@@ -15,9 +14,7 @@ void main() {
 
     test('a monitor server answers with what its agent granted', () {
       final spi = Spi(name: 'test', id: 'b', monitorHttp: monitor);
-      final caps = ServerCapabilities.of(
-        ServerConnectCredential.fromSpi(spi),
-      );
+      final caps = ServerCapabilities.ofSpi(spi);
       expect(caps, isA<MonitorHttpCapabilities>());
       expect(caps.shell, isFalse);
       expect(caps.terminal, isFalse);
@@ -25,8 +22,8 @@ void main() {
 
     test('an agent that grants access opens a terminal and runs commands', () {
       final spi = Spi(name: 'test', id: 'd', monitorHttp: monitor);
-      final caps = ServerCapabilities.of(
-        ServerConnectCredential.fromSpi(spi),
+      final caps = ServerCapabilities.ofSpi(
+        spi,
         granted: MonitorAccess.granted,
       );
       expect(caps.terminal, isTrue);
@@ -100,9 +97,7 @@ void main() {
         id: 'c',
         ssh: const SshCredential(ip: '10.0.0.1'),
       );
-      final caps = ServerCapabilities.of(
-        ServerConnectCredential.fromSpi(spi),
-      );
+      final caps = ServerCapabilities.ofSpi(spi);
       expect(caps.shell, isTrue);
       expect(caps.persistentSession, isTrue);
       expect(caps.storedHistory, isFalse);

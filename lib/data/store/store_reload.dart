@@ -9,7 +9,6 @@ enum ReloadedStore {
   credentials,
   nodes,
   keys,
-  sshProxies,
   tailscaleAccounts,
   bmcCredentials,
   bmcTargets,

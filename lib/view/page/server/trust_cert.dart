@@ -34,12 +34,7 @@ Future<void> trustMonitorCert(
       err.nodeId == null && srv.spi.routes.isNotEmpty && hasNodeStore
       ? SpiRouteQuery.enabledMonitorNodesOf(srv.spi)
       : const <MonitorNode>[];
-  // TODO(#2107): remove legacy `monitorHttp` fallback in PR 7.
-  final legacyMonitor =
-      exactNode == null && routeNodes.isEmpty && srv.spi.routes.isEmpty
-      ? srv.spi.monitorHttp
-      : null;
-  if (exactNode == null && routeNodes.isEmpty && legacyMonitor == null) return;
+  if (exactNode == null && routeNodes.isEmpty) return;
 
   final accepted = await showCertTrustSheet(
     context,
@@ -48,42 +43,35 @@ Future<void> trustMonitorCert(
   );
   if (!accepted || !context.mounted) return;
   try {
-    if (exactNode != null || routeNodes.isNotEmpty) {
-      final List<MonitorNode> toPin;
-      if (exactNode != null) {
-        toPin = [exactNode];
-      } else {
-        final httpsNodes = [
-          for (final n in routeNodes)
-            if (n.url.isScheme('https')) n,
-        ];
-        toPin = httpsNodes.isNotEmpty ? httpsNodes : [routeNodes.first];
-      }
-      var wroteAny = false;
-      for (final node in toPin) {
-        // Re-read synchronously right before writing so an edit or deletion
-        // that arrived while the sheet was open is never reverted or recreated,
-        // and reject pinning if the node's endpoint or previous pin changed.
-        final latest = Stores.node.fetchOne(node.id);
-        if (latest is! MonitorNode) continue;
-        if (latest.url != node.url || latest.certSha256 != node.certSha256) {
-          continue;
-        }
-        Stores.node.put(latest.copyWith(certSha256: () => cert.fingerprint));
-        wroteAny = true;
-      }
-      if (!wroteAny) return;
-      TryLimiter.reset(srv.spi.id);
-      await ref.read(serversProvider.notifier).reloadRoutes();
-      if (!context.mounted) return;
-      final fresh = ref.read(serversProvider).servers[srv.spi.id] ?? srv.spi;
-      unawaited(ref.read(serverConnectionsProvider).refresh(spi: fresh));
-      return;
+    final List<MonitorNode> toPin;
+    if (exactNode != null) {
+      toPin = [exactNode];
+    } else {
+      final httpsNodes = [
+        for (final n in routeNodes)
+          if (n.url.isScheme('https')) n,
+      ];
+      toPin = httpsNodes.isNotEmpty ? httpsNodes : [routeNodes.first];
     }
-    await ref.read(serversProvider.notifier).updateServer(
-      srv.spi,
-      srv.spi.copyWith(monitorHttp: legacyMonitor!.withCertSha256(cert.fingerprint)),
-    );
+    var wroteAny = false;
+    for (final node in toPin) {
+      // Re-read synchronously right before writing so an edit or deletion
+      // that arrived while the sheet was open is never reverted or recreated,
+      // and reject pinning if the node's endpoint or previous pin changed.
+      final latest = Stores.node.fetchOne(node.id);
+      if (latest is! MonitorNode) continue;
+      if (latest.url != node.url || latest.certSha256 != node.certSha256) {
+        continue;
+      }
+      Stores.node.put(latest.copyWith(certSha256: () => cert.fingerprint));
+      wroteAny = true;
+    }
+    if (!wroteAny) return;
+    TryLimiter.reset(srv.spi.id);
+    await ref.read(serversProvider.notifier).reloadRoutes();
+    if (!context.mounted) return;
+    final fresh = ref.read(serversProvider).servers[srv.spi.id] ?? srv.spi;
+    unawaited(ref.read(serverConnectionsProvider).refresh(spi: fresh));
   } catch (e, s) {
     if (context.mounted) context.showErrSheet(e, s);
   }

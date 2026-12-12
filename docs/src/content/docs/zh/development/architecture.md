@@ -56,7 +56,7 @@ provider 不依赖 `BuildContext`，因此 service 和业务逻辑不受 Widget 
 数据按用途分为两种形态：
 
 - **Key-value 表 `kv(store, key, value, updated_at)`**：保存设置、历史等无需关系查询的数据。值以 JSON 格式存储；通过 `SqliteStore.set` 写入时需要提供 `toJson`。
-- **Entity 表**：保存 server、private key、snippet、port forward、connection statistics、Agent conversation 等有关联的数据，使用独立列、外键、约束和索引。
+- **Entity 表**：保存 server、路由凭据与节点（`credential`、`node`、`server_route`）、Tailscale 账号、private key、snippet、port forward、connection statistics、Agent conversation 等有关联的数据，使用独立列、外键（路由相关表使用 `DEFERRABLE INITIALLY DEFERRED`）、约束和索引。
 
 Drift 在 `lib/data/store/db.dart` 定义 DDL。连接由 `SqliteDb` 管理，store 查询仍是手写的同步查询。Entity 的 primary key 使用生成的 ID；用户填写的 name 是普通列，并施加唯一约束。List 和 map 字段存放在 child table 中。
 

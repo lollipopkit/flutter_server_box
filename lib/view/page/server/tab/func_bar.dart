@@ -7,7 +7,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/service/self_addr.dart';
 import 'package:server_box/data/model/route/node.dart';
-import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/server/metric.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/store/node.dart';
@@ -134,12 +133,7 @@ class ServerOpenFuncBar extends ConsumerWidget {
           .trim();
       return monHost != null && monHost.isNotEmpty ? monHost : null;
     }
-    // TODO(#2107): remove legacy fallback in PR 7.
-    final ssh = si.spi.sshOn;
-    final sshIp = ssh == null || ssh.hasTailcat ? null : ssh.ip.trim();
-    if (sshIp != null && sshIp.isNotEmpty) return sshIp;
-    final monHost = Uri.tryParse(si.spi.monitorOn?.addr ?? '')?.host.trim();
-    return monHost != null && monHost.isNotEmpty ? monHost : null;
+    return null;
   }
 }
 

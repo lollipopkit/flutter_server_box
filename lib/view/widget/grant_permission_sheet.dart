@@ -4,9 +4,11 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/ssh/exec.dart';
 import 'package:server_box/core/utils/privileged_exec.dart';
 import 'package:server_box/core/utils/sudo_password.dart';
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/server_exec.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/server/single.dart';
@@ -54,7 +56,7 @@ String? _activeSshUser(ServerState srv) {
   if (srv.effectiveTransport != ServerTransport.ssh) return null;
   final liveUser = srv.client?.username.trim();
   if (liveUser != null && liveUser.isNotEmpty) return liveUser;
-  final fallback = srv.spi.sshOn?.user.trim();
+  final fallback = SpiRouteQuery.primarySshUserOf(srv.spi)?.trim();
   return (fallback != null && fallback.isNotEmpty) ? fallback : null;
 }
 
@@ -143,7 +145,10 @@ Future<bool> showGrantPermissionSheet({
       builder: (sheetCtx, setSheetState) {
         final opt = options[tab];
         final srv = container.read(serverProvider(spi.id));
-        final hasSshTerminal = srv.spi.sshOn != null;
+        final hasSshTerminal = SpiRouteQuery.hasEnabledKind(
+          srv.spi,
+          NodeKind.ssh,
+        );
         final sshActive =
             !sshExecUnavailable &&
             hasSshTerminal &&

@@ -16,7 +16,6 @@ abstract final class StoreInvalidation {
     bool credentials = false,
     bool nodes = false,
     bool keys = false,
-    bool proxies = false,
     bool tailscale = false,
     bool creds = false,
     bool bmcTargets = false,
@@ -45,9 +44,6 @@ abstract final class StoreInvalidation {
     }
     if (credentials) Stores.credential.invalidate(fromSync: fromSync);
     if (nodes) Stores.node.invalidate(fromSync: fromSync);
-    if (proxies || nodes || credentials) {
-      Stores.sshProxy.invalidate(fromSync: fromSync);
-    }
     if (tailscale) Stores.tailscaleAccount.invalidate(fromSync: fromSync);
     if (creds) Stores.bmcCredential.invalidate(fromSync: fromSync);
     if (servers) {
@@ -62,7 +58,7 @@ abstract final class StoreInvalidation {
       Stores.pve.invalidate();
       Stores.bmcTarget.invalidate(fromSync: fromSync);
       ConnectionStatsStore.invalidateCache();
-    } else if (keys || proxies || tailscale || credentials || nodes) {
+    } else if (keys || tailscale || credentials || nodes) {
       Stores.server.invalidate(fromSync: fromSync);
     }
     if ((bmcTargets || creds) && !servers) {
@@ -76,12 +72,11 @@ abstract final class StoreInvalidation {
 
     StoreReload.after(
       {
-        if (servers || keys || proxies || tailscale || credentials || nodes)
+        if (servers || keys || tailscale || credentials || nodes)
           ReloadedStore.servers,
         if (credentials || servers) ReloadedStore.credentials,
         if (nodes || servers || tailscale) ReloadedStore.nodes,
         if (keys) ReloadedStore.keys,
-        if (proxies || nodes || credentials) ReloadedStore.sshProxies,
         if (tailscale) ReloadedStore.tailscaleAccounts,
         if (creds) ReloadedStore.bmcCredentials,
         if (bmcTargets || servers || creds) ReloadedStore.bmcTargets,

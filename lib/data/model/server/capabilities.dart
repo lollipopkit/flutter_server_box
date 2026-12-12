@@ -1,6 +1,6 @@
 import 'package:server_box/core/local/server.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/data/model/route/node.dart';
-import 'package:server_box/data/model/server/connect_credential.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/store/node.dart';
@@ -81,24 +81,22 @@ abstract interface class ServerCapabilities {
   /// makes requests has nothing but "has it answered yet".
   bool get persistentSession;
 
-  /// The implementation for how this server is reached.
+  /// The implementation for how a single [transport] reaches a server.
   ///
   /// [granted] is what the server's agent said it allows, for a monitor
   /// server; ignored for an SSH one, which answers for itself.
-  static ServerCapabilities of(
-    ServerConnectCredential credential, {
+  static ServerCapabilities ofTransport(
+    ServerTransport transport, {
     MonitorAccess? granted,
-  }) {
-    return switch (credential) {
-      ServerConnectCredentialSsh() => const SshCapabilities(),
-      ServerConnectCredentialMonitorHttp() => MonitorHttpCapabilities(
-        granted ?? MonitorAccess.none,
-      ),
-      ServerConnectCredentialLocal() => LocalCapabilities(
-        supported: LocalServer.isSupported,
-      ),
-    };
-  }
+  }) => switch (transport) {
+    ServerTransport.ssh => const SshCapabilities(),
+    ServerTransport.monitorHttp => MonitorHttpCapabilities(
+      granted ?? MonitorAccess.none,
+    ),
+    ServerTransport.local => LocalCapabilities(
+      supported: LocalServer.isSupported,
+    ),
+  };
 
   /// What port forwarding can do on [spi]: the union across all enabled
   /// transports, matching shell, terminal, files, and remote desktop.
@@ -113,25 +111,12 @@ abstract interface class ServerCapabilities {
     Spi spi, {
     Map<String, Node>? nodesById,
   }) {
-    if (spi.routes.isNotEmpty) {
-      final hasNodeStore =
-          nodesById == null && getIt.isRegistered<NodeStore>();
-      if (nodesById != null || hasNodeStore) {
-        var hasSsh = false;
-        var hasMonitor = false;
-        for (final route in spi.routes) {
-          if (!route.enabled) continue;
-          final node = nodesById != null
-              ? nodesById[route.nodeId]
-              : Stores.node.fetchOne(route.nodeId);
-          if (node == null) continue;
-          if (node.kind == NodeKind.ssh) hasSsh = true;
-          if (node.kind == NodeKind.monitor) hasMonitor = true;
-        }
-        return !hasSsh && hasMonitor;
-      }
-    }
-    return spi.sshOn == null && spi.monitorOn != null;
+    final transports = SpiRouteQuery.orderedTransportsOf(
+      spi,
+      nodesById: nodesById,
+    );
+    return !transports.contains(ServerTransport.ssh) &&
+        transports.contains(ServerTransport.monitorHttp);
   }
 
   /// Whether [spi]'s files would be the agent's, should it serve them: it has
@@ -140,25 +125,12 @@ abstract interface class ServerCapabilities {
     Spi spi, {
     Map<String, Node>? nodesById,
   }) {
-    if (spi.routes.isNotEmpty) {
-      final hasNodeStore =
-          nodesById == null && getIt.isRegistered<NodeStore>();
-      if (nodesById != null || hasNodeStore) {
-        var hasSsh = false;
-        NodeKind? leadingKind;
-        for (final route in spi.routes) {
-          if (!route.enabled) continue;
-          final node = nodesById != null
-              ? nodesById[route.nodeId]
-              : Stores.node.fetchOne(route.nodeId);
-          if (node == null) continue;
-          leadingKind ??= node.kind;
-          if (node.kind == NodeKind.ssh) hasSsh = true;
-        }
-        return !hasSsh || leadingKind == NodeKind.monitor;
-      }
-    }
-    return spi.sshOn == null || spi.transport == ServerTransport.monitorHttp;
+    final transports = SpiRouteQuery.orderedTransportsOf(
+      spi,
+      nodesById: nodesById,
+    );
+    return !transports.contains(ServerTransport.ssh) ||
+        transports.firstOrNull == ServerTransport.monitorHttp;
   }
 
   /// Capabilities for a single route destination [NodeKind] (#2107).
@@ -213,13 +185,18 @@ abstract interface class ServerCapabilities {
       if (acc != null) return acc;
     }
 
-    final primary = of(
-      ServerConnectCredential.fromSpi(spi),
-      granted: granted,
+    final transports = SpiRouteQuery.orderedTransportsOf(
+      spi,
+      nodesById: nodesById,
     );
-    final fallback = ServerConnectCredential.fallbackOf(spi);
-    if (fallback == null) return primary;
-    return UnionCapabilities(primary, of(fallback, granted: granted));
+    if (transports.isEmpty) {
+      return ofTransport(ServerTransport.ssh, granted: granted);
+    }
+    var acc = ofTransport(transports.first, granted: granted);
+    for (var i = 1; i < transports.length; i++) {
+      acc = UnionCapabilities(acc, ofTransport(transports[i], granted: granted));
+    }
+    return acc;
   }
 }
 

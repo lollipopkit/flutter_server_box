@@ -19,6 +19,8 @@ import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/server/ssh_proxy.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
+import 'package:server_box/data/store/credential.dart';
+import 'package:server_box/data/store/node.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/store/tailscale_account.dart';
@@ -553,9 +555,30 @@ class SshTransferCreds {
     final collectedProxies = <String, SshProxy>{};
     void collectProxy(String? proxyId) {
       final id = proxyId?.trim();
-      if (id == null || id.isEmpty || collectedProxies.containsKey(id)) return;
-      final proxy = Stores.sshProxy.fetchOne(id);
-      if (proxy != null) collectedProxies[id] = proxy;
+      if (id == null ||
+          id.isEmpty ||
+          collectedProxies.containsKey(id) ||
+          !getIt.isRegistered<NodeStore>()) {
+        return;
+      }
+      final node = Stores.node.fetchOne(id);
+      // Only project shared direct ProxyNodes into legacy flat SshProxy;
+      // chained proxies (via != null) are carried directly in `routeGraph`.
+      if (node is! ProxyNode || !node.isShared || node.via != null) return;
+      final cred =
+          node.credentialId != null && getIt.isRegistered<CredentialStore>()
+          ? Stores.credential.fetchOne(node.credentialId!)
+          : null;
+      final proxyCred = cred is route.ProxyCredential ? cred : null;
+      collectedProxies[id] = SshProxy(
+        id: node.id,
+        name: node.name ?? node.id,
+        type: node.type.toLegacy(),
+        host: node.host,
+        port: node.port,
+        user: proxyCred?.user,
+        pwd: proxyCred?.pwd,
+      );
     }
 
     final collectedTailscales = <String, TailscaleAccount>{};
@@ -611,9 +634,9 @@ class SshTransferCreds {
     routeGraph = RouteDialService.snapshotGraph(
       spi,
       knownHostFingerprints: knownHostFingerprints ?? const {},
-      jumpSpisById: jumpSpisById,
-      proxiesById: proxiesById,
-      tailscaleAccountsById: tailscaleAccountsById,
+      jumpSpisById: spi.routes.isEmpty ? jumpSpisById : null,
+      proxiesById: spi.routes.isEmpty ? proxiesById : null,
+      tailscaleAccountsById: spi.routes.isEmpty ? tailscaleAccountsById : null,
     );
     final graph = routeGraph!;
     // Keyed as a dial looks keys up (`route.SshCredential.keyRefsAt`), for

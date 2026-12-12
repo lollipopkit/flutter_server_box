@@ -172,7 +172,7 @@ abstract class ServerShare with _$ServerShare {
     final proxyId = spi.ssh?.proxyId?.trim();
     final proxy = (proxyId == null || proxyId.isEmpty)
         ? null
-        : Stores.sshProxy.fetchOne(proxyId);
+        : _fetchLegacyProxy(proxyId);
     final bmcTarget = Stores.bmcTarget.forServer(spi.id);
 
     final version = spi.ssh?.hasTailcat == true
@@ -365,7 +365,7 @@ abstract class ServerShare with _$ServerShare {
       final trimmedProxyId = ssh.proxyId?.trim();
       if (trimmedProxyId != null &&
           trimmedProxyId.isNotEmpty &&
-          Stores.sshProxy.fetchOne(trimmedProxyId) == null) {
+          _fetchLegacyProxy(trimmedProxyId) == null) {
         out.add(ServerShareOmission.missingProxy);
       }
     }
@@ -379,6 +379,24 @@ abstract class ServerShare with _$ServerShare {
       out.add(ServerShareOmission.tailscale);
     }
     return out;
+  }
+
+  static SshProxy? _fetchLegacyProxy(String proxyId) {
+    final node = Stores.node.fetchOne(proxyId);
+    if (node is! ProxyNode || !node.isShared || node.via != null) return null;
+    final cred = node.credentialId == null
+        ? null
+        : Stores.credential.fetchOne(node.credentialId!);
+    final proxyCred = cred is route.ProxyCredential ? cred : null;
+    return SshProxy(
+      id: node.id,
+      name: node.name ?? node.id,
+      type: node.type.toLegacy(),
+      host: node.host,
+      port: node.port,
+      user: proxyCred?.user,
+      pwd: proxyCred?.pwd,
+    );
   }
 
   /// Strips every reference that only means something on the sender's device.

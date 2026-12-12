@@ -819,6 +819,10 @@ String hostKeyStorageKey(Spi spi, String keyType) {
   return '$base::$keyType';
 }
 
+/// Storage key for a per-node host key fingerprint (`nodeId::keyType`).
+String hostKeyStorageKeyForNode(String nodeId, String keyType) =>
+    '$nodeId::$keyType';
+
 String hostKeyServerId(Spi spi) => spi.id.isNotEmpty ? spi.id : spi.oldId;
 
 String _fingerprintToHex(Uint8List fingerprint) {

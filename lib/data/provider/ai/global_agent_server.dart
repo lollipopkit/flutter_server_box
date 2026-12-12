@@ -46,7 +46,7 @@ extension GlobalAgentServerTools on GlobalAgentToolService {
         );
       }
 
-      final spi = AdHocSshSession.spiFor(
+      final draft = AdHocSshSession.draftFor(
         host: host,
         port: port,
         user: user,
@@ -55,9 +55,11 @@ extension GlobalAgentServerTools on GlobalAgentToolService {
       String? fingerprint;
       final SshConnection conn;
       try {
-        conn = await RouteDialService.dialSsh(
-          spi,
+        final dialed = await RouteDialService.dialGraph(
+          draft.graph,
+          allowed: const {NodeKind.ssh},
           timeout: Duration(seconds: Stores.setting.timeout.fetch()),
+          hostCertAuthorities: loadHostCertAuthorities(),
           onKeyboardInteractive: (server, request, cancel) =>
               KeyboardInteractiveAuth.handle(server, request, cancel: cancel),
           // Wraps rather than replaces the default, which is what writes the
@@ -70,6 +72,8 @@ extension GlobalAgentServerTools on GlobalAgentToolService {
           returnHostKeyMismatchDirectly: false,
           awaitSshHandshake: true,
         );
+        conn = dialed.connection as SshConnection;
+        unawaited(conn.client.done.catchError((_) {}).whenComplete(conn.release));
       } catch (e, s) {
         Loggers.app.warning('Agent ssh_connect', e, s);
         throw LlmException('Cannot connect to $user@$host:$port: $e');
@@ -77,7 +81,9 @@ extension GlobalAgentServerTools on GlobalAgentToolService {
 
       final session = AdHocSshSession(
         id: ShortId.generate(),
-        spi: spi,
+        spi: draft.spi,
+        sshNode: draft.node,
+        sshCredential: draft.credential,
         client: conn.client,
         nodeId: conn.route.nodeId,
         fingerprint: fingerprint,
@@ -154,12 +160,20 @@ extension GlobalAgentServerTools on GlobalAgentToolService {
       );
     }
 
-    final existing = _ref
-        .read(serversProvider)
-        .servers
-        .values
-        .where((spi) => spi.isSameAs(session.spi))
-        .firstOrNull;
+    final sessionNode = session.sshNode;
+    final sessionCred = session.sshCredential;
+    final existing = sessionNode != null && sessionCred != null
+        ? _ref.read(serversProvider.notifier).findByDirectSsh(
+            host: sessionNode.host,
+            port: sessionNode.port,
+            user: sessionCred.user,
+          )
+        : _ref
+              .read(serversProvider)
+              .servers
+              .values
+              .where((spi) => spi.id == session.spi.id)
+              .firstOrNull;
     if (existing != null) {
       throw LlmException(
         '${session.label} is already configured as "${existing.name}" '
@@ -188,19 +202,48 @@ extension GlobalAgentServerTools on GlobalAgentToolService {
         );
       }
 
-      final monitorAddr = saved.monitorAddr;
-      final spi = session.spi.copyWith(
-        name: saved.name,
-        monitorHttp: monitorAddr == null
-            ? null
-            : MonitorHttpCredential(addr: monitorAddr, pwd: saved.monitorPwd),
-      );
+      final monitorAddr = saved.monitorAddr?.trim();
+      final hasMonitor = monitorAddr != null && monitorAddr.isNotEmpty;
+      final ownedNodes = <Node>[?sessionNode];
+      final ownedCreds = <route.Credential>[?sessionCred];
+      final routes = List<ServerRoute>.from(session.spi.routes);
+      if (hasMonitor) {
+        final uri = Uri.tryParse(monitorAddr);
+        if (uri == null ||
+            (uri.scheme != 'http' && uri.scheme != 'https') ||
+            uri.host.isEmpty) {
+          throw LlmException('Invalid monitor address: $monitorAddr');
+        }
+        final monCredId = RouteIds.monitorCredential(session.spi.id);
+        final monNodeId = RouteIds.monitorNode(session.spi.id);
+        ownedCreds.add(
+          route.MonitorCredential(
+            id: monCredId,
+            ownerServerId: session.spi.id,
+            pwd: saved.monitorPwd,
+          ),
+        );
+        ownedNodes.add(
+          MonitorNode(
+            id: monNodeId,
+            ownerServerId: session.spi.id,
+            url: uri,
+            credentialId: monCredId,
+          ),
+        );
+        routes.add(ServerRoute(nodeId: monNodeId));
+      }
+      final spi = session.spi.copyWith(name: saved.name, routes: routes);
 
       // Re-check connection equivalence inside the serialized commit so a
       // concurrent save while the prompt was open cannot add a duplicate.
       final duplicate = await _ref
           .read(serversProvider.notifier)
-          .addServerIfUnique(spi);
+          .addServerIfUnique(
+            spi,
+            ownedCredentials: ownedCreds.isEmpty ? null : ownedCreds,
+            ownedNodes: ownedNodes.isEmpty ? null : ownedNodes,
+          );
       if (duplicate != null) {
         throw LlmException(
           '${session.label} is already configured as "${duplicate.name}" '
@@ -225,7 +268,7 @@ extension GlobalAgentServerTools on GlobalAgentToolService {
           'name': spi.name,
           'session_id': sessionId,
           'session_closed': true,
-          'has_monitor': monitorAddr != null,
+          'has_monitor': hasMonitor,
         },
       );
     } finally {

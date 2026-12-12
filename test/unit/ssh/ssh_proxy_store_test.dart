@@ -9,7 +9,9 @@ import 'package:server_box/data/model/app/bak/backup2.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/app/share/server_share.dart';
 import 'package:server_box/data/model/file/file_ref.dart';
+import 'package:server_box/data/model/route/credential.dart' as route;
 import 'package:server_box/data/model/route/legacy_spi.dart';
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/server/ssh_proxy.dart';
@@ -34,51 +36,12 @@ void main() {
     await Stores.history.init();
     Stores.server.dropCache();
     Stores.key.dropCache();
-    Stores.sshProxy.dropCache();
+    _proxyStore.dropCache();
     Stores.bmcCredential.dropCache();
     Stores.bmcTarget.dropCache();
   });
 
   tearDown(closeTestDb);
-
-  test('SshProxyStore enforces unique names, counts usage, and unlinks on delete', () {
-    const p1 = SshProxy(
-      id: 'p1',
-      name: 'office',
-      type: SshProxyType.socks5,
-      host: '127.0.0.1',
-      port: 1080,
-      user: 'u1',
-      pwd: 'pw1',
-    );
-    Stores.sshProxy.put(p1);
-    expect(Stores.sshProxy.fetchOne('p1'), p1);
-
-    expect(
-      () => Stores.sshProxy.put(
-        const SshProxy(
-          id: 'p2',
-          name: 'office',
-          host: '127.0.0.2',
-          port: 1081,
-        ),
-      ),
-      throwsA(isA<DuplicateNameException>()),
-    );
-
-    const server = Spi(
-      id: 's1',
-      name: 'app',
-      ssh: SshCredential(ip: '10.0.0.1', proxyId: 'p1'),
-    );
-    Stores.server.put(server);
-    expect(Stores.sshProxy.serversUsing('p1'), 1);
-    expect(Stores.server.fetchOneRaw('s1')!.ssh!.proxyId, 'p1');
-
-    Stores.sshProxy.deleteById('p1');
-    Stores.server.dropCache();
-    expect(Stores.server.fetchOneRaw('s1')!.ssh!.proxyId, isNull);
-  });
 
   test('Spi.validate rejects combining proxyId with jumpIds or proxyCommand', () {
     const withJump = Spi(
@@ -115,7 +78,7 @@ void main() {
       host: 'proxy.local',
       port: 8080,
     );
-    Stores.sshProxy.put(localProxy);
+    _proxyStore.put(localProxy);
 
     const backupProxy = SshProxy(
       id: 'remote-p',
@@ -149,10 +112,10 @@ void main() {
 
     await backup.restoreStores(force: true);
 
-    final restoredProxy = Stores.sshProxy.fetchOne('local-p');
+    final restoredProxy = _proxyStore.fetchOne('local-p');
     expect(restoredProxy, isNotNull);
     expect(restoredProxy!.user, 'ops');
-    expect(Stores.sshProxy.fetch(), hasLength(1));
+    expect(_proxyStore.fetch(), hasLength(1));
 
     final restoredServer = Stores.server.fetchOneRaw('srv-1');
     expect(restoredServer, isNotNull);
@@ -169,7 +132,7 @@ void main() {
       user: 'alice',
       pwd: 'secret',
     );
-    Stores.sshProxy.put(proxy);
+    _proxyStore.put(proxy);
     const server = Spi(
       id: 's-share',
       name: 'prod',
@@ -187,7 +150,7 @@ void main() {
     final sameResult = ServerShareInstaller.install(share);
     expect(sameResult.addedProxy, isNull);
     expect(sameResult.spi.ssh!.proxyId, 'p-share');
-    expect(Stores.sshProxy.fetch(), hasLength(1));
+    expect(_proxyStore.fetch(), hasLength(1));
 
     // Importing a share whose proxy has a colliding name but different target
     // creates a renamed copy rather than overwriting the local proxy.
@@ -202,8 +165,8 @@ void main() {
     expect(renamedResult.addedProxy, isNotNull);
     expect(renamedResult.addedProxy!.name, isNot('corp-s5'));
     expect(renamedResult.spi.ssh!.proxyId, renamedResult.addedProxy!.id);
-    expect(Stores.sshProxy.fetch(), hasLength(2));
-    expect(Stores.sshProxy.fetchOne('p-share')!.host, '10.10.0.1');
+    expect(_proxyStore.fetch(), hasLength(2));
+    expect(_proxyStore.fetchOne('p-share')!.host, '10.10.0.1');
   });
 
   test('ServerShare reports missingProxy omission and rolls back cache on install failure', () {
@@ -243,8 +206,8 @@ void main() {
       () => ServerShareInstaller.install(invalidShare),
       throwsA(isA<SpiValidationException>()),
     );
-    expect(Stores.sshProxy.fetch(), isEmpty);
-    expect(Stores.sshProxy.fetchOne('p-rollback'), isNull);
+    expect(_proxyStore.fetch(), isEmpty);
+    expect(_proxyStore.fetchOne('p-rollback'), isNull);
   });
 
   test('EntityRecords syncs out-of-order server + ssh_proxy batch and tombstones cleanly', () {
@@ -283,8 +246,8 @@ void main() {
     ]);
     expect(written, containsAll(['server', 'node']));
     Stores.server.dropCache();
-    Stores.sshProxy.dropCache();
-    expect(Stores.sshProxy.fetchOne('p-sync'), proxy);
+    _proxyStore.dropCache();
+    expect(_proxyStore.fetchOne('p-sync'), proxy);
     expect(Stores.server.fetchOneRaw('s-sync')!.ssh!.proxyId, 'p-sync');
 
     // Tombstone deletes proxy and unlinks server.
@@ -297,8 +260,8 @@ void main() {
       ),
     ]);
     Stores.server.dropCache();
-    Stores.sshProxy.dropCache();
-    expect(Stores.sshProxy.fetchOne('p-sync'), isNull);
+    _proxyStore.dropCache();
+    expect(_proxyStore.fetchOne('p-sync'), isNull);
     expect(Stores.server.fetchOneRaw('s-sync')!.ssh!.proxyId, isNull);
   });
 
@@ -309,7 +272,7 @@ void main() {
       host: '127.0.0.1',
       port: 1080,
     );
-    Stores.sshProxy.put(jumpProxy);
+    _proxyStore.put(jumpProxy);
 
     const jump = Spi(
       id: 'srv-jump',
@@ -352,7 +315,7 @@ void main() {
         host: '127.0.0.1',
         port: 1080,
       );
-      Stores.sshProxy.put(localProxy);
+      _proxyStore.put(localProxy);
 
       // Two distinct backup proxies both matching local 'office' by name on force restore.
       final ambiguous = BackupV2(
@@ -384,7 +347,7 @@ void main() {
         throwsA(isA<FormatException>()),
       );
       // Local store untouched because rejection happened before transaction.
-      expect(Stores.sshProxy.fetch(), [localProxy]);
+      expect(_proxyStore.fetch(), [localProxy]);
 
       // One backup proxy renames 'local-p' to 'office-old' while a second proxy
       // takes the freed name 'office' under its own id 'bak-new' (even if listed first).
@@ -423,18 +386,18 @@ void main() {
         },
       );
       await swap.restoreStores(force: true);
-      expect(Stores.sshProxy.fetchOne('local-p')?.name, 'office-old');
-      expect(Stores.sshProxy.fetchOne('bak-new')?.name, 'office');
+      expect(_proxyStore.fetchOne('local-p')?.name, 'office-old');
+      expect(_proxyStore.fetchOne('bak-new')?.name, 'office');
       expect(Stores.server.fetchOneRaw('s-swap')?.ssh?.proxyId, 'bak-new');
 
       // Interdependent forced renames (A: alpha->beta, B: beta->gamma) must
       // succeed in BOTH backup iteration orders without skipping either row.
       for (final aFirst in [true, false]) {
-        await Stores.sshProxy.clear();
-        Stores.sshProxy.put(
+        await _proxyStore.clear();
+        _proxyStore.put(
           const SshProxy(id: 'pA', name: 'alpha', host: '10.0.0.1', port: 1080),
         );
-        Stores.sshProxy.put(
+        _proxyStore.put(
           const SshProxy(id: 'pB', name: 'beta', host: '10.0.0.2', port: 1080),
         );
         final aUpdated = const SshProxy(
@@ -463,17 +426,17 @@ void main() {
               : {'pB': bUpdated, 'pA': aUpdated},
         );
         await depBackup.restoreStores(force: true);
-        expect(Stores.sshProxy.fetchOne('pA')?.name, 'beta');
-        expect(Stores.sshProxy.fetchOne('pA')?.host, '10.0.0.11');
-        expect(Stores.sshProxy.fetchOne('pB')?.name, 'gamma');
-        expect(Stores.sshProxy.fetchOne('pB')?.host, '10.0.0.22');
+        expect(_proxyStore.fetchOne('pA')?.name, 'beta');
+        expect(_proxyStore.fetchOne('pA')?.host, '10.0.0.11');
+        expect(_proxyStore.fetchOne('pB')?.name, 'gamma');
+        expect(_proxyStore.fetchOne('pB')?.host, '10.0.0.22');
       }
 
       // Non-forced same-name proxy collision resolves the incoming name
       // explicitly so dependent servers keep their proxy reference intact.
-      await Stores.sshProxy.clear();
+      await _proxyStore.clear();
       await Stores.server.clear();
-      Stores.sshProxy.put(
+      _proxyStore.put(
         const SshProxy(
           id: 'local-office',
           name: 'office',
@@ -510,9 +473,9 @@ void main() {
         },
       );
       await nonForcedCollision.restoreStores(force: false);
-      expect(Stores.sshProxy.fetchOne('local-office')?.name, 'office');
-      expect(Stores.sshProxy.fetchOne('local-office')?.host, '10.0.0.1');
-      final remoteRestored = Stores.sshProxy.fetchOne('remote-office');
+      expect(_proxyStore.fetchOne('local-office')?.name, 'office');
+      expect(_proxyStore.fetchOne('local-office')?.host, '10.0.0.1');
+      final remoteRestored = _proxyStore.fetchOne('remote-office');
       expect(remoteRestored, isNotNull);
       expect(remoteRestored!.name, 'office (remote)');
       expect(remoteRestored.host, '10.0.0.99');
@@ -523,8 +486,8 @@ void main() {
 
       // Tombstone deleting a local proxy whose name is reused by a new proxy
       // succeeds without UNIQUE(name) conflict.
-      await Stores.sshProxy.clear();
-      Stores.sshProxy.put(
+      await _proxyStore.clear();
+      _proxyStore.put(
         const SshProxy(
           id: 'old-del',
           name: 'reused-name',
@@ -556,21 +519,21 @@ void main() {
         },
       );
       await tombstoneReuse.restoreStores(force: true);
-      expect(Stores.sshProxy.fetchOne('old-del'), isNull);
-      expect(Stores.sshProxy.fetchOne('new-reuser')?.name, 'reused-name');
+      expect(_proxyStore.fetchOne('old-del'), isNull);
+      expect(_proxyStore.fetchOne('new-reuser')?.name, 'reused-name');
 
       // 3-hop chain blocked by an untouched local proxy never leaves a temp name.
-      await Stores.sshProxy.clear();
-      Stores.sshProxy.put(
+      await _proxyStore.clear();
+      _proxyStore.put(
         const SshProxy(id: 'pA', name: 'alpha', host: '10.0.0.1', port: 1080),
       );
-      Stores.sshProxy.put(
+      _proxyStore.put(
         const SshProxy(id: 'pB', name: 'beta', host: '10.0.0.2', port: 1080),
       );
-      Stores.sshProxy.put(
+      _proxyStore.put(
         const SshProxy(id: 'pC', name: 'gamma', host: '10.0.0.3', port: 1080),
       );
-      Stores.sshProxy.put(
+      _proxyStore.put(
         const SshProxy(id: 'pD', name: 'delta', host: '10.0.0.4', port: 1080),
       );
       final blockedChain = BackupV2(
@@ -589,7 +552,7 @@ void main() {
         },
       );
       await blockedChain.restoreStores(force: true);
-      for (final p in Stores.sshProxy.fetch()) {
+      for (final p in _proxyStore.fetch()) {
         expect(p.name, isNot(startsWith('__sb_restore_tmp_')));
       }
     },
@@ -605,7 +568,7 @@ void main() {
         host: '10.0.0.2',
         port: 1080,
       );
-      Stores.sshProxy.put(localProxy);
+      _proxyStore.put(localProxy);
 
       final baseMs = SyncClock.now();
       String h(int offset) =>
@@ -817,7 +780,7 @@ void main() {
       expect(Stores.server.fetchOneRaw('s-order-5')!.ssh!.proxyId, 'local-p');
 
       // Conflict-name generation skips occupied short and full-ID candidates.
-      Stores.sshProxy.put(
+      _proxyStore.put(
         const SshProxy(
           id: 'occ-short',
           name: 'corp (remcon)',
@@ -825,7 +788,7 @@ void main() {
           port: 1080,
         ),
       );
-      Stores.sshProxy.put(
+      _proxyStore.put(
         const SshProxy(
           id: 'occ-full',
           name: 'corp (remconflict1)',
@@ -855,9 +818,9 @@ void main() {
           d: conflicting.toJson(),
         ),
       ]);
-      Stores.sshProxy.dropCache();
+      _proxyStore.dropCache();
       expect(
-        Stores.sshProxy.fetchOne('remconflict1')?.name,
+        _proxyStore.fetchOne('remconflict1')?.name,
         'corp (remconflict1) 2',
       );
     },
@@ -1069,16 +1032,16 @@ void main() {
     () async {
       // 1. Out-of-range port proxy cannot release its name to another proxy,
       //    and valid swaps still commit both final names.
-      Stores.sshProxy.put(
+      _proxyStore.put(
         const SshProxy(id: 'pA', name: 'alpha', host: '10.0.0.1', port: 1080),
       );
-      Stores.sshProxy.put(
+      _proxyStore.put(
         const SshProxy(id: 'pB', name: 'beta', host: '10.0.0.2', port: 1080),
       );
-      Stores.sshProxy.put(
+      _proxyStore.put(
         const SshProxy(id: 'pX', name: 'x-name', host: '10.0.0.3', port: 1080),
       );
-      Stores.sshProxy.put(
+      _proxyStore.put(
         const SshProxy(id: 'pY', name: 'y-name', host: '10.0.0.4', port: 1080),
       );
       final badPortBackup = BackupV2(
@@ -1102,24 +1065,24 @@ void main() {
       );
       await badPortBackup.restoreStores(force: true);
       // pB was excluded so pB kept 'beta' and pA kept 'alpha' (no temp name).
-      expect(Stores.sshProxy.fetchOne('pB')?.name, 'beta');
-      expect(Stores.sshProxy.fetchOne('pB')?.port, 1080);
-      expect(Stores.sshProxy.fetchOne('pA')?.name, 'alpha');
+      expect(_proxyStore.fetchOne('pB')?.name, 'beta');
+      expect(_proxyStore.fetchOne('pB')?.port, 1080);
+      expect(_proxyStore.fetchOne('pA')?.name, 'alpha');
       // Valid swap succeeded.
-      expect(Stores.sshProxy.fetchOne('pX')?.name, 'y-name');
-      expect(Stores.sshProxy.fetchOne('pY')?.name, 'x-name');
+      expect(_proxyStore.fetchOne('pX')?.name, 'y-name');
+      expect(_proxyStore.fetchOne('pY')?.name, 'x-name');
 
       // 2. Temp-name reservation avoids colliding with target names of winning
       //    backup proxies even when an existing proxy claims targetTmpName first
       //    while p1 is still parked.
-      await Stores.sshProxy.clear();
-      Stores.sshProxy.put(
+      await _proxyStore.clear();
+      _proxyStore.put(
         const SshProxy(id: 'p1', name: 'alpha', host: '10.0.0.1', port: 1080),
       );
-      Stores.sshProxy.put(
+      _proxyStore.put(
         const SshProxy(id: 'p2', name: 'beta', host: '10.0.0.2', port: 1080),
       );
-      Stores.sshProxy.put(
+      _proxyStore.put(
         const SshProxy(id: 'p3', name: 'gamma', host: '10.0.0.3', port: 1080),
       );
       final targetTmpName = '__sb_restore_tmp_p1_0';
@@ -1139,13 +1102,13 @@ void main() {
         },
       );
       await tmpCollisionBackup.restoreStores(force: true);
-      expect(Stores.sshProxy.fetchOne('p1')?.name, 'beta');
-      expect(Stores.sshProxy.fetchOne('p2')?.name, 'alpha');
-      expect(Stores.sshProxy.fetchOne('p3')?.name, targetTmpName);
+      expect(_proxyStore.fetchOne('p1')?.name, 'beta');
+      expect(_proxyStore.fetchOne('p2')?.name, 'alpha');
+      expect(_proxyStore.fetchOne('p3')?.name, targetTmpName);
 
       // 3. Server restore retains unresolved nonempty proxyId via pending link
       //    (fail-closed), keeps direct servers direct, and relinks once proxy is restored.
-      await Stores.sshProxy.clear();
+      await _proxyStore.clear();
       await Stores.server.clear();
       final unresolvedBackup = BackupV2(
         version: BackupV2.formatVer,
@@ -1226,7 +1189,7 @@ void main() {
     () async {
       // 1. Pending server referencing remote proxy ID resolves through the
       //    restore's name-reconciled ID mapping when the mapped proxy exists.
-      Stores.sshProxy.put(
+      _proxyStore.put(
         const SshProxy(
           id: 'local-corp',
           name: 'corp',
@@ -1269,7 +1232,7 @@ void main() {
       // 2. Backup deletion stamp clears pending server links even when no local
       //    ssh_proxy row or tombstone exists, while preserving pending links
       //    with neither a record nor a deletion stamp.
-      await Stores.sshProxy.clear();
+      await _proxyStore.clear();
       await Stores.server.clear();
       const sPendDel = Spi(
         id: 's-pend-del',
@@ -1312,8 +1275,8 @@ void main() {
 
       // 2b. Newer local proxy tombstone still clears pending server links even
       //     when the backup carries an older deletion stamp for that proxy.
-      await Stores.sshProxy.clear();
-      Stores.sshProxy.put(
+      await _proxyStore.clear();
+      _proxyStore.put(
         const SshProxy(
           id: 'p-local-tomb',
           name: 'local-tomb',
@@ -1321,8 +1284,8 @@ void main() {
           port: 1080,
         ),
       );
-      Stores.sshProxy.deleteById('p-local-tomb');
-      final localTombTs = Stores.sshProxy.timestamps['p-local-tomb']!;
+      _proxyStore.deleteById('p-local-tomb');
+      final localTombTs = _proxyStore.timestamps['p-local-tomb']!;
       final olderTombBackup = BackupV2(
         version: BackupV2.formatVer,
         date: localTombTs - 1000,
@@ -1352,11 +1315,11 @@ void main() {
 
       // 3. Non-integer proxy stamps are rejected consistently by both the name
       //    planner and EntityStore.merge, preventing name collisions.
-      await Stores.sshProxy.clear();
-      Stores.sshProxy.put(
+      await _proxyStore.clear();
+      _proxyStore.put(
         const SshProxy(id: 'p-local', name: 'alpha', host: '10.0.0.1', port: 1080),
       );
-      final localTs = Stores.sshProxy.timestamps['p-local']!;
+      final localTs = _proxyStore.timestamps['p-local']!;
       final nonIntStampBackup = BackupV2(
         version: BackupV2.formatVer,
         date: localTs + 5000,
@@ -1388,13 +1351,13 @@ void main() {
         },
       );
       await nonIntStampBackup.restoreStores(force: false);
-      expect(Stores.sshProxy.fetchOne('p-local')?.name, 'alpha');
-      expect(Stores.sshProxy.fetchOne('p-new')?.name, 'alpha (p-new)');
+      expect(_proxyStore.fetchOne('p-local')?.name, 'alpha');
+      expect(_proxyStore.fetchOne('p-new')?.name, 'alpha (p-new)');
 
       // 4. A backup keeps proxy credentials and routes: it is always sealed.
-      await Stores.sshProxy.clear();
+      await _proxyStore.clear();
       await Stores.server.clear();
-      Stores.sshProxy.put(
+      _proxyStore.put(
         const SshProxy(
           id: 'p-secret',
           name: 'corp-auth',
@@ -1443,7 +1406,7 @@ void main() {
         host: '10.0.0.10',
         port: 1080,
       );
-      Stores.sshProxy.put(canon);
+      _proxyStore.put(canon);
       SqliteDb.instance.execute(
         'INSERT INTO sync_state (k, v) VALUES (?, ?);',
         ['alias:ssh_proxy:p-alias-del', 'p-canon-keep'],
@@ -1482,8 +1445,8 @@ void main() {
       ]);
       expect(touched, contains('server'));
       // Canonical proxy update and alias deletion both persisted in store/sync state.
-      Stores.sshProxy.dropCache();
-      expect(Stores.sshProxy.fetchOne('p-canon-keep')?.host, '10.0.0.11');
+      _proxyStore.dropCache();
+      expect(_proxyStore.fetchOne('p-canon-keep')?.host, '10.0.0.11');
       final aliasSyncRow = SqliteDb.instance
           .select(
             "SELECT hlc FROM sync_record WHERE c = 'ssh_proxy' AND id = ?;",
@@ -1515,13 +1478,13 @@ void main() {
   test(
     'BackupV2 transitively blocked renames preserve non-colliding fields and disambiguate colliding new inserts',
     () async {
-      Stores.sshProxy.put(
+      _proxyStore.put(
         const SshProxy(id: 'p1', name: 'alpha', host: '10.0.0.1', port: 1080),
       );
-      Stores.sshProxy.put(
+      _proxyStore.put(
         const SshProxy(id: 'p2', name: 'beta', host: '10.0.0.2', port: 1080),
       );
-      Stores.sshProxy.put(
+      _proxyStore.put(
         const SshProxy(id: 'p3', name: 'gamma', host: '10.0.0.3', port: 1080),
       );
       final backup = BackupV2(
@@ -1546,17 +1509,84 @@ void main() {
 
       // p3 was malformed so it stayed unchanged; p2 and p1 kept their existing
       // names while applying their valid host/port updates.
-      expect(Stores.sshProxy.fetchOne('p3')?.name, 'gamma');
-      expect(Stores.sshProxy.fetchOne('p3')?.port, 1080);
-      expect(Stores.sshProxy.fetchOne('p2')?.name, 'beta');
-      expect(Stores.sshProxy.fetchOne('p2')?.host, '10.0.0.22');
-      expect(Stores.sshProxy.fetchOne('p1')?.name, 'alpha');
-      expect(Stores.sshProxy.fetchOne('p1')?.host, '10.0.0.11');
+      expect(_proxyStore.fetchOne('p3')?.name, 'gamma');
+      expect(_proxyStore.fetchOne('p3')?.port, 1080);
+      expect(_proxyStore.fetchOne('p2')?.name, 'beta');
+      expect(_proxyStore.fetchOne('p2')?.host, '10.0.0.22');
+      expect(_proxyStore.fetchOne('p1')?.name, 'alpha');
+      expect(_proxyStore.fetchOne('p1')?.host, '10.0.0.11');
       // pNew was disambiguated instead of being dropped by UNIQUE(name).
-      final inserted = Stores.sshProxy.fetchOne('pNew');
+      final inserted = _proxyStore.fetchOne('pNew');
       expect(inserted, isNotNull);
       expect(inserted!.name, 'alpha (pNew)');
       expect(inserted.host, '10.0.0.44');
     },
   );
+}
+
+const _proxyStore = _TestProxyStore();
+
+/// Test-only adapter projecting shared [ProxyNode] + [ProxyCredential] rows in
+/// [Stores.node]/[Stores.credential] as legacy [SshProxy] records for pre-v53
+/// backup, share, and sync convergence tests.
+final class _TestProxyStore {
+  const _TestProxyStore();
+
+  SshProxy? _toProxy(Node? node) {
+    if (node is! ProxyNode || !node.isShared) return null;
+    final cred = node.credentialId == null
+        ? null
+        : Stores.credential.fetchOneRaw(node.credentialId!);
+    final proxyCred = cred is route.ProxyCredential ? cred : null;
+    return SshProxy(
+      id: node.id,
+      name: node.name!,
+      type: node.type.toLegacy(),
+      host: node.host,
+      port: node.port,
+      user: proxyCred?.user,
+      pwd: proxyCred?.pwd,
+    );
+  }
+
+  List<SshProxy> fetch() => [
+    for (final n in Stores.node.fetch()) ?_toProxy(n),
+  ];
+
+  SshProxy? fetchOne(String id) => _toProxy(Stores.node.fetchOne(id));
+
+  void put(SshProxy proxy) {
+    final lifted = LegacySpi.liftProxy(proxy);
+    if (lifted.credential case final cred?) {
+      Stores.credential.put(cred);
+    }
+    Stores.node.put(lifted.node);
+  }
+
+  void deleteById(String id) {
+    Stores.node.deleteById(id);
+  }
+
+  void dropCache() {
+    Stores.node.dropCache();
+    Stores.credential.dropCache();
+  }
+
+  Future<void> clear() async {
+    final db = Stores.node.db;
+    db.execute(
+      'UPDATE node SET via = NULL WHERE via IN '
+      "(SELECT id FROM node WHERE kind = 'proxy' AND name IS NOT NULL);",
+    );
+    db.execute("DELETE FROM node WHERE kind = 'proxy' AND name IS NOT NULL;");
+    db.execute(
+      "DELETE FROM credential WHERE kind = 'proxy' AND name IS NOT NULL;",
+    );
+    db.execute("DELETE FROM tombstone WHERE tbl IN ('node', 'credential');");
+    Stores.node.dropCache();
+    Stores.credential.dropCache();
+    Stores.server.dropCache();
+  }
+
+  Map<String, int> get timestamps => Stores.node.timestamps;
 }

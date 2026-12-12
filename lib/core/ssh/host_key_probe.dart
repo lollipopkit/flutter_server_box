@@ -5,9 +5,13 @@ import 'package:server_box/core/ssh/algorithms.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/core/ssh/proxy_socket.dart';
 import 'package:server_box/core/tailscale/manager.dart';
+import 'package:server_box/data/model/route/credential.dart' as route;
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/server/ssh_proxy.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
+import 'package:server_box/data/store/credential.dart';
+import 'package:server_box/data/store/node.dart';
 import 'package:server_box/data/store/stores.dart';
 
 /// The host key [ssh]'s server presents, read in the handshake and refused
@@ -42,9 +46,24 @@ Future<HostKeyId?> probeHostKey(
     if (proxy != null) {
       resolvedProxy = proxy;
     } else if (proxyId != null && proxyId.isNotEmpty) {
-      resolvedProxy = Stores.sshProxy.fetchOne(proxyId);
-      // Do not bypass a configured proxy by dialing directly.
-      if (resolvedProxy == null) return;
+      final node = getIt.isRegistered<NodeStore>()
+          ? Stores.node.fetchOne(proxyId)
+          : null;
+      if (node is! ProxyNode) return;
+      final cred =
+          node.credentialId != null && getIt.isRegistered<CredentialStore>()
+          ? Stores.credential.fetchOne(node.credentialId!)
+          : null;
+      final proxyCred = cred is route.ProxyCredential ? cred : null;
+      resolvedProxy = SshProxy(
+        id: node.id,
+        name: node.name ?? node.id,
+        type: node.type.toLegacy(),
+        host: node.host,
+        port: node.port,
+        user: proxyCred?.user,
+        pwd: proxyCred?.pwd,
+      );
     } else {
       resolvedProxy = null;
     }

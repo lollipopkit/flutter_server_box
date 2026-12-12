@@ -80,8 +80,7 @@ class PveBackend implements VirtBackend {
   factory PveBackend.of(Ref ref, Spi spi, PveConfig config) {
     final dialer = ref.serverTcpDialer(spi);
     final sshCred = SpiRouteQuery.primarySshCredentialOf(spi);
-    final candidateKeyIds =
-        sshCred != null ? sshCred.keyIds : (spi.ssh?.resolvedKeyIds ?? const <String>[]);
+    final candidateKeyIds = sshCred?.keyIds ?? const <String>[];
     final String? liveSshKeyId;
     if (candidateKeyIds.isEmpty) {
       liveSshKeyId = null;
@@ -91,15 +90,14 @@ class PveBackend implements VirtBackend {
     } else {
       liveSshKeyId = candidateKeyIds.firstOrNull;
     }
-    // TODO(#2107): drop legacy `spi.ssh` fallback in PR 7.
     return PveBackend(
       serverId: spi.id,
       config: config,
       tunnel: dialer.loopback,
       connect: dialer.startConnect,
-      user: sshCred?.user ?? spi.ssh?.user,
+      user: sshCred?.user,
       sshKeyId: liveSshKeyId,
-      sshPassword: sshCred?.pwd ?? spi.ssh?.pwd,
+      sshPassword: sshCred?.pwd,
       exec: () => ref.read(serverProvider(spi.id).notifier).ensureExec(),
       onClose: dialer.close,
       onCertConfirmed: (fingerprint) {

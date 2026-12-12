@@ -1621,16 +1621,11 @@ extension _Utils on _ServerEditPageState {
     }
 
     final usage = spi.sshUsage;
-    _fileTransport.value =
-        usage?.fileTransport ?? spi.ssh?.fileTransport ?? SshFileTransport.sftp;
-    _moshEnabled.value = usage?.moshEnabled ?? spi.ssh?.moshEnabled ?? false;
-    _moshPortCtrl.text = usage?.moshPort ?? spi.ssh?.moshPort ?? '';
-    _moshServerPathCtrl.text =
-        usage?.moshServerPath ?? spi.ssh?.moshServerPath ?? '';
-    _moshPrediction.value =
-        usage?.moshPrediction ??
-        spi.ssh?.moshPrediction ??
-        MoshPrediction.adaptive;
+    _fileTransport.value = usage?.fileTransport ?? SshFileTransport.sftp;
+    _moshEnabled.value = usage?.moshEnabled ?? false;
+    _moshPortCtrl.text = usage?.moshPort ?? '';
+    _moshServerPathCtrl.text = usage?.moshServerPath ?? '';
+    _moshPrediction.value = usage?.moshPrediction ?? MoshPrediction.adaptive;
 
     _tags.value = spi.tags?.toSet() ?? {};
     _autoConnect.value = spi.autoConnect;

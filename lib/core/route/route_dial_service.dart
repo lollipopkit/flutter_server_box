@@ -1343,7 +1343,6 @@ abstract final class RouteDialService {
       serverNamesById: serverNames,
       hookServersById: hookServers,
       tailscaleStateRoot: tailscaleStateRoot,
-      legacyMonitorUser: effectiveSpi.monitorHttp?.legacyUser,
       timeout: timeout,
       onStatus: onStatus,
       onKeyboardInteractive: onKeyboardInteractive,

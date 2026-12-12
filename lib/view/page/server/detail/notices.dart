@@ -262,32 +262,21 @@ ${err.message ?? 'null'}
         srv.spi.routes.isNotEmpty && getIt.isRegistered<NodeStore>()
         ? SpiRouteQuery.enabledMonitorNodesOf(srv.spi)
         : const <MonitorNode>[];
-    // TODO(#2107): remove legacy `monitorHttp` fallback in PR 7.
-    final legacyMonitor = srv.spi.monitorHttp;
-    if (routeNodes.isEmpty && legacyMonitor == null) return;
+    if (routeNodes.isEmpty) return;
     try {
-      if (routeNodes.isNotEmpty) {
-        final insecure = [
-          for (final n in routeNodes)
-            if (!n.allowInsecure && !isSecureRemoteEndpoint(n.url)) n,
-        ];
-        final targets = insecure.isNotEmpty ? insecure : routeNodes;
-        for (final node in targets) {
-          Stores.node.put(node.copyWith(allowInsecure: true));
-        }
-        TryLimiter.reset(srv.spi.id);
-        await ref.read(serversProvider.notifier).reloadRoutes();
-        if (!mounted) return;
-        final fresh = ref.read(serversProvider).servers[srv.spi.id] ?? srv.spi;
-        unawaited(ref.read(serverConnectionsProvider).refresh(spi: fresh));
-        return;
+      final insecure = [
+        for (final n in routeNodes)
+          if (!n.allowInsecure && !isSecureRemoteEndpoint(n.url)) n,
+      ];
+      final targets = insecure.isNotEmpty ? insecure : routeNodes;
+      for (final node in targets) {
+        Stores.node.put(node.copyWith(allowInsecure: true));
       }
-      await ref
-          .read(serversProvider.notifier)
-          .updateServer(
-            srv.spi,
-            srv.spi.copyWith(monitorHttp: legacyMonitor!.allowingInsecure()),
-          );
+      TryLimiter.reset(srv.spi.id);
+      await ref.read(serversProvider.notifier).reloadRoutes();
+      if (!mounted) return;
+      final fresh = ref.read(serversProvider).servers[srv.spi.id] ?? srv.spi;
+      unawaited(ref.read(serverConnectionsProvider).refresh(spi: fresh));
     } catch (e, s) {
       if (mounted) context.showErrSheet(e, s);
     }
