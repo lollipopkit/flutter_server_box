@@ -557,7 +557,7 @@ abstract final class LegacySpi {
         }
       }
 
-      // Priority matches v52 `genClient` (`lib/core/ssh/client.dart:168-174`):
+      // Priority matches v52 `genClient`:
       // jump -> proxy -> tailscale -> proxyCommand -> tailcat -> direct.
       final jumpIds = ssh.resolvedJumpIds;
       final trimmedProxy = (ssh.proxyId ?? pendingProxyId)?.trim();

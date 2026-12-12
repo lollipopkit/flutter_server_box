@@ -2,7 +2,7 @@
 /// `sshd` and a real local `server_box_monitor` process, bridged through
 /// fault-injecting loopback TCP proxies (pass / refuse / blackhole / halfOpen).
 ///
-/// Exercises the real production code paths without mocking `genClient` or
+/// Exercises the real production code paths without mocking the route dialer or
 /// `MonitorHttpClient`:
 ///   1. Status polling (`ServerNotifier.refresh`) bidirectional failover,
 ///      primary retry cooldown, and automatic recovery to the lead transport.
@@ -14,7 +14,7 @@
 ///      real TCP echo payloads over Monitor `/stream/ws` and SSH `direct-tcpip`.
 ///   5. Background file transfer (`FileTransferStatus`) main-isolate failover
 ///      from unreachable SSH to real Monitor `/api/v1/fs/*`.
-///   6. Jump-host `genClient` reusing the authenticated jump session to fail
+///   6. A jump-host SSH dial reusing the authenticated jump session to fail
 ///      over to `alterUrl`.
 library;
 
@@ -26,8 +26,8 @@ import 'dart:typed_data';
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/monitor/terminal.dart';
+import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/data/file/transfer.dart';
 import 'package:server_box/data/file/transfer_status.dart';
@@ -1006,7 +1006,7 @@ void main() {
     );
 
     test(
-      'genClient jump-host path reuses the authenticated jump session to fall back to alterUrl',
+      'the jump-host SSH dial reuses the authenticated jump session to fall back to alterUrl',
       () async {
         final targetSshd = await _LocalSshd.start();
         addTearDown(targetSshd.stop);

@@ -287,7 +287,7 @@ void main() {
     expect(Stores.server.routePlanner().candidates(syncAfter).single.isPending, isTrue);
   });
 
-  test('SshTransferCreds collects proxies for target and jump chain, and genClient refuses missing proxy', () async {
+  test('SshTransferCreds collects proxies for target and jump chain, and a dial refuses missing proxy', () async {
     const jumpProxy = SshProxy(
       id: 'p-jump',
       name: 'jump-gw',

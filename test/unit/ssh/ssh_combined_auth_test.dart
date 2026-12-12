@@ -74,13 +74,13 @@ Future<SSHClient> _createClient({
     pwd: pwd,
     keyId: keyId,
   );
-  final client = (await RouteDialService.dialSsh(
+  final client = await RouteDialService.buildSshClient(
     spi,
     privateKeysByKeyId: privateKey != null && keyId != null
         ? {route.SshCredential.keyRefForId(keyId): privateKey}
         : null,
     knownHostFingerprints: const {},
-  )).client;
+  );
   final peer = await peerFuture;
 
   client.authenticated.ignore();

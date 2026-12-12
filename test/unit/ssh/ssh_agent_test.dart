@@ -326,7 +326,7 @@ Future<SSHClient> _createClient({
       PrivateKeyInfo(id: keyId, name: keyId, key: privateKey ?? ''),
     );
   }
-  final client = (await RouteDialService.dialSsh(
+  final client = await RouteDialService.buildSshClient(
     seedSshServer(
       id: 'agent',
       name: 'agent',
@@ -343,7 +343,7 @@ Future<SSHClient> _createClient({
         : null,
     onKeyboardInteractive: onKeyboardInteractive,
     knownHostFingerprints: const {},
-  )).client;
+  );
   client.authenticated.ignore();
   client.done.ignore();
   addTearDown(client.close);

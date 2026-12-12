@@ -35,7 +35,10 @@ bool isTransientSshError(Object error) {
   }
   if (error is SSHSocketError) {
     final inner = error.error;
-    if (inner is SSHErr || inner is SSHAuthError || inner is SSHHostkeyError) {
+    if (inner is SSHErr ||
+        inner is SSHAuthError ||
+        inner is SSHHostkeyError ||
+        inner is ProxyDenialException) {
       return isTransientSshError(inner);
     }
     return true;

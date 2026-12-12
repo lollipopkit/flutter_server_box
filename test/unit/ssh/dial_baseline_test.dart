@@ -23,9 +23,9 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/monitor/dial_hooks.dart';
 import 'package:server_box/core/monitor/http.dart';
+import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/ssh/dial_hooks.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
@@ -201,8 +201,7 @@ void main() {
       '= failed: SocketException',
     ]);
 
-    // In PR 3 (#2107), `genClient` dials through `RouteDialService` /
-    // `RouteDialer`. Every case must still emit every recorded v52 event in
+    // Dialled through `RouteDialService` / `RouteDialer`, every case must still emit every recorded v52 event in
     // order, with only the documented `_routeExtras` (trying a jump's alterUrl
     // after its primary connected and failed to forward) added on SSH.
     final problems = <String>[];
@@ -621,7 +620,7 @@ final class _Network implements SshDialHooks {
   final events = <String>[];
 
   /// The stream last handed out, which the next client is made on: a forward
-  /// reaches `genClient` wrapped, and its wrapper says nothing of it.
+  /// reaches the dial wrapped, and its wrapper says nothing of it.
   String? _stream;
 
   List<SshNode> _sshNodesOf(Spi spi) => [

@@ -4,8 +4,8 @@ import 'dart:typed_data';
 
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/route/connection.dart';
+import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/route/route_planner.dart';
 import 'package:server_box/core/ssh/client.dart';
 import 'package:server_box/core/tailscale/engine.dart';
@@ -299,7 +299,7 @@ void main() {
       expect(hoppedConn.canUseMosh, isFalse);
     });
 
-    test('genClient rejects an empty host without Tailcat address before dialing', () async {
+    test('a dial rejects an empty host without Tailcat address before dialing', () async {
       final spi = seedSshServer(id: 'stripped-tc', name: 'stripped-tc', host: '');
       await expectLater(
         () => RouteDialService.dialSsh(spi),
@@ -398,7 +398,7 @@ void main() {
       );
     });
 
-    test('genClient falls back to secondary route on retryable Tailcat errors but not on invalidArg', () async {
+    test('a dial falls back to the secondary route on retryable Tailcat errors but not on invalidArg', () async {
       await openTestDb();
       addTearDown(closeTestDb);
 
@@ -462,16 +462,18 @@ void main() {
           ),
         ],
       );
-      final client = (await RouteDialService.dialSsh(
-        spi,
-        timeout: const Duration(seconds: 2),
-        hostCertAuthorities: const [],
-      )).client;
-      addTearDown(client.close);
+      // The secondary address hangs up on accept: the dial fails, after it.
+      await expectLater(
+        RouteDialService.dialSsh(
+          spi,
+          timeout: const Duration(seconds: 2),
+          hostCertAuthorities: const [],
+        ),
+        throwsA(anything),
+      );
       await acceptedDone.future.timeout(const Duration(seconds: 2));
       expect(retryableEngine.dialed, hasLength(1));
       expect(accepted, 1, reason: 'retryable Tailcat error must dial secondary route');
-      client.close();
 
       final invalidEngine = _FakeTailcatEngine()
         ..onDial = (_, _, {derpMapUrl, required timeout}) async {

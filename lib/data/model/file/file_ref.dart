@@ -510,7 +510,7 @@ final class MonitorFileRef extends FileRef {
 class SshTransferCreds {
   SshTransferCreds.forServer(this.spi) {
     // Read here, where the stores are: the isolate has none to read them from.
-    knownHostFingerprints = loadKnownHostFingerprints();
+    final knownHostFingerprints = loadKnownHostFingerprints();
     hostCertAuthorities = loadHostCertAuthorities();
 
     // Build an isolate-safe RouteGraph snapshot for RouteDialService.dialGraph
@@ -525,7 +525,7 @@ class SshTransferCreds {
         : <String, String>{spi.id: spi.name};
     routeGraph = RouteDialService.snapshotGraph(
       spi,
-      knownHostFingerprints: knownHostFingerprints ?? const {},
+      knownHostFingerprints: knownHostFingerprints,
     );
     final graph = routeGraph;
     // Keyed as a dial looks keys up (`route.SshCredential.keyRefsAt`), for
@@ -652,8 +652,6 @@ class SshTransferCreds {
   final Spi spi;
   String? tailscaleStateRoot;
   Map<String, String>? privateKeysByKeyId;
-
-  Map<String, String>? knownHostFingerprints;
 
   List<HostCertAuthority>? hostCertAuthorities;
 

@@ -195,9 +195,9 @@ void main() {
       await closeTestDb();
     });
 
-    /// The client [genClient] builds, against a socket that never answers:
-    /// what it was configured with is all that is looked at. With [viaAlter],
-    /// the configured address refuses and `alterUrl` is what is dialled.
+    /// The client the route layer builds, against a socket that never
+    /// answers: what it was configured with is all that is looked at. With
+    /// [viaAlter], the alternate address's route is the one built.
     Future<SSHClient> connect({
       List<HostCertAuthority>? authorities,
       bool viaAlter = false,
@@ -226,11 +226,12 @@ void main() {
               user: 'u',
               pwd: 'p',
             );
-      final client = (await RouteDialService.dialSsh(
+      final client = await RouteDialService.buildSshClient(
         spi,
+        preferNodeId: viaAlter ? spi.routes[1].nodeId : null,
         knownHostFingerprints: pins,
         hostCertAuthorities: authorities,
-      )).client;
+      );
       final socket = await peer;
       client.authenticated.ignore();
       client.done.ignore();

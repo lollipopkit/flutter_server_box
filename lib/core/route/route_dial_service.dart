@@ -1246,12 +1246,12 @@ abstract final class RouteDialService {
   /// Dials [spi] through [RoutePlanner] + [RouteDialer] using the live stores
   /// (plus any caller-supplied proxy, Tailscale account, or hook-server
   /// overlays).
-  static Future<RouteDialResult> dialSpi(
+  /// The candidates and dial context [dialSpi] works from (#2107).
+  static ({List<RouteCandidate> candidates, RouteDialContext context})
+  _spiDial(
     Spi spi, {
     Set<NodeKind>? allowed,
     String? preferNodeId,
-    DialMode? mode,
-    DialCancel? cancel,
     Duration timeout = const Duration(seconds: 5),
     void Function(GenSSHClientStatus)? onStatus,
     Map<String, String>? privateKeysByKeyId,
@@ -1267,9 +1267,8 @@ abstract final class RouteDialService {
     HopPool<SSHClient>? sshHopPool,
     HopPool<MonitorHttpClient>? monitorHopPool,
     NodeDialerRegistry? dialers,
-    RouteDialer dialer = defaultDialer,
     bool returnHostKeyMismatchDirectly = true,
-  }) async {
+  }) {
     final (:effectiveSpi, :planner, :serverNames, :hookServers) =
         _prepareFromSpi(
           spi,
@@ -1323,12 +1322,104 @@ abstract final class RouteDialService {
       returnHostKeyMismatchDirectly: returnHostKeyMismatchDirectly,
     );
 
+    return (candidates: candidates, context: context);
+  }
+
+  static Future<RouteDialResult> dialSpi(
+    Spi spi, {
+    Set<NodeKind>? allowed,
+    String? preferNodeId,
+    DialMode? mode,
+    DialCancel? cancel,
+    Duration timeout = const Duration(seconds: 5),
+    void Function(GenSSHClientStatus)? onStatus,
+    Map<String, String>? privateKeysByKeyId,
+    Map<String, TailscaleAccount>? tailscaleAccountsById,
+    String? tailscaleStateRoot,
+    SSHKeyboardInteractiveHandler? onKeyboardInteractive,
+    Map<String, String>? knownHostFingerprints,
+    List<HostCertAuthority>? hostCertAuthorities,
+    HostKeyPersistCallback? onHostKeyAccepted,
+    Future<bool> Function(HostKeyPromptInfo info)? onHostKeyPrompt,
+    NonInteractiveSsh? unattended,
+    PromptQueue? promptQueue,
+    HopPool<SSHClient>? sshHopPool,
+    HopPool<MonitorHttpClient>? monitorHopPool,
+    NodeDialerRegistry? dialers,
+    RouteDialer dialer = defaultDialer,
+    bool returnHostKeyMismatchDirectly = true,
+  }) async {
+    final (:candidates, :context) = _spiDial(
+      spi,
+      allowed: allowed,
+      preferNodeId: preferNodeId,
+      timeout: timeout,
+      onStatus: onStatus,
+      privateKeysByKeyId: privateKeysByKeyId,
+      tailscaleAccountsById: tailscaleAccountsById,
+      tailscaleStateRoot: tailscaleStateRoot,
+      onKeyboardInteractive: onKeyboardInteractive,
+      knownHostFingerprints: knownHostFingerprints,
+      hostCertAuthorities: hostCertAuthorities,
+      onHostKeyAccepted: onHostKeyAccepted,
+      onHostKeyPrompt: onHostKeyPrompt,
+      unattended: unattended,
+      promptQueue: promptQueue,
+      sshHopPool: sshHopPool,
+      monitorHopPool: monitorHopPool,
+      dialers: dialers,
+      returnHostKeyMismatchDirectly: returnHostKeyMismatchDirectly,
+    );
     return dialer.dial(
       candidates,
       context: context,
-      mode: resolveDialMode(mode, effectiveSpi.dialMode),
+      mode: resolveDialMode(mode, context.spi.dialMode),
       cancel: cancel,
     );
+  }
+
+  /// The [SSHClient] a dial gives [spi]'s first SSH route (or [preferNodeId]),
+  /// over a freshly opened transport, before its handshake: what that route
+  /// is configured to authenticate with.
+  @visibleForTesting
+  static Future<SSHClient> buildSshClient(
+    Spi spi, {
+    String? preferNodeId,
+    Duration timeout = const Duration(seconds: 5),
+    Map<String, String>? privateKeysByKeyId,
+    Map<String, String>? knownHostFingerprints,
+    List<HostCertAuthority>? hostCertAuthorities,
+    SSHKeyboardInteractiveHandler? onKeyboardInteractive,
+    Future<bool> Function(HostKeyPromptInfo info)? onHostKeyPrompt,
+    HostKeyPersistCallback? onHostKeyAccepted,
+  }) async {
+    final (:candidates, :context) = _spiDial(
+      spi,
+      allowed: const {NodeKind.ssh},
+      preferNodeId: preferNodeId,
+      timeout: timeout,
+      privateKeysByKeyId: privateKeysByKeyId,
+      knownHostFingerprints: knownHostFingerprints,
+      hostCertAuthorities: hostCertAuthorities,
+      onKeyboardInteractive: onKeyboardInteractive,
+      onHostKeyPrompt: onHostKeyPrompt,
+      onHostKeyAccepted: onHostKeyAccepted,
+    );
+    final candidate = candidates.firstWhere((c) => !c.isPending);
+    final node = candidate.destination as SshNode;
+    final cancel = DialCancel();
+    final transport = await openTransportChainForNode(
+      node,
+      context: context,
+      cancel: cancel,
+    );
+    final built = await buildSshClientForNode(
+      node,
+      transport: transport,
+      context: context,
+      cancel: cancel,
+    );
+    return built.client;
   }
 
   /// Builds a self-contained, isolate-safe [RouteGraph] snapshot for [spi]

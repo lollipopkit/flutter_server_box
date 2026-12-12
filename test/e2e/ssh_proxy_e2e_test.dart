@@ -1,6 +1,6 @@
 /// Self-contained end-to-end tests dialing a real local `sshd` through real
 /// bidirectional-forwarding SOCKS5 (no-auth & RFC 1929 user/pass) and HTTP
-/// CONNECT (no-auth & Basic auth) proxies using the app's real [genClient] and
+/// CONNECT (no-auth & Basic auth) proxies using the app's real [RouteDialService.dialSsh] and
 /// [probeHostKey] code paths.
 library;
 
@@ -1032,7 +1032,7 @@ void main() {
       expect(socks5NoAuth.connectionsHandled, before + 1);
     });
 
-    test('genClient does not retry alterUrl on HTTP 401/403/407 proxy denials, but retries on HTTP 502', () async {
+    test('a dial does not retry alterUrl on HTTP 401/403/407 proxy denials, but retries on HTTP 502', () async {
       for (final status in const ['401', '403', '407']) {
         var attempts = 0;
         final denyServer = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);

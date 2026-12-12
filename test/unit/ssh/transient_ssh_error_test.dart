@@ -3,11 +3,18 @@ import 'dart:io';
 
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/route/failures.dart';
 import 'package:server_box/core/ssh/client.dart';
 import 'package:server_box/data/model/app/error.dart';
 
 void main() {
   group('isTransientSshError', () {
+    test('a proxy denial is final, bare or wrapped in a socket error', () {
+      const denial = ProxyDenialException('SOCKS5 authentication failed');
+      expect(isTransientSshError(denial), isFalse);
+      expect(isTransientSshError(SSHSocketError(denial)), isFalse);
+    });
+
     test('network and non-auth proxy CONNECT errors can fail over', () {
       expect(
         isTransientSshError(const SocketException('Connection refused')),
