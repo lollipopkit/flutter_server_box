@@ -12,7 +12,6 @@ import 'package:server_box/core/extension/context/locale.dart' as app_locale;
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
 import 'package:server_box/data/model/server/monitor/monitor_capabilities.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/monitor/monitor_overview.dart';
 import 'package:server_box/data/model/server/monitor/monitor_stack.dart';
 import 'package:server_box/data/model/server/server.dart';
@@ -29,8 +28,8 @@ import 'package:server_box/view/page/monitor/common.dart';
 import 'package:server_box/view/page/monitor/tab.dart';
 import 'package:server_box/view/page/web_apps/detail.dart';
 
+import '../helpers/route_fixture.dart';
 import '../helpers/rust_lib_helper.dart';
-import '../helpers/spi_fixture.dart';
 import '../helpers/test_db.dart';
 
 const _allFeatures = {'stacks', 'desk', 'alerts', 'audit', 'live'};
@@ -118,10 +117,10 @@ class _FakeOverview extends MonitorOverviewNotifier {
   Future<void> forgetDevice(int id) async => _calls.add('forget device $id');
 }
 
-Spi _agent(String id, String name) => Spi(
+Spi _seedAgent(String id, String name) => seedMonitorServer(
   id: id,
   name: name,
-  monitorHttp: MonitorHttpCredential(addr: 'https://$id:3770'),
+  url: 'https://$id:3770',
 );
 
 MonitorWebApp _app(String id, String title, {String? health = 'healthy', bool proxy = true, String? latest}) =>
@@ -202,8 +201,8 @@ void main() {
   }
 
   testWidgets('the overview says which agent is behind, what fires, and leads on', (tester) async {
-    Stores.server.put(_agent('a', 'box-a'));
-    Stores.server.put(_agent('b', 'box-b'));
+    _seedAgent('a', 'box-a');
+    _seedAgent('b', 'box-b');
     _versions['a'] = '0.2.0';
     _overviews['a'] = MonitorOverviewState(
       features: MonitorOverviewNotifier.watched,
@@ -252,8 +251,8 @@ void main() {
   });
 
   testWidgets('web apps: an update first, the filter, and a tap asking for a way in', (tester) async {
-    Stores.server.put(_agent('a', 'box-a'));
-    Stores.server.put(_agent('c', 'no-stacks'));
+    _seedAgent('a', 'box-a');
+    _seedAgent('c', 'no-stacks');
     _features['c'] = {'desk'};
     _apps['a'] = WebAppsState(
       offered: true,
@@ -292,7 +291,7 @@ void main() {
   });
 
   testWidgets('a notification the agent words by kind is in this app\'s words', (tester) async {
-    Stores.server.put(_agent('a', 'box-a'));
+    _seedAgent('a', 'box-a');
     _overviews['a'] = MonitorOverviewState(
       features: MonitorOverviewNotifier.watched,
       notices: const MonitorNotices(
@@ -321,7 +320,7 @@ void main() {
   });
 
   testWidgets('the audit log reads one server, by kind', (tester) async {
-    Stores.server.put(_agent('a', 'box-a'));
+    _seedAgent('a', 'box-a');
     _audits['a'] = const [
       MonitorAuditEntry(id: 2, kind: 'login', action: 'denied', result: 'denied', remoteIp: '203.0.113.7', detail: 'wrong password'),
       MonitorAuditEntry(id: 1, kind: 'exec', action: 'open', result: 'ok', subject: 'uptime'),
@@ -340,7 +339,7 @@ void main() {
   });
 
   testWidgets('a session is ended and a device forgotten after asking', (tester) async {
-    Stores.server.put(_agent('a', 'box-a'));
+    _seedAgent('a', 'box-a');
     _lives['a'] = const MonitorLive(
       sessions: [MonitorLiveSession(id: 's1', what: 'tmux main', attached: false, remoteIp: '192.0.2.4')],
       devices: [MonitorLoginDevice(id: 3, label: 'ServerBox on ios (phone)')],
@@ -370,7 +369,7 @@ void main() {
   });
 
   testWidgets('an agent too old for a section says so', (tester) async {
-    Stores.server.put(_agent('a', 'box-a'));
+    _seedAgent('a', 'box-a');
     _features['a'] = {'stacks'};
     await pump(tester);
     expect(find.text(app_locale.l10n.monitorAlertsNotOffered), findsOneWidget);
@@ -379,8 +378,8 @@ void main() {
   });
 
   testWidgets('an agent too old to sign in to, or behind, says how to update it', (tester) async {
-    Stores.server.put(_agent('a', 'old'));
-    Stores.server.put(_agent('b', 'behind'));
+    _seedAgent('a', 'old');
+    _seedAgent('b', 'behind');
     _failed['a'] = MonitorHttpErr(
       type: MonitorHttpErrType.agentTooOld,
       message: 'too old',
@@ -417,8 +416,8 @@ void main() {
   });
 
   testWidgets("an agent's own answer says how it is updated, and it runs the update", (tester) async {
-    Stores.server.put(_agent('c', 'docker'));
-    Stores.server.put(_agent('d', 'script'));
+    _seedAgent('c', 'docker');
+    _seedAgent('d', 'script');
     _overviews['c'] = MonitorOverviewState(
       features: MonitorOverviewNotifier.watched,
       update: const MonitorUpdate(version: '0.3.0', latest: '0.5.0', outdated: true, install: MonitorInstall.container),
@@ -457,9 +456,9 @@ void main() {
   });
 
   testWidgets('one column picks a server, or all of them, in the shared picker', (tester) async {
-    Stores.server.put(_agent('a', 'box-a'));
-    Stores.server.put(_agent('b', 'box-b'));
-    Stores.server.put(spiFixture(id: 'x', name: 'ssh-only', ip: '10.0.0.9'));
+    _seedAgent('a', 'box-a');
+    _seedAgent('b', 'box-b');
+    seedSshServer(id: 'x', name: 'ssh-only', host: '10.0.0.9');
     await pump(tester);
     expect(find.text('box-a'), findsOneWidget);
 
@@ -486,8 +485,8 @@ void main() {
   });
 
   testWidgets('a wide window has the sections and servers in a rail, with counts', (tester) async {
-    Stores.server.put(_agent('a', 'box-a'));
-    Stores.server.put(_agent('b', 'box-b'));
+    _seedAgent('a', 'box-a');
+    _seedAgent('b', 'box-b');
     _overviews['a'] = MonitorOverviewState(
       features: MonitorOverviewNotifier.watched,
       alerts: const MonitorAlerts(),
@@ -509,7 +508,7 @@ void main() {
   });
 
   testWidgets('says how to get an agent when there is none', (tester) async {
-    Stores.server.put(spiFixture(id: 'x', name: 'ssh-only', ip: '10.0.0.9'));
+    seedSshServer(id: 'x', name: 'ssh-only', host: '10.0.0.9');
     await pump(tester);
     expect(find.text(app_locale.l10n.monitorNoAgents), findsOneWidget);
   });

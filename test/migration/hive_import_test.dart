@@ -7,7 +7,7 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce/hive.dart';
-import 'package:server_box/data/model/server/server_private_info.dart';
+import 'package:server_box/data/model/route/legacy_spi.dart';
 import 'package:server_box/data/store/migrations/all.dart';
 import 'package:server_box/data/store/migrations/m003_hive_to_sqlite.dart';
 import 'package:server_box/data/store/schema.dart';
@@ -468,26 +468,26 @@ void main() {
 
     final nested = kvRow('server', 'srv-v2');
     expect(nested, isNotNull, reason: 'a typeId 3 record is still readable');
-    final spi = Spi.fromJson(nested!);
-    expect(spi.name, 'legacy');
-    expect(spi.id, 'srv-v2');
-    expect(spi.tags, ['legacy']);
-    expect(spi.autoConnect, false);
-    expect(spi.envs, {'TERM': 'xterm'});
-    expect(spi.disabledCmdTypes, ['sensors']);
+    final data = LegacySpiData.fromJson(nested!);
+    expect(data.base.name, 'legacy');
+    expect(data.base.id, 'srv-v2');
+    expect(data.base.tags, ['legacy']);
+    expect(data.base.autoConnect, false);
+    expect(data.base.envs, {'TERM': 'xterm'});
+    expect(data.base.disabledCmdTypes, ['sensors']);
 
     // The nesting itself: flat fields 1..17 become one credential.
-    expect(spi.ssh?.ip, '10.0.0.9');
-    expect(spi.ssh?.port, 2200);
-    expect(spi.ssh?.user, 'admin');
-    expect(spi.ssh?.pwd, 'secret');
-    expect(spi.ssh?.keyId, 'k1');
-    expect(spi.ssh?.alterUrl, 'alt.example');
-    expect(spi.ssh?.resolvedJumpIds.firstOrNull, 'srv-1');
-    expect(spi.ssh?.jumpIds, ['srv-1']);
-    expect(spi.ssh?.proxyCommand, 'nc %h %p');
+    expect(data.ssh?.ip, '10.0.0.9');
+    expect(data.ssh?.port, 2200);
+    expect(data.ssh?.user, 'admin');
+    expect(data.ssh?.pwd, 'secret');
+    expect(data.ssh?.keyId, 'k1');
+    expect(data.ssh?.alterUrl, 'alt.example');
+    expect(data.ssh?.resolvedJumpIds.firstOrNull, 'srv-1');
+    expect(data.ssh?.jumpIds, ['srv-1']);
+    expect(data.ssh?.proxyCommand, 'nc %h %p');
     // 1466 had no monitor support, so field 18 was never written.
-    expect(spi.monitorHttp, isNull);
+    expect(data.monitorHttp, isNull);
 
     // Landed as JSON in the current shape, not as v2 bytes.
     final raw = SqliteDb.instance.select(

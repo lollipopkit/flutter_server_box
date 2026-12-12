@@ -7,6 +7,8 @@ library;
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
+import 'package:server_box/data/model/route/legacy_spi.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/store/migrations/m028_local_server.dart';
@@ -22,6 +24,7 @@ import 'package:server_box/data/store/migrations/m047_drop_ssh_key_path.dart';
 import 'package:server_box/data/store/migrations/m050_tailscale_account.dart';
 import 'package:server_box/data/store/migrations/m051_ssh_tailcat.dart';
 import 'package:server_box/data/store/migrations/m052_server_routes.dart';
+import 'package:server_box/data/store/node.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/tables.dart';
 import 'package:sqlite3/sqlite3.dart';
@@ -224,20 +227,30 @@ void main() {
     await const ServerRoutesMigration().apply();
 
     final store = ServerStore();
-    store.put(
-      Spi(
-        name: 'me',
-        id: 'l-1',
+    store.saveLegacy(
+      const LegacySpiData(
+        base: Spi(name: 'me', id: 'l-1'),
         local: true,
         // Parked, not dialled — and kept.
-        ssh: const SshCredential(ip: '10.0.0.1'),
+        ssh: SshCredential(ip: '10.0.0.1'),
       ),
     );
 
     final read = store.fetch().single;
-    expect(read.local, isTrue);
-    expect(read.ssh?.ip, '10.0.0.1');
-    expect(read.sshOn, isNull);
-    expect(read.transport, ServerTransport.local);
+    final nodes = {for (final n in NodeStore().fetch()) n.id: n};
+    expect(SpiRouteQuery.isLocalServer(read, nodesById: nodes), isTrue);
+    expect(
+      SpiRouteQuery.primarySshNodeOf(
+        read,
+        nodesById: nodes,
+        includeDisabled: true,
+      )?.host,
+      '10.0.0.1',
+    );
+    expect(SpiRouteQuery.primarySshNodeOf(read, nodesById: nodes), isNull);
+    expect(
+      SpiRouteQuery.primaryTransportOf(read, nodesById: nodes),
+      ServerTransport.local,
+    );
   });
 }

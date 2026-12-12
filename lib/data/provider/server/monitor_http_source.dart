@@ -1,42 +1,82 @@
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:server_box/core/monitor/exec.dart';
 import 'package:server_box/core/monitor/http.dart';
-import 'package:server_box/data/model/server/connect_credential.dart';
+import 'package:server_box/core/route/connection.dart';
+import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/data/model/server/monitor/monitor_capabilities.dart';
 import 'package:server_box/data/model/server/monitor/monitor_metrics.dart';
 import 'package:server_box/data/model/server/monitor/monitor_metrics_mapper.dart';
 import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/server_exec.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/status/status_history.dart';
 import 'package:server_box/data/provider/server/data_source.dart';
 
-/// Reads status from a `monitor` agent's HTTP API.
+/// Reads status from a `monitor` agent's HTTP API over a pooled
+/// [RouteMonitorLease] (#2107).
 ///
 /// Transport failover is orchestrated by `ServerNotifier._refreshStatus`; this
 /// data source reports monitor failures directly to its caller.
 class MonitorHttpDataSource implements ServerDataSource {
-  MonitorHttpDataSource(this.credential)
-    : _lease = MonitorClientLease(credential.monitor);
+  MonitorHttpDataSource.fromRouteLease(
+    this._routeLease, {
+    required this.spi,
+  });
 
-  final ServerConnectCredentialMonitorHttp credential;
-  final MonitorClientLease _lease;
-  MonitorHttpClient get _client => _lease.client;
+  final Spi spi;
+  final RouteMonitorLease _routeLease;
+  MonitorHttpClient get _client => _routeLease.client;
 
-  /// Whether this source was built from the same connection config, i.e.
-  /// whether it can be reused across a refresh or must be rebuilt (and
-  /// re-logged-in) instead.
-  bool matches(ServerConnectCredentialMonitorHttp other) =>
-      credential.monitor == other.monitor;
+  /// Route connection metadata for the active pooled lease.
+  MonitorConnection get routeConnection => _routeLease.connection;
+
+  RouteMonitorLease get routeLease => _routeLease;
+
+  /// Whether this source's underlying route lease is still live and matches
+  /// [other]'s current Monitor route configuration.
+  bool matches(Spi other) {
+    if (!_routeLease.isAlive) return false;
+    if (_routeLease.configDigest != RouteDialService.monitorConfigDigest(other)) {
+      return false;
+    }
+    return listEquals(spi.routes, other.routes);
+  }
 
   /// Runs commands through the agent, on the session the status poll already
   /// authenticated — so the process list does not log in again per command.
-  late final CommandExec exec = MonitorExec(_client);
+  late final CommandExec exec = MonitorExec(
+    _client,
+    onError: _onTransportError,
+  );
+
+  void _onTransportError(Object error) {
+    if (RouteDialService.isMonitorTransportError(error)) {
+      _routeLease.invalidate();
+    }
+  }
+
+  Future<T> _guardTransport<T>(Future<T> Function() run) async {
+    try {
+      return await run();
+    } catch (e) {
+      _onTransportError(e);
+      rethrow;
+    }
+  }
 
   /// What the agent says it allows, and what it runs on.
   ///
-  /// Cheap and already authenticated, so it rides along with the status poll
-  /// rather than being a connect-time step that could go stale the moment the
-  /// agent's config changes.
-  Future<MonitorCapabilities> capabilities() => _client.capabilities();
+  /// Reuses the capabilities snapshot already fetched when the pooled route
+  /// connection was dialed so the first poll does not issue a duplicate request.
+  Future<MonitorCapabilities> capabilities() {
+    if (_routeLease.connection.takeInitialCapabilities(
+          maxAge: const Duration(seconds: 30),
+        )
+        case final caps?) {
+      return Future.value(caps);
+    }
+    return _guardTransport(_client.capabilities);
+  }
 
   /// How long the last [fetchStatus] spent on its request, in milliseconds.
   ///
@@ -50,7 +90,7 @@ class MonitorHttpDataSource implements ServerDataSource {
   @override
   Future<ServerStatus> fetchStatus(ServerStatus into) async {
     final request = Stopwatch()..start();
-    final metrics = await _client.metrics();
+    final metrics = await _guardTransport(_client.metrics);
     request.stop();
     _lastRequestMs = request.elapsedMilliseconds;
     final status = applyMonitorMetrics(into, metrics);
@@ -82,11 +122,13 @@ class MonitorHttpDataSource implements ServerDataSource {
     DateTime? from,
     DateTime? to,
   }) async {
-    final points = await _client.history(
-      minutes: minutes,
-      maxPoints: maxPoints,
-      from: from,
-      to: to,
+    final points = await _guardTransport(
+      () => _client.history(
+        minutes: minutes,
+        maxPoints: maxPoints,
+        from: from,
+        to: to,
+      ),
     );
     return [
       for (final p in points)
@@ -146,7 +188,9 @@ class MonitorHttpDataSource implements ServerDataSource {
   }
 
   @override
-  void close() => _lease.release();
+  void close() {
+    _routeLease.release();
+  }
 
   static int? _epochMs(String iso) =>
       DateTime.tryParse(iso)?.millisecondsSinceEpoch;

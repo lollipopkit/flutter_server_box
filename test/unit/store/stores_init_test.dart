@@ -9,12 +9,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:server_box/core/sync/category.dart';
 import 'package:server_box/data/model/server/dist.dart';
-import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/store/schema.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/hive/legacy_adapters.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../helpers/route_fixture.dart';
 
 /// `Stores.init` against a database that is not open yet.
 ///
@@ -158,12 +158,12 @@ void main() {
 
     // Populate both EntityStore and ServerDistStore caches, then wipe the DB
     // behind the scenes before resetting GetIt.
-    Stores.server.put(
-      const Spi(
-        id: 'cached-srv',
-        name: 'cached',
-        ssh: SshCredential(ip: '10.0.0.1', port: 22, user: 'root'),
-      ),
+    seedSshServer(
+      id: 'cached-srv',
+      name: 'cached',
+      host: '10.0.0.1',
+      port: 22,
+      user: 'root',
     );
     Stores.serverDist.put('cached-srv', Dist.debian);
     expect(Stores.server.fetch().map((s) => s.id), contains('cached-srv'));

@@ -1,12 +1,14 @@
 import 'dart:io';
 
 import 'package:fl_lib/fl_lib.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/service/geo_data.dart';
 import 'package:server_box/core/utils/private_address.dart';
-import 'package:server_box/data/model/server/connect_credential.dart';
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/geo.dart';
 import 'package:server_box/data/model/server/geo_source.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
+import 'package:server_box/data/store/node.dart';
 import 'package:server_box/data/store/stores.dart';
 
 /// Where each server is, resolved in one place and in one order.
@@ -153,24 +155,39 @@ final class IpGeo {
     return data.bundle(family)?.lookup(bare);
   }
 
-  /// All enabled transport hosts for [spi], in [ServerConnectCredential.orderedOf]
-  /// order (skipping disabled transports and deduplicating identical hosts).
+  /// All enabled transport hosts for [spi], in route priority order
+  /// (skipping disabled routes and deduplicating identical hosts).
   List<String> geoHostsOf(Spi spi) {
     // This device has no address to place it by, and the one parked in its
     // SSH settings is a different machine.
-    if (spi.local) return const [];
+    if (SpiRouteQuery.isLocalServer(spi)) return const [];
     final out = <String>[];
-    for (final cred in ServerConnectCredential.orderedOf(spi)) {
-      final raw = switch (cred) {
-        ServerConnectCredentialSsh() =>
-          spi.sshOn?.hasTailcat == true ? null : spi.sshOn?.ip,
-        ServerConnectCredentialMonitorHttp(:final monitor) =>
-          Uri.tryParse(monitor.addr)?.host,
-        ServerConnectCredentialLocal() => null,
-      };
+    void addHost(String? raw) {
       final trimmed = raw?.trim();
       if (trimmed != null && trimmed.isNotEmpty && !out.contains(trimmed)) {
         out.add(trimmed);
+      }
+    }
+
+    final destinations = SpiRouteQuery.enabledDestinationsOf(spi);
+    if (destinations.isEmpty) return const [];
+    final hasNodeStore = getIt.isRegistered<NodeStore>();
+    for (final node in destinations) {
+      switch (node) {
+        case SshNode():
+          final viaNode = node.via != null && hasNodeStore
+              ? Stores.node.fetchOne(node.via!)
+              : null;
+          if (viaNode is TailcatNode) continue;
+          addHost(node.host);
+        case MonitorNode():
+          addHost(node.url.host);
+        case LocalNode() ||
+            ProxyNode() ||
+            TailscaleNode() ||
+            TailcatNode() ||
+            CommandNode():
+          break;
       }
     }
     return out;

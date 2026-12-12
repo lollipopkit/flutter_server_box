@@ -5,8 +5,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/ssh/config.dart';
 import 'package:server_box/core/ssh/control_master.dart';
-import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
+import 'package:server_box/data/model/route/node.dart';
 
 import '../../helpers/rust_lib_helper.dart';
 
@@ -86,7 +85,7 @@ void main() {
     });
 
     test(
-      'openThroughMaster skips master reuse when jump uses proxyId or proxyCommand',
+      'openThroughMasterNode skips master reuse when jump has a via hop or empty host',
       () async {
         await initRustLibForTest();
         var connections = 0;
@@ -96,18 +95,20 @@ void main() {
         });
         addTearDown(sub.cancel);
 
-        final withProxy = Spi(
+        final withVia = SshNode(
           id: 'j1',
-          name: 'jump-proxy',
-          ssh: SshCredential(
-            ip: '10.0.0.1',
-            controlPath: path,
-            proxyId: 'proxy-1',
-          ),
+          ownerServerId: 's1',
+          host: '10.0.0.1',
+          port: 22,
+          credentialId: 'c1',
+          via: 'proxy-1',
+          controlPath: path,
         );
         expect(
-          await openThroughMaster(
-            withProxy,
+          await openThroughMasterNode(
+            withVia,
+            user: 'root',
+            originalHost: 'jump-via',
             host: '10.0.0.2',
             port: 22,
             timeout: const Duration(seconds: 2),
@@ -116,18 +117,19 @@ void main() {
         );
         expect(connections, 0);
 
-        final withCmd = Spi(
-          id: 'j2',
-          name: 'jump-cmd',
-          ssh: SshCredential(
-            ip: '10.0.0.1',
-            controlPath: path,
-            proxyCommand: 'nc %h %p',
-          ),
+        final emptyHost = SshNode(
+          id: 'j-empty',
+          ownerServerId: 's2',
+          host: '',
+          port: 22,
+          credentialId: 'c1',
+          controlPath: path,
         );
         expect(
-          await openThroughMaster(
-            withCmd,
+          await openThroughMasterNode(
+            emptyHost,
+            user: 'root',
+            originalHost: 'jump-empty',
             host: '10.0.0.2',
             port: 22,
             timeout: const Duration(seconds: 2),
@@ -136,51 +138,20 @@ void main() {
         );
         expect(connections, 0);
 
-        final withTailcat = Spi(
-          id: 'j-tc',
-          name: 'jump-tailcat',
-          ssh: SshCredential(
-            ip: '10.0.0.1',
-            controlPath: path,
-            tailcatAddress: 'tcAQIDBAUGBwgJCgsMDQ4PEA',
-          ),
-        );
-        expect(
-          await openThroughMaster(
-            withTailcat,
-            host: '10.0.0.2',
-            port: 22,
-            timeout: const Duration(seconds: 2),
-          ),
-          isNull,
-        );
-        expect(connections, 0);
-
-        final strippedTailcat = Spi(
-          id: 'j-tc-stripped',
-          name: 'jump-tailcat-stripped',
-          ssh: SshCredential(ip: '', controlPath: path),
-        );
-        expect(
-          await openThroughMaster(
-            strippedTailcat,
-            host: '10.0.0.2',
-            port: 22,
-            timeout: const Duration(seconds: 2),
-          ),
-          isNull,
-        );
-        expect(connections, 0);
-
-        // Control group: without proxyId or proxyCommand, openThroughMaster
-        // dials the ControlMaster Unix socket at `path`.
-        final directJump = Spi(
+        // Control group: direct SshNode (via == null) dials the ControlMaster
+        // Unix socket at `path`.
+        final directJump = SshNode(
           id: 'j3',
-          name: 'jump-direct',
-          ssh: SshCredential(ip: '10.0.0.1', controlPath: path),
+          ownerServerId: 's3',
+          host: '10.0.0.1',
+          port: 22,
+          credentialId: 'c1',
+          controlPath: path,
         );
-        await openThroughMaster(
+        await openThroughMasterNode(
           directJump,
+          user: 'root',
+          originalHost: 'jump-direct',
           host: '10.0.0.2',
           port: 22,
           timeout: const Duration(seconds: 2),

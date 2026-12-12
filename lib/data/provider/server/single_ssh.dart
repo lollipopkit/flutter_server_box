@@ -82,7 +82,7 @@ mixin _SshStatus on _ScriptStatus {
       TermSessionManager.add(
         id: _statusSessionId,
         title: spi.name,
-        subtitle: spi.displayAddr,
+        subtitle: SpiRouteQuery.displayAddrOf(spi),
         serverId: spi.id,
         startTimeMs: DateTime.now().millisecondsSinceEpoch,
         disconnect: () => _disconnectStatusSession(spi.id),
@@ -117,7 +117,7 @@ mixin _SshStatus on _ScriptStatus {
       _statusSessionId,
       TermSessionStatus.connected,
       title: spi.name,
-      subtitle: spi.displayAddr,
+      subtitle: SpiRouteQuery.displayAddrOf(spi),
     );
     // Reset retries only after status preparation succeeds.
     TryLimiter.reset(spi.id);
@@ -155,30 +155,45 @@ mixin _SshStatus on _ScriptStatus {
     final preDialClient = state.client;
     SSHClient? client;
     try {
-      client = await _sshClientFactory(
+      final dialed = await _dialSshForServer(
         spi,
         timeout: _timeout,
-        onKeyboardInteractive: (server, request) {
+        onKeyboardInteractive: (server, request, cancel) {
           keyboardInteractiveRequested = true;
           if (!interactive) return null;
           return KeyboardInteractiveAuth.handle(
             server,
             request,
             onCancelled: () => userCancelled = true,
+            cancel: cancel,
           );
         },
       );
-      await client.authenticated;
+      client = dialed.client;
+      if (!dialed.alreadyAuthenticated) {
+        await client.authenticated;
+      }
       // A dismissed prompt ends the attempt even when another method got in.
       if (userCancelled) throw const SshAuthCancelled();
       if (!_isRefreshCurrent(operation, spi)) {
         client.close();
         return const _RefreshStopped();
       }
-      _adoptConnectedClient(client);
+      // The route is this dial's only when its client is the one kept.
+      if (identical(
+            _adoptConnectedClient(
+              client,
+              viaHop: dialed.destination?.via != null,
+            ),
+            client,
+          ) &&
+          dialed.route != null &&
+          dialed.destination != null) {
+        recordActiveRoute(spi, dialed.route!, dialed.destination!);
+      }
 
       final spentTime = elapsed.elapsedMilliseconds;
-      if (spi.resolvedJumpIds.isEmpty) {
+      if (dialed.destination?.via == null) {
         Loggers.app.info('Connected to ${spi.name} in $spentTime ms.');
       } else {
         Loggers.app.info('Jump to ${spi.name} in $spentTime ms.');
@@ -189,7 +204,7 @@ mixin _SshStatus on _ScriptStatus {
       TermSessionManager.add(
         id: _statusSessionId,
         title: spi.name,
-        subtitle: spi.displayAddr,
+        subtitle: SpiRouteQuery.displayAddrOf(spi),
         serverId: spi.id,
         startTimeMs: startedAt.millisecondsSinceEpoch,
         disconnect: () => _disconnectStatusSession(spi.id),

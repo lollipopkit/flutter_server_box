@@ -107,20 +107,10 @@ class FileTransferNotifier extends _$FileTransferNotifier {
       switch (ref) {
         case LocalFileRef():
           break;
-        case MonitorFileRef(:final monitor, :final tailscale):
-          final mId = monitor.tailscaleAccountId?.trim();
-          if (mId != null && mId.isNotEmpty) ids.add(mId);
-          final tId = tailscale?.account.id.trim();
-          if (tId != null && tId.isNotEmpty) ids.add(tId);
+        case MonitorFileRef():
+          ids.addAll(ref.tailscaleAccountIds);
         case SshFileRef(:final creds):
-          final sId = creds.spi.ssh?.tailscaleAccountId?.trim();
-          if (sId != null && sId.isNotEmpty) ids.add(sId);
-          if (creds.tailscaleAccountsById case final map?) {
-            for (final id in map.keys) {
-              final trimmed = id.trim();
-              if (trimmed.isNotEmpty) ids.add(trimmed);
-            }
-          }
+          ids.addAll(creds.tailscaleAccountIds);
       }
     }
 
@@ -149,25 +139,28 @@ class FileTransferNotifier extends _$FileTransferNotifier {
     if (targetId.isEmpty) return Future<void>.value();
     TailscaleAccount? embeddedAccount(FileRef ref) => switch (ref) {
       LocalFileRef() => null,
-      MonitorFileRef(:final tailscale) =>
-        tailscale?.account.id.trim() == targetId ? tailscale!.account : null,
+      MonitorFileRef(:final routeGraph, :final tailscale) =>
+        routeGraph?.tailscaleAccounts[accountId] ??
+            routeGraph?.tailscaleAccounts.values
+                .where((a) => a.id.trim() == targetId)
+                .firstOrNull ??
+            (tailscale?.account.id.trim() == targetId
+                ? tailscale!.account
+                : null),
       SshFileRef(:final creds) =>
-        creds.tailscaleAccountsById?[accountId] ??
+        creds.routeGraph?.tailscaleAccounts[accountId] ??
+            creds.routeGraph?.tailscaleAccounts.values
+                .where((a) => a.id.trim() == targetId)
+                .firstOrNull ??
+            creds.tailscaleAccountsById?[accountId] ??
             creds.tailscaleAccountsById?.values
                 .where((a) => a.id.trim() == targetId)
                 .firstOrNull,
     };
     bool usesAccount(FileRef ref) => switch (ref) {
       LocalFileRef() => false,
-      MonitorFileRef(:final monitor, :final tailscale) =>
-        monitor.tailscaleAccountId?.trim() == targetId ||
-            tailscale?.account.id.trim() == targetId,
-      SshFileRef(:final creds) =>
-        creds.spi.ssh?.tailscaleAccountId?.trim() == targetId ||
-            (creds.tailscaleAccountsById?.keys.any(
-                  (k) => k.trim() == targetId,
-                ) ??
-                false),
+      MonitorFileRef() => ref.tailscaleAccountIds.contains(targetId),
+      SshFileRef(:final creds) => creds.tailscaleAccountIds.contains(targetId),
     };
     final matching = [
       for (final item in state.transfers)

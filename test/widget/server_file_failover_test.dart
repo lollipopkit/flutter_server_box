@@ -11,10 +11,8 @@ import 'package:server_box/core/monitor/monitor_login_devices.dart';
 import 'package:server_box/data/model/file/file_ref.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
 import 'package:server_box/data/model/server/monitor/monitor_capabilities.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/res/status.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
@@ -24,6 +22,7 @@ import 'package:server_box/view/page/file/server_file.dart';
 import 'package:server_box/view/page/file/sftp.dart';
 
 import '../helpers/fake_agent_health.dart';
+import '../helpers/route_fixture.dart';
 import '../helpers/rust_lib_helper.dart';
 import '../helpers/test_db.dart';
 
@@ -106,15 +105,15 @@ void main() {
   });
 
   Spi dualSpi({required ServerTransport preferred, String id = 'dual-file'}) =>
-      Spi(
+      seedDualServer(
         name: 'Dual',
         id: id,
-        ssh: const SshCredential(ip: '10.0.0.1', port: 22, user: 'root'),
-        monitorHttp: MonitorHttpCredential(
-          addr: 'http://127.0.0.1:${agent.port}',
-          pwd: 'pw',
-        ),
-        preferredTransport: preferred,
+        host: '10.0.0.1',
+        port: 22,
+        user: 'root',
+        monitorUrl: 'http://127.0.0.1:${agent.port}',
+        monitorPwd: 'pw',
+        monitorFirst: preferred == ServerTransport.monitorHttp,
       );
 
   Future<ProviderContainer> pumpPage(

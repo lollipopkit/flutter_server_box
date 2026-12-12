@@ -9,10 +9,12 @@ import 'package:server_box/data/file/backend/sftp_sudo.dart';
 import 'package:server_box/data/file/ssh_file_edit.dart';
 import 'package:server_box/data/model/file/file_backend.dart';
 import 'package:server_box/data/model/server/server_exec.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/src/rust/api/files.dart' as files;
 
+import '../../helpers/route_fixture.dart';
 import '../../helpers/rust_lib_helper.dart';
-import '../../helpers/spi_fixture.dart';
+import '../../helpers/test_db.dart';
 
 final class _RemoteNode {
   _RemoteNode.file(
@@ -230,6 +232,7 @@ void main() {
   late Directory localDir;
   late _FakeRemoteBackend backend;
   late ValueNotifier<bool> sudoMode;
+  late Spi spi;
   late List<String?> passwordPrompts;
   late int passwordAskCalls;
   late int sudoConfirmCalls;
@@ -238,7 +241,7 @@ void main() {
   String localAt(String name) => '${localDir.path}/$name';
 
   SftpSudoHelper makeSudoHelper() => SftpSudoHelper(
-    spi: spiFixture(name: 'box', id: 'box', ip: '10.0.0.1', user: 'alice'),
+    spi: spi,
     askPassword: () async {
       passwordAskCalls++;
       return passwordPrompts.isEmpty ? null : passwordPrompts.removeAt(0);
@@ -333,6 +336,8 @@ void main() {
   );
 
   setUp(() async {
+    await openTestDb();
+    spi = seedSshServer(name: 'box', id: 'box', host: '10.0.0.1', user: 'alice');
     localDir = await Directory.systemTemp.createTemp('sb-ssh-edit-');
     backend = _FakeRemoteBackend();
     sudoMode = ValueNotifier<bool>(false);
@@ -345,6 +350,7 @@ void main() {
   tearDown(() async {
     sudoMode.dispose();
     if (await localDir.exists()) await localDir.delete(recursive: true);
+    await closeTestDb();
   });
 
   SshFileEdit makeCoordinator({FileBackend? customBackend}) => SshFileEdit(

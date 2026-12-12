@@ -6,10 +6,10 @@ library;
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/view/widget/status/server_side_tile.dart';
 
-import '../../helpers/spi_fixture.dart';
 import '../../helpers/test_db.dart';
 
 void main() {
@@ -32,7 +32,7 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(
-      rail(ServerSideTile(spi: spiFixture(name: 'box'), state: Colors.green)),
+      rail(ServerSideTile(spi: const Spi(name: 'box'), state: Colors.green)),
     );
     final tile = tester.widget<SideBarTile>(find.byType(SideBarTile));
     expect(tile.leading, isNull);
@@ -41,7 +41,7 @@ void main() {
   });
 
   testWidgets('without a state, nothing at all', (tester) async {
-    await tester.pumpWidget(rail(ServerSideTile(spi: spiFixture(name: 'box'))));
+    await tester.pumpWidget(rail(ServerSideTile(spi: const Spi(name: 'box'))));
     final tile = tester.widget<SideBarTile>(find.byType(SideBarTile));
     expect(tile.leading, isNull);
     expect(tile.live, isFalse);

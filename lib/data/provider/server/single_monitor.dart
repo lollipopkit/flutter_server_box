@@ -8,6 +8,9 @@ mixin _MonitorStatus on _ScriptStatus {
   /// [ScriptDataSource] made per refresh, as what it reads through is this
   /// notifier's.
   MonitorHttpDataSource? _monitorSource;
+  Future<MonitorHttpDataSource>? _openingMonitorSource;
+  List<ServerRoute>? _openingMonitorRoutes;
+  String? _openingMonitorDigest;
 
   /// How often a connected monitor agent's `/capabilities` is re-queried.
   ///
@@ -18,26 +21,118 @@ mixin _MonitorStatus on _ScriptStatus {
 
   DateTime? _lastCapabilitiesAt;
 
-  /// The agent's source for [credential], the cached one while it still
-  /// matches — see [_monitorSource].
-  MonitorHttpDataSource _monitorSourceFor(
-    ServerConnectCredentialMonitorHttp credential,
-  ) {
+  /// When a fallback Monitor route's lease next checks the routes ahead of it.
+  DateTime? _monitorRecheckAt;
+  Future<void>? _monitorRecheck;
+
+  /// Resolves the live [MonitorHttpDataSource] for [spi], acquiring a
+  /// single-flight pooled [RouteMonitorLease] via
+  /// [RouteDialService.acquireMonitor] so `MonitorHttpClient.transportOpener`,
+  /// shared logins, and multi-URL/via-hop route failover are always used (#2107).
+  Future<MonitorHttpDataSource> _ensureMonitorSource(Spi spi) async {
     final existing = _monitorSource;
-    if (existing != null && existing.matches(credential)) return existing;
-    existing?.close();
-    _lastCapabilitiesAt = null;
-    return _monitorSource = MonitorHttpDataSource(credential);
+    if (existing != null && existing.matches(spi)) {
+      _maybeRecheckMonitorPrimary(spi, existing);
+      return existing;
+    }
+
+    final targetDigest = RouteDialService.monitorConfigDigest(spi);
+    final inFlight = _openingMonitorSource;
+    final inFlightRoutes = _openingMonitorRoutes;
+    if (inFlight != null &&
+        _openingMonitorDigest == targetDigest &&
+        listEquals(inFlightRoutes, spi.routes)) {
+      return inFlight;
+    }
+
+    final openGen = _operationGeneration;
+    late final Future<MonitorHttpDataSource> opening;
+    opening = () async {
+      Future<RouteMonitorLease> acquire() => RouteDialService.acquireMonitor(
+        spi,
+        preferNodeId: state.activeRouteNodeId,
+        timeout: _timeout,
+      );
+      var lease = await acquire();
+      // Superseded while this waited (a network change): never installed,
+      // and avoid dialing again if the notifier was disposed or edited.
+      if (!lease.isAlive) {
+        lease.release();
+        if (!ref.mounted || openGen != _operationGeneration) {
+          throw const ServerChangedConcurrently();
+        }
+        lease = await acquire();
+      }
+      if (!ref.mounted ||
+          openGen != _operationGeneration ||
+          !lease.isAlive) {
+        lease.release();
+        throw const ServerChangedConcurrently();
+      }
+      final current = _monitorSource;
+      if (current != null && current.matches(spi)) {
+        lease.release();
+        return current;
+      }
+      final src = MonitorHttpDataSource.fromRouteLease(lease, spi: spi);
+      _monitorSource = src;
+      _lastCapabilitiesAt = null;
+      _monitorRecheckAt = null;
+      current?.close();
+      return src;
+    }();
+    _openingMonitorSource = opening;
+    _openingMonitorRoutes = spi.routes;
+    _openingMonitorDigest = targetDigest;
+    try {
+      return await opening;
+    } finally {
+      if (identical(_openingMonitorSource, opening)) {
+        _openingMonitorSource = null;
+        _openingMonitorRoutes = null;
+        _openingMonitorDigest = null;
+      }
+    }
   }
 
-  /// Status polling via a `monitor` instance's HTTP API (see `Spi.monitorHttp`).
+  /// Once per [ServerNotifier.primaryRetryCooldown] while a fallback Monitor
+  /// route's lease is in use, dials the routes ahead of it; the lease is kept
+  /// until one is signed in, which then replaces it for every holder.
+  void _maybeRecheckMonitorPrimary(Spi spi, MonitorHttpDataSource source) {
+    final lease = source.routeLease;
+    if (_monitorRecheck != null) return;
+    final now = _clock();
+    final due = _monitorRecheckAt;
+    _monitorRecheckAt ??= now.add(ServerNotifier.primaryRetryCooldown);
+    if (due == null || now.isBefore(due)) return;
+    _monitorRecheckAt = now.add(ServerNotifier.primaryRetryCooldown);
+    _monitorRecheck = () async {
+      try {
+        await RouteDialService.promoteMonitorAhead(
+          spi,
+          lease,
+          timeout: _timeout,
+          now: now,
+        );
+      } catch (e, s) {
+        Loggers.app.warning('Recheck Monitor routes of ${spi.name}', e, s);
+      } finally {
+        _monitorRecheck = null;
+      }
+    }();
+  }
+
+  /// Publishes the active Monitor route after a successful status poll or exec.
+  void _recordWinningMonitorRoute(Spi spi, MonitorHttpDataSource source) {
+    final conn = source.routeConnection;
+    recordActiveRoute(spi, conn.route, conn.destination);
+  }
+
+  /// Status polling via a `monitor` instance's HTTP API over the route layer.
   ///
   /// Returns [_RefreshFailed] on error so [_refreshStatus] can fall back to the
   /// server's other configured transport before counting a retry failure.
-  Future<_RefreshOutcome> _refreshStatusMonitorHttp(
-    MonitorHttpCredential monitor,
-    int operation,
-  ) async {
+  Future<_RefreshOutcome> _refreshStatusMonitorHttp(int operation) async {
     final spi = state.spi;
     final sid = spi.id;
 
@@ -45,11 +140,9 @@ mixin _MonitorStatus on _ScriptStatus {
       updateConnection(ServerConn.loading);
     }
 
-    final source = _monitorSourceFor(
-      ServerConnectCredentialMonitorHttp(spi: spi, monitor: monitor),
-    );
-
     try {
+      final source = await _ensureMonitorSource(spi);
+      if (!_isRefreshCurrent(operation, spi)) return const _RefreshStopped();
       final status = await source.fetchStatus(_copyStatus(state.status));
       if (!_isRefreshCurrent(operation, spi)) return const _RefreshStopped();
       // Timed by the source, which is the only place that can tell the request
@@ -108,6 +201,7 @@ mixin _MonitorStatus on _ScriptStatus {
       }
 
       if (!_isRefreshCurrent(operation, spi)) return const _RefreshStopped();
+      _recordWinningMonitorRoute(spi, source);
       _finishRefreshOver(ServerTransport.monitorHttp);
       TryLimiter.reset(sid);
       _registerMonitorSession(spi);
@@ -140,15 +234,21 @@ mixin _MonitorStatus on _ScriptStatus {
   /// Lists the agent's connection with the SSH ones, once it answers.
   void _registerMonitorSession(Spi spi) {
     final id = _statusSessionId;
+    final subtitle = SpiRouteQuery.displayAddrOf(spi);
     if (TermSessionManager.contains(id)) {
       // One address for the row whichever transport answers.
-      TermSessionManager.updateStatus(id, TermSessionStatus.connected, title: spi.name, subtitle: spi.displayAddr);
+      TermSessionManager.updateStatus(
+        id,
+        TermSessionStatus.connected,
+        title: spi.name,
+        subtitle: subtitle,
+      );
       return;
     }
     TermSessionManager.add(
       id: id,
       title: spi.name,
-      subtitle: spi.displayAddr,
+      subtitle: subtitle,
       serverId: spi.id,
       startTimeMs: DateTime.now().millisecondsSinceEpoch,
       disconnect: () => _disconnectStatusSession(spi.id),

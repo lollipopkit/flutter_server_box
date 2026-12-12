@@ -492,9 +492,6 @@ class AppLocalizationsUk extends AppLocalizations {
   String get extraArgs => 'Додаткові аргументи';
 
   @override
-  String get fallbackAddrs => 'Запасні адреси';
-
-  @override
   String fileTooLarge(String file, String size, String sizeMax) {
     return 'Розмір файла «$file» — $size, що перевищує обмеження $sizeMax.';
   }
@@ -671,28 +668,12 @@ class AppLocalizationsUk extends AppLocalizations {
       'Недійсний формат хоста. Дозволено лише символи IPv4, IPv6 та домену.';
 
   @override
-  String get jumpServer => 'Стрибковий Сервер';
-
-  @override
-  String jumpServersNotFoundFmt(String serverName, String jumpIds) {
-    return 'Проміжні сервери для $serverName не знайдено: $jumpIds';
-  }
-
-  @override
   String nameAlreadyExistsFmt(String name) {
     return '«$name» вже існує';
   }
 
   @override
   String get noJumpServerAvailable => 'Немає доступного проміжного сервера.';
-
-  @override
-  String get jumpServerAndProxyCommandCannotBeUsedTogether =>
-      'Проміжний сервер і ProxyCommand не можна використовувати разом.';
-
-  @override
-  String get noConnectionMethod =>
-      'Налаштуйте SSH, Monitor або обидва способи.';
 
   @override
   String get keepForeground => 'Тримати застосунок на передньому плані!';
@@ -886,10 +867,6 @@ class AppLocalizationsUk extends AppLocalizations {
   @override
   String get proxyCommandNeedsLinux =>
       'ProxyCommand виконується в середовищі Linux на цьому пристрої. Спочатку встановіть систему Linux.';
-
-  @override
-  String get proxyCommandMobileTip =>
-      'На телефоні команда виконується у вибраній системі Linux. Спочатку встановіть у неї інструменти, які вона використовує (nc, socat, …).';
 
   @override
   String get pvePasswordRequired =>
@@ -2420,10 +2397,6 @@ class AppLocalizationsUk extends AppLocalizations {
   String get connection => 'З\'єднання';
 
   @override
-  String get connectionTip =>
-      'Обидва можуть бути увімкнені одночасно. Порядок — це порядок, у якому до них звертаються.';
-
-  @override
   String get transportNoneOn =>
       'Обидва вимкнені — до цього сервера неможливо під\'єднатися.';
 
@@ -2464,10 +2437,6 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get sshLegacyAlgorithms => 'Застарілі алгоритми';
-
-  @override
-  String get sshLegacyAlgorithmsTip =>
-      'Для старих SSH-серверів, наприклад маршрутизаторів або комутаторів, які пропонують лише SHA-1-ключ хоста `ssh-rsa` або SHA-1-обмін ключами. Менш безпечно; вмикайте лише для хостів, яким це потрібно.';
 
   @override
   String get appearanceAndPlace => 'Вигляд і місце';
@@ -7840,13 +7809,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get sshProxies => 'Проксі';
 
   @override
-  String get sshRoute => 'Маршрут';
-
-  @override
   String get sshRouteDirect => 'Напряму';
-
-  @override
-  String get sshRouteJump => 'Проміжний';
 
   @override
   String get sshRouteCommand => 'Команда';
@@ -7869,36 +7832,7 @@ class AppLocalizationsUk extends AppLocalizations {
       'Недійсний URL карти DERP (використовуйте https://; http:// дозволено лише для loopback або приватних IP-адрес, без вбудованих облікових даних)';
 
   @override
-  String get tailcatConflict =>
-      'Tailcat не можна використовувати разом із jump-сервером, проксі, Tailscale, ProxyCommand або Mosh.';
-
-  @override
   String get tailcatScanQr => 'Сканувати QR Tailcat';
-
-  @override
-  String get sshProxyConflict =>
-      'Проксі не можна використовувати разом із проміжним сервером або ProxyCommand.';
-
-  @override
-  String get sshProxySharedTip =>
-      'Редагування цього проксі вплине на всі пов’язані з ним сервери.';
-
-  @override
-  String sshProxyInUse(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other:
-          '$count сервера використовують його. Вони перемкнуться на пряме підключення.',
-      many:
-          '$count серверів використовують його. Вони перемкнуться на пряме підключення.',
-      few:
-          '$count сервери використовують його. Вони перемкнуться на пряме підключення.',
-      one:
-          '$count сервер використовує його та перемкнеться на пряме підключення.',
-    );
-    return '$_temp0';
-  }
 
   @override
   String get shareOmittedMissingProxy =>
@@ -8126,23 +8060,7 @@ class AppLocalizationsUk extends AppLocalizations {
       'Userspace Tailscale недоступний у цій збірці.';
 
   @override
-  String tailscaleAccountInUse(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other:
-          '$count серверів використовують цей запис. Їхні прив’язки Tailscale буде очищено.',
-      one:
-          '$count сервер використовує цей запис. Його прив’язку Tailscale буде очищено.',
-    );
-    return '$_temp0';
-  }
-
-  @override
   String get tailscalePeers => 'Вузли';
-
-  @override
-  String get tailscalePickPeer => 'Вибрати вузол';
 
   @override
   String get tailscaleNoPeers => 'У цьому tailnet немає вузлів.';
@@ -8164,10 +8082,6 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get tailscaleBatchImport => 'Пакетний імпорт';
-
-  @override
-  String get sshTailscaleConflict =>
-      'Tailscale не можна поєднувати з jump-сервером, проксі або ProxyCommand.';
 
   @override
   String termLiveSessions(int count) {
@@ -8246,6 +8160,356 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get settingsGroupConnections => 'Підключення';
+
+  @override
+  String get smartNoPerm => 'Permission required';
+
+  @override
+  String get smartNoPermTip =>
+      'This account cannot read block devices for smartctl. Add it to the disk group, or configure NOPASSWD: /usr/sbin/smartctl in sudoers before enabling passwordless sudo.';
+
+  @override
+  String get smartTrySudo => 'Use passwordless sudo';
+
+  @override
+  String get smartStopSudo => 'Disable passwordless sudo';
+
+  @override
+  String get smartConfigure => 'Configure';
+
+  @override
+  String get smartPermSheetTitle => 'Configure S.M.A.R.T. access';
+
+  @override
+  String get smartPermSheetSub =>
+      'smartctl needs read access to block devices. Choose how to grant permission without triggering sudo alert emails:';
+
+  @override
+  String get smartPermTabDisk => 'disk group';
+
+  @override
+  String get smartPermTabSudo => 'NOPASSWD';
+
+  @override
+  String get smartPermDiskNote =>
+      'Adds the account to the disk group and reconnects SSH so the new group takes effect immediately.';
+
+  @override
+  String get smartPermMonitorDiskNote =>
+      'Add the Monitor service account to the disk group (SATA/SCSI only) and restart the Monitor service so the new group takes effect.';
+
+  @override
+  String get smartPermSudoNote =>
+      'Writes a scoped sudoers file (/etc/sudoers.d/zz-serverbox-smartctl, 0440) and enables passwordless sudo for smartctl.';
+
+  @override
+  String get smartPermMonitorSudoNote =>
+      'After writing sudoers, set SBM_SMARTCTL_SUDO=1 on the Monitor service and restart it.';
+
+  @override
+  String get smartPermApply => 'Configure now';
+
+  @override
+  String get smartPermApplying => 'Configuring…';
+
+  @override
+  String get smartPermApplied => 'S.M.A.R.T. access configured';
+
+  @override
+  String get smartPermFailed => 'Configuration failed';
+
+  @override
+  String get smartPermEnableRecheck => 'Enable & Recheck';
+
+  @override
+  String get smartPermRecheck => 'Recheck';
+
+  @override
+  String get smartOpenTerminal => 'Open SSH Terminal';
+
+  @override
+  String permGrantGroupTitle(String group) {
+    return 'Grant $group group access';
+  }
+
+  @override
+  String permGrantGroupSub(String group) {
+    return 'Add this account to the $group group and reconnect SSH so access works without prompting for sudo every time.';
+  }
+
+  @override
+  String permGrantGroupNote(String group) {
+    return 'Adds the account to the $group group and reconnects SSH so the new group takes effect immediately.';
+  }
+
+  @override
+  String permGrantGroupApplied(String group) {
+    return 'Added to $group group';
+  }
+
+  @override
+  String get routeDialMode => 'Режим підключення';
+
+  @override
+  String get routeDialModeGlobal => 'За глобальним налаштуванням';
+
+  @override
+  String get routeDialModeSequential => 'Послідовно';
+
+  @override
+  String get routeDialModeRace => 'Гонка';
+
+  @override
+  String get routeEditorSimple => 'Простий';
+
+  @override
+  String get routeEditorAdvanced => 'Розширений';
+
+  @override
+  String get routeAddRoute => 'Додати маршрут';
+
+  @override
+  String get routeHop => 'Перехід';
+
+  @override
+  String get routeHopThroughServer => 'Через сервер';
+
+  @override
+  String get routeHopThisDeviceTailscale => 'Tailscale цього пристрою';
+
+  @override
+  String get routePromoteToShared => 'Зробити спільним';
+
+  @override
+  String get routeSharedBadge => 'Спільний';
+
+  @override
+  String get routePrivateBadge => 'Приватний';
+
+  @override
+  String get routeUseSharedCredential => 'Використати спільні облікові дані';
+
+  @override
+  String get routeUseSharedNode => 'Використати спільний вузол';
+
+  @override
+  String get routePickServerNode => 'Виберіть вузол сервера';
+
+  @override
+  String get sharedCredentials => 'Спільні облікові дані';
+
+  @override
+  String get sharedNodes => 'Спільні вузли';
+
+  @override
+  String routeAffectedServers(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Стосується серверів: $count',
+      one: 'Стосується 1 сервера',
+      zero: 'Не використовується серверами',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeAffectedNodes(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Використовується вузлами: $count',
+      one: 'Використовується 1 вузлом',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteServerAffected(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Інших серверів через цей сервер: $count. Зачеплені маршрути буде видалено.',
+      one: '1 інший сервер підключається через цей сервер. Зачеплені маршрути буде видалено.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteServerLeftEmpty(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Залишаться без активних маршрутів ($count):',
+      one: '1 сервер залишиться без активних маршрутів:',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get routeDeleteSharedInUseTitle =>
+      'Неможливо видалити: об\'єкт використовується';
+
+  @override
+  String routeDeleteSharedInUseBody(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Ще використовується серверами ($count). Спочатку приберіть посилання.',
+      one: 'Ще використовується 1 сервером. Спочатку приберіть посилання.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteSharedNodesInUse(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Ще використовується вузлами ($count). Спочатку приберіть посилання.',
+      one: 'Ще використовується 1 вузлом. Спочатку приберіть посилання.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteKeyInUse(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Використовується в облікових даних ($count). Видалення прибере цей ключ із них.',
+      one: 'Використовується в 1 наборі облікових даних. Видалення прибере цей ключ із нього.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get routeErrEmpty => 'Додайте принаймні один маршрут.';
+
+  @override
+  String get routeErrNoEnabled => 'Увімкніть принаймні один маршрут.';
+
+  @override
+  String get routeErrNonDestination =>
+      'Призначенням маршруту може бути лише SSH, Monitor або локальний вузол.';
+
+  @override
+  String get routeErrLocalNotSole =>
+      'Локальний вузол не можна вмикати разом з іншими маршрутами.';
+
+  @override
+  String get routeErrLocalAsVia =>
+      'Локальний вузол не можна використовувати як перехід.';
+
+  @override
+  String get routeErrDeviceLocalHasVia =>
+      'Tailscale, Tailcat і ProxyCommand не можуть використовувати перехід.';
+
+  @override
+  String get routeErrTailcatOnlySsh => 'Tailcat підтримує лише SSH.';
+
+  @override
+  String get routeErrCommandOnlySsh => 'ProxyCommand підтримує лише SSH.';
+
+  @override
+  String get routeErrViaCycle => 'Ланцюг переходів містить цикл.';
+
+  @override
+  String get routeErrMissingNode => 'Згаданий вузол більше не існує.';
+
+  @override
+  String get routeErrMissingCredential =>
+      'Згадані облікові дані більше не існують.';
+
+  @override
+  String get routeErrMissingTailscale =>
+      'Згаданий акаунт Tailscale більше не існує.';
+
+  @override
+  String get routeErrPendingRef => 'Згаданий об\'єкт ще синхронізується.';
+
+  @override
+  String get routeErrCredKindMismatch =>
+      'Тип облікових даних не відповідає вузлу.';
+
+  @override
+  String get routeErrInvalidOwnership =>
+      'Спільні об\'єкти не можуть посилатися на приватні об\'єкти.';
+
+  @override
+  String get routeWarnTitle => 'Перевірте маршрути перед збереженням';
+
+  @override
+  String get routeWarnSaveAnyway => 'Все одно зберегти';
+
+  @override
+  String routeWarnExcessiveDepth(int depth) {
+    return 'Глибина ланцюга переходів ($depth) перевищує 8.';
+  }
+
+  @override
+  String routeWarnTailnetNoHop(String host) {
+    return '$host схожий на адресу Tailscale, але без акаунта Tailscale і без переходу.';
+  }
+
+  @override
+  String routeWarnTailscaleNotInPeers(String host, String account) {
+    return '$host немає серед вузлів $account. Якщо інший сервер досягає його через власний Tailscale, підключайтеся через той сервер.';
+  }
+
+  @override
+  String get routeCanvasTitle => 'Топологія';
+
+  @override
+  String get routeCanvasFitView => 'Вмістити';
+
+  @override
+  String get routeCanvasAddRouteVia => 'Додати маршрут через цей вузол';
+
+  @override
+  String get routeCanvasChangeHop => 'Змінити вузол';
+
+  @override
+  String get routeCanvasDeviceAnchored => 'Лише з цього пристрою';
+
+  @override
+  String get routeBatchApply => 'Застосувати до серверів';
+
+  @override
+  String get routeBatchApplyReplace => 'Замінити маршрути';
+
+  @override
+  String get routeBatchApplyAppend => 'Додати маршрути';
+
+  @override
+  String get routeBatchKeepEndpoints =>
+      'Зберігати адресу та облікові дані кожного сервера';
+
+  @override
+  String routeBatchAppliedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Маршрути застосовано до $count серверів',
+      one: 'Маршрути застосовано до $count сервера',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeBatchSkippedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Пропущено серверів: $count',
+      one: 'Пропущено $count сервер',
+    );
+    return '$_temp0';
+  }
 
   @override
   String get plugins => 'Плагіни';

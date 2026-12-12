@@ -13,13 +13,13 @@ import 'package:server_box/core/ssh/adhoc_prompt.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/data/model/ai/agent_command.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/provider/ai/adhoc_ssh.dart';
 import 'package:server_box/data/provider/ai/global_agent_tools.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/store/stores.dart';
 
+import '../../helpers/route_fixture.dart';
 import '../../helpers/rust_lib_helper.dart';
 
 void main() {
@@ -45,14 +45,8 @@ void main() {
     await SqliteDb.close();
   });
 
-  const remoteSpi = Spi(
-    name: 'Prod',
-    id: 'srv-prod',
-    ssh: SshCredential(ip: '10.0.0.10', port: 22, user: 'root'),
-  );
-  const localSpi = Spi(name: 'This Mac', id: 'srv-local', local: true);
-
   group('GlobalAgentToolService dispatch', () {
+    late Spi remoteSpi;
     late _FakeExec exec;
     late _ExecNotifier notifier;
     late ProviderContainer container;
@@ -62,7 +56,13 @@ void main() {
     setUp(() {
       exec = _FakeExec();
       notifier = _ExecNotifier(exec);
-      Stores.server.put(remoteSpi);
+      remoteSpi = seedSshServer(
+        name: 'Prod',
+        id: 'srv-prod',
+        host: '10.0.0.10',
+        port: 22,
+        user: 'root',
+      );
       container = ProviderContainer(
         overrides: [
           serverProvider(remoteSpi.id).overrideWith(() => notifier),
@@ -165,7 +165,7 @@ void main() {
 
     test('dispatches ssh_disconnect and closes open ad-hoc session', () async {
       final client = _FakeSshClient();
-      final spi = AdHocSshSession.spiFor(
+      final draft = AdHocSshSession.draftFor(
         host: '10.0.0.9',
         port: 22,
         user: 'deploy',
@@ -173,7 +173,16 @@ void main() {
       );
       container
           .read(adHocSshSessionsProvider.notifier)
-          .add(AdHocSshSession(id: 'sess-1', spi: spi, client: client));
+          .add(
+            AdHocSshSession(
+              id: 'sess-1',
+              spi: draft.spi,
+              sshNode: draft.node,
+              sshCredential: draft.credential,
+              client: client,
+              nodeId: draft.node.id,
+            ),
+          );
 
       final result = await service().execute(
         AgentCommand.forTool(
@@ -219,6 +228,8 @@ void main() {
         ? null
         : 'host local exec is not available on this platform';
 
+    late Spi remoteSpi;
+    late Spi localSpi;
     late _FakeExec localExec;
     late _ExecNotifier localNotifier;
     late ProviderContainer container;
@@ -228,8 +239,14 @@ void main() {
     setUp(() {
       localExec = _FakeExec();
       localNotifier = _ExecNotifier(localExec);
-      Stores.server.put(remoteSpi);
-      Stores.server.put(localSpi);
+      remoteSpi = seedSshServer(
+        name: 'Prod',
+        id: 'srv-prod',
+        host: '10.0.0.10',
+        port: 22,
+        user: 'root',
+      );
+      localSpi = seedLocalServer(name: 'This Mac', id: 'srv-local');
       container = ProviderContainer(
         overrides: [
           serverProvider(localSpi.id).overrideWith(() => localNotifier),
@@ -363,18 +380,27 @@ void main() {
 
     test('forgets host key when keepHostKey is false', () async {
       final client = _FakeSshClient();
-      final spi = AdHocSshSession.spiFor(
+      final draft = AdHocSshSession.draftFor(
         host: '10.0.0.21',
         port: 22,
         user: 'root',
         credential: const AdHocSshCredential.password('pw'),
       );
-      final key = hostKeyStorageKey(spi, 'ssh-ed25519');
+      final key = hostKeyStorageKeyForNode(draft.node.id, 'ssh-ed25519');
       await persistHostKeyFingerprint(key, 'SHA256:forget-me');
       expect(Stores.setting.sshKnownHostFingerprints.get()[key], isNotNull);
 
       final notifier = container.read(adHocSshSessionsProvider.notifier);
-      notifier.add(AdHocSshSession(id: 's-drop', spi: spi, client: client));
+      notifier.add(
+        AdHocSshSession(
+          id: 's-drop',
+          spi: draft.spi,
+          sshNode: draft.node,
+          sshCredential: draft.credential,
+          client: client,
+          nodeId: draft.node.id,
+        ),
+      );
       notifier.close('s-drop');
       // Wait for the queued host-key write started by close().
       await forgetHostKeyFingerprints('noop-flush');
@@ -386,17 +412,26 @@ void main() {
 
     test('preserves host key when keepHostKey is true', () async {
       final client = _FakeSshClient();
-      final spi = AdHocSshSession.spiFor(
+      final draft = AdHocSshSession.draftFor(
         host: '10.0.0.22',
         port: 22,
         user: 'root',
         credential: const AdHocSshCredential.password('pw'),
       );
-      final key = hostKeyStorageKey(spi, 'ssh-ed25519');
+      final key = hostKeyStorageKeyForNode(draft.node.id, 'ssh-ed25519');
       await persistHostKeyFingerprint(key, 'SHA256:keep-me');
 
       final notifier = container.read(adHocSshSessionsProvider.notifier);
-      notifier.add(AdHocSshSession(id: 's-keep', spi: spi, client: client));
+      notifier.add(
+        AdHocSshSession(
+          id: 's-keep',
+          spi: draft.spi,
+          sshNode: draft.node,
+          sshCredential: draft.credential,
+          client: client,
+          nodeId: draft.node.id,
+        ),
+      );
       notifier.close('s-keep', keepHostKey: true);
       await forgetHostKeyFingerprints('noop-flush');
 
@@ -409,16 +444,25 @@ void main() {
     });
 
     Future<(AdHocSshSessions, String)> heldSession(String id, String ip) async {
-      final spi = AdHocSshSession.spiFor(
+      final draft = AdHocSshSession.draftFor(
         host: ip,
         port: 22,
         user: 'root',
         credential: const AdHocSshCredential.password('pw'),
       );
-      final key = hostKeyStorageKey(spi, 'ssh-ed25519');
+      final key = hostKeyStorageKeyForNode(draft.node.id, 'ssh-ed25519');
       await persistHostKeyFingerprint(key, 'SHA256:held');
       final notifier = container.read(adHocSshSessionsProvider.notifier)
-        ..add(AdHocSshSession(id: id, spi: spi, client: _FakeSshClient()))
+        ..add(
+          AdHocSshSession(
+            id: id,
+            spi: draft.spi,
+            sshNode: draft.node,
+            sshCredential: draft.credential,
+            client: _FakeSshClient(),
+            nodeId: draft.node.id,
+          ),
+        )
         ..hold(id)
         ..close(id);
       await forgetHostKeyFingerprints('noop-flush');

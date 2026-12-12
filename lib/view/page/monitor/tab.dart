@@ -4,6 +4,8 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/monitor_overview.dart';
@@ -69,7 +71,8 @@ final class _MonitorTabNotifier extends Notifier<_MonitorTabState> {
 class MonitorTabPage extends ConsumerWidget {
   const MonitorTabPage({super.key});
 
-  static bool _isAgent(Spi spi) => spi.monitorOn != null;
+  static bool _isAgent(Spi spi) =>
+      SpiRouteQuery.hasEnabledKind(spi, NodeKind.monitor);
 
   // Not kept alive: the home page disposes a tab off screen, and with it the
   // agents it polled.

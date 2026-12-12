@@ -4,10 +4,11 @@ import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/snippet.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:xterm_plus/xterm_plus.dart';
 
+import '../../helpers/route_fixture.dart';
 import '../../helpers/rust_lib_helper.dart';
+import '../../helpers/test_db.dart';
 
 /// The macros themselves are `sbm_parser::snippet`'s, tested there
 /// (`snippet_compat.rs` holds the cases this file used to); what is left is
@@ -17,11 +18,18 @@ void main() {
 
   group('typing', _stopsWhenReplaced);
 
-  final spi = Spi(
-    name: 'box',
-    id: 'box-1',
-    ssh: const SshCredential(ip: '10.0.0.1', user: 'lk', port: 2222),
-  );
+  late Spi spi;
+  setUp(() async {
+    await openTestDb();
+    spi = seedSshServer(
+      name: 'box',
+      id: 'box-1',
+      host: '10.0.0.1',
+      user: 'lk',
+      port: 2222,
+    );
+  });
+  tearDown(closeTestDb);
 
   group('which snippets a terminal on this device can run', () {
   });

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:server_box/data/model/route/credential.dart';
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/route/server_route.dart';
@@ -112,6 +114,18 @@ final class RouteValidationResult {
       errors.any((e) => e.kind == RouteValidationErrorKind.pendingReference);
 }
 
+/// Thrown when persisting a route-backed server whose topology fails
+/// [RoutePlanner.validate].
+final class RouteValidationException implements Exception {
+  const RouteValidationException(this.errors);
+
+  final List<RouteValidationError> errors;
+
+  @override
+  String toString() =>
+      'RouteValidationException(${errors.map((e) => e.kind.name).join(', ')})';
+}
+
 /// One resolved candidate chain for dialing a destination, ordered from the
 /// destination node back toward this device (`chain.first == destination`).
 final class RouteCandidate {
@@ -167,6 +181,9 @@ final class RouteGraph {
     this.privateKeys = const {},
     this.knownHostFingerprints = const {},
     this.pendingNodeVias = const {},
+    this.pendingNodeCreds = const {},
+    this.serverNames = const {},
+    this.legacyMonitorUser,
   });
 
   final String serverId;
@@ -182,6 +199,75 @@ final class RouteGraph {
 
   /// Nodes whose `via` target has not yet arrived locally (or is held).
   final Map<String, String> pendingNodeVias;
+
+  /// Proxy nodes whose optional `credentialId` has not yet arrived locally.
+  final Map<String, String> pendingNodeCreds;
+
+  /// Names of the servers owning [nodes], by id: what `%n` expands to for a
+  /// hop another server owns (ProxyCommand, IdentityFile, ControlPath).
+  final Map<String, String> serverNames;
+
+  /// Legacy pre-v2 Monitor basic-auth username carried for isolate workers.
+  // TODO(#2107): remove once legacy Monitor basic-auth agents are dropped.
+  final String? legacyMonitorUser;
+
+  /// Canonical value key capturing the server's route topology, endpoints,
+  /// credentials, and pending hops so queued transfers with the same `Spi.id`
+  /// remain distinct after a route or endpoint edit.
+  String get endpointKey => jsonEncode({
+    'serverId': serverId,
+    'routes': [for (final r in routes) r.toJson()],
+    'nodes': {
+      for (final k in nodes.keys.toList()..sort()) k: nodes[k]!.toJson(),
+    },
+    'credentials': {
+      for (final k in credentials.keys.toList()..sort())
+        k: credentials[k]!.toJson(),
+    },
+    'tailscaleAccounts': {
+      for (final k in tailscaleAccounts.keys.toList()..sort())
+        k: tailscaleAccounts[k]!.toJson(),
+    },
+    if (dialMode != null) 'dialMode': dialMode!.name,
+    if (sshUsage != null && !sshUsage!.isDefault)
+      'sshUsage': sshUsage!.toJson(),
+    if (pendingNodeVias.isNotEmpty)
+      'pendingNodeVias': {
+        for (final k in pendingNodeVias.keys.toList()..sort())
+          k: pendingNodeVias[k],
+      },
+    if (pendingNodeCreds.isNotEmpty)
+      'pendingNodeCreds': {
+        for (final k in pendingNodeCreds.keys.toList()..sort())
+          k: pendingNodeCreds[k],
+      },
+    if (serverNames.isNotEmpty)
+      'serverNames': {
+        for (final k in serverNames.keys.toList()..sort()) k: serverNames[k],
+      },
+    if (legacyMonitorUser != null && legacyMonitorUser!.isNotEmpty)
+      'legacyMonitorUser': legacyMonitorUser,
+  });
+
+  RouteGraph copyWith({
+    List<ServerRoute>? routes,
+    Map<String, PrivateKeyInfo>? privateKeys,
+  }) => RouteGraph(
+    serverId: serverId,
+    serverName: serverName,
+    routes: routes ?? this.routes,
+    nodes: nodes,
+    credentials: credentials,
+    tailscaleAccounts: tailscaleAccounts,
+    dialMode: dialMode,
+    sshUsage: sshUsage,
+    privateKeys: privateKeys ?? this.privateKeys,
+    knownHostFingerprints: knownHostFingerprints,
+    pendingNodeVias: pendingNodeVias,
+    pendingNodeCreds: pendingNodeCreds,
+    serverNames: serverNames,
+    legacyMonitorUser: legacyMonitorUser,
+  );
 
   Map<String, dynamic> toJson() => {
     'serverId': serverId,
@@ -204,6 +290,10 @@ final class RouteGraph {
     if (knownHostFingerprints.isNotEmpty)
       'knownHostFingerprints': knownHostFingerprints,
     if (pendingNodeVias.isNotEmpty) 'pendingNodeVias': pendingNodeVias,
+    if (pendingNodeCreds.isNotEmpty) 'pendingNodeCreds': pendingNodeCreds,
+    if (serverNames.isNotEmpty) 'serverNames': serverNames,
+    if (legacyMonitorUser != null && legacyMonitorUser!.isNotEmpty)
+      'legacyMonitorUser': legacyMonitorUser,
   };
 
   factory RouteGraph.fromJson(Map<String, dynamic> json) => RouteGraph(
@@ -259,6 +349,18 @@ final class RouteGraph {
               .entries)
         e.key as String: e.value as String,
     },
+    pendingNodeCreds: {
+      for (final e
+          in (json['pendingNodeCreds'] as Map? ?? const <String, dynamic>{})
+              .entries)
+        e.key as String: e.value as String,
+    },
+    serverNames: {
+      for (final e
+          in (json['serverNames'] as Map? ?? const <String, dynamic>{}).entries)
+        e.key as String: e.value as String,
+    },
+    legacyMonitorUser: json['legacyMonitorUser'] as String?,
   );
 }
 

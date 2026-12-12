@@ -1,15 +1,16 @@
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
-import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/store/migrations/all.dart';
 import 'package:server_box/data/store/migrations/m025_transport_switches.dart';
 import 'package:server_box/data/store/migrations/m052_server_routes.dart';
+import 'package:server_box/data/store/node.dart';
 import 'package:server_box/data/store/schema.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/tables.dart';
 
+import '../helpers/route_fixture.dart';
 import '../helpers/server_ddl.dart';
 
 /// By name, not in order: `ADD COLUMN` appends, and a fresh table declares
@@ -95,30 +96,45 @@ void main() {
 
     final spi = ServerStore().fetchOneRaw('s1');
     expect(spi, isNotNull);
-    expect(spi!.sshEnabled, isTrue);
-    expect(spi.monitorEnabled, isTrue);
-    expect(spi.sshOn, isNotNull);
-    expect(spi.monitorOn, isNotNull);
+    final nodes = {for (final n in NodeStore().fetch()) n.id: n};
+    expect(spi!.routes, hasLength(2));
+    expect(spi.routes.every((r) => r.enabled), isTrue);
+    expect(SpiRouteQuery.primarySshNodeOf(spi, nodesById: nodes), isNotNull);
+    expect(
+      SpiRouteQuery.enabledMonitorNodesOf(spi, nodesById: nodes),
+      hasLength(1),
+    );
   });
 
   test('a switched-off method survives the round trip', () async {
     await createTables(SqliteDb.instance);
     final store = ServerStore();
-    const spi = Spi(
+    final fixture = dualServerFixture(
       name: 'both',
       id: 's2',
-      ssh: SshCredential(ip: '10.0.0.2', port: 22, user: 'root'),
-      monitorHttp: MonitorHttpCredential(addr: 'https://agent:3770'),
+      host: '10.0.0.2',
+      port: 22,
+      user: 'root',
+      monitorUrl: 'https://agent:3770',
       monitorEnabled: false,
     );
-    store.put(spi);
+    store.saveWithOwned(
+      fixture.spi,
+      credentials: fixture.credentials,
+      nodes: fixture.nodes,
+    );
 
     final read = store.fetchOneRaw('s2')!;
+    final nodes = {for (final n in NodeStore().fetch()) n.id: n};
     // The configuration is still there — that is what "off" means — and
     // nothing reaching the machine is allowed to see it.
-    expect(read.monitorHttp?.addr, 'https://agent:3770');
-    expect(read.monitorEnabled, isFalse);
-    expect(read.monitorOn, isNull);
-    expect(read.sshOn, isNotNull);
+    final monRoute = read.routes.singleWhere((r) => nodes[r.nodeId] is MonitorNode);
+    expect(
+      (nodes[monRoute.nodeId]! as MonitorNode).url.toString(),
+      'https://agent:3770',
+    );
+    expect(monRoute.enabled, isFalse);
+    expect(SpiRouteQuery.enabledMonitorNodesOf(read, nodesById: nodes), isEmpty);
+    expect(SpiRouteQuery.primarySshNodeOf(read, nodesById: nodes), isNotNull);
   });
 }

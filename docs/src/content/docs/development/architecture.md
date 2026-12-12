@@ -67,9 +67,11 @@ Data uses one of two shapes:
 - **Key-value table `kv(store, key, value, updated_at)`** holds settings and
   history that do not need relational queries. Values are JSON; values written
   through `SqliteStore.set` must provide `toJson`.
-- **Entity tables** hold servers, private keys, snippets, port forwards,
-  connection statistics, Agent conversations, and related records. They use
-  columns, foreign keys, constraints, and indexes.
+- **Entity tables** hold servers, route credentials and nodes (`credential`,
+  `node`, `server_route`), Tailscale accounts, private keys, snippets, port
+  forwards, connection statistics, Agent conversations, and related records.
+  They use columns, foreign keys (`DEFERRABLE INITIALLY DEFERRED` across route
+  tables), constraints, and indexes.
 
 Drift defines the DDL in `lib/data/store/db.dart`. `SqliteDb` manages the
 connection, and store queries remain hand-written and synchronous. Entity

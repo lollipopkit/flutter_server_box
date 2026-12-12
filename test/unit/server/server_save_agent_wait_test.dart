@@ -4,11 +4,11 @@ import 'dart:io';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
-import 'package:server_box/data/model/server/server_private_info.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/store/stores.dart';
 
+import '../../helpers/route_fixture.dart';
 import '../../helpers/rust_lib_helper.dart';
 
 /// Saving or deleting a server must not wait on the agent it is leaving.
@@ -53,11 +53,8 @@ void main() {
   const agentAddr = 'http://127.0.0.1:3770';
   const movedAddr = 'http://127.0.0.1:3771';
 
-  Spi monitorServer(String id, String addr) => Spi(
-    id: id,
-    name: id,
-    monitorHttp: MonitorHttpCredential(addr: addr, pwd: 'x'),
-  );
+  RouteServerFixture monitorFixture(String id, String addr) =>
+      monitorServerFixture(id: id, name: id, url: addr, pwd: 'x');
 
   /// Runs [body] with every `HttpClient` replaced by one that never answers.
   ///
@@ -77,31 +74,34 @@ void main() {
 
   test('changing a monitor address does not wait for the old agent', () async {
     await withSilentAgent((client) async {
-      final before = monitorServer('moved-server', agentAddr);
-      final after = before.copyWith(
-        monitorHttp: const MonitorHttpCredential(
-          addr: movedAddr,
-          pwd: 'x',
-        ),
-      );
+      final beforeFixture = monitorFixture('moved-server', agentAddr);
+      beforeFixture.save();
+      final afterFixture = monitorFixture('moved-server', movedAddr);
 
-      Stores.server.put(before);
       final container = ProviderContainer();
       addTearDown(container.dispose);
-      container.read(serversProvider);
+      final before = container.read(serversProvider).servers['moved-server']!;
 
       // Times out rather than hangs the suite if the wait comes back: an
       // unanswered request has no deadline of its own here.
       await container
           .read(serversProvider.notifier)
-          .updateServer(before, after)
+          .saveRoutes(
+            before,
+            afterFixture.spi,
+            expectedOwnedCredentials: beforeFixture.credentialsById,
+            expectedOwnedNodes: beforeFixture.nodesById,
+            ownedCredentials: afterFixture.credentials,
+            ownedNodes: afterFixture.nodes,
+          )
           .timeout(
             const Duration(seconds: 5),
             onTimeout: () => fail('the save waited on the old agent'),
           );
 
+      final saved = container.read(serversProvider).servers['moved-server']!;
       expect(
-        container.read(serversProvider).servers['moved-server']?.monitor?.addr,
+        SpiRouteQuery.directMonitorEndpointsOf(saved).single.url,
         movedAddr,
         reason: 'the save should have gone through',
       );
@@ -116,8 +116,7 @@ void main() {
 
   test('deleting a server does not wait for its agent either', () async {
     await withSilentAgent((client) async {
-      final doomed = monitorServer('doomed-server', agentAddr);
-      Stores.server.put(doomed);
+      final doomed = monitorFixture('doomed-server', agentAddr).save();
       Stores.selfAddr.put(doomed.id, InternetAddress('8.8.8.8'));
       final container = ProviderContainer();
       addTearDown(container.dispose);
@@ -144,21 +143,28 @@ void main() {
   });
 
   test('renaming a server moves its self-reported address record', () async {
-    final before = monitorServer('old-id', agentAddr);
-    final after = before.copyWith(id: 'new-id', name: 'new-id');
-    Stores.server.put(before);
-    Stores.selfAddr.put(before.id, InternetAddress('8.8.8.8'));
-    final probedAt = Stores.selfAddr.probedAt(before.id);
+    final beforeFixture = monitorFixture('old-id', agentAddr);
+    beforeFixture.save();
+    final afterFixture = monitorFixture('new-id', agentAddr);
+    Stores.selfAddr.put('old-id', InternetAddress('8.8.8.8'));
+    final probedAt = Stores.selfAddr.probedAt('old-id');
 
     final container = ProviderContainer();
     addTearDown(container.dispose);
-    container.read(serversProvider);
+    final before = container.read(serversProvider).servers['old-id']!;
 
-    await container.read(serversProvider.notifier).updateServer(before, after);
+    await container.read(serversProvider.notifier).saveRoutes(
+      before,
+      afterFixture.spi,
+      expectedOwnedCredentials: beforeFixture.credentialsById,
+      expectedOwnedNodes: beforeFixture.nodesById,
+      ownedCredentials: afterFixture.credentials,
+      ownedNodes: afterFixture.nodes,
+    );
 
-    expect(Stores.selfAddr.probedAt(before.id), isNull);
-    expect(Stores.selfAddr.probedAt(after.id), probedAt);
-    expect(Stores.selfAddr.addrOf(after.id)?.address, '8.8.8.8');
+    expect(Stores.selfAddr.probedAt('old-id'), isNull);
+    expect(Stores.selfAddr.probedAt('new-id'), probedAt);
+    expect(Stores.selfAddr.addrOf('new-id')?.address, '8.8.8.8');
   });
 }
 

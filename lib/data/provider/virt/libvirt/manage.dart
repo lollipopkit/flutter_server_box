@@ -322,6 +322,7 @@ mixin _Manage on _LibvirtCore, _Storage {
 
   @override
   Future<void> reset() async {
+    _viaSudo = false;
     _rates.clear();
     _storage = null;
   }

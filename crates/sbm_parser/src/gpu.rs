@@ -11,6 +11,30 @@ fn parse_first_int(s: Option<&str>) -> Option<i64> {
         .and_then(|s| s.parse().ok())
 }
 
+/// Return the first available power telemetry value across candidate tag names.
+/// NVIDIA driver 575+ replaced `<power_draw>` inside `<gpu_power_readings>` with
+/// `<average_power_draw>` and `<instant_power_draw>` (one of which may be `N/A`),
+/// while older drivers emitted `<power_readings>` with `<power_draw>` and `<power_limit>`.
+fn first_power_field(parent: roxmltree::Node, tags: &[&str]) -> Option<String> {
+    tags.iter().find_map(|tag| {
+        let text = parent
+            .children()
+            .find(|c| c.has_tag_name(*tag))
+            .and_then(|c| c.text())
+            .map(str::trim)?;
+        if text.is_empty()
+            || text.eq_ignore_ascii_case("N/A")
+            || text.eq_ignore_ascii_case("[N/A]")
+            || text.eq_ignore_ascii_case("Not Supported")
+            || text.eq_ignore_ascii_case("[Not Supported]")
+        {
+            None
+        } else {
+            Some(text.to_string())
+        }
+    })
+}
+
 /// nvidia-smi -q -x output (Dart `NvidiaSmi.fromXml`).
 /// GPUs missing name or temp are skipped; a power reading with one half
 /// missing says so with a dash rather than with the word "null"
@@ -40,9 +64,15 @@ pub fn nvidia_from_xml(raw: &str) -> Vec<NvidiaSmiItem> {
                 .find(|c| c.has_tag_name("temperature"))
                 .and_then(|t| child_text(t, "gpu_temp"))?;
 
-            let power = gpu.children().find(|c| c.has_tag_name("gpu_power_readings"));
-            let power_draw = power.and_then(|p| child_text(p, "power_draw"));
-            let power_limit = power.and_then(|p| child_text(p, "current_power_limit"));
+            let power = gpu
+                .children()
+                .find(|c| c.has_tag_name("gpu_power_readings"))
+                .or_else(|| gpu.children().find(|c| c.has_tag_name("power_readings")));
+            let power_draw = power.and_then(|p| {
+                first_power_field(p, &["average_power_draw", "instant_power_draw", "power_draw"])
+            });
+            let power_limit =
+                power.and_then(|p| first_power_field(p, &["current_power_limit", "power_limit"]));
 
             let memory = gpu.children().find(|c| c.has_tag_name("fb_memory_usage"));
             let mem_used = memory.and_then(|m| child_text(m, "used"));
@@ -428,7 +458,7 @@ pub fn amd_as_gpu(items: &[AmdSmiItem]) -> Vec<GpuItem> {
 
 #[cfg(test)]
 mod tests {
-    use super::power_draw_watts;
+    use super::{nvidia_from_xml, power_draw_watts};
 
     #[test]
     fn power_draw_is_the_reading_before_the_cap() {
@@ -438,5 +468,98 @@ mod tests {
         assert_eq!(power_draw_watts("-- / 350.00 W"), None);
         assert_eq!(power_draw_watts("N/AW / 350W"), None);
         assert_eq!(power_draw_watts(""), None);
+    }
+
+    #[test]
+    fn nvidia_575_prefers_average_power_draw_over_instant() {
+        let raw = r#"<?xml version="1.0" ?>
+<!DOCTYPE nvidia_smi_log SYSTEM "nvsmi_device_v12.dtd">
+<nvidia_smi_log>
+  <driver_version>575.57.08</driver_version>
+  <gpu id="00000000:01:00.0">
+    <product_name>NVIDIA RTX A2000</product_name>
+    <temperature><gpu_temp>67 C</gpu_temp></temperature>
+    <gpu_power_readings>
+      <average_power_draw>54.50 W</average_power_draw>
+      <instant_power_draw>55.25 W</instant_power_draw>
+      <current_power_limit>70.00 W</current_power_limit>
+      <default_power_limit>70.00 W</default_power_limit>
+    </gpu_power_readings>
+  </gpu>
+</nvidia_smi_log>"#;
+        let items = nvidia_from_xml(raw);
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].power.as_deref(), Some("54.50 W / 70.00 W"));
+        assert_eq!(
+            items[0].power.as_deref().and_then(power_draw_watts),
+            Some(54.5)
+        );
+    }
+
+    #[test]
+    fn nvidia_575_falls_back_to_instant_when_average_is_unavailable() {
+        let raw = r#"<?xml version="1.0" ?>
+<!DOCTYPE nvidia_smi_log SYSTEM "nvsmi_device_v12.dtd">
+<nvidia_smi_log>
+  <driver_version>575.57.08</driver_version>
+  <gpu id="00000000:01:00.0">
+    <product_name>NVIDIA RTX A6000</product_name>
+    <temperature><gpu_temp>52 C</gpu_temp></temperature>
+    <gpu_power_readings>
+      <average_power_draw>N/A</average_power_draw>
+      <instant_power_draw>181.25 W</instant_power_draw>
+      <current_power_limit>300.00 W</current_power_limit>
+    </gpu_power_readings>
+  </gpu>
+</nvidia_smi_log>"#;
+        let items = nvidia_from_xml(raw);
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].power.as_deref(), Some("181.25 W / 300.00 W"));
+        assert_eq!(
+            items[0].power.as_deref().and_then(power_draw_watts),
+            Some(181.25)
+        );
+    }
+
+    #[test]
+    fn nvidia_575_keeps_dash_placeholder_when_draw_fields_are_unavailable() {
+        let raw = r#"<?xml version="1.0" ?>
+<!DOCTYPE nvidia_smi_log SYSTEM "nvsmi_device_v12.dtd">
+<nvidia_smi_log>
+  <driver_version>575.57.08</driver_version>
+  <gpu id="00000000:01:00.0">
+    <product_name>Tesla T10</product_name>
+    <temperature><gpu_temp>48 C</gpu_temp></temperature>
+    <gpu_power_readings>
+      <average_power_draw>N/A</average_power_draw>
+      <instant_power_draw>N/A</instant_power_draw>
+      <current_power_limit>150.00 W</current_power_limit>
+    </gpu_power_readings>
+  </gpu>
+</nvidia_smi_log>"#;
+        let items = nvidia_from_xml(raw);
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].power.as_deref(), Some("-- / 150.00 W"));
+        assert_eq!(items[0].power.as_deref().and_then(power_draw_watts), None);
+    }
+
+    #[test]
+    fn nvidia_legacy_power_readings_remain_supported() {
+        let raw = r#"<?xml version="1.0" ?>
+<!DOCTYPE nvidia_smi_log SYSTEM "nvsmi_device_v11.dtd">
+<nvidia_smi_log>
+  <driver_version>525.85.12</driver_version>
+  <gpu id="00000000:01:00.0">
+    <product_name>NVIDIA RTX A2000</product_name>
+    <temperature><gpu_temp>50 C</gpu_temp></temperature>
+    <power_readings>
+      <power_draw>54.50 W</power_draw>
+      <power_limit>70.00 W</power_limit>
+    </power_readings>
+  </gpu>
+</nvidia_smi_log>"#;
+        let items = nvidia_from_xml(raw);
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].power.as_deref(), Some("54.50 W / 70.00 W"));
     }
 }

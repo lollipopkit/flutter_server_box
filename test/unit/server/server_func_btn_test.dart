@@ -1,14 +1,13 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/data/model/app/menu/server_func.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/store/migrations/build_features.dart';
 import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/view/page/server/widget/server_func_btns.dart';
 
+import '../../helpers/route_fixture.dart';
 import '../../helpers/test_db.dart';
 
 /// Two questions about the row of things that can be done to a server: what
@@ -221,13 +220,14 @@ void main() {
   /// Every entry stays on the row; what the agent's access decides is which
   /// of them can be used.
   group('serverFuncBtnsFor', () {
-    const monitorOnly = Spi(
-      id: 'm',
-      name: 'm',
-      monitorHttp: MonitorHttpCredential(addr: 'https://agent.example'),
-    );
+    late Spi monitorOnly;
 
     setUp(() {
+      monitorOnly = seedMonitorServer(
+        id: 'm',
+        name: 'm',
+        url: 'https://agent.example',
+      );
       // Everything on, so what comes back is the capability filter's doing and
       // not the user's arrangement.
       setting.serverFuncBtns.put([
@@ -257,10 +257,12 @@ void main() {
     });
 
     test('an SSH server is not asked the agent anything', () {
-      const ssh = Spi(
+      final ssh = seedSshServer(
         id: 's',
         name: 's',
-        ssh: SshCredential(ip: '10.0.0.1', port: 22, user: 'root'),
+        host: '10.0.0.1',
+        port: 22,
+        user: 'root',
       );
 
       // Null grant, and still everything: `granted` describes an agent, and

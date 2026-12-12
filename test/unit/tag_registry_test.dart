@@ -19,7 +19,7 @@ import 'package:server_box/data/provider/uptimer/uptimer.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/view/widget/status/density.dart';
 
-import '../helpers/spi_fixture.dart';
+import '../helpers/route_fixture.dart';
 import '../helpers/test_db.dart';
 
 void main() {
@@ -78,14 +78,13 @@ void main() {
 
   group('TagRegistryNotifier (server scope)', () {
     test('preserves 0-device tag after removing it from the last server', () async {
-      final spi = spiFixture(
+      seedSshServer(
         id: 'srv-1',
         name: 'web',
-        ip: '10.0.0.1',
+        host: '10.0.0.1',
         user: 'root',
         tags: const ['temp', 'prod'],
       );
-      Stores.server.put(spi);
 
       final container = ProviderContainer();
       addTearDown(container.dispose);
@@ -111,14 +110,13 @@ void main() {
     });
 
     test('create, hide, reorder, rename (atomic listener), merge, and delete', () async {
-      final spi = spiFixture(
+      seedSshServer(
         id: 'srv-1',
         name: 'web',
-        ip: '10.0.0.1',
+        host: '10.0.0.1',
         user: 'root',
         tags: const ['prod'],
       );
-      Stores.server.put(spi);
       Stores.bmcTarget.put(
         const BmcTarget(
           id: 'bmc-1',
@@ -301,14 +299,12 @@ void main() {
     });
 
     test('renameTag rejects missing source and statusKindCountsProvider counts items', () async {
-      Stores.server.put(
-        spiFixture(
-          id: 'srv-1',
-          name: 'web-1',
-          ip: '10.0.0.1',
-          user: 'root',
-          tags: const ['prod'],
-        ),
+      seedSshServer(
+        id: 'srv-1',
+        name: 'web-1',
+        host: '10.0.0.1',
+        user: 'root',
+        tags: const ['prod'],
       );
       Stores.bmcTarget.put(
         const BmcTarget(

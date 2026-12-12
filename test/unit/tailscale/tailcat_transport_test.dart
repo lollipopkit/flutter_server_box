@@ -2,19 +2,28 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/route/connection.dart';
+import 'package:server_box/core/route/route_planner.dart';
 import 'package:server_box/core/ssh/client.dart';
 import 'package:server_box/core/tailscale/engine.dart';
 import 'package:server_box/core/tailscale/errors.dart';
 import 'package:server_box/core/tailscale/manager.dart';
 import 'package:server_box/core/tailscale/tailcat_addr.dart';
 import 'package:server_box/data/model/app/error.dart';
+import 'package:server_box/data/model/route/credential.dart' as rc;
+import 'package:server_box/data/model/route/node.dart';
+import 'package:server_box/data/model/route/route_graph.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/snippet.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
+import 'package:server_box/data/store/stores.dart';
 
+import '../../helpers/idle_ssh_socket.dart';
+import '../../helpers/route_fixture.dart';
 import '../../helpers/rust_lib_helper.dart';
+import '../../helpers/test_db.dart';
 
 const _kValidTailcatAddr =
     'tco2FwWCDivNzXCmXJFJTNWGEyzFvTBxEhLpcNwyAppjTOLyI0S2FrWCCBYiRc1wicESP20oKnaespZ2GJ96KMYsycpXMZVEUuRGFpAQ';
@@ -202,48 +211,97 @@ void main() {
     });
   });
 
-  group('Spi Tailcat validation and Mosh exclusion', () {
-    test('rejects Tailcat combined with jump, proxy, Tailscale, ProxyCommand, or Mosh', () {
-      const base = SshCredential(
-        ip: '',
-        tailcatAddress: _kValidTailcatAddr,
+  group('RoutePlanner Tailcat validation and Mosh exclusion', () {
+    setUp(openTestDb);
+    tearDown(closeTestDb);
+
+    test('validates Tailcat on SSH, rejects Tailcat on Monitor, and excludes Mosh on hopped routes', () {
+      const cred = rc.SshCredential(id: 'c1', ownerServerId: 's1', user: 'root');
+      const tcHop = TailcatNode(
+        id: 'tc1',
+        ownerServerId: 's1',
+        address: _kValidTailcatAddr,
       );
-      expect(const Spi(name: 'ok', ssh: base).validate(), isNull);
+      const sshViaTc = SshNode(
+        id: 'n-ssh',
+        ownerServerId: 's1',
+        host: TailcatNode.displayHost,
+        port: 22,
+        credentialId: 'c1',
+        via: 'tc1',
+      );
+      const okSpi = Spi(
+        id: 's1',
+        name: 'ok',
+        routes: [ServerRoute(nodeId: 'n-ssh')],
+      );
+      final okPlanner = RoutePlanner(
+        nodesById: const {'n-ssh': sshViaTc, 'tc1': tcHop},
+        credentialsById: const {'c1': cred},
+        tailscaleAccountsById: const {},
+      );
+      expect(okPlanner.validate(okSpi).isValid, isTrue);
+      expect(tcHop.kind.isDeviceLocalHop, isTrue);
+      expect(tcHop.via, isNull);
+
+      // TailcatNode is rejected as a hop for MonitorNode.
+      const monCred = rc.MonitorCredential(id: 'mc1', ownerServerId: 's1');
+      final monViaTc = MonitorNode(
+        id: 'n-mon',
+        ownerServerId: 's1',
+        url: Uri.parse('https://10.0.0.1:3770'),
+        credentialId: 'mc1',
+        via: 'tc1',
+      );
+      final monPlanner = RoutePlanner(
+        nodesById: {'n-mon': monViaTc, 'tc1': tcHop},
+        credentialsById: {'mc1': monCred},
+        tailscaleAccountsById: const {},
+      );
       expect(
-        const Spi(name: 'empty-host', ssh: SshCredential(ip: '')).validate(),
-        SpiValidationError.missingSshHost,
+        monPlanner
+            .validate(
+              const Spi(
+                id: 's1',
+                name: 'mon-tc',
+                routes: [ServerRoute(nodeId: 'n-mon')],
+              ),
+            )
+            .errors
+            .map((e) => e.kind),
+        contains(RouteValidationErrorKind.tailcatOnlyForSsh),
       );
+
+      // TailcatNode cannot be placed directly in Spi.routes as a destination.
       expect(
-        Spi(name: 'jump', ssh: base.copyWith(jumpIds: () => ['j1'])).validate(),
-        SpiValidationError.tailcatConflict,
+        okPlanner
+            .validate(
+              const Spi(
+                id: 's1',
+                name: 'tc-dest',
+                routes: [ServerRoute(nodeId: 'tc1')],
+              ),
+            )
+            .errors
+            .map((e) => e.kind),
+        contains(RouteValidationErrorKind.nonDestinationRoute),
       );
-      expect(
-        Spi(name: 'proxy', ssh: base.copyWith(proxyId: () => 'p1')).validate(),
-        SpiValidationError.tailcatConflict,
+
+      // Mosh is only eligible on direct SshNode routes (via == null).
+      final dummyClient = SSHClient(IdleSshSocket(), username: 'root');
+      addTearDown(dummyClient.close);
+      final hoppedConn = SshConnection(
+        route: const ServerRoute(nodeId: 'n-ssh'),
+        destination: sshViaTc,
+        client: dummyClient,
       );
-      expect(
-        Spi(
-          name: 'ts',
-          ssh: base.copyWith(tailscaleAccountId: () => 'ts1'),
-        ).validate(),
-        SpiValidationError.tailcatConflict,
-      );
-      expect(
-        Spi(
-          name: 'cmd',
-          ssh: base.copyWith(proxyCommand: () => 'nc %h %p'),
-        ).validate(),
-        SpiValidationError.tailcatConflict,
-      );
-      expect(
-        Spi(name: 'mosh', ssh: base.copyWith(moshEnabled: true)).validate(),
-        SpiValidationError.tailcatConflict,
-      );
-      expect(base.copyWith(moshEnabled: true).canUseMosh, isFalse);
+      expect(hoppedConn.canUseMosh, isFalse);
     });
+
     test('genClient rejects an empty host without Tailcat address before dialing', () async {
+      final spi = seedSshServer(id: 'stripped-tc', name: 'stripped-tc', host: '');
       await expectLater(
-        () => genClient(const Spi(name: 'stripped-tc', ssh: SshCredential(ip: ''))),
+        () => genClient(spi),
         throwsA(isA<SSHErr>().having((e) => e.type, 'type', SSHErrType.connect)),
       );
     });
@@ -251,8 +309,30 @@ void main() {
     test('Snippet refuses \${host} expansion on Tailcat servers instead of expanding a placeholder', () async {
       await initRustLibForTest();
       const tcSpi = Spi(
+        id: 'tc-box',
         name: 'tc-box',
-        ssh: SshCredential(ip: '', tailcatAddress: _kValidTailcatAddr),
+        routes: [ServerRoute(nodeId: 'tc-box:ssh')],
+      );
+      Stores.server.saveWithOwned(
+        tcSpi,
+        credentials: const [
+          rc.SshCredential(id: 'tc-box:cred', ownerServerId: 'tc-box', user: 'root'),
+        ],
+        nodes: const [
+          TailcatNode(
+            id: 'tc-box:tc',
+            ownerServerId: 'tc-box',
+            address: _kValidTailcatAddr,
+          ),
+          SshNode(
+            id: 'tc-box:ssh',
+            ownerServerId: 'tc-box',
+            host: TailcatNode.displayHost,
+            port: 22,
+            credentialId: 'tc-box:cred',
+            via: 'tc-box:tc',
+          ),
+        ],
       );
       expect(
         () => const Snippet(id: 'snip-1', name: 'ping', script: r'echo ${host}')
@@ -317,7 +397,10 @@ void main() {
       );
     });
 
-    test('genClient falls back to alterUrl on retryable Tailcat errors but not on invalidArg', () async {
+    test('genClient falls back to secondary route on retryable Tailcat errors but not on invalidArg', () async {
+      await openTestDb();
+      addTearDown(closeTestDb);
+
       final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
       addTearDown(server.close);
       var accepted = 0;
@@ -341,16 +424,42 @@ void main() {
         };
       TailscaleManager.shared = TailscaleManager(engine: retryableEngine);
 
-      final spi = Spi(
+      const spi = Spi(
         id: 'tc-alter',
         name: 'tc-alter',
-        ssh: SshCredential(
-          ip: '',
-          port: 22,
-          user: 'ops',
-          tailcatAddress: _kValidTailcatAddr,
-          alterUrl: 'alt@127.0.0.1:${server.port}',
-        ),
+        routes: [
+          ServerRoute(nodeId: 'tc-alter:ssh'),
+          ServerRoute(nodeId: 'tc-alter:ssh-alt'),
+        ],
+      );
+      Stores.server.saveWithOwned(
+        spi,
+        credentials: const [
+          rc.SshCredential(id: 'tc-alter:cred', ownerServerId: 'tc-alter', user: 'ops'),
+          rc.SshCredential(id: 'tc-alter:cred-alt', ownerServerId: 'tc-alter', user: 'alt'),
+        ],
+        nodes: [
+          const TailcatNode(
+            id: 'tc-alter:tc',
+            ownerServerId: 'tc-alter',
+            address: _kValidTailcatAddr,
+          ),
+          const SshNode(
+            id: 'tc-alter:ssh',
+            ownerServerId: 'tc-alter',
+            host: TailcatNode.displayHost,
+            port: 22,
+            credentialId: 'tc-alter:cred',
+            via: 'tc-alter:tc',
+          ),
+          SshNode(
+            id: 'tc-alter:ssh-alt',
+            ownerServerId: 'tc-alter',
+            host: '127.0.0.1',
+            port: server.port,
+            credentialId: 'tc-alter:cred-alt',
+          ),
+        ],
       );
       final client = await genClient(
         spi,
@@ -360,7 +469,7 @@ void main() {
       addTearDown(client.close);
       await acceptedDone.future.timeout(const Duration(seconds: 2));
       expect(retryableEngine.dialed, hasLength(1));
-      expect(accepted, 1, reason: 'retryable Tailcat error must dial alterUrl');
+      expect(accepted, 1, reason: 'retryable Tailcat error must dial secondary route');
       client.close();
 
       final invalidEngine = _FakeTailcatEngine()
@@ -380,7 +489,7 @@ void main() {
         ),
         throwsA(isA<SSHErr>().having((e) => e.type, 'type', SSHErrType.connect)),
       );
-      expect(accepted, 1, reason: 'invalidArg must not fall back to alterUrl');
+      expect(accepted, 1, reason: 'invalidArg must not fall back to secondary route');
       expect(
         isJumpFailoverError(
           const TailscaleErr(

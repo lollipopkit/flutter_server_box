@@ -1,4 +1,5 @@
 import 'package:hive_ce/hive.dart';
+import 'package:server_box/data/model/route/legacy_spi.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/system.dart';
@@ -95,24 +96,27 @@ class LegacySpiV2 {
     required this.disabledCmdTypes,
   });
 
-  Spi toSpi() => Spi(
-    name: name,
+  LegacySpiData toLegacySpiData() => LegacySpiData(
+    base: Spi(
+      name: name,
+      tags: tags,
+      autoConnect: autoConnect,
+      custom: custom?.toCustom(),
+      wolCfg: wolCfg?.toCfg(),
+      envs: envs,
+      id: id,
+      customSystemType: customSystemType,
+      disabledCmdTypes: disabledCmdTypes,
+    ),
     ssh: ssh?.toCredential(),
     monitorHttp: _monitorCredential(monitorHttp),
-    tags: tags,
-    autoConnect: autoConnect,
-    custom: custom?.toCustom(),
-    wolCfg: wolCfg?.toCfg(),
-    envs: envs,
-    id: id,
-    customSystemType: customSystemType,
-    disabledCmdTypes: disabledCmdTypes,
   );
 
-  /// [toSpi]'s JSON with `custom` as that build wrote it: [Spi] no longer
-  /// holds PVE, and this is the only place the import can still read it from.
+  /// [toLegacySpiData]'s JSON with `custom` as that build wrote it: [Spi] no
+  /// longer holds PVE, and this is the only place the import can still read it
+  /// from.
   Map<String, dynamic> toJson() => {
-    ...toSpi().toJson(),
+    ...toLegacySpiData().toJson(),
     'custom': ?custom?.toJson(),
   };
 }
@@ -204,24 +208,27 @@ class LegacySpiV3 {
   final SystemType? customSystemType;
   final List<String>? disabledCmdTypes;
 
-  Spi toSpi() => Spi(
-    name: name,
+  LegacySpiData toLegacySpiData() => LegacySpiData(
+    base: Spi(
+      name: name,
+      tags: tags,
+      autoConnect: autoConnect,
+      custom: custom?.toCustom(),
+      wolCfg: wolCfg?.toCfg(),
+      envs: envs,
+      id: id,
+      customSystemType: customSystemType,
+      disabledCmdTypes: disabledCmdTypes,
+    ),
     ssh: ssh?.toCredential(),
     monitorHttp: _monitorCredential(monitorHttp),
-    tags: tags,
-    autoConnect: autoConnect,
-    custom: custom?.toCustom(),
-    wolCfg: wolCfg?.toCfg(),
-    envs: envs,
-    id: id,
-    customSystemType: customSystemType,
-    disabledCmdTypes: disabledCmdTypes,
   );
 
-  /// [toSpi]'s JSON with `custom` as that build wrote it: [Spi] no longer
-  /// holds PVE, and this is the only place the import can still read it from.
+  /// [toLegacySpiData]'s JSON with `custom` as that build wrote it: [Spi] no
+  /// longer holds PVE, and this is the only place the import can still read it
+  /// from.
   Map<String, dynamic> toJson() => {
-    ...toSpi().toJson(),
+    ...toLegacySpiData().toJson(),
     'custom': ?custom?.toJson(),
   };
 }

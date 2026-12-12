@@ -1,12 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/app.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/terminal/terminal_source.dart';
 import 'package:server_box/view/page/file/args.dart';
 import 'package:server_box/view/page/routes.dart';
 import 'package:server_box/view/page/ssh/page/args.dart';
-
-import '../../helpers/spi_fixture.dart';
 
 void main() {
   tearDown(installAppRoutes);
@@ -44,7 +43,7 @@ void main() {
       ),
     );
 
-    final spi = spiFixture(id: 'srv-route', name: 'RouteHost', ip: '10.0.0.1');
+    const spi = Spi(id: 'srv-route', name: 'RouteHost');
     final sshArgs = SshPageArgs(source: ServerSource(spi), initCmd: 'ls');
     await AppRoutes.openSsh(capturedContext!, sshArgs);
     expect(seenSsh, same(sshArgs));

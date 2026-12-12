@@ -10,6 +10,8 @@ import 'package:server_box/core/service/report_filter.dart';
 import 'package:server_box/core/tailscale/manager.dart';
 import 'package:server_box/data/model/app/diagnostics_level.dart';
 import 'package:server_box/data/res/build_data.dart';
+import 'package:server_box/data/store/credential.dart';
+import 'package:server_box/data/store/node.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/store/tailscale_account.dart';
 
@@ -236,6 +238,10 @@ abstract final class DiagnosticsUpload {
     try {
       identifiers = KnownIdentifiers.of(
         Stores.server.fetch(),
+        nodes: getIt.isRegistered<NodeStore>() ? Stores.node.fetch() : const [],
+        credentials: getIt.isRegistered<CredentialStore>()
+            ? Stores.credential.fetch()
+            : const [],
         bmcTargets: Stores.bmcTarget.fetch(),
         tailscaleAccounts: getIt.isRegistered<TailscaleAccountStore>()
             ? Stores.tailscaleAccount.fetch()

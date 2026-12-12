@@ -2,15 +2,14 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/terminal/shell_backend.dart';
 import 'package:server_box/data/terminal/terminal_session.dart';
 import 'package:server_box/data/terminal/terminal_source.dart';
 import 'package:server_box/view/page/workspace/tab_host.dart';
 
-import '../helpers/spi_fixture.dart';
-
 void main() {
-  final source = ServerSource(spiFixture(id: 'srv-1', name: 'web', ip: '10.0.0.1'));
+  const source = ServerSource(Spi(id: 'srv-1', name: 'web'));
 
   testWidgets('a held session with a shell is continued', (tester) async {
     final session = TerminalSession(source: source)..bindForeground(_Shell());

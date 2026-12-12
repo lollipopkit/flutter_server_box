@@ -9,7 +9,7 @@ import 'package:server_box/data/res/status.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/server/card/switcher.dart';
 
-import '../../helpers/spi_fixture.dart';
+import '../../helpers/route_fixture.dart';
 import '../../helpers/test_db.dart';
 
 class _StubServerNotifier extends ServerNotifier {
@@ -35,7 +35,7 @@ void main() {
     ServerConn conn = ServerConn.finished,
   }) {
     return ServerState(
-      spi: spiFixture(id: id, name: name, ip: ip, tags: tags),
+      spi: seedSshServer(id: id, name: name, host: ip, tags: tags),
       conn: conn,
       status: InitStatus.status,
     );

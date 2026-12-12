@@ -16,7 +16,7 @@ import 'package:server_box/view/page/server/card/compact.dart';
 import 'package:server_box/view/page/server/card/style.dart';
 import 'package:server_box/view/widget/status/status_shell.dart';
 
-import '../../helpers/spi_fixture.dart';
+import '../../helpers/route_fixture.dart';
 import '../../helpers/test_db.dart';
 
 void main() {
@@ -87,7 +87,7 @@ void main() {
     ServerStatus? status,
   }) {
     return ServerState(
-      spi: spiFixture(id: id, name: name, ip: '10.0.0.5'),
+      spi: seedSshServer(id: id, name: name, host: '10.0.0.5'),
       conn: conn,
       status: status ?? InitStatus.status,
     );

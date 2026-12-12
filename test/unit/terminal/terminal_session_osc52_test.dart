@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/terminal/terminal_session.dart';
 import 'package:server_box/data/terminal/terminal_source.dart';
 
@@ -29,11 +28,7 @@ void main() {
         .setMockMethodCallHandler(clipboardChannel, null);
   });
 
-  Spi server() => Spi(
-    name: 'ssh',
-    id: 'ssh',
-    ssh: const SshCredential(ip: '10.0.0.1'),
-  );
+  Spi server() => const Spi(id: 'ssh', name: 'ssh');
 
   test('OSC 52 sets the system clipboard', () async {
     final session = TerminalSession(source: ServerSource(server()));

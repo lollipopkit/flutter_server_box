@@ -16,9 +16,12 @@ import 'package:server_box/app.dart';
 import 'package:server_box/core/app_navigator.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/route.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/service/diagnostics_upload.dart';
 import 'package:server_box/core/utils/sudo_password.dart';
 import 'package:server_box/data/model/app/tab.dart';
+import 'package:server_box/data/model/route/legacy_spi.dart';
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/port_forward.dart';
 import 'package:server_box/data/model/server/pve_config.dart';
@@ -217,11 +220,10 @@ bool _matchesSeed(Spi spi, _MonitorSeed seed) {
     ?_normalizedHostPort(seed.fallbackAddr),
   };
   if (seedEndpoints.isNotEmpty) {
-    final mon = spi.monitorHttp;
-    if (mon == null) return false;
+    final monNodes = SpiRouteQuery.enabledMonitorNodesOf(spi);
+    if (monNodes.isEmpty) return false;
     final spiEndpoints = <String>{
-      ?_normalizedHostPort(mon.addr),
-      ?_normalizedHostPort(mon.fallbackAddr),
+      for (final n in monNodes) ?_normalizedHostPort(n.url.toString()),
     };
     return seedEndpoints.any(spiEndpoints.contains);
   }
@@ -400,34 +402,44 @@ Future<Map<String, Spi>> _ensureScreenshotMonitors(
       continue;
     }
 
-    final spi = Spi(
-      id: 'shot-${seed.key}',
-      name: seed.name.isEmpty ? seed.key : seed.name,
-      monitorHttp: MonitorHttpCredential(
-        addr: seed.addr,
-        fallbackAddr:
-            (seed.fallbackAddr == null || seed.fallbackAddr!.isEmpty)
-            ? null
-            : seed.fallbackAddr,
-        pwd: seed.pwd,
-        certSha256: (seed.certSha256 == null || seed.certSha256!.isEmpty)
-            ? null
-            : seed.certSha256,
-        allowInsecure: seed.allowInsecure,
+    final lifted = LegacySpi.liftData(
+      LegacySpiData(
+        base: Spi(
+          id: 'shot-${seed.key}',
+          name: seed.name.isEmpty ? seed.key : seed.name,
+        ),
+        monitorHttp: MonitorHttpCredential(
+          addr: seed.addr,
+          fallbackAddr:
+              (seed.fallbackAddr == null || seed.fallbackAddr!.isEmpty)
+              ? null
+              : seed.fallbackAddr,
+          pwd: seed.pwd,
+          certSha256: (seed.certSha256 == null || seed.certSha256!.isEmpty)
+              ? null
+              : seed.certSha256,
+          allowInsecure: seed.allowInsecure,
+        ),
       ),
     );
+    final spi = lifted.spi;
     journal.recordServer(spi.id);
-    await notifier.addServer(spi);
+    await notifier.save(
+      null,
+      spi,
+      ownedCredentials: lifted.credentials,
+      ownedNodes: lifted.nodes,
+    );
     debugPrint('[screenshot] auto-configured monitor "${spi.name}" (${spi.id})');
-    resolved[seed.key] = spi;
+    resolved[seed.key] = Stores.server.fetchOne(spi.id) ?? spi;
   }
 
   if (resolved.isEmpty) {
     final all = Stores.server.fetch();
-    // Prefer servers configured with Monitor HTTP credentials.
+    // Prefer servers configured with Monitor HTTP routes.
     final ordered = [
-      ...all.where((s) => s.monitorHttp != null),
-      ...all.where((s) => s.monitorHttp == null),
+      ...all.where((s) => SpiRouteQuery.hasEnabledKind(s, NodeKind.monitor)),
+      ...all.where((s) => !SpiRouteQuery.hasEnabledKind(s, NodeKind.monitor)),
     ];
     for (final spi in ordered) {
       final lower = spi.name.trim().toLowerCase();

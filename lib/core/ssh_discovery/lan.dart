@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/ssh_discovery/parse.dart';
 import 'package:server_box/core/ssh_discovery/ssh_discovery.dart';
+import 'package:server_box/data/model/route/legacy_spi.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 
@@ -80,9 +81,8 @@ final class LanSshDiscovery implements SshDiscovery {
       for (final r in results)
         DiscoveredSshHost(
           key: r.addr.address,
-          server: Spi(
-            name: r.addr.address,
-            id: ShortId.generate(),
+          server: LegacySpiData(
+            base: Spi(name: r.addr.address, id: ShortId.generate()),
             ssh: SshCredential(ip: r.addr.address, port: _sshPort),
           ),
           detail: r.banner?.trim(),

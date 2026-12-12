@@ -8,8 +8,10 @@ import 'package:server_box/core/tailscale/engine.dart';
 import 'package:server_box/core/tailscale/manager.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
+import 'package:server_box/data/provider/route/topology.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/tailscale_account.dart';
+import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/view/page/server/edit/edit.dart';
 import 'package:server_box/view/page/tailscale/edit.dart';
 import 'package:server_box/view/widget/search_pill.dart';
@@ -104,20 +106,13 @@ class _TailscaleAccountsListPageState
   Widget build(BuildContext context) {
     final ui = ref.watch(_tailscaleListProvider(_stateKey));
     final accounts = ref.watch(tailscaleAccountProvider).accounts;
-    final servers = ref.watch(serversProvider).servers.values;
+    ref.watch(serversProvider);
+    ref.watch(routeNodesProvider);
 
-    final usageCount = <String, int>{};
-    for (final spi in servers) {
-      final ids = <String>{
-        if (spi.ssh?.tailscaleAccountId case final id? when id.isNotEmpty) id,
-        if (spi.monitorHttp?.tailscaleAccountId case final id?
-            when id.isNotEmpty)
-          id,
-      };
-      for (final id in ids) {
-        usageCount[id] = (usageCount[id] ?? 0) + 1;
-      }
-    }
+    final usageCount = <String, int>{
+      for (final acc in accounts)
+        acc.id: Stores.tailscaleAccount.serversUsing(acc.id),
+    };
 
     TailscaleAccount? activeAccount;
     if (ui.selected case final String id) {

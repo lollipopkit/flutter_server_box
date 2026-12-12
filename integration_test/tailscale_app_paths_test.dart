@@ -11,6 +11,7 @@ import 'package:server_box/core/tailscale/manager.dart';
 import 'package:server_box/data/file/transfer.dart';
 import 'package:server_box/data/file/transfer_worker.dart';
 import 'package:server_box/data/model/file/file_ref.dart';
+import 'package:server_box/data/model/route/legacy_spi.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
@@ -84,17 +85,22 @@ Future<void> _verifyAppPaths() async {
   await manager.ensureRunning(account, timeout: _timeout);
   expect(manager.stateOf(account.id).isRunning, isTrue);
 
-  final spi = Spi(
-    id: 'tailscale-e2e-peer',
-    name: 'Tailnet test server',
-    ssh: SshCredential(
-      ip: _peer,
-      port: 2222,
-      user: 'e2e',
-      pwd: _sshPwd.isEmpty ? null : _sshPwd,
-      tailscaleAccountId: account.id,
+  Stores.server.saveLegacy(
+    LegacySpiData(
+      base: const Spi(
+        id: 'tailscale-e2e-peer',
+        name: 'Tailnet test server',
+      ),
+      ssh: SshCredential(
+        ip: _peer,
+        port: 2222,
+        user: 'e2e',
+        pwd: _sshPwd.isEmpty ? null : _sshPwd,
+        tailscaleAccountId: account.id,
+      ),
     ),
   );
+  final spi = Stores.server.fetchOne('tailscale-e2e-peer')!;
   final keyring = {hostKeyStorageKey(spi, 'ssh-ed25519'): _fingerprint};
   final ssh = await genClient(
     spi,

@@ -473,9 +473,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get extraArgs => '追加引数';
 
   @override
-  String get fallbackAddrs => '代替の接続先';
-
-  @override
   String fileTooLarge(String file, String size, String sizeMax) {
     return 'ファイル「$file」のサイズ $size は上限 $sizeMax を超えています。';
   }
@@ -645,27 +642,12 @@ class AppLocalizationsJa extends AppLocalizations {
   String get invalidHostFormat => 'ホストの形式が無効です。IPv4、IPv6、ドメインで使える文字のみ利用できます。';
 
   @override
-  String get jumpServer => 'ジャンプサーバー';
-
-  @override
-  String jumpServersNotFoundFmt(String serverName, String jumpIds) {
-    return '$serverName の踏み台サーバーが見つかりません: $jumpIds';
-  }
-
-  @override
   String nameAlreadyExistsFmt(String name) {
     return '「$name」は既に存在します';
   }
 
   @override
   String get noJumpServerAvailable => '利用できる踏み台サーバーがありません。';
-
-  @override
-  String get jumpServerAndProxyCommandCannotBeUsedTogether =>
-      '踏み台サーバーと ProxyCommand は併用できません。';
-
-  @override
-  String get noConnectionMethod => 'SSH、Monitor、または両方を設定してください。';
 
   @override
   String get keepForeground => 'アプリを前面に保ってください！';
@@ -847,10 +829,6 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String get proxyCommandNeedsLinux =>
       'ProxyCommand はこの端末の Linux 環境で実行されます。先に Linux システムをインストールしてください。';
-
-  @override
-  String get proxyCommandMobileTip =>
-      'スマートフォンでは、このコマンドは選択中の Linux システムで実行されます。使用するツール（nc、socat など）を先にそこへインストールしてください。';
 
   @override
   String get pvePasswordRequired => 'PVE のパスワードが必要です。サーバー設定で指定してください。';
@@ -2284,9 +2262,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get connection => '接続';
 
   @override
-  String get connectionTip => '両方を同時に有効にできます。並び順が接続を試す順序です。';
-
-  @override
   String get transportNoneOn => 'どちらも無効です — このサーバーには接続できません。';
 
   @override
@@ -2324,10 +2299,6 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get sshLegacyAlgorithms => '古いアルゴリズム';
-
-  @override
-  String get sshLegacyAlgorithmsTip =>
-      'SHA-1 の `ssh-rsa` ホスト鍵または SHA-1 鍵交換しか提供しない古い SSH サーバー（ルーターやスイッチなど）向けです。安全性が低いため、必要なホストでのみ有効にしてください。';
 
   @override
   String get appearanceAndPlace => '外観と場所';
@@ -7497,13 +7468,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get sshProxies => 'プロキシ';
 
   @override
-  String get sshRoute => '経路';
-
-  @override
   String get sshRouteDirect => '直接接続';
-
-  @override
-  String get sshRouteJump => 'ジャンプ';
 
   @override
   String get sshRouteCommand => 'コマンド';
@@ -7525,28 +7490,7 @@ class AppLocalizationsJa extends AppLocalizations {
       '無効な DERP マップ URL です（https:// を使用してください。http:// はループバックまたはプライベート IP のみ許可され、認証情報は含められません）';
 
   @override
-  String get tailcatConflict =>
-      'Tailcat は踏み台サーバー、プロキシ、Tailscale、ProxyCommand、または Mosh と併用できません。';
-
-  @override
   String get tailcatScanQr => 'Tailcat QR をスキャン';
-
-  @override
-  String get sshProxyConflict => 'プロキシはジャンプサーバーや ProxyCommand と併用できません。';
-
-  @override
-  String get sshProxySharedTip => 'このプロキシを編集すると、関連付けられたすべてのサーバーに反映されます。';
-
-  @override
-  String sshProxyInUse(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: '$count 台のサーバーがこのプロキシを使用しています。直接接続に切り替わります。',
-      one: '1 台のサーバーがこのプロキシを使用しています。直接接続に切り替わります。',
-    );
-    return '$_temp0';
-  }
 
   @override
   String get shareOmittedMissingProxy => 'SSH プロキシ。この端末のプロキシ一覧に保存されていないためです。';
@@ -7771,15 +7715,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get tailscaleUnavailable => 'このビルドではユーザー空間 Tailscale を利用できません。';
 
   @override
-  String tailscaleAccountInUse(int count) {
-    return '$count 台のサーバーがこのアカウントを使用しています。削除すると Tailscale 紐付けが解除されます。';
-  }
-
-  @override
   String get tailscalePeers => 'ピア';
-
-  @override
-  String get tailscalePickPeer => 'ピアを選択';
 
   @override
   String get tailscaleNoPeers => 'この tailnet にピアはありません。';
@@ -7801,10 +7737,6 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get tailscaleBatchImport => '一括インポート';
-
-  @override
-  String get sshTailscaleConflict =>
-      'Tailscale は踏み台サーバー、プロキシ、ProxyCommand と併用できません。';
 
   @override
   String termLiveSessions(int count) {
@@ -7883,6 +7815,334 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get settingsGroupConnections => '接続';
+
+  @override
+  String get smartNoPerm => 'Permission required';
+
+  @override
+  String get smartNoPermTip =>
+      'This account cannot read block devices for smartctl. Add it to the disk group, or configure NOPASSWD: /usr/sbin/smartctl in sudoers before enabling passwordless sudo.';
+
+  @override
+  String get smartTrySudo => 'Use passwordless sudo';
+
+  @override
+  String get smartStopSudo => 'Disable passwordless sudo';
+
+  @override
+  String get smartConfigure => 'Configure';
+
+  @override
+  String get smartPermSheetTitle => 'Configure S.M.A.R.T. access';
+
+  @override
+  String get smartPermSheetSub =>
+      'smartctl needs read access to block devices. Choose how to grant permission without triggering sudo alert emails:';
+
+  @override
+  String get smartPermTabDisk => 'disk group';
+
+  @override
+  String get smartPermTabSudo => 'NOPASSWD';
+
+  @override
+  String get smartPermDiskNote =>
+      'Adds the account to the disk group and reconnects SSH so the new group takes effect immediately.';
+
+  @override
+  String get smartPermMonitorDiskNote =>
+      'Add the Monitor service account to the disk group (SATA/SCSI only) and restart the Monitor service so the new group takes effect.';
+
+  @override
+  String get smartPermSudoNote =>
+      'Writes a scoped sudoers file (/etc/sudoers.d/zz-serverbox-smartctl, 0440) and enables passwordless sudo for smartctl.';
+
+  @override
+  String get smartPermMonitorSudoNote =>
+      'After writing sudoers, set SBM_SMARTCTL_SUDO=1 on the Monitor service and restart it.';
+
+  @override
+  String get smartPermApply => 'Configure now';
+
+  @override
+  String get smartPermApplying => 'Configuring…';
+
+  @override
+  String get smartPermApplied => 'S.M.A.R.T. access configured';
+
+  @override
+  String get smartPermFailed => 'Configuration failed';
+
+  @override
+  String get smartPermEnableRecheck => 'Enable & Recheck';
+
+  @override
+  String get smartPermRecheck => 'Recheck';
+
+  @override
+  String get smartOpenTerminal => 'Open SSH Terminal';
+
+  @override
+  String permGrantGroupTitle(String group) {
+    return 'Grant $group group access';
+  }
+
+  @override
+  String permGrantGroupSub(String group) {
+    return 'Add this account to the $group group and reconnect SSH so access works without prompting for sudo every time.';
+  }
+
+  @override
+  String permGrantGroupNote(String group) {
+    return 'Adds the account to the $group group and reconnects SSH so the new group takes effect immediately.';
+  }
+
+  @override
+  String permGrantGroupApplied(String group) {
+    return 'Added to $group group';
+  }
+
+  @override
+  String get routeDialMode => '接続方式';
+
+  @override
+  String get routeDialModeGlobal => 'グローバル設定に従う';
+
+  @override
+  String get routeDialModeSequential => '順次';
+
+  @override
+  String get routeDialModeRace => '並列競合';
+
+  @override
+  String get routeEditorSimple => 'シンプル';
+
+  @override
+  String get routeEditorAdvanced => '詳細';
+
+  @override
+  String get routeAddRoute => 'ルートを追加';
+
+  @override
+  String get routeHop => 'ホップ';
+
+  @override
+  String get routeHopThroughServer => 'サーバー経由';
+
+  @override
+  String get routeHopThisDeviceTailscale => 'このデバイスの Tailscale';
+
+  @override
+  String get routePromoteToShared => '共有に昇格';
+
+  @override
+  String get routeSharedBadge => '共有';
+
+  @override
+  String get routePrivateBadge => '専用';
+
+  @override
+  String get routeUseSharedCredential => '共有認証情報を使用';
+
+  @override
+  String get routeUseSharedNode => '共有ノードを使用';
+
+  @override
+  String get routePickServerNode => 'サーバーエンドポイントを選択';
+
+  @override
+  String get sharedCredentials => '共有認証情報';
+
+  @override
+  String get sharedNodes => '共有ノード';
+
+  @override
+  String routeAffectedServers(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count 台のサーバーに影響',
+      zero: 'どのサーバーからも未使用',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeAffectedNodes(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count 個のノードが使用',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteServerAffected(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '他に $count 台のサーバーがこのサーバーを経由しています。該当するルートは削除されます。',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteServerLeftEmpty(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '次の $count 台は有効なルートがなくなります：',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get routeDeleteSharedInUseTitle => '使用中のため削除できません';
+
+  @override
+  String routeDeleteSharedInUseBody(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count 台のサーバーから参照されています。先に参照を外してください。',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteSharedNodesInUse(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count 個のノードから参照されています。先に参照を外してください。',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteKeyInUse(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count 件の認証情報で使用中です。削除するとそれらから外れます。',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get routeErrEmpty => 'ルートを少なくとも 1 つ追加してください。';
+
+  @override
+  String get routeErrNoEnabled => 'ルートを少なくとも 1 つ有効にしてください。';
+
+  @override
+  String get routeErrNonDestination => 'ルートの宛先は SSH、Monitor、またはローカルである必要があります。';
+
+  @override
+  String get routeErrLocalNotSole => 'ローカルルートは他のルートと同時に有効にできません。';
+
+  @override
+  String get routeErrLocalAsVia => 'ローカルノードはホップにできません。';
+
+  @override
+  String get routeErrDeviceLocalHasVia =>
+      'Tailscale、Tailcat、ProxyCommand にはホップを設定できません。';
+
+  @override
+  String get routeErrTailcatOnlySsh => 'Tailcat は SSH のみに対応しています。';
+
+  @override
+  String get routeErrCommandOnlySsh => 'ProxyCommand は SSH のみに対応しています。';
+
+  @override
+  String get routeErrViaCycle => 'ホップチェーンに循環があります。';
+
+  @override
+  String get routeErrMissingNode => '参照されているノードが存在しません。';
+
+  @override
+  String get routeErrMissingCredential => '参照されている認証情報が存在しません。';
+
+  @override
+  String get routeErrMissingTailscale => '参照されている Tailscale アカウントが存在しません。';
+
+  @override
+  String get routeErrPendingRef => '参照されている項目はまだ同期中です。';
+
+  @override
+  String get routeErrCredKindMismatch => '認証情報の種類がノードと一致しません。';
+
+  @override
+  String get routeErrInvalidOwnership => '共有オブジェクトは専用オブジェクトを参照できません。';
+
+  @override
+  String get routeWarnTitle => '保存前にルートを確認してください';
+
+  @override
+  String get routeWarnSaveAnyway => 'このまま保存';
+
+  @override
+  String routeWarnExcessiveDepth(int depth) {
+    return 'ホップチェーンの深さ（$depth）が 8 を超えています。';
+  }
+
+  @override
+  String routeWarnTailnetNoHop(String host) {
+    return '$host は Tailscale アドレスのようですが、Tailscale アカウントやホップが未設定です。';
+  }
+
+  @override
+  String routeWarnTailscaleNotInPeers(String host, String account) {
+    return '$host は $account のピア一覧にありません。別サーバーの Tailscale 経由で到達する場合は「サーバー経由」を使ってください。';
+  }
+
+  @override
+  String get routeCanvasTitle => 'トポロジー';
+
+  @override
+  String get routeCanvasFitView => '全体を表示';
+
+  @override
+  String get routeCanvasAddRouteVia => 'このホップ経由でルートを追加';
+
+  @override
+  String get routeCanvasChangeHop => 'ホップを変更';
+
+  @override
+  String get routeCanvasDeviceAnchored => 'この端末専用';
+
+  @override
+  String get routeBatchApply => '他のサーバーに適用';
+
+  @override
+  String get routeBatchApplyReplace => 'ルートを置換';
+
+  @override
+  String get routeBatchApplyAppend => 'ルートを追加';
+
+  @override
+  String get routeBatchKeepEndpoints => '各サーバーのアドレスと認証情報を保持';
+
+  @override
+  String routeBatchAppliedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count台のサーバーにルートを適用しました',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeBatchSkippedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count台のサーバーをスキップしました',
+    );
+    return '$_temp0';
+  }
 
   @override
   String get plugins => 'プラグイン';

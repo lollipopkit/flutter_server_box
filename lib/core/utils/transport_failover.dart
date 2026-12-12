@@ -2,7 +2,7 @@ import 'package:dartssh2/dartssh2.dart';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:server_box/core/ssh/noninteractive.dart';
 import 'package:server_box/data/model/app/error.dart';
-import 'package:server_box/data/model/server/connect_credential.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/store/server.dart' show ServerChangedConcurrently;
 
 /// Thrown when the user explicitly dismisses an interactive SSH authentication
@@ -27,6 +27,13 @@ bool isSshAuthCancelled(Object error) => switch (error) {
 /// Whether [error] represents a security/verification rejection, explicit
 /// cancellation, interaction gate, or superseded server change that must not
 /// trigger silent failover to another transport.
+///
+/// Both `SSHHostkeyError` (including `SSHHostkeyMismatch` / `SSHHostkeyRejected`)
+/// and Monitor's `certChanged` / `certUnconfirmed` block legacy single-address
+/// transport failover symmetrically. Inside `RouteDialer`, `classifyDialFailure`
+/// tells them apart: `SSHHostkeyMismatch` and `certChanged` are
+/// `verificationMismatch` (the candidate is excluded), `SSHHostkeyRejected` is
+/// `userDecision` (dialing stops), `certUnconfirmed` is `firstContact`.
 bool isTransportFailoverBlocked(Object error) => switch (error) {
   ServerChangedConcurrently() => true,
   SSHHostkeyError() => true,
@@ -59,37 +66,33 @@ bool isSftpTransportFailure(Object error) => switch (error) {
   _ => false,
 };
 
-/// Result of [tryTransports]: the value returned, the credential that
-/// succeeded, and whether an earlier candidate failed before it succeeded.
-typedef TransportAttemptResult<T> = ({
-  ServerConnectCredential credential,
+/// Result of [tryServerTransports]: the value returned, the [ServerTransport]
+/// that succeeded, and whether an earlier transport failed before it succeeded.
+typedef ServerTransportAttemptResult<T> = ({
+  ServerTransport transport,
   T value,
   bool failedOver,
 });
 
-/// Attempts [run] over each credential in [candidates] in order, falling back
-/// to the next credential when an attempt fails and [shouldFallback] allows it.
-///
-/// Throws [StateError] if [candidates] is empty. When every candidate fails,
-/// rethrows the last error by default, or the first error when
-/// [rethrowFirst] is true (useful when the caller wants the primary transport's
-/// failure semantics preserved).
-Future<TransportAttemptResult<T>> tryTransports<T>(
-  List<ServerConnectCredential> candidates, {
+/// Attempts [run] over each [ServerTransport] in [candidates] in order
+/// (as returned by `SpiRouteQuery.orderedTransportsOf`), falling back to the
+/// next transport when an attempt fails and [shouldFallback] allows it.
+Future<ServerTransportAttemptResult<T>> tryServerTransports<T>(
+  List<ServerTransport> candidates, {
   required Future<T> Function(
-    ServerConnectCredential credential, {
+    ServerTransport transport, {
     required bool hasNext,
   })
   run,
   bool Function(Object error)? shouldFallback,
   void Function(
-    ServerConnectCredential failed,
-    ServerConnectCredential next,
+    ServerTransport failed,
+    ServerTransport next,
     Object error,
     StackTrace stack,
   )?
   onFallback,
-  void Function(ServerConnectCredential credential, T value)? onSuccess,
+  void Function(ServerTransport transport, T value)? onSuccess,
   String? logContext,
   bool rethrowFirst = false,
 }) async {
@@ -106,7 +109,7 @@ Future<TransportAttemptResult<T>> tryTransports<T>(
     try {
       final value = await run(current, hasNext: hasNext);
       onSuccess?.call(current, value);
-      return (credential: current, value: value, failedOver: i > 0);
+      return (transport: current, value: value, failedOver: i > 0);
     } catch (e, s) {
       firstError ??= e;
       firstStack ??= s;
@@ -125,8 +128,8 @@ Future<TransportAttemptResult<T>> tryTransports<T>(
         onFallback(current, next, e, s);
       } else if (logContext != null) {
         Loggers.app.info(
-          '$logContext over ${current.transport.name} failed, '
-          'falling back to ${next.transport.name}',
+          '$logContext over ${current.name} failed, '
+          'falling back to ${next.name}',
           e,
           s,
         );

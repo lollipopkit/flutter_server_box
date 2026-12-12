@@ -163,9 +163,11 @@ import 'package:pointycastle/export.dart'
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/pve/console.dart';
 import 'package:server_box/core/pve/termproxy.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/ssh/exec.dart';
 import 'package:server_box/core/utils/server_tcp.dart';
 import 'package:server_box/data/model/app/error.dart';
+import 'package:server_box/data/model/server/private_key_info.dart';
 import 'package:server_box/data/model/server/pve_config.dart';
 import 'package:server_box/data/model/server/server_exec.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
@@ -179,16 +181,24 @@ import 'package:server_box/data/model/virt/virt_manage.dart';
 import 'package:server_box/data/model/virt/virt_resources.dart';
 import 'package:server_box/data/provider/virt/libvirt_backend.dart';
 import 'package:server_box/data/provider/virt/pve_backend.dart';
+import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/src/rust/api/create.dart' as cr;
 import 'package:server_box/src/rust/api/virt.dart' as ffi;
 import 'package:server_box/src/rust/api/virt_libvirt.dart' as vl;
 
+import '../helpers/route_fixture.dart';
 import '../helpers/rust_lib_helper.dart';
-import '../helpers/spi_fixture.dart';
 import '../helpers/ssh_e2e.dart';
+import '../helpers/test_db.dart';
 import '../helpers/tunnel_client.dart';
 
 Future<void> main() async {
+  setUpAll(() async {
+    await openTestDb();
+    Stores.key.put(const PrivateKeyInfo(id: 'e2e-key', name: 'e2e-key', key: ''));
+  });
+  tearDownAll(closeTestDb);
+
   // Standing alone: `--plain-name 'create and delete'` runs only these.
   await _libvirtCreate();
   await _libvirtCloudInit();
@@ -373,7 +383,7 @@ Future<void> _libvirt() async {
       expect(console, isA<LibvirtVncConsole>());
       console as LibvirtVncConsole;
       final dialer = ServerTcpDialer(
-        spi: spiFixture(name: 'e2e', id: 'e2e', ip: target.hostname),
+        spi: seedSshServer(name: 'e2e', id: 'e2e', host: target.hostname),
         ssh: () async => ServerTcpSsh.client(client!),
       );
       final tunnel = await dialer.loopback(console.host, console.port);
@@ -1411,14 +1421,14 @@ Map<String, ({String addr, ServerTcpDialer Function() dialer})> _pvePaths(
   'over SSH': (
     addr: 'https://localhost:8006',
     dialer: () => ServerTcpDialer(
-      spi: spiFixture(name: 'e2e-pve', id: 'e2e-pve', ip: target.hostname),
+      spi: seedSshServer(name: 'e2e-pve', id: 'e2e-pve', host: target.hostname),
       ssh: () async => ServerTcpSsh.client(client()),
     ),
   ),
   'direct': (
     addr: directAddr,
     dialer: () => ServerTcpDialer(
-      spi: Spi(name: 'e2e-pve-local', id: 'e2e-pve-local', local: true),
+      spi: seedLocalServer(name: 'e2e-pve-local', id: 'e2e-pve-local'),
       ssh: () => throw StateError('a local server has no SSH'),
     ),
   ),
@@ -2125,32 +2135,33 @@ Future<void> _pvePassword() async {
       spi: spi,
       ssh: () async => ServerTcpSsh.client(client),
     );
+    final cred = SpiRouteQuery.primarySshCredentialOf(spi);
     return PveBackend(
       serverId: spi.id,
       config: PveConfig(addr: addr, pwd: pvePwd, certSha256: pin),
       tunnel: d.loopback,
       connect: d.startConnect,
       onClose: d.close,
-      user: spi.ssh?.user,
-      sshKeyId: spi.ssh?.keyId,
-      sshPassword: spi.ssh?.pwd,
+      user: cred?.user,
+      sshKeyId: cred?.keyIds.firstOrNull,
+      sshPassword: cred?.pwd,
       taskPoll: const Duration(milliseconds: 500),
       taskTimeout: const Duration(minutes: 3),
     );
   }
 
-  Spi byKey(String user) => spiFixture(
+  Spi byKey(String user) => seedSshServer(
     name: 'e2e-$user',
     id: 'e2e-$user',
-    ip: target.hostname,
+    host: target.hostname,
     user: user,
     keyId: 'e2e-key',
   );
 
-  Spi byPassword(String user, String password) => spiFixture(
+  Spi byPassword(String user, String password) => seedSshServer(
     name: 'e2e-$user-pw',
     id: 'e2e-$user-pw',
-    ip: target.hostname,
+    host: target.hostname,
     user: user,
     pwd: password,
   );

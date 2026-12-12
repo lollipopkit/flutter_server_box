@@ -41,6 +41,7 @@ export interface SystemMetrics {
   batteries?: BatteryMetrics[];
   sensors?: SensorMetrics[];
   disk_smart?: DiskSmartMetrics[];
+  disk_smart_no_perm?: boolean;
   /// Output of the user's custom commands, in the order they run in.
   /// Refreshed on the extended cycle, like the fields above it.
   custom_cmds?: CustomCmdOutput[];

@@ -28,6 +28,8 @@ extension _Init on SSHPageState {
         shared,
         granted: allowAdoptMonitor ? granted : null,
         activeTransport: allowAdoptMonitor ? activeTransport : ServerTransport.ssh,
+        viaHop: serverState?.clientViaHop ?? false,
+        activeRouteNodeId: serverState?.activeRouteNodeId,
       );
       if (_sess.backend case final backend?) return backend;
     }
@@ -50,15 +52,16 @@ extension _Init on SSHPageState {
           : (transport) {
               if (!mounted) return;
               if (ref.readPresentServer(spi.id) == null) return;
+              final fallback = SpiRouteQuery.fallbackTransportOf(spi);
               ref
                   .read(serverProvider(spi.id).notifier)
                   .recordActiveTransport(
                     spi,
                     transport,
                     primaryFailed:
-                        transport == spi.fallbackTransport &&
+                        transport == fallback &&
                         (excludeTransports.isNotEmpty ||
-                            activeTransport != spi.fallbackTransport),
+                            activeTransport != fallback),
                   );
             },
     );
@@ -234,11 +237,11 @@ extension _Init on SSHPageState {
           // failing after capabilities passed, or a stale adopted backend),
           // exclude it and immediately try the remaining enabled transport.
           if (spi != null &&
-              spi.fallbackTransport != null &&
+              SpiRouteQuery.fallbackTransportOf(spi) != null &&
               !isTransportFailoverBlocked(error)) {
             if (failedTransport != null &&
                 failedTransports.add(failedTransport)) {
-              final remaining = ServerConnectCredential.orderedOf(
+              final remaining = SpiRouteQuery.orderedTransportsOf(
                 spi,
                 allowed: const {
                   ServerTransport.ssh,
@@ -316,7 +319,7 @@ extension _Init on SSHPageState {
     return switch (error.type) {
       MoshErrType.serverNotFound => l10n.moshServerNotFound,
       MoshErrType.udpTimeout =>
-        widget.args.spi?.sshOn?.moshPort?.trim().isNotEmpty == true
+        widget.args.spi?.sshUsage?.moshPort?.trim().isNotEmpty == true
             ? error.message
             : l10n.moshUdpTimeout,
       _ => error.message,

@@ -6,17 +6,26 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/data/model/app/error.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
-import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/res/status.dart';
 import 'package:server_box/view/page/server/card/notices.dart';
 
+import '../../helpers/route_fixture.dart';
+import '../../helpers/test_db.dart';
+
 void main() {
-  ServerState state(MonitorHttpCredential monitor, {Err? err}) {
+  setUp(openTestDb);
+  tearDown(closeTestDb);
+
+  ServerState state({required String url, String? fallbackUrl, Err? err}) {
     final status = InitStatus.status..err = err;
     return ServerState(
-      spi: Spi(name: 'a', id: 'a', monitorHttp: monitor),
+      spi: seedMonitorServer(
+        name: 'a',
+        id: 'a',
+        url: url,
+        fallbackUrl: fallbackUrl,
+      ),
       status: status,
     );
   }
@@ -25,7 +34,7 @@ void main() {
 
   test('a plaintext address takes the page before anything is dialled', () {
     final notice = ServerNotice.of(
-      state(const MonitorHttpCredential(addr: 'http://10.0.0.1:3770'), err: failed),
+      state(url: 'http://10.0.0.1:3770', err: failed),
     );
     expect(notice.kind, ServerNoticeKind.plainHttp);
     expect(notice.mono, 'http://10.0.0.1:3770');
@@ -36,10 +45,8 @@ void main() {
   test('a plaintext fallback leaves the address\'s own failure in front', () {
     final notice = ServerNotice.of(
       state(
-        const MonitorHttpCredential(
-          addr: 'https://a.example:3770',
-          fallbackAddr: 'http://100.64.0.1:3770',
-        ),
+        url: 'https://a.example:3770',
+        fallbackUrl: 'http://100.64.0.1:3770',
         err: failed,
       ),
     );

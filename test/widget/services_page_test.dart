@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart' as app_locale;
 import 'package:server_box/core/route.dart';
 import 'package:server_box/data/model/admin/service.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/services.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/generated/l10n/l10n_zh.dart';
@@ -14,7 +15,6 @@ import 'package:server_box/view/page/services/detail.dart';
 import 'package:server_box/view/page/services/services.dart';
 
 import '../helpers/rust_lib_helper.dart';
-import '../helpers/spi_fixture.dart';
 
 final class _Fixed extends ServicesNotifier {
   _Fixed(this._state);
@@ -86,7 +86,7 @@ final _units = [
 void main() {
   setUpAll(initRustLibForTest);
 
-  final spi = spiFixture(name: 'hk', id: 'hk', ip: '10.0.0.1');
+  const spi = Spi(name: 'hk', id: 'hk');
 
   Future<void> pump(
     WidgetTester tester,

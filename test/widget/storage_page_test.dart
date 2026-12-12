@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart' as app_locale;
 import 'package:server_box/core/route.dart';
 import 'package:server_box/data/model/server/server_exec.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/res/status.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
@@ -12,7 +13,6 @@ import 'package:server_box/src/rust/api/storage.dart' as ffi;
 import 'package:server_box/view/page/storage/page.dart';
 
 import '../helpers/rust_lib_helper.dart';
-import '../helpers/spi_fixture.dart';
 
 const _sid = 'storage-page';
 
@@ -63,7 +63,7 @@ smartctl
 final class _FakeServerNotifier extends ServerNotifier {
   @override
   ServerState build(String id) =>
-      ServerState(spi: spiFixture(id: id, name: 'nas'), status: InitStatus.status);
+      ServerState(spi: Spi(id: id, name: 'nas'), status: InitStatus.status);
 
   @override
   Future<CommandExec> ensureExec({VoidCallback? onSshDial}) async => _FakeExec();
@@ -89,7 +89,7 @@ void main() {
               app_locale.l10n = AppLocalizations.of(context)!;
               context.setLibL10n();
               return StoragePage(
-                args: SpiRequiredArgs(spiFixture(id: _sid, name: 'nas')),
+                args: const SpiRequiredArgs(Spi(id: _sid, name: 'nas')),
               );
             },
           ),

@@ -4,8 +4,10 @@ import 'dart:convert';
 import 'package:dartssh2/dartssh2.dart';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/foundation.dart';
+import 'package:server_box/core/route/connection.dart';
+import 'package:server_box/core/route/route_transport.dart';
 import 'package:server_box/core/ssh/direct_socket.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
+import 'package:server_box/data/model/route/server_route.dart';
 import 'package:server_box/data/model/terminal/shell_backend.dart';
 import 'package:server_box/src/rust/api/mosh.dart' as mosh_ffi;
 import 'package:xterm_plus/ui.dart';
@@ -118,7 +120,7 @@ bool isValidMoshServerPath(String raw) {
   return RegExp(r'^[A-Za-z0-9._/@+-]+$').hasMatch(trimmed);
 }
 
-/// Maps [MoshPrediction] stored on [SshCredential] to the Rust FFI enum.
+/// Maps [MoshPrediction] stored on [SshUsage] to the Rust FFI enum.
 mosh_ffi.MoshPredictionMode toFfiPredictionMode(MoshPrediction mode) =>
     switch (mode) {
       MoshPrediction.never => mosh_ffi.MoshPredictionMode.never,
@@ -134,6 +136,10 @@ String extractMoshRemoteHost(SSHClient client, String fallbackHost) {
   final socket = client.socket;
   if (socket is DirectSshSocket) {
     return socket.remoteIp;
+  }
+  if (socket is RouteTransportSshSocket) {
+    final ip = socket.remoteIp;
+    if (ip != null && ip.isNotEmpty) return ip;
   }
   try {
     final extracted = parseNativeSocketHost(socket.toString());
@@ -289,9 +295,26 @@ String? selectMoshLocaleFromEnv(Map<String, String>? environment) {
 /// [ShellBackend] that bootstraps `mosh-server` over an existing SSH connection
 /// and runs the interactive shell over Mosh's authenticated UDP SSP transport.
 class MoshShellBackend implements ShellBackend {
-  MoshShellBackend(
-    this.client,
-    this.ssh, {
+  /// Constructs a [MoshShellBackend] for an established route-layer
+  /// [SshConnection], allowing Mosh only when the winning route is a single
+  /// `SshNode` without `via` (#2107).
+  MoshShellBackend.forConnection(
+    SshConnection connection, {
+    SshUsage? usage,
+    this.bootstrapTimeout = const Duration(seconds: 10),
+    this.handshakeTimeout = const Duration(seconds: 10),
+  }) : client = connection.client,
+       usage = usage ?? const SshUsage(moshEnabled: true),
+       canUseMosh = connection.canUseMosh,
+       fallbackHost = connection.destination.host;
+
+  /// Constructs a [MoshShellBackend] from an already-opened [SSHClient] and
+  /// route [SshUsage] (for adopted clients or custom test dialers).
+  MoshShellBackend.withUsage(
+    this.client, {
+    required this.usage,
+    required this.fallbackHost,
+    this.canUseMosh = true,
     this.bootstrapTimeout = const Duration(seconds: 10),
     this.handshakeTimeout = const Duration(seconds: 10),
   });
@@ -299,9 +322,11 @@ class MoshShellBackend implements ShellBackend {
   static const _maxBootstrapOutputChars = 64 * 1024;
 
   final SSHClient client;
-  final SshCredential ssh;
+  final SshUsage usage;
   final Duration bootstrapTimeout;
   final Duration handshakeTimeout;
+  final bool canUseMosh;
+  final String fallbackHost;
 
   MoshShellSession? _activeSession;
   MoshCloseReason _lastCloseReason = MoshCloseReason.none;
@@ -336,7 +361,7 @@ class MoshShellBackend implements ShellBackend {
     required int height,
     Map<String, String>? environment,
   }) async {
-    if (!ssh.canUseMosh) {
+    if (!canUseMosh) {
       throw const MoshException(
         MoshErrType.invalidConfig,
         'Mosh requires direct UDP connectivity and cannot be used with jump hosts, proxies, or ProxyCommand.',
@@ -362,8 +387,8 @@ class MoshShellBackend implements ShellBackend {
       final String command;
       try {
         command = mosh_ffi.moshBuildServerCommand(
-          serverBinary: ssh.moshServerPath,
-          udpPort: ssh.moshPort,
+          serverBinary: usage.moshServerPath,
+          udpPort: usage.moshPort,
           bindSshIp: true,
           colors: 256,
           locale: localeArg,
@@ -406,7 +431,7 @@ class MoshShellBackend implements ShellBackend {
       );
     }
 
-    final targetHost = extractMoshRemoteHost(client, ssh.ip);
+    final targetHost = extractMoshRemoteHost(client, fallbackHost);
     final mosh_ffi.MoshBridgeSession bridge;
     try {
       bridge = await mosh_ffi.MoshBridgeSession.connect(
@@ -415,7 +440,7 @@ class MoshShellBackend implements ShellBackend {
         key: connectInfo.key,
         cols: width.clamp(1, 65535),
         rows: height.clamp(1, 65535),
-        predictionMode: toFfiPredictionMode(ssh.moshPrediction),
+        predictionMode: toFfiPredictionMode(usage.moshPrediction),
         handshakeTimeoutMs: handshakeTimeout.inMilliseconds,
       );
     } on mosh_ffi.MoshBridgeError catch (e) {
@@ -423,7 +448,7 @@ class MoshShellBackend implements ShellBackend {
         e,
         targetHost: targetHost,
         port: connectInfo.port,
-        moshPort: ssh.moshPort,
+        moshPort: usage.moshPort,
       );
     } catch (e) {
       throw MoshException(

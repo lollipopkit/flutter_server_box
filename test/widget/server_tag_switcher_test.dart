@@ -21,7 +21,7 @@ import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/server/tab/tab.dart';
 import 'package:server_box/view/widget/tag_manager_sheet.dart';
 
-import '../helpers/spi_fixture.dart';
+import '../helpers/route_fixture.dart';
 import '../helpers/test_db.dart';
 
 void main() {
@@ -47,15 +47,13 @@ void main() {
   tearDown(closeTestDb);
 
   void addServer({List<String>? tags}) {
-    Stores.server.put(
-      spiFixture(
-        id: 'srv-1',
-        name: 'web',
-        ip: '10.0.0.1',
-        user: 'u',
-        autoConnect: false,
-        tags: tags,
-      ),
+    seedSshServer(
+      id: 'srv-1',
+      name: 'web',
+      host: '10.0.0.1',
+      user: 'u',
+      autoConnect: false,
+      tags: tags,
     );
   }
 

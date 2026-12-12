@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:fl_lib/fl_lib.dart';
+import 'package:server_box/data/file/backend/monitor.dart';
 import 'package:server_box/data/model/file/file_backend.dart';
 
 /// One file, resolved during a walk: where it is and where it goes.
@@ -286,6 +287,51 @@ Future<void> runCopy(
   bool replace = false,
   FileEntry? approved,
 }) async {
+  // Keep Monitor source reads and Monitor destination staging/commit/rollback
+  // on pinned leases so a mid-transfer route change never reads from one agent
+  // after planning on another, or strands staging on one agent while committing
+  // or cleaning up on another.
+  Future<void> runWith(FileBackend s, FileBackend d) => _runCopy(
+    plan,
+    s,
+    d,
+    onProgress: onProgress,
+    cancelled: cancelled,
+    onStaging: onStaging,
+    onAside: onAside,
+    replace: replace,
+    approved: approved,
+  );
+
+  if (dest is MonitorFileBackend) {
+    final sameBackend = identical(source, dest);
+    return dest.runPinned((pinnedDest) {
+      if (sameBackend) return runWith(pinnedDest, pinnedDest);
+      if (source is MonitorFileBackend) {
+        return source.runPinned(
+          (pinnedSource) => runWith(pinnedSource, pinnedDest),
+        );
+      }
+      return runWith(source, pinnedDest);
+    });
+  }
+  if (source is MonitorFileBackend) {
+    return source.runPinned((pinnedSource) => runWith(pinnedSource, dest));
+  }
+  return runWith(source, dest);
+}
+
+Future<void> _runCopy(
+  CopyPlan plan,
+  FileBackend source,
+  FileBackend dest, {
+  required void Function(int transferred) onProgress,
+  bool Function()? cancelled,
+  void Function(String path)? onStaging,
+  AsideHook? onAside,
+  bool replace = false,
+  FileEntry? approved,
+}) async {
   final staged = plan.staged;
   if (staged == null) {
     return _copyItems(
@@ -350,6 +396,38 @@ typedef AsideHook = Future<bool> Function(String aside, String target);
 /// and must agree first: a caller whose process may be killed between the two
 /// renames puts it back from there.
 Future<void> commitStagedTree(
+  FileBackend dest,
+  StagedTree staged, {
+  required bool replace,
+  FileEntry? approved,
+  bool Function()? cancelled,
+  AsideHook? onAside,
+}) async {
+  // Keep aside move, approval recheck, replacement rename, and rollback bound
+  // to one Monitor agent so a route change mid-commit never splits them.
+  if (dest is MonitorFileBackend) {
+    return dest.runPinned(
+      (pinned) => _commitStagedTree(
+        pinned,
+        staged,
+        replace: replace,
+        approved: approved,
+        cancelled: cancelled,
+        onAside: onAside,
+      ),
+    );
+  }
+  return _commitStagedTree(
+    dest,
+    staged,
+    replace: replace,
+    approved: approved,
+    cancelled: cancelled,
+    onAside: onAside,
+  );
+}
+
+Future<void> _commitStagedTree(
   FileBackend dest,
   StagedTree staged, {
   required bool replace,

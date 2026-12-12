@@ -19,4 +19,20 @@ class MainFlutterWindow: NSWindow {
 
     super.awakeFromNib()
   }
+
+  override func performClose(_ sender: Any?) {
+    if #available(macOS 10.15, *), TrayIcon.shared.shouldHideOnClose {
+      orderOut(nil)
+      return
+    }
+    super.performClose(sender)
+  }
+
+  override func close() {
+    if #available(macOS 10.15, *), TrayIcon.shared.shouldHideOnClose {
+      orderOut(nil)
+      return
+    }
+    super.close()
+  }
 }

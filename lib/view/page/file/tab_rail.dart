@@ -93,7 +93,7 @@ final class _FileSideRail extends ConsumerWidget {
             if (matchesTagFilter(activeTag, spi.tags))
               if (needle.isEmpty ||
                   spi.name.toLowerCase().contains(needle) ||
-                  spi.displayAddr.toLowerCase().contains(needle))
+                  SpiRouteQuery.displayAddrOf(spi).toLowerCase().contains(needle))
                 spi,
         ];
         final scheme = Theme.of(context).colorScheme;
@@ -362,9 +362,9 @@ final class _FileSideRail extends ConsumerWidget {
     return StatusSideTile(
       key: ValueKey('srv-${spi.id}'),
       title: spi.name,
-      subtitle: spi.displayAddr,
+      subtitle: SpiRouteQuery.displayAddrOf(spi),
       monoSubtitle: true,
-      revealSubtitleOnHover: !spi.local,
+      revealSubtitleOnHover: !SpiRouteQuery.isLocalServer(spi),
       leadingWidth: 24,
       leading: SideRowMark(
         child: distIcon(spi.id, size: 15) ?? SideInitialMark(label: spi.name),

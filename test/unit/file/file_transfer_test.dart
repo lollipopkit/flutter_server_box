@@ -12,12 +12,9 @@ import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/file/file_ref.dart';
 import 'package:server_box/data/model/server/capabilities.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
-import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 
+import '../../helpers/route_fixture.dart';
 import '../../helpers/rust_lib_helper.dart';
-import '../../helpers/spi_fixture.dart';
 import '../../helpers/test_db.dart';
 
 void main() {
@@ -98,12 +95,14 @@ void main() {
       }
     });
 
-    test('remote refs join root and trailing slashes without doubling', () {
+    test('remote refs join root and trailing slashes without doubling', () async {
+      await openTestDb();
+      addTearDown(closeTestDb);
       final monitor = MonitorFileRef.forServer(
-        const Spi(
+        seedMonitorServer(
           name: 'agent',
           id: 'agent',
-          monitorHttp: MonitorHttpCredential(addr: 'https://10.0.0.3:3770'),
+          url: 'https://10.0.0.3:3770',
         ),
         '/',
       );
@@ -111,7 +110,7 @@ void main() {
       expect(
         MonitorFileRef(
           spi: monitor.spi,
-          monitor: monitor.monitor,
+          routeGraph: monitor.routeGraph,
           path: '/var///',
         ).child('log').path,
         '/var/log',
@@ -119,7 +118,7 @@ void main() {
       expect(
         MonitorFileRef(
           spi: monitor.spi,
-          monitor: monitor.monitor,
+          routeGraph: monitor.routeGraph,
           path: r'/tmp/a\b',
         ).name,
         r'a\b',
@@ -158,12 +157,10 @@ void main() {
       // monitor agent is reached over HTTPS, whose crypto is native, so a
       // transfer through one has no reason to leave this isolate.
       final monitor = MonitorFileRef.forServer(
-        Spi(
+        seedMonitorServer(
           name: 'agent',
           id: 'agent',
-          monitorHttp: const MonitorHttpCredential(
-            addr: 'https://10.0.0.3:3770',
-          ),
+          url: 'https://10.0.0.3:3770',
         ),
         '/srv/data/x',
       );
@@ -186,36 +183,62 @@ void main() {
 
     test('remote references include the configured endpoint in identity', () {
       final oldSsh = SshFileRef.forServer(
-        spiFixture(name: 'srv', id: 'same', ip: '10.0.0.1'),
+        seedSshServer(name: 'srv', id: 'same', host: '10.0.0.1'),
         '/tmp/x',
       );
       final newSsh = SshFileRef.forServer(
-        spiFixture(name: 'srv', id: 'same', ip: '10.0.0.2'),
+        seedSshServer(name: 'srv', id: 'same', host: '10.0.0.2'),
         '/tmp/x',
       );
       final oldMonitor = MonitorFileRef.forServer(
-        const Spi(
+        seedMonitorServer(
           name: 'agent',
           id: 'same',
-          monitorHttp: MonitorHttpCredential(addr: 'https://10.0.0.1:3770'),
+          url: 'https://10.0.0.1:3770',
         ),
         '/tmp/x',
       );
       final newMonitor = MonitorFileRef.forServer(
-        const Spi(
+        seedMonitorServer(
           name: 'agent',
           id: 'same',
-          monitorHttp: MonitorHttpCredential(addr: 'https://10.0.0.2:3770'),
+          url: 'https://10.0.0.2:3770',
         ),
         '/tmp/x',
       );
 
       expect(oldSsh, isNot(newSsh));
       expect(oldMonitor, isNot(newMonitor));
+
+      // Same endpoint across separate snapshots preserves == and hashCode,
+      // while changing credential/via changes identity.
+      final sameSsh = SshFileRef.forServer(
+        seedSshServer(name: 'srv', id: 'same', host: '10.0.0.2', user: 'root'),
+        '/tmp/x',
+      );
+      expect(newSsh, equals(sameSsh));
+      expect(newSsh.hashCode, equals(sameSsh.hashCode));
+
+      final diffUserSsh = SshFileRef.forServer(
+        seedSshServer(name: 'srv', id: 'same', host: '10.0.0.2', user: 'ops'),
+        '/tmp/x',
+      );
+      expect(newSsh, isNot(diffUserSsh));
+
+      final diffCredMonitor = MonitorFileRef.forServer(
+        seedMonitorServer(
+          name: 'agent',
+          id: 'same',
+          url: 'https://10.0.0.2:3770',
+          pwd: 'other',
+        ),
+        '/tmp/x',
+      );
+      expect(newMonitor, isNot(diffCredMonitor));
     });
 
     test('anything with SSH at either end needs one', () {
-      final spi = spiFixture(name: 'srv', id: 'srv', ip: '10.0.0.1');
+      final spi = seedSshServer(name: 'srv', id: 'srv', host: '10.0.0.1');
       final remote = SshFileRef.forServer(spi, '/tmp/x');
 
       expect(
@@ -230,7 +253,7 @@ void main() {
         FileTransfer(
           from: remote,
           to: SshFileRef.forServer(
-            spiFixture(name: 'other', id: 'other', ip: '10.0.0.2'),
+            seedSshServer(name: 'other', id: 'other', host: '10.0.0.2'),
             '/tmp/y',
           ),
         ).needsIsolate,
@@ -295,7 +318,7 @@ void main() {
     test('a folder never takes the single-file fast path', () {
       final job = FileTransfer(
         from: SshFileRef.forServer(
-          spiFixture(name: 'srv', id: 'srv', ip: '10.0.0.1'),
+          seedSshServer(name: 'srv', id: 'srv', host: '10.0.0.1'),
           '/var/log',
         ),
         to: const LocalFileRef('/tmp/log'),
@@ -430,12 +453,13 @@ void main() {
       final srcFile = File('${tempDir.path}/remote-src.txt')
         ..writeAsStringSync('hello via monitor fallback');
       final dstPath = '${tempDir.path}/local-dst.txt';
-      final dualSpi = Spi(
+      final dualSpi = seedDualServer(
         name: 'dual-transfer',
         id: 'dual-transfer',
-        ssh: const SshCredential(ip: '10.0.0.1', port: 22, user: 'root'),
-        monitorHttp: const MonitorHttpCredential(addr: 'https://10.0.0.1:3770'),
-        preferredTransport: ServerTransport.ssh,
+        host: '10.0.0.1',
+        port: 22,
+        user: 'root',
+        monitorUrl: 'https://10.0.0.1:3770',
       );
       final done = Completer<bool>();
       var probed = 0;
@@ -465,12 +489,13 @@ void main() {
     });
 
     test('does not fall back from SSH to Monitor on hostkey rejection', () async {
-      final dualSpi = Spi(
+      final dualSpi = seedDualServer(
         name: 'dual-hostkey',
         id: 'dual-hostkey',
-        ssh: const SshCredential(ip: '10.0.0.1', port: 22, user: 'root'),
-        monitorHttp: const MonitorHttpCredential(addr: 'https://10.0.0.1:3770'),
-        preferredTransport: ServerTransport.ssh,
+        host: '10.0.0.1',
+        port: 22,
+        user: 'root',
+        monitorUrl: 'https://10.0.0.1:3770',
       );
       final done = Completer<bool>();
       var probed = 0;
@@ -500,12 +525,13 @@ void main() {
     });
 
     test('does not fall back once transfer has entered loading stage', () async {
-      final dualSpi = Spi(
+      final dualSpi = seedDualServer(
         name: 'dual-loading',
         id: 'dual-loading',
-        ssh: const SshCredential(ip: '10.0.0.1', port: 22, user: 'root'),
-        monitorHttp: const MonitorHttpCredential(addr: 'https://10.0.0.1:3770'),
-        preferredTransport: ServerTransport.ssh,
+        host: '10.0.0.1',
+        port: 22,
+        user: 'root',
+        monitorUrl: 'https://10.0.0.1:3770',
       );
       final done = Completer<bool>();
       var probed = 0;
@@ -537,12 +563,13 @@ void main() {
       final srcFile = File('${tempDir.path}/connected-src.txt')
         ..writeAsStringSync('hello after connected stage');
       final dstPath = '${tempDir.path}/connected-dst.txt';
-      final dualSpi = Spi(
+      final dualSpi = seedDualServer(
         name: 'dual-connected',
         id: 'dual-connected',
-        ssh: const SshCredential(ip: '10.0.0.1', port: 22, user: 'root'),
-        monitorHttp: const MonitorHttpCredential(addr: 'https://10.0.0.1:3770'),
-        preferredTransport: ServerTransport.ssh,
+        host: '10.0.0.1',
+        port: 22,
+        user: 'root',
+        monitorUrl: 'https://10.0.0.1:3770',
       );
       final done = Completer<bool>();
       var probed = 0;
@@ -573,17 +600,18 @@ void main() {
     });
 
     test('mixed dual-transport + SSH-only transfer switches only the Monitor-capable endpoint and keeps worker isolate', () async {
-      final dualSpi = Spi(
+      final dualSpi = seedDualServer(
         name: 'dual-src',
         id: 'dual-src',
-        ssh: const SshCredential(ip: '10.0.0.1', port: 22, user: 'root'),
-        monitorHttp: const MonitorHttpCredential(addr: 'https://10.0.0.1:3770'),
-        preferredTransport: ServerTransport.ssh,
+        host: '10.0.0.1',
+        port: 22,
+        user: 'root',
+        monitorUrl: 'https://10.0.0.1:3770',
       );
-      final sshOnlySpi = spiFixture(
+      final sshOnlySpi = seedSshServer(
         name: 'ssh-only-dst',
         id: 'ssh-only-dst',
-        ip: '10.0.0.2',
+        host: '10.0.0.2',
       );
       final done = Completer<bool>();
       var probed = 0;
@@ -617,12 +645,13 @@ void main() {
     });
 
     test('never moves the destination the user picked to its agent', () async {
-      final dualDst = Spi(
+      final dualDst = seedDualServer(
         name: 'dual-dst',
         id: 'dual-dst',
-        ssh: const SshCredential(ip: '10.0.0.1', port: 22, user: 'root'),
-        monitorHttp: const MonitorHttpCredential(addr: 'https://10.0.0.1:3770'),
-        preferredTransport: ServerTransport.ssh,
+        host: '10.0.0.1',
+        port: 22,
+        user: 'root',
+        monitorUrl: 'https://10.0.0.1:3770',
       );
       final srcFile = File('${tempDir.path}/pinned-src.txt')..writeAsStringSync('x');
       final done = Completer<bool>();
@@ -653,12 +682,13 @@ void main() {
     });
 
     test('a dismissed key passphrase prompt is not failed over', () async {
-      final dualSpi = Spi(
+      final dualSpi = seedDualServer(
         name: 'dual-locked',
         id: 'dual-locked',
-        ssh: const SshCredential(ip: '10.0.0.1', port: 22, user: 'root'),
-        monitorHttp: const MonitorHttpCredential(addr: 'https://10.0.0.1:3770'),
-        preferredTransport: ServerTransport.ssh,
+        host: '10.0.0.1',
+        port: 22,
+        user: 'root',
+        monitorUrl: 'https://10.0.0.1:3770',
       );
       final done = Completer<bool>();
       var probed = 0;
@@ -686,17 +716,18 @@ void main() {
     });
 
     test('destination open failure in server-to-server copy does not switch healthy source to Monitor', () async {
-      final dualSrc = Spi(
+      final dualSrc = seedDualServer(
         name: 'dual-src',
         id: 'dual-src',
-        ssh: const SshCredential(ip: '10.0.0.1', port: 22, user: 'root'),
-        monitorHttp: const MonitorHttpCredential(addr: 'https://10.0.0.1:3770'),
-        preferredTransport: ServerTransport.ssh,
+        host: '10.0.0.1',
+        port: 22,
+        user: 'root',
+        monitorUrl: 'https://10.0.0.1:3770',
       );
-      final sshOnlyDst = spiFixture(
+      final sshOnlyDst = seedSshServer(
         name: 'ssh-only-dst',
         id: 'ssh-only-dst',
-        ip: '10.0.0.2',
+        host: '10.0.0.2',
       );
       final done = Completer<bool>();
       var probed = 0;
@@ -729,12 +760,13 @@ void main() {
     });
 
     test('does not fall back in connected stage on path-level SFTP or local FileSystemException errors', () async {
-      final dualSpi = Spi(
+      final dualSpi = seedDualServer(
         name: 'dual-path-err',
         id: 'dual-path-err',
-        ssh: const SshCredential(ip: '10.0.0.1', port: 22, user: 'root'),
-        monitorHttp: const MonitorHttpCredential(addr: 'https://10.0.0.1:3770'),
-        preferredTransport: ServerTransport.ssh,
+        host: '10.0.0.1',
+        port: 22,
+        user: 'root',
+        monitorUrl: 'https://10.0.0.1:3770',
       );
       for (final err in [
         SftpStatusError(SftpStatusCode.permissionDenied, 'denied'),

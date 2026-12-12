@@ -3,8 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
-
-import '../../helpers/spi_fixture.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 
 /// What happens to the store when the user says no.
 ///
@@ -37,7 +36,7 @@ void main() {
     final wrote = <String>[];
     return (
       verifier: HostKeyVerifier(
-        spi: spiFixture(name: 'srv', id: 'srv-1', ip: '192.0.2.1', user: 'u'),
+        spi: const Spi(id: 'srv-1', name: 'srv'),
         cache: cache,
         prompt: (info) async {
           asked.add(info);

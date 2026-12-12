@@ -12,17 +12,20 @@ import 'package:flutter/widgets.dart';
 import 'package:server_box/core/app_navigator.dart';
 import 'package:server_box/core/diag.dart';
 import 'package:server_box/core/local/server.dart';
-import 'package:server_box/core/monitor/http.dart';
 import 'package:server_box/core/monitor/terminal.dart';
+import 'package:server_box/core/route/connection.dart';
+import 'package:server_box/core/route/dial_cancel.dart';
+import 'package:server_box/core/route/route_dial_service.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/ssh/auth.dart';
 import 'package:server_box/core/ssh/client.dart';
 import 'package:server_box/core/ssh/mosh.dart';
 import 'package:server_box/core/utils/transport_failover.dart';
 import 'package:server_box/data/model/app/error.dart';
-import 'package:server_box/data/model/server/connect_credential.dart';
+import 'package:server_box/data/model/route/node.dart' show NodeKind, SshNode;
+import 'package:server_box/data/model/route/route_graph.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
 import 'package:server_box/data/model/server/monitor/monitor_capabilities.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/terminal/shell_backend.dart';
 import 'package:server_box/data/store/stores.dart';
@@ -38,17 +41,17 @@ import 'package:xterm_plus/ui.dart' show TerminalPredictionOverlay;
 
 /// Whether a server's shell comes from its agent rather than over SSH.
 ///
-/// [Spix.transport] is the whole of the decision, because that field is what
-/// the server editor's ordering means. It used to be "only when there is no
-/// SSH credential at all", from when a server carried one transport or the
-/// other; with both, that made the order a claim about status and commands
-/// which the terminal quietly ignored — putting the agent first did not move
-/// the terminal onto it.
+/// [SpiRouteQuery.primaryTransportOf] is the whole of the decision, because
+/// that ordering is what the server editor's route list means. It used to be
+/// "only when there is no SSH credential at all", from when a server carried
+/// one transport or the other; with both, that made the order a claim about
+/// status and commands which the terminal quietly ignored — putting the agent
+/// first did not move the terminal onto it.
 ///
 /// A preference the agent will not honour is not honoured into a dead end:
 /// with an agent whose access is refused ([MonitorAccess.ok]) this answers false and
-/// SSH carries the session, the same way [Spix.transport] ignores a preference
-/// for a transport that is not configured.
+/// SSH carries the session, the same way [SpiRouteQuery.primaryTransportOf]
+/// ignores a transport that is not configured.
 ///
 /// [granted] is a hint from the status poller. [activeTransport] is the
 /// transport currently answering status polls, so a dual-transport server that
@@ -58,8 +61,9 @@ bool serverShellUsesAgent(
   MonitorAccess? granted, {
   ServerTransport? activeTransport,
 }) {
-  if (spi.monitorOn == null) return false;
-  if ((activeTransport ?? spi.transport) != ServerTransport.monitorHttp) {
+  if (!SpiRouteQuery.hasEnabledKind(spi, NodeKind.monitor)) return false;
+  if ((activeTransport ?? SpiRouteQuery.primaryTransportOf(spi)) !=
+      ServerTransport.monitorHttp) {
     return false;
   }
   return granted?.ok == true;
@@ -198,7 +202,7 @@ class TerminalSession {
   /// true to the connection it describes.
   ShellBackend? get backend => _backend;
   ShellBackend? _backend;
-  final Set<SSHClient> _connectingClients = {};
+  final Set<DialCancel> _dialCancels = {};
 
   /// The [ServerTransport] carried by the currently installed [backend], or
   /// null when disconnected or backed by a non-server source.
@@ -206,6 +210,14 @@ class TerminalSession {
     MonitorShellBackend() => ServerTransport.monitorHttp,
     SshShellBackend() || MoshShellBackend() => ServerTransport.ssh,
     LocalShellBackend() => ServerTransport.local,
+    _ => null,
+  };
+
+  /// Authenticated SSH username of the currently installed [backend], or null
+  /// when disconnected or backed by a non-SSH transport.
+  String? get connectedSshUser => switch (_backend) {
+    SshShellBackend(:final client) => sshClientUsername(client),
+    MoshShellBackend(:final client) => sshClientUsername(client),
     _ => null,
   };
 
@@ -279,10 +291,14 @@ class TerminalSession {
   /// A monitor-only server has none — its shell is opened lazily and is the
   /// agent's own PTY — so this is where the two diverge without the caller
   /// having to know which it got.
+  /// [viaHop]: the route [client] came over goes through a hop, so Mosh's
+  /// UDP has no direct path to the server and the SSH shell is used.
   void adopt(
     SSHClient? client, {
     MonitorAccess? granted,
     ServerTransport? activeTransport,
+    required bool viaHop,
+    String? activeRouteNodeId,
   }) {
     if (_backend != null) return;
     // A console is opened for itself, by [connect]: nobody else holds one.
@@ -296,7 +312,7 @@ class TerminalSession {
     }
     // A server that is this device holds no connection either. Left for
     // [connect] where the platform cannot run one, so the refusal is said.
-    if (spi?.local == true) {
+    if (spi != null && SpiRouteQuery.isLocalServer(spi!)) {
       if (!LocalServer.isSupported) return;
       _backend = LocalShellBackend();
       _ownsBackend = true;
@@ -305,7 +321,13 @@ class TerminalSession {
     if (client != null &&
         !client.isClosed &&
         activeTransport != ServerTransport.monitorHttp) {
-      _backend = _sshOrMoshBackend(client);
+      _backend = viaHop
+          ? SshShellBackend(client)
+          : _sshOrMoshBackend(
+              client,
+              adoptedDirect: true,
+              adoptedRouteNodeId: activeRouteNodeId,
+            );
       _ownsBackend = false;
       return;
     }
@@ -384,7 +406,7 @@ class TerminalSession {
     final server = spi!;
     // The host's own shell, never a userland: the machine this server stands
     // for is the one the app runs on.
-    if (server.local) {
+    if (SpiRouteQuery.isLocalServer(server)) {
       if (!LocalServer.isSupported) {
         throw const LocalServerErr(type: LocalServerErrType.unsupported);
       }
@@ -400,29 +422,29 @@ class TerminalSession {
       ServerTransport.ssh,
       ServerTransport.monitorHttp,
     }.difference(excludeTransports);
-    final candidates = ServerConnectCredential.orderedOf(
+    final candidates = SpiRouteQuery.orderedTransportsOf(
       server,
       prefer: activeTransport,
       allowed: allowed,
     );
     if (candidates.isEmpty) throw const TerminalRemoteAccessUnavailable();
 
-    final TransportAttemptResult<ShellBackend> result;
+    final ServerTransportAttemptResult<ShellBackend> result;
     try {
-      result = await tryTransports<ShellBackend>(
+      result = await tryServerTransports<ShellBackend>(
         candidates,
         logContext: 'Terminal for ${server.name}',
-        rethrowFirst: candidates.first is ServerConnectCredentialSsh,
+        rethrowFirst: candidates.first == ServerTransport.ssh,
         shouldFallback: (err) {
           if (closes != _closes) throw const TerminalSessionClosed();
           return err is! TerminalSessionClosed;
         },
-        run: (credential, {required hasNext}) async {
+        run: (transport, {required hasNext}) async {
           if (closes != _closes) throw const TerminalSessionClosed();
-          switch (credential) {
-            case ServerConnectCredentialMonitorHttp(:final monitor):
+          switch (transport) {
+            case ServerTransport.monitorHttp:
               final probe = await _probeMonitorAccess(
-                monitor,
+                server,
                 onCapabilities: onAgentCapabilities,
               );
               if (closes != _closes) throw const TerminalSessionClosed();
@@ -432,7 +454,9 @@ class TerminalSession {
               }
               // The poller's grant stands in for a probe that failed only
               // where the agent is the server's sole way in.
-              final effectiveGrant = probeErr != null && server.sshOn == null
+              final effectiveGrant =
+                  probeErr != null &&
+                      !SpiRouteQuery.hasEnabledKind(server, NodeKind.ssh)
                   ? granted
                   : probe.access;
               if (effectiveGrant?.ok == true) {
@@ -441,22 +465,26 @@ class TerminalSession {
                   'open agent shell',
                   data: {
                     'session': session,
-                    if (candidates.first is! ServerConnectCredentialMonitorHttp)
+                    if (candidates.first != ServerTransport.monitorHttp)
                       'fallback': 'true',
                   },
                 );
-                return MonitorShellBackend(monitor);
+                return MonitorShellBackend.forServer(
+                  server,
+                  onlyNodeId: probe.nodeId,
+                  routeGraph: probe.graph,
+                );
               }
               if (probe.err case final err?) throw err;
               throw const TerminalRemoteAccessUnavailable();
-            case ServerConnectCredentialSsh():
+            case ServerTransport.ssh:
               return _dialSshBackend(
                 server,
                 session: session,
                 context: context,
                 closes: closes,
               );
-            case ServerConnectCredentialLocal():
+            case ServerTransport.local:
               throw const TerminalRemoteAccessUnavailable();
           }
         },
@@ -467,7 +495,7 @@ class TerminalSession {
     }
     final installed = install(result.value);
     if (candidates.length > 1 || excludeTransports.isNotEmpty) {
-      onTransportConnected?.call(result.credential.transport);
+      onTransportConnected?.call(result.transport);
     }
     return installed;
   }
@@ -483,7 +511,11 @@ class TerminalSession {
     // next crumb never arrives.
     Diag.crumb(SbDiag.terminal, 'open ssh shell', data: {'session': session});
     var userCancelledKi = false;
-    FutureOr<List<String>?> onKi(Spi s, SSHUserInfoRequest req) {
+    FutureOr<List<String>?> onKi(
+      Spi s,
+      SSHUserInfoRequest req,
+      DialCancel cancel,
+    ) {
       if (closes != _closes) return null;
       return KeyboardInteractiveAuth.handle(
         s,
@@ -492,6 +524,7 @@ class TerminalSession {
         onCancelled: () {
           if (closes == _closes) userCancelledKi = true;
         },
+        cancel: cancel,
       );
     }
 
@@ -506,6 +539,7 @@ class TerminalSession {
     }
 
     final SSHClient client;
+    SshConnection? sshConn;
     if (_sshDialer != null) {
       try {
         client = await _sshDialer(server, onKeyboardInteractive: onKi);
@@ -527,68 +561,109 @@ class TerminalSession {
         final configured = Stores.setting.timeout.fetch();
         if (configured > 0) timeoutSeconds = configured;
       } catch (_) {}
+      final dialCancel = DialCancel();
+      _dialCancels.add(dialCancel);
       try {
-        client = await genClient(
+        sshConn = await RouteDialService.dialSsh(
           server,
           timeout: Duration(seconds: timeoutSeconds),
           onKeyboardInteractive: onKi,
+          cancel: dialCancel,
         );
+        client = sshConn.client;
       } catch (e) {
-        if (closes != _closes) throw const TerminalSessionClosed();
-        if (userCancelledKi) throw const SshAuthCancelled();
-        rethrow;
-      }
-      if (closes != _closes) {
-        try {
-          client.close();
-        } catch (_) {}
-        throw const TerminalSessionClosed();
-      }
-      _connectingClients.add(client);
-      try {
-        await client.authenticated;
-      } catch (e) {
-        try {
-          client.close();
-        } catch (_) {}
         if (closes != _closes) throw const TerminalSessionClosed();
         if (userCancelledKi) throw const SshAuthCancelled();
         rethrow;
       } finally {
-        _connectingClients.remove(client);
+        _dialCancels.remove(dialCancel);
       }
       if (closes != _closes) {
         try {
           client.close();
         } catch (_) {}
+        sshConn.release();
         throw const TerminalSessionClosed();
       }
       checkCancelled(client);
     }
     Diag.crumb(SbDiag.terminal, 'ssh shell ready', data: {'session': session});
-    return _sshOrMoshBackend(client);
+    return _sshOrMoshBackend(client, sshConnection: sshConn);
   }
 
-  Future<({MonitorAccess? access, MonitorHttpErr? err})> _probeMonitorAccess(
-    MonitorHttpCredential monitor, {
+  Future<
+    ({MonitorAccess? access, String? nodeId, RouteGraph? graph, Object? err})
+  >
+  _probeMonitorAccess(
+    Spi server, {
     void Function(MonitorCapabilities caps)? onCapabilities,
   }) async {
-    final lease = MonitorClientLease(monitor);
+    final dialCancel = DialCancel();
+    _dialCancels.add(dialCancel);
     try {
-      final caps = await lease.client.capabilities();
+      final (:caps, :nodeId, :graph) =
+          await RouteDialService.probeMonitorCapabilitiesWithNode(
+            server,
+            cancel: dialCancel,
+          );
       onCapabilities?.call(caps);
-      return (access: caps.access, err: null);
-    } on MonitorHttpErr catch (e) {
-      return (access: null, err: e);
+      return (access: caps.access, nodeId: nodeId, graph: graph, err: null);
+    } catch (e) {
+      return (access: null, nodeId: null, graph: null, err: e);
     } finally {
-      lease.release();
+      _dialCancels.remove(dialCancel);
     }
   }
 
-  ShellBackend _sshOrMoshBackend(SSHClient client) {
-    final ssh = spi?.sshOn;
-    if (!bypassMosh && ssh != null && ssh.canUseMosh) {
-      return MoshShellBackend(client, ssh);
+  ShellBackend _sshOrMoshBackend(
+    SSHClient client, {
+    SshConnection? sshConnection,
+    bool adoptedDirect = false,
+    String? adoptedRouteNodeId,
+  }) {
+    final server = spi;
+    if (server == null || bypassMosh) return SshShellBackend(client);
+    final usage = server.sshUsage;
+    if (usage == null || !usage.moshEnabled) return SshShellBackend(client);
+    if (sshConnection != null) {
+      if (sshConnection.canUseMosh) {
+        return MoshShellBackend.forConnection(
+          sshConnection,
+          usage: usage,
+        );
+      }
+      return SshShellBackend(client);
+    }
+    final destinations = SpiRouteQuery.enabledDestinationsOf(server);
+    if (destinations.isNotEmpty) {
+      SshNode? targetNode;
+      if (adoptedRouteNodeId != null) {
+        for (final n in destinations) {
+          if (n is SshNode && n.id == adoptedRouteNodeId) {
+            targetNode = n;
+            break;
+          }
+        }
+      }
+      if (targetNode == null && adoptedDirect) {
+        // The poller confirmed the winning route is direct (`viaHop: false`),
+        // so pick the first enabled direct SshNode even if an earlier hop
+        // route failed over to it.
+        for (final n in destinations) {
+          if (n is SshNode && n.via == null) {
+            targetNode = n;
+            break;
+          }
+        }
+      }
+      targetNode ??= SpiRouteQuery.primarySshNodeOf(server);
+      if (targetNode != null && targetNode.via == null) {
+        return MoshShellBackend.withUsage(
+          client,
+          usage: usage,
+          fallbackHost: targetNode.host,
+        );
+      }
     }
     return SshShellBackend(client);
   }
@@ -619,9 +694,8 @@ class TerminalSession {
         !serverShellUsesAgent(spi, granted, activeTransport: activeTransport)) {
       return null;
     }
-    final monitor = spi.monitorOn;
-    if (monitor == null) return null;
-    return MonitorShellBackend(monitor);
+    if (!SpiRouteQuery.hasEnabledKind(spi, NodeKind.monitor)) return null;
+    return MonitorShellBackend.forServer(spi);
   }
 
   // — Shells ————————————————————————————————————————————————————————
@@ -978,15 +1052,11 @@ class TerminalSession {
       data: {'session': Redact.id(source.id), 'owns': '$_ownsBackend'},
     );
     _closes++;
-    if (_connectingClients.isNotEmpty) {
-      final pending = List<SSHClient>.of(_connectingClients);
-      _connectingClients.clear();
-      for (final client in pending) {
-        try {
-          client.close();
-        } catch (e, st) {
-          Loggers.app.warning('Failed to close pending SSH client', e, st);
-        }
+    if (_dialCancels.isNotEmpty) {
+      final cancels = List<DialCancel>.of(_dialCancels);
+      _dialCancels.clear();
+      for (final c in cancels) {
+        c.cancel();
       }
     }
     final foreground = _foreground;

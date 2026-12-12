@@ -1,5 +1,6 @@
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/status/memory.dart';
 import 'package:server_box/data/model/server/status/status_history.dart';
 import 'package:server_box/data/model/server/status/swap_area.dart';
@@ -7,8 +8,6 @@ import 'package:server_box/data/provider/server/metric.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/res/status.dart';
 import 'package:server_box/view/page/server/detail/metric_devices.dart';
-
-import '../../helpers/spi_fixture.dart';
 
 void main() {
   test('sensors with only the aggregate behind them still draw one', () {
@@ -21,7 +20,7 @@ void main() {
       const StatusHistorySample(timeMs: 2000, temp: 61),
     ]);
     final si = ServerState(
-      spi: spiFixture(id: 's', name: 'n', ip: 'h', user: 'u'),
+      spi: const Spi(id: 's', name: 'n'),
       status: status,
     );
 
@@ -35,7 +34,7 @@ void main() {
         ..swap = const Swap(total: 6 * 1024 * 1024, free: 5 * 1024 * 1024, cached: 0)
         ..swapAreas = areas;
       return ServerState(
-        spi: spiFixture(id: 's', name: 'n', ip: 'h', user: 'u'),
+        spi: const Spi(id: 's', name: 'n'),
         status: status,
       );
     }

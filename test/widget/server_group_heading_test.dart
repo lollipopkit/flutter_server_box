@@ -16,7 +16,7 @@ import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/server/tab/group_heading.dart';
 
-import '../helpers/spi_fixture.dart';
+import '../helpers/route_fixture.dart';
 import '../helpers/test_db.dart';
 
 /// The alert count beside a section's heading follows the machines in it.
@@ -31,14 +31,12 @@ void main() {
     await openTestDb();
     Stores.setting.serverStatusUpdateInterval.put(0);
     for (final (i, name) in ['web', 'db'].indexed) {
-      Stores.server.put(
-        spiFixture(
-          id: 'srv-$i',
-          name: name,
-          ip: 'h$i',
-          user: 'u',
-          autoConnect: false,
-        ),
+      seedSshServer(
+        id: 'srv-$i',
+        name: name,
+        host: 'h$i',
+        user: 'u',
+        autoConnect: false,
       );
     }
   });
@@ -74,8 +72,8 @@ void main() {
             body: ServerGroupHeading(
               label: 'prod',
               items: [
-                ServerCardItem(spiFixture(id: 'srv-0', name: 'srv-0')),
-                ServerCardItem(spiFixture(id: 'srv-1', name: 'srv-1')),
+                ServerCardItem(Stores.server.fetchOne('srv-0')!),
+                ServerCardItem(Stores.server.fetchOne('srv-1')!),
               ],
               first: true,
             ),

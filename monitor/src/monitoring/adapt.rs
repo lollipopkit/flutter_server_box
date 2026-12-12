@@ -194,6 +194,7 @@ pub(super) fn adapt_status(
             prev_metrics.map(|p| p.sensors.clone()).unwrap_or_default()
         },
         disk_smart,
+        disk_smart_no_perm: false,
         ips,
         load_avg: status.load_avg,
         cpu_freq_mhz: carry_forward_opt(

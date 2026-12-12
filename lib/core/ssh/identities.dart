@@ -189,7 +189,23 @@ class PrivateKeyParseException implements Exception {
 String privateKeyDisplayName(String keyRef) {
   final id = keyRef.startsWith('id:') ? keyRef.substring(3) : null;
   if (id == null) {
-    return keyRef.startsWith('path:') ? keyRef.substring(5) : keyRef;
+    if (keyRef.startsWith('path:')) return keyRef.substring(5);
+    // `path@<nodeIdLen>:<nodeId>:<path>`: `route.SshCredential.identityFileRef`.
+    if (keyRef.startsWith('path@')) {
+      final lenEnd = keyRef.indexOf(':', 5);
+      if (lenEnd > 5) {
+        final nodeIdLen = int.tryParse(keyRef.substring(5, lenEnd));
+        if (nodeIdLen != null && nodeIdLen >= 0) {
+          final sep = lenEnd + 1 + nodeIdLen;
+          if (sep < keyRef.length && keyRef.codeUnitAt(sep) == 0x3A /* : */) {
+            return keyRef.substring(sep + 1);
+          }
+        }
+      }
+      final at = keyRef.indexOf(':');
+      if (at > 0) return keyRef.substring(at + 1);
+    }
+    return keyRef;
   }
   try {
     return Stores.key.fetchOne(id)?.name ?? id;

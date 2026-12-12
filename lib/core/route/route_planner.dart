@@ -21,6 +21,7 @@ final class RoutePlanner {
     this.heldCredentialIds = const {},
     this.heldTailscaleAccountIds = const {},
     this.pendingNodeVias = const {},
+    this.pendingNodeCreds = const {},
     this.tailscalePeersByAccountId,
   });
 
@@ -40,6 +41,10 @@ final class RoutePlanner {
   /// Unresolved `via` target IDs per node (stored in `sync_state` when an
   /// upstream hop has not yet arrived locally).
   final Map<String, String> pendingNodeVias;
+
+  /// Unresolved optional `credentialId` targets per proxy node (stored in
+  /// `sync_state` when the proxy's credential has not yet arrived locally).
+  final Map<String, String> pendingNodeCreds;
 
   /// Optional peer address/DNS-name sets keyed by `TailscaleAccount.id`.
   /// When provided for an account, any hop immediately carried by a
@@ -169,6 +174,20 @@ final class RoutePlanner {
 
       if (checkedNodes.add(current.id)) {
         _validateNodeSelf(current, errors);
+      }
+
+      final pendingCred =
+          current is ProxyNode && current.credentialId == null
+          ? pendingNodeCreds[current.id]
+          : null;
+      if (pendingCred != null) {
+        errors.add(
+          RouteValidationError(
+            kind: RouteValidationErrorKind.pendingReference,
+            nodeId: current.id,
+            relatedId: pendingCred,
+          ),
+        );
       }
 
       final pendingVia = pendingNodeVias[current.id];
@@ -519,6 +538,13 @@ final class RoutePlanner {
           }
         }
 
+        if (cur is ProxyNode && cur.credentialId == null) {
+          if (pendingNodeCreds[cur.id] case final pendingCred?) {
+            pendingRef ??= pendingCred;
+            break;
+          }
+        }
+
         if (pendingNodeVias[cur.id] case final pendingTarget?) {
           pendingRef ??= pendingTarget;
           break;
@@ -578,19 +604,25 @@ final class RoutePlanner {
     Spi spi, {
     Map<String, PrivateKeyInfo> privateKeysById = const {},
     Map<String, String> knownHostFingerprints = const {},
+    Map<String, String> serverNamesById = const {},
   }) {
     final nodes = <String, Node>{};
     final credentials = <String, route.Credential>{};
     final accounts = <String, TailscaleAccount>{};
     final keys = <String, PrivateKeyInfo>{};
     final pendingVias = <String, String>{};
+    final pendingCreds = <String, String>{};
     final hostKeys = <String, String>{};
+    final serverNames = <String, String>{};
 
     void visitNode(String nodeId) {
       if (nodes.containsKey(nodeId) || heldNodeIds.contains(nodeId)) return;
       final node = nodesById[nodeId];
       if (node == null) return;
       nodes[nodeId] = node;
+      if (node.ownerServerId case final oid?) {
+        if (serverNamesById[oid] case final name?) serverNames[oid] = name;
+      }
 
       if (node.credentialId case final cid? when !heldCredentialIds.contains(cid)) {
         final cred = credentialsById[cid];
@@ -611,6 +643,11 @@ final class RoutePlanner {
       }
       if (pendingNodeVias[nodeId] case final pendingTarget?) {
         pendingVias[nodeId] = pendingTarget;
+      }
+      if (node is ProxyNode && node.credentialId == null) {
+        if (pendingNodeCreds[nodeId] case final pendingCred?) {
+          pendingCreds[nodeId] = pendingCred;
+        }
       }
       if (node is SshNode) {
         // The id is everything before the last `::` (an id may hold one).
@@ -642,6 +679,8 @@ final class RoutePlanner {
       privateKeys: Map.unmodifiable(keys),
       knownHostFingerprints: Map.unmodifiable(hostKeys),
       pendingNodeVias: Map.unmodifiable(pendingVias),
+      pendingNodeCreds: Map.unmodifiable(pendingCreds),
+      serverNames: Map.unmodifiable(serverNames),
     );
   }
 
@@ -657,7 +696,7 @@ final class RoutePlanner {
   };
 
   static bool _matchesPeer(String rawHost, Set<String> peers) {
-    final normalized = SshProxy.stripBrackets(rawHost).toLowerCase();
+    final normalized = ProxyNode.stripBrackets(rawHost).toLowerCase();
     final trimmedDot = normalized.endsWith('.')
         ? normalized.substring(0, normalized.length - 1)
         : normalized;

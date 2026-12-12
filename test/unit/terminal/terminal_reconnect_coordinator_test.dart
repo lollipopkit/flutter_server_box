@@ -5,7 +5,6 @@ import 'package:server_box/core/ssh/mosh.dart';
 import 'package:server_box/core/utils/transport_failover.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/terminal/shell_backend.dart';
 import 'package:server_box/data/terminal/session_manager.dart';
 import 'package:server_box/data/terminal/terminal_reconnect_coordinator.dart';
@@ -15,13 +14,7 @@ import 'package:server_box/data/terminal/tmux/tmux_export.dart';
 import 'package:test/test.dart';
 
 void main() {
-  final source = ServerSource(
-    Spi(
-      id: 'srv-1',
-      name: 'srv',
-      ssh: const SshCredential(ip: '127.0.0.1'),
-    ),
-  );
+  const source = ServerSource(Spi(id: 'srv-1', name: 'srv'));
 
   TerminalReconnectCoordinator makeCoordinator({
     required TerminalSession session,

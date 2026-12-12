@@ -145,26 +145,22 @@ extension _Bulk on _ServerPageState {
   }
 
   Future<void> _bulkDelete() async {
-    final count = _selected.length;
-    final confirmed = await context.showSheet<bool>(
-      title: libL10n.attention,
-      child: Text(
-        libL10n.askContinue('${libL10n.delete} ($count)'),
-      ),
-      actions: Btn.ok(red: true).toList,
+    final serversMap = ref.read(serversProvider).servers;
+    final serverTargets = [
+      for (final id in _selectedServerIds) ?serversMap[id],
+    ];
+    final nonServerCount =
+        _selectedBmcIds.length + _selectedUptimerIds.length;
+    final deleted = await confirmAndDeleteServers(
+      context,
+      ref,
+      serverTargets,
+      extraNonServerCount: nonServerCount,
+      onServerDeleted: (id) {
+        if (mounted) _uiNotifier.removeSelected(ServerCardItem.keyOf(id));
+      },
     );
-    if (confirmed != true || !mounted) return;
-
-    final serverNotifier = ref.read(serversProvider.notifier);
-    for (final id in _selectedServerIds) {
-      try {
-        await serverNotifier.delServer(id);
-      } catch (e, st) {
-        if (mounted) context.showErrSheet(e, st);
-        return;
-      }
-      if (!mounted) return;
-    }
+    if (!deleted || !mounted) return;
     final bmcNotifier = ref.read(bmcTargetsProvider.notifier);
     for (final id in _selectedBmcIds) {
       bmcNotifier.delete(id);

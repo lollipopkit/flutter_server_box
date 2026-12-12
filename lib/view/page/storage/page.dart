@@ -4,13 +4,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/route.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/utils/sudo_password.dart';
 import 'package:server_box/data/admin/storage_manager.dart';
 import 'package:server_box/data/admin/user_manager.dart';
 import 'package:server_box/data/model/admin/storage.dart';
 import 'package:server_box/data/model/admin/sudo_error.dart';
 import 'package:server_box/data/model/server/server_exec.dart';
-import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/system.dart';
 import 'package:server_box/data/provider/server/agent_poll.dart';
 import 'package:server_box/data/provider/server/reading_fmt.dart';
@@ -909,7 +909,10 @@ extension on _StoragePageState {
       final exec = await _exec();
       final next = await StorageManager.view(exec);
       if (!mounted) return;
-      _uiNotifier.setView(next, isRoot: widget.args.spi.isRoot);
+      _uiNotifier.setView(
+        next,
+        isRoot: SpiRouteQuery.isRootUserOf(widget.args.spi),
+      );
       _rootLookup = _resolveRoot(exec);
       _syncPoll();
       _syncHealthPoll();
@@ -993,9 +996,11 @@ extension on _StoragePageState {
         disks = await SudoPassword.retryOnRejected(
           context,
           widget.args.spi.id,
-          label: widget.args.spi.ssh?.user,
+          label: SpiRouteQuery.primarySshUserOf(widget.args.spi),
           attempt: (password) async {
-            final isRoot = mounted ? _ui.isRoot : widget.args.spi.isRoot;
+            final isRoot = mounted
+                ? _ui.isRoot
+                : SpiRouteQuery.isRootUserOf(widget.args.spi);
             return StorageManager.health(
               await _exec(),
               isRoot: isRoot,
@@ -1044,9 +1049,11 @@ extension on _StoragePageState {
         done = await SudoPassword.retryOnRejected(
           context,
           widget.args.spi.id,
-          label: widget.args.spi.ssh?.user,
+          label: SpiRouteQuery.primarySshUserOf(widget.args.spi),
           attempt: (password) async {
-            final isRoot = mounted ? _ui.isRoot : widget.args.spi.isRoot;
+            final isRoot = mounted
+                ? _ui.isRoot
+                : SpiRouteQuery.isRootUserOf(widget.args.spi);
             await StorageManager.act(
               await _exec(),
               action,

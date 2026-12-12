@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/data/model/app/scripts/cmd_types.dart';
 import 'package:server_box/data/model/server/server.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/server_sort.dart';
 import 'package:server_box/data/model/server/status/conn.dart';
 import 'package:server_box/data/model/server/status/cpu.dart';
@@ -14,7 +15,6 @@ import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/provider/server/sort.dart';
 
 import '../../helpers/rust_lib_helper.dart';
-import '../../helpers/spi_fixture.dart';
 
 /// How the list is ordered, for the three fields that ask the machines.
 ///
@@ -59,7 +59,7 @@ void main() {
     if (uptime != null) ss.more[StatusCmdType.uptime] = uptime;
     if (sampledAtMs != null) ss.history.add(StatusHistorySample(timeMs: sampledAtMs, cpu: cpu));
     return ServerState(
-      spi: spiFixture(id: id, name: id, ip: 'h', user: 'u'),
+      spi: Spi(id: id, name: id),
       status: ss,
       conn: conn,
     );
@@ -98,7 +98,7 @@ void main() {
     final order = [for (var i = 0; i < 40; i++) 's$i'];
     final servers = {
       for (final (i, id) in order.indexed)
-        id: spiFixture(id: id, name: i.isEven ? 'Alpha' : 'alpha', ip: 'h'),
+        id: Spi(id: id, name: i.isEven ? 'Alpha' : 'alpha'),
     };
     for (final ascending in [true, false]) {
       expect(

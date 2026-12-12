@@ -22,7 +22,7 @@ import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/server/card/card.dart';
 import 'package:server_box/view/widget/status/density.dart';
 
-import '../helpers/spi_fixture.dart';
+import '../helpers/route_fixture.dart';
 import '../helpers/test_db.dart';
 
 /// The six states a machine can be in, as a line and as a tile.
@@ -36,17 +36,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   late Directory tempDir;
-
-  setUp(() async {
-    tempDir = await Directory.systemTemp.createTemp('server-box-ladder-');
-    await openTestDb();
-    Stores.setting.serverStatusUpdateInterval.put(0);
-  });
-
-  tearDown(() async {
-    await closeTestDb();
-    await tempDir.delete(recursive: true);
-  });
+  late Map<String, ServerState> ladder;
 
   ServerStatus blank() => ServerStatus(
     cpu: Cpus(),
@@ -76,27 +66,37 @@ void main() {
     final status = sample ? sampled() : blank();
     status.err = err;
     return ServerState(
-      spi: spiFixture(id: 'srv-1', name: 'web', ip: 'h', user: 'u'),
+      spi: seedSshServer(id: 'srv-1', name: 'web', host: 'h', user: 'u'),
       status: status,
       conn: conn,
     );
   }
 
-  /// The five that can be built without a clock — stale is the sixth and is
-  /// `finished` with an old sample, which is `serverStaleSince`'s own test.
-  final ladder = <String, ServerState>{
-    'disconnected': state(ServerConn.disconnected),
-    'connecting': state(ServerConn.connecting),
-    'failed': state(
-      ServerConn.failed,
-      err: SSHErr(type: SSHErrType.connect, message: 'Connection refused'),
-    ),
-    'auth': state(
-      ServerConn.failed,
-      err: SSHErr(type: SSHErrType.interactiveAuth, message: 'need otp'),
-    ),
-    'finished': state(ServerConn.finished, sample: true),
-  };
+  setUp(() async {
+    tempDir = await Directory.systemTemp.createTemp('server-box-ladder-');
+    await openTestDb();
+    Stores.setting.serverStatusUpdateInterval.put(0);
+    // The five that can be built without a clock — stale is the sixth and is
+    // `finished` with an old sample, which is `serverStaleSince`'s own test.
+    ladder = <String, ServerState>{
+      'disconnected': state(ServerConn.disconnected),
+      'connecting': state(ServerConn.connecting),
+      'failed': state(
+        ServerConn.failed,
+        err: SSHErr(type: SSHErrType.connect, message: 'Connection refused'),
+      ),
+      'auth': state(
+        ServerConn.failed,
+        err: SSHErr(type: SSHErrType.interactiveAuth, message: 'need otp'),
+      ),
+      'finished': state(ServerConn.finished, sample: true),
+    };
+  });
+
+  tearDown(() async {
+    await closeTestDb();
+    await tempDir.delete(recursive: true);
+  });
 
   Future<void> pump(
     WidgetTester tester,

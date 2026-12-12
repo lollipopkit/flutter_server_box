@@ -2,10 +2,15 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
-import 'package:server_box/core/ssh/client.dart';
+import 'package:server_box/core/route/connection.dart';
+import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/ssh/host_key_probe.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/core/tailscale/manager.dart';
+import 'package:server_box/data/model/route/credential.dart' as route;
+import 'package:server_box/data/model/route/node.dart';
+import 'package:server_box/data/model/route/route_graph.dart';
+import 'package:server_box/data/model/server/private_key_info.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 
@@ -40,6 +45,10 @@ void main() {
         expect(TailscaleManager.shared.validateTailcatAddress(_address), isTrue);
 
         const keyId = 'tailcat-test-client';
+        const serverId = 'tailcat-e2e';
+        const credId = 'tailcat-e2e-cred';
+        const tailcatNodeId = 'tailcat-e2e-hop';
+        const sshNodeId = 'tailcat-e2e-ssh';
         final credential = SshCredential(
           ip: '',
           user: user,
@@ -48,28 +57,56 @@ void main() {
           tailcatAddress: _address,
           tailcatDerpMapUrl: derpMapUrl.isEmpty ? null : derpMapUrl,
         );
-        final server = Spi(
-          id: 'tailcat-e2e',
-          name: 'Tailcat E2E',
-          ssh: credential,
-        );
         final hostKey = await probeHostKey(credential, timeout: timeout);
         expect(hostKey?.fingerprint, fingerprint);
 
-        final client = await genClient(
-          server,
-          timeout: timeout,
-          privateKeysByKeyId: {
-            SshCredential.keyRefForId(keyId): utf8.decode(
-              base64Decode(privateKey),
+        final pem = utf8.decode(base64Decode(privateKey));
+        final graph = RouteGraph(
+          serverId: serverId,
+          serverName: 'Tailcat E2E',
+          routes: const [ServerRoute(nodeId: sshNodeId)],
+          nodes: {
+            tailcatNodeId: TailcatNode(
+              id: tailcatNodeId,
+              ownerServerId: serverId,
+              address: _address,
+              derpMapUrl: derpMapUrl.isEmpty ? null : derpMapUrl,
+            ),
+            sshNodeId: SshNode(
+              id: sshNodeId,
+              ownerServerId: serverId,
+              host: SshCredential.tailcatDisplayHost,
+              port: port,
+              credentialId: credId,
+              via: tailcatNodeId,
             ),
           },
-          knownHostFingerprints: {
-            hostKeyStorageKey(server, hostKey!.type): fingerprint,
+          credentials: {
+            credId: route.SshCredential(
+              id: credId,
+              ownerServerId: serverId,
+              user: user,
+              keyIds: const [keyId],
+            ),
           },
+          tailscaleAccounts: const {},
+          privateKeys: {
+            keyId: PrivateKeyInfo(id: keyId, name: keyId, key: pem),
+          },
+          knownHostFingerprints: {
+            hostKeyStorageKeyForNode(sshNodeId, hostKey!.type): fingerprint,
+          },
+          serverNames: const {serverId: 'Tailcat E2E'},
+        );
+        final result = await RouteDialService.dialGraph(
+          graph,
+          allowed: const {NodeKind.ssh},
+          timeout: timeout,
           hostCertAuthorities: const [],
           onHostKeyPrompt: (_) async => false,
         );
+        final conn = result.connection as SshConnection;
+        final client = conn.client;
         try {
           await client.authenticated.timeout(timeout);
           final output = await client
@@ -79,6 +116,7 @@ void main() {
         } finally {
           client.close();
           await client.done.timeout(timeout);
+          conn.release();
         }
       });
     },

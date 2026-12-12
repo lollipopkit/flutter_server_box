@@ -19,7 +19,7 @@ import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/bmc/credential/edit.dart';
 import 'package:server_box/view/page/server/edit/edit.dart';
 
-import '../helpers/spi_fixture.dart';
+import '../helpers/route_fixture.dart';
 import '../helpers/test_db.dart';
 
 const _secret = 'hunter2';
@@ -96,13 +96,12 @@ void main() {
     testWidgets('a saved SSH password asks, and a failure keeps it hidden', (
       tester,
     ) async {
-      final server = spiFixture(
+      final server = seedSshServer(
         name: 's',
         id: 's1',
-        ip: '10.0.0.1',
+        host: '10.0.0.1',
         pwd: _secret,
       );
-      Stores.server.put(server);
       auth = AuthResult.fail;
       await pumpPage(tester, editor(server));
 
@@ -119,8 +118,7 @@ void main() {
     testWidgets('a password typed for a server without one shows freely', (
       tester,
     ) async {
-      final server = spiFixture(name: 's', id: 's1', ip: '10.0.0.1');
-      Stores.server.put(server);
+      final server = seedSshServer(name: 's', id: 's1', host: '10.0.0.1');
       await pumpPage(tester, editor(server));
 
       final pwd = find.widgetWithText(TextField, libL10n.pwd).first;

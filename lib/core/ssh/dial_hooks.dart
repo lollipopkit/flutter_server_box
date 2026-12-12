@@ -5,7 +5,7 @@ import 'package:server_box/data/model/server/server_private_info.dart';
 /// How a stream [SshDialAttempt] names is opened from this device.
 enum SshDialVia { direct, proxy, tailscale, command, tailcat, master }
 
-/// One stream `genClient` opens to [host]:[port], [via] what.
+/// One stream the route-layer SSH dialer opens to [host]:[port], [via] what.
 ///
 /// [server] is the server dialled; for [SshDialVia.master], the jump whose
 /// OpenSSH master opens the stream to another server's address. [through] is
@@ -29,7 +29,7 @@ final class SshDialAttempt {
   final String? through;
 }
 
-/// The client `genClient` makes on a stream it opened, as [user].
+/// The client the route-layer SSH dialer makes on a stream it opened, as [user].
 final class SshClientAttempt {
   const SshClientAttempt({
     required this.server,
@@ -51,12 +51,9 @@ final class SshClientAttempt {
   final List<String>? certifiedAs;
 }
 
-/// Stands in for the network under `genClient`, for a test that records the
-/// order it dials in (`test/fixtures/route/`): every stream it opens and every
-/// client it makes go here instead. Null outside such a test.
-///
-/// TODO: remove with `genClient`'s dial branches once the route layer (#2107)
-/// replaces them.
+/// Debug-only network seam for route-layer SSH dial tests (`test/fixtures/route/`):
+/// intercepts stream opens, ControlMaster attaches, and client creation so tests
+/// can record exact dial ordering without real sockets. Null outside such tests.
 abstract interface class SshDialHooks {
   static SshDialHooks? _current;
 

@@ -20,7 +20,7 @@ import 'package:server_box/view/page/server/card/overview.dart';
 import 'package:server_box/view/page/server/tab/tab.dart';
 import 'package:server_box/view/widget/status/density.dart';
 
-import '../helpers/spi_fixture.dart';
+import '../helpers/route_fixture.dart';
 import '../helpers/test_db.dart';
 
 const _count = 12;
@@ -37,14 +37,12 @@ void main() {
     // Cards with readings, which are what a reconnect used to take away.
     ServerDensityPref.put(TagSwitcher.kDefaultTag, ServerListDensity.cards);
     for (var i = 0; i < _count; i++) {
-      Stores.server.put(
-        spiFixture(
-          id: 'srv-$i',
-          name: 'host$i',
-          ip: 'h$i',
-          user: 'u',
-          autoConnect: false,
-        ),
+      seedSshServer(
+        id: 'srv-$i',
+        name: 'host$i',
+        host: 'h$i',
+        user: 'u',
+        autoConnect: false,
       );
     }
   });

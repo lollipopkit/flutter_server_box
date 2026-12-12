@@ -8,7 +8,7 @@ import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/view/page/server/widget/conn_count_badge.dart';
 import 'package:server_box/view/widget/nav_rail.dart';
 
-import '../helpers/spi_fixture.dart';
+import '../helpers/route_fixture.dart';
 import '../helpers/test_db.dart';
 
 /// The connection count on the server tab, which a setting can hide (#1637).
@@ -26,9 +26,7 @@ void main() {
 
   setUp(() async {
     await openTestDb();
-    Stores.server.put(
-      spiFixture(id: 'srv-1', name: 'srv', ip: '10.0.0.1', autoConnect: false),
-    );
+    seedSshServer(id: 'srv-1', name: 'srv', host: '10.0.0.1', autoConnect: false);
   });
 
   tearDown(closeTestDb);

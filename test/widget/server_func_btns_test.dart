@@ -3,10 +3,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/data/model/app/menu/server_func.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/server/widget/server_func_btns.dart';
-
-import '../helpers/spi_fixture.dart';
 
 /// The function row is a list, not a picture of one.
 ///
@@ -18,7 +17,7 @@ import '../helpers/spi_fixture.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  final spi = spiFixture(id: 'srv', name: 'web', ip: 'h', user: 'u');
+  const spi = Spi(id: 'srv', name: 'web');
 
   List<ServerFuncEntry> entries(List<ServerFuncBtn> btns, {Set<ServerFuncBtn> off = const {}}) => [
     for (final btn in btns) (btn: btn, available: !off.contains(btn), reason: null),

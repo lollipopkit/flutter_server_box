@@ -9,6 +9,7 @@ import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/ssh_discovery/ssh_discovery.dart';
 import 'package:server_box/core/tailscale/errors.dart';
 import 'package:server_box/core/tailscale/manager.dart';
+import 'package:server_box/data/model/route/legacy_spi.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
@@ -119,9 +120,11 @@ final class TailscaleDiscovery implements SshDiscovery {
       hosts.add(
         DiscoveredSshHost(
           key: p.id.isNotEmpty ? p.id : address,
-          server: Spi(
-            name: name.isEmpty ? address : name,
-            id: ShortId.generate(),
+          server: LegacySpiData(
+            base: Spi(
+              name: name.isEmpty ? address : name,
+              id: ShortId.generate(),
+            ),
             ssh: SshCredential(
               ip: address,
               tailscaleAccountId: tailscaleAccountId,
@@ -136,7 +139,7 @@ final class TailscaleDiscovery implements SshDiscovery {
     // fallback in case a peer had an empty HostName.
     hosts.sort((a, b) {
       final on = (b.online == true ? 1 : 0) - (a.online == true ? 1 : 0);
-      return on != 0 ? on : a.server.name.compareTo(b.server.name);
+      return on != 0 ? on : a.server.base.name.compareTo(b.server.base.name);
     });
     return (
       hosts: hosts,

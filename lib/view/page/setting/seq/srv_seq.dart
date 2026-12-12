@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/inset.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/view/page/setting/seq/reorder_proxy_decorator.dart';
@@ -100,7 +101,7 @@ class ServerListOrderPage extends ConsumerWidget {
         spi.name,
         style: const TextStyle(fontWeight: FontWeight.w500),
       ),
-      subtitle: Text(spi.displayAddr, style: UIs.textGrey),
+      subtitle: Text(SpiRouteQuery.displayAddrOf(spi), style: UIs.textGrey),
       // The distribution rather than the name's first letter, which said
       // nothing a row already showing the name did not.
       leading: distIcon(spi.id, size: 22),

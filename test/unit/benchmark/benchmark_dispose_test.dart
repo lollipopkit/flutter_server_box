@@ -22,8 +22,8 @@ import 'package:server_box/data/provider/benchmark.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/store/stores.dart';
 
+import '../../helpers/route_fixture.dart';
 import '../../helpers/rust_lib_helper.dart';
-import '../../helpers/spi_fixture.dart';
 import '../../helpers/test_db.dart';
 
 void main() {
@@ -32,17 +32,16 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   const sid = 'srv-bench-dispose';
-  final spi = spiFixture(
-    id: sid,
-    name: 'web',
-    ip: 'h',
-    user: 'u',
-    autoConnect: false,
-  );
 
   setUp(() async {
     await openTestDb();
-    Stores.server.put(spi);
+    seedSshServer(
+      id: sid,
+      name: 'web',
+      host: 'h',
+      user: 'u',
+      autoConnect: false,
+    );
   });
 
   tearDown(() async {

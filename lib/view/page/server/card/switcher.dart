@@ -1,8 +1,8 @@
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/data/model/server/server.dart';
-import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/server/metric.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/res/chart_palette.dart';
@@ -73,7 +73,7 @@ class _SwitcherSheetState extends ConsumerState<_SwitcherSheet> {
       return srv.spi.tags?.any((t) => t.toLowerCase().contains(tag)) ?? false;
     }
     return srv.spi.name.toLowerCase().contains(needle) ||
-        srv.spi.displayAddr.toLowerCase().contains(needle);
+        SpiRouteQuery.displayAddrOf(srv.spi).toLowerCase().contains(needle);
   }
 
   @override
@@ -228,7 +228,7 @@ class _SwitcherSheetState extends ConsumerState<_SwitcherSheet> {
       ),
       title: Text(srv.spi.name, maxLines: 1, overflow: TextOverflow.ellipsis),
       subtitle: Text(
-        srv.listLine ?? srv.spi.displayAddr,
+        srv.listLine ?? SpiRouteQuery.displayAddrOf(srv.spi),
         style: UIs.text11Grey,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,

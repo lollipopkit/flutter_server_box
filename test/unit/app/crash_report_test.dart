@@ -10,9 +10,10 @@ import 'package:server_box/core/service/report_filter.dart';
 import 'package:server_box/core/tailscale/engine.dart';
 import 'package:server_box/core/tailscale/errors.dart';
 import 'package:server_box/data/file/backend/ssh.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
 
-import '../../helpers/spi_fixture.dart';
+import '../../helpers/route_fixture.dart';
 
 /// This text is what a user pastes into an issue, and it is assembled once,
 /// after a crash, on a device nobody can reach. Getting the truncation
@@ -90,7 +91,7 @@ void main() {
 
   test('the trace is redacted like the log is', () {
     final ids = KnownIdentifiers.of([
-      spiFixture(name: 'prod-box', id: 'a'),
+      const Spi(name: 'prod-box', id: 'a'),
     ]);
 
     final report = composed(
@@ -163,9 +164,17 @@ void main() {
   /// because the app holds the actual records.
   group('identifiers', () {
     test('a server name, host and user are all replaced', () {
-      final ids = KnownIdentifiers.of([
-        spiFixture(name: 'prod-db', id: 'a', ip: '10.1.2.3', user: 'deploy'),
-      ]);
+      final f = sshServerFixture(
+        name: 'prod-db',
+        id: 'a',
+        host: '10.1.2.3',
+        user: 'deploy',
+      );
+      final ids = KnownIdentifiers.of(
+        [f.spi],
+        nodes: f.nodes,
+        credentials: f.credentials,
+      );
 
       final report = composed(
         log: 'Connect to prod-db failed\n'
@@ -184,10 +193,13 @@ void main() {
     test('the same server reads as the same token throughout', () {
       // A reader following one machine through a log needs to see the token
       // twice. It does not need to mean anything beyond that.
-      final ids = KnownIdentifiers.of([
-        spiFixture(name: 'alpha', id: 'a', ip: '10.0.0.1'),
-        spiFixture(name: 'beta', id: 'b', ip: '10.0.0.2'),
-      ]);
+      final a = sshServerFixture(name: 'alpha', id: 'a', host: '10.0.0.1');
+      final b = sshServerFixture(name: 'beta', id: 'b', host: '10.0.0.2');
+      final ids = KnownIdentifiers.of(
+        [a.spi, b.spi],
+        nodes: [...a.nodes, ...b.nodes],
+        credentials: [...a.credentials, ...b.credentials],
+      );
 
       final report = composed(
         log: 'alpha connect\nbeta connect\nalpha timeout',
@@ -203,8 +215,8 @@ void main() {
       // `<server-1>-prod`, which still discloses `-prod` and has lost the fact
       // that the two lines named different machines.
       final ids = KnownIdentifiers.of([
-        spiFixture(name: 'db', id: 'a'),
-        spiFixture(name: 'db-prod', id: 'b'),
+        const Spi(name: 'db', id: 'a'),
+        const Spi(name: 'db-prod', id: 'b'),
       ]);
 
       final report = composed(log: 'db-prod failed', identifiers: ids);
@@ -220,8 +232,8 @@ void main() {
       // read as one. The same trap exists for anything named host, user or
       // agent.
       final ids = KnownIdentifiers.of([
-        spiFixture(name: 'prod-server', id: 'a'),
-        spiFixture(name: 'server', id: 'b'),
+        const Spi(name: 'prod-server', id: 'a'),
+        const Spi(name: 'server', id: 'b'),
       ]);
 
       final report = composed(log: 'prod-server down', identifiers: ids);
@@ -231,9 +243,12 @@ void main() {
     });
 
     test('a name colliding with a placeholder word is still safe', () {
-      final ids = KnownIdentifiers.of([
-        spiFixture(name: 'host', id: 'a', user: 'user'),
-      ]);
+      final f = sshServerFixture(name: 'host', id: 'a', user: 'user');
+      final ids = KnownIdentifiers.of(
+        [f.spi],
+        nodes: f.nodes,
+        credentials: f.credentials,
+      );
 
       final report = composed(log: 'host reached by user', identifiers: ids);
 
@@ -245,7 +260,7 @@ void main() {
       // Two characters occur inside ordinary words, so replacing them would
       // corrupt the log rather than redact it — and such a name discloses
       // little in any case.
-      final ids = KnownIdentifiers.of([spiFixture(name: 'a', id: 'x')]);
+      final ids = KnownIdentifiers.of([const Spi(name: 'a', id: 'x')]);
 
       expect(ids.values, isNot(contains('<server-1>')));
       expect(
@@ -264,7 +279,7 @@ void main() {
         authKey: 'tskey-auth-supersecret999',
       );
       final ids = KnownIdentifiers.of(
-        [spiFixture(name: 'app-box', id: 's1')],
+        [const Spi(name: 'app-box', id: 's1')],
         tailscaleAccounts: const [account],
       );
       final report = composed(
@@ -322,7 +337,7 @@ void main() {
       // Otherwise the tail kept is measured against unredacted text, and which
       // lines survive depends on the length of names being removed.
       final ids = KnownIdentifiers.of([
-        spiFixture(name: 'secret-host', id: 'a'),
+        const Spi(name: 'secret-host', id: 'a'),
       ]);
       final log = [for (var i = 0; i < 200; i++) 'secret-host line $i'].join('\n');
 

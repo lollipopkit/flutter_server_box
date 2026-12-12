@@ -11,11 +11,11 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/local/server.dart';
 import 'package:server_box/data/model/app/scripts/shell_func.dart';
-import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/server/script_source.dart';
 import 'package:server_box/data/res/status.dart';
 import 'package:server_box/src/rust/api/script.dart' as ffi;
 
+import '../helpers/route_fixture.dart';
 import '../helpers/rust_lib_helper.dart';
 
 void main() {
@@ -53,7 +53,7 @@ void main() {
         reason: result.combined,
       );
 
-      final spi = Spi(name: 'me', id: id, local: true);
+      final spi = localServerFixture(name: 'me', id: id).spi;
       // What `_refreshStatusLocal` sets before the first read: the parser takes the
       // platform from the status it is handed.
       final into = InitStatus.status..system = system;

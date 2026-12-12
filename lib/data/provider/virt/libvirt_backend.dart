@@ -10,6 +10,7 @@ import 'package:server_box/core/utils/privileged_exec.dart';
 import 'package:server_box/core/utils/sudo_password.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/server/server_exec.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/virt/virt.dart';
 import 'package:server_box/data/model/virt/virt_backup.dart';
 import 'package:server_box/data/model/virt/virt_backup_schedule.dart';
@@ -71,7 +72,9 @@ class LibvirtBackend extends _LibvirtCore with _Snapshots, _Storage, _Hardware, 
   /// connection, whichever transport leads for everything else, or this
   /// device's own process.
   factory LibvirtBackend.of(Ref ref, String serverId) {
-    bool local() => ref.read(serverProvider(serverId)).spi.local;
+    bool isLocalActive() =>
+        ref.read(serverProvider(serverId)).effectiveTransport ==
+        ServerTransport.local;
     return LibvirtBackend(
       serverId: serverId,
       exec: () => ref.read(serverProvider(serverId).notifier).ensureExec(),
@@ -82,12 +85,18 @@ class LibvirtBackend extends _LibvirtCore with _Snapshots, _Storage, _Hardware, 
       // TODO: upload over the Monitor too (its file API, or a byte-stream
       // exec); today an image goes up only through SSH or on this device.
       canStream: () =>
-          local() || ref.read(serverProvider(serverId)).capabilities.byteStream,
-      byteExec: () async => local()
-          ? LocalServer.exec()
-          : SshExec(
-              await ref.read(serverProvider(serverId).notifier).ensureShellClient(),
-            ),
+          isLocalActive() ||
+          ref.read(serverProvider(serverId)).capabilities.byteStream,
+      byteExec: () async {
+        // Keep image uploads on the exact same host/transport that `ensureExec`
+        // selects (including during primary-transport cooldown/failover).
+        final exec = await ref.read(serverProvider(serverId).notifier).ensureExec();
+        if (exec is SshExec) return exec;
+        if (isLocalActive()) return LocalServer.exec();
+        return SshExec(
+          await ref.read(serverProvider(serverId).notifier).ensureShellClient(),
+        );
+      },
     );
   }
 

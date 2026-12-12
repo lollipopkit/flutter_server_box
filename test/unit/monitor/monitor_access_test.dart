@@ -12,13 +12,17 @@ import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/monitor/http.dart';
 import 'package:server_box/core/monitor/monitor_login_devices.dart';
 import 'package:server_box/data/model/app/error.dart';
+import 'package:server_box/data/model/route/credential.dart' as route;
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/capabilities.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
 import 'package:server_box/data/model/server/monitor/monitor_capabilities.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
+import 'package:server_box/data/store/stores.dart';
 
 import '../../helpers/fake_agent_health.dart';
 import '../../helpers/rust_lib_helper.dart';
+import '../../helpers/test_db.dart';
 
 void main() {
   // `MonitorHttpClient` names its protocol from Rust.
@@ -309,6 +313,123 @@ void main() {
         expect(caps.remoteListen, expected);
         expect(caps.byteStream, isFalse);
       }
+    });
+  });
+
+  group('MonitorLoginDevices per-node keying (#2107)', () {
+    late MemoryDeviceTokenStore devices;
+
+    setUp(() {
+      devices = MemoryDeviceTokenStore();
+      MonitorLoginDevices.store = devices;
+      MonitorLoginDevices.resetForTest();
+    });
+
+    test('separate URLs keep separate tokens and shared node shares one token', () async {
+      await MonitorLoginDevices.remember(
+        'https://10.0.0.1:3770',
+        'tok-lan',
+        nodeId: 'mn-lan',
+      );
+      await MonitorLoginDevices.remember(
+        'https://wan.example.com:3770',
+        'tok-wan',
+        nodeId: 'mn-wan',
+      );
+      expect(
+        await MonitorLoginDevices.of('https://10.0.0.1:3770', nodeId: 'mn-lan'),
+        'tok-lan',
+      );
+      expect(
+        await MonitorLoginDevices.of('https://wan.example.com:3770', nodeId: 'mn-wan'),
+        'tok-wan',
+      );
+      // Same URL on a different MonitorNode does not collide.
+      expect(
+        await MonitorLoginDevices.of('https://10.0.0.1:3770', nodeId: 'mn-other'),
+        isNull,
+      );
+    });
+
+    test('editing a MonitorNode URL drops its token and ignores an in-flight sign-in to the old URL', () async {
+      await openTestDb();
+      addTearDown(() async {
+        await getIt.reset();
+        await closeTestDb();
+      });
+
+      const oldUrl = 'https://old.example.com:3770';
+      const newUrl = 'https://new.example.com:3770';
+      Stores.credential.put(
+        const route.MonitorCredential(id: 'mc-edit', name: 'mc-edit', pwd: 'pw'),
+      );
+      final node = MonitorNode(
+        id: 'mn-edit',
+        name: 'mn-edit',
+        url: Uri.parse(oldUrl),
+        credentialId: 'mc-edit',
+      );
+      Stores.node.put(node);
+      await MonitorLoginDevices.remember(oldUrl, 'tok-existing', nodeId: node.id);
+
+      // Start a sign-in against the old URL and hold it mid-flight.
+      final inFlightStarted = Completer<void>();
+      final releaseSignIn = Completer<void>();
+      final signInFuture = MonitorLoginDevices.signingIn(
+        oldUrl,
+        nodeId: node.id,
+        (_) async {
+          inFlightStarted.complete();
+          await releaseSignIn.future;
+          await MonitorLoginDevices.remember(oldUrl, 'tok-stale-late', nodeId: node.id);
+        },
+      );
+      await inFlightStarted.future;
+
+      // Edit the node's URL while the old sign-in is still in flight.
+      Stores.node.put(node.copyWith(url: Uri.parse(newUrl)));
+      await Future<void>.delayed(Duration.zero);
+
+      // Complete the stale in-flight sign-in: it must store nothing.
+      releaseSignIn.complete();
+      await signInFuture;
+
+      expect(await MonitorLoginDevices.of(oldUrl, nodeId: node.id), isNull);
+      expect(await MonitorLoginDevices.of(newUrl, nodeId: node.id), isNull);
+
+      // A fresh sign-in to the new URL succeeds and persists normally.
+      await MonitorLoginDevices.remember(newUrl, 'tok-new', nodeId: node.id);
+      expect(await MonitorLoginDevices.of(newUrl, nodeId: node.id), 'tok-new');
+
+      // Deleting the MonitorNode drops its stored token.
+      Stores.node.deleteById(node.id);
+      await Future<void>.delayed(Duration.zero);
+      expect(await MonitorLoginDevices.of(newUrl, nodeId: node.id), isNull);
+    });
+
+    test('upgrade maps legacy endpoint entries to every MonitorNode with that URL', () async {
+      const ep = 'https://shared.example.com:3770';
+      devices.saved = {ep: 'tok-legacy-shared'};
+      MonitorLoginDevices.resetForTest();
+
+      await MonitorLoginDevices.upgradeFromNodes([
+        MonitorNode(
+          id: 'mn-a',
+          name: 'mn-a',
+          url: Uri.parse('$ep/'),
+          credentialId: 'c1',
+        ),
+        MonitorNode(
+          id: 'mn-b',
+          name: 'mn-b',
+          url: Uri.parse(ep),
+          credentialId: 'c2',
+        ),
+      ]);
+
+      expect(await MonitorLoginDevices.of(ep, nodeId: 'mn-a'), 'tok-legacy-shared');
+      expect(await MonitorLoginDevices.of(ep, nodeId: 'mn-b'), 'tok-legacy-shared');
+      expect(devices.saved!.containsKey(ep), isFalse);
     });
   });
 }

@@ -33,7 +33,7 @@ description: 从 JSON 文件导入多个服务器配置
 ]
 ```
 
-SSH 配置位于 `ssh` 对象内。App 导出文件与导入对话框中的示例均采用这种嵌套格式。导入功能也兼容将 `ip`、`port`、`user` 等字段直接放在顶层的旧版格式（包括从 `~/.ssh/config` 转换生成的配置）。
+SSH 配置位于 `ssh` 对象内。导入时会自动提升为有序路由（`Spi.routes`、私有节点与凭据），旧版批量导入文件可继续直接使用。导入功能也兼容将 `ip`、`port`、`user` 等字段直接放在顶层的旧版格式（包括从 `~/.ssh/config` 转换生成的配置）。
 
 ## 字段说明
 
@@ -41,7 +41,7 @@ SSH 配置位于 `ssh` 对象内。App 导出文件与导入对话框中的示�
 |-------|----------|-------------|
 | `name` | 是 | 在 App 中显示的服务器名称 |
 | `ssh` | 否 | SSH 配置，见下表；纯 Monitor 服务器可以省略 |
-| `monitorHttp` | 否 | Monitor 配置：`addr`、`fallbackAddr`（同一个 Monitor 的另一个地址，`addr` 连不上时使用）、`user`、`pwd`、`certSha256`、`allowInsecure` |
+| `monitorHttp` | 否 | Monitor 配置：`addr`、`fallbackAddr`（同一个 Monitor 的另一个地址，`addr` 连不上时使用）、`pwd`、`certSha256`、`allowInsecure` |
 | `preferredTransport` | 否 | 同时配置 SSH 和 Monitor HTTP 时优先使用哪一个：`ssh` 或 `monitorHttp`。省略时优先 SSH |
 | `tags` | 否 | 用于分组服务器的标签 |
 | `autoConnect` | 否 | App 启动时自动连接 |

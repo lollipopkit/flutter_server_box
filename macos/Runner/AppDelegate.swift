@@ -4,7 +4,25 @@ import FlutterMacOS
 @main
 class AppDelegate: FlutterAppDelegate {
   override func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+    if #available(macOS 10.15, *) {
+      return !TrayIcon.shared.shouldHideOnClose
+    }
     return true
+  }
+
+  override func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+    let reply: NSApplication.TerminateReply
+    if FlutterAppDelegate.instancesRespond(
+      to: #selector(NSApplicationDelegate.applicationShouldTerminate(_:))
+    ) {
+      reply = super.applicationShouldTerminate(sender)
+    } else {
+      reply = .terminateNow
+    }
+    if reply == .terminateNow, #available(macOS 10.15, *) {
+      TrayIcon.shared.isQuitting = true
+    }
+    return reply
   }
 
   override func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool {

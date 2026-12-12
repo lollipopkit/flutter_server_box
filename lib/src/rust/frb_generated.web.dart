@@ -1141,6 +1141,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   GpuMemProcess dco_decode_gpu_mem_process(dynamic raw);
 
   @protected
+  GrantPermissionCommands dco_decode_grant_permission_commands(dynamic raw);
+
+  @protected
   Graphics dco_decode_graphics(dynamic raw);
 
   @protected
@@ -3812,6 +3815,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   GpuMemProcess sse_decode_gpu_mem_process(SseDeserializer deserializer);
+
+  @protected
+  GrantPermissionCommands sse_decode_grant_permission_commands(
+    SseDeserializer deserializer,
+  );
 
   @protected
   Graphics sse_decode_graphics(SseDeserializer deserializer);
@@ -7073,6 +7081,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_gpu_mem_process(GpuMemProcess self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_grant_permission_commands(
+    GrantPermissionCommands self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_graphics(Graphics self, SseSerializer serializer);

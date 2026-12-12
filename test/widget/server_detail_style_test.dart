@@ -25,28 +25,28 @@ import 'package:server_box/view/page/server/detail/detail_parts.dart';
 import 'package:server_box/view/page/server/detail/focus_parts.dart';
 import 'package:server_box/view/page/server/detail/view.dart';
 
+import '../helpers/route_fixture.dart';
 import '../helpers/rust_lib_helper.dart';
-import '../helpers/spi_fixture.dart';
 import '../helpers/test_db.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   const sid = 'srv-detail-style';
-  final spi = spiFixture(
-    id: sid,
-    name: 'gpu01',
-    ip: '10.0.0.10',
-    user: 'root',
-    autoConnect: false,
-  );
+  late Spi spi;
 
   setUpAll(initRustLibForTest);
 
   setUp(() async {
     await openTestDb();
     Stores.setting.serverStatusUpdateInterval.put(0);
-    Stores.server.put(spi);
+    spi = seedSshServer(
+      id: sid,
+      name: 'gpu01',
+      host: '10.0.0.10',
+      user: 'root',
+      autoConnect: false,
+    );
   });
 
   tearDown(() async {

@@ -3,11 +3,13 @@ import 'dart:io';
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/sync/backup_restore.dart';
 import 'package:server_box/data/model/app/bak/backup2.dart';
 import 'package:server_box/data/model/app/tab.dart';
 import 'package:server_box/data/model/bmc/bmc_target.dart';
 import 'package:server_box/data/model/container/type.dart';
+import 'package:server_box/data/model/route/legacy_spi.dart';
 import 'package:server_box/data/model/server/custom.dart';
 import 'package:server_box/data/model/server/port_forward.dart';
 import 'package:server_box/data/model/server/private_key_info.dart';
@@ -26,6 +28,7 @@ import 'package:server_box/data/store/migrations/m022_ai_endpoint_version.dart';
 import 'package:server_box/data/store/schema.dart';
 import 'package:server_box/data/store/stores.dart';
 
+import '../../helpers/route_fixture.dart';
 import '../../helpers/rust_lib_helper.dart';
 
 void main() {
@@ -75,10 +78,13 @@ void main() {
     });
 
     test('serializes typed store objects as JSON objects', () {
+      final serverFx = sshServerFixture(id: 'server', name: 'example');
       final backup = BackupV2(
         version: BackupV2.formatVer,
         date: 1,
-        spis: {'server': Spix.example},
+        spis: {'server': serverFx.spi},
+        nodes: {for (final n in serverFx.nodes) n.id: n},
+        credentials: {for (final c in serverFx.credentials) c.id: c},
         snippets: {'snippet': Snippet.example},
         keys: {
           'key': const PrivateKeyInfo(
@@ -96,7 +102,12 @@ void main() {
       final decoded = json.decode(encoded) as Map<String, dynamic>;
 
       expect(decoded['spis']['server'], isA<Map<Object?, Object?>>());
-      expect(decoded['spis']['server']['name'], Spix.example.name);
+      expect(decoded['spis']['server']['name'], serverFx.spi.name);
+      expect(decoded['nodes']['server:ssh'], isA<Map<Object?, Object?>>());
+      expect(
+        decoded['credentials']['server:ssh-cred'],
+        isA<Map<Object?, Object?>>(),
+      );
       expect(decoded['snippets']['snippet'], isA<Map<Object?, Object?>>());
       expect(decoded['snippets']['snippet']['script'], Snippet.example.script);
       expect(decoded['keys']['key'], isA<Map<Object?, Object?>>());
@@ -104,16 +115,18 @@ void main() {
     });
 
     test('serializes servers and standalone/linked BMC targets', () {
+      final serverFx = sshServerFixture(
+        id: 'srv-1',
+        name: 'prod',
+        host: '10.0.0.1',
+        keyId: 'work',
+      );
       final backup = BackupV2(
         version: BackupV2.formatVer,
         date: 1,
-        spis: {
-          'srv-1': const Spi(
-            id: 'srv-1',
-            name: 'prod',
-            ssh: SshCredential(ip: '10.0.0.1', keyId: 'work'),
-          ),
-        },
+        spis: {'srv-1': serverFx.spi},
+        nodes: {for (final n in serverFx.nodes) n.id: n},
+        credentials: {for (final c in serverFx.credentials) c.id: c},
         bmcTargets: {
           'bmc-1': const BmcTarget(
             id: 'bmc-1',
@@ -135,10 +148,11 @@ void main() {
       final decoded =
           json.decode(backup.toJsonString()) as Map<String, dynamic>;
       final spi = decoded['spis']['srv-1'] as Map<String, dynamic>;
+      final node = decoded['nodes']['srv-1:ssh'] as Map<String, dynamic>;
       final bmc = decoded['bmcTargets']['bmc-1'] as Map<String, dynamic>;
 
-      expect(spi['ssh'], isA<Map<Object?, Object?>>());
-      expect(spi['ssh']['ip'], '10.0.0.1');
+      expect(spi['routes'], isA<List<Object?>>());
+      expect(node['host'], '10.0.0.1');
       expect(bmc['addr'], 'https://10.0.0.9');
       expect(bmc['credId'], 'cred-1');
       expect(bmc['certSha256'], 'ab12');
@@ -341,10 +355,10 @@ void main() {
     });
 
     test('exports and restores remote desktop profiles', () async {
-      const server = Spi(
+      final server = seedSshServer(
         id: 'server-1',
         name: 'desktop host',
-        ssh: SshCredential(ip: '10.0.0.1'),
+        host: '10.0.0.1',
       );
       const profile = RemoteDesktopProfile(
         id: 'desktop-1',
@@ -355,7 +369,6 @@ void main() {
         username: 'admin',
         password: 'saved-secret',
       );
-      Stores.server.put(server);
       Stores.remoteDesktop.put(profile);
 
       final backup = BackupV2.fromJsonString(
@@ -370,11 +383,13 @@ void main() {
     /// A file from a build that kept `custom.cmds`: the commands are dropped,
     /// the rest of the server restores as it was.
     test('a server carrying custom.cmds restores without them', () async {
-      const server = Spi(
-        id: 'cmds-host',
-        name: 'cmds host',
+      const server = LegacySpiData(
+        base: Spi(
+          id: 'cmds-host',
+          name: 'cmds host',
+          custom: ServerCustom(netDev: 'eth0', logoUrl: 'https://l/x.png'),
+        ),
         ssh: SshCredential(ip: '10.0.0.4'),
-        custom: ServerCustom(netDev: 'eth0', logoUrl: 'https://l/x.png'),
       );
       final serverJson = json.decode(json.encode(server.toJson())) as Map;
       (serverJson['custom'] as Map)['cmds'] = {'up': 'uptime'};
@@ -382,7 +397,7 @@ void main() {
         BackupV2(
           version: 36,
           date: 1,
-          spis: {server.id: serverJson},
+          spis: {server.base.id: serverJson},
           snippets: const {},
           keys: const {},
           container: const {},
@@ -393,16 +408,21 @@ void main() {
 
       await BackupV2.fromJson(raw).merge(force: true);
 
-      expect(
-        Stores.server.fetchOneRaw(server.id)!.sameConfigAs(server),
-        isTrue,
-      );
+      final restored = Stores.server.fetchOneRaw(server.base.id)!;
+      expect(restored.name, server.base.name);
+      expect(restored.custom, server.base.custom);
+      expect(SpiRouteQuery.primarySshNodeOf(restored)?.host, '10.0.0.4');
     });
 
     group('PVE', () {
-      const server = Spi(
+      final serverFx = sshServerFixture(
         id: 'pve-host',
         name: 'pve host',
+        host: '10.0.0.2',
+      );
+      final server = serverFx.spi;
+      const legacyServer = LegacySpiData(
+        base: Spi(id: 'pve-host', name: 'pve host'),
         ssh: SshCredential(ip: '10.0.0.2'),
       );
       const pve = PveConfig(
@@ -414,7 +434,7 @@ void main() {
       );
 
       test('exports and restores the configuration beside its server', () async {
-        Stores.server.put(server);
+        serverFx.save();
         Stores.pve.put(server.id, pve);
 
         final backup = BackupV2.fromJsonString(
@@ -428,7 +448,7 @@ void main() {
       });
 
       test('a server the backup has without PVE loses it here', () async {
-        Stores.server.put(server);
+        serverFx.save();
         final backup = BackupV2.fromJsonString(
           (await BackupArchive.loadFromStore()).toJsonString(),
         );
@@ -443,7 +463,7 @@ void main() {
       /// that build kept in the server's `custom`. Those are not read: such a
       /// file restores its servers without PVE.
       Map<String, dynamic> preSection({String addr = 'https://10.0.0.9:8006'}) {
-        final serverJson = json.decode(json.encode(server.toJson())) as Map;
+        final serverJson = json.decode(json.encode(legacyServer.toJson())) as Map;
         serverJson['custom'] = {
           'pveAddr': addr,
           'pveIgnoreCert': true,
@@ -470,7 +490,7 @@ void main() {
       }
 
       test('restoring an older backup is its state: no PVE', () async {
-        Stores.server.put(server);
+        serverFx.save();
         Stores.pve.put(server.id, pve);
 
         await BackupV2.fromJson(preSection()).merge(force: true);
@@ -481,7 +501,7 @@ void main() {
       });
 
       test('a sync from an older build leaves the row here', () async {
-        Stores.server.put(server);
+        serverFx.save();
         Stores.pve.put(server.id, pve);
 
         await BackupV2.fromJson(
@@ -494,7 +514,7 @@ void main() {
       });
 
       test('a new backup carries PVE only in its section', () async {
-        Stores.server.put(server);
+        serverFx.save();
         Stores.pve.put(server.id, pve);
 
         final raw =
@@ -521,7 +541,7 @@ void main() {
       });
 
       test('removing PVE still reaches another new build', () async {
-        Stores.server.put(server);
+        serverFx.save();
         final raw =
             json.decode((await BackupArchive.loadFromStore()).toJsonString())
                 as Map<String, dynamic>;
@@ -537,7 +557,7 @@ void main() {
       });
 
       test('a restored row keeps the timestamp the file carried', () async {
-        Stores.server.put(server);
+        serverFx.save();
         Stores.pve.put(server.id, pve);
         final raw =
             json.decode((await BackupArchive.loadFromStore()).toJsonString())
@@ -558,7 +578,7 @@ void main() {
       });
 
       test('an unreadable entry leaves the credentials here', () async {
-        Stores.server.put(server);
+        serverFx.save();
         Stores.pve.put(server.id, pve);
         for (final bad in <Object>[
           {'auth': 'token'},
@@ -581,7 +601,7 @@ void main() {
         // This group's database is opened without it; the cascade is the
         // subject here.
         SqliteDb.instance.execute('PRAGMA foreign_keys = ON;');
-        Stores.server.put(server);
+        serverFx.save();
         Stores.pve.put(server.id, pve);
         final raw =
             json.decode((await BackupArchive.loadFromStore()).toJsonString())
@@ -914,21 +934,15 @@ void main() {
             key: 'LOCAL',
           ),
         );
-        final server = const Spi(
-          id: 'srv-1',
-          name: 'prod',
+        const server = LegacySpiData(
+          base: Spi(id: 'srv-1', name: 'prod'),
           ssh: SshCredential(ip: '10.0.0.1', keyId: 'work'),
         );
         final backup = BackupV2(
           version: BackupV2.formatVer,
           date: 1,
           spis: {
-            'srv-1': json.decode(
-              json.encode(
-                server.toJson(),
-                toEncodable: (value) => (value as dynamic).toJson(),
-              ),
-            ),
+            'srv-1': json.decode(json.encode(server.toJson())),
           },
           snippets: const {},
           keys: const {
@@ -941,9 +955,10 @@ void main() {
 
         await backup.merge(force: true);
 
+        final restored = Stores.server.fetchOneRaw('srv-1')!;
         expect(
-          Stores.server.fetchOneRaw('srv-1')?.ssh?.keyId,
-          'generated-local-id',
+          SpiRouteQuery.primarySshCredentialOf(restored)?.keyIds,
+          ['generated-local-id'],
         );
       },
     );
@@ -951,15 +966,14 @@ void main() {
     test(
       'same-name servers keep the local id across restored references',
       () async {
-        const local = Spi(
+        final local = seedSshServer(
           id: 'local-server-id',
           name: 'prod',
-          ssh: SshCredential(ip: '10.0.0.1'),
+          host: '10.0.0.1',
         );
-        Stores.server.put(local);
-        final incoming = local.copyWith(
-          id: 'backup-server-id',
-          ssh: const SshCredential(ip: '10.0.0.2'),
+        const incoming = LegacySpiData(
+          base: Spi(id: 'backup-server-id', name: 'prod'),
+          ssh: SshCredential(ip: '10.0.0.2'),
         );
         const snippet = Snippet(
           id: 'snippet-1',
@@ -985,12 +999,7 @@ void main() {
           version: BackupV2.formatVer,
           date: 1,
           spis: {
-            'legacy-prod-key': json.decode(
-              json.encode(
-                incoming.toJson(),
-                toEncodable: (value) => (value as dynamic).toJson(),
-              ),
-            ),
+            'legacy-prod-key': json.decode(json.encode(incoming.toJson())),
           },
           snippets: {'snippet-1': snippet.toJson()},
           keys: const {},
@@ -1012,7 +1021,10 @@ void main() {
 
         expect(Stores.server.fetch(), hasLength(1));
         expect(Stores.server.fetch().single.id, local.id);
-        expect(Stores.server.fetch().single.ssh?.ip, '10.0.0.2');
+        expect(
+          SpiRouteQuery.primarySshNodeOf(Stores.server.fetch().single)?.host,
+          '10.0.0.2',
+        );
         expect(Stores.snippet.fetch().single.autoRunOn, [local.id]);
         expect(
           Stores.portForward.forServer(local.id).single.id,
@@ -1034,25 +1046,18 @@ void main() {
     test(
       'rejects duplicate embedded server ids before writing stores',
       () async {
-        const first = Spi(
-          id: 'shared-backup-id',
-          name: 'first',
+        const first = LegacySpiData(
+          base: Spi(id: 'shared-backup-id', name: 'first'),
           ssh: SshCredential(ip: '10.0.0.1'),
         );
-        const second = Spi(
-          id: 'shared-backup-id',
-          name: 'second',
+        const second = LegacySpiData(
+          base: Spi(id: 'shared-backup-id', name: 'second'),
           ssh: SshCredential(ip: '10.0.0.2'),
         );
-        Map<String, Object?> stored(Spi server) => Map<String, Object?>.from(
-          json.decode(
-                json.encode(
-                  server.toJson(),
-                  toEncodable: (value) => (value as dynamic).toJson(),
-                ),
-              )
-              as Map,
-        );
+        Map<String, Object?> stored(LegacySpiData server) =>
+            Map<String, Object?>.from(
+              json.decode(json.encode(server.toJson())) as Map,
+            );
 
         final backup = BackupV2(
           version: BackupV2.formatVer,
@@ -1100,12 +1105,12 @@ void main() {
     test(
       'rolls every store back when a later store cannot be written',
       () async {
-        const original = Spi(
+        final originalFx = sshServerFixture(
           id: 'srv-atomic',
           name: 'before',
-          ssh: SshCredential(ip: '10.0.0.1'),
+          host: '10.0.0.1',
         );
-        Stores.server.put(original);
+        final original = originalFx.save();
         final replacement = original.copyWith(name: 'after');
         final stored = json.decode(
           json.encode(
@@ -1117,6 +1122,10 @@ void main() {
           version: BackupV2.formatVer,
           date: 1,
           spis: {'srv-atomic': stored},
+          nodes: {for (final n in originalFx.nodes) n.id: n.toJson()},
+          credentials: {
+            for (final c in originalFx.credentials) c.id: c.toJson(),
+          },
           snippets: const {},
           keys: const {},
           container: const {},
@@ -1129,21 +1138,18 @@ void main() {
           throwsA(isA<UnsupportedError>()),
         );
         Stores.server.dropCache();
-        expect(
-          Stores.server.fetchOneRaw('srv-atomic')!.sameConfigAs(original),
-          isTrue,
-        );
+        expect(Stores.server.fetchOneRaw('srv-atomic'), original);
         expect(Stores.history.get<Object>('cannot-encode'), isNull);
       },
     );
 
     test('rolls every store back when a settings conversion fails', () async {
-      const original = Spi(
+      final originalFx = sshServerFixture(
         id: 'srv-conversion-atomic',
         name: 'before',
-        ssh: SshCredential(ip: '10.0.0.1'),
+        host: '10.0.0.1',
       );
-      Stores.server.put(original);
+      final original = originalFx.save();
       final replacement = original.copyWith(name: 'after');
       final stored = json.decode(
         json.encode(
@@ -1165,6 +1171,10 @@ void main() {
         version: SettingsFixupsMigration.appliedAt,
         date: 1,
         spis: {'srv-conversion-atomic': stored},
+        nodes: {for (final n in originalFx.nodes) n.id: n.toJson()},
+        credentials: {
+          for (final c in originalFx.credentials) c.id: c.toJson(),
+        },
         snippets: const {},
         keys: const {},
         container: const {},
@@ -1174,10 +1184,7 @@ void main() {
 
       await expectLater(backup.merge(force: true), throwsStateError);
       Stores.server.dropCache();
-      expect(
-        Stores.server.fetchOneRaw(original.id)!.sameConfigAs(original),
-        isTrue,
-      );
+      expect(Stores.server.fetchOneRaw(original.id), original);
       expect(
         SqliteDb.instance
             .select(
@@ -1192,12 +1199,12 @@ void main() {
     test(
       'container restore removes hosts and runtime omitted by the backup',
       () async {
-        const server = Spi(
+        final serverFx = sshServerFixture(
           id: 'srv-container',
           name: 'container-host',
-          ssh: SshCredential(ip: '10.0.0.2'),
+          host: '10.0.0.2',
         );
-        Stores.server.put(server);
+        final server = serverFx.save();
         Stores.container.put(
           server.id,
           ContainerType.docker,
@@ -1219,6 +1226,10 @@ void main() {
           version: BackupV2.formatVer,
           date: 1,
           spis: {server.id: stored},
+          nodes: {for (final n in serverFx.nodes) n.id: n.toJson()},
+          credentials: {
+            for (final c in serverFx.credentials) c.id: c.toJson(),
+          },
           snippets: const {},
           keys: const {},
           container: const {

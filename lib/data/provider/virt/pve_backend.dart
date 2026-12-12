@@ -7,6 +7,7 @@ import 'package:dio/io.dart';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:server_box/core/pve/console.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/ssh/local_tunnel.dart';
 import 'package:server_box/core/utils/cert_fingerprint.dart';
 import 'package:server_box/data/model/app/error.dart';
@@ -26,6 +27,7 @@ import 'package:server_box/data/model/virt/virt_resources.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/provider/server/tcp_dialer.dart';
 import 'package:server_box/data/provider/virt/backend.dart';
+import 'package:server_box/data/store/private_key.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/src/rust/api/bmc.dart';
 import 'package:server_box/src/rust/api/pve.dart';
@@ -77,14 +79,30 @@ class PveBackend implements VirtBackend {
   /// writing a confirmed certificate to `Stores.pve`.
   factory PveBackend.of(Ref ref, Spi spi, PveConfig config) {
     final dialer = ref.serverTcpDialer(spi);
+    // PVE password login reuses the server's SSH credential even when its SSH
+    // route is disabled (e.g. a Monitor-only server with a parked SSH route).
+    final sshCred = SpiRouteQuery.primarySshCredentialOf(
+      spi,
+      includeDisabled: true,
+    );
+    final candidateKeyIds = sshCred?.keyIds ?? const <String>[];
+    final String? liveSshKeyId;
+    if (candidateKeyIds.isEmpty) {
+      liveSshKeyId = null;
+    } else if (getIt.isRegistered<PrivateKeyStore>()) {
+      final liveIds = {for (final k in Stores.key.fetch()) k.id};
+      liveSshKeyId = candidateKeyIds.firstWhereOrNull(liveIds.contains);
+    } else {
+      liveSshKeyId = candidateKeyIds.firstOrNull;
+    }
     return PveBackend(
       serverId: spi.id,
       config: config,
       tunnel: dialer.loopback,
       connect: dialer.startConnect,
-      user: spi.ssh?.user,
-      sshKeyId: spi.ssh?.firstKeyId,
-      sshPassword: spi.ssh?.pwd,
+      user: sshCred?.user,
+      sshKeyId: liveSshKeyId,
+      sshPassword: sshCred?.pwd,
       exec: () => ref.read(serverProvider(spi.id).notifier).ensureExec(),
       onClose: dialer.close,
       onCertConfirmed: (fingerprint) {

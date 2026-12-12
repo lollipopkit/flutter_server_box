@@ -13,6 +13,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart' as app_locale;
 import 'package:server_box/core/route.dart';
 import 'package:server_box/data/model/server/server_exec.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/res/status.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
@@ -21,7 +22,6 @@ import 'package:server_box/src/rust/api/cron.dart' as ffi;
 import 'package:server_box/view/page/scheduled_tasks/scheduled_tasks.dart';
 
 import '../helpers/rust_lib_helper.dart';
-import '../helpers/spi_fixture.dart';
 
 const _sid = 'cron-1';
 
@@ -67,7 +67,7 @@ final class _FakeExec implements CommandExec {
 final class _FakeServerNotifier extends ServerNotifier {
   @override
   ServerState build(String id) =>
-      ServerState(spi: spiFixture(id: id, name: 'hk'), status: InitStatus.status);
+      ServerState(spi: Spi(id: id, name: 'hk'), status: InitStatus.status);
 
   @override
   Future<CommandExec> ensureExec({VoidCallback? onSshDial}) async => _FakeExec();
@@ -78,7 +78,7 @@ void main() {
   final en = AppLocalizationsEn();
 
   final page = ScheduledTasksPage(
-    args: SpiRequiredArgs(spiFixture(id: _sid, name: 'hk')),
+    args: const SpiRequiredArgs(Spi(id: _sid, name: 'hk')),
   );
 
   Future<void> pump(WidgetTester tester, {required Size size}) async {

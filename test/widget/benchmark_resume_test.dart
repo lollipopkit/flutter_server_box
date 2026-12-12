@@ -21,6 +21,7 @@ import 'package:server_box/core/route.dart';
 import 'package:server_box/data/model/server/benchmark/benchmark_run.dart';
 import 'package:server_box/data/model/server/benchmark/yabs_options.dart';
 import 'package:server_box/data/model/server/server_exec.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/benchmark.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/store/stores.dart';
@@ -31,8 +32,8 @@ import 'package:server_box/view/page/benchmark/result.dart';
 import 'package:server_box/view/page/benchmark/run.dart';
 import 'package:server_box/view/page/benchmark/tab.dart';
 
+import '../helpers/route_fixture.dart';
 import '../helpers/rust_lib_helper.dart';
-import '../helpers/spi_fixture.dart';
 import '../helpers/test_db.dart';
 
 void main() {
@@ -41,20 +42,20 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   const sid = 'srv-resume-1';
-  final spi = spiFixture(
-    id: sid,
-    name: 'web',
-    ip: 'h',
-    user: 'u',
-    autoConnect: false,
-  );
+  late Spi spi;
   late Directory tempDir;
 
   setUp(() async {
     tempDir = await Directory.systemTemp.createTemp('server-box-resume-');
     await openTestDb();
     Stores.setting.serverStatusUpdateInterval.put(0);
-    Stores.server.put(spi);
+    spi = seedSshServer(
+      id: sid,
+      name: 'web',
+      host: 'h',
+      user: 'u',
+      autoConnect: false,
+    );
   });
 
   tearDown(() async {
@@ -317,14 +318,13 @@ void main() {
 
   testWidgets('the bar searches the history by machine', (tester) async {
     // A second server, so filtering has something to filter out.
-    final other = spiFixture(
+    final other = seedSshServer(
       id: 'srv-resume-2',
       name: 'db',
-      ip: 'h2',
+      host: 'h2',
       user: 'u',
       autoConnect: false,
     );
-    Stores.server.put(other);
     seedRunning();
     Stores.benchmark.put(
       BenchmarkRun(
@@ -413,14 +413,13 @@ void main() {
   testWidgets('a narrow window can change machine from the bar', (
     tester,
   ) async {
-    final other = spiFixture(
+    seedSshServer(
       id: 'srv-resume-3',
       name: 'db',
-      ip: 'h3',
+      host: 'h3',
       user: 'u',
       autoConnect: false,
     );
-    Stores.server.put(other);
 
     await pump(tester, const BenchmarkTabPage(), size: const Size(420, 900));
     // The switcher, not a swap icon: which machine is on screen, and the way
@@ -464,14 +463,13 @@ void main() {
     // and rebuilds the run column in place. The column held its `Spi` in a
     // `late final`, so the element surviving meant the page went on naming, and
     // acting on, the machine chosen before.
-    final other = spiFixture(
+    final other = seedSshServer(
       id: 'srv-resume-4',
       name: 'db',
-      ip: 'h4',
+      host: 'h4',
       user: 'u',
       autoConnect: false,
     );
-    Stores.server.put(other);
 
     await pump(tester, const BenchmarkTabPage());
     expect(find.byType(BenchmarkRunPage), findsOneWidget);
@@ -799,14 +797,13 @@ void main() {
   testWidgets('history filters by status and opens side-by-side compare', (
     tester,
   ) async {
-    final other = spiFixture(
+    final other = seedSshServer(
       id: 'srv-cmp-2',
       name: 'db',
-      ip: 'h2',
+      host: 'h2',
       user: 'u',
       autoConnect: false,
     );
-    Stores.server.put(other);
     final resA = json.encode({
       'fio': [
         {
@@ -933,14 +930,13 @@ void main() {
   testWidgets('a wide pane can change machine from its header label', (
     tester,
   ) async {
-    final other = spiFixture(
+    final other = seedSshServer(
       id: 'srv-wide-pick-2',
       name: 'db',
-      ip: 'h5',
+      host: 'h5',
       user: 'u',
       autoConnect: false,
     );
-    Stores.server.put(other);
 
     await pump(tester, const BenchmarkTabPage());
     expect(find.byType(SessionSwitcherLabel), findsOneWidget);

@@ -3,11 +3,14 @@ import 'dart:io';
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/ssh/identities.dart';
 import 'package:server_box/core/sync/backup_restore.dart';
 import 'package:server_box/core/utils/server_share_codec.dart';
 import 'package:server_box/data/model/app/bak/backup2.dart';
 import 'package:server_box/data/model/app/share/server_share.dart';
+import 'package:server_box/data/model/route/credential.dart' as route;
+import 'package:server_box/data/model/route/legacy_spi.dart';
 import 'package:server_box/data/model/server/private_key_info.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
@@ -16,12 +19,15 @@ import 'package:server_box/data/store/sync_records.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqlite3/sqlite3.dart';
 
+import '../../helpers/route_fixture.dart';
+import '../../helpers/rust_lib_helper.dart';
 import '../../helpers/test_db.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  setUpAll(() {
+  setUpAll(() async {
+    await initRustLibForTest();
     Paths.doc = Directory.systemTemp.createTempSync('sbm-multi-key-').path;
   });
   tearDownAll(() => Directory(Paths.doc).deleteSync(recursive: true));
@@ -108,39 +114,42 @@ void main() {
     Stores.key.put(const PrivateKeyInfo(id: 'k1', name: 'first', key: 'PEM-1'));
     Stores.key.put(const PrivateKeyInfo(id: 'k2', name: 'second', key: 'PEM-2'));
 
-    const spi = Spi(
+    final spi = seedSshServer(
       id: 'srv-1',
       name: 'prod',
-      ssh: SshCredential(
-        ip: '10.0.0.9',
-        keyId: 'k2',
-        keyIds: ['k2', 'k1'],
-      ),
+      host: '10.0.0.9',
+      keyIds: const ['k2', 'k1'],
     );
-    Stores.server.put(spi);
 
     expect(ServerShare.omissionsOf(spi), isEmpty);
     final share = ServerShare.of(spi);
-    expect(share.version, 2);
+    expect(share.version, ServerShare.formatVer);
     expect(share.keys.map((k) => k.id).toList(), ['k2', 'k1']);
-    expect(share.spi.ssh!.resolvedKeyIds, ['k2', 'k1']);
+    final shareCred = share.decodedCredentials
+        .whereType<route.SshCredential>()
+        .single;
+    expect(shareCred.keyIds, ['k2', 'k1']);
 
-    // Zero or one key still emits version 1 for backwards compatibility.
-    const singleKeySpi = Spi(
+    final singleKeySpi = seedSshServer(
       id: 'srv-single',
       name: 'single',
-      ssh: SshCredential(ip: '10.0.0.8', keyId: 'k1'),
+      host: '10.0.0.8',
+      keyId: 'k1',
     );
-    expect(ServerShare.of(singleKeySpi).version, 1);
-    const noKeySpi = Spi(
+    expect(ServerShare.of(singleKeySpi).version, ServerShare.formatVer);
+    expect(ServerShare.of(singleKeySpi).keys.map((k) => k.id), ['k1']);
+    final noKeySpi = seedSshServer(
       id: 'srv-nokey',
       name: 'nokey',
-      ssh: SshCredential(ip: '10.0.0.7'),
+      host: '10.0.0.7',
     );
-    expect(ServerShare.of(noKeySpi).version, 1);
+    expect(ServerShare.of(noKeySpi).version, ServerShare.formatVer);
+    expect(ServerShare.of(noKeySpi).keys, isEmpty);
 
     // Simulate installing on a clean device with different existing key ids.
     Stores.server.deleteById('srv-1');
+    Stores.server.deleteById('srv-single');
+    Stores.server.deleteById('srv-nokey');
     Stores.key.deleteById('k1');
     Stores.key.deleteById('k2');
     Stores.key.put(
@@ -149,28 +158,30 @@ void main() {
 
     final res = ServerShareInstaller.install(share);
     final installed = Stores.server.fetchOneRaw(res.spi.id)!;
-    final installedIds = installed.ssh!.resolvedKeyIds;
+    final installedIds = SpiRouteQuery.primarySshCredentialOf(installed)!.keyIds;
     expect(installedIds, hasLength(2));
     expect(installedIds[1], 'local-k1');
     expect(Stores.key.fetchOne(installedIds[0])?.key, 'PEM-2');
   });
 
-  test('ServerStore.put rejects missing key IDs strictly and rolls back', () {
+  test('ServerStore.saveWithOwned rejects missing key IDs strictly and rolls back', () {
     Stores.key.put(const PrivateKeyInfo(id: 'k1', name: 'one', key: 'PEM-1'));
 
-    const badSpi = Spi(
-      id: 'srv-bad',
-      name: 'bad',
-      ssh: SshCredential(ip: '10.0.0.5', keyIds: ['k1', 'deleted-key']),
+    expect(
+      () => seedSshServer(
+        id: 'srv-bad',
+        name: 'bad',
+        host: '10.0.0.5',
+        keyIds: const ['k1', 'deleted-key'],
+      ),
+      throwsA(isA<SqliteException>()),
     );
-    expect(() => Stores.server.put(badSpi), throwsA(isA<SqliteException>()));
     expect(Stores.server.fetchOneRaw('srv-bad'), isNull);
   });
 
-  test('EntityRecords.write links server_key when server op precedes key ops', () {
-    const serverSpi = Spi(
-      id: 'srv-sync',
-      name: 'synced',
+  test('EntityRecords.write links credential_key when legacy server op precedes key ops', () {
+    const serverSpi = LegacySpiData(
+      base: Spi(id: 'srv-sync', name: 'synced'),
       ssh: SshCredential(ip: '10.0.0.2', keyIds: ['k2', 'k1']),
     );
     const key1 = PrivateKeyInfo(id: 'k1', name: 'first', key: 'PEM-1');
@@ -184,7 +195,7 @@ void main() {
       EntityRecords.instance.write([
         (
           c: Stores.server.table,
-          id: serverSpi.id,
+          id: serverSpi.base.id,
           h: h(1),
           d: {'spi': serverSpi.toJson()},
         ),
@@ -195,8 +206,8 @@ void main() {
 
     final loaded = Stores.server.fetchOneRaw('srv-sync');
     expect(loaded, isNotNull);
-    expect(loaded!.ssh!.resolvedKeyIds, ['k2', 'k1']);
-    expect(loaded.ssh!.keyId, 'k2');
+    final cred = SpiRouteQuery.primarySshCredentialOf(loaded!)!;
+    expect(cred.keyIds, ['k2', 'k1']);
   });
 
   test('BackupV2.merge resolves restored key references by ID before name', () async {
@@ -211,9 +222,8 @@ void main() {
       spis: {
         'srv-bak': json.decode(
           json.encode(
-            const Spi(
-              id: 'srv-bak',
-              name: 'bak-server',
+            const LegacySpiData(
+              base: Spi(id: 'srv-bak', name: 'bak-server'),
               ssh: SshCredential(ip: '10.0.0.3', keyIds: ['k1']),
             ).toJson(),
           ),
@@ -238,10 +248,12 @@ void main() {
 
     await backup.merge(force: false);
     Stores.server.dropCache();
+    Stores.node.dropCache();
+    Stores.credential.dropCache();
 
     final restored = Stores.server.fetchOneRaw('srv-bak');
     expect(restored, isNotNull);
-    expect(restored!.ssh!.resolvedKeyIds, ['k1']);
+    expect(SpiRouteQuery.primarySshCredentialOf(restored!)!.keyIds, ['k1']);
   });
 
   test('BackupV2.merge(force: false) does not remap distinct explicit key IDs by name', () async {
@@ -253,9 +265,8 @@ void main() {
       spis: {
         'srv-remote': json.decode(
           json.encode(
-            const Spi(
-              id: 'srv-remote',
-              name: 'remote-server',
+            const LegacySpiData(
+              base: Spi(id: 'srv-remote', name: 'remote-server'),
               ssh: SshCredential(ip: '10.0.0.4', keyIds: ['k-remote']),
             ).toJson(),
           ),
@@ -280,11 +291,13 @@ void main() {
 
     await backup.merge(force: false);
     Stores.server.dropCache();
+    Stores.node.dropCache();
+    Stores.credential.dropCache();
 
     // k-remote collides on unique name and is skipped in non-force sync;
     // srv-remote must NOT be silently rebound to unrelated k-local.
     final restored = Stores.server.fetchOneRaw('srv-remote');
     expect(restored, isNotNull);
-    expect(restored!.ssh!.resolvedKeyIds, isEmpty);
+    expect(SpiRouteQuery.primarySshCredentialOf(restored!)!.keyIds, isEmpty);
   });
 }

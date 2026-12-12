@@ -29,7 +29,7 @@ import 'package:server_box/data/store/sync_themes.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../helpers/fsbt.dart';
-import '../../helpers/spi_fixture.dart';
+import '../../helpers/route_fixture.dart';
 import '../../helpers/sync_key.dart';
 
 /// LK Cloud's log, in memory: batches numbered as appended, once per key.
@@ -287,8 +287,7 @@ void main() {
   test('a finished benchmark reaches the next device, one running does not', () async {
     final log = _Log();
     await _device();
-    final spi = spiFixture(name: 'web', id: 'srv1', ip: '10.0.0.2');
-    Stores.server.put(spi);
+    final spi = seedSshServer(name: 'web', id: 'srv1', host: '10.0.0.2');
     BenchmarkRun run(String id, BenchmarkStatus status) => BenchmarkRun(
       id: id,
       serverId: spi.id,
@@ -318,8 +317,7 @@ void main() {
   test('a benchmark whose server has not come yet is kept, and written once it has', () async {
     final log = _Log();
     await _device();
-    final spi = spiFixture(name: 'web', id: 'srv2', ip: '10.0.0.3');
-    Stores.server.put(spi);
+    final spi = seedSshServer(name: 'web', id: 'srv2', host: '10.0.0.3');
     Stores.benchmark.put(BenchmarkRun(
       id: 'early',
       serverId: spi.id,
@@ -348,8 +346,7 @@ void main() {
   test('a server carries its container host and PVE settings', () async {
     final log = _Log();
     await _device();
-    final spi = spiFixture(name: 'web', id: 'srv1', ip: '10.0.0.2', tags: ['prod']);
-    Stores.server.put(spi);
+    final spi = seedSshServer(name: 'web', id: 'srv1', host: '10.0.0.2', tags: ['prod']);
     Stores.container.put(spi.id, ContainerType.podman, 'unix:///run/podman.sock');
     Stores.pve.put(spi.id, PveConfig.example);
     await _sync(log).sync();

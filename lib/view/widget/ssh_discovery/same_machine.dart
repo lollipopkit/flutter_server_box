@@ -61,7 +61,7 @@ final class _SameMachineDialog extends StatelessWidget {
     ValueNotifier<_AddressChoice> choice,
   ) {
     String title(int i) =>
-        '${m.hosts[i].host.server.name} · ${m.hosts[i].host.address}';
+        '${m.hosts[i].host.server.base.name} · ${m.hosts[i].host.address}';
     return choice.listenVal(
       (c) => Padding(
         padding: const EdgeInsets.only(bottom: 13),

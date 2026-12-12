@@ -11,7 +11,7 @@ import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/server/tab/func_bar.dart';
 import 'package:server_box/view/page/server/widget/server_func_btns.dart';
 
-import '../../helpers/spi_fixture.dart';
+import '../../helpers/route_fixture.dart';
 import '../../helpers/test_db.dart';
 
 class _FakeServerNotifier extends ServerNotifier {
@@ -75,7 +75,7 @@ void main() {
   testWidgets('renders ServerFuncBar with open animation opacity', (
     tester,
   ) async {
-    final spi = spiFixture(id: 'fb-1', name: 'Web1', ip: '198.51.100.10');
+    final spi = seedSshServer(id: 'fb-1', name: 'Web1', host: '198.51.100.10');
     final state = ServerState(
       spi: spi,
       conn: ServerConn.finished,
@@ -97,7 +97,7 @@ void main() {
   testWidgets('topStrip renders masked public IP pill and toggles visibility on tap', (
     tester,
   ) async {
-    final spi = spiFixture(id: 'fb-2', name: 'Edge', ip: '10.0.0.5');
+    final spi = seedSshServer(id: 'fb-2', name: 'Edge', host: '10.0.0.5');
     final status = InitStatus.status
       ..ips = ['127.0.0.1', '169.254.1.2', '203.0.113.42/24'];
     final state = ServerState(
@@ -142,7 +142,12 @@ void main() {
   testWidgets('topStrip falls back to SSH IP when status ips has only loopback/unspecified', (
     tester,
   ) async {
-    final spi = spiFixture(id: 'fb-3', name: 'LanBox', ip: '192.168.1.9');
+    final spi = seedSshServer(
+      id: 'fb-3',
+      name: 'LanBox',
+      host: '192.168.1.9',
+      user: 'root',
+    );
     final status = InitStatus.status
       ..ips = ['127.0.0.1', '0.0.0.0', '255.255.255.0', '::'];
     final state = ServerState(

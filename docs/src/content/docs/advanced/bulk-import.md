@@ -38,12 +38,12 @@ complete.
 ]
 ```
 
-SSH settings belong in the `ssh` object. This nested layout is used by the
-App's exports and by the import dialog example.
+SSH settings belong in the `ssh` object. Imported records are lifted into
+ordered routes (`Spi.routes`, private nodes, and credentials) automatically on
+import, so existing bulk-import files keep working.
 
 Imports also accept older files with fields such as `ip`, `port`, and `user`
-at the top level, including files imported from `~/.ssh/config`. New exports
-use the nested layout above.
+at the top level, including files imported from `~/.ssh/config`.
 
 ## Fields
 
@@ -51,7 +51,7 @@ use the nested layout above.
 |---|---|---|
 | `name` | Yes | Server name shown in the App |
 | `ssh` | No | SSH configuration; omit for a server configured only through Monitor HTTP |
-| `monitorHttp` | No | Monitor configuration: `addr`, `fallbackAddr` (the same Monitor at another address, tried when `addr` cannot be connected to), `user`, `pwd`, `certSha256`, `allowInsecure` |
+| `monitorHttp` | No | Monitor configuration: `addr`, `fallbackAddr` (the same Monitor at another address, tried when `addr` cannot be connected to), `pwd`, `certSha256`, `allowInsecure` |
 | `preferredTransport` | No | Which transport leads when both SSH and Monitor HTTP are configured: `ssh` or `monitorHttp`. SSH leads when omitted |
 | `tags` | No | Tags used to group servers |
 | `autoConnect` | No | Connect automatically when the App starts |

@@ -1,15 +1,17 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/data/model/app/bak/backup2.dart';
+import 'package:server_box/data/model/route/legacy_spi.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/store/schema.dart';
 
 void main() {
-  group('Spi.fromJson accepts the pre-v3 flat layout', () {
+  group('LegacySpiData.fromJson accepts the pre-v3 flat layout', () {
     test('lifts every SSH key under ssh', () {
-      final spi = Spi.fromJson({
+      final data = LegacySpiData.fromJson({
         'name': 'web',
         'id': 'abc',
         'ip': '10.0.0.1',
@@ -24,7 +26,7 @@ void main() {
         'autoConnect': false,
       });
 
-      final ssh = spi.ssh;
+      final ssh = data.ssh;
       expect(ssh, isNotNull);
       expect(ssh!.ip, '10.0.0.1');
       expect(ssh.port, 2222);
@@ -36,42 +38,44 @@ void main() {
       expect(ssh.jumpIds, ['jump-1', 'jump-2']);
       expect(ssh.proxyCommand, 'nc %h %p');
       // Non-SSH fields stay put
-      expect(spi.name, 'web');
-      expect(spi.id, 'abc');
-      expect(spi.autoConnect, isFalse);
+      expect(data.base.name, 'web');
+      expect(data.base.id, 'abc');
+      expect(data.base.autoConnect, isFalse);
     });
 
     test('a record without a host yields no credential', () {
       // Monitor-only servers written by the intermediate build carried a host
       // derived from the monitor URL; ones without any host must not be given
       // an empty credential, which would look reachable
-      final spi = Spi.fromJson({'name': 'no-ssh', 'id': 'x'});
-      expect(spi.ssh, isNull);
-      expect(Spi.fromJson({'name': 'blank', 'id': 'y', 'ip': ''}).ssh, isNull);
+      final data = LegacySpiData.fromJson({'name': 'no-ssh', 'id': 'x'});
+      expect(data.ssh, isNull);
+      expect(
+        LegacySpiData.fromJson({'name': 'blank', 'id': 'y', 'ip': ''}).ssh,
+        isNull,
+      );
     });
 
     test('the nested layout is passed through untouched', () {
-      final spi = Spi.fromJson({
+      final data = LegacySpiData.fromJson({
         'name': 'web',
         'id': 'abc',
         'ssh': {'ip': '10.0.0.1', 'port': 22, 'user': 'root'},
       });
-      expect(spi.ssh?.ip, '10.0.0.1');
+      expect(data.ssh?.ip, '10.0.0.1');
     });
 
     test('round-trips through JSON in the nested layout only', () {
-      final original = Spi(
-        name: 'web',
-        id: 'abc',
-        ssh: const SshCredential(ip: '10.0.0.1', port: 22, user: 'root'),
+      const original = LegacySpiData(
+        base: Spi(name: 'web', id: 'abc'),
+        ssh: SshCredential(ip: '10.0.0.1', port: 22, user: 'root'),
       );
-      // toJson leaves nested models as objects (same as custom/wolCfg/
-      // monitorHttp); json.encode's default toEncodable calls their toJson
       final encoded =
           jsonDecode(jsonEncode(original.toJson())) as Map<String, dynamic>;
       expect(encoded.containsKey('ip'), isFalse);
       expect(encoded['ssh'], isA<Map<Object?, Object?>>());
-      expect(Spi.fromJson(encoded), original);
+      final decoded = LegacySpiData.fromJson(encoded);
+      expect(decoded.base, original.base);
+      expect(decoded.ssh, original.ssh);
     });
   });
 
@@ -121,10 +125,10 @@ void main() {
   group('an unknown preferred transport', () {
     test('reads as null rather than taking the record with it', () {
       // Stored by name, and a build that grows a third transport writes a word
-      // this one has never seen. Without `unknownEnumValue` the decode throws,
-      // and `Spi.fromJson` failing loses the *whole server* — through a backup
-      // restore, a sync, or a shared QR code.
-      final spi = Spi.fromJson({
+      // this one has never seen. Without falling back to null, decoding throws
+      // and loses the *whole server* — through a backup restore, a sync, or a
+      // shared QR code.
+      final data = LegacySpiData.fromJson({
         'name': 'box',
         'id': 's-1',
         'ssh': {'ip': '10.0.0.1', 'port': 22, 'user': 'root'},
@@ -132,14 +136,19 @@ void main() {
         'preferredTransport': 'quicOverCarrierPigeon',
       });
 
-      expect(spi.name, 'box');
-      expect(spi.preferredTransport, isNull);
+      expect(data.base.name, 'box');
+      expect(data.preferredTransport, isNull);
       // And falls back to the resolution an absent preference already gets.
-      expect(spi.transport, ServerTransport.ssh);
+      final lifted = LegacySpi.liftData(data);
+      final nodes = {for (final n in lifted.nodes) n.id: n};
+      expect(
+        SpiRouteQuery.primaryTransportOf(lifted.spi, nodesById: nodes),
+        ServerTransport.ssh,
+      );
     });
 
     test('a known one still decodes', () {
-      final spi = Spi.fromJson({
+      final data = LegacySpiData.fromJson({
         'name': 'box',
         'id': 's-1',
         'ssh': {'ip': '10.0.0.1', 'port': 22, 'user': 'root'},
@@ -147,7 +156,13 @@ void main() {
         'preferredTransport': 'monitorHttp',
       });
 
-      expect(spi.transport, ServerTransport.monitorHttp);
+      expect(data.preferredTransport, ServerTransport.monitorHttp);
+      final lifted = LegacySpi.liftData(data);
+      final nodes = {for (final n in lifted.nodes) n.id: n};
+      expect(
+        SpiRouteQuery.primaryTransportOf(lifted.spi, nodesById: nodes),
+        ServerTransport.monitorHttp,
+      );
     });
   });
 }

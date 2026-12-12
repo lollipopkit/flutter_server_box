@@ -15,11 +15,10 @@ import 'package:server_box/data/model/admin/service.dart';
 import 'package:server_box/data/model/server/server_exec.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/provider/services.dart';
-import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/src/rust/api/service.dart' as ffi;
 
+import '../../helpers/route_fixture.dart';
 import '../../helpers/rust_lib_helper.dart';
-import '../../helpers/spi_fixture.dart';
 import '../../helpers/test_db.dart';
 
 void main() {
@@ -27,18 +26,17 @@ void main() {
   setUpAll(initRustLibForTest);
 
   const sid = 'srv-services-command';
-  // Not named root, so `Spi.isRoot` is false whatever the server says.
-  final spi = spiFixture(
-    id: sid,
-    name: 'web',
-    ip: 'h',
-    user: 'u',
-    autoConnect: false,
-  );
 
   setUp(() async {
     await openTestDb();
-    Stores.server.put(spi);
+    // Not named root, so SSH user is not root whatever the server says.
+    seedSshServer(
+      id: sid,
+      name: 'web',
+      host: 'h',
+      user: 'u',
+      autoConnect: false,
+    );
   });
 
   tearDown(closeTestDb);

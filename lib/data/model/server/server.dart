@@ -42,6 +42,7 @@ class ServerStatus {
   /// frequency keeps a disk from spinning down — so a reading here is older
   /// than everything else on the page, and by an amount worth saying.
   DateTime? diskSmartAt;
+  bool diskSmartNoPerm = false;
   List<GpuItem> gpus;
   final List<Battery> batteries = [];
   final Map<StatusCmdType, String> more = {};

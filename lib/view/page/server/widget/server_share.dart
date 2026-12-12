@@ -5,17 +5,19 @@ import 'package:fl_lib_scan/fl_lib_scan.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/tailscale/manager.dart';
 import 'package:server_box/core/tailscale/tailcat_addr.dart';
 import 'package:server_box/core/utils/app_auth.dart';
 import 'package:server_box/core/utils/server_share_codec.dart';
 import 'package:server_box/data/model/app/share/server_share.dart';
+import 'package:server_box/data/model/route/credential.dart' as route;
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/provider/bmc/targets.dart';
 import 'package:server_box/data/provider/private_key.dart';
+import 'package:server_box/data/provider/route/topology.dart';
 import 'package:server_box/data/provider/server/all.dart';
-import 'package:server_box/data/provider/server/ssh_proxy.dart';
 import 'package:server_box/view/page/server/edit/edit.dart';
 
 /// Handing one server to another device, and taking one in.
@@ -295,7 +297,7 @@ abstract final class ServerShareUi {
       return;
     }
 
-    final existing = ServerShareInstaller.findExisting(share.spi);
+    final existing = ServerShareInstaller.findExistingShare(share);
     final confirmed = await context.showSheet<bool>(
       title: l10n.shareImportTitle,
       child: Column(
@@ -303,7 +305,7 @@ abstract final class ServerShareUi {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(share.spi.name, style: UIs.text15Bold),
-          Text(_addrOf(share.spi), style: UIs.text13Grey),
+          Text(_addrOf(share), style: UIs.text13Grey),
           if (share.keys.isNotEmpty) ...[
             UIs.height13,
             Text(l10n.shareIncludesKey, style: UIs.text13Grey),
@@ -329,9 +331,8 @@ abstract final class ServerShareUi {
       // handing the result back through the notifier would resolve them twice.
       await ref.read(serversProvider.notifier).reload(refreshConnections: false);
       ref.read(privateKeyProvider.notifier).reload();
-      if (result.addedProxy != null || share.proxy != null) {
-        ref.read(sshProxyProvider.notifier).reload();
-      }
+      ref.read(routeNodesProvider.notifier).reload();
+      ref.read(routeCredentialsProvider.notifier).reload();
       Toast.success('${libL10n.success}: ${result.spi.name}');
     } catch (e, s) {
       if (context.mounted) context.showErrSheet(e, s, libL10n.import);
@@ -339,15 +340,50 @@ abstract final class ServerShareUi {
     }
   }
 
-  static String _addrOf(Spi spi) {
-    final ssh = spi.ssh;
-    if (ssh != null) {
-      final host = (ssh.hasTailcat || ssh.ip.trim().isEmpty)
-          ? SshCredential.tailcatDisplayHost
-          : ssh.ip;
-      return '${ssh.user}@$host:${ssh.port}';
+  static String _addrOf(ServerShare share) {
+    if (share.spi.routes.isEmpty && share.legacySpi != null) {
+      final legacy = share.legacySpi!;
+      if (legacy.local) return 'localhost';
+      final ssh = legacy.sshEnabled ? legacy.ssh : null;
+      final mon = legacy.monitorEnabled ? legacy.monitorHttp : null;
+      String formatSsh() {
+        final s = ssh!;
+        final trimmedIp = s.ip.trim();
+        final host = (s.hasTailcat || trimmedIp.isEmpty)
+            ? 'tailcat'
+            : (trimmedIp.contains(':') && !trimmedIp.startsWith('[')
+                  ? '[$trimmedIp]'
+                  : trimmedIp);
+        final hostPort = '$host:${s.port}';
+        return s.user.isEmpty ? hostPort : '${s.user}@$hostPort';
+      }
+
+      if (legacy.preferredTransport == ServerTransport.monitorHttp &&
+          mon != null) {
+        return mon.addr;
+      }
+      if (ssh != null) return formatSsh();
+      if (mon != null) return mon.addr;
     }
-    return spi.monitorHttp?.addr ?? '';
+    final nodesById = <String, Node>{};
+    for (final raw in share.nodes) {
+      try {
+        final node = Node.fromJson(raw);
+        nodesById[node.id] = node;
+      } catch (_) {}
+    }
+    final credentialsById = <String, route.Credential>{};
+    for (final raw in share.credentials) {
+      try {
+        final cred = route.Credential.fromJson(raw);
+        credentialsById[cred.id] = cred;
+      } catch (_) {}
+    }
+    return SpiRouteQuery.displayAddrOf(
+      share.spi,
+      nodesById: nodesById,
+      credentialsById: credentialsById,
+    );
   }
 
   // ------------------------------------------------------------------ parts

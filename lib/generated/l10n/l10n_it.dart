@@ -493,9 +493,6 @@ class AppLocalizationsIt extends AppLocalizations {
   String get extraArgs => 'Argomenti extra';
 
   @override
-  String get fallbackAddrs => 'Indirizzi di riserva';
-
-  @override
   String fileTooLarge(String file, String size, String sizeMax) {
     return 'Il file “$file” è di $size, oltre il limite di $sizeMax.';
   }
@@ -672,27 +669,12 @@ class AppLocalizationsIt extends AppLocalizations {
       'Formato host non valido. Sono consentiti solo caratteri IPv4, IPv6 e di dominio.';
 
   @override
-  String get jumpServer => 'Server di salto';
-
-  @override
-  String jumpServersNotFoundFmt(String serverName, String jumpIds) {
-    return 'Jump server non trovati per $serverName: $jumpIds';
-  }
-
-  @override
   String nameAlreadyExistsFmt(String name) {
     return '«$name» esiste già';
   }
 
   @override
   String get noJumpServerAvailable => 'Nessun jump server disponibile.';
-
-  @override
-  String get jumpServerAndProxyCommandCannotBeUsedTogether =>
-      'Jump server e ProxyCommand non possono essere usati insieme.';
-
-  @override
-  String get noConnectionMethod => 'Configura SSH, il Monitor o entrambi.';
 
   @override
   String get keepForeground => 'Mantieni l\'app in primo piano!';
@@ -887,10 +869,6 @@ class AppLocalizationsIt extends AppLocalizations {
   @override
   String get proxyCommandNeedsLinux =>
       'ProxyCommand viene eseguito nell\'ambiente Linux di questo dispositivo. Installa prima un sistema Linux.';
-
-  @override
-  String get proxyCommandMobileTip =>
-      'Su un telefono, il comando viene eseguito nel sistema Linux selezionato. Installa prima lì gli strumenti che usa (nc, socat, …).';
 
   @override
   String get pvePasswordRequired =>
@@ -2432,10 +2410,6 @@ class AppLocalizationsIt extends AppLocalizations {
   String get connection => 'Connessione';
 
   @override
-  String get connectionTip =>
-      'Possono essere attivi entrambi. L\'ordine è l\'ordine in cui vengono contattati.';
-
-  @override
   String get transportNoneOn =>
       'Sono entrambi disattivati: questo server non può essere connesso.';
 
@@ -2476,10 +2450,6 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get sshLegacyAlgorithms => 'Algoritmi obsoleti';
-
-  @override
-  String get sshLegacyAlgorithmsTip =>
-      'Per server SSH meno recenti, come router o switch, che offrono solo una chiave host SHA-1 `ssh-rsa` o uno scambio di chiavi SHA-1. Meno sicuro; attivalo solo per gli host che lo richiedono.';
 
   @override
   String get appearanceAndPlace => 'Aspetto e luogo';
@@ -7866,13 +7836,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get sshProxies => 'Proxy';
 
   @override
-  String get sshRoute => 'Percorso';
-
-  @override
   String get sshRouteDirect => 'Diretto';
-
-  @override
-  String get sshRouteJump => 'Salto';
 
   @override
   String get sshRouteCommand => 'Comando';
@@ -7895,31 +7859,7 @@ class AppLocalizationsIt extends AppLocalizations {
       'URL mappa DERP non valido (usa https://, oppure http:// solo per host loopback o privati, senza credenziali incorporate)';
 
   @override
-  String get tailcatConflict =>
-      'Tailcat non può essere usato insieme a jump server, proxy, Tailscale, ProxyCommand o Mosh.';
-
-  @override
   String get tailcatScanQr => 'Scansiona QR Tailcat';
-
-  @override
-  String get sshProxyConflict =>
-      'Il proxy non può essere usato insieme a un jump server o a ProxyCommand.';
-
-  @override
-  String get sshProxySharedTip =>
-      'La modifica di questo proxy aggiorna la configurazione di tutti i server associati.';
-
-  @override
-  String sshProxyInUse(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other:
-          '$count server lo utilizzano. Passeranno alla connessione diretta.',
-      one: '1 server lo utilizza. Passerà alla connessione diretta.',
-    );
-    return '$_temp0';
-  }
 
   @override
   String get shareOmittedMissingProxy =>
@@ -8147,22 +8087,7 @@ class AppLocalizationsIt extends AppLocalizations {
       'Tailscale in spazio utente non è disponibile in questa build.';
 
   @override
-  String tailscaleAccountInUse(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other:
-          '$count server lo utilizzano. I loro collegamenti Tailscale verranno rimossi.',
-      one: '1 server lo utilizza. Il suo collegamento Tailscale verrà rimosso.',
-    );
-    return '$_temp0';
-  }
-
-  @override
   String get tailscalePeers => 'Peer';
-
-  @override
-  String get tailscalePickPeer => 'Seleziona peer';
 
   @override
   String get tailscaleNoPeers => 'Nessun peer in questo tailnet.';
@@ -8184,10 +8109,6 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get tailscaleBatchImport => 'Importazione multipla';
-
-  @override
-  String get sshTailscaleConflict =>
-      'Tailscale non può essere combinato con jump server, proxy o ProxyCommand.';
 
   @override
   String termLiveSessions(int count) {
@@ -8272,6 +8193,354 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get settingsGroupConnections => 'Connessioni';
+
+  @override
+  String get smartNoPerm => 'Permission required';
+
+  @override
+  String get smartNoPermTip =>
+      'This account cannot read block devices for smartctl. Add it to the disk group, or configure NOPASSWD: /usr/sbin/smartctl in sudoers before enabling passwordless sudo.';
+
+  @override
+  String get smartTrySudo => 'Use passwordless sudo';
+
+  @override
+  String get smartStopSudo => 'Disable passwordless sudo';
+
+  @override
+  String get smartConfigure => 'Configure';
+
+  @override
+  String get smartPermSheetTitle => 'Configure S.M.A.R.T. access';
+
+  @override
+  String get smartPermSheetSub =>
+      'smartctl needs read access to block devices. Choose how to grant permission without triggering sudo alert emails:';
+
+  @override
+  String get smartPermTabDisk => 'disk group';
+
+  @override
+  String get smartPermTabSudo => 'NOPASSWD';
+
+  @override
+  String get smartPermDiskNote =>
+      'Adds the account to the disk group and reconnects SSH so the new group takes effect immediately.';
+
+  @override
+  String get smartPermMonitorDiskNote =>
+      'Add the Monitor service account to the disk group (SATA/SCSI only) and restart the Monitor service so the new group takes effect.';
+
+  @override
+  String get smartPermSudoNote =>
+      'Writes a scoped sudoers file (/etc/sudoers.d/zz-serverbox-smartctl, 0440) and enables passwordless sudo for smartctl.';
+
+  @override
+  String get smartPermMonitorSudoNote =>
+      'After writing sudoers, set SBM_SMARTCTL_SUDO=1 on the Monitor service and restart it.';
+
+  @override
+  String get smartPermApply => 'Configure now';
+
+  @override
+  String get smartPermApplying => 'Configuring…';
+
+  @override
+  String get smartPermApplied => 'S.M.A.R.T. access configured';
+
+  @override
+  String get smartPermFailed => 'Configuration failed';
+
+  @override
+  String get smartPermEnableRecheck => 'Enable & Recheck';
+
+  @override
+  String get smartPermRecheck => 'Recheck';
+
+  @override
+  String get smartOpenTerminal => 'Open SSH Terminal';
+
+  @override
+  String permGrantGroupTitle(String group) {
+    return 'Grant $group group access';
+  }
+
+  @override
+  String permGrantGroupSub(String group) {
+    return 'Add this account to the $group group and reconnect SSH so access works without prompting for sudo every time.';
+  }
+
+  @override
+  String permGrantGroupNote(String group) {
+    return 'Adds the account to the $group group and reconnects SSH so the new group takes effect immediately.';
+  }
+
+  @override
+  String permGrantGroupApplied(String group) {
+    return 'Added to $group group';
+  }
+
+  @override
+  String get routeDialMode => 'Modalità di connessione';
+
+  @override
+  String get routeDialModeGlobal => 'Segui impostazione globale';
+
+  @override
+  String get routeDialModeSequential => 'Sequenziale';
+
+  @override
+  String get routeDialModeRace => 'Competizione';
+
+  @override
+  String get routeEditorSimple => 'Semplice';
+
+  @override
+  String get routeEditorAdvanced => 'Avanzato';
+
+  @override
+  String get routeAddRoute => 'Aggiungi rotta';
+
+  @override
+  String get routeHop => 'Hop';
+
+  @override
+  String get routeHopThroughServer => 'Tramite un server';
+
+  @override
+  String get routeHopThisDeviceTailscale => 'Tailscale di questo dispositivo';
+
+  @override
+  String get routePromoteToShared => 'Promuovi a condiviso';
+
+  @override
+  String get routeSharedBadge => 'Condiviso';
+
+  @override
+  String get routePrivateBadge => 'Privato';
+
+  @override
+  String get routeUseSharedCredential => 'Usa credenziale condivisa';
+
+  @override
+  String get routeUseSharedNode => 'Usa nodo condiviso';
+
+  @override
+  String get routePickServerNode => 'Seleziona endpoint server';
+
+  @override
+  String get sharedCredentials => 'Credenziali condivise';
+
+  @override
+  String get sharedNodes => 'Nodi condivisi';
+
+  @override
+  String routeAffectedServers(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Interessa $count server',
+      one: 'Interessa 1 server',
+      zero: 'Non usato da alcun server',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeAffectedNodes(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Usato da $count nodi',
+      one: 'Usato da 1 nodo',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteServerAffected(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          '$count altri server passano da questo server. Le loro rotte interessate saranno rimosse.',
+      one: '1 altro server passa da questo server. Le sue rotte interessate saranno rimosse.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteServerLeftEmpty(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count server rimarranno senza rotte attive:',
+      one: '1 server rimarrà senza rotte attive:',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get routeDeleteSharedInUseTitle =>
+      'Impossibile eliminare mentre è in uso';
+
+  @override
+  String routeDeleteSharedInUseBody(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Ancora usato da $count server. Rimuovi prima i riferimenti.',
+      one: 'Ancora usato da 1 server. Rimuovi prima il riferimento.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteSharedNodesInUse(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Ancora usato da $count nodi. Rimuovi prima i riferimenti.',
+      one: 'Ancora usato da 1 nodo. Rimuovi prima il riferimento.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteKeyInUse(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Usata da $count credenziali. L\'eliminazione rimuoverà questa chiave da tali credenziali.',
+      one: 'Usata da 1 credenziale. L\'eliminazione rimuoverà questa chiave da tale credenziale.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get routeErrEmpty => 'Aggiungi almeno una rotta.';
+
+  @override
+  String get routeErrNoEnabled => 'Abilita almeno una rotta.';
+
+  @override
+  String get routeErrNonDestination =>
+      'La destinazione di una rotta deve essere SSH, Monitor o Locale.';
+
+  @override
+  String get routeErrLocalNotSole =>
+      'Locale non può essere abilitato insieme ad altre rotte.';
+
+  @override
+  String get routeErrLocalAsVia => 'Locale non può essere usato come hop.';
+
+  @override
+  String get routeErrDeviceLocalHasVia =>
+      'Tailscale, Tailcat e ProxyCommand non possono usare un hop.';
+
+  @override
+  String get routeErrTailcatOnlySsh => 'Tailcat supporta solo SSH.';
+
+  @override
+  String get routeErrCommandOnlySsh => 'ProxyCommand supporta solo SSH.';
+
+  @override
+  String get routeErrViaCycle => 'La catena di hop contiene un ciclo.';
+
+  @override
+  String get routeErrMissingNode => 'Un nodo referenziato non esiste più.';
+
+  @override
+  String get routeErrMissingCredential =>
+      'Una credenziale referenziata non esiste più.';
+
+  @override
+  String get routeErrMissingTailscale =>
+      'Un account Tailscale referenziato non esiste più.';
+
+  @override
+  String get routeErrPendingRef =>
+      'Un oggetto referenziato è ancora in sincronizzazione.';
+
+  @override
+  String get routeErrCredKindMismatch =>
+      'Il tipo di credenziale non corrisponde al nodo.';
+
+  @override
+  String get routeErrInvalidOwnership =>
+      'Gli oggetti condivisi non possono riferirsi a oggetti privati.';
+
+  @override
+  String get routeWarnTitle => 'Controlla le rotte prima di salvare';
+
+  @override
+  String get routeWarnSaveAnyway => 'Salva comunque';
+
+  @override
+  String routeWarnExcessiveDepth(int depth) {
+    return 'La profondità della catena di hop ($depth) supera 8.';
+  }
+
+  @override
+  String routeWarnTailnetNoHop(String host) {
+    return '$host sembra un indirizzo Tailscale, ma non ha un account Tailscale o un hop.';
+  }
+
+  @override
+  String routeWarnTailscaleNotInPeers(String host, String account) {
+    return '$host non è tra i peer di $account. Se un altro server lo raggiunge tramite il proprio Tailscale, collegati tramite quel server.';
+  }
+
+  @override
+  String get routeCanvasTitle => 'Topologia';
+
+  @override
+  String get routeCanvasFitView => 'Adatta vista';
+
+  @override
+  String get routeCanvasAddRouteVia => 'Aggiungi rotta tramite questo hop';
+
+  @override
+  String get routeCanvasChangeHop => 'Cambia hop';
+
+  @override
+  String get routeCanvasDeviceAnchored => 'Solo questo dispositivo';
+
+  @override
+  String get routeBatchApply => 'Applica ai server';
+
+  @override
+  String get routeBatchApplyReplace => 'Sostituisci rotte';
+
+  @override
+  String get routeBatchApplyAppend => 'Accoda rotte';
+
+  @override
+  String get routeBatchKeepEndpoints =>
+      'Mantieni indirizzo e credenziali di ciascun server';
+
+  @override
+  String routeBatchAppliedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Rotte applicate a $count server',
+      one: 'Rotte applicate a 1 server',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeBatchSkippedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count server saltati',
+      one: '1 server saltato',
+    );
+    return '$_temp0';
+  }
 
   @override
   String get plugins => 'Plugin';

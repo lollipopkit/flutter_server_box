@@ -1,17 +1,18 @@
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/data/model/server/pve_config.dart';
-import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/store/stores.dart';
 
+import '../../helpers/route_fixture.dart';
 import '../../helpers/test_db.dart';
 
-const _server = Spi(
+final _server = sshServerFixture(
   id: 'pve-1',
   name: 'pve',
-  ssh: SshCredential(ip: '10.0.0.5', user: 'root', port: 22),
-);
+  host: '10.0.0.5',
+  user: 'root',
+  port: 22,
+).spi;
 
 const _token = PveConfig(
   addr: 'https://localhost:8006',
@@ -27,7 +28,13 @@ void main() {
   setUp(() async {
     await openTestDb();
     Stores.server.dropCache();
-    Stores.server.put(_server);
+    seedSshServer(
+      id: 'pve-1',
+      name: 'pve',
+      host: '10.0.0.5',
+      user: 'root',
+      port: 22,
+    );
   });
 
   tearDown(closeTestDb);

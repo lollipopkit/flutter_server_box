@@ -4,7 +4,6 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/terminal/shell_backend.dart';
 import 'package:server_box/data/terminal/terminal_session.dart';
 import 'package:server_box/data/terminal/terminal_source.dart';
@@ -105,11 +104,7 @@ void main() {
   });
 
   group('TerminalSession', () {
-    final ssh = Spi(
-      name: 'ssh',
-      id: 'ssh',
-      ssh: const SshCredential(ip: '10.0.0.1'),
-    );
+    const ssh = Spi(id: 'ssh', name: 'ssh');
 
     test('reads what the shell reports and answers the query', () async {
       final session = TerminalSession(source: ServerSource(ssh));

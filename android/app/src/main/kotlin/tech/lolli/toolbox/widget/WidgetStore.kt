@@ -40,6 +40,58 @@ object WidgetStore {
     private const val PREFS = "sbm_widget_servers"
     private const val KEY_SERVERS = "servers"
 
+    @Volatile
+    private var hasUncommittedListFailure = false
+
+    @Volatile
+    private var lastCommittedListRaw: String? = null
+
+    @Volatile
+    private var hasUncommittedTokenFailure = false
+
+    @Volatile
+    private var lastCommittedTokens: Map<String, String> = emptyMap()
+
+    private fun normalizeAddr(raw: String): String {
+        val trimmed = raw.trim()
+        return if (trimmed.endsWith("/")) trimmed.dropLast(1) else trimmed
+    }
+
+    private fun decodeServersJson(raw: String?): List<WidgetServer> {
+        if (raw.isNullOrEmpty()) return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { WidgetServer.fromJson(arr.getJSONObject(it)) }
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not read the widget server list: ${e.message}")
+            emptyList()
+        }
+    }
+
+    @Synchronized
+    private fun committedServers(context: Context): List<WidgetServer> {
+        val raw = if (hasUncommittedListFailure) {
+            lastCommittedListRaw
+        } else {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString(KEY_SERVERS, null)
+        }
+        return decodeServersJson(raw)
+    }
+
+    @Synchronized
+    private fun committedTokenMap(context: Context): Map<String, String> {
+        if (hasUncommittedTokenFailure) {
+            return lastCommittedTokens
+        }
+        val all = context.getSharedPreferences(TOKEN_PREFS, Context.MODE_PRIVATE).all
+        val out = HashMap<String, String>(all.size)
+        for ((k, v) in all) {
+            if (v is String) out[k] = v
+        }
+        return out
+    }
+
     private const val TOKEN_PREFS = "sbm_widget_tokens"
     private const val KEYSTORE = "AndroidKeyStore"
     private const val KEY_ALIAS = "sbm_widget_token_key"
@@ -75,6 +127,9 @@ object WidgetStore {
         /** When the stored token lapses, seconds since epoch. Zero means there
          *  is none — the app could not reach the agent when it last published. */
         val tokenExpiresAt: Long,
+        /** Monitor route node ID whose endpoint-scoped token (`widget2:...`) is
+         *  stored in Keystore, or null for legacy `widget:<serverId>`. */
+        val nodeId: String? = null,
     ) {
         fun toJson(): JSONObject = JSONObject()
             .put("id", id)
@@ -85,11 +140,17 @@ object WidgetStore {
             // Absent rather than `null`: `optString` reads a JSON null as "null".
             .apply { certSha256?.let { put("certSha256", it) } }
             .apply { fallbackAddr?.let { put("fallbackAddr", it) } }
+            .apply { nodeId?.let { put("nodeId", it) } }
 
         companion object {
             fun fromJson(o: JSONObject): WidgetServer? {
                 val id = o.optString("id").takeIf { it.isNotEmpty() } ?: return null
                 val addr = o.optString("addr").takeIf { it.isNotEmpty() } ?: return null
+                val directNodeId = o.optString("nodeId").takeIf { it.isNotEmpty() }
+                val endpointNodeId = directNodeId ?: o.optJSONArray("endpoints")
+                    ?.optJSONObject(0)
+                    ?.optString("nodeId")
+                    ?.takeIf { it.isNotEmpty() }
                 return WidgetServer(
                     id = id,
                     name = o.optString("name").takeIf { it.isNotEmpty() } ?: addr,
@@ -100,22 +161,13 @@ object WidgetStore {
                     certSha256 = o.optString("certSha256").takeIf { it.isNotEmpty() },
                     allowInsecure = o.optBoolean("allowInsecure", false),
                     tokenExpiresAt = o.optLong("tokenExpiresAt", 0L),
+                    nodeId = endpointNodeId,
                 )
             }
         }
     }
 
-    fun servers(context: Context): List<WidgetServer> {
-        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(KEY_SERVERS, null) ?: return emptyList()
-        return try {
-            val arr = JSONArray(raw)
-            (0 until arr.length()).mapNotNull { WidgetServer.fromJson(arr.getJSONObject(it)) }
-        } catch (e: Exception) {
-            Log.w(TAG, "Could not read the widget server list: ${e.message}")
-            emptyList()
-        }
-    }
+    fun servers(context: Context): List<WidgetServer> = committedServers(context)
 
     fun server(context: Context, id: String): WidgetServer? =
         servers(context).firstOrNull { it.id == id }
@@ -127,27 +179,78 @@ object WidgetStore {
      * every time, so a server deleted there must not keep a live credential
      * here — and a merge has no way to notice one is gone.
      */
-    fun setServers(context: Context, servers: List<WidgetServer>) {
+    fun setServers(context: Context, servers: List<WidgetServer>): Boolean {
+        val (savedList, cleanedStale) = setServersWithResult(context, servers)
+        return savedList && cleanedStale
+    }
+
+    @Synchronized
+    private fun setServersWithResult(
+        context: Context,
+        servers: List<WidgetServer>,
+    ): Pair<Boolean, Boolean> {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val priorCommitted = if (hasUncommittedListFailure) {
+            lastCommittedListRaw
+        } else {
+            prefs.getString(KEY_SERVERS, null)
+        }
         val arr = JSONArray()
         servers.forEach { arr.put(it.toJson()) }
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val encoded = arr.toString()
+        val savedList = prefs
             .edit()
-            .putString(KEY_SERVERS, arr.toString())
-            .apply()
+            .putString(KEY_SERVERS, encoded)
+            .commit()
+        if (savedList) {
+            lastCommittedListRaw = encoded
+            hasUncommittedListFailure = false
+        } else {
+            // SharedPreferencesImpl updates its in-memory map even when the
+            // disk write returns false; retain the last disk-committed list so
+            // readback via `servers()` / `tokenState()` never confirms an
+            // uncommitted metadata write, and skip stale-token pruning while
+            // the committed list still references prior servers.
+            lastCommittedListRaw = priorCommitted
+            hasUncommittedListFailure = true
+            return Pair(false, false)
+        }
 
         val live = servers.map { it.id }.toSet()
         val tokenPrefs = context.getSharedPreferences(TOKEN_PREFS, Context.MODE_PRIVATE)
-        val stale = tokenPrefs.all.keys.filterNot { live.contains(it) }
+        val priorTokens = committedTokenMap(context)
+        val stale = (priorTokens.keys + tokenPrefs.all.keys).filterNot { live.contains(it) }.distinct()
+        var cleanedStale = true
         if (stale.isNotEmpty()) {
-            tokenPrefs.edit().apply { stale.forEach { remove(it) } }.apply()
+            val editor = tokenPrefs.edit()
+            if (hasUncommittedTokenFailure) {
+                // Reconcile the full map back to committed entries minus stale
+                // keys before committing so prior failed writes never get
+                // piggybacked into disk storage.
+                editor.clear()
+                for ((k, v) in priorTokens) {
+                    if (live.contains(k)) editor.putString(k, v)
+                }
+            } else {
+                stale.forEach { editor.remove(it) }
+            }
+            cleanedStale = editor.commit()
+            if (cleanedStale) {
+                lastCommittedTokens = priorTokens.filterKeys { live.contains(it) }
+                hasUncommittedTokenFailure = false
+            } else {
+                lastCommittedTokens = priorTokens
+                hasUncommittedTokenFailure = true
+            }
         }
+        return Pair(true, cleanedStale)
     }
 
     // MARK: - Tokens
 
-    fun token(context: Context, id: String): String? {
-        val stored = context.getSharedPreferences(TOKEN_PREFS, Context.MODE_PRIVATE)
-            .getString(id, null) ?: return null
+    fun token(context: Context, id: String, expectedAddr: String? = null): String? {
+        val addr = expectedAddr ?: server(context, id)?.addr
+        val stored = committedTokenMap(context)[id] ?: return null
         return try {
             val blob = Base64.decode(stored, Base64.NO_WRAP)
             if (blob.size <= IV_BYTES) return null
@@ -157,7 +260,21 @@ object WidgetStore {
                 secretKey(),
                 GCMParameterSpec(TAG_BITS, blob, 0, IV_BYTES),
             )
-            String(cipher.doFinal(blob, IV_BYTES, blob.size - IV_BYTES), Charsets.UTF_8)
+            val plaintext = String(cipher.doFinal(blob, IV_BYTES, blob.size - IV_BYTES), Charsets.UTF_8)
+            if (plaintext.startsWith("{")) {
+                val obj = runCatching { JSONObject(plaintext) }.getOrNull()
+                if (obj != null && obj.optInt("__v", 0) == 1) {
+                    val tok = obj.optString("t")
+                    val boundAddr = obj.optString("a")
+                    if (tok.isEmpty()) return null
+                    if (boundAddr.isNotEmpty()) {
+                        val expected = addr?.let { normalizeAddr(it) } ?: return null
+                        if (normalizeAddr(boundAddr) != expected) return null
+                    }
+                    return tok
+                }
+            }
+            plaintext
         } catch (e: Exception) {
             // A key the Keystore no longer has — a restore onto another device,
             // or a lock-screen change that invalidated it. The ciphertext is
@@ -169,27 +286,60 @@ object WidgetStore {
         }
     }
 
-    fun setToken(context: Context, id: String, token: String?) {
+    @Synchronized
+    fun setToken(context: Context, id: String, token: String?, boundAddr: String? = null): Boolean {
         val prefs = context.getSharedPreferences(TOKEN_PREFS, Context.MODE_PRIVATE)
+        val priorTokens = committedTokenMap(context)
+        val nextTokens = HashMap(priorTokens)
         if (token.isNullOrEmpty()) {
-            prefs.edit().remove(id).apply()
-            return
+            nextTokens.remove(id)
+        } else {
+            val encodedBlob = try {
+                val payload = if (!boundAddr.isNullOrBlank()) {
+                    JSONObject()
+                        .put("__v", 1)
+                        .put("t", token)
+                        .put("a", normalizeAddr(boundAddr))
+                        .toString()
+                } else {
+                    token
+                }
+                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                cipher.init(Cipher.ENCRYPT_MODE, secretKey())
+                val encrypted = cipher.doFinal(payload.toByteArray(Charsets.UTF_8))
+                // The IV is generated by the cipher and must travel with the
+                // ciphertext; GCM with a repeated nonce under one key is broken
+                // outright, which is why it is never chosen here.
+                val blob = cipher.iv + encrypted
+                Base64.encodeToString(blob, Base64.NO_WRAP)
+            } catch (e: Exception) {
+                // Preserve the previous stored credential when replacement fails so
+                // the widget stays working and Dart does not revoke the old token.
+                Log.w(TAG, "Could not store a widget token: ${e.message}")
+                return false
+            }
+            nextTokens[id] = encodedBlob
         }
-        try {
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.ENCRYPT_MODE, secretKey())
-            val encrypted = cipher.doFinal(token.toByteArray(Charsets.UTF_8))
-            // The IV is generated by the cipher and must travel with the
-            // ciphertext; GCM with a repeated nonce under one key is broken
-            // outright, which is why it is never chosen here.
-            val blob = cipher.iv + encrypted
-            prefs.edit().putString(id, Base64.encodeToString(blob, Base64.NO_WRAP)).apply()
-        } catch (e: Exception) {
-            // Storing nothing is the safe direction: the widget shows that it
-            // cannot reach the agent, and the app publishes again next launch.
-            Log.w(TAG, "Could not store a widget token: ${e.message}")
-            prefs.edit().remove(id).apply()
+        val editor = prefs.edit()
+        if (hasUncommittedTokenFailure) {
+            editor.clear()
+            for ((k, v) in nextTokens) {
+                editor.putString(k, v)
+            }
+        } else if (token.isNullOrEmpty()) {
+            editor.remove(id)
+        } else {
+            editor.putString(id, nextTokens[id])
         }
+        val committed = editor.commit()
+        if (committed) {
+            lastCommittedTokens = nextTokens
+            hasUncommittedTokenFailure = false
+        } else {
+            lastCommittedTokens = priorTokens
+            hasUncommittedTokenFailure = true
+        }
+        return committed
     }
 
     /**
@@ -239,6 +389,39 @@ object WidgetStore {
     // MARK: - The channel payload
 
     /**
+     * Ensures any existing stored credential for [id] is bound to [addr] in a
+     * v1 envelope so a subsequent address change cannot inherit an unbound
+     * pre-envelope token if deferred clearing fails. Returns true if no token
+     * exists, the token is already bound, or binding succeeded.
+     */
+    @Synchronized
+    private fun ensureBoundToAddress(context: Context, id: String, addr: String): Boolean {
+        val stored = committedTokenMap(context)[id] ?: return true
+        val rawPlaintext = try {
+            val blob = Base64.decode(stored, Base64.NO_WRAP)
+            if (blob.size <= IV_BYTES) return true
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(
+                Cipher.DECRYPT_MODE,
+                secretKey(),
+                GCMParameterSpec(TAG_BITS, blob, 0, IV_BYTES),
+            )
+            String(cipher.doFinal(blob, IV_BYTES, blob.size - IV_BYTES), Charsets.UTF_8)
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not inspect widget token for address binding: ${e.message}")
+            return false
+        }
+        if (rawPlaintext.startsWith("{")) {
+            val obj = runCatching { JSONObject(rawPlaintext) }.getOrNull()
+            if (obj != null && obj.optInt("__v", 0) == 1 && obj.optString("a").isNotEmpty()) {
+                return true
+            }
+        }
+        if (rawPlaintext.isEmpty()) return true
+        return setToken(context, id, rawPlaintext, boundAddr = addr)
+    }
+
+    /**
      * Splits `WidgetSync`'s payload between the two stores: the list into
      * preferences, every token into the Keystore-backed one.
      *
@@ -251,8 +434,17 @@ object WidgetStore {
             val root = JSONObject(payload)
             val raw = root.optJSONArray("servers") ?: JSONArray()
             val servers = ArrayList<WidgetServer>(raw.length())
+            val deferredClearIds = ArrayList<String>()
+            var allPersisted = true
             for (i in 0 until raw.length()) {
                 val entry = raw.optJSONObject(i) ?: continue
+                if (entry.optBoolean("preserveStored", false)) {
+                    val preserveId = entry.optString("id")
+                    if (preserveId.isNotEmpty()) {
+                        server(context, preserveId)?.let { servers.add(it) }
+                    }
+                    continue
+                }
                 val parsed = WidgetServer.fromJson(entry) ?: continue
 
                 // Only while the entry still names the endpoint the stored
@@ -266,27 +458,87 @@ object WidgetStore {
                 val sameEndpoint = stored?.addr == parsed.addr
 
                 val token = entry.optString("token")
+                var tokenPersisted = true
                 if (token.isNotEmpty()) {
-                    setToken(context, parsed.id, token)
+                    tokenPersisted = setToken(
+                        context,
+                        parsed.id,
+                        token,
+                        boundAddr = parsed.addr,
+                    )
+                    if (!tokenPersisted) {
+                        allPersisted = false
+                        // Defer clearing the old endpoint's token until the new
+                        // list commits so a failed list commit preserves the
+                        // old working credential; ensure any legacy unbound
+                        // token is bound to `stored.addr` first so the new
+                        // address can never read it even if clearing later fails.
+                        if (!sameEndpoint) {
+                            if (stored != null) {
+                                if (ensureBoundToAddress(context, parsed.id, stored.addr)) {
+                                    deferredClearIds.add(parsed.id)
+                                } else if (!setToken(context, parsed.id, null)) {
+                                    servers.add(stored)
+                                    continue
+                                }
+                            } else if (committedTokenMap(context).containsKey(parsed.id)) {
+                                if (!setToken(context, parsed.id, null)) {
+                                    continue
+                                }
+                            }
+                        }
+                    }
                 } else if (!sameEndpoint) {
-                    setToken(context, parsed.id, null)
+                    if (stored != null) {
+                        if (ensureBoundToAddress(context, parsed.id, stored.addr)) {
+                            deferredClearIds.add(parsed.id)
+                        } else if (!setToken(context, parsed.id, null)) {
+                            allPersisted = false
+                            servers.add(stored)
+                            continue
+                        }
+                    } else if (committedTokenMap(context).containsKey(parsed.id)) {
+                        if (!setToken(context, parsed.id, null)) {
+                            allPersisted = false
+                            continue
+                        }
+                    }
                 }
 
                 val expiresAt = entry.optLong("expiresAt", 0L)
+                val persistedNodeId = if (token.isNotEmpty() && tokenPersisted) {
+                    parsed.nodeId
+                } else if (sameEndpoint) {
+                    stored?.nodeId
+                } else {
+                    null
+                }
                 servers.add(
                     parsed.copy(
-                        tokenExpiresAt = if (expiresAt > 0) {
+                        tokenExpiresAt = if (tokenPersisted && expiresAt > 0) {
                             expiresAt
                         } else if (sameEndpoint) {
                             stored?.tokenExpiresAt ?: 0L
                         } else {
                             0L
-                        }
+                        },
+                        nodeId = persistedNodeId,
                     )
                 )
             }
-            setServers(context, servers)
-            true
+            val (listCommitted, staleCleaned) = setServersWithResult(context, servers)
+            if (!listCommitted) {
+                return false
+            }
+            if (!staleCleaned) {
+                allPersisted = false
+            }
+            for (clearId in deferredClearIds) {
+                if (!setToken(context, clearId, null)) {
+                    allPersisted = false
+                }
+            }
+            allPersisted
         } catch (e: Exception) {
             Log.e(TAG, "Could not publish the widget server list: ${e.message}", e)
             false
@@ -304,13 +556,14 @@ object WidgetStore {
      */
     fun tokenState(context: Context): String {
         val arr = JSONArray()
-        for (server in servers(context)) {
-            if (token(context, server.id) == null) continue
+        for (server in committedServers(context)) {
+            if (token(context, server.id, expectedAddr = server.addr) == null) continue
             arr.put(
                 JSONObject()
                     .put("id", server.id)
                     .put("endpoint", server.addr)
                     .put("expiresAt", server.tokenExpiresAt)
+                    .apply { server.nodeId?.let { put("nodeId", it) } }
             )
         }
         return arr.toString()

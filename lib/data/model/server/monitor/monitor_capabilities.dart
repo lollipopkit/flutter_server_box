@@ -114,4 +114,7 @@ abstract final class MonitorFeature {
 
   /// `no_replace` on `/fs/write` and `/fs/rename`.
   static const fsNoReplace = 'fs_no_replace';
+
+  /// Half-close EOF signaling on `/api/v1/stream/ws` relays (#2117 / #2107).
+  static const streamHalfClose = 'stream_half_close';
 }

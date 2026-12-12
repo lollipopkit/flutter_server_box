@@ -12,11 +12,14 @@ import 'package:server_box/core/tailscale/peers.dart';
 import 'package:server_box/core/utils/app_auth.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
+import 'package:server_box/data/provider/route/topology.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/tailscale_account.dart';
 import 'package:server_box/data/store/entity_store.dart';
+import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/view/page/server/edit/edit.dart';
 import 'package:server_box/view/widget/group_title.dart';
+import 'package:server_box/view/widget/route_delete_confirm.dart';
 import 'package:server_box/view/widget/ssh_discovery/view.dart';
 import 'package:server_box/view/widget/status/server_side_tile.dart';
 import 'package:server_box/view/widget/tailscale_peers_sheet.dart';
@@ -280,6 +283,7 @@ class _TailscaleAccountEditPageState
   Widget build(BuildContext context) {
     final existing = _account;
     final serversState = ref.watch(serversProvider);
+    ref.watch(routeNodesProvider);
     final orderedServers = serversState.serverOrder.isEmpty
         ? serversState.servers.values
         : [
@@ -287,13 +291,14 @@ class _TailscaleAccountEditPageState
             for (final entry in serversState.servers.entries)
               if (!serversState.serverOrder.contains(entry.key)) entry.value,
           ];
-    final linkedServers = existing == null
+    final impact = existing == null
+        ? null
+        : Stores.tailscaleAccount.deleteImpact(existing.id);
+    final linkedServers = impact == null
         ? const <Spi>[]
         : [
             for (final spi in orderedServers)
-              if (spi.ssh?.tailscaleAccountId == existing.id ||
-                  spi.monitorHttp?.tailscaleAccountId == existing.id)
-                spi,
+              if (impact.affectedServerIds.contains(spi.id)) spi,
           ];
     final shared = linkedServers.length;
 
@@ -1023,17 +1028,38 @@ extension on _TailscaleAccountEditPageState {
   }
 
   Future<void> _onDelete(TailscaleAccount existing, int shared) async {
-    final confirmed = await context.showSheet<bool>(
-      title: libL10n.attention,
-      child: Text(
-        shared > 0
-            ? l10n.tailscaleAccountInUse(shared)
-            : libL10n.askContinue('${libL10n.delete} ${existing.name}'),
-      ),
-      actions: Btnx.cancelRedOk,
+    void openServer(Spi spi) {
+      final opener = widget.args?.onOpenServer;
+      if (opener != null) {
+        opener(context, spi);
+      } else {
+        ServerEditPage.route.go(context, args: ServerEditArgs(spi));
+      }
+    }
+
+    final impact = Stores.tailscaleAccount.deleteImpact(existing.id);
+    final confirmed = await confirmDeleteSharedObject(
+      context,
+      label: existing.name,
+      affectedServerIds: impact.affectedServerIds,
+      referencingNodeIds: impact.referencingNodeIds,
+      onOpenServer: openServer,
     );
-    if (confirmed != true || !mounted) return;
-    _notifier.delete(existing);
+    if (!confirmed || !mounted) return;
+    try {
+      _notifier.delete(existing);
+    } on SharedObjectInUseException catch (e) {
+      if (mounted) {
+        await confirmDeleteSharedObject(
+          context,
+          label: existing.name,
+          affectedServerIds: e.affectedServerIds,
+          referencingNodeIds: e.referencingNodeIds,
+          onOpenServer: openServer,
+        );
+      }
+      return;
+    }
     if (_embedded) {
       widget.args?.onDeleted?.call();
     } else {

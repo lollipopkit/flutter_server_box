@@ -13,8 +13,8 @@ import 'package:server_box/data/res/status.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/src/rust/api/container.dart' as ffi;
 
+import '../../helpers/route_fixture.dart';
 import '../../helpers/rust_lib_helper.dart';
-import '../../helpers/spi_fixture.dart';
 
 const _sid = 'box';
 
@@ -56,7 +56,7 @@ final class _Server extends ServerNotifier {
 
   @override
   ServerState build(String id) =>
-      ServerState(spi: spiFixture(id: id, name: id), status: InitStatus.status);
+      ServerState(spi: sshServerFixture(id: id, name: id).spi, status: InitStatus.status);
 
   @override
   Future<CommandExec> ensureExec({VoidCallback? onSshDial}) async => exec;
@@ -64,8 +64,10 @@ final class _Server extends ServerNotifier {
   @override
   bool isExecCurrent(CommandExec exec, Spi spi) => state.spi == spi;
 
-  /// An edit that keeps the id and moves the address.
-  void move() => state = state.copyWith(spi: spiFixture(id: _sid, name: _sid, ip: '10.0.0.99'));
+  /// An edit that keeps the id and moves the route.
+  void move() => state = state.copyWith(
+    spi: state.spi.copyWith(routes: const [ServerRoute(nodeId: '$_sid:ssh-moved')]),
+  );
 }
 
 bool _runs(String s, String kind) => s.contains('docker $kind');

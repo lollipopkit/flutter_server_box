@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/data/model/server/server.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/status/conn.dart';
 import 'package:server_box/data/model/server/status/cpu.dart';
 import 'package:server_box/data/model/server/status/disk.dart';
@@ -11,8 +12,6 @@ import 'package:server_box/data/provider/server/data_source.dart';
 import 'package:server_box/data/provider/server/metric.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/view/page/server/detail/metric_devices.dart';
-
-import '../../helpers/spi_fixture.dart';
 
 NetSpeedPart _part(String dev, int inB, int outB, int time) =>
     NetSpeedPart(dev, BigInt.from(inB), BigInt.from(outB), time);
@@ -53,7 +52,7 @@ void main() {
         status.recordSample(timeMs: (i + 1) * 1000);
       }
       return ServerState(
-        spi: spiFixture(id: 'srv-1', name: 'web', ip: 'h', user: 'u'),
+        spi: const Spi(id: 'srv-1', name: 'web'),
         status: status,
       );
     }

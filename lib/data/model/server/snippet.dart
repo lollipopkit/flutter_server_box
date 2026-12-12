@@ -3,7 +3,11 @@ import 'dart:async';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:server_box/core/diag.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
+import 'package:server_box/data/store/node.dart';
+import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/src/rust/api/snippet.dart' as ffi;
 import 'package:xterm_plus/core.dart';
 
@@ -126,16 +130,25 @@ extension SnippetX on Snippet {
   /// no SSH credential, or one without a password — and a script that asks
   /// for it is refused rather than run with a hole in it.
   static ffi.SnippetContext _context(Spi? spi) {
-    final ssh = spi?.ssh;
+    if (spi == null) return const ffi.SnippetContext();
+    final node = SpiRouteQuery.primarySshNodeOf(spi);
+    if (node == null) {
+      return ffi.SnippetContext(id: spi.id, name: spi.name);
+    }
+    final cred = SpiRouteQuery.primarySshCredentialOf(spi);
+    final viaNode = node.via != null && getIt.isRegistered<NodeStore>()
+        ? Stores.node.fetchOne(node.via!)
+        : null;
+    final trimmedHost = node.host.trim();
     return ffi.SnippetContext(
-      host: (ssh == null || ssh.hasTailcat || ssh.ip.trim().isEmpty)
+      host: (viaNode is TailcatNode || trimmedHost.isEmpty)
           ? null
-          : ssh.ip,
-      port: ssh?.port.toString(),
-      user: ssh?.user,
-      pwd: ssh?.pwd,
-      id: spi?.id,
-      name: spi?.name,
+          : trimmedHost,
+      port: node.port.toString(),
+      user: cred?.user,
+      pwd: cred?.pwd,
+      id: spi.id,
+      name: spi.name,
     );
   }
 

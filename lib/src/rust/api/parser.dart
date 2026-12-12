@@ -8,7 +8,7 @@ import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `whole`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`, `from`
 
 /// Parses all output of one collection round; see `ParseOptions` for
 /// `temp_divisor`. Async: runs on the Rust
@@ -73,6 +73,25 @@ bool diskIsStorage({
 /// `None` when it cannot be read.
 BigInt? uptimeSeconds({required String formatted}) =>
     RustLib.instance.api.crateApiParserUptimeSeconds(formatted: formatted);
+
+/// Whether `DISK_SMART` raw output reported missing block-device read
+/// permission (`sbm_parser::smart::is_no_perm`).
+bool diskSmartNoPerm({required String raw}) =>
+    RustLib.instance.api.crateApiParserDiskSmartNoPerm(raw: raw);
+
+/// Builds the display command and privileged script to add `user` to `group`.
+GrantPermissionCommands grantGroupCommands({
+  String? user,
+  required String group,
+}) => RustLib.instance.api.crateApiParserGrantGroupCommands(
+  user: user,
+  group: group,
+);
+
+/// Builds the display command and privileged script to configure a `visudo`-
+/// validated `NOPASSWD` sudoers drop-in for `smartctl`.
+GrantPermissionCommands grantSmartctlSudoersCommands({String? user}) =>
+    RustLib.instance.api.crateApiParserGrantSmartctlSudoersCommands(user: user);
 
 /// Per-platform collection command manifest (the app's script generation derives from it, versioned with the parsers)
 List<CommandSpec> commandSpecs({required SystemType system}) =>
@@ -384,6 +403,26 @@ class GpuMemProcess {
           pid == other.pid &&
           name == other.name &&
           memory == other.memory;
+}
+
+/// Pair of commands for granting a Linux permission (`display` for terminal/copy,
+/// `script` for root execution via `PrivilegedExec`).
+class GrantPermissionCommands {
+  final String display;
+  final String script;
+
+  const GrantPermissionCommands({required this.display, required this.script});
+
+  @override
+  int get hashCode => display.hashCode ^ script.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is GrantPermissionCommands &&
+          runtimeType == other.runtimeType &&
+          display == other.display &&
+          script == other.script;
 }
 
 class Memory {

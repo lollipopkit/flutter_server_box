@@ -3,17 +3,21 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/route/connection.dart';
+import 'package:server_box/core/route/route_planner.dart';
 import 'package:server_box/core/ssh_discovery/ssh_discovery.dart';
 import 'package:server_box/core/ssh_discovery/tailscale.dart';
 import 'package:server_box/core/tailscale/engine.dart';
 import 'package:server_box/core/tailscale/errors.dart';
 import 'package:server_box/core/tailscale/manager.dart';
 import 'package:server_box/core/tailscale/socket.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
+import 'package:server_box/data/model/route/legacy_spi.dart' show PendingViaRef;
+import 'package:server_box/data/model/route/node.dart';
+import 'package:server_box/data/model/route/route_graph.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
 import 'package:server_box/data/provider/server/tailscale_account.dart';
 import 'package:server_box/data/store/entity_store.dart';
@@ -22,6 +26,8 @@ import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/store/tailscale_account.dart';
 import 'package:sqlite3/sqlite3.dart';
 
+import '../../helpers/idle_ssh_socket.dart';
+import '../../helpers/route_fixture.dart';
 import '../../helpers/rust_lib_helper.dart';
 import '../../helpers/test_db.dart';
 
@@ -287,47 +293,61 @@ void main() {
     expect(TailscaleAccount.isValidHostname('serverbox-phone'), isTrue);
   });
 
-  test('Spi.validate rejects combining Tailscale with jump, proxy, or ProxyCommand', () {
-    const ok = Spi(
+  test('RoutePlanner validates TailscaleNode hop constraints and disables Mosh on hopped routes', () {
+    const account = TailscaleAccount(id: 'a1', name: 'Work');
+    const tsNode = TailscaleNode(id: 'ts-a1', name: 'Work', accountId: 'a1');
+    final sshViaTs = sshServerFixture(
       id: 's1',
       name: 'ts',
-      ssh: SshCredential(ip: '100.64.0.1', tailscaleAccountId: 'a1'),
+      host: '100.64.0.1',
+      via: tsNode.id,
     );
-    expect(ok.validate(), isNull);
-    expect(ok.ssh!.canUseMosh, isFalse);
+    final planner = RoutePlanner(
+      nodesById: {...sshViaTs.nodesById, tsNode.id: tsNode},
+      credentialsById: sshViaTs.credentialsById,
+      tailscaleAccountsById: const {'a1': account},
+    );
+    expect(planner.validate(sshViaTs.spi).isValid, isTrue);
+    expect(tsNode.kind.isDeviceLocalHop, isTrue);
+    expect(tsNode.via, isNull);
 
-    const conflictJump = Spi(
-      id: 's2',
-      name: 'ts-jump',
-      ssh: SshCredential(
-        ip: '100.64.0.1',
-        tailscaleAccountId: 'a1',
-        jumpIds: ['j1'],
-      ),
+    final dummyClient = SSHClient(IdleSshSocket(), username: 'root');
+    addTearDown(dummyClient.close);
+    final sshDest = sshViaTs.nodes.whereType<SshNode>().single;
+    expect(
+      SshConnection(
+        route: sshViaTs.spi.routes.single,
+        destination: sshDest,
+        client: dummyClient,
+      ).canUseMosh,
+      isFalse,
     );
-    expect(conflictJump.validate(), SpiValidationError.sshTailscaleConflict);
 
-    const conflictProxy = Spi(
-      id: 's3',
-      name: 'ts-proxy',
-      ssh: SshCredential(
-        ip: '100.64.0.1',
-        tailscaleAccountId: 'a1',
-        proxyId: 'p1',
-      ),
+    // Missing TailscaleAccount fails validation.
+    final missingAccPlanner = RoutePlanner(
+      nodesById: {...sshViaTs.nodesById, tsNode.id: tsNode},
+      credentialsById: sshViaTs.credentialsById,
+      tailscaleAccountsById: const {},
     );
-    expect(conflictProxy.validate(), SpiValidationError.sshProxyConflict);
+    expect(
+      missingAccPlanner.validate(sshViaTs.spi).errors.map((e) => e.kind),
+      contains(RouteValidationErrorKind.missingTailscaleAccount),
+    );
 
-    const conflictCmd = Spi(
-      id: 's4',
-      name: 'ts-cmd',
-      ssh: SshCredential(
-        ip: '100.64.0.1',
-        tailscaleAccountId: 'a1',
-        proxyCommand: 'nc %h %p',
-      ),
+    // TailscaleNode cannot be placed directly in Spi.routes as a destination.
+    expect(
+      planner
+          .validate(
+            const Spi(
+              id: 's2',
+              name: 'ts-dest',
+              routes: [ServerRoute(nodeId: 'ts-a1')],
+            ),
+          )
+          .errors
+          .map((e) => e.kind),
+      contains(RouteValidationErrorKind.nonDestinationRoute),
     );
-    expect(conflictCmd.validate(), SpiValidationError.sshTailscaleConflict);
   });
 
   test('TailscaleAccountStore enforces unique names and tracks SSH + Monitor usage', () {
@@ -336,24 +356,39 @@ void main() {
     Stores.tailscaleAccount.put(a1);
     expect(() => Stores.tailscaleAccount.put(dup), throwsA(isA<DuplicateNameException>()));
 
-    Stores.server.put(
-      const Spi(
-        id: 's1',
-        name: 'App',
-        ssh: SshCredential(ip: '100.64.0.1', tailscaleAccountId: 'a1'),
-        monitorHttp: MonitorHttpCredential(
-          addr: 'https://100.64.0.1:3770',
-          tailscaleAccountId: 'a1',
-        ),
-      ),
+    final tsNode = Stores.node.ensureTailscaleNode('a1', accountName: 'Work');
+    seedDualServer(
+      id: 's1',
+      name: 'App',
+      host: '100.64.0.1',
+      sshVia: tsNode.id,
+      monitorUrl: 'https://100.64.0.1:3770',
+      monitorVia: tsNode.id,
     );
     expect(Stores.tailscaleAccount.serversUsing('a1'), 1);
 
+    // Deleting a referenced Tailscale account is refused until detached (#2107).
+    expect(
+      () => Stores.tailscaleAccount.deleteById('a1'),
+      throwsA(
+        isA<SharedObjectInUseException>().having(
+          (e) => e.affectedServerIds,
+          'affectedServerIds',
+          contains('s1'),
+        ),
+      ),
+    );
+    expect(Stores.tailscaleAccount.fetchOneRaw('a1'), isNotNull);
+
+    // Once no server references it, deleting removes both the account and its
+    // unreferenced shared TailscaleNode.
+    Stores.server.deleteById('s1');
     Stores.tailscaleAccount.deleteById('a1');
-    Stores.server.invalidate();
-    final updated = Stores.server.fetchOneRaw('s1')!;
-    expect(updated.ssh?.tailscaleAccountId, isNull);
-    expect(updated.monitorHttp?.tailscaleAccountId, isNull);
+    expect(Stores.tailscaleAccount.fetchOneRaw('a1'), isNull);
+    expect(
+      Stores.node.db.select('SELECT 1 FROM node WHERE id = ?;', [tsNode.id]),
+      isEmpty,
+    );
   });
 
   test('TailscaleManager runs multiple accounts side by side with isolated state dirs', () async {
@@ -466,17 +501,28 @@ void main() {
   });
 
   test('ServerStore retains matching pending Tailscale links across rename and clears on deleteById', () {
-    const oldSpi = Spi(
+    final oldFixture = dualServerFixture(
       id: 'srv-ts-old',
       name: 'old-host',
-      ssh: SshCredential(ip: '100.64.0.10', tailscaleAccountId: 'ts-pending'),
-      monitorHttp: MonitorHttpCredential(
-        addr: 'https://100.64.0.10:3770',
-        tailscaleAccountId: 'ts-pending-mon',
-      ),
+      host: '100.64.0.10',
+      monitorUrl: 'https://100.64.0.10:3770',
     );
-    Stores.server.write(oldSpi);
-    Stores.server.writeLinks(oldSpi, strict: false);
+    final sshNodeId = oldFixture.nodes.whereType<SshNode>().single.id;
+    final monNodeId = oldFixture.nodes.whereType<MonitorNode>().single.id;
+    Stores.server.saveWithOwned(
+      oldFixture.spi,
+      credentials: oldFixture.credentials,
+      nodes: oldFixture.nodes,
+      deferredPendingNodes: const [
+        TailscaleNode(id: 'ts-node-ssh', name: 'ts-pending', accountId: 'ts-pending'),
+        TailscaleNode(id: 'ts-node-mon', name: 'ts-pending-mon', accountId: 'ts-pending-mon'),
+      ],
+      pendingViaRefs: [
+        PendingViaRef(nodeId: sshNodeId, targetNodeId: 'ts-node-ssh'),
+        PendingViaRef(nodeId: monNodeId, targetNodeId: 'ts-node-mon'),
+      ],
+      strict: false,
+    );
     Stores.server.dropCache();
     expect(Stores.server.pendingSshTailscaleIdOf('srv-ts-old'), 'ts-pending');
     expect(
@@ -928,15 +974,11 @@ void main() {
     addTearDown(() => TailscaleManager.shared = prevShared);
 
     Stores.tailscaleAccount.put(keyed);
-    Stores.server.put(
-      Spi(
-        id: 'srv-rollback',
-        name: 'Rollback',
-        ssh: SshCredential(
-          ip: '100.64.0.9',
-          tailscaleAccountId: keyed.id,
-        ),
-      ),
+    // Put a TailscaleNode for the account so the delete transaction deletes
+    // both `node` and `tailscale_account`; the trigger rolls back both.
+    final tsNode = Stores.node.ensureTailscaleNode(
+      keyed.id,
+      accountName: keyed.name,
     );
     Stores.tailscaleAccount.db.execute('''
       CREATE TRIGGER fail_tailscale_delete
@@ -961,15 +1003,12 @@ void main() {
     );
     expect(engine.deletedAccountIds, isNot(contains(keyed.id)));
     Stores.tailscaleAccount.dropCache();
-    Stores.server.dropCache();
+    Stores.node.dropCache();
     expect(
       Stores.tailscaleAccount.fetch().any((a) => a.id == keyed.id),
       isTrue,
     );
-    expect(
-      Stores.server.fetch().singleWhere((s) => s.id == 'srv-rollback').ssh?.tailscaleAccountId,
-      keyed.id,
-    );
+    expect(Stores.node.fetchOneRaw(tsNode.id), isNotNull);
     // Account remains usable after rollback.
     expect(await mgr.ensureStarted(keyed), greaterThan(0));
   });

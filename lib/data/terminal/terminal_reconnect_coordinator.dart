@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:fl_lib/fl_lib.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/ssh/mosh.dart';
 import 'package:server_box/core/utils/transport_failover.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
@@ -466,8 +467,10 @@ final class TerminalReconnectCoordinator {
         return false;
       }
 
+      final spi = session.spi;
       final hasAlternateTransport =
-          session.spi?.fallbackTransport != null &&
+          spi != null &&
+          SpiRouteQuery.fallbackTransportOf(spi) != null &&
           connectBackendExcluding != null;
       var clearTmuxOnShellReady = false;
       ServerTransport? fallbackAfterTmuxDrop;

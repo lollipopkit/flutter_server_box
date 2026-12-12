@@ -9,6 +9,7 @@ import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/ssh/keygen.dart';
 import 'package:server_box/data/model/server/private_key_info.dart';
 import 'package:server_box/data/provider/private_key.dart';
+import 'package:server_box/data/provider/route/topology.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/view/page/private_key/edit.dart';
@@ -102,15 +103,13 @@ class _PrivateKeyListState extends ConsumerState<PrivateKeysListPage>
   Widget build(BuildContext context) {
     final ui = ref.watch(_privateKeysListProvider(_stateKey));
     final pkis = ref.watch(privateKeyProvider).keys;
-    final servers = ref.watch(serversProvider).servers;
-    final usageCount = <String, int>{};
-    for (final spi in servers.values) {
-      for (final keyId in spi.ssh?.resolvedKeyIds ?? const <String>[]) {
-        if (keyId.isNotEmpty) {
-          usageCount[keyId] = (usageCount[keyId] ?? 0) + 1;
-        }
-      }
-    }
+    ref.watch(serversProvider);
+    ref.watch(routeCredentialsProvider);
+    ref.watch(routeNodesProvider);
+    final usageCount = <String, int>{
+      for (final item in pkis)
+        item.id: Stores.key.dependantsOf(item.id).affectedServerIds.length,
+    };
 
     final needle = ui.query.trim().toLowerCase();
     final filtered = [

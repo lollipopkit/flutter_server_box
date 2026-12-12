@@ -35,26 +35,26 @@ import 'package:server_box/view/page/server/detail/focus_parts.dart';
 import 'package:server_box/view/page/server/detail/view.dart';
 import 'package:server_box/view/page/server/widget/server_func_btns.dart';
 
-import '../helpers/spi_fixture.dart';
+import '../helpers/route_fixture.dart';
 import '../helpers/test_db.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   const sid = 'srv-metrics';
-  final spi = spiFixture(
-    id: sid,
-    name: 'web',
-    ip: 'h',
-    user: 'u',
-    autoConnect: false,
-  );
+  late Spi spi;
 
   setUp(() async {
     await openTestDb();
     // 0 is off: a periodic refresh outliving the tree fails the run.
     Stores.setting.serverStatusUpdateInterval.put(0);
-    Stores.server.put(spi);
+    spi = seedSshServer(
+      id: sid,
+      name: 'web',
+      host: 'h',
+      user: 'u',
+      autoConnect: false,
+    );
   });
 
   tearDown(closeTestDb);
@@ -359,14 +359,13 @@ void main() {
 
   testWidgets('which reading leads is the machine\'s, so it goes with the '
       'machine', (tester) async {
-    final other = spiFixture(
+    final other = seedSshServer(
       id: 'srv-other',
       name: 'db',
-      ip: 'h2',
+      host: 'h2',
       user: 'u',
       autoConnect: false,
     );
-    Stores.server.put(other);
     await pump(tester, size: const Size(1200, 900));
     await tester.tap(find.text(libL10n.memory).first);
     for (var i = 0; i < 3; i++) {
@@ -1202,5 +1201,36 @@ void main() {
     final lastRowY = rtl.cellRect(9).center.dy;
     final emptySlotX = rtl.cellRect(rtl.cols - 1).center.dx;
     expect(rtl.hitTest(Offset(emptySlotX, lastRowY)), isNull);
+  });
+
+  testWidgets('smartctl permission notice opens setup sheet with tabs and apply CTA', (
+    tester,
+  ) async {
+    final notifier = await pump(
+      tester,
+      size: const Size(1280, 900),
+      status: () {
+        final s = richStatus();
+        s.diskSmart = const [];
+        s.diskSmartNoPerm = true;
+        return s;
+      },
+    );
+    await settle(tester);
+
+    final cfgBtn = find.text(app_locale.l10n.smartConfigure);
+    expect(cfgBtn, findsOneWidget);
+    await tester.ensureVisible(cfgBtn);
+    await tester.tap(cfgBtn);
+    await settle(tester);
+
+    expect(find.text(app_locale.l10n.smartPermSheetTitle), findsOneWidget);
+    expect(find.text(app_locale.l10n.smartPermApply), findsOneWidget);
+
+    await tester.tap(find.text(app_locale.l10n.smartPermTabSudo));
+    await settle(tester);
+    expect(find.textContaining('/etc/sudoers.d/zz-serverbox-smartctl'), findsWidgets);
+
+    notifier.state = notifier.state.copyWith(conn: ServerConn.disconnected);
   });
 }

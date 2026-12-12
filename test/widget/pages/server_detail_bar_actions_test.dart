@@ -4,12 +4,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:icons_plus/icons_plus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart' as app_locale;
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
-import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/server/detail/bar_actions.dart';
 
-import '../../helpers/spi_fixture.dart';
+import '../../helpers/route_fixture.dart';
 import '../../helpers/test_db.dart';
 
 void main() {
@@ -45,7 +43,7 @@ void main() {
     tester,
   ) async {
     final context = await pumpHost(tester);
-    final sshOnly = spiFixture(id: 'ssh-1', name: 'SshBox', ip: '10.0.0.1');
+    final sshOnly = seedSshServer(id: 'ssh-1', name: 'SshBox', host: '10.0.0.1');
 
     final actions = ServerPageAction.of(context, sshOnly);
     expect(actions.map((a) => a.label).toList(), [
@@ -60,17 +58,15 @@ void main() {
     ]);
   });
 
-  testWidgets('includes monitorSettings before edit when monitorOn is non-null', (
+  testWidgets('includes monitorSettings before edit when a monitor route is enabled', (
     tester,
   ) async {
     final context = await pumpHost(tester);
-    const withMonitor = Spi(
+    final withMonitor = seedMonitorServer(
       id: 'mon-1',
       name: 'MonBox',
-      monitorHttp: MonitorHttpCredential(
-        addr: 'https://10.0.0.2:3770',
-        pwd: 'pw',
-      ),
+      url: 'https://10.0.0.2:3770',
+      pwd: 'pw',
     );
 
     final actions = ServerPageAction.of(context, withMonitor);
@@ -87,26 +83,16 @@ void main() {
     tester,
   ) async {
     final context = await pumpHost(tester);
-    const disabledMonitor = Spi(
+    final disabledMonitor = seedMonitorServer(
       id: 'mon-off',
       name: 'MonOff',
-      monitorHttp: MonitorHttpCredential(
-        addr: 'https://10.0.0.3:3770',
-        pwd: 'pw',
-      ),
-      monitorEnabled: false,
+      url: 'https://10.0.0.3:3770',
+      pwd: 'pw',
+      enabled: false,
     );
     expect(ServerPageAction.of(context, disabledMonitor).length, 3);
 
-    const localWithMonitor = Spi(
-      id: 'local-1',
-      name: 'Local',
-      local: true,
-      monitorHttp: MonitorHttpCredential(
-        addr: 'https://127.0.0.1:3770',
-        pwd: 'pw',
-      ),
-    );
-    expect(ServerPageAction.of(context, localWithMonitor).length, 3);
+    final localServer = seedLocalServer(id: 'local-1', name: 'Local');
+    expect(ServerPageAction.of(context, localServer).length, 3);
   });
 }

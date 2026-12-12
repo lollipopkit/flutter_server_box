@@ -2,9 +2,179 @@
 //!
 //! Input is multi-block `smartctl -a -j` JSON (blank-line separated)
 
+use crate::script::shell_quote_unix as single_quote;
 use crate::types::*;
 use serde_json::Value;
 use std::collections::BTreeMap;
+
+/// Sentinel emitted by [`crate::commands::DISK_SMART`] when `smartctl` is
+/// installed but the account cannot read the block devices (neither `root`,
+/// in the `disk` group, nor opted into `SBM_SMARTCTL_SUDO=1`).
+pub const NO_PERM_MARKER: &str = "__SBM_SMARTCTL_NO_PERM__";
+
+/// Whether raw `DISK_SMART` output indicates missing device read permission
+/// rather than missing `smartctl` or empty hardware.
+pub fn is_no_perm(raw: &str) -> bool {
+    raw.lines().any(|line| line.trim() == NO_PERM_MARKER)
+}
+
+/// Pair of commands for granting a Linux permission: `script` runs as root via
+/// `PrivilegedExec` (`sudo -S sh`), while `display` is shown for copying or
+/// pasting into an interactive SSH terminal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GrantPermissionCommands {
+    pub display: String,
+    pub script: String,
+}
+
+fn is_safe_shell_ident(s: &str) -> bool {
+    !s.is_empty()
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+}
+
+/// Formats a username for POSIX shell commands:
+/// - Empty username -> `\$USER` (or `$USER` expanded by the remote shell).
+/// - Safe POSIX identifier -> bare word (`alice`).
+/// - Any other stored string -> single-quoted word (no shell expansion).
+fn format_shell_user(user: Option<&str>) -> (String, bool) {
+    let trimmed = user.unwrap_or("").trim();
+    if trimmed.is_empty() {
+        ("$USER".to_string(), true)
+    } else if is_safe_shell_ident(trimmed) {
+        (trimmed.to_string(), false)
+    } else {
+        (single_quote(trimmed), false)
+    }
+}
+
+/// Builds the privileged script and interactive display command that adds
+/// `user` to `group` (`usermod` or Alpine `addgroup`, with `/usr/sbin:/sbin`
+/// on `PATH`).
+pub fn grant_group_commands(user: Option<&str>, group: &str) -> GrantPermissionCommands {
+    let (u, is_env_var) = format_shell_user(user);
+    let g = if is_safe_shell_ident(group) {
+        group.to_string()
+    } else {
+        single_quote(group)
+    };
+    let script = format!(
+        "PATH=\"$PATH:/usr/sbin:/sbin\"; \
+         if command -v usermod >/dev/null 2>&1; then usermod -aG {g} {u}; \
+         elif command -v addgroup >/dev/null 2>&1; then addgroup {u} {g}; \
+         else echo \"usermod/addgroup not found\" >&2; exit 1; fi"
+    );
+    let display = if is_env_var {
+        format!(
+            "TARGET_USER=\"$USER\" && sudo sh -c 'PATH=\"$PATH:/usr/sbin:/sbin\"; \
+             if command -v usermod >/dev/null 2>&1; then usermod -aG {g} \"$1\"; \
+             elif command -v addgroup >/dev/null 2>&1; then addgroup \"$1\" {g}; \
+             else echo \"usermod/addgroup not found\" >&2; exit 1; fi' sh \"$TARGET_USER\""
+        )
+    } else {
+        format!(
+            "sudo sh -c 'PATH=\"$PATH:/usr/sbin:/sbin\"; \
+             if command -v usermod >/dev/null 2>&1; then usermod -aG {g} \"$1\"; \
+             elif command -v addgroup >/dev/null 2>&1; then addgroup \"$1\" {g}; \
+             else echo \"usermod/addgroup not found\" >&2; exit 1; fi' sh {u}"
+        )
+    };
+    GrantPermissionCommands { display, script }
+}
+
+/// Escapes a username for sudoers syntax (`\` before special characters that
+/// sudoers treats as delimiters or directives).
+fn encode_sudoers_user(user: &str) -> String {
+    let mut out = String::with_capacity(user.len());
+    for ch in user.chars() {
+        if matches!(
+            ch,
+            '\\' | ' ' | '\t' | ',' | ':' | '=' | '#' | '"' | '\'' | '(' | ')'
+        ) {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+    out
+}
+
+/// Stable per-account suffix for `/etc/sudoers.d/zz-serverbox-smartctl-*`.
+/// Note: sudoers ignores drop-in files whose names contain `.` or `~`, so
+/// only `[a-zA-Z0-9_-]` are kept verbatim; anything else gets a deterministic
+/// FNV-1a hex suffix to prevent collisions without introducing dots.
+fn sudoers_dropin_suffix(user: &str) -> String {
+    let is_dropin_safe = !user.is_empty()
+        && user
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
+    if is_dropin_safe {
+        return user.to_string();
+    }
+    let slug: String = user
+        .bytes()
+        .map(|b| if b.is_ascii_alphanumeric() || b == b'_' || b == b'-' { b as char } else { '_' })
+        .take(24)
+        .collect();
+    let mut hash: u32 = 0x811c9dc5;
+    for b in user.as_bytes() {
+        hash ^= u32::from(*b);
+        hash = hash.wrapping_mul(0x01000193);
+    }
+    format!("{slug}_{hash:08x}")
+}
+
+/// Builds the privileged script and interactive display command that writes a
+/// `visudo`-validated `0440` `NOPASSWD` drop-in per account under
+/// `/etc/sudoers.d/zz-serverbox-smartctl-*` resolving `smartctl` dynamically.
+pub fn grant_smartctl_sudoers_commands(user: Option<&str>) -> GrantPermissionCommands {
+    let trimmed = user.unwrap_or("").trim();
+    if trimmed.is_empty() {
+        let body = "PATH=\"$PATH:/usr/sbin:/sbin\"; \
+             U=\"$1\"; \
+             command -v visudo >/dev/null 2>&1 || { echo 'visudo not found' >&2; exit 1; }; \
+             SAFE_FILE=$(printf '%s' \"$U\" | tr -c 'A-Za-z0-9_-' '_')_$(printf '%s' \"$U\" | cksum | awk '{print $1}'); \
+             SMARTCTL=$(command -v smartctl || echo /usr/sbin/smartctl); \
+             TMP=$(mktemp) \
+             && printf '%s ALL=(root) NOPASSWD: %s\\n' \"$U\" \"$SMARTCTL\" > \"$TMP\" \
+             && chmod 440 \"$TMP\" \
+             && visudo -cf \"$TMP\" >/dev/null \
+             && mv \"$TMP\" \"/etc/sudoers.d/zz-serverbox-smartctl-$SAFE_FILE\" \
+             || { rm -f \"$TMP\"; exit 1; }";
+        let display = format!(
+            "TARGET_USER=\"$USER\" && sudo sh -c {} sh \"$TARGET_USER\"",
+            single_quote(body)
+        );
+        let script = "PATH=\"$PATH:/usr/sbin:/sbin\"; \
+             U=\"$USER\"; \
+             command -v visudo >/dev/null 2>&1 || { echo 'visudo not found' >&2; exit 1; }; \
+             SAFE_FILE=$(printf '%s' \"$U\" | tr -c 'A-Za-z0-9_-' '_')_$(printf '%s' \"$U\" | cksum | awk '{print $1}'); \
+             SMARTCTL=$(command -v smartctl || echo /usr/sbin/smartctl); \
+             TMP=$(mktemp) \
+             && printf '%s ALL=(root) NOPASSWD: %s\\n' \"$U\" \"$SMARTCTL\" > \"$TMP\" \
+             && chmod 440 \"$TMP\" \
+             && visudo -cf \"$TMP\" >/dev/null \
+             && mv \"$TMP\" \"/etc/sudoers.d/zz-serverbox-smartctl-$SAFE_FILE\" \
+             || { rm -f \"$TMP\"; exit 1; }"
+            .to_string();
+        return GrantPermissionCommands { display, script };
+    }
+
+    let encoded_user = single_quote(&encode_sudoers_user(trimmed));
+    let dropin = format!("/etc/sudoers.d/zz-serverbox-smartctl-{}", sudoers_dropin_suffix(trimmed));
+    let script = format!(
+        "PATH=\"$PATH:/usr/sbin:/sbin\"; \
+         command -v visudo >/dev/null 2>&1 || {{ echo 'visudo not found' >&2; exit 1; }}; \
+         SMARTCTL=$(command -v smartctl || echo /usr/sbin/smartctl); \
+         TMP=$(mktemp) \
+         && printf '%s ALL=(root) NOPASSWD: %s\\n' {encoded_user} \"$SMARTCTL\" > \"$TMP\" \
+         && chmod 440 \"$TMP\" \
+         && visudo -cf \"$TMP\" >/dev/null \
+         && mv \"$TMP\" {dropin} \
+         || {{ rm -f \"$TMP\"; exit 1; }}"
+    );
+    let display = format!("sudo sh -c {}", single_quote(&script));
+    GrantPermissionCommands { display, script }
+}
 
 /// Physical disk device name patterns (Dart `_physicalDiskPatterns`)
 fn is_physical_disk(device: &str) -> bool {
@@ -214,4 +384,49 @@ fn extract_temperature(data: &Value, attrs: &BTreeMap<String, SmartAttribute>) -
         return Some(v);
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_perm_marker_detected_and_ignored_by_parse() {
+        let raw = format!("\n\n{NO_PERM_MARKER}\n");
+        assert!(is_no_perm(&raw));
+        assert!(parse(&raw).is_empty());
+        assert!(!is_no_perm(""));
+        assert!(!is_no_perm("{}"));
+    }
+
+    #[test]
+    fn grant_commands_quote_unusual_users_and_expand_empty() {
+        let safe = grant_group_commands(Some("alice"), "docker");
+        assert!(safe.display.contains("usermod -aG docker \"$1\""));
+        assert!(safe.display.contains("addgroup \"$1\" docker"));
+        assert!(safe.display.ends_with("sh alice"));
+        assert!(safe.script.contains("usermod -aG docker alice"));
+
+        let empty = grant_group_commands(Some(""), "disk");
+        assert!(empty.display.starts_with("TARGET_USER=\"$USER\" && sudo sh -c "));
+        assert!(empty.display.ends_with("sh \"$TARGET_USER\""));
+
+        let weird = grant_group_commands(Some("a b$(id)"), "disk");
+        assert!(weird.display.ends_with("sh 'a b$(id)'"));
+
+        let sudo_alice = grant_smartctl_sudoers_commands(Some("alice"));
+        assert!(sudo_alice.script.contains("/etc/sudoers.d/zz-serverbox-smartctl-alice"));
+        assert!(sudo_alice.display.contains("visudo -cf"));
+        assert!(sudo_alice.display.contains("/etc/sudoers.d/zz-serverbox-smartctl-alice"));
+
+        let sudo_empty = grant_smartctl_sudoers_commands(None);
+        assert!(sudo_empty.display.contains("TARGET_USER=\"$USER\""));
+        assert!(sudo_empty.script.contains("zz-serverbox-smartctl-$SAFE_FILE"));
+
+        let sudo_weird = grant_smartctl_sudoers_commands(Some("a b,c"));
+        // Sudoers-escaped spaces and commas, shell-quoted, and dot-free drop-in name.
+        assert!(sudo_weird.script.contains("'a\\ b\\,c'"));
+        assert!(!sudo_weird.script.contains("zz-serverbox-smartctl-a b,c"));
+        assert!(sudo_weird.script.contains("zz-serverbox-smartctl-a_b_c_"));
+    }
 }

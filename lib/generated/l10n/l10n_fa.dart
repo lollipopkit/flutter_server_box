@@ -489,9 +489,6 @@ class AppLocalizationsFa extends AppLocalizations {
   String get extraArgs => 'آرگومان‌های اضافی';
 
   @override
-  String get fallbackAddrs => 'نشانی‌های پشتیبان';
-
-  @override
   String fileTooLarge(String file, String size, String sizeMax) {
     return 'اندازه فایل «$file» برابر $size است و از حد مجاز $sizeMax بیشتر است.';
   }
@@ -667,27 +664,12 @@ class AppLocalizationsFa extends AppLocalizations {
       'قالب میزبان نامعتبر است. فقط کاراکترهای IPv4، IPv6 و دامنه مجاز هستند.';
 
   @override
-  String get jumpServer => 'سرور واسط (Jump)';
-
-  @override
-  String jumpServersNotFoundFmt(String serverName, String jumpIds) {
-    return 'سرورهای واسط (Jump) برای $serverName یافت نشدند: $jumpIds';
-  }
-
-  @override
   String nameAlreadyExistsFmt(String name) {
     return 'نام «$name» از قبل وجود دارد';
   }
 
   @override
   String get noJumpServerAvailable => 'هیچ سرور واسطی (Jump) در دسترس نیست.';
-
-  @override
-  String get jumpServerAndProxyCommandCannotBeUsedTogether =>
-      'امکان استفاده هم‌زمان از سرور واسط (Jump) و ProxyCommand وجود ندارد.';
-
-  @override
-  String get noConnectionMethod => 'SSH، Monitor یا هر دو را پیکربندی کنید.';
 
   @override
   String get keepForeground => 'برنامه را در پیش‌زمینه نگه دارید!';
@@ -880,10 +862,6 @@ class AppLocalizationsFa extends AppLocalizations {
   @override
   String get proxyCommandNeedsLinux =>
       'دستور ProxyCommand در محیط Linux این دستگاه اجرا می‌شود. ابتدا یک سیستم Linux نصب کنید.';
-
-  @override
-  String get proxyCommandMobileTip =>
-      'در گوشی تلفن، این دستور در سیستم Linux انتخاب‌شده اجرا می‌شود. ابتدا ابزارهای مورد استفاده آن (nc، socat، …) را در آنجا نصب کنید.';
 
   @override
   String get pvePasswordRequired =>
@@ -2419,10 +2397,6 @@ class AppLocalizationsFa extends AppLocalizations {
   String get connection => 'اتصال';
 
   @override
-  String get connectionTip =>
-      'هر دو می‌توانند هم‌زمان فعال باشند. ترتیب، همان ترتیب اتصال است.';
-
-  @override
   String get transportNoneOn =>
       'هر دو خاموش هستند — اتصال به این سرور امکان‌پذیر نیست.';
 
@@ -2463,10 +2437,6 @@ class AppLocalizationsFa extends AppLocalizations {
 
   @override
   String get sshLegacyAlgorithms => 'الگوریتم‌های قدیمی';
-
-  @override
-  String get sshLegacyAlgorithmsTip =>
-      'برای دیمن قدیمی SSH (روتر، سوئیچ) که فقط کلید میزبان SHA-1 `ssh-rsa` یا تبادل کلید SHA-1 را ارائه می‌دهد. امنیت کمتری دارد؛ آن را فقط برای میزبانی که نیاز دارد فعال کنید.';
 
   @override
   String get appearanceAndPlace => 'ظاهر و موقعیت مکانی';
@@ -7843,13 +7813,7 @@ class AppLocalizationsFa extends AppLocalizations {
   String get sshProxies => 'پراکسی‌ها';
 
   @override
-  String get sshRoute => 'مسیر';
-
-  @override
   String get sshRouteDirect => 'مستقیم';
-
-  @override
-  String get sshRouteJump => 'واسط';
 
   @override
   String get sshRouteCommand => 'دستور';
@@ -7872,31 +7836,7 @@ class AppLocalizationsFa extends AppLocalizations {
       'نشانی نقشه DERP نامعتبر است (از https:// استفاده کنید؛ http:// فقط برای نشانی‌های loopback یا شبکه خصوصی مجاز است و نباید شامل اطلاعات احراز هویت باشد)';
 
   @override
-  String get tailcatConflict =>
-      'Tailcat را نمی‌توان همراه با سرور پرش، پروکسی، Tailscale، ProxyCommand یا Mosh استفاده کرد.';
-
-  @override
   String get tailcatScanQr => 'اسکن QR کد Tailcat';
-
-  @override
-  String get sshProxyConflict =>
-      'پراکسی را نمی‌توان هم‌زمان با سرور واسط یا ProxyCommand استفاده کرد.';
-
-  @override
-  String get sshProxySharedTip =>
-      'ویرایش این پراکسی تنظیمات همه سرورهای مرتبط با آن را تغییر می‌دهد.';
-
-  @override
-  String sshProxyInUse(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other:
-          '$count سرور از آن استفاده می‌کنند و به اتصال مستقیم تغییر خواهند کرد.',
-      one: '1 سرور از آن استفاده می‌کند و به اتصال مستقیم تغییر خواهد کرد.',
-    );
-    return '$_temp0';
-  }
 
   @override
   String get shareOmittedMissingProxy =>
@@ -8123,15 +8063,7 @@ class AppLocalizationsFa extends AppLocalizations {
       'Tailscale فضای کاربر در این ساخت در دسترس نیست.';
 
   @override
-  String tailscaleAccountInUse(int count) {
-    return '$count سرور از این حساب استفاده می‌کنند. اتصال Tailscale آن‌ها پاک خواهد شد.';
-  }
-
-  @override
   String get tailscalePeers => 'همتایان';
-
-  @override
-  String get tailscalePickPeer => 'انتخاب همتا';
 
   @override
   String get tailscaleNoPeers => 'هیچ همتایی در این tailnet وجود ندارد.';
@@ -8153,10 +8085,6 @@ class AppLocalizationsFa extends AppLocalizations {
 
   @override
   String get tailscaleBatchImport => 'ورود دسته‌ای';
-
-  @override
-  String get sshTailscaleConflict =>
-      'Tailscale را نمی‌توان هم‌زمان با سرور پرش، پروکسی یا ProxyCommand استفاده کرد.';
 
   @override
   String termLiveSessions(int count) {
@@ -8235,6 +8163,346 @@ class AppLocalizationsFa extends AppLocalizations {
 
   @override
   String get settingsGroupConnections => 'اتصال‌ها';
+
+  @override
+  String get smartNoPerm => 'Permission required';
+
+  @override
+  String get smartNoPermTip =>
+      'This account cannot read block devices for smartctl. Add it to the disk group, or configure NOPASSWD: /usr/sbin/smartctl in sudoers before enabling passwordless sudo.';
+
+  @override
+  String get smartTrySudo => 'Use passwordless sudo';
+
+  @override
+  String get smartStopSudo => 'Disable passwordless sudo';
+
+  @override
+  String get smartConfigure => 'Configure';
+
+  @override
+  String get smartPermSheetTitle => 'Configure S.M.A.R.T. access';
+
+  @override
+  String get smartPermSheetSub =>
+      'smartctl needs read access to block devices. Choose how to grant permission without triggering sudo alert emails:';
+
+  @override
+  String get smartPermTabDisk => 'disk group';
+
+  @override
+  String get smartPermTabSudo => 'NOPASSWD';
+
+  @override
+  String get smartPermDiskNote =>
+      'Adds the account to the disk group and reconnects SSH so the new group takes effect immediately.';
+
+  @override
+  String get smartPermMonitorDiskNote =>
+      'Add the Monitor service account to the disk group (SATA/SCSI only) and restart the Monitor service so the new group takes effect.';
+
+  @override
+  String get smartPermSudoNote =>
+      'Writes a scoped sudoers file (/etc/sudoers.d/zz-serverbox-smartctl, 0440) and enables passwordless sudo for smartctl.';
+
+  @override
+  String get smartPermMonitorSudoNote =>
+      'After writing sudoers, set SBM_SMARTCTL_SUDO=1 on the Monitor service and restart it.';
+
+  @override
+  String get smartPermApply => 'Configure now';
+
+  @override
+  String get smartPermApplying => 'Configuring…';
+
+  @override
+  String get smartPermApplied => 'S.M.A.R.T. access configured';
+
+  @override
+  String get smartPermFailed => 'Configuration failed';
+
+  @override
+  String get smartPermEnableRecheck => 'Enable & Recheck';
+
+  @override
+  String get smartPermRecheck => 'Recheck';
+
+  @override
+  String get smartOpenTerminal => 'Open SSH Terminal';
+
+  @override
+  String permGrantGroupTitle(String group) {
+    return 'Grant $group group access';
+  }
+
+  @override
+  String permGrantGroupSub(String group) {
+    return 'Add this account to the $group group and reconnect SSH so access works without prompting for sudo every time.';
+  }
+
+  @override
+  String permGrantGroupNote(String group) {
+    return 'Adds the account to the $group group and reconnects SSH so the new group takes effect immediately.';
+  }
+
+  @override
+  String permGrantGroupApplied(String group) {
+    return 'Added to $group group';
+  }
+
+  @override
+  String get routeDialMode => 'حالت اتصال';
+
+  @override
+  String get routeDialModeGlobal => 'پیروی از تنظیم سراسری';
+
+  @override
+  String get routeDialModeSequential => 'متوالی';
+
+  @override
+  String get routeDialModeRace => 'رقابتی';
+
+  @override
+  String get routeEditorSimple => 'ساده';
+
+  @override
+  String get routeEditorAdvanced => 'پیشرفته';
+
+  @override
+  String get routeAddRoute => 'افزودن مسیر';
+
+  @override
+  String get routeHop => 'میانی';
+
+  @override
+  String get routeHopThroughServer => 'از طریق یک سرور';
+
+  @override
+  String get routeHopThisDeviceTailscale => 'Tailscale این دستگاه';
+
+  @override
+  String get routePromoteToShared => 'تبدیل به اشتراکی';
+
+  @override
+  String get routeSharedBadge => 'اشتراکی';
+
+  @override
+  String get routePrivateBadge => 'خصوصی';
+
+  @override
+  String get routeUseSharedCredential => 'استفاده از اعتبارنامه اشتراکی';
+
+  @override
+  String get routeUseSharedNode => 'استفاده از گره اشتراکی';
+
+  @override
+  String get routePickServerNode => 'انتخاب نقطه پایانی سرور';
+
+  @override
+  String get sharedCredentials => 'اعتبارنامه‌های اشتراکی';
+
+  @override
+  String get sharedNodes => 'گره‌های اشتراکی';
+
+  @override
+  String routeAffectedServers(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'بر $count سرور اثر می‌گذارد',
+      zero: 'هیچ سروری از آن استفاده نمی‌کند',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeAffectedNodes(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'توسط $count گره استفاده می‌شود',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteServerAffected(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          '$count سرور دیگر از طریق این سرور مسیریابی می‌شوند. مسیرهای مرتبط حذف خواهند شد.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteServerLeftEmpty(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count سرور بدون مسیر فعال باقی خواهد ماند:',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get routeDeleteSharedInUseTitle =>
+      'در حال استفاده است و قابل حذف نیست';
+
+  @override
+  String routeDeleteSharedInUseBody(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'هنوز توسط $count سرور استفاده می‌شود. ابتدا ارجاع را حذف کنید.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteSharedNodesInUse(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'هنوز توسط $count گره استفاده می‌شود. ابتدا ارجاع را حذف کنید.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteKeyInUse(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'توسط $count اعتبارنامه استفاده می‌شود. با حذف، این کلید از آن‌ها برداشته می‌شود.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get routeErrEmpty => 'حداقل یک مسیر اضافه کنید.';
+
+  @override
+  String get routeErrNoEnabled => 'حداقل یک مسیر را فعال کنید.';
+
+  @override
+  String get routeErrNonDestination =>
+      'مقصد مسیر باید SSH، Monitor یا محلی باشد.';
+
+  @override
+  String get routeErrLocalNotSole =>
+      'مسیر محلی نمی‌تواند هم‌زمان با مسیرهای دیگر فعال باشد.';
+
+  @override
+  String get routeErrLocalAsVia =>
+      'گره محلی نمی‌تواند به‌عنوان میانی استفاده شود.';
+
+  @override
+  String get routeErrDeviceLocalHasVia =>
+      'Tailscale، Tailcat و ProxyCommand نمی‌توانند میانی داشته باشند.';
+
+  @override
+  String get routeErrTailcatOnlySsh => 'Tailcat فقط می‌تواند SSH را منتقل کند.';
+
+  @override
+  String get routeErrCommandOnlySsh =>
+      'ProxyCommand فقط می‌تواند SSH را منتقل کند.';
+
+  @override
+  String get routeErrViaCycle => 'زنجیره میانی دارای حلقه است.';
+
+  @override
+  String get routeErrMissingNode => 'گره ارجاع‌شده دیگر وجود ندارد.';
+
+  @override
+  String get routeErrMissingCredential =>
+      'اعتبارنامه ارجاع‌شده دیگر وجود ندارد.';
+
+  @override
+  String get routeErrMissingTailscale =>
+      'حساب Tailscale ارجاع‌شده دیگر وجود ندارد.';
+
+  @override
+  String get routeErrPendingRef => 'شیء ارجاع‌شده هنوز در حال همگام‌سازی است.';
+
+  @override
+  String get routeErrCredKindMismatch => 'نوع اعتبارنامه با گره همخوانی ندارد.';
+
+  @override
+  String get routeErrInvalidOwnership =>
+      'اشیای اشتراکی نمی‌توانند به اشیای خصوصی ارجاع دهند.';
+
+  @override
+  String get routeWarnTitle => 'پیش از ذخیره مسیرها را بررسی کنید';
+
+  @override
+  String get routeWarnSaveAnyway => 'ذخیره در هر حال';
+
+  @override
+  String routeWarnExcessiveDepth(int depth) {
+    return 'عمق زنجیره میانی ($depth) بیش از ۸ است.';
+  }
+
+  @override
+  String routeWarnTailnetNoHop(String host) {
+    return '$host شبیه نشانی Tailscale است، اما حساب Tailscale یا میانی ندارد.';
+  }
+
+  @override
+  String routeWarnTailscaleNotInPeers(String host, String account) {
+    return '$host در میان همتاهای $account نیست. اگر سرور دیگری از طریق Tailscale خود به آن دسترسی دارد، از طریق همان سرور متصل شوید.';
+  }
+
+  @override
+  String get routeCanvasTitle => 'توپولوژی';
+
+  @override
+  String get routeCanvasFitView => 'تنظیم نما';
+
+  @override
+  String get routeCanvasAddRouteVia => 'افزودن مسیر از این گره';
+
+  @override
+  String get routeCanvasChangeHop => 'تغییر گره';
+
+  @override
+  String get routeCanvasDeviceAnchored => 'فقط این دستگاه';
+
+  @override
+  String get routeBatchApply => 'اعمال به سرورها';
+
+  @override
+  String get routeBatchApplyReplace => 'جایگزینی مسیرها';
+
+  @override
+  String get routeBatchApplyAppend => 'افزودن مسیرها';
+
+  @override
+  String get routeBatchKeepEndpoints => 'حفظ نشانی و اطلاعات ورود هر سرور';
+
+  @override
+  String routeBatchAppliedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'مسیرها روی $count سرور اعمال شد',
+      one: 'مسیرها روی ۱ سرور اعمال شد',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeBatchSkippedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count سرور رد شد',
+      one: '۱ سرور رد شد',
+    );
+    return '$_temp0';
+  }
 
   @override
   String get plugins => 'افزونه‌ها';

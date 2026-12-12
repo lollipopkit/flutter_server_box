@@ -2,25 +2,28 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart' as app_locale;
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
-import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/widget/host_key_sheet.dart';
 
-import '../../helpers/spi_fixture.dart';
+import '../../helpers/route_fixture.dart';
+import '../../helpers/test_db.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   late Future<bool> Function(HostKeyPromptInfo, BuildContext?) previousShow;
 
-  setUp(() {
+  setUp(() async {
+    await openTestDb();
     previousShow = HostKeySheet.show;
     installHostKeySheet();
   });
 
-  tearDown(() {
+  tearDown(() async {
     HostKeySheet.show = previousShow;
+    await closeTestDb();
   });
 
   Future<List<bool>> openPrompt(
@@ -66,7 +69,7 @@ void main() {
 
   testWidgets('returns false when no context is available', (tester) async {
     final info = HostKeyPromptInfo(
-      spi: spiFixture(name: 'prod-1', ip: '192.168.1.10'),
+      spi: seedSshServer(name: 'prod-1', host: '192.168.1.10'),
       keyType: 'ssh-ed25519',
       fingerprint: 'SHA256:abcdef1234567890',
       isMismatch: false,
@@ -78,7 +81,7 @@ void main() {
   testWidgets('shows new host key details and returns true on OK', (
     tester,
   ) async {
-    final spi = spiFixture(name: 'web-01', ip: '10.0.0.10', port: 2222);
+    final spi = seedSshServer(name: 'web-01', host: '10.0.0.10', port: 2222);
     final info = HostKeyPromptInfo(
       spi: spi,
       keyType: 'ssh-ed25519',
@@ -91,7 +94,10 @@ void main() {
     expect(find.text(libL10n.attention), findsOneWidget);
     expect(find.text(app_locale.l10n.sshHostKeyNewDesc('web-01')), findsOneWidget);
     expect(find.text('${libL10n.server}: web-01'), findsOneWidget);
-    expect(find.text('${libL10n.addr}: ${spi.displayAddr}'), findsOneWidget);
+    expect(
+      find.text('${libL10n.addr}: ${SpiRouteQuery.displayAddrOf(spi)}'),
+      findsOneWidget,
+    );
     expect(
       find.text('${app_locale.l10n.sshHostKeyType}: ssh-ed25519'),
       findsOneWidget,
@@ -107,7 +113,7 @@ void main() {
   testWidgets('shows mismatch details with previous fingerprint and refuses barrier dismiss', (
     tester,
   ) async {
-    final spi = spiFixture(name: 'db-01', ip: '10.0.0.20');
+    final spi = seedSshServer(name: 'db-01', host: '10.0.0.20');
     final info = HostKeyPromptInfo(
       spi: spi,
       keyType: 'ssh-rsa',

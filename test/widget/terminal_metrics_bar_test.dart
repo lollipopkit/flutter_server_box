@@ -13,7 +13,7 @@ import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/view/page/ssh/metrics_bar.dart';
 
-import '../helpers/spi_fixture.dart';
+import '../helpers/route_fixture.dart';
 import '../helpers/test_db.dart';
 
 /// The readings under a terminal: the card's numbers, four slots, a dash in
@@ -55,7 +55,7 @@ void main() {
       );
     }
     return ServerState(
-      spi: spiFixture(id: 'srv-1', name: 'web', ip: 'h', user: 'u'),
+      spi: seedSshServer(id: 'srv-1', name: 'web', host: 'h', user: 'u'),
       status: status,
       conn: ServerConn.finished,
     );

@@ -19,8 +19,8 @@ import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/view/agent/host.dart';
 
 import '../../helpers/llm_lib_helper.dart';
+import '../../helpers/route_fixture.dart';
 import '../../helpers/rust_lib_helper.dart';
-import '../../helpers/spi_fixture.dart';
 import '../../helpers/test_db.dart';
 
 /// What each request asked for, and the tool calls the mock answers with:
@@ -357,7 +357,7 @@ void main() {
 
       // One the user set to run on a server when it connects — a server the
       // database has, which the setting points at.
-      Stores.server.put(spiFixture(name: 'web', id: 'srv-1', ip: '10.0.0.1'));
+      seedSshServer(name: 'web', id: 'srv-1', host: '10.0.0.1');
       addTearDown(() => Stores.server.deleteById('srv-1'));
       AppContainer.container.read(snippetProvider.notifier).add(
         const Snippet(id: 'sn-1', name: 'uptime', script: 'uptime', autoRunOn: ['srv-1']),
@@ -386,7 +386,7 @@ void main() {
     test('remote desktop: listed freely; one without a password is left to the user', () async {
       final rd = tool('remote_desktop');
       expect(text(await rd.run({'action': 'list'}, ctx)), 'No remote desktop profiles.');
-      Stores.server.put(spiFixture(name: 'web', id: 'srv-1', ip: '10.0.0.1'));
+      seedSshServer(name: 'web', id: 'srv-1', host: '10.0.0.1');
       addTearDown(() => Stores.server.deleteById('srv-1'));
       Stores.remoteDesktop.put(const RemoteDesktopProfile(
         id: 'rd-1',

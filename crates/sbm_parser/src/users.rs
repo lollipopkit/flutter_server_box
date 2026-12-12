@@ -638,7 +638,9 @@ pub fn detail_script(user: &SystemUser) -> Result<String, UserError> {
         format!("{KEY_TYPE_FILTER} {keys} 2>/dev/null"),
         "fi".to_string(),
         format!("printf '{DETAIL_SUDO_MARKER}\\n'"),
-        format!("sudo -nlU {name} 2>/dev/null || true"),
+        // Avoid calling `sudo -nlU` as a non-root account without `NOPASSWD`:
+        // on Debian/OMV (`mail_badpass`) it emails `root` on every view (#2121).
+        format!("if [ \"$(id -u)\" = 0 ]; then sudo -nlU {name} 2>/dev/null || true; fi"),
         String::new(),
     ]
     .join("\n"))

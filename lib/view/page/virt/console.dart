@@ -4,6 +4,7 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/app/tab.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
@@ -548,7 +549,7 @@ class _VirtConsolesState extends ConsumerState<_VirtConsoles> {
     };
     final via =
         ref.watchPresentTransportLabel(widget.serverId) ??
-        switch (spi?.transport) {
+        switch (spi == null ? null : SpiRouteQuery.primaryTransportOf(spi)) {
           ServerTransport.ssh => 'SSH',
           ServerTransport.monitorHttp => 'monitor',
           ServerTransport.local => 'localhost',

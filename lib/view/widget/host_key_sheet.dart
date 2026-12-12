@@ -4,8 +4,8 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/app_navigator.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
-import 'package:server_box/data/model/server/server_private_info.dart';
 
 /// Puts the host key sheet behind [showHostKeyPrompt]. Once, at launch.
 void installHostKeySheet() => HostKeySheet.show = _showHostKeySheet;
@@ -22,14 +22,20 @@ Future<bool> _showHostKeySheet(
     return false;
   }
 
-  final hostLine = info.spi.displayAddr;
+  final hostLine = info.endpoint ?? SpiRouteQuery.displayAddrOf(info.spi);
   final description = info.isMismatch
       ? l10n.sshHostKeyChangedDesc(info.spi.name)
       : l10n.sshHostKeyNewDesc(info.spi.name);
 
+  final cancel = info.cancel;
+  if (cancel?.isCancelled == true) return false;
+  void Function()? disposeCancel;
   final result = await ctx.showSheet<bool>(
     title: libL10n.attention,
     dismissible: false,
+    onShown: cancel == null
+        ? null
+        : (close) => disposeCancel = cancel.listen(close),
     child: Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -59,5 +65,6 @@ Future<bool> _showHostKeySheet(
     ],
   );
 
+  disposeCancel?.call();
   return result ?? false;
 }

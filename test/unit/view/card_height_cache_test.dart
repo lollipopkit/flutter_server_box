@@ -1,18 +1,11 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/status/card_item.dart';
 import 'package:server_box/view/page/server/tab/card_height_cache.dart';
 import 'package:server_box/view/widget/status/density.dart';
 
-ServerCardItem _item(String id) => ServerCardItem(
-  Spi(
-    id: id,
-    name: 'Host $id',
-    ssh: const SshCredential(ip: '10.0.0.1'),
-  ),
-);
+ServerCardItem _item(String id) => ServerCardItem(Spi(id: id, name: 'Host $id'));
 
 void main() {
   group('CardHeightCache', () {

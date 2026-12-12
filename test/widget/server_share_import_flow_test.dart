@@ -19,44 +19,47 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/utils/server_share_codec.dart';
 import 'package:server_box/data/model/app/share/server_share.dart';
 import 'package:server_box/data/model/server/private_key_info.dart';
-import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/server/widget/server_share.dart';
 
+import '../helpers/route_fixture.dart';
 import '../helpers/test_db.dart';
 
 const _pwd = 'a-passphrase';
 const _keyMaterial = '-----BEGIN OPENSSH PRIVATE KEY-----\nshared\n-----END-----';
 
 /// A payload as a sender's device would produce one, key included.
-String _payload() => ServerShareCodec.encode(
-  ServerShare(
-    version: ServerShare.formatVer,
-    spi: const Spi(
-      id: 'shared1',
-      name: 'shared-server',
-      ssh: SshCredential(
-        ip: '10.9.9.9',
-        port: 22,
-        user: 'root',
-        pwd: 'hunter2',
-        keyId: 'k1',
-      ),
+String _payload() {
+  final fx = sshServerFixture(
+    id: 'shared1',
+    name: 'shared-server',
+    host: '10.9.9.9',
+    port: 22,
+    user: 'root',
+    pwd: 'hunter2',
+    keyId: 'k1',
+  );
+  return ServerShareCodec.encode(
+    ServerShare(
+      version: ServerShare.formatVer,
+      spi: fx.spi,
+      credentials: [for (final c in fx.credentials) c.toJson()],
+      nodes: [for (final n in fx.nodes) n.toJson()],
+      keys: const [
+        PrivateKeyInfo(id: 'k1', name: 'their-key', key: _keyMaterial),
+      ],
     ),
-    keys: const [
-      PrivateKeyInfo(id: 'k1', name: 'their-key', key: _keyMaterial),
-    ],
-  ),
-  _pwd,
-  // The cheaper of the two costs. Which carrier the payload came from is not
-  // what this is about, and 600k rounds per case is a minute of test time.
-  ShareCarrier.file,
-);
+    _pwd,
+    // The cheaper of the two costs. Which carrier the payload came from is not
+    // what this is about, and 600k rounds per case is a minute of test time.
+    ShareCarrier.file,
+  );
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -133,10 +136,11 @@ void main() {
     final servers = Stores.server.fetch();
     expect(servers, hasLength(1));
     expect(servers.single.name, 'shared-server');
-    expect(servers.single.ssh?.pwd, 'hunter2');
+    final cred = SpiRouteQuery.primarySshCredentialOf(servers.single);
+    expect(cred?.pwd, 'hunter2');
 
     // The key travelled with it, and the server points at where it landed.
-    final keyId = servers.single.ssh?.keyId;
+    final keyId = cred?.keyIds.single;
     expect(keyId, isNotNull);
     expect(Stores.key.fetchOne(keyId)?.key, _keyMaterial);
   });

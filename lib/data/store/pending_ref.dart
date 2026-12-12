@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:server_box/core/monitor/monitor_login_devices.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
+import 'package:server_box/data/store/entity_store.dart';
 import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart' show getIt;
 import 'package:sqlite3/sqlite3.dart';
@@ -58,6 +60,7 @@ abstract final class PendingRefs {
   static const serverRoutePrefix = 'pending_ref:server_route:';
   static const pendingNodePrefix = 'pending_record:node:';
   static const pendingCredPrefix = 'pending_record:credential:';
+  static const legacyJumpServerPrefix = 'pending_record:legacy_jump_server:';
 
   static void _put(Database db, String key, Object value) {
     try {
@@ -99,6 +102,32 @@ abstract final class PendingRefs {
     } on SqliteException {
       return null;
     }
+  }
+
+  // ---- Pre-v53 server ops waiting for their jump servers ----
+  // TODO(#2107): remove with pre-v53 sync support.
+
+  /// Keeps a pre-v53 server op none of whose jump servers is here yet, to be
+  /// lifted again once one is: which nodes a jump route goes through is only
+  /// known then.
+  static void setLegacyJumpServer(
+    Database db,
+    String serverId,
+    Map<String, Object?> op,
+  ) => _put(db, '$legacyJumpServerPrefix$serverId', op);
+
+  static void clearLegacyJumpServer(Database db, String serverId) =>
+      _delete(db, '$legacyJumpServerPrefix$serverId');
+
+  static Map<String, Map<String, dynamic>> allLegacyJumpServers(Database db) {
+    final rows = _selectPrefix(db, legacyJumpServerPrefix);
+    if (rows == null || rows.isEmpty) return const {};
+    return {
+      for (final row in rows)
+        if (jsonDecode(row['v'] as String) case final Map<String, dynamic> v)
+          (row['k'] as String).substring(legacyJumpServerPrefix.length):
+              v,
+    };
   }
 
   // ---- Node.via pending references ----
@@ -151,6 +180,23 @@ abstract final class PendingRefs {
 
   static void clearNodeCred(Database db, String nodeId) =>
       _delete(db, '$nodeCredPrefix$nodeId');
+
+  static String? nodeCredOf(Database db, String nodeId) {
+    try {
+      final row = db
+          .select('SELECT v FROM sync_state WHERE k = ?;', [
+            '$nodeCredPrefix$nodeId',
+          ])
+          .firstOrNull;
+      if (row == null) return null;
+      final decoded = jsonDecode(row['v'] as String);
+      if (decoded is Map) {
+        final target = decoded['targetId'];
+        if (target is String && target.isNotEmpty) return target;
+      }
+    } catch (_) {}
+    return null;
+  }
 
   /// Whether [nodeId] currently holds any pending link (`via` or optional
   /// `credential_id`) in `sync_state`.
@@ -326,6 +372,7 @@ abstract final class PendingRefs {
 
   static void clearForServer(Database db, String serverId) {
     clearServerRoutes(db, serverId);
+    clearLegacyJumpServer(db, serverId);
   }
 
   static void clearAll(Database db) {
@@ -335,6 +382,7 @@ abstract final class PendingRefs {
       serverRoutePrefix,
       pendingNodePrefix,
       pendingCredPrefix,
+      legacyJumpServerPrefix,
     ]) {
       _deletePrefix(db, prefix);
     }
@@ -474,6 +522,7 @@ abstract final class HeldRows {
   static Set<String> purgeUnreferenced(Database db) {
     final purgedTables = <String>{};
     final forgottenSshNodes = <String>{};
+    final droppedMonitorNodes = <String, String?>{};
     var progress = true;
     while (progress) {
       progress = false;
@@ -493,17 +542,27 @@ abstract final class HeldRows {
           if (isReferenced(db, table, id)) continue;
           if (table == 'server') {
             for (final row in db.select(
-              "SELECT id FROM node WHERE owner_server_id = ? AND kind = 'ssh';",
+              "SELECT id, kind, url FROM node WHERE owner_server_id = ? AND kind IN ('ssh', 'monitor');",
               [id],
             )) {
-              forgottenSshNodes.add(row['id'] as String);
+              final nid = row['id'] as String;
+              if (row['kind'] == 'ssh') {
+                forgottenSshNodes.add(nid);
+              } else {
+                droppedMonitorNodes[nid] = row['url'] as String?;
+              }
             }
           } else if (table == 'node') {
-            if (db.select(
-              "SELECT 1 FROM node WHERE id = ? AND kind = 'ssh' LIMIT 1;",
-              [id],
-            ).isNotEmpty) {
+            final row = db
+                .select(
+                  'SELECT kind, url FROM node WHERE id = ? LIMIT 1;',
+                  [id],
+                )
+                .firstOrNull;
+            if (row?['kind'] == 'ssh') {
               forgottenSshNodes.add(id);
+            } else if (row?['kind'] == 'monitor') {
+              droppedMonitorNodes[id] = row?['url'] as String?;
             }
           }
           db.execute('DELETE FROM $table WHERE id = ? AND held = 1;', [id]);
@@ -521,6 +580,16 @@ abstract final class HeldRows {
       for (final nid in forgottenSshNodes) {
         unawaited(forgetHostKeyFingerprints(nid));
       }
+    }
+    if (droppedMonitorNodes.isNotEmpty) {
+      final snapshot = Map<String, String?>.of(droppedMonitorNodes);
+      afterStoreCommit(() {
+        for (final entry in snapshot.entries) {
+          unawaited(
+            MonitorLoginDevices.dropForNode(entry.key, oldEndpoint: entry.value),
+          );
+        }
+      });
     }
     return purgedTables;
   }

@@ -2,8 +2,8 @@ import 'dart:io';
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/store/migrations/all.dart';
 import 'package:server_box/data/store/migrations/m041_ssh_control_path.dart';
 import 'package:server_box/data/store/migrations/m042_monitor_fallback_addr.dart';
@@ -14,10 +14,12 @@ import 'package:server_box/data/store/migrations/m047_drop_ssh_key_path.dart';
 import 'package:server_box/data/store/migrations/m050_tailscale_account.dart';
 import 'package:server_box/data/store/migrations/m051_ssh_tailcat.dart';
 import 'package:server_box/data/store/migrations/m052_server_routes.dart';
+import 'package:server_box/data/store/node.dart';
 import 'package:server_box/data/store/schema.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/tables.dart';
 
+import '../helpers/route_fixture.dart';
 import '../helpers/server_ddl.dart';
 
 /// Each `server` column by name.
@@ -95,23 +97,33 @@ void main() {
     await const SshControlPathMigration().apply();
     await const ServerRoutesMigration().apply();
 
-    expect(ServerStore().fetchOneRaw('s1')!.ssh!.controlPath, isNull);
+    final spi = ServerStore().fetchOneRaw('s1')!;
+    final nodes = {for (final n in NodeStore().fetch()) n.id: n};
+    expect(
+      SpiRouteQuery.primarySshNodeOf(spi, nodesById: nodes)!.controlPath,
+      isNull,
+    );
   });
 
   test('the path survives the round trip', () async {
     await createTables(SqliteDb.instance);
     final store = ServerStore();
-    const spi = Spi(
+    final fixture = sshServerFixture(
       name: 'jump',
       id: 's2',
-      ssh: SshCredential(ip: '10.0.0.2', controlPath: '~/.ssh/cm-%C'),
+      host: '10.0.0.2',
+      controlPath: '~/.ssh/cm-%C',
     );
-    store.put(spi);
+    store.saveWithOwned(
+      fixture.spi,
+      credentials: fixture.credentials,
+      nodes: fixture.nodes,
+    );
 
-    expect(store.fetchOneRaw('s2')!.ssh?.controlPath, '~/.ssh/cm-%C');
-    expect(
-      SshCredential.fromJson(spi.ssh!.toJson()).controlPath,
-      '~/.ssh/cm-%C',
-    );
+    final spi = store.fetchOneRaw('s2')!;
+    final nodes = {for (final n in NodeStore().fetch()) n.id: n};
+    final node = SpiRouteQuery.primarySshNodeOf(spi, nodesById: nodes)!;
+    expect(node.controlPath, '~/.ssh/cm-%C');
+    expect(SshNode.fromJson(node.toJson()).controlPath, '~/.ssh/cm-%C');
   });
 }

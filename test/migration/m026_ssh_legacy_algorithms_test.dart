@@ -1,14 +1,15 @@
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/data/store/migrations/all.dart';
 import 'package:server_box/data/store/migrations/m026_ssh_legacy_algorithms.dart';
 import 'package:server_box/data/store/migrations/m052_server_routes.dart';
+import 'package:server_box/data/store/node.dart';
 import 'package:server_box/data/store/schema.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/tables.dart';
 
+import '../helpers/route_fixture.dart';
 import '../helpers/server_ddl.dart';
 
 /// By name, not in order: `ADD COLUMN` appends, and a fresh table declares the
@@ -94,25 +95,35 @@ void main() {
 
     final spi = ServerStore().fetchOneRaw('s1');
     expect(spi, isNotNull);
-    expect(spi!.ssh?.allowLegacyAlgorithms, isFalse);
+    final nodes = {for (final n in NodeStore().fetch()) n.id: n};
+    expect(
+      SpiRouteQuery.primarySshNodeOf(spi!, nodesById: nodes)?.legacyAlgorithms,
+      isFalse,
+    );
   });
 
   test('the switch survives the round trip', () async {
     await createTables(SqliteDb.instance);
     final store = ServerStore();
-    const spi = Spi(
+    final fixture = sshServerFixture(
       name: 'router',
       id: 's2',
-      ssh: SshCredential(
-        ip: '10.0.0.2',
-        port: 22,
-        user: 'root',
-        allowLegacyAlgorithms: true,
-      ),
+      host: '10.0.0.2',
+      port: 22,
+      user: 'root',
+      legacyAlgorithms: true,
     );
-    store.put(spi);
+    store.saveWithOwned(
+      fixture.spi,
+      credentials: fixture.credentials,
+      nodes: fixture.nodes,
+    );
 
     final read = store.fetchOneRaw('s2')!;
-    expect(read.ssh?.allowLegacyAlgorithms, isTrue);
+    final nodes = {for (final n in NodeStore().fetch()) n.id: n};
+    expect(
+      SpiRouteQuery.primarySshNodeOf(read, nodesById: nodes)?.legacyAlgorithms,
+      isTrue,
+    );
   });
 }

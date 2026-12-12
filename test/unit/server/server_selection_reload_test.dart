@@ -3,13 +3,14 @@ import 'dart:io';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/data/model/server/server.dart';
-import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/selection.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/store/stores.dart';
+
+import '../../helpers/route_fixture.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -34,12 +35,11 @@ void main() {
   });
 
   test('reload clears a selection whose server no longer exists', () async {
-    const server = Spi(
+    final server = seedSshServer(
       id: 'selected-server',
       name: 'selected',
-      ssh: SshCredential(ip: '10.0.0.1'),
+      host: '10.0.0.1',
     );
-    Stores.server.put(server);
     final container = ProviderContainer();
     addTearDown(container.dispose);
     container.read(serversProvider);
@@ -54,34 +54,37 @@ void main() {
   test(
     'reload updates an existing child provider without reconnecting',
     () async {
-      const original = Spi(
+      final original = seedSshServer(
         id: 'updated-server',
         name: 'before',
-        ssh: SshCredential(ip: '10.0.0.1', keyId: 'deleted-key'),
+        host: '10.0.0.1',
+        keyId: 'deleted-key',
+        strict: false,
       );
-      const updated = Spi(
-        id: 'updated-server',
-        name: 'after',
-        ssh: SshCredential(ip: '10.0.0.1'),
-      );
-      Stores.server.put(original);
       final container = ProviderContainer();
       addTearDown(container.dispose);
       container.read(serversProvider);
+      expect(container.read(serverProvider(original.id)).spi.name, 'before');
       expect(
-        container.read(serverProvider(original.id)).spi.sameConfigAs(original),
-        isTrue,
+        SpiRouteQuery.primarySshCredentialOf(
+          container.read(serverProvider(original.id)).spi,
+        )?.keyIds,
+        ['deleted-key'],
       );
 
-      Stores.server.put(updated);
+      final updated = seedSshServer(
+        id: 'updated-server',
+        name: 'after',
+        host: '10.0.0.1',
+      );
       await container
           .read(serversProvider.notifier)
           .reload(refreshConnections: false);
 
-      expect(
-        container.read(serverProvider(original.id)).spi.sameConfigAs(updated),
-        isTrue,
-      );
+      final afterSpi = container.read(serverProvider(original.id)).spi;
+      expect(afterSpi.name, updated.name);
+      expect(afterSpi.routes, updated.routes);
+      expect(SpiRouteQuery.primarySshCredentialOf(afterSpi)?.keyIds, isEmpty);
       expect(
         container.read(serverProvider(original.id)).conn,
         ServerConn.disconnected,
@@ -90,29 +93,39 @@ void main() {
   );
 
   test('a stale edit cannot overwrite a newer server value', () async {
-    const original = Spi(
+    final seeded = seedSshServer(
       id: 'stale-edit-server',
       name: 'original',
-      ssh: SshCredential(ip: '10.0.0.1'),
+      host: '10.0.0.1',
     );
-    const newer = Spi(
+    final newer = sshServerFixture(
       id: 'stale-edit-server',
       name: 'newer',
-      ssh: SshCredential(ip: '10.0.0.1'),
+      host: '10.0.0.1',
     );
-    const stale = Spi(
+    final stale = sshServerFixture(
       id: 'stale-edit-server',
       name: 'stale',
-      ssh: SshCredential(ip: '10.0.0.1'),
+      host: '10.0.0.1',
     );
-    Stores.server.put(original);
     final container = ProviderContainer();
     addTearDown(container.dispose);
     final notifier = container.read(serversProvider.notifier);
+    final original = container.read(serversProvider).servers[seeded.id]!;
 
-    await notifier.updateServer(original, newer);
+    await notifier.save(
+      original,
+      newer.spi,
+      ownedCredentials: newer.credentials,
+      ownedNodes: newer.nodes,
+    );
     await expectLater(
-      notifier.updateServer(original, stale),
+      notifier.save(
+        original,
+        stale.spi,
+        ownedCredentials: stale.credentials,
+        ownedNodes: stale.nodes,
+      ),
       throwsA(
         isA<ServerChangedConcurrently>().having(
           (error) => error.toString(),
@@ -123,12 +136,12 @@ void main() {
     );
 
     expect(
-      container.read(serversProvider).servers[original.id]!.sameConfigAs(newer),
-      isTrue,
+      container.read(serversProvider).servers[original.id]!.name,
+      'newer',
     );
     expect(
-      Stores.server.fetchOneRaw(original.id)!.sameConfigAs(newer),
-      isTrue,
+      Stores.server.fetchOneRaw(original.id)!.name,
+      'newer',
     );
   });
 }

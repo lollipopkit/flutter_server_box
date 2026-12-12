@@ -23,12 +23,11 @@ import 'package:server_box/core/sync/file_log.dart';
 import 'package:server_box/core/sync/remotes.dart';
 import 'package:server_box/core/sync/sync.dart';
 import 'package:server_box/data/model/app/bak/backup2.dart';
-import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/res/misc.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/route_fixture.dart';
 import '../helpers/rust_lib_helper.dart';
 import '../helpers/ssh_e2e.dart';
 
@@ -242,7 +241,7 @@ void main() {
   for (final (name, password, make) in [
     ('v4', _password, (String path) async {
       Stores.setting.timeout.put(17);
-      Stores.server.put(Spi(id: 'srv-fixture', name: 'fixture', ssh: SshCredential(ip: '10.0.0.9', user: 'root')));
+      seedSshServer(id: 'srv-fixture', name: 'fixture', host: '10.0.0.9', user: 'root');
       await File(await BackupArchive.backup(null, SealWithPassword(_password))).copy(path);
     }),
     ('v3', _fixturePassword, (String path) async {

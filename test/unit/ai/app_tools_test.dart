@@ -6,7 +6,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/server/benchmark/benchmark_run.dart';
 import 'package:server_box/data/model/server/benchmark/yabs_options.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/remote_desktop.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/virt/virt.dart';
@@ -18,7 +17,7 @@ import 'package:server_box/data/res/status.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/view/agent/app_tools.dart';
 
-import '../../helpers/spi_fixture.dart';
+import '../../helpers/route_fixture.dart';
 import '../../helpers/test_db.dart';
 
 class _FakeServersNotifier extends ServersNotifier {
@@ -60,11 +59,13 @@ ToolCtx _ctx([String chatId = 'chat-1']) => ToolCtx(chatId, LlmCancelToken());
 
 String _text(LlmToolResult r) => r.content.first['text'] as String;
 
-Spi _monitorOnlySpi({required String id, required String name}) => Spi(
-  id: id,
-  name: name,
-  monitorHttp: const MonitorHttpCredential(addr: 'http://127.0.0.1:3770', pwd: 'pw'),
-);
+Spi _monitorOnlySpi({required String id, required String name}) =>
+    seedMonitorServer(
+      id: id,
+      name: name,
+      url: 'http://127.0.0.1:3770',
+      pwd: 'pw',
+    );
 
 void main() {
   late ProviderContainer container;
@@ -216,10 +217,10 @@ void main() {
     });
 
     test('reports unloaded, loading, failed, and loaded hosts with guests and stats', () async {
-      final sUnloaded = spiFixture(id: 's0', name: 'Cold', ip: '10.0.0.1');
-      final sLoading = spiFixture(id: 's1', name: 'Busy', ip: '10.0.0.2');
-      final sFailed = spiFixture(id: 's2', name: 'Broken', ip: '10.0.0.3');
-      final sReady = spiFixture(id: 's3', name: 'PVE', ip: '10.0.0.4');
+      final sUnloaded = seedSshServer(id: 's0', name: 'Cold', host: '10.0.0.1');
+      final sLoading = seedSshServer(id: 's1', name: 'Busy', host: '10.0.0.2');
+      final sFailed = seedSshServer(id: 's2', name: 'Broken', host: '10.0.0.3');
+      final sReady = seedSshServer(id: 's3', name: 'PVE', host: '10.0.0.4');
 
       bindContainer(
         servers: {
@@ -320,7 +321,6 @@ void main() {
 
     test('list, read (with tail truncation), run without shell, cancel idle', () async {
       final spi = _monitorOnlySpi(id: 's1', name: 'Alpha');
-      Stores.server.put(spi);
       bindContainer(
         servers: {'s1': spi},
         serverStates: {
@@ -389,7 +389,6 @@ void main() {
 
     test('list, connect validation, disconnect, and unknown action', () async {
       final s1 = _monitorOnlySpi(id: 's1', name: 'Alpha');
-      Stores.server.put(s1);
       bindContainer(
         servers: {'s1': s1},
         serverStates: {

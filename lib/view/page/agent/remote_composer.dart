@@ -78,7 +78,10 @@ final class _RemoteComposerNotifier extends Notifier<_RemoteComposerStateData> {
       state = state.copyWith(choices: null, model: null, thinking: null);
     }
     try {
-      final c = await RemoteAgentTasks.client(serverId)?.agentChoices();
+      final c = await RemoteAgentTasks.run(
+        serverId,
+        (client) => client.agentChoices(),
+      );
       if (!ref.mounted || seq != _choicesSeq || _activeServerId != serverId) {
         return;
       }
@@ -117,6 +120,7 @@ typedef RemoteMessage = ({
   List<String> files,
   MonitorAgentModel? model,
   String? thinkingLevel,
+  Set<String>? agentEndpoints,
 });
 
 /// The box a message to a server's Agent mode is written in — a reply to a
@@ -131,6 +135,7 @@ class RemoteComposer extends ConsumerStatefulWidget {
     this.flow,
     this.blocked = false,
     this.onStop,
+    this.expectedAgentEndpoints,
   });
 
   final String serverId;
@@ -148,6 +153,10 @@ class RemoteComposer extends ConsumerStatefulWidget {
 
   /// Where set, an empty box's button stops the task instead.
   final VoidCallback? onStop;
+
+  /// Optional Monitor agent identity that owns [flow], preventing attachment
+  /// uploads from landing on a replacement agent after a route edit.
+  final Set<String>? expectedAgentEndpoints;
 
   @override
   ConsumerState<RemoteComposer> createState() => _RemoteComposerState();
@@ -211,13 +220,16 @@ class _RemoteComposerState extends ConsumerState<RemoteComposer> {
   /// permissions page does.
   Future<void> _pickMode(LlmPermissionMode mode) async {
     final serverId = widget.serverId;
-    final client = RemoteAgentTasks.client(serverId);
-    if (client == null || _st.savingMode) return;
+    if (!RemoteAgentTasks.hasServer(serverId) || _st.savingMode) return;
     _notifier.setSavingMode(true);
     try {
-      final view = await client.agentPermissions();
-      final saved = await client.saveAgentPermissions(view.permissions.copyWith(defaultMode: mode));
-      RemoteAgentTasks.setDefaultMode(serverId, saved.permissions.mode);
+      await RemoteAgentTasks.run(serverId, (client) async {
+        final view = await client.agentPermissions();
+        final saved = await client.saveAgentPermissions(
+          view.permissions.copyWith(defaultMode: mode),
+        );
+        RemoteAgentTasks.setDefaultMode(serverId, saved.permissions.mode);
+      });
     } catch (e) {
       if (mounted) context.showErrSheet(e);
     } finally {
@@ -255,9 +267,8 @@ class _RemoteComposerState extends ConsumerState<RemoteComposer> {
   Future<void> _send() async {
     final st = _st;
     final text = _text.text.trim();
-    final client = RemoteAgentTasks.client(widget.serverId);
     if ((text.isEmpty && st.files.isEmpty) ||
-        client == null ||
+        !RemoteAgentTasks.hasServer(widget.serverId) ||
         st.sending ||
         widget.blocked ||
         _holdNewTask(st)) {
@@ -268,17 +279,36 @@ class _RemoteComposerState extends ConsumerState<RemoteComposer> {
     final thinking = st.thinking;
     _notifier.setSending(true);
     try {
-      final ids = [for (final f in files) await client.agentUpload(File(f))];
+      Set<String>? uploadAgentEndpoints;
+      final List<String> ids;
+      if (files.isEmpty) {
+        ids = const <String>[];
+      } else {
+        final uploaded = await RemoteAgentTasks.run(
+          widget.serverId,
+          (client) async => [
+            for (final f in files) await client.agentUpload(File(f)),
+          ],
+          expectedAgentEndpoints: widget.expectedAgentEndpoints,
+          onAgentEndpoints: (eps) => uploadAgentEndpoints = eps,
+          throwOnAgentSwitch: true,
+        );
+        if (uploaded == null) return;
+        ids = uploaded;
+      }
       final sent = await widget.onSend((
         text: text,
         files: ids,
         model: model != null && !model.same(widget.flow?.model) ? model : null,
         thinkingLevel: thinking,
+        agentEndpoints: uploadAgentEndpoints ?? widget.expectedAgentEndpoints,
       ));
       if (sent && mounted) {
         _text.clear();
         _notifier.clearAfterSend();
       }
+    } on RemoteAgentSwitchedException {
+      if (mounted) Toast.show(context.l10n.agentRemoteGone);
     } catch (e) {
       Toast.show('$e');
     } finally {

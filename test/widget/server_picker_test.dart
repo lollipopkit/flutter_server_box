@@ -25,7 +25,7 @@ import 'package:server_box/view/widget/dist_icon.dart';
 import 'package:server_box/view/widget/server_picker.dart';
 import 'package:server_box/view/widget/tag_manager_sheet.dart';
 
-import '../helpers/spi_fixture.dart';
+import '../helpers/route_fixture.dart';
 import '../helpers/test_db.dart';
 
 void main() {
@@ -39,13 +39,9 @@ void main() {
     // `DistIcon` reads the cache through `Stores.serverDist`.
     Stores.setting.serverStatusUpdateInterval.put(0);
 
-    Stores.server.put(
-      spiFixture(id: 'a', name: 'alpha', ip: '10.0.0.1', tags: ['prod']),
-    );
-    Stores.server.put(
-      spiFixture(id: 'b', name: 'beta', ip: '10.0.0.2', tags: ['staging']),
-    );
-    Stores.server.put(spiFixture(id: 'c', name: 'gamma', ip: '10.0.0.3'));
+    seedSshServer(id: 'a', name: 'alpha', host: '10.0.0.1', tags: ['prod']);
+    seedSshServer(id: 'b', name: 'beta', host: '10.0.0.2', tags: ['staging']);
+    seedSshServer(id: 'c', name: 'gamma', host: '10.0.0.3');
   });
 
   tearDown(() async {
@@ -180,8 +176,8 @@ void main() {
     await close(tester);
 
     // Nothing tagged: no row, rather than an empty strip of chrome.
-    Stores.server.put(spiFixture(id: 'a', name: 'alpha', ip: '10.0.0.1'));
-    Stores.server.put(spiFixture(id: 'b', name: 'beta', ip: '10.0.0.2'));
+    seedSshServer(id: 'a', name: 'alpha', host: '10.0.0.1');
+    seedSshServer(id: 'b', name: 'beta', host: '10.0.0.2');
     await open(tester);
     expect(
       find.byKey(const ValueKey('server-picker-tag-strip')),

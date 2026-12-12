@@ -1,5 +1,40 @@
-import 'package:server_box/data/model/server/ssh_credential.dart'
-    show MoshPrediction, SshFileTransport;
+/// How this app moves file contents to and from a server over SSH.
+///
+/// A property of the *host*, which is why it is stored per server rather than
+/// as an app setting: one machine in someone's list may be a NAS running a
+/// current OpenSSH and the next an OpenWrt router whose firmware has no SFTP
+/// subsystem at all.
+///
+/// Not probed. Opening an SFTP session and falling back on failure would work
+/// for the case it is aimed at and be wrong for every other kind of failure —
+/// a link that dropped, an account that was locked — where the fallback can
+/// only fail a second time, more slowly, and leave the user reading the wrong
+/// error. The user knows which their device is; the app asks once.
+enum SshFileTransport {
+  /// The SFTP subsystem. One channel, random access, and a protocol that
+  /// answers metadata questions itself, so it is what everything that can use
+  /// it should use.
+  sftp,
+
+  /// `scp` for the bytes and a shell for everything else.
+  ///
+  /// For a host with no SFTP subsystem to offer (#1288). Slower and coarser —
+  /// no random access, a channel per operation — but it needs nothing of the
+  /// server that running a command does not already prove.
+  scp,
+}
+
+/// Controls when Mosh local echo predictions are rendered above the terminal.
+enum MoshPrediction {
+  /// Show predictions automatically when latency or unacknowledged delay warrants it.
+  adaptive,
+
+  /// Always display speculative local echo for eligible printable input.
+  always,
+
+  /// Never display speculative local echo.
+  never,
+}
 
 /// How a server's routes are dialed when multiple routes are enabled.
 enum DialMode {

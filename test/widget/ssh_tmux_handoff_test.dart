@@ -16,7 +16,7 @@ import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/ssh/page/page.dart';
 import 'package:server_box/view/page/ssh/widget/tmux_window_bar.dart';
 
-import '../helpers/spi_fixture.dart';
+import '../helpers/route_fixture.dart';
 import '../helpers/test_db.dart';
 
 void main() {
@@ -35,7 +35,7 @@ void main() {
   /// Mounts a page on a tab-held tmux session, removes it ([handOff] first
   /// when asked) and mounts another on the same session.
   Future<void> remount(WidgetTester tester, {required bool handOff}) async {
-      final spi = spiFixture(id: 'srv-1', name: 'web', ip: '10.0.0.1', user: 'u');
+      final spi = seedSshServer(id: 'srv-1', name: 'web', host: '10.0.0.1', user: 'u');
       final rawShell = _FakeTmuxControlShell();
       final controlClient = TmuxControlClient(rawShell);
       final tmuxShell = TmuxControlShellSession(controlClient, rawShell);
@@ -135,7 +135,7 @@ void main() {
   );
 
   test('SshPageArgs.embeddedIn preserves onSession and onReveal', () {
-    final spi = spiFixture(id: 'srv-1', name: 'web', ip: '10.0.0.1', user: 'u');
+    final spi = seedSshServer(id: 'srv-1', name: 'web', host: '10.0.0.1', user: 'u');
     void onSession(TerminalSession s) {}
     void onReveal() {}
     final visible = ValueNotifier(true);

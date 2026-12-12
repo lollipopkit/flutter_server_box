@@ -1,8 +1,11 @@
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
+import 'package:server_box/data/store/credential.dart';
 import 'package:server_box/data/store/migrations/all.dart';
 import 'package:server_box/data/store/migrations/m034_identity_files.dart';
 import 'package:server_box/data/store/migrations/m052_server_routes.dart';
+import 'package:server_box/data/store/node.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/tables.dart';
 
@@ -78,13 +81,20 @@ void main() {
     await const ServerRoutesMigration().apply();
 
     final store = ServerStore();
-    expect(store.fetchOneRaw('one')!.ssh!.resolvedIdentityFiles, ['~/.ssh/id_ed25519']);
-    expect(store.fetchOneRaw('many')!.ssh!.resolvedIdentityFiles, ['~/.ssh/a', '~/.ssh/b']);
+    final nodes = {for (final n in NodeStore().fetch()) n.id: n};
+    final creds = {for (final c in CredentialStore().fetch()) c.id: c};
+    List<String> filesOf(String id) => SpiRouteQuery.primarySshCredentialOf(
+      store.fetchOneRaw(id)!,
+      nodesById: nodes,
+      credentialsById: creds,
+    )!.identityFiles;
+    expect(filesOf('one'), ['~/.ssh/id_ed25519']);
+    expect(filesOf('many'), ['~/.ssh/a', '~/.ssh/b']);
     expect(
-      store.fetchOneRaw('odd')!.ssh!.resolvedIdentityFiles,
+      filesOf('odd'),
       ['${IdentityFilesMigration.legacyPrefix}not json'],
     );
-    expect(store.fetchOneRaw('none')!.ssh!.resolvedIdentityFiles, isEmpty);
+    expect(filesOf('none'), isEmpty);
   });
 
   test('is safe to run again', () async {
@@ -94,7 +104,17 @@ void main() {
     await const IdentityFilesMigration().apply();
     await const ServerRoutesMigration().apply();
 
-    expect(ServerStore().fetchOneRaw('many')!.ssh!.resolvedIdentityFiles, ['~/.ssh/a', '~/.ssh/b']);
+    final spi = ServerStore().fetchOneRaw('many')!;
+    final nodes = {for (final n in NodeStore().fetch()) n.id: n};
+    final creds = {for (final c in CredentialStore().fetch()) c.id: c};
+    expect(
+      SpiRouteQuery.primarySshCredentialOf(
+        spi,
+        nodesById: nodes,
+        credentialsById: creds,
+      )!.identityFiles,
+      ['~/.ssh/a', '~/.ssh/b'],
+    );
   });
 
   test('the rows go with their server', () async {

@@ -65,6 +65,7 @@ class TrayService with WidgetsBindingObserver {
   ProviderSubscription<ServersState>? _watchedAll;
   ValueListenable<String>? _localeListenable;
   ValueListenable<int>? _themeModeListenable;
+  ValueListenable<bool>? _keepRunningListenable;
   Window? _window;
   ListenerId? _windowListenerId;
   var _quitting = false;
@@ -82,12 +83,15 @@ class TrayService with WidgetsBindingObserver {
   void init() {
     if (!isDesktop) return;
     _channel.setMethodCallHandler(_onNative);
+    _syncKeepRunning();
     _ensureWindow();
     WidgetsBinding.instance.addObserver(this);
     _localeListenable = Stores.setting.locale.listenable()
       ..addListener(_onLocaleChanged);
     _themeModeListenable = Stores.setting.themeMode.listenable()
       ..addListener(_onThemeChanged);
+    _keepRunningListenable = Stores.setting.trayKeepRunning.listenable()
+      ..addListener(_syncKeepRunning);
     RNodes.app.addListener(_onThemeChanged);
     ThemePackages.preview.addListener(_onThemeChanged);
 
@@ -105,6 +109,7 @@ class TrayService with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _localeListenable?.removeListener(_onLocaleChanged);
     _themeModeListenable?.removeListener(_onThemeChanged);
+    _keepRunningListenable?.removeListener(_syncKeepRunning);
     RNodes.app.removeListener(_onThemeChanged);
     ThemePackages.preview.removeListener(_onThemeChanged);
     for (final sub in _watched.values) {
@@ -147,9 +152,15 @@ class TrayService with WidgetsBindingObserver {
   /// forgotten first, since the rows may be identical and only the shape
   /// different.
   void applySetting() {
+    _syncKeepRunning();
     _ensureWindow();
     _shown = null;
     _schedule();
+  }
+
+  void _syncKeepRunning() {
+    if (!isMacOS) return;
+    unawaited(_invoke('setKeepRunning', Stores.setting.trayKeepRunning.fetch()));
   }
 
   void _resubscribe(ServersState state) {
@@ -274,7 +285,7 @@ class TrayService with WidgetsBindingObserver {
         // Past the keep-running interception, which is the point of the item:
         // the window hides on close while the app is meant to stay resident,
         // and this is the way out that leaves.
-        _quitWindow();
+        await _quitWindow();
       case 'server':
         final id = call.arguments;
         if (id is String) _openServer(id);
@@ -282,8 +293,9 @@ class TrayService with WidgetsBindingObserver {
     return null;
   }
 
-  void _quitWindow() {
+  Future<void> _quitWindow() async {
     _quitting = true;
+    if (isMacOS) await _invoke('prepareQuit');
     try {
       final window = _ensureWindow();
       if (window != null && window.close()) return;

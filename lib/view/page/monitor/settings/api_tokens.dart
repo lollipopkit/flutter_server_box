@@ -4,24 +4,32 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/monitor/http.dart';
+import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/server/monitor/monitor_api_token.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 
 const _unset = Object();
 
-typedef _ApiTokensKey = ({Object token, MonitorHttpCredential monitor});
+typedef _ApiTokensKey = ({Object token, Spi spi});
 
 final class _MonitorApiTokensState {
   final List<MonitorApiToken>? tokens;
   final MonitorMcpPolicy? policy;
+  final String? mcpEndpointUrl;
   final String? error;
 
-  const _MonitorApiTokensState({this.tokens, this.policy, this.error});
+  const _MonitorApiTokensState({
+    this.tokens,
+    this.policy,
+    this.mcpEndpointUrl,
+    this.error,
+  });
 
   _MonitorApiTokensState copyWith({
     Object? tokens = _unset,
     Object? policy = _unset,
+    Object? mcpEndpointUrl = _unset,
     Object? error = _unset,
   }) => _MonitorApiTokensState(
     tokens: identical(tokens, _unset)
@@ -30,6 +38,9 @@ final class _MonitorApiTokensState {
     policy: identical(policy, _unset)
         ? this.policy
         : policy as MonitorMcpPolicy?,
+    mcpEndpointUrl: identical(mcpEndpointUrl, _unset)
+        ? this.mcpEndpointUrl
+        : mcpEndpointUrl as String?,
     error: identical(error, _unset) ? this.error : error as String?,
   );
 }
@@ -43,34 +54,44 @@ final class _MonitorApiTokensNotifier extends Notifier<_MonitorApiTokensState> {
   _MonitorApiTokensNotifier(this._key);
   final _ApiTokensKey _key;
 
-  late MonitorClientLease _lease;
+  late RouteMonitorHolder _holder;
   var _loadSeq = 0;
 
-  MonitorHttpClient get client => _lease.client;
+  Future<T> run<T>(Future<T> Function(MonitorHttpClient client) action) =>
+      _holder.run(action);
 
   @override
   _MonitorApiTokensState build() {
-    final lease = _lease = MonitorClientLease(_key.monitor);
-    ref.onDispose(lease.release);
+    final holder = _holder = RouteMonitorHolder(
+      (cancel) => RouteDialService.acquireMonitor(_key.spi, cancel: cancel),
+    );
+    ref.onDispose(holder.release);
     Future.microtask(load);
     return const _MonitorApiTokensState();
   }
 
   Future<void> load() async {
     if (!ref.mounted) return;
-    final lease = _lease;
-    final client = lease.client;
+    final holder = _holder;
     final seq = ++_loadSeq;
-    bool current() => ref.mounted && identical(lease, _lease) && seq == _loadSeq;
+    bool current() => ref.mounted && identical(holder, _holder) && seq == _loadSeq;
     try {
-      final results = await Future.wait([
-        client.apiTokens(),
-        client.mcpPolicy(),
-      ]);
+      final result = await holder.run((client) async {
+        final results = await Future.wait([
+          client.apiTokens(),
+          client.mcpPolicy(),
+        ]);
+        return (
+          tokens: results[0] as List<MonitorApiToken>,
+          policy: results[1] as MonitorMcpPolicy,
+          endpointUrl: client.mcpEndpointUrl,
+        );
+      });
       if (!current()) return;
       state = state.copyWith(
-        tokens: results[0] as List<MonitorApiToken>,
-        policy: results[1] as MonitorMcpPolicy,
+        tokens: result.tokens,
+        policy: result.policy,
+        mcpEndpointUrl: result.endpointUrl,
         error: null,
       );
     } catch (e) {
@@ -134,9 +155,9 @@ final class _PermFieldsNotifier extends Notifier<_PermFieldsState> {
 /// MCP access (`/api/v1/api-tokens*`, #1681): endpoint URL, global permission
 /// ceiling, and per-token scopes and command rules.
 final class MonitorApiTokensArgs {
-  final MonitorHttpCredential monitor;
+  final Spi spi;
 
-  const MonitorApiTokensArgs(this.monitor);
+  const MonitorApiTokensArgs(this.spi);
 }
 
 final class MonitorApiTokensPage extends ConsumerStatefulWidget {
@@ -158,7 +179,7 @@ final class _MonitorApiTokensPageState
     extends ConsumerState<MonitorApiTokensPage> {
   final _stateKey = Object();
 
-  _ApiTokensKey get _key => (token: _stateKey, monitor: widget.args.monitor);
+  _ApiTokensKey get _key => (token: _stateKey, spi: widget.args.spi);
 
   @override
   Widget build(BuildContext context) => _buildPage(context);
@@ -171,9 +192,9 @@ extension on _MonitorApiTokensPageState {
     final key = _key;
     final s = ref.watch(_apiTokensProvider(key));
     final notifier = ref.read(_apiTokensProvider(key).notifier);
-    final client = notifier.client;
     final tokens = s.tokens;
     final policy = s.policy;
+    final endpointUrl = s.mcpEndpointUrl;
     return Scaffold(
       appBar: CustomAppBar(
         title: Text(l10n.monitorMcpAccess),
@@ -196,15 +217,16 @@ extension on _MonitorApiTokensPageState {
           : ListView(
               padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
               children: [
-                ListTile(
-                  leading: const Icon(Icons.link),
-                  title: Text(l10n.monitorMcpEndpoint),
-                  subtitle: Text(client.mcpEndpointUrl, style: UIs.textGrey),
-                  trailing: Btn.icon(
-                    icon: const Icon(Icons.copy, size: 18),
-                    onTap: () => Pfs.copy(client.mcpEndpointUrl),
-                  ),
-                ).cardx,
+                if (endpointUrl != null)
+                  ListTile(
+                    leading: const Icon(Icons.link),
+                    title: Text(l10n.monitorMcpEndpoint),
+                    subtitle: Text(endpointUrl, style: UIs.textGrey),
+                    trailing: Btn.icon(
+                      icon: const Icon(Icons.copy, size: 18),
+                      onTap: () => Pfs.copy(endpointUrl),
+                    ),
+                  ).cardx,
                 if (policy != null)
                   ListTile(
                     leading: const Icon(Icons.tune),
@@ -257,18 +279,19 @@ extension on _MonitorApiTokensPageState {
 
 extension on _MonitorApiTokensPageState {
   bool _isSameKey(_ApiTokensKey key) =>
-      mounted && widget.args.monitor == key.monitor;
+      mounted && widget.args.spi == key.spi;
 
   Future<void> _editGlobalPolicy(MonitorMcpPolicy current) async {
     final key = _key;
     final notifier = ref.read(_apiTokensProvider(key).notifier);
-    final client = notifier.client;
     final edited = await _askPolicy(context, ref, current);
     if (edited == null || !_isSameKey(key)) return;
     try {
-      final saved = await client.saveMcpPolicy(
-        scopes: edited.scopes,
-        commands: edited.commands,
+      final saved = await notifier.run(
+        (client) => client.saveMcpPolicy(
+          scopes: edited.scopes,
+          commands: edited.commands,
+        ),
       );
       if (!_isSameKey(key)) return;
       notifier.setPolicy(saved);
@@ -282,11 +305,10 @@ extension on _MonitorApiTokensPageState {
   Future<void> _create() async {
     final key = _key;
     final notifier = ref.read(_apiTokensProvider(key).notifier);
-    final client = notifier.client;
     final secret = await _askAndMintToken(
       context,
       ref,
-      client,
+      notifier.run,
       isActive: () => _isSameKey(key),
     );
     if (secret == null || !_isSameKey(key)) return;
@@ -298,15 +320,16 @@ extension on _MonitorApiTokensPageState {
   Future<void> _editToken(MonitorApiToken token) async {
     final key = _key;
     final notifier = ref.read(_apiTokensProvider(key).notifier);
-    final client = notifier.client;
     final edited = await _askEditToken(context, ref, token);
     if (edited == null || !_isSameKey(key)) return;
     try {
-      await client.updateApiToken(
-        token.id,
-        name: edited.name,
-        scopes: edited.scopes,
-        commands: edited.commands,
+      await notifier.run(
+        (client) => client.updateApiToken(
+          token.id,
+          name: edited.name,
+          scopes: edited.scopes,
+          commands: edited.commands,
+        ),
       );
       if (!_isSameKey(key)) return;
       await notifier.load();
@@ -320,7 +343,6 @@ extension on _MonitorApiTokensPageState {
   Future<void> _revoke(MonitorApiToken token) async {
     final key = _key;
     final notifier = ref.read(_apiTokensProvider(key).notifier);
-    final client = notifier.client;
     final ok = await context.showSheet<bool>(
       title: l10n.monitorMcpRevoke,
       child: Text(l10n.monitorMcpRevokeHint(token.name)),
@@ -328,7 +350,7 @@ extension on _MonitorApiTokensPageState {
     );
     if (ok != true || !_isSameKey(key)) return;
     try {
-      await client.revokeApiToken(token.id);
+      await notifier.run((client) => client.revokeApiToken(token.id));
       if (!_isSameKey(key)) return;
       await notifier.load();
     } catch (e) {
@@ -554,7 +576,7 @@ Future<_EditedPolicy?> _askPolicy(
 Future<String?> _askAndMintToken(
   BuildContext context,
   WidgetRef ref,
-  MonitorHttpClient client, {
+  Future<T> Function<T>(Future<T> Function(MonitorHttpClient client)) run, {
   required bool Function() isActive,
 }) async {
   final nameCtrl = TextEditingController();
@@ -645,16 +667,18 @@ Future<String?> _askAndMintToken(
           }
           submitting = true;
           try {
-            final created = await client.createApiToken(
-              name: trimmed,
-              password: passwordCtrl.text,
-              scopes: _orderedScopes(perm.scopes),
-              commands: MonitorMcpCommandPolicy(
-                mode: perm.mode,
-                allow: _parseLines(allowCtrl.text),
-                deny: _parseLines(denyCtrl.text),
+            final created = await run(
+              (client) => client.createApiToken(
+                name: trimmed,
+                password: passwordCtrl.text,
+                scopes: _orderedScopes(perm.scopes),
+                commands: MonitorMcpCommandPolicy(
+                  mode: perm.mode,
+                  allow: _parseLines(allowCtrl.text),
+                  deny: _parseLines(denyCtrl.text),
+                ),
+                days: life,
               ),
-              days: life,
             );
             final ctx = sheetContext;
             if (ctx != null && ctx.mounted) {

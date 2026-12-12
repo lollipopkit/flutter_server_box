@@ -13,7 +13,7 @@ import 'package:server_box/data/provider/server/selection.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/store/sync_records.dart';
 
-import '../../helpers/spi_fixture.dart';
+import '../../helpers/route_fixture.dart';
 import '../../helpers/test_db.dart';
 
 void main() {
@@ -31,8 +31,7 @@ void main() {
   test('CRUD, tags, renameTag, and forServer round-trip', () {
     const cred = BmcCredential(id: 'c1', name: 'rack', user: 'root', pwd: 'pw');
     Stores.bmcCredential.put(cred);
-    final srv = spiFixture(id: 's1', name: 'host-a', ip: '10.0.0.1');
-    Stores.server.put(srv);
+    seedSshServer(id: 's1', name: 'host-a', host: '10.0.0.1');
 
     const linked = BmcTarget(
       id: 'b1',
@@ -83,7 +82,7 @@ void main() {
     Stores.bmcCredential.put(
       const BmcCredential(id: 'c-late', name: 'late-cred', user: 'u', pwd: 'p'),
     );
-    Stores.server.put(spiFixture(id: 's-late', name: 'late-srv', ip: '10.0.0.5'));
+    seedSshServer(id: 's-late', name: 'late-srv', host: '10.0.0.5');
 
     Stores.bmcTarget.writeLinks(pending);
     Stores.bmcTarget.invalidate();
@@ -93,7 +92,7 @@ void main() {
   });
 
   test('deleting a server unlinks its BMC target instead of deleting it', () {
-    Stores.server.put(spiFixture(id: 's1', name: 'web', ip: '10.0.0.1'));
+    seedSshServer(id: 's1', name: 'web', host: '10.0.0.1');
     Stores.bmcTarget.put(
       const BmcTarget(
         id: 'b1',
@@ -111,9 +110,8 @@ void main() {
   });
 
   test('renaming a server keeps its BMC target linked', () {
-    final oldSrv = spiFixture(id: 'old-id', name: 'web', ip: '10.0.0.1');
+    final oldSrv = seedSshServer(id: 'old-id', name: 'web', host: '10.0.0.1');
     final newSrv = oldSrv.copyWith(id: 'new-id');
-    Stores.server.put(oldSrv);
     Stores.bmcTarget.put(
       const BmcTarget(
         id: 'b1',
@@ -130,7 +128,7 @@ void main() {
   });
 
   test('linking a second BMC target to a server unlinks the previous one', () {
-    Stores.server.put(spiFixture(id: 's1', name: 'web', ip: '10.0.0.1'));
+    seedSshServer(id: 's1', name: 'web', host: '10.0.0.1');
     Stores.bmcTarget.put(
       const BmcTarget(
         id: 'b1',
@@ -159,7 +157,7 @@ void main() {
       user: 'admin',
       pwd: 'pw',
     );
-    final srv = spiFixture(id: 's-legacy', name: 'legacy-host', ip: '10.0.0.9');
+    final srv = sshServerFixture(id: 's-legacy', name: 'legacy-host', host: '10.0.0.9').spi;
     final spiJson =
         (json.decode(json.encode(srv.toJson())) as Map<String, dynamic>)
           ..['bmc'] = {
@@ -218,8 +216,7 @@ void main() {
   test('forced <= v43 restore clears removed linked BMC, keeps standalone, and reuses existing linked id', () async {
     const cred = BmcCredential(id: 'cred-1', name: 'bmc', user: 'root', pwd: 'pw');
     Stores.bmcCredential.put(cred);
-    final srv = spiFixture(id: 's1', name: 'host-1', ip: '10.0.0.1');
-    Stores.server.put(srv);
+    final srv = seedSshServer(id: 's1', name: 'host-1', host: '10.0.0.1');
     // Existing local linked BMC with a non-`bmc_s1` id + a standalone BMC.
     Stores.bmcTarget.put(
       const BmcTarget(
@@ -281,7 +278,7 @@ void main() {
   });
 
   test('EntityStore.merge server deletion stamps linked bmc_target for sync', () {
-    Stores.server.put(spiFixture(id: 's1', name: 'web', ip: '10.0.0.1'));
+    seedSshServer(id: 's1', name: 'web', host: '10.0.0.1');
     Stores.bmcTarget.put(
       const BmcTarget(
         id: 'b1',
@@ -306,7 +303,7 @@ void main() {
   });
 
   test('EntityStore.merge server tombstone does not lower newer bmc_target updated_at', () {
-    Stores.server.put(spiFixture(id: 's1', name: 'web', ip: '10.0.0.1'));
+    seedSshServer(id: 's1', name: 'web', host: '10.0.0.1');
     Stores.bmcTarget.put(
       const BmcTarget(
         id: 'b1',
@@ -335,7 +332,7 @@ void main() {
     Stores.bmcCredential.put(
       const BmcCredential(id: 'c1', name: 'rack', user: 'root', pwd: 'pw'),
     );
-    Stores.server.put(spiFixture(id: 's1', name: 'srv', ip: '10.0.0.1'));
+    seedSshServer(id: 's1', name: 'srv', host: '10.0.0.1');
 
     final container = ProviderContainer();
     addTearDown(container.dispose);
@@ -424,7 +421,7 @@ void main() {
       user: 'root',
       pwd: 'pw',
     );
-    final srv = spiFixture(id: 's-sync', name: 'sync-srv', ip: '10.0.0.7');
+    final srv = sshServerFixture(id: 's-sync', name: 'sync-srv', host: '10.0.0.7').spi;
     final hlc = SyncClock.now();
     String h(int seq) =>
         syncStampOf(ms: BigInt.from(hlc + seq), device: BigInt.one);

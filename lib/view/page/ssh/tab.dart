@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/inset.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/monitor/terminal.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/ssh/mosh.dart';
 import 'package:server_box/data/model/app/feature.dart';
 import 'package:server_box/data/model/app/tab.dart';
@@ -134,7 +135,7 @@ class _SshSession {
     if (backend is MonitorShellBackend) return 'Monitor';
     if (backend is LocalShellBackend ||
         source is LocalSource ||
-        (spi?.local ?? false)) {
+        (spi != null && SpiRouteQuery.isLocalServer(spi!))) {
       return 'Local';
     }
     return 'SSH';
@@ -146,7 +147,7 @@ class _SshSession {
 
   /// Address or local shell path shown when no program status headline is set.
   String? get addressLabel => switch (source) {
-    ServerSource(:final spi) => spi.displayAddr,
+    ServerSource(:final spi) => SpiRouteQuery.displayAddrOf(spi),
     LocalSource(rootfs: true, :final profileId) => () {
       final profile = profileId == null
           ? Rootfs.selected
@@ -167,7 +168,9 @@ class _SshSession {
 
   /// Whether this session's address is a remote server host/IP that should stay
   /// hidden at rest and reveal only on hover.
-  bool get isAddressPrivate => source is ServerSource && !(spi?.local ?? false);
+  bool get isAddressPrivate =>
+      source is ServerSource &&
+      !(spi != null && SpiRouteQuery.isLocalServer(spi!));
 
   /// Non-private detail text for sheets: program status, local shell, or Linux
   /// rootfs, omitting remote server IPs.

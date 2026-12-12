@@ -343,8 +343,8 @@ class KvToTablesMigration extends SchemaMigration {
         {
           for (final MapEntry(key: id, value: entry) in pending.entries)
             id: (
-              spi: entry.spi.copyWith(
-                ssh: entry.spi.ssh?.copyWith(jumpIds: () => jumps[id]),
+              data: entry.data.copyWith(
+                ssh: () => entry.data.ssh?.copyWith(jumpIds: () => jumps[id]),
               ),
               updatedAt: entry.updatedAt,
               rev: 0,
@@ -493,9 +493,11 @@ class KvToTablesMigration extends SchemaMigration {
           : const <String>[];
       v53Pending = _V53HiveServer(
         updatedAt: row.updatedAt,
-        spi: Spi(
-          id: id,
-          name: v['name'] as String? ?? id,
+        data: LegacySpiData(
+          base: Spi(
+            id: id,
+            name: v['name'] as String? ?? id,
+          ),
           ssh: hasSsh
               ? legacy.SshCredential(
                   ip: sshIp,
@@ -957,8 +959,8 @@ class KvToTablesMigration extends SchemaMigration {
 }
 
 final class _V53HiveServer {
-  const _V53HiveServer({required this.spi, required this.updatedAt});
+  const _V53HiveServer({required this.data, required this.updatedAt});
 
-  final Spi spi;
+  final LegacySpiData data;
   final int updatedAt;
 }

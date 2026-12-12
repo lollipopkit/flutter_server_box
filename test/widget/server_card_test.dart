@@ -11,6 +11,7 @@ import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/data/model/app/scripts/cmd_types.dart';
 import 'package:server_box/data/model/bmc/bmc_target.dart';
 import 'package:server_box/data/model/server/server.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/status/conn.dart';
 import 'package:server_box/data/model/server/status/cpu.dart';
 import 'package:server_box/data/model/server/status/disk.dart';
@@ -33,7 +34,7 @@ import 'package:server_box/view/widget/status/density.dart';
 import 'package:server_box/view/widget/status/metric_row.dart';
 import 'package:server_box/view/widget/status/sizes.dart';
 
-import '../helpers/spi_fixture.dart';
+import '../helpers/route_fixture.dart';
 import '../helpers/test_db.dart';
 
 /// What a card draws once its server has answered.
@@ -153,7 +154,7 @@ void main() {
           home: Scaffold(
             body: ServerCard(
               srv: ServerState(
-                spi: spiFixture(id: 'srv-1', name: 'web', ip: 'h', user: 'u'),
+                spi: seedSshServer(id: 'srv-1', name: 'web', host: 'h', user: 'u'),
                 status: sampled(
                   everything: everything,
                   sensor: sensor,
@@ -206,7 +207,7 @@ void main() {
     ServerCardReadings readingsOf({bool everything = false}) =>
         serverCardReadings(
           ServerState(
-            spi: spiFixture(id: 'srv-1', name: 'web', ip: 'h', user: 'u'),
+            spi: seedSshServer(id: 'srv-1', name: 'web', host: 'h', user: 'u'),
             // A sensor whenever there is a swap, so that one of the two is
             // left without a slot.
             status: sampled(everything: everything, sensor: everything),
@@ -589,14 +590,12 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
-    Stores.server.put(
-      spiFixture(
-        id: 'srv-long',
-        name: 'a server whose name is far longer than any card is wide',
-        ip: 'h',
-        user: 'u',
-        autoConnect: false,
-      ),
+    seedSshServer(
+      id: 'srv-long',
+      name: 'a server whose name is far longer than any card is wide',
+      host: 'h',
+      user: 'u',
+      autoConnect: false,
     );
 
     await tester.pumpWidget(
@@ -693,7 +692,7 @@ void main() {
       // it, and 17 complete rows are not 90%.
       final items = <StatusCardItem>[
         for (var i = 0; i < 20; i++)
-          ServerCardItem(spiFixture(id: 's$i', name: 'srv-$i')),
+          ServerCardItem(Spi(id: 's$i', name: 'srv-$i')),
       ];
       double heightOf(StatusCardItem _) => 200;
       expect(
@@ -721,7 +720,7 @@ void main() {
       // 4 servers + 1 BMC + 12 Uptimers (17 items total).
       final items = <StatusCardItem>[
         for (var i = 0; i < 4; i++)
-          ServerCardItem(spiFixture(id: 's$i', name: 'srv-$i')),
+          ServerCardItem(Spi(id: 's$i', name: 'srv-$i')),
         const BmcCardItem(
           BmcTarget(id: 'b0', name: 'bmc-0', addr: 'https://10.0.0.2'),
         ),
@@ -849,7 +848,7 @@ void main() {
         for (var g = 0; g < 5; g++)
           [
             for (var i = 0; i < 2; i++)
-              ServerCardItem(spiFixture(id: 'g$g-$i', name: 'g$g-$i')),
+              ServerCardItem(Spi(id: 'g$g-$i', name: 'g$g-$i')),
           ],
       ];
       final flat = [for (final g in groups) ...g];

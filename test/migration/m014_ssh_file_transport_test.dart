@@ -1,8 +1,10 @@
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/store/migrations/m014_ssh_file_transport.dart';
 import 'package:server_box/data/store/migrations/m052_server_routes.dart';
+import 'package:server_box/data/store/node.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/tables.dart';
 
@@ -76,7 +78,12 @@ void main() {
     await const ServerRoutesMigration().apply();
 
     final spi = ServerStore().fetch().single;
-    expect(spi.ssh?.fileTransport, SshFileTransport.sftp);
+    final nodes = {for (final n in NodeStore().fetch()) n.id: n};
+    expect(SpiRouteQuery.primarySshNodeOf(spi, nodesById: nodes), isNotNull);
+    expect(
+      spi.sshUsage?.fileTransport ?? SshFileTransport.sftp,
+      SshFileTransport.sftp,
+    );
   });
 
   test('a value nothing recognises reads as SFTP rather than throwing', () async {
@@ -92,7 +99,12 @@ void main() {
     // Stored by name, so a build that grows a third protocol writes a word this
     // one has never seen. Falling back beats refusing to list the server.
     final spi = ServerStore().fetch().single;
-    expect(spi.ssh?.fileTransport, SshFileTransport.sftp);
+    final nodes = {for (final n in NodeStore().fetch()) n.id: n};
+    expect(SpiRouteQuery.primarySshNodeOf(spi, nodesById: nodes), isNotNull);
+    expect(
+      spi.sshUsage?.fileTransport ?? SshFileTransport.sftp,
+      SshFileTransport.sftp,
+    );
   });
 
   test('runs again without complaining', () async {

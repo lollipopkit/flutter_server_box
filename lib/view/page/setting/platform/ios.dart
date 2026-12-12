@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:plain_notification_token/plain_notification_token.dart';
 import 'package:server_box/core/chan.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/service/watch_sync.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/store/stores.dart';
@@ -193,7 +194,8 @@ final class _WatchSyncRevisionNotifier extends Notifier<int> {
 class _WatchAppTile extends ConsumerWidget {
   const _WatchAppTile();
 
-  static bool _watchable(Spi spi) => spi.monitorDirect != null;
+  static bool _watchable(Spi spi) =>
+      SpiRouteQuery.directMonitorEndpointsOf(spi).isNotEmpty;
 
   List<Spi> get _monitorServers =>
       Stores.server.fetch().where(_watchable).toList();

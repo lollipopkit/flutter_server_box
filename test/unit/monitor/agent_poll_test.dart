@@ -6,7 +6,6 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/provider/server/agent_poll.dart';
 
 void main() {
@@ -15,9 +14,8 @@ void main() {
     var gate = Completer<void>();
     final current = <bool Function()>[];
     final poll = AgentPoll(
-      const MonitorHttpCredential(addr: 'http://127.0.0.1:9'),
       every: const Duration(hours: 1),
-      read: (_, isCurrent) async {
+      read: (isCurrent) async {
         reads++;
         current.add(isCurrent);
         await gate.future;

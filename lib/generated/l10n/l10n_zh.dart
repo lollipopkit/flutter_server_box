@@ -462,9 +462,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get extraArgs => '额外参数';
 
   @override
-  String get fallbackAddrs => '备用地址';
-
-  @override
   String fileTooLarge(String file, String size, String sizeMax) {
     return '文件“$file”大小为 $size，超过上限 $sizeMax。';
   }
@@ -631,27 +628,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get invalidHostFormat => '主机格式无效，仅支持 IPv4、IPv6 和域名字符。';
 
   @override
-  String get jumpServer => '跳板服务器';
-
-  @override
-  String jumpServersNotFoundFmt(String serverName, String jumpIds) {
-    return '未找到 $serverName 配置的跳板服务器：$jumpIds';
-  }
-
-  @override
   String nameAlreadyExistsFmt(String name) {
     return '「$name」已存在';
   }
 
   @override
   String get noJumpServerAvailable => '没有可用的跳板服务器。';
-
-  @override
-  String get jumpServerAndProxyCommandCannotBeUsedTogether =>
-      '跳板服务器与 ProxyCommand 不能同时使用。';
-
-  @override
-  String get noConnectionMethod => '请配置 SSH、Monitor，或两者都配置';
 
   @override
   String get keepForeground => '请将应用保持在前台运行';
@@ -830,10 +812,6 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get proxyCommandNeedsLinux =>
       'ProxyCommand 在本机的 Linux 环境中运行，请先安装一个 Linux 系统。';
-
-  @override
-  String get proxyCommandMobileTip =>
-      '在手机上，该命令会在所选的 Linux 系统中运行。请先在其中安装命令用到的工具（nc、socat 等）。';
 
   @override
   String get pvePasswordRequired => '需要提供 PVE 密码，请在服务器设置中填写。';
@@ -2234,9 +2212,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get connection => '连接方式';
 
   @override
-  String get connectionTip => '可同时启用多种方式，连接时按列表顺序依次尝试。';
-
-  @override
   String get transportNoneOn => '请至少启用一种连接方式。';
 
   @override
@@ -2274,10 +2249,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get sshLegacyAlgorithms => '兼容旧版算法';
-
-  @override
-  String get sshLegacyAlgorithmsTip =>
-      '用于只提供 SHA-1 `ssh-rsa` 主机密钥或 SHA-1 密钥交换的旧 SSH 服务端（路由器、交换机）。安全性较低，仅在设备确实需要时开启。';
 
   @override
   String get appearanceAndPlace => '外观与位置';
@@ -7376,13 +7347,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sshProxies => '代理';
 
   @override
-  String get sshRoute => '连接路由';
-
-  @override
   String get sshRouteDirect => '直连';
-
-  @override
-  String get sshRouteJump => '跳板';
 
   @override
   String get sshRouteCommand => '命令';
@@ -7404,22 +7369,7 @@ class AppLocalizationsZh extends AppLocalizations {
       '无效的 DERP 映射 URL（请使用 https://，仅环回或内网地址允许 http://，且不能包含凭据）';
 
   @override
-  String get tailcatConflict =>
-      'Tailcat 不能与跳板机、代理、Tailscale、ProxyCommand 或 Mosh 同时使用。';
-
-  @override
   String get tailcatScanQr => '扫描 Tailcat 二维码';
-
-  @override
-  String get sshProxyConflict => '代理不能与跳板服务器或 ProxyCommand 同时使用。';
-
-  @override
-  String get sshProxySharedTip => '修改此代理将同步影响所有关联的服务器。';
-
-  @override
-  String sshProxyInUse(int count) {
-    return '有 $count 台服务器正在使用该代理，删除后将转为直连。';
-  }
 
   @override
   String get shareOmittedMissingProxy => 'SSH 代理，因为当前设备的代理列表中不存在该记录。';
@@ -7642,15 +7592,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get tailscaleUnavailable => '当前构建未包含用户态 Tailscale 支持。';
 
   @override
-  String tailscaleAccountInUse(int count) {
-    return '有 $count 台服务器正在使用此账号，删除后将清除其 Tailscale 绑定。';
-  }
-
-  @override
   String get tailscalePeers => '节点';
-
-  @override
-  String get tailscalePickPeer => '选择节点';
 
   @override
   String get tailscaleNoPeers => '此 tailnet 中暂无节点。';
@@ -7672,10 +7614,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get tailscaleBatchImport => '批量导入';
-
-  @override
-  String get sshTailscaleConflict =>
-      'Tailscale 不能与跳板服务器、代理或 ProxyCommand 同时使用。';
 
   @override
   String termLiveSessions(int count) {
@@ -7754,6 +7692,333 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsGroupConnections => '连接';
+
+  @override
+  String get smartNoPerm => '需要权限';
+
+  @override
+  String get smartNoPermTip =>
+      '当前账号无权读取块设备以运行 smartctl。请将账号加入 disk 组，或在 sudoers 中配置 NOPASSWD: /usr/sbin/smartctl 后再启用免密 sudo。';
+
+  @override
+  String get smartTrySudo => '启用免密 sudo';
+
+  @override
+  String get smartStopSudo => '停用免密 sudo';
+
+  @override
+  String get smartConfigure => '去配置';
+
+  @override
+  String get smartPermSheetTitle => '配置 S.M.A.R.T. 读取权限';
+
+  @override
+  String get smartPermSheetSub =>
+      'smartctl 需要读取底层块设备。选择授权方式，App 将通过 sudo 自动完成配置并刷新，避免触发 sudo 告警邮件：';
+
+  @override
+  String get smartPermTabDisk => '加入 disk 组';
+
+  @override
+  String get smartPermTabSudo => '配置 NOPASSWD';
+
+  @override
+  String get smartPermDiskNote => '将账号加入 disk 组并自动重连 SSH 使新权限立即生效，无需开启免密 sudo。';
+
+  @override
+  String get smartPermMonitorDiskNote =>
+      '将 Monitor 服务账号加入 disk 组（仅限 SATA/SCSI），然后重启 Monitor 服务使新权限生效。';
+
+  @override
+  String get smartPermSudoNote =>
+      '写入独立 sudoers 文件（/etc/sudoers.d/zz-serverbox-smartctl，权限 0440）并自动开启 smartctl 免密 sudo。';
+
+  @override
+  String get smartPermMonitorSudoNote =>
+      '写入 sudoers 后，在 Monitor 启动环境设置 SBM_SMARTCTL_SUDO=1 并重启服务。';
+
+  @override
+  String get smartPermApply => '立即配置';
+
+  @override
+  String get smartPermApplying => '正在配置…';
+
+  @override
+  String get smartPermApplied => 'S.M.A.R.T. 权限配置完成';
+
+  @override
+  String get smartPermFailed => '配置失败';
+
+  @override
+  String get smartPermEnableRecheck => '启用免密 sudo 并检测';
+
+  @override
+  String get smartPermRecheck => '重新检测';
+
+  @override
+  String get smartOpenTerminal => '打开 SSH 终端';
+
+  @override
+  String permGrantGroupTitle(String group) {
+    return '加入 $group 权限组';
+  }
+
+  @override
+  String permGrantGroupSub(String group) {
+    return '将当前账号加入 $group 组并自动重连 SSH，之后无需反复输入 sudo 密码。';
+  }
+
+  @override
+  String permGrantGroupNote(String group) {
+    return '将账号加入 $group 组并自动重连 SSH，使新权限立即生效。';
+  }
+
+  @override
+  String permGrantGroupApplied(String group) {
+    return '已加入 $group 组';
+  }
+
+  @override
+  String get routeDialMode => '连接策略';
+
+  @override
+  String get routeDialModeGlobal => '跟随全局设置';
+
+  @override
+  String get routeDialModeSequential => '按顺序';
+
+  @override
+  String get routeDialModeRace => '竞速';
+
+  @override
+  String get routeEditorSimple => '简洁';
+
+  @override
+  String get routeEditorAdvanced => '高级';
+
+  @override
+  String get routeAddRoute => '添加路由';
+
+  @override
+  String get routeHop => '中继';
+
+  @override
+  String get routeHopThroughServer => '通过服务器';
+
+  @override
+  String get routeHopThisDeviceTailscale => '本机 Tailscale 账号';
+
+  @override
+  String get routePromoteToShared => '转为共享';
+
+  @override
+  String get routeSharedBadge => '共享';
+
+  @override
+  String get routePrivateBadge => '私有';
+
+  @override
+  String get routeUseSharedCredential => '使用共享凭据';
+
+  @override
+  String get routeUseSharedNode => '使用共享节点';
+
+  @override
+  String get routePickServerNode => '选择服务器节点';
+
+  @override
+  String get sharedCredentials => '共享凭据';
+
+  @override
+  String get sharedNodes => '共享节点';
+
+  @override
+  String routeAffectedServers(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '影响 $count 台服务器',
+      zero: '未被任何服务器使用',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeAffectedNodes(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '被 $count 个节点引用',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteServerAffected(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '另有 $count 台服务器经此服务器中转，相关路由将被一并移除。',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteServerLeftEmpty(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '以下 $count 台服务器将不再有可用路由：',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get routeDeleteSharedInUseTitle => '正在使用，无法删除';
+
+  @override
+  String routeDeleteSharedInUseBody(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '仍被 $count 台服务器引用，请先解除引用后再删除。',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteSharedNodesInUse(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '仍被 $count 个节点引用，请先解除引用后再删除。',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteKeyInUse(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '正被 $count 项凭据使用，删除后将从这些凭据中移除该密钥。',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get routeErrEmpty => '请至少添加一条路由。';
+
+  @override
+  String get routeErrNoEnabled => '请至少启用一条路由。';
+
+  @override
+  String get routeErrNonDestination => '路由目标必须是 SSH、Monitor 或本机。';
+
+  @override
+  String get routeErrLocalNotSole => '本机路由启用时不能同时启用其他路由。';
+
+  @override
+  String get routeErrLocalAsVia => '本机节点不能作为中继。';
+
+  @override
+  String get routeErrDeviceLocalHasVia =>
+      'Tailscale、Tailcat 和 ProxyCommand 不能再经过其他中继。';
+
+  @override
+  String get routeErrTailcatOnlySsh => 'Tailcat 仅支持承载 SSH。';
+
+  @override
+  String get routeErrCommandOnlySsh => 'ProxyCommand 仅支持承载 SSH。';
+
+  @override
+  String get routeErrViaCycle => '中继链存在循环引用。';
+
+  @override
+  String get routeErrMissingNode => '引用的节点已不存在。';
+
+  @override
+  String get routeErrMissingCredential => '引用的凭据已不存在。';
+
+  @override
+  String get routeErrMissingTailscale => '引用的 Tailscale 账号已不存在。';
+
+  @override
+  String get routeErrPendingRef => '引用的对象仍在同步中。';
+
+  @override
+  String get routeErrCredKindMismatch => '凭据类型与节点不匹配。';
+
+  @override
+  String get routeErrInvalidOwnership => '共享对象不能引用私有对象。';
+
+  @override
+  String get routeWarnTitle => '保存前请确认路由';
+
+  @override
+  String get routeWarnSaveAnyway => '仍然保存';
+
+  @override
+  String routeWarnExcessiveDepth(int depth) {
+    return '中继链深度（$depth）超过 8 层，会增加延迟和故障点。';
+  }
+
+  @override
+  String routeWarnTailnetNoHop(String host) {
+    return '$host 看起来像 Tailscale 地址，但未配置 Tailscale 账号或中继。';
+  }
+
+  @override
+  String routeWarnTailscaleNotInPeers(String host, String account) {
+    return '$host 不在 $account 的节点列表中。若该地址需经另一台服务器的系统 Tailscale 访问，请改用「通过服务器」。';
+  }
+
+  @override
+  String get routeCanvasTitle => '拓扑';
+
+  @override
+  String get routeCanvasFitView => '适应视图';
+
+  @override
+  String get routeCanvasAddRouteVia => '经此节点添加路由';
+
+  @override
+  String get routeCanvasChangeHop => '更改上游节点';
+
+  @override
+  String get routeCanvasDeviceAnchored => '仅直连本机';
+
+  @override
+  String get routeBatchApply => '应用到其他服务器';
+
+  @override
+  String get routeBatchApplyReplace => '替换路由';
+
+  @override
+  String get routeBatchApplyAppend => '追加路由';
+
+  @override
+  String get routeBatchKeepEndpoints => '保留各服务器地址与凭据';
+
+  @override
+  String routeBatchAppliedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '已应用路由到 $count 台服务器',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeBatchSkippedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '已跳过 $count 台服务器',
+    );
+    return '$_temp0';
+  }
 
   @override
   String get plugins => '插件';
@@ -8229,9 +8494,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get extraArgs => '額外參數';
 
   @override
-  String get fallbackAddrs => '備用位址';
-
-  @override
   String fileTooLarge(String file, String size, String sizeMax) {
     return '檔案“$file”大小為 $size，超過上限 $sizeMax。';
   }
@@ -8398,27 +8660,12 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get invalidHostFormat => '主機格式無效，僅支援 IPv4、IPv6 和網域字元。';
 
   @override
-  String get jumpServer => '跳板伺服器';
-
-  @override
-  String jumpServersNotFoundFmt(String serverName, String jumpIds) {
-    return '未找到 $serverName 配置的跳板伺服器：$jumpIds';
-  }
-
-  @override
   String nameAlreadyExistsFmt(String name) {
     return '「$name」已存在';
   }
 
   @override
   String get noJumpServerAvailable => '沒有可用的跳板伺服器。';
-
-  @override
-  String get jumpServerAndProxyCommandCannotBeUsedTogether =>
-      '跳板伺服器與 ProxyCommand 不能同時使用。';
-
-  @override
-  String get noConnectionMethod => '請設定 SSH、Monitor，或兩者都設定';
 
   @override
   String get keepForeground => '請讓 App 保持在前景執行';
@@ -8597,10 +8844,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   @override
   String get proxyCommandNeedsLinux =>
       'ProxyCommand 在本機的 Linux 環境中執行，請先安裝一個 Linux 系統。';
-
-  @override
-  String get proxyCommandMobileTip =>
-      '在手機上，該指令會在所選的 Linux 系統中執行。請先在其中安裝指令用到的工具（nc、socat 等）。';
 
   @override
   String get pvePasswordRequired => '需要提供 PVE 密碼，請在伺服器設定中填寫。';
@@ -10001,9 +10244,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get connection => '連線方式';
 
   @override
-  String get connectionTip => '可同時啟用多種方式，連線時依列表順序依次嘗試。';
-
-  @override
   String get transportNoneOn => '請至少啟用一種連線方式。';
 
   @override
@@ -10040,10 +10280,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get sshLegacyAlgorithms => '舊版演算法相容模式';
-
-  @override
-  String get sshLegacyAlgorithmsTip =>
-      '適用於只提供 SHA-1 `ssh-rsa` 主機金鑰或 SHA-1 金鑰交換的舊式 SSH 伺服器，例如路由器或交換器。此模式安全性較低，只在裝置確實需要時開啟。';
 
   @override
   String get appearanceAndPlace => '外觀與位置';
@@ -15147,13 +15383,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get sshProxies => '代理';
 
   @override
-  String get sshRoute => '連線路由';
-
-  @override
   String get sshRouteDirect => '直連';
-
-  @override
-  String get sshRouteJump => '跳板';
 
   @override
   String get sshRouteCommand => '命令';
@@ -15175,22 +15405,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
       '無效的 DERP 對應 URL（請使用 https://，僅環回或區域網路位址允許 http://，且不可包含憑證）';
 
   @override
-  String get tailcatConflict =>
-      'Tailcat 不能與跳板機、代理、Tailscale、ProxyCommand 或 Mosh 同時使用。';
-
-  @override
   String get tailcatScanQr => '掃描 Tailcat QR 碼';
-
-  @override
-  String get sshProxyConflict => '代理不能與跳板伺服器或 ProxyCommand 同時使用。';
-
-  @override
-  String get sshProxySharedTip => '修改此代理會同步影響所有關聯的伺服器。';
-
-  @override
-  String sshProxyInUse(int count) {
-    return '有 $count 台伺服器正在使用該代理，刪除後將轉為直連。';
-  }
 
   @override
   String get shareOmittedMissingProxy => 'SSH 代理，因為目前裝置的代理清單中不存在該紀錄。';
@@ -15413,15 +15628,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get tailscaleUnavailable => '目前建置未包含使用者態 Tailscale 支援。';
 
   @override
-  String tailscaleAccountInUse(int count) {
-    return '有 $count 台伺服器正在使用此帳號，刪除後將清除其 Tailscale 綁定。';
-  }
-
-  @override
   String get tailscalePeers => '節點';
-
-  @override
-  String get tailscalePickPeer => '選擇節點';
 
   @override
   String get tailscaleNoPeers => '此 tailnet 中尚無節點。';
@@ -15443,10 +15650,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get tailscaleBatchImport => '批次匯入';
-
-  @override
-  String get sshTailscaleConflict =>
-      'Tailscale 無法與跳板伺服器、代理或 ProxyCommand 同時使用。';
 
   @override
   String termLiveSessions(int count) {
@@ -15525,6 +15728,248 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get settingsGroupConnections => '連線';
+
+  @override
+  String get routeDialMode => '連線策略';
+
+  @override
+  String get routeDialModeGlobal => '跟隨全域設定';
+
+  @override
+  String get routeDialModeSequential => '依順序';
+
+  @override
+  String get routeDialModeRace => '競速';
+
+  @override
+  String get routeEditorSimple => '簡潔';
+
+  @override
+  String get routeEditorAdvanced => '進階';
+
+  @override
+  String get routeAddRoute => '新增路由';
+
+  @override
+  String get routeHop => '中繼';
+
+  @override
+  String get routeHopThroughServer => '透過伺服器';
+
+  @override
+  String get routeHopThisDeviceTailscale => '本機 Tailscale 帳號';
+
+  @override
+  String get routePromoteToShared => '轉為共享';
+
+  @override
+  String get routeSharedBadge => '共享';
+
+  @override
+  String get routePrivateBadge => '私有';
+
+  @override
+  String get routeUseSharedCredential => '使用共享憑據';
+
+  @override
+  String get routeUseSharedNode => '使用共享節點';
+
+  @override
+  String get routePickServerNode => '選擇伺服器節點';
+
+  @override
+  String get sharedCredentials => '共享憑據';
+
+  @override
+  String get sharedNodes => '共享節點';
+
+  @override
+  String routeAffectedServers(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '影響 $count 台伺服器',
+      zero: '未被任何伺服器使用',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeAffectedNodes(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '被 $count 個節點引用',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteServerAffected(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '另有 $count 台伺服器經此伺服器中轉，相關路由將被一併移除。',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteServerLeftEmpty(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '以下 $count 台伺服器將不再有可用路由：',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get routeDeleteSharedInUseTitle => '正在使用，無法刪除';
+
+  @override
+  String routeDeleteSharedInUseBody(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '仍被 $count 台伺服器引用，請先解除引用後再刪除。',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteSharedNodesInUse(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '仍被 $count 個節點引用，請先解除引用後再刪除。',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteKeyInUse(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '正被 $count 項憑據使用，刪除後將從這些憑據中移除該金鑰。',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get routeErrEmpty => '請至少新增一條路由。';
+
+  @override
+  String get routeErrNoEnabled => '請至少啟用一條路由。';
+
+  @override
+  String get routeErrNonDestination => '路由目標必須是 SSH、Monitor 或本機。';
+
+  @override
+  String get routeErrLocalNotSole => '本機路由啟用時不能同時啟用其他路由。';
+
+  @override
+  String get routeErrLocalAsVia => '本機節點不能作為中繼。';
+
+  @override
+  String get routeErrDeviceLocalHasVia =>
+      'Tailscale、Tailcat 和 ProxyCommand 不能再經過其他中繼。';
+
+  @override
+  String get routeErrTailcatOnlySsh => 'Tailcat 僅支援承載 SSH。';
+
+  @override
+  String get routeErrCommandOnlySsh => 'ProxyCommand 僅支援承載 SSH。';
+
+  @override
+  String get routeErrViaCycle => '中繼鏈存在循環引用。';
+
+  @override
+  String get routeErrMissingNode => '引用的節點已不存在。';
+
+  @override
+  String get routeErrMissingCredential => '引用的憑據已不存在。';
+
+  @override
+  String get routeErrMissingTailscale => '引用的 Tailscale 帳號已不存在。';
+
+  @override
+  String get routeErrPendingRef => '引用的物件仍在同步中。';
+
+  @override
+  String get routeErrCredKindMismatch => '憑據類型與節點不符。';
+
+  @override
+  String get routeErrInvalidOwnership => '共享物件不能引用私有物件。';
+
+  @override
+  String get routeWarnTitle => '儲存前請確認路由';
+
+  @override
+  String get routeWarnSaveAnyway => '仍然儲存';
+
+  @override
+  String routeWarnExcessiveDepth(int depth) {
+    return '中繼鏈深度（$depth）超過 8 層，會增加延遲與故障點。';
+  }
+
+  @override
+  String routeWarnTailnetNoHop(String host) {
+    return '$host 看起來像 Tailscale 位址，但未設定 Tailscale 帳號或中繼。';
+  }
+
+  @override
+  String routeWarnTailscaleNotInPeers(String host, String account) {
+    return '$host 不在 $account 的節點清單中。若該位址需經另一台伺服器的系統 Tailscale 存取，請改用「透過伺服器」。';
+  }
+
+  @override
+  String get routeCanvasTitle => '拓撲';
+
+  @override
+  String get routeCanvasFitView => '符合視圖';
+
+  @override
+  String get routeCanvasAddRouteVia => '經此節點新增路由';
+
+  @override
+  String get routeCanvasChangeHop => '變更上游節點';
+
+  @override
+  String get routeCanvasDeviceAnchored => '僅直連本機';
+
+  @override
+  String get routeBatchApply => '套用到其他伺服器';
+
+  @override
+  String get routeBatchApplyReplace => '取代路由';
+
+  @override
+  String get routeBatchApplyAppend => '附加路由';
+
+  @override
+  String get routeBatchKeepEndpoints => '保留各伺服器位址與憑證';
+
+  @override
+  String routeBatchAppliedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '已套用路由到 $count 台伺服器',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeBatchSkippedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '已略過 $count 台伺服器',
+    );
+    return '$_temp0';
+  }
 
   @override
   String get plugins => '外掛';

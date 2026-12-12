@@ -5,7 +5,7 @@ import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/view/page/ssh/present_server.dart';
 
-import '../../helpers/spi_fixture.dart';
+import '../../helpers/route_fixture.dart';
 import '../../helpers/test_db.dart';
 
 void main() {
@@ -41,12 +41,13 @@ void main() {
   testWidgets('returns ServerState when server exists and null after removal', (
     tester,
   ) async {
-    final spi = spiFixture(
+    final fx = sshServerFixture(
       id: 'srv-present-1',
       name: 'Alpha',
-      ip: '10.0.0.1',
+      host: '10.0.0.1',
       autoConnect: false,
     );
+    final spi = fx.spi;
     late WidgetRef capturedRef;
 
     await tester.pumpWidget(
@@ -64,7 +65,14 @@ void main() {
 
     expect(capturedRef.readPresentServer(spi.id), isNull);
 
-    await capturedRef.read(serversProvider.notifier).addServer(spi);
+    await capturedRef
+        .read(serversProvider.notifier)
+        .save(
+          null,
+          spi,
+          ownedCredentials: fx.credentials,
+          ownedNodes: fx.nodes,
+        );
     await tester.pump();
 
     final found = capturedRef.readPresentServer(spi.id);

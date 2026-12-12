@@ -47,13 +47,14 @@ lib/
 
 ### `lib/core/`
 
-存放跨模块复用的扩展方法、路由配置与通用工具函数。特定页面的业务状态应放在对应的 Provider 或 Service 中。
+存放跨模块复用的扩展方法、页面路由、连接路由拨号层（`route/`：`RoutePlanner`、`RouteDialService`、`NodeDialer` 与跳板连接池）及通用工具函数。特定页面的业务状态应放在对应的 Provider 或 Service 中。
 
 ### `lib/data/model/`
 
 数据模型按业务领域划分：
 
-- `server/`：服务器配置、认证凭据与运行状态
+- `server/`：服务器配置、能力与运行状态
+- `route/`：路由凭据（`Credential`）、节点（`Node`）、`ServerRoute`、`RouteGraph` 及 `LegacySpi` 迁移提升编解码
 - `container/`：Docker 与 Podman 容器模型
 - `file/`：远程文件模型
 - `ssh/`：SSH 会话模型
@@ -69,7 +70,7 @@ lib/
 本地持久化层基于加密 SQLite 数据库构建：
 
 - `SqliteStore`：负责设置项与历史记录等键值（Key-Value）存储。
-- 实体存储（Entity Stores）：负责服务器、私钥、代码片段等结构化关系数据。
+- 实体存储（Entity Stores）：负责服务器、路由凭据与节点、Tailscale 账号、私钥、代码片段等结构化关系数据。
 - 数据迁移（Migrations）：负责跨版本升级时的本地数据格式迁移。
 
 ### `lib/view/`

@@ -2,17 +2,23 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/data/model/app/tab.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/terminal/terminal_source.dart';
 import 'package:server_box/view/page/ssh/page/args.dart';
 
+import '../../helpers/route_fixture.dart';
+import '../../helpers/test_db.dart';
+
 void main() {
-  final remoteSpi = Spi(
-    id: 'srv-1',
-    name: 'Remote',
-    ssh: const SshCredential(ip: '10.0.0.1'),
-  );
-  final localSpi = Spi(id: 'local-1', name: 'This Mac', local: true);
+  late Spi remoteSpi;
+  late Spi localSpi;
+
+  setUp(() async {
+    await openTestDb();
+    remoteSpi = seedSshServer(id: 'srv-1', name: 'Remote', host: '10.0.0.1');
+    localSpi = seedLocalServer(id: 'local-1', name: 'This Mac');
+  });
+
+  tearDown(closeTestDb);
 
   group('SshPageArgs', () {
     test('exposes spi and canReconnect according to TerminalSource', () {

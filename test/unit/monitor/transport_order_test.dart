@@ -3,21 +3,22 @@ import 'dart:io';
 
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/ssh/noninteractive.dart';
 import 'package:server_box/core/utils/transport_failover.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/server/capabilities.dart';
-import 'package:server_box/data/model/server/connect_credential.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/terminal/virtual_key.dart';
 import 'package:server_box/data/store/server.dart' show ServerChangedConcurrently;
 import 'package:server_box/data/terminal/terminal_session.dart';
 import 'package:server_box/data/terminal/terminal_source.dart';
 import 'package:server_box/data/terminal/virtual_key_support.dart';
 import 'package:server_box/view/page/file/server_file.dart';
+
+import '../../helpers/route_fixture.dart';
+import '../../helpers/test_db.dart';
 
 /// What the order in the server editor actually decides.
 ///
@@ -28,21 +29,41 @@ import 'package:server_box/view/page/file/server_file.dart';
 /// wins wherever it exists", so a server dragged agent-first kept both of them
 /// on sshd and nothing said why.
 void main() {
-  const monitor = MonitorHttpCredential(addr: 'https://agent:3770');
-  const ssh = SshCredential(ip: 'host', port: 22, user: 'root', pwd: 'p');
+  setUp(openTestDb);
+  tearDown(closeTestDb);
+
   const full = MonitorAccess.granted;
 
   Spi server({
     bool withSsh = true,
     bool withMonitor = true,
     ServerTransport? prefer,
-  }) => Spi(
-    name: 'test',
-    id: 'id',
-    ssh: withSsh ? ssh : null,
-    monitorHttp: withMonitor ? monitor : null,
-    preferredTransport: prefer,
-  );
+  }) {
+    if (withSsh && withMonitor) {
+      return seedDualServer(
+        name: 'test',
+        host: 'host',
+        port: 22,
+        user: 'root',
+        sshPwd: 'p',
+        monitorUrl: 'https://agent:3770',
+        monitorFirst: prefer == ServerTransport.monitorHttp,
+      );
+    }
+    if (withSsh) {
+      return seedSshServer(
+        name: 'test',
+        host: 'host',
+        port: 22,
+        user: 'root',
+        pwd: 'p',
+      );
+    }
+    return seedMonitorServer(
+      name: 'test',
+      url: 'https://agent:3770',
+    );
+  }
 
   group('the shell', () {
     test('goes to the agent when the agent leads and grants one', () {
@@ -219,8 +240,8 @@ void main() {
     test('goes the same way the shell and the files do', () {
       for (final prefer in ServerTransport.values) {
         final spi = server(prefer: prefer);
-        final leads = ServerConnectCredential.fromSpi(spi);
-        final agentLeads = leads is ServerConnectCredentialMonitorHttp;
+        final leads = SpiRouteQuery.primaryTransportOf(spi);
+        final agentLeads = leads == ServerTransport.monitorHttp;
         expect(
           agentLeads,
           prefer == ServerTransport.monitorHttp,

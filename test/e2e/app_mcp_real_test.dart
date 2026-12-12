@@ -23,15 +23,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/local/device.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
+import 'package:server_box/data/model/route/credential.dart' as route;
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/provider/app_mcp/app_mcp.dart';
 import 'package:server_box/data/provider/app_mcp/app_mcp_tokens.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart';
 
+import '../helpers/route_fixture.dart';
 import '../helpers/rust_lib_helper.dart';
 import '../helpers/ssh_e2e.dart';
 import '../helpers/test_db.dart';
@@ -60,37 +60,19 @@ Future<void> main() async {
       ? null
       : await SshE2eTarget.resolve(sshHost);
   final target = resolved?.target;
-  final ssh = target == null
-      ? null
-      : Spi(
-          id: 'e2e-ssh',
-          name: 'E2E SSH',
-          ssh: SshCredential(
-            ip: target.hostname,
-            port: target.port,
-            user: target.user,
-            identityAgent: SshCredential.authSock,
-          ),
-        );
+  final hasSsh = target != null;
   final monitorAddr = e2eEnv('SBM_E2E_MONITOR_WEBAPPS_ADDR');
   final monitorPwd = e2eEnv('SBM_E2E_MONITOR_WEBAPPS_PASSWORD');
-  final monitor = monitorAddr == null || monitorPwd == null
-      ? null
-      : Spi(
-          id: 'e2e-monitor',
-          name: 'E2E Monitor',
-          monitorHttp: MonitorHttpCredential(
-            addr: monitorAddr,
-            pwd: monitorPwd,
-            certSha256: await e2eAgentCertSha256(monitorAddr),
-            allowInsecure: e2eEnv('SBM_E2E_MONITOR_WEBAPPS_INSECURE') == '1',
-          ),
-        );
-  if (ssh == null && monitor == null) {
+  final hasMonitor = monitorAddr != null && monitorPwd != null;
+  final monitorCertSha256 =
+      hasMonitor ? await e2eAgentCertSha256(monitorAddr) : null;
+  if (!hasSsh && !hasMonitor) {
     test('app mcp e2e', () {}, skip: 'no SSH host with an agent, and no Monitor');
     return;
   }
 
+  Spi? ssh;
+  Spi? monitor;
   late HttpServer server;
   late String token;
   late String reader;
@@ -101,6 +83,26 @@ Future<void> main() async {
     await initRustLibForTest();
     await openTestDb();
     Stores.setting.agentLocalExec.put(true);
+    if (target != null) {
+      ssh = seedSshServer(
+        id: 'e2e-ssh',
+        name: 'E2E SSH',
+        host: target.hostname,
+        port: target.port,
+        user: target.user,
+        identityAgent: route.SshCredential.authSock,
+      );
+    }
+    if (hasMonitor) {
+      monitor = seedMonitorServer(
+        id: 'e2e-monitor',
+        name: 'E2E Monitor',
+        url: monitorAddr,
+        pwd: monitorPwd,
+        certSha256: monitorCertSha256,
+        allowInsecure: e2eEnv('SBM_E2E_MONITOR_WEBAPPS_INSECURE') == '1',
+      );
+    }
     final container = ProviderContainer(
       overrides: [serversProvider.overrideWith(() => _Servers([?ssh, ?monitor]))],
     );
@@ -194,7 +196,7 @@ Future<void> main() async {
     expect(unknown['isError'], true, reason: '$unknown');
   }
 
-  group('over SSH', skip: ssh == null ? (resolved?.problem ?? 'SBM_E2E_SSH_HOST or an agent not set') : null, () {
+  group('over SSH', skip: !hasSsh ? (resolved?.problem ?? 'SBM_E2E_SSH_HOST or an agent not set') : null, () {
     test('an unknown host key is left to the person', () async {
       final ran = await call('run_command', {'host': await named(ssh!), 'command': 'uptime'});
       expect(ran['isError'], true, reason: '$ran');
@@ -205,7 +207,10 @@ Future<void> main() async {
       final keys = await _hostKeys(target!.hostname, target.port);
       expect(keys, isNotEmpty);
       for (final MapEntry(:key, :value) in keys.entries) {
-        await persistHostKeyFingerprint(hostKeyStorageKey(ssh!, key), value);
+        await persistHostKeyFingerprint(
+          hostKeyStorageKeyForNode('${ssh!.id}:ssh', key),
+          value,
+        );
       }
       await expectReads(await named(ssh!));
     });
@@ -213,7 +218,7 @@ Future<void> main() async {
     test('a refusal reaches nothing', () async => expectRefusals(await named(ssh!)));
   });
 
-  group('through the Monitor', skip: monitor == null ? 'SBM_E2E_MONITOR_WEBAPPS_ADDR / _PASSWORD not set' : null, () {
+  group('through the Monitor', skip: !hasMonitor ? 'SBM_E2E_MONITOR_WEBAPPS_ADDR / _PASSWORD not set' : null, () {
     test('every read tool answers', () async => expectReads(await named(monitor!)));
     test('a refusal reaches nothing', () async => expectRefusals(await named(monitor!)));
   });

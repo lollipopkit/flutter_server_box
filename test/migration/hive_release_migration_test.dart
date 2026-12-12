@@ -7,7 +7,10 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce/hive.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/data/model/container/type.dart';
+import 'package:server_box/data/model/route/credential.dart' as route;
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/port_forward.dart';
 import 'package:server_box/data/model/server/pve_config.dart';
 import 'package:server_box/data/model/server/system.dart';
@@ -140,13 +143,15 @@ void main() {
           // order a tag was added in was never meaningful and is not kept.
           expect(pwd.tags, ['db', 'prod']);
           expect(pwd.autoConnect, isTrue);
-          expect(pwd.ssh?.ip, '10.0.0.1');
-          expect(pwd.ssh?.port, 22);
-          expect(pwd.ssh?.user, 'root');
-          expect(pwd.ssh?.pwd, 'hunter2');
-          expect(pwd.ssh?.keyId, isNull);
+          final pwdNode = SpiRouteQuery.primarySshNodeOf(pwd);
+          final pwdCred = SpiRouteQuery.primarySshCredentialOf(pwd);
+          expect(pwdNode?.host, '10.0.0.1');
+          expect(pwdNode?.port, 22);
+          expect(pwdCred?.user, 'root');
+          expect(pwdCred?.pwd, 'hunter2');
+          expect(pwdCred?.keyIds, isEmpty);
           // 1466 had no monitor support, so no record can carry one.
-          expect(pwd.monitorHttp, isNull);
+          expect(SpiRouteQuery.enabledMonitorNodesOf(pwd), isEmpty);
         });
 
         test('the richest record keeps every optional field', () {
@@ -158,13 +163,30 @@ void main() {
           expect(spi.customSystemType, SystemType.linux);
           expect(spi.disabledCmdTypes, ['sensors', 'smartctl']);
 
-          expect(spi.ssh?.ip, '10.0.0.2');
-          expect(spi.ssh?.port, 2222);
-          expect(spi.ssh?.user, 'admin');
+          final sshNodes = SpiRouteQuery.enabledDestinationsOf(spi)
+              .whereType<SshNode>()
+              .toList();
+          expect(sshNodes, hasLength(2));
+          final primary = sshNodes[0];
+          final alt = sshNodes[1];
+          final primaryCred =
+              Stores.credential.fetchOne(primary.credentialId)
+                  as route.SshCredential;
+          final altCred =
+              Stores.credential.fetchOne(alt.credentialId)
+                  as route.SshCredential;
+          expect(primary.host, '10.0.0.2');
+          expect(primary.port, 2222);
+          expect(primaryCred.user, 'admin');
           // The key's id is generated now; its name is what the user typed.
-          expect(spi.ssh?.keyId, Stores.key.fetchByName('key-ed25519')!.id);
-          expect(spi.ssh?.pwd, isNull);
-          expect(spi.ssh?.alterUrl, 'admin@alt.example.com:2200');
+          expect(
+            primaryCred.keyIds,
+            [Stores.key.fetchByName('key-ed25519')!.id],
+          );
+          expect(primaryCred.pwd, isNull);
+          expect(alt.host, 'alt.example.com');
+          expect(alt.port, 2200);
+          expect(altCred.user, 'admin');
 
           final custom = spi.custom!;
           // PVE is a `server_pve` row now. `pveIgnoreCert: true` became "confirm
@@ -189,15 +211,28 @@ void main() {
           expect(wol.pwd, 'wolpwd');
         });
 
-        test('jump hosts and proxy command land on the credential', () {
+        test('jump hosts and proxy command land on the routes', () {
           final jump = Stores.server.fetchOneRaw('srv-jump')!;
-          expect(jump.ssh?.resolvedJumpIds.firstOrNull, 'srv-pwd');
-          expect(jump.ssh?.jumpIds, ['srv-pwd', 'srv-key']);
-          expect(jump.ssh?.proxyCommand, isNull);
+          final jumpSshNodes = SpiRouteQuery.enabledDestinationsOf(jump)
+              .whereType<SshNode>()
+              .toList();
+          final jumpServerIds = <String>[];
+          for (final n in jumpSshNodes) {
+            final viaNode = Stores.node.fetchOne(n.via!);
+            expect(viaNode, isA<SshNode>());
+            final owner = viaNode!.ownerServerId!;
+            if (!jumpServerIds.contains(owner)) jumpServerIds.add(owner);
+          }
+          expect(jumpServerIds, ['srv-pwd', 'srv-key']);
 
           final proxy = Stores.server.fetchOneRaw('srv-proxy')!;
-          expect(proxy.ssh?.proxyCommand, 'nc -X 5 -x 127.0.0.1:1080 %h %p');
-          expect(proxy.ssh?.jumpIds, isNull);
+          final proxyNode = SpiRouteQuery.primarySshNodeOf(proxy)!;
+          final cmdNode = Stores.node.fetchOne(proxyNode.via!);
+          expect(cmdNode, isA<CommandNode>());
+          expect(
+            (cmdNode! as CommandNode).command,
+            'nc -X 5 -x 127.0.0.1:1080 %h %p',
+          );
         });
 
         test('a record with nothing optional set survives', () {
@@ -207,7 +242,7 @@ void main() {
           final bare = Stores.server.fetch().firstWhere(
             (e) => e.name == 'bare',
           );
-          expect(bare.ssh?.ip, '10.0.0.9');
+          expect(SpiRouteQuery.primarySshNodeOf(bare)?.host, '10.0.0.9');
           expect(bare.custom, isNull);
           expect(bare.wolCfg, isNull);
           expect(bare.tags, isNull);
@@ -446,14 +481,21 @@ void main() {
 
         test('a second launch changes nothing', () async {
           Stores.setting.timeout.put(42);
-          final before = Stores.server.fetchOneRaw('srv-key')!;
+          final beforeHost = SpiRouteQuery.primarySshNodeOf(
+            Stores.server.fetchOneRaw('srv-key')!,
+          )?.host;
           await getIt.reset();
 
           await Stores.init();
           await SchemaVersion.migrate(kSchemaMigrations);
 
           expect(Stores.setting.timeout.get(), 42, reason: 'no re-import');
-          expect(Stores.server.fetchOneRaw('srv-key')!.ssh?.ip, before.ssh?.ip);
+          expect(
+            SpiRouteQuery.primarySshNodeOf(
+              Stores.server.fetchOneRaw('srv-key')!,
+            )?.host,
+            beforeHost,
+          );
           expect(Stores.server.fetch().length, 5, reason: 'no duplicates');
 
           // The stats are gone, and that is the retention policy rather than a

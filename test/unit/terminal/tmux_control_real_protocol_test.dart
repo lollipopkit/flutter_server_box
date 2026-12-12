@@ -5,7 +5,6 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/terminal/shell_backend.dart';
 import 'package:server_box/data/terminal/terminal_session.dart';
 import 'package:server_box/data/terminal/terminal_source.dart';
@@ -394,13 +393,7 @@ void main() {
     final shell = _PtyShellSession(pty);
     final client = TmuxControlClient(shell);
     final terminalSession = TerminalSession(
-      source: ServerSource(
-        Spi(
-          name: 'agent',
-          id: 'osc52-test',
-          ssh: const SshCredential(ip: '10.0.0.1'),
-        ),
-      ),
+      source: const ServerSource(Spi(id: 'osc52-test', name: 'agent')),
     );
     final tmuxSession = TmuxControlShellSession(client, shell);
     terminalSession.bindForeground(tmuxSession);
@@ -463,13 +456,7 @@ void main() {
     final shell = _PtyShellSession(pty);
     final client = TmuxControlClient(shell);
     final terminalSession = TerminalSession(
-      source: ServerSource(
-        Spi(
-          name: 'agent',
-          id: 'osc7501-test',
-          ssh: const SshCredential(ip: '10.0.0.1'),
-        ),
-      ),
+      source: const ServerSource(Spi(id: 'osc7501-test', name: 'agent')),
     );
     final tmuxSession = TmuxControlShellSession(client, shell);
     terminalSession.bindForeground(tmuxSession);

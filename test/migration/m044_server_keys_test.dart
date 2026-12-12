@@ -1,16 +1,18 @@
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/data/model/server/private_key_info.dart';
-import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
+import 'package:server_box/data/store/credential.dart';
 import 'package:server_box/data/store/migrations/all.dart';
 import 'package:server_box/data/store/migrations/m044_server_keys.dart';
 import 'package:server_box/data/store/migrations/m052_server_routes.dart';
+import 'package:server_box/data/store/node.dart';
 import 'package:server_box/data/store/private_key.dart';
 import 'package:server_box/data/store/schema.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/tables.dart';
 
+import '../helpers/route_fixture.dart';
 import '../helpers/server_ddl.dart';
 
 String _shape() => '${(
@@ -79,8 +81,15 @@ void main() {
     await const ServerRoutesMigration().apply();
 
     final store = ServerStore();
-    expect(store.fetchOneRaw('s1')!.ssh!.resolvedKeyIds, ['k1']);
-    expect(store.fetchOneRaw('s2')!.ssh!.resolvedKeyIds, isEmpty);
+    final nodes = {for (final n in NodeStore().fetch()) n.id: n};
+    final creds = {for (final c in CredentialStore().fetch()) c.id: c};
+    List<String> keysOf(String id) => SpiRouteQuery.primarySshCredentialOf(
+      store.fetchOneRaw(id)!,
+      nodesById: nodes,
+      credentialsById: creds,
+    )!.keyIds;
+    expect(keysOf('s1'), ['k1']);
+    expect(keysOf('s2'), isEmpty);
   });
 
   test('persists ordered multi-key lists and cascades key deletion cleanly', () async {
@@ -93,29 +102,39 @@ void main() {
     keyStore.put(const PrivateKeyInfo(id: 'k3', name: 'third', key: 'PEM-3'));
 
     final serverStore = ServerStore();
-    serverStore.put(
-      const Spi(
-        id: 's1',
-        name: 's1',
-        ssh: SshCredential(
-          ip: '10.0.0.1',
-          keyId: 'k2',
-          keyIds: ['k2', 'k1', 'k3'],
-        ),
-      ),
+    final fixture = sshServerFixture(
+      id: 's1',
+      name: 's1',
+      host: '10.0.0.1',
+      keyIds: ['k2', 'k1', 'k3'],
+    );
+    serverStore.saveWithOwned(
+      fixture.spi,
+      credentials: fixture.credentials,
+      nodes: fixture.nodes,
     );
 
     final loaded = serverStore.fetchOneRaw('s1')!;
-    expect(loaded.ssh!.resolvedKeyIds, ['k2', 'k1', 'k3']);
-    expect(loaded.ssh!.firstKeyId, 'k2');
+    final loadedCred = SpiRouteQuery.primarySshCredentialOf(
+      loaded,
+      nodesById: {for (final n in NodeStore().fetch()) n.id: n},
+      credentialsById: {for (final c in CredentialStore().fetch()) c.id: c},
+    )!;
+    expect(loadedCred.keyIds, ['k2', 'k1', 'k3']);
+    expect(loadedCred.keyIds.first, 'k2');
 
     // Deleting the primary key cascades out of `credential_key` leaving the
     // surviving keys in order.
     keyStore.deleteById('k2');
     serverStore.dropCache();
     final afterDelete = serverStore.fetchOneRaw('s1')!;
-    expect(afterDelete.ssh!.resolvedKeyIds, ['k1', 'k3']);
-    expect(afterDelete.ssh!.firstKeyId, 'k1');
+    final afterCred = SpiRouteQuery.primarySshCredentialOf(
+      afterDelete,
+      nodesById: {for (final n in NodeStore().fetch()) n.id: n},
+      credentialsById: {for (final c in CredentialStore().fetch()) c.id: c},
+    )!;
+    expect(afterCred.keyIds, ['k1', 'k3']);
+    expect(afterCred.keyIds.first, 'k1');
     expect(
       SqliteDb.instance
           .select('SELECT key_id FROM credential_key ORDER BY ord;')

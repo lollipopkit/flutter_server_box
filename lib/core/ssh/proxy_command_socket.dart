@@ -8,6 +8,7 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:fl_tty/fl_tty.dart';
 import 'package:meta/meta.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/ssh/half_close.dart';
 import 'package:server_box/core/ssh/iul_proxy_socket.dart';
 import 'package:server_box/data/model/app/error.dart';
 
@@ -18,7 +19,7 @@ import 'package:server_box/data/model/app/error.dart';
 /// user's tools are in. Android's guest is a process under proot and goes
 /// through this class like the desktop; iOS has no processes to start, and
 /// [IulProxySocket] runs the command in its interpreter instead.
-class ProxyCommandSocket implements SSHSocket {
+class ProxyCommandSocket implements HalfClosableSshSocket {
   ProxyCommandSocket._({
     required this._process,
     required this._processGroupId,
@@ -289,6 +290,10 @@ class ProxyCommandSocket implements SSHSocket {
     } catch (_) {}
     _releaseOnce();
   }
+
+  /// Ends the command's stdin; its stdout keeps being read until it exits.
+  @override
+  Future<void> closeWrite() => _sink.close();
 
   @override
   Future<void> flush() => _sink.flush();

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icons_plus/icons_plus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/server/connections.dart';
@@ -90,15 +91,15 @@ class ServerNotice {
 
   /// Which state this machine is in, and what to say about it.
   static ServerNotice of(ServerState srv, {PowerState? bmcPower}) {
-    final monitor = srv.spi.monitorOn;
-    final plain = monitor?.insecureAddr;
-    if (plain != null && plain == monitor!.addr) {
+    final insecure = SpiRouteQuery.insecureMonitorEndpointOf(srv.spi);
+    final plain = insecure?.addr;
+    if (insecure != null && insecure.isPrimary) {
       return ServerNotice(
         kind: ServerNoticeKind.plainHttp,
         glyph: Icons.no_encryption_gmailerrorred_outlined,
         title: l10n.plainHttpTitle,
         text: l10n.plainHttpTip,
-        mono: plain,
+        mono: insecure.addr,
         hint: l10n.monitorAllowInsecureHttpTip,
       );
     }

@@ -108,6 +108,11 @@ pub struct SystemMetrics {
     pub sensors: Vec<SensorItem>,
     #[serde(default)]
     pub disk_smart: Vec<SmartSummary>,
+    /// `true` when `smartctl` is installed on the host but the agent lacks
+    /// permission to read block devices (neither `root`, in the `disk` group,
+    /// nor opted into `SBM_SMARTCTL_SUDO=1`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub disk_smart_no_perm: bool,
     /// The machine's own interface addresses, as `sbm_parser::common::parse_ips`
     /// read them — every address, public or not.
     ///

@@ -1,11 +1,14 @@
 import 'package:fl_lib/fl_lib.dart';
+import 'package:server_box/data/model/route/credential.dart' as route;
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
 
 /// A store a restore or a sync rewrites, whose providers then read it again.
 enum ReloadedStore {
   servers,
+  credentials,
+  nodes,
   keys,
-  sshProxies,
   tailscaleAccounts,
   bmcCredentials,
   bmcTargets,
@@ -21,12 +24,22 @@ abstract final class StoreReload {
   static void Function(
     Set<ReloadedStore> rewritten, {
     List<TailscaleAccount>? tailscaleAccountsBefore,
+    List<route.Credential>? credentialsBefore,
+    List<Node>? nodesBefore,
+    Map<String, String>? pendingNodeViasBefore,
+    Map<String, String>? pendingNodeCredsBefore,
+    bool serverRecordsRewritten,
   })?
   reload;
 
   static void after(
     Set<ReloadedStore> rewritten, {
     List<TailscaleAccount>? tailscaleAccountsBefore,
+    List<route.Credential>? credentialsBefore,
+    List<Node>? nodesBefore,
+    Map<String, String>? pendingNodeViasBefore,
+    Map<String, String>? pendingNodeCredsBefore,
+    bool serverRecordsRewritten = true,
   }) {
     if (rewritten.isEmpty) return;
     final reload = StoreReload.reload;
@@ -34,6 +47,14 @@ abstract final class StoreReload {
       Loggers.app.warning('Stores rewritten before installStoreReload: $rewritten');
       return;
     }
-    reload(rewritten, tailscaleAccountsBefore: tailscaleAccountsBefore);
+    reload(
+      rewritten,
+      tailscaleAccountsBefore: tailscaleAccountsBefore,
+      credentialsBefore: credentialsBefore,
+      nodesBefore: nodesBefore,
+      pendingNodeViasBefore: pendingNodeViasBefore,
+      pendingNodeCredsBefore: pendingNodeCredsBefore,
+      serverRecordsRewritten: serverRecordsRewritten,
+    );
   }
 }

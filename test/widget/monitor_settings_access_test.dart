@@ -10,11 +10,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart' as app_locale;
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
+import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/monitor/settings/view.dart';
 
 import '../helpers/fake_agent_health.dart';
+import '../helpers/route_fixture.dart';
 import '../helpers/rust_lib_helper.dart';
 import '../helpers/test_db.dart';
 
@@ -67,6 +68,7 @@ void main() {
   });
 
   tearDown(() async {
+    await RouteDialService.resetPoolsForTesting();
     await server.close(force: true);
     await closeTestDb();
   });
@@ -75,6 +77,12 @@ void main() {
     tester.view.physicalSize = const Size(1200, 1600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
+    final spi = seedMonitorServer(
+      id: 'monitor-settings-test',
+      name: 'Box',
+      url: 'http://127.0.0.1:${server.port}',
+      pwd: 'pw',
+    );
     await tester.runAsync(() => HttpOverrides.runWithHttpOverrides(() async {
       await tester.pumpWidget(
         ProviderScope(
@@ -84,14 +92,7 @@ void main() {
             home: Builder(
               builder: (context) {
                 app_locale.l10n = AppLocalizations.of(context)!;
-                return Scaffold(
-                  body: MonitorSettingsView(
-                    monitor: MonitorHttpCredential(
-                      addr: 'http://127.0.0.1:${server.port}',
-                      pwd: 'pw',
-                    ),
-                  ),
-                );
+                return Scaffold(body: MonitorSettingsView(spi: spi));
               },
             ),
           ),

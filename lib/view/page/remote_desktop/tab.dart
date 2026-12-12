@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/inset.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/route.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/utils/tag_group.dart';
 import 'package:server_box/data/model/app/tab.dart';
 import 'package:server_box/data/model/server/remote_desktop.dart';
@@ -432,7 +433,7 @@ class _RemoteDesktopTabPageState extends ConsumerState<RemoteDesktopTabPage> {
                         // carry the same one, which says nothing.
                         leading: distIcon(spi.id, size: 24),
                         title: spi.name,
-                        subtitle: spi.displayAddr,
+                        subtitle: SpiRouteQuery.displayAddrOf(spi),
                         onTap: () => _selectServer(spi),
                       ),
                 ],

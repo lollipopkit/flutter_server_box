@@ -492,9 +492,6 @@ class AppLocalizationsAz extends AppLocalizations {
   String get extraArgs => 'Əlavə arqumentlər';
 
   @override
-  String get fallbackAddrs => 'Ehtiyat ünvanlar';
-
-  @override
   String fileTooLarge(String file, String size, String sizeMax) {
     return '“$file” faylının ölçüsü $size-dir və $sizeMax həddini keçir.';
   }
@@ -671,28 +668,12 @@ class AppLocalizationsAz extends AppLocalizations {
       'Host formatı yanlışdır. Yalnız IPv4, IPv6 və domen simvollarına icazə verilir.';
 
   @override
-  String get jumpServer => 'Vasitəçi server';
-
-  @override
-  String jumpServersNotFoundFmt(String serverName, String jumpIds) {
-    return '$serverName üçün vasitəçi serverlər tapılmadı: $jumpIds';
-  }
-
-  @override
   String nameAlreadyExistsFmt(String name) {
     return '\"$name\" artıq mövcuddur';
   }
 
   @override
   String get noJumpServerAvailable => 'Mövcud vasitəçi server yoxdur.';
-
-  @override
-  String get jumpServerAndProxyCommandCannotBeUsedTogether =>
-      'Vasitəçi server və ProxyCommand birlikdə istifadə edilə bilməz.';
-
-  @override
-  String get noConnectionMethod =>
-      'SSH bağlantısını, Monitor-u və ya hər ikisini konfiqurasiya et.';
 
   @override
   String get keepForeground => 'Tətbiqi ön planda saxla!';
@@ -885,10 +866,6 @@ class AppLocalizationsAz extends AppLocalizations {
   @override
   String get proxyCommandNeedsLinux =>
       'ProxyCommand bu cihazın Linux mühitində işləyir. Əvvəlcə bir Linux sistemi quraşdırın.';
-
-  @override
-  String get proxyCommandMobileTip =>
-      'Telefonda əmr seçilmiş Linux sistemində işləyir. Əvvəlcə istifadə etdiyi alətləri (nc, socat, …) oraya quraşdırın.';
 
   @override
   String get pvePasswordRequired =>
@@ -2414,10 +2391,6 @@ class AppLocalizationsAz extends AppLocalizations {
   String get connection => 'Bağlantı';
 
   @override
-  String get connectionTip =>
-      'Hər ikisi eyni anda açıq ola bilər. Sıra, onların yığılma sırasıdır.';
-
-  @override
   String get transportNoneOn =>
       'Hər ikisi bağlıdır — bu serverə qoşulmaq mümkün deyil.';
 
@@ -2458,10 +2431,6 @@ class AppLocalizationsAz extends AppLocalizations {
 
   @override
   String get sshLegacyAlgorithms => 'Köhnə alqoritmlər';
-
-  @override
-  String get sshLegacyAlgorithmsTip =>
-      'Yalnız SHA-1 `ssh-rsa` host açarı və ya SHA-1 açar mübadiləsi təklif edən köhnə SSH serverləri (örnəyin, router və ya switch) üçündür. Təhlükəsizliyi daha aşağıdır; yalnız cihaz bunu tələb etdikdə aktivləşdirin.';
 
   @override
   String get appearanceAndPlace => 'Görünüş və yer';
@@ -7783,13 +7752,7 @@ class AppLocalizationsAz extends AppLocalizations {
   String get sshProxies => 'Proksilər';
 
   @override
-  String get sshRoute => 'Marşrut';
-
-  @override
   String get sshRouteDirect => 'Birbaşa';
-
-  @override
-  String get sshRouteJump => 'Vasitəçi';
 
   @override
   String get sshRouteCommand => 'Əmr';
@@ -7812,31 +7775,7 @@ class AppLocalizationsAz extends AppLocalizations {
       'Yanlış DERP xəritə URL-i (https:// istifadə edin; http:// yalnız loopback və ya özəl ünvanlar üçün icazəlidir, giriş məlumatları olmamalıdır)';
 
   @override
-  String get tailcatConflict =>
-      'Tailcat keçid serveri, proksi, Tailscale, ProxyCommand və ya Mosh ilə birlikdə istifadə edilə bilməz.';
-
-  @override
   String get tailcatScanQr => 'Tailcat QR skan et';
-
-  @override
-  String get sshProxyConflict =>
-      'Proksi vasitəçi server və ya ProxyCommand ilə birlikdə istifadə edilə bilməz.';
-
-  @override
-  String get sshProxySharedTip =>
-      'Bu proksinin redaktəsi bütün əlaqəli serverlərin istifadə etdiyi ayarları dəyişir.';
-
-  @override
-  String sshProxyInUse(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other:
-          '$count server bundan istifadə edir. Onlar birbaşa bağlantıya keçəcək.',
-      one: '1 server bundan istifadə edir. O, birbaşa bağlantıya keçəcək.',
-    );
-    return '$_temp0';
-  }
 
   @override
   String get shareOmittedMissingProxy =>
@@ -8063,22 +8002,7 @@ class AppLocalizationsAz extends AppLocalizations {
       'Bu quruluşda userspace Tailscale mövcud deyil.';
 
   @override
-  String tailscaleAccountInUse(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other:
-          '$count server bu hesabdan istifadə edir. Onların Tailscale bağlantıları silinəcək.',
-      one: '1 server bu hesabdan istifadə edir. Onun Tailscale bağlantısı silinəcək.',
-    );
-    return '$_temp0';
-  }
-
-  @override
   String get tailscalePeers => 'Düyünlər';
-
-  @override
-  String get tailscalePickPeer => 'Düyün seç';
 
   @override
   String get tailscaleNoPeers => 'Bu tailnet-də düyün yoxdur.';
@@ -8100,10 +8024,6 @@ class AppLocalizationsAz extends AppLocalizations {
 
   @override
   String get tailscaleBatchImport => 'Toplu idxal';
-
-  @override
-  String get sshTailscaleConflict =>
-      'Tailscale keçid serveri, proksi və ya ProxyCommand ilə birlikdə istifadə edilə bilməz.';
 
   @override
   String termLiveSessions(int count) {
@@ -8182,6 +8102,350 @@ class AppLocalizationsAz extends AppLocalizations {
 
   @override
   String get settingsGroupConnections => 'Bağlantılar';
+
+  @override
+  String get smartNoPerm => 'Permission required';
+
+  @override
+  String get smartNoPermTip =>
+      'This account cannot read block devices for smartctl. Add it to the disk group, or configure NOPASSWD: /usr/sbin/smartctl in sudoers before enabling passwordless sudo.';
+
+  @override
+  String get smartTrySudo => 'Use passwordless sudo';
+
+  @override
+  String get smartStopSudo => 'Disable passwordless sudo';
+
+  @override
+  String get smartConfigure => 'Configure';
+
+  @override
+  String get smartPermSheetTitle => 'Configure S.M.A.R.T. access';
+
+  @override
+  String get smartPermSheetSub =>
+      'smartctl needs read access to block devices. Choose how to grant permission without triggering sudo alert emails:';
+
+  @override
+  String get smartPermTabDisk => 'disk group';
+
+  @override
+  String get smartPermTabSudo => 'NOPASSWD';
+
+  @override
+  String get smartPermDiskNote =>
+      'Adds the account to the disk group and reconnects SSH so the new group takes effect immediately.';
+
+  @override
+  String get smartPermMonitorDiskNote =>
+      'Add the Monitor service account to the disk group (SATA/SCSI only) and restart the Monitor service so the new group takes effect.';
+
+  @override
+  String get smartPermSudoNote =>
+      'Writes a scoped sudoers file (/etc/sudoers.d/zz-serverbox-smartctl, 0440) and enables passwordless sudo for smartctl.';
+
+  @override
+  String get smartPermMonitorSudoNote =>
+      'After writing sudoers, set SBM_SMARTCTL_SUDO=1 on the Monitor service and restart it.';
+
+  @override
+  String get smartPermApply => 'Configure now';
+
+  @override
+  String get smartPermApplying => 'Configuring…';
+
+  @override
+  String get smartPermApplied => 'S.M.A.R.T. access configured';
+
+  @override
+  String get smartPermFailed => 'Configuration failed';
+
+  @override
+  String get smartPermEnableRecheck => 'Enable & Recheck';
+
+  @override
+  String get smartPermRecheck => 'Recheck';
+
+  @override
+  String get smartOpenTerminal => 'Open SSH Terminal';
+
+  @override
+  String permGrantGroupTitle(String group) {
+    return 'Grant $group group access';
+  }
+
+  @override
+  String permGrantGroupSub(String group) {
+    return 'Add this account to the $group group and reconnect SSH so access works without prompting for sudo every time.';
+  }
+
+  @override
+  String permGrantGroupNote(String group) {
+    return 'Adds the account to the $group group and reconnects SSH so the new group takes effect immediately.';
+  }
+
+  @override
+  String permGrantGroupApplied(String group) {
+    return 'Added to $group group';
+  }
+
+  @override
+  String get routeDialMode => 'Bağlantı rejimi';
+
+  @override
+  String get routeDialModeGlobal => 'Qlobal ayarı izlə';
+
+  @override
+  String get routeDialModeSequential => 'Ardıcıl';
+
+  @override
+  String get routeDialModeRace => 'Yarış';
+
+  @override
+  String get routeEditorSimple => 'Sadə';
+
+  @override
+  String get routeEditorAdvanced => 'Qabaqcıl';
+
+  @override
+  String get routeAddRoute => 'Marşrut əlavə et';
+
+  @override
+  String get routeHop => 'Keçid';
+
+  @override
+  String get routeHopThroughServer => 'Server üzərindən';
+
+  @override
+  String get routeHopThisDeviceTailscale => 'Bu cihazın Tailscale hesabı';
+
+  @override
+  String get routePromoteToShared => 'Paylaşılan et';
+
+  @override
+  String get routeSharedBadge => 'Paylaşılan';
+
+  @override
+  String get routePrivateBadge => 'Şəxsi';
+
+  @override
+  String get routeUseSharedCredential => 'Paylaşılan etimadnamədən istifadə et';
+
+  @override
+  String get routeUseSharedNode => 'Paylaşılan düyündən istifadə et';
+
+  @override
+  String get routePickServerNode => 'Server son nöqtəsini seçin';
+
+  @override
+  String get sharedCredentials => 'Paylaşılan etimadnamələr';
+
+  @override
+  String get sharedNodes => 'Paylaşılan düyünlər';
+
+  @override
+  String routeAffectedServers(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count serverə təsir edir',
+      zero: 'Heç bir server istifadə etmir',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeAffectedNodes(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count düyün istifadə edir',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteServerAffected(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Digər $count server bu server üzərindən marşrutlanır. Əlaqəli marşrutlar silinəcək.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteServerLeftEmpty(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count serverdə aktiv marşrut qalmayacaq:',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get routeDeleteSharedInUseTitle =>
+      'İstifadədə olduğu üçün silinə bilməz';
+
+  @override
+  String routeDeleteSharedInUseBody(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Hələ də $count server tərəfindən istifadə olunur. Əvvəlcə istinadı silin.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteSharedNodesInUse(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Hələ də $count düyün tərəfindən istifadə olunur. Əvvəlcə istinadı silin.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteKeyInUse(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          '$count etimadnamə istifadə edir. Silinmə bu açarı onlardan çıxaracaq.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get routeErrEmpty => 'Ən azı bir marşrut əlavə edin.';
+
+  @override
+  String get routeErrNoEnabled => 'Ən azı bir marşrutu aktivləşdirin.';
+
+  @override
+  String get routeErrNonDestination =>
+      'Marşrut təyinatı SSH, Monitor və ya Yerli olmalıdır.';
+
+  @override
+  String get routeErrLocalNotSole =>
+      'Yerli marşrut digər marşrutlarla birlikdə aktivləşdirilə bilməz.';
+
+  @override
+  String get routeErrLocalAsVia =>
+      'Yerli düyün keçid kimi istifadə edilə bilməz.';
+
+  @override
+  String get routeErrDeviceLocalHasVia =>
+      'Tailscale, Tailcat və ProxyCommand keçid istifadə edə bilməz.';
+
+  @override
+  String get routeErrTailcatOnlySsh => 'Tailcat yalnız SSH daşıya bilər.';
+
+  @override
+  String get routeErrCommandOnlySsh => 'ProxyCommand yalnız SSH daşıya bilər.';
+
+  @override
+  String get routeErrViaCycle => 'Keçid zəncirində dövrə var.';
+
+  @override
+  String get routeErrMissingNode => 'İstinad edilən düyün artıq mövcud deyil.';
+
+  @override
+  String get routeErrMissingCredential =>
+      'İstinad edilən etimadnamə artıq mövcud deyil.';
+
+  @override
+  String get routeErrMissingTailscale =>
+      'İstinad edilən Tailscale hesabı artıq mövcud deyil.';
+
+  @override
+  String get routeErrPendingRef =>
+      'İstinad edilən obyekt hələ sinxronlaşdırılır.';
+
+  @override
+  String get routeErrCredKindMismatch =>
+      'Etimadnamə növü düyünlə uyğun gəlmir.';
+
+  @override
+  String get routeErrInvalidOwnership =>
+      'Paylaşılan obyektlər şəxsi obyektlərə istinad edə bilməz.';
+
+  @override
+  String get routeWarnTitle => 'Yadda saxlamadan əvvəl marşrutları yoxlayın';
+
+  @override
+  String get routeWarnSaveAnyway => 'Yenə də yadda saxla';
+
+  @override
+  String routeWarnExcessiveDepth(int depth) {
+    return 'Keçid zəncirinin dərinliyi ($depth) 8-dən çoxdur.';
+  }
+
+  @override
+  String routeWarnTailnetNoHop(String host) {
+    return '$host Tailscale ünvanına bənzəyir, lakin Tailscale hesabı və ya keçidi yoxdur.';
+  }
+
+  @override
+  String routeWarnTailscaleNotInPeers(String host, String account) {
+    return '$host $account qovşaqları arasında deyil. Başqa server ona öz Tailscale-i ilə çatırsa, həmin server üzərindən qoşulun.';
+  }
+
+  @override
+  String get routeCanvasTitle => 'Topologiya';
+
+  @override
+  String get routeCanvasFitView => 'Görünüşə sığdır';
+
+  @override
+  String get routeCanvasAddRouteVia => 'Bu keçiddən marşrut əlavə et';
+
+  @override
+  String get routeCanvasChangeHop => 'Keçidi dəyiş';
+
+  @override
+  String get routeCanvasDeviceAnchored => 'Yalnız bu cihaz';
+
+  @override
+  String get routeBatchApply => 'Serverlərə tətbiq et';
+
+  @override
+  String get routeBatchApplyReplace => 'Marşrutları əvəz et';
+
+  @override
+  String get routeBatchApplyAppend => 'Marşrutları əlavə et';
+
+  @override
+  String get routeBatchKeepEndpoints =>
+      'Hər serverin ünvanını və məlumatlarını saxla';
+
+  @override
+  String routeBatchAppliedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Marşrutlar $count serverə tətbiq edildi',
+      one: 'Marşrutlar 1 serverə tətbiq edildi',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeBatchSkippedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count server ötürüldü',
+      one: '1 server ötürüldü',
+    );
+    return '$_temp0';
+  }
 
   @override
   String get plugins => 'Plaginlər';

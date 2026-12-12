@@ -270,7 +270,9 @@
   )
   const showBattery = $derived(capabilities?.batteries !== 'not_implemented' && !!m?.batteries?.length)
   const showSensors = $derived(capabilities?.sensors !== 'not_implemented' && !!m?.sensors?.length)
-  const showSmart = $derived(capabilities?.disk_smart !== 'not_implemented' && !!m?.disk_smart?.length)
+  const showSmart = $derived(
+    capabilities?.disk_smart !== 'not_implemented' && (!!m?.disk_smart?.length || !!m?.disk_smart_no_perm),
+  )
 
   // Always the server's own live-reported name (config.toml's `name`, or its
   // hostname fallback) — never a locally cached/editable one. Before the
@@ -299,7 +301,7 @@
       case 'sensors':
         return showSensors && !!m?.sensors?.length
       case 'smart':
-        return showSmart && !!m?.disk_smart?.length
+        return showSmart && (!!m?.disk_smart?.length || !!m?.disk_smart_no_perm)
     }
   }
   const visibleCardOrder = $derived(cardOrder.filter(isCardVisible))
@@ -408,13 +410,26 @@
         return m?.disk_smart?.length
           ? {
               icon: 'shield_lock',
-              color: m.disk_smart.every((d) => d.healthy !== false) ? 'var(--color-success)' : 'var(--color-danger)',
+              color: m.disk_smart.every((d) => d.healthy !== false)
+                ? m.disk_smart_no_perm
+                  ? 'var(--color-warning)'
+                  : 'var(--color-success)'
+                : 'var(--color-danger)',
               label: $LL.smart(),
               value: `${m.disk_smart.filter((d) => d.healthy !== false).length} / ${m.disk_smart.length}`,
-              sub: $LL.healthy(),
+              sub: m.disk_smart_no_perm ? $LL.smartNoPerm() : $LL.healthy(),
               onclick: () => (detail = 'smart'),
             }
-          : null
+          : m?.disk_smart_no_perm
+            ? {
+                icon: 'shield_lock',
+                color: 'var(--color-warning)',
+                label: $LL.smart(),
+                value: $LL.smartNoPerm(),
+                sub: 'smartctl',
+                onclick: () => (detail = 'smart'),
+              }
+            : null
     }
   }
 
@@ -492,7 +507,12 @@
     {/if}
 
     {#if detail}
-      <DetailPanel kind={detail} metrics={m} {history} />
+      <DetailPanel
+        kind={detail}
+        metrics={m}
+        {history}
+        onOpenTerminal={access.terminal ? () => win.open('serverbox.terminal') : undefined}
+      />
     {:else}
       <!-- The machine: its name and state, then what it runs on. -->
       <header class="flex flex-wrap items-end gap-[17px] px-[3px] pb-[17px] pt-[9px]">

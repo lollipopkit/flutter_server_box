@@ -15,7 +15,7 @@ import 'package:server_box/generated/l10n/l10n_en.dart';
 import 'package:server_box/src/rust/api/bmc.dart' show CertInfo;
 import 'package:server_box/view/page/server/state_ui.dart';
 
-import '../../helpers/spi_fixture.dart';
+import '../../helpers/route_fixture.dart';
 import '../../helpers/test_db.dart';
 
 void main() {
@@ -59,10 +59,10 @@ void main() {
     ServerStatus? status,
   }) {
     return ServerState(
-      spi: spiFixture(
+      spi: seedSshServer(
         id: 'srv-ui',
         name: 'UiHost',
-        ip: '10.0.0.1',
+        host: '10.0.0.1',
         custom: custom,
       ),
       conn: conn,

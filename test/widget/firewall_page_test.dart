@@ -16,13 +16,15 @@ import 'package:server_box/core/extension/context/locale.dart' as app_locale;
 import 'package:server_box/core/route.dart';
 import 'package:server_box/data/model/server/firewall/firewall.dart';
 import 'package:server_box/data/model/server/server_exec.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/res/status.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/firewall/firewall.dart';
 
+import '../helpers/route_fixture.dart';
 import '../helpers/rust_lib_helper.dart';
-import '../helpers/spi_fixture.dart';
+import '../helpers/test_db.dart';
 
 const _sid = 'fw-1';
 
@@ -70,13 +72,14 @@ final class _FakeExec implements CommandExec {
 }
 
 final class _FakeServerNotifier extends ServerNotifier {
-  _FakeServerNotifier(this.exec);
+  _FakeServerNotifier(this.exec, this.spi);
 
   final _FakeExec exec;
+  final Spi spi;
 
   @override
   ServerState build(String id) => ServerState(
-    spi: spiFixture(id: id, name: 'gw', ip: '10.0.0.2'),
+    spi: spi,
     status: InitStatus.status,
   );
 
@@ -86,10 +89,8 @@ final class _FakeServerNotifier extends ServerNotifier {
 
 void main() {
   setUpAll(initRustLibForTest);
-
-  final page = FirewallPage(
-    args: SpiRequiredArgs(spiFixture(id: _sid, name: 'gw', ip: '10.0.0.2')),
-  );
+  setUp(openTestDb);
+  tearDown(closeTestDb);
 
   Future<void> frames(WidgetTester tester, [int count = 6]) async {
     for (var i = 0; i < count; i++) {
@@ -102,13 +103,15 @@ void main() {
     _FakeExec exec, {
     Size size = const Size(393, 852),
   }) async {
+    final spi = seedSshServer(id: _sid, name: 'gw', host: '10.0.0.2');
+    final page = FirewallPage(args: SpiRequiredArgs(spi));
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          serverProvider(_sid).overrideWith(() => _FakeServerNotifier(exec)),
+          serverProvider(_sid).overrideWith(() => _FakeServerNotifier(exec, spi)),
         ],
         child: MaterialApp(
           localizationsDelegates: const [

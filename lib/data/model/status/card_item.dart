@@ -1,3 +1,4 @@
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/data/model/bmc/bmc_target.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/uptimer/uptimer.dart';
@@ -53,7 +54,7 @@ final class ServerCardItem extends StatusCardItem {
   String get name => spi.name;
 
   @override
-  String get displayAddr => spi.displayAddr;
+  String get displayAddr => SpiRouteQuery.displayAddrOf(spi);
 
   @override
   List<String> get tags => spi.tags ?? const [];

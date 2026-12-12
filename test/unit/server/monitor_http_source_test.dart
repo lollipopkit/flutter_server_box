@@ -2,15 +2,16 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:server_box/data/model/server/connect_credential.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
+import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/system.dart';
 import 'package:server_box/data/provider/server/monitor_http_source.dart';
 import 'package:server_box/data/res/status.dart';
 
 import '../../helpers/fake_agent_health.dart';
+import '../../helpers/route_fixture.dart';
 import '../../helpers/rust_lib_helper.dart';
+import '../../helpers/test_db.dart';
 
 void main() {
   setUpAll(initRustLibForTest);
@@ -22,6 +23,7 @@ void main() {
   String? lastHistoryQuery;
 
   setUp(() async {
+    await openTestDb();
     lastHistoryQuery = null;
     metricsBody = {
       'timestamp': '2026-06-01T12:00:00Z',
@@ -122,32 +124,40 @@ void main() {
     });
   });
 
-  tearDown(() => server.close(force: true));
+  tearDown(() async {
+    await RouteDialService.resetPoolsForTesting();
+    await server.close(force: true);
+    await closeTestDb();
+  });
 
-  ServerConnectCredentialMonitorHttp makeCred({String pwd = 'pw'}) {
-    final monitor = MonitorHttpCredential(
-      addr: 'http://127.0.0.1:${server.port}',
-      pwd: pwd,
-    );
-    return ServerConnectCredentialMonitorHttp(
-      spi: Spi(id: 'srv-1', name: 'Box', monitorHttp: monitor),
-      monitor: monitor,
-    );
+  Spi makeSpi({String pwd = 'pw'}) => seedMonitorServer(
+    id: 'srv-1',
+    name: 'Box',
+    url: 'http://127.0.0.1:${server.port}',
+    pwd: pwd,
+  );
+
+  Future<MonitorHttpDataSource> openSource({String pwd = 'pw'}) async {
+    final spi = makeSpi(pwd: pwd);
+    final lease = await RouteDialService.acquireMonitor(spi);
+    return MonitorHttpDataSource.fromRouteLease(lease, spi: spi);
   }
 
-  test('matches compares underlying MonitorHttpCredential', () {
-    final c1 = makeCred(pwd: 'pw1');
-    final c2 = makeCred(pwd: 'pw1');
-    final c3 = makeCred(pwd: 'pw2');
-    final source = MonitorHttpDataSource(c1);
+  test('matches compares underlying Monitor route config digest', () async {
+    final s1 = makeSpi(pwd: 'pw1');
+    final lease = await RouteDialService.acquireMonitor(s1);
+    final source = MonitorHttpDataSource.fromRouteLease(lease, spi: s1);
     addTearDown(source.close);
 
-    expect(source.matches(c2), isTrue);
-    expect(source.matches(c3), isFalse);
+    final s2 = makeSpi(pwd: 'pw1');
+    expect(source.matches(s2), isTrue);
+
+    final s3 = makeSpi(pwd: 'pw2');
+    expect(source.matches(s3), isFalse);
   });
 
   test('fetchStatus applies metrics, skips baseline-only history gap, and records once counters have a window', () async {
-    final source = MonitorHttpDataSource(makeCred());
+    final source = await openSource();
     addTearDown(source.close);
 
     expect(source.lastRequestMs, isNull);
@@ -181,7 +191,7 @@ void main() {
   });
 
   test('fetchHistory maps all fields, picks busiest GPU, and handles empty nested lists', () async {
-    final source = MonitorHttpDataSource(makeCred());
+    final source = await openSource();
     addTearDown(source.close);
 
     final samples = await source.fetchHistory(minutes: 30, maxPoints: 50);
@@ -222,7 +232,7 @@ void main() {
   });
 
   test('capabilities forwards agent capabilities and exec is initialized', () async {
-    final source = MonitorHttpDataSource(makeCred());
+    final source = await openSource();
     addTearDown(source.close);
 
     final caps = await source.capabilities();

@@ -4,14 +4,13 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart' as app_locale;
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/private_key.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/server/edit/edit.dart';
 
-import '../helpers/spi_fixture.dart';
+import '../helpers/route_fixture.dart';
 import '../helpers/test_db.dart';
 
 void main() {
@@ -35,10 +34,10 @@ void main() {
 
     final server =
         customServer ??
-        spiFixture(
+        seedSshServer(
           id: 'layout-server',
           name: 'prod-web-01',
-          ip: '10.0.0.12',
+          host: '10.0.0.12',
           port: 2222,
           user: 'root',
         );
@@ -137,14 +136,10 @@ void main() {
     expect(find.byIcon(Icons.tips_and_updates), findsOneWidget);
     expect(app_locale.l10n.writeScriptTip, contains('SSH'));
 
-    final monitorOnly = Spi(
+    final monitorOnly = seedMonitorServer(
       id: 'monitor-only-server',
       name: 'agent-01',
-      monitorHttp: const MonitorHttpCredential(
-        addr: 'https://agent.example.com',
-      ),
-      sshEnabled: false,
-      monitorEnabled: true,
+      url: 'https://agent.example.com',
     );
     await pumpEditor(
       tester,
@@ -153,10 +148,9 @@ void main() {
     );
     expect(find.byIcon(Icons.tips_and_updates), findsNothing);
 
-    final localOnly = Spi(
+    final localOnly = seedLocalServer(
       id: 'local-server',
       name: 'this-device',
-      local: true,
     );
     await pumpEditor(
       tester,

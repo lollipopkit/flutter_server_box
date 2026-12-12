@@ -9,7 +9,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart' as app_locale;
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
 import 'package:server_box/data/model/server/monitor/monitor_capabilities.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/ai/remote_agent.dart';
@@ -22,6 +21,7 @@ import 'package:server_box/view/page/agent/remote_composer.dart';
 import 'package:server_box/view/page/agent/remote_task.dart';
 
 import '../../helpers/fake_agent_health.dart';
+import '../../helpers/route_fixture.dart';
 import '../../helpers/rust_lib_helper.dart';
 import '../../helpers/test_db.dart';
 
@@ -155,10 +155,11 @@ void main() {
     agent = await _FakeAgent.start();
     _servers
       ..clear()
-      ..['s1'] = Spi(
+      ..['s1'] = seedMonitorServer(
         id: 's1',
         name: 'Alpha',
-        monitorHttp: MonitorHttpCredential(addr: agent.addr, pwd: 'pw'),
+        url: agent.addr,
+        pwd: 'pw',
       );
     container.invalidate(serversProvider);
     container.invalidate(serverProvider('s1'));

@@ -12,6 +12,7 @@ import 'package:logging/logging.dart';
 import 'package:server_box/core/local/device.dart';
 import 'package:server_box/core/local/server.dart';
 import 'package:server_box/core/plugin/plugin_kv.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/ssh/noninteractive.dart';
 import 'package:server_box/core/utils/privileged_exec.dart';
 import 'package:server_box/core/utils/sudo_password.dart';
@@ -717,11 +718,12 @@ final class PluginService {
     }
     final state = container.read(serverProvider(spi.id));
     final status = state.status;
+    final sshNode = SpiRouteQuery.primarySshNodeOf(spi);
     final payload = <String, Object?>{
       'server_id': spi.id,
       'server_name': spi.name,
-      'ip': spi.ssh?.ip,
-      'port': spi.ssh?.port,
+      'ip': sshNode?.host,
+      'port': sshNode?.port,
       'system': status.system.name,
       'kernel': status.kernel,
       'uptime': status.more[StatusCmdType.uptime],
@@ -811,7 +813,7 @@ final class PluginService {
           detail: 'Server not found: $serverId',
         );
       }
-      if (spi.local && !LocalDevice.isOffered) {
+      if (SpiRouteQuery.isLocalServer(spi) && !LocalDevice.isOffered) {
         return const ffi.PluginHostReply.unavailable(
           detail: 'Local server execution disabled',
         );
@@ -885,13 +887,13 @@ final class PluginService {
             detail: 'Server not found: $serverId',
           );
         }
-        if (spi.local && !LocalDevice.isOffered) {
+        if (SpiRouteQuery.isLocalServer(spi) && !LocalDevice.isOffered) {
           return const ffi.PluginHostReply.unavailable(
             detail: 'Local server execution disabled',
           );
         }
-        isRoot = spi.ssh?.user == 'root';
-        label = spi.ssh?.user ?? spi.name;
+        isRoot = SpiRouteQuery.isRootUserOf(spi);
+        label = SpiRouteQuery.primarySshUserOf(spi) ?? spi.name;
         final notifier = container.read(serverProvider(spi.id).notifier);
         serverNotifier = notifier;
         exec = await notifier.ensureUnattendedExec();

@@ -6,6 +6,7 @@ import 'package:server_box/core/extension/context/locale.dart' as app_locale;
 import 'package:server_box/core/route.dart';
 import 'package:server_box/data/model/app/scripts/cmd_types.dart';
 import 'package:server_box/data/model/server/server.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/status/conn.dart';
 import 'package:server_box/data/model/server/status/cpu.dart';
 import 'package:server_box/data/model/server/status/disk.dart';
@@ -21,7 +22,6 @@ import 'package:server_box/view/page/server/share_status/page.dart';
 import 'package:server_box/view/page/server/share_status/poster.dart';
 
 import '../helpers/rust_lib_helper.dart';
-import '../helpers/spi_fixture.dart';
 
 ServerState _sampleServer() {
   final ns = NetSpeed();
@@ -56,7 +56,7 @@ ServerState _sampleServer() {
     status.recordSample(timeMs: (i + 1) * 1000);
   }
   return ServerState(
-    spi: spiFixture(id: 'srv-share', name: 'hk-edge', ip: '10.0.0.1', user: 'u'),
+    spi: const Spi(id: 'srv-share', name: 'hk-edge'),
     status: status,
   );
 }

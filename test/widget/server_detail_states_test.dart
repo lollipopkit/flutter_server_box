@@ -31,25 +31,25 @@ import 'package:server_box/view/page/server/detail/view.dart';
 import 'package:server_box/view/page/server/widget/server_func_btns.dart';
 
 import '../helpers/l10n.dart';
-import '../helpers/spi_fixture.dart';
+import '../helpers/route_fixture.dart';
 import '../helpers/test_db.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   const sid = 'srv-states';
-  final spi = spiFixture(
-    id: sid,
-    name: 'web',
-    ip: 'h',
-    user: 'u',
-    autoConnect: false,
-  );
+  late Spi spi;
 
   setUp(() async {
     await openTestDb();
     Stores.setting.serverStatusUpdateInterval.put(0);
-    Stores.server.put(spi);
+    spi = seedSshServer(
+      id: sid,
+      name: 'web',
+      host: 'h',
+      user: 'u',
+      autoConnect: false,
+    );
   });
 
   tearDown(closeTestDb);
@@ -97,14 +97,13 @@ void main() {
     tester,
   ) async {
     const other = 'srv-states-2';
-    final otherSpi = spiFixture(
+    final otherSpi = seedSshServer(
       id: other,
       name: 'db',
-      ip: 'h2',
+      host: 'h2',
       user: 'u',
       autoConnect: false,
     );
-    Stores.server.put(otherSpi);
 
     tester.view.physicalSize = const Size(1200, 900);
     tester.view.devicePixelRatio = 1;

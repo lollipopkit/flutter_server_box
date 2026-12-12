@@ -3,11 +3,11 @@ import 'dart:io';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/store/stores.dart';
+
+import '../../helpers/route_fixture.dart';
 
 /// A server removed while its notifier was alive must not error the provider.
 ///
@@ -49,12 +49,11 @@ void main() {
   }
 
   test('deleting a watched server does not error its provider', () async {
-    const doomed = Spi(
+    final doomed = seedSshServer(
       id: 'doomed-server',
       name: 'doomed',
-      ssh: SshCredential(ip: '10.0.0.1'),
+      host: '10.0.0.1',
     );
-    Stores.server.put(doomed);
 
     final container = ProviderContainer();
     addTearDown(container.dispose);
@@ -73,12 +72,11 @@ void main() {
   });
 
   test('a record dropped by a sync pull does not error its provider', () async {
-    const pulled = Spi(
+    final pulled = seedSshServer(
       id: 'pulled-server',
       name: 'pulled',
-      ssh: SshCredential(ip: '10.0.0.2'),
+      host: '10.0.0.2',
     );
-    Stores.server.put(pulled);
 
     final container = ProviderContainer();
     addTearDown(container.dispose);

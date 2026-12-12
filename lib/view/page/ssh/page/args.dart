@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/data/model/app/tab.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/snippet.dart';
@@ -29,7 +30,7 @@ final class SshPageArgs {
   /// Whether there is a link to re-establish by hand: a server's shell or a
   /// guest's console, and not one on this device.
   bool get canReconnect => switch (source) {
-    ServerSource(:final spi) => !spi.local,
+    ServerSource(:final spi) => !SpiRouteQuery.isLocalServer(spi),
     ConsoleSource() => true,
     LocalSource() => false,
   };

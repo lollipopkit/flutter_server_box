@@ -8,8 +8,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart' as app_locale;
 import 'package:server_box/core/tailscale/engine.dart';
 import 'package:server_box/core/tailscale/manager.dart';
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
 import 'package:server_box/data/provider/private_key.dart';
 import 'package:server_box/data/provider/server/all.dart';
@@ -22,6 +22,7 @@ import 'package:server_box/view/page/tailscale/list.dart';
 import 'package:server_box/view/widget/search_pill.dart';
 import 'package:server_box/view/widget/tailscale_peers_sheet.dart';
 
+import '../helpers/route_fixture.dart';
 import '../helpers/test_db.dart';
 
 void main() {
@@ -81,16 +82,23 @@ void main() {
       controlUrl: 'https://hs.example.com',
       authMode: TailscaleAuthMode.interactive,
     );
-    const srv = Spi(
+    Stores.tailscaleAccount.put(acc);
+    Stores.node.put(
+      const TailscaleNode(
+        id: 'n-ts-list-1',
+        name: 'personal',
+        accountId: 'ts-list-1',
+      ),
+    );
+    final srv = seedSshServer(
       id: 'srv-list-1',
       name: 'box',
-      ssh: SshCredential(ip: '100.64.0.1', tailscaleAccountId: 'ts-list-1'),
+      host: '100.64.0.1',
+      via: 'n-ts-list-1',
     );
-    Stores.tailscaleAccount.put(acc);
-    Stores.server.put(srv);
 
     await tester.pumpWidget(
-      wrap(const TailscaleAccountsListPage(), servers: const [srv]),
+      wrap(const TailscaleAccountsListPage(), servers: [srv]),
     );
     await tester.pumpAndSettle();
 
@@ -323,33 +331,16 @@ void main() {
           .text,
       'nas',
     );
+    // Drafting from a Tailscale peer opens ServerEditPage in Advanced mode
+    // with the peer's SSH route routed through the Tailscale account.
     expect(
-      tester
-          .widget<TextField>(
-            find.descendant(
-              of: serverEdit,
-              matching: textFieldFor(libL10n.host),
-            ),
-          )
-          .controller!
-          .text,
-      '100.64.0.10',
+      find.descendant(of: serverEdit, matching: find.textContaining('100.64.0.10')),
+      findsWidgets,
     );
-
-    final sshAdv = find.text(app_locale.l10n.sshAdvanced);
-    await tester.scrollUntilVisible(
-      sshAdv,
-      300,
-      scrollable: find
-          .byWidgetPredicate(
-            (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
-          )
-          .first,
+    expect(
+      find.descendant(of: serverEdit, matching: find.textContaining('homelab')),
+      findsWidgets,
     );
-    await tester.tap(sshAdv);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 350));
-    expect(find.text('homelab'), findsWidgets);
   });
 
   testWidgets('TailscaleAccountEditPage collapses >5 peers and opens searchable peer sheet', (

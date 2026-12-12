@@ -8,12 +8,10 @@
 library;
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/store/migrations/m015_watch_selection_to_exclusion.dart';
-import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/setting.dart';
 
-import '../helpers/spi_fixture.dart';
+import '../helpers/route_fixture.dart' as route_fixture;
 import '../helpers/test_db.dart';
 
 void main() {
@@ -29,16 +27,15 @@ void main() {
   tearDown(closeTestDb);
 
   void seedMonitorServer(String id, String name) {
-    ServerStore().put(
-      spiFixture(
-        name: name,
-        id: id,
-      ).copyWith(monitorHttp: MonitorHttpCredential(addr: 'https://$id:3770')),
+    route_fixture.seedMonitorServer(
+      id: id,
+      name: name,
+      url: 'https://$id:3770',
     );
   }
 
   void seedSshServer(String id, String name) {
-    ServerStore().put(spiFixture(name: name, id: id, ip: '10.0.0.1'));
+    route_fixture.seedSshServer(id: id, name: name, host: '10.0.0.1');
   }
 
   List<String> excluded() =>

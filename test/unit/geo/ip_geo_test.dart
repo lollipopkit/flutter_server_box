@@ -5,15 +5,16 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/service/geo_data.dart';
 import 'package:server_box/core/service/ip_geo.dart';
+import 'package:server_box/data/model/route/credential.dart' as route;
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/custom.dart';
 import 'package:server_box/data/model/server/geo.dart';
 import 'package:server_box/data/model/server/geo_source.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/store/stores.dart';
 
 import '../../helpers/geo_fixture.dart';
+import '../../helpers/route_fixture.dart';
 import '../../helpers/test_db.dart';
 
 /// The chain, and the two things it must never do: look anything up for a
@@ -54,10 +55,10 @@ void main() {
     await closeTestDb();
   });
 
-  Spi sshServer(String ip, {ServerCustom? custom}) => Spi(
+  Spi sshServer(String ip, {ServerCustom? custom}) => seedSshServer(
     name: 'srv',
     id: 'srv-1',
-    ssh: SshCredential(ip: ip),
+    host: ip,
     custom: custom,
   );
 
@@ -209,10 +210,10 @@ void main() {
     });
 
     test('a server with no host to take an address from, as well', () async {
-      final spi = Spi(
+      final spi = seedMonitorServer(
         name: 'srv',
         id: 'srv-1',
-        monitorHttp: const MonitorHttpCredential(addr: 'not a url'),
+        url: 'not a url',
       );
       expect(geo.geoHostOf(spi), isNull);
       expect((await geo.locate(spi)).miss, GeoMiss.noData);
@@ -444,40 +445,40 @@ void main() {
 
   group('which address a server is placed by', () {
     test('SSH leads when it is the leading transport', () {
-      final spi = Spi(
+      final spi = seedDualServer(
         name: 'both',
         id: 'b',
-        ssh: const SshCredential(ip: '1.2.3.4'),
-        monitorHttp: const MonitorHttpCredential(addr: 'https://5.6.7.8:3770'),
+        host: '1.2.3.4',
+        monitorUrl: 'https://5.6.7.8:3770',
       );
       expect(geo.geoHostOf(spi), '1.2.3.4');
     });
 
     test('the agent leads when it is preferred', () {
-      final spi = Spi(
+      final spi = seedDualServer(
         name: 'both',
         id: 'b',
-        ssh: const SshCredential(ip: '1.2.3.4'),
-        monitorHttp: const MonitorHttpCredential(addr: 'https://5.6.7.8:3770'),
-        preferredTransport: ServerTransport.monitorHttp,
+        host: '1.2.3.4',
+        monitorUrl: 'https://5.6.7.8:3770',
+        monitorFirst: true,
       );
       expect(geo.geoHostOf(spi), '5.6.7.8');
     });
 
     test('a monitor-only server is placed by its agent', () {
-      final spi = Spi(
+      final spi = seedMonitorServer(
         name: 'agent',
         id: 'a',
-        monitorHttp: const MonitorHttpCredential(addr: 'https://5.6.7.8:3770'),
+        url: 'https://5.6.7.8:3770',
       );
       expect(geo.geoHostOf(spi), '5.6.7.8');
     });
 
     test('a monitor address that is not a URL places nothing', () {
-      final spi = Spi(
+      final spi = seedMonitorServer(
         name: 'agent',
         id: 'a',
-        monitorHttp: const MonitorHttpCredential(addr: 'not a url'),
+        url: 'not a url',
       );
       expect(geo.geoHostOf(spi), isNull);
     });
@@ -487,23 +488,20 @@ void main() {
       // reaches `InternetAddress.tryParse` is already the bare address.
       // `isPrivateHost` unwraps them anyway, for a value that arrives some
       // other way — see `private_address_test.dart`.
-      final spi = Spi(
+      final spi = seedMonitorServer(
         name: 'agent',
         id: 'a',
-        monitorHttp: const MonitorHttpCredential(
-          addr: 'https://[2606:4700::1]:3770',
-        ),
+        url: 'https://[2606:4700::1]:3770',
       );
       expect(geo.geoHostOf(spi), '2606:4700::1');
     });
 
     test('falls back to the second transport host when the lead host is a private LAN IP', () async {
-      final spi = Spi(
+      final spi = seedDualServer(
         name: 'lan-plus-monitor',
         id: 'lan-mon',
-        ssh: const SshCredential(ip: '192.168.1.50'),
-        monitorHttp: const MonitorHttpCredential(addr: 'https://8.8.8.8:3770'),
-        preferredTransport: ServerTransport.ssh,
+        host: '192.168.1.50',
+        monitorUrl: 'https://8.8.8.8:3770',
       );
       expect(geo.geoHostsOf(spi), ['192.168.1.50', '8.8.8.8']);
       final found = await geo.locate(spi);
@@ -513,56 +511,88 @@ void main() {
     });
 
     test('ignores disabled transports when collecting candidate geo hosts', () {
-      final sshDisabled = Spi(
+      final sshDisabled = seedDualServer(
         name: 'ssh-off',
         id: 's-off',
-        ssh: const SshCredential(ip: '1.2.3.4'),
+        host: '1.2.3.4',
         sshEnabled: false,
-        monitorHttp: const MonitorHttpCredential(addr: 'https://8.8.8.8:3770'),
+        monitorUrl: 'https://8.8.8.8:3770',
       );
       expect(geo.geoHostsOf(sshDisabled), ['8.8.8.8']);
 
-      final monitorDisabled = Spi(
+      final monitorDisabled = seedDualServer(
         name: 'mon-off',
         id: 'm-off',
-        ssh: const SshCredential(ip: '192.168.1.50'),
-        monitorHttp: const MonitorHttpCredential(addr: 'https://8.8.8.8:3770'),
+        host: '192.168.1.50',
+        monitorUrl: 'https://8.8.8.8:3770',
         monitorEnabled: false,
       );
       expect(geo.geoHostsOf(monitorDisabled), ['192.168.1.50']);
     });
 
-    test('Tailcat servers skip ssh.ip and fall back to monitor host if present', () {
-      const tcOnly = Spi(
-        name: 'tc-only',
-        id: 'tc-1',
-        ssh: SshCredential(
-          ip: '',
-          tailcatAddress: 'tcAQIDBAUGBwgJCgsMDQ4PEA',
-        ),
-      );
+    test('Tailcat servers skip SshNode.host and fall back to monitor host if present', () {
+      Spi seedTailcat({
+        required String id,
+        required String name,
+        String host = '',
+        String? monitorUrl,
+      }) {
+        final tcNode = TailcatNode(
+          id: '$id:tc',
+          ownerServerId: id,
+          address: 'tcAQIDBAUGBwgJCgsMDQ4PEA',
+        );
+        final sshCred = route.SshCredential(
+          id: '$id:ssh-cred',
+          ownerServerId: id,
+          user: 'root',
+        );
+        final sshNode = SshNode(
+          id: '$id:ssh',
+          ownerServerId: id,
+          host: host,
+          credentialId: sshCred.id,
+          via: tcNode.id,
+        );
+        final nodes = <Node>[tcNode, sshNode];
+        final creds = <route.Credential>[sshCred];
+        final routes = <ServerRoute>[ServerRoute(nodeId: sshNode.id)];
+        if (monitorUrl != null) {
+          final monCred = route.MonitorCredential(
+            id: '$id:mon-cred',
+            ownerServerId: id,
+          );
+          final monNode = MonitorNode(
+            id: '$id:mon',
+            ownerServerId: id,
+            url: Uri.parse(monitorUrl),
+            credentialId: monCred.id,
+          );
+          creds.add(monCred);
+          nodes.add(monNode);
+          routes.add(ServerRoute(nodeId: monNode.id));
+        }
+        final spi = Spi(id: id, name: name, routes: routes);
+        Stores.server.saveWithOwned(spi, credentials: creds, nodes: nodes);
+        return spi;
+      }
+
+      final tcOnly = seedTailcat(id: 'tc-1', name: 'tc-only');
       expect(geo.geoHostsOf(tcOnly), isEmpty);
       expect(geo.geoHostOf(tcOnly), isNull);
 
-      const tcStaleIp = Spi(
-        name: 'tc-stale',
+      final tcStaleIp = seedTailcat(
         id: 'tc-2',
-        ssh: SshCredential(
-          ip: '8.8.8.8',
-          tailcatAddress: 'tcAQIDBAUGBwgJCgsMDQ4PEA',
-        ),
+        name: 'tc-stale',
+        host: '8.8.8.8',
       );
       expect(geo.geoHostsOf(tcStaleIp), isEmpty);
       expect(geo.geoHostOf(tcStaleIp), isNull);
 
-      const tcWithMonitor = Spi(
-        name: 'tc-mon',
+      final tcWithMonitor = seedTailcat(
         id: 'tc-3',
-        ssh: SshCredential(
-          ip: '',
-          tailcatAddress: 'tcAQIDBAUGBwgJCgsMDQ4PEA',
-        ),
-        monitorHttp: MonitorHttpCredential(addr: 'https://5.6.7.8:3770'),
+        name: 'tc-mon',
+        monitorUrl: 'https://5.6.7.8:3770',
       );
       expect(geo.geoHostsOf(tcWithMonitor), ['5.6.7.8']);
       expect(geo.geoHostOf(tcWithMonitor), '5.6.7.8');

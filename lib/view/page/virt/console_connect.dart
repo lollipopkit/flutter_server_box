@@ -281,6 +281,9 @@ abstract final class VirtConsoleConnect {
         await container.read(serverProvider(id).notifier).ensureShellClient(),
       ),
       relayGrant: () => container.read(serverProvider(id)).agentAccess,
+      activeTransport: () => container.read(serverProvider(id)).activeTransport,
+      activeRouteNodeId: () =>
+          container.read(serverProvider(id)).activeRouteNodeId,
     );
   }
 }

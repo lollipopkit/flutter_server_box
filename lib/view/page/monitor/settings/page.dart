@@ -1,21 +1,22 @@
 import 'package:fl_lib/fl_lib.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/view/page/monitor/settings/view.dart';
 import 'package:server_box/view/page/monitor/settings/widgets.dart';
 
 final class MonitorSettingsArgs {
-  final MonitorHttpCredential monitor;
+  final Spi spi;
 
   /// The server's name, shown under the title.
   final String subtitle;
 
   /// See [MonitorSettingsView.onOwnPasswordChanged].
-  final Future<void> Function(String newPassword)? onOwnPasswordChanged;
+  final Future<void> Function(String newPassword, String? credentialId)?
+  onOwnPasswordChanged;
 
   const MonitorSettingsArgs({
-    required this.monitor,
+    required this.spi,
     required this.subtitle,
     this.onOwnPasswordChanged,
   });
@@ -90,7 +91,7 @@ final class _MonitorSettingsPageState extends State<MonitorSettingsPage> {
             ],
           ),
           body: MonitorSettingsView(
-            monitor: widget.args.monitor,
+            spi: widget.args.spi,
             controller: _ctrl,
             onOwnPasswordChanged: widget.args.onOwnPasswordChanged,
           ),

@@ -3,12 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart' as app_locale;
-import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/server/card/overview.dart';
 import 'package:server_box/view/page/server/tab/strip.dart';
 
-import '../../helpers/spi_fixture.dart';
+import '../../helpers/route_fixture.dart';
 import '../../helpers/test_db.dart';
 
 void main() {
@@ -20,13 +19,12 @@ void main() {
   testWidgets('shows ServerOverview when open < 1 and unmounts it at open == 1', (
     tester,
   ) async {
-    final spi = spiFixture(
+    final spi = seedSshServer(
       id: 'srv-strip-1',
       name: 'StripHost',
-      ip: '10.0.0.10',
+      host: '10.0.0.10',
       autoConnect: false,
     );
-    Stores.server.put(spi);
     final openAnim = ValueNotifier<double>(0.0);
     addTearDown(openAnim.dispose);
     final anim = Animation.fromValueListenable(openAnim);

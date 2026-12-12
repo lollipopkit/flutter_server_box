@@ -50,14 +50,16 @@ source definitions and regenerate them; do not edit the outputs by hand.
 
 ### `lib/core/`
 
-Contains extensions, routing, and utilities shared across features. Keep
-page-specific business state in its provider or service.
+Contains extensions, routing, the route dialing layer (`route/`: `RoutePlanner`,
+`RouteDialService`, `NodeDialer`s, hop pools), and utilities shared across
+features. Keep page-specific business state in its provider or service.
 
 ### `lib/data/model/`
 
 Models are organized by feature:
 
-- `server/`: Server configuration, credentials, and status
+- `server/`: Server configuration, capabilities, and status
+- `route/`: Route credentials (`Credential`), nodes (`Node`), `ServerRoute`, `RouteGraph`, and `LegacySpi` lift codecs
 - `container/`: Docker and Podman containers
 - `file/`: Remote file models
 - `ssh/`: SSH session models
@@ -75,7 +77,7 @@ out of UI Widgets.
 The local data layer uses an encrypted SQLite database:
 
 - `SqliteStore` handles key-value data, including settings and history.
-- Entity stores handle relational data, including servers, private keys, and snippets.
+- Entity stores handle relational data, including servers, route credentials/nodes, Tailscale accounts, private keys, and snippets.
 - Migrations upgrade stored data between App versions.
 
 ### `lib/view/`

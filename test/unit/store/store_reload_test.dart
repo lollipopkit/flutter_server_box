@@ -2,13 +2,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/data/model/bmc/bmc_credential.dart';
 import 'package:server_box/data/model/bmc/bmc_target.dart';
+import 'package:server_box/data/model/route/credential.dart' as route;
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/private_key_info.dart';
-import 'package:server_box/data/model/server/ssh_proxy.dart';
 import 'package:server_box/data/provider/app_container.dart';
 import 'package:server_box/data/provider/bmc/bmc_credential.dart';
 import 'package:server_box/data/provider/bmc/targets.dart';
 import 'package:server_box/data/provider/private_key.dart';
-import 'package:server_box/data/provider/server/ssh_proxy.dart';
+import 'package:server_box/data/provider/route/topology.dart';
 import 'package:server_box/data/provider/store_reload.dart';
 import 'package:server_box/data/store/store_reload.dart';
 import 'package:server_box/data/store/stores.dart';
@@ -42,10 +43,11 @@ void main() {
     expect(() => StoreReload.after({ReloadedStore.keys}), returnsNormally);
   });
 
-  test('reloads keys, sshProxies, bmcCredentials, and bmcTargets providers from stores', () {
+  test('reloads keys, nodes, credentials, bmcCredentials, and bmcTargets providers from stores', () {
     // Prime providers so they hold initial empty state.
     expect(container.read(privateKeyProvider).keys, isEmpty);
-    expect(container.read(sshProxyProvider).proxies, isEmpty);
+    expect(container.read(routeNodesProvider), isEmpty);
+    expect(container.read(routeCredentialsProvider), isEmpty);
     expect(container.read(bmcCredentialProvider).creds, isEmpty);
     expect(container.read(bmcTargetsProvider).targets, isEmpty);
 
@@ -53,8 +55,18 @@ void main() {
     Stores.key.put(
       const PrivateKeyInfo(id: 'k1', name: 'Key 1', key: '-----BEGIN KEY-----'),
     );
-    Stores.sshProxy.put(
-      const SshProxy(id: 'p1', name: 'Bastion', host: '127.0.0.1', port: 1080),
+    Stores.credential.put(
+      const route.ProxyCredential(id: 'pc1', name: 'Proxy Auth', user: 'u'),
+    );
+    Stores.node.put(
+      const ProxyNode(
+        id: 'p1',
+        name: 'Bastion',
+        type: ProxyType.socks5,
+        host: '127.0.0.1',
+        port: 1080,
+        credentialId: 'pc1',
+      ),
     );
     Stores.bmcCredential.put(
       const BmcCredential(id: 'c1', name: 'Admin', user: 'root'),
@@ -65,14 +77,16 @@ void main() {
 
     StoreReload.after({
       ReloadedStore.keys,
-      ReloadedStore.sshProxies,
+      ReloadedStore.nodes,
+      ReloadedStore.credentials,
       ReloadedStore.bmcCredentials,
       ReloadedStore.bmcTargets,
       ReloadedStore.containers,
     });
 
     expect(container.read(privateKeyProvider).keys.map((e) => e.id), ['k1']);
-    expect(container.read(sshProxyProvider).proxies.map((e) => e.id), ['p1']);
+    expect(container.read(routeNodesProvider).map((e) => e.id), ['p1']);
+    expect(container.read(routeCredentialsProvider).map((e) => e.id), ['pc1']);
     expect(container.read(bmcCredentialProvider).creds.map((e) => e.id), ['c1']);
     expect(container.read(bmcTargetsProvider).targets.keys, ['t1']);
   });

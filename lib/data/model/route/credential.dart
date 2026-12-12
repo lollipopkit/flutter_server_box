@@ -93,6 +93,33 @@ final class SshCredential extends Credential {
   final String? identityAgent;
   final bool forwardAgent;
 
+  /// Key lookup reference for a stored `PrivateKeyInfo.id`.
+  static String keyRefForId(String id) => 'id:$id';
+
+  /// The references a dial on [nodeId] looks its keys up by in a preloaded
+  /// key map, in the order tried: stored keys as `id:<keyId>`, else
+  /// `IdentityFile`s.
+  ///
+  /// An `IdentityFile` with `%` tokens expands against the node using it, so
+  /// its reference names that node: one path can be two files on two nodes.
+  List<String> keyRefsAt(String nodeId) {
+    final ids = <String>{for (final id in keyIds) if (id.isNotEmpty) id};
+    if (ids.isNotEmpty) return [for (final id in ids) keyRefForId(id)];
+    return [
+      for (final path in <String>{
+        for (final p in identityFiles) if (p.isNotEmpty) p,
+      })
+        identityFileRef(path, nodeId),
+    ];
+  }
+
+  /// [keyRefsAt]'s reference for [path] used on [nodeId].
+  ///
+  /// Tokenized paths include a length-prefixed [nodeId] so colons in [nodeId]
+  /// or [path] can neither collide nor parse ambiguously.
+  static String identityFileRef(String path, String nodeId) =>
+      path.contains('%') ? 'path@${nodeId.length}:$nodeId:$path' : 'path:$path';
+
   @override
   CredentialKind get kind => CredentialKind.ssh;
 

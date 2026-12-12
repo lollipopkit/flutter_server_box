@@ -493,9 +493,6 @@ class AppLocalizationsRu extends AppLocalizations {
   String get extraArgs => 'Дополнительные аргументы';
 
   @override
-  String get fallbackAddrs => 'Запасные адреса';
-
-  @override
   String fileTooLarge(String file, String size, String sizeMax) {
     return 'Размер файла «$file» — $size, что превышает ограничение $sizeMax.';
   }
@@ -672,27 +669,12 @@ class AppLocalizationsRu extends AppLocalizations {
       'Некорректный формат хоста. Допустимы только символы IPv4, IPv6 и доменных имён.';
 
   @override
-  String get jumpServer => 'прыжковый сервер';
-
-  @override
-  String jumpServersNotFoundFmt(String serverName, String jumpIds) {
-    return 'Промежуточные серверы для $serverName не найдены: $jumpIds';
-  }
-
-  @override
   String nameAlreadyExistsFmt(String name) {
     return '«$name» уже существует';
   }
 
   @override
   String get noJumpServerAvailable => 'Нет доступного промежуточного сервера.';
-
-  @override
-  String get jumpServerAndProxyCommandCannotBeUsedTogether =>
-      'Промежуточный сервер и ProxyCommand нельзя использовать вместе.';
-
-  @override
-  String get noConnectionMethod => 'Настройте SSH, Monitor или оба способа.';
 
   @override
   String get keepForeground => 'Пожалуйста, держите приложение в фокусе!';
@@ -886,10 +868,6 @@ class AppLocalizationsRu extends AppLocalizations {
   @override
   String get proxyCommandNeedsLinux =>
       'ProxyCommand выполняется в среде Linux на этом устройстве. Сначала установите систему Linux.';
-
-  @override
-  String get proxyCommandMobileTip =>
-      'На телефоне команда выполняется в выбранной системе Linux. Сначала установите в неё используемые инструменты (nc, socat, …).';
 
   @override
   String get pvePasswordRequired =>
@@ -2422,10 +2400,6 @@ class AppLocalizationsRu extends AppLocalizations {
   String get connection => 'Подключение';
 
   @override
-  String get connectionTip =>
-      'Оба могут быть включены одновременно. Порядок — это порядок, в котором к ним обращаются.';
-
-  @override
   String get transportNoneOn =>
       'Оба выключены — к этому серверу нельзя подключиться.';
 
@@ -2466,10 +2440,6 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get sshLegacyAlgorithms => 'Устаревшие алгоритмы';
-
-  @override
-  String get sshLegacyAlgorithmsTip =>
-      'Для старых SSH-серверов, например маршрутизаторов или коммутаторов, которые предлагают только SHA-1-ключ хоста `ssh-rsa` или SHA-1-обмен ключами. Менее безопасно; включайте только для хостов, которым это необходимо.';
 
   @override
   String get appearanceAndPlace => 'Вид и место';
@@ -7842,13 +7812,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get sshProxies => 'Прокси';
 
   @override
-  String get sshRoute => 'Маршрут';
-
-  @override
   String get sshRouteDirect => 'Напрямую';
-
-  @override
-  String get sshRouteJump => 'Промежуточный';
 
   @override
   String get sshRouteCommand => 'Команда';
@@ -7871,35 +7835,7 @@ class AppLocalizationsRu extends AppLocalizations {
       'Недопустимый URL карты DERP (используйте https://; http:// разрешён только для loopback и приватных IP-адресов, без встроенных учётных данных)';
 
   @override
-  String get tailcatConflict =>
-      'Tailcat нельзя использовать вместе с jump-сервером, прокси, Tailscale, ProxyCommand или Mosh.';
-
-  @override
   String get tailcatScanQr => 'Сканировать QR Tailcat';
-
-  @override
-  String get sshProxyConflict =>
-      'Прокси нельзя использовать одновременно с промежуточным сервером или ProxyCommand.';
-
-  @override
-  String get sshProxySharedTip =>
-      'Изменение этого прокси повлияет на все связанные с ним серверы.';
-
-  @override
-  String sshProxyInUse(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other:
-          '$count сервера используют его. Они переключатся на прямое подключение.',
-      many:
-          '$count серверов используют его. Они переключатся на прямое подключение.',
-      few:
-          '$count сервера используют его. Они переключатся на прямое подключение.',
-      one: '$count сервер использует его и переключится на прямое подключение.',
-    );
-    return '$_temp0';
-  }
 
   @override
   String get shareOmittedMissingProxy =>
@@ -8127,23 +8063,7 @@ class AppLocalizationsRu extends AppLocalizations {
       'Userspace Tailscale недоступен в этой сборке.';
 
   @override
-  String tailscaleAccountInUse(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other:
-          '$count серверов используют этот аккаунт. Их привязки Tailscale будут очищены.',
-      one:
-          '$count сервер использует этот аккаунт. Его привязка Tailscale будет очищена.',
-    );
-    return '$_temp0';
-  }
-
-  @override
   String get tailscalePeers => 'Узлы';
-
-  @override
-  String get tailscalePickPeer => 'Выбрать узел';
 
   @override
   String get tailscaleNoPeers => 'В этом tailnet нет узлов.';
@@ -8165,10 +8085,6 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get tailscaleBatchImport => 'Пакетный импорт';
-
-  @override
-  String get sshTailscaleConflict =>
-      'Tailscale нельзя совмещать с jump-сервером, прокси или ProxyCommand.';
 
   @override
   String termLiveSessions(int count) {
@@ -8247,6 +8163,354 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get settingsGroupConnections => 'Подключения';
+
+  @override
+  String get smartNoPerm => 'Permission required';
+
+  @override
+  String get smartNoPermTip =>
+      'This account cannot read block devices for smartctl. Add it to the disk group, or configure NOPASSWD: /usr/sbin/smartctl in sudoers before enabling passwordless sudo.';
+
+  @override
+  String get smartTrySudo => 'Use passwordless sudo';
+
+  @override
+  String get smartStopSudo => 'Disable passwordless sudo';
+
+  @override
+  String get smartConfigure => 'Configure';
+
+  @override
+  String get smartPermSheetTitle => 'Configure S.M.A.R.T. access';
+
+  @override
+  String get smartPermSheetSub =>
+      'smartctl needs read access to block devices. Choose how to grant permission without triggering sudo alert emails:';
+
+  @override
+  String get smartPermTabDisk => 'disk group';
+
+  @override
+  String get smartPermTabSudo => 'NOPASSWD';
+
+  @override
+  String get smartPermDiskNote =>
+      'Adds the account to the disk group and reconnects SSH so the new group takes effect immediately.';
+
+  @override
+  String get smartPermMonitorDiskNote =>
+      'Add the Monitor service account to the disk group (SATA/SCSI only) and restart the Monitor service so the new group takes effect.';
+
+  @override
+  String get smartPermSudoNote =>
+      'Writes a scoped sudoers file (/etc/sudoers.d/zz-serverbox-smartctl, 0440) and enables passwordless sudo for smartctl.';
+
+  @override
+  String get smartPermMonitorSudoNote =>
+      'After writing sudoers, set SBM_SMARTCTL_SUDO=1 on the Monitor service and restart it.';
+
+  @override
+  String get smartPermApply => 'Configure now';
+
+  @override
+  String get smartPermApplying => 'Configuring…';
+
+  @override
+  String get smartPermApplied => 'S.M.A.R.T. access configured';
+
+  @override
+  String get smartPermFailed => 'Configuration failed';
+
+  @override
+  String get smartPermEnableRecheck => 'Enable & Recheck';
+
+  @override
+  String get smartPermRecheck => 'Recheck';
+
+  @override
+  String get smartOpenTerminal => 'Open SSH Terminal';
+
+  @override
+  String permGrantGroupTitle(String group) {
+    return 'Grant $group group access';
+  }
+
+  @override
+  String permGrantGroupSub(String group) {
+    return 'Add this account to the $group group and reconnect SSH so access works without prompting for sudo every time.';
+  }
+
+  @override
+  String permGrantGroupNote(String group) {
+    return 'Adds the account to the $group group and reconnects SSH so the new group takes effect immediately.';
+  }
+
+  @override
+  String permGrantGroupApplied(String group) {
+    return 'Added to $group group';
+  }
+
+  @override
+  String get routeDialMode => 'Режим подключения';
+
+  @override
+  String get routeDialModeGlobal => 'По глобальной настройке';
+
+  @override
+  String get routeDialModeSequential => 'Последовательно';
+
+  @override
+  String get routeDialModeRace => 'Гонка';
+
+  @override
+  String get routeEditorSimple => 'Простой';
+
+  @override
+  String get routeEditorAdvanced => 'Расширенный';
+
+  @override
+  String get routeAddRoute => 'Добавить маршрут';
+
+  @override
+  String get routeHop => 'Переход';
+
+  @override
+  String get routeHopThroughServer => 'Через сервер';
+
+  @override
+  String get routeHopThisDeviceTailscale => 'Tailscale этого устройства';
+
+  @override
+  String get routePromoteToShared => 'Сделать общим';
+
+  @override
+  String get routeSharedBadge => 'Общий';
+
+  @override
+  String get routePrivateBadge => 'Личный';
+
+  @override
+  String get routeUseSharedCredential => 'Использовать общие учётные данные';
+
+  @override
+  String get routeUseSharedNode => 'Использовать общий узел';
+
+  @override
+  String get routePickServerNode => 'Выберите узел сервера';
+
+  @override
+  String get sharedCredentials => 'Общие учётные данные';
+
+  @override
+  String get sharedNodes => 'Общие узлы';
+
+  @override
+  String routeAffectedServers(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Затрагивает серверов: $count',
+      one: 'Затрагивает 1 сервер',
+      zero: 'Не используется серверами',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeAffectedNodes(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Используется узлами: $count',
+      one: 'Используется 1 узлом',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteServerAffected(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Других серверов через этот сервер: $count. Затронутые маршруты будут удалены.',
+      one: '1 другой сервер подключается через этот сервер. Затронутые маршруты будут удалены.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteServerLeftEmpty(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Останутся без активных маршрутов ($count):',
+      one: '1 сервер останется без активных маршрутов:',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get routeDeleteSharedInUseTitle =>
+      'Нельзя удалить: объект используется';
+
+  @override
+  String routeDeleteSharedInUseBody(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Всё ещё используется серверами ($count). Сначала уберите ссылки.',
+      one: 'Всё ещё используется 1 сервером. Сначала уберите ссылку.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteSharedNodesInUse(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Всё ещё используется узлами ($count). Сначала уберите ссылки.',
+      one: 'Всё ещё используется 1 узлом. Сначала уберите ссылку.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteKeyInUse(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Используется учётными записями ($count). Удаление уберёт этот ключ из них.',
+      one: 'Используется 1 учётной записью. Удаление уберёт этот ключ из неё.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get routeErrEmpty => 'Добавьте хотя бы один маршрут.';
+
+  @override
+  String get routeErrNoEnabled => 'Включите хотя бы один маршрут.';
+
+  @override
+  String get routeErrNonDestination =>
+      'Назначением маршрута может быть только SSH, Monitor или локальный узел.';
+
+  @override
+  String get routeErrLocalNotSole =>
+      'Локальный узел нельзя включать одновременно с другими маршрутами.';
+
+  @override
+  String get routeErrLocalAsVia =>
+      'Локальный узел нельзя использовать как переход.';
+
+  @override
+  String get routeErrDeviceLocalHasVia =>
+      'Tailscale, Tailcat и ProxyCommand не могут использовать переход.';
+
+  @override
+  String get routeErrTailcatOnlySsh => 'Tailcat поддерживает только SSH.';
+
+  @override
+  String get routeErrCommandOnlySsh => 'ProxyCommand поддерживает только SSH.';
+
+  @override
+  String get routeErrViaCycle => 'Цепочка переходов содержит цикл.';
+
+  @override
+  String get routeErrMissingNode => 'Упомянутый узел больше не существует.';
+
+  @override
+  String get routeErrMissingCredential =>
+      'Упомянутые учётные данные больше не существуют.';
+
+  @override
+  String get routeErrMissingTailscale =>
+      'Упомянутый аккаунт Tailscale больше не существует.';
+
+  @override
+  String get routeErrPendingRef => 'Упомянутый объект ещё синхронизируется.';
+
+  @override
+  String get routeErrCredKindMismatch =>
+      'Тип учётных данных не соответствует узлу.';
+
+  @override
+  String get routeErrInvalidOwnership =>
+      'Общие объекты не могут ссылаться на личные объекты.';
+
+  @override
+  String get routeWarnTitle => 'Проверьте маршруты перед сохранением';
+
+  @override
+  String get routeWarnSaveAnyway => 'Всё равно сохранить';
+
+  @override
+  String routeWarnExcessiveDepth(int depth) {
+    return 'Глубина цепочки переходов ($depth) превышает 8.';
+  }
+
+  @override
+  String routeWarnTailnetNoHop(String host) {
+    return '$host похож на адрес Tailscale, но без аккаунта Tailscale и без перехода.';
+  }
+
+  @override
+  String routeWarnTailscaleNotInPeers(String host, String account) {
+    return '$host нет среди узлов $account. Если другой сервер достигает его через свой Tailscale, подключитесь через этот сервер.';
+  }
+
+  @override
+  String get routeCanvasTitle => 'Топология';
+
+  @override
+  String get routeCanvasFitView => 'По размеру';
+
+  @override
+  String get routeCanvasAddRouteVia => 'Добавить маршрут через этот узел';
+
+  @override
+  String get routeCanvasChangeHop => 'Изменить узел';
+
+  @override
+  String get routeCanvasDeviceAnchored => 'Только с этого устройства';
+
+  @override
+  String get routeBatchApply => 'Применить к серверам';
+
+  @override
+  String get routeBatchApplyReplace => 'Заменить маршруты';
+
+  @override
+  String get routeBatchApplyAppend => 'Добавить маршруты';
+
+  @override
+  String get routeBatchKeepEndpoints =>
+      'Сохранять адрес и учётные данные каждого сервера';
+
+  @override
+  String routeBatchAppliedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Маршруты применены к $count серверам',
+      one: 'Маршруты применены к $count серверу',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeBatchSkippedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Пропущено серверов: $count',
+      one: 'Пропущен $count сервер',
+    );
+    return '$_temp0';
+  }
 
   @override
   String get plugins => 'Плагины';

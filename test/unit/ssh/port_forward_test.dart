@@ -8,11 +8,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/extension/context/locale.dart';
-import 'package:server_box/core/monitor/http.dart';
 import 'package:server_box/core/monitor/listener.dart';
+import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/ssh/local_tunnel.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/port_forward.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/port_forward.dart';
@@ -22,8 +21,8 @@ import 'package:server_box/data/store/stores.dart';
 
 import '../../helpers/fake_agent_health.dart';
 import '../../helpers/idle_ssh_socket.dart';
+import '../../helpers/route_fixture.dart';
 import '../../helpers/rust_lib_helper.dart';
-import '../../helpers/spi_fixture.dart';
 import '../../helpers/test_db.dart';
 
 void main() {
@@ -32,10 +31,7 @@ void main() {
   ) async {
     await openTestDb();
     final store = Stores.portForward;
-    final spi = spiFixture(name: 'SSH', id: 'ssh', ip: '127.0.0.1');
-    SqliteDb.instance.execute(
-      "INSERT INTO server (id, name) VALUES ('ssh', 'SSH');",
-    );
+    final spi = seedSshServer(name: 'SSH', id: 'ssh', host: '127.0.0.1');
     const config = PortForwardConfig(
       id: 'remote',
       serverId: 'ssh',
@@ -157,9 +153,7 @@ void main() {
       await closeTestDb();
     });
     const serverId = 'server-id';
-    SqliteDb.instance.execute(
-      "INSERT INTO server (id, name) VALUES ('$serverId', 'server');",
-    );
+    final spi = seedSshServer(name: 'server', id: serverId, host: '127.0.0.1');
     final serverSocket = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
     final port = serverSocket.port;
     final listener = _GatedLocalListener(serverSocket, allowClose.future);
@@ -184,7 +178,7 @@ void main() {
     final client = SSHClient(socket, username: 'test');
     addTearDown(client.close);
     final serverState = ServerState(
-      spi: spiFixture(name: 'server', id: serverId, ip: '127.0.0.1'),
+      spi: spi,
       status: InitStatus.status,
       client: client,
     );
@@ -253,9 +247,7 @@ void main() {
       await closeTestDb();
     });
     const serverId = 'server-id';
-    SqliteDb.instance.execute(
-      "INSERT INTO server (id, name) VALUES ('$serverId', 'server');",
-    );
+    final spi = seedSshServer(name: 'server', id: serverId, host: '127.0.0.1');
     final serverSocket = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(serverSocket.close);
     final config = PortForwardConfig(
@@ -274,7 +266,7 @@ void main() {
     addTearDown(client.close);
     final server = _FixedServerNotifier(
       ServerState(
-        spi: spiFixture(name: 'server', id: serverId, ip: '127.0.0.1'),
+        spi: spi,
         status: InitStatus.status,
         client: client,
       ),
@@ -369,9 +361,6 @@ void main() {
       await openTestDb();
       final store = Stores.portForward;
       const serverId = 'monitor-server-id';
-      SqliteDb.instance.execute(
-        "INSERT INTO server (id, name) VALUES ('$serverId', 'mon');",
-      );
 
       final listenReceived = Completer<void>();
       final socketClosed = Completer<void>();
@@ -441,6 +430,15 @@ void main() {
         }),
       );
 
+      final spi = seedDualServer(
+        name: 'mon',
+        id: serverId,
+        host: '127.0.0.1',
+        monitorUrl: 'http://127.0.0.1:${fakeMonitor.port}',
+        monitorPwd: 'secret',
+        allowInsecure: true,
+        monitorFirst: true,
+      );
       final config = PortForwardConfig(
         id: 'agent-remote-id',
         serverId: serverId,
@@ -452,15 +450,6 @@ void main() {
         remotePort: 9090,
       );
       store.put(config);
-
-      final spi = spiFixture(name: 'mon', id: serverId, ip: '127.0.0.1').copyWith(
-        monitorHttp: MonitorHttpCredential(
-          addr: 'http://127.0.0.1:${fakeMonitor.port}',
-          pwd: 'secret',
-          allowInsecure: true,
-        ),
-        preferredTransport: ServerTransport.monitorHttp,
-      );
       final serverState = ServerState(
         spi: spi,
         status: InitStatus.status,
@@ -490,10 +479,22 @@ void main() {
           const timeout = Duration(seconds: 2);
           await start.timeout(timeout);
           expect(notifier.state.activeForwards[config.id]?.isActive, isTrue);
-          final lease = MonitorClientLease(spi.monitor!);
-          final originalClient = lease.client;
-          lease.release();
-          final stillHeld = MonitorClientLease(spi.monitor!);
+          expect(
+            RouteDialService.activeMonitorLeasesForTesting(serverId),
+            1,
+          );
+          final probe = await RouteDialService.acquireMonitor(spi);
+          final originalClient = probe.client;
+          expect(
+            RouteDialService.activeMonitorLeasesForTesting(serverId),
+            2,
+          );
+          probe.release();
+          expect(
+            RouteDialService.activeMonitorLeasesForTesting(serverId),
+            1,
+          );
+          final stillHeld = await RouteDialService.acquireMonitor(spi);
           try {
             expect(stillHeld.client, same(originalClient));
           } finally {
@@ -509,14 +510,12 @@ void main() {
           try {
             await serverWs!.close().timeout(timeout);
             await ended.future.timeout(timeout);
-            final replacement = MonitorClientLease(spi.monitor!);
-            try {
-              expect(replacement.client, isNot(same(originalClient)));
-              expect(notifier.state.configs, [config]);
-              expect(acceptRequests, 0);
-            } finally {
-              replacement.release();
-            }
+            expect(
+              RouteDialService.activeMonitorLeasesForTesting(serverId),
+              0,
+            );
+            expect(notifier.state.configs, [config]);
+            expect(acceptRequests, 0);
           } finally {
             sub.close();
           }
@@ -536,6 +535,7 @@ void main() {
       } finally {
         HttpOverrides.global = savedHttpOverrides;
         container.dispose();
+        await RouteDialService.resetPoolsForTesting();
         await serverWs?.close().catchError((_) {});
         await fakeMonitor.close(force: true);
         await getIt.reset();
@@ -719,8 +719,12 @@ void main() {
       await openTestDb();
       final store = Stores.portForward;
       const serverId = 'server-id';
-      SqliteDb.instance.execute(
-        "INSERT INTO server (id, name) VALUES ('$serverId', 'server');",
+      final spi = seedDualServer(
+        name: 'server',
+        id: serverId,
+        host: '127.0.0.1',
+        monitorUrl: 'https://agent:3770',
+        monitorFirst: preferred == ServerTransport.monitorHttp,
       );
       final config = PortForwardConfig(
         id: 'forward-id',
@@ -738,13 +742,7 @@ void main() {
       final client = SSHClient(socket, username: 'test');
       final server = _FixedServerNotifier(
         ServerState(
-          spi: spiFixture(name: 'server', id: serverId, ip: '127.0.0.1')
-              .copyWith(
-                monitorHttp: const MonitorHttpCredential(
-                  addr: 'https://agent:3770',
-                ),
-                preferredTransport: preferred,
-              ),
+          spi: spi,
           status: InitStatus.status,
           client: client,
           agentAccess: MonitorAccess.granted,
@@ -817,21 +815,6 @@ void main() {
         await openTestDb();
         final store = Stores.portForward;
         const serverId = 'dual-pf-ssh-down';
-        SqliteDb.instance.execute(
-          "INSERT INTO server (id, name) VALUES ('$serverId', 'server');",
-        );
-        final config = PortForwardConfig(
-          id: 'pf-${type.name}',
-          serverId: serverId,
-          name: 'test',
-          type: type,
-          localHost: InternetAddress.loopbackIPv4.address,
-          localPort: await _freeLoopbackPort(),
-          remoteHost: type == PortForwardType.dynamic ? null : '127.0.0.1',
-          remotePort: type == PortForwardType.dynamic ? null : 22,
-        );
-        store.put(config);
-
         final agentServer = await HttpServer.bind(
           InternetAddress.loopbackIPv4,
           0,
@@ -849,16 +832,28 @@ void main() {
           await request.response.close();
         });
 
+        final spi = seedDualServer(
+          name: 'server',
+          id: serverId,
+          host: '127.0.0.1',
+          monitorUrl: 'http://127.0.0.1:${agentServer.port}',
+        );
+        final config = PortForwardConfig(
+          id: 'pf-${type.name}',
+          serverId: serverId,
+          name: 'test',
+          type: type,
+          localHost: InternetAddress.loopbackIPv4.address,
+          localPort: await _freeLoopbackPort(),
+          remoteHost: type == PortForwardType.dynamic ? null : '127.0.0.1',
+          remotePort: type == PortForwardType.dynamic ? null : 22,
+        );
+        store.put(config);
+
         // No SSH client -> ensureShellClient throws SocketException.
         final server = _FixedServerNotifier(
           ServerState(
-            spi: spiFixture(name: 'server', id: serverId, ip: '127.0.0.1')
-                .copyWith(
-                  monitorHttp: MonitorHttpCredential(
-                    addr: 'http://127.0.0.1:${agentServer.port}',
-                  ),
-                  preferredTransport: ServerTransport.ssh,
-                ),
+            spi: spi,
             status: InitStatus.status,
             agentAccess: MonitorAccess.granted,
           ),
@@ -892,10 +887,13 @@ void main() {
         await openTestDb();
         final store = Stores.portForward;
         const serverId = 'dual-pf-both-down';
-        SqliteDb.instance.execute(
-          "INSERT INTO server (id, name) VALUES ('$serverId', 'server');",
-        );
         final deadMonitorPort = await _freeLoopbackPort();
+        final spi = seedDualServer(
+          name: 'server',
+          id: serverId,
+          host: '127.0.0.1',
+          monitorUrl: 'http://127.0.0.1:$deadMonitorPort',
+        );
         final config = PortForwardConfig(
           id: 'pf-down-${type.name}',
           serverId: serverId,
@@ -910,13 +908,7 @@ void main() {
 
         final server = _FixedServerNotifier(
           ServerState(
-            spi: spiFixture(name: 'server', id: serverId, ip: '127.0.0.1')
-                .copyWith(
-                  monitorHttp: MonitorHttpCredential(
-                    addr: 'http://127.0.0.1:$deadMonitorPort',
-                  ),
-                  preferredTransport: ServerTransport.ssh,
-                ),
+            spi: spi,
             status: InitStatus.status,
             // Cached from an earlier poll, but Monitor is now offline.
             agentAccess: MonitorAccess.granted,
@@ -942,8 +934,12 @@ void main() {
         await openTestDb();
         final store = Stores.portForward;
         const serverId = 'dual-pf-agent-refused';
-        SqliteDb.instance.execute(
-          "INSERT INTO server (id, name) VALUES ('$serverId', 'server');",
+        final spi = seedDualServer(
+          name: 'server',
+          id: serverId,
+          host: '127.0.0.1',
+          monitorUrl: 'https://agent:3770',
+          monitorFirst: true,
         );
         final config = PortForwardConfig(
           id: 'pf-mon-${type.name}',
@@ -961,13 +957,7 @@ void main() {
         final client = SSHClient(socket, username: 'test');
         final server = _FixedServerNotifier(
           ServerState(
-            spi: spiFixture(name: 'server', id: serverId, ip: '127.0.0.1')
-                .copyWith(
-                  monitorHttp: const MonitorHttpCredential(
-                    addr: 'https://agent:3770',
-                  ),
-                  preferredTransport: ServerTransport.monitorHttp,
-                ),
+            spi: spi,
             status: InitStatus.status,
             client: client,
             agentAccess: MonitorAccess.none,
@@ -1008,20 +998,32 @@ void main() {
 
 void _reasons() {
   group('why a remote forward cannot be made', () {
+    setUp(() async {
+      await openTestDb();
+    });
+
+    tearDown(() async {
+      await getIt.reset();
+      await closeTestDb();
+    });
+
     ServerState agentOnly(MonitorAccess? granted) => ServerState(
-      spi: const Spi(
+      spi: seedMonitorServer(
         name: 'server',
         id: 's',
-        monitorHttp: MonitorHttpCredential(addr: 'https://agent:3770'),
+        url: 'https://agent:3770',
       ),
       status: InitStatus.status,
       agentAccess: granted,
     );
 
     ServerState dualAgentLed(MonitorAccess? granted) => ServerState(
-      spi: spiFixture(name: 'server', id: 's', ip: '127.0.0.1').copyWith(
-        monitorHttp: const MonitorHttpCredential(addr: 'https://agent:3770'),
-        preferredTransport: ServerTransport.monitorHttp,
+      spi: seedDualServer(
+        name: 'server',
+        id: 's',
+        host: '127.0.0.1',
+        monitorUrl: 'https://agent:3770',
+        monitorFirst: true,
       ),
       status: InitStatus.status,
       agentAccess: granted,

@@ -8,14 +8,25 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart' as app_locale;
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/core/ssh_discovery/ssh_discovery.dart';
+import 'package:server_box/data/model/bmc/bmc_cfg.dart';
+import 'package:server_box/data/model/route/credential.dart' as route;
+import 'package:server_box/data/model/route/legacy_spi.dart';
+import 'package:server_box/data/model/route/node.dart';
+import 'package:server_box/data/model/server/pve_config.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/provider/server/all.dart';
+import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/generated/l10n/l10n_en.dart';
 import 'package:server_box/view/widget/ssh_discovery/view.dart';
+
+import '../helpers/route_fixture.dart';
+import '../helpers/rust_lib_helper.dart';
+import '../helpers/test_db.dart';
 
 final _l10n = AppLocalizationsEn();
 
@@ -26,16 +37,15 @@ DiscoveredSshHost _host(
   int port = 22,
   String? name,
   String? detail,
-  List<Spi> via = const [],
+  List<LegacySpiData> via = const [],
 }) => DiscoveredSshHost(
   key: '$ip:$port',
-  server: Spi(
-    name: name ?? ip,
-    id: 'id-$ip',
+  server: LegacySpiData(
+    base: Spi(name: name ?? ip, id: 'id-$ip'),
     ssh: SshCredential(
       ip: ip,
       port: port,
-      jumpIds: [for (final v in via) v.id],
+      jumpIds: [for (final v in via) v.base.id],
     ),
   ),
   detail: detail,
@@ -43,11 +53,15 @@ DiscoveredSshHost _host(
 );
 
 void main() {
-  const existing = Spi(
-    name: 'nas',
-    id: 'nas',
-    ssh: SshCredential(ip: '192.168.1.10'),
-  );
+  setUpAll(initRustLibForTest);
+
+  setUp(() async {
+    await openTestDb();
+    await Stores.setting.init();
+  });
+
+  tearDown(closeTestDb);
+
   final hosts = [
     _host('192.168.1.2', detail: 'SSH-2.0-OpenSSH_9.6'),
     _host('192.168.1.10'),
@@ -57,6 +71,11 @@ void main() {
   late _Servers servers;
 
   Future<void> pump(WidgetTester tester, Widget child) async {
+    final existing = seedSshServer(
+      name: 'nas',
+      id: 'nas',
+      host: '192.168.1.10',
+    );
     servers = _Servers(existing);
     await tester.pumpWidget(
       ProviderScope(
@@ -114,7 +133,10 @@ void main() {
 
     final added = servers.state.servers.values.where((e) => e.id != 'nas');
     expect(
-      added.map((e) => (e.name, e.ssh?.ip, e.ssh?.port)).toSet(),
+      added.map((e) {
+        final node = SpiRouteQuery.primarySshNodeOf(e);
+        return (e.name, node?.host, node?.port);
+      }).toSet(),
       {('192.168.1.2', '192.168.1.2', 22), ('pi', '192.168.1.23', 2222)},
     );
     expect(find.text(_l10n.discoveryAdded), findsNWidgets(2));
@@ -233,9 +255,8 @@ void main() {
         (type: 'ssh-ed25519', fingerprint: 'SHA256:same');
     final ts = DiscoveredSshHost(
       key: 'nas-ts',
-      server: const Spi(
-        name: 'nas',
-        id: 'ts-nas',
+      server: const LegacySpiData(
+        base: Spi(name: 'nas', id: 'ts-nas'),
         ssh: SshCredential(ip: 'nas.example.ts.net'),
       ),
     );
@@ -271,16 +292,27 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
-    final added = servers.state.servers.values.where((e) => e.id != 'nas');
-    expect(added.map((e) => (e.ssh?.ip, e.ssh?.alterUrl)), [
-      ('nas.example.ts.net', 'root@192.168.1.5:22'),
-    ]);
+    final added = servers.state.servers.values.where((e) => e.id != 'nas').single;
+    final addedNodes = [
+      for (final r in added.routes) Stores.node.fetchOne(r.nodeId) as SshNode,
+    ];
+    final addedCreds = [
+      for (final n in addedNodes)
+        Stores.credential.fetchOne(n.credentialId) as route.SshCredential,
+    ];
+    expect(
+      [
+        for (var i = 0; i < addedNodes.length; i++)
+          (addedCreds[i].user, addedNodes[i].host, addedNodes[i].port),
+      ],
+      [('root', 'nas.example.ts.net', 22), ('root', '192.168.1.5', 22)],
+    );
   });
 
   group('groupByHostKey', () {
     const a = (type: 'ssh-ed25519', fingerprint: 'SHA256:a');
     const b = (type: 'ssh-ed25519', fingerprint: 'SHA256:b');
-    const srv = Spi(name: 'srv', id: 'srv', ssh: SshCredential(ip: '10.0.0.9'));
+    final srv = sshServerFixture(name: 'srv', id: 'srv', host: '10.0.0.9');
     final known = {'srv::ssh-ed25519': 'SHA256:b'};
 
     test('a server\'s key is a server already; a shared one groups', () {
@@ -291,7 +323,9 @@ void main() {
           'lan/2': (ids: [b], user: null),
         },
         known,
-        {'srv': srv},
+        {'srv': srv.spi},
+        nodesById: srv.nodesById,
+        credentialsById: srv.credentialsById,
       );
       expect(got.known, {'lan/2'});
       expect(got.groups, [
@@ -304,6 +338,8 @@ void main() {
         {'lan/2': (ids: [b], user: null)},
         known,
         const {},
+        nodesById: const {},
+        credentialsById: const {},
       );
       expect(got.known, isEmpty);
     });
@@ -312,7 +348,9 @@ void main() {
       final got = groupByHostKey(
         {'cfg/git': (ids: [b], user: 'git')},
         known,
-        {'srv': srv},
+        {'srv': srv.spi},
+        nodesById: srv.nodesById,
+        credentialsById: srv.credentialsById,
       );
       expect(got.known, isEmpty);
     });
@@ -326,6 +364,8 @@ void main() {
         },
         const {},
         const {},
+        nodesById: const {},
+        credentialsById: const {},
       );
       expect(got.groups, [
         ['cfg/root', 'lan/1'],
@@ -337,24 +377,31 @@ void main() {
       final got = groupByHostKey(
         {'lan/3': (ids: [a, ecdsa], user: null)},
         {'srv::ecdsa-sha2-nistp256': 'SHA256:e'},
-        {'srv': srv},
+        {'srv': srv.spi},
+        nodesById: srv.nodesById,
+        credentialsById: srv.credentialsById,
       );
       expect(got.known, {'lan/3'});
     });
 
     test('a saved Tailscale server does not suppress a direct LAN endpoint', () {
-      const tsSrv = Spi(
+      const tsNode = TailscaleNode(
+        id: 'ts-node-1',
+        name: 'ts',
+        accountId: 'acct-1',
+      );
+      final tsSrv = sshServerFixture(
         name: 'ts-srv',
         id: 'ts-srv',
-        ssh: SshCredential(
-          ip: '100.64.0.9',
-          tailscaleAccountId: 'acct-1',
-        ),
+        host: '100.64.0.9',
+        via: tsNode.id,
       );
       final got = groupByHostKey(
         {'lan/1': (ids: [b], user: 'root')},
         {'ts-srv::ssh-ed25519': 'SHA256:b'},
-        {'ts-srv': tsSrv},
+        {'ts-srv': tsSrv.spi},
+        nodesById: {...tsSrv.nodesById, tsNode.id: tsNode},
+        credentialsById: tsSrv.credentialsById,
       );
       expect(got.known, isEmpty);
 
@@ -362,16 +409,17 @@ void main() {
       final directDup = groupByHostKey(
         {'lan/2': (ids: [b], user: 'root')},
         known,
-        {'srv': srv},
+        {'srv': srv.spi},
+        nodesById: srv.nodesById,
+        credentialsById: srv.credentialsById,
       );
       expect(directDup.known, {'lan/2'});
     });
   });
 
   group('planDiscoveredServers', () {
-    const bastion = Spi(
-      name: 'bastion',
-      id: 'b',
+    const bastion = LegacySpiData(
+      base: Spi(name: 'bastion', id: 'b'),
       ssh: SshCredential(ip: 'bastion.example.com'),
     );
 
@@ -379,45 +427,46 @@ void main() {
       final a = _host('10.0.0.1', via: [bastion]);
       final b = _host('10.0.0.2', via: [bastion]);
       final plan = planDiscoveredServers([a, b], const []);
-      expect(plan.add.map((e) => e.id), ['b', 'id-10.0.0.1', 'id-10.0.0.2']);
+      expect(plan.add.map((e) => e.base.id), ['b', 'id-10.0.0.1', 'id-10.0.0.2']);
     });
 
     test('a hop that is a server already is pointed at, not added', () {
-      const kept = Spi(
+      final kept = sshServerFixture(
         name: 'jump',
         id: 'kept',
-        ssh: SshCredential(ip: 'bastion.example.com'),
+        host: 'bastion.example.com',
       );
-      final plan = planDiscoveredServers([
-        _host('10.0.0.1', via: [bastion]),
-      ], [kept]);
-      expect(plan.add.map((e) => e.id), ['id-10.0.0.1']);
+      final plan = planDiscoveredServers(
+        [_host('10.0.0.1', via: [bastion])],
+        [kept.spi],
+        nodesById: kept.nodesById,
+        credentialsById: kept.credentialsById,
+      );
+      expect(plan.add.map((e) => e.base.id), ['id-10.0.0.1']);
       expect(plan.add.single.ssh!.resolvedJumpIds, ['kept']);
       expect(plan.ids['b'], 'kept');
     });
 
     test('one machine picked from two sources is added once', () {
       final lan = _host('192.168.1.5');
-      final cfg = DiscoveredSshHost(
+      const cfg = DiscoveredSshHost(
         key: 'nas',
-        server: const Spi(
-          name: 'nas',
-          id: 'cfg-nas',
+        server: LegacySpiData(
+          base: Spi(name: 'nas', id: 'cfg-nas'),
           ssh: SshCredential(ip: '192.168.1.5'),
         ),
         userKnown: true,
       );
       final plan = planDiscoveredServers([lan, cfg], const []);
-      expect(plan.add.map((e) => e.id), ['id-192.168.1.5']);
+      expect(plan.add.map((e) => e.base.id), ['id-192.168.1.5']);
       expect(plan.ids['cfg-nas'], 'id-192.168.1.5');
     });
 
     test('a hop at a merged-away address is the server it went into', () {
-      final merged = DiscoveredSshHost(
+      const merged = DiscoveredSshHost(
         key: 'bastion',
-        server: const Spi(
-          name: 'bastion',
-          id: 'ts-b',
+        server: LegacySpiData(
+          base: Spi(name: 'bastion', id: 'ts-b'),
           ssh: SshCredential(
             ip: 'bastion.example.ts.net',
             alterUrl: 'root@bastion.example.com:22',
@@ -428,16 +477,15 @@ void main() {
         merged,
         _host('10.0.0.1', via: [bastion]),
       ], const []);
-      expect(plan.add.map((e) => e.id), ['ts-b', 'id-10.0.0.1']);
+      expect(plan.add.map((e) => e.base.id), ['ts-b', 'id-10.0.0.1']);
       expect(plan.add.last.ssh!.resolvedJumpIds, ['ts-b']);
     });
 
     test('alternate-address matching scopes by tailscaleAccountId', () {
       const tsMerged = DiscoveredSshHost(
         key: 'bastion-ts',
-        server: Spi(
-          name: 'bastion',
-          id: 'ts-b',
+        server: LegacySpiData(
+          base: Spi(name: 'bastion', id: 'ts-b'),
           ssh: SshCredential(
             ip: 'bastion.example.ts.net',
             alterUrl: 'root@bastion.example.com:22',
@@ -445,17 +493,15 @@ void main() {
           ),
         ),
       );
-      const sameAcctHop = Spi(
-        name: 'bastion-a',
-        id: 'hop-a',
+      const sameAcctHop = LegacySpiData(
+        base: Spi(name: 'bastion-a', id: 'hop-a'),
         ssh: SshCredential(
           ip: 'bastion.example.com',
           tailscaleAccountId: 'acct-a',
         ),
       );
-      const otherAcctHop = Spi(
-        name: 'bastion-b',
-        id: 'hop-b',
+      const otherAcctHop = LegacySpiData(
+        base: Spi(name: 'bastion-b', id: 'hop-b'),
         ssh: SshCredential(
           ip: 'bastion.example.com',
           tailscaleAccountId: 'acct-b',
@@ -467,7 +513,10 @@ void main() {
         _host('10.0.0.1', via: [bastion]),
         _host('10.0.0.2', via: [otherAcctHop]),
       ], const []);
-      expect(mismatched.add.map((e) => e.id), containsAll(['ts-b', 'b', 'hop-b']));
+      expect(
+        mismatched.add.map((e) => e.base.id),
+        containsAll(['ts-b', 'b', 'hop-b']),
+      );
       expect(mismatched.ids['b'], 'b');
       expect(mismatched.ids['hop-b'], 'hop-b');
 
@@ -475,43 +524,43 @@ void main() {
         tsMerged,
         _host('10.0.0.3', via: [sameAcctHop]),
       ], const []);
-      expect(matched.add.map((e) => e.id), ['ts-b', 'id-10.0.0.3']);
+      expect(matched.add.map((e) => e.base.id), ['ts-b', 'id-10.0.0.3']);
       expect(matched.ids['hop-a'], 'ts-b');
     });
 
     test('each server after its hops, along a chain', () {
-      const edge = Spi(
-        name: 'edge',
-        id: 'e',
+      const edge = LegacySpiData(
+        base: Spi(name: 'edge', id: 'e'),
         ssh: SshCredential(ip: '10.0.0.1', jumpIds: ['b']),
       );
-      final e = DiscoveredSshHost(key: 'edge', server: edge, via: [bastion]);
-      final d = DiscoveredSshHost(
+      const e = DiscoveredSshHost(key: 'edge', server: edge, via: [bastion]);
+      const d = DiscoveredSshHost(
         key: 'db',
-        server: const Spi(
-          name: 'db',
-          id: 'd',
+        server: LegacySpiData(
+          base: Spi(name: 'db', id: 'd'),
           ssh: SshCredential(ip: '10.0.0.2', jumpIds: ['e']),
         ),
         via: [bastion, edge],
       );
       final plan = planDiscoveredServers([e, d], const []);
-      expect(plan.add.map((s) => s.id), ['b', 'e', 'd']);
+      expect(plan.add.map((s) => s.base.id), ['b', 'e', 'd']);
     });
 
     test('names already taken get a suffix', () {
-      const nas = Spi(name: 'pi', id: 'x', ssh: SshCredential(ip: '1.1.1.1'));
-      final plan = planDiscoveredServers([
-        _host('10.0.0.3', name: 'pi'),
-      ], [nas]);
-      expect(plan.add.single.name, isNot('pi'));
+      final nas = sshServerFixture(name: 'pi', id: 'x', host: '1.1.1.1');
+      final plan = planDiscoveredServers(
+        [_host('10.0.0.3', name: 'pi')],
+        [nas.spi],
+        nodesById: nas.nodesById,
+        credentialsById: nas.credentialsById,
+      );
+      expect(plan.add.single.base.name, isNot('pi'));
     });
   });
 
   testWidgets('a host whose hop fails to add is not added', (tester) async {
-    const bastion = Spi(
-      name: 'bastion',
-      id: 'b',
+    const bastion = LegacySpiData(
+      base: Spi(name: 'bastion', id: 'b'),
       ssh: SshCredential(ip: 'bastion.example.com'),
     );
     await pump(
@@ -591,8 +640,28 @@ final class _Servers extends ServersNotifier {
   final refuse = <String>{};
 
   @override
-  Future<void> addServer(Spi spi) async {
+  Future<void> save(
+    Spi? old,
+    Spi spi, {
+    Map<String, route.Credential>? expectedOwnedCredentials,
+    Map<String, Node>? expectedOwnedNodes,
+    List<route.Credential>? ownedCredentials,
+    List<Node>? ownedNodes,
+    Map<String, TailscaleNode> pendingTailscaleNodes = const {},
+    Set<String> clearedPendingViaNodeIds = const {},
+    PveConfig? pve,
+    BmcCfg? bmc,
+    String? sudoPassword,
+    bool updateSudoPassword = false,
+  }) async {
     if (refuse.contains(spi.id)) throw StateError('refused');
+    Stores.server.saveWithOwned(
+      spi,
+      credentials: ownedCredentials ?? const [],
+      nodes: ownedNodes ?? const [],
+      pendingTailscaleNodes: pendingTailscaleNodes,
+      clearedPendingViaNodeIds: clearedPendingViaNodeIds,
+    );
     state = state.copyWith(
       servers: {...state.servers, spi.id: spi},
       serverOrder: [...state.serverOrder, spi.id],

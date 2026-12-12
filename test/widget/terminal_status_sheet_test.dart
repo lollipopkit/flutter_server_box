@@ -5,7 +5,6 @@ import 'package:icons_plus/icons_plus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/terminal/terminal_session.dart';
 import 'package:server_box/data/terminal/terminal_source.dart';
 import 'package:server_box/data/terminal/terminal_status.dart';
@@ -21,9 +20,7 @@ void main() {
 
   setUp(() {
     session = TerminalSession(
-      source: ServerSource(
-        Spi(name: 'ssh', id: 'ssh', ssh: const SshCredential(ip: '10.0.0.1')),
-      ),
+      source: const ServerSource(Spi(name: 'ssh', id: 'ssh')),
     );
   });
 

@@ -7,6 +7,7 @@ import 'package:integration_test/integration_test.dart';
 import 'package:server_box/core/monitor/monitor_login_devices.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/core/ssh/keygen.dart';
+import 'package:server_box/data/model/route/legacy_spi.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
@@ -15,12 +16,15 @@ import 'package:server_box/data/provider/app_mcp/app_mcp_tokens.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/provider/server/try_limiter.dart';
 import 'package:server_box/data/store/container.dart';
+import 'package:server_box/data/store/credential.dart';
+import 'package:server_box/data/store/node.dart';
 import 'package:server_box/data/store/private_key.dart';
 import 'package:server_box/data/store/secret.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/server_dist.dart';
 import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart';
+import 'package:server_box/data/store/tailscale_account.dart';
 import 'package:server_box/src/rust/frb_generated.dart';
 
 import '../test/helpers/test_db.dart';
@@ -40,8 +44,15 @@ void main() {
     });
     await openTestDb();
     addTearDown(closeTestDb);
+    final credentials = CredentialStore();
+    final nodes = NodeStore();
     getIt.registerSingleton<SettingStore>(SettingStore());
-    getIt.registerSingleton<ServerStore>(ServerStore());
+    getIt.registerSingleton<CredentialStore>(credentials);
+    getIt.registerSingleton<NodeStore>(nodes);
+    getIt.registerSingleton<TailscaleAccountStore>(TailscaleAccountStore());
+    getIt.registerSingleton<ServerStore>(
+      ServerStore(credentials: credentials, nodes: nodes),
+    );
     getIt.registerSingleton<PrivateKeyStore>(PrivateKeyStore());
     getIt.registerSingleton<ContainerStore>(ContainerStore());
     getIt.registerSingleton<ServerDistStore>(ServerDistStore());
@@ -53,6 +64,9 @@ void main() {
     addTearDown(getIt.unregister<ContainerStore>);
     addTearDown(getIt.unregister<PrivateKeyStore>);
     addTearDown(getIt.unregister<ServerStore>);
+    addTearDown(getIt.unregister<TailscaleAccountStore>);
+    addTearDown(getIt.unregister<NodeStore>);
+    addTearDown(getIt.unregister<CredentialStore>);
     addTearDown(getIt.unregister<SettingStore>);
     const port = int.fromEnvironment('MCP_SSH_PORT');
     final directory = await Directory.systemTemp.createTemp('app-mcp-');
@@ -67,43 +81,58 @@ void main() {
         ])[0],
       );
     }
-    final remote = Spi(
-      id: 'mcp-ssh-fixture',
-      name: 'OpenSSH fixture',
-      ssh: SshCredential(
-        ip: '127.0.0.1',
-        port: port,
-        user: 'fixture',
-        identityFiles: [
-          if (port != 0) locked.path,
-          const String.fromEnvironment('MCP_SSH_KEY'),
-        ],
-        identityAgent: 'none',
-      ),
+    final remoteSsh = SshCredential(
+      ip: '127.0.0.1',
+      port: port,
+      user: 'fixture',
+      identityFiles: [
+        if (port != 0) locked.path,
+        const String.fromEnvironment('MCP_SSH_KEY'),
+      ],
+      identityAgent: 'none',
     );
-    final onlyLocked = remote.copyWith(
-      id: 'mcp-locked',
-      name: 'Locked fixture',
-      ssh: remote.ssh!.copyWith(identityFiles: () => [locked.path]),
-    );
-    final targets = [
-      remote,
-      remote.copyWith(
-        id: 'mcp-jump-target',
-        name: 'Jump target',
-        ssh: remote.ssh!.copyWith(port: 22, jumpIds: () => [remote.id]),
+    final remoteData = LegacySpiData(
+      base: const Spi(
+        id: 'mcp-ssh-fixture',
+        name: 'OpenSSH fixture',
       ),
-      remote.copyWith(
-        id: 'mcp-proxy-target',
-        name: 'Proxy target',
-        ssh: remote.ssh!.copyWith(proxyCommand: () => '/usr/bin/nc %h %p'),
+      ssh: remoteSsh,
+    );
+    final onlyLockedData = LegacySpiData(
+      base: const Spi(
+        id: 'mcp-locked',
+        name: 'Locked fixture',
+      ),
+      ssh: remoteSsh.copyWith(identityFiles: () => [locked.path]),
+    );
+    final targetData = [
+      remoteData,
+      LegacySpiData(
+        base: const Spi(
+          id: 'mcp-jump-target',
+          name: 'Jump target',
+        ),
+        ssh: remoteSsh.copyWith(port: 22, jumpIds: () => [remoteData.base.id]),
+      ),
+      LegacySpiData(
+        base: const Spi(
+          id: 'mcp-proxy-target',
+          name: 'Proxy target',
+        ),
+        ssh: remoteSsh.copyWith(proxyCommand: () => '/usr/bin/nc %h %p'),
       ),
     ];
     if (port != 0) {
-      for (final target in [...targets, onlyLocked]) {
-        Stores.server.put(target);
+      for (final target in [...targetData, onlyLockedData]) {
+        Stores.server.saveLegacy(target);
       }
     }
+    final remote = Stores.server.fetchOne(remoteData.base.id) ?? remoteData.base;
+    final onlyLocked =
+        Stores.server.fetchOne(onlyLockedData.base.id) ?? onlyLockedData.base;
+    final targets = [
+      for (final t in targetData) Stores.server.fetchOne(t.base.id) ?? t.base,
+    ];
     const monitorPort = int.fromEnvironment('MCP_MONITOR_PORT');
     if (monitorPort != 0) {
       final lines = await File(
@@ -112,10 +141,12 @@ void main() {
       final password = lines
           .singleWhere((line) => line.startsWith('password: '))
           .substring(10);
-      Stores.server.put(
-        Spi(
-          id: 'mcp-monitor',
-          name: 'Monitor fixture',
+      Stores.server.saveLegacy(
+        LegacySpiData(
+          base: const Spi(
+            id: 'mcp-monitor',
+            name: 'Monitor fixture',
+          ),
           monitorHttp: MonitorHttpCredential(
             addr: 'http://127.0.0.1:$monitorPort',
             pwd: password,

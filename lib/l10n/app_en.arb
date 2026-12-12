@@ -595,10 +595,6 @@
   "@extraArgs": {
     "description": "User-facing label or message for extra args."
   },
-  "fallbackAddrs": "Fallback addresses",
-  "@fallbackAddrs": {
-    "description": "Title of the server editor group holding each connection method's fallback address."
-  },
   "fileTooLarge": "File '{file}' too large {size}, max {sizeMax}",
   "changedElsewhereOverwrite": "'{name}' was changed elsewhere after it was opened. Overwrite it?",
   "@changedElsewhereOverwrite": {
@@ -842,22 +838,6 @@
   "@invalidHostFormat": {
     "description": "User-facing label or message for invalid host format."
   },
-  "jumpServer": "Jump server",
-  "@jumpServer": {
-    "description": "User-facing label or message for jump server."
-  },
-  "jumpServersNotFoundFmt": "Jump servers not found for {serverName}: {jumpIds}",
-  "@jumpServersNotFoundFmt": {
-    "description": "Formatted user-facing message for jump servers not found; runtime values are supplied by placeholders.",
-    "placeholders": {
-      "serverName": {
-        "type": "String"
-      },
-      "jumpIds": {
-        "type": "String"
-      }
-    }
-  },
   "nameAlreadyExistsFmt": "\"{name}\" already exists",
   "@nameAlreadyExistsFmt": {
     "description": "Formatted user-facing message for name already exists; runtime values are supplied by placeholders.",
@@ -870,14 +850,6 @@
   "noJumpServerAvailable": "No jump server available.",
   "@noJumpServerAvailable": {
     "description": "User-facing label or message for no jump server available."
-  },
-  "jumpServerAndProxyCommandCannotBeUsedTogether": "Jump server and ProxyCommand cannot be used together.",
-  "@jumpServerAndProxyCommandCannotBeUsedTogether": {
-    "description": "User-facing label or message for jump server and proxy command cannot be used together."
-  },
-  "noConnectionMethod": "Configure SSH, the Monitor, or both",
-  "@noConnectionMethod": {
-    "description": "User-facing label or message for no connection method."
   },
   "keepForeground": "Keep app foreground!",
   "@keepForeground": {
@@ -1129,10 +1101,6 @@
   "proxyCommandNeedsLinux": "ProxyCommand runs in this device's Linux environment. Install a Linux system first.",
   "@proxyCommandNeedsLinux": {
     "description": "Shown when a ProxyCommand is used on a phone with no Linux system installed to run it in."
-  },
-  "proxyCommandMobileTip": "On a phone, the command runs in the selected Linux system. Install the tools it uses (nc, socat, …) there first.",
-  "@proxyCommandMobileTip": {
-    "description": "Note under the ProxyCommand field on Android and iOS."
   },
   "pvePasswordRequired": "PVE password is required. Please set it in server settings.",
   "@pvePasswordRequired": {
@@ -3133,10 +3101,6 @@
   "@connection": {
     "description": "Action label for connection."
   },
-  "connectionTip": "Both can be enabled at once and are tried in the order shown.",
-  "@connectionTip": {
-    "description": "Help text for the connection setting or action."
-  },
   "transportNoneOn": "Enable at least one connection method.",
   "@transportNoneOn": {
     "description": "User-facing label or message for transport none on."
@@ -3184,10 +3148,6 @@
   "sshLegacyAlgorithms": "Legacy algorithms",
   "@sshLegacyAlgorithms": {
     "description": "User-facing label or message for SSH legacy algorithms."
-  },
-  "sshLegacyAlgorithmsTip": "For an old SSH daemon (a router, a switch) that only offers the SHA-1 `ssh-rsa` host key or a SHA-1 key exchange. Less secure; turn it on only for a host that needs it.",
-  "@sshLegacyAlgorithmsTip": {
-    "description": "Help text for the SSH legacy algorithms setting or action."
   },
   "appearanceAndPlace": "Appearance & location",
   "@appearanceAndPlace": {
@@ -9797,27 +9757,14 @@
   "webdavRemoveActiveConfirm": "Clear the saved WebDAV URL and credentials and turn off auto sync? Remote backups will not be deleted.",
   "sshProxy": "Proxy",
   "sshProxies": "Proxies",
-  "sshRoute": "Route",
   "sshRouteDirect": "Direct",
-  "sshRouteJump": "Jump",
   "sshRouteCommand": "Command",
   "sshRouteTailcat": "Tailcat",
   "tailcatAddress": "Tailcat address",
   "tailcatDerpMapUrl": "Custom DERP map URL",
   "tailcatAddressInvalid": "Invalid Tailcat address (expected tc...)",
   "tailcatDerpMapUrlInvalid": "Invalid DERP map URL (use https://, or http:// only for loopback/private hosts, with no embedded credentials)",
-  "tailcatConflict": "Tailcat cannot be used together with jump server, proxy, Tailscale, ProxyCommand, or Mosh.",
   "tailcatScanQr": "Scan Tailcat QR",
-  "sshProxyConflict": "Proxy cannot be used together with jump server or ProxyCommand.",
-  "sshProxySharedTip": "Editing this proxy changes what all associated servers use.",
-  "sshProxyInUse": "{count, plural, =1{1 server uses it. It will switch to direct connection.} other{{count} servers use it. They will switch to direct connection.}}",
-  "@sshProxyInUse": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
   "shareOmittedMissingProxy": "The SSH proxy, because it is not in this device’s proxy store.",
   "shareOmittedTailscale": "The Tailscale network binding.",
   "settingsCredentials": "Credentials",
@@ -9957,16 +9904,7 @@
   "tailscaleStateNeedsApproval": "Approval required",
   "tailscaleStateDisconnected": "Disconnected",
   "tailscaleUnavailable": "Userspace Tailscale is not available in this build.",
-  "tailscaleAccountInUse": "{count, plural, =1{1 server uses it. Its Tailscale binding will be cleared.} other{{count} servers use it. Their Tailscale bindings will be cleared.}}",
-  "@tailscaleAccountInUse": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
   "tailscalePeers": "Peers",
-  "tailscalePickPeer": "Pick peer",
   "tailscaleNoPeers": "No peers in this tailnet.",
   "tailscalePeersOnline": "{online}/{total} online",
   "@tailscalePeersOnline": {
@@ -9996,7 +9934,6 @@
     }
   },
   "tailscaleBatchImport": "Batch import",
-  "sshTailscaleConflict": "Tailscale cannot be combined with jump server, proxy, or ProxyCommand.",
   "termLiveSessions": "{count} live",
   "@termLiveSessions": {
     "description": "Compact pill showing how many terminal sessions are running on a server.",
@@ -10081,6 +10018,202 @@
   "remoteDesktopHideKeyboard": "Hide keyboard",
   "settingsNetwork": "Network",
   "settingsGroupConnections": "Connections",
+  "smartNoPerm": "Permission required",
+  "smartNoPermTip": "This account cannot read block devices for smartctl. Add it to the disk group, or configure NOPASSWD: /usr/sbin/smartctl in sudoers before enabling passwordless sudo.",
+  "smartTrySudo": "Use passwordless sudo",
+  "smartStopSudo": "Disable passwordless sudo",
+  "smartConfigure": "Configure",
+  "smartPermSheetTitle": "Configure S.M.A.R.T. access",
+  "smartPermSheetSub": "smartctl needs read access to block devices. Choose how to grant permission without triggering sudo alert emails:",
+  "smartPermTabDisk": "disk group",
+  "smartPermTabSudo": "NOPASSWD",
+  "smartPermDiskNote": "Adds the account to the disk group and reconnects SSH so the new group takes effect immediately.",
+  "smartPermMonitorDiskNote": "Add the Monitor service account to the disk group (SATA/SCSI only) and restart the Monitor service so the new group takes effect.",
+  "smartPermSudoNote": "Writes a scoped sudoers file (/etc/sudoers.d/zz-serverbox-smartctl, 0440) and enables passwordless sudo for smartctl.",
+  "smartPermMonitorSudoNote": "After writing sudoers, set SBM_SMARTCTL_SUDO=1 on the Monitor service and restart it.",
+  "smartPermApply": "Configure now",
+  "smartPermApplying": "Configuring…",
+  "smartPermApplied": "S.M.A.R.T. access configured",
+  "smartPermFailed": "Configuration failed",
+  "smartPermEnableRecheck": "Enable & Recheck",
+  "smartPermRecheck": "Recheck",
+  "smartOpenTerminal": "Open SSH Terminal",
+  "permGrantGroupTitle": "Grant {group} group access",
+  "@permGrantGroupTitle": {
+    "placeholders": {
+      "group": {
+        "type": "String"
+      }
+    }
+  },
+  "permGrantGroupSub": "Add this account to the {group} group and reconnect SSH so access works without prompting for sudo every time.",
+  "@permGrantGroupSub": {
+    "placeholders": {
+      "group": {
+        "type": "String"
+      }
+    }
+  },
+  "permGrantGroupNote": "Adds the account to the {group} group and reconnects SSH so the new group takes effect immediately.",
+  "@permGrantGroupNote": {
+    "placeholders": {
+      "group": {
+        "type": "String"
+      }
+    }
+  },
+  "permGrantGroupApplied": "Added to {group} group",
+  "@permGrantGroupApplied": {
+    "placeholders": {
+      "group": {
+        "type": "String"
+      }
+    }
+  },
+  "routeDialMode": "Dial mode",
+  "routeDialModeGlobal": "Follow global setting",
+  "routeDialModeSequential": "Sequential",
+  "routeDialModeRace": "Race",
+  "routeEditorSimple": "Simple",
+  "routeEditorAdvanced": "Advanced",
+  "routeAddRoute": "Add route",
+  "routeHop": "Hop",
+  "routeHopThroughServer": "Through a server",
+  "routeHopThisDeviceTailscale": "This device's Tailscale",
+  "routePromoteToShared": "Promote to shared",
+  "routeSharedBadge": "Shared",
+  "routePrivateBadge": "Private",
+  "routeUseSharedCredential": "Use shared credential",
+  "routeUseSharedNode": "Use shared node",
+  "routePickServerNode": "Select server endpoint",
+  "sharedCredentials": "Shared credentials",
+  "sharedNodes": "Shared nodes",
+  "routeAffectedServers": "{count, plural, =0{Not used by any server} =1{Affects 1 server} other{Affects {count} servers}}",
+  "@routeAffectedServers": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "routeAffectedNodes": "{count, plural, =1{Used by 1 node} other{Used by {count} nodes}}",
+  "@routeAffectedNodes": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "routeDeleteServerAffected": "{count, plural, =1{1 other server routes through this server. Its affected routes will be removed.} other{{count} other servers route through this server. Their affected routes will be removed.}}",
+  "@routeDeleteServerAffected": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "routeDeleteServerLeftEmpty": "{count, plural, =1{1 server will have no enabled route left:} other{{count} servers will have no enabled route left:}}",
+  "@routeDeleteServerLeftEmpty": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "routeDeleteSharedInUseTitle": "Cannot delete while in use",
+  "routeDeleteSharedInUseBody": "{count, plural, =1{Still referenced by 1 server. Remove its reference first.} other{Still referenced by {count} servers. Remove its references first.}}",
+  "@routeDeleteSharedInUseBody": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "routeDeleteSharedNodesInUse": "{count, plural, =1{Still referenced by 1 node. Remove its reference first.} other{Still referenced by {count} nodes. Remove its references first.}}",
+  "@routeDeleteSharedNodesInUse": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "routeDeleteKeyInUse": "{count, plural, =1{Used by 1 credential. Deleting removes this key from it.} other{Used by {count} credentials. Deleting removes this key from them.}}",
+  "@routeDeleteKeyInUse": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "routeErrEmpty": "Add at least one route.",
+  "routeErrNoEnabled": "Enable at least one route.",
+  "routeErrNonDestination": "A route destination must be SSH, Monitor, or Local.",
+  "routeErrLocalNotSole": "Local cannot be enabled alongside other routes.",
+  "routeErrLocalAsVia": "Local cannot be used as a hop.",
+  "routeErrDeviceLocalHasVia": "Tailscale, Tailcat, and ProxyCommand cannot use a hop.",
+  "routeErrTailcatOnlySsh": "Tailcat can only carry SSH.",
+  "routeErrCommandOnlySsh": "ProxyCommand can only carry SSH.",
+  "routeErrViaCycle": "Hop chain contains a cycle.",
+  "routeErrMissingNode": "A referenced node no longer exists.",
+  "routeErrMissingCredential": "A referenced credential no longer exists.",
+  "routeErrMissingTailscale": "A referenced Tailscale account no longer exists.",
+  "routeErrPendingRef": "A referenced object is still syncing.",
+  "routeErrCredKindMismatch": "Credential type does not match the node.",
+  "routeErrInvalidOwnership": "Shared objects cannot reference private objects.",
+  "routeWarnTitle": "Check routes before saving",
+  "routeWarnSaveAnyway": "Save anyway",
+  "routeWarnExcessiveDepth": "Hop chain depth ({depth}) exceeds 8.",
+  "@routeWarnExcessiveDepth": {
+    "placeholders": {
+      "depth": {
+        "type": "int"
+      }
+    }
+  },
+  "routeWarnTailnetNoHop": "{host} looks like a Tailscale address, but has no Tailscale account or hop.",
+  "@routeWarnTailnetNoHop": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "routeWarnTailscaleNotInPeers": "{host} is not among {account}'s peers. If another server reaches it over its own Tailscale, connect through that server instead.",
+  "@routeWarnTailscaleNotInPeers": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      },
+      "account": {
+        "type": "String"
+      }
+    }
+  },
+  "routeCanvasTitle": "Topology",
+  "routeCanvasFitView": "Fit view",
+  "routeCanvasAddRouteVia": "Add route via this hop",
+  "routeCanvasChangeHop": "Change hop",
+  "routeCanvasDeviceAnchored": "Device-only",
+  "routeBatchApply": "Apply to servers",
+  "routeBatchApplyReplace": "Replace routes",
+  "routeBatchApplyAppend": "Append routes",
+  "routeBatchKeepEndpoints": "Keep each server's address & credentials",
+  "routeBatchAppliedCount": "{count, plural, =1{Applied routes to 1 server} other{Applied routes to {count} servers}}",
+  "@routeBatchAppliedCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "routeBatchSkippedCount": "{count, plural, =1{Skipped 1 server} other{Skipped {count} servers}}",
+  "@routeBatchSkippedCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "plugins": "Plugins",
   "pluginInstallPackage": "Install .fsba",
   "pluginMountDevDir": "Mount Dev Folder",

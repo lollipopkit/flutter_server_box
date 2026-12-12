@@ -108,6 +108,7 @@ MonitorMetrics _$MonitorMetricsFromJson(
           ?.map((e) => MonitorSmartSummary.fromJson(e as Map<String, dynamic>))
           .toList() ??
       const [],
+  diskSmartNoPerm: json['disk_smart_no_perm'] as bool? ?? false,
   customCmds:
       (json['custom_cmds'] as List<dynamic>?)
           ?.map((e) => MonitorCustomCmd.fromJson(e as Map<String, dynamic>))
@@ -143,6 +144,7 @@ Map<String, dynamic> _$MonitorMetricsToJson(MonitorMetrics instance) =>
       'batteries': instance.batteries,
       'sensors': instance.sensors,
       'disk_smart': instance.diskSmart,
+      'disk_smart_no_perm': instance.diskSmartNoPerm,
       'custom_cmds': instance.customCmds,
       'ips': instance.ips,
       'load_avg': instance.loadAvg,

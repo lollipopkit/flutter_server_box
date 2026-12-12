@@ -262,6 +262,8 @@ class _AgentCard extends ConsumerWidget {
                           spi,
                           MonitorOutdated(running: version!, latest: newest, update: update),
                           access: ref.read(serverProvider(spi.id)).agentCapabilities?.access,
+                          agentNodeId: overview.updateNodeId,
+                          agentGraph: overview.updateGraph,
                         ),
                       ),
                     ),

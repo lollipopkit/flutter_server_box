@@ -7,6 +7,7 @@ import 'package:server_box/core/tailscale/manager.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
 import 'package:server_box/data/provider/entity_helpers.dart';
 import 'package:server_box/data/provider/file_transfer.dart';
+import 'package:server_box/data/provider/route/topology.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/provider/server/try_limiter.dart';
@@ -83,60 +84,33 @@ class TailscaleAccountNotifier extends _$TailscaleAccountNotifier {
   }
 
   void refreshAffectedServers(String accountId) {
-    final affected = Stores.server
-        .fetch()
-        .where(
-          (server) =>
-              server.ssh?.tailscaleAccountId == accountId ||
-              server.monitorHttp?.tailscaleAccountId == accountId,
-        )
-        .toList();
-    for (final server in affected) {
-      TryLimiter.reset(server.id);
+    final affectedIds = Stores.tailscaleAccount.serverIdsUsing(accountId);
+    for (final serverId in affectedIds) {
+      TryLimiter.reset(serverId);
       unawaited(
-        ref.read(serverProvider(server.id).notifier).refresh().catchError((Object e, StackTrace s) {
-          Loggers.app.warning('tailscale refresh server (${server.id})', e, s);
+        ref.read(serverProvider(serverId).notifier).refresh().catchError((Object e, StackTrace s) {
+          Loggers.app.warning('tailscale refresh server ($serverId)', e, s);
         }),
       );
     }
   }
 
-  /// Deletes [account], clears `ssh.tailscaleAccountId` and
-  /// `monitorHttp.tailscaleAccountId` on affected servers atomically, and
-  /// tears down its device-local `tsnet` node and state directory.
+  /// Deletes [account] and its device-local `tsnet` node and state directory.
+  ///
+  /// Throws `SharedObjectInUseException` if any active `TailscaleNode` or
+  /// server still references [account] (clearing the deletion mark and
+  /// rethrowing without detaching those routes — callers must handle the
+  /// exception and ask the user to remove references before retrying).
   void delete(TailscaleAccount account) {
     // Block cross-isolate worker dials before tearing down storage; reverse
     // the native + Dart deletion mark if the transaction fails so the account
     // stays usable.
     TailscaleManager.shared.markAccountDeleted(account.id);
 
-    late final List<String> affectedIds;
+    late final Set<String> affectedIds;
     try {
-      SqliteStore.transact(() {
-        final affected = Stores.server
-            .fetch()
-            .where(
-              (server) =>
-                  server.ssh?.tailscaleAccountId == account.id ||
-                  server.monitorHttp?.tailscaleAccountId == account.id,
-            )
-            .toList();
-        affectedIds = [for (final server in affected) server.id];
-        for (final server in affected) {
-          final cleared = server.copyWith(
-            ssh: server.ssh?.tailscaleAccountId == account.id
-                ? server.ssh!.copyWith(tailscaleAccountId: () => null)
-                : server.ssh,
-            monitorHttp: server.monitorHttp?.tailscaleAccountId == account.id
-                ? server.monitorHttp!.withTailscaleAccountId(null)
-                : server.monitorHttp,
-          );
-          Stores.server.write(cleared);
-          Stores.server.writeLinks(cleared, strict: true);
-          Stores.server.synced.stamp(cleared.id);
-        }
-        Stores.tailscaleAccount.deleteById(account.id, notify: false);
-      });
+      affectedIds = Stores.tailscaleAccount.serverIdsUsing(account.id);
+      Stores.tailscaleAccount.deleteById(account.id, notify: false);
     } catch (_) {
       TailscaleManager.shared.clearAccountDeleted(account.id);
       rethrow;
@@ -157,16 +131,24 @@ class TailscaleAccountNotifier extends _$TailscaleAccountNotifier {
             Loggers.app.warning('tailscale delete cleanup (${account.id})', e, s);
           }),
     );
+    try {
+      ref.read(routeNodesProvider.notifier).reload();
+    } catch (e, s) {
+      Loggers.app.warning(
+        'Reload route nodes after deleting Tailscale account ${account.id}',
+        e,
+        s,
+      );
+    }
 
     if (affectedIds.isNotEmpty) {
-      Stores.server.invalidate();
       for (final serverId in affectedIds) {
         TryLimiter.reset(serverId);
       }
       unawaited(
         ref
             .read(serversProvider.notifier)
-            .reload(refreshConnections: false)
+            .reloadRoutes()
             .catchError((Object e, StackTrace s) {
               Loggers.app.warning('tailscale reload servers after delete', e, s);
             }),
