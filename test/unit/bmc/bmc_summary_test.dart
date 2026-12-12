@@ -5,6 +5,7 @@ import 'package:riverpod/riverpod.dart';
 import 'package:server_box/data/model/bmc/bmc_credential.dart';
 import 'package:server_box/data/model/bmc/bmc_target.dart';
 import 'package:server_box/data/model/server/server.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/server_sort.dart';
 import 'package:server_box/data/model/server/status/cpu.dart';
 import 'package:server_box/data/model/status/card_item.dart';
@@ -17,8 +18,6 @@ import 'package:server_box/data/provider/server/sort.dart';
 import 'package:server_box/data/res/status.dart';
 import 'package:server_box/src/rust/api/bmc.dart';
 import 'package:server_box/view/page/server/card/notices.dart';
-
-import '../../helpers/spi_fixture.dart';
 
 const _cred = BmcCredential(id: 'c1', name: 'bmc', user: 'root', pwd: 'pw');
 
@@ -276,8 +275,8 @@ void main() {
   });
 
   test('ServerSortOrder.applyItems sorts mixed servers and BMCs coherently', () {
-    final srvZ = spiFixture(id: 's-z', name: 'zeta', ip: '10.0.0.2');
-    final srvA = spiFixture(id: 's-a', name: 'alpha', ip: '10.0.0.1');
+    const srvZ = Spi(id: 's-z', name: 'zeta');
+    const srvA = Spi(id: 's-a', name: 'alpha');
     const bmcM = BmcTarget(id: 'b-m', name: 'mid-bmc', addr: 'https://10.0.0.3');
 
     final items = <StatusCardItem>[
@@ -353,7 +352,7 @@ void main() {
 
   test('ServerNotice reports poweredOff when host fails and linked BMC is off', () {
     final srv = ServerState(
-      spi: spiFixture(id: 's1', name: 'lab', ip: '10.0.0.1'),
+      spi: const Spi(id: 's1', name: 'lab'),
       conn: ServerConn.failed,
       status: InitStatus.status,
     );

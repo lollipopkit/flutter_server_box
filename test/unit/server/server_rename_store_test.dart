@@ -6,30 +6,34 @@ import 'package:server_box/data/model/server/port_forward.dart';
 import 'package:server_box/data/model/server/remote_desktop.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/snippet.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/store/port_forward.dart';
 import 'package:server_box/data/store/remote_desktop.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/snippet.dart';
+import 'package:server_box/data/store/stores.dart';
 
+import '../../helpers/route_fixture.dart';
 import '../../helpers/test_db.dart';
+
+void _expectSameRouteSpi(Spi actual, Spi expected) {
+  expect(actual.id, expected.id);
+  expect(actual.name, expected.name);
+  expect(actual.routes, expected.routes);
+  expect(actual.autoConnect, expected.autoConnect);
+  expect(actual.dialMode, expected.dialMode);
+  expect(actual.sshUsage, expected.sshUsage);
+}
 
 void main() {
   late ServerStore servers;
   late PortForwardStore forwards;
   late RemoteDesktopStore remoteDesktops;
   late SnippetStore snippets;
+  late RouteServerFixture originalFixture;
+  late RouteServerFixture jumpOwnerFixture;
+  late Spi original;
+  late Spi jumpOwner;
 
-  const original = Spi(
-    id: 'server-old',
-    name: 'production',
-    ssh: SshCredential(ip: '10.0.0.1'),
-  );
-  const jumpOwner = Spi(
-    id: 'jump-owner',
-    name: 'through-production',
-    ssh: SshCredential(ip: '10.0.0.2', jumpIds: ['server-old']),
-  );
   const forward = PortForwardConfig(
     id: 'forward-1',
     serverId: 'server-old',
@@ -57,12 +61,35 @@ void main() {
     remoteDesktops = RemoteDesktopStore();
     snippets = SnippetStore();
     servers = ServerStore(
+      credentials: Stores.credential,
+      nodes: Stores.node,
       portForwards: forwards,
       remoteDesktops: remoteDesktops,
       snippets: snippets,
     );
-    servers.put(original);
-    servers.put(jumpOwner);
+    originalFixture = sshServerFixture(
+      id: 'server-old',
+      name: 'production',
+      host: '10.0.0.1',
+    );
+    original = originalFixture.spi;
+    jumpOwnerFixture = sshServerFixture(
+      id: 'jump-owner',
+      name: 'through-production',
+      host: '10.0.0.2',
+      via: original.routes.single.nodeId,
+    );
+    jumpOwner = jumpOwnerFixture.spi;
+    servers.saveWithOwned(
+      original,
+      credentials: originalFixture.credentials,
+      nodes: originalFixture.nodes,
+    );
+    servers.saveWithOwned(
+      jumpOwner,
+      credentials: jumpOwnerFixture.credentials,
+      nodes: jumpOwnerFixture.nodes,
+    );
     forwards.put(forward);
     remoteDesktops.put(remoteDesktop);
     snippets.put(snippet);
@@ -138,10 +165,7 @@ void main() {
     ]).timeout(const Duration(seconds: 1));
 
     expect(servers.fetchOneRaw(original.id), isNull);
-    expect(
-      servers.fetchOneRaw(replacement.id)!.sameConfigAs(replacement),
-      isTrue,
-    );
+    _expectSameRouteSpi(servers.fetchOneRaw(replacement.id)!, replacement);
     expect(forwards.fetch().single.serverId, replacement.id);
     expect(remoteDesktops.fetch().single.serverId, replacement.id);
     expect(snippets.fetch().single.autoRunOn, [replacement.id]);
@@ -178,7 +202,11 @@ void main() {
           .single['server_id'],
       replacement.id,
     );
-    expect(servers.fetchOneRaw(jumpOwner.id)?.ssh?.jumpIds, [replacement.id]);
+    final originalNodeId = original.routes.single.nodeId;
+    final jumpOwnerNodeId = jumpOwner.routes.single.nodeId;
+    Stores.node.dropCache();
+    expect(Stores.node.fetchOne(jumpOwnerNodeId)?.via, originalNodeId);
+    expect(Stores.node.fetchOne(originalNodeId)?.ownerServerId, replacement.id);
 
     expect(
       LlmStores.chat.fetch('chat-1')?.scope,
@@ -203,10 +231,6 @@ void main() {
         [remoteDesktop.id],
       ).single['rev'],
       greaterThan(oldRemoteDesktopRev),
-    );
-    expect(
-      servers.fetchOneRaw(jumpOwner.id)?.ssh?.resolvedJumpIds,
-      [replacement.id],
     );
     expect(
       SqliteDb.instance.select(
@@ -253,10 +277,7 @@ void main() {
     }
 
     servers.dropCache();
-    expect(
-      servers.fetchOneRaw(original.id)!.sameConfigAs(original),
-      isTrue,
-    );
+    _expectSameRouteSpi(servers.fetchOneRaw(original.id)!, original);
     expect(forwards.forServer(original.id), [forward]);
     expect(remoteDesktops.forServer(original.id), [remoteDesktop]);
     expect(snippets.fetch().single.autoRunOn, [original.id]);
@@ -308,10 +329,9 @@ void main() {
         ]).single['rev'],
         greaterThan(oldSnippetRev),
       );
-      expect(
-        servers.fetchOneRaw(jumpOwner.id)?.ssh?.jumpIds,
-        anyOf(isNull, isEmpty),
-      );
+      expect(servers.fetchOneRaw(jumpOwner.id)?.routes, isEmpty);
+      Stores.node.dropCache();
+      expect(Stores.node.fetchOne(jumpOwner.routes.single.nodeId), isNull);
     },
   );
 
@@ -342,6 +362,6 @@ void main() {
       throwsA(isA<ServerChangedConcurrently>()),
     );
     expect(servers.keys(), isNot(contains('server-new')));
-    expect(servers.fetchOne(original.id)!.sameConfigAs(newer), isTrue);
+    _expectSameRouteSpi(servers.fetchOne(original.id)!, newer);
   });
 }

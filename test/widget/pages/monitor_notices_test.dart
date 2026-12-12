@@ -11,8 +11,6 @@ import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/monitor/common.dart';
 import 'package:server_box/view/page/monitor/notices.dart';
 
-import '../../helpers/spi_fixture.dart';
-
 class _FakeMonitorOverviewNotifier extends MonitorOverviewNotifier {
   _FakeMonitorOverviewNotifier(this._initial);
 
@@ -74,7 +72,7 @@ void main() {
   testWidgets('shows monitorNotOffered when no server offers desk feature', (
     tester,
   ) async {
-    final s1 = spiFixture(id: 's1', name: 'Alpha', ip: '10.0.0.1');
+    const s1 = Spi(id: 's1', name: 'Alpha');
     await pumpView(
       tester,
       servers: [s1],
@@ -89,7 +87,7 @@ void main() {
   testWidgets('shows loading when desk is offered and notices have not arrived', (
     tester,
   ) async {
-    final s1 = spiFixture(id: 's1', name: 'Alpha', ip: '10.0.0.1');
+    const s1 = Spi(id: 's1', name: 'Alpha');
     await pumpView(
       tester,
       servers: [s1],
@@ -106,7 +104,7 @@ void main() {
   testWidgets('shows monitorNoticesEmpty when all desk servers have zero notices', (
     tester,
   ) async {
-    final s1 = spiFixture(id: 's1', name: 'Alpha', ip: '10.0.0.1');
+    const s1 = Spi(id: 's1', name: 'Alpha');
     final n1 = _FakeMonitorOverviewNotifier(
       const MonitorOverviewState(
         features: {MonitorFeature.desk},
@@ -125,8 +123,8 @@ void main() {
   testWidgets('renders grouped notices, marks single and all read, and shows errors', (
     tester,
   ) async {
-    final s1 = spiFixture(id: 's1', name: 'Alpha', ip: '10.0.0.1');
-    final s2 = spiFixture(id: 's2', name: 'Beta', ip: '10.0.0.2');
+    const s1 = Spi(id: 's1', name: 'Alpha');
+    const s2 = Spi(id: 's2', name: 'Beta');
     final n1 = _FakeMonitorOverviewNotifier(
       MonitorOverviewState(
         features: const {MonitorFeature.desk},

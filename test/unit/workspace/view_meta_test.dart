@@ -4,17 +4,21 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/data/model/app/menu/server_func.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/workspace/workspace.dart';
 import 'package:server_box/generated/l10n/l10n_en.dart';
 import 'package:server_box/view/page/workspace/view_meta.dart';
+
+import '../../helpers/route_fixture.dart';
+import '../../helpers/test_db.dart';
 
 void main() {
   setUpAll(() {
     l10n = AppLocalizationsEn();
   });
+
+  setUp(openTestDb);
+  tearDown(closeTestDb);
 
   group('WorkspaceViewX', () {
     test('maps each WorkspaceView to its expected ServerFuncBtn, icon, and label', () {
@@ -39,24 +43,18 @@ void main() {
     });
 
     test('unavailableOn returns null for SSH server and status/agent views', () {
-      final sshSpi = Spi(
-        id: 's1',
-        name: 'web-01',
-        ssh: const SshCredential(ip: '10.0.0.1'),
-      );
+      final sshSpi = seedSshServer(id: 's1', name: 'web-01', host: '10.0.0.1');
       for (final view in WorkspaceView.values) {
         expect(view.unavailableOn(sshSpi, null), isNull);
       }
     });
 
     test('unavailableOn reports reason for monitor-only server without exec/terminal grant', () {
-      final monSpi = Spi(
+      final monSpi = seedMonitorServer(
         id: 'm1',
         name: 'mon-01',
-        monitorHttp: const MonitorHttpCredential(
-          addr: 'http://10.0.0.2:3770',
-          pwd: 'pw',
-        ),
+        url: 'http://10.0.0.2:3770',
+        pwd: 'pw',
       );
       const restricted = MonitorAccess(ok: false);
 
@@ -68,11 +66,7 @@ void main() {
 
   group('wsTabTitle', () {
     test('formats view label with server name or localized unknown', () {
-      final spi = Spi(
-        id: 's2',
-        name: 'web-02',
-        ssh: const SshCredential(ip: '10.0.0.2'),
-      );
+      const spi = Spi(id: 's2', name: 'web-02');
       const tab = WsTab(id: 't1', view: WorkspaceView.term, serverId: 's2');
 
       expect(wsTabTitle(tab, spi), '${ServerFuncBtn.terminal.toStr} · web-02');

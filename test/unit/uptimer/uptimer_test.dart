@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/data/model/bmc/bmc_target.dart';
 import 'package:server_box/data/model/server/server.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/server_sort.dart';
 import 'package:server_box/data/model/status/card_item.dart';
 import 'package:server_box/data/model/uptimer/uptimer.dart';
@@ -19,8 +20,6 @@ import 'package:server_box/data/provider/uptimer/uptimer.dart';
 import 'package:server_box/data/res/status.dart';
 import 'package:server_box/view/page/uptimer/common.dart';
 import 'package:server_box/view/page/uptimer/edit.dart';
-
-import '../../helpers/spi_fixture.dart';
 
 final _userA = LkcUser(
   id: 'u-a',
@@ -888,7 +887,7 @@ void main() {
 
   group('StatusCardItem & sorting', () {
     test('sorts Uptimer cards alongside Server and BMC cards', () {
-      final spi = spiFixture(id: 's1', name: 'web-01', ip: '10.0.0.1');
+      const spi = Spi(id: 's1', name: 'web-01');
       const bmc = BmcTarget(id: 'b1', name: 'rack-bmc', addr: 'https://10.0.0.2');
       const upDown = UptimerMonitorCard(
         id: 1,

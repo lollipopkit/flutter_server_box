@@ -6,7 +6,6 @@ import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/ssh/system_detector.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/server/system.dart';
 
 import '../../helpers/rust_lib_helper.dart';
@@ -66,8 +65,8 @@ final class _FakeSession implements SSHSession {
 }
 
 Spi _spi({SystemType? customSystemType}) => Spi(
+  id: 'test-host',
   name: 'test-host',
-  ssh: const SshCredential(ip: '127.0.0.1', port: 22, user: 'root'),
   customSystemType: customSystemType,
 );
 

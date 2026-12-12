@@ -12,7 +12,8 @@ import 'package:server_box/src/rust/api/remote_desktop.dart' as ffi;
 import 'package:server_box/view/page/remote_desktop/hub.dart';
 import 'package:server_box/view/page/remote_desktop/profile_edit.dart';
 
-import '../../helpers/spi_fixture.dart';
+import '../../helpers/route_fixture.dart';
+import '../../helpers/test_db.dart';
 
 class _FakeRemoteDesktopSessions extends RemoteDesktopSessions {
   _FakeRemoteDesktopSessions(this._initial);
@@ -54,11 +55,14 @@ class _FakeRemoteDesktopSessions extends RemoteDesktopSessions {
 }
 
 void main() {
+  setUp(openTestDb);
+  tearDown(closeTestDb);
+
   testWidgets('RemoteDesktopHub filters by server and dispatches connect, edit, select, and add', (
     tester,
   ) async {
-    final s1 = spiFixture(id: 's1', name: 'pve-home', ip: '10.0.0.2');
-    final s2 = spiFixture(id: 's2', name: 'gpu01', ip: '10.0.0.8');
+    final s1 = seedSshServer(id: 's1', name: 'pve-home', host: '10.0.0.2');
+    final s2 = seedSshServer(id: 's2', name: 'gpu01', host: '10.0.0.8');
     const p1 = RemoteDesktopProfile(
       id: 'p1',
       serverId: 's1',
@@ -163,7 +167,7 @@ void main() {
   testWidgets('RemoteDesktopHub exposes filter selected semantics and keeps edited profile visible under its new route', (
     tester,
   ) async {
-    final s1 = spiFixture(id: 's1', name: 'pve-home', ip: '10.0.0.2');
+    final s1 = seedSshServer(id: 's1', name: 'pve-home', host: '10.0.0.2');
     const runningOnServer = RemoteDesktopProfile(
       id: 'p1',
       serverId: 's1',

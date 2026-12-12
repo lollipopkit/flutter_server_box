@@ -19,12 +19,12 @@ import 'package:server_box/core/ssh/local_tunnel.dart';
 import 'package:server_box/core/utils/server_tcp.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 
 import '../../helpers/fake_agent_health.dart';
+import '../../helpers/route_fixture.dart';
 import '../../helpers/rust_lib_helper.dart';
+import '../../helpers/test_db.dart';
 import '../../helpers/tunnel_client.dart';
 
 void main() {
@@ -34,18 +34,20 @@ void main() {
   late _Echo echo;
 
   setUp(() async {
+    await openTestDb();
     echo = await _Echo.start();
   });
 
   tearDown(() async {
     await RouteDialService.resetPoolsForTesting();
     await echo.close();
+    await closeTestDb();
   });
 
   group('SSH', () {
     test('a channel and a socket both go through forwardLocal', () async {
       final ssh = _FakeSsh();
-      final dialer = ServerTcpDialer(spi: _sshOnly, ssh: ssh.link);
+      final dialer = ServerTcpDialer(spi: _sshOnly(), ssh: ssh.link);
       addTearDown(dialer.close);
 
       final channel = await dialer.open('db.internal', 5432);
@@ -62,7 +64,7 @@ void main() {
 
     test('the socket is a real dart:io one, ended with its channel', () async {
       final ssh = _FakeSsh();
-      final dialer = ServerTcpDialer(spi: _sshOnly, ssh: ssh.link);
+      final dialer = ServerTcpDialer(spi: _sshOnly(), ssh: ssh.link);
       addTearDown(dialer.close);
 
       final task = dialer.startConnect('db.internal', 5432);
@@ -78,7 +80,7 @@ void main() {
 
     test('a loopback tunnel carries each accepted socket', () async {
       final ssh = _FakeSsh();
-      final dialer = ServerTcpDialer(spi: _sshOnly, ssh: ssh.link);
+      final dialer = ServerTcpDialer(spi: _sshOnly(), ssh: ssh.link);
       addTearDown(dialer.close);
 
       final tunnel = await dialer.loopback('desktop', 5900);
@@ -94,7 +96,7 @@ void main() {
     test('a reply split across writes arrives whole', () async {
       echo.fragment = true;
       final ssh = _FakeSsh();
-      final dialer = ServerTcpDialer(spi: _sshOnly, ssh: ssh.link);
+      final dialer = ServerTcpDialer(spi: _sshOnly(), ssh: ssh.link);
       addTearDown(dialer.close);
 
       final channel = await dialer.open('db.internal', 5432);
@@ -108,7 +110,7 @@ void main() {
 
     test('a loopback tunnel no client took closes its first channel', () async {
       final ssh = _FakeSsh();
-      final dialer = ServerTcpDialer(spi: _sshOnly, ssh: ssh.link);
+      final dialer = ServerTcpDialer(spi: _sshOnly(), ssh: ssh.link);
       addTearDown(dialer.close);
 
       final tunnel = await dialer.loopback('desktop', 5900);
@@ -124,7 +126,7 @@ void main() {
 
     test('a failed client is a dial error naming SSH', () async {
       final dialer = ServerTcpDialer(
-        spi: _sshOnly,
+        spi: _sshOnly(),
         ssh: () async => throw const SocketException('refused'),
       );
       addTearDown(dialer.close);
@@ -447,10 +449,10 @@ void main() {
   });
 
   group('local', () {
-    const local = Spi(name: 'this-mac', id: 'local', local: true);
+    Spi local() => seedLocalServer(id: 'local', name: 'this-mac');
 
     test('a direct socket from this device', () async {
-      final dialer = ServerTcpDialer(spi: local, ssh: _noSsh);
+      final dialer = ServerTcpDialer(spi: local(), ssh: _noSsh);
       addTearDown(dialer.close);
 
       final socket = await dialer.connect('127.0.0.1', echo.port);
@@ -474,7 +476,7 @@ void main() {
 
     test('a caller that leaves local out is refused, typed', () async {
       final dialer = ServerTcpDialer(
-        spi: local,
+        spi: local(),
         ssh: _noSsh,
         transports: const {ServerTransport.ssh, ServerTransport.monitorHttp},
       );
@@ -500,24 +502,21 @@ final Object _localSkip =
     ? false
     : 'local servers are desktop-only';
 
-const _sshOnly = Spi(
-  name: 'ssh-only',
-  id: 'ssh',
-  ssh: SshCredential(ip: '10.0.0.1'),
-);
+Spi _sshOnly() =>
+    seedSshServer(id: 'ssh', name: 'ssh-only', host: '10.0.0.1');
 
-Spi _agentOnly(_FakeAgent agent) => Spi(
-  name: 'agent-only',
+Spi _agentOnly(_FakeAgent agent) => seedMonitorServer(
   id: 'agent',
-  monitorHttp: MonitorHttpCredential(addr: agent.url.toString()),
+  name: 'agent-only',
+  url: agent.url.toString(),
 );
 
-Spi _both(_FakeAgent agent, {required ServerTransport lead}) => Spi(
-  name: 'both',
+Spi _both(_FakeAgent agent, {required ServerTransport lead}) => seedDualServer(
   id: 'both',
-  ssh: const SshCredential(ip: '10.0.0.1'),
-  monitorHttp: MonitorHttpCredential(addr: agent.url.toString()),
-  preferredTransport: lead,
+  name: 'both',
+  host: '10.0.0.1',
+  monitorUrl: agent.url.toString(),
+  monitorFirst: lead == ServerTransport.monitorHttp,
 );
 
 Future<ServerTcpSsh> _noSsh() async => fail('SSH must not be dialled');

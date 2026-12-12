@@ -9,9 +9,11 @@ import 'package:server_box/data/file/backend/sftp_sudo.dart';
 import 'package:server_box/data/file/ssh_file_edit.dart';
 import 'package:server_box/data/model/file/file_backend.dart';
 import 'package:server_box/data/model/server/server_exec.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 
+import '../../helpers/route_fixture.dart';
 import '../../helpers/rust_lib_helper.dart';
-import '../../helpers/spi_fixture.dart';
+import '../../helpers/test_db.dart';
 
 final class _ResilienceBackend implements FileBackend {
   String content = 'initial';
@@ -125,13 +127,14 @@ void main() {
   late Directory localDir;
   late _ResilienceBackend backend;
   late ValueNotifier<bool> sudoMode;
+  late Spi spi;
 
   String localAt(String name) => '${localDir.path}/$name';
 
   SshFileEdit makeCoordinator() => SshFileEdit(
     backend: backend,
     sudoHelper: SftpSudoHelper(
-      spi: spiFixture(name: 'box', id: 'box', ip: '10.0.0.1', user: 'alice'),
+      spi: spi,
       askPassword: () async => null,
       exec: _FnExec(
         (_) async => const ExecResult(exitCode: 1, stdout: '', stderr: ''),
@@ -142,6 +145,8 @@ void main() {
   );
 
   setUp(() async {
+    await openTestDb();
+    spi = seedSshServer(name: 'box', id: 'box', host: '10.0.0.1', user: 'alice');
     localDir = await Directory.systemTemp.createTemp('sb-ssh-resilience-');
     backend = _ResilienceBackend();
     sudoMode = ValueNotifier<bool>(false);
@@ -152,6 +157,7 @@ void main() {
     if (await localDir.exists()) {
       await localDir.delete(recursive: true);
     }
+    await closeTestDb();
   });
 
   test('enforces maxBytes while streaming when file grew after stat', () async {
@@ -376,7 +382,7 @@ void main() {
       var sudoStatCalls = 0;
       var onAskPassword = () {};
       final sudoHelper = SftpSudoHelper(
-        spi: spiFixture(name: 'box', id: 'box', ip: '10.0.0.1', user: 'alice'),
+        spi: spi,
         askPassword: () async {
           onAskPassword();
           return 'secret-pwd';
@@ -467,7 +473,7 @@ void main() {
       sudoMode.value = false;
       var sudoSeesAbsent = true;
       final deletedHelper = SftpSudoHelper(
-        spi: spiFixture(name: 'box', id: 'box', ip: '10.0.0.1', user: 'alice'),
+        spi: spi,
         askPassword: () async => 'secret-pwd',
         exec: _FnExec((script) async {
           if (script.contains('__SB_SUDO_B64_EOF__')) {

@@ -8,28 +8,27 @@ library;
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
+import 'package:server_box/data/model/route/node.dart' show NodeKind;
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/terminal/virtual_key.dart';
 import 'package:server_box/data/terminal/terminal_source.dart';
 import 'package:server_box/data/terminal/virtual_key_support.dart';
 
-Spi _ssh({String user = 'me'}) => Spi(
-  id: 's-1',
-  name: 'box',
-  ssh: SshCredential(ip: '10.0.0.1', user: user),
-);
+import '../../helpers/route_fixture.dart';
+import '../../helpers/test_db.dart';
 
-Spi _monitor() => Spi(
-  id: 's-2',
-  name: 'agent',
-  monitorHttp: const MonitorHttpCredential(addr: 'https://10.0.0.2'),
-);
+Spi _ssh({String user = 'me'}) =>
+    seedSshServer(id: 's-1', name: 'box', host: '10.0.0.1', user: user);
+
+Spi _monitor() =>
+    seedMonitorServer(id: 's-2', name: 'agent', url: 'https://10.0.0.2');
 
 const _local = LocalSource();
 
 void main() {
+  setUp(openTestDb);
+  tearDown(closeTestDb);
   group('a shell on this device', () {
     test('is offered nothing that needs a server', () {
       // The report this exists for: on a Linux system installed in the app,
@@ -96,13 +95,11 @@ void main() {
     });
 
     test('and nothing to insert a sudo password from', () {
-      // The password the key inserts lives on `Spi.ssh`, and a monitor server
-      // carries no `SshCredential` at all. `isRoot` reads `ssh?.isRoot ?? false`
-      // so it answers false here, which used to be enough to draw the key —
-      // another dead button, on the one kind of session that has no password to
-      // offer.
-      expect(_monitor().ssh, isNull);
-      expect(VirtualKey.sudo.worksOn(ServerSource(_monitor())), isFalse);
+      // A monitor-only server carries no SSH route at all, so there is no
+      // SSH password to insert for sudo.
+      final spi = _monitor();
+      expect(SpiRouteQuery.hasEnabledKind(spi, NodeKind.ssh), isFalse);
+      expect(VirtualKey.sudo.worksOn(ServerSource(spi)), isFalse);
     });
   });
 }

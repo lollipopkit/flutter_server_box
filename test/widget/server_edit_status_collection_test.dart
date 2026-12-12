@@ -4,37 +4,37 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart' as app_locale;
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/data/model/bmc/bmc_cfg.dart';
 import 'package:server_box/data/model/route/credential.dart' as rc;
-import 'package:server_box/data/model/route/legacy_spi.dart';
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/private_key_info.dart';
 import 'package:server_box/data/model/server/pve_config.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/provider/private_key.dart';
 import 'package:server_box/data/provider/server/all.dart';
-import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/server/edit/edit.dart';
 import 'package:server_box/view/widget/group_title.dart';
 
+import '../helpers/route_fixture.dart';
 import '../helpers/test_db.dart';
 
 void main() {
+  late Spi server;
+
   setUp(() async {
     await openTestDb();
+    server = seedSshServer(
+      name: 'srv',
+      id: 'srv-status-collection',
+      host: '10.0.0.5',
+      port: 22,
+      user: 'root',
+      pwd: 'pw',
+    );
   });
-  tearDown(() async {
-    await getIt.reset();
-    await closeTestDb();
-  });
-
-  const server = Spi(
-    name: 'srv',
-    id: 'srv-status-collection',
-    ssh: SshCredential(ip: '10.0.0.5', port: 22, user: 'root', pwd: 'pw'),
-  );
+  tearDown(closeTestDb);
 
   Future<void> settle(WidgetTester tester) async {
     for (var i = 0; i < 6; i++) {
@@ -42,7 +42,7 @@ void main() {
     }
   }
 
-  Future<Spi? Function()> pumpEditor(
+  Future<RouteServerFixture? Function()> pumpEditor(
     WidgetTester tester, {
     List<PrivateKeyInfo> keys = const [],
     Size size = const Size(900, 2400),
@@ -52,7 +52,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
-    Spi? persisted;
+    RouteServerFixture? persisted;
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -72,7 +72,7 @@ void main() {
             builder: (context) {
               app_locale.l10n = AppLocalizations.of(context)!;
               context.setLibL10n();
-              return const ServerEditPage(args: ServerEditArgs(server));
+              return ServerEditPage(args: ServerEditArgs(server));
             },
           ),
         ),
@@ -132,8 +132,8 @@ void main() {
 
     final result = saved();
     expect(result, isNotNull);
-    expect(result!.custom?.tempIsCelsius, isTrue);
-    expect(result.disabledCmdTypes, [firstDisplay]);
+    expect(result!.spi.custom?.tempIsCelsius, isTrue);
+    expect(result.spi.disabledCmdTypes, [firstDisplay]);
   });
 
   testWidgets(
@@ -226,8 +226,12 @@ void main() {
 
       final result = saved();
       expect(result, isNotNull);
-      expect(result!.ssh?.keyId, 'key-3');
-      expect(result.ssh?.resolvedKeyIds, ['key-3', 'key-1']);
+      final cred = SpiRouteQuery.primarySshCredentialOf(
+        result!.spi,
+        nodesById: result.nodesById,
+        credentialsById: result.credentialsById,
+      );
+      expect(cred?.keyIds, ['key-3', 'key-1']);
     },
   );
 
@@ -267,7 +271,7 @@ void main() {
 
 final class _PersistingServersNotifier extends ServersNotifier {
   final Spi _initial;
-  final void Function(Spi) _onUpdate;
+  final void Function(RouteServerFixture) _onUpdate;
 
   _PersistingServersNotifier(this._initial, this._onUpdate);
 
@@ -288,26 +292,11 @@ final class _PersistingServersNotifier extends ServersNotifier {
     BmcCfg? bmc,
     String? sudoPassword,
     bool updateSudoPassword = false,
-  }) {
-    final projected = ownedCredentials != null || ownedNodes != null
-        ? LegacySpi.project(
-            base: spi,
-            nodesById: {
-              for (final n in Stores.node.fetch()) n.id: n,
-              for (final n in ownedNodes ?? const <Node>[]) n.id: n,
-            },
-            credentialsById: {
-              for (final c in Stores.credential.fetch()) c.id: c,
-              for (final c in ownedCredentials ?? const <rc.Credential>[])
-                c.id: c,
-            },
-          )
-        : spi;
-    return old == null ? addServer(projected) : updateServer(old, projected);
-  }
-
-  @override
-  Future<void> updateServer(Spi old, Spi newSpi) async {
-    _onUpdate(newSpi);
+  }) async {
+    _onUpdate((
+      spi: spi,
+      nodes: ownedNodes ?? const <Node>[],
+      credentials: ownedCredentials ?? const <rc.Credential>[],
+    ));
   }
 }

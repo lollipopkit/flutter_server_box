@@ -1,10 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/view/widget/server_picker_sort.dart';
 
-Spi _spi(String id, String name) =>
-    Spi(id: id, name: name, ssh: const SshCredential(ip: '10.0.0.1'));
+Spi _spi(String id, String name) => Spi(id: id, name: name);
 
 void main() {
   final servers = {

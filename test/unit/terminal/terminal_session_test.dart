@@ -7,11 +7,10 @@ import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/monitor/terminal.dart';
 import 'package:server_box/core/route/dial_cancel.dart';
+import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/terminal/shell_backend.dart';
 import 'package:server_box/data/terminal/redrawing_shell.dart';
 import 'package:server_box/data/terminal/terminal_session.dart';
@@ -20,7 +19,9 @@ import 'package:server_box/data/terminal/terminal_source.dart';
 import '../../helpers/fake_agent_health.dart';
 import '../../helpers/fake_shell.dart';
 import '../../helpers/idle_ssh_socket.dart';
+import '../../helpers/route_fixture.dart';
 import '../../helpers/rust_lib_helper.dart';
+import '../../helpers/test_db.dart';
 
 /// A shell whose bytes the test writes itself.
 class _FakeShell implements ShellSession {
@@ -91,22 +92,26 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   // `MonitorHttpClient` names its protocol from Rust.
   setUpAll(initRustLibForTest);
-  setUp(() {
+  late Spi ssh;
+  late Spi monitor;
+
+  setUp(() async {
     final prevHttp = HttpOverrides.current;
     HttpOverrides.global = null;
     addTearDown(() => HttpOverrides.global = prevHttp);
+    await openTestDb();
+    ssh = seedSshServer(id: 'ssh', name: 'ssh', host: '10.0.0.1');
+    monitor = seedMonitorServer(
+      id: 'agent',
+      name: 'agent',
+      url: 'https://agent:3770',
+    );
   });
 
-  final ssh = Spi(
-    name: 'ssh',
-    id: 'ssh',
-    ssh: const SshCredential(ip: '10.0.0.1'),
-  );
-  final monitor = Spi(
-    name: 'agent',
-    id: 'agent',
-    monitorHttp: const MonitorHttpCredential(addr: 'https://agent:3770'),
-  );
+  tearDown(() async {
+    await RouteDialService.resetPoolsForTesting();
+    await closeTestDb();
+  });
 
   group('where the shell says it is', () {
     test('an OSC 7 report sets the working directory; a later one replaces it', () {
@@ -526,12 +531,10 @@ void main() {
           await request.response.close();
         });
 
-        final spi = Spi(
-          name: 'agent',
+        final spi = seedMonitorServer(
           id: 'agent-test',
-          monitorHttp: MonitorHttpCredential(
-            addr: 'http://127.0.0.1:${server.port}',
-          ),
+          name: 'agent',
+          url: 'http://127.0.0.1:${server.port}',
         );
         final session = TerminalSession(source: ServerSource(spi));
         addTearDown(session.close);
@@ -554,14 +557,14 @@ void main() {
         await request.response.close();
       });
 
-      final spi = Spi(
-        name: 'agent',
+      final spi = seedDualServer(
         id: 'agent-denied',
-        ssh: const SshCredential(ip: '127.0.0.1', port: 22, user: 'test'),
+        name: 'agent',
+        host: '127.0.0.1',
+        port: 22,
+        user: 'test',
         sshEnabled: false,
-        monitorHttp: MonitorHttpCredential(
-          addr: 'http://127.0.0.1:${server.port}',
-        ),
+        monitorUrl: 'http://127.0.0.1:${server.port}',
       );
       final session = TerminalSession(source: ServerSource(spi));
       addTearDown(session.close);
@@ -588,14 +591,13 @@ void main() {
           await request.response.close();
         });
 
-        final dual = Spi(
-          name: 'dual',
+        final dual = seedDualServer(
           id: 'dual-term-ssh-lead',
-          ssh: const SshCredential(ip: '10.0.0.1', port: 22, user: 'root'),
-          monitorHttp: MonitorHttpCredential(
-            addr: 'http://127.0.0.1:${server.port}',
-          ),
-          preferredTransport: ServerTransport.ssh,
+          name: 'dual',
+          host: '10.0.0.1',
+          port: 22,
+          user: 'root',
+          monitorUrl: 'http://127.0.0.1:${server.port}',
         );
         var sshAttempts = 0;
         String? reportedVersion;
@@ -633,14 +635,13 @@ void main() {
           await request.response.close();
         });
 
-        final dual = Spi(
-          name: 'dual',
+        final dual = seedDualServer(
           id: 'dual-term-ssh-denied-fallback',
-          ssh: const SshCredential(ip: '10.0.0.1', port: 22, user: 'root'),
-          monitorHttp: MonitorHttpCredential(
-            addr: 'http://127.0.0.1:${server.port}',
-          ),
-          preferredTransport: ServerTransport.ssh,
+          name: 'dual',
+          host: '10.0.0.1',
+          port: 22,
+          user: 'root',
+          monitorUrl: 'http://127.0.0.1:${server.port}',
         );
         const sshError = SocketException('jump host down');
         final session = TerminalSession(
@@ -675,14 +676,13 @@ void main() {
           await request.response.close();
         });
 
-        final dual = Spi(
-          name: 'dual',
+        final dual = seedDualServer(
           id: 'dual-term-active-monitor',
-          ssh: const SshCredential(ip: '10.0.0.1', port: 22, user: 'root'),
-          monitorHttp: MonitorHttpCredential(
-            addr: 'http://127.0.0.1:${server.port}',
-          ),
-          preferredTransport: ServerTransport.ssh,
+          name: 'dual',
+          host: '10.0.0.1',
+          port: 22,
+          user: 'root',
+          monitorUrl: 'http://127.0.0.1:${server.port}',
         );
         var sshAttempts = 0;
         final sshClient = SSHClient(IdleSshSocket(), username: 'root');
@@ -737,14 +737,13 @@ void main() {
           await request.response.close();
         });
 
-        final dual = Spi(
-          name: 'dual',
+        final dual = seedDualServer(
           id: 'dual-term-close-race',
-          ssh: const SshCredential(ip: '10.0.0.1', port: 22, user: 'root'),
-          monitorHttp: MonitorHttpCredential(
-            addr: 'http://127.0.0.1:${server.port}',
-          ),
-          preferredTransport: ServerTransport.ssh,
+          name: 'dual',
+          host: '10.0.0.1',
+          port: 22,
+          user: 'root',
+          monitorUrl: 'http://127.0.0.1:${server.port}',
         );
         final gate = Completer<void>();
         final session = TerminalSession(
@@ -776,14 +775,13 @@ void main() {
           await request.response.close();
         });
 
-        final dual = Spi(
-          name: 'dual',
+        final dual = seedDualServer(
           id: 'dual-term-user-abort',
-          ssh: const SshCredential(ip: '10.0.0.1', port: 22, user: 'root'),
-          monitorHttp: MonitorHttpCredential(
-            addr: 'http://127.0.0.1:${server.port}',
-          ),
-          preferredTransport: ServerTransport.ssh,
+          name: 'dual',
+          host: '10.0.0.1',
+          port: 22,
+          user: 'root',
+          monitorUrl: 'http://127.0.0.1:${server.port}',
         );
         final abortErr = SSHAuthAbortError(
           'Hostkey verification failed',
@@ -812,14 +810,13 @@ void main() {
           await request.response.close();
         });
 
-        final dual = Spi(
-          name: 'dual',
+        final dual = seedDualServer(
           id: 'dual-term-ki-cancel',
-          ssh: const SshCredential(ip: '10.0.0.1', port: 22, user: 'root'),
-          monitorHttp: MonitorHttpCredential(
-            addr: 'http://127.0.0.1:${server.port}',
-          ),
-          preferredTransport: ServerTransport.ssh,
+          name: 'dual',
+          host: '10.0.0.1',
+          port: 22,
+          user: 'root',
+          monitorUrl: 'http://127.0.0.1:${server.port}',
         );
         final session = TerminalSession(
           source: ServerSource(dual),
@@ -880,14 +877,13 @@ void main() {
           await request.response.close();
         });
 
-        final dual = Spi(
-          name: 'dual',
+        final dual = seedDualServer(
           id: 'dual-term-abort-network',
-          ssh: const SshCredential(ip: '10.0.0.1', port: 22, user: 'root'),
-          monitorHttp: MonitorHttpCredential(
-            addr: 'http://127.0.0.1:${server.port}',
-          ),
-          preferredTransport: ServerTransport.ssh,
+          name: 'dual',
+          host: '10.0.0.1',
+          port: 22,
+          user: 'root',
+          monitorUrl: 'http://127.0.0.1:${server.port}',
         );
         for (final err in [
           SSHAuthAbortError('Authentication timed out'),

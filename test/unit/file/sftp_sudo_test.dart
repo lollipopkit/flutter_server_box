@@ -2,9 +2,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/data/file/backend/sftp_sudo.dart';
 import 'package:server_box/data/model/admin/sudo_error.dart';
 import 'package:server_box/data/model/server/server_exec.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 
+import '../../helpers/route_fixture.dart';
 import '../../helpers/rust_lib_helper.dart';
-import '../../helpers/spi_fixture.dart';
+import '../../helpers/test_db.dart';
 
 /// Sudo as the server would run it: [good] is the password it accepts, and a
 /// script carrying it prints [stdout] and exits with [exitCode].
@@ -40,13 +42,14 @@ void main() {
   setUpAll(initRustLibForTest);
 
   late _Server server;
+  late Spi spi;
   late List<String?> answers;
   late int asked;
   var remember = false;
   String? stored;
 
   SftpSudoHelper helper() => SftpSudoHelper(
-    spi: spiFixture(name: 'box', id: 'box', ip: '10.0.0.1', user: 'alice'),
+    spi: spi,
     exec: server,
     askPassword: () async {
       asked++;
@@ -59,13 +62,17 @@ void main() {
     forgetPassword: () => stored = null,
   );
 
-  setUp(() {
+  setUp(() async {
+    await openTestDb();
+    spi = seedSshServer(name: 'box', id: 'box', host: '10.0.0.1', user: 'alice');
     server = _Server(stdout: 'ok\n');
     answers = [];
     asked = 0;
     remember = false;
     stored = null;
   });
+
+  tearDown(closeTestDb);
 
   test('a password accepted the first time runs the command once', () async {
     answers = ['good'];

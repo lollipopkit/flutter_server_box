@@ -19,7 +19,6 @@ import 'package:server_box/view/page/monitor/common.dart';
 import 'package:server_box/view/page/monitor/overview.dart';
 
 import '../../helpers/rust_lib_helper.dart';
-import '../../helpers/spi_fixture.dart';
 
 class _FakeServerNotifier extends ServerNotifier {
   _FakeServerNotifier(this._initial);
@@ -126,8 +125,8 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    final s1 = spiFixture(id: 's1', name: 'Alpha', ip: '10.0.0.1');
-    final s2 = spiFixture(id: 's2', name: 'Beta', ip: '10.0.0.2');
+    const s1 = Spi(id: 's1', name: 'Alpha');
+    const s2 = Spi(id: 's2', name: 'Beta');
     final opened = <(MonitorSection, String)>[];
 
     final n1 = _FakeMonitorOverviewNotifier(
@@ -246,10 +245,10 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    final sFail = spiFixture(id: 'sf', name: 'FailSrv', ip: '10.0.0.1');
-    final sConn = spiFixture(id: 'sc', name: 'ConnSrv', ip: '10.0.0.2');
-    final sDisc = spiFixture(id: 'sd', name: 'IdleSrv', ip: '10.0.0.3');
-    final sOld = spiFixture(id: 'so', name: 'OldAgent', ip: '10.0.0.4');
+    const sFail = Spi(id: 'sf', name: 'FailSrv');
+    const sConn = Spi(id: 'sc', name: 'ConnSrv');
+    const sDisc = Spi(id: 'sd', name: 'IdleSrv');
+    const sOld = Spi(id: 'so', name: 'OldAgent');
 
     await pumpView(
       tester,
@@ -297,9 +296,9 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    final sNoAlerts = spiFixture(id: 's1', name: 'NoAlerts', ip: '10.0.0.1');
-    final sLoading = spiFixture(id: 's2', name: 'Loading', ip: '10.0.0.2');
-    final sErr = spiFixture(id: 's3', name: 'Errored', ip: '10.0.0.3');
+    const sNoAlerts = Spi(id: 's1', name: 'NoAlerts');
+    const sLoading = Spi(id: 's2', name: 'Loading');
+    const sErr = Spi(id: 's3', name: 'Errored');
 
     await pumpView(
       tester,

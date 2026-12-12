@@ -15,38 +15,44 @@ import 'package:server_box/core/ssh/auth.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/core/utils/transport_failover.dart';
 import 'package:server_box/data/file/transfer_worker.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/terminal/terminal_session.dart';
 import 'package:server_box/data/terminal/terminal_source.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/generated/l10n/l10n_en.dart';
 
 import '../helpers/idle_ssh_socket.dart';
-import '../helpers/spi_fixture.dart';
+import '../helpers/route_fixture.dart';
+import '../helpers/test_db.dart';
 
-final _spi = spiFixture(
-  name: 'Jump host',
-  ip: '192.0.2.1',
-  port: 22,
-  user: 'tester',
-  id: 'jump-host',
-);
-
-final _spiWithPassword = spiFixture(
-  name: 'Jump host',
-  ip: '192.0.2.1',
-  port: 22,
-  user: 'tester',
-  pwd: 'stored-password',
-  id: 'jump-host-with-password',
-);
+late Spi _spi;
+late Spi _spiWithPassword;
 
 void main() {
   final en = AppLocalizationsEn();
   final libEn = LibLocalizationsEn();
 
-  setUp(() {
+  setUp(() async {
     app_locale.l10n = en;
+    await openTestDb();
+    _spi = seedSshServer(
+      name: 'Jump host',
+      host: '192.0.2.1',
+      port: 22,
+      user: 'tester',
+      id: 'jump-host',
+    );
+    _spiWithPassword = seedSshServer(
+      name: 'Jump host',
+      host: '192.0.2.1',
+      port: 22,
+      user: 'tester',
+      pwd: 'stored-password',
+      id: 'jump-host-with-password',
+    );
   });
+
+  tearDown(closeTestDb);
 
   test('unattended auth uses a saved password but declines a second factor', () {
     var requested = false;
@@ -83,11 +89,12 @@ void main() {
   });
 
   test('SFTP authentication messages can cross isolate boundaries', () async {
+    final spi = _spi;
     final events = await Isolate.run(
       () => <Object>[
         TransferKeyboardInteractivePrompt(
           id: 1,
-          spi: _spi,
+          spi: spi,
           expiresAt: DateTime.now().add(KeyboardInteractiveAuth.promptTimeout),
           request: SSHUserInfoRequest('OTP', 'Enter a code', [
             SSHUserInfoPrompt('Code:', false),
@@ -96,7 +103,7 @@ void main() {
         TransferHostKeyPrompt(
           id: 2,
           info: HostKeyPromptInfo(
-            spi: _spi,
+            spi: spi,
             keyType: 'ssh-ed25519',
             fingerprint: 'SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
             isMismatch: false,

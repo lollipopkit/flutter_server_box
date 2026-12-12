@@ -2,8 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
-
-import '../../helpers/spi_fixture.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 
 HostKeyPromptInfo _info({
   String id = 'srv-1',
@@ -12,7 +11,7 @@ HostKeyPromptInfo _info({
   String fingerprint = 'SHA256:q7vMq7vMq7vMq7vMq7vMq7vMq7vMq7vMq7vMq7vMq7s',
 }) {
   return HostKeyPromptInfo(
-    spi: spiFixture(name: 'srv', id: id, ip: '192.0.2.1', user: 'tester'),
+    spi: Spi(name: 'srv', id: id),
     keyType: keyType,
     fingerprint: fingerprint,
     isMismatch: false,

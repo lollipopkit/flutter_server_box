@@ -14,8 +14,6 @@ import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/monitor/common.dart';
 import 'package:server_box/view/page/monitor/live.dart';
 
-import '../../helpers/spi_fixture.dart';
-
 class _FakeMonitorOverviewNotifier extends MonitorOverviewNotifier {
   _FakeMonitorOverviewNotifier({required this.onLive});
 
@@ -100,7 +98,7 @@ void main() {
 
   testWidgets('shows loading indicator while live() is pending', (tester) async {
     final completer = Completer<MonitorLive>();
-    final spi = spiFixture(id: 's1', name: 'Alpha', ip: '10.0.0.1');
+    const spi = Spi(id: 's1', name: 'Alpha');
     final notifier = _FakeMonitorOverviewNotifier(onLive: () => completer.future);
 
     await pumpView(tester, spi: spi, notifier: notifier);
@@ -114,7 +112,7 @@ void main() {
   });
 
   testWidgets('shows error EmptyPane when live() fails', (tester) async {
-    final spi = spiFixture(id: 's1', name: 'Alpha', ip: '10.0.0.1');
+    const spi = Spi(id: 's1', name: 'Alpha');
     final notifier = _FakeMonitorOverviewNotifier(
       onLive: () => Future<MonitorLive>.error('connection refused'),
     );
@@ -131,7 +129,7 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    final spi = spiFixture(id: 's1', name: 'Alpha', ip: '10.0.0.1');
+    const spi = Spi(id: 's1', name: 'Alpha');
     final notifier = _FakeMonitorOverviewNotifier(
       onLive: () async => const MonitorLive(),
     );
@@ -154,7 +152,7 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    final spi = spiFixture(id: 's1', name: 'Alpha', ip: '10.0.0.1');
+    const spi = Spi(id: 's1', name: 'Alpha');
     final now = DateTime.now();
     final live = MonitorLive(
       sessions: [
@@ -228,7 +226,7 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    final spi = spiFixture(id: 's1', name: 'Alpha', ip: '10.0.0.1');
+    const spi = Spi(id: 's1', name: 'Alpha');
     const live = MonitorLive(
       sessions: [MonitorLiveSession(id: 'sess-1', what: 'shell', attached: true)],
       connections: [MonitorLiveConnection(id: 'conn-1', kind: 'stream', target: '127.0.0.1:80')],

@@ -2,50 +2,91 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/local/server.dart';
+import 'package:server_box/core/route/route_planner.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
+import 'package:server_box/data/model/route/node.dart';
+import 'package:server_box/data/model/route/route_graph.dart';
 import 'package:server_box/data/model/server/capabilities.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/terminal/terminal_session.dart';
 import 'package:server_box/view/page/file/server_file.dart';
 
+import '../../helpers/route_fixture.dart';
+import '../../helpers/test_db.dart';
+
 /// A server that is this device: what it dials, and what it keeps.
 void main() {
-  const monitor = MonitorHttpCredential(addr: 'https://agent:3770');
-  const ssh = SshCredential(ip: 'host', port: 22, user: 'root', pwd: 'p');
   const full = MonitorAccess.granted;
 
-  Spi local({bool parked = false}) => Spi(
-    name: 'me',
-    id: 'id',
-    local: true,
-    ssh: parked ? ssh : null,
-    monitorHttp: parked ? monitor : null,
-    preferredTransport: parked ? ServerTransport.monitorHttp : null,
+  setUp(openTestDb);
+  tearDown(closeTestDb);
+
+  RouteServerFixture localFixture({
+    bool parked = false,
+    bool localEnabled = true,
+  }) {
+    if (!parked) return localServerFixture(name: 'me', id: 'id', enabled: localEnabled);
+    final mon = monitorServerFixture(
+      name: 'me',
+      id: 'id',
+      url: 'https://agent:3770',
+      enabled: !localEnabled,
+    );
+    final ssh = sshServerFixture(
+      name: 'me',
+      id: 'id',
+      host: 'host',
+      port: 22,
+      user: 'root',
+      pwd: 'p',
+      enabled: !localEnabled,
+    );
+    final loc = localServerFixture(name: 'me', id: 'id', enabled: localEnabled);
+    return (
+      spi: Spi(
+        name: 'me',
+        id: 'id',
+        routes: [...mon.spi.routes, ...ssh.spi.routes, ...loc.spi.routes],
+      ),
+      nodes: [...mon.nodes, ...ssh.nodes, ...loc.nodes],
+      credentials: [...mon.credentials, ...ssh.credentials],
+    );
+  }
+
+  RoutePlanner plannerOf(RouteServerFixture f) => RoutePlanner(
+    nodesById: f.nodesById,
+    credentialsById: f.credentialsById,
+    tailscaleAccountsById: const {},
   );
 
   group('with nothing else configured', () {
     test('is a valid record', () {
       // Neither an address nor an agent, which is otherwise refused.
-      expect(local().validate(), isNull);
+      final f = localFixture();
+      expect(plannerOf(f).validate(f.spi).isValid, isTrue);
+      const empty = Spi(name: 'n', id: 'n');
+      final emptyResult = const RoutePlanner(
+        nodesById: {},
+        credentialsById: {},
+        tailscaleAccountsById: {},
+      ).validate(empty);
       expect(
-        const Spi(name: 'n', id: 'n').validate(),
-        SpiValidationError.noConnectionMethod,
+        emptyResult.errors.map((e) => e.kind),
+        contains(RouteValidationErrorKind.emptyRoutes),
       );
     });
 
     test('is reached locally and has no fallback', () {
-      final spi = local();
-      expect(spi.transport, ServerTransport.local);
-      expect(spi.fallbackTransport, isNull);
-      expect(SpiRouteQuery.orderedTransportsOf(spi), [ServerTransport.local]);
-      expect(SpiRouteQuery.fallbackTransportOf(spi), isNull);
+      final f = localFixture()..save();
+      expect(SpiRouteQuery.primaryTransportOf(f.spi), ServerTransport.local);
+      expect(SpiRouteQuery.orderedTransportsOf(f.spi), [ServerTransport.local]);
+      expect(SpiRouteQuery.fallbackTransportOf(f.spi), isNull);
     });
 
     test('says localhost rather than an id', () {
-      expect(local().displayAddr, 'localhost');
+      final f = localFixture()..save();
+      expect(SpiRouteQuery.displayAddrOf(f.spi), 'localhost');
     });
   });
 
@@ -53,64 +94,86 @@ void main() {
     test('keeps both on file and dials neither', () {
       // The switch hides the methods rather than dropping them, so turning it
       // off is not a retyping exercise.
-      final spi = local(parked: true);
-      expect(spi.ssh, ssh);
-      expect(spi.monitor, monitor);
-      expect(spi.sshOn, isNull);
-      expect(spi.monitorOn, isNull);
-      expect(spi.transport, ServerTransport.local);
-      expect(spi.fallbackTransport, isNull);
+      final f = localFixture(parked: true)..save();
+      expect(f.nodes.whereType<SshNode>(), hasLength(1));
+      expect(f.nodes.whereType<MonitorNode>(), hasLength(1));
+      expect(SpiRouteQuery.primarySshNodeOf(f.spi), isNull);
+      expect(
+        SpiRouteQuery.primarySshNodeOf(f.spi, includeDisabled: true),
+        isNotNull,
+      );
+      expect(SpiRouteQuery.enabledMonitorNodesOf(f.spi), isEmpty);
+      expect(SpiRouteQuery.enabledKindsOf(f.spi), {NodeKind.local});
+      expect(SpiRouteQuery.primaryTransportOf(f.spi), ServerTransport.local);
+      expect(SpiRouteQuery.fallbackTransportOf(f.spi), isNull);
     });
 
     test('never routes the shell or the files to the agent', () {
-      final spi = local(parked: true);
+      final spi = localFixture(parked: true).save();
       expect(serverShellUsesAgent(spi, full), isFalse);
       expect(serverFilesUseAgent(spi, full), isFalse);
     });
 
-    test('ignores a conflict among settings that are not dialled', () {
-      final spi = local(parked: true).copyWith(
-        ssh: ssh.copyWith(
-          jumpIds: () => ['j'],
-          proxyCommand: () => 'nc %h %p',
-        ),
+    test('rejects enabling a remote route alongside local while allowing parked ones', () {
+      final parked = localFixture(parked: true);
+      expect(plannerOf(parked).validate(parked.spi).isValid, isTrue);
+
+      // Enabling any remote route while local is still enabled is refused.
+      final bothEnabled = Spi(
+        id: parked.spi.id,
+        name: parked.spi.name,
+        routes: [
+          for (final r in parked.spi.routes) r.copyWith(enabled: true),
+        ],
       );
-      expect(spi.validate(), isNull);
-      // The same record, dialled, is refused.
       expect(
-        spi.copyWith(local: false).validate(),
-        SpiValidationError.jumpServerAndProxyCommandConflict,
+        plannerOf(parked).validate(bothEnabled).errors.map((e) => e.kind),
+        contains(RouteValidationErrorKind.localMustBeSoleEnabled),
       );
     });
 
     test('turning it off brings back the order that was set', () {
-      final spi = local(parked: true).copyWith(local: false);
-      expect(spi.transport, ServerTransport.monitorHttp);
-      expect(spi.fallbackTransport, ServerTransport.ssh);
+      final f = localFixture(parked: true, localEnabled: false)..save();
+      expect(SpiRouteQuery.primaryTransportOf(f.spi), ServerTransport.monitorHttp);
+      expect(SpiRouteQuery.fallbackTransportOf(f.spi), ServerTransport.ssh);
     });
   });
 
-  test('switching to or from this device reconnects', () {
-    final remote = local(parked: true).copyWith(local: false);
-    expect(local(parked: true).isSameAs(remote), isFalse);
-    expect(local(parked: true).shouldReconnect(remote), isTrue);
-    expect(remote.shouldReconnect(local(parked: true)), isTrue);
+  test('switching to or from this device changes routes and transports', () {
+    final loc = localFixture(parked: true);
+    final remote = localFixture(parked: true, localEnabled: false);
+    expect(loc.spi.routes, isNot(remote.spi.routes));
+    expect(SpiRouteQuery.isLocalServer(loc.spi, nodesById: loc.nodesById), isTrue);
+    expect(
+      SpiRouteQuery.isLocalServer(remote.spi, nodesById: remote.nodesById),
+      isFalse,
+    );
+    expect(
+      SpiRouteQuery.orderedTransportsOf(loc.spi, nodesById: loc.nodesById),
+      [ServerTransport.local],
+    );
+    expect(
+      SpiRouteQuery.orderedTransportsOf(remote.spi, nodesById: remote.nodesById),
+      [ServerTransport.monitorHttp, ServerTransport.ssh],
+    );
   });
 
   test('survives a JSON round trip', () {
-    final spi = local(parked: true);
+    final f = localFixture(parked: true)..save();
     final read = Spi.fromJson(
-      jsonDecode(spi.toJsonString()) as Map<String, dynamic>,
+      jsonDecode(jsonEncode(f.spi.toRouteJson())) as Map<String, dynamic>,
     );
-    expect(read.local, isTrue);
-    expect(read, spi);
-    // An older record has no key at all, and is not this device.
-    final older = Spi.fromJson({
-      'name': 'n',
-      'id': 'n',
-      'ssh': {'ip': 'host'},
-    });
-    expect(older.local, isFalse);
+    expect(read, f.spi);
+    expect(SpiRouteQuery.isLocalServer(read), isTrue);
+
+    final remote = sshServerFixture(name: 'n', id: 'n', host: 'host');
+    final remoteRead = Spi.fromJson(
+      jsonDecode(jsonEncode(remote.spi.toRouteJson())) as Map<String, dynamic>,
+    );
+    expect(
+      SpiRouteQuery.isLocalServer(remoteRead, nodesById: remote.nodesById),
+      isFalse,
+    );
   });
 
   group('capabilities', () {
@@ -135,7 +198,8 @@ void main() {
     });
 
     test('follow this platform', () {
-      final caps = ServerCapabilities.ofSpi(local(parked: true));
+      final spi = localFixture(parked: true).save();
+      final caps = ServerCapabilities.ofSpi(spi);
       expect(caps, LocalCapabilities(supported: LocalServer.isSupported));
     });
   });

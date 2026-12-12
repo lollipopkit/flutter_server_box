@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/data/model/bmc/bmc_target.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/status/card_item.dart';
 import 'package:server_box/data/model/uptimer/uptimer.dart';
 import 'package:server_box/data/provider/bmc/selection.dart';
@@ -12,13 +11,7 @@ import 'package:server_box/data/provider/status/selection.dart';
 import 'package:server_box/data/provider/uptimer/selection.dart';
 
 void main() {
-  final serverItem = ServerCardItem(
-    Spi(
-      id: 'srv-1',
-      name: 'Web 1',
-      ssh: const SshCredential(ip: '10.0.0.1'),
-    ),
-  );
+  const serverItem = ServerCardItem(Spi(id: 'srv-1', name: 'Web 1'));
   const bmcItem = BmcCardItem(
     BmcTarget(id: 'bmc-1', name: 'BMC 1', addr: 'https://10.0.0.2'),
   );

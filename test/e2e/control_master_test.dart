@@ -2,11 +2,13 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/ssh/client.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 
+import '../helpers/route_fixture.dart';
 import '../helpers/rust_lib_helper.dart';
+import '../helpers/test_db.dart';
 
 /// A server reached through a jump whose OpenSSH master carries it.
 ///
@@ -29,34 +31,35 @@ void main() {
 
   group('through an OpenSSH master', skip: missing ? 'no e2e hosts' : null, () {
     setUpAll(initRustLibForTest);
+    setUp(openTestDb);
+    tearDown(() async {
+      await RouteDialService.resetPoolsForTesting();
+      await closeTestDb();
+    });
 
-    Spi jump(String path) {
+    Spi targetVia(String path) {
       final at = Uri.parse('ssh://$jumpAt');
-      return Spi(
+      final jump = seedSshServer(
         name: 'jump',
         id: 'jump',
-        ssh: SshCredential(
-          ip: at.host,
-          port: at.port,
-          user: user!,
-          controlPath: path,
-        ),
+        host: at.host,
+        port: at.port,
+        user: user!,
+        controlPath: path,
+      );
+      return seedSshServer(
+        name: 'target',
+        id: 'target',
+        host: targetHost!,
+        user: user,
+        identityAgent: agent,
+        via: jump.routes.first.nodeId,
       );
     }
 
-    Future<String> hostnameVia(Spi j) async {
+    Future<String> hostnameOf(Spi target) async {
       final client = await genClient(
-        Spi(
-          name: 'target',
-          id: 'target',
-          ssh: SshCredential(
-            ip: targetHost!,
-            user: user!,
-            identityAgent: agent,
-            jumpIds: const ['jump'],
-          ),
-        ),
-        jumpSpisById: {'jump': j},
+        target,
         knownHostFingerprints: const {},
         onHostKeyPrompt: (_) async => true,
         onHostKeyAccepted: (_, _) {},
@@ -69,13 +72,13 @@ void main() {
     }
 
     test('the master opens the stream; the jump needs no session', () async {
-      expect(await hostnameVia(jump(controlPath!)), targetHost);
+      expect(await hostnameOf(targetVia(controlPath!)), targetHost);
     });
 
     test('streams side by side', () async {
-      final j = jump(controlPath!);
+      final t = targetVia(controlPath!);
       expect(
-        await Future.wait([hostnameVia(j), hostnameVia(j)]),
+        await Future.wait([hostnameOf(t), hostnameOf(t)]),
         [targetHost, targetHost],
       );
     });
@@ -83,7 +86,7 @@ void main() {
     test('no master there: the jump is connected to as usual', () async {
       // Which, with no credentials for it, cannot succeed.
       await expectLater(
-        hostnameVia(jump('$controlPath-none')),
+        hostnameOf(targetVia('$controlPath-none')),
         throwsA(anything),
       );
     });
