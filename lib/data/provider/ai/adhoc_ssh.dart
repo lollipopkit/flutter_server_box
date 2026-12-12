@@ -5,8 +5,14 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/ssh/adhoc_prompt.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
+import 'package:server_box/data/model/route/credential.dart' as route;
+import 'package:server_box/data/model/route/legacy_spi.dart' show RouteIds;
+import 'package:server_box/data/model/route/node.dart';
+import 'package:server_box/data/model/route/route_graph.dart';
+import 'package:server_box/data/model/server/private_key_info.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
+import 'package:server_box/data/store/private_key.dart';
+import 'package:server_box/data/store/stores.dart';
 
 part 'adhoc_ssh.g.dart';
 
@@ -23,6 +29,8 @@ class AdHocSshSession {
     required this.id,
     required this.spi,
     required this.client,
+    this.sshNode,
+    this.sshCredential,
     this.nodeId,
     this.fingerprint,
   });
@@ -31,9 +39,9 @@ class AdHocSshSession {
   /// restart — see [AdHocSshSessions].
   final String id;
 
-  /// Carries the credential. Never persisted while the session is ad-hoc, and
-  /// never put in a tool result: tool arguments and results are written into
-  /// the conversation verbatim.
+  /// Carries the route-backed server header. Never persisted while the session
+  /// is ad-hoc, and never put in a tool result: tool arguments and results are
+  /// written into the conversation verbatim.
   ///
   /// Its [Spi.id] is generated up front rather than when the host is saved, so
   /// that the host key accepted now is filed under the same key the saved
@@ -41,6 +49,12 @@ class AdHocSshSession {
   final Spi spi;
 
   final SSHClient client;
+
+  /// Unsaved owned SSH destination node for this ad-hoc session.
+  final SshNode? sshNode;
+
+  /// Unsaved owned SSH credential for this ad-hoc session.
+  final route.SshCredential? sshCredential;
 
   /// The dialed [SshNode.id] under which the accepted host key was persisted,
   /// if different from [spi.id].
@@ -51,33 +65,73 @@ class AdHocSshSession {
   final String? fingerprint;
 
   String get label {
-    final node = SpiRouteQuery.primarySshNodeOf(spi);
-    final cred = SpiRouteQuery.primarySshCredentialOf(spi);
+    final node = sshNode ?? SpiRouteQuery.primarySshNodeOf(spi);
+    final cred = sshCredential ?? SpiRouteQuery.primarySshCredentialOf(spi);
     if (node != null) {
       return '${cred?.user}@${node.host}:${node.port}';
     }
-    // TODO(#2107): remove legacy fallback in PR 7.
-    return '${spi.ssh?.user}@${spi.ssh?.ip}:${spi.ssh?.port}';
+    return spi.name;
   }
 
-  /// Builds the unsaved server this session runs on.
-  static Spi spiFor({
+  /// Builds the unsaved route-backed server, owned node/credential, and
+  /// self-contained [RouteGraph] this session dials on.
+  static ({
+    Spi spi,
+    SshNode node,
+    route.SshCredential credential,
+    RouteGraph graph,
+  })
+  draftFor({
     required String host,
     required int port,
     required String user,
     required AdHocSshCredential credential,
   }) {
-    return Spi(
-      name: '$user@$host',
-      id: ShortId.generate(),
-      ssh: SshCredential(
-        ip: host,
-        port: port,
-        user: user,
-        pwd: credential.password,
-        keyId: credential.keyId,
-      ),
+    final serverId = ShortId.generate();
+    final credId = RouteIds.sshCredential(serverId);
+    final nodeId = RouteIds.sshNode(serverId);
+    final sshCred = route.SshCredential(
+      id: credId,
+      ownerServerId: serverId,
+      user: user,
+      pwd: credential.password,
+      keyIds: [
+        if (credential.keyId case final kid? when kid.isNotEmpty) kid,
+      ],
     );
+    final sshNode = SshNode(
+      id: nodeId,
+      ownerServerId: serverId,
+      host: host,
+      port: port,
+      credentialId: credId,
+    );
+    final spi = Spi(
+      name: '$user@$host',
+      id: serverId,
+      routes: [ServerRoute(nodeId: nodeId)],
+    );
+    final privateKeys = <String, PrivateKeyInfo>{};
+    final keyId = credential.keyId;
+    if (keyId != null &&
+        keyId.isNotEmpty &&
+        getIt.isRegistered<PrivateKeyStore>()) {
+      final pki = Stores.key.fetchOne(keyId);
+      if (pki != null) {
+        privateKeys[keyId] = pki;
+      }
+    }
+    final graph = RouteGraph(
+      serverId: serverId,
+      serverName: spi.name,
+      routes: spi.routes,
+      nodes: {nodeId: sshNode},
+      credentials: {credId: sshCred},
+      tailscaleAccounts: const {},
+      privateKeys: privateKeys,
+      knownHostFingerprints: loadKnownHostFingerprints(),
+    );
+    return (spi: spi, node: sshNode, credential: sshCred, graph: graph);
   }
 }
 

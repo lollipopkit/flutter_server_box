@@ -93,15 +93,18 @@ final class SshCredential extends Credential {
   final String? identityAgent;
   final bool forwardAgent;
 
+  /// Key lookup reference for a stored `PrivateKeyInfo.id`.
+  static String keyRefForId(String id) => 'id:$id';
+
   /// The references a dial on [nodeId] looks its keys up by in a preloaded
-  /// key map, in the order tried: stored keys as `id:<keyId>` (as legacy
-  /// `SshCredential.keyRefs`), else `IdentityFile`s.
+  /// key map, in the order tried: stored keys as `id:<keyId>`, else
+  /// `IdentityFile`s.
   ///
   /// An `IdentityFile` with `%` tokens expands against the node using it, so
   /// its reference names that node: one path can be two files on two nodes.
   List<String> keyRefsAt(String nodeId) {
     final ids = <String>{for (final id in keyIds) if (id.isNotEmpty) id};
-    if (ids.isNotEmpty) return [for (final id in ids) 'id:$id'];
+    if (ids.isNotEmpty) return [for (final id in ids) keyRefForId(id)];
     return [
       for (final path in <String>{
         for (final p in identityFiles) if (p.isNotEmpty) p,

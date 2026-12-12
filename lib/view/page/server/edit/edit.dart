@@ -12,6 +12,7 @@ import 'package:server_box/core/diag.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/local/server.dart';
 import 'package:server_box/core/route.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/ssh/agent.dart';
 import 'package:server_box/core/ssh/mosh.dart'
     show isValidMoshPort, isValidMoshServerPath;
@@ -385,7 +386,7 @@ class _ServerEditPageState extends ConsumerState<ServerEditPage>
       onEdit: _onEditTags,
     ).cardx;
     final otherIsLocal = servers.servers.values.any(
-      (e) => e.local && e.id != _serverId,
+      (e) => SpiRouteQuery.isLocalServer(e) && e.id != _serverId,
     );
 
     final primaryColumn = Column(

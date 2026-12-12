@@ -692,7 +692,6 @@ extension BackupV2Restore on BackupV2 {
       credentials: changed.credentials,
       nodes: changed.nodes,
       keys: changed.keys,
-      proxies: changed.nodes || changed.credentials,
       tailscale: changed.tailscale,
       creds: changed.creds,
       bmcTargets: changed.bmcTargets,

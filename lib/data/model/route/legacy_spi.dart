@@ -107,13 +107,110 @@ final class LiftedServer {
 /// Parsed legacy `alterUrl` (`user@host:port`).
 typedef ParsedAlterUrl = ({String host, String user, int port});
 
+/// Standalone carrier for pre-v53 `Spi` connection fields so [LegacySpi.lift]
+/// and legacy codecs (migration m052, BackupV2, ServerShare v1–v4, pre-v53
+/// sync ops, Hive import, and bulk JSON import) can lift legacy server records
+/// without depending on connection fields on [Spi] (#2107).
+final class LegacySpiData {
+  const LegacySpiData({
+    required this.base,
+    this.ssh,
+    this.monitorHttp,
+    this.sshEnabled = true,
+    this.monitorEnabled = true,
+    this.local = false,
+    this.preferredTransport,
+  });
+
+  final Spi base;
+  final legacy.SshCredential? ssh;
+  final MonitorHttpCredential? monitorHttp;
+  final bool sshEnabled;
+  final bool monitorEnabled;
+  final bool local;
+  final ServerTransport? preferredTransport;
+
+  bool get hasLegacyConnectionFields =>
+      ssh != null || monitorHttp != null || local;
+
+  LegacySpiData withId(String id) => LegacySpiData(
+    base: base.copyWith(id: id),
+    ssh: ssh,
+    monitorHttp: monitorHttp,
+    sshEnabled: sshEnabled,
+    monitorEnabled: monitorEnabled,
+    local: local,
+    preferredTransport: preferredTransport,
+  );
+
+  factory LegacySpiData.fromSpi(Spi spi) => LegacySpiData(
+    base: spi.withoutLegacyConnectionFields(),
+    ssh: spi.ssh,
+    monitorHttp: spi.monitorHttp,
+    sshEnabled: spi.sshEnabled,
+    monitorEnabled: spi.monitorEnabled,
+    local: spi.local,
+    preferredTransport: spi.preferredTransport,
+  );
+
+  factory LegacySpiData.fromJson(Map<String, dynamic> json) =>
+      LegacySpiData.fromSpi(Spi.fromJson(json));
+
+  Spi toTempSpi() => base.copyWith(
+    ssh: ssh,
+    monitorHttp: monitorHttp,
+    sshEnabled: sshEnabled,
+    monitorEnabled: monitorEnabled,
+    local: local,
+    preferredTransport: preferredTransport,
+  );
+
+  /// Example bulk-import server definition shown in the import sheet.
+  static Map<String, dynamic> get exampleJson => const {
+    'name': 'name',
+    'ssh': {
+      'ip': '192.168.1.1',
+      'port': 22,
+      'user': 'root',
+      'pwd': 'pwd',
+      'alterUrl': 'user@host:port',
+    },
+    'monitorHttp': {
+      'addr': 'https://192.168.1.1:3770',
+      'pwd': 'pwd',
+      'fallbackAddr': 'https://192.168.1.2:3770',
+    },
+    'preferredTransport': 'ssh',
+    'autoConnect': true,
+    'tags': ['tag1', 'tag2'],
+  };
+}
+
 /// Legacy v52 ↔ v53 route conversion shared by schema migration m052,
-/// BackupV2 restore, ServerShare, old sync ops, and the PR 2–6 compatibility
-/// layer.
+/// BackupV2 restore, ServerShare, old sync ops, and bulk import.
 ///
-/// TODO(#2107): drop [project] once callers migrate off legacy `Spi` fields in
-/// PR 7; keep [lift] until old backups and sync ops are no longer supported.
+/// TODO(#2107): drop [project] once PR 7c removes legacy `Spi` fields; keep
+/// [lift] / [liftData] until old backups and sync ops are no longer supported.
 abstract final class LegacySpi {
+  /// Lifts a [LegacySpiData] record into its v53 routes, owned
+  /// credentials/nodes, and usage fields using deterministic BLAKE3 ids.
+  static LiftedServer liftData(
+    LegacySpiData data, {
+    List<String> Function(String jumpServerId)? resolveJumpNodes,
+    bool Function(String proxyId)? proxyExists,
+    String? Function(String accountId)? tailscaleAccountName,
+    String? pendingProxyId,
+    String? pendingSshTailscaleId,
+    String? pendingMonitorTailscaleId,
+  }) => lift(
+    data.toTempSpi(),
+    resolveJumpNodes: resolveJumpNodes,
+    proxyExists: proxyExists,
+    tailscaleAccountName: tailscaleAccountName,
+    pendingProxyId: pendingProxyId,
+    pendingSshTailscaleId: pendingSshTailscaleId,
+    pendingMonitorTailscaleId: pendingMonitorTailscaleId,
+  );
   static final _digitsOnly = RegExp(r'^\d+$');
 
   /// What v52 dials to reach a jump server, from its SSH routes in order: the

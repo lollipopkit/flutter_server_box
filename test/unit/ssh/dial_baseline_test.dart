@@ -25,15 +25,16 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/monitor/dial_hooks.dart';
 import 'package:server_box/core/monitor/http.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/ssh/client.dart';
 import 'package:server_box/core/ssh/dial_hooks.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/core/tailscale/errors.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/route/credential.dart' as route;
+import 'package:server_box/data/model/route/legacy_spi.dart';
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/route/route_graph.dart';
-import 'package:server_box/data/model/server/connect_credential.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
@@ -78,7 +79,7 @@ const _cases = [
 
 void _seed() {
   const ops = 'ops@pub.example.com:2222';
-  Stores.sshProxy.put(
+  final liftedP1 = LegacySpi.liftProxy(
     const SshProxy(
       id: 'p1',
       name: 'office-socks',
@@ -88,6 +89,8 @@ void _seed() {
       pwd: 'proxypass',
     ),
   );
+  if (liftedP1.credential case final cred?) Stores.credential.put(cred);
+  Stores.node.put(liftedP1.node);
   Stores.tailscaleAccount.put(
     const TailscaleAccount(id: 't1', name: 'homelab'),
   );
@@ -439,8 +442,7 @@ void main() {
       final spi = Stores.server.fetchOneRaw(id)!;
       recorded[id] = {
         'transports': [
-          for (final c in ServerConnectCredential.orderedOf(spi))
-            c.transport.name,
+          for (final t in SpiRouteQuery.orderedTransportsOf(spi)) t.name,
         ],
         'ssh': {
           for (final scenario in _Scenario.values)

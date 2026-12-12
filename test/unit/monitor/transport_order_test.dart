@@ -3,11 +3,11 @@ import 'dart:io';
 
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/ssh/noninteractive.dart';
 import 'package:server_box/core/utils/transport_failover.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/server/capabilities.dart';
-import 'package:server_box/data/model/server/connect_credential.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
@@ -219,8 +219,8 @@ void main() {
     test('goes the same way the shell and the files do', () {
       for (final prefer in ServerTransport.values) {
         final spi = server(prefer: prefer);
-        final leads = ServerConnectCredential.fromSpi(spi);
-        final agentLeads = leads is ServerConnectCredentialMonitorHttp;
+        final leads = SpiRouteQuery.primaryTransportOf(spi);
+        final agentLeads = leads == ServerTransport.monitorHttp;
         expect(
           agentLeads,
           prefer == ServerTransport.monitorHttp,

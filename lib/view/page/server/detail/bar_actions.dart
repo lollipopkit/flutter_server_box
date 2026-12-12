@@ -88,20 +88,19 @@ Future<void> _saveMonitorPassword(
   String pwd, {
   String? credentialId,
 }) async {
-  if (credentialId != null && getIt.isRegistered<CredentialStore>()) {
-    final cred = Stores.credential.fetchOne(credentialId);
-    if (cred is route.MonitorCredential) {
-      Stores.credential.put(cred.copyWith(pwd: () => pwd));
-      await container
-          .read(serversProvider.notifier)
-          .reloadRoutes();
-      return;
+  if (!getIt.isRegistered<CredentialStore>()) return;
+  var targetCredId = credentialId;
+  if (targetCredId == null) {
+    final current = container.read(serversProvider).servers[id];
+    if (current != null) {
+      targetCredId = SpiRouteQuery.enabledMonitorNodesOf(
+        current,
+      ).firstOrNull?.credentialId;
     }
   }
-  final current = container.read(serversProvider).servers[id];
-  final monitor = current?.monitor;
-  if (current == null || monitor == null) return;
-  await container
-      .read(serversProvider.notifier)
-      .updateServer(current, current.copyWith(monitorHttp: monitor.withPwd(pwd)));
+  if (targetCredId == null) return;
+  final cred = Stores.credential.fetchOne(targetCredId);
+  if (cred is! route.MonitorCredential) return;
+  Stores.credential.put(cred.copyWith(pwd: () => pwd));
+  await container.read(serversProvider.notifier).reloadRoutes();
 }

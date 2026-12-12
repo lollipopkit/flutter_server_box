@@ -16,6 +16,7 @@ import 'package:server_box/core/ssh/client.dart';
 import 'package:server_box/core/ssh/host_key_probe.dart';
 import 'package:server_box/core/ssh/socks5.dart';
 import 'package:server_box/data/model/app/error.dart';
+import 'package:server_box/data/model/route/legacy_spi.dart';
 import 'package:server_box/data/model/server/private_key_info.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
@@ -24,6 +25,12 @@ import 'package:server_box/data/store/stores.dart';
 
 import '../helpers/rust_lib_helper.dart';
 import '../helpers/test_db.dart';
+
+void _putProxy(SshProxy proxy) {
+  final lifted = LegacySpi.liftProxy(proxy);
+  if (lifted.credential case final cred?) Stores.credential.put(cred);
+  Stores.node.put(lifted.node);
+}
 
 /// Real bidirectional TCP forwarding proxy supporting SOCKS5 (RFC 1928/1929)
 /// and HTTP CONNECT (RFC 9110 §9.3.6).
@@ -522,7 +529,8 @@ void main() {
       await Stores.setting.init();
       Stores.server.dropCache();
       Stores.key.dropCache();
-      Stores.sshProxy.dropCache();
+      Stores.node.dropCache();
+      Stores.credential.dropCache();
       Stores.key.put(
         PrivateKeyInfo(
           id: 'k1',
@@ -567,7 +575,7 @@ void main() {
         host: '127.0.0.1',
         port: socks5NoAuth.port,
       );
-      Stores.sshProxy.put(proxy);
+      _putProxy(proxy);
 
       final spi = Spi(
         id: 'srv-s5',
@@ -633,8 +641,8 @@ void main() {
         user: 'proxyuser',
         pwd: 'proxypass!@#',
       );
-      Stores.sshProxy.put(badProxy);
-      Stores.sshProxy.put(goodProxy);
+      _putProxy(badProxy);
+      _putProxy(goodProxy);
 
       final badSpi = Spi(
         id: 'srv-s5-bad',
@@ -690,9 +698,9 @@ void main() {
         user: 'httpuser',
         pwd: 'httppass',
       );
-      Stores.sshProxy.put(pNoAuth);
-      Stores.sshProxy.put(pAuthBad);
-      Stores.sshProxy.put(pAuthGood);
+      _putProxy(pNoAuth);
+      _putProxy(pAuthBad);
+      _putProxy(pAuthGood);
 
       final beforeNoAuth = httpNoAuth.connectionsHandled;
       final spiNoAuth = Spi(
@@ -741,7 +749,7 @@ void main() {
         host: '127.0.0.1',
         port: socks5NoAuth.port,
       );
-      Stores.sshProxy.put(proxy);
+      _putProxy(proxy);
 
       final before = socks5NoAuth.connectionsHandled;
       final spi = Spi(
@@ -775,7 +783,7 @@ void main() {
         user: 'proxyuser',
         pwd: 'proxypass!@#',
       );
-      Stores.sshProxy.put(proxy);
+      _putProxy(proxy);
 
       // Jump connects to sshd via SOCKS5; target hops through jump using
       // `localhost` so address-level cycle detection distinguishes hop vs target.
@@ -832,8 +840,8 @@ void main() {
         user: 'httpuser',
         pwd: 'httppass',
       );
-      Stores.sshProxy.put(s5);
-      Stores.sshProxy.put(http);
+      _putProxy(s5);
+      _putProxy(http);
 
       final s5Before = socks5NoAuth.connectionsHandled;
       final s5Key = await probeHostKey(

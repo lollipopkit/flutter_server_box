@@ -657,20 +657,29 @@ final class RouteDraftState {
     return false;
   }
 
-  /// First enabled SSH route's credential (for PVE password / user defaults).
+  /// First enabled SSH route's credential.
+  ///
+  /// When [includeDisabled] is true, falls back to the first disabled SSH
+  /// route's credential if no enabled SSH route exists (for PVE password / user
+  /// defaults on Monitor-only servers with a parked SSH route).
   rc.SshCredential? primarySshCredential({
     required Map<String, Node> allNodes,
     required Map<String, rc.Credential> allCreds,
+    bool includeDisabled = false,
   }) {
+    rc.SshCredential? firstDisabled;
     for (final r in routes) {
-      if (!r.enabled) continue;
+      if (!r.enabled && (!includeDisabled || firstDisabled != null)) continue;
       final n = ownedNodes[r.nodeId] ?? allNodes[r.nodeId];
       if (n is SshNode) {
         final c = ownedCredentials[n.credentialId] ?? allCreds[n.credentialId];
-        if (c is rc.SshCredential) return c;
+        if (c is rc.SshCredential) {
+          if (r.enabled) return c;
+          firstDisabled ??= c;
+        }
       }
     }
-    return null;
+    return firstDisabled;
   }
 
   /// All distinct `TailscaleAccount` IDs referenced anywhere in [routes].

@@ -407,6 +407,28 @@ extension _Actions on _ServerEditPageState {
         null;
   }
 
+  /// Whether any SSH route (enabled or disabled) provides a credential for PVE
+  /// password login, matching `PveBackend.of`.
+  bool get _hasPveSshCredential {
+    if (!_advancedMode.value) {
+      return !_local.value && _ipController.text.trim().isNotEmpty;
+    }
+    final storeNodes = {for (final n in Stores.node.fetch()) n.id: n};
+    final storeCreds = {for (final c in Stores.credential.fetch()) c.id: c};
+    final draft = _routeDraft.value;
+    final merged = draft.mergedMaps(
+      serverId: _serverId,
+      storeNodes: storeNodes,
+      storeCreds: storeCreds,
+    );
+    return draft.primarySshCredential(
+          allNodes: merged.nodesById,
+          allCreds: merged.credsById,
+          includeDisabled: true,
+        ) !=
+        null;
+  }
+
   bool get _isMoshBlockedByRoute {
     if (!_advancedMode.value) return _local.value || !_useSsh.value;
     final storeNodes = {for (final n in Stores.node.fetch()) n.id: n};
@@ -1160,15 +1182,22 @@ extension _Actions on _ServerEditPageState {
       allNodes: merged.nodesById,
       allCreds: merged.credsById,
     );
+    final pveSshCred =
+        primarySshCred ??
+        pruned.primarySshCredential(
+          allNodes: merged.nodesById,
+          allCreds: merged.credsById,
+          includeDisabled: true,
+        );
     final liveKeyIds = {
       for (final k in ref.read(privateKeyProvider).keys) k.id,
     };
-    final liveSshKeyId = primarySshCred?.keyIds.firstWhereOrNull(
+    final liveSshKeyId = pveSshCred?.keyIds.firstWhereOrNull(
       liveKeyIds.contains,
     );
     final PveConfig? pve;
     switch (_pve.validate(
-      hasSshUser: primarySshCred != null,
+      hasSshUser: pveSshCred != null,
       sshKeyId: liveSshKeyId,
       stored: Stores.pve.fetch(_serverId),
     )) {
@@ -1621,16 +1650,11 @@ extension _Utils on _ServerEditPageState {
     }
 
     final usage = spi.sshUsage;
-    _fileTransport.value =
-        usage?.fileTransport ?? spi.ssh?.fileTransport ?? SshFileTransport.sftp;
-    _moshEnabled.value = usage?.moshEnabled ?? spi.ssh?.moshEnabled ?? false;
-    _moshPortCtrl.text = usage?.moshPort ?? spi.ssh?.moshPort ?? '';
-    _moshServerPathCtrl.text =
-        usage?.moshServerPath ?? spi.ssh?.moshServerPath ?? '';
-    _moshPrediction.value =
-        usage?.moshPrediction ??
-        spi.ssh?.moshPrediction ??
-        MoshPrediction.adaptive;
+    _fileTransport.value = usage?.fileTransport ?? SshFileTransport.sftp;
+    _moshEnabled.value = usage?.moshEnabled ?? false;
+    _moshPortCtrl.text = usage?.moshPort ?? '';
+    _moshServerPathCtrl.text = usage?.moshServerPath ?? '';
+    _moshPrediction.value = usage?.moshPrediction ?? MoshPrediction.adaptive;
 
     _tags.value = spi.tags?.toSet() ?? {};
     _autoConnect.value = spi.autoConnect;

@@ -195,7 +195,7 @@ void main() {
 
       // Every pre-existing v50 record survives the upgrade intact.
       expect(Stores.key.fetchOneRaw('k-v50')?.name, 'prod-ed25519');
-      expect(Stores.sshProxy.fetchOneRaw('proxy-v50')?.name, 'corp-socks');
+      expect(Stores.node.fetchOneRaw('proxy-v50')?.name, 'corp-socks');
       final jump = Stores.server.fetchOneRaw('jump-v50');
       expect(jump?.name, 'bastion');
       expect(jump?.ssh?.tailscaleAccountId, isNull);

@@ -4,18 +4,17 @@ import 'dart:typed_data';
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/route/failures.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/utils/transport_failover.dart';
 import 'package:server_box/data/model/app/error.dart';
-import 'package:server_box/data/model/server/connect_credential.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/store/server.dart' show ServerChangedConcurrently;
 
 /// Architectural guardrails ensuring new features reuse the unified
-/// dual-transport failover primitives instead of hand-rolling single-transport
-/// branches or bypassing `ServerConnectCredential.orderedOf` / `tryTransports`
-/// / `ServerState.effectiveTransport`.
+/// route-level failover primitives instead of hand-rolling single-transport
+/// branches or bypassing `SpiRouteQuery.orderedTransportsOf` /
+/// `tryServerTransports` / `ServerState.effectiveTransport`.
 void main() {
   List<({String relPath, String code})> scanLibDartSources() {
     final libDir = Directory('lib');
@@ -66,7 +65,7 @@ void main() {
         reason:
             'New call sites must not call genClient() directly. Reuse '
             'ServerNotifier.ensureExec(), TerminalSession, or ServerTcpDialer '
-            'with ServerConnectCredential.orderedOf() + tryTransports().',
+            'with SpiRouteQuery.orderedTransportsOf() + tryServerTransports().',
       );
       expect(
         allowed.difference(matched),
@@ -98,9 +97,9 @@ void main() {
         violations,
         isEmpty,
         reason:
-            'New call sites must not bypass dual-transport failover via '
+            'New call sites must not bypass route failover via '
             'ensureShellClient(). Use ensureExec(), ServerTcpDialer, or wrap '
-            'with tryTransports() and add dual-transport failover tests.',
+            'with tryServerTransports() and add dual-transport failover tests.',
       );
       expect(
         allowed.difference(matched),
@@ -129,9 +128,9 @@ void main() {
         violations,
         isEmpty,
         reason:
-            'New code must share Monitor connections via MonitorClientLease '
-            '(not raw MonitorHttpClient(...)) and participate in dual-transport '
-            'failover via ServerConnectCredential.orderedOf() + tryTransports().',
+            'New code must share Monitor connections via RouteDialService / '
+            'MonitorClientLease (not raw MonitorHttpClient(...)) and participate '
+            'in failover via SpiRouteQuery.orderedTransportsOf() + tryServerTransports().',
       );
       expect(
         allowed.difference(matched),
@@ -144,8 +143,6 @@ void main() {
     test('UI and features read effectiveTransport rather than static spi.transport', () {
       const allowedCore = <String>{
         'lib/core/route/spi_route_query.dart',
-        'lib/data/model/server/capabilities.dart',
-        'lib/data/model/server/connect_credential.dart',
       };
       const allowedWithRuntimeOverride = <String>{};
 
@@ -178,7 +175,7 @@ void main() {
         isEmpty,
         reason:
             'Do not branch on static spi.transport / server.transport in new '
-            'features or UI. Use ServerConnectCredential.orderedOf() for '
+            'features or UI. Use SpiRouteQuery.orderedTransportsOf() for '
             'failover ordering and ServerState.effectiveTransport / '
             'transportBadge / transportLabel for display.',
       );
@@ -199,79 +196,104 @@ void main() {
   });
 
   group('unified failover primitive invariants', () {
-    const ssh = SshCredential(ip: '10.0.0.10', port: 22, user: 'root');
-    const monitor = MonitorHttpCredential(addr: 'https://10.0.0.10:3770');
+    const sshNode = SshNode(
+      id: 'n-ssh',
+      ownerServerId: 'dual-order',
+      host: '10.0.0.10',
+      port: 22,
+      credentialId: 'c-ssh',
+    );
+    final monNode = MonitorNode(
+      id: 'n-mon',
+      ownerServerId: 'dual-order',
+      url: Uri.parse('https://10.0.0.10:3770'),
+      credentialId: 'c-mon',
+    );
+    final nodes = <String, Node>{sshNode.id: sshNode, monNode.id: monNode};
 
-    test('orderedOf honors prefer, deduplicates, and filters disabled transports', () {
-      final dual = Spi(
+    test('orderedTransportsOf honors prefer, deduplicates, and filters disabled routes', () {
+      const dual = Spi(
         name: 'dual',
         id: 'dual-order',
-        ssh: ssh,
-        monitorHttp: monitor,
-        preferredTransport: ServerTransport.ssh,
+        routes: [
+          ServerRoute(nodeId: 'n-ssh'),
+          ServerRoute(nodeId: 'n-mon'),
+        ],
       );
 
       expect(
-        ServerConnectCredential.orderedOf(dual)
-            .map((c) => c.transport)
-            .toList(),
+        SpiRouteQuery.orderedTransportsOf(dual, nodesById: nodes),
         [ServerTransport.ssh, ServerTransport.monitorHttp],
       );
       expect(
-        ServerConnectCredential.orderedOf(
+        SpiRouteQuery.orderedTransportsOf(
           dual,
           prefer: ServerTransport.monitorHttp,
-        ).map((c) => c.transport).toList(),
+          nodesById: nodes,
+        ),
         [ServerTransport.monitorHttp, ServerTransport.ssh],
       );
       expect(
-        ServerConnectCredential.orderedOf(
-          dual.copyWith(sshEnabled: false),
+        SpiRouteQuery.orderedTransportsOf(
+          dual.copyWith(
+            routes: const [
+              ServerRoute(nodeId: 'n-ssh', enabled: false),
+              ServerRoute(nodeId: 'n-mon'),
+            ],
+          ),
           prefer: ServerTransport.ssh,
-        ).map((c) => c.transport).toList(),
+          nodesById: nodes,
+        ),
         [ServerTransport.monitorHttp],
       );
       expect(
-        ServerConnectCredential.orderedOf(
-          dual.copyWith(monitorEnabled: false),
+        SpiRouteQuery.orderedTransportsOf(
+          dual.copyWith(
+            routes: const [
+              ServerRoute(nodeId: 'n-ssh'),
+              ServerRoute(nodeId: 'n-mon', enabled: false),
+            ],
+          ),
           prefer: ServerTransport.monitorHttp,
-        ).map((c) => c.transport).toList(),
+          nodesById: nodes,
+        ),
         [ServerTransport.ssh],
       );
     });
 
-    test('tryTransports falls over in both directions and respects security blocks', () async {
-      for (final lead in [ServerTransport.ssh, ServerTransport.monitorHttp]) {
-        final dual = Spi(
-          name: 'dual',
-          id: 'dual-${lead.name}',
-          ssh: ssh,
-          monitorHttp: monitor,
-          preferredTransport: lead,
+    test('tryServerTransports falls over in both directions and respects security blocks', () async {
+      for (final routes in [
+        const [ServerRoute(nodeId: 'n-ssh'), ServerRoute(nodeId: 'n-mon')],
+        const [ServerRoute(nodeId: 'n-mon'), ServerRoute(nodeId: 'n-ssh')],
+      ]) {
+        final dual = Spi(name: 'dual', id: 'dual-order', routes: routes);
+        final candidates = SpiRouteQuery.orderedTransportsOf(
+          dual,
+          nodesById: nodes,
         );
-        final candidates = ServerConnectCredential.orderedOf(dual);
         final visited = <ServerTransport>[];
 
-        final result = await tryTransports<String>(
+        final result = await tryServerTransports<String>(
           candidates,
-          run: (cred, {required hasNext}) async {
-            visited.add(cred.transport);
+          run: (transport, {required hasNext}) async {
+            visited.add(transport);
             if (hasNext) throw const SocketException('primary unreachable');
-            return 'ok:${cred.transport.name}';
+            return 'ok:${transport.name}';
           },
         );
 
-        expect(visited, [candidates[0].transport, candidates[1].transport]);
-        expect(result.credential.transport, candidates[1].transport);
-        expect(result.value, 'ok:${candidates[1].transport.name}');
+        expect(visited, [candidates[0], candidates[1]]);
+        expect(result.transport, candidates[1]);
+        expect(result.value, 'ok:${candidates[1].name}');
       }
 
-      final dual = Spi(
+      const dual = Spi(
         name: 'dual-blocked',
-        id: 'dual-blocked',
-        ssh: ssh,
-        monitorHttp: monitor,
-        preferredTransport: ServerTransport.ssh,
+        id: 'dual-order',
+        routes: [
+          ServerRoute(nodeId: 'n-ssh'),
+          ServerRoute(nodeId: 'n-mon'),
+        ],
       );
       for (final blocked in <Object>[
         const ServerChangedConcurrently(),
@@ -289,9 +311,9 @@ void main() {
       ]) {
         var calls = 0;
         await expectLater(
-          tryTransports<String>(
-            ServerConnectCredential.orderedOf(dual),
-            run: (cred, {required hasNext}) async {
+          tryServerTransports<String>(
+            SpiRouteQuery.orderedTransportsOf(dual, nodesById: nodes),
+            run: (transport, {required hasNext}) async {
               calls++;
               throw blocked;
             },

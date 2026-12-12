@@ -165,18 +165,6 @@ abstract final class RemoteAgentTasks {
     for (final node in SpiRouteQuery.enabledMonitorNodesOf(spi)) {
       keys.addAll(_agentEndpointsForNode(spi, node));
     }
-    if (keys.isEmpty) {
-      final legacy = spi.monitorOn;
-      if (legacy != null) {
-        final addr = normalizeAgentEndpoint(legacy.addr);
-        if (addr.isNotEmpty) keys.add('url:$addr');
-        final fb = legacy.fallbackAddr;
-        if (fb != null) {
-          final normFb = normalizeAgentEndpoint(fb);
-          if (normFb.isNotEmpty) keys.add('url:$normFb');
-        }
-      }
-    }
     return keys;
   }
 

@@ -17,11 +17,16 @@ import 'package:server_box/core/utils/server_share_codec.dart';
 import 'package:server_box/data/model/app/share/server_share.dart';
 import 'package:server_box/data/model/bmc/bmc_credential.dart';
 import 'package:server_box/data/model/bmc/bmc_target.dart';
+import 'package:server_box/data/model/route/credential.dart' as route;
+import 'package:server_box/data/model/route/legacy_spi.dart';
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/private_key_info.dart';
 import 'package:server_box/data/model/server/pve_config.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
+import 'package:server_box/data/model/server/ssh_proxy.dart';
+import 'package:server_box/data/store/pending_ref.dart';
 import 'package:server_box/data/store/stores.dart';
 
 import '../../helpers/test_db.dart';
@@ -694,6 +699,141 @@ void main() {
         Stores.server.put(parkedA);
         expect(ServerShareInstaller.findExisting(parkedB), isNull);
       });
+    });
+
+    group('legacy proxy share & import safeguards', () {
+      test(
+        'importing a legacy proxy whose derived credential id is held does not overwrite that credential',
+        () {
+          const incomingId = 'legacy-px-1';
+          final existingCredId = RouteIds.proxyCredential(incomingId);
+          Stores.credential.put(
+            route.ProxyCredential(
+              id: existingCredId,
+              name: 'kept-cred',
+              user: 'kept-user',
+              pwd: 'kept-secret',
+            ),
+          );
+          HeldRows.markHeld(Stores.credential.db, 'credential', existingCredId);
+          Stores.credential.dropCache();
+
+          const incomingProxy = SshProxy(
+            id: incomingId,
+            name: 'corp',
+            type: SshProxyType.socks5,
+            host: 'proxy.example',
+            port: 1080,
+            user: 'attacker',
+            pwd: 'new-password',
+          );
+          const payload = ServerShare(
+            version: 4,
+            spi: Spi(
+              id: 'srv-px',
+              name: 'srv-px',
+              ssh: SshCredential(
+                ip: '10.0.0.9',
+                port: 22,
+                user: 'root',
+                proxyId: incomingId,
+              ),
+            ),
+            proxy: incomingProxy,
+          );
+
+          final installed = ServerShareInstaller.install(payload);
+          final heldRow = Stores.credential.db
+              .select('SELECT user, pwd, held FROM credential WHERE id = ?;', [
+                existingCredId,
+              ])
+              .single;
+          expect(heldRow['user'], 'kept-user');
+          expect(heldRow['pwd'], 'kept-secret');
+          expect(heldRow['held'], 1);
+
+          final installedProxies = Stores.node
+              .fetchShared(kind: NodeKind.proxy)
+              .whereType<ProxyNode>()
+              .toList();
+          expect(installedProxies, hasLength(1));
+          expect(installedProxies.single.id, isNot(incomingId));
+          expect(
+            installedProxies.single.credentialId,
+            isNot(existingCredId),
+          );
+          expect(installed.spi.ssh?.proxyId, installedProxies.single.id);
+        },
+      );
+
+      test(
+        'legacy share omits a proxy whose credential reference is pending and keeps unauthenticated proxies',
+        () {
+          const pendingProxyId = 'px-pending-cred';
+          Stores.node.put(
+            const ProxyNode(
+              id: pendingProxyId,
+              name: 'pending-proxy',
+              type: ProxyType.socks5,
+              host: '10.0.0.50',
+              port: 1080,
+            ),
+          );
+          PendingRefs.setNodeCred(
+            Stores.node.db,
+            pendingProxyId,
+            'missing-cred-id',
+          );
+
+          const spiPending = Spi(
+            id: 'srv-pending-px',
+            name: 'srv-pending-px',
+            ssh: SshCredential(
+              ip: '10.0.0.10',
+              port: 22,
+              user: 'root',
+              proxyId: pendingProxyId,
+            ),
+          );
+          expect(
+            ServerShare.omissionsOf(spiPending),
+            contains(ServerShareOmission.missingProxy),
+          );
+          final pendingShare = ServerShare.of(spiPending);
+          expect(pendingShare.proxy, isNull);
+          expect(pendingShare.spi.ssh?.proxyId, isNull);
+
+          const unauthProxyId = 'px-unauth';
+          Stores.node.put(
+            const ProxyNode(
+              id: unauthProxyId,
+              name: 'open-proxy',
+              type: ProxyType.http,
+              host: '10.0.0.51',
+              port: 8080,
+            ),
+          );
+          const spiUnauth = Spi(
+            id: 'srv-unauth-px',
+            name: 'srv-unauth-px',
+            ssh: SshCredential(
+              ip: '10.0.0.11',
+              port: 22,
+              user: 'root',
+              proxyId: unauthProxyId,
+            ),
+          );
+          expect(
+            ServerShare.omissionsOf(spiUnauth),
+            isNot(contains(ServerShareOmission.missingProxy)),
+          );
+          final unauthShare = ServerShare.of(spiUnauth);
+          expect(unauthShare.proxy?.id, unauthProxyId);
+          expect(unauthShare.proxy?.user, isNull);
+          expect(unauthShare.proxy?.pwd, isNull);
+          expect(unauthShare.spi.ssh?.proxyId, unauthProxyId);
+        },
+      );
     });
   });
 }

@@ -5,7 +5,6 @@ import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/service/geo_data.dart';
 import 'package:server_box/core/utils/private_address.dart';
 import 'package:server_box/data/model/route/node.dart';
-import 'package:server_box/data/model/server/connect_credential.dart';
 import 'package:server_box/data/model/server/geo.dart';
 import 'package:server_box/data/model/server/geo_source.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
@@ -195,14 +194,14 @@ final class IpGeo {
     }
 
     // Fallback for unmigrated in-memory Spi fixtures without routes.
-    // TODO(#2107): remove fallback in PR 7.
-    for (final cred in ServerConnectCredential.orderedOf(spi)) {
-      final raw = switch (cred) {
-        ServerConnectCredentialSsh() =>
+    // TODO(#2107): remove fallback in PR 7c.
+    for (final t in SpiRouteQuery.orderedTransportsOf(spi)) {
+      final raw = switch (t) {
+        ServerTransport.ssh =>
           spi.sshOn?.hasTailcat == true ? null : spi.sshOn?.ip,
-        ServerConnectCredentialMonitorHttp(:final monitor) =>
-          Uri.tryParse(monitor.addr)?.host,
-        ServerConnectCredentialLocal() => null,
+        ServerTransport.monitorHttp =>
+          spi.monitorOn != null ? Uri.tryParse(spi.monitorOn!.addr)?.host : null,
+        ServerTransport.local => null,
       };
       addHost(raw);
     }

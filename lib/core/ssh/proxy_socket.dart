@@ -9,7 +9,7 @@ import 'package:server_box/core/route/failures.dart';
 import 'package:server_box/core/route/route_transport.dart';
 import 'package:server_box/core/ssh/socks5.dart';
 import 'package:server_box/data/model/app/error.dart';
-import 'package:server_box/data/model/route/node.dart' show ProxyType;
+import 'package:server_box/data/model/route/node.dart' show ProxyNode, ProxyType;
 import 'package:server_box/data/model/server/ssh_proxy.dart';
 
 /// An [SSHSocket] tunnelled through a SOCKS5 (RFC 1928 / RFC 1929) or
@@ -35,34 +35,42 @@ class ProxySocket implements SSHSocket {
   static final _httpStatusLine = RegExp(r'^HTTP/1\.[01]\s+(\d{3})(?:\s+(.*))?$');
   static final _controlChars = RegExp(r'[\x00-\x1F\x7F]');
 
-  /// Connects to [host]:[port] via [proxy] within a single overall [timeout].
-  static Future<SSHSocket> connect({
-    required SshProxy proxy,
+  /// Connects to [host]:[port] via a [ProxyNode] endpoint within [timeout].
+  static Future<SSHSocket> connectViaEndpoint({
+    required ProxyType type,
+    required String proxyHost,
+    required int proxyPort,
+    String? user,
+    String? pwd,
     required String host,
     required int port,
     Duration? timeout,
   }) async {
-    final proxyHost = SshProxy.stripBrackets(proxy.host);
-    if (!SshProxy.isValidHost(proxyHost) ||
-        proxy.port < 1 ||
-        proxy.port > 65535) {
+    final cleanProxyHost = ProxyNode.stripBrackets(proxyHost);
+    final proxyLabel =
+        '${type.scheme}://${_formatAuthority(cleanProxyHost, port: proxyPort)}';
+    if (!ProxyNode.isValidHost(cleanProxyHost) ||
+        proxyPort < 1 ||
+        proxyPort > 65535) {
       throw SSHErr(
         type: SSHErrType.connect,
-        message: 'Invalid proxy endpoint: ${proxy.label}',
+        message: 'Invalid proxy endpoint: $proxyLabel',
       );
     }
-    final targetHost = SshProxy.stripBrackets(host);
-    if (!SshProxy.isValidHost(targetHost) || port < 1 || port > 65535) {
+    final targetHost = ProxyNode.stripBrackets(host);
+    if (!ProxyNode.isValidHost(targetHost) || port < 1 || port > 65535) {
       throw SSHErr(
         type: SSHErrType.connect,
         message: 'Invalid SSH target: $host:$port',
       );
     }
+    final hasAuth =
+        (user != null && user.isNotEmpty) || (pwd != null && pwd.isNotEmpty);
 
     // Validate protocol-specific inputs before opening any TCP connection.
-    switch (proxy.type) {
-      case SshProxyType.socks5:
-        if (!SshProxy.isValidSocks5Auth(proxy.user, proxy.pwd)) {
+    switch (type) {
+      case ProxyType.socks5:
+        if (!ProxyNode.isValidSocks5Auth(user, pwd)) {
           throw SSHErr(
             type: SSHErrType.auth,
             message:
@@ -70,8 +78,8 @@ class ProxySocket implements SSHSocket {
           );
         }
         _encodeSocks5Address(targetHost);
-      case SshProxyType.http:
-        if (proxy.hasAuth && (proxy.user ?? '').contains(':')) {
+      case ProxyType.http:
+        if (hasAuth && (user ?? '').contains(':')) {
           throw SSHErr(
             type: SSHErrType.auth,
             message: 'HTTP proxy username cannot contain ":"',
@@ -92,34 +100,34 @@ class ProxySocket implements SSHSocket {
     }
 
     final socket = await Socket.connect(
-      proxyHost,
-      proxy.port,
+      cleanProxyHost,
+      proxyPort,
       timeout: remaining(),
     );
     socket.setOption(SocketOption.tcpNoDelay, true);
     final head = SocketHead(socket);
     try {
-      switch (proxy.type) {
-        case SshProxyType.socks5:
+      switch (type) {
+        case ProxyType.socks5:
           await _handshakeSocks5(
             sink: socket,
             flush: socket.flush,
             head: head,
-            user: proxy.user,
-            pwd: proxy.pwd,
-            hasAuth: proxy.hasAuth,
+            user: user,
+            pwd: pwd,
+            hasAuth: hasAuth,
             targetHost: targetHost,
             targetPort: port,
             remaining: remaining,
           );
-        case SshProxyType.http:
+        case ProxyType.http:
           await _handshakeHttpConnect(
             sink: socket,
             flush: socket.flush,
             head: head,
-            user: proxy.user,
-            pwd: proxy.pwd,
-            hasAuth: proxy.hasAuth,
+            user: user,
+            pwd: pwd,
+            hasAuth: hasAuth,
             targetHost: targetHost,
             targetPort: port,
             remaining: remaining,
@@ -131,7 +139,7 @@ class ProxySocket implements SSHSocket {
       return ProxySocket._(
         socket,
         stream,
-        proxy.label,
+        proxyLabel,
         _formatAuthority(targetHost, port: port),
       );
     } catch (_) {
@@ -142,6 +150,23 @@ class ProxySocket implements SSHSocket {
       rethrow;
     }
   }
+
+  /// Connects to [host]:[port] via legacy [proxy] within a single overall [timeout].
+  static Future<SSHSocket> connect({
+    required SshProxy proxy,
+    required String host,
+    required int port,
+    Duration? timeout,
+  }) => connectViaEndpoint(
+    type: ProxyType.fromLegacy(proxy.type),
+    proxyHost: proxy.host,
+    proxyPort: proxy.port,
+    user: proxy.user,
+    pwd: proxy.pwd,
+    host: host,
+    port: port,
+    timeout: timeout,
+  );
 
   /// Runs the SOCKS5 or HTTP CONNECT handshake over an already-opened
   /// [transport] (which may itself traverse SSH, Tailscale, or another proxy)
@@ -156,8 +181,8 @@ class ProxySocket implements SSHSocket {
     Duration? timeout,
     DialCancel? cancel,
   }) async {
-    final targetHost = SshProxy.stripBrackets(host);
-    if (!SshProxy.isValidHost(targetHost) || port < 1 || port > 65535) {
+    final targetHost = ProxyNode.stripBrackets(host);
+    if (!ProxyNode.isValidHost(targetHost) || port < 1 || port > 65535) {
       transport.destroy();
       throw SSHErr(
         type: SSHErrType.connect,
@@ -168,7 +193,7 @@ class ProxySocket implements SSHSocket {
         (user != null && user.isNotEmpty) || (pwd != null && pwd.isNotEmpty);
     switch (type) {
       case ProxyType.socks5:
-        if (!SshProxy.isValidSocks5Auth(user, pwd)) {
+        if (!ProxyNode.isValidSocks5Auth(user, pwd)) {
           transport.destroy();
           throw const ProxyDenialException(
             'SOCKS5 authentication requires both username and password (1-255 bytes each)',
@@ -520,7 +545,7 @@ class ProxySocket implements SSHSocket {
   };
 
   static String _formatAuthority(String host, {required int port}) {
-    final bare = SshProxy.stripBrackets(host);
+    final bare = ProxyNode.stripBrackets(host);
     final zoneIdx = bare.indexOf('%');
     final withoutZone = zoneIdx == -1 ? bare : bare.substring(0, zoneIdx);
     final formattedHost = withoutZone.contains(':')

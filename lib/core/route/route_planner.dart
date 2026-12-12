@@ -681,7 +681,6 @@ final class RoutePlanner {
       pendingNodeVias: Map.unmodifiable(pendingVias),
       pendingNodeCreds: Map.unmodifiable(pendingCreds),
       serverNames: Map.unmodifiable(serverNames),
-      legacyMonitorUser: spi.monitorHttp?.legacyUser,
     );
   }
 
@@ -697,7 +696,7 @@ final class RoutePlanner {
   };
 
   static bool _matchesPeer(String rawHost, Set<String> peers) {
-    final normalized = SshProxy.stripBrackets(rawHost).toLowerCase();
+    final normalized = ProxyNode.stripBrackets(rawHost).toLowerCase();
     final trimmedDot = normalized.endsWith('.')
         ? normalized.substring(0, normalized.length - 1)
         : normalized;

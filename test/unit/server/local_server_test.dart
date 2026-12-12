@@ -2,8 +2,8 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/local/server.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/data/model/server/capabilities.dart';
-import 'package:server_box/data/model/server/connect_credential.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
@@ -40,11 +40,8 @@ void main() {
       final spi = local();
       expect(spi.transport, ServerTransport.local);
       expect(spi.fallbackTransport, isNull);
-      expect(
-        ServerConnectCredential.fromSpi(spi),
-        isA<ServerConnectCredentialLocal>(),
-      );
-      expect(ServerConnectCredential.fallbackOf(spi), isNull);
+      expect(SpiRouteQuery.orderedTransportsOf(spi), [ServerTransport.local]);
+      expect(SpiRouteQuery.fallbackTransportOf(spi), isNull);
     });
 
     test('says localhost rather than an id', () {

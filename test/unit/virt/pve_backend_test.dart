@@ -12,11 +12,15 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/data/model/app/error.dart';
+import 'package:server_box/data/model/route/credential.dart' as route;
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/pve_config.dart';
 import 'package:server_box/data/model/server/server_exec.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/virt/virt.dart';
 import 'package:server_box/data/model/virt/virt_backup.dart';
 import 'package:server_box/data/model/virt/virt_console.dart';
@@ -26,10 +30,13 @@ import 'package:server_box/data/model/virt/virt_hardware.dart';
 import 'package:server_box/data/model/virt/virt_manage.dart';
 import 'package:server_box/data/model/virt/virt_resources.dart';
 import 'package:server_box/data/provider/virt/pve_backend.dart';
+import 'package:server_box/data/store/pending_ref.dart';
+import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/src/rust/api/virt_model.dart' show BackupIssue;
 
 import '../../helpers/pve_tunnel.dart';
 import '../../helpers/rust_lib_helper.dart';
+import '../../helpers/test_db.dart';
 
 /// `/cluster/resources` from a one-node PVE 8 (the old `pve_test.dart`
 /// fixture), plus a locked guest and a template.
@@ -1022,6 +1029,212 @@ void main() {
       );
       expect(e.type, VirtErrType.invalidResponse);
     });
+  });
+
+  group('PveBackend.of SSH credential resolution', () {
+    setUp(openTestDb);
+    tearDown(closeTestDb);
+
+    test(
+      'falls back to a disabled SSH route credential when no SSH route is enabled',
+      () {
+        const serverId = 'pve-srv-disabled-ssh';
+        const sshCredId = 'ssh-cred-parked';
+        const sshNodeId = 'ssh-node-parked';
+        const monCredId = 'mon-cred-1';
+        const monNodeId = 'mon-node-1';
+
+        Stores.server.saveWithOwned(
+          const Spi(
+            id: serverId,
+            name: 'pve-mon',
+            routes: [
+              ServerRoute(nodeId: monNodeId, enabled: true),
+              ServerRoute(nodeId: sshNodeId, enabled: false),
+            ],
+          ),
+          credentials: const [
+            route.MonitorCredential(id: monCredId, ownerServerId: serverId),
+            route.SshCredential(
+              id: sshCredId,
+              ownerServerId: serverId,
+              user: 'ops',
+              pwd: 'parked-ssh-password',
+            ),
+          ],
+          nodes: [
+            MonitorNode(
+              id: monNodeId,
+              ownerServerId: serverId,
+              url: Uri.parse('https://10.0.0.8:3770'),
+              credentialId: monCredId,
+            ),
+            const SshNode(
+              id: sshNodeId,
+              ownerServerId: serverId,
+              host: '10.0.0.8',
+              port: 22,
+              credentialId: sshCredId,
+            ),
+          ],
+        );
+
+        final spi = Stores.server.fetchOneRaw(serverId)!;
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+        final provider = Provider<PveBackend>(
+          (ref) => PveBackend.of(
+            ref,
+            spi,
+            const PveConfig(addr: 'https://10.0.0.8:8006'),
+          ),
+        );
+        final backend = container.read(provider);
+        addTearDown(backend.close);
+
+        expect(backend.user, 'ops');
+        expect(backend.sshPassword, 'parked-ssh-password');
+        expect(backend.sshKeyId, isNull);
+      },
+    );
+
+    test(
+      'prefers an enabled SSH route credential over an earlier disabled SSH route',
+      () {
+        const serverId = 'pve-srv-enabled-ssh';
+        const disabledCredId = 'ssh-cred-disabled';
+        const disabledNodeId = 'ssh-node-disabled';
+        const enabledCredId = 'ssh-cred-enabled';
+        const enabledNodeId = 'ssh-node-enabled';
+
+        Stores.server.saveWithOwned(
+          const Spi(
+            id: serverId,
+            name: 'pve-dual-ssh',
+            routes: [
+              ServerRoute(nodeId: disabledNodeId, enabled: false),
+              ServerRoute(nodeId: enabledNodeId, enabled: true),
+            ],
+          ),
+          credentials: const [
+            route.SshCredential(
+              id: disabledCredId,
+              ownerServerId: serverId,
+              user: 'old-user',
+              pwd: 'old-password',
+            ),
+            route.SshCredential(
+              id: enabledCredId,
+              ownerServerId: serverId,
+              user: 'active-user',
+              pwd: 'active-password',
+            ),
+          ],
+          nodes: const [
+            SshNode(
+              id: disabledNodeId,
+              ownerServerId: serverId,
+              host: '10.0.0.9',
+              port: 22,
+              credentialId: disabledCredId,
+            ),
+            SshNode(
+              id: enabledNodeId,
+              ownerServerId: serverId,
+              host: '10.0.0.10',
+              port: 22,
+              credentialId: enabledCredId,
+            ),
+          ],
+        );
+
+        final spi = Stores.server.fetchOneRaw(serverId)!;
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+        final provider = Provider<PveBackend>(
+          (ref) => PveBackend.of(
+            ref,
+            spi,
+            const PveConfig(addr: 'https://10.0.0.10:8006'),
+          ),
+        );
+        final backend = container.read(provider);
+        addTearDown(backend.close);
+
+        expect(backend.user, 'active-user');
+        expect(backend.sshPassword, 'active-password');
+      },
+    );
+
+    test(
+      'skips a disabled SSH route whose credential is held and uses the next resolvable disabled SSH route',
+      () {
+        const serverId = 'pve-srv-held-first-ssh';
+        const heldCredId = 'ssh-cred-held';
+        const heldNodeId = 'ssh-node-held';
+        const liveCredId = 'ssh-cred-live';
+        const liveNodeId = 'ssh-node-live';
+
+        Stores.server.saveWithOwned(
+          const Spi(
+            id: serverId,
+            name: 'pve-two-disabled',
+            routes: [
+              ServerRoute(nodeId: heldNodeId, enabled: false),
+              ServerRoute(nodeId: liveNodeId, enabled: false),
+            ],
+          ),
+          credentials: const [
+            route.SshCredential(
+              id: heldCredId,
+              ownerServerId: serverId,
+              user: 'held-user',
+              pwd: 'held-password',
+            ),
+            route.SshCredential(
+              id: liveCredId,
+              ownerServerId: serverId,
+              user: 'fallback-user',
+              pwd: 'fallback-password',
+            ),
+          ],
+          nodes: const [
+            SshNode(
+              id: heldNodeId,
+              ownerServerId: serverId,
+              host: '10.0.0.11',
+              port: 22,
+              credentialId: heldCredId,
+            ),
+            SshNode(
+              id: liveNodeId,
+              ownerServerId: serverId,
+              host: '10.0.0.12',
+              port: 22,
+              credentialId: liveCredId,
+            ),
+          ],
+        );
+        HeldRows.markHeld(Stores.credential.db, 'credential', heldCredId);
+        Stores.credential.dropCache();
+
+        final spi = Stores.server.fetchOneRaw(serverId)!;
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+        final provider = Provider<PveBackend>(
+          (ref) => PveBackend.of(
+            ref,
+            spi,
+            const PveConfig(addr: 'https://10.0.0.12:8006'),
+          ),
+        );
+        final backend = container.read(provider);
+        addTearDown(backend.close);
+
+        expect(backend.user, 'fallback-user');
+        expect(backend.sshPassword, 'fallback-password');
+      },
+    );
   });
 }
 

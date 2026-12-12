@@ -165,7 +165,7 @@ void main() {
 
     test('dispatches ssh_disconnect and closes open ad-hoc session', () async {
       final client = _FakeSshClient();
-      final spi = AdHocSshSession.spiFor(
+      final draft = AdHocSshSession.draftFor(
         host: '10.0.0.9',
         port: 22,
         user: 'deploy',
@@ -173,7 +173,16 @@ void main() {
       );
       container
           .read(adHocSshSessionsProvider.notifier)
-          .add(AdHocSshSession(id: 'sess-1', spi: spi, client: client));
+          .add(
+            AdHocSshSession(
+              id: 'sess-1',
+              spi: draft.spi,
+              sshNode: draft.node,
+              sshCredential: draft.credential,
+              client: client,
+              nodeId: draft.node.id,
+            ),
+          );
 
       final result = await service().execute(
         AgentCommand.forTool(
@@ -363,18 +372,27 @@ void main() {
 
     test('forgets host key when keepHostKey is false', () async {
       final client = _FakeSshClient();
-      final spi = AdHocSshSession.spiFor(
+      final draft = AdHocSshSession.draftFor(
         host: '10.0.0.21',
         port: 22,
         user: 'root',
         credential: const AdHocSshCredential.password('pw'),
       );
-      final key = hostKeyStorageKey(spi, 'ssh-ed25519');
+      final key = hostKeyStorageKeyForNode(draft.node.id, 'ssh-ed25519');
       await persistHostKeyFingerprint(key, 'SHA256:forget-me');
       expect(Stores.setting.sshKnownHostFingerprints.get()[key], isNotNull);
 
       final notifier = container.read(adHocSshSessionsProvider.notifier);
-      notifier.add(AdHocSshSession(id: 's-drop', spi: spi, client: client));
+      notifier.add(
+        AdHocSshSession(
+          id: 's-drop',
+          spi: draft.spi,
+          sshNode: draft.node,
+          sshCredential: draft.credential,
+          client: client,
+          nodeId: draft.node.id,
+        ),
+      );
       notifier.close('s-drop');
       // Wait for the queued host-key write started by close().
       await forgetHostKeyFingerprints('noop-flush');
@@ -386,17 +404,26 @@ void main() {
 
     test('preserves host key when keepHostKey is true', () async {
       final client = _FakeSshClient();
-      final spi = AdHocSshSession.spiFor(
+      final draft = AdHocSshSession.draftFor(
         host: '10.0.0.22',
         port: 22,
         user: 'root',
         credential: const AdHocSshCredential.password('pw'),
       );
-      final key = hostKeyStorageKey(spi, 'ssh-ed25519');
+      final key = hostKeyStorageKeyForNode(draft.node.id, 'ssh-ed25519');
       await persistHostKeyFingerprint(key, 'SHA256:keep-me');
 
       final notifier = container.read(adHocSshSessionsProvider.notifier);
-      notifier.add(AdHocSshSession(id: 's-keep', spi: spi, client: client));
+      notifier.add(
+        AdHocSshSession(
+          id: 's-keep',
+          spi: draft.spi,
+          sshNode: draft.node,
+          sshCredential: draft.credential,
+          client: client,
+          nodeId: draft.node.id,
+        ),
+      );
       notifier.close('s-keep', keepHostKey: true);
       await forgetHostKeyFingerprints('noop-flush');
 
@@ -409,16 +436,25 @@ void main() {
     });
 
     Future<(AdHocSshSessions, String)> heldSession(String id, String ip) async {
-      final spi = AdHocSshSession.spiFor(
+      final draft = AdHocSshSession.draftFor(
         host: ip,
         port: 22,
         user: 'root',
         credential: const AdHocSshCredential.password('pw'),
       );
-      final key = hostKeyStorageKey(spi, 'ssh-ed25519');
+      final key = hostKeyStorageKeyForNode(draft.node.id, 'ssh-ed25519');
       await persistHostKeyFingerprint(key, 'SHA256:held');
       final notifier = container.read(adHocSshSessionsProvider.notifier)
-        ..add(AdHocSshSession(id: id, spi: spi, client: _FakeSshClient()))
+        ..add(
+          AdHocSshSession(
+            id: id,
+            spi: draft.spi,
+            sshNode: draft.node,
+            sshCredential: draft.credential,
+            client: _FakeSshClient(),
+            nodeId: draft.node.id,
+          ),
+        )
         ..hold(id)
         ..close(id);
       await forgetHostKeyFingerprints('noop-flush');

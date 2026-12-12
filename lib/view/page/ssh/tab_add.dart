@@ -29,7 +29,7 @@ String _spiProtocol(Spi spi, {ServerTransport? effectiveTransport}) {
   if (SpiRouteQuery.isLocalServer(spi)) return 'Local';
   final transport = effectiveTransport ?? SpiRouteQuery.primaryTransportOf(spi);
   if (transport == ServerTransport.monitorHttp) return 'Monitor';
-  if ((spi.sshUsage?.moshEnabled ?? spi.sshOn?.moshEnabled) == true) {
+  if (spi.sshUsage?.moshEnabled == true) {
     return 'Mosh';
   }
   return 'SSH';

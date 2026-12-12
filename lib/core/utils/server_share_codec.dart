@@ -16,6 +16,7 @@ import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/private_key_info.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_proxy.dart';
+import 'package:server_box/data/store/pending_ref.dart';
 import 'package:server_box/data/store/stores.dart';
 
 /// How a share payload is carried to the other device.
@@ -439,15 +440,75 @@ abstract final class ServerShareInstaller {
   /// by endpoint.
   static Spi? findExistingShare(ServerShare share) {
     final spi = share.spi;
-    if (spi.routes.isNotEmpty && !spi.hasLegacyConnectionFields) {
-      final projected = LegacySpi.project(
-        base: spi,
-        nodesById: {for (final n in share.decodedNodes) n.id: n},
-        credentialsById: {for (final c in share.decodedCredentials) c.id: c},
+    if (spi.routes.isNotEmpty) {
+      return _findExistingByRoutes(
+        spi,
+        incomingNodes: {for (final n in share.decodedNodes) n.id: n},
+        incomingCreds: {for (final c in share.decodedCredentials) c.id: c},
       );
-      return findExisting(projected);
     }
     return findExisting(spi);
+  }
+
+  static Set<Object> _routeIdentityTokens(
+    Spi spi,
+    Map<String, Node> nodesById,
+    Map<String, route.Credential> credsById,
+  ) {
+    final out = <Object>{};
+    for (final r in spi.routes) {
+      if (!r.enabled) continue;
+      final n = nodesById[r.nodeId];
+      if (n is SshNode) {
+        final c = credsById[n.credentialId];
+        if (c is! route.SshCredential) continue;
+        final via = n.via == null ? null : nodesById[n.via!];
+        if (via is TailcatNode) {
+          final addr = via.address.trim();
+          if (addr.isNotEmpty) out.add(('tailcat', addr, n.port, c.user));
+        } else if (n.host.trim().isNotEmpty) {
+          out.add(('ssh', n.host, n.port, c.user));
+        }
+      } else if (n is MonitorNode) {
+        out.add(('mon', n.url.toString()));
+      }
+    }
+    return out;
+  }
+
+  static Spi? _findExistingByRoutes(
+    Spi incoming, {
+    required Map<String, Node> incomingNodes,
+    required Map<String, route.Credential> incomingCreds,
+  }) {
+    final allExisting = Stores.server.fetch();
+    // Always match exact server ID before comparing endpoints so an unrelated
+    // server sharing an endpoint never shadows the exact ID match.
+    for (final existing in allExisting) {
+      if (existing.id == incoming.id) return existing;
+    }
+    final incomingTokens = _routeIdentityTokens(
+      incoming,
+      incomingNodes,
+      incomingCreds,
+    );
+    if (incomingTokens.isEmpty) return null;
+    final storeNodes = {for (final n in Stores.node.fetch()) n.id: n};
+    final storeCreds = {for (final c in Stores.credential.fetch()) c.id: c};
+    for (final existing in allExisting) {
+      final existingTokens = existing.routes.isNotEmpty
+          ? _routeIdentityTokens(existing, storeNodes, storeCreds)
+          : <Object>{
+              if (existing.sshOn case final b?)
+                if (b.hasTailcat)
+                  ('tailcat', b.tailcatAddress!.trim(), b.port, b.user)
+                else if (b.ip.trim().isNotEmpty)
+                  ('ssh', b.ip, b.port, b.user),
+              if (existing.monitorOn case final mb?) ('mon', mb.addr),
+            };
+      if (existingTokens.any(incomingTokens.contains)) return existing;
+    }
+    return null;
   }
 
   static Spi? findExisting(Spi incoming) {
@@ -490,7 +551,6 @@ abstract final class ServerShareInstaller {
       Stores.key.dropCache();
       Stores.credential.dropCache();
       Stores.node.dropCache();
-      Stores.sshProxy.dropCache();
       Stores.server.dropCache();
       rethrow;
     }
@@ -555,8 +615,15 @@ abstract final class ServerShareInstaller {
     }
 
     final existing = Stores.server.fetch();
-    if (spi.id.isEmpty || existing.any((e) => e.id == spi.id)) {
-      spi = spi.copyWith(id: ShortId.generate());
+    var spiId = spi.id.trim();
+    while (spiId.isEmpty ||
+        Stores.server.db
+            .select('SELECT 1 FROM server WHERE id = ? LIMIT 1;', [spiId])
+            .isNotEmpty) {
+      spiId = ShortId.generate();
+    }
+    if (spiId != spi.id) {
+      spi = spi.copyWith(id: spiId);
     }
     // `existingServers` passed: the list just read, with the id fixed above.
     spi = ServerDeduplication.resolveNameConflicts(
@@ -765,23 +832,79 @@ abstract final class ServerShareInstaller {
     return ServerShareResult(spi: saved, addedKeys: added);
   }
 
-  /// Installs [incoming] into [Stores.sshProxy] or reuses an identical local
-  /// proxy without overwriting another proxy that merely shares the same name.
+  /// Installs a legacy v3/v4 [incoming] proxy into [Stores.node] /
+  /// [Stores.credential] or reuses an identical local shared [ProxyNode]
+  /// without overwriting another proxy that merely shares the same name.
   static (SshProxy proxy, bool isNew) _installProxy(SshProxy incoming) {
-    final existing = Stores.sshProxy.fetch();
-    final same = existing.firstWhereOrNull((e) => e.sameTargetAs(incoming));
-    if (same != null) return (same, false);
+    final existingNodes = Stores.node.fetch().whereType<ProxyNode>().where(
+      (n) => n.isShared && n.via == null,
+    );
+    final credsById = {
+      for (final c in Stores.credential.fetch().whereType<route.ProxyCredential>())
+        c.id: c,
+    };
+    for (final node in existingNodes) {
+      if (PendingRefs.nodeViaOf(Stores.node.db, node.id) != null) continue;
+      final route.ProxyCredential? cred;
+      if (node.credentialId case final credId?) {
+        cred = credsById[credId];
+        if (cred == null) continue;
+      } else {
+        if (PendingRefs.nodeCredOf(Stores.node.db, node.id) != null) continue;
+        cred = null;
+      }
+      final existingProxy = SshProxy(
+        id: node.id,
+        name: node.name ?? node.id,
+        type: node.type.toLegacy(),
+        host: node.host,
+        port: node.port,
+        user: cred?.user,
+        pwd: cred?.pwd,
+      );
+      if (existingProxy.sameTargetAs(incoming)) {
+        return (existingProxy, false);
+      }
+    }
 
-    final names = existing.map((e) => e.name).toSet();
+    final names = <String>{
+      ...Stores.node.fetch().map((n) => n.name).whereType<String>(),
+      if (incoming.hasAuth)
+        ...credsById.values
+            .where((c) => c.isShared)
+            .map((c) => c.name)
+            .whereType<String>(),
+    };
     final name = ServerDeduplication.uniqueName(
       incoming.name.trim(),
       taken: names.contains,
     );
-    final id = incoming.id.isEmpty || existing.any((e) => e.id == incoming.id)
-        ? ShortId.generate()
-        : incoming.id;
+    // Check raw SQLite tables (including `held = 1` rows that `fetch()` hides)
+    // for both the derived node ID and derived credential ID so importing a
+    // proxy can never upsert over an existing node or leftover credential row.
+    bool idTaken(String candidate) {
+      final nodeId = RouteIds.proxyNode(candidate);
+      if (Stores.node.db
+          .select('SELECT 1 FROM node WHERE id = ? LIMIT 1;', [nodeId])
+          .isNotEmpty) {
+        return true;
+      }
+      final credId = RouteIds.proxyCredential(candidate);
+      return Stores.credential.db
+          .select('SELECT 1 FROM credential WHERE id = ? LIMIT 1;', [credId])
+          .isNotEmpty;
+    }
+
+    var id = incoming.id.trim();
+    while (id.isEmpty || idTaken(id)) {
+      id = ShortId.generate();
+    }
     final saved = incoming.copyWith(id: id, name: name);
-    Stores.sshProxy.put(saved);
+    final lifted = LegacySpi.liftProxy(saved);
+    if (lifted.credential case final cred?) {
+      Stores.credential.put(cred);
+    }
+    Stores.node.put(lifted.node);
     return (saved, true);
   }
 

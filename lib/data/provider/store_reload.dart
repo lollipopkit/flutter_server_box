@@ -14,7 +14,6 @@ import 'package:server_box/data/provider/private_key.dart';
 import 'package:server_box/data/provider/route/topology.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/single.dart';
-import 'package:server_box/data/provider/server/ssh_proxy.dart';
 import 'package:server_box/data/provider/server/tailscale_account.dart';
 import 'package:server_box/data/provider/server/try_limiter.dart';
 import 'package:server_box/data/store/pending_ref.dart';
@@ -200,8 +199,6 @@ void _reload(
         reloadRouteTopology = true;
       case ReloadedStore.keys:
         providers.read(privateKeyProvider.notifier).reload();
-      case ReloadedStore.sshProxies:
-        providers.read(sshProxyProvider.notifier).reload();
       case ReloadedStore.tailscaleAccounts:
         break;
       case ReloadedStore.bmcCredentials:

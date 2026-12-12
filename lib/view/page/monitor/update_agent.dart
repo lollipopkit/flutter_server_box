@@ -173,10 +173,9 @@ final class _UpdateDialogNotifier extends Notifier<_UpdateDialogStateData> {
   }
 
   static MonitorHttpCredential? _legacyDirectCredential(Spi spi) =>
-      SpiRouteQuery.directMonitorEndpointsOf(spi)
-          .firstOrNull
-          ?.toLegacyCredential() ??
-      spi.monitorOn; // TODO(#2107): remove legacy fallback in PR 7.
+      SpiRouteQuery.directMonitorEndpointsOf(
+        spi,
+      ).firstOrNull?.toLegacyCredential();
 
   Future<void> start({
     required Spi spi,
@@ -371,7 +370,11 @@ class _UpdateDialogState extends ConsumerState<_UpdateDialog> {
   };
   late final _Way _way = _pickWay();
 
-  late final _user = TextEditingController(text: widget.spi.monitorHttp?.legacyUser ?? 'admin');
+  late final _user = TextEditingController(
+    text:
+        _UpdateDialogNotifier._legacyDirectCredential(widget.spi)?.legacyUser ??
+        'admin',
+  );
   final _password = TextEditingController();
   late final _stateKey = _UpdateDialogKey(initialAskPassword: _update?.needsPassword ?? false);
 

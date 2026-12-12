@@ -16,8 +16,8 @@ import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/bmc/targets.dart';
 import 'package:server_box/data/provider/private_key.dart';
+import 'package:server_box/data/provider/route/topology.dart';
 import 'package:server_box/data/provider/server/all.dart';
-import 'package:server_box/data/provider/server/ssh_proxy.dart';
 import 'package:server_box/view/page/server/edit/edit.dart';
 
 /// Handing one server to another device, and taking one in.
@@ -331,9 +331,8 @@ abstract final class ServerShareUi {
       // handing the result back through the notifier would resolve them twice.
       await ref.read(serversProvider.notifier).reload(refreshConnections: false);
       ref.read(privateKeyProvider.notifier).reload();
-      if (result.addedProxy != null || share.proxy != null) {
-        ref.read(sshProxyProvider.notifier).reload();
-      }
+      ref.read(routeNodesProvider.notifier).reload();
+      ref.read(routeCredentialsProvider.notifier).reload();
       Toast.success('${libL10n.success}: ${result.spi.name}');
     } catch (e, s) {
       if (context.mounted) context.showErrSheet(e, s, libL10n.import);

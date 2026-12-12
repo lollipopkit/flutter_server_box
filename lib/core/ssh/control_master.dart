@@ -65,42 +65,6 @@ Future<SSHSocket?> openThroughMasterNode(
   );
 }
 
-Future<SSHSocket?> openThroughMaster(
-  Spi jump, {
-  required String host,
-  required int port,
-  required Duration timeout,
-}) async {
-  final ssh = jump.ssh;
-  final template = ssh?.controlPath;
-  if (ssh == null || template == null || !controlMasterSupported) return null;
-  // Never bypass an explicit jump route (selected proxy, Tailscale account,
-  // Tailcat peer, or ProxyCommand) with an external ControlMaster socket whose
-  // upstream route cannot be verified.
-  final hasProxy = ssh.proxyId?.trim().isNotEmpty ?? false;
-  final hasTailscale = ssh.tailscaleAccountId?.trim().isNotEmpty ?? false;
-  final hasProxyCommand = ssh.proxyCommand?.trim().isNotEmpty ?? false;
-  if (hasProxy ||
-      hasTailscale ||
-      hasProxyCommand ||
-      ssh.hasTailcat ||
-      ssh.ip.trim().isEmpty ||
-      host.trim().isEmpty) {
-    return null;
-  }
-  return _openThroughControlPath(
-    template: template,
-    hostname: ssh.ip,
-    remoteUser: ssh.user,
-    originalHost: jump.name,
-    jumpPort: ssh.port,
-    host: host,
-    port: port,
-    timeout: timeout,
-    hookServer: jump,
-  );
-}
-
 Future<SSHSocket?> _openThroughControlPath({
   required String template,
   required String hostname,

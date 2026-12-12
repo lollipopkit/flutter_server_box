@@ -1099,7 +1099,6 @@ final class WidgetSync {
           nodeId: node.id,
           url: normUrl,
           pwd: cred.pwd,
-          legacyUser: spi.monitorHttp?.legacyUser,
           certSha256: node.certSha256,
           allowInsecure: node.allowInsecure,
         );

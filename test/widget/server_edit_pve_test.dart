@@ -270,6 +270,30 @@ void main() {
 
     expect(Stores.pve.fetch(server.id), cfg);
   });
+
+  testWidgets(
+    'disabled SSH route with enabled Monitor still allows PVE password login',
+    (tester) async {
+      final server = spiFixture(
+        name: 'pve',
+        ip: '10.0.0.1',
+        pwd: 'ssh-pw',
+        id: 'pve-id',
+      ).copyWith(
+        sshEnabled: false,
+        monitorEnabled: true,
+        preferredTransport: ServerTransport.ssh,
+        monitorHttp: const MonitorHttpCredential(addr: 'https://10.0.0.1:3770'),
+      );
+      const cfg = PveConfig(addr: PveConfig.localAddr);
+      Stores.server.put(server);
+      Stores.pve.put(server.id, cfg);
+
+      await editAndSave(tester, Stores.server.fetchOneRaw(server.id)!);
+
+      expect(Stores.pve.fetch(server.id), cfg);
+    },
+  );
 }
 
 final class _Servers extends ServersNotifier {

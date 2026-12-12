@@ -219,7 +219,7 @@ void main() {
 
   test('every backup is sealed; a legacy plain export keeps the local authKey', () async {
     Stores.sudoPassword.set('s1', 'pw');
-    Stores.sshProxy.put(
+    final liftedProxy = LegacySpi.liftProxy(
       const SshProxy(
         id: 'p-bak-auth',
         name: 'bak-auth',
@@ -230,6 +230,8 @@ void main() {
         pwd: 'proxy-secret',
       ),
     );
+    if (liftedProxy.credential case final cred?) Stores.credential.put(cred);
+    Stores.node.put(liftedProxy.node);
     Stores.tailscaleAccount.put(
       const TailscaleAccount(
         id: 'ts-bak-auth',
