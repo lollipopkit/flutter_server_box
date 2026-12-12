@@ -1252,12 +1252,9 @@ abstract final class RouteDialService {
     return DialMode.sequential;
   }
 
-  /// Dials [spi] through [RoutePlanner] + [RouteDialer].
-  ///
-  /// Uses `Stores.server.routePlanner()` when [spi.routes] is populated and
-  /// stores are registered; otherwise lifts [spi] (and any supplied legacy
-  /// lookup maps) in memory via [LegacySpi.lift] so unmigrated callers and
-  /// pure unit tests work identically.
+  /// Dials [spi] through [RoutePlanner] + [RouteDialer] using the live stores
+  /// (plus any caller-supplied proxy, Tailscale account, or hook-server
+  /// overlays).
   static Future<RouteDialResult> dialSpi(
     Spi spi, {
     Set<NodeKind>? allowed,
@@ -1350,8 +1347,7 @@ abstract final class RouteDialService {
   }
 
   /// Builds a self-contained, isolate-safe [RouteGraph] snapshot for [spi]
-  /// (covering both live store-backed servers and unmigrated in-memory [Spi]
-  /// fixtures lifted via [LegacySpi.lift]) (#2107 PR 4).
+  /// from the live route stores (#2107).
   static RouteGraph snapshotGraph(
     Spi spi, {
     Map<String, String>? knownHostFingerprints,

@@ -577,41 +577,81 @@ class ServerStore extends EntityStore<Spi> {
     bool notify = true,
     bool fromSync = false,
   }) {
-    runStoreTransaction(() {
-      final at = SyncClock.now();
-      final nodeSync = SyncedTable('node');
-      final credSync = SyncedTable('credential');
-      for (final row in db.select(
-        'SELECT id FROM node WHERE owner_server_id IS NOT NULL;',
-      )) {
-        final nid = row['id'] as String;
-        PendingRefs.clearForNode(db, nid);
-        nodeSync.tombstone(nid, at: at);
-      }
-      for (final row in db.select(
-        'SELECT id FROM credential WHERE owner_server_id IS NOT NULL;',
-      )) {
-        credSync.tombstone(row['id'] as String, at: at);
-      }
-      for (final id in keys()) {
-        synced.tombstone(id, at: at);
-      }
-      db.execute('DELETE FROM $table;');
-      onClearedInTransaction();
-      final written = <LegacySpiData>[];
-      for (final item in items) {
-        final resolvedBase = reconcile(item.base);
-        final resolved = item.copyWith(base: resolvedBase);
-        _writeServerRowAndChildren(resolved.base);
-        written.add(resolved);
-        synced.stamp(resolved.base.id, at: at);
-      }
-      for (final item in _topologicalLegacyOrder(written)) {
-        _applyLegacyLiftData(item, strict: false, at: at);
-      }
-    });
-    _nodes?.dropCache();
-    _credentials?.dropCache();
+    try {
+      runStoreTransaction(() {
+        final at = SyncClock.now();
+        final nodeSync = SyncedTable('node');
+        final credSync = SyncedTable('credential');
+        for (final row in db.select(
+          'SELECT id FROM node WHERE owner_server_id IS NOT NULL;',
+        )) {
+          final nid = row['id'] as String;
+          PendingRefs.clearForNode(db, nid);
+          nodeSync.tombstone(nid, at: at);
+        }
+        for (final row in db.select(
+          'SELECT id FROM credential WHERE owner_server_id IS NOT NULL;',
+        )) {
+          credSync.tombstone(row['id'] as String, at: at);
+        }
+        for (final id in keys()) {
+          synced.tombstone(id, at: at);
+        }
+        db.execute('DELETE FROM $table;');
+        onClearedInTransaction();
+
+        // Resolve every destination ID up front (handling id-less v1 entries
+        // and name-reconciled local IDs) so `jumpIds` pointing at another
+        // server in the same backup follow its reconciled ID.
+        final idRemap = <String, String>{};
+        final assignedIds = <String>{};
+        final resolvedItems = <LegacySpiData>[];
+        for (final item in items) {
+          final originalId = item.base.id;
+          var resolvedBase = reconcile(item.base);
+          if (resolvedBase.id.isEmpty ||
+              !assignedIds.add(resolvedBase.id)) {
+            String fresh;
+            do {
+              fresh = ShortId.generate();
+            } while (!assignedIds.add(fresh));
+            resolvedBase = resolvedBase.copyWith(id: fresh);
+          }
+          if (originalId.isNotEmpty) {
+            idRemap[originalId] = resolvedBase.id;
+          }
+          resolvedItems.add(item.copyWith(base: resolvedBase));
+        }
+
+        final remapped = <LegacySpiData>[
+          for (final item in resolvedItems)
+            if (item.ssh case final ssh? when ssh.resolvedJumpIds.isNotEmpty)
+              item.copyWith(
+                ssh: () => ssh.copyWith(
+                  jumpIds: () => [
+                    for (final jid in ssh.resolvedJumpIds) idRemap[jid] ?? jid,
+                  ],
+                ),
+              )
+            else
+              item,
+        ];
+
+        for (final item in remapped) {
+          _writeServerRowAndChildren(item.base);
+          synced.stamp(item.base.id, at: at);
+        }
+        for (final item in _topologicalLegacyOrder(remapped)) {
+          _applyLegacyLiftData(item, strict: false, at: at);
+        }
+      });
+    } catch (_) {
+      dropCache();
+      rethrow;
+    } finally {
+      _nodes?.dropCache();
+      _credentials?.dropCache();
+    }
     if (notify) {
       _nodes?.invalidate(fromSync: fromSync);
       _credentials?.invalidate(fromSync: fromSync);
@@ -641,7 +681,7 @@ class ServerStore extends EntityStore<Spi> {
 
     var changed = false;
     runStoreTransaction(() {
-      final writtenLegacy = <(LegacySpiData data, int at)>[];
+      final pendingLegacy = <(LegacySpiData data, int at)>[];
       final writtenRoutes = <Spi>[];
       for (final id in {...records, ...current.keys}) {
         final bakTs = incoming[id];
@@ -750,33 +790,38 @@ class ServerStore extends EntityStore<Spi> {
           }
           continue;
         }
-        try {
-          final resolvedBase =
-              byName && (force || idLess) ? reconcile(legacy.base) : legacy.base;
-          final resolved = legacy.copyWith(base: resolvedBase);
-          runStoreTransaction(() {
-            _writeServerRowAndChildren(resolved.base);
-            synced.stamp(resolved.base.id, at: at);
-          });
-          writtenLegacy.add((resolved, at));
-          appliedIds?.add(resolved.base.id);
-          changed = true;
-        } on SqliteException catch (e) {
-          Loggers.app.warning('Restore skipped legacy $table/$id', e);
-        }
+        final resolvedBase =
+            byName && (force || idLess) ? reconcile(legacy.base) : legacy.base;
+        pendingLegacy.add((legacy.copyWith(base: resolvedBase), at));
       }
 
-      if (writtenLegacy.isNotEmpty) {
-        final atById = {for (final e in writtenLegacy) e.$1.base.id: e.$2};
+      if (pendingLegacy.isNotEmpty) {
+        final atById = {for (final e in pendingLegacy) e.$1.base.id: e.$2};
         final ordered = _topologicalLegacyOrder([
-          for (final e in writtenLegacy) e.$1,
+          for (final e in pendingLegacy) e.$1,
         ]);
         for (final item in ordered) {
-          _applyLegacyLiftData(
-            item,
-            strict: false,
-            at: atById[item.base.id] ?? SyncClock.now(),
-          );
+          final at = atById[item.base.id] ?? SyncClock.now();
+          try {
+            // Keep each legacy server's base write, route lift, and stamp
+            // inside one per-record savepoint so one malformed row (e.g. an
+            // out-of-range port) rolls back cleanly without aborting valid
+            // records in the same restore.
+            runStoreTransaction(() {
+              _writeServerRowAndChildren(item.base);
+              _applyLegacyLiftData(item, strict: false, at: at);
+              synced.stamp(item.base.id, at: at);
+            });
+            appliedIds?.add(item.base.id);
+            changed = true;
+          } on SqliteException catch (e) {
+            _nodes?.dropCache();
+            _credentials?.dropCache();
+            Loggers.app.warning(
+              'Restore skipped legacy $table/${item.base.id}',
+              e,
+            );
+          }
         }
       }
       for (final item in writtenRoutes) {

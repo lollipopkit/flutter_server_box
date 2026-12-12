@@ -509,14 +509,14 @@ abstract final class ServerShareInstaller {
       if (existing.id == incoming.base.id) return existing;
     }
     final incomingTokens = <Object>{};
-    if (incoming.ssh case final a? when incoming.sshEnabled) {
+    if (incoming.ssh case final a?) {
       if (a.hasTailcat) {
         incomingTokens.add(('tailcat', a.tailcatAddress!.trim(), a.port, a.user));
       } else if (a.ip.trim().isNotEmpty) {
         incomingTokens.add(('ssh', a.ip, a.port, a.user));
       }
     }
-    if (incoming.monitorHttp case final ma? when incoming.monitorEnabled) {
+    if (incoming.monitorHttp case final ma?) {
       final uri = Uri.tryParse(ma.addr.trim());
       incomingTokens.add(('mon', uri?.toString() ?? ma.addr.trim()));
     }

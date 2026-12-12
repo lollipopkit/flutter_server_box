@@ -98,6 +98,11 @@ final class DiscoveredSshHost {
     }
 
     final discoveredTsId = x.tailscaleAccountId?.trim().selfNotEmptyOrNull;
+    final discoveredIndirect =
+        discoveredTsId == null &&
+        (x.resolvedJumpIds.isNotEmpty ||
+            (x.proxyId?.trim().isNotEmpty ?? false) ||
+            (x.proxyCommand?.trim().isNotEmpty ?? false));
     Map<String, String>? pendingTsByNodeId;
 
     for (final r in existing.routes) {
@@ -109,18 +114,23 @@ final class DiscoveredSshHost {
       if (viaNode is TailcatNode) continue;
 
       String? existingTsId;
+      var existingNonTsVia = false;
       if (viaNode is TailscaleNode) {
         existingTsId = viaNode.accountId;
-      } else if (via == null && nodesById == null && hasNodeStore) {
+      } else if (via != null) {
+        existingNonTsVia = true;
+      } else if (nodesById == null && hasNodeStore) {
         final pendingTarget = PendingRefs.nodeViaOf(Stores.node.db, node.id);
         if (pendingTarget != null) {
           pendingTsByNodeId ??= PendingRefs.pendingTailscaleAccountsByNodeId(
             Stores.node.db,
           );
           existingTsId = pendingTsByNodeId[pendingTarget];
+          if (existingTsId == null) existingNonTsVia = true;
         }
       }
 
+      if (discoveredIndirect != existingNonTsVia) continue;
       if (node.host != x.ip ||
           node.port != x.port ||
           existingTsId != discoveredTsId) {
@@ -143,16 +153,24 @@ final class DiscoveredSshHost {
     required bool user,
   }) {
     final x = a.ssh, y = b.ssh;
-    return !a.local &&
-        !b.local &&
-        x != null &&
-        y != null &&
-        !x.hasTailcat &&
-        !y.hasTailcat &&
+    if (a.local || b.local || x == null || y == null) return false;
+    if (x.hasTailcat || y.hasTailcat) return false;
+    final xTs = x.tailscaleAccountId?.trim().selfNotEmptyOrNull;
+    final yTs = y.tailscaleAccountId?.trim().selfNotEmptyOrNull;
+    final xIndirect =
+        xTs == null &&
+        (x.resolvedJumpIds.isNotEmpty ||
+            (x.proxyId?.trim().isNotEmpty ?? false) ||
+            (x.proxyCommand?.trim().isNotEmpty ?? false));
+    final yIndirect =
+        yTs == null &&
+        (y.resolvedJumpIds.isNotEmpty ||
+            (y.proxyId?.trim().isNotEmpty ?? false) ||
+            (y.proxyCommand?.trim().isNotEmpty ?? false));
+    return xIndirect == yIndirect &&
         x.ip == y.ip &&
         x.port == y.port &&
-        x.tailscaleAccountId?.trim().selfNotEmptyOrNull ==
-            y.tailscaleAccountId?.trim().selfNotEmptyOrNull &&
+        xTs == yTs &&
         (!user || x.user == y.user);
   }
 

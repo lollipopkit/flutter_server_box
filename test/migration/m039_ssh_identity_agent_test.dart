@@ -105,14 +105,13 @@ void main() {
     final spi = ServerStore().fetchOneRaw('s1')!;
     final nodes = {for (final n in NodeStore().fetch()) n.id: n};
     final creds = {for (final c in CredentialStore().fetch()) c.id: c};
-    expect(
-      SpiRouteQuery.primarySshCredentialOf(
-        spi,
-        nodesById: nodes,
-        credentialsById: creds,
-      )?.identityAgent,
-      isNull,
+    final cred = SpiRouteQuery.primarySshCredentialOf(
+      spi,
+      nodesById: nodes,
+      credentialsById: creds,
     );
+    expect(cred, isNotNull);
+    expect(cred!.identityAgent, isNull);
   });
 
   test('the agent survives the round trip', () async {

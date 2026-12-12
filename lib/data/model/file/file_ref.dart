@@ -351,15 +351,17 @@ final class MonitorFileRef extends FileRef {
     }
     final graph = routeGraph;
     if (graph == null) return;
+    final enabledMonitorDests = <MonitorNode>[
+      for (final r in graph.routes)
+        if (r.enabled && (pinnedNodeId == null || r.nodeId == pinnedNodeId))
+          if (graph.nodes[r.nodeId] case final MonitorNode dest) dest,
+    ];
+    final singleEnabledMonitorRoute = enabledMonitorDests.length == 1;
     final mergedKeys = <String, String>{};
     final primaryRefs = <String>{};
     var sawFirstMonitor = false;
     var primaryHopHasFallback = false;
-    for (final r in graph.routes) {
-      if (!r.enabled) continue;
-      if (pinnedNodeId != null && r.nodeId != pinnedNodeId) continue;
-      final dest = graph.nodes[r.nodeId];
-      if (dest is! MonitorNode) continue;
+    for (final dest in enabledMonitorDests) {
       final isPrimary = !sawFirstMonitor;
       sawFirstMonitor = true;
       final visited = <String>{dest.id};
@@ -406,7 +408,10 @@ final class MonitorFileRef extends FileRef {
         removedRefs.add(ref);
       } on SSHErr catch (e, s) {
         if (PrivateKeyUnlock.isCancelled(e) ||
-            (isPrimaryKey && totalPrimary == 1 && !primaryHopHasFallback)) {
+            (singleEnabledMonitorRoute &&
+                isPrimaryKey &&
+                totalPrimary == 1 &&
+                !primaryHopHasFallback)) {
           rethrow;
         }
         if (isPrimaryKey) lastUnlockError ??= e;
@@ -431,7 +436,8 @@ final class MonitorFileRef extends FileRef {
       );
     }
     final remainingPrimary = mergedKeys.keys.where(primaryRefs.contains).length;
-    if (remainingPrimary == 0 &&
+    if (singleEnabledMonitorRoute &&
+        remainingPrimary == 0 &&
         !primaryHopHasFallback &&
         lastUnlockError != null) {
       throw lastUnlockError;
@@ -556,6 +562,7 @@ class SshTransferCreds {
           if (graph.nodes[r.nodeId] case final SshNode dest) dest,
     ];
     final singleEnabledSshRoute = enabledSshDests.length == 1;
+    _singleEnabledSshRoute = singleEnabledSshRoute;
     final mergedKeys = <String, String>{};
     final primaryRefs = <String>{};
     String? primaryDestCredId;
@@ -688,6 +695,7 @@ class SshTransferCreds {
 
   Set<String>? _primaryKeyRefs;
   bool _primaryHasFallback = false;
+  bool _singleEnabledSshRoute = true;
 
   /// All Tailscale account IDs referenced by this SSH transfer's enabled SSH
   /// routes.
@@ -755,7 +763,10 @@ class SshTransferCreds {
         removedRefs.add(ref);
       } on SSHErr catch (e, s) {
         if (PrivateKeyUnlock.isCancelled(e) ||
-            (isPrimaryKey && total == 1 && !hasFallback)) {
+            (_singleEnabledSshRoute &&
+                isPrimaryKey &&
+                total == 1 &&
+                !hasFallback)) {
           rethrow;
         }
         if (isPrimaryKey) lastUnlockError ??= e;
@@ -782,7 +793,10 @@ class SshTransferCreds {
     final remainingPrimaryKeys = hasExplicitPrimaryRefs
         ? keys.keys.where(primaryRefs.contains).length
         : keys.length;
-    if (remainingPrimaryKeys == 0 && !hasFallback && lastUnlockError != null) {
+    if (_singleEnabledSshRoute &&
+        remainingPrimaryKeys == 0 &&
+        !hasFallback &&
+        lastUnlockError != null) {
       throw lastUnlockError;
     }
   }

@@ -645,11 +645,14 @@ extension _Actions on _SftpPageState {
     // Everything below is asked of, and sent to, the server the browser is
     // open on: an answer about one endpoint is no approval for another.
     final spi = _openedOn;
-    if (spi == null || !_stillOn(spi)) return;
+    if (spi == null) return;
+    final expectedDigest = _openedRouteDigest ?? fileEndpointRouteDigest(spi);
+    if (!_stillOn(spi, expectedDigest: expectedDigest)) return;
     final settled = await settleTakenNames(context, handle.backend, [
       (name: name, isDir: false, path: remote),
     ]);
     if (settled == null || !settled.go.contains(remote) || !mounted) return;
+    if (!_stillOn(spi, expectedDigest: expectedDigest)) return;
     final replace = settled.replacing.containsKey(remote);
 
     if (!_sudoMode.value) {
@@ -657,7 +660,7 @@ extension _Actions on _SftpPageState {
       // is a queued job, and a job that dies on the far side reports its
       // refusal in a list nobody is looking at.
       if (await _sudoHelper.canWrite(handle.path)) {
-        if (!_stillOn(spi)) return;
+        if (!_stillOn(spi, expectedDigest: expectedDigest)) return;
         ref
             .read(fileTransferProvider.notifier)
             .add(
@@ -670,10 +673,12 @@ extension _Actions on _SftpPageState {
         return;
       }
       if (!mounted || !await _escalation.confirmRetry()) return;
+      if (!_stillOn(spi, expectedDigest: expectedDigest)) return;
     }
 
     final ok = await _uploadViaSudo(
       spi: spi,
+      expectedDigest: expectedDigest,
       local: local,
       remote: remote,
       name: name,
@@ -687,13 +692,18 @@ extension _Actions on _SftpPageState {
   /// piping the bytes through a shell would be a base64 round trip.
   Future<bool> _uploadViaSudo({
     required Spi spi,
+    required String expectedDigest,
     required String local,
     required String remote,
     required String name,
     required bool replace,
   }) async {
     final pwd = await _sudoHelper.ensurePassword();
-    if (pwd == null || !mounted || !_stillOn(spi)) return false;
+    if (pwd == null ||
+        !mounted ||
+        !_stillOn(spi, expectedDigest: expectedDigest)) {
+      return false;
+    }
 
     final staging = '/tmp/serverbox-upload-'
         '${DateTime.now().microsecondsSinceEpoch}-$name';
@@ -731,12 +741,14 @@ extension _Actions on _SftpPageState {
     return true;
   }
 
-  /// Whether the server is still reached the way it was when [spi] was read.
-  /// One edited since is opened again, and nothing is sent this time.
-  bool _stillOn(Spi spi) {
+  /// Whether the server is still reached the way it was when [spi] was read
+  /// and [expectedDigest] was captured. One edited since is opened again, and
+  /// nothing is sent this time.
+  bool _stillOn(Spi spi, {required String expectedDigest}) {
     if (!mounted) return false;
     final current = _current;
-    if (sameFileEndpoint(spi, current) && _sameOpenedEndpoint(current)) {
+    if (sameFileEndpoint(spi, current) &&
+        fileEndpointRouteDigest(current) == expectedDigest) {
       return true;
     }
     Toast.error(libL10n.fail);
