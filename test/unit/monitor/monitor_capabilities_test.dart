@@ -1,19 +1,26 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/route/route_planner.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/data/model/app/menu/server_func.dart';
+import 'package:server_box/data/model/route/route_graph.dart';
 import 'package:server_box/data/model/server/capabilities.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
 import 'package:server_box/data/model/server/monitor/monitor_capabilities.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
+
+import '../../helpers/route_fixture.dart';
+import '../../helpers/test_db.dart';
 
 void main() {
+  setUp(openTestDb);
+  tearDown(closeTestDb);
+
   group('ServerCapabilities.of', () {
-    const monitor = MonitorHttpCredential(addr: 'https://agent:3770');
+    const monitorUrl = 'https://agent:3770';
 
     test('a monitor server answers with what its agent granted', () {
-      final spi = Spi(name: 'test', id: 'b', monitorHttp: monitor);
+      final spi = seedMonitorServer(name: 'test', id: 'b', url: monitorUrl);
       final caps = ServerCapabilities.ofSpi(spi);
       expect(caps, isA<MonitorHttpCapabilities>());
       expect(caps.shell, isFalse);
@@ -21,7 +28,7 @@ void main() {
     });
 
     test('an agent that grants access opens a terminal and runs commands', () {
-      final spi = Spi(name: 'test', id: 'd', monitorHttp: monitor);
+      final spi = seedMonitorServer(name: 'test', id: 'd', url: monitorUrl);
       final caps = ServerCapabilities.ofSpi(
         spi,
         granted: MonitorAccess.granted,
@@ -37,16 +44,21 @@ void main() {
       // stored history, and the byte stream the agent has no endpoint for.
       // Reporting only the leading transport's answers would take features
       // away over a preference that is about ordering.
-      final spi = Spi(
+      final f = dualServerFixture(
         name: 'test',
         id: 'e',
-        ssh: const SshCredential(ip: '10.0.0.1'),
-        monitorHttp: monitor,
-      );
+        host: '10.0.0.1',
+        monitorUrl: monitorUrl,
+      )..save();
 
-      expect(spi.validate(), isNull);
+      final validation = RoutePlanner(
+        nodesById: f.nodesById,
+        credentialsById: f.credentialsById,
+        tailscaleAccountsById: const {},
+      ).validate(f.spi);
+      expect(validation.isValid, isTrue);
 
-      final caps = ServerCapabilities.ofSpi(spi);
+      final caps = ServerCapabilities.ofSpi(f.spi);
       // SSH's, which the agent alone cannot offer.
       expect(caps.byteStream, isTrue);
       // The agent's, which SSH alone cannot offer.
@@ -56,47 +68,57 @@ void main() {
     test('a server with neither is what validation now rejects', () {
       // A row with no way in is not a server, it is a name. The database
       // refuses it too — see `tables_schema_test.dart`.
-      final spi = Spi(name: 'test', id: 'f');
-
-      expect(spi.validate(), SpiValidationError.noConnectionMethod);
+      const spi = Spi(name: 'test', id: 'f');
+      final validation = const RoutePlanner(
+        nodesById: {},
+        credentialsById: {},
+        tailscaleAccountsById: {},
+      ).validate(spi);
+      expect(
+        validation.errors.map((e) => e.kind),
+        contains(RouteValidationErrorKind.emptyRoutes),
+      );
     });
 
     test('SSH leads when both are configured and nothing says otherwise', () {
       // What every such server was before the field existed, and the
       // transport that can do everything — so a server that gains an agent
       // does not quietly lose its terminal.
-      final spi = Spi(
+      final spi = seedDualServer(
         name: 'test',
         id: 'g',
-        ssh: const SshCredential(ip: '10.0.0.1'),
-        monitorHttp: monitor,
+        host: '10.0.0.1',
+        monitorUrl: monitorUrl,
       );
 
-      expect(spi.transport, ServerTransport.ssh);
-      expect(spi.fallbackTransport, ServerTransport.monitorHttp);
+      expect(SpiRouteQuery.primaryTransportOf(spi), ServerTransport.ssh);
+      expect(
+        SpiRouteQuery.fallbackTransportOf(spi),
+        ServerTransport.monitorHttp,
+      );
     });
 
-    test('a preference for a transport that is not configured is ignored', () {
-      // It happens: switching a server's SSH off leaves the preference
-      // behind, and nothing clears it. Honouring it would resolve to a
-      // credential that does not exist.
-      final spi = Spi(
+    test('a disabled leading route is skipped in favor of the enabled route', () {
+      // Switching a server's SSH off keeps the route in order while skipping
+      // it when resolving enabled transports.
+      final spi = seedDualServer(
         name: 'test',
         id: 'h',
-        monitorHttp: monitor,
-        preferredTransport: ServerTransport.ssh,
+        host: '10.0.0.1',
+        monitorUrl: monitorUrl,
+        sshEnabled: false,
+        monitorEnabled: true,
       );
 
-      expect(spi.transport, ServerTransport.monitorHttp);
-      expect(spi.fallbackTransport, isNull);
+      expect(
+        SpiRouteQuery.primaryTransportOf(spi),
+        ServerTransport.monitorHttp,
+      );
+      expect(SpiRouteQuery.fallbackTransportOf(spi), isNull);
     });
 
     test('a plain SSH server is unchanged', () {
-      final spi = Spi(
-        name: 'test',
-        id: 'c',
-        ssh: const SshCredential(ip: '10.0.0.1'),
-      );
+      final spi = seedSshServer(name: 'test', id: 'c', host: '10.0.0.1');
       final caps = ServerCapabilities.ofSpi(spi);
       expect(caps.shell, isTrue);
       expect(caps.persistentSession, isTrue);
@@ -161,12 +183,16 @@ void main() {
   });
 
   group('ServerFuncBtn.unavailableReason', () {
-    const monitor = MonitorHttpCredential(addr: 'https://agent:3770');
-    final agentOnly = Spi(name: 'test', id: 'r', monitorHttp: monitor);
+    const monitorUrl = 'https://agent:3770';
+    late Spi agentOnly;
     const insecure = MonitorAccess(
       ok: false,
       why: MonitorAccessWhy.insecureTransport,
     );
+
+    setUp(() {
+      agentOnly = seedMonitorServer(name: 'test', id: 'r', url: monitorUrl);
+    });
 
     test('a plaintext link is what an agent-only server is told', () {
       for (final btn in ServerFuncBtn.values) {
@@ -194,13 +220,13 @@ void main() {
   });
 
   group('port forwarding on a server with both SSH and an agent', () {
-    const monitor = MonitorHttpCredential(addr: 'https://agent:3770');
-    Spi both(ServerTransport preferred) => Spi(
-      name: 'test',
-      id: 'b',
-      ssh: const SshCredential(ip: '10.0.0.1'),
-      monitorHttp: monitor,
-      preferredTransport: preferred,
+    const monitorUrl = 'https://agent:3770';
+    Spi both({required bool monitorFirst}) => seedDualServer(
+      name: 'test-${monitorFirst ? 'm' : 's'}',
+      id: 'b-${monitorFirst ? 'm' : 's'}',
+      host: '10.0.0.1',
+      monitorUrl: monitorUrl,
+      monitorFirst: monitorFirst,
     );
     const insecure = MonitorAccess(
       ok: false,
@@ -209,7 +235,7 @@ void main() {
 
     test('the agent leading still falls back to SSH when the agent refuses', () {
       final caps = ServerCapabilities.forwardsOf(
-        both(ServerTransport.monitorHttp),
+        both(monitorFirst: true),
         granted: MonitorAccess.none,
       );
       expect(caps.tcpRelay, isTrue);
@@ -218,7 +244,7 @@ void main() {
 
     test('SSH leading, answers with both', () {
       final caps = ServerCapabilities.forwardsOf(
-        both(ServerTransport.ssh),
+        both(monitorFirst: false),
         granted: MonitorAccess.none,
       );
       expect(caps.tcpRelay, isTrue);
@@ -226,14 +252,14 @@ void main() {
     });
 
     test('a dual-transport server remains available when one transport refuses, while agent-only reports why', () {
-      final dual = both(ServerTransport.monitorHttp);
+      final dual = both(monitorFirst: true);
       expect(ServerFuncBtn.portForward.availableOn(dual, insecure), isTrue);
       expect(ServerFuncBtn.files.availableOn(dual, insecure), isTrue);
 
-      const agentOnly = Spi(
+      final agentOnly = seedMonitorServer(
         name: 'agent-only',
         id: 'ao',
-        monitorHttp: monitor,
+        url: monitorUrl,
       );
       expect(ServerFuncBtn.portForward.availableOn(agentOnly, insecure), isFalse);
       expect(

@@ -14,7 +14,7 @@ import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../../helpers/spi_fixture.dart';
+import '../../helpers/route_fixture.dart';
 import '../../helpers/sync_key.dart';
 
 /// Two devices on one remote: a phone holding servers and keys, and a new
@@ -91,8 +91,8 @@ void main() {
   Future<void> seedPhone() async {
     await become(phone);
     Stores.key.put(const PrivateKeyInfo(id: 'k1', name: 'work', key: 'KEY'));
-    Stores.server.put(spiFixture(id: 's1', name: 'web', ip: '10.0.0.1', keyId: 'k1'));
-    Stores.server.put(spiFixture(id: 's2', name: 'db', ip: '10.0.0.2', keyId: 'k1'));
+    seedSshServer(id: 's1', name: 'web', host: '10.0.0.1', keyId: 'k1');
+    seedSshServer(id: 's2', name: 'db', host: '10.0.0.2', keyId: 'k1');
     Stores.setting.timeout.put(17);
     Stores.setting.maxRetryCount.put(9);
     await _settle();

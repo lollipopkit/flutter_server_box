@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/data/model/server/server.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/status/battery.dart';
 import 'package:server_box/data/model/server/status/conn.dart';
 import 'package:server_box/data/model/server/status/cpu.dart';
@@ -11,8 +12,6 @@ import 'package:server_box/data/model/server/system.dart';
 import 'package:server_box/data/provider/server/metric.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/res/chart_palette.dart';
-
-import '../../helpers/spi_fixture.dart';
 
 /// Which readings a card draws, and in which order.
 ///
@@ -62,7 +61,7 @@ void main() {
       diskIO: io,
     )..diskUsage = DiskUsage(used: BigInt.from(4000000), size: BigInt.from(10000000));
     return ServerState(
-      spi: spiFixture(id: 'srv-1', name: 'web', ip: 'h', user: 'u'),
+      spi: const Spi(id: 'srv-1', name: 'web'),
       status: status,
       conn: ServerConn.finished,
     );

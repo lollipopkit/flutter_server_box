@@ -11,8 +11,6 @@ import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/monitor/apps.dart';
 import 'package:server_box/view/page/monitor/common.dart';
 
-import '../../helpers/spi_fixture.dart';
-
 class _FakeWebAppsNotifier extends WebAppsNotifier {
   _FakeWebAppsNotifier(this._initial);
 
@@ -78,7 +76,7 @@ void main() {
   testWidgets('shows loading when offered server has not responded yet', (
     tester,
   ) async {
-    final s1 = spiFixture(id: 's1', name: 'Node1', ip: '10.0.0.1');
+    const s1 = Spi(id: 's1', name: 'Node1');
     await pumpView(
       tester,
       servers: [s1],
@@ -93,7 +91,7 @@ void main() {
   testWidgets('shows webAppsEmpty when no apps exist and monitorNoUpdates when filtered', (
     tester,
   ) async {
-    final s1 = spiFixture(id: 's1', name: 'Node1', ip: '10.0.0.1');
+    const s1 = Spi(id: 's1', name: 'Node1');
     await pumpView(
       tester,
       servers: [s1],
@@ -114,8 +112,8 @@ void main() {
   testWidgets('orders updatable apps first, filters updates-only, searches, and refreshes', (
     tester,
   ) async {
-    final s1 = spiFixture(id: 's1', name: 'Alpha', ip: '10.0.0.1');
-    final s2 = spiFixture(id: 's2', name: 'Beta', ip: '10.0.0.2');
+    const s1 = Spi(id: 's1', name: 'Alpha');
+    const s2 = Spi(id: 's2', name: 'Beta');
     final n1 = _FakeWebAppsNotifier(
       const WebAppsState(
         offered: true,

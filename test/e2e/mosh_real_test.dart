@@ -4,18 +4,23 @@ import 'dart:io';
 
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/ssh/client.dart';
 import 'package:server_box/core/ssh/direct_socket.dart';
 import 'package:server_box/core/ssh/mosh.dart';
+import 'package:server_box/data/model/route/credential.dart' as route;
+import 'package:server_box/data/model/server/private_key_info.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/terminal/shell_backend.dart';
+import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/terminal/terminal_session.dart';
 import 'package:server_box/data/terminal/terminal_source.dart';
 import 'package:server_box/src/rust/api/mosh.dart' as mosh_ffi;
 import 'package:xterm_plus/ui.dart' show TerminalPredictionOverlay;
 
+import '../helpers/route_fixture.dart';
 import '../helpers/rust_lib_helper.dart';
+import '../helpers/test_db.dart';
 
 String? _findExecutable(List<String> candidates) {
   for (final path in candidates) {
@@ -159,10 +164,25 @@ Subsystem sftp internal-sftp
       }
     });
 
+    setUp(() async {
+      await openTestDb();
+      Stores.key.put(
+        PrivateKeyInfo(
+          id: 'e2e-key',
+          name: 'e2e-key',
+          key: clientPrivateKeyPem,
+        ),
+      );
+    });
+    tearDown(() async {
+      await RouteDialService.resetPoolsForTesting();
+      await closeTestDb();
+    });
+
     Future<SSHClient> connectTestSsh(Spi spi) => genClient(
       spi,
       privateKeysByKeyId: {
-        SshCredential.keyRefForId('e2e-key'): clientPrivateKeyPem,
+        route.SshCredential.keyRefForId('e2e-key'): clientPrivateKeyPem,
       },
       knownHostFingerprints: const {},
       hostCertAuthorities: const [],
@@ -174,15 +194,15 @@ Subsystem sftp internal-sftp
     test(
       'full pipeline: bootstrap, echo, resize, prediction overlay, roaming after TCP drop, clean exit',
       () async {
-        final spi = Spi(
+        final spi = seedSshServer(
           id: 'e2e-mosh',
           name: 'local-mosh',
+          host: '127.0.0.1',
+          port: sshPort,
+          user: user!,
+          keyIds: const ['e2e-key'],
           envs: const {'SBM_MOSH_ENV_TEST': 'env_pass_ok'},
-          ssh: SshCredential(
-            ip: '127.0.0.1',
-            port: sshPort,
-            user: user!,
-            keyIds: const ['e2e-key'],
+          sshUsage: SshUsage(
             moshEnabled: true,
             moshServerPath: moshServerPath,
             moshPrediction: MoshPrediction.always,
@@ -297,14 +317,14 @@ Subsystem sftp internal-sftp
     test(
       'missing mosh-server reports serverNotFound and bypassMosh falls back to SSH',
       () async {
-        final spi = Spi(
+        final spi = seedSshServer(
           id: 'e2e-mosh-missing',
           name: 'local-mosh-missing',
-          ssh: SshCredential(
-            ip: '127.0.0.1',
-            port: sshPort,
-            user: user!,
-            keyIds: const ['e2e-key'],
+          host: '127.0.0.1',
+          port: sshPort,
+          user: user!,
+          keyIds: const ['e2e-key'],
+          sshUsage: const SshUsage(
             moshEnabled: true,
             moshServerPath: '/nonexistent/path/mosh-server',
           ),
@@ -391,23 +411,24 @@ sleep 15
 ''');
         await Process.run('chmod', ['+x', wrapperPath]);
 
-        final spi = Spi(
+        final spi = seedSshServer(
           id: 'e2e-mosh-slow-eof',
           name: 'local-mosh-slow-eof',
-          ssh: SshCredential(
-            ip: '127.0.0.1',
-            port: sshPort,
-            user: user!,
-            keyIds: const ['e2e-key'],
+          host: '127.0.0.1',
+          port: sshPort,
+          user: user!,
+          keyIds: const ['e2e-key'],
+          sshUsage: SshUsage(
             moshEnabled: true,
             moshServerPath: wrapperPath,
           ),
         );
 
         final client = await connectTestSsh(spi);
-        final backend = MoshShellBackend(
+        final backend = MoshShellBackend.withUsage(
           client,
-          spi.ssh!,
+          usage: spi.sshUsage!,
+          fallbackHost: '127.0.0.1',
           bootstrapTimeout: const Duration(milliseconds: 900),
         );
         final termSession = TerminalSession(

@@ -7,12 +7,12 @@ import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/data/model/server/server.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/server/await_client.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/res/status.dart';
 
 import '../../helpers/idle_ssh_socket.dart';
-import '../../helpers/spi_fixture.dart';
 
 const _id = 'box';
 
@@ -22,7 +22,7 @@ void main() {
 
   ServerState state({SSHClient? client, required ServerConn conn}) =>
       ServerState(
-        spi: spiFixture(name: 'box', id: _id, ip: '127.0.0.1'),
+        spi: const Spi(name: 'box', id: _id),
         status: InitStatus.status,
         client: client,
         conn: conn,

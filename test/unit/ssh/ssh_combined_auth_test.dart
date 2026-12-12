@@ -3,21 +3,23 @@ import 'dart:io';
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/ssh/client.dart';
-import 'package:server_box/data/model/server/server_private_info.dart';
+import 'package:server_box/data/model/route/credential.dart' as route;
+import 'package:server_box/data/model/server/private_key_info.dart';
+import 'package:server_box/data/store/stores.dart';
 
-import '../../helpers/spi_fixture.dart';
+import '../../helpers/route_fixture.dart';
+import '../../helpers/test_db.dart';
 
 void main() {
+  setUp(openTestDb);
+  tearDown(closeTestDb);
+
   group('SSH client authentication configuration', () {
     test('enables public key and password authentication together', () async {
       final client = await _createClient(
-        spiFixture(
-          name: 'combined-auth',
-          ip: '127.0.0.1',
-          user: 'tester',
-          pwd: 'account-password',
-          keyId: 'test-key',
-        ),
+        name: 'combined-auth',
+        pwd: 'account-password',
+        keyId: 'test-key',
         privateKey: _testPrivateKey,
       );
 
@@ -28,13 +30,9 @@ void main() {
 
     test('keeps key-only authentication password-free', () async {
       final client = await _createClient(
-        spiFixture(
-          name: 'key-only',
-          ip: '127.0.0.1',
-          user: 'tester',
-          pwd: '',
-          keyId: 'test-key',
-        ),
+        name: 'key-only',
+        pwd: '',
+        keyId: 'test-key',
         privateKey: _testPrivateKey,
       );
 
@@ -44,12 +42,8 @@ void main() {
 
     test('keeps password-only authentication unchanged', () async {
       final client = await _createClient(
-        spiFixture(
-          name: 'password-only',
-          ip: '127.0.0.1',
-          user: 'tester',
-          pwd: 'account-password',
-        ),
+        name: 'password-only',
+        pwd: 'account-password',
       );
 
       expect(client.identities, isNull);
@@ -59,14 +53,31 @@ void main() {
   });
 }
 
-Future<SSHClient> _createClient(Spi spi, {String? privateKey}) async {
+Future<SSHClient> _createClient({
+  required String name,
+  String? pwd,
+  String? keyId,
+  String? privateKey,
+}) async {
   final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
   final peerFuture = server.first;
-  final keyRef = spi.ssh?.keyRef;
+  if (keyId != null) {
+    Stores.key.put(
+      PrivateKeyInfo(id: keyId, name: keyId, key: privateKey ?? ''),
+    );
+  }
+  final spi = seedSshServer(
+    name: name,
+    host: '127.0.0.1',
+    port: server.port,
+    user: 'tester',
+    pwd: pwd,
+    keyId: keyId,
+  );
   final client = await genClient(
-    spi.copyWith(ssh: spi.ssh!.copyWith(port: server.port)),
-    privateKeysByKeyId: privateKey != null && keyRef != null
-        ? {keyRef: privateKey}
+    spi,
+    privateKeysByKeyId: privateKey != null && keyId != null
+        ? {route.SshCredential.keyRefForId(keyId): privateKey}
         : null,
     knownHostFingerprints: const {},
   );

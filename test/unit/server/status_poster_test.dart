@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/data/model/app/scripts/cmd_types.dart';
 import 'package:server_box/data/model/server/server.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/status/conn.dart';
 import 'package:server_box/data/model/server/status/cpu.dart';
 import 'package:server_box/data/model/server/status/disk.dart';
@@ -18,7 +19,6 @@ import 'package:server_box/view/page/server/detail/metric_model.dart';
 import 'package:server_box/view/page/server/share_status/data.dart';
 
 import '../../helpers/rust_lib_helper.dart';
-import '../../helpers/spi_fixture.dart';
 
 Disk _disk(String mount, int sizeKb, {List<Disk> children = const []}) => Disk(
   path: '/dev/$mount',
@@ -56,7 +56,7 @@ ServerState _state() {
     status.recordSample(timeMs: (i + 1) * 1000);
   }
   return ServerState(
-    spi: spiFixture(id: 'srv-1', name: 'web', ip: 'h', user: 'u'),
+    spi: const Spi(id: 'srv-1', name: 'web'),
     status: status,
   );
 }
@@ -305,7 +305,7 @@ void main() {
 
   test('a machine not yet sampled has nothing to show', () {
     final blank = ServerState(
-      spi: spiFixture(id: 'srv-2', name: 'new', ip: 'h', user: 'u'),
+      spi: const Spi(id: 'srv-2', name: 'new'),
       status: ServerStatus(
         cpu: Cpus(),
         mem: const Memory(total: 0, free: 0, avail: 0),

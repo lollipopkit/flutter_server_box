@@ -9,8 +9,12 @@ import 'package:server_box/core/ssh/auth.dart';
 import 'package:server_box/core/ssh/client.dart';
 import 'package:server_box/core/ssh/config.dart';
 import 'package:server_box/data/model/app/error.dart';
-import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
+import 'package:server_box/data/model/route/credential.dart' as route;
+import 'package:server_box/data/model/server/private_key_info.dart';
+import 'package:server_box/data/store/stores.dart';
+
+import '../../helpers/route_fixture.dart';
+import '../../helpers/test_db.dart';
 
 void main() {
   group('IdentityAgent, as OpenSSH reads it', () {
@@ -167,6 +171,7 @@ void main() {
     final agentHungUp = <Future<void>>[];
 
     setUp(() async {
+      await openTestDb();
       dir = await Directory('/tmp').createTemp('sbag');
       path = '${dir.path}/a.sock';
       agentSocket = await ServerSocket.bind(
@@ -199,6 +204,7 @@ void main() {
       agentHungUp.clear();
       await agentSocket.close();
       await dir.delete(recursive: true);
+      await closeTestDb();
     });
 
     test('is handed to the client, to bind and ask for keys', () async {
@@ -315,22 +321,25 @@ Future<SSHClient> _createClient({
     }
     await server.close();
   });
+  if (keyId != null) {
+    Stores.key.put(
+      PrivateKeyInfo(id: keyId, name: keyId, key: privateKey ?? ''),
+    );
+  }
   final client = await genClient(
-    Spi(
-      name: 'agent',
+    seedSshServer(
       id: 'agent',
-      ssh: SshCredential(
-        ip: '127.0.0.1',
-        port: server.port,
-        user: 'tester',
-        pwd: pwd,
-        keyId: keyId,
-        identityAgent: identityAgent,
-        forwardAgent: forwardAgent,
-      ),
+      name: 'agent',
+      host: '127.0.0.1',
+      port: server.port,
+      user: 'tester',
+      pwd: pwd,
+      keyId: keyId,
+      identityAgent: identityAgent,
+      forwardAgent: forwardAgent,
     ),
     privateKeysByKeyId: privateKey != null && keyId != null
-        ? {SshCredential.keyRefForId(keyId): privateKey}
+        ? {route.SshCredential.keyRefForId(keyId): privateKey}
         : null,
     onKeyboardInteractive: onKeyboardInteractive,
     knownHostFingerprints: const {},

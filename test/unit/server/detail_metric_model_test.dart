@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/data/model/app/scripts/cmd_types.dart';
 import 'package:server_box/data/model/server/server.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/status/conn.dart';
 import 'package:server_box/data/model/server/status/cpu.dart';
 import 'package:server_box/data/model/server/status/disk.dart';
@@ -15,7 +16,6 @@ import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/view/page/server/detail/metric_model.dart';
 
 import '../../helpers/rust_lib_helper.dart';
-import '../../helpers/spi_fixture.dart';
 
 ServerState _tempState(Temperatures temps) {
   final status = ServerStatus(
@@ -30,7 +30,7 @@ ServerState _tempState(Temperatures temps) {
     diskIO: DiskIO(),
   )..more[StatusCmdType.sys] = 'Debian 13';
   return ServerState(
-    spi: spiFixture(id: 'srv-temp', name: 'node', ip: 'h', user: 'u'),
+    spi: const Spi(id: 'srv-temp', name: 'node'),
     status: status,
   );
 }

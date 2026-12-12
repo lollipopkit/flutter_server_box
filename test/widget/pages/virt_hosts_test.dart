@@ -11,8 +11,6 @@ import 'package:server_box/data/provider/virt/virt.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/virt/hosts.dart';
 
-import '../../helpers/spi_fixture.dart';
-
 class _FakeServersNotifier extends ServersNotifier {
   _FakeServersNotifier(this._state);
 
@@ -95,8 +93,8 @@ void main() {
   });
 
   testWidgets('renders hosts and invokes onSelect when tapped', (tester) async {
-    final s1 = spiFixture(id: 'h1', name: 'PVE-Node', ip: '10.0.0.1');
-    final s2 = spiFixture(id: 'h2', name: 'KVM-Node', ip: '10.0.0.2');
+    const s1 = Spi(id: 'h1', name: 'PVE-Node');
+    const s2 = Spi(id: 'h2', name: 'KVM-Node');
     final selected = <String>[];
 
     await pumpPicker(
@@ -121,13 +119,13 @@ void main() {
   testWidgets('renders probe statuses and routes taps to onCheck / onSetUpPve', (
     tester,
   ) async {
-    final servers = {
-      'u1': spiFixture(id: 'u1', name: 'Unchecked', ip: '10.0.1.1'),
-      'u2': spiFixture(id: 'u2', name: 'Probing', ip: '10.0.1.2'),
-      'u3': spiFixture(id: 'u3', name: 'PveFound', ip: '10.0.1.3'),
-      'u4': spiFixture(id: 'u4', name: 'DockerGuest', ip: '10.0.1.4'),
-      'u5': spiFixture(id: 'u5', name: 'BareAbsent', ip: '10.0.1.5'),
-      'u6': spiFixture(id: 'u6', name: 'FailedHost', ip: '10.0.1.6'),
+    const servers = {
+      'u1': Spi(id: 'u1', name: 'Unchecked'),
+      'u2': Spi(id: 'u2', name: 'Probing'),
+      'u3': Spi(id: 'u3', name: 'PveFound'),
+      'u4': Spi(id: 'u4', name: 'DockerGuest'),
+      'u5': Spi(id: 'u5', name: 'BareAbsent'),
+      'u6': Spi(id: 'u6', name: 'FailedHost'),
     };
     final checked = <String>[];
     final pveSetup = <String>[];

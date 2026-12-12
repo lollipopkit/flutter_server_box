@@ -7,20 +7,18 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart' as app_locale;
 import 'package:server_box/core/local/server.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/data/model/bmc/bmc_cfg.dart';
 import 'package:server_box/data/model/route/credential.dart' as rc;
-import 'package:server_box/data/model/route/legacy_spi.dart';
 import 'package:server_box/data/model/route/node.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/pve_config.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/provider/private_key.dart';
 import 'package:server_box/data/provider/server/all.dart';
-import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/server/edit/edit.dart';
 
+import '../helpers/route_fixture.dart';
 import '../helpers/test_db.dart';
 
 /// The connection half of the server editor: two switches, an order, and what
@@ -30,35 +28,35 @@ import '../helpers/test_db.dart';
 /// on meant typing the host, the account and the key again. The whole point of
 /// these tests is that the record keeps what the form is hiding.
 void main() {
+  late Spi both;
+
   // The editor reads and writes the server's PVE row, which is a table of its
   // own rather than part of the record the overridden provider persists.
   setUp(() async {
     await openTestDb();
-    // A new server's save checks its id against the stored ones.
+    both = seedDualServer(
+      name: 'lkd',
+      id: 'lkd-id',
+      host: '10.0.0.4',
+      port: 22,
+      user: 'root',
+      sshPwd: 'pw',
+      monitorUrl: 'https://agent:3770',
+      monitorFirst: true,
+    );
   });
-  tearDown(() async {
-    await getIt.reset();
-    await closeTestDb();
-  });
-
-  const both = Spi(
-    name: 'lkd',
-    id: 'lkd-id',
-    ssh: SshCredential(ip: '10.0.0.4', port: 22, user: 'root', pwd: 'pw'),
-    monitorHttp: MonitorHttpCredential(addr: 'https://agent:3770'),
-    preferredTransport: ServerTransport.monitorHttp,
-  );
+  tearDown(closeTestDb);
 
   /// Opens the editor on [server] and hands back what a save would persist,
   /// read through JSON the way storage reads it.
-  Future<Spi? Function()> pumpEditor(
+  Future<RouteServerFixture? Function()> pumpEditor(
     WidgetTester tester,
     Spi server, {
     List<Spi> others = const [],
     ServerEditArgs? args,
   }) async {
     FlutterSecureStorage.setMockInitialValues({});
-    Spi? persisted;
+    RouteServerFixture? persisted;
 
     await tester.pumpWidget(
       ProviderScope(
@@ -148,16 +146,24 @@ void main() {
 
     final saved = persisted();
     expect(saved, isNotNull);
-    expect(saved!.monitorEnabled, isFalse);
+    final routes = saved!.spi.routes;
+    expect(routes, hasLength(2));
+    expect(routes.first.enabled, isFalse);
+    final monNode = saved.nodesById[routes.first.nodeId];
+    expect(monNode, isA<MonitorNode>());
     expect(
-      saved.monitorHttp?.addr,
+      (monNode! as MonitorNode).url.toString(),
       'https://agent:3770',
       reason: 'off keeps the settings — that is the whole of what off means',
     );
-    expect(saved.monitorOn, isNull, reason: 'and nothing dials them');
-    // The order survives too: turning SSH back on must not have to re-decide
-    // which of the two leads.
-    expect(saved.preferredTransport, ServerTransport.monitorHttp);
+    expect(
+      SpiRouteQuery.enabledMonitorNodesOf(saved.spi, nodesById: saved.nodesById),
+      isEmpty,
+      reason: 'and nothing dials them',
+    );
+    // The order survives too: turning the agent back on keeps it ahead of SSH.
+    expect(saved.nodesById[routes.last.nodeId], isA<SshNode>());
+    expect(routes.last.enabled, isTrue);
   });
 
   testWidgets('a server with both switched off is not saved', (tester) async {
@@ -216,17 +222,25 @@ void main() {
 
       final saved = persisted();
       expect(saved, isNotNull);
-      expect(saved!.id, isNot(both.id));
-      expect(saved.ssh?.ip, 'example.com');
-      expect(saved.ssh?.port, 2222);
-      expect(saved.ssh?.user, 'deploy');
+      expect(saved!.spi.id, isNot(both.id));
+      final sshNode = SpiRouteQuery.primarySshNodeOf(
+        saved.spi,
+        nodesById: saved.nodesById,
+      );
+      final sshCred = SpiRouteQuery.primarySshCredentialOf(
+        saved.spi,
+        nodesById: saved.nodesById,
+        credentialsById: saved.credentialsById,
+      );
+      expect(sshNode?.host, 'example.com');
+      expect(sshNode?.port, 2222);
+      expect(sshCred?.user, 'deploy');
       // No name in the link: the host stands in, as for a discovered server.
-      expect(saved.name, 'example.com');
+      expect(saved.spi.name, 'example.com');
     });
   });
 
   group('this device', () {
-    const me = Spi(name: 'me', id: 'me-id', local: true);
     // Nothing to offer where this build cannot read this device.
     final unsupported = !LocalServer.isSupported;
 
@@ -236,12 +250,14 @@ void main() {
     }, skip: unsupported);
 
     testWidgets('is not offered once another server is it', (tester) async {
+      final me = seedLocalServer(name: 'me', id: 'me-id');
       // Two would be one machine polled twice under two names.
       await pumpEditor(tester, both, others: [me]);
       expect(find.text(app_locale.l10n.thisDevice), findsNothing);
     }, skip: unsupported);
 
     testWidgets('stays on the server that is it', (tester) async {
+      final me = seedLocalServer(name: 'me', id: 'me-id');
       // Its own switch, or it could never be turned back into a remote one.
       await pumpEditor(tester, me);
       expect(find.text(app_locale.l10n.thisDevice), findsWidgets);
@@ -257,7 +273,7 @@ final class _PersistingServersNotifier extends ServersNotifier {
   });
 
   final Spi initialServer;
-  final ValueChanged<Spi> onPersist;
+  final ValueChanged<RouteServerFixture> onPersist;
   final List<Spi> others;
 
   @override
@@ -282,36 +298,28 @@ final class _PersistingServersNotifier extends ServersNotifier {
     BmcCfg? bmc,
     String? sudoPassword,
     bool updateSudoPassword = false,
-  }) {
-    final projected = ownedCredentials != null || ownedNodes != null
-        ? LegacySpi.project(
-            base: spi,
-            nodesById: {
-              for (final n in Stores.node.fetch()) n.id: n,
-              for (final n in ownedNodes ?? const <Node>[]) n.id: n,
-            },
-            credentialsById: {
-              for (final c in Stores.credential.fetch()) c.id: c,
-              for (final c in ownedCredentials ?? const <rc.Credential>[])
-                c.id: c,
-            },
-          )
-        : spi;
-    return old == null ? addServer(projected) : updateServer(old, projected);
-  }
-
-  @override
-  Future<void> addServer(Spi spi) async {
-    onPersist(Spi.fromJson(jsonDecode(jsonEncode(spi)) as Map<String, dynamic>));
-  }
-
-  @override
-  Future<void> updateServer(Spi old, Spi newSpi) async {
-    // Through JSON, because that is what the record goes through on its way to
-    // storage: a field the model carries and the wire drops would pass a test
-    // that only looked at the object.
-    onPersist(
-      Spi.fromJson(jsonDecode(jsonEncode(newSpi)) as Map<String, dynamic>),
+  }) async {
+    // Round-trip through JSON, because that is what the records go through on
+    // their way to storage/sync.
+    final roundTrippedSpi = Spi.fromJson(
+      jsonDecode(jsonEncode(spi.toRouteJson())) as Map<String, dynamic>,
     );
+    final roundTrippedNodes = [
+      for (final n in ownedNodes ?? const <Node>[])
+        Node.fromJson(
+          jsonDecode(jsonEncode(n.toJson())) as Map<String, dynamic>,
+        ),
+    ];
+    final roundTrippedCreds = [
+      for (final c in ownedCredentials ?? const <rc.Credential>[])
+        rc.Credential.fromJson(
+          jsonDecode(jsonEncode(c.toJson())) as Map<String, dynamic>,
+        ),
+    ];
+    onPersist((
+      spi: roundTrippedSpi,
+      nodes: roundTrippedNodes,
+      credentials: roundTrippedCreds,
+    ));
   }
 }

@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/monitor/exec.dart';
 import 'package:server_box/core/monitor/monitor_login_devices.dart';
 import 'package:server_box/core/route/dial_cancel.dart';
+import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/ssh/exec.dart';
 import 'package:server_box/core/utils/transport_failover.dart';
 import 'package:server_box/data/model/app/error.dart';
@@ -31,8 +32,8 @@ import 'package:server_box/src/rust/api/script.dart' as ffi;
 import 'package:server_box/view/page/server/detail/info_card.dart';
 
 import '../../helpers/fake_agent_health.dart';
+import '../../helpers/route_fixture.dart';
 import '../../helpers/rust_lib_helper.dart';
-import '../../helpers/spi_fixture.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -59,6 +60,7 @@ void main() {
   });
 
   tearDown(() async {
+    await RouteDialService.resetPoolsForTesting();
     await getIt.reset();
     await SqliteDb.close();
   });
@@ -101,21 +103,20 @@ void main() {
 
     tearDown(() async => agent.close(force: true));
 
-    Spi dualSpi({required ServerTransport preferred}) => Spi(
+    Spi seedDual({required ServerTransport preferred}) => seedDualServer(
       name: 'dual',
       id: 'dual',
-      ssh: const SshCredential(ip: '10.0.0.1', port: 22, user: 'root'),
-      monitorHttp: MonitorHttpCredential(
-        addr: 'http://127.0.0.1:${agent.port}',
-        pwd: 'pw',
-      ),
-      preferredTransport: preferred,
+      host: '10.0.0.1',
+      port: 22,
+      user: 'root',
+      monitorUrl: 'http://127.0.0.1:${agent.port}',
+      monitorPwd: 'pw',
+      monitorFirst: preferred == ServerTransport.monitorHttp,
     );
 
     test('falls back from Monitor HTTP lead to SSH and invokes onSshDial', () async {
       capabilitiesFails = true;
-      final spi = dualSpi(preferred: ServerTransport.monitorHttp);
-      Stores.server.put(spi);
+      final spi = seedDual(preferred: ServerTransport.monitorHttp);
 
       final fakeClient = _FakeSshClient();
       var dialCalls = 0;
@@ -152,8 +153,7 @@ void main() {
 
     test('falls back from SSH lead to Monitor HTTP when SSH dial fails', () async {
       capabilitiesFails = false;
-      final spi = dualSpi(preferred: ServerTransport.ssh);
-      Stores.server.put(spi);
+      final spi = seedDual(preferred: ServerTransport.ssh);
 
       var onSshDialCalls = 0;
       final container = ProviderContainer(
@@ -185,8 +185,7 @@ void main() {
 
     test('falls back from Monitor HTTP lead to SSH when agent refuses remote access', () async {
       capabilitiesGranted = false;
-      final spi = dualSpi(preferred: ServerTransport.monitorHttp);
-      Stores.server.put(spi);
+      final spi = seedDual(preferred: ServerTransport.monitorHttp);
 
       final fakeClient = _FakeSshClient();
       var dialCalls = 0;
@@ -220,8 +219,7 @@ void main() {
     });
 
     test('ensureExec throws ServerChangedConcurrently instead of falling back when superseded', () async {
-      final spi = dualSpi(preferred: ServerTransport.ssh);
-      Stores.server.put(spi);
+      final spi = seedDual(preferred: ServerTransport.ssh);
 
       final gate = Completer<void>();
       final container = ProviderContainer(
@@ -252,15 +250,24 @@ void main() {
       await expectLater(pending, throwsA(isA<ServerChangedConcurrently>()));
     });
 
+    // TODO(#2107): remove with legacy `Spi.shouldReconnect` in PR 7c.
     test('Spi.shouldReconnect detects toggling fallback transport enable flags', () {
-      final both = dualSpi(preferred: ServerTransport.ssh);
+      final both = Spi(
+        name: 'dual',
+        id: 'dual',
+        ssh: const SshCredential(ip: '10.0.0.1', port: 22, user: 'root'),
+        monitorHttp: MonitorHttpCredential(
+          addr: 'http://127.0.0.1:${agent.port}',
+          pwd: 'pw',
+        ),
+        preferredTransport: ServerTransport.ssh,
+      );
       expect(both.shouldReconnect(both.copyWith(monitorEnabled: false)), isTrue);
       expect(both.shouldReconnect(both.copyWith(sshEnabled: false)), isTrue);
     });
 
     test('ensureExec probes half-open SSH client past liveness window and falls back to Monitor', () async {
-      final spi = dualSpi(preferred: ServerTransport.ssh);
-      Stores.server.put(spi);
+      final spi = seedDual(preferred: ServerTransport.ssh);
 
       var now = DateTime.utc(2026, 6, 1, 12, 0, 0);
       final staleClient = _FakeSshClient();
@@ -314,7 +321,7 @@ void main() {
     });
 
     test('ServerState transportLabel and transportBadge reflect effectiveTransport without SSH vX.Y', () {
-      final spi = dualSpi(preferred: ServerTransport.ssh);
+      final spi = seedDual(preferred: ServerTransport.ssh);
       final onMonitor = ServerState(
         spi: spi,
         status: InitStatus.status,
@@ -332,8 +339,7 @@ void main() {
     });
 
     test('rethrows when single-transport SSH server fails without fallback', () async {
-      final spi = spiFixture(name: 'ssh-only', id: 'ssh-only', ip: '10.0.0.2');
-      Stores.server.put(spi);
+      final spi = seedSshServer(name: 'ssh-only', id: 'ssh-only', host: '10.0.0.2');
 
       final container = ProviderContainer(
         overrides: [
@@ -361,8 +367,7 @@ void main() {
     });
 
     test('ensureShellClient throws ServerChangedConcurrently when superseded', () async {
-      final spi = spiFixture(name: 'edit-race', id: 'edit-race', ip: '10.0.0.3');
-      Stores.server.put(spi);
+      final spi = seedSshServer(name: 'edit-race', id: 'edit-race', host: '10.0.0.3');
 
       final gate = Completer<void>();
       final fakeClient = _FakeSshClient();
@@ -399,8 +404,7 @@ void main() {
     });
 
     test('a superseded dial that fails throws ServerChangedConcurrently', () async {
-      final spi = spiFixture(name: 'edit-fail', id: 'edit-fail', ip: '10.0.0.4');
-      Stores.server.put(spi);
+      final spi = seedSshServer(name: 'edit-fail', id: 'edit-fail', host: '10.0.0.4');
 
       final gate = Completer<void>();
       final container = ProviderContainer(
@@ -438,12 +442,12 @@ void main() {
     test(
       'interactive Retry after segments failure reuses open client and reinstalls script',
       () async {
-        final spi = spiFixture(
+        final spi = seedSshServer(
           name: 'retry-box',
           id: 'retry-box',
-          ip: '10.0.0.10',
-        ).copyWith(customSystemType: SystemType.linux);
-        Stores.server.put(spi);
+          host: '10.0.0.10',
+          customSystemType: SystemType.linux,
+        );
 
         final client = _FakeSshClient(statusOutputs: ['', _segment('time', '1710000000')]);
         var dialCount = 0;
@@ -501,12 +505,12 @@ void main() {
     );
 
     test('the first poll detects the platform even after the script was written', () async {
-      final spi = spiFixture(
+      final spi = seedSshServer(
         name: 'bsd-box',
         id: 'bsd-box',
-        ip: '10.0.0.12',
-      ).copyWith(customSystemType: SystemType.bsd);
-      Stores.server.put(spi);
+        host: '10.0.0.12',
+        customSystemType: SystemType.bsd,
+      );
 
       final client = _FakeSshClient(statusOutputs: [_segment('time', '1710000000')]);
       final container = ProviderContainer(
@@ -537,9 +541,19 @@ void main() {
       expect(client.installCount, 1, reason: 'already written for the override');
 
       // An override edited on the open connection is written and detected again.
-      final linux = spi.copyWith(customSystemType: SystemType.linux);
-      Stores.server.put(linux);
-      notifier.updateSpi(linux);
+      final current = container.read(serversProvider).servers[spi.id]!;
+      final linux = sshServerFixture(
+        name: 'bsd-box',
+        id: 'bsd-box',
+        host: '10.0.0.12',
+        customSystemType: SystemType.linux,
+      );
+      await container.read(serversProvider.notifier).save(
+        current,
+        linux.spi,
+        ownedCredentials: linux.credentials,
+        ownedNodes: linux.nodes,
+      );
       await pumpEventQueue();
       expect(client.installCount, 2);
       await notifier.refresh();
@@ -549,8 +563,7 @@ void main() {
 
     test('non-interactive keyboard-interactive refusal preserves cause and skips TryLimiter', () async {
       Stores.setting.maxRetryCount.put(1);
-      final spi = spiFixture(name: 'ki-box', id: 'ki-box', ip: '10.0.0.11');
-      Stores.server.put(spi);
+      final spi = seedSshServer(name: 'ki-box', id: 'ki-box', host: '10.0.0.11');
 
       final authErr = SSHAuthFailError('keyboard-interactive required');
       final container = ProviderContainer(
@@ -591,8 +604,7 @@ void main() {
 
     test('stale generation connect failure is discarded after server edit', () async {
       Stores.setting.maxRetryCount.put(1);
-      final spi = spiFixture(name: 'stale-box', id: 'stale-box', ip: '10.0.0.12');
-      Stores.server.put(spi);
+      final spi = seedSshServer(name: 'stale-box', id: 'stale-box', host: '10.0.0.12');
 
       final gate = Completer<void>();
       final container = ProviderContainer(
@@ -618,8 +630,17 @@ void main() {
       final notifier = container.read(serverProvider(spi.id).notifier);
       final oldRefresh = notifier.refresh();
       // Edit address -> bumps _operationGeneration and disconnects.
-      notifier.updateSpi(
-        spi.copyWith(ssh: spi.ssh!.copyWith(ip: '10.0.0.99')),
+      final current = container.read(serversProvider).servers[spi.id]!;
+      final edited = sshServerFixture(
+        name: 'stale-box',
+        id: 'stale-box',
+        host: '10.0.0.99',
+      );
+      await container.read(serversProvider.notifier).save(
+        current,
+        edited.spi,
+        ownedCredentials: edited.credentials,
+        ownedNodes: edited.nodes,
       );
       gate.complete();
       await oldRefresh;
@@ -700,15 +721,15 @@ void main() {
 
     tearDown(() async => agent.close(force: true));
 
-    Spi dualSpi({required ServerTransport preferred}) => Spi(
+    Spi seedDualStatus({required ServerTransport preferred}) => seedDualServer(
       name: 'dual-status',
       id: 'dual-status',
-      ssh: const SshCredential(ip: '10.0.0.1', port: 22, user: 'root'),
-      monitorHttp: MonitorHttpCredential(
-        addr: 'http://127.0.0.1:${agent.port}',
-        pwd: 'pw',
-      ),
-      preferredTransport: preferred,
+      host: '10.0.0.1',
+      port: 22,
+      user: 'root',
+      monitorUrl: 'http://127.0.0.1:${agent.port}',
+      monitorPwd: 'pw',
+      monitorFirst: preferred == ServerTransport.monitorHttp,
       customSystemType: SystemType.linux,
     );
 
@@ -716,8 +737,7 @@ void main() {
       'SSH lead falls back to Monitor, populates agentAccess, respects cooldown, and re-probes after cooldown or interactive retry',
       () async {
         Stores.setting.maxRetryCount.put(1);
-        final spi = dualSpi(preferred: ServerTransport.ssh);
-        Stores.server.put(spi);
+        final spi = seedDualStatus(preferred: ServerTransport.ssh);
 
         var now = DateTime.utc(2026, 6, 1, 12, 0, 0);
         var sshFails = true;
@@ -811,8 +831,7 @@ void main() {
     test('Monitor lead falls back to SSH when agent is unreachable', () async {
       Stores.setting.maxRetryCount.put(1);
       metricsFails = true;
-      final spi = dualSpi(preferred: ServerTransport.monitorHttp);
-      Stores.server.put(spi);
+      final spi = seedDualStatus(preferred: ServerTransport.monitorHttp);
 
       var sshDialCalls = 0;
       final sshClient = _FakeSshClient(
@@ -851,8 +870,7 @@ void main() {
     });
 
     test('falling back during cooldown switches back to primary if fallback fails', () async {
-      final spi = dualSpi(preferred: ServerTransport.ssh);
-      Stores.server.put(spi);
+      final spi = seedDualStatus(preferred: ServerTransport.ssh);
 
       var now = DateTime.utc(2026, 6, 1, 12, 0, 0);
       var sshFails = true;
@@ -901,8 +919,7 @@ void main() {
     });
 
     test('recordActiveTransport clears latencyMs only when activeTransport changes', () async {
-      final spi = dualSpi(preferred: ServerTransport.ssh);
-      Stores.server.put(spi);
+      final spi = seedDualStatus(preferred: ServerTransport.ssh);
 
       final container = ProviderContainer(
         overrides: [
@@ -954,8 +971,7 @@ void main() {
     test(
       'failed _connectSsh in _refreshStatus does not close a newer client installed by ensureShellClient',
       () async {
-        final spi = spiFixture(name: 'race-client', id: 'race-client', ip: '10.0.0.15');
-        Stores.server.put(spi);
+        final spi = seedSshServer(name: 'race-client', id: 'race-client', host: '10.0.0.15');
 
         final refreshGate = Completer<void>();
         final healthyClient = _FakeSshClient();
@@ -1007,12 +1023,11 @@ void main() {
     test(
       'failed reconnect in _refreshStatus clears a closed pre-dial client from state',
       () async {
-        final spi = spiFixture(
+        final spi = seedSshServer(
           name: 'closed-pre-dial',
           id: 'closed-pre-dial',
-          ip: '10.0.0.16',
+          host: '10.0.0.16',
         );
-        Stores.server.put(spi);
 
         final oldClient = _FakeSshClient();
         var dialCall = 0;
@@ -1060,8 +1075,7 @@ void main() {
 
     test('a dismissed SSH prompt neither fails over nor counts an attempt', () async {
       Stores.setting.maxRetryCount.put(1);
-      final spi = dualSpi(preferred: ServerTransport.ssh);
-      Stores.server.put(spi);
+      final spi = seedDualStatus(preferred: ServerTransport.ssh);
       const cancelled = SSHErr(
         type: SSHErrType.noPrivateKey,
         cause: SshAuthCancelled(),
@@ -1104,8 +1118,7 @@ void main() {
     test('TryLimiter counts only once when both primary and fallback fail', () async {
       Stores.setting.maxRetryCount.put(2);
       metricsFails = true;
-      final spi = dualSpi(preferred: ServerTransport.ssh);
-      Stores.server.put(spi);
+      final spi = seedDualStatus(preferred: ServerTransport.ssh);
 
       var sshDialCalls = 0;
       final container = ProviderContainer(
@@ -1152,8 +1165,7 @@ void main() {
       () async {
         Stores.setting.maxRetryCount.put(1);
         metricsFails = true;
-        final spi = dualSpi(preferred: ServerTransport.ssh);
-        Stores.server.put(spi);
+        final spi = seedDualStatus(preferred: ServerTransport.ssh);
 
         final container = ProviderContainer(
           overrides: [
@@ -1193,16 +1205,17 @@ void main() {
 
   group('ServerConnections', () {
     test('filters manualDisconnected, interactiveAuth, passwordChangeRequired, !autoConnect, and onlyFailed', () async {
-      final sAuto = spiFixture(name: 'auto', id: 's-auto', ip: '10.0.0.1');
-      final sManual = spiFixture(name: 'manual', id: 's-manual', ip: '10.0.0.2');
-      final sNoAuto = spiFixture(name: 'noauto', id: 's-noauto', ip: '10.0.0.3')
-          .copyWith(autoConnect: false);
-      final sInter = spiFixture(name: 'inter', id: 's-inter', ip: '10.0.0.4');
-      final sPwChg = spiFixture(name: 'pwchg', id: 's-pwchg', ip: '10.0.0.5');
-      final sFailed = spiFixture(name: 'failed', id: 's-failed', ip: '10.0.0.6');
-      for (final s in [sAuto, sManual, sNoAuto, sInter, sPwChg, sFailed]) {
-        Stores.server.put(s);
-      }
+      final sAuto = seedSshServer(name: 'auto', id: 's-auto', host: '10.0.0.1');
+      final sManual = seedSshServer(name: 'manual', id: 's-manual', host: '10.0.0.2');
+      final sNoAuto = seedSshServer(
+        name: 'noauto',
+        id: 's-noauto',
+        host: '10.0.0.3',
+        autoConnect: false,
+      );
+      final sInter = seedSshServer(name: 'inter', id: 's-inter', host: '10.0.0.4');
+      final sPwChg = seedSshServer(name: 'pwchg', id: 's-pwchg', host: '10.0.0.5');
+      final sFailed = seedSshServer(name: 'failed', id: 's-failed', host: '10.0.0.6');
 
       final calls = <(String, bool)>[];
       final notifiers = <String, _RecordingServerNotifier>{};
@@ -1290,8 +1303,7 @@ void main() {
       ServerConnections.listInterfaces = () async => const [];
       fakeAsync((async) {
         Stores.setting.serverStatusUpdateInterval.put(3);
-        final spi = spiFixture(name: 'poll', id: 'poll', ip: '10.0.0.20');
-        Stores.server.put(spi);
+        final spi = seedSshServer(name: 'poll', id: 'poll', host: '10.0.0.20');
 
         final calls = <(String, bool)>[];
         final container = ProviderContainer(
@@ -1399,14 +1411,14 @@ void main() {
         await request.response.close();
       });
 
-      final spi = Spi(
+      final spi = seedDualServer(
         name: 'cooldown-box',
         id: 'cooldown-box',
-        ssh: const SshCredential(ip: '10.0.0.1', port: 22, user: 'root'),
-        monitorHttp: MonitorHttpCredential(addr: 'http://127.0.0.1:${server.port}'),
-        preferredTransport: ServerTransport.ssh,
+        host: '10.0.0.1',
+        port: 22,
+        user: 'root',
+        monitorUrl: 'http://127.0.0.1:${server.port}',
       );
-      Stores.server.put(spi);
 
       var now = DateTime(2026, 1, 1, 12, 0, 0);
       var sshDials = 0;
@@ -1457,14 +1469,14 @@ void main() {
       final deadPort = probe.port;
       await probe.close();
 
-      final spi = Spi(
+      final spi = seedDualServer(
         name: 'both-dead-exec',
         id: 'both-dead-exec',
-        ssh: const SshCredential(ip: '10.0.0.1', port: 22, user: 'root'),
-        monitorHttp: MonitorHttpCredential(addr: 'http://127.0.0.1:$deadPort'),
-        preferredTransport: ServerTransport.ssh,
+        host: '10.0.0.1',
+        port: 22,
+        user: 'root',
+        monitorUrl: 'http://127.0.0.1:$deadPort',
       );
-      Stores.server.put(spi);
 
       final container = ProviderContainer(
         overrides: [
@@ -1489,8 +1501,7 @@ void main() {
     });
 
     test('_connectSsh closes unadopted client when authenticated throws', () async {
-      final spi = spiFixture(name: 'auth-fail', id: 'auth-fail', ip: '10.0.0.44');
-      Stores.server.put(spi);
+      final spi = seedSshServer(name: 'auth-fail', id: 'auth-fail', host: '10.0.0.44');
 
       final failingClient = _FakeSshClient(
         authError: SSHAuthFailError('bad key'),
@@ -1518,12 +1529,13 @@ void main() {
     });
 
     test('ServerDetailInfoCard uses transportBadge and never renders SSH with agentVersion', () {
-      final spi = Spi(
+      final spi = seedDualServer(
         name: 'dual-info',
         id: 'dual-info',
-        ssh: const SshCredential(ip: '10.0.0.5', port: 22, user: 'root'),
-        monitorHttp: const MonitorHttpCredential(addr: 'https://10.0.0.5:3770'),
-        preferredTransport: ServerTransport.ssh,
+        host: '10.0.0.5',
+        port: 22,
+        user: 'root',
+        monitorUrl: 'https://10.0.0.5:3770',
       );
       final sshState = ServerState(
         spi: spi,
