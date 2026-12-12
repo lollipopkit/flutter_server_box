@@ -289,10 +289,7 @@ final class RouteDialContext {
           : nodesById[primaryNode.via!];
       primaryHost = primaryVia is TailcatNode ? null : primaryNode.host.trim();
     } else {
-      // TODO(#2107): remove legacy fallback in PR 7c.
-      primaryHost = nodeSpi.ssh?.hasTailcat == true
-          ? null
-          : nodeSpi.ssh?.ip.trim();
+      primaryHost = null;
     }
     if (primaryHost == null ||
         primaryHost.isEmpty ||
@@ -1683,13 +1680,15 @@ Future<VerifiedSshHandle> verifySshOverTransport(
         : (request) async {
             try {
               return await context.promptQueue.add(
-                // Clear `routes` so the handler answers strictly from this
-                // node's own `legacyShape.pwd` rather than another route's
-                // credential.
-                () async => await onKb(
-                  nodeSpi.copyWith(routes: const [], ssh: legacyShape),
-                  request,
-                  cancel,
+                // Bind keyboard-interactive password pre-fill strictly to this
+                // node's credential rather than the server's primary route.
+                () async => await KeyboardInteractiveAuth.withPasswordOverride(
+                  cred.pwd,
+                  () => onKb(
+                    nodeSpi.copyWith(routes: [ServerRoute(nodeId: node.id)]),
+                    request,
+                    cancel,
+                  ),
                 ),
                 cancel: cancel,
               );

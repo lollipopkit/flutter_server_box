@@ -6,11 +6,16 @@ import 'dart:typed_data';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
+import 'package:server_box/data/model/route/legacy_spi.dart';
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
+import 'package:server_box/data/store/credential.dart';
 import 'package:server_box/data/store/migrations/all.dart';
 import 'package:server_box/data/store/migrations/m051_ssh_tailcat.dart';
 import 'package:server_box/data/store/migrations/m052_server_routes.dart';
+import 'package:server_box/data/store/node.dart';
 import 'package:server_box/data/store/schema.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/stores.dart';
@@ -79,10 +84,12 @@ void main() {
     await const SshTailcatMigration().apply();
     await const ServerRoutesMigration().apply();
 
-    final ssh = ServerStore().fetchOneRaw('s1')!.ssh!;
-    expect(ssh.hasTailcat, isFalse);
-    expect(ssh.tailcatAddress, isNull);
-    expect(ssh.tailcatDerpMapUrl, isNull);
+    final spi = ServerStore().fetchOneRaw('s1')!;
+    final nodes = {for (final n in NodeStore().fetch()) n.id: n};
+    final sshNode = SpiRouteQuery.primarySshNodeOf(spi, nodesById: nodes)!;
+    expect(sshNode.host, '10.0.0.1');
+    expect(sshNode.via, isNull);
+    expect(nodes.values.whereType<TailcatNode>(), isEmpty);
   });
 
   test('Tailcat fields survive SQLite and JSON round trips', () async {
@@ -90,32 +97,41 @@ void main() {
     final store = ServerStore();
     const addr = 'tcAQIDBAUGBwgJCgsMDQ4PEA';
     const derp = 'https://derp.example.com/derpmap.json';
-    const spi = Spi(
-      name: 'tailcat-host',
-      id: 's-tc',
-      ssh: SshCredential(
-        ip: '',
-        port: 2222,
-        user: 'ops',
-        tailcatAddress: addr,
-        tailcatDerpMapUrl: derp,
+    store.saveLegacy(
+      const LegacySpiData(
+        base: Spi(name: 'tailcat-host', id: 's-tc'),
+        ssh: SshCredential(
+          ip: '',
+          port: 2222,
+          user: 'ops',
+          tailcatAddress: addr,
+          tailcatDerpMapUrl: derp,
+        ),
       ),
     );
-    store.put(spi);
 
     final loaded = store.fetchOneRaw('s-tc')!;
-    expect(loaded.ssh!.hasTailcat, isTrue);
-    expect(loaded.ssh!.tailcatAddress, addr);
-    expect(loaded.ssh!.tailcatDerpMapUrl, derp);
-    expect(loaded.ssh!.port, 2222);
-    expect(loaded.ssh, equals(spi.ssh));
-    expect(loaded.displayAddr, 'ops@tailcat:2222');
-    expect(loaded.displayAddr, isNot(contains(addr)));
-
-    final fromJson = Spi.fromJson(
-      json.decode(loaded.toJsonString()) as Map<String, dynamic>,
+    final nodes = {for (final n in NodeStore().fetch()) n.id: n};
+    final creds = {for (final c in CredentialStore().fetch()) c.id: c};
+    final sshNode = SpiRouteQuery.primarySshNodeOf(loaded, nodesById: nodes)!;
+    final tcNode = nodes[sshNode.via];
+    expect(tcNode, isA<TailcatNode>());
+    final tailcat = tcNode! as TailcatNode;
+    expect(tailcat.address, addr);
+    expect(tailcat.derpMapUrl, derp);
+    expect(sshNode.port, 2222);
+    final display = SpiRouteQuery.displayAddrOf(
+      loaded,
+      nodesById: nodes,
+      credentialsById: creds,
     );
-    expect(fromJson.ssh, equals(spi.ssh));
+    expect(display, 'ops@tailcat:2222');
+    expect(display, isNot(contains(addr)));
+
+    final fromJson = Node.fromJson(
+      json.decode(json.encode(tcNode.toJson())) as Map<String, dynamic>,
+    );
+    expect(fromJson, equals(tcNode));
   });
 
   test(
@@ -157,24 +173,30 @@ void main() {
       // Pre-existing v51 Tailscale account and servers survive intact.
       expect(Stores.tailscaleAccount.fetchOneRaw('ts-v51')?.name, 'homelab');
       final srv = Stores.server.fetchOneRaw('srv-v51')!;
-      expect(srv.ssh?.hasTailcat, isFalse);
-      expect(srv.ssh?.tailcatAddress, isNull);
-      expect(srv.ssh?.tailcatDerpMapUrl, isNull);
+      final srvNode = SpiRouteQuery.primarySshNodeOf(srv)!;
+      expect(
+        srvNode.via == null ? null : Stores.node.fetchOne(srvNode.via!),
+        isNot(isA<TailcatNode>()),
+      );
+      expect(Stores.node.fetch().whereType<TailcatNode>(), isEmpty);
+
       final tsSrv = Stores.server.fetchOneRaw('ts-srv-v51')!;
       expect(tsSrv.name, 'ts-node');
-      expect(tsSrv.ssh?.ip, '100.64.0.9');
-      expect(tsSrv.ssh?.tailscaleAccountId, 'ts-v51');
-      expect(tsSrv.monitorHttp?.tailscaleAccountId, 'ts-v51');
-      expect(tsSrv.ssh?.hasTailcat, isFalse);
-      expect(tsSrv.ssh?.tailcatAddress, isNull);
-      expect(tsSrv.ssh?.tailcatDerpMapUrl, isNull);
+      final tsSshNode = SpiRouteQuery.primarySshNodeOf(tsSrv)!;
+      expect(tsSshNode.host, '100.64.0.9');
+      final tsSshVia = Stores.node.fetchOne(tsSshNode.via!);
+      expect(tsSshVia, isA<TailscaleNode>());
+      expect((tsSshVia! as TailscaleNode).accountId, 'ts-v51');
+      final tsMonNode = SpiRouteQuery.enabledMonitorNodesOf(tsSrv).single;
+      final tsMonVia = Stores.node.fetchOne(tsMonNode.via!);
+      expect(tsMonVia, isA<TailscaleNode>());
+      expect((tsMonVia! as TailscaleNode).accountId, 'ts-v51');
 
       // Migrated database persists new Tailcat servers cleanly.
       const addr = 'tcAQIDBAUGBwgJCgsMDQ4PEA';
-      Stores.server.put(
-        const Spi(
-          id: 'srv-tc-new',
-          name: 'tailcat-new',
+      Stores.server.saveLegacy(
+        const LegacySpiData(
+          base: Spi(id: 'srv-tc-new', name: 'tailcat-new'),
           ssh: SshCredential(
             ip: '',
             port: 2222,
@@ -185,12 +207,12 @@ void main() {
         ),
       );
       final saved = Stores.server.fetchOneRaw('srv-tc-new')!;
-      expect(saved.ssh?.hasTailcat, isTrue);
-      expect(saved.ssh?.tailcatAddress, addr);
-      expect(
-        saved.ssh?.tailcatDerpMapUrl,
-        'https://derp.example.com/derpmap.json',
-      );
+      final savedSsh = SpiRouteQuery.primarySshNodeOf(saved)!;
+      final savedTc = Stores.node.fetchOne(savedSsh.via!);
+      expect(savedTc, isA<TailcatNode>());
+      final savedTailcat = savedTc! as TailcatNode;
+      expect(savedTailcat.address, addr);
+      expect(savedTailcat.derpMapUrl, 'https://derp.example.com/derpmap.json');
     },
   );
 }

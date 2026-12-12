@@ -373,12 +373,14 @@ CREATE TABLE IF NOT EXISTS "server_route" (
           : null;
       final hasSshRow =
           sshIp != null || (tailcatAddr != null && tailcatAddr.isNotEmpty);
-      final spi = Spi(
-        id: id,
-        name: r['name'] as String,
-        autoConnect: (r['auto_connect'] as int? ?? 1) == 1,
-        customSystemType: SystemType.values.firstWhereOrNull(
-          (e) => e.name == r['system_type'],
+      final legacyData = LegacySpiData(
+        base: Spi(
+          id: id,
+          name: r['name'] as String,
+          autoConnect: (r['auto_connect'] as int? ?? 1) == 1,
+          customSystemType: SystemType.values.firstWhereOrNull(
+            (e) => e.name == r['system_type'],
+          ),
         ),
         ssh: !hasSshRow
             ? null
@@ -439,7 +441,7 @@ CREATE TABLE IF NOT EXISTS "server_route" (
         local: (r['is_local'] as int? ?? 0) == 1,
       );
       legacyById[id] = (
-        spi: spi,
+        data: legacyData,
         updatedAt: r['updated_at'] as int? ?? 0,
         rev: r['rev'] as int? ?? 0,
         hlc: hlcBySource[('server', id)],
@@ -660,7 +662,7 @@ CREATE TABLE IF NOT EXISTS "server_route" (
 }
 
 /// A v52 server as m052 and m004's Hive path read it, with the stamp it keeps.
-typedef LegacyServerRow = ({Spi spi, int updatedAt, int rev, String? hlc});
+typedef LegacyServerRow = ({LegacySpiData data, int updatedAt, int rev, String? hlc});
 
 /// The rows lifting v52 servers writes (#2107): credentials, nodes, routes and
 /// pending references, each object stamped as the record it came from.
@@ -712,8 +714,8 @@ final class LegacyRouteRows {
     for (final sid in _topologicalSort(order, jumpsByServer)) {
       final entry = servers[sid];
       if (entry == null) continue;
-      final lifted = LegacySpi.lift(
-        entry.spi,
+      final lifted = LegacySpi.liftData(
+        entry.data,
         resolveJumpNodes: (jumpId) =>
             dialable[jumpId] ?? storedJumpNodes?.call(jumpId) ?? const [],
         proxyExists: proxyExists,

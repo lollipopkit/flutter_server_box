@@ -63,7 +63,7 @@ abstract class PveConfig with _$PveConfig {
   /// so it reaches a PVE host over SSH, its agent's relay, or locally alike.
   static const localAddr = 'https://127.0.0.1:8006';
 
-  /// Just for showing the shape, next to `Spix.example`. **Not** a default.
+  /// Just for showing the shape, next to `LegacySpiData.exampleJson`. **Not** a default.
   static const example = PveConfig(
     addr: 'https://localhost:8006',
     auth: PveAuth.token,

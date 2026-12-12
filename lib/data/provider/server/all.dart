@@ -300,8 +300,10 @@ class ServersNotifier extends _$ServersNotifier {
 
     if (isRouteSave) {
       validateDraftRoute();
-    } else {
-      spi.validateOrThrow();
+    } else if (old == null ||
+        !spi.routes.any((r) => r.enabled) ||
+        !listEquals(old.routes, spi.routes)) {
+      _validateStoredRoutes(spi);
     }
 
     if (old == null) {
@@ -517,6 +519,16 @@ class ServersNotifier extends _$ServersNotifier {
     );
   }
 
+  void _validateStoredRoutes(Spi spi) {
+    final validation = Stores.server.routePlanner().validate(
+      spi,
+      requireEnabledDestination: true,
+    );
+    if (!validation.isValid) {
+      throw RouteValidationException(validation.errors);
+    }
+  }
+
   /// [spi] as the store reads it back, so [state] holds what a later
   /// `ServerStore.update` compares against (child tables keep no order).
   Spi _committed(Spi spi) => Stores.server.fetchOne(spi.id) ?? spi;
@@ -688,46 +700,6 @@ class ServersNotifier extends _$ServersNotifier {
       }
       return out;
     }
-    if (spi.sshOn case final s?) {
-      final tcAddr = s.tailcatAddress?.trim();
-      final proxyCmd = s.proxyCommand?.trim();
-      final proxyId = s.proxyId?.trim();
-      final tsId = s.tailscaleAccountId?.trim();
-      final hasTc = tcAddr != null && tcAddr.isNotEmpty;
-      final hasCmd = proxyCmd != null && proxyCmd.isNotEmpty;
-      final hasProxy = proxyId != null && proxyId.isNotEmpty;
-      final hasTs = tsId != null && tsId.isNotEmpty;
-      final hasJump = s.resolvedJumpIds.isNotEmpty;
-      Object? hopChain;
-      if (hasTc && !hasCmd && !hasProxy && !hasTs && !hasJump) {
-        final rawDerp = s.tailcatDerpMapUrl?.trim();
-        final derp = rawDerp != null && rawDerp.isNotEmpty ? rawDerp : null;
-        hopChain = (('tailcat', tcAddr, derp), null);
-      } else if (hasCmd && !hasTc && !hasProxy && !hasTs && !hasJump) {
-        hopChain = (('command', proxyCmd), null);
-      } else if (hasTs && !hasTc && !hasCmd && !hasProxy && !hasJump) {
-        hopChain = (('tailscale', tsId), null);
-      } else if (hasTc || hasCmd || hasProxy || hasTs || hasJump) {
-        Object? jumpChain;
-        for (final jid in s.resolvedJumpIds) {
-          jumpChain = (jid, jumpChain);
-        }
-        hopChain = (
-          'legacy_via',
-          hasTc ? tcAddr : null,
-          hasTc ? s.tailcatDerpMapUrl?.trim() : null,
-          hasCmd ? proxyCmd : null,
-          hasProxy ? proxyId : null,
-          hasTs ? tsId : null,
-          jumpChain,
-        );
-      }
-      final effectiveHost = hasTc ? null : s.ip;
-      out.add(('ssh', effectiveHost, s.port, s.user, hopChain));
-      if (s.alterUrl case final alter? when alter.trim().isNotEmpty) {
-        out.add(('alter', alter.trim()));
-      }
-    }
     return out;
   }
 
@@ -746,9 +718,7 @@ class ServersNotifier extends _$ServersNotifier {
           !listEquals(old.routes, committed.routes) ||
           !setEquals(oldSshLogins, newSshLogins);
     }
-    return topologyChanged ||
-        !listEquals(old.routes, committed.routes) ||
-        old.sshOn != committed.sshOn;
+    return topologyChanged || !listEquals(old.routes, committed.routes);
   }
 
   Future<void> _applyUpdatedState(
@@ -822,7 +792,10 @@ class ServersNotifier extends _$ServersNotifier {
       SudoPassword.forget(old.id);
     }
 
-    if (topologyChanged || newSpi.shouldReconnect(old)) {
+    if (topologyChanged ||
+        old.id != newSpi.id ||
+        old.dialMode != newSpi.dialMode ||
+        !listEquals(old.routes, newSpi.routes)) {
       TryLimiter.reset(newSpi.id);
       if (!newManualDisconnected.contains(newSpi.id)) {
         unawaited(
@@ -865,19 +838,6 @@ class ServersNotifier extends _$ServersNotifier {
           cred.user == user) {
         return other;
       }
-      final legacy = other.sshOn;
-      if (node == null &&
-          legacy != null &&
-          !legacy.hasTailcat &&
-          legacy.resolvedJumpIds.isEmpty &&
-          (legacy.proxyId?.trim().isEmpty ?? true) &&
-          (legacy.tailscaleAccountId?.trim().isEmpty ?? true) &&
-          (legacy.proxyCommand?.trim().isEmpty ?? true) &&
-          legacy.ip == host &&
-          legacy.port == port &&
-          legacy.user == user) {
-        return other;
-      }
     }
     return null;
   }
@@ -892,14 +852,29 @@ class ServersNotifier extends _$ServersNotifier {
   }) => _mutate(() async {
     if (!state.servers.containsKey(spi.id)) {
       Spi? duplicate;
-      final incomingNode = ownedNodes?.whereType<SshNode>().firstWhereOrNull(
-        (n) => spi.routes.any((r) => r.enabled && r.nodeId == n.id),
-      );
-      final incomingCred = incomingNode == null
+      final nodesById = ownedNodes == null
           ? null
-          : ownedCredentials
-                ?.whereType<route.SshCredential>()
-                .firstWhereOrNull((c) => c.id == incomingNode.credentialId);
+          : {
+              if (getIt.isRegistered<NodeStore>())
+                for (final n in Stores.node.fetch()) n.id: n,
+              for (final n in ownedNodes) n.id: n,
+            };
+      final credsById = ownedCredentials == null
+          ? null
+          : {
+              if (getIt.isRegistered<CredentialStore>())
+                for (final c in Stores.credential.fetch()) c.id: c,
+              for (final c in ownedCredentials) c.id: c,
+            };
+      final incomingNode = SpiRouteQuery.primarySshNodeOf(
+        spi,
+        nodesById: nodesById,
+      );
+      final incomingCred = SpiRouteQuery.primarySshCredentialOf(
+        spi,
+        nodesById: nodesById,
+        credentialsById: credsById,
+      );
       if (incomingNode != null &&
           incomingCred != null &&
           incomingNode.via == null) {
@@ -908,10 +883,6 @@ class ServersNotifier extends _$ServersNotifier {
           port: incomingNode.port,
           user: incomingCred.user,
         );
-      } else if (spi.routes.isEmpty) {
-        duplicate = state.servers.values
-            .where((other) => other.isSameAs(spi))
-            .firstOrNull;
       }
       if (duplicate != null) return duplicate;
     }
@@ -931,7 +902,7 @@ class ServersNotifier extends _$ServersNotifier {
   });
 
   Future<void> _addServer(Spi spi) async {
-    spi.validateOrThrow();
+    _validateStoredRoutes(spi);
 
     final exists = state.servers.containsKey(spi.id);
     final newOrder = List<String>.from(state.serverOrder);
@@ -1136,10 +1107,13 @@ class ServersNotifier extends _$ServersNotifier {
       _mutate(() => _updateServer(old, newSpi));
 
   Future<void> _updateServer(Spi old, Spi newSpi) async {
-    newSpi.validateOrThrow();
+    if (!newSpi.routes.any((r) => r.enabled) ||
+        !listEquals(old.routes, newSpi.routes)) {
+      _validateStoredRoutes(newSpi);
+    }
 
     final current = state.servers[old.id];
-    if (current == null || !current.sameConfigAs(old)) {
+    if (current == null || current != old) {
       throw const ServerChangedConcurrently();
     }
 

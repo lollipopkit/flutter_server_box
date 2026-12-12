@@ -28,7 +28,9 @@ import 'package:server_box/data/model/file/file_ref.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/app/session_requests.dart';
 import 'package:server_box/data/provider/file_transfer.dart';
+import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/single.dart';
+import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/terminal/terminal_source.dart';
 import 'package:server_box/src/rust/api/files.dart' as files;
@@ -89,6 +91,7 @@ class _SftpPageState extends ConsumerState<SftpPage> {
   /// The server as it was when the browser's backend was opened: what the
   /// listing, and so any answer given about it, is of. Null until then.
   Spi? _openedOn;
+  String? _openedRouteDigest;
   late _SudoEscalation _escalation;
 
   /// Whether every operation goes through sudo without trying first. Turned on
@@ -130,6 +133,14 @@ class _SftpPageState extends ConsumerState<SftpPage> {
     }
   }
 
+  bool _sameOpenedEndpoint(Spi next) {
+    final opened = _openedOn;
+    if (opened == null) return true;
+    if (!sameFileEndpoint(opened, next)) return false;
+    final openedDigest = _openedRouteDigest;
+    return openedDigest == null || fileEndpointRouteDigest(next) == openedDigest;
+  }
+
   /// [SshFileRef.forServer] on the server the listing is of, so what is sent
   /// from it, or replaced on approval given in it, is where it was shown; an
   /// edit that points the server elsewhere opens the browser again (`build`).
@@ -137,7 +148,7 @@ class _SftpPageState extends ConsumerState<SftpPage> {
     final now = _current;
     final opened = _openedOn;
     return SshFileRef.forServer(
-      opened == null || sameFileEndpoint(opened, now) ? now : opened,
+      opened == null || _sameOpenedEndpoint(now) ? now : opened,
       path,
     );
   }
@@ -184,9 +195,20 @@ class _SftpPageState extends ConsumerState<SftpPage> {
   Widget build(BuildContext context) {
     final start = ref.watch(_sftpStartProvider(_stateKey)) ?? _ensureStart();
     ref.listen(serverProvider(_spi.id).select((s) => s.spi), (_, next) {
-      final opened = _openedOn;
-      if (opened != null && !sameFileEndpoint(opened, next)) _retry();
+      if (_openedOn != null && !_sameOpenedEndpoint(next)) _retry();
     });
+    if (getIt.isRegistered<ServerStore>()) {
+      ref.listen(
+        serversProvider.select(
+          (s) => (spi: s.servers[_spi.id], rev: s.routeRevision),
+        ),
+        (_, next) {
+          if (_openedOn == null) return;
+          final nextSpi = next.spi ?? _current;
+          if (!_sameOpenedEndpoint(nextSpi)) _retry();
+        },
+      );
+    }
     return FutureWidget(
       future: start,
       loading: _buildPlaceholder(UIs.centerLoading),
@@ -361,6 +383,7 @@ extension _Open on _SftpPageState {
         .ensureShellClient();
     _client = client;
     _openedOn = spi;
+    _openedRouteDigest = fileEndpointRouteDigest(spi);
     final connectedUser =
         sshClientUsername(client) ?? SpiRouteQuery.primarySshUserOf(spi);
     _sudoHelper = SftpSudoHelper(
@@ -622,11 +645,14 @@ extension _Actions on _SftpPageState {
     // Everything below is asked of, and sent to, the server the browser is
     // open on: an answer about one endpoint is no approval for another.
     final spi = _openedOn;
-    if (spi == null || !_stillOn(spi)) return;
+    if (spi == null) return;
+    final expectedDigest = _openedRouteDigest ?? fileEndpointRouteDigest(spi);
+    if (!_stillOn(spi, expectedDigest: expectedDigest)) return;
     final settled = await settleTakenNames(context, handle.backend, [
       (name: name, isDir: false, path: remote),
     ]);
     if (settled == null || !settled.go.contains(remote) || !mounted) return;
+    if (!_stillOn(spi, expectedDigest: expectedDigest)) return;
     final replace = settled.replacing.containsKey(remote);
 
     if (!_sudoMode.value) {
@@ -634,7 +660,7 @@ extension _Actions on _SftpPageState {
       // is a queued job, and a job that dies on the far side reports its
       // refusal in a list nobody is looking at.
       if (await _sudoHelper.canWrite(handle.path)) {
-        if (!_stillOn(spi)) return;
+        if (!_stillOn(spi, expectedDigest: expectedDigest)) return;
         ref
             .read(fileTransferProvider.notifier)
             .add(
@@ -647,10 +673,12 @@ extension _Actions on _SftpPageState {
         return;
       }
       if (!mounted || !await _escalation.confirmRetry()) return;
+      if (!_stillOn(spi, expectedDigest: expectedDigest)) return;
     }
 
     final ok = await _uploadViaSudo(
       spi: spi,
+      expectedDigest: expectedDigest,
       local: local,
       remote: remote,
       name: name,
@@ -664,13 +692,18 @@ extension _Actions on _SftpPageState {
   /// piping the bytes through a shell would be a base64 round trip.
   Future<bool> _uploadViaSudo({
     required Spi spi,
+    required String expectedDigest,
     required String local,
     required String remote,
     required String name,
     required bool replace,
   }) async {
     final pwd = await _sudoHelper.ensurePassword();
-    if (pwd == null || !mounted || !_stillOn(spi)) return false;
+    if (pwd == null ||
+        !mounted ||
+        !_stillOn(spi, expectedDigest: expectedDigest)) {
+      return false;
+    }
 
     final staging = '/tmp/serverbox-upload-'
         '${DateTime.now().microsecondsSinceEpoch}-$name';
@@ -708,11 +741,16 @@ extension _Actions on _SftpPageState {
     return true;
   }
 
-  /// Whether the server is still reached the way it was when [spi] was read.
-  /// One edited since is opened again, and nothing is sent this time.
-  bool _stillOn(Spi spi) {
+  /// Whether the server is still reached the way it was when [spi] was read
+  /// and [expectedDigest] was captured. One edited since is opened again, and
+  /// nothing is sent this time.
+  bool _stillOn(Spi spi, {required String expectedDigest}) {
     if (!mounted) return false;
-    if (sameFileEndpoint(spi, _current)) return true;
+    final current = _current;
+    if (sameFileEndpoint(spi, current) &&
+        fileEndpointRouteDigest(current) == expectedDigest) {
+      return true;
+    }
     Toast.error(libL10n.fail);
     _retry();
     return false;

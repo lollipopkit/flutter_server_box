@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/route/route_planner.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/ssh/client.dart';
 import 'package:server_box/core/sync/backup_restore.dart';
 import 'package:server_box/core/utils/server_share_codec.dart';
@@ -12,14 +14,16 @@ import 'package:server_box/data/model/file/file_ref.dart';
 import 'package:server_box/data/model/route/credential.dart' as route;
 import 'package:server_box/data/model/route/legacy_spi.dart';
 import 'package:server_box/data/model/route/node.dart';
+import 'package:server_box/data/model/route/route_graph.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/server/ssh_proxy.dart';
 import 'package:server_box/data/store/entity_store.dart';
-import 'package:server_box/data/store/server.dart';
+import 'package:server_box/data/store/pending_ref.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/store/sync_records.dart';
 
+import '../../helpers/route_fixture.dart';
 import '../../helpers/rust_lib_helper.dart';
 import '../../helpers/test_db.dart';
 
@@ -43,31 +47,31 @@ void main() {
 
   tearDown(closeTestDb);
 
-  test('Spi.validate rejects combining proxyId with jumpIds or proxyCommand', () {
-    const withJump = Spi(
-      id: 's1',
-      name: 'app',
-      ssh: SshCredential(ip: '10.0.0.1', proxyId: 'p1', jumpIds: ['j1']),
+  test('RoutePlanner validates proxy hop nodes and rejects missing proxy targets', () {
+    const proxy = ProxyNode(
+      id: 'p1',
+      name: 'gw',
+      type: ProxyType.socks5,
+      host: '127.0.0.1',
+      port: 1080,
     );
-    expect(withJump.validate(), SpiValidationError.sshProxyConflict);
+    final valid = sshServerFixture(id: 's1', name: 'app', host: '10.0.0.1', via: 'p1');
+    final validPlanner = RoutePlanner(
+      nodesById: {...valid.nodesById, proxy.id: proxy},
+      credentialsById: valid.credentialsById,
+      tailscaleAccountsById: const {},
+    );
+    expect(validPlanner.validate(valid.spi).isValid, isTrue);
 
-    const withCmd = Spi(
-      id: 's2',
-      name: 'app2',
-      ssh: SshCredential(
-        ip: '10.0.0.1',
-        proxyId: 'p1',
-        proxyCommand: 'nc %h %p',
-      ),
+    final missingProxyPlanner = RoutePlanner(
+      nodesById: valid.nodesById,
+      credentialsById: valid.credentialsById,
+      tailscaleAccountsById: const {},
     );
-    expect(withCmd.validate(), SpiValidationError.sshProxyConflict);
-
-    const proxyOnly = Spi(
-      id: 's3',
-      name: 'app3',
-      ssh: SshCredential(ip: '10.0.0.1', proxyId: 'p1'),
+    expect(
+      missingProxyPlanner.validate(valid.spi).errors.map((e) => e.kind),
+      contains(RouteValidationErrorKind.missingNode),
     );
-    expect(proxyOnly.validate(), isNull);
   });
 
   test('BackupV2 restores proxies and remaps server ssh.proxyId on name reconcile', () async {
@@ -89,16 +93,15 @@ void main() {
       user: 'ops',
       pwd: 'pw',
     );
-    const backupServer = Spi(
-      id: 'srv-1',
-      name: 'db',
+    const backupServer = LegacySpiData(
+      base: Spi(id: 'srv-1', name: 'db'),
       ssh: SshCredential(ip: '10.0.0.9', proxyId: 'remote-p'),
     );
 
     final encoded = BackupV2(
       version: BackupV2.formatVer,
       date: DateTime.now().millisecondsSinceEpoch,
-      spis: {backupServer.id: backupServer.toJson()},
+      spis: {backupServer.base.id: backupServer.toJson()},
       snippets: const {},
       keys: const {},
       sshProxies: {backupProxy.id: backupProxy.toJson()},
@@ -119,7 +122,7 @@ void main() {
 
     final restoredServer = Stores.server.fetchOneRaw('srv-1');
     expect(restoredServer, isNotNull);
-    expect(restoredServer!.ssh!.proxyId, 'local-p');
+    expect(_proxyViaOf('srv-1'), 'local-p');
   });
 
   test('ServerShare bundles proxy without stripping and deduplicates/renames on install', () {
@@ -133,59 +136,80 @@ void main() {
       pwd: 'secret',
     );
     _proxyStore.put(proxy);
-    const server = Spi(
+    final server = seedSshServer(
       id: 's-share',
       name: 'prod',
-      ssh: SshCredential(ip: '192.168.1.5', proxyId: 'p-share'),
+      host: '192.168.1.5',
+      via: 'p-share',
     );
 
     final share = ServerShare.of(server);
-    expect(share.version, 3);
-    expect(share.proxy, proxy);
-    expect(share.spi.ssh!.proxyId, 'p-share');
+    expect(share.version, ServerShare.formatVer);
     expect(share.carriesSecret, isTrue);
     expect(ServerShare.omissionsOf(server), isEmpty);
+    final bundledProxy = share.decodedNodes.whereType<ProxyNode>().single;
+    expect(bundledProxy.host, '10.10.0.1');
+    expect(bundledProxy.port, 1080);
+    expect(bundledProxy.type, ProxyType.socks5);
+    final bundledCred = share.decodedCredentials
+        .whereType<route.ProxyCredential>()
+        .single;
+    expect(bundledCred.user, 'alice');
+    expect(bundledCred.pwd, 'secret');
 
-    // Re-importing on a device that already has the identical proxy reuses it.
-    final sameResult = ServerShareInstaller.install(share);
+    // Legacy v3 share re-importing on a device with the identical proxy reuses it.
+    const legacyShare = ServerShare(
+      version: 3,
+      proxy: proxy,
+      spi: Spi(id: 's-legacy-same', name: 'legacy-prod'),
+      legacySpi: LegacySpiData(
+        base: Spi(id: 's-legacy-same', name: 'legacy-prod'),
+        ssh: SshCredential(ip: '192.168.1.6', proxyId: 'p-share'),
+      ),
+    );
+    final sameResult = ServerShareInstaller.install(legacyShare);
     expect(sameResult.addedProxy, isNull);
-    expect(sameResult.spi.ssh!.proxyId, 'p-share');
+    expect(_proxyViaOf(sameResult.spi.id), 'p-share');
     expect(_proxyStore.fetch(), hasLength(1));
 
-    // Importing a share whose proxy has a colliding name but different target
-    // creates a renamed copy rather than overwriting the local proxy.
-    final otherShare = share.copyWith(
+    // Importing a legacy v3 share whose proxy has a colliding name but different
+    // target creates a renamed copy rather than overwriting the local proxy.
+    final otherShare = ServerShare(
+      version: 3,
       proxy: proxy.copyWith(id: 'p-other', host: '10.10.0.2'),
-      spi: share.spi.copyWith(
-        id: 's-other',
-        ssh: share.spi.ssh!.copyWith(proxyId: () => 'p-other'),
+      spi: const Spi(id: 's-other', name: 'other-prod'),
+      legacySpi: const LegacySpiData(
+        base: Spi(id: 's-other', name: 'other-prod'),
+        ssh: SshCredential(ip: '192.168.1.7', proxyId: 'p-other'),
       ),
     );
     final renamedResult = ServerShareInstaller.install(otherShare);
     expect(renamedResult.addedProxy, isNotNull);
     expect(renamedResult.addedProxy!.name, isNot('corp-s5'));
-    expect(renamedResult.spi.ssh!.proxyId, renamedResult.addedProxy!.id);
+    expect(_proxyViaOf(renamedResult.spi.id), renamedResult.addedProxy!.id);
     expect(_proxyStore.fetch(), hasLength(2));
     expect(_proxyStore.fetchOne('p-share')!.host, '10.10.0.1');
   });
 
   test('ServerShare reports missingProxy omission and rolls back cache on install failure', () {
-    const dangling = Spi(
-      id: 's-dangling',
-      name: 'broken',
-      ssh: SshCredential(ip: '10.0.0.1', proxyId: 'nonexistent'),
+    Stores.server.saveLegacy(
+      const LegacySpiData(
+        base: Spi(id: 's-dangling', name: 'broken'),
+        ssh: SshCredential(ip: '10.0.0.1', proxyId: 'nonexistent'),
+      ),
+      strict: false,
     );
+    final dangling = Stores.server.fetchOneRaw('s-dangling')!;
     expect(
       ServerShare.omissionsOf(dangling),
       contains(ServerShareOmission.missingProxy),
     );
     final packed = ServerShare.of(dangling);
-    expect(packed.proxy, isNull);
-    expect(packed.spi.ssh!.proxyId, isNull);
+    expect(packed.spi.routes, isEmpty);
 
-    // Invalid share (proxy + proxyCommand conflict) must roll back DB and cache.
+    // Invalid share (dangling route node reference) must roll back DB and cache.
     const invalidShare = ServerShare(
-      version: ServerShare.formatVer,
+      version: 3,
       proxy: SshProxy(
         id: 'p-rollback',
         name: 'rollback-proxy',
@@ -195,16 +219,12 @@ void main() {
       spi: Spi(
         id: 's-invalid',
         name: 'conflict',
-        ssh: SshCredential(
-          ip: '10.0.0.5',
-          proxyId: 'p-rollback',
-          proxyCommand: 'nc %h %p',
-        ),
+        routes: [ServerRoute(nodeId: 'missing-route-node')],
       ),
     );
     expect(
       () => ServerShareInstaller.install(invalidShare),
-      throwsA(isA<SpiValidationException>()),
+      throwsA(isA<RouteValidationException>()),
     );
     expect(_proxyStore.fetch(), isEmpty);
     expect(_proxyStore.fetchOne('p-rollback'), isNull);
@@ -218,9 +238,8 @@ void main() {
       host: '10.0.0.2',
       port: 1080,
     );
-    const server = Spi(
-      id: 's-sync',
-      name: 'web',
+    const server = LegacySpiData(
+      base: Spi(id: 's-sync', name: 'web'),
       ssh: SshCredential(ip: '10.0.0.8', proxyId: 'p-sync'),
     );
     final srvJson = jsonDecode(jsonEncode(server.toJson()));
@@ -233,7 +252,7 @@ void main() {
     final written = EntityRecords.instance.write([
       (
         c: 'server',
-        id: server.id,
+        id: server.base.id,
         h: h(1),
         d: {'spi': srvJson, 'container': const <String, Object?>{}, 'pve': null},
       ),
@@ -248,9 +267,10 @@ void main() {
     Stores.server.dropCache();
     _proxyStore.dropCache();
     expect(_proxyStore.fetchOne('p-sync'), proxy);
-    expect(Stores.server.fetchOneRaw('s-sync')!.ssh!.proxyId, 'p-sync');
+    expect(_proxyViaOf('s-sync'), 'p-sync');
 
-    // Tombstone deletes proxy and unlinks server.
+    // Tombstone marks the referenced proxy held so it disappears from live
+    // proxy queries and the server route fails closed instead of dialing direct.
     EntityRecords.instance.write([
       (
         c: 'ssh_proxy',
@@ -262,7 +282,9 @@ void main() {
     Stores.server.dropCache();
     _proxyStore.dropCache();
     expect(_proxyStore.fetchOne('p-sync'), isNull);
-    expect(Stores.server.fetchOneRaw('s-sync')!.ssh!.proxyId, isNull);
+    expect(HeldRows.heldIds(Stores.node.db, 'node'), contains('p-sync'));
+    final syncAfter = Stores.server.fetchOneRaw('s-sync')!;
+    expect(Stores.server.routePlanner().candidates(syncAfter).single.isPending, isTrue);
   });
 
   test('SshTransferCreds collects proxies for target and jump chain, and genClient refuses missing proxy', () async {
@@ -274,33 +296,45 @@ void main() {
     );
     _proxyStore.put(jumpProxy);
 
-    const jump = Spi(
+    final jump = seedSshServer(
       id: 'srv-jump',
       name: 'bastion',
-      ssh: SshCredential(ip: '10.0.0.1', proxyId: 'p-jump'),
+      host: '10.0.0.1',
+      via: 'p-jump',
     );
-    const target = Spi(
+    final target = seedSshServer(
       id: 'srv-target',
       name: 'app',
-      ssh: SshCredential(ip: '10.0.0.2', jumpIds: ['srv-jump']),
+      host: '10.0.0.2',
+      via: jump.routes.single.nodeId,
     );
-    Stores.server.put(jump);
-    Stores.server.put(target);
 
     final creds = SshTransferCreds.forServer(target);
-    expect(creds.proxiesById, isNotNull);
-    expect(creds.proxiesById!['p-jump'], jumpProxy);
+    expect(creds.routeGraph, isNotNull);
+    expect(
+      creds.routeGraph!.nodes['p-jump'],
+      isA<ProxyNode>()
+          .having((p) => p.host, 'host', '127.0.0.1')
+          .having((p) => p.port, 'port', 1080),
+    );
 
     // Missing proxy fails fast with SSHErr rather than dialing directly.
-    const broken = Spi(
-      id: 'srv-missing',
-      name: 'missing-proxy',
-      ssh: SshCredential(ip: '127.0.0.1', port: 1, proxyId: 'gone'),
+    Stores.server.saveLegacy(
+      const LegacySpiData(
+        base: Spi(id: 'srv-missing', name: 'missing-proxy'),
+        ssh: SshCredential(ip: '127.0.0.1', port: 1, proxyId: 'gone'),
+      ),
+      strict: false,
     );
+    final broken = Stores.server.fetchOneRaw('srv-missing')!;
     await expectLater(
       genClient(broken, proxiesById: const {}),
       throwsA(
-        isA<SSHErr>().having((e) => e.message, 'message', contains('not found')),
+        isA<SSHErr>().having(
+          (e) => e.message,
+          'message',
+          contains('unresolved reference gone'),
+        ),
       ),
     );
   });
@@ -357,9 +391,8 @@ void main() {
         spis: {
           's-swap': jsonDecode(
             jsonEncode(
-              const Spi(
-                id: 's-swap',
-                name: 'app',
+              const LegacySpiData(
+                base: Spi(id: 's-swap', name: 'app'),
                 ssh: SshCredential(ip: '10.0.0.9', proxyId: 'bak-new'),
               ).toJson(),
             ),
@@ -388,7 +421,7 @@ void main() {
       await swap.restoreStores(force: true);
       expect(_proxyStore.fetchOne('local-p')?.name, 'office-old');
       expect(_proxyStore.fetchOne('bak-new')?.name, 'office');
-      expect(Stores.server.fetchOneRaw('s-swap')?.ssh?.proxyId, 'bak-new');
+      expect(_proxyViaOf('s-swap'), 'bak-new');
 
       // Interdependent forced renames (A: alpha->beta, B: beta->gamma) must
       // succeed in BOTH backup iteration orders without skipping either row.
@@ -450,9 +483,8 @@ void main() {
         spis: {
           's-dep': jsonDecode(
             jsonEncode(
-              const Spi(
-                id: 's-dep',
-                name: 'dep-srv',
+              const LegacySpiData(
+                base: Spi(id: 's-dep', name: 'dep-srv'),
                 ssh: SshCredential(ip: '10.0.1.9', proxyId: 'remote-office'),
               ).toJson(),
             ),
@@ -479,10 +511,7 @@ void main() {
       expect(remoteRestored, isNotNull);
       expect(remoteRestored!.name, 'office (remote)');
       expect(remoteRestored.host, '10.0.0.99');
-      expect(
-        Stores.server.fetchOneRaw('s-dep')?.ssh?.proxyId,
-        'remote-office',
-      );
+      expect(_proxyViaOf('s-dep'), 'remote-office');
 
       // Tombstone deleting a local proxy whose name is reused by a new proxy
       // succeeds without UNIQUE(name) conflict.
@@ -582,9 +611,8 @@ void main() {
         host: '10.0.0.2',
         port: 1080,
       );
-      const server1 = Spi(
-        id: 's-order-1',
-        name: 'web-1',
+      const server1 = LegacySpiData(
+        base: Spi(id: 's-order-1', name: 'web-1'),
         ssh: SshCredential(ip: '10.0.1.1', proxyId: 'remote-p1'),
       );
       EntityRecords.instance.write([
@@ -593,7 +621,7 @@ void main() {
       EntityRecords.instance.write([
         (
           c: 'server',
-          id: server1.id,
+          id: server1.base.id,
           h: h(2),
           d: {
             'spi': jsonDecode(jsonEncode(server1.toJson())),
@@ -603,7 +631,7 @@ void main() {
         ),
       ]);
       Stores.server.dropCache();
-      expect(Stores.server.fetchOneRaw('s-order-1')!.ssh!.proxyId, 'local-p');
+      expect(_proxyViaOf('s-order-1'), 'local-p');
 
       // Order 2: Server arrives first in an earlier batch, then aliased proxy arrives later.
       const remoteProxy2 = SshProxy(
@@ -613,15 +641,14 @@ void main() {
         host: '10.0.0.2',
         port: 1080,
       );
-      const server2 = Spi(
-        id: 's-order-2',
-        name: 'web-2',
+      const server2 = LegacySpiData(
+        base: Spi(id: 's-order-2', name: 'web-2'),
         ssh: SshCredential(ip: '10.0.1.2', proxyId: 'remote-p2'),
       );
       EntityRecords.instance.write([
         (
           c: 'server',
-          id: server2.id,
+          id: server2.base.id,
           h: h(3),
           d: {
             'spi': jsonDecode(jsonEncode(server2.toJson())),
@@ -631,16 +658,16 @@ void main() {
         ),
       ]);
       Stores.server.dropCache();
-      // Pending proxy remains visible on Spi and fails closed instead of dialing direct.
+      // Pending proxy remains visible on the route and fails closed instead of dialing direct.
       final pendingServer2 = Stores.server.fetchOneRaw('s-order-2')!;
-      expect(pendingServer2.ssh!.proxyId, 'remote-p2');
+      expect(_proxyViaOf('s-order-2'), 'remote-p2');
       await expectLater(
         genClient(pendingServer2),
         throwsA(
           isA<SSHErr>().having(
             (e) => e.message,
             'message',
-            contains('SSH proxy not found'),
+            contains('unresolved reference remote-p2'),
           ),
         ),
       );
@@ -649,18 +676,17 @@ void main() {
         (c: 'ssh_proxy', id: remoteProxy2.id, h: h(4), d: remoteProxy2.toJson()),
       ]);
       expect(touched, contains('server'));
-      expect(Stores.server.fetchOneRaw('s-order-2')!.ssh!.proxyId, 'local-p');
+      expect(_proxyViaOf('s-order-2'), 'local-p');
 
       // A server explicitly configured without a proxy keeps direct SSH behavior.
-      const directServer = Spi(
-        id: 's-direct-sync',
-        name: 'direct-web',
+      const directServer = LegacySpiData(
+        base: Spi(id: 's-direct-sync', name: 'direct-web'),
         ssh: SshCredential(ip: '10.0.1.99'),
       );
       EntityRecords.instance.write([
         (
           c: 'server',
-          id: directServer.id,
+          id: directServer.base.id,
           h: h(4),
           d: {
             'spi': jsonDecode(jsonEncode(directServer.toJson())),
@@ -670,7 +696,7 @@ void main() {
         ),
       ]);
       Stores.server.dropCache();
-      expect(Stores.server.fetchOneRaw('s-direct-sync')!.ssh!.proxyId, isNull);
+      expect(_proxyViaOf('s-direct-sync'), isNull);
 
       // Order 3: Same batch with server arriving BEFORE its aliased proxy.
       const remoteProxy3 = SshProxy(
@@ -680,15 +706,14 @@ void main() {
         host: '10.0.0.2',
         port: 1080,
       );
-      const server3 = Spi(
-        id: 's-order-3',
-        name: 'web-3',
+      const server3 = LegacySpiData(
+        base: Spi(id: 's-order-3', name: 'web-3'),
         ssh: SshCredential(ip: '10.0.1.3', proxyId: 'remote-p3'),
       );
       EntityRecords.instance.write([
         (
           c: 'server',
-          id: server3.id,
+          id: server3.base.id,
           h: h(5),
           d: {
             'spi': jsonDecode(jsonEncode(server3.toJson())),
@@ -699,7 +724,7 @@ void main() {
         (c: 'ssh_proxy', id: remoteProxy3.id, h: h(6), d: remoteProxy3.toJson()),
       ]);
       Stores.server.dropCache();
-      expect(Stores.server.fetchOneRaw('s-order-3')!.ssh!.proxyId, 'local-p');
+      expect(_proxyViaOf('s-order-3'), 'local-p');
 
       // Local edit while pending prevents a stale proxy arrival from clobbering it.
       const remoteProxy4 = SshProxy(
@@ -709,15 +734,14 @@ void main() {
         host: '10.0.0.2',
         port: 1080,
       );
-      const server4 = Spi(
-        id: 's-order-4',
-        name: 'web-4',
+      const server4 = LegacySpiData(
+        base: Spi(id: 's-order-4', name: 'web-4'),
         ssh: SshCredential(ip: '10.0.1.4', proxyId: 'remote-p4'),
       );
       EntityRecords.instance.write([
         (
           c: 'server',
-          id: server4.id,
+          id: server4.base.id,
           h: h(7),
           d: {
             'spi': jsonDecode(jsonEncode(server4.toJson())),
@@ -727,19 +751,21 @@ void main() {
         ),
       ]);
       Stores.server.dropCache();
-      // User switches pending server4 to direct locally (clearing proxyId).
+      // User switches pending server4 to direct locally (clearing pending via).
       final fetched4 = Stores.server.fetchOneRaw('s-order-4')!;
-      final localEdited = fetched4.copyWith(
-        name: 'web-4-direct',
-        ssh: fetched4.ssh!.copyWith(proxyId: () => null),
+      final node4 = _primarySshNodeOf('s-order-4')!;
+      Stores.server.saveWithOwned(
+        fetched4.copyWith(name: 'web-4-direct'),
+        credentials: Stores.credential.fetchOwnedBy('s-order-4'),
+        nodes: Stores.node.fetchOwnedBy('s-order-4'),
+        clearedPendingViaNodeIds: {node4.id},
       );
-      Stores.server.put(localEdited);
       EntityRecords.instance.write([
         (c: 'ssh_proxy', id: remoteProxy4.id, h: h(8), d: remoteProxy4.toJson()),
       ]);
       Stores.server.dropCache();
       expect(Stores.server.fetchOneRaw('s-order-4')!.name, 'web-4-direct');
-      expect(Stores.server.fetchOneRaw('s-order-4')!.ssh!.proxyId, isNull);
+      expect(_proxyViaOf('s-order-4'), isNull);
 
       // Unrelated local edit (e.g. adding a tag) on a pending-proxy server
       // succeeds without FK failure and still relinks once its proxy arrives.
@@ -750,15 +776,14 @@ void main() {
         host: '10.0.0.2',
         port: 1080,
       );
-      const server5 = Spi(
-        id: 's-order-5',
-        name: 'web-5',
+      const server5 = LegacySpiData(
+        base: Spi(id: 's-order-5', name: 'web-5'),
         ssh: SshCredential(ip: '10.0.1.5', proxyId: 'remote-p5'),
       );
       EntityRecords.instance.write([
         (
           c: 'server',
-          id: server5.id,
+          id: server5.base.id,
           h: h(9),
           d: {
             'spi': jsonDecode(jsonEncode(server5.toJson())),
@@ -769,15 +794,15 @@ void main() {
       ]);
       Stores.server.dropCache();
       final fetched5 = Stores.server.fetchOneRaw('s-order-5')!;
-      expect(fetched5.ssh!.proxyId, 'remote-p5');
-      // Preserves pending proxyId while editing tags locally.
+      expect(_proxyViaOf('s-order-5'), 'remote-p5');
+      // Preserves pending proxy while editing tags locally.
       Stores.server.put(fetched5.copyWith(tags: const ['prod']));
       expect(Stores.server.fetchOneRaw('s-order-5')!.tags, ['prod']);
-      expect(Stores.server.fetchOneRaw('s-order-5')!.ssh!.proxyId, 'remote-p5');
+      expect(_proxyViaOf('s-order-5'), 'remote-p5');
       EntityRecords.instance.write([
         (c: 'ssh_proxy', id: remoteProxy5.id, h: h(10), d: remoteProxy5.toJson()),
       ]);
-      expect(Stores.server.fetchOneRaw('s-order-5')!.ssh!.proxyId, 'local-p');
+      expect(_proxyViaOf('s-order-5'), 'local-p');
 
       // Conflict-name generation skips occupied short and full-ID candidates.
       _proxyStore.put(
@@ -833,16 +858,15 @@ void main() {
       String h(int offset) =>
           syncStampOf(ms: BigInt.from(baseMs + offset), device: BigInt.one);
 
-      Map<String, Object?> serverDoc(Spi spi) => {
+      Map<String, Object?> serverDoc(LegacySpiData spi) => {
         'spi': jsonDecode(jsonEncode(spi.toJson())),
         'container': const <String, Object?>{},
         'pve': null,
       };
 
       // Server referencing a proxy that does not exist locally yet.
-      const sDirect = Spi(
-        id: 's-tomb-direct',
-        name: 'tomb-direct',
+      const sDirect = LegacySpiData(
+        base: Spi(id: 's-tomb-direct', name: 'tomb-direct'),
         ssh: SshCredential(ip: '10.0.2.1', proxyId: 'p-missing-tomb'),
       );
       // Server referencing an aliased proxy ID whose alias target has no row.
@@ -850,26 +874,24 @@ void main() {
         'INSERT INTO sync_state (k, v) VALUES (?, ?);',
         ['alias:ssh_proxy:p-alias-remote', 'p-alias-local'],
       );
-      const sAliased = Spi(
-        id: 's-tomb-alias',
-        name: 'tomb-alias',
+      const sAliased = LegacySpiData(
+        base: Spi(id: 's-tomb-alias', name: 'tomb-alias'),
         ssh: SshCredential(ip: '10.0.2.2', proxyId: 'p-alias-remote'),
       );
       // Server referencing a merely absent proxy with no tombstone.
-      const sAbsent = Spi(
-        id: 's-absent-only',
-        name: 'absent-only',
+      const sAbsent = LegacySpiData(
+        base: Spi(id: 's-absent-only', name: 'absent-only'),
         ssh: SshCredential(ip: '10.0.2.3', proxyId: 'p-still-absent'),
       );
 
       EntityRecords.instance.write([
-        (c: 'server', id: sDirect.id, h: h(1), d: serverDoc(sDirect)),
-        (c: 'server', id: sAliased.id, h: h(2), d: serverDoc(sAliased)),
-        (c: 'server', id: sAbsent.id, h: h(3), d: serverDoc(sAbsent)),
+        (c: 'server', id: sDirect.base.id, h: h(1), d: serverDoc(sDirect)),
+        (c: 'server', id: sAliased.base.id, h: h(2), d: serverDoc(sAliased)),
+        (c: 'server', id: sAbsent.base.id, h: h(3), d: serverDoc(sAbsent)),
       ]);
-      expect(Stores.server.fetchOneRaw(sDirect.id)!.ssh!.proxyId, 'p-missing-tomb');
-      expect(Stores.server.fetchOneRaw(sAliased.id)!.ssh!.proxyId, 'p-alias-local');
-      expect(Stores.server.fetchOneRaw(sAbsent.id)!.ssh!.proxyId, 'p-still-absent');
+      expect(_proxyViaOf(sDirect.base.id), 'p-missing-tomb');
+      expect(_proxyViaOf(sAliased.base.id), 'p-alias-local');
+      expect(_proxyViaOf(sAbsent.base.id), 'p-still-absent');
 
       // Winning tombstones arrive for p-missing-tomb and p-alias-remote even
       // though neither has a local ssh_proxy row.
@@ -879,25 +901,24 @@ void main() {
       ]);
       expect(touched, contains('server'));
       // Cache was invalidated by EntityRecords.write without manual dropCache.
-      expect(Stores.server.fetchOneRaw(sDirect.id)!.ssh!.proxyId, isNull);
-      expect(Stores.server.fetchOneRaw(sAliased.id)!.ssh!.proxyId, isNull);
+      expect(_proxyViaOf(sDirect.base.id), isNull);
+      expect(_proxyViaOf(sAliased.base.id), isNull);
       // Merely absent proxy (no tombstone) keeps its pending link intact.
-      expect(Stores.server.fetchOneRaw(sAbsent.id)!.ssh!.proxyId, 'p-still-absent');
+      expect(_proxyViaOf(sAbsent.base.id), 'p-still-absent');
 
       // Tombstone arriving BEFORE a server referencing the deleted proxy clears
       // the route instead of creating a dead pending link.
       EntityRecords.instance.write([
         (c: 'ssh_proxy', id: 'p-pre-deleted', h: h(6), d: null),
       ]);
-      const sAfterTomb = Spi(
-        id: 's-after-tomb',
-        name: 'after-tomb',
+      const sAfterTomb = LegacySpiData(
+        base: Spi(id: 's-after-tomb', name: 'after-tomb'),
         ssh: SshCredential(ip: '10.0.2.4', proxyId: 'p-pre-deleted'),
       );
       EntityRecords.instance.write([
-        (c: 'server', id: sAfterTomb.id, h: h(7), d: serverDoc(sAfterTomb)),
+        (c: 'server', id: sAfterTomb.base.id, h: h(7), d: serverDoc(sAfterTomb)),
       ]);
-      expect(Stores.server.fetchOneRaw(sAfterTomb.id)!.ssh!.proxyId, isNull);
+      expect(_proxyViaOf(sAfterTomb.base.id), isNull);
 
       // Same-batch alias tombstone + live canonical proxy update keeps the
       // pending server relinked to the live canonical proxy instead of direct.
@@ -905,15 +926,14 @@ void main() {
         'INSERT INTO sync_state (k, v) VALUES (?, ?);',
         ['alias:ssh_proxy:p-live-alias', 'p-live-canon'],
       );
-      const sLiveAlias = Spi(
-        id: 's-live-alias',
-        name: 'live-alias',
+      const sLiveAlias = LegacySpiData(
+        base: Spi(id: 's-live-alias', name: 'live-alias'),
         ssh: SshCredential(ip: '10.0.2.5', proxyId: 'p-live-alias'),
       );
       EntityRecords.instance.write([
-        (c: 'server', id: sLiveAlias.id, h: h(8), d: serverDoc(sLiveAlias)),
+        (c: 'server', id: sLiveAlias.base.id, h: h(8), d: serverDoc(sLiveAlias)),
       ]);
-      expect(Stores.server.fetchOneRaw(sLiveAlias.id)!.ssh!.proxyId, 'p-live-canon');
+      expect(_proxyViaOf(sLiveAlias.base.id), 'p-live-canon');
       const liveCanon = SshProxy(
         id: 'p-live-canon',
         name: 'live-canon',
@@ -924,7 +944,7 @@ void main() {
         (c: 'ssh_proxy', id: 'p-live-alias', h: h(9), d: null),
         (c: 'ssh_proxy', id: liveCanon.id, h: h(10), d: liveCanon.toJson()),
       ]);
-      expect(Stores.server.fetchOneRaw(sLiveAlias.id)!.ssh!.proxyId, 'p-live-canon');
+      expect(_proxyViaOf(sLiveAlias.base.id), 'p-live-canon');
     },
   );
 
@@ -935,28 +955,28 @@ void main() {
       String h(int offset) =>
           syncStampOf(ms: BigInt.from(baseMs + offset), device: BigInt.one);
 
-      Map<String, Object?> serverDoc(Spi spi) => {
+      Map<String, Object?> serverDoc(LegacySpiData spi) => {
         'spi': jsonDecode(jsonEncode(spi.toJson())),
         'container': const <String, Object?>{},
         'pve': null,
       };
 
       // Case 1: ID change keeping the same pending proxy route transfers pending link.
-      const s1 = Spi(
-        id: 'srv-old-1',
-        name: 'old-1',
+      const s1 = LegacySpiData(
+        base: Spi(id: 'srv-old-1', name: 'old-1'),
         ssh: SshCredential(ip: '10.0.3.1', proxyId: 'p-pending-1'),
       );
       EntityRecords.instance.write([
-        (c: 'server', id: s1.id, h: h(1), d: serverDoc(s1)),
+        (c: 'server', id: s1.base.id, h: h(1), d: serverDoc(s1)),
       ]);
       final loaded1 = Stores.server.fetchOneRaw('srv-old-1')!;
-      expect(loaded1.ssh!.proxyId, 'p-pending-1');
+      final node1Id = _primarySshNodeOf('srv-old-1')!.id;
+      expect(_proxyViaOf('srv-old-1'), 'p-pending-1');
 
       final renamed1 = loaded1.copyWith(id: 'srv-new-1', name: 'new-1');
       Stores.server.rename(loaded1, renamed1);
       expect(Stores.server.fetchOneRaw('srv-old-1'), isNull);
-      expect(Stores.server.fetchOneRaw('srv-new-1')!.ssh!.proxyId, 'p-pending-1');
+      expect(_proxyViaOf('srv-new-1'), 'p-pending-1');
 
       // When p-pending-1 later arrives, srv-new-1 relinks automatically.
       const p1 = SshProxy(
@@ -968,30 +988,37 @@ void main() {
       EntityRecords.instance.write([
         (c: 'ssh_proxy', id: p1.id, h: h(2), d: p1.toJson()),
       ]);
-      expect(Stores.server.fetchOneRaw('srv-new-1')!.ssh!.proxyId, 'p-pending-1');
+      expect(_proxyViaOf('srv-new-1'), 'p-pending-1');
       // Pending entry in sync_state is now cleared (FK column holds the link).
-      final left1 = SqliteDb.instance.select(
-        'SELECT v FROM sync_state WHERE k = ?;',
-        ['${ServerStore.pendingProxySyncPrefix}srv-new-1'],
-      );
-      expect(left1, isEmpty);
+      expect(PendingRefs.nodeViaOf(Stores.node.db, node1Id), isNull);
 
-      // Case 2: ID change that explicitly clears proxyId to direct does NOT transfer pending.
-      const s2 = Spi(
-        id: 'srv-old-2',
-        name: 'old-2',
+      // Case 2: ID change that explicitly clears pending via to direct does NOT transfer pending.
+      const s2 = LegacySpiData(
+        base: Spi(id: 'srv-old-2', name: 'old-2'),
         ssh: SshCredential(ip: '10.0.3.2', proxyId: 'p-pending-2'),
       );
       EntityRecords.instance.write([
-        (c: 'server', id: s2.id, h: h(3), d: serverDoc(s2)),
+        (c: 'server', id: s2.base.id, h: h(3), d: serverDoc(s2)),
       ]);
       final loaded2 = Stores.server.fetchOneRaw('srv-old-2')!;
-      final renamedDirect = loaded2.copyWith(
-        id: 'srv-new-2',
-        ssh: loaded2.ssh!.copyWith(proxyId: () => null),
+      final node2 = _primarySshNodeOf('srv-old-2')!;
+      final creds2 = [
+        for (final c in Stores.credential.fetchOwnedBy('srv-old-2'))
+          c.withOwnership(name: null, ownerServerId: 'srv-new-2'),
+      ];
+      final nodes2 = [
+        for (final n in Stores.node.fetchOwnedBy('srv-old-2'))
+          n.withOwnership(name: null, ownerServerId: 'srv-new-2'),
+      ];
+      Stores.server.rename(
+        loaded2,
+        loaded2.copyWith(id: 'srv-new-2'),
+        ownedCredentials: creds2,
+        ownedNodes: nodes2,
+        clearedPendingViaNodeIds: {node2.id},
       );
-      Stores.server.rename(loaded2, renamedDirect);
-      expect(Stores.server.fetchOneRaw('srv-new-2')!.ssh!.proxyId, isNull);
+      expect(_primarySshNodeOf('srv-new-2'), isNotNull);
+      expect(_proxyViaOf('srv-new-2'), isNull);
 
       const p2 = SshProxy(
         id: 'p-pending-2',
@@ -1002,28 +1029,47 @@ void main() {
       EntityRecords.instance.write([
         (c: 'ssh_proxy', id: p2.id, h: h(4), d: p2.toJson()),
       ]);
-      expect(Stores.server.fetchOneRaw('srv-new-2')!.ssh!.proxyId, isNull);
+      expect(_primarySshNodeOf('srv-new-2'), isNotNull);
+      expect(_proxyViaOf('srv-new-2'), isNull);
 
-      // Case 3: ID change that switches to proxyCommand does NOT transfer pending.
-      const s3 = Spi(
-        id: 'srv-old-3',
-        name: 'old-3',
+      // Case 3: ID change that switches to a CommandNode does NOT transfer pending.
+      const s3 = LegacySpiData(
+        base: Spi(id: 'srv-old-3', name: 'old-3'),
         ssh: SshCredential(ip: '10.0.3.3', proxyId: 'p-pending-3'),
       );
       EntityRecords.instance.write([
-        (c: 'server', id: s3.id, h: h(5), d: serverDoc(s3)),
+        (c: 'server', id: s3.base.id, h: h(5), d: serverDoc(s3)),
       ]);
       final loaded3 = Stores.server.fetchOneRaw('srv-old-3')!;
-      final renamedCmd = loaded3.copyWith(
-        id: 'srv-new-3',
-        ssh: loaded3.ssh!.copyWith(
-          proxyId: () => null,
-          proxyCommand: () => 'nc %h %p',
-        ),
+      final node3 = _primarySshNodeOf('srv-old-3')!;
+      final cmdNode = const CommandNode(
+        id: 'srv-new-3:cmd',
+        ownerServerId: 'srv-new-3',
+        command: 'nc %h %p',
       );
-      Stores.server.rename(loaded3, renamedCmd);
-      expect(Stores.server.fetchOneRaw('srv-new-3')!.ssh!.proxyId, isNull);
-      expect(Stores.server.fetchOneRaw('srv-new-3')!.ssh!.proxyCommand, 'nc %h %p');
+      final creds3 = [
+        for (final c in Stores.credential.fetchOwnedBy('srv-old-3'))
+          c.withOwnership(name: null, ownerServerId: 'srv-new-3'),
+      ];
+      final nodes3 = <Node>[
+        cmdNode,
+        node3.copyWith(
+          ownerServerId: () => 'srv-new-3',
+          via: () => cmdNode.id,
+        ),
+      ];
+      Stores.server.rename(
+        loaded3,
+        loaded3.copyWith(id: 'srv-new-3'),
+        ownedCredentials: creds3,
+        ownedNodes: nodes3,
+        clearedPendingViaNodeIds: {node3.id},
+      );
+      expect(_proxyViaOf('srv-new-3'), cmdNode.id);
+      expect(
+        Stores.node.fetchOne(cmdNode.id),
+        isA<CommandNode>().having((c) => c.command, 'command', 'nc %h %p'),
+      );
     },
   );
 
@@ -1116,18 +1162,16 @@ void main() {
         spis: {
           's-unresolved': jsonDecode(
             jsonEncode(
-              const Spi(
-                id: 's-unresolved',
-                name: 'unresolved-srv',
+              const LegacySpiData(
+                base: Spi(id: 's-unresolved', name: 'unresolved-srv'),
                 ssh: SshCredential(ip: '10.0.4.1', proxyId: 'p-missing-bak'),
               ).toJson(),
             ),
           ),
           's-direct-bak': jsonDecode(
             jsonEncode(
-              const Spi(
-                id: 's-direct-bak',
-                name: 'direct-bak-srv',
+              const LegacySpiData(
+                base: Spi(id: 's-direct-bak', name: 'direct-bak-srv'),
                 ssh: SshCredential(ip: '10.0.4.2'),
               ).toJson(),
             ),
@@ -1142,18 +1186,18 @@ void main() {
       );
       await unresolvedBackup.restoreStores(force: true);
       final restoredUnresolved = Stores.server.fetchOneRaw('s-unresolved')!;
-      expect(restoredUnresolved.ssh!.proxyId, 'p-missing-bak');
+      expect(_proxyViaOf('s-unresolved'), 'p-missing-bak');
       await expectLater(
         genClient(restoredUnresolved),
         throwsA(
           isA<SSHErr>().having(
             (e) => e.message,
             'message',
-            contains('SSH proxy not found'),
+            contains('unresolved reference p-missing-bak'),
           ),
         ),
       );
-      expect(Stores.server.fetchOneRaw('s-direct-bak')!.ssh!.proxyId, isNull);
+      expect(_proxyViaOf('s-direct-bak'), isNull);
 
       // Restoring the missing proxy later relinks the pending server.
       final proxyFollowup = BackupV2(
@@ -1175,12 +1219,8 @@ void main() {
         },
       );
       await proxyFollowup.restoreStores(force: false);
-      expect(Stores.server.fetchOneRaw('s-unresolved')!.ssh!.proxyId, 'p-missing-bak');
-      final pendingAfter = SqliteDb.instance.select(
-        'SELECT v FROM sync_state WHERE k = ?;',
-        ['${ServerStore.pendingProxySyncPrefix}s-unresolved'],
-      );
-      expect(pendingAfter, isEmpty);
+      expect(_proxyViaOf('s-unresolved'), 'p-missing-bak');
+      expect(Stores.server.pendingProxyIdOf('s-unresolved'), isNull);
     },
   );
 
@@ -1197,15 +1237,13 @@ void main() {
           port: 1080,
         ),
       );
-      const pendingRemapSrv = Spi(
-        id: 's-pend-remap',
-        name: 'pend-remap',
+      const pendingRemapSrv = LegacySpiData(
+        base: Spi(id: 's-pend-remap', name: 'pend-remap'),
         ssh: SshCredential(ip: '10.0.6.1', proxyId: 'remote-corp'),
       );
-      Stores.server.write(pendingRemapSrv);
-      Stores.server.writeLinks(pendingRemapSrv, strict: false);
+      Stores.server.saveLegacy(pendingRemapSrv, strict: false);
       Stores.server.dropCache();
-      expect(Stores.server.fetchOneRaw('s-pend-remap')!.ssh!.proxyId, 'remote-corp');
+      expect(_proxyViaOf('s-pend-remap'), 'remote-corp');
 
       final remapBackup = BackupV2(
         version: BackupV2.formatVer,
@@ -1226,7 +1264,7 @@ void main() {
         },
       );
       await remapBackup.restoreStores(force: true);
-      expect(Stores.server.fetchOneRaw('s-pend-remap')!.ssh!.proxyId, 'local-corp');
+      expect(_proxyViaOf('s-pend-remap'), 'local-corp');
       expect(Stores.server.pendingProxyIdOf('s-pend-remap'), isNull);
 
       // 2. Backup deletion stamp clears pending server links even when no local
@@ -1234,20 +1272,16 @@ void main() {
       //    with neither a record nor a deletion stamp.
       await _proxyStore.clear();
       await Stores.server.clear();
-      const sPendDel = Spi(
-        id: 's-pend-del',
-        name: 'pend-del',
+      const sPendDel = LegacySpiData(
+        base: Spi(id: 's-pend-del', name: 'pend-del'),
         ssh: SshCredential(ip: '10.0.6.2', proxyId: 'p-bak-deleted'),
       );
-      const sPendKeep = Spi(
-        id: 's-pend-keep',
-        name: 'pend-keep',
+      const sPendKeep = LegacySpiData(
+        base: Spi(id: 's-pend-keep', name: 'pend-keep'),
         ssh: SshCredential(ip: '10.0.6.3', proxyId: 'p-bak-absent'),
       );
-      Stores.server.write(sPendDel);
-      Stores.server.writeLinks(sPendDel, strict: false);
-      Stores.server.write(sPendKeep);
-      Stores.server.writeLinks(sPendKeep, strict: false);
+      Stores.server.saveLegacy(sPendDel, strict: false);
+      Stores.server.saveLegacy(sPendKeep, strict: false);
       Stores.server.dropCache();
 
       final delStampBackup = BackupV2(
@@ -1264,9 +1298,9 @@ void main() {
         },
       );
       await delStampBackup.restoreStores(force: false);
-      expect(Stores.server.fetchOneRaw('s-pend-del')!.ssh!.proxyId, isNull);
+      expect(_proxyViaOf('s-pend-del'), isNull);
       expect(Stores.server.pendingProxyIdOf('s-pend-del'), isNull);
-      expect(Stores.server.fetchOneRaw('s-pend-keep')!.ssh!.proxyId, 'p-bak-absent');
+      expect(_proxyViaOf('s-pend-keep'), 'p-bak-absent');
       expect(Stores.server.pendingProxyIdOf('s-pend-keep'), 'p-bak-absent');
 
       // ServerStore.clear removes pending proxy entries atomically with server rows.
@@ -1292,9 +1326,8 @@ void main() {
         spis: {
           's-older-tomb': jsonDecode(
             jsonEncode(
-              const Spi(
-                id: 's-older-tomb',
-                name: 'older-tomb-srv',
+              const LegacySpiData(
+                base: Spi(id: 's-older-tomb', name: 'older-tomb-srv'),
                 ssh: SshCredential(ip: '10.0.6.4', proxyId: 'p-local-tomb'),
               ).toJson(),
             ),
@@ -1310,7 +1343,7 @@ void main() {
         },
       );
       await olderTombBackup.restoreStores(force: false);
-      expect(Stores.server.fetchOneRaw('s-older-tomb')!.ssh!.proxyId, isNull);
+      expect(_proxyViaOf('s-older-tomb'), isNull);
       expect(Stores.server.pendingProxyIdOf('s-older-tomb'), isNull);
 
       // 3. Non-integer proxy stamps are rejected consistently by both the name
@@ -1368,12 +1401,11 @@ void main() {
           pwd: 'top-secret-password',
         ),
       );
-      Stores.server.put(
-        const Spi(
-          id: 's-secret-route',
-          name: 'secret-route-srv',
-          ssh: SshCredential(ip: '10.0.7.1', proxyId: 'p-secret'),
-        ),
+      seedSshServer(
+        id: 's-secret-route',
+        name: 'secret-route-srv',
+        host: '10.0.7.1',
+        via: 'p-secret',
       );
 
       final loaded = await BackupArchive.loadFromStore(only: const {});
@@ -1394,7 +1426,7 @@ void main() {
   test(
     'EntityRecords.write retains and restores linked servers across same-batch alias tombstone + surviving canonical proxy, and leaves them cleared on final delete',
     () {
-      Map<String, Object?> serverDoc(Spi spi) => {
+      Map<String, Object?> serverDoc(LegacySpiData spi) => {
         'spi': jsonDecode(jsonEncode(spi.toJson())),
         'container': const <String, Object?>{},
         'pve': null,
@@ -1411,18 +1443,16 @@ void main() {
         'INSERT INTO sync_state (k, v) VALUES (?, ?);',
         ['alias:ssh_proxy:p-alias-del', 'p-canon-keep'],
       );
-      const sKeep = Spi(
-        id: 's-linked-keep',
-        name: 'linked-keep',
+      const sKeep = LegacySpiData(
+        base: Spi(id: 's-linked-keep', name: 'linked-keep'),
         ssh: SshCredential(ip: '10.0.8.1', proxyId: 'p-canon-keep'),
       );
-      const sChanged = Spi(
-        id: 's-linked-changed',
-        name: 'linked-changed',
+      const sChanged = LegacySpiData(
+        base: Spi(id: 's-linked-changed', name: 'linked-changed'),
         ssh: SshCredential(ip: '10.0.8.2', proxyId: 'p-canon-keep'),
       );
-      Stores.server.put(sKeep);
-      Stores.server.put(sChanged);
+      Stores.server.saveLegacy(sKeep);
+      Stores.server.saveLegacy(sChanged);
 
       // Use HLC stamps strictly newer than the local setup writes above.
       final opBaseMs = SyncClock.now() + 10000;
@@ -1434,14 +1464,14 @@ void main() {
       // s-linked-changed to Direct.
       final updatedCanon = canon.copyWith(host: '10.0.0.11');
       final sChangedDirect = sChanged.copyWith(
-        ssh: sChanged.ssh!.copyWith(proxyId: () => null),
+        ssh: () => sChanged.ssh!.copyWith(proxyId: () => null),
       );
       final hAliasDel = opH(1);
       final hCanonUpdate = opH(2);
       final touched = EntityRecords.instance.write([
         (c: 'ssh_proxy', id: 'p-alias-del', h: hAliasDel, d: null),
         (c: 'ssh_proxy', id: updatedCanon.id, h: hCanonUpdate, d: updatedCanon.toJson()),
-        (c: 'server', id: sChanged.id, h: opH(3), d: serverDoc(sChangedDirect)),
+        (c: 'server', id: sChanged.base.id, h: opH(3), d: serverDoc(sChangedDirect)),
       ]);
       expect(touched, contains('server'));
       // Canonical proxy update and alias deletion both persisted in store/sync state.
@@ -1462,16 +1492,19 @@ void main() {
           .singleOrNull;
       expect(canonSyncRow?['hlc'], hCanonUpdate);
       // Unchanged server keeps its canonical proxy link; batch-changed server stays Direct.
-      expect(Stores.server.fetchOneRaw('s-linked-keep')!.ssh!.proxyId, 'p-canon-keep');
-      expect(Stores.server.fetchOneRaw('s-linked-changed')!.ssh!.proxyId, isNull);
+      expect(_proxyViaOf('s-linked-keep'), 'p-canon-keep');
+      expect(_proxyViaOf('s-linked-changed'), isNull);
 
-      // Final tombstone with no surviving proxy leaves s-linked-keep cleared
-      // and invalidates the server cache automatically.
+      // Final tombstone with no surviving proxy marks p-canon-keep held so it
+      // disappears from live proxy queries and s-linked-keep fails closed.
       final touchedDel = EntityRecords.instance.write([
         (c: 'ssh_proxy', id: 'p-canon-keep', h: opH(4), d: null),
       ]);
       expect(touchedDel, contains('server'));
-      expect(Stores.server.fetchOneRaw('s-linked-keep')!.ssh!.proxyId, isNull);
+      expect(_proxyStore.fetchOne('p-canon-keep'), isNull);
+      expect(HeldRows.heldIds(Stores.node.db, 'node'), contains('p-canon-keep'));
+      final keepAfter = Stores.server.fetchOneRaw('s-linked-keep')!;
+      expect(Stores.server.routePlanner().candidates(keepAfter).single.isPending, isTrue);
     },
   );
 
@@ -1522,6 +1555,18 @@ void main() {
       expect(inserted.host, '10.0.0.44');
     },
   );
+}
+
+SshNode? _primarySshNodeOf(String serverId) {
+  final spi = Stores.server.fetchOneRaw(serverId);
+  if (spi == null) return null;
+  return SpiRouteQuery.primarySshNodeOf(spi);
+}
+
+String? _proxyViaOf(String serverId) {
+  final node = _primarySshNodeOf(serverId);
+  if (node == null) return null;
+  return node.via ?? PendingRefs.nodeViaOf(Stores.node.db, node.id);
 }
 
 const _proxyStore = _TestProxyStore();

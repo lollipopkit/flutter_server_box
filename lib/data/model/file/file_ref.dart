@@ -1,11 +1,11 @@
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/route/dial_cancel.dart';
 import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/core/ssh/identities.dart';
-import 'package:server_box/core/ssh/jump_chain.dart';
 import 'package:server_box/core/ssh/key_unlock.dart';
 import 'package:server_box/core/ssh/noninteractive.dart';
 import 'package:server_box/core/tailscale/manager.dart';
@@ -19,11 +19,8 @@ import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/server/ssh_proxy.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
-import 'package:server_box/data/store/credential.dart';
-import 'package:server_box/data/store/node.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/stores.dart';
-import 'package:server_box/data/store/tailscale_account.dart';
 
 /// One end of a transfer: somewhere files live, and a path in it.
 ///
@@ -138,9 +135,7 @@ final class SshFileRef extends FileRef {
   /// credential at all, which cannot happen for a ref that exists — the
   /// fallback is there so callers need no `?`.
   SshFileTransport get transport =>
-      spi.sshUsage?.fileTransport ??
-      spi.ssh?.fileTransport ??
-      SshFileTransport.sftp;
+      spi.sshUsage?.fileTransport ?? SshFileTransport.sftp;
 
   /// Always `/`: the far side is a Linux-like system, whatever this device is.
   /// A root (`/`) joining a name is the name inside the root, not a doubled
@@ -231,7 +226,7 @@ Set<String> tailscaleAccountIdsForRouteKind(
 final class MonitorFileRef extends FileRef {
   MonitorFileRef({
     required this.spi,
-    MonitorHttpCredential? monitor,
+    this.monitor,
     required this.path,
     this.routeGraph,
     this.dialMode,
@@ -239,8 +234,7 @@ final class MonitorFileRef extends FileRef {
     this.hostCertAuthorities = const [],
     this.pinnedNodeId,
     MonitorTransferState? transferState,
-  }) : monitor = monitor ?? spi.monitor,
-       _transferState = transferState ?? MonitorTransferState();
+  }) : _transferState = transferState ?? MonitorTransferState();
 
   /// Captures [spi]'s Monitor routes into an isolate-safe [RouteGraph]
   /// snapshot (#2107 PR 4).
@@ -249,8 +243,7 @@ final class MonitorFileRef extends FileRef {
     String path, {
     String? pinnedNodeId,
   }) {
-    if (!SpiRouteQuery.hasEnabledKind(spi, NodeKind.monitor) &&
-        spi.monitor == null) {
+    if (!SpiRouteQuery.hasEnabledKind(spi, NodeKind.monitor)) {
       throw StateError('${spi.name} has no Monitor to browse');
     }
     final graph = RouteDialService.snapshotGraph(spi);
@@ -283,7 +276,6 @@ final class MonitorFileRef extends FileRef {
     final hostCAs = loadHostCertAuthorities();
     return MonitorFileRef(
       spi: spi,
-      monitor: spi.monitor,
       path: path,
       routeGraph: routeGraph,
       dialMode: mode,
@@ -359,15 +351,17 @@ final class MonitorFileRef extends FileRef {
     }
     final graph = routeGraph;
     if (graph == null) return;
+    final enabledMonitorDests = <MonitorNode>[
+      for (final r in graph.routes)
+        if (r.enabled && (pinnedNodeId == null || r.nodeId == pinnedNodeId))
+          if (graph.nodes[r.nodeId] case final MonitorNode dest) dest,
+    ];
+    final singleEnabledMonitorRoute = enabledMonitorDests.length == 1;
     final mergedKeys = <String, String>{};
     final primaryRefs = <String>{};
     var sawFirstMonitor = false;
     var primaryHopHasFallback = false;
-    for (final r in graph.routes) {
-      if (!r.enabled) continue;
-      if (pinnedNodeId != null && r.nodeId != pinnedNodeId) continue;
-      final dest = graph.nodes[r.nodeId];
-      if (dest is! MonitorNode) continue;
+    for (final dest in enabledMonitorDests) {
       final isPrimary = !sawFirstMonitor;
       sawFirstMonitor = true;
       final visited = <String>{dest.id};
@@ -414,7 +408,10 @@ final class MonitorFileRef extends FileRef {
         removedRefs.add(ref);
       } on SSHErr catch (e, s) {
         if (PrivateKeyUnlock.isCancelled(e) ||
-            (isPrimaryKey && totalPrimary == 1 && !primaryHopHasFallback)) {
+            (singleEnabledMonitorRoute &&
+                isPrimaryKey &&
+                totalPrimary == 1 &&
+                !primaryHopHasFallback)) {
           rethrow;
         }
         if (isPrimaryKey) lastUnlockError ??= e;
@@ -439,7 +436,8 @@ final class MonitorFileRef extends FileRef {
       );
     }
     final remainingPrimary = mergedKeys.keys.where(primaryRefs.contains).length;
-    if (remainingPrimary == 0 &&
+    if (singleEnabledMonitorRoute &&
+        remainingPrimary == 0 &&
         !primaryHopHasFallback &&
         lastUnlockError != null) {
       throw lastUnlockError;
@@ -536,97 +534,6 @@ final class MonitorFileRef extends FileRef {
 /// reason a transfer carries a bundle and not a server id.
 class SshTransferCreds {
   SshTransferCreds.forServer(this.spi) {
-    privateKeysByKeyId = {};
-
-    // `resolvePrivateKeys`, not `Stores.key` directly: a key may be a file this
-    // machine holds rather than one the store does, and reading it has to
-    // happen here, where there is a filesystem the user granted and a UI to
-    // report a refusal to. The isolate has neither.
-    final ssh = spi.ssh;
-    if (ssh != null && ssh.keyRefs.isNotEmpty) {
-      try {
-        privateKeysByKeyId!.addAll(
-          resolvePrivateKeys(ssh, originalHost: spi.name),
-        );
-      } catch (e) {
-        if (ssh.pwd?.isNotEmpty != true) rethrow;
-        Loggers.app.warning(
-          'Transfer key unavailable for ${spi.name}; using password',
-          e,
-        );
-      }
-    }
-
-    final allServers = {
-      for (final server in Stores.server.fetch()) server.id: server,
-    };
-    jumpSpisById = collectJumpServers(spi: spi, serversById: allServers);
-
-    final collectedProxies = <String, SshProxy>{};
-    void collectProxy(String? proxyId) {
-      final id = proxyId?.trim();
-      if (id == null ||
-          id.isEmpty ||
-          collectedProxies.containsKey(id) ||
-          !getIt.isRegistered<NodeStore>()) {
-        return;
-      }
-      final node = Stores.node.fetchOne(id);
-      // Only project shared direct ProxyNodes into legacy flat SshProxy;
-      // chained proxies (via != null) are carried directly in `routeGraph`.
-      if (node is! ProxyNode || !node.isShared || node.via != null) return;
-      final cred =
-          node.credentialId != null && getIt.isRegistered<CredentialStore>()
-          ? Stores.credential.fetchOne(node.credentialId!)
-          : null;
-      final proxyCred = cred is route.ProxyCredential ? cred : null;
-      collectedProxies[id] = SshProxy(
-        id: node.id,
-        name: node.name ?? node.id,
-        type: node.type.toLegacy(),
-        host: node.host,
-        port: node.port,
-        user: proxyCred?.user,
-        pwd: proxyCred?.pwd,
-      );
-    }
-
-    final collectedTailscales = <String, TailscaleAccount>{};
-    void collectTailscale(String? accountId) {
-      final id = accountId?.trim();
-      if (id == null ||
-          id.isEmpty ||
-          collectedTailscales.containsKey(id) ||
-          !getIt.isRegistered<TailscaleAccountStore>()) {
-        return;
-      }
-      final account = Stores.tailscaleAccount.fetchOne(id);
-      if (account != null) collectedTailscales[id] = account;
-    }
-
-    collectProxy(ssh?.proxyId);
-    collectTailscale(ssh?.tailscaleAccountId);
-    for (final jump in jumpSpisById?.values ?? const <Spi>[]) {
-      final jumpSsh = jump.ssh;
-      collectProxy(jumpSsh?.proxyId);
-      collectTailscale(jumpSsh?.tailscaleAccountId);
-      final jumpKeyRefs = jumpSsh?.keyRefs ?? const <String>[];
-      if (jumpKeyRefs.isEmpty ||
-          jumpKeyRefs.every(privateKeysByKeyId!.containsKey)) {
-        continue;
-      }
-      privateKeysByKeyId!.addAll(_tryResolveAll(jump));
-    }
-
-    if (jumpSpisById != null && jumpSpisById!.isEmpty) jumpSpisById = null;
-    if (collectedProxies.isNotEmpty) proxiesById = collectedProxies;
-    if (collectedTailscales.isNotEmpty) {
-      tailscaleAccountsById = collectedTailscales;
-    }
-    if (privateKeysByKeyId != null && privateKeysByKeyId!.isEmpty) {
-      privateKeysByKeyId = null;
-    }
-
     // Read here, where the stores are: the isolate has none to read them from.
     knownHostFingerprints = loadKnownHostFingerprints();
     hostCertAuthorities = loadHostCertAuthorities();
@@ -644,25 +551,30 @@ class SshTransferCreds {
     routeGraph = RouteDialService.snapshotGraph(
       spi,
       knownHostFingerprints: knownHostFingerprints ?? const {},
-      jumpSpisById: spi.routes.isEmpty ? jumpSpisById : null,
-      proxiesById: spi.routes.isEmpty ? proxiesById : null,
-      tailscaleAccountsById: spi.routes.isEmpty ? tailscaleAccountsById : null,
     );
     final graph = routeGraph!;
     // Keyed as a dial looks keys up (`route.SshCredential.keyRefsAt`), for
     // every SSH node of the enabled routes, recording which belong to the
     // primary route so `unlockKeys` asks only for those.
-    final mergedKeys = <String, String>{...?privateKeysByKeyId};
+    final enabledSshDests = <SshNode>[
+      for (final r in graph.routes)
+        if (r.enabled)
+          if (graph.nodes[r.nodeId] case final SshNode dest) dest,
+    ];
+    final singleEnabledSshRoute = enabledSshDests.length == 1;
+    _singleEnabledSshRoute = singleEnabledSshRoute;
+    final mergedKeys = <String, String>{};
     final primaryRefs = <String>{};
     String? primaryDestCredId;
     var sawFirstEnabledSsh = false;
-    for (final r in graph.routes) {
-      if (!r.enabled) continue;
-      final dest = graph.nodes[r.nodeId];
-      if (dest is! SshNode) continue;
+    for (final dest in enabledSshDests) {
       final isPrimary = !sawFirstEnabledSsh;
       sawFirstEnabledSsh = true;
       if (isPrimary) primaryDestCredId = dest.credentialId;
+      final destCred = graph.credentials[dest.credentialId];
+      final destHasFallback =
+          destCred is route.SshCredential &&
+          (destCred.pwd?.isNotEmpty == true || destCred.identityAgent != null);
       final visited = <String>{};
       Node? cur = dest;
       while (cur != null && visited.add(cur.id)) {
@@ -673,6 +585,11 @@ class SshTransferCreds {
             serverNames,
             into: mergedKeys,
             primaryRefs: isPrimary ? primaryRefs : null,
+            throwOnMissingKey:
+                singleEnabledSshRoute &&
+                isPrimary &&
+                identical(cur, dest) &&
+                !destHasFallback,
           );
         }
         cur = cur.via == null ? null : graph.nodes[cur.via!];
@@ -703,17 +620,26 @@ class SshTransferCreds {
     Map<String, String> serverNames, {
     required Map<String, String> into,
     Set<String>? primaryRefs,
+    bool throwOnMissingKey = false,
   }) {
     final cred = graph.credentials[node.credentialId];
     if (cred is! route.SshCredential) return;
     final refs = cred.keyRefsAt(node.id);
     primaryRefs?.addAll(refs);
     if (cred.keyIds.isNotEmpty) {
+      var foundAny = false;
       for (final kid in cred.keyIds) {
         final stored = graph.privateKeys[kid];
         if (stored != null) {
+          foundAny = true;
           into.putIfAbsent(SshCredential.keyRefForId(kid), () => stored.key);
         }
+      }
+      if (!foundAny && throwOnMissingKey) {
+        throw SSHErr(
+          type: SSHErrType.noPrivateKey,
+          message: l10n.privateKeyNotFoundFmt(cred.keyIds.first),
+        );
       }
       return;
     }
@@ -745,21 +671,8 @@ class SshTransferCreds {
             e.value;
       }
     } catch (e) {
+      if (throwOnMissingKey) rethrow;
       Loggers.app.warning('Transfer route identity file unavailable', e);
-    }
-  }
-
-  /// [resolvePrivateKeys] for a hop, or null if it could not be had.
-  ///
-  /// The target server's key is allowed to throw — a transfer to a host whose
-  /// key is gone should say so at once. A jump server's is not: it may not need
-  /// one, and one unusable candidate must not take the others with it.
-  static Map<String, String> _tryResolveAll(Spi spi) {
-    try {
-      return resolvePrivateKeys(spi.ssh!, originalHost: spi.name);
-    } catch (e) {
-      Loggers.app.warning('Jump server key unavailable', e);
-      return const {};
     }
   }
 
@@ -782,24 +695,18 @@ class SshTransferCreds {
 
   Set<String>? _primaryKeyRefs;
   bool _primaryHasFallback = false;
+  bool _singleEnabledSshRoute = true;
 
   /// All Tailscale account IDs referenced by this SSH transfer's enabled SSH
-  /// routes (or legacy SSH / jump fields when no [routeGraph] is present).
+  /// routes.
   Set<String> get tailscaleAccountIds {
     if (routeGraph case final g?) {
       return tailscaleAccountIdsForRouteKind(g, NodeKind.ssh);
     }
     final ids = <String>{};
-    void addId(String? raw) {
-      final trimmed = raw?.trim();
-      if (trimmed != null && trimmed.isNotEmpty) ids.add(trimmed);
-    }
-    addId(spi.ssh?.tailscaleAccountId);
-    for (final jump in jumpSpisById?.values ?? const <Spi>[]) {
-      addId(jump.ssh?.tailscaleAccountId);
-    }
     for (final id in tailscaleAccountsById?.keys ?? const <String>[]) {
-      addId(id);
+      final trimmed = id.trim();
+      if (trimmed.isNotEmpty) ids.add(trimmed);
     }
     return ids;
   }
@@ -821,19 +728,12 @@ class SshTransferCreds {
     }
     final keys = privateKeysByKeyId;
     if (keys == null) return;
-    final primaryRefs =
-        _primaryKeyRefs ?? spi.ssh?.keyRefs.toSet() ?? const <String>{};
+    final primaryRefs = _primaryKeyRefs ?? const <String>{};
     final hasExplicitPrimaryRefs = _primaryKeyRefs != null;
     final total = hasExplicitPrimaryRefs
         ? keys.keys.where(primaryRefs.contains).length
         : keys.length;
-    // Check fallback strictly against the primary route's destination SSH
-    // credential (or legacy `spi.ssh`) so an unrelated hop's password never
-    // masks a target key unlock failure.
-    final hasFallback =
-        _primaryHasFallback ||
-        spi.ssh?.pwd?.isNotEmpty == true ||
-        spi.ssh?.identityAgent != null;
+    final hasFallback = _primaryHasFallback;
     final removedRefs = <String>{};
     Object? lastUnlockError;
     for (final ref in keys.keys.toList()) {
@@ -863,7 +763,10 @@ class SshTransferCreds {
         removedRefs.add(ref);
       } on SSHErr catch (e, s) {
         if (PrivateKeyUnlock.isCancelled(e) ||
-            (isPrimaryKey && total == 1 && !hasFallback)) {
+            (_singleEnabledSshRoute &&
+                isPrimaryKey &&
+                total == 1 &&
+                !hasFallback)) {
           rethrow;
         }
         if (isPrimaryKey) lastUnlockError ??= e;
@@ -890,7 +793,10 @@ class SshTransferCreds {
     final remainingPrimaryKeys = hasExplicitPrimaryRefs
         ? keys.keys.where(primaryRefs.contains).length
         : keys.length;
-    if (remainingPrimaryKeys == 0 && !hasFallback && lastUnlockError != null) {
+    if (_singleEnabledSshRoute &&
+        remainingPrimaryKeys == 0 &&
+        !hasFallback &&
+        lastUnlockError != null) {
       throw lastUnlockError;
     }
   }

@@ -305,11 +305,10 @@ void main() {
     expect(Stores.node.fetchOneRaw('p-new')?.name, 'Office');
   });
 
-  test('pure route edits on stored Spi are not overwritten by stale legacy fields, and legacy Mosh disable persists', () {
-    Stores.server.put(
-      const Spi(
-        id: 's-dual',
-        name: 'Dual',
+  test('pure route reorder and SshUsage Mosh disable persist cleanly on stored Spi', () {
+    Stores.server.saveLegacy(
+      const LegacySpiData(
+        base: Spi(id: 's-dual', name: 'Dual'),
         ssh: legacy.SshCredential(
           ip: '10.0.0.1',
           alterUrl: 'root@10.0.0.2:22',
@@ -319,22 +318,19 @@ void main() {
     );
     final stored = Stores.server.fetchOneRaw('s-dual')!;
     expect(stored.routes, hasLength(2));
-    expect(stored.ssh!.moshEnabled, isTrue);
+    expect(stored.sshUsage?.moshEnabled, isTrue);
 
-    // Pure route reorder on the fetched Spi (which still carries projected legacy fields).
     final reversed = [stored.routes[1], stored.routes[0]];
     Stores.server.put(stored.copyWith(routes: reversed));
     final afterReorder = Stores.server.fetchOneRaw('s-dual')!;
     expect(afterReorder.routes, reversed);
 
-    // Legacy edit disabling Mosh persists cleanly even when `sshUsage` was populated.
     Stores.server.put(
       afterReorder.copyWith(
-        ssh: afterReorder.ssh!.copyWith(moshEnabled: false),
+        sshUsage: afterReorder.sshUsage?.copyWith(moshEnabled: false),
       ),
     );
     final afterDisable = Stores.server.fetchOneRaw('s-dual')!;
-    expect(afterDisable.ssh!.moshEnabled, isFalse);
     expect(afterDisable.sshUsage?.moshEnabled ?? false, isFalse);
   });
 
@@ -346,10 +342,9 @@ void main() {
     Future<void> settled() => forgetHostKey('');
 
     test('a key accepted for a stored server is filed under each of its SSH nodes', () async {
-      Stores.server.put(
-        const Spi(
-          id: 's',
-          name: 's',
+      Stores.server.saveLegacy(
+        const LegacySpiData(
+          base: Spi(id: 's', name: 's'),
           ssh: legacy.SshCredential(ip: '10.0.0.1', alterUrl: 'root@a.example.com:22'),
         ),
       );
@@ -366,18 +361,26 @@ void main() {
     });
 
     test('a legacy save that changes the way in keeps the host keys', () async {
-      Stores.server.put(
-        const Spi(id: 'j', name: 'j', ssh: legacy.SshCredential(ip: '10.0.0.9')),
+      Stores.server.saveLegacy(
+        const LegacySpiData(
+          base: Spi(id: 'j', name: 'j'),
+          ssh: legacy.SshCredential(ip: '10.0.0.9'),
+        ),
       );
-      Stores.server.put(
-        const Spi(id: 's', name: 's', ssh: legacy.SshCredential(ip: '10.0.0.1')),
+      Stores.server.saveLegacy(
+        const LegacySpiData(
+          base: Spi(id: 's', name: 's'),
+          ssh: legacy.SshCredential(ip: '10.0.0.1'),
+        ),
       );
       final direct = RouteIds.sshNode('s');
       Stores.setting.sshKnownHostFingerprints.put({'$direct::ssh-ed25519': fp});
 
-      final stored = Stores.server.fetchOneRaw('s')!;
-      Stores.server.put(
-        stored.copyWith(ssh: stored.ssh!.copyWith(jumpIds: () => ['j'])),
+      Stores.server.saveLegacy(
+        const LegacySpiData(
+          base: Spi(id: 's', name: 's'),
+          ssh: legacy.SshCredential(ip: '10.0.0.1', jumpIds: ['j']),
+        ),
       );
       await settled();
 
@@ -387,10 +390,9 @@ void main() {
     });
 
     test('forgetting a server\'s key takes it from each of its nodes', () async {
-      Stores.server.put(
-        const Spi(
-          id: 's',
-          name: 's',
+      Stores.server.saveLegacy(
+        const LegacySpiData(
+          base: Spi(id: 's', name: 's'),
           ssh: legacy.SshCredential(ip: '10.0.0.1', alterUrl: 'root@a.example.com:22'),
         ),
       );
@@ -400,8 +402,11 @@ void main() {
     });
 
     test('a key accepted through a shared SSH node is filed under it', () async {
-      Stores.server.put(
-        const Spi(id: 's', name: 's', ssh: legacy.SshCredential(ip: '10.0.0.1')),
+      Stores.server.saveLegacy(
+        const LegacySpiData(
+          base: Spi(id: 's', name: 's'),
+          ssh: legacy.SshCredential(ip: '10.0.0.1'),
+        ),
       );
       Stores.node.promoteToShared(RouteIds.sshNode('s'), names: {RouteIds.sshNode('s'): 'Edge'});
       await persistHostKeyFingerprint('s::ssh-ed25519', fp);
@@ -409,10 +414,9 @@ void main() {
     });
 
     test('dropping the alterUrl forgets its keys and pins nothing on the ip', () async {
-      Stores.server.put(
-        const Spi(
-          id: 's',
-          name: 's',
+      Stores.server.saveLegacy(
+        const LegacySpiData(
+          base: Spi(id: 's', name: 's'),
           ssh: legacy.SshCredential(ip: '10.0.0.1', alterUrl: 'root@a.example.com:22'),
         ),
       );
@@ -421,22 +425,31 @@ void main() {
         '$primary::ssh-ed25519': fp,
         '${RouteIds.sshNodeAlt('s')}::ecdsa-sha2-nistp256': 'SHA256:YWx0',
       });
-      final stored = Stores.server.fetchOneRaw('s')!;
-      Stores.server.put(stored.copyWith(ssh: stored.ssh!.copyWith(alterUrl: () => null)));
+      Stores.server.saveLegacy(
+        const LegacySpiData(
+          base: Spi(id: 's', name: 's'),
+          ssh: legacy.SshCredential(ip: '10.0.0.1'),
+        ),
+      );
       await settled();
       expect(known(), {'$primary::ssh-ed25519': fp});
     });
 
     test('a save rolled back moves no host key', () async {
-      Stores.server.put(
-        const Spi(id: 's', name: 's', ssh: legacy.SshCredential(ip: '10.0.0.1')),
+      Stores.server.saveLegacy(
+        const LegacySpiData(
+          base: Spi(id: 's', name: 's'),
+          ssh: legacy.SshCredential(ip: '10.0.0.1'),
+        ),
       );
       final direct = RouteIds.sshNode('s');
       Stores.setting.sshKnownHostFingerprints.put({'$direct::ssh-ed25519': fp});
-      final stored = Stores.server.fetchOneRaw('s')!;
       expect(
-        () => Stores.server.put(
-          stored.copyWith(ssh: stored.ssh!.copyWith(proxyId: () => 'p-missing')),
+        () => Stores.server.saveLegacy(
+          const LegacySpiData(
+            base: Spi(id: 's', name: 's'),
+            ssh: legacy.SshCredential(ip: '10.0.0.1', proxyId: 'p-missing'),
+          ),
         ),
         throwsA(anything),
       );
@@ -445,10 +458,9 @@ void main() {
     });
 
     test('a legacy save that removes SSH forgets its host keys', () async {
-      Stores.server.put(
-        const Spi(
-          id: 's',
-          name: 's',
+      Stores.server.saveLegacy(
+        const LegacySpiData(
+          base: Spi(id: 's', name: 's'),
           ssh: legacy.SshCredential(ip: '10.0.0.1'),
           monitorHttp: MonitorHttpCredential(addr: 'https://10.0.0.1:3770'),
         ),
@@ -456,15 +468,22 @@ void main() {
       Stores.setting.sshKnownHostFingerprints.put({
         '${RouteIds.sshNode('s')}::ssh-ed25519': fp,
       });
-      final stored = Stores.server.fetchOneRaw('s')!;
-      Stores.server.put(stored.copyWith(ssh: null));
+      Stores.server.saveLegacy(
+        const LegacySpiData(
+          base: Spi(id: 's', name: 's'),
+          monitorHttp: MonitorHttpCredential(addr: 'https://10.0.0.1:3770'),
+        ),
+      );
       await settled();
       expect(known(), isEmpty);
     });
 
     test('a legacy save never deletes host keys of a surviving shared or hop SSH node', () async {
-      Stores.server.put(
-        const Spi(id: 's1', name: 's1', ssh: legacy.SshCredential(ip: '10.0.0.1')),
+      Stores.server.saveLegacy(
+        const LegacySpiData(
+          base: Spi(id: 's1', name: 's1'),
+          ssh: legacy.SshCredential(ip: '10.0.0.1'),
+        ),
       );
       final sharedNodeId = RouteIds.sshNode('s1');
       Stores.node.promoteToShared(sharedNodeId, names: {sharedNodeId: 'SharedEdge'});
@@ -473,13 +492,16 @@ void main() {
       });
 
       // s1 switches away from the promoted shared node (to a different IP via jump).
-      Stores.server.put(
-        const Spi(id: 'j', name: 'j', ssh: legacy.SshCredential(ip: '10.0.0.9')),
+      Stores.server.saveLegacy(
+        const LegacySpiData(
+          base: Spi(id: 'j', name: 'j'),
+          ssh: legacy.SshCredential(ip: '10.0.0.9'),
+        ),
       );
-      final s1 = Stores.server.fetchOneRaw('s1')!;
-      Stores.server.put(
-        s1.copyWith(
-          ssh: s1.ssh!.copyWith(ip: '10.0.0.2', jumpIds: () => ['j']),
+      Stores.server.saveLegacy(
+        const LegacySpiData(
+          base: Spi(id: 's1', name: 's1'),
+          ssh: legacy.SshCredential(ip: '10.0.0.2', jumpIds: ['j']),
         ),
       );
       await settled();
@@ -487,14 +509,16 @@ void main() {
       expect(known()['$sharedNodeId::ssh-ed25519'], fp);
 
       // Owned node still referenced by another server's via must also keep its host key.
-      Stores.server.put(
-        const Spi(id: 'b', name: 'b', ssh: legacy.SshCredential(ip: '10.0.0.50')),
+      Stores.server.saveLegacy(
+        const LegacySpiData(
+          base: Spi(id: 'b', name: 'b'),
+          ssh: legacy.SshCredential(ip: '10.0.0.50'),
+        ),
       );
       final bastionNode = RouteIds.sshNode('b');
-      Stores.server.put(
-        const Spi(
-          id: 'target',
-          name: 'target',
+      Stores.server.saveLegacy(
+        const LegacySpiData(
+          base: Spi(id: 'target', name: 'target'),
           ssh: legacy.SshCredential(ip: '10.0.0.60', jumpIds: ['b']),
         ),
       );
@@ -502,10 +526,10 @@ void main() {
         ...known(),
         '$bastionNode::ssh-ed25519': fp,
       });
-      final b = Stores.server.fetchOneRaw('b')!;
-      Stores.server.put(
-        b.copyWith(
-          ssh: b.ssh!.copyWith(ip: '10.0.0.51', jumpIds: () => ['j']),
+      Stores.server.saveLegacy(
+        const LegacySpiData(
+          base: Spi(id: 'b', name: 'b'),
+          ssh: legacy.SshCredential(ip: '10.0.0.51', jumpIds: ['j']),
         ),
       );
       await settled();
@@ -515,24 +539,30 @@ void main() {
   });
 
   test('a legacy save clears stale pending node via even when node fields match', () {
-    Stores.server.put(
-      const Spi(id: 's', name: 's', ssh: legacy.SshCredential(ip: '10.0.0.1')),
+    Stores.server.saveLegacy(
+      const LegacySpiData(
+        base: Spi(id: 's', name: 's'),
+        ssh: legacy.SshCredential(ip: '10.0.0.1'),
+      ),
     );
     final nodeId = RouteIds.sshNode('s');
     PendingRefs.setNodeVia(SqliteDb.instance, nodeId, 'missing-proxy');
     expect(PendingRefs.nodeViaOf(SqliteDb.instance, nodeId), 'missing-proxy');
 
     // Saving the server as direct (same node fields, no proxy) must clear the pending via.
-    final stored = Stores.server.fetchOneRaw('s')!;
-    Stores.server.put(stored.copyWith(ssh: stored.ssh!.copyWith(proxyId: () => null)));
+    Stores.server.saveLegacy(
+      const LegacySpiData(
+        base: Spi(id: 's', name: 's'),
+        ssh: legacy.SshCredential(ip: '10.0.0.1'),
+      ),
+    );
     expect(PendingRefs.nodeViaOf(SqliteDb.instance, nodeId), isNull);
   });
 
   test('a re-lift stamps only the rows it changed', () {
-    Stores.server.put(
-      const Spi(
-        id: 's',
-        name: 's',
+    Stores.server.saveLegacy(
+      const LegacySpiData(
+        base: Spi(id: 's', name: 's'),
         ssh: legacy.SshCredential(ip: '10.0.0.1'),
         monitorHttp: MonitorHttpCredential(addr: 'https://10.0.0.1:3770', pwd: 'a'),
       ),
@@ -544,10 +574,11 @@ void main() {
     final nodesBefore = revs('node');
     final credsBefore = revs('credential');
 
-    final stored = Stores.server.fetchOneRaw('s')!;
-    Stores.server.put(
-      stored.copyWith(
-        monitorHttp: const MonitorHttpCredential(addr: 'https://10.0.0.1:3770', pwd: 'b'),
+    Stores.server.saveLegacy(
+      const LegacySpiData(
+        base: Spi(id: 's', name: 's'),
+        ssh: legacy.SshCredential(ip: '10.0.0.1'),
+        monitorHttp: MonitorHttpCredential(addr: 'https://10.0.0.1:3770', pwd: 'b'),
       ),
     );
 

@@ -6,8 +6,8 @@ import 'dart:typed_data';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/data/model/route/node.dart';
-import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/store/migrations/all.dart';
 import 'package:server_box/data/store/migrations/m046_ssh_proxy.dart';
@@ -21,6 +21,7 @@ import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/store/tables.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/route_fixture.dart';
 import '../helpers/server_ddl.dart';
 
 String _proxyTableShape() => '${(
@@ -109,24 +110,37 @@ void main() {
     );
     nodeStore.put(proxyNode);
     final serverStore = ServerStore();
-    serverStore.put(
-      const Spi(
-        id: 's1',
-        name: 'host',
-        ssh: SshCredential(ip: '10.0.0.1', proxyId: 'p1'),
-      ),
+    final linked = sshServerFixture(
+      id: 's1',
+      name: 'host',
+      host: '10.0.0.1',
+      via: 'p1',
+    );
+    serverStore.saveWithOwned(
+      linked.spi,
+      credentials: linked.credentials,
+      nodes: linked.nodes,
     );
 
-    expect(serverStore.fetchOneRaw('s1')!.ssh!.proxyId, 'p1');
+    expect(
+      SpiRouteQuery.primarySshNodeOf(
+        serverStore.fetchOneRaw('s1')!,
+        nodesById: {for (final n in NodeStore().fetch()) n.id: n},
+      )!.via,
+      'p1',
+    );
     expect(nodeStore.dependantsOf('p1'), {'s1'});
 
     // Unlinking the server allows deleting the shared proxy node cleanly.
-    serverStore.put(
-      const Spi(
-        id: 's1',
-        name: 'host',
-        ssh: SshCredential(ip: '10.0.0.1'),
-      ),
+    final unlinked = sshServerFixture(
+      id: 's1',
+      name: 'host',
+      host: '10.0.0.1',
+    );
+    serverStore.saveWithOwned(
+      unlinked.spi,
+      credentials: unlinked.credentials,
+      nodes: unlinked.nodes,
     );
     expect(nodeStore.dependantsOf('p1'), isEmpty);
     nodeStore.deleteById('p1');
@@ -174,23 +188,28 @@ void main() {
       expect(Stores.bmcCredential.fetchOneRaw('bmc-cred-v46')?.user, 'admin');
       final jump = Stores.server.fetchOneRaw('jump-v46');
       expect(jump?.name, 'bastion');
-      expect(jump?.ssh?.ip, '10.0.0.1');
-      expect(jump?.ssh?.proxyId, isNull);
+      final jumpNode = SpiRouteQuery.primarySshNodeOf(jump!);
+      expect(jumpNode?.host, '10.0.0.1');
+      expect(jumpNode?.via, isNull);
 
       final app = Stores.server.fetchOneRaw('srv-v46');
       expect(app, isNotNull);
       expect(app!.name, 'app-01');
-      expect(app.ssh!.ip, '10.0.1.10');
-      expect(app.ssh!.port, 2222);
-      expect(app.ssh!.user, 'deploy');
-      expect(app.ssh!.resolvedKeyIds, ['k-v46']);
-      expect(app.ssh!.resolvedJumpIds, ['jump-v46']);
-      expect(app.ssh!.moshEnabled, isTrue);
-      expect(app.ssh!.moshPort, '60000:60010');
-      expect(app.ssh!.moshServerPath, '/usr/bin/mosh-server');
-      expect(app.ssh!.moshPrediction, MoshPrediction.always);
-      expect(app.ssh!.proxyId, isNull);
-      expect(app.monitorHttp?.addr, 'https://10.0.1.10:3770');
+      final appNode = SpiRouteQuery.primarySshNodeOf(app)!;
+      final appCred = SpiRouteQuery.primarySshCredentialOf(app)!;
+      expect(appNode.host, '10.0.1.10');
+      expect(appNode.port, 2222);
+      expect(appCred.user, 'deploy');
+      expect(appCred.keyIds, ['k-v46']);
+      expect(appNode.via, jumpNode!.id);
+      expect(app.sshUsage?.moshEnabled, isTrue);
+      expect(app.sshUsage?.moshPort, '60000:60010');
+      expect(app.sshUsage?.moshServerPath, '/usr/bin/mosh-server');
+      expect(app.sshUsage?.moshPrediction, MoshPrediction.always);
+      expect(
+        SpiRouteQuery.enabledMonitorNodesOf(app).single.url.toString(),
+        'https://10.0.1.10:3770',
+      );
       expect(app.tags, unorderedEquals(['prod', 'web']));
       expect(app.envs, {'ENV': 'prod'});
       expect(app.custom?.preferTempDev, 'k10temp');
@@ -211,11 +230,16 @@ void main() {
         port: 1080,
       );
       Stores.node.put(proxy);
-      Stores.server.put(
-        jump!.copyWith(ssh: jump.ssh!.copyWith(proxyId: () => proxy.id)),
+      Stores.node.put(jumpNode.copyWith(via: () => proxy.id));
+      expect(
+        SpiRouteQuery.primarySshNodeOf(
+          Stores.server.fetchOneRaw('jump-v46')!,
+        )!.via,
+        'p-new',
       );
-      expect(Stores.server.fetchOneRaw('jump-v46')!.ssh!.proxyId, 'p-new');
-      expect(Stores.node.dependantsOf('p-new'), {'jump-v46'});
+      // Both `jump-v46` and `srv-v46` (which jumps via `jump-v46`) now
+      // transitively depend on `p-new`.
+      expect(Stores.node.dependantsOf('p-new'), {'jump-v46', 'srv-v46'});
     },
   );
 }

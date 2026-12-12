@@ -127,10 +127,7 @@ extension _Widgets on _ServerEditPageState {
                     };
                   }
                   final fresh = Stores.server.fetchOne(_serverId);
-                  if (fresh != null &&
-                      (spi == null ||
-                          fresh.withoutLegacyConnectionFields() ==
-                              spi!.withoutLegacyConnectionFields())) {
+                  if (fresh != null && (spi == null || fresh == spi!)) {
                     spi = fresh;
                   }
                 },
@@ -1208,8 +1205,8 @@ extension _Widgets on _ServerEditPageState {
     });
   }
 
-  /// SSH+shell and monitor's HTTP API — peer ways of reaching this server
-  /// (see `Spi.monitorHttp`'s doc comment), either or both.
+  /// SSH+shell and monitor's HTTP API — peer ways of reaching this server,
+  /// either or both.
   ///
   /// Two switches rather than the segmented control this replaced. Both at
   /// once is a real configuration: an agent that reports status without

@@ -133,37 +133,91 @@ final class LegacySpiData {
   bool get hasLegacyConnectionFields =>
       ssh != null || monitorHttp != null || local;
 
-  LegacySpiData withId(String id) => LegacySpiData(
-    base: base.copyWith(id: id),
-    ssh: ssh,
-    monitorHttp: monitorHttp,
-    sshEnabled: sshEnabled,
-    monitorEnabled: monitorEnabled,
-    local: local,
-    preferredTransport: preferredTransport,
+  List<String> get resolvedJumpIds => ssh?.resolvedJumpIds ?? const [];
+
+  LegacySpiData withId(String id) => copyWith(base: base.copyWith(id: id));
+
+  LegacySpiData copyWith({
+    Spi? base,
+    legacy.SshCredential? Function()? ssh,
+    MonitorHttpCredential? Function()? monitorHttp,
+    bool? sshEnabled,
+    bool? monitorEnabled,
+    bool? local,
+    ServerTransport? Function()? preferredTransport,
+  }) => LegacySpiData(
+    base: base ?? this.base,
+    ssh: ssh != null ? ssh() : this.ssh,
+    monitorHttp: monitorHttp != null ? monitorHttp() : this.monitorHttp,
+    sshEnabled: sshEnabled ?? this.sshEnabled,
+    monitorEnabled: monitorEnabled ?? this.monitorEnabled,
+    local: local ?? this.local,
+    preferredTransport: preferredTransport != null
+        ? preferredTransport()
+        : this.preferredTransport,
   );
 
-  factory LegacySpiData.fromSpi(Spi spi) => LegacySpiData(
-    base: spi.withoutLegacyConnectionFields(),
-    ssh: spi.ssh,
-    monitorHttp: spi.monitorHttp,
-    sshEnabled: spi.sshEnabled,
-    monitorEnabled: spi.monitorEnabled,
-    local: spi.local,
-    preferredTransport: spi.preferredTransport,
-  );
+  /// Decodes both the nested pre-v53 layout and the pre-v3 flat SSH layout
+  /// directly into [LegacySpiData], without requiring legacy fields on [Spi].
+  factory LegacySpiData.fromJson(Map<String, dynamic> json) {
+    final normalized = json.containsKey('ssh') ? json : _liftFlatSsh(json);
+    final rawSsh = normalized['ssh'];
+    final rawMon = normalized['monitorHttp'];
+    final rawPref = normalized['preferredTransport'];
+    return LegacySpiData(
+      base: Spi.fromJson(normalized),
+      ssh: rawSsh is Map
+          ? legacy.SshCredential.fromJson(Map<String, dynamic>.from(rawSsh))
+          : null,
+      monitorHttp: rawMon is Map
+          ? MonitorHttpCredential.fromJson(Map<String, dynamic>.from(rawMon))
+          : null,
+      sshEnabled: (normalized['sshEnabled'] as bool?) ?? true,
+      monitorEnabled: (normalized['monitorEnabled'] as bool?) ?? true,
+      local: (normalized['local'] as bool?) ?? false,
+      preferredTransport: rawPref is String
+          ? ServerTransport.values.firstWhereOrNull((e) => e.name == rawPref)
+          : null,
+    );
+  }
 
-  factory LegacySpiData.fromJson(Map<String, dynamic> json) =>
-      LegacySpiData.fromSpi(Spi.fromJson(json));
+  Map<String, dynamic> toJson() => {
+    ...base.toJson(),
+    if (ssh != null) 'ssh': ssh!.toJson(),
+    if (monitorHttp != null) 'monitorHttp': monitorHttp!.toJson(),
+    if (!sshEnabled) 'sshEnabled': sshEnabled,
+    if (!monitorEnabled) 'monitorEnabled': monitorEnabled,
+    if (local) 'local': local,
+    if (preferredTransport != null)
+      'preferredTransport': preferredTransport!.name,
+  };
 
-  Spi toTempSpi() => base.copyWith(
-    ssh: ssh,
-    monitorHttp: monitorHttp,
-    sshEnabled: sshEnabled,
-    monitorEnabled: monitorEnabled,
-    local: local,
-    preferredTransport: preferredTransport,
-  );
+  /// Moves pre-v3 top-level SSH keys under `ssh`.
+  static Map<String, dynamic> _liftFlatSsh(Map<String, dynamic> json) {
+    const flatKeys = [
+      'ip',
+      'port',
+      'user',
+      'pwd',
+      'pubKeyId',
+      'keyPath',
+      'identityFiles',
+      'alterUrl',
+      'jumpId',
+      'jumpIds',
+      'proxyCommand',
+    ];
+    final ip = json['ip'];
+    if (ip is! String || ip.isEmpty) return json;
+
+    final lifted = Map<String, dynamic>.from(json)
+      ..removeWhere((k, _) => flatKeys.contains(k));
+    lifted['ssh'] = {
+      for (final k in flatKeys)
+        if (json[k] != null) k: json[k],
+    };
+    return lifted;
+  }
 
   /// Example bulk-import server definition shown in the import sheet.
   static Map<String, dynamic> get exampleJson => const {
@@ -186,31 +240,10 @@ final class LegacySpiData {
   };
 }
 
-/// Legacy v52 ↔ v53 route conversion shared by schema migration m052,
-/// BackupV2 restore, ServerShare, old sync ops, and bulk import.
-///
-/// TODO(#2107): drop [project] once PR 7c removes legacy `Spi` fields; keep
-/// [lift] / [liftData] until old backups and sync ops are no longer supported.
+/// Legacy v52 → v53 route conversion shared by schema migration m052,
+/// BackupV1/V2 restore, ServerShare v1–v4, old sync ops, Hive import, bulk
+/// import, and SSH discovery (#2107).
 abstract final class LegacySpi {
-  /// Lifts a [LegacySpiData] record into its v53 routes, owned
-  /// credentials/nodes, and usage fields using deterministic BLAKE3 ids.
-  static LiftedServer liftData(
-    LegacySpiData data, {
-    List<String> Function(String jumpServerId)? resolveJumpNodes,
-    bool Function(String proxyId)? proxyExists,
-    String? Function(String accountId)? tailscaleAccountName,
-    String? pendingProxyId,
-    String? pendingSshTailscaleId,
-    String? pendingMonitorTailscaleId,
-  }) => lift(
-    data.toTempSpi(),
-    resolveJumpNodes: resolveJumpNodes,
-    proxyExists: proxyExists,
-    tailscaleAccountName: tailscaleAccountName,
-    pendingProxyId: pendingProxyId,
-    pendingSshTailscaleId: pendingSshTailscaleId,
-    pendingMonitorTailscaleId: pendingMonitorTailscaleId,
-  );
   static final _digitsOnly = RegExp(r'^\d+$');
 
   /// What v52 dials to reach a jump server, from its SSH routes in order: the
@@ -318,13 +351,13 @@ abstract final class LegacySpi {
     accountId: accountId,
   );
 
-  /// Lifts a legacy v52 [Spi] into its v53 routes, owned credentials/nodes,
-  /// and usage fields using deterministic BLAKE3 ids.
+  /// Lifts a legacy v52 [LegacySpiData] record into its v53 routes, owned
+  /// credentials/nodes, and usage fields using deterministic BLAKE3 ids.
   ///
   /// [resolveJumpNodes] returns the ordered SSH destination node IDs that v52
   /// would dial to reach a jump server `jumpServerId`.
-  static LiftedServer lift(
-    Spi spi, {
+  static LiftedServer liftData(
+    LegacySpiData data, {
     List<String> Function(String jumpServerId)? resolveJumpNodes,
     bool Function(String proxyId)? proxyExists,
     String? Function(String accountId)? tailscaleAccountName,
@@ -332,7 +365,7 @@ abstract final class LegacySpi {
     String? pendingSshTailscaleId,
     String? pendingMonitorTailscaleId,
   }) {
-    final serverId = spi.id;
+    final serverId = data.base.id;
     final credentials = <route.Credential>[];
     final nodes = <Node>[];
     final sharedTailscaleNodes = <TailscaleNode>[];
@@ -375,16 +408,16 @@ abstract final class LegacySpi {
     final monitorRoutes = <ServerRoute>[];
     final localRoutes = <ServerRoute>[];
 
-    // 1. Local route (sole enabled route when spi.local is true).
-    if (spi.local) {
+    // 1. Local route (sole enabled route when data.local is true).
+    if (data.local) {
       final localId = RouteIds.localNode(serverId);
       nodes.add(LocalNode(id: localId, ownerServerId: serverId));
       localRoutes.add(ServerRoute(nodeId: localId, enabled: true));
     }
 
     // 2. SSH routes.
-    final ssh = spi.ssh;
-    SshUsage? sshUsage = spi.sshUsage;
+    final ssh = data.ssh;
+    SshUsage? sshUsage = data.base.sshUsage;
     if (ssh != null) {
       final usage = SshUsage(
         fileTransport: ssh.fileTransport,
@@ -395,7 +428,7 @@ abstract final class LegacySpi {
       );
       sshUsage = usage.isDefault ? null : usage;
 
-      final sshRouteEnabled = !spi.local && spi.sshEnabled;
+      final sshRouteEnabled = !data.local && data.sshEnabled;
       final primaryCredId = RouteIds.sshCredential(serverId);
       final primaryCred = route.SshCredential(
         id: primaryCredId,
@@ -675,11 +708,11 @@ abstract final class LegacySpi {
     }
 
     // 3. Monitor routes.
-    final monitor = spi.monitorHttp;
+    final monitor = data.monitorHttp;
     if (monitor != null) {
       final primaryUri = parseMonitorUri(monitor.addr);
       if (primaryUri != null) {
-        final monitorRouteEnabled = !spi.local && spi.monitorEnabled;
+        final monitorRouteEnabled = !data.local && data.monitorEnabled;
         final monCredId = RouteIds.monitorCredential(serverId);
         credentials.add(
           route.MonitorCredential(
@@ -766,7 +799,7 @@ abstract final class LegacySpi {
     // 4. Order groups by preferredTransport (local first when local).
     final routes = <ServerRoute>[
       ...localRoutes,
-      if (spi.preferredTransport == ServerTransport.monitorHttp) ...[
+      if (data.preferredTransport == ServerTransport.monitorHttp) ...[
         ...monitorRoutes,
         ...sshRoutes,
       ] else ...[
@@ -775,7 +808,7 @@ abstract final class LegacySpi {
       ],
     ];
 
-    final liftedSpi = spi.copyWith(
+    final liftedSpi = data.base.copyWith(
       routes: routes,
       sshUsage: sshUsage,
     );
@@ -790,209 +823,6 @@ abstract final class LegacySpi {
       ownSshNodeIds: ownSshNodeIds,
       droppedMalformedAlterUrl: droppedMalformedAlterUrl,
     );
-  }
-
-  /// Projects a v53 route-backed [Spi] into its legacy read-only compatibility
-  /// fields (`ssh`, `monitorHttp`, `sshEnabled`, `monitorEnabled`, `local`,
-  /// `preferredTransport`) so unmigrated callers keep compiling and working
-  /// until PR 7.
-  ///
-  /// TODO(#2107): remove in PR 7.
-  static Spi project({
-    required Spi base,
-    required Map<String, Node> nodesById,
-    required Map<String, route.Credential> credentialsById,
-    Map<String, String> pendingViaByNodeId = const {},
-    Map<String, String> pendingTailscaleAccountByNodeId = const {},
-    Set<String> heldTailscaleAccountIds = const {},
-  }) {
-    final routes = base.routes;
-    if (routes.isEmpty) return base;
-
-    var isLocal = false;
-    final sshEntries = <(ServerRoute, SshNode)>[];
-    final monitorEntries = <(ServerRoute, MonitorNode)>[];
-    ServerTransport? firstGroup;
-
-    for (final r in routes) {
-      final node = nodesById[r.nodeId];
-      if (node == null) continue;
-      switch (node) {
-        case LocalNode():
-          if (r.enabled) isLocal = true;
-        case SshNode():
-          sshEntries.add((r, node));
-          firstGroup ??= ServerTransport.ssh;
-        case MonitorNode():
-          monitorEntries.add((r, node));
-          firstGroup ??= ServerTransport.monitorHttp;
-        case ProxyNode() || TailscaleNode() || TailcatNode() || CommandNode():
-          break;
-      }
-    }
-
-    legacy.SshCredential? ssh;
-    var sshEnabled = true;
-    if (sshEntries.isNotEmpty) {
-      sshEnabled = isLocal ? true : sshEntries.any((e) => e.$1.enabled);
-      final primaryNode = sshEntries.first.$2;
-      final primaryCred = credentialsById[primaryNode.credentialId];
-      final sshCred = primaryCred is route.SshCredential ? primaryCred : null;
-
-      String? proxyId;
-      String? tailscaleAccountId;
-      String? proxyCommand;
-      String? tailcatAddress;
-      String? tailcatDerpMapUrl;
-      var isTailcat = false;
-      final jumpIds = <String>[];
-
-      final pendingVia = pendingViaByNodeId[primaryNode.id];
-      if (pendingVia != null) {
-        final pendingTsAcc = pendingTailscaleAccountByNodeId[pendingVia];
-        if (pendingTsAcc != null) {
-          tailscaleAccountId = pendingTsAcc;
-        } else {
-          proxyId = pendingVia;
-        }
-      } else if (primaryNode.via case final viaId?) {
-        final viaNode = nodesById[viaId];
-        switch (viaNode) {
-          case ProxyNode():
-            proxyId = viaNode.id;
-          case TailscaleNode():
-            if (!heldTailscaleAccountIds.contains(viaNode.accountId)) {
-              tailscaleAccountId = viaNode.accountId;
-            }
-          case CommandNode():
-            proxyCommand = viaNode.command;
-          case TailcatNode():
-            isTailcat = true;
-            tailcatAddress = viaNode.address.isEmpty ? null : viaNode.address;
-            tailcatDerpMapUrl = viaNode.derpMapUrl;
-          case SshNode():
-            for (final (_, n) in sshEntries) {
-              final hopId = n.via;
-              if (hopId == null) continue;
-              final hop = nodesById[hopId];
-              if (hop is SshNode &&
-                  hop.ownerServerId != null &&
-                  !jumpIds.contains(hop.ownerServerId)) {
-                jumpIds.add(hop.ownerServerId!);
-              }
-            }
-          case MonitorNode() || LocalNode() || null:
-            break;
-        }
-      }
-
-      String? alterUrl;
-      final primaryUser = sshCred?.user ?? 'root';
-      for (var i = 1; i < sshEntries.length; i++) {
-        final candidate = sshEntries[i].$2;
-        final candCred = credentialsById[candidate.credentialId];
-        final candUser =
-            candCred is route.SshCredential ? candCred.user : primaryUser;
-        final sameEndpoint =
-            candidate.host == primaryNode.host &&
-            candidate.port == primaryNode.port &&
-            candUser == primaryUser;
-        if (!sameEndpoint) {
-          alterUrl = _formatAlterUrl(candUser, candidate.host, candidate.port);
-          break;
-        }
-      }
-
-      final usage = base.sshUsage ?? const SshUsage();
-      final keyIds = sshCred?.keyIds ?? const <String>[];
-      final identityFiles = sshCred?.identityFiles ?? const <String>[];
-
-      ssh = legacy.SshCredential(
-        ip: isTailcat ? '' : primaryNode.host,
-        port: primaryNode.port,
-        user: primaryUser,
-        pwd: sshCred?.pwd,
-        keyId: keyIds.firstOrNull,
-        keyIds: keyIds.isEmpty ? null : keyIds,
-        identityFiles: identityFiles.isEmpty ? null : identityFiles,
-        identityAgent: sshCred?.identityAgent,
-        forwardAgent: sshCred?.forwardAgent ?? false,
-        controlPath: primaryNode.controlPath,
-        alterUrl: alterUrl,
-        jumpIds: jumpIds.isEmpty ? null : jumpIds,
-        proxyId: proxyId,
-        tailscaleAccountId: tailscaleAccountId,
-        proxyCommand: proxyCommand,
-        tailcatAddress: tailcatAddress,
-        tailcatDerpMapUrl: tailcatDerpMapUrl,
-        fileTransport: usage.fileTransport,
-        allowLegacyAlgorithms: primaryNode.legacyAlgorithms,
-        moshEnabled: usage.moshEnabled,
-        moshPort: usage.moshPort,
-        moshServerPath: usage.moshServerPath,
-        moshPrediction: usage.moshPrediction,
-      );
-    }
-
-    MonitorHttpCredential? monitorHttp;
-    var monitorEnabled = true;
-    if (monitorEntries.isNotEmpty) {
-      monitorEnabled = isLocal ? true : monitorEntries.any((e) => e.$1.enabled);
-      final primaryNode = monitorEntries.first.$2;
-      final primaryCred = credentialsById[primaryNode.credentialId];
-      final monCred =
-          primaryCred is route.MonitorCredential ? primaryCred : null;
-
-      String? monTailscaleId;
-      final pendingVia = pendingViaByNodeId[primaryNode.id];
-      if (pendingVia != null) {
-        monTailscaleId = pendingTailscaleAccountByNodeId[pendingVia];
-      } else if (primaryNode.via case final viaId?) {
-        final viaNode = nodesById[viaId];
-        if (viaNode is TailscaleNode &&
-            !heldTailscaleAccountIds.contains(viaNode.accountId)) {
-          monTailscaleId = viaNode.accountId;
-        }
-      }
-
-      String? fallbackAddr;
-      if (monitorEntries.length > 1) {
-        final secondUrl = monitorEntries[1].$2.url.toString();
-        if (secondUrl != primaryNode.url.toString()) {
-          fallbackAddr = secondUrl;
-        }
-      }
-
-      monitorHttp = MonitorHttpCredential(
-        addr: primaryNode.url.toString(),
-        fallbackAddr: fallbackAddr,
-        pwd: monCred?.pwd,
-        certSha256: primaryNode.certSha256,
-        allowInsecure: primaryNode.allowInsecure,
-        tailscaleAccountId: monTailscaleId,
-      );
-    }
-
-    final ServerTransport? preferredTransport =
-        (ssh != null && monitorHttp != null) ? firstGroup : null;
-
-    return base.copyWith(
-      ssh: ssh,
-      monitorHttp: monitorHttp,
-      sshEnabled: sshEnabled,
-      monitorEnabled: monitorEnabled,
-      local: isLocal,
-      preferredTransport: preferredTransport,
-    );
-  }
-
-  static String _formatAlterUrl(String user, String host, int port) {
-    final trimmed = host.trim();
-    final formattedHost =
-        trimmed.contains(':') && !trimmed.startsWith('[')
-            ? '[$trimmed]'
-            : trimmed;
-    return '$user@$formattedHost:$port';
   }
 }
 

@@ -17,6 +17,7 @@ import 'dart:io';
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/ssh/client.dart';
 import 'package:server_box/core/ssh/identities.dart';
 import 'package:server_box/data/model/app/error.dart';
@@ -27,11 +28,14 @@ import 'package:server_box/data/store/migrations/m034_identity_files.dart';
 import 'package:server_box/data/store/private_key.dart';
 import 'package:server_box/data/store/server.dart';
 
-import '../../helpers/spi_fixture.dart';
+import '../../helpers/route_fixture.dart';
+import '../../helpers/rust_lib_helper.dart';
 import '../../helpers/test_db.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUpAll(initRustLibForTest);
 
   group('SshCredential', () {
     test('legacy and current jump forms share equality and hash code', () {
@@ -187,9 +191,9 @@ void main() {
 
       await migrate();
 
-      final ssh = reread('a').ssh!;
-      expect(ssh.resolvedIdentityFiles.firstOrNull, '~/.ssh/id_ed25519');
-      expect(ssh.keyId, isNull);
+      final ssh = SpiRouteQuery.primarySshCredentialOf(reread('a'))!;
+      expect(ssh.identityFiles.firstOrNull, '~/.ssh/id_ed25519');
+      expect(ssh.keyIds, isEmpty);
     });
 
     test('a key id that looks like a path is left alone', () async {
@@ -200,10 +204,10 @@ void main() {
 
       await migrate();
 
-      final ssh = reread('b').ssh!;
-      expect(ssh.resolvedIdentityFiles.firstOrNull, isNull);
+      final ssh = SpiRouteQuery.primarySshCredentialOf(reread('b'))!;
+      expect(ssh.identityFiles, isEmpty);
       // The id it points at is generated now, and it is the one the key got.
-      expect(ssh.keyId, keys.fetchByName('keys/prod')!.id);
+      expect(ssh.keyIds, [keys.fetchByName('keys/prod')!.id]);
     });
 
     test('an ordinary key id follows the key to its new id', () async {
@@ -214,8 +218,9 @@ void main() {
 
       final key = keys.fetchByName('work')!;
       expect(key.id, isNot('work'), reason: 'an id is not a name');
-      expect(reread('c').ssh!.keyId, key.id);
-      expect(reread('c').ssh!.resolvedIdentityFiles.firstOrNull, isNull);
+      final ssh = SpiRouteQuery.primarySshCredentialOf(reread('c'))!;
+      expect(ssh.keyIds, [key.id]);
+      expect(ssh.identityFiles, isEmpty);
     });
 
     test('a keyPath already set is not overwritten', () async {
@@ -223,8 +228,9 @@ void main() {
 
       await migrate();
 
-      expect(reread('d').ssh!.resolvedIdentityFiles.firstOrNull, '/abs/path/key');
-      expect(reread('d').ssh!.keyId, isNull);
+      final ssh = SpiRouteQuery.primarySshCredentialOf(reread('d'))!;
+      expect(ssh.identityFiles.firstOrNull, '/abs/path/key');
+      expect(ssh.keyIds, isEmpty);
     });
 
     test('a monitor server has no SSH to look at', () async {
@@ -236,7 +242,8 @@ void main() {
 
       await migrate();
 
-      expect(reread('e').ssh, isNull);
+      expect(SpiRouteQuery.primarySshNodeOf(reread('e')), isNull);
+      expect(SpiRouteQuery.primarySshCredentialOf(reread('e')), isNull);
     });
 
     test('two keys that shared a name both survive, under one each', () async {
@@ -377,18 +384,22 @@ void main() {
   });
 
   group('genClient', () {
+    setUp(() async {
+      await openTestDb();
+    });
+
+    tearDown(closeTestDb);
+
     test('a stalled ProxyCommand handshake is bounded by timeout', () async {
       final command = Platform.isWindows
           ? 'ping -n 6 127.0.0.1 >NUL'
           : 'sleep 5';
-      final spi = Spi(
+      final spi = seedSshServer(
         id: 'stalled-proxy',
         name: 'stalled-proxy',
-        ssh: SshCredential(
-          ip: 'example.com',
-          user: 'root',
-          proxyCommand: command,
-        ),
+        host: 'example.com',
+        user: 'root',
+        proxyCommand: command,
       );
 
       final client = await genClient(
@@ -418,10 +429,10 @@ void main() {
         if (!accepted.isCompleted) accepted.complete(socket);
       });
 
-      final spi = spiFixture(
+      final spi = seedSshServer(
         name: 'password fallback',
         id: 'password-fallback',
-        ip: server.address.address,
+        host: server.address.address,
         port: server.port,
         keyPath: '/definitely/not/here/id_ed25519',
         pwd: 'secret',
@@ -455,10 +466,10 @@ void main() {
         );
       });
 
-      final spi = spiFixture(
+      final spi = seedSshServer(
         name: 'unreadable key',
         id: 'leak-test',
-        ip: server.address.address,
+        host: server.address.address,
         port: server.port,
         keyPath: '/definitely/not/here/id_ed25519',
       );

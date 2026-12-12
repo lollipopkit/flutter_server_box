@@ -32,14 +32,10 @@ import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/core/tailscale/errors.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/route/credential.dart' as route;
-import 'package:server_box/data/model/route/legacy_spi.dart';
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/route/route_graph.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
-import 'package:server_box/data/model/server/ssh_proxy.dart';
-import 'package:server_box/data/model/server/tailscale_account.dart';
 import 'package:server_box/data/store/migrations/all.dart';
 import 'package:server_box/data/store/schema.dart';
 import 'package:server_box/data/store/stores.dart';
@@ -76,273 +72,6 @@ const _cases = [
   'pending-tailscale',
   'bad-alter',
 ];
-
-void _seed() {
-  const ops = 'ops@pub.example.com:2222';
-  final liftedP1 = LegacySpi.liftProxy(
-    const SshProxy(
-      id: 'p1',
-      name: 'office-socks',
-      host: '192.0.2.50',
-      port: 1080,
-      user: 'proxyuser',
-      pwd: 'proxypass',
-    ),
-  );
-  if (liftedP1.credential case final cred?) Stores.credential.put(cred);
-  Stores.node.put(liftedP1.node);
-  Stores.tailscaleAccount.put(
-    const TailscaleAccount(id: 't1', name: 'homelab'),
-  );
-  void put(Spi spi) => Stores.server.put(spi);
-
-  // Jumps first: a server names its jumps by id.
-  put(const Spi(
-    id: 'jump-p',
-    name: 'P',
-    ssh: SshCredential(ip: '10.9.0.1', user: 'pjump'),
-  ));
-  put(const Spi(
-    id: 'jump-a',
-    name: 'A',
-    ssh: SshCredential(
-      ip: '10.8.0.1',
-      user: 'ajump',
-      alterUrl: 'ajump@a.example.com:22',
-      jumpIds: ['jump-p'],
-    ),
-  ));
-  put(const Spi(
-    id: 'jump-b',
-    name: 'B',
-    ssh: SshCredential(ip: '10.7.0.1', user: 'bjump'),
-  ));
-  put(const Spi(
-    id: 'jump-m',
-    name: 'M',
-    ssh: SshCredential(
-      ip: '10.6.0.1',
-      user: 'mjump',
-      controlPath: '~/.ssh/cm-%r@%h:%p',
-    ),
-  ));
-  put(const Spi(
-    id: 'jump-cmd',
-    name: 'Q',
-    ssh: SshCredential(
-      ip: '10.5.0.1',
-      user: 'qjump',
-      alterUrl: 'qjump@q.example.com:22',
-      proxyCommand: 'nc -X 5 -x 192.0.2.60:1080 %h %p',
-    ),
-  ));
-
-  put(const Spi(
-    id: 'direct',
-    name: 'direct',
-    ssh: SshCredential(ip: '10.0.0.1', user: 'root', pwd: 'pw'),
-  ));
-  put(const Spi(
-    id: 'alter-same-user',
-    name: 'alter-same-user',
-    ssh: SshCredential(
-      ip: '10.0.0.2',
-      user: 'root',
-      alterUrl: 'root@alt2.example.com:22',
-    ),
-  ));
-  put(const Spi(
-    id: 'alter-other-user',
-    name: 'alter-other-user',
-    ssh: SshCredential(ip: '10.0.0.3', user: 'root', alterUrl: ops),
-  ));
-  put(const Spi(
-    id: 'jump-alter-both-ends',
-    name: 'jump-alter-both-ends',
-    ssh: SshCredential(
-      ip: '10.0.0.4',
-      user: 'root',
-      alterUrl: 'ops@t4.example.com:2222',
-      jumpIds: ['jump-a', 'jump-b'],
-    ),
-  ));
-  // B → A → P, and another server through A.
-  put(const Spi(
-    id: 'chain-b',
-    name: 'chain-b',
-    ssh: SshCredential(ip: '10.0.0.5', user: 'root', jumpIds: ['jump-a']),
-  ));
-  put(const Spi(
-    id: 'chain-c',
-    name: 'chain-c',
-    ssh: SshCredential(ip: '10.0.0.6', user: 'root', jumpIds: ['jump-a']),
-  ));
-  put(const Spi(
-    id: 'proxy-alter',
-    name: 'proxy-alter',
-    ssh: SshCredential(
-      ip: '10.0.0.7',
-      user: 'root',
-      alterUrl: 'ops@t7.example.com:2222',
-      proxyId: 'p1',
-    ),
-  ));
-  put(const Spi(
-    id: 'tailscale-alter',
-    name: 'tailscale-alter',
-    ssh: SshCredential(
-      ip: '100.64.0.8',
-      user: 'root',
-      alterUrl: 'ops@t8.example.com:2222',
-      tailscaleAccountId: 't1',
-    ),
-    monitorHttp: MonitorHttpCredential(
-      addr: 'https://100.64.0.8:3770',
-      fallbackAddr: 'https://t8m.example.com:3770',
-      tailscaleAccountId: 't1',
-    ),
-  ));
-  put(const Spi(
-    id: 'command-alter',
-    name: 'command-alter',
-    ssh: SshCredential(
-      ip: '10.0.0.9',
-      user: 'root',
-      alterUrl: 'ops@t9.example.com:2222',
-      proxyCommand: 'cloudflared access ssh --hostname %h',
-    ),
-  ));
-  put(const Spi(
-    id: 'tailcat',
-    name: 'tailcat',
-    ssh: SshCredential(
-      ip: '',
-      port: 2222,
-      user: 'ops',
-      tailcatAddress: 'tcAQIDBAUGBwgJCgsMDQ4PEA',
-      tailcatDerpMapUrl: 'https://derp.example.com/derpmap.json',
-    ),
-  ));
-  put(const Spi(
-    id: 'tailcat-alter',
-    name: 'tailcat-alter',
-    ssh: SshCredential(
-      ip: '',
-      port: 2222,
-      user: 'ops',
-      tailcatAddress: 'tcEBESExQVFhcYGRobHB0eHw',
-      alterUrl: 'root@t11.example.com:22',
-    ),
-  ));
-  put(const Spi(
-    id: 'master-jump',
-    name: 'master-jump',
-    ssh: SshCredential(
-      ip: '10.0.0.12',
-      user: 'root',
-      alterUrl: 'ops@t12.example.com:2222',
-      jumpIds: ['jump-m'],
-    ),
-  ));
-  // Through a jump whose own way in is a ProxyCommand with an alterUrl: that
-  // alterUrl is never dialled.
-  put(const Spi(
-    id: 'through-command-jump',
-    name: 'through-command-jump',
-    ssh: SshCredential(ip: '10.0.0.13', user: 'root', jumpIds: ['jump-cmd']),
-  ));
-  put(const Spi(
-    id: 'ssh-off',
-    name: 'ssh-off',
-    sshEnabled: false,
-    ssh: SshCredential(ip: '10.0.0.14', user: 'root'),
-    monitorHttp: MonitorHttpCredential(
-      addr: 'https://10.0.0.14:3770',
-      fallbackAddr: 'https://m14.example.com',
-    ),
-  ));
-  put(const Spi(
-    id: 'monitor-off',
-    name: 'monitor-off',
-    monitorEnabled: false,
-    ssh: SshCredential(ip: '10.0.0.15', user: 'root'),
-    monitorHttp: MonitorHttpCredential(addr: 'https://10.0.0.15:3770'),
-  ));
-  put(const Spi(
-    id: 'monitor-first',
-    name: 'monitor-first',
-    preferredTransport: ServerTransport.monitorHttp,
-    ssh: SshCredential(
-      ip: '10.0.0.16',
-      user: 'root',
-      alterUrl: 'ops@pub16.example.com:2222',
-    ),
-    monitorHttp: MonitorHttpCredential(
-      addr: 'https://mon16.example.com',
-      fallbackAddr: 'https://10.0.0.16:3770',
-    ),
-  ));
-  put(const Spi(
-    id: 'local',
-    name: 'local',
-    local: true,
-    ssh: SshCredential(ip: '10.0.0.17', user: 'root'),
-  ));
-
-  // References that arrived before what they name (`pending_link:*`): the
-  // proxy and the Tailscale account are not here. Written as sync writes
-  // them, the row first and then its links, which keeps what is missing as
-  // pending rather than failing the foreign key.
-  void pending(Spi spi) {
-    put(spi.copyWith(
-      ssh: spi.ssh?.copyWith(proxyId: () => null, tailscaleAccountId: () => null),
-      monitorHttp: spi.monitorHttp?.withTailscaleAccountId(null),
-    ));
-    Stores.server.writeLinks(spi);
-  }
-
-  pending(const Spi(
-    id: 'pending-proxy',
-    name: 'pending-proxy',
-    ssh: SshCredential(
-      ip: '10.0.0.18',
-      user: 'root',
-      alterUrl: 'ops@t18.example.com:2222',
-      proxyId: 'p-missing',
-    ),
-  ));
-  pending(const Spi(
-    id: 'pending-tailscale',
-    name: 'pending-tailscale',
-    ssh: SshCredential(
-      ip: '100.64.0.19',
-      user: 'root',
-      tailscaleAccountId: 't-missing',
-    ),
-    monitorHttp: MonitorHttpCredential(
-      addr: 'https://100.64.0.19:3770',
-      tailscaleAccountId: 't-missing',
-    ),
-  ));
-  // A malformed alterUrl: parsed leniently, and dialled as the host it
-  // yields (`[::1`).
-  put(const Spi(
-    id: 'bad-alter',
-    name: 'bad-alter',
-    ssh: SshCredential(ip: '10.0.0.20', user: 'root', alterUrl: 'ops@[::1'),
-  ));
-
-  // Host keys only in the setting for most servers; for `direct` the
-  // `known_host` table (read by nothing since m012) disagrees with it.
-  Stores.setting.sshKnownHostFingerprints.put({
-    for (final id in ['direct', 'jump-a', 'jump-b', 'chain-b'])
-      '$id::ssh-ed25519': 'SHA256:${base64.encode(utf8.encode(id)).replaceAll('=', '')}',
-  });
-  SqliteDb.instance.execute(
-    'INSERT INTO known_host (server_id, key_type, fingerprint) '
-    "VALUES ('direct', 'ssh-ed25519', 'SHA256:table-disagrees');",
-  );
-}
 
 /// Which addresses answer.
 enum _Scenario {
@@ -393,20 +122,9 @@ void main() {
     if (_write) {
       // Written by the build it describes, once: never over the file with a
       // later schema.
-      if (SchemaVersion.current != 52) {
-        throw StateError('v52_store.db is written by a v52 build only');
-      }
-      await SqliteDb.open(dir.path);
-      await Stores.init();
-      await SchemaVersion.migrate(kSchemaMigrations);
-      _seed();
-      await getIt.reset();
-      await closeTables();
-      await SqliteDb.close();
-      await file.copy(_db);
-    } else {
-      await File(_db).copy(file.path);
+      throw StateError('v52_store.db is written by a v52 build only');
     }
+    await File(_db).copy(file.path);
     await SqliteDb.open(dir.path);
     storedVersion = SchemaVersion.stored;
     await Stores.init();
@@ -675,7 +393,8 @@ List<String> _replay(
       final account = c.hops.whereType<TailscaleNode>().firstOrNull?.accountId;
       final through = account == null ? '' : ' through $account';
       events.add('connect ${dest.url.host}:${dest.url.port}$through');
-      final primary = Uri.parse(spi.monitorHttp!.addr).host == dest.url.host;
+      final primary =
+          SpiRouteQuery.enabledMonitorNodesOf(spi).first.id == dest.id;
       final answers = switch (scenario) {
         _Scenario.none || _Scenario.denied || _Scenario.hops => false,
         _Scenario.all || _Scenario.hopsPrimaryDown => true,
@@ -774,7 +493,9 @@ final class _Excluded implements Exception {
 
 /// [spi] dialled under [scenario]: the events, then how it ended.
 Future<List<String>> _dial(Spi spi, _Scenario scenario) async {
-  if (spi.sshOn == null) return const ['not dialled over SSH'];
+  if (!SpiRouteQuery.hasEnabledKind(spi, NodeKind.ssh)) {
+    return const ['not dialled over SSH'];
+  }
   final network = _Network(spi, scenario);
   SshDialHooks.current = network;
   try {
@@ -799,11 +520,26 @@ Future<List<String>> _dial(Spi spi, _Scenario scenario) async {
 /// [spi]'s agent asked for its capabilities under [scenario]: the connections
 /// opened, then how it ended. A connection let through reaches [agentPort].
 Future<List<String>> _dialMonitor(Spi spi, _Scenario scenario, int agentPort) async {
-  final monitor = spi.monitorOn;
-  if (monitor == null) return const ['not dialled over the Monitor'];
+  final monitors = SpiRouteQuery.enabledMonitorNodesOf(spi);
+  if (monitors.isEmpty) return const ['not dialled over the Monitor'];
+  final primary = monitors.first;
+  final fallback = monitors.length > 1 ? monitors[1] : null;
+  final cred = Stores.credential.fetchOne(primary.credentialId);
+  final monCred = cred is route.MonitorCredential ? cred : null;
+  final viaNode = primary.via == null ? null : Stores.node.fetchOne(primary.via!);
+  final accountId = viaNode is TailscaleNode
+      ? viaNode.accountId
+      : Stores.server.pendingMonitorTailscaleIdOf(spi.id);
+  final monitor = MonitorHttpCredential(
+    addr: primary.url.toString(),
+    fallbackAddr: fallback?.url.toString(),
+    pwd: monCred?.pwd,
+    certSha256: primary.certSha256,
+    allowInsecure: primary.allowInsecure,
+    tailscaleAccountId: accountId,
+  );
   final events = <String>[];
   MonitorDialHooks.current = _MonitorNetwork(monitor, scenario, agentPort, events);
-  final accountId = monitor.tailscaleAccountId;
   final client = MonitorHttpClient(
     monitor,
     tailscaleAccount: accountId == null
@@ -888,26 +624,39 @@ final class _Network implements SshDialHooks {
   /// reaches `genClient` wrapped, and its wrapper says nothing of it.
   String? _stream;
 
+  List<SshNode> _sshNodesOf(Spi spi) => [
+    for (final r in spi.routes)
+      if (Stores.node.fetchOne(r.nodeId) case final SshNode n) n,
+  ];
+
+  String _effectiveHost(SshNode node) {
+    final via = node.via == null ? null : Stores.node.fetchOne(node.via!);
+    return via is TailcatNode ? via.address : node.host;
+  }
+
   /// The server whose address [host]:[port] is: one, or the fixture is
   /// wrong.
   String _owner(String host, int port) {
-    bool at(SshCredential ssh) {
-      if ((ssh.ip == host || ssh.tailcatAddress == host) && ssh.port == port) {
-        return true;
-      }
-      if (ssh.alterUrl == null) return false;
-      final (h, _, p) = ssh.parseAlterUrl();
-      return h == host && p == port;
-    }
-
     final owners = <String>{
       for (final spi in Stores.server.fetch())
-        if (spi.ssh case final ssh? when at(ssh)) spi.id,
+        for (final node in _sshNodesOf(spi))
+          if (_effectiveHost(node) == host && node.port == port) spi.id,
     };
     if (owners.length != 1) {
       throw StateError('$host:$port belongs to $owners, not to one server');
     }
     return owners.single;
+  }
+
+  bool _hasAlter(String server) {
+    final spi = Stores.server.fetchOneRaw(server)!;
+    final nodes = _sshNodesOf(spi);
+    if (nodes.isEmpty) return false;
+    final primaryHost = _effectiveHost(nodes.first);
+    final primaryPort = nodes.first.port;
+    return nodes.any(
+      (n) => _effectiveHost(n) != primaryHost || n.port != primaryPort,
+    );
   }
 
   bool _answers(String host, int port) {
@@ -918,16 +667,14 @@ final class _Network implements SshDialHooks {
       _Scenario.hops => owner != target.id,
       _Scenario.primaryDown => !(owner == target.id && _primary(owner, host)),
       _Scenario.hopsPrimaryDown =>
-        owner == target.id ||
-            !_primary(owner, host) ||
-            Stores.server.fetchOneRaw(owner)!.ssh!.alterUrl == null,
+        owner == target.id || !_primary(owner, host) || !_hasAlter(owner),
     };
   }
 
   /// Whether [host] is [server]'s own address, not its alterUrl's.
   bool _primary(String server, String host) {
-    final ssh = Stores.server.fetchOneRaw(server)!.ssh!;
-    return host == ssh.ip || host == ssh.tailcatAddress;
+    final spi = Stores.server.fetchOneRaw(server)!;
+    return host == _effectiveHost(_sshNodesOf(spi).first);
   }
 
   @override

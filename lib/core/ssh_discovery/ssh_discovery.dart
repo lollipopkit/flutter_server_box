@@ -1,5 +1,14 @@
+import 'package:fl_lib/fl_lib.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
+import 'package:server_box/data/model/route/credential.dart' as route;
+import 'package:server_box/data/model/route/legacy_spi.dart';
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
+import 'package:server_box/data/store/credential.dart';
+import 'package:server_box/data/store/node.dart';
+import 'package:server_box/data/store/pending_ref.dart';
+import 'package:server_box/data/store/stores.dart';
 
 /// A host an [SshDiscovery] found, as the server adding it saves.
 @immutable
@@ -15,7 +24,7 @@ final class DiscoveredSshHost {
 
   /// Stable across runs of one source, for the selection.
   final String key;
-  final Spi server;
+  final LegacySpiData server;
 
   /// What tells two results apart, such as the SSH banner.
   final String? detail;
@@ -24,12 +33,12 @@ final class DiscoveredSshHost {
   final bool? online;
 
   /// The servers [server] jumps through, which are added with it.
-  final List<Spi> via;
+  final List<LegacySpiData> via;
 
   /// The source names the account, rather than [server] carrying the default.
   final bool userKnown;
 
-  DiscoveredSshHost withServer(Spi server) => DiscoveredSshHost(
+  DiscoveredSshHost withServer(LegacySpiData server) => DiscoveredSshHost(
     key: key,
     server: server,
     detail: detail,
@@ -43,24 +52,147 @@ final class DiscoveredSshHost {
   String get address => '$host:$port';
 
   /// The name is the address itself, as for a LAN scan.
-  bool get unnamed => server.name == host;
+  bool get unnamed => server.base.name == host;
 
   /// Whether [spi] is already this host.
-  bool isServer(Spi spi) => sameHost(server, spi, user: userKnown);
+  bool isServer(
+    Spi spi, {
+    Map<String, Node>? nodesById,
+    Map<String, route.Credential>? credentialsById,
+  }) => sameHost(
+    server,
+    spi,
+    user: userKnown,
+    nodesById: nodesById,
+    credentialsById: credentialsById,
+  );
 
-  /// The one rule for "already a server": the same address, and the same
-  /// account when the source named one.
-  static bool sameHost(Spi a, Spi b, {required bool user}) {
+  /// The one rule for "already a server": [existing] has an enabled SSH route
+  /// targeting the same address (and Tailscale account, and SSH username when
+  /// [user] is true) as [discovered].
+  static bool sameHost(
+    LegacySpiData discovered,
+    Spi existing, {
+    required bool user,
+    bool includeDisabled = false,
+    Map<String, Node>? nodesById,
+    Map<String, route.Credential>? credentialsById,
+  }) =>
+      matchingRouteNodeId(
+        discovered,
+        existing,
+        user: user,
+        includeDisabled: includeDisabled,
+        nodesById: nodesById,
+        credentialsById: credentialsById,
+      ) !=
+      null;
+
+  /// Returns the ID of the first SSH route node on [existing] that matches
+  /// [discovered], or null when none matches.
+  static String? matchingRouteNodeId(
+    LegacySpiData discovered,
+    Spi existing, {
+    required bool user,
+    bool includeDisabled = false,
+    Map<String, Node>? nodesById,
+    Map<String, route.Credential>? credentialsById,
+  }) {
+    final x = discovered.ssh;
+    if (discovered.local || x == null || x.hasTailcat) return null;
+    if (existing.routes.isEmpty) return null;
+
+    final hasNodeStore = nodesById == null && getIt.isRegistered<NodeStore>();
+    if (nodesById == null && !hasNodeStore) return null;
+    if (SpiRouteQuery.isLocalServer(existing, nodesById: nodesById)) {
+      return null;
+    }
+
+    final hasCredStore =
+        credentialsById == null && getIt.isRegistered<CredentialStore>();
+    Node? lookupNode(String id) =>
+        nodesById != null ? nodesById[id] : Stores.node.fetchOne(id);
+    route.Credential? lookupCred(String id) {
+      if (credentialsById != null) return credentialsById[id];
+      if (!hasCredStore) return null;
+      return Stores.credential.fetchOne(id);
+    }
+
+    final discoveredTsId = x.tailscaleAccountId?.trim().selfNotEmptyOrNull;
+    final discoveredIndirect =
+        discoveredTsId == null &&
+        (x.resolvedJumpIds.isNotEmpty ||
+            (x.proxyId?.trim().isNotEmpty ?? false) ||
+            (x.proxyCommand?.trim().isNotEmpty ?? false));
+    Map<String, String>? pendingTsByNodeId;
+
+    for (final r in existing.routes) {
+      if (!includeDisabled && !r.enabled) continue;
+      final node = lookupNode(r.nodeId);
+      if (node is! SshNode) continue;
+
+      final via = node.via;
+      final viaNode = via == null ? null : lookupNode(via);
+      if (viaNode is TailcatNode) continue;
+
+      String? existingTsId;
+      var existingNonTsVia = false;
+      if (viaNode is TailscaleNode) {
+        existingTsId = viaNode.accountId;
+      } else if (via != null) {
+        existingNonTsVia = true;
+      } else if (nodesById == null && hasNodeStore) {
+        final pendingTarget = PendingRefs.nodeViaOf(Stores.node.db, node.id);
+        if (pendingTarget != null) {
+          pendingTsByNodeId ??= PendingRefs.pendingTailscaleAccountsByNodeId(
+            Stores.node.db,
+          );
+          existingTsId = pendingTsByNodeId[pendingTarget];
+          if (existingTsId == null) existingNonTsVia = true;
+        }
+      }
+
+      if (discoveredIndirect != existingNonTsVia) continue;
+      if (node.host != x.ip ||
+          node.port != x.port ||
+          existingTsId != discoveredTsId) {
+        continue;
+      }
+      if (user) {
+        final cred = lookupCred(node.credentialId);
+        if (cred is! route.SshCredential || cred.user != x.user) continue;
+      }
+      return node.id;
+    }
+    return null;
+  }
+
+  /// Whether two unpersisted [LegacySpiData] entries target the same SSH
+  /// address (and account when [user] is true).
+  static bool sameLegacyHost(
+    LegacySpiData a,
+    LegacySpiData b, {
+    required bool user,
+  }) {
     final x = a.ssh, y = b.ssh;
-    return !a.local &&
-        !b.local &&
-        x != null &&
-        y != null &&
-        !x.hasTailcat &&
-        !y.hasTailcat &&
+    if (a.local || b.local || x == null || y == null) return false;
+    if (x.hasTailcat || y.hasTailcat) return false;
+    final xTs = x.tailscaleAccountId?.trim().selfNotEmptyOrNull;
+    final yTs = y.tailscaleAccountId?.trim().selfNotEmptyOrNull;
+    final xIndirect =
+        xTs == null &&
+        (x.resolvedJumpIds.isNotEmpty ||
+            (x.proxyId?.trim().isNotEmpty ?? false) ||
+            (x.proxyCommand?.trim().isNotEmpty ?? false));
+    final yIndirect =
+        yTs == null &&
+        (y.resolvedJumpIds.isNotEmpty ||
+            (y.proxyId?.trim().isNotEmpty ?? false) ||
+            (y.proxyCommand?.trim().isNotEmpty ?? false));
+    return xIndirect == yIndirect &&
         x.ip == y.ip &&
         x.port == y.port &&
-        x.tailscaleAccountId == y.tailscaleAccountId &&
+        xTs == yTs &&
         (!user || x.user == y.user);
   }
 

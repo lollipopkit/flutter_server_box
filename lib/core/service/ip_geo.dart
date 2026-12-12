@@ -170,40 +170,25 @@ final class IpGeo {
     }
 
     final destinations = SpiRouteQuery.enabledDestinationsOf(spi);
-    if (destinations.isNotEmpty) {
-      final hasNodeStore = getIt.isRegistered<NodeStore>();
-      for (final node in destinations) {
-        switch (node) {
-          case SshNode():
-            final viaNode = node.via != null && hasNodeStore
-                ? Stores.node.fetchOne(node.via!)
-                : null;
-            if (viaNode is TailcatNode) continue;
-            addHost(node.host);
-          case MonitorNode():
-            addHost(node.url.host);
-          case LocalNode() ||
-              ProxyNode() ||
-              TailscaleNode() ||
-              TailcatNode() ||
-              CommandNode():
-            break;
-        }
+    if (destinations.isEmpty) return const [];
+    final hasNodeStore = getIt.isRegistered<NodeStore>();
+    for (final node in destinations) {
+      switch (node) {
+        case SshNode():
+          final viaNode = node.via != null && hasNodeStore
+              ? Stores.node.fetchOne(node.via!)
+              : null;
+          if (viaNode is TailcatNode) continue;
+          addHost(node.host);
+        case MonitorNode():
+          addHost(node.url.host);
+        case LocalNode() ||
+            ProxyNode() ||
+            TailscaleNode() ||
+            TailcatNode() ||
+            CommandNode():
+          break;
       }
-      return out;
-    }
-
-    // Fallback for unmigrated in-memory Spi fixtures without routes.
-    // TODO(#2107): remove fallback in PR 7c.
-    for (final t in SpiRouteQuery.orderedTransportsOf(spi)) {
-      final raw = switch (t) {
-        ServerTransport.ssh =>
-          spi.sshOn?.hasTailcat == true ? null : spi.sshOn?.ip,
-        ServerTransport.monitorHttp =>
-          spi.monitorOn != null ? Uri.tryParse(spi.monitorOn!.addr)?.host : null,
-        ServerTransport.local => null,
-      };
-      addHost(raw);
     }
     return out;
   }

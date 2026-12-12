@@ -20,7 +20,6 @@ import 'package:server_box/data/model/route/credential.dart' as route;
 import 'package:server_box/data/model/route/legacy_spi.dart';
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/private_key_info.dart';
-import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_proxy.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
 import 'package:server_box/data/res/misc.dart';
@@ -171,15 +170,22 @@ extension BackupV1Restore on BackupV1 {
 
     SqliteStore.transact(() {
       Stores.key.replaceAll(keys, notify: false);
-      Stores.server.replaceAll(restoredSpis, notify: false);
+      final serverIdMap = <String, String>{};
+      final finalServerIds = <String>[];
+      Stores.server.replaceAllLegacy(
+        restoredSpis,
+        notify: false,
+        outIdMap: serverIdMap,
+        outFinalIds: finalServerIds,
+      );
       Stores.snippet.replaceAll(snippets, notify: false);
-      Stores.container.restoreLegacyMap(container, notify: false);
-      for (final spi in restoredSpis) {
-        Stores.pve.restoreOne(
-          Stores.server.reconcile(spi).id,
-          null,
-          notify: false,
-        );
+      Stores.container.restoreLegacyMap(
+        container,
+        notify: false,
+        serverIdMap: serverIdMap,
+      );
+      for (final finalId in finalServerIds) {
+        Stores.pve.restoreOne(finalId, null, notify: false);
       }
       _restoreInto(Stores.history, history);
 
@@ -208,7 +214,7 @@ extension BackupV1Restore on BackupV1 {
     _loggerV1.info('Restore success');
   }
 
-  List<Spi> _withRestoredKeyIds(List<Spi> spis) {
+  List<LegacySpiData> _withRestoredKeyIds(List<LegacySpiData> spis) {
     final restored = <String, String>{};
     for (final key in keys) {
       if (Stores.key.fetchOneRaw(key.id) != null) continue;
@@ -218,18 +224,18 @@ extension BackupV1Restore on BackupV1 {
     if (restored.isEmpty) return spis;
 
     return [
-      for (final spi in spis)
-        if (spi.ssh case final ssh?
+      for (final data in spis)
+        if (data.ssh case final ssh?
             when ssh.resolvedKeyIds.any(restored.containsKey))
-          spi.copyWith(
-            ssh: ssh.copyWith(
+          data.copyWith(
+            ssh: () => ssh.copyWith(
               keyIds: () => [
                 for (final id in ssh.resolvedKeyIds) restored[id] ?? id,
               ],
             ),
           )
         else
-          spi,
+          data,
     ];
   }
 }
@@ -390,7 +396,7 @@ extension BackupV2Restore on BackupV2 {
       var serversChanged = false;
 
       if (carriesRoutesSection) {
-        serversChanged = Stores.server.merge(
+        serversChanged = Stores.server.mergeLegacy(
           restored.servers,
           force: force,
           notify: false,
@@ -473,7 +479,7 @@ extension BackupV2Restore on BackupV2 {
           tombstonedIds: Stores.node.tombstonedIds,
           force: force,
         );
-        serversChanged = Stores.server.merge(
+        serversChanged = Stores.server.mergeLegacy(
           restored.servers,
           force: force,
           notify: false,

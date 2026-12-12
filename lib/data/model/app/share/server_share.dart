@@ -2,6 +2,7 @@ import 'package:fl_lib/fl_lib.dart' show SqliteDb;
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:server_box/data/model/bmc/bmc_cfg.dart';
 import 'package:server_box/data/model/route/credential.dart' as route;
+import 'package:server_box/data/model/route/legacy_spi.dart';
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/private_key_info.dart';
 import 'package:server_box/data/model/server/pve_config.dart';
@@ -97,6 +98,11 @@ abstract class ServerShare with _$ServerShare {
     /// Self-contained route nodes (v5+ payloads), serialized as JSON maps.
     @Default(<Map<String, dynamic>>[]) List<Map<String, dynamic>> nodes,
 
+    /// Decoded legacy v1–v4 server payload carried for backward-compatible
+    /// import after [Spi] dropped its legacy connection fields (#2107).
+    @JsonKey(includeFromJson: false, includeToJson: false)
+    LegacySpiData? legacySpi,
+
     /// Unix milliseconds, or null for a payload with no deadline.
     ///
     /// Set for the QR flavour and not for the file one, which is the whole
@@ -112,7 +118,24 @@ abstract class ServerShare with _$ServerShare {
   /// — with a block body the `.g.dart` silently stops carrying `toJson`. Same
   /// trap as `BackupV2.fromJson`.
   factory ServerShare.fromJson(Map<String, dynamic> json) =>
-      _$ServerShareFromJson(json);
+      _attachLegacySpi(_$ServerShareFromJson(json), json);
+
+  static ServerShare _attachLegacySpi(
+    ServerShare share,
+    Map<String, dynamic> json,
+  ) {
+    if (share.version < formatVer &&
+        share.nodes.isEmpty &&
+        json['spi'] is Map) {
+      final legacy = LegacySpiData.fromJson(
+        Map<String, dynamic>.from(json['spi'] as Map),
+      );
+      if (legacy.hasLegacyConnectionFields) {
+        return share.copyWith(spi: legacy.base, legacySpi: legacy);
+      }
+    }
+    return share;
+  }
 
   /// Bumped when the shape changes in a way an older reader would get wrong.
   ///
@@ -141,54 +164,14 @@ abstract class ServerShare with _$ServerShare {
   ///
   /// [ttl] sets [expiresAt]. Null means the payload never expires.
   static ServerShare of(Spi spi, {Duration? ttl}) {
-    if (spi.routes.isNotEmpty) {
-      final packed = _packRoutes(spi);
-      final bmcTarget = Stores.bmcTarget.forServer(spi.id);
-      return ServerShare(
-        version: formatVer,
-        spi: packed.spi,
-        keys: packed.keys,
-        credentials: [for (final c in packed.credentials) c.toJson()],
-        nodes: [for (final n in packed.nodes) n.toJson()],
-        pve: Stores.pve.fetch(spi.id),
-        bmc: bmcTarget == null
-            ? null
-            : BmcCfg(
-                addr: bmcTarget.addr,
-                certSha256: bmcTarget.certSha256,
-              ),
-        expiresAt: ttl == null
-            ? null
-            : DateTime.now().add(ttl).millisecondsSinceEpoch,
-      );
-    }
-
-    final keys = <PrivateKeyInfo>[];
-    for (final keyId in spi.ssh?.resolvedKeyIds ?? const <String>[]) {
-      final key = Stores.key.fetchOne(keyId);
-      if (key != null) keys.add(key);
-    }
-
-    final proxyId = spi.ssh?.proxyId?.trim();
-    final proxy = (proxyId == null || proxyId.isEmpty)
-        ? null
-        : _fetchLegacyProxy(proxyId);
+    final packed = _packRoutes(spi);
     final bmcTarget = Stores.bmcTarget.forServer(spi.id);
-
-    final version = spi.ssh?.hasTailcat == true
-        ? 4
-        : proxy != null
-        ? 3
-        : (keys.length > 1 ? 2 : 1);
-
     return ServerShare(
-      version: version,
-      spi: _portable(
-        spi,
-        keptKeyIds: [for (final k in keys) k.id],
-        keptProxyId: proxy?.id,
-      ),
-      keys: keys,
+      version: formatVer,
+      spi: packed.spi,
+      keys: packed.keys,
+      credentials: [for (final c in packed.credentials) c.toJson()],
+      nodes: [for (final n in packed.nodes) n.toJson()],
       pve: Stores.pve.fetch(spi.id),
       bmc: bmcTarget == null
           ? null
@@ -196,7 +179,6 @@ abstract class ServerShare with _$ServerShare {
               addr: bmcTarget.addr,
               certSha256: bmcTarget.certSha256,
             ),
-      proxy: proxy,
       expiresAt: ttl == null
           ? null
           : DateTime.now().add(ttl).millisecondsSinceEpoch,
@@ -206,7 +188,6 @@ abstract class ServerShare with _$ServerShare {
   /// Whether [spi] still has at least one shareable route after applying
   /// [omissionsOf].
   static bool canShare(Spi spi) {
-    if (spi.routes.isEmpty) return spi.validate() == null;
     final packed = _packRoutes(spi);
     return packed.spi.routes.any((r) => r.enabled);
   }
@@ -336,7 +317,7 @@ abstract class ServerShare with _$ServerShare {
     }
 
     return (
-      spi: spi.withoutLegacyConnectionFields().copyWith(routes: keptRoutes),
+      spi: spi.copyWith(routes: keptRoutes),
       keys: includedKeys.values.toList(),
       credentials: includedCreds.values.toList(),
       nodes: includedNodes.values.toList(),
@@ -346,91 +327,8 @@ abstract class ServerShare with _$ServerShare {
 
   /// What [of] would leave behind, so a dialog can say so before anything is
   /// handed over.
-  static Set<ServerShareOmission> omissionsOf(Spi spi) {
-    if (spi.routes.isNotEmpty) {
-      return _packRoutes(spi).omissions;
-    }
-    final out = <ServerShareOmission>{};
-    final ssh = spi.ssh;
-    if (ssh != null) {
-      if (ssh.resolvedJumpIds.isNotEmpty) {
-        out.add(ServerShareOmission.jumpServer);
-      }
-      if (ssh.identityFiles?.any((p) => p.isNotEmpty) == true) {
-        out.add(ServerShareOmission.localKeyPath);
-      }
-      if (ssh.resolvedKeyIds.any((id) => Stores.key.fetchOne(id) == null)) {
-        out.add(ServerShareOmission.missingKey);
-      }
-      final trimmedProxyId = ssh.proxyId?.trim();
-      if (trimmedProxyId != null &&
-          trimmedProxyId.isNotEmpty &&
-          _fetchLegacyProxy(trimmedProxyId) == null) {
-        out.add(ServerShareOmission.missingProxy);
-      }
-    }
-    if (Stores.bmcTarget.forServer(spi.id)?.credId != null) {
-      out.add(ServerShareOmission.bmcCredential);
-    }
-    final hasSshTailscale = ssh?.tailscaleAccountId?.trim().isNotEmpty ?? false;
-    final hasMonitorTailscale =
-        spi.monitorHttp?.tailscaleAccountId?.trim().isNotEmpty ?? false;
-    if (hasSshTailscale || hasMonitorTailscale) {
-      out.add(ServerShareOmission.tailscale);
-    }
-    return out;
-  }
-
-  static SshProxy? _fetchLegacyProxy(String proxyId) {
-    final node = Stores.node.fetchOne(proxyId);
-    if (node is! ProxyNode || !node.isShared || node.via != null) return null;
-    if (PendingRefs.nodeViaOf(Stores.node.db, node.id) != null) return null;
-    final route.ProxyCredential? proxyCred;
-    if (node.credentialId case final credId?) {
-      final cred = Stores.credential.fetchOne(credId);
-      if (cred is! route.ProxyCredential) return null;
-      proxyCred = cred;
-    } else {
-      if (PendingRefs.nodeCredOf(Stores.node.db, node.id) != null) return null;
-      proxyCred = null;
-    }
-    return SshProxy(
-      id: node.id,
-      name: node.name ?? node.id,
-      type: node.type.toLegacy(),
-      host: node.host,
-      port: node.port,
-      user: proxyCred?.user,
-      pwd: proxyCred?.pwd,
-    );
-  }
-
-  /// Strips every reference that only means something on the sender's device.
-  ///
-  /// [keptKeyIds] are the keys the payload actually carries; any id not in it
-  /// is dropped rather than handed over as a dangling id.
-  static Spi _portable(
-    Spi spi, {
-    required List<String> keptKeyIds,
-    required String? keptProxyId,
-  }) {
-    final ssh = spi.ssh;
-    final monitorHttp = spi.monitorHttp;
-    return spi.copyWith(
-      ssh: ssh?.copyWith(
-        keyId: () => keptKeyIds.firstOrNull,
-        keyIds: () => keptKeyIds.isEmpty ? null : keptKeyIds,
-        identityFiles: () => null,
-        jumpIds: () => null,
-        proxyId: () => keptProxyId,
-        tailscaleAccountId: () => null,
-        // Kept. It is a command line the user wrote, not a reference into a
-        // store, and it is as likely to be right on the receiving machine as
-        // on this one. Dropping it would break a working config silently.
-      ),
-      monitorHttp: monitorHttp?.withTailscaleAccountId(null),
-    );
-  }
+  static Set<ServerShareOmission> omissionsOf(Spi spi) =>
+      _packRoutes(spi).omissions;
 
   /// Whether a password, token or key goes along by value.
   bool get carriesSecret {
@@ -447,9 +345,9 @@ abstract class ServerShare with _$ServerShare {
       if (n is TailcatNode && n.address.isNotEmpty) return true;
     }
     return [
-      spi.ssh?.pwd,
-      spi.ssh?.tailcatAddress,
-      spi.monitorHttp?.pwd,
+      legacySpi?.ssh?.pwd,
+      legacySpi?.ssh?.tailcatAddress,
+      legacySpi?.monitorHttp?.pwd,
       spi.wolCfg?.pwd,
       pve?.pwd,
       pve?.tokenSecret,

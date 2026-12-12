@@ -9,6 +9,7 @@ import 'package:server_box/core/ssh_discovery/tailscale.dart';
 import 'package:server_box/core/tailscale/engine.dart';
 import 'package:server_box/core/tailscale/manager.dart';
 import 'package:server_box/core/tailscale/peers.dart';
+import 'package:server_box/data/model/route/legacy_spi.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
@@ -48,7 +49,7 @@ void main() {
     test('peers by MagicDNS name, phones left out', () {
       final run = ts.parse(status());
       expect(run.scope, 'example.ts.net');
-      expect(run.hosts.map((e) => (e.server.name, e.host, e.online)), [
+      expect(run.hosts.map((e) => (e.server.base.name, e.host, e.online)), [
         ('nas', 'nas.example.ts.net', true),
         ('desk', 'desk.example.ts.net', false),
       ]);
@@ -111,7 +112,7 @@ void main() {
       });
       final run = ts.parse(raw);
       expect(run.scope, 'fallback-tailnet');
-      expect(run.hosts.map((e) => (e.key, e.server.name, e.host, e.detail)), [
+      expect(run.hosts.map((e) => (e.key, e.server.base.name, e.host, e.detail)), [
         ('100.64.0.9', 'box', '100.64.0.9', '100.64.0.9 · linux'),
         ('fd7a::3', 'fd7a::3', 'fd7a::3', 'fd7a::3 · freebsd'),
       ]);
@@ -175,23 +176,20 @@ void main() {
   });
 
   test('SSH config: each host carries the hops its jumps name', () {
-    const bastion = Spi(
-      name: 'bastion',
-      id: 'b',
+    const bastion = LegacySpiData(
+      base: Spi(name: 'bastion', id: 'b'),
       ssh: SshCredential(ip: 'bastion.example.com'),
     );
-    const edge = Spi(
-      name: 'edge',
-      id: 'e',
+    const edge = LegacySpiData(
+      base: Spi(name: 'edge', id: 'e'),
       ssh: SshCredential(ip: '10.0.0.1', jumpIds: ['b']),
     );
-    const db = Spi(
-      name: 'db',
-      id: 'd',
+    const db = LegacySpiData(
+      base: Spi(name: 'db', id: 'd'),
       ssh: SshCredential(ip: '10.0.0.2', jumpIds: ['e']),
     );
     final hosts = SshConfigDiscovery.hostsOf([bastion, edge, db]);
-    expect(hosts.map((e) => e.via.map((v) => v.id).toList()), [
+    expect(hosts.map((e) => e.via.map((v) => v.base.id).toList()), [
       <String>[],
       ['b'],
       ['b', 'e'],

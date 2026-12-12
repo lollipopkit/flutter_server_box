@@ -4,7 +4,6 @@ import 'package:meta/meta.dart';
 import 'package:server_box/core/utils/blake3.dart';
 import 'package:server_box/core/utils/secure_endpoint.dart';
 import 'package:server_box/data/model/route/credential.dart' as route;
-import 'package:server_box/data/model/route/legacy_spi.dart' show RouteIds;
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/route/route_graph.dart';
 import 'package:server_box/data/model/server/monitor/agent_endpoint.dart';
@@ -14,6 +13,7 @@ import 'package:server_box/data/store/credential.dart';
 import 'package:server_box/data/store/node.dart';
 import 'package:server_box/data/store/pending_ref.dart';
 import 'package:server_box/data/store/stores.dart';
+import 'package:server_box/data/store/tailscale_account.dart';
 
 /// A direct (no `via` hop, no pending `via`) enabled `MonitorNode` endpoint
 /// resolved from a server's `routes` for surfaces that speak straight to the
@@ -75,11 +75,10 @@ final class DirectMonitorEndpoint {
 }
 
 /// Shared route-backed queries over [Spi.routes], [Stores.node], and
-/// [Stores.credential] (#2107 PR 4).
+/// [Stores.credential] (#2107).
 ///
 /// Centralizes route inspection so feature callers do not duplicate store
-/// lookups or read legacy `Spi` connection fields directly. Falls back to
-/// legacy fields only when `spi.routes` is empty (unmigrated in-memory fixtures).
+/// lookups.
 abstract final class SpiRouteQuery {
   static Node? _lookupNode(
     String nodeId, {
@@ -122,28 +121,13 @@ abstract final class SpiRouteQuery {
     return out;
   }
 
-  static bool _usesRoutes(Spi spi, Map<String, Node>? nodesById) =>
-      spi.routes.isNotEmpty &&
-      (nodesById != null || getIt.isRegistered<NodeStore>());
-
   /// Distinct destination [NodeKind]s reachable via enabled routes of [spi].
   static Set<NodeKind> enabledKindsOf(
     Spi spi, {
     Map<String, Node>? nodesById,
-  }) {
-    if (_usesRoutes(spi, nodesById)) {
-      return {
-        for (final n in enabledDestinationsOf(spi, nodesById: nodesById)) n.kind,
-      };
-    }
-    // Fallback for in-memory legacy Spi instances without populated routes.
-    // TODO(#2107): remove fallback once legacy Spi fields are deleted (PR 7).
-    final kinds = <NodeKind>{};
-    if (spi.local) kinds.add(NodeKind.local);
-    if (spi.sshOn != null) kinds.add(NodeKind.ssh);
-    if (spi.monitorOn != null) kinds.add(NodeKind.monitor);
-    return kinds;
-  }
+  }) => {
+    for (final n in enabledDestinationsOf(spi, nodesById: nodesById)) n.kind,
+  };
 
   static bool hasEnabledKind(
     Spi spi,
@@ -166,40 +150,19 @@ abstract final class SpiRouteQuery {
     Map<String, Node>? nodesById,
   }) {
     final ordered = <ServerTransport>[];
-    if (_usesRoutes(spi, nodesById)) {
-      for (final node in enabledDestinationsOf(spi, nodesById: nodesById)) {
-        final t = switch (node.kind) {
-          NodeKind.ssh => ServerTransport.ssh,
-          NodeKind.monitor => ServerTransport.monitorHttp,
-          NodeKind.local => ServerTransport.local,
-          NodeKind.proxy ||
-          NodeKind.tailscale ||
-          NodeKind.tailcat ||
-          NodeKind.command => null,
-        };
-        if (t == null) continue;
-        if (allowed != null && !allowed.contains(t)) continue;
-        if (!ordered.contains(t)) ordered.add(t);
-      }
-    } else {
-      // TODO(#2107): remove legacy fallback in PR 7c.
-      void add(ServerTransport t) {
-        if (allowed != null && !allowed.contains(t)) return;
-        if (!ordered.contains(t)) ordered.add(t);
-      }
-      if (spi.local) {
-        add(ServerTransport.local);
-      } else {
-        final hasSsh = spi.sshOn != null;
-        final hasMon = spi.monitorOn != null;
-        if (spi.preferredTransport == ServerTransport.monitorHttp) {
-          if (hasMon) add(ServerTransport.monitorHttp);
-          if (hasSsh) add(ServerTransport.ssh);
-        } else {
-          if (hasSsh) add(ServerTransport.ssh);
-          if (hasMon) add(ServerTransport.monitorHttp);
-        }
-      }
+    for (final node in enabledDestinationsOf(spi, nodesById: nodesById)) {
+      final t = switch (node.kind) {
+        NodeKind.ssh => ServerTransport.ssh,
+        NodeKind.monitor => ServerTransport.monitorHttp,
+        NodeKind.local => ServerTransport.local,
+        NodeKind.proxy ||
+        NodeKind.tailscale ||
+        NodeKind.tailcat ||
+        NodeKind.command => null,
+      };
+      if (t == null) continue;
+      if (allowed != null && !allowed.contains(t)) continue;
+      if (!ordered.contains(t)) ordered.add(t);
     }
     if (prefer != null) {
       final idx = ordered.indexOf(prefer);
@@ -212,13 +175,13 @@ abstract final class SpiRouteQuery {
   }
 
   /// Leading enabled [ServerTransport] of [spi] in route priority order,
-  /// falling back to `spi.transport` when no routes are enabled.
+  /// defaulting to [ServerTransport.ssh] when no routes are enabled.
   static ServerTransport primaryTransportOf(
     Spi spi, {
     Map<String, Node>? nodesById,
   }) =>
       orderedTransportsOf(spi, nodesById: nodesById).firstOrNull ??
-      spi.transport;
+      ServerTransport.ssh;
 
   /// Second enabled [ServerTransport] of [spi] in route priority order, or
   /// null when only one transport is configured.
@@ -301,17 +264,11 @@ abstract final class SpiRouteQuery {
     Spi spi, {
     Map<String, Node>? nodesById,
     Map<String, route.Credential>? credentialsById,
-  }) {
-    if (_usesRoutes(spi, nodesById)) {
-      return primarySshCredentialOf(
-        spi,
-        nodesById: nodesById,
-        credentialsById: credentialsById,
-      )?.user;
-    }
-    // TODO(#2107): remove legacy fallback in PR 7.
-    return spi.ssh?.user;
-  }
+  }) => primarySshCredentialOf(
+    spi,
+    nodesById: nodesById,
+    credentialsById: credentialsById,
+  )?.user;
 
   /// Whether [spi]'s leading SSH user is `root`.
   static bool isRootUserOf(
@@ -340,22 +297,15 @@ abstract final class SpiRouteQuery {
     Spi spi, {
     Map<String, Node>? nodesById,
   }) {
-    if (_usesRoutes(spi, nodesById)) {
-      final nodes = enabledMonitorNodesOf(spi, nodesById: nodesById);
-      for (var i = 0; i < nodes.length; i++) {
-        final node = nodes[i];
-        if (node.allowInsecure) continue;
-        if (!isSecureRemoteEndpoint(node.url)) {
-          return (addr: node.url.toString(), isPrimary: i == 0);
-        }
+    final nodes = enabledMonitorNodesOf(spi, nodesById: nodesById);
+    for (var i = 0; i < nodes.length; i++) {
+      final node = nodes[i];
+      if (node.allowInsecure) continue;
+      if (!isSecureRemoteEndpoint(node.url)) {
+        return (addr: node.url.toString(), isPrimary: i == 0);
       }
-      return null;
     }
-    // TODO(#2107): remove legacy fallback in PR 7.
-    final legacy = spi.monitorOn;
-    final plain = legacy?.insecureAddr;
-    if (plain == null) return null;
-    return (addr: plain, isPrimary: plain == legacy!.addr);
+    return null;
   }
 
   /// Enabled direct (`via == null` and not pending a `via`) `MonitorNode`
@@ -369,73 +319,42 @@ abstract final class SpiRouteQuery {
     Map<String, route.Credential>? credentialsById,
     Map<String, String>? pendingNodeVias,
   }) {
-    if (spi.routes.isNotEmpty) {
-      final hasNodeStore =
-          nodesById == null && getIt.isRegistered<NodeStore>();
-      if (nodesById != null || hasNodeStore) {
-        final hasCredStore =
-            credentialsById == null && getIt.isRegistered<CredentialStore>();
-        final pending =
-            pendingNodeVias ??
-            (hasNodeStore ? PendingRefs.allNodeVias(Stores.node.db) : const {});
-        final out = <DirectMonitorEndpoint>[];
-        final seenNodeIds = <String>{};
-        for (final r in spi.routes) {
-          if (!r.enabled) continue;
-          final node = _lookupNode(
-            r.nodeId,
-            nodesById: nodesById,
-            hasNodeStore: hasNodeStore,
-          );
-          if (node is! MonitorNode) continue;
-          if (node.via != null || pending.containsKey(node.id)) continue;
-          if (!seenNodeIds.add(node.id)) continue;
-          final cred = _lookupCredential(
-            node.credentialId,
-            credentialsById: credentialsById,
-            hasCredStore: hasCredStore,
-          );
-          if (cred is! route.MonitorCredential) continue;
-          final rawUrl = node.url.toString().trim();
-          if (rawUrl.isEmpty) continue;
-          out.add(
-            DirectMonitorEndpoint(
-              nodeId: node.id,
-              url: rawUrl,
-              pwd: cred.pwd,
-              certSha256: node.certSha256,
-              allowInsecure: node.allowInsecure,
-            ),
-          );
-        }
-        return out;
-      }
-    }
-
-    // Fallback for in-memory legacy Spi instances without routes.
-    // TODO(#2107): remove fallback in PR 7.
-    final legacy = spi.monitorDirect;
-    if (legacy == null) return const [];
-    final out = <DirectMonitorEndpoint>[
-      DirectMonitorEndpoint(
-        nodeId: RouteIds.monitorNode(spi.id),
-        url: legacy.addr,
-        pwd: legacy.pwd,
-        legacyUser: legacy.legacyUser,
-        certSha256: legacy.certSha256,
-        allowInsecure: legacy.allowInsecure,
-      ),
-    ];
-    final fb = legacy.fallbackAddr?.trim();
-    if (fb != null && fb.isNotEmpty) {
+    if (spi.routes.isEmpty) return const [];
+    final hasNodeStore =
+        nodesById == null && getIt.isRegistered<NodeStore>();
+    if (nodesById == null && !hasNodeStore) return const [];
+    final hasCredStore =
+        credentialsById == null && getIt.isRegistered<CredentialStore>();
+    final pending =
+        pendingNodeVias ??
+        (hasNodeStore ? PendingRefs.allNodeVias(Stores.node.db) : const {});
+    final out = <DirectMonitorEndpoint>[];
+    final seenNodeIds = <String>{};
+    for (final r in spi.routes) {
+      if (!r.enabled) continue;
+      final node = _lookupNode(
+        r.nodeId,
+        nodesById: nodesById,
+        hasNodeStore: hasNodeStore,
+      );
+      if (node is! MonitorNode) continue;
+      if (node.via != null || pending.containsKey(node.id)) continue;
+      if (!seenNodeIds.add(node.id)) continue;
+      final cred = _lookupCredential(
+        node.credentialId,
+        credentialsById: credentialsById,
+        hasCredStore: hasCredStore,
+      );
+      if (cred is! route.MonitorCredential) continue;
+      final rawUrl = node.url.toString().trim();
+      if (rawUrl.isEmpty) continue;
       out.add(
         DirectMonitorEndpoint(
-          nodeId: RouteIds.monitorNodeAlt(spi.id),
-          url: fb,
-          pwd: legacy.pwd,
-          legacyUser: legacy.legacyUser,
-          certSha256: legacy.certSha256,
-          allowInsecure: legacy.allowInsecure,
+          nodeId: node.id,
+          url: rawUrl,
+          pwd: cred.pwd,
+          certSha256: node.certSha256,
+          allowInsecure: node.allowInsecure,
         ),
       );
     }
@@ -562,7 +481,94 @@ abstract final class SpiRouteQuery {
           break;
       }
     }
-    // TODO(#2107): remove fallback in PR 7.
-    return spi.displayAddr;
+    return spi.name;
+  }
+
+  /// Canonical connection-topology signature for [spi] (covering `routes`,
+  /// `dialMode`, and all reachable `Node`, `Credential`, `TailscaleAccount`,
+  /// and pending reference state).
+  ///
+  /// Used by `ServerNotifier.updateSpi` to decide whether an in-place edit to
+  /// a node, credential, or route list requires tearing down and reconnecting
+  /// the active session, while leaving metadata-only edits (`name`, `tags`,
+  /// `autoConnect`, `custom`, `wolCfg`, `envs`, `sshUsage`) untouched (#2107).
+  static String routeSignatureOf(
+    Spi spi, {
+    Map<String, Node>? nodesById,
+    Map<String, route.Credential>? credentialsById,
+  }) {
+    final hasNodeStore = nodesById == null && getIt.isRegistered<NodeStore>();
+    final hasCredStore =
+        credentialsById == null && getIt.isRegistered<CredentialStore>();
+    final hasTsStore = getIt.isRegistered<TailscaleAccountStore>();
+    final pendingVias =
+        hasNodeStore ? PendingRefs.allNodeVias(Stores.node.db) : const <String, String>{};
+    final pendingCreds =
+        hasNodeStore ? PendingRefs.allNodeCreds(Stores.node.db) : const <String, String>{};
+
+    final visitedNodes = <String>{};
+    final serializedNodes = <String, Object?>{};
+    final serializedCreds = <String, Object?>{};
+    final serializedTs = <String, Object?>{};
+
+    void visitNode(String nodeId) {
+      if (!visitedNodes.add(nodeId)) return;
+      final node = _lookupNode(
+        nodeId,
+        nodesById: nodesById,
+        hasNodeStore: hasNodeStore,
+      );
+      if (node == null) {
+        serializedNodes[nodeId] = null;
+        return;
+      }
+      final nodeJson = node.toJson()
+        ..remove('name')
+        ..remove('ownerServerId');
+      serializedNodes[nodeId] = {
+        'node': nodeJson,
+        'pendingVia': ?pendingVias[nodeId],
+        'pendingCred': ?pendingCreds[nodeId],
+      };
+      final credId = node.credentialId;
+      if (credId != null && !serializedCreds.containsKey(credId)) {
+        final cred = _lookupCredential(
+          credId,
+          credentialsById: credentialsById,
+          hasCredStore: hasCredStore,
+        );
+        serializedCreds[credId] = cred == null
+            ? null
+            : (cred.toJson()
+                ..remove('name')
+                ..remove('ownerServerId'));
+      }
+      if (node is TailscaleNode &&
+          hasTsStore &&
+          !serializedTs.containsKey(node.accountId)) {
+        final account = Stores.tailscaleAccount.fetchOne(node.accountId);
+        serializedTs[node.accountId] =
+            account == null ? null : (account.toJson()..remove('name'));
+      }
+      if (node.via case final nextVia?) {
+        visitNode(nextVia);
+      }
+    }
+
+    for (final r in spi.routes) {
+      visitNode(r.nodeId);
+    }
+
+    final payload = {
+      'id': spi.id,
+      'dialMode': spi.dialMode?.name,
+      'routes': [
+        for (final r in spi.routes) {'n': r.nodeId, 'e': r.enabled},
+      ],
+      'nodes': serializedNodes,
+      'creds': serializedCreds,
+      'ts': serializedTs,
+    };
+    return blake3HexDart(utf8.encode(jsonEncode(payload)));
   }
 }

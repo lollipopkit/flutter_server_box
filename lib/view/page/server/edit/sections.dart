@@ -8,10 +8,6 @@ import 'package:server_box/data/model/server/monitor/monitor_http_credential.dar
 import 'package:server_box/data/model/server/pve_config.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/wol_cfg.dart';
-import 'package:server_box/data/store/server.dart';
-import 'package:server_box/data/store/stores.dart';
-import 'package:server_box/data/store/tailscale_account.dart';
-import 'package:server_box/view/page/server/edit/route_draft.dart';
 
 /// Typed validation outcome for an optional server-edit form section.
 sealed class SectionResult<T, E> {
@@ -151,34 +147,10 @@ final class PveSectionState {
   }
 
   static String _farEnd(Spi s, Map<String, Node>? nodesById) {
-    final List<ServerRoute> routes;
-    final Map<String, Node> nodes;
-    if (s.routes.isNotEmpty) {
-      routes = s.routes;
-      nodes = nodesById ?? const <String, Node>{};
-    } else if (s.hasLegacyConnectionFields) {
-      final draft = RouteDraftState.fromStored(
-        s,
-        allNodes: nodesById ?? const <String, Node>{},
-        allCreds: const <String, rc.Credential>{},
-        tailscaleAccounts: getIt.isRegistered<TailscaleAccountStore>()
-            ? {for (final a in Stores.tailscaleAccount.fetch()) a.id: a}
-            : const {},
-        resolveJumpNodes: getIt.isRegistered<ServerStore>()
-            ? Stores.server.dialableSshNodeIdsOf
-            : null,
-      );
-      routes = draft.routes;
-      nodes = {
-        ...?nodesById,
-        ...draft.pendingTailscaleNodes,
-        ...draft.ownedNodes,
-      };
-    } else {
-      return '';
-    }
+    if (s.routes.isEmpty) return '';
+    final nodes = nodesById ?? const <String, Node>{};
     final parts = <String>[];
-    for (final r in routes) {
+    for (final r in s.routes) {
       if (!r.enabled) continue;
       parts.add(_serializeNode(r.nodeId, nodes, <String>{}));
     }

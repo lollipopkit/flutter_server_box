@@ -161,14 +161,14 @@ void main() {
   test('survives a JSON round trip', () {
     final f = localFixture(parked: true)..save();
     final read = Spi.fromJson(
-      jsonDecode(jsonEncode(f.spi.toRouteJson())) as Map<String, dynamic>,
+      jsonDecode(jsonEncode(f.spi.toJson())) as Map<String, dynamic>,
     );
     expect(read, f.spi);
     expect(SpiRouteQuery.isLocalServer(read), isTrue);
 
     final remote = sshServerFixture(name: 'n', id: 'n', host: 'host');
     final remoteRead = Spi.fromJson(
-      jsonDecode(jsonEncode(remote.spi.toRouteJson())) as Map<String, dynamic>,
+      jsonDecode(jsonEncode(remote.spi.toJson())) as Map<String, dynamic>,
     );
     expect(
       SpiRouteQuery.isLocalServer(remoteRead, nodesById: remote.nodesById),

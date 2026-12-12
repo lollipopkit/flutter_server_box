@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:fl_pi_llm_ui/fl_pi_llm_ui.dart' show LlmStores;
-import 'package:flutter/foundation.dart' show listEquals, mapEquals;
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:server_box/core/monitor/monitor_login_devices.dart';
 import 'package:server_box/core/route/route_planner.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
@@ -31,13 +31,6 @@ import 'package:sqlite3/sqlite3.dart';
 
 /// Servers, as rows in `server` plus `server_route`, `server_tag`,
 /// `server_env`, and `server_disabled_cmd` (#2107).
-///
-/// During PR 2–6, [readAll] projects each server's route graph onto the legacy
-/// compatibility fields on [Spi] (`ssh`, `monitorHttp`, `local`, …), and [put]
-/// / [write] lifts legacy-shaped writes through [LegacySpi.lift] so unmigrated
-/// callers keep working.
-///
-/// TODO(#2107): remove legacy lift/projection bridges in PR 7.
 class ServerStore extends EntityStore<Spi> {
   /// Legacy v52 `sync_state` prefixes, kept for m052 migration & test helpers.
   ///
@@ -111,31 +104,14 @@ class ServerStore extends EntityStore<Spi> {
     );
     final routesByServer = _readRoutesByServer();
 
-    final nodesById = <String, Node>{
-      for (final n in _nodeStore.readAll()) n.id: n,
-    };
-    final credsById = <String, route.Credential>{
-      for (final c in _credStore.readAll()) c.id: c,
-    };
-    final pendingVias = PendingRefs.allNodeVias(db);
-    final pendingTsByNodeId = PendingRefs.pendingTailscaleAccountsByNodeId(db);
-    final heldTsAccounts = HeldRows.heldIds(db, 'tailscale_account');
-
     return [
       for (final row in rows)
-        _project(
-          _toBaseSpi(
-            row,
-            tags: tags[row['id']],
-            disabled: disabled[row['id']],
-            envs: envs[row['id']],
-            routes: routesByServer[row['id']] ?? const [],
-          ),
-          nodesById: nodesById,
-          credsById: credsById,
-          pendingVias: pendingVias,
-          pendingTsByNodeId: pendingTsByNodeId,
-          heldTsAccounts: heldTsAccounts,
+        _toBaseSpi(
+          row,
+          tags: tags[row['id']],
+          disabled: disabled[row['id']],
+          envs: envs[row['id']],
+          routes: routesByServer[row['id']] ?? const [],
         ),
     ];
   }
@@ -171,22 +147,6 @@ class ServerStore extends EntityStore<Spi> {
     }
     return out;
   }
-
-  static Spi _project(
-    Spi base, {
-    required Map<String, Node> nodesById,
-    required Map<String, route.Credential> credsById,
-    required Map<String, String> pendingVias,
-    required Map<String, String> pendingTsByNodeId,
-    required Set<String> heldTsAccounts,
-  }) => LegacySpi.project(
-    base: base,
-    nodesById: nodesById,
-    credentialsById: credsById,
-    pendingViaByNodeId: pendingVias,
-    pendingTailscaleAccountByNodeId: pendingTsByNodeId,
-    heldTailscaleAccountIds: heldTsAccounts,
-  );
 
   Map<String, List<String>> _group(String sql, String column) {
     final out = <String, List<String>>{};
@@ -579,91 +539,362 @@ class ServerStore extends EntityStore<Spi> {
 
   @override
   void put(Spi item) {
-    try {
-      super.put(item);
-    } finally {
-      _pendingLegacyWrites.remove(item.id);
-    }
+    super.put(item);
     _nodes?.invalidate();
     _credentials?.invalidate();
   }
 
-  /// Whether [item] was constructed or edited via legacy `Spi` connection
-  /// fields and therefore needs [LegacySpi.lift] on persistence.
-  bool _needsLegacyLift(Spi item) {
-    if (!item.hasLegacyConnectionFields) return false;
-    if (item.routes.isEmpty) return true;
-    // If `item` is an edit of an existing stored server where `routes` changed
-    // while legacy connection fields did not change relative to `stored`, treat
-    // it as a pure route edit so stale projected legacy fields never overwrite
-    // the new `routes`.
-    final stored = fetchOneRaw(item.id);
-    if (stored != null && !listEquals(item.routes, stored.routes)) {
-      final legacyUnchanged =
-          stored.ssh == item.ssh &&
-          stored.monitorHttp == item.monitorHttp &&
-          stored.sshEnabled == item.sshEnabled &&
-          stored.monitorEnabled == item.monitorEnabled &&
-          stored.local == item.local &&
-          stored.preferredTransport == item.preferredTransport;
-      if (legacyUnchanged) return false;
+  /// Persists a pre-v53 [LegacySpiData] record by lifting its connection fields
+  /// into owned/shared route objects and `server_route` entries.
+  ///
+  /// Used by legacy import/restore paths and migration tests.
+  /// TODO(#2107): remove once legacy backup/import compatibility is retired.
+  void saveLegacy(LegacySpiData data, {bool strict = true}) {
+    try {
+      runStoreTransaction(() {
+        final at = SyncClock.now();
+        _writeServerRowAndChildren(data.base);
+        _applyLegacyLiftData(data, strict: strict, at: at);
+        synced.stamp(data.base.id, at: at);
+      });
+    } on SqliteException catch (e) {
+      if (e.extendedResultCode == 2067) {
+        throw DuplicateNameException(data.base.name);
+      }
+      rethrow;
     }
-    final nodesById = <String, Node>{
-      for (final n in _nodeStore.readAll()) n.id: n,
-    };
-    final credsById = <String, route.Credential>{
-      for (final c in _credStore.readAll()) c.id: c,
-    };
-    final projected = LegacySpi.project(
-      base: item.withoutLegacyConnectionFields(),
-      nodesById: nodesById,
-      credentialsById: credsById,
-      pendingViaByNodeId: PendingRefs.allNodeVias(db),
-      pendingTailscaleAccountByNodeId:
-          PendingRefs.pendingTailscaleAccountsByNodeId(db),
-      heldTailscaleAccountIds: HeldRows.heldIds(db, 'tailscale_account'),
-    );
-    return projected.ssh != item.ssh ||
-        projected.monitorHttp != item.monitorHttp ||
-        projected.sshEnabled != item.sshEnabled ||
-        projected.monitorEnabled != item.monitorEnabled ||
-        projected.local != item.local ||
-        projected.preferredTransport != item.preferredTransport;
+    _nodes?.invalidate();
+    _credentials?.invalidate();
+    invalidate();
   }
 
-  /// Holds the lifted result between [write] and [writeLinks] for legacy
-  /// callers invoking `EntityStore.put` / `merge` / `replaceAll`.
-  final Map<String, _PendingLegacyWrite> _pendingLegacyWrites = {};
+  /// Replaces all servers with lifted pre-v53 [items] (used by v1 backup
+  /// restore), topologically sorted by `jumpIds`.
+  ///
+  /// TODO(#2107): remove with [BackupV1Restore].
+  bool replaceAllLegacy(
+    Iterable<LegacySpiData> items, {
+    bool notify = true,
+    bool fromSync = false,
+    Map<String, String>? outIdMap,
+    List<String>? outFinalIds,
+  }) {
+    try {
+      runStoreTransaction(() {
+        final at = SyncClock.now();
+        final nodeSync = SyncedTable('node');
+        final credSync = SyncedTable('credential');
+        for (final row in db.select(
+          'SELECT id FROM node WHERE owner_server_id IS NOT NULL;',
+        )) {
+          final nid = row['id'] as String;
+          PendingRefs.clearForNode(db, nid);
+          nodeSync.tombstone(nid, at: at);
+        }
+        for (final row in db.select(
+          'SELECT id FROM credential WHERE owner_server_id IS NOT NULL;',
+        )) {
+          credSync.tombstone(row['id'] as String, at: at);
+        }
+        for (final id in keys()) {
+          synced.tombstone(id, at: at);
+        }
+        db.execute('DELETE FROM $table;');
+        onClearedInTransaction();
+
+        // Reserve all explicit non-empty backup IDs before name matching so a
+        // name-reconciled server can never steal an ID that belongs to another
+        // server in the same backup.
+        final itemList = items.toList();
+        final backupIds = <String>{
+          for (final item in itemList)
+            if (item.base.id.isNotEmpty) item.base.id,
+        };
+        final idRemap = <String, String>{};
+        final assignedIds = <String>{};
+        final resolvedItems = <LegacySpiData>[];
+        for (final item in itemList) {
+          final originalId = item.base.id;
+          var resolvedBase = reconcile(item.base);
+          if (resolvedBase.id != originalId &&
+              (backupIds.contains(resolvedBase.id) ||
+                  assignedIds.contains(resolvedBase.id))) {
+            resolvedBase = item.base;
+          }
+          if (resolvedBase.id.isEmpty ||
+              !assignedIds.add(resolvedBase.id)) {
+            String fresh;
+            do {
+              fresh = ShortId.generate();
+            } while (backupIds.contains(fresh) || !assignedIds.add(fresh));
+            resolvedBase = resolvedBase.copyWith(id: fresh);
+          }
+          if (originalId.isNotEmpty) {
+            idRemap[originalId] = resolvedBase.id;
+          }
+          outFinalIds?.add(resolvedBase.id);
+          resolvedItems.add(item.copyWith(base: resolvedBase));
+        }
+        outIdMap?.addAll(idRemap);
+
+        final remapped = <LegacySpiData>[
+          for (final item in resolvedItems)
+            if (item.ssh case final ssh? when ssh.resolvedJumpIds.isNotEmpty)
+              item.copyWith(
+                ssh: () => ssh.copyWith(
+                  jumpIds: () => [
+                    for (final jid in ssh.resolvedJumpIds) idRemap[jid] ?? jid,
+                  ],
+                ),
+              )
+            else
+              item,
+        ];
+
+        for (final item in remapped) {
+          _writeServerRowAndChildren(item.base);
+          synced.stamp(item.base.id, at: at);
+        }
+        for (final item in _topologicalLegacyOrder(remapped)) {
+          _applyLegacyLiftData(item, strict: false, at: at);
+        }
+      });
+    } catch (_) {
+      dropCache();
+      rethrow;
+    } finally {
+      _nodes?.dropCache();
+      _credentials?.dropCache();
+    }
+    if (notify) {
+      _nodes?.invalidate(fromSync: fromSync);
+      _credentials?.invalidate(fromSync: fromSync);
+      invalidate(fromSync: fromSync);
+    }
+    return true;
+  }
+
+  /// Merges a pre-v53 `spis` backup map using the same LWW rules as
+  /// [EntityStore.merge], lifting each winning legacy record into route rows.
+  ///
+  /// TODO(#2107): remove once pre-v53 backup restore is retired.
+  bool mergeLegacy(
+    Map<String, Object?> backupData, {
+    required bool force,
+    bool notify = true,
+    Set<String>? appliedIds,
+    bool byName = true,
+  }) {
+    final incoming = EntityStore.parseTimestamps(
+      backupData[EntityStore.lastModKey],
+    );
+    final current = timestamps;
+    final records = backupData.keys
+        .where((k) => !k.startsWith(StoreDefaults.prefixKey))
+        .toSet();
+
+    var changed = false;
+    runStoreTransaction(() {
+      final pendingLegacy = <(LegacySpiData data, int at)>[];
+      final writtenRoutes = <Spi>[];
+      for (final id in {...records, ...current.keys}) {
+        final bakTs = incoming[id];
+        final known = current.containsKey(id);
+        if (!force && known && (bakTs ?? 0) <= (current[id] ?? 0)) continue;
+        final at = bakTs ?? SyncClock.now();
+
+        if (!records.contains(id)) {
+          if (!known || bakTs == null) continue;
+          final snippetIds = db
+              .select(
+                'SELECT snippet_id AS id FROM snippet_auto_run_on WHERE server_id = ?;',
+                [id],
+              )
+              .map((row) => row['id'] as String)
+              .toSet();
+          final linkedBmcs = [
+            for (final row in db.select(
+              'SELECT id, updated_at FROM bmc_target WHERE server_id = ?;',
+              [id],
+            ))
+              (
+                id: row['id'] as String,
+                updatedAt: (row['updated_at'] as int?) ?? 0,
+              ),
+          ];
+          for (final row in db.select(
+            'SELECT id FROM port_forward WHERE server_id = ?;',
+            [id],
+          )) {
+            final pfId = row['id'] as String;
+            db.execute(
+              'INSERT OR REPLACE INTO tombstone (tbl, row_id, deleted_at) VALUES (?, ?, ?);',
+              ['port_forward', pfId, at],
+            );
+          }
+          final snippetSync = SyncedTable('snippet');
+          for (final snippetId in snippetIds) {
+            snippetSync.stamp(snippetId, at: at);
+          }
+          if (linkedBmcs.isNotEmpty) {
+            final bmcSync = SyncedTable('bmc_target');
+            for (final bmc in linkedBmcs) {
+              final stampAt = !force && bmc.updatedAt > at ? bmc.updatedAt : at;
+              bmcSync.stamp(bmc.id, at: stampAt);
+            }
+          }
+          if (hasHeldColumn && HeldRows.isReferenced(db, table, id)) {
+            HeldRows.markHeld(db, table, id);
+          } else {
+            db.execute('DELETE FROM $table WHERE $idColumn = ?;', [id]);
+            PendingRefs.clearForServer(db, id);
+          }
+          synced.tombstone(id, at: at);
+          appliedIds?.add(id);
+          changed = true;
+          continue;
+        }
+
+        final raw = backupData[id];
+        if (raw is! Map) continue;
+        final json = Map<String, dynamic>.from(raw);
+        final idLess = json['id'] == null;
+        if (idLess) json['id'] = id;
+
+        final rawRoutes = json['routes'];
+        if (rawRoutes is List && rawRoutes.isNotEmpty) {
+          final item = fromJson(json);
+          if (item == null) continue;
+          try {
+            final resolved =
+                byName && (force || idLess) ? reconcile(item) : item;
+            runStoreTransaction(() {
+              write(resolved);
+              synced.stamp(resolved.id, at: at);
+            });
+            writtenRoutes.add(resolved);
+            appliedIds?.add(resolved.id);
+            changed = true;
+          } on SqliteException catch (e) {
+            Loggers.app.warning('Restore skipped $table/$id', e);
+          }
+          continue;
+        }
+
+        final LegacySpiData legacy;
+        try {
+          legacy = LegacySpiData.fromJson(json);
+        } catch (e, s) {
+          Loggers.app.warning('Failed to parse legacy server record $id', e, s);
+          continue;
+        }
+        if (!legacy.hasLegacyConnectionFields) {
+          try {
+            final resolved =
+                byName && (force || idLess) ? reconcile(legacy.base) : legacy.base;
+            runStoreTransaction(() {
+              write(resolved);
+              synced.stamp(resolved.id, at: at);
+            });
+            writtenRoutes.add(resolved);
+            appliedIds?.add(resolved.id);
+            changed = true;
+          } on SqliteException catch (e) {
+            Loggers.app.warning('Restore skipped $table/$id', e);
+          }
+          continue;
+        }
+        final resolvedBase =
+            byName && (force || idLess) ? reconcile(legacy.base) : legacy.base;
+        pendingLegacy.add((legacy.copyWith(base: resolvedBase), at));
+      }
+
+      // Link winning route-native servers first so legacy jump dependants in
+      // the same batch resolve against the updated routes.
+      for (final item in writtenRoutes) {
+        writeLinks(item);
+      }
+      if (pendingLegacy.isNotEmpty) {
+        final atById = {for (final e in pendingLegacy) e.$1.base.id: e.$2};
+        final ordered = _topologicalLegacyOrder([
+          for (final e in pendingLegacy) e.$1,
+        ]);
+        for (final item in ordered) {
+          final at = atById[item.base.id] ?? SyncClock.now();
+          try {
+            // Keep each legacy server's base write, route lift, and stamp
+            // inside one per-record savepoint so one malformed row (e.g. an
+            // out-of-range port) rolls back cleanly without aborting valid
+            // records in the same restore.
+            runStoreTransaction(() {
+              _writeServerRowAndChildren(item.base);
+              _applyLegacyLiftData(
+                item,
+                strict: false,
+                at: at,
+                respectExistingStamps: !force,
+              );
+              synced.stamp(item.base.id, at: at);
+            });
+            appliedIds?.add(item.base.id);
+            changed = true;
+          } on SqliteException catch (e) {
+            _nodes?.dropCache();
+            _credentials?.dropCache();
+            Loggers.app.warning(
+              'Restore skipped legacy $table/${item.base.id}',
+              e,
+            );
+          }
+        }
+      }
+    });
+    if (changed) {
+      dropCache();
+      _nodes?.dropCache();
+      _credentials?.dropCache();
+      if (notify) {
+        _nodes?.invalidate(fromSync: !force);
+        _credentials?.invalidate(fromSync: !force);
+        invalidate(fromSync: !force);
+      }
+    }
+    return changed;
+  }
+
+  static List<LegacySpiData> _topologicalLegacyOrder(
+    List<LegacySpiData> items,
+  ) {
+    if (items.length <= 1) return items;
+    final byId = <String, LegacySpiData>{
+      for (final item in items) item.base.id: item,
+    };
+    final ordered = <LegacySpiData>[];
+    final state = <String, int>{}; // 0/null = unvisited, 1 = visiting, 2 = done
+
+    void visit(String id) {
+      final st = state[id];
+      if (st == 2 || st == 1) return;
+      state[id] = 1;
+      final item = byId[id];
+      if (item != null) {
+        for (final jumpId in item.resolvedJumpIds) {
+          if (byId.containsKey(jumpId)) visit(jumpId);
+        }
+        ordered.add(item);
+      }
+      state[id] = 2;
+    }
+
+    for (final item in items) {
+      visit(item.base.id);
+    }
+    return ordered;
+  }
 
   @override
   void write(Spi item) {
-    final needsLift = _needsLegacyLift(item);
-    // When lifting legacy edits, derive `sshUsage` from `item.ssh` so legacy
-    // toggles (such as disabling Mosh or changing fileTransport) are not
-    // shadowed by a stale `item.sshUsage` carried over from `fetch()`.
-    final effectiveUsage = needsLift
-        ? _usageFromLegacy(item)
-        : (item.sshUsage ?? _usageFromLegacy(item));
-    _writeServerRowAndChildren(item.copyWith(sshUsage: effectiveUsage));
-
-    if (needsLift) {
-      _pendingLegacyWrites[item.id] = _PendingLegacyWrite(item: item);
-    } else {
-      _pendingLegacyWrites.remove(item.id);
-    }
-  }
-
-  static SshUsage? _usageFromLegacy(Spi item) {
-    final ssh = item.ssh;
-    if (ssh == null) return null;
-    final u = SshUsage(
-      fileTransport: ssh.fileTransport,
-      moshEnabled: ssh.moshEnabled,
-      moshPort: ssh.moshPort,
-      moshServerPath: ssh.moshServerPath,
-      moshPrediction: ssh.moshPrediction,
-    );
-    return u.isDefault ? null : u;
+    _writeServerRowAndChildren(item);
   }
 
   void _writeServerRowAndChildren(Spi item) {
@@ -748,50 +979,7 @@ class ServerStore extends EntityStore<Spi> {
   }
 
   @override
-  void writeLinksBatch(List<Spi> items, {bool strict = false}) {
-    if (items.length <= 1 || _pendingLegacyWrites.isEmpty) {
-      for (final item in items) {
-        writeLinks(item, strict: strict);
-      }
-      return;
-    }
-    // Topologically order legacy-shaped servers by `jumpIds` so jump hosts
-    // have their SSH nodes persisted before servers jumping through them.
-    final byId = <String, Spi>{for (final item in items) item.id: item};
-    final ordered = <Spi>[];
-    final state = <String, int>{}; // 0/null = unvisited, 1 = visiting, 2 = done
-
-    void visit(String id) {
-      final st = state[id];
-      if (st == 2 || st == 1) return;
-      state[id] = 1;
-      final item = byId[id];
-      if (item != null) {
-        if (_pendingLegacyWrites.containsKey(id)) {
-          for (final jumpId in item.ssh?.resolvedJumpIds ?? const <String>[]) {
-            if (byId.containsKey(jumpId)) visit(jumpId);
-          }
-        }
-        ordered.add(item);
-      }
-      state[id] = 2;
-    }
-
-    for (final item in items) {
-      visit(item.id);
-    }
-    for (final item in ordered) {
-      writeLinks(item, strict: strict);
-    }
-  }
-
-  @override
   void writeLinks(Spi item, {bool strict = false}) {
-    final pending = _pendingLegacyWrites.remove(item.id);
-    if (pending != null) {
-      _applyLegacyLift(pending.item, strict: strict);
-      return;
-    }
     _writeServerRoutes(item.id, item.routes, strict: strict);
     if (strict) {
       final cleaned = cleanupOrphanedOwned(item.id, at: SyncClock.now());
@@ -802,15 +990,30 @@ class ServerStore extends EntityStore<Spi> {
     _credentials?.dropCache();
   }
 
-  void _applyLegacyLift(Spi item, {required bool strict}) {
-    final at = SyncClock.now();
-    final sshNodesBefore = sshNodeAddressesOf(item.id);
+  void _applyLegacyLiftData(
+    LegacySpiData data, {
+    required bool strict,
+    required int at,
+    bool respectExistingStamps = false,
+  }) {
+    final serverId = data.base.id;
+    final sshNodesBefore = sshNodeAddressesOf(serverId);
     final credSync = SyncedTable('credential');
     final nodeSync = SyncedTable('node');
+    final existingCredTs =
+        respectExistingStamps ? _credStore.timestamps : const <String, int>{};
+    final existingNodeTs =
+        respectExistingStamps ? _nodeStore.timestamps : const <String, int>{};
+    bool canOverwriteDerived(String tbl, String objId) {
+      if (!respectExistingStamps) return true;
+      final existingTs =
+          (tbl == 'credential' ? existingCredTs : existingNodeTs)[objId];
+      return existingTs == null || at > existingTs;
+    }
 
-    final existingPendingProxy = pendingProxyIdOf(item.id);
-    final existingPendingSshTs = pendingSshTailscaleIdOf(item.id);
-    final existingPendingMonTs = pendingMonitorTailscaleIdOf(item.id);
+    final existingPendingProxy = pendingProxyIdOf(serverId);
+    final existingPendingSshTs = pendingSshTailscaleIdOf(serverId);
+    final existingPendingMonTs = pendingMonitorTailscaleIdOf(serverId);
 
     final enforceFk =
         (db.select('PRAGMA foreign_keys;').firstOrNull?['foreign_keys']
@@ -849,21 +1052,25 @@ class ServerStore extends EntityStore<Spi> {
     }
 
     // Track which Tailscale account belongs to SSH vs Monitor during lookup.
-    final sshTsId = item.ssh?.tailscaleAccountId?.trim();
-    final lifted = LegacySpi.lift(
-      item,
+    final sshTsId = data.ssh?.tailscaleAccountId?.trim();
+    final lifted = LegacySpi.liftData(
+      data,
       resolveJumpNodes: dialableSshNodeIdsOf,
       proxyExists: proxyAvailable,
       tailscaleAccountName: (accountId) =>
           tailscaleNameFor(accountId, isSsh: accountId == sshTsId),
     );
 
+    // Ensure `sshUsage` derived from legacy SSH fields is persisted on the row.
+    _writeServerRowAndChildren(lifted.spi);
+
     // 1. Ensure shared TailscaleNode(s) exist.
     for (final tsNode in lifted.sharedTailscaleNodes) {
       final existing = db
           .select('SELECT id, held FROM node WHERE id = ?;', [tsNode.id])
           .firstOrNull;
-      if (existing == null || (existing['held'] as int? ?? 0) == 1) {
+      if ((existing == null || (existing['held'] as int? ?? 0) == 1) &&
+          canOverwriteDerived('node', tsNode.id)) {
         final uniqueName = _uniqueSharedNodeName(tsNode.name ?? 'tailscale');
         final toWrite = tsNode.copyWith(name: () => uniqueName);
         _nodeStore.write(toWrite);
@@ -872,30 +1079,39 @@ class ServerStore extends EntityStore<Spi> {
       }
     }
 
-    // 2. Write owned credentials (never overwriting a promoted shared one).
+    // 2. Write owned credentials (never overwriting a promoted shared one or a
+    // newer local edit on non-force merge).
     // One unchanged since the last lift is neither written nor stamped: a
     // stamp is an edit every peer takes over its own.
     _credStore.dropCache();
     _nodeStore.dropCache();
     for (final cred in lifted.credentials) {
       if (_isSharedRow('credential', cred.id)) continue;
+      if (!canOverwriteDerived('credential', cred.id)) continue;
       if (_credStore.fetchOneRaw(cred.id) == cred) continue;
       _credStore.write(cred);
       _credStore.writeLinks(cred, strict: strict);
       credSync.stamp(cred.id, at: at);
     }
 
-    // 3. Write owned nodes (never overwriting a promoted shared one).
+    // 3. Write owned nodes (never overwriting a promoted shared one or a newer
+    // local edit on non-force merge).
+    final pendingViaByNode = {
+      for (final pvr in lifted.pendingViaRefs) pvr.nodeId: pvr.targetNodeId,
+    };
     final writtenNodes = <Node>[];
     for (final node in lifted.nodes) {
       if (_isSharedRow('node', node.id)) continue;
+      if (!canOverwriteDerived('node', node.id)) continue;
       if (_nodeStore.fetchOneRaw(node.id) == node &&
-          !PendingRefs.hasNodeLinkRef(db, node.id)) {
+          !PendingRefs.hasNodeLinkRef(db, node.id) &&
+          !pendingViaByNode.containsKey(node.id)) {
         continue;
       }
       _nodeStore.write(node);
       writtenNodes.add(node);
     }
+    final writtenNodeIds = {for (final node in writtenNodes) node.id};
     for (final node in writtenNodes) {
       _nodeStore.writeLinks(node, strict: strict);
       nodeSync.stamp(node.id, at: at);
@@ -903,21 +1119,35 @@ class ServerStore extends EntityStore<Spi> {
 
     // 4. Persist pending via refs & pending Tailscale nodes from the lift.
     for (final pendingTs in lifted.pendingTailscaleNodes) {
-      PendingRefs.setPendingNode(db, pendingTs.id, pendingTs.toJson());
+      if (!respectExistingStamps ||
+          lifted.pendingViaRefs.any(
+            (pvr) =>
+                pvr.targetNodeId == pendingTs.id &&
+                writtenNodeIds.contains(pvr.nodeId),
+          )) {
+        PendingRefs.setPendingNode(db, pendingTs.id, pendingTs.toJson());
+      }
     }
     for (final pvr in lifted.pendingViaRefs) {
+      if (respectExistingStamps && !writtenNodeIds.contains(pvr.nodeId)) {
+        continue;
+      }
       PendingRefs.setNodeVia(db, pvr.nodeId, pvr.targetNodeId);
     }
 
     // 5. Write server_route rows.
-    _writeServerRoutes(item.id, lifted.spi.routes, strict: strict);
+    _writeServerRoutes(serverId, lifted.spi.routes, strict: strict);
 
     // 6. Clean up owned nodes/credentials left unreferenced after this save.
     // The host did not change with the nodes the legacy fields lift to: their
     // keys move to the nodes that replace them, and v52's `serverId::*` too.
-    final cleaned = cleanupOrphanedOwned(item.id, at: at);
+    final cleaned = cleanupOrphanedOwned(
+      serverId,
+      at: at,
+      mayDelete: respectExistingStamps ? canOverwriteDerived : null,
+    );
     _scheduleDropMonitorDevices(cleaned.monitorNodes);
-    rehomeLiftedHostKeys(item.id, sshNodesBefore);
+    rehomeLiftedHostKeys(serverId, sshNodesBefore);
 
     _nodes?.dropCache();
     _credentials?.dropCache();
@@ -1192,7 +1422,12 @@ class ServerStore extends EntityStore<Spi> {
   }
 
   @override
-  Map<String, dynamic> toJson(Spi item) => item.toRouteJson();
+  Map<String, dynamic> toJson(Spi item) {
+    final effective = item.sshUsage?.isDefault == true
+        ? item.copyWith(sshUsage: null)
+        : item;
+    return effective.toJson();
+  }
 
   @override
   Spi decodeJson(Map<String, dynamic> json) => Spi.fromJson(json);
@@ -1580,7 +1815,7 @@ class ServerStore extends EntityStore<Spi> {
   void _requireStored(Spi old) {
     final stored = fetchOneRaw(old.id);
     if (stored == null) throw const ServerChangedConcurrently();
-    if (stored.sameConfigAs(old)) return;
+    if (stored == old) return;
     throw const ServerChangedConcurrently();
   }
 
@@ -1859,13 +2094,6 @@ class ServerStore extends EntityStore<Spi> {
       .map((row) => row['id'] as String)
       .toSet()
       .toList();
-}
-
-/// Internal marker used between [ServerStore.write] and [ServerStore.writeLinks].
-final class _PendingLegacyWrite {
-  const _PendingLegacyWrite({required this.item});
-
-  final Spi item;
 }
 
 /// The server was changed elsewhere since the caller read it.

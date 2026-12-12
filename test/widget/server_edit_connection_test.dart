@@ -302,7 +302,7 @@ final class _PersistingServersNotifier extends ServersNotifier {
     // Round-trip through JSON, because that is what the records go through on
     // their way to storage/sync.
     final roundTrippedSpi = Spi.fromJson(
-      jsonDecode(jsonEncode(spi.toRouteJson())) as Map<String, dynamic>,
+      jsonDecode(jsonEncode(spi.toJson())) as Map<String, dynamic>,
     );
     final roundTrippedNodes = [
       for (final n in ownedNodes ?? const <Node>[])

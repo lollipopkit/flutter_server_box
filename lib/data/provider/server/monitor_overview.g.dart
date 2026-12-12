@@ -10,22 +10,19 @@ part of 'monitor_overview.dart';
 // ignore_for_file: type=lint, type=warning
 /// One server's `monitor` agent for the Monitor tab: its firing rules and
 /// notifications, polled while something shows them, and the audit log and
-/// what is open on it, read when asked. On the server's shared client
-/// ([MonitorClientLease]).
+/// what is open on it, read when asked. Backed by a pooled [RouteMonitorLease].
 
 @ProviderFor(MonitorOverviewNotifier)
 final monitorOverviewProvider = MonitorOverviewNotifierFamily._();
 
 /// One server's `monitor` agent for the Monitor tab: its firing rules and
 /// notifications, polled while something shows them, and the audit log and
-/// what is open on it, read when asked. On the server's shared client
-/// ([MonitorClientLease]).
+/// what is open on it, read when asked. Backed by a pooled [RouteMonitorLease].
 final class MonitorOverviewNotifierProvider
     extends $NotifierProvider<MonitorOverviewNotifier, MonitorOverviewState> {
   /// One server's `monitor` agent for the Monitor tab: its firing rules and
   /// notifications, polled while something shows them, and the audit log and
-  /// what is open on it, read when asked. On the server's shared client
-  /// ([MonitorClientLease]).
+  /// what is open on it, read when asked. Backed by a pooled [RouteMonitorLease].
   MonitorOverviewNotifierProvider._({
     required MonitorOverviewNotifierFamily super.from,
     required String super.argument,
@@ -72,12 +69,11 @@ final class MonitorOverviewNotifierProvider
 }
 
 String _$monitorOverviewNotifierHash() =>
-    r'025d19ff8c36f2232eb3b148c723de18a8d154c1';
+    r'd3e075d56573e5fcc22366fcb2e3a43eaa83a08c';
 
 /// One server's `monitor` agent for the Monitor tab: its firing rules and
 /// notifications, polled while something shows them, and the audit log and
-/// what is open on it, read when asked. On the server's shared client
-/// ([MonitorClientLease]).
+/// what is open on it, read when asked. Backed by a pooled [RouteMonitorLease].
 
 final class MonitorOverviewNotifierFamily extends $Family
     with
@@ -99,8 +95,7 @@ final class MonitorOverviewNotifierFamily extends $Family
 
   /// One server's `monitor` agent for the Monitor tab: its firing rules and
   /// notifications, polled while something shows them, and the audit log and
-  /// what is open on it, read when asked. On the server's shared client
-  /// ([MonitorClientLease]).
+  /// what is open on it, read when asked. Backed by a pooled [RouteMonitorLease].
 
   MonitorOverviewNotifierProvider call(String serverId) =>
       MonitorOverviewNotifierProvider._(argument: serverId, from: this);
@@ -111,8 +106,7 @@ final class MonitorOverviewNotifierFamily extends $Family
 
 /// One server's `monitor` agent for the Monitor tab: its firing rules and
 /// notifications, polled while something shows them, and the audit log and
-/// what is open on it, read when asked. On the server's shared client
-/// ([MonitorClientLease]).
+/// what is open on it, read when asked. Backed by a pooled [RouteMonitorLease].
 
 abstract class _$MonitorOverviewNotifier
     extends $Notifier<MonitorOverviewState> {

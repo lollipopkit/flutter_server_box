@@ -460,9 +460,12 @@ class ServerNotifier extends _$ServerNotifier
     }
 
     _deleted = false;
+    _lastRouteSignature = SpiRouteQuery.routeSignatureOf(spi);
     _watchServerInventory(serverId);
     return ServerState(spi: spi, status: InitStatus.status);
   }
+
+  String? _lastRouteSignature;
 
   void _watchServerInventory(String serverId) {
     ref.listen(serversProvider, (prev, next) {
@@ -476,7 +479,7 @@ class ServerNotifier extends _$ServerNotifier
         }
         return;
       }
-      if (prevSpi != nextSpi) {
+      if (prevSpi != nextSpi || prev?.routeRevision != next.routeRevision) {
         updateSpi(nextSpi);
       }
     });
@@ -647,7 +650,13 @@ class ServerNotifier extends _$ServerNotifier
   void updateSpi(Spi spi) {
     _deleted = false;
     final old = state.spi;
-    final reconnect = spi.shouldReconnect(old);
+    final nextSig = SpiRouteQuery.routeSignatureOf(spi);
+    final reconnect =
+        spi.id != old.id ||
+        spi.dialMode != old.dialMode ||
+        !listEquals(spi.routes, old.routes) ||
+        (_lastRouteSignature != null && nextSig != _lastRouteSignature);
+    _lastRouteSignature = nextSig;
     // What was written to the machine and what was read back from it. Both are
     // about the commands rather than the connection — the script directory and
     // the custom commands in it, and the extended output cached for five
@@ -716,7 +725,7 @@ class ServerNotifier extends _$ServerNotifier
   /// Publishes [caps] fetched outside the status poller (for example by a
   /// terminal or file browser fallback) when [spi] is still current.
   void recordAgentCapabilities(Spi spi, MonitorCapabilities caps) {
-    if (!ref.mounted || !state.spi.sameConfigAs(spi)) return;
+    if (!ref.mounted || state.spi != spi) return;
     _lastCapabilitiesAt = _clock();
     state = state.copyWith(
       agentAccess: caps.access,
@@ -743,7 +752,7 @@ class ServerNotifier extends _$ServerNotifier
     ServerTransport transport, {
     bool primaryFailed = false,
   }) {
-    if (!ref.mounted || !state.spi.sameConfigAs(spi)) return;
+    if (!ref.mounted || state.spi != spi) return;
     final primary = SpiRouteQuery.primaryTransportOf(spi);
     final fallback = SpiRouteQuery.fallbackTransportOf(spi);
     if (fallback != null && transport == fallback) {
@@ -781,7 +790,7 @@ class ServerNotifier extends _$ServerNotifier
     Node destination, {
     bool primaryFailed = false,
   }) {
-    if (!ref.mounted || !state.spi.sameConfigAs(spi)) return;
+    if (!ref.mounted || state.spi != spi) return;
     final transport = switch (destination.kind) {
       NodeKind.monitor => ServerTransport.monitorHttp,
       NodeKind.local => ServerTransport.local,

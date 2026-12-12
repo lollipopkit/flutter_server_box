@@ -1,138 +1,13 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/route/route_planner.dart';
-import 'package:server_box/core/ssh/jump_chain.dart';
+import 'package:server_box/data/model/route/credential.dart' as route;
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/route/route_graph.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 
 import '../../helpers/route_fixture.dart';
 
-// TODO(#2107): remove legacy JumpChain fixtures and tests together with
-// `lib/core/ssh/jump_chain.dart` in PR 7c.
-Spi _legacyJumpSpi({
-  required String id,
-  required String name,
-  String? jumpId,
-  List<String>? jumpIds,
-}) => Spi(
-  id: id,
-  name: name,
-  ssh: SshCredential(
-    ip: '$name.example.com',
-    port: 22,
-    user: 'root',
-    jumpIds: jumpIds ?? (jumpId == null ? null : [jumpId]),
-  ),
-);
-
 void main() {
-  group('JumpChain (legacy, pending PR 7c removal)', () {
-    test('wouldCreateJumpCycleForCandidates returns false for valid chain', () {
-      final servers = <String, Spi>{
-        'A': _legacyJumpSpi(id: 'A', name: 'a'),
-        'B': _legacyJumpSpi(id: 'B', name: 'b', jumpId: 'A'),
-      };
-
-      final result = wouldCreateJumpCycleForCandidates(
-        currentServerId: 'C',
-        candidateJumpIds: ['B'],
-        serversById: servers,
-      );
-
-      expect(result, isFalse);
-    });
-
-    test('wouldCreateJumpCycleForCandidates detects cycle back to current server', () {
-      final servers = <String, Spi>{
-        'A': _legacyJumpSpi(id: 'A', name: 'a', jumpId: 'B'),
-        'B': _legacyJumpSpi(id: 'B', name: 'b', jumpId: 'C'),
-        'C': _legacyJumpSpi(id: 'C', name: 'c'),
-      };
-
-      final result = wouldCreateJumpCycleForCandidates(
-        currentServerId: 'C',
-        candidateJumpIds: ['A'],
-        serversById: servers,
-      );
-
-      expect(result, isTrue);
-    });
-
-    test('wouldCreateJumpCycleForCandidates treats existing malformed loop as invalid', () {
-      final servers = <String, Spi>{
-        'A': _legacyJumpSpi(id: 'A', name: 'a', jumpId: 'B'),
-        'B': _legacyJumpSpi(id: 'B', name: 'b', jumpId: 'A'),
-      };
-
-      final result = wouldCreateJumpCycleForCandidates(
-        currentServerId: 'C',
-        candidateJumpIds: ['A'],
-        serversById: servers,
-      );
-
-      expect(result, isTrue);
-    });
-
-    test('wouldCreateJumpCycleForCandidates validates new server with null current id', () {
-      final servers = <String, Spi>{
-        'A': _legacyJumpSpi(id: 'A', name: 'a', jumpId: 'B'),
-        'B': _legacyJumpSpi(id: 'B', name: 'b', jumpId: 'A'),
-      };
-
-      final result = wouldCreateJumpCycleForCandidates(
-        currentServerId: null,
-        candidateJumpIds: ['A'],
-        serversById: servers,
-      );
-
-      expect(result, isTrue);
-    });
-
-    test('collectJumpServers collects reachable jump servers', () {
-      final target = _legacyJumpSpi(id: 'T', name: 'target', jumpId: 'A');
-      final servers = <String, Spi>{
-        'A': _legacyJumpSpi(id: 'A', name: 'a', jumpId: 'B'),
-        'B': _legacyJumpSpi(id: 'B', name: 'b'),
-      };
-
-      final chain = collectJumpServers(spi: target, serversById: servers);
-
-      expect(chain.keys.toList(), ['A', 'B']);
-    });
-
-    test('collectJumpServers collects both jump candidates', () {
-      final target = _legacyJumpSpi(id: 'T', name: 'target', jumpIds: ['A', 'C']);
-      final servers = <String, Spi>{
-        'A': _legacyJumpSpi(id: 'A', name: 'a', jumpId: 'B'),
-        'B': _legacyJumpSpi(id: 'B', name: 'b'),
-        'C': _legacyJumpSpi(id: 'C', name: 'c', jumpId: 'D'),
-        'D': _legacyJumpSpi(id: 'D', name: 'd'),
-      };
-
-      final chain = collectJumpServers(spi: target, serversById: servers);
-
-      expect(chain.keys.toList(), ['A', 'C', 'B', 'D']);
-    });
-
-    test(
-      'wouldCreateJumpCycleForCandidates detects either candidate cycle',
-      () {
-        final servers = <String, Spi>{
-          'A': _legacyJumpSpi(id: 'A', name: 'a'),
-          'B': _legacyJumpSpi(id: 'B', name: 'b', jumpId: 'T'),
-        };
-
-        final result = wouldCreateJumpCycleForCandidates(
-          currentServerId: 'T',
-          candidateJumpIds: ['A', 'B'],
-          serversById: servers,
-        );
-
-        expect(result, isTrue);
-      },
-    );
-  });
-
   group('RoutePlanner hop chain & cycle detection', () {
     test('validates acyclic via chain and collects reachable hops in snapshot', () {
       final a = sshServerFixture(id: 'A', name: 'a', host: 'a.example.com');
@@ -170,6 +45,84 @@ void main() {
       );
     });
 
+    test('collects reachable hops across multiple candidate jump chains', () {
+      final b = sshServerFixture(id: 'B', name: 'b', host: 'b.example.com');
+      final a = sshServerFixture(
+        id: 'A',
+        name: 'a',
+        host: 'a.example.com',
+        via: b.spi.routes.single.nodeId,
+      );
+      final d = sshServerFixture(id: 'D', name: 'd', host: 'd.example.com');
+      final c = sshServerFixture(
+        id: 'C',
+        name: 'c',
+        host: 'c.example.com',
+        via: d.spi.routes.single.nodeId,
+      );
+      const targetCred = route.SshCredential(
+        id: 'T:ssh-cred',
+        ownerServerId: 'T',
+        user: 'root',
+      );
+      final routeA = SshNode(
+        id: 'T:ssh-via-a',
+        ownerServerId: 'T',
+        host: 't.example.com',
+        port: 22,
+        credentialId: targetCred.id,
+        via: a.spi.routes.single.nodeId,
+      );
+      final routeC = SshNode(
+        id: 'T:ssh-via-c',
+        ownerServerId: 'T',
+        host: 't.example.com',
+        port: 22,
+        credentialId: targetCred.id,
+        via: c.spi.routes.single.nodeId,
+      );
+      final targetSpi = Spi(
+        id: 'T',
+        name: 'target',
+        routes: [
+          ServerRoute(nodeId: routeA.id),
+          ServerRoute(nodeId: routeC.id),
+        ],
+      );
+      final planner = RoutePlanner(
+        nodesById: {
+          ...a.nodesById,
+          ...b.nodesById,
+          ...c.nodesById,
+          ...d.nodesById,
+          routeA.id: routeA,
+          routeC.id: routeC,
+        },
+        credentialsById: {
+          ...a.credentialsById,
+          ...b.credentialsById,
+          ...c.credentialsById,
+          ...d.credentialsById,
+          targetCred.id: targetCred,
+        },
+        tailscaleAccountsById: const {},
+      );
+
+      expect(planner.validate(targetSpi).isValid, isTrue);
+      final graph = planner.snapshot(targetSpi);
+      expect(
+        graph.nodes.keys,
+        unorderedEquals([
+          routeA.id,
+          routeC.id,
+          a.spi.routes.single.nodeId,
+          b.spi.routes.single.nodeId,
+          c.spi.routes.single.nodeId,
+          d.spi.routes.single.nodeId,
+        ]),
+      );
+    });
+
     test('detects via cycle across hop nodes', () {
       final a = sshServerFixture(id: 'A', name: 'a', host: 'a.example.com', via: 'B:ssh');
       final b = sshServerFixture(id: 'B', name: 'b', host: 'b.example.com', via: 'A:ssh');
@@ -180,6 +133,27 @@ void main() {
       );
 
       final result = planner.validate(a.spi);
+      expect(
+        result.errors.map((e) => e.kind),
+        contains(RouteValidationErrorKind.viaCycle),
+      );
+    });
+
+    test('detects transitive 3-hop via cycle', () {
+      final a = sshServerFixture(id: 'A', name: 'a', host: 'a.example.com', via: 'B:ssh');
+      final b = sshServerFixture(id: 'B', name: 'b', host: 'b.example.com', via: 'C:ssh');
+      final c = sshServerFixture(id: 'C', name: 'c', host: 'c.example.com', via: 'A:ssh');
+      final planner = RoutePlanner(
+        nodesById: {...a.nodesById, ...b.nodesById, ...c.nodesById},
+        credentialsById: {
+          ...a.credentialsById,
+          ...b.credentialsById,
+          ...c.credentialsById,
+        },
+        tailscaleAccountsById: const {},
+      );
+
+      final result = planner.validate(c.spi);
       expect(
         result.errors.map((e) => e.kind),
         contains(RouteValidationErrorKind.viaCycle),

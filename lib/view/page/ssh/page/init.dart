@@ -319,11 +319,7 @@ extension _Init on SSHPageState {
     return switch (error.type) {
       MoshErrType.serverNotFound => l10n.moshServerNotFound,
       MoshErrType.udpTimeout =>
-        (widget.args.spi?.sshUsage?.moshPort ??
-                    widget.args.spi?.sshOn?.moshPort)
-                ?.trim()
-                .isNotEmpty ==
-            true
+        widget.args.spi?.sshUsage?.moshPort?.trim().isNotEmpty == true
             ? error.message
             : l10n.moshUdpTimeout,
       _ => error.message,

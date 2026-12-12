@@ -110,9 +110,14 @@ class ContainerStore {
   /// That format holds this store's old K-V keys verbatim:
   /// `containerHost<type><serverId>`, `providerConfig<serverId>`, and a bare
   /// `<serverId>` for the Docker host from before there was a runtime to name.
-  void restoreLegacyMap(Map<String, Object?> flat, {bool notify = true}) {
+  void restoreLegacyMap(
+    Map<String, Object?> flat, {
+    bool notify = true,
+    Map<String, String> serverIdMap = const {},
+  }) {
     const hostPrefix = 'containerHost';
     const typePrefix = 'providerConfig';
+    String remap(String id) => serverIdMap[id] ?? id;
 
     flat.forEach((key, value) {
       if (value is! String || value.isEmpty) return;
@@ -123,7 +128,7 @@ class ContainerStore {
         );
         if (type == null) return;
         _restoreHost(
-          rest.substring(type.name.length),
+          remap(rest.substring(type.name.length)),
           type,
           value,
           notify: notify,
@@ -131,7 +136,7 @@ class ContainerStore {
         return;
       }
       if (key.startsWith(typePrefix)) {
-        final serverId = key.substring(typePrefix.length);
+        final serverId = remap(key.substring(typePrefix.length));
         final type = ContainerType.values.firstWhereOrNull(
           (e) => value.endsWith(e.name),
         );
@@ -139,7 +144,7 @@ class ContainerStore {
         setType(serverId, type, notify: notify);
         return;
       }
-      _restoreHost(key, ContainerType.docker, value, notify: notify);
+      _restoreHost(remap(key), ContainerType.docker, value, notify: notify);
     });
   }
 

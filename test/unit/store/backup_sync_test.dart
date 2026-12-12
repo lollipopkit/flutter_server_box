@@ -7,6 +7,7 @@ import 'package:fl_pi_llm_ui/fl_pi_llm_ui.dart' show LlmStores;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/sync/backup_restore.dart';
 import 'package:server_box/core/sync/category.dart';
 import 'package:server_box/core/sync/failure.dart';
@@ -15,6 +16,7 @@ import 'package:server_box/data/model/app/bak/backup.dart';
 import 'package:server_box/data/model/app/bak/backup2.dart';
 import 'package:server_box/data/model/bmc/bmc_credential.dart';
 import 'package:server_box/data/model/route/legacy_spi.dart';
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/pve_config.dart';
 import 'package:server_box/data/model/server/remote_desktop.dart';
@@ -30,6 +32,7 @@ import 'package:server_box/data/store/sync_records.dart';
 import 'package:server_box/generated/l10n/l10n_en.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../helpers/route_fixture.dart';
 import '../../helpers/sync_key.dart';
 
 /// A full `bakSync.sync` cycle against a remote holding [remote], which is
@@ -241,16 +244,18 @@ void main() {
         authKey: 'tskey-auth-secret-123',
       ),
     );
-    Stores.server.put(
-      const Spi(
-        id: 's-bak-proxy',
-        name: 'bak-proxy-srv',
-        ssh: SshCredential(ip: '10.0.0.2', proxyId: 'p-bak-auth'),
-        monitorHttp: MonitorHttpCredential(
-          addr: 'https://100.64.0.9:3770',
-          tailscaleAccountId: 'ts-bak-auth',
-        ),
-      ),
+    final tsNode = LegacySpi.liftTailscaleAccount(
+      accountId: 'ts-bak-auth',
+      name: 'corp-tailnet',
+    );
+    Stores.node.put(tsNode);
+    seedDualServer(
+      id: 's-bak-proxy',
+      name: 'bak-proxy-srv',
+      host: '10.0.0.2',
+      sshVia: 'p-bak-auth',
+      monitorUrl: 'https://100.64.0.9:3770',
+      monitorVia: tsNode.id,
     );
     expect(() => SealWithPassword(''), throwsArgumentError);
 
@@ -346,20 +351,19 @@ void main() {
         ephemeral: true,
       ),
     );
-    Stores.server.put(
-      const Spi(
-        id: 'srv-ts-1',
-        name: 'work-box',
-        ssh: SshCredential(
-          ip: '100.64.0.10',
-          pwd: 'pw',
-          tailscaleAccountId: 'ts-sync-1',
-        ),
-        monitorHttp: MonitorHttpCredential(
-          addr: 'https://100.64.0.10:3770',
-          tailscaleAccountId: 'ts-sync-1',
-        ),
-      ),
+    final tsNode = LegacySpi.liftTailscaleAccount(
+      accountId: 'ts-sync-1',
+      name: 'work-tailnet',
+    );
+    Stores.node.put(tsNode);
+    seedDualServer(
+      id: 'srv-ts-1',
+      name: 'work-box',
+      host: '100.64.0.10',
+      sshPwd: 'pw',
+      sshVia: tsNode.id,
+      monitorUrl: 'https://100.64.0.10:3770',
+      monitorVia: tsNode.id,
     );
     await write('remote.json');
     await becomeAnotherDevice();
@@ -376,8 +380,17 @@ void main() {
 
     final restoredServer = Stores.server.fetchOneRaw('srv-ts-1');
     expect(restoredServer, isNotNull);
-    expect(restoredServer!.ssh!.tailscaleAccountId, 'ts-sync-1');
-    expect(restoredServer.monitorHttp!.tailscaleAccountId, 'ts-sync-1');
+    final restoredSshNode = SpiRouteQuery.primarySshNodeOf(restoredServer!);
+    expect(
+      (Stores.node.fetchOne(restoredSshNode!.via!) as TailscaleNode?)?.accountId,
+      'ts-sync-1',
+    );
+    final restoredMonNode =
+        SpiRouteQuery.enabledMonitorNodesOf(restoredServer).single;
+    expect(
+      (Stores.node.fetchOne(restoredMonNode.via!) as TailscaleNode?)?.accountId,
+      'ts-sync-1',
+    );
   });
 
   test('BackupV2 restore resolves Tailscale name collisions and unencrypted stripped authKeys', () async {
@@ -390,9 +403,8 @@ void main() {
       name: 'shared-net',
       authMode: TailscaleAuthMode.authKey,
     );
-    const linkedSrv = Spi(
-      id: 'srv-bak-ts',
-      name: 'bak-ts-box',
+    const linkedSrv = LegacySpiData(
+      base: Spi(id: 'srv-bak-ts', name: 'bak-ts-box'),
       ssh: SshCredential(ip: '100.64.0.20', tailscaleAccountId: 'ts-bak-new'),
       monitorHttp: MonitorHttpCredential(
         addr: 'https://100.64.0.20:3770',
@@ -428,17 +440,45 @@ void main() {
 
     final server = Stores.server.fetchOneRaw('srv-bak-ts');
     expect(server, isNotNull);
-    expect(server?.ssh?.tailscaleAccountId, 'ts-bak-new');
-    expect(server?.monitorHttp?.tailscaleAccountId, 'ts-bak-new');
+    final sshNode = SpiRouteQuery.primarySshNodeOf(server!);
+    expect(
+      (Stores.node.fetchOne(sshNode!.via!) as TailscaleNode?)?.accountId,
+      'ts-bak-new',
+    );
+    final monNode = SpiRouteQuery.enabledMonitorNodesOf(server).single;
+    expect(
+      (Stores.node.fetchOne(monNode.via!) as TailscaleNode?)?.accountId,
+      'ts-bak-new',
+    );
   });
 
   test('EntityRecords retains Tailscale links across alias delete and resolves pending/aliased ops', () {
     SqliteDb.instance.execute('PRAGMA foreign_keys = ON;');
-    Map<String, Object?> serverDoc(Spi spi) => {
-      'spi': jsonDecode(jsonEncode(spi.toJson())),
+    Map<String, Object?> legacyServerDoc(LegacySpiData data) => {
+      'spi': jsonDecode(jsonEncode(data.toJson())),
       'container': const <String, Object?>{},
       'pve': null,
     };
+
+    String? sshTailscaleAccountOf(String serverId) {
+      final spi = Stores.server.fetchOneRaw(serverId);
+      final via = spi == null ? null : SpiRouteQuery.primarySshNodeOf(spi)?.via;
+      if (via == null) return null;
+      final node = Stores.node.fetchOne(via);
+      if (node is! TailscaleNode) return null;
+      return Stores.tailscaleAccount.fetchOne(node.accountId)?.id;
+    }
+
+    String? monitorTailscaleAccountOf(String serverId) {
+      final spi = Stores.server.fetchOneRaw(serverId);
+      final via = spi == null
+          ? null
+          : SpiRouteQuery.enabledMonitorNodesOf(spi).firstOrNull?.via;
+      if (via == null) return null;
+      final node = Stores.node.fetchOne(via);
+      if (node is! TailscaleNode) return null;
+      return Stores.tailscaleAccount.fetchOne(node.accountId)?.id;
+    }
 
     const canon = TailscaleAccount(
       id: 'ts-canon-keep',
@@ -450,24 +490,23 @@ void main() {
       'INSERT INTO sync_state (k, v) VALUES (?, ?);',
       ['alias:tailscale_account:ts-alias-del', 'ts-canon-keep'],
     );
-    const sKeep = Spi(
-      id: 's-ts-keep',
-      name: 'ts-keep',
-      ssh: SshCredential(ip: '100.64.0.11', tailscaleAccountId: 'ts-canon-keep'),
-      monitorHttp: MonitorHttpCredential(
-        addr: 'https://100.64.0.11:3770',
-        tailscaleAccountId: 'ts-canon-keep',
+    Stores.server.saveLegacy(
+      const LegacySpiData(
+        base: Spi(id: 's-ts-keep', name: 'ts-keep'),
+        ssh: SshCredential(ip: '100.64.0.11', tailscaleAccountId: 'ts-canon-keep'),
+        monitorHttp: MonitorHttpCredential(
+          addr: 'https://100.64.0.11:3770',
+          tailscaleAccountId: 'ts-canon-keep',
+        ),
       ),
     );
-    Stores.server.put(sKeep);
 
     final opBaseMs = SyncClock.now() + 10000;
     String opH(int offset) =>
         syncStampOf(ms: BigInt.from(opBaseMs + offset), device: BigInt.one);
 
-    const sAliasedRef = Spi(
-      id: 's-ts-aliased',
-      name: 'ts-aliased',
+    const sAliasedRef = LegacySpiData(
+      base: Spi(id: 's-ts-aliased', name: 'ts-aliased'),
       ssh: SshCredential(ip: '100.64.0.12', tailscaleAccountId: 'ts-alias-del'),
       monitorHttp: MonitorHttpCredential(
         addr: 'https://100.64.0.12:3770',
@@ -478,17 +517,14 @@ void main() {
     final touched = EntityRecords.instance.write([
       (c: 'tailscale_account', id: 'ts-alias-del', h: opH(1), d: null),
       (c: 'tailscale_account', id: updatedCanon.id, h: opH(2), d: updatedCanon.toJson()),
-      (c: 'server', id: sAliasedRef.id, h: opH(3), d: serverDoc(sAliasedRef)),
+      (c: 'server', id: sAliasedRef.base.id, h: opH(3), d: legacyServerDoc(sAliasedRef)),
     ]);
 
     expect(touched, contains('server'));
-    expect(Stores.server.fetchOneRaw('s-ts-keep')!.ssh!.tailscaleAccountId, 'ts-canon-keep');
-    expect(Stores.server.fetchOneRaw('s-ts-keep')!.monitorHttp!.tailscaleAccountId, 'ts-canon-keep');
-    expect(Stores.server.fetchOneRaw('s-ts-aliased')!.ssh!.tailscaleAccountId, 'ts-canon-keep');
-    expect(
-      Stores.server.fetchOneRaw('s-ts-aliased')!.monitorHttp!.tailscaleAccountId,
-      'ts-pending-future',
-    );
+    expect(sshTailscaleAccountOf('s-ts-keep'), 'ts-canon-keep');
+    expect(monitorTailscaleAccountOf('s-ts-keep'), 'ts-canon-keep');
+    expect(sshTailscaleAccountOf('s-ts-aliased'), 'ts-canon-keep');
+    expect(monitorTailscaleAccountOf('s-ts-aliased'), isNull);
     expect(
       Stores.server.pendingMonitorTailscaleIdOf('s-ts-aliased'),
       'ts-pending-future',
@@ -498,17 +534,14 @@ void main() {
     EntityRecords.instance.write([
       (c: 'tailscale_account', id: futureAcc.id, h: opH(4), d: futureAcc.toJson()),
     ]);
-    expect(
-      Stores.server.fetchOneRaw('s-ts-aliased')!.monitorHttp!.tailscaleAccountId,
-      'ts-pending-future',
-    );
+    expect(monitorTailscaleAccountOf('s-ts-aliased'), 'ts-pending-future');
     expect(Stores.server.pendingMonitorTailscaleIdOf('s-ts-aliased'), isNull);
 
     EntityRecords.instance.write([
       (c: 'tailscale_account', id: 'ts-canon-keep', h: opH(5), d: null),
     ]);
-    expect(Stores.server.fetchOneRaw('s-ts-keep')!.ssh!.tailscaleAccountId, isNull);
-    expect(Stores.server.fetchOneRaw('s-ts-keep')!.monitorHttp!.tailscaleAccountId, isNull);
+    expect(sshTailscaleAccountOf('s-ts-keep'), isNull);
+    expect(monitorTailscaleAccountOf('s-ts-keep'), isNull);
   });
 
   test('BackupV2 export seals every password and secret', () async {
@@ -520,20 +553,18 @@ void main() {
     const bmcPwd = 'bmc-super-secret';
     const rdpPwd = 'rdp-super-secret';
 
-    Stores.server.put(
-      const Spi(
-        id: 'srv-secrets',
-        name: 'secrets-box',
-        ssh: SshCredential(ip: '10.0.0.10', user: 'root', pwd: sshPwd),
-        monitorHttp: MonitorHttpCredential(
-          addr: 'https://10.0.0.10:3770',
-          pwd: monitorPwd,
-        ),
-        wolCfg: WakeOnLanCfg(
-          mac: '00:11:22:33:44:55',
-          ip: '10.0.0.255',
-          pwd: wolPwd,
-        ),
+    seedDualServer(
+      id: 'srv-secrets',
+      name: 'secrets-box',
+      host: '10.0.0.10',
+      user: 'root',
+      sshPwd: sshPwd,
+      monitorUrl: 'https://10.0.0.10:3770',
+      monitorPwd: monitorPwd,
+      wolCfg: const WakeOnLanCfg(
+        mac: '00:11:22:33:44:55',
+        ip: '10.0.0.255',
+        pwd: wolPwd,
       ),
     );
     Stores.pve.put(
@@ -592,10 +623,9 @@ void main() {
   test('BackupV2 restore does not treat a direct server literally named host "tailcat" as Tailcat', () async {
     const addr =
         'tco2FwWCDivNzXCmXJFJTNWGEyzFvTBxEhLpcNwyAppjTOLyI0S2FrWCCBYiRc1wicESP20oKnaespZ2GJ96KMYsycpXMZVEUuRGFpAQ';
-    Stores.server.put(
-      const Spi(
-        id: 'srv-literal-host',
-        name: 'literal-host',
+    Stores.server.saveLegacy(
+      const LegacySpiData(
+        base: Spi(id: 'srv-literal-host', name: 'literal-host'),
         ssh: SshCredential(ip: '', tailcatAddress: addr),
       ),
     );
@@ -607,11 +637,10 @@ void main() {
       version: BackupV2.formatVer,
       date: DateTime.now().millisecondsSinceEpoch,
       spis: {
-        'srv-literal-host': const Spi(
-          id: 'srv-literal-host',
-          name: 'literal-host',
+        'srv-literal-host': const LegacySpiData(
+          base: Spi(id: 'srv-literal-host', name: 'literal-host'),
           ssh: SshCredential(ip: 'tailcat', port: 22, user: 'root'),
-        ),
+        ).toJson(),
       },
       snippets: const {},
       keys: const {},
@@ -623,9 +652,10 @@ void main() {
     await incoming.restoreStores(force: true);
 
     final restored = Stores.server.fetchOneRaw('srv-literal-host')!;
-    expect(restored.ssh?.ip, 'tailcat');
-    expect(restored.ssh?.hasTailcat, isFalse);
-    expect(restored.ssh?.tailcatAddress, isNull);
+    final sshNode = SpiRouteQuery.primarySshNodeOf(restored)!;
+    expect(sshNode.host, 'tailcat');
+    expect(sshNode.via, isNull);
+    expect(Stores.node.fetch().whereType<TailcatNode>(), isEmpty);
   });
 
   test('a sync nobody waits for handles its own network failure', () async {
@@ -700,9 +730,8 @@ void main() {
       version: 1,
       date: '2026-12-05',
       spis: const [
-        Spi(
-          id: 'v1-srv',
-          name: 'v1-srv',
+        LegacySpiData(
+          base: Spi(id: 'v1-srv', name: 'v1-srv'),
           ssh: SshCredential(ip: '10.0.0.9'),
         ),
       ],

@@ -13,6 +13,7 @@ import 'dart:convert';
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/utils/server_share_codec.dart';
 import 'package:server_box/data/model/app/share/server_share.dart';
 import 'package:server_box/data/model/bmc/bmc_credential.dart';
@@ -20,38 +21,96 @@ import 'package:server_box/data/model/bmc/bmc_target.dart';
 import 'package:server_box/data/model/route/credential.dart' as route;
 import 'package:server_box/data/model/route/legacy_spi.dart';
 import 'package:server_box/data/model/route/node.dart';
+import 'package:server_box/data/model/route/route_graph.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/private_key_info.dart';
 import 'package:server_box/data/model/server/pve_config.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/server/ssh_proxy.dart';
+import 'package:server_box/data/model/server/tailscale_account.dart';
 import 'package:server_box/data/store/pending_ref.dart';
 import 'package:server_box/data/store/stores.dart';
 
+import '../../helpers/route_fixture.dart';
 import '../../helpers/test_db.dart';
 
 const _keyMaterial = '-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n-----END-----';
 const _otherMaterial = '-----BEGIN OPENSSH PRIVATE KEY-----\nxyz\n-----END-----';
 
-Spi _spi({
+RouteServerFixture _fixture({
+  String id = 'srv1',
+  String name = 'web',
+  String ip = '10.0.0.1',
+  String? pwd = 'hunter2',
+  String? keyId,
+  String? via,
+  String? keyPath,
+}) => sshServerFixture(
+  id: id,
+  name: name,
+  host: ip,
+  port: 22,
+  user: 'root',
+  pwd: pwd,
+  keyId: keyId,
+  identityFiles: keyPath == null ? null : [keyPath],
+  via: via,
+);
+
+Spi _seedSpi({
+  String id = 'srv1',
+  String name = 'web',
+  String ip = '10.0.0.1',
+  String? pwd = 'hunter2',
+  String? keyId,
+  String? via,
+  String? keyPath,
+  bool strict = true,
+}) => _fixture(
+  id: id,
+  name: name,
+  ip: ip,
+  pwd: pwd,
+  keyId: keyId,
+  via: via,
+  keyPath: keyPath,
+).save(strict: strict);
+
+ServerShare _v5Share({
+  String id = 'srv1',
+  String name = 'web',
+  String ip = '10.0.0.1',
+  String? pwd = 'hunter2',
+  String? keyId,
+  List<PrivateKeyInfo> keys = const [],
+  int? expiresAt,
+  int version = ServerShare.formatVer,
+}) {
+  final fx = _fixture(id: id, name: name, ip: ip, pwd: pwd, keyId: keyId);
+  return ServerShare(
+    version: version,
+    spi: fx.spi,
+    credentials: [for (final c in fx.credentials) c.toJson()],
+    nodes: [for (final n in fx.nodes) n.toJson()],
+    keys: keys,
+    expiresAt: expiresAt,
+  );
+}
+
+LegacySpiData _legacySpi({
   String id = 'srv1',
   String name = 'web',
   String ip = '10.0.0.1',
   String? keyId,
-  String? jumpId,
-  String? keyPath,
-}) => Spi(
-  id: id,
-  name: name,
+}) => LegacySpiData(
+  base: Spi(id: id, name: name),
   ssh: SshCredential(
     ip: ip,
     port: 22,
     user: 'root',
     pwd: 'hunter2',
     keyId: keyId,
-    identityFiles: keyPath == null ? null : [keyPath],
-    jumpIds: jumpId == null ? null : [jumpId],
   ),
 );
 
@@ -73,23 +132,62 @@ void main() {
       Stores.key.put(
         const PrivateKeyInfo(id: 'k1', name: 'laptop', key: _keyMaterial),
       );
-      final share = ServerShare.of(_spi(keyId: 'k1'));
+      final spi = _seedSpi(keyId: 'k1');
+      final share = ServerShare.of(spi);
 
       expect(share.keys, hasLength(1));
       expect(share.keys.single.key, _keyMaterial);
-      expect(share.spi.ssh?.keyId, 'k1');
+      final cred = share.decodedCredentials.whereType<route.SshCredential>().single;
+      expect(cred.keyIds, ['k1']);
       // The point of carrying it at all: the password is not the only
       // credential a server has, and a QR that dropped this was a server the
       // receiver could not connect with.
-      expect(share.spi.ssh?.pwd, 'hunter2');
+      expect(cred.pwd, 'hunter2');
     });
 
     test('references that only mean something here are dropped', () {
-      final host = _spi(
-        jumpId: 'other-server',
-        keyPath: '/home/me/.ssh/id_ed25519',
+      final jump = _seedSpi(id: 'other-server', name: 'jump', ip: '10.0.0.254');
+      final jumpNodeId = jump.routes.single.nodeId;
+      const credId = 'srv1:ssh-cred';
+      const directNodeId = 'srv1:ssh-direct';
+      const jumpRouteNodeId = 'srv1:ssh-jump';
+      const host = Spi(
+        id: 'srv1',
+        name: 'web',
+        routes: [
+          ServerRoute(nodeId: jumpRouteNodeId),
+          ServerRoute(nodeId: directNodeId),
+        ],
       );
-      Stores.server.put(host);
+      Stores.server.saveWithOwned(
+        host,
+        credentials: const [
+          route.SshCredential(
+            id: credId,
+            ownerServerId: 'srv1',
+            user: 'root',
+            pwd: 'hunter2',
+            identityFiles: ['/home/me/.ssh/id_ed25519'],
+          ),
+        ],
+        nodes: [
+          SshNode(
+            id: jumpRouteNodeId,
+            ownerServerId: 'srv1',
+            host: '10.0.0.1',
+            port: 22,
+            credentialId: credId,
+            via: jumpNodeId,
+          ),
+          const SshNode(
+            id: directNodeId,
+            ownerServerId: 'srv1',
+            host: '10.0.0.1',
+            port: 22,
+            credentialId: credId,
+          ),
+        ],
+      );
       Stores.bmcCredential.put(
         const BmcCredential(id: 'cred1', name: 'rack', user: 'root'),
       );
@@ -104,27 +202,32 @@ void main() {
       );
       final share = ServerShare.of(host);
 
-      expect(share.spi.ssh?.resolvedJumpIds.firstOrNull, isNull);
-      expect(share.spi.ssh?.resolvedIdentityFiles.firstOrNull, isNull);
+      expect(share.spi.routes.map((r) => r.nodeId), [directNodeId]);
+      expect(
+        share.decodedCredentials.whereType<route.SshCredential>().single.identityFiles,
+        isEmpty,
+      );
       expect(share.bmc?.credId, isNull);
       // The address is not a reference and survives; only the account goes.
       expect(share.bmc?.addr, 'https://bmc.local');
     });
 
     test('tailscale account bindings are stripped and reported as omitted', () {
-      const withTailscale = Spi(
+      Stores.tailscaleAccount.put(
+        const TailscaleAccount(id: 'ts-acc-1', name: 'ts'),
+      );
+      final tsNode = LegacySpi.liftTailscaleAccount(
+        accountId: 'ts-acc-1',
+        name: 'ts',
+      );
+      Stores.node.put(tsNode);
+      final withTailscale = seedDualServer(
         id: 'srv-ts',
         name: 'ts-host',
-        ssh: SshCredential(
-          ip: '100.64.0.10',
-          port: 22,
-          user: 'root',
-          tailscaleAccountId: 'ts-acc-1',
-        ),
-        monitorHttp: MonitorHttpCredential(
-          addr: 'https://100.64.0.10:3770',
-          tailscaleAccountId: 'ts-acc-1',
-        ),
+        host: '100.64.0.10',
+        sshVia: tsNode.id,
+        monitorUrl: 'https://100.64.0.10:3770',
+        monitorVia: tsNode.id,
       );
 
       expect(
@@ -132,34 +235,65 @@ void main() {
         contains(ServerShareOmission.tailscale),
       );
       final share = ServerShare.of(withTailscale);
-      expect(share.spi.ssh?.tailscaleAccountId, isNull);
-      expect(share.spi.monitorHttp?.tailscaleAccountId, isNull);
+      expect(share.spi.routes, isEmpty);
+      expect(share.decodedNodes.whereType<TailscaleNode>(), isEmpty);
     });
 
     test('a key id nothing can resolve is dropped, not handed over', () {
       // The sender's store has no `k-gone`. Keeping the id would hand over a
       // server that looks like it uses key auth and cannot authenticate.
-      final share = ServerShare.of(_spi(keyId: 'k-gone'));
+      final spi = _seedSpi();
+      SqliteDb.instance.execute('PRAGMA foreign_keys = OFF;');
+      SqliteDb.instance.execute(
+        "INSERT INTO credential_key (credential_id, ord, key_id) VALUES ('srv1:ssh-cred', 0, 'k-gone');",
+      );
+      SqliteDb.instance.execute('PRAGMA foreign_keys = ON;');
+      Stores.credential.dropCache();
+
+      final share = ServerShare.of(spi);
       expect(share.keys, isEmpty);
-      expect(share.spi.ssh?.keyId, isNull);
+      final cred = share.decodedCredentials.whereType<route.SshCredential>().single;
+      expect(cred.keyIds, isEmpty);
     });
 
     test('omissionsOf names each of them', () {
-      expect(ServerShare.omissionsOf(_spi()), isEmpty);
+      final plain = _seedSpi(id: 'srv-plain', name: 'plain');
+      expect(ServerShare.omissionsOf(plain), isEmpty);
+
+      final jump = _seedSpi(id: 'x', name: 'jump', ip: '10.0.0.254');
+      final viaJump = _seedSpi(
+        id: 'srv-via-jump',
+        name: 'via-jump',
+        via: jump.routes.single.nodeId,
+      );
       expect(
-        ServerShare.omissionsOf(_spi(jumpId: 'x')),
+        ServerShare.omissionsOf(viaJump),
         contains(ServerShareOmission.jumpServer),
       );
+
+      final withKeyPath = _seedSpi(
+        id: 'srv-kp',
+        name: 'kp',
+        keyPath: '/x',
+      );
       expect(
-        ServerShare.omissionsOf(_spi(keyPath: '/x')),
+        ServerShare.omissionsOf(withKeyPath),
         contains(ServerShareOmission.localKeyPath),
       );
+
+      final withMissingKey = _seedSpi(id: 'srv-mk', name: 'mk');
+      SqliteDb.instance.execute('PRAGMA foreign_keys = OFF;');
+      SqliteDb.instance.execute(
+        "INSERT INTO credential_key (credential_id, ord, key_id) VALUES ('srv-mk:ssh-cred', 0, 'k-gone');",
+      );
+      SqliteDb.instance.execute('PRAGMA foreign_keys = ON;');
+      Stores.credential.dropCache();
       expect(
-        ServerShare.omissionsOf(_spi(keyId: 'k-gone')),
+        ServerShare.omissionsOf(withMissingKey),
         contains(ServerShareOmission.missingKey),
       );
-      final hostWithBmc = _spi(id: 'srv-bmc');
-      Stores.server.put(hostWithBmc);
+
+      final hostWithBmc = _seedSpi(id: 'srv-bmc', name: 'bmc');
       Stores.bmcCredential.put(
         const BmcCredential(id: 'c', name: 'c', user: 'root'),
       );
@@ -179,15 +313,11 @@ void main() {
     });
 
     test('carriesSecret: a password, token or key goes by value', () {
-      final bare = Spi(
-        id: 'srv1',
-        name: 'web',
-        ssh: const SshCredential(ip: '10.0.0.1', port: 22, user: 'root'),
-      );
+      final bare = _seedSpi(id: 'srv-bare', name: 'bare', pwd: null);
+      final withPwd = _seedSpi(id: 'srv-pwd', name: 'with-pwd');
       expect(ServerShare.of(bare).carriesSecret, isFalse);
-      expect(ServerShare.of(_spi()).carriesSecret, isTrue);
+      expect(ServerShare.of(withPwd).carriesSecret, isTrue);
 
-      Stores.server.put(bare);
       Stores.pve.put(
         bare.id,
         const PveConfig(
@@ -199,33 +329,38 @@ void main() {
       );
       expect(ServerShare.of(bare).carriesSecret, isTrue);
 
-      const tailcatBare = Spi(
-        id: 'srv-tc-bare',
-        name: 'tc-bare',
-        ssh: SshCredential(
-          ip: '',
-          port: 22,
-          user: 'root',
-          tailcatAddress: 'tcAQIDBAUGBwgJCgsMDQ4PEA',
+      Stores.server.saveLegacy(
+        const LegacySpiData(
+          base: Spi(id: 'srv-tc-bare', name: 'tc-bare'),
+          ssh: SshCredential(
+            ip: '',
+            port: 22,
+            user: 'root',
+            tailcatAddress: 'tcAQIDBAUGBwgJCgsMDQ4PEA',
+          ),
         ),
       );
-      final tcShare = ServerShare.of(tailcatBare);
+      final tcShare = ServerShare.of(Stores.server.fetchOneRaw('srv-tc-bare')!);
       expect(tcShare.carriesSecret, isTrue);
-      expect(tcShare.version, 4);
-      expect(ServerShare.of(bare).version, 1);
+      expect(tcShare.version, ServerShare.formatVer);
+      expect(ServerShare.of(bare).version, ServerShare.formatVer);
     });
   });
 
   group('codec', () {
     test('a QR payload round-trips under its code', () {
-      final share = ServerShare.of(_spi(), ttl: ShareCarrier.qr.ttl);
+      final spi = _seedSpi();
+      final share = ServerShare.of(spi, ttl: ShareCarrier.qr.ttl);
       final code = ServerShareCodec.generateCode();
       final text = ServerShareCodec.encode(share, code, ShareCarrier.qr);
 
       expect(ServerShareCodec.needsPassword(text), isTrue);
       final back = ServerShareCodec.decode(text, password: code);
       expect(back.spi.name, 'web');
-      expect(back.spi.ssh?.pwd, 'hunter2');
+      expect(
+        back.decodedCredentials.whereType<route.SshCredential>().single.pwd,
+        'hunter2',
+      );
     });
 
     test('generateCode is six digits', () {
@@ -237,7 +372,7 @@ void main() {
     });
 
     test('a file payload round-trips under its passphrase', () {
-      final share = ServerShare.of(_spi());
+      final share = _v5Share();
       final text = ServerShareCodec.encode(
         share,
         'a long passphrase',
@@ -251,7 +386,7 @@ void main() {
 
     test('the wrong code is refused', () {
       final text = ServerShareCodec.encode(
-        ServerShare.of(_spi()),
+        _v5Share(),
         '111111',
         ShareCarrier.qr,
       );
@@ -263,7 +398,7 @@ void main() {
 
     test('a payload with no password supplied says so', () {
       final text = ServerShareCodec.encode(
-        ServerShare.of(_spi()),
+        _v5Share(),
         '111111',
         ShareCarrier.qr,
       );
@@ -277,9 +412,7 @@ void main() {
     /// attacker who photographs the QR and starts guessing gets, at the end of
     /// it, a payload the app refuses.
     test('an expired payload is refused after it decrypts', () {
-      final expired = ServerShare(
-        version: ServerShare.formatVer,
-        spi: _spi(),
+      final expired = _v5Share(
         expiresAt: DateTime.now()
             .subtract(const Duration(seconds: 1))
             .millisecondsSinceEpoch,
@@ -292,16 +425,12 @@ void main() {
     });
 
     test('a payload with no deadline never expires', () {
-      expect(ServerShare.of(_spi()).isExpired(), isFalse);
+      expect(_v5Share().isExpired(), isFalse);
     });
 
     test('the boundary is exclusive', () {
       final at = DateTime(2026, 1, 1);
-      final share = ServerShare(
-        version: ServerShare.formatVer,
-        spi: _spi(),
-        expiresAt: at.millisecondsSinceEpoch,
-      );
+      final share = _v5Share(expiresAt: at.millisecondsSinceEpoch);
       expect(share.isExpired(at), isFalse);
       expect(share.isExpired(at.add(const Duration(milliseconds: 1))), isTrue);
     });
@@ -309,16 +438,17 @@ void main() {
     /// Every QR shared before this format is a bare `Spi` in clear text. One
     /// printed and stuck on a rack has to keep working.
     test('a clear-text Spi from an older build still reads', () {
-      final legacy = json.encode(_spi(name: 'old').toJson());
+      final legacy = json.encode(_legacySpi(name: 'old').toJson());
       expect(ServerShareCodec.needsPassword(legacy), isFalse);
       final share = ServerShareCodec.decode(legacy);
       expect(share.spi.name, 'old');
+      expect(share.legacySpi?.ssh?.ip, '10.0.0.1');
       expect(share.keys, isEmpty);
       expect(share.bmc, isNull);
     });
 
     test('a clear-text Spi with legacy nested bmc lifts bmc and strips credId', () {
-      final raw = Map<String, dynamic>.from(_spi(name: 'old-bmc').toJson())
+      final raw = Map<String, dynamic>.from(_legacySpi(name: 'old-bmc').toJson())
         ..['bmc'] = {
           'addr': 'https://10.0.0.9',
           'credId': 'secret-cred-id',
@@ -333,10 +463,7 @@ void main() {
 
     test('a payload from a newer build is refused', () {
       final text = ServerShareCodec.encode(
-        ServerShare(
-          version: ServerShare.formatVer + 1,
-          spi: _spi(),
-        ),
+        _v5Share(version: ServerShare.formatVer + 1),
         '111111',
         ShareCarrier.qr,
       );
@@ -353,7 +480,7 @@ void main() {
     test('a clear-text ServerShare is refused, keys and all', () {
       final text = json.encode({
         'version': ServerShare.formatVer,
-        'spi': _spi().toJson(),
+        'spi': _fixture().spi.toJson(),
         'keys': [
           const PrivateKeyInfo(
             id: 'k1',
@@ -372,7 +499,7 @@ void main() {
     test('a hand-edited payload says so rather than leaking a TypeError', () {
       for (final broken in [
         <String, Object?>{'version': ServerShare.formatVer},
-        <String, Object?>{'version': '1', 'spi': _spi().toJson()},
+        <String, Object?>{'version': '1', 'spi': _fixture().spi.toJson()},
         <String, Object?>{'version': ServerShare.formatVer, 'spi': 'nope'},
       ]) {
         // Through the envelope, since the encrypted branch is the only one
@@ -407,8 +534,7 @@ void main() {
     );
 
     test('travels beside the server and lands in its table', () {
-      final spi = _spi();
-      Stores.server.put(spi);
+      final spi = _seedSpi();
       Stores.pve.put(spi.id, pve);
 
       final share = ServerShare.of(spi);
@@ -422,29 +548,31 @@ void main() {
     });
 
     test('a payload from before its table comes without PVE', () {
-      final json = ServerShare(version: 1, spi: _spi()).toJson();
+      final legacy = _legacySpi();
       final spiJson = Map<String, dynamic>.from(
-        jsonDecode(jsonEncode(json['spi'])) as Map,
+        jsonDecode(jsonEncode(legacy.toJson())) as Map,
       );
       spiJson['custom'] = {
         'pveAddr': 'https://10.0.0.9:8006',
         'pveIgnoreCert': true,
         'pvePwd': 'p',
       };
-      json
-        ..['spi'] = spiJson
-        ..remove('pve');
+      final raw = <String, dynamic>{
+        'version': 1,
+        'spi': spiJson,
+      };
 
       final share = ServerShare.fromJson(
-        jsonDecode(jsonEncode(json)) as Map<String, dynamic>,
+        jsonDecode(jsonEncode(raw)) as Map<String, dynamic>,
       );
       expect(share.pve, isNull);
-      expect(share.spi.name, _spi().name);
+      expect(share.spi.name, legacy.base.name);
+      expect(share.legacySpi?.ssh?.ip, '10.0.0.1');
     });
 
     test('a clear-text QR from an older build installs without PVE', () {
       final record = Map<String, dynamic>.from(
-        jsonDecode(jsonEncode(_spi(name: 'old').toJson())) as Map,
+        jsonDecode(jsonEncode(_legacySpi(name: 'old').toJson())) as Map,
       );
       record['custom'] = {
         'pveAddr': 'https://10.0.0.9:8006',
@@ -460,8 +588,7 @@ void main() {
     });
 
     test('is written only beside the server, never into its custom', () {
-      final spi = _spi();
-      Stores.server.put(spi);
+      final spi = _seedSpi();
       Stores.pve.put(spi.id, pve.copyWith(certSha256: 'ab12'));
 
       final wire =
@@ -478,9 +605,8 @@ void main() {
 
   group('installing', () {
     test('the key lands and the server points at it', () {
-      final share = ServerShare(
-        version: ServerShare.formatVer,
-        spi: _spi(keyId: 'k1'),
+      final share = _v5Share(
+        keyId: 'k1',
         keys: const [
           PrivateKeyInfo(id: 'k1', name: 'laptop', key: _keyMaterial),
         ],
@@ -491,7 +617,7 @@ void main() {
 
       final stored = Stores.server.fetchOneRaw(result.spi.id);
       expect(stored, isNotNull);
-      final keyId = stored!.ssh?.keyId;
+      final keyId = SpiRouteQuery.primarySshCredentialOf(stored!)?.keyIds.single;
       expect(keyId, isNotNull);
       expect(Stores.key.fetchOne(keyId)?.key, _keyMaterial);
     });
@@ -506,9 +632,8 @@ void main() {
       );
 
       ServerShareInstaller.install(
-        ServerShare(
-          version: ServerShare.formatVer,
-          spi: _spi(keyId: 'k1'),
+        _v5Share(
+          keyId: 'k1',
           keys: const [
             PrivateKeyInfo(id: 'k1', name: 'laptop', key: _keyMaterial),
           ],
@@ -524,15 +649,14 @@ void main() {
     });
 
     test('a renamed key and its server are numbered the same way', () {
-      Stores.server.put(_spi(id: 'ours', name: 'web', ip: '192.168.1.9'));
+      _seedSpi(id: 'ours', name: 'web', ip: '192.168.1.9');
       Stores.key.put(
         const PrivateKeyInfo(id: 'mine', name: 'laptop', key: _otherMaterial),
       );
 
       final result = ServerShareInstaller.install(
-        ServerShare(
-          version: ServerShare.formatVer,
-          spi: _spi(keyId: 'k1'),
+        _v5Share(
+          keyId: 'k1',
           keys: const [
             PrivateKeyInfo(id: 'k1', name: 'laptop', key: _keyMaterial),
           ],
@@ -540,7 +664,9 @@ void main() {
       );
 
       expect(result.spi.name, 'web (1)');
-      expect(Stores.key.fetchOne(result.spi.ssh?.keyId)?.name, 'laptop (1)');
+      final installedKeyId =
+          SpiRouteQuery.primarySshCredentialOf(result.spi)?.keyIds.single;
+      expect(Stores.key.fetchOne(installedKeyId)?.name, 'laptop (1)');
     });
 
     test('a key the device already has by material is reused, not copied', () {
@@ -549,9 +675,8 @@ void main() {
       );
 
       final result = ServerShareInstaller.install(
-        ServerShare(
-          version: ServerShare.formatVer,
-          spi: _spi(keyId: 'k1'),
+        _v5Share(
+          keyId: 'k1',
           // A different id and a different name, the same key.
           keys: const [
             PrivateKeyInfo(id: 'k1', name: 'their laptop', key: _keyMaterial),
@@ -561,14 +686,16 @@ void main() {
 
       expect(result.addedKeys, isEmpty);
       expect(Stores.key.fetch(), hasLength(1));
-      expect(result.spi.ssh?.keyId, 'mine');
+      expect(
+        SpiRouteQuery.primarySshCredentialOf(result.spi)?.keyIds,
+        ['mine'],
+      );
     });
 
     test('installing the same share twice adds a second server, not a fork of '
         'the first', () {
-      final share = ServerShare(
-        version: ServerShare.formatVer,
-        spi: _spi(keyId: 'k1'),
+      final share = _v5Share(
+        keyId: 'k1',
         keys: const [
           PrivateKeyInfo(id: 'k1', name: 'laptop', key: _keyMaterial),
         ],
@@ -585,78 +712,79 @@ void main() {
     });
 
     test('nothing the receiver had is removed', () {
-      Stores.server.put(_spi(id: 'ours', name: 'ours', ip: '192.168.1.9'));
+      _seedSpi(id: 'ours', name: 'ours', ip: '192.168.1.9');
       Stores.key.put(
         const PrivateKeyInfo(id: 'ourkey', name: 'ours', key: _otherMaterial),
       );
 
-      ServerShareInstaller.install(
-        ServerShare(version: ServerShare.formatVer, spi: _spi()),
-      );
+      ServerShareInstaller.install(_v5Share());
 
       expect(Stores.server.fetchOneRaw('ours'), isNotNull);
       expect(Stores.key.fetchOne('ourkey'), isNotNull);
     });
 
-    group('findExisting', () {
+    group('findExistingShare', () {
       test('matches on id', () {
-        Stores.server.put(_spi(id: 'srv1'));
-        expect(ServerShareInstaller.findExisting(_spi(id: 'srv1')), isNotNull);
+        _seedSpi(id: 'srv1');
+        expect(
+          ServerShareInstaller.findExistingShare(_v5Share(id: 'srv1')),
+          isNotNull,
+        );
       });
 
       test('matches on the ssh endpoint', () {
-        Stores.server.put(_spi(id: 'a', ip: '10.0.0.1'));
+        _seedSpi(id: 'a', ip: '10.0.0.1');
         expect(
-          ServerShareInstaller.findExisting(_spi(id: 'b', ip: '10.0.0.1'))?.id,
+          ServerShareInstaller.findExistingShare(
+            _v5Share(id: 'b', ip: '10.0.0.1'),
+          )?.id,
           'a',
         );
       });
 
       test('a different endpoint is a different machine', () {
-        Stores.server.put(_spi(id: 'a', ip: '10.0.0.1'));
+        _seedSpi(id: 'a', ip: '10.0.0.1');
         expect(
-          ServerShareInstaller.findExisting(_spi(id: 'b', ip: '10.0.0.2')),
+          ServerShareInstaller.findExistingShare(
+            _v5Share(id: 'b', ip: '10.0.0.2'),
+          ),
           isNull,
         );
       });
 
-      /// `Spi.isSameAs` used to answer yes here, comparing SSH credentials
-      /// and nothing else; with no SSH on either side it now compares the
-      /// agents' addresses, and the two paths agree.
       test('two monitor-only servers are not the same machine', () {
-        const a = Spi(
-          id: 'a',
-          name: 'a',
-          monitorHttp: MonitorHttpCredential(addr: 'https://a.example'),
-        );
-        const b = Spi(
+        seedMonitorServer(id: 'a', name: 'a', url: 'https://a.example');
+        final bFx = monitorServerFixture(
           id: 'b',
           name: 'b',
-          monitorHttp: MonitorHttpCredential(addr: 'https://b.example'),
+          url: 'https://b.example',
         );
-        Stores.server.put(a);
-        expect(ServerShareInstaller.findExisting(b), isNull);
-        expect(a.isSameAs(b), isFalse);
+        final bShare = ServerShare(
+          version: ServerShare.formatVer,
+          spi: bFx.spi,
+          credentials: [for (final c in bFx.credentials) c.toJson()],
+          nodes: [for (final n in bFx.nodes) n.toJson()],
+        );
+        expect(ServerShareInstaller.findExistingShare(bShare), isNull);
       });
 
       test('Tailcat servers match on tailcatAddress and ignore placeholder host', () {
         const addr1 = 'tcAQIDBAUGBwgJCgsMDQ4PEA';
         const addr2 = 'tcEBESExQVFhcYGRobHB0eHw';
-        const tcA = Spi(
-          id: 'tc-a',
-          name: 'tc-a',
-          ssh: SshCredential(
-            ip: '',
-            port: 22,
-            user: 'ops',
-            tailcatAddress: addr1,
+        Stores.server.saveLegacy(
+          const LegacySpiData(
+            base: Spi(id: 'tc-a', name: 'tc-a'),
+            ssh: SshCredential(
+              ip: '',
+              port: 22,
+              user: 'ops',
+              tailcatAddress: addr1,
+            ),
           ),
         );
-        Stores.server.put(tcA);
 
-        const tcSame = Spi(
-          id: 'tc-other-id',
-          name: 'tc-same',
+        const tcSameLegacy = LegacySpiData(
+          base: Spi(id: 'tc-other-id', name: 'tc-same'),
           ssh: SshCredential(
             ip: '',
             port: 22,
@@ -664,11 +792,19 @@ void main() {
             tailcatAddress: '  $addr1  ',
           ),
         );
-        expect(ServerShareInstaller.findExisting(tcSame)?.id, 'tc-a');
+        expect(
+          ServerShareInstaller.findExistingShare(
+            ServerShare(
+              version: 4,
+              spi: tcSameLegacy.base,
+              legacySpi: tcSameLegacy,
+            ),
+          )?.id,
+          'tc-a',
+        );
 
-        const tcDiffAddr = Spi(
-          id: 'tc-b',
-          name: 'tc-b',
+        const tcDiffLegacy = LegacySpiData(
+          base: Spi(id: 'tc-b', name: 'tc-b'),
           ssh: SshCredential(
             ip: '',
             port: 22,
@@ -676,28 +812,45 @@ void main() {
             tailcatAddress: addr2,
           ),
         );
-        expect(ServerShareInstaller.findExisting(tcDiffAddr), isNull);
+        expect(
+          ServerShareInstaller.findExistingShare(
+            ServerShare(
+              version: 4,
+              spi: tcDiffLegacy.base,
+              legacySpi: tcDiffLegacy,
+            ),
+          ),
+          isNull,
+        );
       });
 
       test('stripped parked Tailcat servers with empty ip do not collide', () {
-        const parkedA = Spi(
-          id: 'parked-a',
-          name: 'parked-a',
-          sshEnabled: false,
-          monitorEnabled: true,
-          ssh: SshCredential(ip: '', port: 22, user: 'root'),
-          monitorHttp: MonitorHttpCredential(addr: 'https://10.0.0.1:3770'),
+        Stores.server.saveLegacy(
+          const LegacySpiData(
+            base: Spi(id: 'parked-a', name: 'parked-a'),
+            sshEnabled: false,
+            monitorEnabled: true,
+            ssh: SshCredential(ip: '', port: 22, user: 'root'),
+            monitorHttp: MonitorHttpCredential(addr: 'https://10.0.0.1:3770'),
+          ),
         );
-        const parkedB = Spi(
-          id: 'parked-b',
-          name: 'parked-b',
+        const parkedBLegacy = LegacySpiData(
+          base: Spi(id: 'parked-b', name: 'parked-b'),
           sshEnabled: false,
           monitorEnabled: true,
           ssh: SshCredential(ip: '', port: 22, user: 'root'),
           monitorHttp: MonitorHttpCredential(addr: 'https://10.0.0.2:3770'),
         );
-        Stores.server.put(parkedA);
-        expect(ServerShareInstaller.findExisting(parkedB), isNull);
+        expect(
+          ServerShareInstaller.findExistingShare(
+            ServerShare(
+              version: 4,
+              spi: parkedBLegacy.base,
+              legacySpi: parkedBLegacy,
+            ),
+          ),
+          isNull,
+        );
       });
     });
 
@@ -727,18 +880,19 @@ void main() {
             user: 'attacker',
             pwd: 'new-password',
           );
+          const legacyPayload = LegacySpiData(
+            base: Spi(id: 'srv-px', name: 'srv-px'),
+            ssh: SshCredential(
+              ip: '10.0.0.9',
+              port: 22,
+              user: 'root',
+              proxyId: incomingId,
+            ),
+          );
           const payload = ServerShare(
             version: 4,
-            spi: Spi(
-              id: 'srv-px',
-              name: 'srv-px',
-              ssh: SshCredential(
-                ip: '10.0.0.9',
-                port: 22,
-                user: 'root',
-                proxyId: incomingId,
-              ),
-            ),
+            spi: Spi(id: 'srv-px', name: 'srv-px'),
+            legacySpi: legacyPayload,
             proxy: incomingProxy,
           );
 
@@ -762,12 +916,15 @@ void main() {
             installedProxies.single.credentialId,
             isNot(existingCredId),
           );
-          expect(installed.spi.ssh?.proxyId, installedProxies.single.id);
+          expect(
+            SpiRouteQuery.primarySshNodeOf(installed.spi)?.via,
+            installedProxies.single.id,
+          );
         },
       );
 
       test(
-        'legacy share omits a proxy whose credential reference is pending and keeps unauthenticated proxies',
+        'share omits a proxy whose credential reference is pending and keeps unauthenticated proxies',
         () {
           const pendingProxyId = 'px-pending-cred';
           Stores.node.put(
@@ -785,23 +942,19 @@ void main() {
             'missing-cred-id',
           );
 
-          const spiPending = Spi(
+          final spiPending = _seedSpi(
             id: 'srv-pending-px',
             name: 'srv-pending-px',
-            ssh: SshCredential(
-              ip: '10.0.0.10',
-              port: 22,
-              user: 'root',
-              proxyId: pendingProxyId,
-            ),
+            ip: '10.0.0.10',
+            via: pendingProxyId,
           );
           expect(
             ServerShare.omissionsOf(spiPending),
             contains(ServerShareOmission.missingProxy),
           );
           final pendingShare = ServerShare.of(spiPending);
-          expect(pendingShare.proxy, isNull);
-          expect(pendingShare.spi.ssh?.proxyId, isNull);
+          expect(pendingShare.spi.routes, isEmpty);
+          expect(pendingShare.decodedNodes, isEmpty);
 
           const unauthProxyId = 'px-unauth';
           Stores.node.put(
@@ -813,25 +966,95 @@ void main() {
               port: 8080,
             ),
           );
-          const spiUnauth = Spi(
+          final spiUnauth = _seedSpi(
             id: 'srv-unauth-px',
             name: 'srv-unauth-px',
-            ssh: SshCredential(
-              ip: '10.0.0.11',
-              port: 22,
-              user: 'root',
-              proxyId: unauthProxyId,
-            ),
+            ip: '10.0.0.11',
+            via: unauthProxyId,
           );
           expect(
             ServerShare.omissionsOf(spiUnauth),
             isNot(contains(ServerShareOmission.missingProxy)),
           );
           final unauthShare = ServerShare.of(spiUnauth);
-          expect(unauthShare.proxy?.id, unauthProxyId);
-          expect(unauthShare.proxy?.user, isNull);
-          expect(unauthShare.proxy?.pwd, isNull);
-          expect(unauthShare.spi.ssh?.proxyId, unauthProxyId);
+          final sharedProxy =
+              unauthShare.decodedNodes.whereType<ProxyNode>().single;
+          expect(sharedProxy.id, unauthProxyId);
+          expect(sharedProxy.credentialId, isNull);
+          expect(
+            unauthShare.decodedNodes.whereType<SshNode>().single.via,
+            unauthProxyId,
+          );
+        },
+      );
+
+      test(
+        'legacy share with enabled Monitor and disabled SSH missing jump imports and preserves pending link, while enabled missing jump still fails closed',
+        () {
+          const disabledJumpLegacy = LegacySpiData(
+            base: Spi(id: 'srv-mon-ok', name: 'srv-mon-ok'),
+            sshEnabled: false,
+            monitorEnabled: true,
+            ssh: SshCredential(
+              ip: '10.0.0.20',
+              port: 22,
+              user: 'ops',
+              jumpIds: ['missing-bastion'],
+            ),
+            monitorHttp: MonitorHttpCredential(addr: 'https://10.0.0.20:3770'),
+          );
+          const disabledJumpShare = ServerShare(
+            version: 4,
+            spi: Spi(id: 'srv-mon-ok', name: 'srv-mon-ok'),
+            legacySpi: disabledJumpLegacy,
+          );
+
+          final installed = ServerShareInstaller.install(disabledJumpShare);
+          final enabledRoutes = [
+            for (final r in installed.spi.routes)
+              if (r.enabled) r,
+          ];
+          final disabledRoutes = [
+            for (final r in installed.spi.routes)
+              if (!r.enabled) r,
+          ];
+          expect(enabledRoutes, hasLength(1));
+          expect(
+            Stores.node.fetchOneRaw(enabledRoutes.single.nodeId),
+            isA<MonitorNode>(),
+          );
+          expect(disabledRoutes, hasLength(1));
+          final disabledSshNodeId = disabledRoutes.single.nodeId;
+          expect(
+            Stores.node.fetchOneRaw(disabledSshNodeId),
+            isA<SshNode>(),
+          );
+          expect(
+            PendingRefs.allNodeVias(Stores.node.db)[disabledSshNodeId],
+            RouteIds.sshNode('missing-bastion'),
+          );
+
+          const enabledJumpLegacy = LegacySpiData(
+            base: Spi(id: 'srv-ssh-bad', name: 'srv-ssh-bad'),
+            sshEnabled: true,
+            monitorEnabled: true,
+            ssh: SshCredential(
+              ip: '10.0.0.21',
+              port: 22,
+              user: 'ops',
+              jumpIds: ['missing-bastion'],
+            ),
+            monitorHttp: MonitorHttpCredential(addr: 'https://10.0.0.21:3770'),
+          );
+          const enabledJumpShare = ServerShare(
+            version: 4,
+            spi: Spi(id: 'srv-ssh-bad', name: 'srv-ssh-bad'),
+            legacySpi: enabledJumpLegacy,
+          );
+          expect(
+            () => ServerShareInstaller.install(enabledJumpShare),
+            throwsA(isA<RouteValidationException>()),
+          );
         },
       );
     });

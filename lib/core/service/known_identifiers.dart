@@ -38,20 +38,6 @@ abstract final class KnownIdentifiers {
       final n = i + 1;
       serverNumbers[spi.id] = n;
       _add(out, spi.name, '<server-$n>');
-      // TODO(#2107): remove legacy Spi fallback once PR 7 drops derived getters.
-      final ssh = spi.ssh;
-      _add(out, ssh?.ip, '<host-$n>');
-      _add(out, ssh?.tailcatAddress, '<tailcat-$n>');
-      _add(out, ssh?.tailcatDerpMapUrl, '<derp-$n>');
-      _add(out, _hostOf(ssh?.tailcatDerpMapUrl), '<derp-$n>');
-      _add(out, ssh?.user, '<user-$n>');
-      // Both the address as configured and the host inside it: a message may
-      // quote the whole URL, and a dio or socket error names the host alone.
-      // Longest-first ordering in [substitute] keeps the two from colliding.
-      _add(out, spi.monitorHttp?.addr, '<agent-$n>');
-      _add(out, _hostOf(spi.monitorHttp?.addr), '<agent-$n>');
-      _add(out, spi.monitorHttp?.fallbackAddr, '<agent-$n>');
-      _add(out, _hostOf(spi.monitorHttp?.fallbackAddr), '<agent-$n>');
     }
     var nextStandalone = servers.length + 1;
     for (final node in nodes) {

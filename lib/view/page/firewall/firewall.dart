@@ -170,49 +170,34 @@ final class FirewallPage extends ConsumerWidget {
 /// None for this device.
 List<FirewallAccess> _accessesFor(Spi spi, FirewallProbeResult probe) {
   final destinations = SpiRouteQuery.enabledDestinationsOf(spi);
-  if (destinations.isNotEmpty) {
-    final out = <FirewallAccess>[];
-    var emittedProbeSsh = false;
-    final sshPorts = <int>{};
-    final monitorPorts = <int>{};
-    for (final node in destinations) {
-      switch (node) {
-        case SshNode():
-          if (probe.ssh != null) {
-            if (!emittedProbeSsh) {
-              emittedProbeSsh = true;
-              out.add(probe.ssh!);
-            }
-          } else if (sshPorts.add(node.port)) {
-            out.add(FirewallAccess(via: FirewallAccessVia.ssh, port: node.port));
+  final out = <FirewallAccess>[];
+  var emittedProbeSsh = false;
+  final sshPorts = <int>{};
+  final monitorPorts = <int>{};
+  for (final node in destinations) {
+    switch (node) {
+      case SshNode():
+        if (probe.ssh != null) {
+          if (!emittedProbeSsh) {
+            emittedProbeSsh = true;
+            out.add(probe.ssh!);
           }
-        case MonitorNode():
-          if (node.url.hasAuthority && monitorPorts.add(node.url.port)) {
-            out.add(
-              FirewallAccess(via: FirewallAccessVia.monitor, port: node.url.port),
-            );
-          }
-        case LocalNode() ||
-            ProxyNode() ||
-            TailscaleNode() ||
-            TailcatNode() ||
-            CommandNode():
-          break;
-      }
+        } else if (sshPorts.add(node.port)) {
+          out.add(FirewallAccess(via: FirewallAccessVia.ssh, port: node.port));
+        }
+      case MonitorNode():
+        if (node.url.hasAuthority && monitorPorts.add(node.url.port)) {
+          out.add(
+            FirewallAccess(via: FirewallAccessVia.monitor, port: node.url.port),
+          );
+        }
+      case LocalNode() ||
+          ProxyNode() ||
+          TailscaleNode() ||
+          TailcatNode() ||
+          CommandNode():
+        break;
     }
-    return out;
   }
-  // Fallback for unmigrated in-memory Spi fixtures without routes.
-  // TODO(#2107): remove fallback in PR 7.
-  return [
-    if (spi.sshOn case final ssh?)
-      probe.ssh ?? FirewallAccess(via: FirewallAccessVia.ssh, port: ssh.port),
-    if (spi.monitorOn case final monitor?)
-      for (final port in {
-        for (final addr in monitor.addrs)
-          if (Uri.tryParse(addr.trim()) case final uri? when uri.hasAuthority)
-            uri.port,
-      })
-        FirewallAccess(via: FirewallAccessVia.monitor, port: port),
-  ];
+  return out;
 }

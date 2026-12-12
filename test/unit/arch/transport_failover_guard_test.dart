@@ -141,9 +141,7 @@ void main() {
     });
 
     test('UI and features read effectiveTransport rather than static spi.transport', () {
-      const allowedCore = <String>{
-        'lib/core/route/spi_route_query.dart',
-      };
+      const allowedCore = <String>{};
       const allowedWithRuntimeOverride = <String>{};
 
       final staticTransportPattern = RegExp(

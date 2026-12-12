@@ -6,15 +6,15 @@ import 'dart:typed_data';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
-import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
 import 'package:server_box/data/store/entity_store.dart';
 import 'package:server_box/data/store/migrations/all.dart';
 import 'package:server_box/data/store/migrations/m050_tailscale_account.dart';
 import 'package:server_box/data/store/migrations/m051_ssh_tailcat.dart';
 import 'package:server_box/data/store/migrations/m052_server_routes.dart';
+import 'package:server_box/data/store/node.dart';
 import 'package:server_box/data/store/schema.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/stores.dart';
@@ -22,6 +22,7 @@ import 'package:server_box/data/store/tables.dart';
 import 'package:server_box/data/store/tailscale_account.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/route_fixture.dart';
 import '../helpers/server_ddl.dart';
 
 String _tailscaleSchemaShape() => '${(
@@ -127,23 +128,45 @@ void main() {
     );
     accountStore.put(acc);
 
+    final nodeStore = NodeStore();
+    const tsNode = TailscaleNode(
+      id: 'ts-node-1',
+      name: 'Personal',
+      accountId: 'ts1',
+    );
+    nodeStore.put(tsNode);
+
     final serverStore = ServerStore();
-    serverStore.put(
-      const Spi(
-        id: 's1',
-        name: 'Tailnet Host',
-        ssh: SshCredential(ip: '100.64.0.10', tailscaleAccountId: 'ts1'),
-        monitorHttp: MonitorHttpCredential(
-          addr: 'https://100.64.0.10:3770',
-          tailscaleAccountId: 'ts1',
-        ),
-      ),
+    final fixture = dualServerFixture(
+      id: 's1',
+      name: 'Tailnet Host',
+      host: '100.64.0.10',
+      sshVia: tsNode.id,
+      monitorUrl: 'https://100.64.0.10:3770',
+      monitorVia: tsNode.id,
+    );
+    serverStore.saveWithOwned(
+      fixture.spi,
+      credentials: fixture.credentials,
+      nodes: fixture.nodes,
     );
 
+    final nodes = {for (final n in NodeStore().fetch()) n.id: n};
     final loaded = serverStore.fetchOneRaw('s1')!;
-    expect(loaded.ssh?.tailscaleAccountId, 'ts1');
-    expect(loaded.monitorHttp?.tailscaleAccountId, 'ts1');
-    expect(serverStore.fetchOneRaw('legacy')?.ssh?.ip, '10.0.0.10');
+    final sshVia = nodes[SpiRouteQuery.primarySshNodeOf(loaded, nodesById: nodes)!.via];
+    expect(sshVia, isA<TailscaleNode>());
+    expect((sshVia! as TailscaleNode).accountId, 'ts1');
+    final monVia =
+        nodes[SpiRouteQuery.enabledMonitorNodesOf(loaded, nodesById: nodes).single.via];
+    expect(monVia, isA<TailscaleNode>());
+    expect((monVia! as TailscaleNode).accountId, 'ts1');
+    expect(
+      SpiRouteQuery.primarySshNodeOf(
+        serverStore.fetchOneRaw('legacy')!,
+        nodesById: nodes,
+      )?.host,
+      '10.0.0.10',
+    );
     expect(accountStore.serversUsing('ts1'), 1);
 
     // Deleting an account still referenced by active server routes is refused
@@ -198,21 +221,24 @@ void main() {
       expect(Stores.node.fetchOneRaw('proxy-v50')?.name, 'corp-socks');
       final jump = Stores.server.fetchOneRaw('jump-v50');
       expect(jump?.name, 'bastion');
-      expect(jump?.ssh?.tailscaleAccountId, isNull);
+      final jumpNode = SpiRouteQuery.primarySshNodeOf(jump!);
+      expect(jumpNode?.via, isNull);
 
       final app = Stores.server.fetchOneRaw('srv-v50');
       expect(app, isNotNull);
       expect(app!.name, 'app-01');
-      expect(app.ssh!.ip, '10.0.1.10');
+      final appNode = SpiRouteQuery.primarySshNodeOf(app)!;
+      expect(appNode.host, '10.0.1.10');
       // In v52, `jumpIds` took precedence over `proxyId` when both were set;
       // m052 lifts the route actually dialled (`via: jump-v50`), while
       // `proxy-v50` survives as a shared ProxyNode above.
-      expect(app.ssh!.proxyId, isNull);
-      expect(app.ssh!.resolvedJumpIds, ['jump-v50']);
-      expect(app.ssh!.tailscaleAccountId, isNull);
-      expect(app.monitorHttp?.addr, 'https://10.0.1.10:3770');
-      expect(app.monitorHttp?.fallbackAddr, 'https://10.0.1.11:3770');
-      expect(app.monitorHttp?.tailscaleAccountId, isNull);
+      expect(appNode.via, jumpNode!.id);
+      final appMonitors = SpiRouteQuery.enabledMonitorNodesOf(app);
+      expect(
+        appMonitors.map((m) => m.url.toString()).toList(),
+        ['https://10.0.1.10:3770', 'https://10.0.1.11:3770'],
+      );
+      expect(appMonitors.every((m) => m.via == null), isTrue);
       expect(app.tags, unorderedEquals(['prod', 'web']));
       expect(app.envs, {'ENV': 'prod'});
       expect(Stores.snippet.fetchOneRaw('snip-v50')?.script, 'uptime');
@@ -232,18 +258,22 @@ void main() {
         ephemeral: true,
       );
       Stores.tailscaleAccount.put(account);
-      Stores.server.put(
-        app.copyWith(
-          ssh: app.ssh!.copyWith(
-            jumpIds: () => null,
-            tailscaleAccountId: () => account.id,
-          ),
-          monitorHttp: app.monitorHttp!.withTailscaleAccountId(account.id),
-        ),
+      const tsNode = TailscaleNode(
+        id: 'ts-node-new',
+        name: 'corp-tailnet',
+        accountId: 'ts-new',
       );
+      Stores.node.put(tsNode);
+      Stores.node.put(appNode.copyWith(via: () => tsNode.id));
+      for (final mon in appMonitors) {
+        Stores.node.put(mon.copyWith(via: () => tsNode.id));
+      }
       final linked = Stores.server.fetchOneRaw('srv-v50')!;
-      expect(linked.ssh!.tailscaleAccountId, 'ts-new');
-      expect(linked.monitorHttp!.tailscaleAccountId, 'ts-new');
+      expect(SpiRouteQuery.primarySshNodeOf(linked)!.via, tsNode.id);
+      expect(
+        SpiRouteQuery.enabledMonitorNodesOf(linked).every((m) => m.via == tsNode.id),
+        isTrue,
+      );
       expect(Stores.tailscaleAccount.serversUsing('ts-new'), 1);
     },
   );

@@ -297,7 +297,7 @@ abstract final class ServerShareUi {
       return;
     }
 
-    final existing = ServerShareInstaller.findExisting(share.spi);
+    final existing = ServerShareInstaller.findExistingShare(share);
     final confirmed = await context.showSheet<bool>(
       title: l10n.shareImportTitle,
       child: Column(
@@ -341,6 +341,30 @@ abstract final class ServerShareUi {
   }
 
   static String _addrOf(ServerShare share) {
+    if (share.spi.routes.isEmpty && share.legacySpi != null) {
+      final legacy = share.legacySpi!;
+      if (legacy.local) return 'localhost';
+      final ssh = legacy.sshEnabled ? legacy.ssh : null;
+      final mon = legacy.monitorEnabled ? legacy.monitorHttp : null;
+      String formatSsh() {
+        final s = ssh!;
+        final trimmedIp = s.ip.trim();
+        final host = (s.hasTailcat || trimmedIp.isEmpty)
+            ? 'tailcat'
+            : (trimmedIp.contains(':') && !trimmedIp.startsWith('[')
+                  ? '[$trimmedIp]'
+                  : trimmedIp);
+        final hostPort = '$host:${s.port}';
+        return s.user.isEmpty ? hostPort : '${s.user}@$hostPort';
+      }
+
+      if (legacy.preferredTransport == ServerTransport.monitorHttp &&
+          mon != null) {
+        return mon.addr;
+      }
+      if (ssh != null) return formatSsh();
+      if (mon != null) return mon.addr;
+    }
     final nodesById = <String, Node>{};
     for (final raw in share.nodes) {
       try {

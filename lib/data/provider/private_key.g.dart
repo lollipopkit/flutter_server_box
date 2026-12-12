@@ -42,7 +42,7 @@ final class PrivateKeyNotifierProvider
 }
 
 String _$privateKeyNotifierHash() =>
-    r'3c863d83200caea153dc2aea45377342a2f096ca';
+    r'05e0ef0fd89ad2cf24dd793bb21fa29bc13dd235';
 
 abstract class _$PrivateKeyNotifier extends $Notifier<PrivateKeyState> {
   PrivateKeyState build();

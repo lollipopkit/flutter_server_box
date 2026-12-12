@@ -823,7 +823,7 @@ String hostKeyStorageKey(Spi spi, String keyType) {
 String hostKeyStorageKeyForNode(String nodeId, String keyType) =>
     '$nodeId::$keyType';
 
-String hostKeyServerId(Spi spi) => spi.id.isNotEmpty ? spi.id : spi.oldId;
+String hostKeyServerId(Spi spi) => spi.id;
 
 String _fingerprintToHex(Uint8List fingerprint) {
   final buffer = StringBuffer();
