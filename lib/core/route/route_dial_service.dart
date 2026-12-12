@@ -1407,7 +1407,14 @@ abstract final class RouteDialService {
       onHostKeyPrompt: onHostKeyPrompt,
       onHostKeyAccepted: onHostKeyAccepted,
     );
-    final candidate = candidates.firstWhere((c) => !c.isPending);
+    // As a dial does: a pending route ahead fails closed, never skipped.
+    final candidate = candidates.firstOrNull;
+    if (candidate == null || candidate.isPending) {
+      throw RouteConfigurationException(
+        'No dialable SSH route for ${spi.name}',
+        nodeId: candidate?.pendingRefNodeId,
+      );
+    }
     final node = candidate.destination as SshNode;
     final cancel = DialCancel();
     final transport = await openTransportChainForNode(
