@@ -935,10 +935,6 @@ final class RouteDialer {
           beforeFirstContactPrompt: beforeFirstContactPrompt,
           // A race asks for no passphrase before it has a winner.
           interactiveUnlock: beforeFirstContactPrompt == null,
-          deferAuthentication:
-              context.awaitSshHandshake || beforeFirstContactPrompt != null,
-          awaitHostVerified:
-              context.awaitSshHandshake || beforeFirstContactPrompt != null,
         );
         return _VerifiedSsh(candidate, dest, handle);
       case MonitorNode():

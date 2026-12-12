@@ -5,7 +5,7 @@ import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/route/server_route.dart';
 
 /// Deterministic left-to-right DAG layout for the server route topology canvas
-/// (`This device` -> deduplicated hops -> ordered destinations) (#2107 PR 6).
+/// (`This device` -> deduplicated hops -> ordered destinations) (#2107).
 ///
 /// Pure Dart + `dart:ui` geometry so layout, convergence, cycle handling, and
 /// device-only attachment rules can be unit-tested directly.

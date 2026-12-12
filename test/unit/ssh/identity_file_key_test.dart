@@ -17,8 +17,8 @@ import 'dart:io';
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
-import 'package:server_box/core/ssh/client.dart';
 import 'package:server_box/core/ssh/identities.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
@@ -402,10 +402,10 @@ void main() {
         proxyCommand: command,
       );
 
-      final client = await genClient(
+      final client = (await RouteDialService.dialSsh(
         spi,
         timeout: const Duration(milliseconds: 200),
-      );
+      )).client;
       addTearDown(client.close);
       var watchdogTimedOut = false;
       await expectLater(
@@ -437,7 +437,7 @@ void main() {
         keyPath: '/definitely/not/here/id_ed25519',
         pwd: 'secret',
       );
-      final client = await genClient(spi);
+      final client = (await RouteDialService.dialSsh(spi)).client;
       addTearDown(client.close);
       final socket = await accepted.future;
       addTearDown(socket.destroy);
@@ -474,7 +474,7 @@ void main() {
         keyPath: '/definitely/not/here/id_ed25519',
       );
 
-      await expectLater(genClient(spi), throwsA(isA<SSHErr>()));
+      await expectLater(RouteDialService.dialSsh(spi), throwsA(isA<SSHErr>()));
 
       // Nothing was ever sent, so the far end learns of it by the close alone
       await expectLater(

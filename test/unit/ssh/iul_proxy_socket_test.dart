@@ -335,7 +335,7 @@ void main() {
       final sshErr = caught! as SSHErr;
       expect(sshErr.type, SSHErrType.auth);
       expect(sshErr.retryable, isFalse);
-      expect(isJumpFailoverError(sshErr), isFalse);
+      expect(isTransientSshError(sshErr), isFalse);
     });
 
     test('auth failure stderr after readiness is non-retryable and does not fail over', () async {
@@ -373,9 +373,9 @@ void main() {
       final sshErr = err as SSHErr;
       expect(sshErr.type, SSHErrType.auth);
       expect(sshErr.retryable, isFalse);
-      expect(isJumpFailoverError(sshErr), isFalse);
+      expect(isTransientSshError(sshErr), isFalse);
       expect(
-        isJumpFailoverError(
+        isTransientSshError(
           SSHAuthAbortError('aborted', SSHSocketError(sshErr)),
         ),
         isFalse,
@@ -410,7 +410,7 @@ void main() {
       final sshErr = caught! as SSHErr;
       expect(sshErr.type, SSHErrType.connect);
       expect(sshErr.retryable, isTrue);
-      expect(isJumpFailoverError(sshErr), isTrue);
+      expect(isTransientSshError(sshErr), isTrue);
     });
   });
 }

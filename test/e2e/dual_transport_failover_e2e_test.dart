@@ -26,8 +26,8 @@ import 'dart:typed_data';
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/monitor/terminal.dart';
-import 'package:server_box/core/ssh/client.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/data/file/transfer.dart';
 import 'package:server_box/data/file/transfer_status.dart';
@@ -1043,7 +1043,7 @@ void main() {
         );
 
         sshProxy.reset();
-        final client = await genClient(
+        final client = (await RouteDialService.dialSsh(
           targetSpi,
           timeout: const Duration(seconds: 5),
           knownHostFingerprints: {
@@ -1055,7 +1055,7 @@ void main() {
                 targetSshd.hostFingerprint,
           },
           hostCertAuthorities: const [],
-        );
+        )).client;
         addTearDown(client.close);
 
         await client.authenticated;

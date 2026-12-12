@@ -124,7 +124,6 @@ final class RouteDialContext {
     this.serverNamesById = const {},
     this.hookServersById = const {},
     this.tailscaleStateRoot,
-    this.legacyMonitorUser,
     this.timeout = const Duration(seconds: 5),
     this.onStatus,
     this.onKeyboardInteractive,
@@ -136,7 +135,6 @@ final class RouteDialContext {
     HopPool<MonitorHttpClient>? monitorHopPool,
     this.dialers,
     this.returnHostKeyMismatchDirectly = true,
-    this.awaitSshHandshake = true,
   }) : knownHostFingerprints =
            knownHostFingerprints ?? <String, String>{},
        promptQueue = promptQueue ?? PromptQueue.shared,
@@ -166,8 +164,6 @@ final class RouteDialContext {
   final Map<String, String> serverNamesById;
   final Map<String, Spi> hookServersById;
   final String? tailscaleStateRoot;
-  // TODO(#2107): remove once legacy Monitor basic-auth agents are dropped.
-  final String? legacyMonitorUser;
   final Duration timeout;
   final void Function(GenSSHClientStatus)? onStatus;
   final SSHKeyboardInteractiveHandler? onKeyboardInteractive;
@@ -185,12 +181,6 @@ final class RouteDialContext {
   /// prompts the user to confirm key replacement.
   final bool returnHostKeyMismatchDirectly;
 
-  /// When true (the default for `RouteDialer` / `RouteDialService`), SSH
-  /// destinations await `client.hostVerified` and `client.authenticate()`.
-  /// When false (used by legacy sequential `genClient`), returns the constructed
-  /// `SSHClient` immediately so callers await `client.authenticated` themselves.
-  final bool awaitSshHandshake;
-
   RouteDialContext _copy({
     Duration? timeout,
     bool? returnHostKeyMismatchDirectly,
@@ -206,7 +196,6 @@ final class RouteDialContext {
     serverNamesById: serverNamesById,
     hookServersById: hookServersById,
     tailscaleStateRoot: tailscaleStateRoot,
-    legacyMonitorUser: legacyMonitorUser,
     timeout: timeout ?? this.timeout,
     onStatus: onStatus,
     onKeyboardInteractive: onKeyboardInteractive,
@@ -219,7 +208,6 @@ final class RouteDialContext {
     dialers: dialers,
     returnHostKeyMismatchDirectly:
         returnHostKeyMismatchDirectly ?? this.returnHostKeyMismatchDirectly,
-    awaitSshHandshake: awaitSshHandshake,
   );
 
   /// Returns a copy of this context with [returnHostKeyMismatchDirectly] set
@@ -1206,7 +1194,6 @@ Future<SSHClient> dialAuthenticatedSshNode(
     context: context,
     siblingNodeIds: const {},
     cancel: cancel,
-    deferAuthentication: true,
     preResolvedIdentityFiles: preResolvedIdentityFiles,
   );
   try {
@@ -1335,8 +1322,8 @@ final class VerifiedSshHandle {
 }
 
 /// Performs TCP/transport KEX + host-key / host-certificate verification on
-/// [node] over [transport], stopping BEFORE authentication when
-/// [deferAuthentication] is true (#2107 Strategy / Race).
+/// [node] over [transport], stopping before authentication (#2107 Strategy /
+/// Race).
 Future<VerifiedSshHandle> verifySshOverTransport(
   SshNode node, {
   required RouteTransport transport,
@@ -1344,8 +1331,6 @@ Future<VerifiedSshHandle> verifySshOverTransport(
   required Set<String> siblingNodeIds,
   required DialCancel cancel,
   Future<void> Function()? beforeFirstContactPrompt,
-  bool deferAuthentication = true,
-  bool awaitHostVerified = true,
   bool interactiveUnlock = true,
   Map<String, String>? preResolvedIdentityFiles,
 }) async {
@@ -1474,8 +1459,7 @@ Future<VerifiedSshHandle> verifySshOverTransport(
     throw const DialCancelledException();
   }
 
-  // Prepare auth material (keys) ahead of client construction, matching
-  // `genClient` invariants (user cancelling passphrase unlock stops immediately;
+  // Prepare auth material (keys) ahead of client construction (user cancelling passphrase unlock stops immediately;
   // unattended locked key sets `deferredIdentity` so agent/pwd may still work;
   // interactive passphrase prompts go through `context.promptQueue`).
   final openedKeys = <String>[];
@@ -1696,50 +1680,12 @@ Future<VerifiedSshHandle> verifySshOverTransport(
               return null;
             }
           },
-    deferAuthentication: deferAuthentication,
+    deferAuthentication: true,
     handshakeTimeout: context.timeout,
     authTimeout: context.timeout,
   );
   if (agent != null) {
     unawaited(client.authenticated.catchError((_) {}).whenComplete(agent.close));
-  }
-
-  // TODO(#2107): remove legacy sequential genClient fast-return shim once all
-  // callers migrate to RouteDialService.dialSpi (PR 4).
-  if (!awaitHostVerified && !deferAuthentication) {
-    // Callers in legacy sequential `genClient` mode await `client.authenticated`
-    // and never inspect `client.hostVerified`; silence unhandled errors on it.
-    client.hostVerified.ignore();
-    if (deferredIdentity) {
-      // Unattended poll with an encrypted key: await auth now so an auth
-      // failure surfaces as SshInteractionRequired rather than silently
-      // falling over to Monitor or hiding the locked key.
-      try {
-        await _raceCancel(
-          client.authenticated,
-          cancel,
-          onLateComplete: (_) {
-            client.close();
-            transport.destroy();
-          },
-        );
-        context.unattended?.settle();
-      } on SSHAuthError {
-        client.close();
-        transport.destroy();
-        throw SshInteractionRequired();
-      } catch (_) {
-        client.close();
-        transport.destroy();
-        rethrow;
-      }
-    }
-    return VerifiedSshHandle(
-      client: client,
-      transport: transport,
-      deferredIdentity: deferredIdentity,
-      alreadyAuthenticated: true,
-    );
   }
 
   final disposeCancel = cancel.listen(() {
@@ -1793,7 +1739,6 @@ MonitorHttpClient buildMonitorClientForNode(
   final legacyMonitor = MonitorHttpCredential(
     addr: node.url.toString(),
     pwd: cred?.pwd,
-    legacyUser: context.legacyMonitorUser,
     certSha256: node.certSha256,
     allowInsecure: node.allowInsecure,
     tailscaleAccountId: viaNode is TailscaleNode ? viaNode.accountId : null,

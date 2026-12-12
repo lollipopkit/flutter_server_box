@@ -4,9 +4,9 @@ import 'dart:typed_data';
 
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/ssh/agent.dart';
 import 'package:server_box/core/ssh/auth.dart';
-import 'package:server_box/core/ssh/client.dart';
 import 'package:server_box/core/ssh/config.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/route/credential.dart' as route;
@@ -326,7 +326,7 @@ Future<SSHClient> _createClient({
       PrivateKeyInfo(id: keyId, name: keyId, key: privateKey ?? ''),
     );
   }
-  final client = await genClient(
+  final client = (await RouteDialService.dialSsh(
     seedSshServer(
       id: 'agent',
       name: 'agent',
@@ -343,7 +343,7 @@ Future<SSHClient> _createClient({
         : null,
     onKeyboardInteractive: onKeyboardInteractive,
     knownHostFingerprints: const {},
-  );
+  )).client;
   client.authenticated.ignore();
   client.done.ignore();
   addTearDown(client.close);

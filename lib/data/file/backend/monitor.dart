@@ -10,9 +10,7 @@ import 'package:server_box/data/model/file/file_backend.dart';
 import 'package:server_box/data/model/file/file_ref.dart';
 import 'package:server_box/data/model/route/route_graph.dart';
 import 'package:server_box/data/model/server/monitor/monitor_capabilities.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/tailscale_account.dart';
 
 /// [FileBackend] over a `monitor` agent's `/api/v1/fs/*`.
 ///
@@ -30,7 +28,7 @@ import 'package:server_box/data/model/server/tailscale_account.dart';
 class MonitorFileBackend implements FileBackend {
   /// Route-backed file backend sharing the server's pooled [RouteMonitorLease]
   /// via [RouteMonitorHolder] (supports multi-URL and `via`-hop Monitor routes
-  /// and automatic failover after transport errors) (#2107 PR 4).
+  /// and automatic failover after transport errors) (#2107).
   ///
   /// When [graph] is supplied, dialing uses that frozen [RouteGraph] snapshot
   /// rather than live `Stores` so inline transfers stay bound to the exact
@@ -58,8 +56,7 @@ class MonitorFileBackend implements FileBackend {
        _pinnedClient = null,
        _pinnedNodeId = null,
        _pinnedGraph = null,
-       _onTransportError = null,
-       _legacyLease = null;
+       _onTransportError = null;
 
   /// Route-backed file backend dialing from [ref]'s captured [RouteGraph]
   /// snapshot (and optional [MonitorFileRef.pinnedNodeId]), keeping inline
@@ -76,7 +73,7 @@ class MonitorFileBackend implements FileBackend {
   );
 
   /// File backend backed by a pre-dialed route [MonitorConnection] (used in
-  /// worker isolates dialed via `RouteDialService.dialGraph`) (#2107 PR 4).
+  /// worker isolates dialed via `RouteDialService.dialGraph`) (#2107).
   MonitorFileBackend.fromConnection(
     MonitorConnection connection, {
     this._permissions = false,
@@ -87,8 +84,7 @@ class MonitorFileBackend implements FileBackend {
        _pinnedClient = null,
        _pinnedNodeId = null,
        _pinnedGraph = null,
-       _onTransportError = null,
-       _legacyLease = null;
+       _onTransportError = null;
 
   MonitorFileBackend._pinned(
     this._pinnedClient,
@@ -101,30 +97,7 @@ class MonitorFileBackend implements FileBackend {
        _holder = null,
        _connection = null,
        _pinnedNodeId = nodeId,
-       _pinnedGraph = graph,
-       _legacyLease = null;
-
-  /// Legacy credential-backed constructor kept for unit tests exercising
-  /// direct `MonitorHttpCredential` fixtures.
-  // TODO(#2107): remove once monitor_file_backend_test migrates to route nodes.
-  MonitorFileBackend(
-    MonitorHttpCredential monitor, {
-    this._permissions = false,
-    TailscaleAccount? tailscaleAccount,
-    String? tailscaleStateRoot,
-  }) : _spi = null,
-       _graph = null,
-       _holder = null,
-       _connection = null,
-       _pinnedClient = null,
-       _pinnedNodeId = null,
-       _pinnedGraph = null,
-       _onTransportError = null,
-       _legacyLease = MonitorClientLease(
-         monitor,
-         tailscaleAccount: tailscaleAccount,
-         tailscaleStateRoot: tailscaleStateRoot,
-       );
+       _pinnedGraph = graph;
 
   final Spi? _spi;
   final RouteGraph? _graph;
@@ -134,7 +107,6 @@ class MonitorFileBackend implements FileBackend {
   final String? _pinnedNodeId;
   final RouteGraph? _pinnedGraph;
   final void Function()? _onTransportError;
-  final MonitorClientLease? _legacyLease;
   final bool _permissions;
   bool _closed = false;
 
@@ -185,7 +157,7 @@ class MonitorFileBackend implements FileBackend {
         rethrow;
       }
     }
-    return action(_legacyLease!.client);
+    throw StateError('MonitorFileBackend has no Monitor client');
   }
 
   /// Runs [action] against a single pinned [MonitorFileBackend] bound to the
@@ -450,6 +422,5 @@ class MonitorFileBackend implements FileBackend {
     _pinnedCancels.clear();
     _holder?.release();
     _connection?.release();
-    _legacyLease?.release();
   }
 }

@@ -2,9 +2,9 @@ import 'dart:convert';
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/route/route_planner.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
-import 'package:server_box/core/ssh/client.dart';
 import 'package:server_box/core/sync/backup_restore.dart';
 import 'package:server_box/core/utils/server_share_codec.dart';
 import 'package:server_box/data/model/app/bak/backup2.dart';
@@ -310,9 +310,8 @@ void main() {
     );
 
     final creds = SshTransferCreds.forServer(target);
-    expect(creds.routeGraph, isNotNull);
     expect(
-      creds.routeGraph!.nodes['p-jump'],
+      creds.routeGraph.nodes['p-jump'],
       isA<ProxyNode>()
           .having((p) => p.host, 'host', '127.0.0.1')
           .having((p) => p.port, 'port', 1080),
@@ -328,7 +327,7 @@ void main() {
     );
     final broken = Stores.server.fetchOneRaw('srv-missing')!;
     await expectLater(
-      genClient(broken, proxiesById: const {}),
+      RouteDialService.dialSsh(broken),
       throwsA(
         isA<SSHErr>().having(
           (e) => e.message,
@@ -662,7 +661,7 @@ void main() {
       final pendingServer2 = Stores.server.fetchOneRaw('s-order-2')!;
       expect(_proxyViaOf('s-order-2'), 'remote-p2');
       await expectLater(
-        genClient(pendingServer2),
+        RouteDialService.dialSsh(pendingServer2),
         throwsA(
           isA<SSHErr>().having(
             (e) => e.message,
@@ -1188,7 +1187,7 @@ void main() {
       final restoredUnresolved = Stores.server.fetchOneRaw('s-unresolved')!;
       expect(_proxyViaOf('s-unresolved'), 'p-missing-bak');
       await expectLater(
-        genClient(restoredUnresolved),
+        RouteDialService.dialSsh(restoredUnresolved),
         throwsA(
           isA<SSHErr>().having(
             (e) => e.message,

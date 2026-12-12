@@ -25,9 +25,7 @@ final class _KnownHostsNotifier
   );
 
   /// Where the keys under [id] are listed: the server owning the SSH node it
-  /// names (each of a server's nodes holds the same keys), the node itself
-  /// when shared, or [id].
-  /// TODO(#2107): list per SshNode once PR 3 verifies per node.
+  /// names, the node itself when shared, or [id].
   static String _groupOf(String id) {
     final node = Stores.node.fetchOneRaw(id);
     return node == null ? id : node.ownerServerId ?? node.id;
@@ -80,6 +78,13 @@ class KnownHostsPage extends ConsumerWidget {
   static Set<String> _idsOf(Iterable<KnownHostKey> keys) => {
     for (final key in keys) splitHostKeyStorageKey(key.storageKey).$1,
   };
+
+  /// The addresses of the SSH nodes among [ids], in a stable order.
+  static List<String> _addressesOf(Set<String> ids) => [
+    for (final id in ids.toList()..sort())
+      if (Stores.node.fetchOneRaw(id) case final SshNode node)
+        node.derivedLabel(),
+  ];
 
   /// Confirms and then forgets — either every key of [serverId], or the single
   /// [key].
@@ -158,6 +163,10 @@ class KnownHostsPage extends ConsumerWidget {
     List<KnownHostKey> keys,
   ) {
     final shown = {for (final k in keys) (k.keyType, k.fingerprint): k}.values;
+    // A group spans several addresses once its nodes hold different keys of
+    // one type: each row then says which addresses it is for.
+    final types = [for (final k in shown) k.keyType];
+    final ambiguous = types.length != types.toSet().length;
     return ExpandTile(
       // From the cache, since this page holds ids and nothing else: a known
       // host is a server that connected at some point, so there is usually a
@@ -168,11 +177,10 @@ class KnownHostsPage extends ConsumerWidget {
         '${shown.length} ${l10n.sshHostKeyType}',
         style: UIs.text13Grey,
       ),
-      trailing: IconButton(
-        tooltip: libL10n.delete,
+      trailing: Btn.icon(
+        text: libL10n.delete,
         icon: const Icon(Icons.delete_outline),
-        onPressed: () =>
-            _forget(context, ref, group: serverId, keys: keys),
+        onTap: () => _forget(context, ref, group: serverId, keys: keys),
       ),
       children: [
         for (final key in shown)
@@ -184,11 +192,26 @@ class KnownHostsPage extends ConsumerWidget {
             // The fingerprint in full, wrapped rather than cut: what it is for
             // is being compared against what the server says, and half of one
             // compares equal to nothing.
-            subtitle: Text(key.fingerprint, style: UIs.text11Grey),
-            trailing: IconButton(
-              tooltip: libL10n.delete,
+            subtitle: Text(
+              [
+                key.fingerprint,
+                if (ambiguous)
+                  ..._addressesOf(
+                    _idsOf(
+                      keys.where(
+                        (k) =>
+                            k.keyType == key.keyType &&
+                            k.fingerprint == key.fingerprint,
+                      ),
+                    ),
+                  ),
+              ].join('\n'),
+              style: UIs.text11Grey,
+            ),
+            trailing: Btn.icon(
+              text: libL10n.delete,
               icon: const Icon(Icons.close, size: 17),
-              onPressed: () =>
+              onTap: () =>
                   _forget(context, ref, group: serverId, keys: keys, key: key),
             ),
           ),

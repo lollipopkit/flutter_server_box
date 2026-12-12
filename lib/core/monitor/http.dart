@@ -37,87 +37,6 @@ import 'package:server_box/data/store/tailscale_account.dart';
 import 'package:server_box/src/rust/api/bmc.dart' show certPinAccepts;
 import 'package:server_box/src/rust/api/protocol.dart';
 
-/// A [MonitorHttpClient] shared by every holder of a lease on the same
-/// credential: one sign-in, one connection pool. The status poll, the Monitor
-/// tab, settings, web apps, terminals and file browsers each hold one; the
-/// client goes with the last [release].
-final class MonitorClientLease {
-  MonitorClientLease(
-    MonitorHttpCredential monitor, {
-    TailscaleAccount? tailscaleAccount,
-    String? tailscaleStateRoot,
-  }) : _shared = _SharedClient.acquire(
-         monitor,
-         tailscaleAccount: tailscaleAccount,
-         tailscaleStateRoot: tailscaleStateRoot,
-       );
-
-  final _SharedClient _shared;
-  var _released = false;
-
-  MonitorHttpClient get client => _shared.client;
-
-  /// Idempotent.
-  void release() {
-    if (_released) return;
-    _released = true;
-    _shared.release();
-  }
-}
-
-typedef _SharedClientKey = (
-  MonitorHttpCredential monitor,
-  TailscaleAccount? tailscaleAccount,
-  String? tailscaleStateRoot,
-);
-
-final class _SharedClient {
-  _SharedClient(this.key, {required this.client});
-
-  static final _clients = <_SharedClientKey, _SharedClient>{};
-
-  final _SharedClientKey key;
-  final MonitorHttpClient client;
-  int _references = 0;
-
-  static _SharedClient acquire(
-    MonitorHttpCredential monitor, {
-    TailscaleAccount? tailscaleAccount,
-    String? tailscaleStateRoot,
-  }) {
-    final key = (monitor, tailscaleAccount, tailscaleStateRoot);
-    final shared = _clients.putIfAbsent(
-      key,
-      () => _SharedClient(
-        key,
-        client: MonitorHttpClient(
-          monitor,
-          tailscaleAccount: tailscaleAccount,
-          tailscaleStateRoot: tailscaleStateRoot,
-        ),
-      ),
-    );
-    shared._references++;
-    return shared;
-  }
-
-  void release() {
-    if (_references == 0) return;
-    _references--;
-    if (_references != 0) return;
-    if (identical(_clients[key], this)) _clients.remove(key);
-    client.dispose();
-  }
-}
-
-/// Talks to one server's `monitor` HTTP API. Long-lived surfaces (status poll,
-/// Monitor tab, settings, terminals, web apps, file browsers, Agent tasks)
-/// share one through [MonitorClientLease]; a one-shot task (a sync, a sheet)
-/// makes its own.
-///
-/// Holds the [MonitorHttpCredential] rather than the full
-/// `ServerConnectCredentialMonitorHttp`: nothing here needs the `Spi`, and a
-/// bare credential is all a caller has to carry to reach one agent.
 /// Opens a [RouteTransport] to [uri] for [MonitorHttpClient] when reaching a
 /// Monitor through a route hop chain (SSH, proxy, Tailscale, or another
 /// Monitor relay) (#2107).
@@ -128,6 +47,10 @@ typedef MonitorTransportOpener =
       DialCancel? cancel,
     );
 
+/// Talks to one server's `monitor` HTTP API. Long-lived surfaces (status poll,
+/// Monitor tab, settings, terminals, web apps, file browsers, Agent tasks)
+/// share one through `RouteDialService.acquireMonitor`; a one-shot task (a
+/// sync, a sheet) makes its own.
 class MonitorHttpClient {
   MonitorHttpClient(
     this.monitor, {

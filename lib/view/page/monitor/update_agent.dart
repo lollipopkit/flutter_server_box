@@ -370,11 +370,7 @@ class _UpdateDialogState extends ConsumerState<_UpdateDialog> {
   };
   late final _Way _way = _pickWay();
 
-  late final _user = TextEditingController(
-    text:
-        _UpdateDialogNotifier._legacyDirectCredential(widget.spi)?.legacyUser ??
-        'admin',
-  );
+  late final _user = TextEditingController(text: 'admin');
   final _password = TextEditingController();
   late final _stateKey = _UpdateDialogKey(initialAskPassword: _update?.needsPassword ?? false);
 

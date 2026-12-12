@@ -311,10 +311,10 @@ bool sameFileSystem(FileRef a, FileRef b) => switch ((a, b)) {
   (LocalFileRef(), LocalFileRef()) => true,
   (SshFileRef(spi: final x), SshFileRef(spi: final y)) => x == y,
   (
-    MonitorFileRef(spi: final x, monitor: final mx, pinnedNodeId: final px),
-    MonitorFileRef(spi: final y, monitor: final my, pinnedNodeId: final py),
+    MonitorFileRef(spi: final x, routeGraph: final gx, pinnedNodeId: final px),
+    MonitorFileRef(spi: final y, routeGraph: final gy, pinnedNodeId: final py),
   ) =>
-    x == y && mx == my && px == py,
+    x == y && gx.endpointKey == gy.endpointKey && px == py,
   _ => false,
 };
 
@@ -412,7 +412,6 @@ Future<void> transferEntriesToDirectory(
     if (a.pinnedNodeId != b.pinnedNodeId) return false;
     final graphA = a.effectiveRouteGraph;
     final graphB = b.effectiveRouteGraph;
-    if (graphA == null || graphB == null) return false;
     final sigA = RouteDialService.routeChainSignatureFor(
       graphA,
       a.pinnedNodeId!,
@@ -714,8 +713,8 @@ Future<({SettledNames settled, FileRef resolvedRef})?> _settleTakenAt(
 
   final destinationEndpointKey = switch (destination) {
     LocalFileRef() => null,
-    MonitorFileRef() => destination.effectiveRouteGraph?.endpointKey,
-    SshFileRef(:final creds) => creds.routeGraph?.endpointKey,
+    MonitorFileRef() => destination.effectiveRouteGraph.endpointKey,
+    SshFileRef(:final creds) => creds.routeGraph.endpointKey,
   };
   final ({FileBackend backend, FileRef resolvedRef}) opened;
   try {
@@ -882,29 +881,21 @@ FileRef _applyResolvedTransport(FileRef destination, FileRef template) =>
       LocalFileRef() => destination,
       MonitorFileRef(
         :final spi,
-        :final monitor,
         :final routeGraph,
         :final dialMode,
         :final tailscale,
         :final hostCertAuthorities,
         :final pinnedNodeId,
       ) =>
-        routeGraph != null
-            ? MonitorFileRef(
-                spi: spi,
-                monitor: monitor,
-                path: destination.path,
-                routeGraph: routeGraph,
-                dialMode: dialMode,
-                tailscale: tailscale,
-                hostCertAuthorities: hostCertAuthorities,
-                pinnedNodeId: pinnedNodeId,
-              )
-            : MonitorFileRef.forServer(
-                spi,
-                destination.path,
-                pinnedNodeId: pinnedNodeId,
-              ),
+        MonitorFileRef(
+          spi: spi,
+          path: destination.path,
+          routeGraph: routeGraph,
+          dialMode: dialMode,
+          tailscale: tailscale,
+          hostCertAuthorities: hostCertAuthorities,
+          pinnedNodeId: pinnedNodeId,
+        ),
       SshFileRef(:final spi) => SshFileRef.forServer(spi, destination.path),
     };
 
@@ -943,38 +934,37 @@ Future<({FileBackend backend, FileRef resolvedRef})> _openBackend(
       // Verify the destination ref's captured Monitor route snapshot still
       // matches the live route graph before probing, so an in-place node edit
       // made between picking and opening never silently probes a different agent.
-      if (file.effectiveRouteGraph case final capturedGraph?) {
-        final liveGraph = RouteDialService.snapshotGraph(current);
-        if (pinnedNodeId != null) {
-          final capturedSig = RouteDialService.routeChainSignatureFor(
-            capturedGraph,
-            pinnedNodeId,
-          );
-          final liveSig = RouteDialService.routeChainSignatureFor(
-            liveGraph,
-            pinnedNodeId,
-          );
-          if (capturedSig == null || capturedSig != liveSig) {
-            throw _StaleDestination(spi.name);
-          }
-        } else {
-          final capturedRoutes = [
-            for (final r in capturedGraph.routes)
-              if (r.enabled && capturedGraph.nodes[r.nodeId] is MonitorNode)
-                '${r.nodeId}:${RouteDialService.routeChainSignatureFor(capturedGraph, r.nodeId)}',
-          ];
-          final liveRoutes = [
-            for (final r in liveGraph.routes)
-              if (r.enabled && liveGraph.nodes[r.nodeId] is MonitorNode)
-                '${r.nodeId}:${RouteDialService.routeChainSignatureFor(liveGraph, r.nodeId)}',
-          ];
-          if (capturedRoutes.length != liveRoutes.length ||
-              !Iterable.generate(
-                capturedRoutes.length,
-                (i) => capturedRoutes[i] == liveRoutes[i],
-              ).every((ok) => ok)) {
-            throw _StaleDestination(spi.name);
-          }
+      final capturedGraph = file.effectiveRouteGraph;
+      final liveGraph = RouteDialService.snapshotGraph(current);
+      if (pinnedNodeId != null) {
+        final capturedSig = RouteDialService.routeChainSignatureFor(
+          capturedGraph,
+          pinnedNodeId,
+        );
+        final liveSig = RouteDialService.routeChainSignatureFor(
+          liveGraph,
+          pinnedNodeId,
+        );
+        if (capturedSig == null || capturedSig != liveSig) {
+          throw _StaleDestination(spi.name);
+        }
+      } else {
+        final capturedRoutes = [
+          for (final r in capturedGraph.routes)
+            if (r.enabled && capturedGraph.nodes[r.nodeId] is MonitorNode)
+              '${r.nodeId}:${RouteDialService.routeChainSignatureFor(capturedGraph, r.nodeId)}',
+        ];
+        final liveRoutes = [
+          for (final r in liveGraph.routes)
+            if (r.enabled && liveGraph.nodes[r.nodeId] is MonitorNode)
+              '${r.nodeId}:${RouteDialService.routeChainSignatureFor(liveGraph, r.nodeId)}',
+        ];
+        if (capturedRoutes.length != liveRoutes.length ||
+            !Iterable.generate(
+              capturedRoutes.length,
+              (i) => capturedRoutes[i] == liveRoutes[i],
+            ).every((ok) => ok)) {
+          throw _StaleDestination(spi.name);
         }
       }
       final beforeDigest = fileEndpointRouteDigest(current);
@@ -1069,9 +1059,8 @@ Future<({FileBackend backend, FileRef resolvedRef})> _openBackend(
       if (current == null || !sameFileEndpoint(current, spi)) {
         throw _StaleDestination(spi.name);
       }
-      final capturedKey = creds.routeGraph?.endpointKey;
-      if (capturedKey != null &&
-          RouteDialService.snapshotGraph(current).endpointKey != capturedKey) {
+      if (RouteDialService.snapshotGraph(current).endpointKey !=
+          creds.routeGraph.endpointKey) {
         throw _StaleDestination(spi.name);
       }
       final beforeDigest = fileEndpointRouteDigest(current);

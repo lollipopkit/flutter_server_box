@@ -8,7 +8,7 @@ import 'dart:typed_data';
 
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:server_box/core/ssh/client.dart';
+import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/data/model/server/host_cert_authority.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
@@ -226,11 +226,11 @@ void main() {
               user: 'u',
               pwd: 'p',
             );
-      final client = await genClient(
+      final client = (await RouteDialService.dialSsh(
         spi,
         knownHostFingerprints: pins,
         hostCertAuthorities: authorities,
-      );
+      )).client;
       final socket = await peer;
       client.authenticated.ignore();
       client.done.ignore();

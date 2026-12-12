@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/route/connection.dart';
 import 'package:server_box/core/route/route_planner.dart';
 import 'package:server_box/core/ssh/client.dart';
@@ -301,7 +302,7 @@ void main() {
     test('genClient rejects an empty host without Tailcat address before dialing', () async {
       final spi = seedSshServer(id: 'stripped-tc', name: 'stripped-tc', host: '');
       await expectLater(
-        () => genClient(spi),
+        () => RouteDialService.dialSsh(spi),
         throwsA(isA<SSHErr>().having((e) => e.type, 'type', SSHErrType.connect)),
       );
     });
@@ -461,11 +462,11 @@ void main() {
           ),
         ],
       );
-      final client = await genClient(
+      final client = (await RouteDialService.dialSsh(
         spi,
         timeout: const Duration(seconds: 2),
         hostCertAuthorities: const [],
-      );
+      )).client;
       addTearDown(client.close);
       await acceptedDone.future.timeout(const Duration(seconds: 2));
       expect(retryableEngine.dialed, hasLength(1));
@@ -482,7 +483,7 @@ void main() {
       TailscaleManager.shared = TailscaleManager(engine: invalidEngine);
 
       await expectLater(
-        () => genClient(
+        () => RouteDialService.dialSsh(
           spi,
           timeout: const Duration(seconds: 2),
           hostCertAuthorities: const [],
@@ -491,7 +492,7 @@ void main() {
       );
       expect(accepted, 1, reason: 'invalidArg must not fall back to secondary route');
       expect(
-        isJumpFailoverError(
+        isTransientSshError(
           const TailscaleErr(
             type: TailscaleErrType.unavailable,
             message: 'missing native lib',

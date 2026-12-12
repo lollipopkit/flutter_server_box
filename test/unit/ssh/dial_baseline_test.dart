@@ -23,10 +23,10 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/monitor/dial_hooks.dart';
 import 'package:server_box/core/monitor/http.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
-import 'package:server_box/core/ssh/client.dart';
 import 'package:server_box/core/ssh/dial_hooks.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/core/tailscale/errors.dart';
@@ -499,14 +499,14 @@ Future<List<String>> _dial(Spi spi, _Scenario scenario) async {
   final network = _Network(spi, scenario);
   SshDialHooks.current = network;
   try {
-    final client = await genClient(
+    final client = (await RouteDialService.dialSsh(
       spi,
       knownHostFingerprints: Stores.setting.sshKnownHostFingerprints.get(),
       hostCertAuthorities: const [],
       onHostKeyAccepted: (_, _) async {},
       onHostKeyPrompt: (_) async => false,
       timeout: const Duration(milliseconds: 50),
-    );
+    )).client;
     client.close();
     network.events.add('= connected');
   } catch (e) {
