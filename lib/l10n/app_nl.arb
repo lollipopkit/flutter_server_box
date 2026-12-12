@@ -2361,5 +2361,16 @@
   "routeWarnSaveAnyway": "Toch opslaan",
   "routeWarnExcessiveDepth": "De diepte van de hop-keten ({depth}) is groter dan 8.",
   "routeWarnTailnetNoHop": "{host} lijkt op een Tailscale-adres, maar heeft geen Tailscale-account of hop.",
-  "routeWarnTailscaleNotInPeers": "{host} staat niet bij de peers van {account}. Als een andere server het via eigen Tailscale bereikt, verbind dan via die server."
+  "routeWarnTailscaleNotInPeers": "{host} staat niet bij de peers van {account}. Als een andere server het via eigen Tailscale bereikt, verbind dan via die server.",
+  "routeCanvasTitle": "Topologie",
+  "routeCanvasFitView": "Passend weergeven",
+  "routeCanvasAddRouteVia": "Route via deze hop toevoegen",
+  "routeCanvasChangeHop": "Hop wijzigen",
+  "routeCanvasDeviceAnchored": "Alleen dit apparaat",
+  "routeBatchApply": "Toepassen op servers",
+  "routeBatchApplyReplace": "Routes vervangen",
+  "routeBatchApplyAppend": "Routes toevoegen",
+  "routeBatchKeepEndpoints": "Adres en inloggegevens van elke server behouden",
+  "routeBatchAppliedCount": "{count, plural, =1{Routes toegepast op 1 server} other{Routes toegepast op {count} servers}}",
+  "routeBatchSkippedCount": "{count, plural, =1{1 server overgeslagen} other{{count} servers overgeslagen}}"
 }

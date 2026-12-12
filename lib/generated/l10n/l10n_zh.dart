@@ -8037,6 +8037,53 @@ class AppLocalizationsZh extends AppLocalizations {
   String routeWarnTailscaleNotInPeers(String host, String account) {
     return '$host 不在 $account 的节点列表中。若该地址需经另一台服务器的系统 Tailscale 访问，请改用「通过服务器」。';
   }
+
+  @override
+  String get routeCanvasTitle => '拓扑';
+
+  @override
+  String get routeCanvasFitView => '适应视图';
+
+  @override
+  String get routeCanvasAddRouteVia => '经此节点添加路由';
+
+  @override
+  String get routeCanvasChangeHop => '更改上游节点';
+
+  @override
+  String get routeCanvasDeviceAnchored => '仅直连本机';
+
+  @override
+  String get routeBatchApply => '应用到其他服务器';
+
+  @override
+  String get routeBatchApplyReplace => '替换路由';
+
+  @override
+  String get routeBatchApplyAppend => '追加路由';
+
+  @override
+  String get routeBatchKeepEndpoints => '保留各服务器地址与凭据';
+
+  @override
+  String routeBatchAppliedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '已应用路由到 $count 台服务器',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeBatchSkippedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '已跳过 $count 台服务器',
+    );
+    return '$_temp0';
+  }
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -15990,5 +16037,52 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   @override
   String routeWarnTailscaleNotInPeers(String host, String account) {
     return '$host 不在 $account 的節點清單中。若該位址需經另一台伺服器的系統 Tailscale 存取，請改用「透過伺服器」。';
+  }
+
+  @override
+  String get routeCanvasTitle => '拓撲';
+
+  @override
+  String get routeCanvasFitView => '符合視圖';
+
+  @override
+  String get routeCanvasAddRouteVia => '經此節點新增路由';
+
+  @override
+  String get routeCanvasChangeHop => '變更上游節點';
+
+  @override
+  String get routeCanvasDeviceAnchored => '僅直連本機';
+
+  @override
+  String get routeBatchApply => '套用到其他伺服器';
+
+  @override
+  String get routeBatchApplyReplace => '取代路由';
+
+  @override
+  String get routeBatchApplyAppend => '附加路由';
+
+  @override
+  String get routeBatchKeepEndpoints => '保留各伺服器位址與憑證';
+
+  @override
+  String routeBatchAppliedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '已套用路由到 $count 台伺服器',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeBatchSkippedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '已略過 $count 台伺服器',
+    );
+    return '$_temp0';
   }
 }

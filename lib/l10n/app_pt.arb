@@ -2361,5 +2361,16 @@
   "routeWarnSaveAnyway": "Salvar mesmo assim",
   "routeWarnExcessiveDepth": "A profundidade da cadeia de saltos ({depth}) excede 8.",
   "routeWarnTailnetNoHop": "{host} parece um endereço Tailscale, mas não tem conta Tailscale nem salto.",
-  "routeWarnTailscaleNotInPeers": "{host} não está entre os peers de {account}. Se outro servidor alcançá-lo pelo próprio Tailscale, conecte-se por esse servidor."
+  "routeWarnTailscaleNotInPeers": "{host} não está entre os peers de {account}. Se outro servidor alcançá-lo pelo próprio Tailscale, conecte-se por esse servidor.",
+  "routeCanvasTitle": "Topologia",
+  "routeCanvasFitView": "Ajustar visualização",
+  "routeCanvasAddRouteVia": "Adicionar rota por este salto",
+  "routeCanvasChangeHop": "Alterar salto",
+  "routeCanvasDeviceAnchored": "Somente este dispositivo",
+  "routeBatchApply": "Aplicar aos servidores",
+  "routeBatchApplyReplace": "Substituir rotas",
+  "routeBatchApplyAppend": "Anexar rotas",
+  "routeBatchKeepEndpoints": "Manter endereço e credenciais de cada servidor",
+  "routeBatchAppliedCount": "{count, plural, =1{Rotas aplicadas a 1 servidor} other{Rotas aplicadas a {count} servidores}}",
+  "routeBatchSkippedCount": "{count, plural, =1{1 servidor ignorado} other{{count} servidores ignorados}}"
 }

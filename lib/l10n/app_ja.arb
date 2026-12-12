@@ -2361,5 +2361,16 @@
   "routeWarnSaveAnyway": "このまま保存",
   "routeWarnExcessiveDepth": "ホップチェーンの深さ（{depth}）が 8 を超えています。",
   "routeWarnTailnetNoHop": "{host} は Tailscale アドレスのようですが、Tailscale アカウントやホップが未設定です。",
-  "routeWarnTailscaleNotInPeers": "{host} は {account} のピア一覧にありません。別サーバーの Tailscale 経由で到達する場合は「サーバー経由」を使ってください。"
+  "routeWarnTailscaleNotInPeers": "{host} は {account} のピア一覧にありません。別サーバーの Tailscale 経由で到達する場合は「サーバー経由」を使ってください。",
+  "routeCanvasTitle": "トポロジー",
+  "routeCanvasFitView": "全体を表示",
+  "routeCanvasAddRouteVia": "このホップ経由でルートを追加",
+  "routeCanvasChangeHop": "ホップを変更",
+  "routeCanvasDeviceAnchored": "この端末専用",
+  "routeBatchApply": "他のサーバーに適用",
+  "routeBatchApplyReplace": "ルートを置換",
+  "routeBatchApplyAppend": "ルートを追加",
+  "routeBatchKeepEndpoints": "各サーバーのアドレスと認証情報を保持",
+  "routeBatchAppliedCount": "{count, plural, other{{count}台のサーバーにルートを適用しました}}",
+  "routeBatchSkippedCount": "{count, plural, other{{count}台のサーバーをスキップしました}}"
 }

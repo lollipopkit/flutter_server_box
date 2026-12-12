@@ -2361,5 +2361,16 @@
   "routeWarnSaveAnyway": "그래도 저장",
   "routeWarnExcessiveDepth": "홉 체인 깊이({depth})가 8을 초과합니다.",
   "routeWarnTailnetNoHop": "{host}는 Tailscale 주소로 보이지만 Tailscale 계정이나 홉이 설정되지 않았습니다.",
-  "routeWarnTailscaleNotInPeers": "{host}는 {account}의 피어 목록에 없습니다. 다른 서버의 Tailscale을 통해 접근한다면 해당 서버 경유로 연결하세요."
+  "routeWarnTailscaleNotInPeers": "{host}는 {account}의 피어 목록에 없습니다. 다른 서버의 Tailscale을 통해 접근한다면 해당 서버 경유로 연결하세요.",
+  "routeCanvasTitle": "토폴로지",
+  "routeCanvasFitView": "화면에 맞추기",
+  "routeCanvasAddRouteVia": "이 홉을 통해 경로 추가",
+  "routeCanvasChangeHop": "홉 변경",
+  "routeCanvasDeviceAnchored": "이 기기 전용",
+  "routeBatchApply": "서버에 적용",
+  "routeBatchApplyReplace": "경로 교체",
+  "routeBatchApplyAppend": "경로 추가",
+  "routeBatchKeepEndpoints": "각 서버의 주소 및 자격 증명 유지",
+  "routeBatchAppliedCount": "{count, plural, other{{count}개 서버에 경로를 적용했습니다}}",
+  "routeBatchSkippedCount": "{count, plural, other{{count}개 서버를 건너뛰었습니다}}"
 }

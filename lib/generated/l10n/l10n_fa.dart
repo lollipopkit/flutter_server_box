@@ -8529,4 +8529,53 @@ class AppLocalizationsFa extends AppLocalizations {
   String routeWarnTailscaleNotInPeers(String host, String account) {
     return '$host در میان همتاهای $account نیست. اگر سرور دیگری از طریق Tailscale خود به آن دسترسی دارد، از طریق همان سرور متصل شوید.';
   }
+
+  @override
+  String get routeCanvasTitle => 'توپولوژی';
+
+  @override
+  String get routeCanvasFitView => 'تنظیم نما';
+
+  @override
+  String get routeCanvasAddRouteVia => 'افزودن مسیر از این گره';
+
+  @override
+  String get routeCanvasChangeHop => 'تغییر گره';
+
+  @override
+  String get routeCanvasDeviceAnchored => 'فقط این دستگاه';
+
+  @override
+  String get routeBatchApply => 'اعمال به سرورها';
+
+  @override
+  String get routeBatchApplyReplace => 'جایگزینی مسیرها';
+
+  @override
+  String get routeBatchApplyAppend => 'افزودن مسیرها';
+
+  @override
+  String get routeBatchKeepEndpoints => 'حفظ نشانی و اطلاعات ورود هر سرور';
+
+  @override
+  String routeBatchAppliedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'مسیرها روی $count سرور اعمال شد',
+      one: 'مسیرها روی ۱ سرور اعمال شد',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeBatchSkippedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count سرور رد شد',
+      one: '۱ سرور رد شد',
+    );
+    return '$_temp0';
+  }
 }

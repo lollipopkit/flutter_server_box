@@ -10252,5 +10252,30 @@
         "type": "String"
       }
     }
+  },
+  "routeCanvasTitle": "Topology",
+  "routeCanvasFitView": "Fit view",
+  "routeCanvasAddRouteVia": "Add route via this hop",
+  "routeCanvasChangeHop": "Change hop",
+  "routeCanvasDeviceAnchored": "Device-only",
+  "routeBatchApply": "Apply to servers",
+  "routeBatchApplyReplace": "Replace routes",
+  "routeBatchApplyAppend": "Append routes",
+  "routeBatchKeepEndpoints": "Keep each server's address & credentials",
+  "routeBatchAppliedCount": "{count, plural, =1{Applied routes to 1 server} other{Applied routes to {count} servers}}",
+  "@routeBatchAppliedCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "routeBatchSkippedCount": "{count, plural, =1{Skipped 1 server} other{Skipped {count} servers}}",
+  "@routeBatchSkippedCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   }
 }

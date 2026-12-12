@@ -237,6 +237,33 @@ class ServersNotifier extends _$ServersNotifier {
     ),
   );
 
+  /// Updates only a server's routes and owned route topology without altering
+  /// its existing PVE, BMC, or sudo password settings (used by canvas batch
+  /// apply, #2107 PR 6).
+  Future<void> saveRoutes(
+    Spi old,
+    Spi spi, {
+    required Map<String, route.Credential> expectedOwnedCredentials,
+    required Map<String, Node> expectedOwnedNodes,
+    required List<route.Credential> ownedCredentials,
+    required List<Node> ownedNodes,
+    Map<String, TailscaleNode> pendingTailscaleNodes = const {},
+    Set<String> clearedPendingViaNodeIds = const {},
+  }) => _mutate(
+    () => _save(
+      old,
+      spi,
+      expectedOwnedCredentials: expectedOwnedCredentials,
+      expectedOwnedNodes: expectedOwnedNodes,
+      ownedCredentials: ownedCredentials,
+      ownedNodes: ownedNodes,
+      pendingTailscaleNodes: pendingTailscaleNodes,
+      clearedPendingViaNodeIds: clearedPendingViaNodeIds,
+      updatePve: false,
+      updateBmc: false,
+    ),
+  );
+
   Future<void> _save(
     Spi? old,
     Spi spi, {
@@ -247,7 +274,9 @@ class ServersNotifier extends _$ServersNotifier {
     Map<String, TailscaleNode> pendingTailscaleNodes = const {},
     Set<String> clearedPendingViaNodeIds = const {},
     PveConfig? pve,
+    bool updatePve = true,
     BmcCfg? bmc,
+    bool updateBmc = true,
     String? sudoPassword,
     bool updateSudoPassword = false,
   }) async {
@@ -364,8 +393,8 @@ class ServersNotifier extends _$ServersNotifier {
             Stores.server.update(old, spi);
           }
         }
-        Stores.pve.put(spi.id, pve);
-        _writeLinkedBmcInTx(spi, bmc);
+        if (updatePve) Stores.pve.put(spi.id, pve);
+        if (updateBmc) _writeLinkedBmcInTx(spi, bmc);
         if (updateSudoPassword) {
           SudoPassword.save(spi.id, sudoPassword ?? '');
         }

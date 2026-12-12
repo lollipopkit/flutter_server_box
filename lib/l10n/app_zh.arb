@@ -2385,5 +2385,16 @@
   "routeWarnSaveAnyway": "仍然保存",
   "routeWarnExcessiveDepth": "中继链深度（{depth}）超过 8 层，会增加延迟和故障点。",
   "routeWarnTailnetNoHop": "{host} 看起来像 Tailscale 地址，但未配置 Tailscale 账号或中继。",
-  "routeWarnTailscaleNotInPeers": "{host} 不在 {account} 的节点列表中。若该地址需经另一台服务器的系统 Tailscale 访问，请改用「通过服务器」。"
+  "routeWarnTailscaleNotInPeers": "{host} 不在 {account} 的节点列表中。若该地址需经另一台服务器的系统 Tailscale 访问，请改用「通过服务器」。",
+  "routeCanvasTitle": "拓扑",
+  "routeCanvasFitView": "适应视图",
+  "routeCanvasAddRouteVia": "经此节点添加路由",
+  "routeCanvasChangeHop": "更改上游节点",
+  "routeCanvasDeviceAnchored": "仅直连本机",
+  "routeBatchApply": "应用到其他服务器",
+  "routeBatchApplyReplace": "替换路由",
+  "routeBatchApplyAppend": "追加路由",
+  "routeBatchKeepEndpoints": "保留各服务器地址与凭据",
+  "routeBatchAppliedCount": "{count, plural, other{已应用路由到 {count} 台服务器}}",
+  "routeBatchSkippedCount": "{count, plural, other{已跳过 {count} 台服务器}}"
 }

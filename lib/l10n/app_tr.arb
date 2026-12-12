@@ -2361,5 +2361,16 @@
   "routeWarnSaveAnyway": "Yine de kaydet",
   "routeWarnExcessiveDepth": "Atlama zinciri derinliği ({depth}) 8'i aşıyor.",
   "routeWarnTailnetNoHop": "{host} bir Tailscale adresi gibi görünüyor, ancak Tailscale hesabı veya atlama yok.",
-  "routeWarnTailscaleNotInPeers": "{host}, {account} eşleri arasında değil. Başka bir sunucu kendi Tailscale'i üzerinden ulaşıyorsa o sunucu üzerinden bağlanın."
+  "routeWarnTailscaleNotInPeers": "{host}, {account} eşleri arasında değil. Başka bir sunucu kendi Tailscale'i üzerinden ulaşıyorsa o sunucu üzerinden bağlanın.",
+  "routeCanvasTitle": "Topoloji",
+  "routeCanvasFitView": "Görünüme sığdır",
+  "routeCanvasAddRouteVia": "Bu durak üzerinden rota ekle",
+  "routeCanvasChangeHop": "Durağı değiştir",
+  "routeCanvasDeviceAnchored": "Yalnızca bu cihaz",
+  "routeBatchApply": "Sunuculara uygula",
+  "routeBatchApplyReplace": "Rotaları değiştir",
+  "routeBatchApplyAppend": "Rotaları ekle",
+  "routeBatchKeepEndpoints": "Her sunucunun adresini ve kimlik bilgilerini koru",
+  "routeBatchAppliedCount": "{count, plural, =1{Rotalar 1 sunucuya uygulandı} other{Rotalar {count} sunucuya uygulandı}}",
+  "routeBatchSkippedCount": "{count, plural, =1{1 sunucu atlandı} other{{count} sunucu atlandı}}"
 }

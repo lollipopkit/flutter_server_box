@@ -2361,5 +2361,16 @@
   "routeWarnSaveAnyway": "Enregistrer quand même",
   "routeWarnExcessiveDepth": "La profondeur de la chaîne de sauts ({depth}) dépasse 8.",
   "routeWarnTailnetNoHop": "{host} ressemble à une adresse Tailscale, mais n'a ni compte Tailscale ni saut.",
-  "routeWarnTailscaleNotInPeers": "{host} ne figure pas parmi les pairs de {account}. Si un autre serveur l'atteint via son propre Tailscale, passez plutôt par ce serveur."
+  "routeWarnTailscaleNotInPeers": "{host} ne figure pas parmi les pairs de {account}. Si un autre serveur l'atteint via son propre Tailscale, passez plutôt par ce serveur.",
+  "routeCanvasTitle": "Topologie",
+  "routeCanvasFitView": "Ajuster la vue",
+  "routeCanvasAddRouteVia": "Ajouter un itinéraire via ce saut",
+  "routeCanvasChangeHop": "Changer de saut",
+  "routeCanvasDeviceAnchored": "Appareil uniquement",
+  "routeBatchApply": "Appliquer aux serveurs",
+  "routeBatchApplyReplace": "Remplacer les itinéraires",
+  "routeBatchApplyAppend": "Ajouter les itinéraires",
+  "routeBatchKeepEndpoints": "Conserver l'adresse et les identifiants de chaque serveur",
+  "routeBatchAppliedCount": "{count, plural, =1{Itinéraires appliqués à 1 serveur} other{Itinéraires appliqués à {count} serveurs}}",
+  "routeBatchSkippedCount": "{count, plural, =1{1 serveur ignoré} other{{count} serveurs ignorés}}"
 }

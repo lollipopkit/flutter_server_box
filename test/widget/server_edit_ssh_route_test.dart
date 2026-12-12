@@ -471,11 +471,16 @@ void main() {
       // Opens in Simple mode; switch to Advanced -> disabled SSH route must remain.
       await tester.tap(find.text(app_locale.l10n.routeEditorAdvanced));
       await tester.pumpAndSettle();
-      expect(find.textContaining('root@10.0.0.5'), findsOneWidget);
-      expect(find.textContaining('monitor.example.com'), findsOneWidget);
+      expect(find.textContaining('root@10.0.0.5'), findsWidgets);
+      expect(find.textContaining('monitor.example.com'), findsWidgets);
 
       // Tap SSH route row -> password Input must have onReveal auth guard.
-      await tester.tap(find.textContaining('root@10.0.0.5'));
+      await tester.tap(
+        find.descendant(
+          of: find.byType(ListTile),
+          matching: find.textContaining('root@10.0.0.5'),
+        ),
+      );
       await tester.pumpAndSettle();
       final pwdInput = tester.widget<Input>(
         find.byWidgetPredicate((w) => w is Input && w.label == libL10n.pwd),
@@ -539,7 +544,7 @@ void main() {
 
       // Opening the page with a Tailscale draft must not mutate Stores.node yet.
       expect(Stores.node.fetchShared(kind: NodeKind.tailscale), isEmpty);
-      expect(find.textContaining('ops@100.64.0.9'), findsOneWidget);
+      expect(find.textContaining('ops@100.64.0.9'), findsWidgets);
     },
   );
 
@@ -558,7 +563,7 @@ void main() {
 
       // Must open in Advanced mode with the missing hop visible, not direct Simple form.
       expect(find.text(app_locale.l10n.routeAddRoute), findsOneWidget);
-      expect(find.textContaining('ops@100.64.0.12'), findsOneWidget);
+      expect(find.textContaining('ops@100.64.0.12'), findsWidgets);
       expect(
         find.text('→ ?${RouteIds.tailscaleNode('ts-deleted')}'),
         findsOneWidget,

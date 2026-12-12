@@ -26,6 +26,8 @@ import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/view/page/route/credentials_page.dart';
 import 'package:server_box/view/page/route/nodes_page.dart';
 import 'package:server_box/view/page/server/edit/edit.dart';
+import 'package:server_box/view/page/server/edit/route_batch_apply.dart';
+import 'package:server_box/view/page/server/edit/route_canvas.dart';
 import 'package:server_box/view/page/server/edit/route_draft.dart';
 import 'package:server_box/view/page/tailscale/edit.dart';
 import 'package:server_box/view/widget/cert_sheet.dart';
@@ -76,6 +78,17 @@ class RouteEditorSection extends ConsumerWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        RouteTopologyCanvas(
+          serverId: serverId,
+          draft: draft,
+          otherIsLocal: otherIsLocal,
+          tailcatAvailable: tailcatAvailable,
+          persistedCredIdsWithPwd: persistedCredIdsWithPwd,
+          onChanged: onChanged,
+          onPromoted: onPromoted,
+          onExpand: () => _openFullCanvas(context, ref),
+        ),
+        UIs.height7,
         if (draft.routes.isEmpty)
           CardX(
             child: Padding(
@@ -113,13 +126,26 @@ class RouteEditorSection extends ConsumerWidget {
             ],
           ),
         UIs.height7,
-        Row(
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
           children: [
             FilledButton.tonalIcon(
               onPressed: () => _openAddRoute(context, ref),
               icon: const Icon(Icons.add, size: 18),
               label: Text(l10n.routeAddRoute),
             ),
+            if (draft.routes.isNotEmpty)
+              Btn.row(
+                icon: const Icon(Icons.playlist_add_check_outlined, size: 18),
+                text: l10n.routeBatchApply,
+                onTap: () => showRouteBatchApplySheet(
+                  context,
+                  ref: ref,
+                  sourceServerId: serverId,
+                  sourceDraft: draft,
+                ),
+              ),
           ],
         ),
         UIs.height7,
@@ -354,6 +380,22 @@ class RouteEditorSection extends ConsumerWidget {
     }
   }
 
+  Future<void> _openFullCanvas(BuildContext context, WidgetRef ref) async {
+    final updated = await Navigator.of(context).push<RouteDraftState>(
+      AppPageRoute<RouteDraftState>(
+        builder: (_) => RouteCanvasPage(
+          serverId: serverId,
+          initialDraft: draft,
+          otherIsLocal: otherIsLocal,
+          tailcatAvailable: tailcatAvailable,
+          persistedCredIdsWithPwd: persistedCredIdsWithPwd,
+          onPromoted: onPromoted,
+        ),
+      ),
+    );
+    if (updated != null) onChanged(updated);
+  }
+
   Future<void> _openAddRoute(BuildContext context, WidgetRef ref) async {
     final updated = await showRouteItemEditorSheet(
       context,
@@ -472,6 +514,7 @@ Future<RouteDraftState?> showRouteItemEditorSheet(
   required String serverId,
   required RouteDraftState draft,
   required int? routeIndex,
+  String? initialViaNodeId,
   required bool allowLocal,
   required bool tailcatAvailable,
   Set<String> persistedCredIdsWithPwd = const {},
@@ -483,6 +526,7 @@ Future<RouteDraftState?> showRouteItemEditorSheet(
       serverId: serverId,
       initialDraft: draft,
       routeIndex: routeIndex,
+      initialViaNodeId: initialViaNodeId,
       allowLocal: allowLocal,
       tailcatAvailable: tailcatAvailable,
       persistedCredIdsWithPwd: persistedCredIdsWithPwd,
@@ -495,6 +539,7 @@ class _RouteItemEditorBody extends ConsumerStatefulWidget {
     required this.serverId,
     required this.initialDraft,
     required this.routeIndex,
+    this.initialViaNodeId,
     required this.allowLocal,
     required this.tailcatAvailable,
     required this.persistedCredIdsWithPwd,
@@ -503,6 +548,7 @@ class _RouteItemEditorBody extends ConsumerStatefulWidget {
   final String serverId;
   final RouteDraftState initialDraft;
   final int? routeIndex;
+  final String? initialViaNodeId;
   final bool allowLocal;
   final bool tailcatAvailable;
   final Set<String> persistedCredIdsWithPwd;
@@ -590,9 +636,10 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
     super.initState();
     final storeNodes = {for (final n in Stores.node.fetch()) n.id: n};
     final storeCreds = {for (final c in Stores.credential.fetch()) c.id: c};
-    _draft = widget.initialDraft
-        .rekeyCollidingPendingTailscale(storeNodes)
-        .draft;
+    final rekeyedInit = widget.initialDraft.rekeyCollidingPendingTailscale(
+      storeNodes,
+    );
+    _draft = rekeyedInit.draft;
     final merged = _draft.mergedMaps(
       serverId: widget.serverId,
       storeNodes: storeNodes,
@@ -647,6 +694,14 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
       }
     } else {
       _destKind = NodeKind.ssh;
+      if (widget.initialViaNodeId case final initVia?) {
+        final resolvedVia = rekeyedInit.keyRemap[initVia] ?? initVia;
+        _viaNodeId = resolvedVia;
+        _viaEdited = true;
+        if (merged.nodesById[resolvedVia] is TailcatNode) {
+          _hostCtrl.text = legacy.SshCredential.tailcatDisplayHost;
+        }
+      }
     }
   }
 
@@ -762,27 +817,45 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   if (widget.routeIndex == null) ...[
-                    SegmentedTabs<NodeKind>(
-                      expand: true,
-                      selected: _destKind,
-                      onSelected: (v) => setState(() {
-                        _destKind = v;
-                        _sharedNodeId = null;
-                        _sharedCredId = null;
-                        _viaNodeId = null;
-                      }),
-                      segments: [
-                        const SegmentedTab(value: NodeKind.ssh, label: 'SSH'),
-                        SegmentedTab(
-                          value: NodeKind.monitor,
-                          label: l10n.monitorAgent,
-                        ),
-                        if (widget.allowLocal)
-                          SegmentedTab(
-                            value: NodeKind.local,
-                            label: l10n.thisDevice,
+                    Builder(
+                      builder: (_) {
+                        final activeVia = _currentEffectiveVia(
+                          keyRemap: rekeyed.keyRemap,
+                        );
+                        final viaNode = activeVia == null
+                            ? null
+                            : merged.nodesById[activeVia];
+                        final sshOnlyVia =
+                            viaNode is TailcatNode || viaNode is CommandNode;
+                        final segments = [
+                          const SegmentedTab(
+                            value: NodeKind.ssh,
+                            label: 'SSH',
                           ),
-                      ],
+                          if (!sshOnlyVia)
+                            SegmentedTab(
+                              value: NodeKind.monitor,
+                              label: l10n.monitorAgent,
+                            ),
+                          if (widget.allowLocal && activeVia == null)
+                            SegmentedTab(
+                              value: NodeKind.local,
+                              label: l10n.thisDevice,
+                            ),
+                        ];
+                        if (segments.length <= 1) return UIs.placeholder;
+                        return SegmentedTabs<NodeKind>(
+                          expand: true,
+                          selected: _destKind,
+                          onSelected: (v) => setState(() {
+                            _destKind = v;
+                            _sharedNodeId = null;
+                            _sharedCredId = null;
+                            if (v == NodeKind.local) _viaNodeId = null;
+                          }),
+                          segments: segments,
+                        );
+                      },
                     ),
                     UIs.height13,
                   ],

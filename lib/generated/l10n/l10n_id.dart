@@ -8479,4 +8479,52 @@ class AppLocalizationsId extends AppLocalizations {
   String routeWarnTailscaleNotInPeers(String host, String account) {
     return '$host tidak ada di antara peer $account. Jika server lain menjangkaunya lewat Tailscale-nya sendiri, hubungkan melalui server tersebut.';
   }
+
+  @override
+  String get routeCanvasTitle => 'Topologi';
+
+  @override
+  String get routeCanvasFitView => 'Sesuaikan tampilan';
+
+  @override
+  String get routeCanvasAddRouteVia => 'Tambah rute melalui hop ini';
+
+  @override
+  String get routeCanvasChangeHop => 'Ubah hop';
+
+  @override
+  String get routeCanvasDeviceAnchored => 'Khusus perangkat ini';
+
+  @override
+  String get routeBatchApply => 'Terapkan ke server';
+
+  @override
+  String get routeBatchApplyReplace => 'Ganti rute';
+
+  @override
+  String get routeBatchApplyAppend => 'Tambahkan rute';
+
+  @override
+  String get routeBatchKeepEndpoints =>
+      'Pertahankan alamat & kredensial setiap server';
+
+  @override
+  String routeBatchAppliedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Rute diterapkan ke $count server',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeBatchSkippedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count server dilewati',
+    );
+    return '$_temp0';
+  }
 }

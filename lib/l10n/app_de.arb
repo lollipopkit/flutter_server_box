@@ -2361,5 +2361,16 @@
   "routeWarnSaveAnyway": "Trotzdem speichern",
   "routeWarnExcessiveDepth": "Die Hop-Kettentiefe ({depth}) überschreitet 8.",
   "routeWarnTailnetNoHop": "{host} sieht nach einer Tailscale-Adresse aus, hat aber kein Tailscale-Konto und keinen Hop.",
-  "routeWarnTailscaleNotInPeers": "{host} gehört nicht zu den Peers von {account}. Wenn ein anderer Server es über sein eigenes Tailscale erreicht, verbinde stattdessen über diesen Server."
+  "routeWarnTailscaleNotInPeers": "{host} gehört nicht zu den Peers von {account}. Wenn ein anderer Server es über sein eigenes Tailscale erreicht, verbinde stattdessen über diesen Server.",
+  "routeCanvasTitle": "Topologie",
+  "routeCanvasFitView": "Ansicht einpassen",
+  "routeCanvasAddRouteVia": "Route über diesen Hop hinzufügen",
+  "routeCanvasChangeHop": "Hop ändern",
+  "routeCanvasDeviceAnchored": "Nur direkt am Gerät",
+  "routeBatchApply": "Auf Server anwenden",
+  "routeBatchApplyReplace": "Routen ersetzen",
+  "routeBatchApplyAppend": "Routen anhängen",
+  "routeBatchKeepEndpoints": "Adresse & Zugangsdaten jedes Servers behalten",
+  "routeBatchAppliedCount": "{count, plural, =1{Routen auf 1 Server angewendet} other{Routen auf {count} Server angewendet}}",
+  "routeBatchSkippedCount": "{count, plural, =1{1 Server übersprungen} other{{count} Server übersprungen}}"
 }

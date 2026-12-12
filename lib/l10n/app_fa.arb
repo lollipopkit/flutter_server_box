@@ -2372,5 +2372,16 @@
   "routeWarnSaveAnyway": "ذخیره در هر حال",
   "routeWarnExcessiveDepth": "عمق زنجیره میانی ({depth}) بیش از ۸ است.",
   "routeWarnTailnetNoHop": "{host} شبیه نشانی Tailscale است، اما حساب Tailscale یا میانی ندارد.",
-  "routeWarnTailscaleNotInPeers": "{host} در میان همتاهای {account} نیست. اگر سرور دیگری از طریق Tailscale خود به آن دسترسی دارد، از طریق همان سرور متصل شوید."
+  "routeWarnTailscaleNotInPeers": "{host} در میان همتاهای {account} نیست. اگر سرور دیگری از طریق Tailscale خود به آن دسترسی دارد، از طریق همان سرور متصل شوید.",
+  "routeCanvasTitle": "توپولوژی",
+  "routeCanvasFitView": "تنظیم نما",
+  "routeCanvasAddRouteVia": "افزودن مسیر از این گره",
+  "routeCanvasChangeHop": "تغییر گره",
+  "routeCanvasDeviceAnchored": "فقط این دستگاه",
+  "routeBatchApply": "اعمال به سرورها",
+  "routeBatchApplyReplace": "جایگزینی مسیرها",
+  "routeBatchApplyAppend": "افزودن مسیرها",
+  "routeBatchKeepEndpoints": "حفظ نشانی و اطلاعات ورود هر سرور",
+  "routeBatchAppliedCount": "{count, plural, =1{مسیرها روی ۱ سرور اعمال شد} other{مسیرها روی {count} سرور اعمال شد}}",
+  "routeBatchSkippedCount": "{count, plural, =1{۱ سرور رد شد} other{{count} سرور رد شد}}"
 }
