@@ -26,7 +26,7 @@ import 'package:server_box/view/page/server/chart.dart';
 import 'package:server_box/view/page/server/tab/tab.dart';
 import 'package:server_box/view/widget/status/density.dart';
 
-import '../helpers/spi_fixture.dart';
+import '../helpers/route_fixture.dart';
 import '../helpers/test_db.dart';
 
 void main() {
@@ -77,7 +77,7 @@ void main() {
       );
     }
     return ServerState(
-      spi: spiFixture(id: 's1', name: 'h13-epyc', ip: '10.0.0.1', user: 'root'),
+      spi: seedSshServer(id: 's1', name: 'h13-epyc', host: '10.0.0.1', user: 'root'),
       status: status,
       conn: ServerConn.finished,
     );
@@ -179,14 +179,12 @@ void main() {
   testWidgets('ServerPage updates live when switching style and grid focus', (
     tester,
   ) async {
-    Stores.server.put(
-      spiFixture(
-        id: 'srv-0',
-        name: 'web-0',
-        ip: 'h0',
-        user: 'u',
-        autoConnect: false,
-      ),
+    seedSshServer(
+      id: 'srv-0',
+      name: 'web-0',
+      host: 'h0',
+      user: 'u',
+      autoConnect: false,
     );
     ServerDensityPref.put(TagSwitcher.kDefaultTag, ServerListDensity.grid);
     tester.view.physicalSize = const Size(360, 800);
@@ -332,7 +330,7 @@ void main() {
     final l10nEn = AppLocalizationsEn();
     final online = sampledServer();
     final disconnected = ServerState(
-      spi: spiFixture(id: 's-off', name: 'lkd', ip: '10.0.0.2', user: 'root'),
+      spi: seedSshServer(id: 's-off', name: 'lkd', host: '10.0.0.2', user: 'root'),
       status: ServerStatus(
         cpu: Cpus(),
         mem: const Memory(total: 1, free: 1, avail: 1),
@@ -347,11 +345,11 @@ void main() {
       conn: ServerConn.disconnected,
     );
     final failed = disconnected.copyWith(
-      spi: spiFixture(id: 's-fail', name: 'lkd-wsl', ip: '10.0.0.3', user: 'root'),
+      spi: seedSshServer(id: 's-fail', name: 'lkd-wsl', host: '10.0.0.3', user: 'root'),
       conn: ServerConn.failed,
     );
     final bmcOff = disconnected.copyWith(
-      spi: spiFixture(id: 's-bmc', name: 'lkd-win', ip: '10.0.0.4', user: 'root'),
+      spi: seedSshServer(id: 's-bmc', name: 'lkd-win', host: '10.0.0.4', user: 'root'),
       conn: ServerConn.failed,
     );
 

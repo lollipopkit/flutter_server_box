@@ -12,10 +12,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
 import 'package:server_box/data/model/server/monitor/monitor_capabilities.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/provider/ai/remote_agent.dart';
 import 'package:server_box/data/provider/app_container.dart';
 import 'package:server_box/data/provider/server/all.dart';
@@ -23,6 +21,7 @@ import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/res/status.dart';
 
 import '../../helpers/fake_agent_health.dart';
+import '../../helpers/route_fixture.dart';
 import '../../helpers/rust_lib_helper.dart';
 import '../../helpers/test_db.dart';
 
@@ -180,12 +179,14 @@ void main() {
       ..clear()
       ..addAll({
         for (final id in ids)
-          id: Spi(
-            id: id,
-            name: 'srv-$id',
-            ssh: ssh.contains(id) ? const SshCredential(ip: '10.0.0.1') : null,
-            monitorHttp: ssh.contains(id) ? null : MonitorHttpCredential(addr: agent.addr, pwd: 'pw'),
-          ),
+          id: ssh.contains(id)
+              ? seedSshServer(id: id, name: 'srv-$id', host: '10.0.0.1')
+              : seedMonitorServer(
+                  id: id,
+                  name: 'srv-$id',
+                  url: agent.addr,
+                  pwd: 'pw',
+                ),
       });
     _offering
       ..clear()

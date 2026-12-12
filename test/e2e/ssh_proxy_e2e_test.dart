@@ -10,19 +10,21 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dartssh2/dartssh2.dart';
-import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/ssh/client.dart';
 import 'package:server_box/core/ssh/host_key_probe.dart';
 import 'package:server_box/core/ssh/socks5.dart';
 import 'package:server_box/data/model/app/error.dart';
+import 'package:server_box/data/model/route/credential.dart' as route;
 import 'package:server_box/data/model/route/legacy_spi.dart';
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/private_key_info.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/server/ssh_proxy.dart';
 import 'package:server_box/data/store/stores.dart';
 
+import '../helpers/route_fixture.dart';
 import '../helpers/rust_lib_helper.dart';
 import '../helpers/test_db.dart';
 
@@ -577,16 +579,14 @@ void main() {
       );
       _putProxy(proxy);
 
-      final spi = Spi(
+      final spi = seedSshServer(
         id: 'srv-s5',
         name: 'local-s5',
-        ssh: SshCredential(
-          ip: '127.0.0.1',
-          port: sshd.port,
-          user: sshd.user,
-          keyId: 'k1',
-          proxyId: proxy.id,
-        ),
+        host: '127.0.0.1',
+        port: sshd.port,
+        user: sshd.user,
+        keyId: 'k1',
+        via: proxy.id,
       );
 
       final before = socks5NoAuth.connectionsHandled;
@@ -644,16 +644,14 @@ void main() {
       _putProxy(badProxy);
       _putProxy(goodProxy);
 
-      final badSpi = Spi(
+      final badSpi = seedSshServer(
         id: 'srv-s5-bad',
         name: 's5-bad',
-        ssh: SshCredential(
-          ip: '127.0.0.1',
-          port: sshd.port,
-          user: sshd.user,
-          keyId: 'k1',
-          proxyId: badProxy.id,
-        ),
+        host: '127.0.0.1',
+        port: sshd.port,
+        user: sshd.user,
+        keyId: 'k1',
+        via: badProxy.id,
       );
       await expectLater(
         runCommandVia(spi: badSpi, command: 'echo nope'),
@@ -661,9 +659,14 @@ void main() {
       );
 
       final before = socks5Auth.connectionsHandled;
-      final goodSpi = badSpi.copyWith(
+      final goodSpi = seedSshServer(
         id: 'srv-s5-good',
-        ssh: badSpi.ssh!.copyWith(proxyId: () => goodProxy.id),
+        name: 's5-good',
+        host: '127.0.0.1',
+        port: sshd.port,
+        user: sshd.user,
+        keyId: 'k1',
+        via: goodProxy.id,
       );
       expect(
         await runCommandVia(spi: goodSpi, command: 'echo socks5-auth-ok'),
@@ -703,16 +706,14 @@ void main() {
       _putProxy(pAuthGood);
 
       final beforeNoAuth = httpNoAuth.connectionsHandled;
-      final spiNoAuth = Spi(
+      final spiNoAuth = seedSshServer(
         id: 'srv-http-1',
         name: 'http-1',
-        ssh: SshCredential(
-          ip: '127.0.0.1',
-          port: sshd.port,
-          user: sshd.user,
-          keyId: 'k1',
-          proxyId: pNoAuth.id,
-        ),
+        host: '127.0.0.1',
+        port: sshd.port,
+        user: sshd.user,
+        keyId: 'k1',
+        via: pNoAuth.id,
       );
       expect(
         await runCommandVia(spi: spiNoAuth, command: 'echo http-noauth-ok'),
@@ -720,9 +721,14 @@ void main() {
       );
       expect(httpNoAuth.connectionsHandled, beforeNoAuth + 1);
 
-      final spiBad = spiNoAuth.copyWith(
+      final spiBad = seedSshServer(
         id: 'srv-http-bad',
-        ssh: spiNoAuth.ssh!.copyWith(proxyId: () => pAuthBad.id),
+        name: 'http-bad',
+        host: '127.0.0.1',
+        port: sshd.port,
+        user: sshd.user,
+        keyId: 'k1',
+        via: pAuthBad.id,
       );
       await expectLater(
         runCommandVia(spi: spiBad, command: 'echo nope'),
@@ -730,9 +736,14 @@ void main() {
       );
 
       final beforeAuth = httpAuth.connectionsHandled;
-      final spiGood = spiNoAuth.copyWith(
+      final spiGood = seedSshServer(
         id: 'srv-http-good',
-        ssh: spiNoAuth.ssh!.copyWith(proxyId: () => pAuthGood.id),
+        name: 'http-good',
+        host: '127.0.0.1',
+        port: sshd.port,
+        user: sshd.user,
+        keyId: 'k1',
+        via: pAuthGood.id,
       );
       expect(
         await runCommandVia(spi: spiGood, command: 'echo http-auth-ok'),
@@ -752,17 +763,18 @@ void main() {
       _putProxy(proxy);
 
       final before = socks5NoAuth.connectionsHandled;
-      final spi = Spi(
+      final spi = seedSshServer(
         id: 'srv-alter',
         name: 'alter-via-proxy',
-        ssh: SshCredential(
-          ip: '127.0.0.1',
-          port: closedPort,
-          user: sshd.user,
-          keyId: 'k1',
-          alterUrl: '${sshd.user}@127.0.0.1:${sshd.port}',
-          proxyId: proxy.id,
-        ),
+        host: '127.0.0.1',
+        port: closedPort,
+        user: sshd.user,
+        keyId: 'k1',
+        via: proxy.id,
+        alterHost: '127.0.0.1',
+        alterPort: sshd.port,
+        alterUser: sshd.user,
+        dialMode: DialMode.sequential,
       );
 
       expect(
@@ -787,35 +799,29 @@ void main() {
 
       // Jump connects to sshd via SOCKS5; target hops through jump using
       // `localhost` so address-level cycle detection distinguishes hop vs target.
-      final jumpSpi = Spi(
+      final jumpSpi = seedSshServer(
         id: 'srv-jump-e2e',
         name: 'bastion',
-        ssh: SshCredential(
-          ip: '127.0.0.1',
-          port: sshd.port,
-          user: sshd.user,
-          keyId: 'k1',
-          proxyId: proxy.id,
-        ),
+        host: '127.0.0.1',
+        port: sshd.port,
+        user: sshd.user,
+        keyId: 'k1',
+        via: proxy.id,
       );
-      final targetSpi = Spi(
+      final targetSpi = seedSshServer(
         id: 'srv-target-e2e',
         name: 'target',
-        ssh: SshCredential(
-          ip: 'localhost',
-          port: sshd.port,
-          user: sshd.user,
-          keyId: 'k1',
-          jumpIds: [jumpSpi.id],
-        ),
+        host: 'localhost',
+        port: sshd.port,
+        user: sshd.user,
+        keyId: 'k1',
+        via: '${jumpSpi.id}:ssh',
       );
 
       final before = socks5Auth.connectionsHandled;
       expect(
         await runCommandVia(
           spi: targetSpi,
-          jumpSpisById: {jumpSpi.id: jumpSpi},
-          proxiesById: {proxy.id: proxy},
           command: 'echo proxy-jump-target-ok',
         ),
         'proxy-jump-target-ok',
@@ -882,7 +888,7 @@ void main() {
       expect(missingKey, isNull);
     });
 
-    test('jump failover advances past a candidate whose proxy is missing', () async {
+    test('missing jump proxy fails closed, while unreachable jump proxy fails over to healthy jump', () async {
       final goodProxy = SshProxy(
         id: 'p-jump-ok',
         name: 'jump-ok',
@@ -890,64 +896,142 @@ void main() {
         host: '127.0.0.1',
         port: socks5NoAuth.port,
       );
-      final brokenJump = Spi(
+      _putProxy(goodProxy);
+      final brokenJump = seedSshServer(
         id: 'j-missing-proxy',
         name: 'broken-jump',
-        ssh: SshCredential(
-          ip: '127.0.0.1',
-          port: sshd.port,
-          user: sshd.user,
-          keyId: 'k1',
-          proxyId: 'missing-proxy-id',
-        ),
+        host: '127.0.0.1',
+        port: sshd.port,
+        user: sshd.user,
+        keyId: 'k1',
+        via: 'missing-proxy-id',
+        strict: false,
       );
-      final healthyJump = Spi(
+      final healthyJump = seedSshServer(
         id: 'j-healthy-proxy',
         name: 'healthy-jump',
-        ssh: SshCredential(
-          ip: '127.0.0.1',
-          port: sshd.port,
-          user: sshd.user,
-          keyId: 'k1',
-          proxyId: goodProxy.id,
-        ),
+        host: '127.0.0.1',
+        port: sshd.port,
+        user: sshd.user,
+        keyId: 'k1',
+        via: goodProxy.id,
       );
-      final target = Spi(
-        id: 't-failover-missing',
-        name: 'target',
-        ssh: SshCredential(
-          ip: 'localhost',
-          port: sshd.port,
-          user: sshd.user,
-          keyId: 'k1',
-          jumpIds: const ['j-missing-proxy', 'j-healthy-proxy'],
-        ),
+      const pendingTargetId = 't-failover-missing';
+      final pendingCred = route.SshCredential(
+        id: '$pendingTargetId:ssh-cred',
+        ownerServerId: pendingTargetId,
+        user: sshd.user,
+        keyIds: const ['k1'],
+      );
+      const pendingTarget = Spi(
+        id: pendingTargetId,
+        name: 'target-pending',
+        routes: [
+          ServerRoute(nodeId: '$pendingTargetId:ssh-1'),
+          ServerRoute(nodeId: '$pendingTargetId:ssh-2'),
+        ],
+        dialMode: DialMode.sequential,
+      );
+      Stores.server.saveWithOwned(
+        pendingTarget,
+        credentials: [pendingCred],
+        nodes: [
+          SshNode(
+            id: '$pendingTargetId:ssh-1',
+            ownerServerId: pendingTargetId,
+            host: 'localhost',
+            port: sshd.port,
+            credentialId: pendingCred.id,
+            via: '${brokenJump.id}:ssh',
+          ),
+          SshNode(
+            id: '$pendingTargetId:ssh-2',
+            ownerServerId: pendingTargetId,
+            host: 'localhost',
+            port: sshd.port,
+            credentialId: pendingCred.id,
+            via: '${healthyJump.id}:ssh',
+          ),
+        ],
+        strict: false,
+      );
+
+      // A candidate with an unresolved proxy hop fails closed instead of
+      // skipping past it (#2107).
+      final beforeMissing = socks5NoAuth.connectionsHandled;
+      await expectLater(
+        runCommandVia(spi: pendingTarget, command: 'echo should-not-run'),
+        throwsA(isA<SSHErr>()),
+      );
+      expect(socks5NoAuth.connectionsHandled, beforeMissing);
+
+      // An unreachable proxy on jump 1 fails over cleanly to jump 2.
+      final probe = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      final deadPort = probe.port;
+      await probe.close();
+      final deadProxy = SshProxy(
+        id: 'p-jump-dead',
+        name: 'jump-dead',
+        type: SshProxyType.socks5,
+        host: '127.0.0.1',
+        port: deadPort,
+      );
+      _putProxy(deadProxy);
+      final unreachableJump = seedSshServer(
+        id: 'j-dead-proxy',
+        name: 'dead-jump',
+        host: '127.0.0.1',
+        port: sshd.port,
+        user: sshd.user,
+        keyId: 'k1',
+        via: deadProxy.id,
+      );
+      const failoverTargetId = 't-failover-dead';
+      final failoverCred = route.SshCredential(
+        id: '$failoverTargetId:ssh-cred',
+        ownerServerId: failoverTargetId,
+        user: sshd.user,
+        keyIds: const ['k1'],
+      );
+      const failoverTarget = Spi(
+        id: failoverTargetId,
+        name: 'target-failover',
+        routes: [
+          ServerRoute(nodeId: '$failoverTargetId:ssh-1'),
+          ServerRoute(nodeId: '$failoverTargetId:ssh-2'),
+        ],
+        dialMode: DialMode.sequential,
+      );
+      Stores.server.saveWithOwned(
+        failoverTarget,
+        credentials: [failoverCred],
+        nodes: [
+          SshNode(
+            id: '$failoverTargetId:ssh-1',
+            ownerServerId: failoverTargetId,
+            host: 'localhost',
+            port: sshd.port,
+            credentialId: failoverCred.id,
+            via: '${unreachableJump.id}:ssh',
+          ),
+          SshNode(
+            id: '$failoverTargetId:ssh-2',
+            ownerServerId: failoverTargetId,
+            host: 'localhost',
+            port: sshd.port,
+            credentialId: failoverCred.id,
+            via: '${healthyJump.id}:ssh',
+          ),
+        ],
       );
 
       final before = socks5NoAuth.connectionsHandled;
-      final logs = <String>[];
-      final logSub = Loggers.app.onRecord.listen(
-        (record) => logs.add(record.message),
+      final out = await runCommandVia(
+        spi: failoverTarget,
+        command: 'echo failover-ok',
       );
-      try {
-        final out = await runCommandVia(
-          spi: target,
-          jumpSpisById: {
-            brokenJump.id: brokenJump,
-            healthyJump.id: healthyJump,
-          },
-          proxiesById: {goodProxy.id: goodProxy},
-          command: 'echo failover-ok',
-        );
-        expect(out, 'failover-ok');
-      } finally {
-        await logSub.cancel();
-      }
+      expect(out, 'failover-ok');
       expect(socks5NoAuth.connectionsHandled, before + 1);
-      expect(
-        logs,
-        contains(contains('SSH proxy not found for broken-jump: missing-proxy-id')),
-      );
     });
 
     test('genClient does not retry alterUrl on HTTP 401/403/407 proxy denials, but retries on HTTP 502', () async {
@@ -975,20 +1059,22 @@ void main() {
             host: '127.0.0.1',
             port: denyServer.port,
           );
-          final spi = Spi(
+          _putProxy(denyProxy);
+          final spi = seedSshServer(
             id: 's-deny-$status',
             name: 'deny-srv-$status',
-            ssh: SshCredential(
-              ip: '127.0.0.1',
-              port: sshd.port,
-              user: sshd.user,
-              keyId: 'k1',
-              proxyId: denyProxy.id,
-              alterUrl: '${sshd.user}@localhost:${sshd.port}',
-            ),
+            host: '127.0.0.1',
+            port: sshd.port,
+            user: sshd.user,
+            keyId: 'k1',
+            via: denyProxy.id,
+            alterHost: 'localhost',
+            alterPort: sshd.port,
+            alterUser: sshd.user,
+            dialMode: DialMode.sequential,
           );
           await expectLater(
-            genClient(spi, proxiesById: {denyProxy.id: denyProxy}),
+            genClient(spi),
             throwsA(isA<SSHErr>()),
           );
           expect(attempts, 1, reason: 'HTTP $status must not retry alterUrl');
@@ -1037,20 +1123,22 @@ void main() {
           host: '127.0.0.1',
           port: rulesetServer.port,
         );
-        final spi = Spi(
+        _putProxy(rulesetProxy);
+        final spi = seedSshServer(
           id: 's-s5-ruleset',
           name: 's5-ruleset-srv',
-          ssh: SshCredential(
-            ip: '127.0.0.1',
-            port: sshd.port,
-            user: sshd.user,
-            keyId: 'k1',
-            proxyId: rulesetProxy.id,
-            alterUrl: '${sshd.user}@localhost:${sshd.port}',
-          ),
+          host: '127.0.0.1',
+          port: sshd.port,
+          user: sshd.user,
+          keyId: 'k1',
+          via: rulesetProxy.id,
+          alterHost: 'localhost',
+          alterPort: sshd.port,
+          alterUser: sshd.user,
+          dialMode: DialMode.sequential,
         );
         await expectLater(
-          genClient(spi, proxiesById: {rulesetProxy.id: rulesetProxy}),
+          genClient(spi),
           throwsA(
             isA<SSHErr>().having(
               (e) => e.message,
@@ -1077,22 +1165,23 @@ void main() {
         host: '127.0.0.1',
         port: httpNoAuth.port,
       );
-      final retrySpi = Spi(
+      _putProxy(httpProxy);
+      final retrySpi = seedSshServer(
         id: 's-http-502-retry',
         name: 'http-502-retry',
-        ssh: SshCredential(
-          ip: '127.0.0.1',
-          port: closedPort,
-          user: sshd.user,
-          keyId: 'k1',
-          proxyId: httpProxy.id,
-          alterUrl: '${sshd.user}@127.0.0.1:${sshd.port}',
-        ),
+        host: '127.0.0.1',
+        port: closedPort,
+        user: sshd.user,
+        keyId: 'k1',
+        via: httpProxy.id,
+        alterHost: '127.0.0.1',
+        alterPort: sshd.port,
+        alterUser: sshd.user,
+        dialMode: DialMode.sequential,
       );
       final before = httpNoAuth.connectionsHandled;
       final out = await runCommandVia(
         spi: retrySpi,
-        proxiesById: {httpProxy.id: httpProxy},
         command: 'echo alter-url-ok',
       );
       expect(out, 'alter-url-ok');

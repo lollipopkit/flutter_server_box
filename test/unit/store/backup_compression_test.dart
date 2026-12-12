@@ -17,10 +17,10 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/sync/backup_restore.dart';
 import 'package:server_box/data/model/app/bak/backup2.dart';
-import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../helpers/route_fixture.dart';
 
 BackupV2 _emptyBackup() => const BackupV2(
   version: BackupV2.formatVer,
@@ -63,12 +63,12 @@ void main() {
   group('reading', () {
     test('what this build writes reads back', () async {
       for (var i = 0; i < 20; i++) {
-        Stores.server.put(
-          Spi(
-            id: 'srv$i',
-            name: 'server $i',
-            ssh: SshCredential(ip: '10.0.0.$i', user: 'root', pwd: 'pw$i'),
-          ),
+        seedSshServer(
+          id: 'srv$i',
+          name: 'server $i',
+          host: '10.0.0.$i',
+          user: 'root',
+          pwd: 'pw$i',
         );
       }
 
@@ -110,12 +110,12 @@ void main() {
   group('size', () {
     test('compressing is what makes the payload smaller, not base64', () async {
       for (var i = 0; i < 60; i++) {
-        Stores.server.put(
-          Spi(
-            id: 'srv$i',
-            name: 'server number $i',
-            ssh: SshCredential(ip: '10.0.0.$i', user: 'root', pwd: 'pw$i'),
-          ),
+        seedSshServer(
+          id: 'srv$i',
+          name: 'server number $i',
+          host: '10.0.0.$i',
+          user: 'root',
+          pwd: 'pw$i',
         );
       }
 

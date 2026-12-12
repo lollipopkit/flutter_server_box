@@ -10,18 +10,18 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/service/scoped_token.dart';
 import 'package:server_box/core/service/watch_sync.dart';
 import 'package:server_box/core/service/widget_sync.dart';
 import 'package:server_box/data/model/route/credential.dart' as route;
 import 'package:server_box/data/model/route/legacy_spi.dart' show RouteIds;
 import 'package:server_box/data/model/route/node.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
 import 'package:server_box/data/store/stores.dart';
 
-import '../../helpers/spi_fixture.dart';
+import '../../helpers/route_fixture.dart';
 import '../../helpers/test_db.dart';
 
 void main() {
@@ -30,6 +30,55 @@ void main() {
   ScopedToken tok(String token, {int expiresAt = 1800000000}) =>
       ScopedToken(token: token, endpoint: addr, expiresAt: expiresAt);
 
+  RouteServerFixture monitorBundle({
+    required String id,
+    required String name,
+    String addr = addr,
+    String? fallbackAddr,
+    String? certSha256,
+    bool allowInsecure = false,
+    String? via,
+    bool enabled = true,
+  }) {
+    final credId = '$id:mon-cred';
+    final nodeId = RouteIds.monitorNode(id);
+    final creds = <route.Credential>[
+      route.MonitorCredential(id: credId, ownerServerId: id, pwd: 'secret'),
+    ];
+    final nodes = <Node>[
+      MonitorNode(
+        id: nodeId,
+        ownerServerId: id,
+        url: Uri.parse(addr.trim()),
+        credentialId: credId,
+        certSha256: certSha256,
+        allowInsecure: allowInsecure,
+        via: via,
+      ),
+    ];
+    final routes = <ServerRoute>[ServerRoute(nodeId: nodeId, enabled: enabled)];
+    if (fallbackAddr != null && fallbackAddr.trim().isNotEmpty) {
+      final altId = RouteIds.monitorNodeAlt(id);
+      nodes.add(
+        MonitorNode(
+          id: altId,
+          ownerServerId: id,
+          url: Uri.parse(fallbackAddr.trim()),
+          credentialId: credId,
+          certSha256: certSha256,
+          allowInsecure: allowInsecure,
+          via: via,
+        ),
+      );
+      routes.add(ServerRoute(nodeId: altId, enabled: enabled));
+    }
+    return (
+      spi: Spi(id: id, name: name, routes: routes),
+      nodes: nodes,
+      credentials: creds,
+    );
+  }
+
   Spi monitorSpi({
     required String id,
     required String name,
@@ -37,17 +86,25 @@ void main() {
     String? fallbackAddr,
     String? certSha256,
     bool allowInsecure = false,
-  }) {
-    return spiFixture(name: name, id: id).copyWith(
-      monitorHttp: MonitorHttpCredential(
-        addr: addr,
-        fallbackAddr: fallbackAddr,
-        pwd: 'secret',
-        certSha256: certSha256,
-        allowInsecure: allowInsecure,
-      ),
-    );
-  }
+    String? via,
+    bool enabled = true,
+  }) => monitorBundle(
+    id: id,
+    name: name,
+    addr: addr,
+    fallbackAddr: fallbackAddr,
+    certSha256: certSha256,
+    allowInsecure: allowInsecure,
+    via: via,
+    enabled: enabled,
+  ).save();
+
+  DirectMonitorEndpoint endpointOf(RouteServerFixture bundle) =>
+      SpiRouteQuery.directMonitorEndpointsOf(
+        bundle.spi,
+        nodesById: bundle.nodesById,
+        credentialsById: bundle.credentialsById,
+      ).single;
 
   Map<String, dynamic> payload({
     required List<Spi> servers,
@@ -68,8 +125,6 @@ void main() {
     });
     final first = monitorSpi(id: 'a', name: 'A');
     final second = monitorSpi(id: 'b', name: 'B');
-    Stores.server.put(first);
-    Stores.server.put(second);
 
     final mintStarted = Completer<void>();
     final mint = Completer<ScopedToken>();
@@ -115,20 +170,25 @@ void main() {
       await closeTestDb();
     });
     const moved = 'https://mon.example.com:3770';
-    final old = monitorSpi(id: 'a', name: 'A');
-    Stores.server.put(monitorSpi(id: 'a', name: 'A', addr: moved));
+    final oldBundle = monitorBundle(id: 'a', name: 'A');
+    final oldEp = endpointOf(oldBundle);
+    monitorSpi(id: 'a', name: 'A', addr: moved);
 
     final revoke = Completer<void>();
     final issued = Completer<void>();
     final events = <String>[];
     final sync = WidgetSync.forTest(
-      issueToken: (_, endpoint) async {
-        events.add('issue $endpoint');
+      issueEndpointToken: (_, ep, _) async {
+        events.add('issue ${ep.endpoint}');
         issued.complete();
-        return ScopedToken(token: 't', endpoint: endpoint, expiresAt: 1800000000);
+        return ScopedToken(
+          token: 't',
+          endpoint: ep.endpoint,
+          expiresAt: 1800000000,
+        );
       },
-      revokeToken: (_, monitor) async {
-        events.add('revoke ${monitor.addr}');
+      revokeEndpointToken: (_, ep, _) async {
+        events.add('revoke ${ep.url}');
         await revoke.future;
         events.add('revoked');
       },
@@ -136,7 +196,7 @@ void main() {
     );
     addTearDown(sync.dispose);
 
-    sync.revokeEditedServer(old);
+    sync.revokeEndpoint(oldBundle.spi, oldEp);
     // Another server's publish does not wait on this revoke.
     await sync.push().timeout(const Duration(seconds: 2));
     expect(events, ['revoke $addr']);
@@ -154,10 +214,7 @@ void main() {
       await closeTestDb();
     });
     final a = monitorSpi(id: 'a', name: 'A');
-    Stores.server.put(a);
-    Stores.server.put(
-      monitorSpi(id: 'b', name: 'B', addr: 'https://10.0.0.2:3770'),
-    );
+    monitorSpi(id: 'b', name: 'B', addr: 'https://10.0.0.2:3770');
 
     final bStarted = Completer<void>();
     final releaseB = Completer<void>();
@@ -193,7 +250,12 @@ void main() {
     expect(first['b']!['token'], 'tok-b');
   });
 
-  test('a rename hands back the tokens scoped to the old id', () {
+  test('a rename hands back the tokens scoped to the old id', () async {
+    await openTestDb();
+    addTearDown(() async {
+      await getIt.reset();
+      await closeTestDb();
+    });
     final queued = <String>[];
     final old = monitorSpi(id: 's1', name: 'S');
     revokeScopedTokensLeftBehind(
@@ -215,10 +277,12 @@ void main() {
 
     // Turning off Monitor (while preserving its saved config) revokes tokens
     // and excludes the server from token reuse.
-    final disabled = old.copyWith(monitorEnabled: false);
+    final oldEndpoints = SpiRouteQuery.directMonitorEndpointsOf(old);
+    final disabled = monitorSpi(id: 's1', name: 'S', enabled: false);
     revokeScopedTokensLeftBehind(
       old,
       disabled,
+      oldEndpoints: oldEndpoints,
       queueWatchRevoke: (spi) => queued.add('watch ${spi.id}'),
       queueWidgetRevoke: (spi) => queued.add('widget ${spi.id}'),
     );
@@ -234,6 +298,15 @@ void main() {
   });
 
   group('what a widget is told about a server', () {
+    setUp(() async {
+      await openTestDb();
+    });
+
+    tearDown(() async {
+      await getIt.reset();
+      await closeTestDb();
+    });
+
     test('is everything it needs and no login', () {
       final result = payload(
         servers: [monitorSpi(id: 'a', name: 'Home', certSha256: 'abababababababababababababababababababababababababababababababab')],
@@ -329,6 +402,15 @@ void main() {
   });
 
   group('a credential the platform is already holding', () {
+    setUp(() async {
+      await openTestDb();
+    });
+
+    tearDown(() async {
+      await getIt.reset();
+      await closeTestDb();
+    });
+
     test('is not published back over itself', () {
       // The renewal decision needs to know a token exists, its endpoint and
       // its deadline — never the bytes, which stay in the platform credential
@@ -379,6 +461,15 @@ void main() {
   });
 
   group('a server the app could not get a token for', () {
+    setUp(() async {
+      await openTestDb();
+    });
+
+    tearDown(() async {
+      await getIt.reset();
+      await closeTestDb();
+    });
+
     test('is still published, without one', () {
       // Dropping it would empty a configuration screen because an agent was
       // briefly unreachable. The widget can still show a name and say it
@@ -403,12 +494,17 @@ void main() {
     });
   });
 
-  test('a server with no monitor agent is not published at all', () {
+  test('a server with no monitor agent is not published at all', () async {
+    await openTestDb();
+    addTearDown(() async {
+      await getIt.reset();
+      await closeTestDb();
+    });
     // A widget speaks HTTP to an agent and has no SSH client, so an SSH-only
     // server would be an entry it could never load.
     final result = payload(
       servers: [
-        spiFixture(name: 'SSH only', id: 'ssh', ip: '10.0.0.9'),
+        seedSshServer(name: 'SSH only', id: 'ssh', host: '10.0.0.9'),
         monitorSpi(id: 'a', name: 'A'),
       ],
       tokens: {'a': tok('t')},
@@ -420,10 +516,18 @@ void main() {
   test('a monitor behind the app\'s own tailnet is not published', () async {
     // The widget and the watch dial the address themselves, outside the
     // process that runs the userspace tailnet.
-    final direct = monitorSpi(id: 's1', name: 'S');
-    final tailnet = direct.copyWith(
-      monitorHttp: direct.monitorHttp!.withTailscaleAccountId('acc'),
+    await openTestDb();
+    addTearDown(() async {
+      await getIt.reset();
+      await closeTestDb();
+    });
+    Stores.tailscaleAccount.put(const TailscaleAccount(id: 'acc', name: 'Tailnet'));
+    Stores.node.put(
+      const TailscaleNode(id: 'ts-acc', name: 'Tailnet', accountId: 'acc'),
     );
+    final direct = monitorSpi(id: 's1', name: 'S');
+    final directEndpoints = SpiRouteQuery.directMonitorEndpointsOf(direct);
+    final tailnet = monitorSpi(id: 's1', name: 'S', via: 'ts-acc');
     expect(
       entries(payload(servers: [tailnet], tokens: {'s1': tok('t')})),
       isEmpty,
@@ -442,18 +546,15 @@ void main() {
     revokeScopedTokensLeftBehind(
       direct,
       tailnet,
-      queueWatchRevoke: (spi) => queued.add('watch ${spi.monitorHttp?.tailscaleAccountId}'),
-      queueWidgetRevoke: (spi) => queued.add('widget ${spi.monitorHttp?.tailscaleAccountId}'),
+      oldEndpoints: directEndpoints,
+      queueWatchEndpointRevoke: (_, ep) => queued.add('watch ${ep.nodeId}'),
+      queueWidgetEndpointRevoke: (_, ep) => queued.add('widget ${ep.nodeId}'),
     );
-    expect(queued, ['watch null', 'widget null']);
+    expect(queued, [
+      'watch ${directEndpoints.single.nodeId}',
+      'widget ${directEndpoints.single.nodeId}',
+    ]);
 
-    await openTestDb();
-    addTearDown(() async {
-      await getIt.reset();
-      await closeTestDb();
-    });
-    Stores.tailscaleAccount.put(const TailscaleAccount(id: 'acc', name: 'Tailnet'));
-    Stores.server.put(tailnet);
     expect(WidgetSync.monitorServers(), isEmpty);
     expect(WatchSync.syncedServerIds(), isEmpty);
   });
@@ -571,7 +672,12 @@ void main() {
       ]);
     });
 
-    test('omits token when minted endpoint mismatches resolved address', () {
+    test('omits token when minted endpoint mismatches resolved address', () async {
+      await openTestDb();
+      addTearDown(() async {
+        await getIt.reset();
+        await closeTestDb();
+      });
       final result = WidgetSync.payloadFrom(
         servers: [monitorSpi(id: 'a', name: 'A', addr: 'https://10.0.0.9:3770')],
         tokens: {
@@ -597,8 +703,7 @@ void main() {
         await getIt.reset();
         await closeTestDb();
       });
-      final spi = monitorSpi(id: 'srv-fail', name: 'Fail');
-      Stores.server.put(spi);
+      monitorSpi(id: 'srv-fail', name: 'Fail');
       final revoked = <String>[];
       final futureExpiry =
           DateTime.now().add(const Duration(days: 60)).millisecondsSinceEpoch ~/
@@ -629,7 +734,6 @@ void main() {
         await closeTestDb();
       });
       final spi = monitorSpi(id: 'srv-live', name: 'Live');
-      Stores.server.put(spi);
       final revoked = <String>[];
       final legacyRevoked = Completer<void>();
       final sync = WidgetSync.forTest(
@@ -686,13 +790,12 @@ void main() {
         name: 'A',
         routes: [ServerRoute(nodeId: 'mn-a'), ServerRoute(nodeId: 'mn-b')],
       );
-      final spiOther = monitorSpi(
+      monitorSpi(
         id: 'srv-ro-b',
         name: 'B',
         addr: 'https://10.0.0.42:3770',
       );
       Stores.server.put(spiA);
-      Stores.server.put(spiOther);
 
       final otherStarted = Completer<void>();
       final releaseOther = Completer<void>();
@@ -765,9 +868,7 @@ void main() {
         await closeTestDb();
       });
       final spiA = monitorSpi(id: 'srv-pa', name: 'A', addr: 'https://10.0.0.51:3770');
-      final spiB = monitorSpi(id: 'srv-pb', name: 'B', addr: 'https://10.0.0.52:3770');
-      Stores.server.put(spiA);
-      Stores.server.put(spiB);
+      monitorSpi(id: 'srv-pb', name: 'B', addr: 'https://10.0.0.52:3770');
 
       final futureExpiry =
           DateTime.now().add(const Duration(days: 60)).millisecondsSinceEpoch ~/

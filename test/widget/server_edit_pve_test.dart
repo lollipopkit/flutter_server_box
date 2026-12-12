@@ -10,7 +10,6 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart' as app_locale;
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/private_key_info.dart';
 import 'package:server_box/data/model/server/pve_config.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
@@ -20,7 +19,7 @@ import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/server/edit/edit.dart';
 
-import '../helpers/spi_fixture.dart';
+import '../helpers/route_fixture.dart';
 import '../helpers/test_db.dart';
 
 const _pin =
@@ -47,7 +46,6 @@ void main() {
     bool save = true,
     bool expectSaved = true,
   }) async {
-    Stores.server.put(server);
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -120,7 +118,7 @@ void main() {
     tester,
   ) async {
     // What the Virtualization tab sends a server it found running PVE to.
-    final server = spiFixture(name: 'pve', ip: '10.0.0.1', id: 'pve-id');
+    final server = seedSshServer(name: 'pve', host: '10.0.0.1', id: 'pve-id');
     await editAndSave(
       tester,
       server,
@@ -143,9 +141,9 @@ void main() {
   testWidgets('a pin confirmed while the editor was open is kept', (
     tester,
   ) async {
-    final server = spiFixture(
+    final server = seedSshServer(
       name: 'pve',
-      ip: '10.0.0.1',
+      host: '10.0.0.1',
       pwd: 'ssh-pw',
       id: 'pve-id',
     );
@@ -155,7 +153,6 @@ void main() {
       tokenId: 'root@pam!sb',
       tokenSecret: 's',
     );
-    Stores.server.put(server);
     Stores.pve.put(server.id, token);
 
     await editAndSave(
@@ -179,9 +176,9 @@ void main() {
     // `127.0.0.1` resolves on the far end of the transport: on B it is B's
     // API, and A's pin would make B's first connection a "certificate
     // changed" error instead of asking.
-    final server = spiFixture(
+    final server = seedSshServer(
       name: 'pve',
-      ip: '10.0.0.1',
+      host: '10.0.0.1',
       pwd: 'ssh-pw',
       id: 'pve-id',
     );
@@ -192,7 +189,6 @@ void main() {
       tokenSecret: 's',
       certSha256: _pin,
     );
-    Stores.server.put(server);
     Stores.pve.put(server.id, pinned);
 
     await editAndSave(
@@ -214,13 +210,12 @@ void main() {
   testWidgets('no SSH host: a PVE password login is refused', (tester) async {
     // `PveBackend` logs in as the SSH user, and a monitor-only server has
     // none — saved, it failed on every connection.
-    const server = Spi(
+    final server = seedMonitorServer(
       id: 'pve-id',
       name: 'pve',
-      monitorHttp: MonitorHttpCredential(addr: 'http://10.0.0.1:3770'),
+      url: 'http://10.0.0.1:3770',
     );
     const pwd = PveConfig(addr: PveConfig.localAddr);
-    Stores.server.put(server);
     Stores.pve.put(server.id, pwd);
 
     await editAndSave(tester, server, expectSaved: false);
@@ -233,13 +228,12 @@ void main() {
   ) async {
     // The field is hidden for this server, and a login sends the SSH
     // password — so text left in it is a second password nothing uses.
-    final server = spiFixture(
+    final server = seedSshServer(
       name: 'pve',
-      ip: '10.0.0.1',
+      host: '10.0.0.1',
       pwd: 'ssh-pw',
       id: 'pve-id',
     );
-    Stores.server.put(server);
     Stores.pve.put(
       server.id,
       const PveConfig(addr: 'https://127.0.0.1:8006', pwd: 'stale'),
@@ -256,13 +250,12 @@ void main() {
   testWidgets('SSH with a key: the PVE password is kept', (tester) async {
     const key = PrivateKeyInfo(id: 'k1', name: 'prod', key: 'unused');
     Stores.key.put(key);
-    final server = spiFixture(
+    final server = seedSshServer(
       name: 'pve',
-      ip: '10.0.0.1',
+      host: '10.0.0.1',
       keyId: key.id,
       id: 'pve-id',
     );
-    Stores.server.put(server);
     const cfg = PveConfig(addr: 'https://127.0.0.1:8006', pwd: 'pve-pw');
     Stores.pve.put(server.id, cfg);
 
@@ -274,19 +267,16 @@ void main() {
   testWidgets(
     'disabled SSH route with enabled Monitor still allows PVE password login',
     (tester) async {
-      final server = spiFixture(
+      final server = seedDualServer(
         name: 'pve',
-        ip: '10.0.0.1',
-        pwd: 'ssh-pw',
+        host: '10.0.0.1',
+        sshPwd: 'ssh-pw',
         id: 'pve-id',
-      ).copyWith(
         sshEnabled: false,
         monitorEnabled: true,
-        preferredTransport: ServerTransport.ssh,
-        monitorHttp: const MonitorHttpCredential(addr: 'https://10.0.0.1:3770'),
+        monitorUrl: 'https://10.0.0.1:3770',
       );
       const cfg = PveConfig(addr: PveConfig.localAddr);
-      Stores.server.put(server);
       Stores.pve.put(server.id, cfg);
 
       await editAndSave(tester, Stores.server.fetchOneRaw(server.id)!);

@@ -104,7 +104,6 @@ import 'package:server_box/core/utils/privileged_exec.dart';
 import 'package:server_box/core/utils/server_tcp.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/pve_config.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/terminal/shell_backend.dart';
@@ -126,6 +125,7 @@ import 'package:server_box/data/terminal/terminal_session.dart';
 import 'package:server_box/src/rust/api/remote_desktop.dart' as ffi;
 import 'package:server_box/view/page/virt/console_connect.dart';
 
+import '../helpers/route_fixture.dart';
 import '../helpers/rust_lib_helper.dart';
 import '../helpers/ssh_e2e.dart';
 import '../helpers/tunnel_client.dart';
@@ -282,22 +282,21 @@ class _Agent {
     return null;
   }
 
-  MonitorHttpCredential get credential => MonitorHttpCredential(
-    addr: addr,
+  /// A server reached through this agent and nothing else.
+  Spi spi(String id) => seedMonitorServer(
+    id: id,
+    name: id,
+    url: addr,
     pwd: password,
     // Self-signed `[server.tls]` on every test agent; see the header.
     certSha256: certSha256,
     allowInsecure: allowInsecure,
   );
-
-  /// A server reached through this agent and nothing else.
-  Spi spi(String id) => Spi(id: id, name: id, monitorHttp: credential);
 }
 
 /// A server in the store and a container over it, as the app has them.
 class _World {
   _World(this.spi) {
-    Stores.server.put(spi);
     container = ProviderContainer();
   }
 

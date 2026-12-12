@@ -23,7 +23,7 @@ import 'package:server_box/view/page/server/edit/edit.dart';
 import 'package:server_box/view/page/server/tab/tab.dart';
 import 'package:server_box/view/widget/status/density.dart';
 
-import '../helpers/spi_fixture.dart';
+import '../helpers/route_fixture.dart';
 import '../helpers/test_db.dart';
 
 /// What a long press — and so a right-click — does to a server card.
@@ -102,14 +102,12 @@ void main() {
       //
       // `autoConnect: false`, so the server stays `ServerConn.disconnected` and
       // nothing here reaches for a socket.
-      Stores.server.put(
-        spiFixture(
-          id: 'srv-1',
-          name: 'web',
-          ip: 'h',
-          user: 'u',
-          autoConnect: false,
-        ),
+      seedSshServer(
+        id: 'srv-1',
+        name: 'web',
+        host: 'h',
+        user: 'u',
+        autoConnect: false,
       );
 
       await pump(tester);
@@ -129,14 +127,12 @@ void main() {
     // `tab.dart` passes `asSecondary(() => _onLongPressCard(srv))` beside
     // the `onLongPress` that gets the same call. The gesture itself is
     // `fl_lib/test/secondary_tap_test.dart`; this is that they agree.
-    Stores.server.put(
-      spiFixture(
-        id: 'srv-1',
-        name: 'web',
-        ip: 'h',
-        user: 'u',
-        autoConnect: false,
-      ),
+    seedSshServer(
+      id: 'srv-1',
+      name: 'web',
+      host: 'h',
+      user: 'u',
+      autoConnect: false,
     );
 
     await pump(tester);
@@ -177,9 +173,7 @@ void main() {
     // Hung off the card rather than drawn over it or in the middle of the
     // window: which of a list of machines a menu is about is a question the
     // menu's own position answers.
-    Stores.server.put(
-      spiFixture(id: 'srv-1', name: 'web', ip: 'h', user: 'u', autoConnect: false),
-    );
+    seedSshServer(id: 'srv-1', name: 'web', host: 'h', user: 'u', autoConnect: false);
     await pump(tester);
     connect(tester);
     await tester.pumpAndSettle();
@@ -216,9 +210,7 @@ void main() {
   ) async {
     // A 44pt tile holds a state, a name and one number. The menu over it
     // carries the line the taller shapes already have — see `serverMenuHead`.
-    Stores.server.put(
-      spiFixture(id: 'srv-1', name: 'web', ip: 'h', user: 'u', autoConnect: false),
-    );
+    seedSshServer(id: 'srv-1', name: 'web', host: 'h', user: 'u', autoConnect: false);
     ServerDensityPref.put('', ServerListDensity.grid);
     await pump(tester);
     connect(tester);
@@ -238,9 +230,7 @@ void main() {
     // The sheet is where the menu goes, not a second menu: same entries, same
     // rows, and a head — a sheet is at the bottom of the window rather than
     // beside the card it is about.
-    Stores.server.put(
-      spiFixture(id: 'srv-1', name: 'web', ip: 'h', user: 'u', autoConnect: false),
-    );
+    seedSshServer(id: 'srv-1', name: 'web', host: 'h', user: 'u', autoConnect: false);
     await pump(tester, size: const Size(390, 844));
     connect(tester);
     await tester.pumpAndSettle();

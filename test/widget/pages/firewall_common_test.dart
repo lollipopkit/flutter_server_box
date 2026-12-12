@@ -13,8 +13,8 @@ import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/firewall/common.dart';
 import 'package:server_box/view/widget/pullable_issue.dart';
 
+import '../../helpers/route_fixture.dart';
 import '../../helpers/rust_lib_helper.dart';
-import '../../helpers/spi_fixture.dart';
 import '../../helpers/test_db.dart';
 
 class _FakeExec implements CommandExec {
@@ -107,7 +107,7 @@ void main() {
     ValueChanged<FirewallKind>? onSwitch,
     Widget Function(_HarnessState state)? bodyBuilder,
   }) async {
-    final spi = spiFixture(id: 'fw-1', name: 'FwHost', ip: '10.0.0.1');
+    final spi = seedSshServer(id: 'fw-1', name: 'FwHost', host: '10.0.0.1');
     final notifier = _FakeServerNotifier(
       ServerState(spi: spi, conn: ServerConn.finished, status: InitStatus.status),
       exec,

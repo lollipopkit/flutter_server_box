@@ -13,7 +13,7 @@ import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/workspace/tab.dart';
 
-import '../helpers/spi_fixture.dart';
+import '../helpers/route_fixture.dart';
 import '../helpers/test_db.dart';
 
 /// p1 | (p2 / p3), every tab a terminal on `srv-1`.
@@ -47,14 +47,12 @@ void main() {
     await openTestDb();
     // Not connected at launch: its tabs come back asleep, which is what these
     // tests look at, and nothing here opens a real connection.
-    Stores.server.put(
-      spiFixture(
-        id: 'srv-1',
-        name: 'web',
-        ip: 'h',
-        user: 'u',
-        autoConnect: false,
-      ),
+    seedSshServer(
+      id: 'srv-1',
+      name: 'web',
+      host: 'h',
+      user: 'u',
+      autoConnect: false,
     );
   });
 

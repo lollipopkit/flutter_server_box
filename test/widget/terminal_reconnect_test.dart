@@ -21,7 +21,7 @@ import 'package:server_box/generated/l10n/l10n_en.dart';
 import 'package:server_box/view/page/ssh/page/page.dart';
 
 import '../helpers/fake_shell.dart';
-import '../helpers/spi_fixture.dart';
+import '../helpers/route_fixture.dart';
 import '../helpers/test_db.dart';
 
 /// The terminal's reconnect button: for a link to a server or a console, and
@@ -103,9 +103,9 @@ void main() {
     tester,
   ) async {
     for (final (source, shown) in [
-      (ServerSource(spiFixture(name: 'web', ip: 'h')), true),
+      (ServerSource(seedSshServer(id: 'srv-web', name: 'web', host: 'h')), true),
       (
-        ServerSource(spiFixture(name: 'here', ip: 'h').copyWith(local: true)),
+        ServerSource(seedLocalServer(id: 'srv-here', name: 'here')),
         false,
       ),
       (const LocalSource(), false),
@@ -193,7 +193,7 @@ void main() {
   /// A server page whose shell is on the status poller's [client], adopted,
   /// with the poller still holding it for a reconnect to adopt again.
   Future<TerminalSession> onPoller(WidgetTester tester, _PollerClient client) async {
-    final spi = spiFixture(id: 'srv', name: 'web-01', ip: '10.0.0.1', user: 'u');
+    final spi = seedSshServer(id: 'srv', name: 'web-01', host: '10.0.0.1', user: 'u');
     final session = TerminalSession(source: ServerSource(spi))
       ..adopt(client, viaHop: false)
       ..bindForeground(FakeShellSession());

@@ -32,12 +32,10 @@ import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/data/file/transfer.dart';
 import 'package:server_box/data/file/transfer_status.dart';
 import 'package:server_box/data/model/file/file_ref.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/port_forward.dart';
 import 'package:server_box/data/model/server/private_key_info.dart';
 import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/terminal/shell_backend.dart';
 import 'package:server_box/data/provider/port_forward.dart';
 import 'package:server_box/data/provider/server/all.dart';
@@ -47,6 +45,7 @@ import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/terminal/terminal_session.dart';
 import 'package:server_box/data/terminal/terminal_source.dart';
 
+import '../helpers/route_fixture.dart';
 import '../helpers/rust_lib_helper.dart';
 import '../helpers/test_db.dart';
 
@@ -603,28 +602,24 @@ void main() {
 
     Spi buildDualSpi({
       required String id,
-      required ServerTransport preferredTransport,
+      required ServerTransport leadTransport,
     }) {
-      final spi = Spi(
+      final spi = seedDualServer(
         name: 'dual-$id',
         id: id,
-        ssh: SshCredential(
-          ip: '127.0.0.1',
-          port: sshProxy.port,
-          user: sshd.user,
-          keyId: 'e2e-key',
-        ),
-        monitorHttp: MonitorHttpCredential(
-          addr: 'http://127.0.0.1:${monitorProxy.port}',
-          pwd: monitor.password,
-        ),
-        preferredTransport: preferredTransport,
+        host: '127.0.0.1',
+        port: sshProxy.port,
+        user: sshd.user,
+        keyId: 'e2e-key',
+        monitorUrl: 'http://127.0.0.1:${monitorProxy.port}',
+        monitorPwd: monitor.password,
+        monitorFirst: leadTransport == ServerTransport.monitorHttp,
       );
-      Stores.server.put(spi);
       final known = Map<String, String>.from(
         Stores.setting.sshKnownHostFingerprints.get(),
       );
-      known[hostKeyStorageKey(spi, 'ssh-ed25519')] = sshd.hostFingerprint;
+      known[hostKeyStorageKeyForNode('${spi.id}:ssh', 'ssh-ed25519')] =
+          sshd.hostFingerprint;
       Stores.setting.sshKnownHostFingerprints.put(known);
       TryLimiter.reset(spi.id);
       TryLimiter.reset('${spi.id}#shell');
@@ -637,7 +632,7 @@ void main() {
         var now = DateTime(2026, 12, 8, 12, 0, 0);
         final spi = buildDualSpi(
           id: 'poll-ssh-first',
-          preferredTransport: ServerTransport.ssh,
+          leadTransport: ServerTransport.ssh,
         );
         final container = ProviderContainer(
           overrides: [
@@ -681,7 +676,7 @@ void main() {
         // 4. Reverse direction: Monitor-first falls back to real sshd when Monitor is refused.
         final monitorFirst = buildDualSpi(
           id: 'poll-mon-first',
-          preferredTransport: ServerTransport.monitorHttp,
+          leadTransport: ServerTransport.monitorHttp,
         );
         final monContainer = ProviderContainer(
           overrides: [
@@ -709,7 +704,7 @@ void main() {
         var now = DateTime(2026, 12, 8, 12, 10, 0);
         final spi = buildDualSpi(
           id: 'exec-half-open',
-          preferredTransport: ServerTransport.ssh,
+          leadTransport: ServerTransport.ssh,
         );
         final container = ProviderContainer(
           overrides: [
@@ -787,7 +782,7 @@ void main() {
         sshProxy.setMode(_ProxyMode.refuse);
         final sshFirst = buildDualSpi(
           id: 'term-ssh-first',
-          preferredTransport: ServerTransport.ssh,
+          leadTransport: ServerTransport.ssh,
         );
         final reported1 = <ServerTransport>[];
         final sess1 = TerminalSession(source: ServerSource(sshFirst));
@@ -804,7 +799,7 @@ void main() {
         monitorProxy.setMode(_ProxyMode.refuse);
         final monFirst = buildDualSpi(
           id: 'term-mon-first',
-          preferredTransport: ServerTransport.monitorHttp,
+          leadTransport: ServerTransport.monitorHttp,
         );
         final reported2 = <ServerTransport>[];
         final sess2 = TerminalSession(source: ServerSource(monFirst));
@@ -824,13 +819,13 @@ void main() {
       () async {
         final spi = buildDualSpi(
           id: 'term-hostkey-mismatch',
-          preferredTransport: ServerTransport.ssh,
+          leadTransport: ServerTransport.ssh,
         );
         // Pin an intentionally wrong fingerprint for the real sshd.
         final known = Map<String, String>.from(
           Stores.setting.sshKnownHostFingerprints.get(),
         );
-        known[hostKeyStorageKey(spi, 'ssh-ed25519')] =
+        known[hostKeyStorageKeyForNode('${spi.id}:ssh', 'ssh-ed25519')] =
             'SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
         Stores.setting.sshKnownHostFingerprints.put(known);
 
@@ -910,7 +905,7 @@ void main() {
         sshProxy.setMode(_ProxyMode.refuse);
         final spiA = buildDualSpi(
           id: 'pf-ssh-first',
-          preferredTransport: ServerTransport.ssh,
+          leadTransport: ServerTransport.ssh,
         );
         final localPortA = await _LocalSshd._pickFreePort();
         final cfgA = PortForwardConfig(
@@ -942,7 +937,7 @@ void main() {
         monitorProxy.setMode(_ProxyMode.refuse);
         final spiB = buildDualSpi(
           id: 'pf-mon-first',
-          preferredTransport: ServerTransport.monitorHttp,
+          leadTransport: ServerTransport.monitorHttp,
         );
         final localPortB = await _LocalSshd._pickFreePort();
         final cfgB = PortForwardConfig(
@@ -978,7 +973,7 @@ void main() {
         sshProxy.setMode(_ProxyMode.refuse);
         final spi = buildDualSpi(
           id: 'xfer-ssh-to-mon',
-          preferredTransport: ServerTransport.ssh,
+          leadTransport: ServerTransport.ssh,
         );
         final srcFile = File('${workDir.path}/real-src.txt')
           ..writeAsStringSync('downloaded-over-real-monitor-fs-api');
@@ -1025,39 +1020,38 @@ void main() {
           ),
         );
 
-        final jumpSpi = Spi(
+        final jumpSpi = seedSshServer(
           name: 'jump-box',
           id: 'jump-box',
-          ssh: SshCredential(
-            ip: '127.0.0.1',
-            port: sshProxy.port,
-            user: sshd.user,
-            keyId: 'e2e-key',
-          ),
+          host: '127.0.0.1',
+          port: sshProxy.port,
+          user: sshd.user,
+          keyId: 'e2e-key',
         );
-        final targetSpi = Spi(
+        final targetSpi = seedSshServer(
           name: 'lan-target',
           id: 'lan-target',
-          ssh: SshCredential(
-            ip: '127.0.0.1',
-            port: deadPort,
-            user: targetSshd.user,
-            keyId: 'target-key',
-            jumpIds: [jumpSpi.id],
-            alterUrl: '${targetSshd.user}@127.0.0.1:${targetSshd.port}',
-          ),
+          host: '127.0.0.1',
+          port: deadPort,
+          user: targetSshd.user,
+          keyId: 'target-key',
+          via: '${jumpSpi.id}:ssh',
+          alterHost: '127.0.0.1',
+          alterPort: targetSshd.port,
+          alterUser: targetSshd.user,
+          dialMode: DialMode.sequential,
         );
-        Stores.server.put(jumpSpi);
-        Stores.server.put(targetSpi);
 
         sshProxy.reset();
         final client = await genClient(
           targetSpi,
-          jumpSpisById: {jumpSpi.id: jumpSpi},
           timeout: const Duration(seconds: 5),
           knownHostFingerprints: {
-            hostKeyStorageKey(jumpSpi, 'ssh-ed25519'): sshd.hostFingerprint,
-            hostKeyStorageKey(targetSpi, 'ssh-ed25519'):
+            hostKeyStorageKeyForNode('${jumpSpi.id}:ssh', 'ssh-ed25519'):
+                sshd.hostFingerprint,
+            hostKeyStorageKeyForNode('${targetSpi.id}:ssh', 'ssh-ed25519'):
+                targetSshd.hostFingerprint,
+            hostKeyStorageKeyForNode('${targetSpi.id}:ssh-alt', 'ssh-ed25519'):
                 targetSshd.hostFingerprint,
           },
           hostCertAuthorities: const [],

@@ -1,7 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/terminal/theme_mode.dart';
 import 'package:server_box/data/res/terminal.dart';
 import 'package:server_box/data/store/stores.dart';
@@ -10,6 +9,7 @@ import 'package:server_box/data/terminal/terminal_source.dart';
 import 'package:server_box/view/widget/terminal_look_scope.dart';
 import 'package:xterm_plus/core.dart';
 
+import '../../helpers/route_fixture.dart';
 import '../../helpers/test_db.dart';
 
 final _light = TerminalColorScheme(
@@ -22,11 +22,11 @@ final _light = TerminalColorScheme(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  Spi server() => Spi(
+  Spi server() => sshServerFixture(
     name: 'ssh',
     id: 'ssh',
-    ssh: const SshCredential(ip: '10.0.0.1'),
-  );
+    host: '10.0.0.1',
+  ).spi;
 
   tearDown(
     () => TerminalSession.colorScheme.value = TerminalColorScheme.defaultDark,

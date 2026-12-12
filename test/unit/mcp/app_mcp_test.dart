@@ -7,10 +7,8 @@ import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/route/route_dial_service.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/terminal/palette_codec.dart';
 import 'package:server_box/data/provider/app_mcp/app_mcp.dart';
 import 'package:server_box/data/provider/app_mcp/app_mcp_tokens.dart';
@@ -22,28 +20,59 @@ import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart';
 
 import '../../helpers/fake_agent_health.dart';
+import '../../helpers/route_fixture.dart';
 import '../../helpers/rust_lib_helper.dart';
 import '../../helpers/test_db.dart';
 
-const host = Spi(
-  id: 'private-host-id',
-  name: 'Test',
-  ssh: SshCredential(ip: 'private-host'),
-);
+const _hostId = 'private-host-id';
+
+Map<String, Spi> _seedServers({String? monitorUrl}) {
+  final host = seedSshServer(
+    id: _hostId,
+    name: 'Test',
+    host: 'private-host',
+  );
+  final disabled = seedSshServer(
+    id: 'disabled',
+    name: 'Test',
+    host: 'private-host',
+    enabled: false,
+  );
+  final local = seedLocalServer(id: 'local', name: 'Test');
+  if (monitorUrl == null) {
+    return {
+      host.id: host,
+      disabled.id: disabled,
+      local.id: local,
+    };
+  }
+  final monitor = seedMonitorServer(
+    id: 'monitor',
+    name: 'Monitor host',
+    url: monitorUrl,
+    pwd: 'fixture',
+  );
+  final off = seedMonitorServer(
+    id: 'off',
+    name: 'Monitor host',
+    url: monitorUrl,
+    pwd: 'fixture',
+    enabled: false,
+  );
+  return {
+    host.id: host,
+    monitor.id: monitor,
+    off.id: off,
+    disabled.id: disabled,
+    local.id: local,
+  };
+}
 
 class _Servers extends ServersNotifier {
-  _Servers(this.monitor);
-  final Spi monitor;
+  _Servers(this._servers);
+  final Map<String, Spi> _servers;
   @override
-  ServersState build() => ServersState(
-    servers: {
-      host.id: host,
-      monitor.id: monitor,
-      'off': monitor.copyWith(id: 'off', monitorEnabled: false),
-      'disabled': host.copyWith(id: 'disabled', sshEnabled: false),
-      'local': host.copyWith(id: 'local', local: true),
-    },
-  );
+  ServersState build() => ServersState(servers: _servers);
 }
 
 class _Session extends Fake implements SSHSession {
@@ -84,7 +113,8 @@ class _Client extends Fake implements SSHClient {
 }
 
 class _Server extends ServerNotifier {
-  _Server(this.client, this.monitor);
+  _Server(this.client, this.host, this.monitor);
+  final Spi host;
   final Spi monitor;
   final _Client client;
   @override
@@ -164,8 +194,9 @@ void main() {
     addTearDown(() => dir.delete(recursive: true));
     final file = File('${dir.path}/app-mcp.json');
     final token = await createMcpToken(file, 'test');
+    final servers = _seedServers();
     final container = ProviderContainer(
-      overrides: [serversProvider.overrideWith(() => _Servers(host))],
+      overrides: [serversProvider.overrideWith(() => _Servers(servers))],
     );
     addTearDown(container.dispose);
     final server = await bindAppMcp(file, container, port: 0);
@@ -192,8 +223,9 @@ void main() {
       addTearDown(() => dir.delete(recursive: true));
       final file = File('${dir.path}/app-mcp.json');
       final token = await createMcpToken(file, 'test');
+      final servers = _seedServers();
       final container = ProviderContainer(
-        overrides: [serversProvider.overrideWith(() => _Servers(host))],
+        overrides: [serversProvider.overrideWith(() => _Servers(servers))],
       );
       addTearDown(container.dispose);
       final server = await bindAppMcp(file, container, port: 0);
@@ -259,14 +291,9 @@ void main() {
       await RouteDialService.resetPoolsForTesting();
       await agent.close(force: true);
     });
-    final monitor = Spi(
-      id: 'monitor',
-      name: 'Monitor host',
-      monitorHttp: MonitorHttpCredential(
-        addr: 'http://127.0.0.1:${agent.port}',
-        pwd: 'fixture',
-      ),
-    );
+    final servers = _seedServers(monitorUrl: 'http://127.0.0.1:${agent.port}');
+    final host = servers[_hostId]!;
+    final monitor = servers['monitor']!;
     final monitorCalls = <String>[];
     agent.listen((req) async {
       if (await answerAgentHealth(req)) return;
@@ -291,8 +318,8 @@ void main() {
     final client = _Client();
     final container = ProviderContainer(
       overrides: [
-        serversProvider.overrideWith(() => _Servers(monitor)),
-        serverProvider.overrideWith2((_) => _Server(client, monitor)),
+        serversProvider.overrideWith(() => _Servers(servers)),
+        serverProvider.overrideWith2((_) => _Server(client, host, monitor)),
       ],
     );
     addTearDown(container.dispose);

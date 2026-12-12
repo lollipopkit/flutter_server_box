@@ -22,7 +22,7 @@ import 'package:server_box/generated/l10n/l10n_en.dart';
 import 'package:server_box/view/page/server/card/card.dart';
 import 'package:server_box/view/widget/status/density.dart';
 
-import '../helpers/spi_fixture.dart';
+import '../helpers/route_fixture.dart';
 import '../helpers/test_db.dart';
 
 void main() {
@@ -60,7 +60,12 @@ void main() {
           'Password change required but no TTY available.',
     );
     return ServerState(
-      spi: spiFixture(id: 'srv-expired', name: 'web', ip: '192.0.2.10', user: 'root'),
+      spi: seedSshServer(
+        id: 'srv-expired',
+        name: 'web',
+        host: '192.0.2.10',
+        user: 'root',
+      ),
       status: status,
       conn: ServerConn.failed,
     );

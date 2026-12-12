@@ -19,7 +19,7 @@ import 'package:server_box/view/page/server/widget/server_globe.dart';
 import 'package:server_box/view/widget/globe/view.dart';
 
 import '../helpers/geo_fixture.dart';
-import '../helpers/spi_fixture.dart';
+import '../helpers/route_fixture.dart';
 import '../helpers/test_db.dart';
 
 /// The layer that knows about servers: where each one is, what its card says,
@@ -55,14 +55,13 @@ void main() {
   });
 
   void addServer(String id, String ip, {String? name, GeoCoord? geo}) {
-    Stores.server.put(
-      spiFixture(
-        id: id,
-        name: name ?? 'srv $id',
-        ip: ip,
-        user: 'u',
-        autoConnect: false,
-      ).copyWith(custom: geo == null ? null : ServerCustom(geo: geo)),
+    seedSshServer(
+      id: id,
+      name: name ?? 'srv $id',
+      host: ip,
+      user: 'u',
+      autoConnect: false,
+      custom: geo == null ? null : ServerCustom(geo: geo),
     );
   }
 

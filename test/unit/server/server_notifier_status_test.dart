@@ -9,7 +9,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/local/server.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/app/scripts/shell_func.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/server/all.dart';
@@ -19,6 +18,7 @@ import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/src/rust/api/script.dart' as ffi;
 
 import '../../helpers/fake_agent_health.dart';
+import '../../helpers/route_fixture.dart';
 import '../../helpers/rust_lib_helper.dart';
 
 /// What [ServerNotifier] does across a refresh, over a scripted [CommandExec]
@@ -49,7 +49,7 @@ void main() {
   });
 
   group('this device', () {
-    const spi = Spi(name: 'me', id: 'me', local: true);
+    late Spi spi;
     final skip = LocalServer.isSupported
         ? null
         : 'this platform cannot read itself as a server';
@@ -60,8 +60,8 @@ void main() {
     ServerState state() => container.read(serverProvider(spi.id));
 
     setUp(() {
+      spi = seedLocalServer(name: 'me', id: 'me');
       exec = _ScriptedExec(spi.id);
-      Stores.server.put(spi);
       container = ProviderContainer(
         overrides: [
           serverProvider(spi.id).overrideWith(() => _ExecNotifier(exec)),
@@ -119,7 +119,7 @@ void main() {
       await notifier().refresh();
       expect(exec.extendedRuns, 1, reason: 'cached for the interval');
 
-      notifier().updateSpi(spi.copyWith(tags: ['t']));
+      notifier().updateSpi(state().spi.copyWith(tags: ['t']));
       await notifier().refresh();
       expect(exec.extendedRuns, 1, reason: 'a tag says nothing of the script');
       expect(exec.installs, 1);
@@ -187,15 +187,12 @@ void main() {
         }
         await response.close();
       });
-      spi = Spi(
+      spi = seedMonitorServer(
         name: 'agent',
         id: 'agent',
-        monitorHttp: MonitorHttpCredential(
-          addr: 'http://${agent.address.address}:${agent.port}',
-          pwd: 'password',
-        ),
+        url: 'http://${agent.address.address}:${agent.port}',
+        pwd: 'password',
       );
-      Stores.server.put(spi);
       container = ProviderContainer();
       container.read(serversProvider);
     });

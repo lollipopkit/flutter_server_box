@@ -14,8 +14,8 @@ import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/benchmark/tab.dart';
 
+import '../helpers/route_fixture.dart';
 import '../helpers/rust_lib_helper.dart';
-import '../helpers/spi_fixture.dart';
 import '../helpers/test_db.dart';
 
 void main() {
@@ -24,20 +24,19 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   const sid = 'srv-bench-1';
-  final spi = spiFixture(
-    id: sid,
-    name: 'web',
-    ip: 'h',
-    user: 'u',
-    autoConnect: false,
-  );
   late Directory tempDir;
 
   setUp(() async {
     tempDir = await Directory.systemTemp.createTemp('server-box-bench-');
     await openTestDb();
     Stores.setting.serverStatusUpdateInterval.put(0);
-    Stores.server.put(spi);
+    seedSshServer(
+      id: sid,
+      name: 'web',
+      host: 'h',
+      user: 'u',
+      autoConnect: false,
+    );
   });
 
   tearDown(() async {

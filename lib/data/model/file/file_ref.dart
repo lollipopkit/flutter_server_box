@@ -149,16 +149,19 @@ final class SshFileRef extends FileRef {
   SshFileRef child(String name) =>
       SshFileRef(creds: creds, path: _joinPosixChild(path, name));
 
-  // The whole [Spi], not its id. A queued transfer names where it is going, and
-  // an id outlives an edit that moved the server somewhere else — so two refs
-  // that were equal by id could be to two different hosts. `SshCredential`
-  // hashes its jump servers normalised for this to hold.
+  // Compare the full [Spi] plus the captured route endpoint key, not just the
+  // server id: a queued transfer names where it is going, and an id outlives
+  // an edit that moved a route's host, hop, or credential somewhere else.
   @override
   bool operator ==(Object other) =>
-      other is SshFileRef && other.path == path && other.spi == spi;
+      other is SshFileRef &&
+      other.path == path &&
+      other.spi == spi &&
+      other.creds.routeGraph?.endpointKey == creds.routeGraph?.endpointKey;
 
   @override
-  int get hashCode => Object.hash(SshFileRef, spi, path);
+  int get hashCode =>
+      Object.hash(SshFileRef, spi, path, creds.routeGraph?.endpointKey);
 
   @override
   String toString() => 'SshFileRef(${spi.id}:$path)';
@@ -509,11 +512,18 @@ final class MonitorFileRef extends FileRef {
       other.path == path &&
       other.spi == spi &&
       other.monitor == monitor &&
-      other.pinnedNodeId == pinnedNodeId;
+      other.pinnedNodeId == pinnedNodeId &&
+      other.routeGraph?.endpointKey == routeGraph?.endpointKey;
 
   @override
-  int get hashCode =>
-      Object.hash(MonitorFileRef, spi, monitor, path, pinnedNodeId);
+  int get hashCode => Object.hash(
+    MonitorFileRef,
+    spi,
+    monitor,
+    path,
+    pinnedNodeId,
+    routeGraph?.endpointKey,
+  );
 
   @override
   String toString() => 'MonitorFileRef(${spi.id}:$path)';

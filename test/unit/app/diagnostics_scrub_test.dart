@@ -5,13 +5,11 @@ import 'package:server_box/core/service/known_identifiers.dart';
 import 'package:server_box/data/model/bmc/bmc_target.dart';
 import 'package:server_box/data/model/route/credential.dart' as route;
 import 'package:server_box/data/model/route/node.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
 import 'package:server_box/data/store/stores.dart';
 
-import '../../helpers/spi_fixture.dart';
+import '../../helpers/route_fixture.dart';
 import '../../helpers/test_db.dart';
 
 /// The last thing an event passes through before it leaves the device.
@@ -24,14 +22,18 @@ import '../../helpers/test_db.dart';
 /// title. Both halves are covered here: what the event carries, and what it
 /// must no longer carry about the device itself.
 void main() {
-  final servers = [
-    spiFixture(name: 'prod-db', id: 'a', ip: '198.51.100.24', user: 'deploy'),
-    const Spi(
-      name: 'agent-box',
-      id: 'b',
-      monitorHttp: MonitorHttpCredential(addr: 'https://10.0.0.7:3770'),
-    ),
-  ];
+  final prod = sshServerFixture(
+    name: 'prod-db',
+    id: 'a',
+    host: '198.51.100.24',
+    user: 'deploy',
+  );
+  final agentBox = monitorServerFixture(
+    name: 'agent-box',
+    id: 'b',
+    url: 'https://10.0.0.7:3770',
+  );
+  final servers = [prod.spi, agentBox.spi];
   final bmcTargets = const [
     BmcTarget(
       id: 'bmc-1',
@@ -40,7 +42,12 @@ void main() {
       serverId: 'b',
     ),
   ];
-  final identifiers = KnownIdentifiers.of(servers, bmcTargets: bmcTargets);
+  final identifiers = KnownIdentifiers.of(
+    servers,
+    nodes: [...prod.nodes, ...agentBox.nodes],
+    credentials: [...prod.credentials, ...agentBox.credentials],
+    bmcTargets: bmcTargets,
+  );
 
   sentry.SentryEvent scrubbed(sentry.SentryEvent event) =>
       DiagnosticsUpload.scrub(event, identifiers);
@@ -258,9 +265,9 @@ void main() {
   });
 
   /// Here rather than beside the model because this is what the `toString` is
-  /// *for*: it is not a display string — `Spi.displayAddr` is, and the pages
-  /// wanting an address call it — it is what Riverpod, an assertion and a
-  /// package's error message quote when they name a server.
+  /// *for*: it is not a display string — `SpiRouteQuery.displayAddrOf` is, and
+  /// the pages wanting an address call it — it is what Riverpod, an assertion
+  /// and a package's error message quote when they name a server.
   group('a Spi describes itself without disclosing anything', () {
     test('no address, no account, no name', () {
       final text = servers.first.toString();
@@ -339,18 +346,37 @@ void main() {
   test('Tailcat servers scrub address and DERP map without rewriting "tailcat"', () {
     const tcAddr = 'tcAQIDBAUGBwgJCgsMDQ4PEA';
     const derpUrl = 'https://relay.example.net/derpmap.json';
-    final tcIdentifiers = KnownIdentifiers.of([
-      const Spi(
-        id: 'tc-1',
-        name: 'my-relay-box',
-        ssh: SshCredential(
-          ip: '',
-          user: 'tcops',
-          tailcatAddress: tcAddr,
-          tailcatDerpMapUrl: derpUrl,
+    final tcIdentifiers = KnownIdentifiers.of(
+      const [
+        Spi(
+          id: 'tc-1',
+          name: 'my-relay-box',
+          routes: [ServerRoute(nodeId: 'tc-1:ssh')],
         ),
-      ),
-    ]);
+      ],
+      nodes: const [
+        TailcatNode(
+          id: 'tc-1:tc',
+          ownerServerId: 'tc-1',
+          address: tcAddr,
+          derpMapUrl: derpUrl,
+        ),
+        SshNode(
+          id: 'tc-1:ssh',
+          ownerServerId: 'tc-1',
+          host: '',
+          credentialId: 'tc-1:ssh-cred',
+          via: 'tc-1:tc',
+        ),
+      ],
+      credentials: const [
+        route.SshCredential(
+          id: 'tc-1:ssh-cred',
+          ownerServerId: 'tc-1',
+          user: 'tcops',
+        ),
+      ],
+    );
 
     final event = DiagnosticsUpload.scrub(
       sentry.SentryEvent(
@@ -369,19 +395,38 @@ void main() {
     expect(formatted, contains('libtailcat'));
     expect(formatted, contains('tailcat socket'));
 
-    // If a Tailcat record still carries a retained non-empty ssh.ip, it must
-    // still be redacted rather than leaked in diagnostics.
-    final retainedIpIdentifiers = KnownIdentifiers.of([
-      const Spi(
-        id: 'tc-2',
-        name: 'retained-ip-tc',
-        ssh: SshCredential(
-          ip: '198.51.100.77',
-          user: 'tcops',
-          tailcatAddress: tcAddr,
+    // If a Tailcat record still carries a retained non-empty SshNode.host, it
+    // must still be redacted rather than leaked in diagnostics.
+    final retainedIpIdentifiers = KnownIdentifiers.of(
+      const [
+        Spi(
+          id: 'tc-2',
+          name: 'retained-ip-tc',
+          routes: [ServerRoute(nodeId: 'tc-2:ssh')],
         ),
-      ),
-    ]);
+      ],
+      nodes: const [
+        TailcatNode(
+          id: 'tc-2:tc',
+          ownerServerId: 'tc-2',
+          address: tcAddr,
+        ),
+        SshNode(
+          id: 'tc-2:ssh',
+          ownerServerId: 'tc-2',
+          host: '198.51.100.77',
+          credentialId: 'tc-2:ssh-cred',
+          via: 'tc-2:tc',
+        ),
+      ],
+      credentials: const [
+        route.SshCredential(
+          id: 'tc-2:ssh-cred',
+          ownerServerId: 'tc-2',
+          user: 'tcops',
+        ),
+      ],
+    );
     final retainedEvent = DiagnosticsUpload.scrub(
       sentry.SentryEvent(
         message: sentry.SentryMessage(

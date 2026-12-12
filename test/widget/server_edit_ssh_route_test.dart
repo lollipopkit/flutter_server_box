@@ -8,10 +8,8 @@ import 'package:server_box/data/model/route/credential.dart' as rc;
 import 'package:server_box/data/model/route/legacy_spi.dart' show RouteIds;
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/route/route_graph.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/private_key_info.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart' as legacy;
 import 'package:server_box/data/model/server/tailscale_account.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
@@ -669,46 +667,95 @@ void main() {
   );
 
   test(
-    'RouteDraftState.fromStored lifts legacy Tailscale hops, alterUrl, and Monitor fallbackAddr',
+    'RouteDraftState.fromStored loads multi-route Tailscale SSH and Monitor routes',
     () {
       const tsAcc = TailscaleAccount(id: 'ts-1', name: 'CorpNet');
-      const spi = Spi(
-        id: 'srv-legacy',
-        name: 'LegacyBox',
-        ssh: legacy.SshCredential(
-          ip: '100.64.0.10',
+      const tsNode = TailscaleNode(
+        id: 'n-ts',
+        name: 'CorpNet',
+        accountId: 'ts-1',
+      );
+      const sshCred = rc.SshCredential(
+        id: 'c-ssh',
+        ownerServerId: 'srv-multi',
+        user: 'root',
+      );
+      const sshAltCred = rc.SshCredential(
+        id: 'c-ssh-alt',
+        ownerServerId: 'srv-multi',
+        user: 'ops',
+      );
+      const monCred = rc.MonitorCredential(
+        id: 'c-mon',
+        ownerServerId: 'srv-multi',
+      );
+      final nodes = <String, Node>{
+        'n-ts': tsNode,
+        'n-ssh-1': const SshNode(
+          id: 'n-ssh-1',
+          ownerServerId: 'srv-multi',
+          host: '100.64.0.10',
           port: 22,
-          user: 'root',
-          alterUrl: 'ops@198.51.100.10:2222',
-          tailscaleAccountId: 'ts-1',
+          credentialId: 'c-ssh',
+          via: 'n-ts',
         ),
-        monitorHttp: MonitorHttpCredential(
-          addr: 'https://100.64.0.10:3770',
-          fallbackAddr: 'https://198.51.100.10:3770',
-          tailscaleAccountId: 'ts-1',
+        'n-ssh-2': const SshNode(
+          id: 'n-ssh-2',
+          ownerServerId: 'srv-multi',
+          host: '198.51.100.10',
+          port: 2222,
+          credentialId: 'c-ssh-alt',
+          via: 'n-ts',
         ),
+        'n-mon-1': MonitorNode(
+          id: 'n-mon-1',
+          ownerServerId: 'srv-multi',
+          url: Uri.parse('https://100.64.0.10:3770'),
+          credentialId: 'c-mon',
+          via: 'n-ts',
+        ),
+        'n-mon-2': MonitorNode(
+          id: 'n-mon-2',
+          ownerServerId: 'srv-multi',
+          url: Uri.parse('https://198.51.100.10:3770'),
+          credentialId: 'c-mon',
+          via: 'n-ts',
+        ),
+      };
+      const spi = Spi(
+        id: 'srv-multi',
+        name: 'MultiBox',
+        routes: [
+          ServerRoute(nodeId: 'n-ssh-1'),
+          ServerRoute(nodeId: 'n-ssh-2'),
+          ServerRoute(nodeId: 'n-mon-1'),
+          ServerRoute(nodeId: 'n-mon-2'),
+        ],
       );
 
       final draft = RouteDraftState.fromStored(
         spi,
-        allNodes: const {},
-        allCreds: const {},
+        allNodes: nodes,
+        allCreds: const {
+          'c-ssh': sshCred,
+          'c-ssh-alt': sshAltCred,
+          'c-mon': monCred,
+        },
         tailscaleAccounts: const {'ts-1': tsAcc},
       );
 
       expect(draft.routes, hasLength(4));
-      expect(draft.pendingTailscaleNodes.values.single.accountId, 'ts-1');
       final sshNodes = draft.ownedNodes.values.whereType<SshNode>().toList();
       expect(sshNodes, hasLength(2));
       expect(sshNodes.map((n) => n.host), ['100.64.0.10', '198.51.100.10']);
-      expect(sshNodes.every((n) => n.via != null), isTrue);
+      expect(sshNodes.every((n) => n.via == 'n-ts'), isTrue);
       final monNodes = draft.ownedNodes.values.whereType<MonitorNode>().toList();
       expect(monNodes, hasLength(2));
       expect(
         monNodes.map((n) => n.url.toString()),
         ['https://100.64.0.10:3770', 'https://198.51.100.10:3770'],
       );
-      expect(monNodes.every((n) => n.via != null), isTrue);
+      expect(monNodes.every((n) => n.via == 'n-ts'), isTrue);
     },
   );
 

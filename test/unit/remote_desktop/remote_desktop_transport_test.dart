@@ -20,14 +20,13 @@ import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/data/model/app/menu/server_func.dart';
 import 'package:server_box/data/model/server/capabilities.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/remote_desktop.dart';
-import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/remote_desktop.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/store/stores.dart';
 
 import '../../helpers/fake_agent_health.dart';
+import '../../helpers/route_fixture.dart';
 import '../../helpers/rust_lib_helper.dart';
 import '../../helpers/test_db.dart';
 
@@ -139,12 +138,11 @@ void main() {
     final agent = await _FakeAgent.start();
     addTearDown(agent.close);
 
-    final spi = Spi(
+    final spi = seedMonitorServer(
       name: 'agent-only',
       id: 'srv-agent',
-      monitorHttp: MonitorHttpCredential(addr: agent.url.toString()),
+      url: agent.url.toString(),
     );
-    Stores.server.put(spi);
 
     await realHttp(() async {
       final container = ProviderContainer();

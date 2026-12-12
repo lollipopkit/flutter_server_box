@@ -9,7 +9,7 @@ import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/terminal/terminal_session.dart';
 import 'package:server_box/data/terminal/terminal_source.dart';
 
-import '../../helpers/spi_fixture.dart';
+import '../../helpers/route_fixture.dart';
 import '../../helpers/test_db.dart';
 
 void main() {
@@ -17,7 +17,7 @@ void main() {
 
   setUp(() async {
     await openTestDb();
-    Stores.server.put(spiFixture(id: 's1', name: 'web', ip: 'h', user: 'u'));
+    seedSshServer(id: 's1', name: 'web', host: 'h', user: 'u');
     container = ProviderContainer();
   });
 
@@ -64,9 +64,7 @@ void main() {
   });
 
   test('a restore wakes the tabs of servers that connect at launch', () {
-    Stores.server.put(
-      spiFixture(id: 's2', name: 'db', ip: 'h2', user: 'u', autoConnect: false),
-    );
+    seedSshServer(id: 's2', name: 'db', host: 'h2', user: 'u', autoConnect: false);
     Stores.history.workspaces.put(
       jsonEncode([
         {

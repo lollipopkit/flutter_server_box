@@ -12,7 +12,7 @@ import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/ssh/page/page.dart';
 
 import '../helpers/fake_shell.dart';
-import '../helpers/spi_fixture.dart';
+import '../helpers/route_fixture.dart';
 
 void main() {
   late Directory tempDir;
@@ -38,7 +38,7 @@ void main() {
     // The route carries a snapshot of the server. Restored after the server
     // was deleted — here or by a sync — the page asked a provider whose first
     // build throws "not found" (SERVERBOX-D).
-    final gone = spiFixture(id: 'deleted', name: 'gone', ip: 'h', user: 'u');
+    final gone = sshServerFixture(id: 'deleted', name: 'gone', host: 'h', user: 'u').spi;
     expect(Stores.server.fetchOneRaw(gone.id), isNull);
 
     final session = TerminalSession(

@@ -30,7 +30,6 @@ import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/route/route_graph.dart' show RouteCandidate;
 import 'package:server_box/data/model/server/capabilities.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/private_key_info.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart' show SshCredential;
@@ -39,6 +38,7 @@ import 'package:server_box/data/provider/server/monitor_http_source.dart';
 import 'package:server_box/data/store/stores.dart';
 
 import '../../helpers/fake_agent_health.dart';
+import '../../helpers/route_fixture.dart';
 import '../../helpers/rust_lib_helper.dart';
 import '../../helpers/test_db.dart';
 
@@ -1377,14 +1377,13 @@ void main() {
         await req.response.close();
       });
 
-      final monCred = MonitorHttpCredential(
-        addr: 'http://127.0.0.1:${server.port}',
-        pwd: 'secret',
-      );
-      final spi = Spi(
+      await openTestDb();
+      addTearDown(closeTestDb);
+      final spi = seedMonitorServer(
         id: 'srv-mon-pool',
         name: 'srv-mon-pool',
-        monitorHttp: monCred,
+        url: 'http://127.0.0.1:${server.port}',
+        pwd: 'secret',
       );
 
       // Concurrent acquisitions share one single-flight dial and one login.
@@ -1406,8 +1405,6 @@ void main() {
       // Routed MonitorHttpDataSource.matches returns true for distinct Spi
       // instances with equal routes and matching config digest, and false once
       // the underlying lease is invalidated.
-      await openTestDb();
-      addTearDown(closeTestDb);
       Stores.credential.put(
         const route.MonitorCredential(id: 'mc-pool', name: 'mc-pool', pwd: 'secret'),
       );
@@ -1427,16 +1424,14 @@ void main() {
           credentialId: 'mc-pool',
         ),
       );
-      final spiCopyA = Spi(
+      const spiCopyA = Spi(
         id: 'srv-mon-pool-routed',
         name: 'srv-mon-pool-routed',
-        monitorHttp: monCred,
-        routes: const [ServerRoute(nodeId: 'm1'), ServerRoute(nodeId: 'm2')],
+        routes: [ServerRoute(nodeId: 'm1'), ServerRoute(nodeId: 'm2')],
       );
       final spiCopyB = Spi(
         id: 'srv-mon-pool-routed',
         name: 'srv-mon-pool-routed',
-        monitorHttp: monCred,
         routes: List<ServerRoute>.of(const [
           ServerRoute(nodeId: 'm1'),
           ServerRoute(nodeId: 'm2'),

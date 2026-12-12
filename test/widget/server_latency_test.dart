@@ -8,7 +8,6 @@ import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/app/scripts/cmd_types.dart';
 import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/server/status/memory.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/res/status.dart';
@@ -18,7 +17,7 @@ import 'package:server_box/view/page/server/detail/info_card.dart';
 import 'package:server_box/view/page/server/detail/view.dart';
 import 'package:server_box/view/page/server/tab/tab.dart';
 
-import '../helpers/spi_fixture.dart';
+import '../helpers/route_fixture.dart';
 import '../helpers/test_db.dart';
 
 /// How long the last status read took, where it is shown and when it is not.
@@ -32,13 +31,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   const sid = 'srv-latency';
-  final spi = spiFixture(
-    id: sid,
-    name: 'web',
-    ip: 'h',
-    user: 'u',
-    autoConnect: false,
-  );
+  late Spi spi;
   setUp(() async {
     await openTestDb();
     // The list draws what has happened to these machines lately, which is
@@ -46,7 +39,13 @@ void main() {
     // 0 is off: a periodic refresh outliving the tree fails the run, and
     // nothing here should reach for a socket.
     Stores.setting.serverStatusUpdateInterval.put(0);
-    Stores.server.put(spi);
+    spi = seedSshServer(
+      id: sid,
+      name: 'web',
+      host: 'h',
+      user: 'u',
+      autoConnect: false,
+    );
   });
 
   tearDown(closeTestDb);
@@ -218,13 +217,12 @@ void main() {
       // card. A long uptime alone is enough to reach it.
       const longName =
           'production-database-replica-eu-central-1b-standby-node-07';
-      Stores.server.put(
-        const Spi(
-          id: sid,
-          name: longName,
-          ssh: SshCredential(ip: 'h', user: 'u'),
-          autoConnect: false,
-        ),
+      seedSshServer(
+        id: sid,
+        name: longName,
+        host: 'h',
+        user: 'u',
+        autoConnect: false,
       );
       final notifier = await pumpTab(tester, size: const Size(320, 900));
 
@@ -272,14 +270,14 @@ void main() {
       n.updateStatus(fullStatus(), latency: (ms: 41, transport: ServerTransport.ssh));
       expect(container.read(serverProvider(sid)).latencyMs, 41);
 
-      n.updateSpi(
-        const Spi(
-          id: sid,
-          name: 'web',
-          ssh: SshCredential(ip: '10.0.0.9', user: 'u'),
-          autoConnect: false,
-        ),
+      seedSshServer(
+        id: sid,
+        name: 'web',
+        host: '10.0.0.9',
+        user: 'u',
+        autoConnect: false,
       );
+      n.updateSpi(Stores.server.fetchOne(sid)!);
       expect(
         container.read(serverProvider(sid)).latencyMs,
         isNull,

@@ -6,6 +6,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart' as app_locale;
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/ssh/agent.dart';
 import 'package:server_box/data/model/bmc/bmc_cfg.dart';
 import 'package:server_box/data/model/route/credential.dart' as rc;
@@ -13,14 +14,13 @@ import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/private_key_info.dart';
 import 'package:server_box/data/model/server/pve_config.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/provider/private_key.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/server/edit/edit.dart';
 
-import '../helpers/spi_fixture.dart';
+import '../helpers/route_fixture.dart';
 import '../helpers/test_db.dart';
 
 void main() {
@@ -40,17 +40,17 @@ void main() {
     ) async {
       FlutterSecureStorage.setMockInitialValues({});
 
-      var server = spiFixture(
+      Stores.key.put(
+        const PrivateKeyInfo(id: 'key-id-1', name: 'prod key', key: 'unused'),
+      );
+      var server = seedSshServer(
         name: 'combined-auth-server',
-        ip: '192.168.1.100',
+        host: '192.168.1.100',
         port: 22,
         user: 'root',
         pwd: 'password123',
         keyId: 'key-id-1',
         id: 'combined-auth-server-id',
-      );
-      Stores.key.put(
-        const PrivateKeyInfo(id: 'key-id-1', name: 'prod key', key: 'unused'),
       );
       Spi? persisted;
 
@@ -118,9 +118,10 @@ void main() {
       expect(find.byKey(const ValueKey('open-server-editor')), findsOneWidget);
       expect(persisted, isNotNull);
       final restored = persisted!;
-      expect(restored.ssh?.pwd, 'password123');
+      final restoredCred = SpiRouteQuery.primarySshCredentialOf(restored);
+      expect(restoredCred?.pwd, 'password123');
       // The reference is by id, which a rename cannot break.
-      expect(restored.ssh?.keyId, 'key-id-1');
+      expect(restoredCred?.keyIds, ['key-id-1']);
 
       server = restored;
       await tester.tap(find.byKey(const ValueKey('open-server-editor')));
@@ -148,9 +149,9 @@ void main() {
       // server and saving it once used to take away the only credential it had.
       FlutterSecureStorage.setMockInitialValues({});
 
-      final server = spiFixture(
+      final server = seedSshServer(
         name: 'imported-server',
-        ip: '192.168.1.101',
+        host: '192.168.1.101',
         user: 'me',
         keyPath: '~/.ssh/id_ed25519',
         id: 'imported-server-id',
@@ -216,8 +217,9 @@ void main() {
       // the save must have gone straight through
       expect(find.byKey(const ValueKey('open-server-editor')), findsOneWidget);
       expect(persisted, isNotNull);
-      expect(persisted!.ssh?.resolvedIdentityFiles.firstOrNull, '~/.ssh/id_ed25519');
-      expect(persisted!.ssh?.keyId, isNull);
+      final persistedCred = SpiRouteQuery.primarySshCredentialOf(persisted!);
+      expect(persistedCred?.identityFiles.firstOrNull, '~/.ssh/id_ed25519');
+      expect(persistedCred?.keyIds, isEmpty);
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump();
@@ -278,9 +280,9 @@ void main() {
 
       testWidgets('switched on with no socket typed is SSH_AUTH_SOCK, and '
           'counts as a way in', (tester) async {
-        final server = spiFixture(
+        final server = seedSshServer(
           name: 'agent-server',
-          ip: '192.168.1.103',
+          host: '192.168.1.103',
           user: 'me',
           id: 'agent-server-id',
         );
@@ -298,19 +300,20 @@ void main() {
         // No password and no key: without the agent counting, the
         // "continue without authentication?" sheet would hold the save.
         final persisted = await save();
-        expect(persisted?.ssh?.identityAgent, SshCredential.authSock);
+        expect(
+          SpiRouteQuery.primarySshCredentialOf(persisted!)?.identityAgent,
+          rc.SshCredential.authSock,
+        );
       });
 
       testWidgets('a socket of its own is shown and kept', (tester) async {
         const socket = '~/.1password/agent.sock';
-        final server = spiFixture(
+        final withAgent = seedSshServer(
           name: 'agent-server',
-          ip: '192.168.1.104',
+          host: '192.168.1.104',
           user: 'me',
           id: 'agent-server-id',
-        );
-        final withAgent = server.copyWith(
-          ssh: server.ssh!.copyWith(identityAgent: () => socket),
+          identityAgent: socket,
         );
         final save = await openEditor(tester, withAgent);
 
@@ -325,8 +328,9 @@ void main() {
         await tester.pump();
 
         final persisted = await save();
-        expect(persisted?.ssh?.identityAgent, socket);
-        expect(persisted?.ssh?.forwardAgent, isTrue);
+        final persistedCred = SpiRouteQuery.primarySshCredentialOf(persisted!);
+        expect(persistedCred?.identityAgent, socket);
+        expect(persistedCred?.forwardAgent, isTrue);
       });
     });
 
@@ -340,9 +344,9 @@ void main() {
       // password could no longer be saved once that switch had been touched.
       FlutterSecureStorage.setMockInitialValues({});
 
-      final server = spiFixture(
+      final server = seedSshServer(
         name: 'pwd-server',
-        ip: '192.168.1.102',
+        host: '192.168.1.102',
         user: 'me',
         pwd: 'hunter2',
         id: 'pwd-server-id',
@@ -421,8 +425,9 @@ void main() {
       // is what authenticates it, and no stored key was ever chosen.
       expect(find.byKey(const ValueKey('open-server-editor')), findsOneWidget);
       expect(persisted, isNotNull);
-      expect(persisted!.ssh?.pwd, 'hunter2');
-      expect(persisted!.ssh?.keyId, isNull);
+      final persistedCred = SpiRouteQuery.primarySshCredentialOf(persisted!);
+      expect(persistedCred?.pwd, 'hunter2');
+      expect(persistedCred?.keyIds, isEmpty);
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump();

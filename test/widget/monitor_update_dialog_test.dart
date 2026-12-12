@@ -16,10 +16,8 @@ import 'package:server_box/core/extension/context/locale.dart' as app_locale;
 import 'package:server_box/core/monitor/monitor_login_devices.dart';
 import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/monitor/monitor_overview.dart';
 import 'package:server_box/data/model/server/server.dart';
-import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/res/status.dart';
 import 'package:server_box/data/store/stores.dart';
@@ -27,6 +25,7 @@ import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/monitor/update_agent.dart';
 
 import '../helpers/fake_agent_health.dart';
+import '../helpers/route_fixture.dart';
 import '../helpers/rust_lib_helper.dart';
 import '../helpers/test_db.dart';
 
@@ -117,12 +116,12 @@ void main() {
   };
 
   testWidgets('the agent runs it, and the dialog follows it across the restart', (tester) async {
-    final spi = Spi(
+    final spi = seedMonitorServer(
       id: 'a',
       name: 'box',
-      monitorHttp: MonitorHttpCredential(addr: 'http://127.0.0.1:${agent.port}', pwd: 'pw'),
+      url: 'http://127.0.0.1:${agent.port}',
+      pwd: 'pw',
     );
-    Stores.server.put(spi);
     final container = ProviderContainer(overrides: [serverProvider.overrideWith2((_) => _Server())]);
     addTearDown(container.dispose);
     tester.view.physicalSize = const Size(800, 1000);

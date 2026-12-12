@@ -6,7 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
-import 'package:server_box/data/model/server/server_private_info.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/data/provider/app/session_requests.dart';
 import 'package:server_box/data/provider/tag_registry.dart';
 import 'package:server_box/data/store/stores.dart';
@@ -15,7 +15,7 @@ import 'package:server_box/view/page/setting/app_page.dart';
 import 'package:server_box/view/page/ssh/page/page.dart';
 import 'package:server_box/view/page/ssh/tab.dart';
 
-import '../helpers/spi_fixture.dart';
+import '../helpers/route_fixture.dart';
 import '../helpers/test_db.dart';
 
 /// The terminal tab: what a cold start opens, and what its bar offers.
@@ -71,7 +71,7 @@ void main() {
 
   testWidgets('a cold start opens no terminal', (tester) async {
     // A terminal left open in the last run is not reopened.
-    Stores.server.put(spiFixture(id: 'srv-1', name: 'web', ip: 'h', user: 'u'));
+    seedSshServer(id: 'srv-1', name: 'web', host: 'h', user: 'u');
 
     await pump(tester);
 
@@ -119,8 +119,7 @@ void main() {
     Future<void> openOnPhone(WidgetTester tester) async {
       // A phone opens the terminal's help once; not what this is about.
       Stores.setting.sshTermHelpShown.put(true);
-      final spi = spiFixture(id: 'srv-1', name: 'web', ip: 'h', user: 'u');
-      Stores.server.put(spi);
+      final spi = seedSshServer(id: 'srv-1', name: 'web', host: 'h', user: 'u');
       await pump(tester, size: const Size(400, 800));
       ProviderScope.containerOf(
         tester.element(find.byType(SSHTabPage)),
@@ -171,20 +170,18 @@ void main() {
       'wide launchpad opens session, shows protocol header & overflow, and live pill jumps without duplicating',
       (tester) async {
         Stores.setting.sshTermHelpShown.put(true);
-        final web = spiFixture(
+        final web = seedSshServer(
           id: 'srv-web',
           name: 'prod-web',
-          ip: '10.0.0.10',
+          host: '10.0.0.10',
           user: 'ops',
         );
-        final db = spiFixture(
+        final db = seedSshServer(
           id: 'srv-db',
           name: 'prod-db',
-          ip: '10.0.0.20',
+          host: '10.0.0.20',
           user: 'dba',
         );
-        Stores.server.put(web);
-        Stores.server.put(db);
 
         await pump(tester, size: const Size(1200, 900));
 
@@ -226,7 +223,10 @@ void main() {
           findsOneWidget,
         );
         expect(
-          find.descendant(of: appBar, matching: find.text(db.displayAddr)),
+          find.descendant(
+            of: appBar,
+            matching: find.text(SpiRouteQuery.displayAddrOf(db)),
+          ),
           findsNothing,
         );
 
@@ -244,7 +244,10 @@ void main() {
           findsOneWidget,
         );
         expect(
-          find.descendant(of: appBar, matching: find.text(web.displayAddr)),
+          find.descendant(
+            of: appBar,
+            matching: find.text(SpiRouteQuery.displayAddrOf(web)),
+          ),
           findsNothing,
         );
         expect(find.text(l10n.termLiveSessions(2)), findsOneWidget);
@@ -257,22 +260,20 @@ void main() {
     testWidgets('tag filter narrows servers in rail and launchpad', (
       tester,
     ) async {
-      final web = spiFixture(
+      final web = seedSshServer(
         id: 'srv-prod',
         name: 'prod-api',
-        ip: '10.0.1.1',
+        host: '10.0.1.1',
         user: 'root',
         tags: ['prod'],
       );
-      final dev = spiFixture(
+      final dev = seedSshServer(
         id: 'srv-dev',
         name: 'dev-box',
-        ip: '10.0.1.2',
+        host: '10.0.1.2',
         user: 'root',
         tags: ['dev'],
       );
-      Stores.server.put(web);
-      Stores.server.put(dev);
 
       await pump(tester, size: const Size(1200, 900));
 
@@ -295,20 +296,18 @@ void main() {
       'phone shows 1-tap session strip and returns to launchpad with running card',
       (tester) async {
         Stores.setting.sshTermHelpShown.put(true);
-        final web = spiFixture(
+        final web = seedSshServer(
           id: 'srv-p1',
           name: 'edge-1',
-          ip: '10.1.0.1',
+          host: '10.1.0.1',
           user: 'ops',
         );
-        final db = spiFixture(
+        final db = seedSshServer(
           id: 'srv-p2',
           name: 'edge-2',
-          ip: '10.1.0.2',
+          host: '10.1.0.2',
           user: 'ops',
         );
-        Stores.server.put(web);
-        Stores.server.put(db);
 
         await pump(tester, size: const Size(400, 800));
 
@@ -354,8 +353,10 @@ void main() {
         // while keeping remote server IPs hidden at rest until revealed via menu.
         expect(find.text(libL10n.running.toUpperCase()), findsOneWidget);
         expect(find.text(l10n.termLiveSessions(1)), findsNWidgets(2));
-        expect(find.text(web.displayAddr), findsNothing);
-        expect(find.text(db.displayAddr), findsNothing);
+        final webAddr = SpiRouteQuery.displayAddrOf(web);
+        final dbAddr = SpiRouteQuery.displayAddrOf(db);
+        expect(find.text(webAddr), findsNothing);
+        expect(find.text(dbAddr), findsNothing);
 
         final webTile = find.byKey(ValueKey(web.id));
         await tester.tap(
@@ -367,8 +368,8 @@ void main() {
         await settleFrames(tester, 8);
         await tester.tap(find.text(libL10n.host));
         await settleFrames(tester, 8);
-        expect(find.text(web.displayAddr), findsOneWidget);
-        expect(find.text(db.displayAddr), findsNothing);
+        expect(find.text(webAddr), findsOneWidget);
+        expect(find.text(dbAddr), findsNothing);
 
         // Tapping edge-2's live-count pill jumps straight back to edge-2 without
         // creating a duplicate third session.
@@ -391,20 +392,18 @@ void main() {
       'resizing across split and narrow breakpoints preserves live SSHPage state',
       (tester) async {
         Stores.setting.sshTermHelpShown.put(true);
-        final web = spiFixture(
+        final web = seedSshServer(
           id: 'srv-resize-1',
           name: 'node-a',
-          ip: '10.2.0.1',
+          host: '10.2.0.1',
           user: 'ops',
         );
-        final db = spiFixture(
+        final db = seedSshServer(
           id: 'srv-resize-2',
           name: 'node-b',
-          ip: '10.2.0.2',
+          host: '10.2.0.2',
           user: 'ops',
         );
-        Stores.server.put(web);
-        Stores.server.put(db);
 
         await pump(tester, size: const Size(1200, 900));
 
@@ -447,14 +446,13 @@ void main() {
       'high text scale renders wide and narrow terminal layouts without overflow',
       (tester) async {
         Stores.setting.sshTermHelpShown.put(true);
-        final srv = spiFixture(
+        final srv = seedSshServer(
           id: 'srv-scale',
           name: 'very-long-production-cluster-node-01',
-          ip: '10.3.0.1',
+          host: '10.3.0.1',
           user: 'administrator',
           tags: ['production'],
         );
-        Stores.server.put(srv);
 
         await pump(tester, size: const Size(1200, 900), textScale: 1.6);
         await tester.tap(find.byKey(ValueKey(srv.id)));
@@ -477,22 +475,20 @@ void main() {
       'tag rename while viewing a narrow terminal updates the active filter',
       (tester) async {
         Stores.setting.sshTermHelpShown.put(true);
-        final web = spiFixture(
+        final web = seedSshServer(
           id: 'srv-tr-1',
           name: 'prod-api',
-          ip: '10.4.0.1',
+          host: '10.4.0.1',
           user: 'root',
           tags: ['prod'],
         );
-        final dev = spiFixture(
+        final dev = seedSshServer(
           id: 'srv-tr-2',
           name: 'dev-box',
-          ip: '10.4.0.2',
+          host: '10.4.0.2',
           user: 'root',
           tags: ['dev'],
         );
-        Stores.server.put(web);
-        Stores.server.put(dev);
 
         await pump(tester, size: const Size(400, 800));
 
@@ -533,42 +529,41 @@ void main() {
       'remote server addresses stay hidden at rest and reveal on hover',
       (tester) async {
         Stores.setting.sshTermHelpShown.put(true);
-        final srv = spiFixture(
+        final srv = seedSshServer(
           id: 'srv-priv',
           name: 'secret-box',
-          ip: '10.9.9.9',
+          host: '10.9.9.9',
           user: 'ops',
         );
-        final localSrv = Spi(
+        final localSrv = seedLocalServer(
           id: 'srv-local',
           name: 'local-host',
-          local: true,
         );
-        Stores.server.put(srv);
-        Stores.server.put(localSrv);
+        final srvAddr = SpiRouteQuery.displayAddrOf(srv);
+        final localAddr = SpiRouteQuery.displayAddrOf(localSrv);
 
         await pump(tester, size: const Size(1200, 900));
 
         // Wide launchpad hides remote IP at rest and reveals it on hover,
         // while non-private local entries stay two-line at rest.
-        expect(find.text(srv.displayAddr), findsNothing);
-        expect(find.text(localSrv.displayAddr), findsOneWidget);
+        expect(find.text(srvAddr), findsNothing);
+        expect(find.text(localAddr), findsOneWidget);
         final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
         await mouse.addPointer(location: Offset.zero);
         addTearDown(mouse.removePointer);
 
         await mouse.moveTo(tester.getCenter(find.byKey(ValueKey(srv.id))));
         await settleFrames(tester, 8);
-        expect(find.text(srv.displayAddr), findsOneWidget);
+        expect(find.text(srvAddr), findsOneWidget);
 
         await mouse.moveTo(Offset.zero);
         await settleFrames(tester, 8);
-        expect(find.text(srv.displayAddr), findsNothing);
+        expect(find.text(srvAddr), findsNothing);
 
         // Open the server session: header and rail both hide the IP at rest.
         await tester.tap(find.byKey(ValueKey(srv.id)));
         await settleFrames(tester);
-        expect(find.text(srv.displayAddr), findsNothing);
+        expect(find.text(srvAddr), findsNothing);
 
         // Hovering the wide session header reveals the address.
         final headerTitle = find.descendant(
@@ -577,7 +572,7 @@ void main() {
         );
         await mouse.moveTo(tester.getCenter(headerTitle));
         await settleFrames(tester, 8);
-        expect(find.text(srv.displayAddr), findsOneWidget);
+        expect(find.text(srvAddr), findsOneWidget);
 
         // Moving to the rail server row reveals only that row's address.
         await mouse.moveTo(
@@ -587,7 +582,7 @@ void main() {
         expect(
           find.descendant(
             of: find.byKey(ValueKey('srv-${srv.id}')),
-            matching: find.text(srv.displayAddr),
+            matching: find.text(srvAddr),
           ),
           findsOneWidget,
         );

@@ -9,10 +9,12 @@ import 'dart:typed_data';
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/ssh/client.dart';
+import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/data/model/server/host_cert_authority.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/store/stores.dart';
 
-import '../../helpers/spi_fixture.dart';
+import '../../helpers/route_fixture.dart';
 import '../../helpers/test_db.dart';
 
 /// A real key line, from `ssh-keygen` (the fork's fixture).
@@ -203,21 +205,29 @@ void main() {
     }) async {
       final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
       final peer = server.first;
-      final spi = spiFixture(
-        name: 'web',
-        id: 'web',
-        ip: '127.0.0.1',
-        user: 'u',
-        pwd: 'p',
-      );
-      final ssh = viaAlter
-          ? spi.ssh!.copyWith(
+      final spi = viaAlter
+          ? seedSshServer(
+              name: 'web',
+              id: 'web',
+              host: '127.0.0.1',
               port: await _closedPort(),
-              alterUrl: () => 'u@localhost:${server.port}',
+              user: 'u',
+              pwd: 'p',
+              alterHost: 'localhost',
+              alterPort: server.port,
+              alterUser: 'u',
+              dialMode: DialMode.sequential,
             )
-          : spi.ssh!.copyWith(port: server.port);
+          : seedSshServer(
+              name: 'web',
+              id: 'web',
+              host: '127.0.0.1',
+              port: server.port,
+              user: 'u',
+              pwd: 'p',
+            );
       final client = await genClient(
-        spi.copyWith(ssh: ssh),
+        spi,
         knownHostFingerprints: pins,
         hostCertAuthorities: authorities,
       );
@@ -255,7 +265,9 @@ void main() {
     });
 
     test('a key pinned for the host is proposed first', () async {
-      final client = await connect(pins: {'web::rsa-sha2-512': 'SHA256:x'});
+      final client = await connect(
+        pins: {hostKeyStorageKeyForNode('web:ssh', 'rsa-sha2-512'): 'SHA256:x'},
+      );
       expect(client.algorithms.hostkey.take(2).map((t) => t.name), [
         'rsa-sha2-512-cert-v01@openssh.com',
         'rsa-sha2-512',

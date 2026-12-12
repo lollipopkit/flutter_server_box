@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart' as app_locale;
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/server/all.dart';
@@ -13,7 +14,7 @@ import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/server/card/actions.dart';
 import 'package:server_box/view/page/server/widget/server_power.dart';
 
-import '../../helpers/spi_fixture.dart';
+import '../../helpers/route_fixture.dart';
 import '../../helpers/test_db.dart';
 
 class _FakeServerNotifier extends ServerNotifier {
@@ -123,7 +124,7 @@ void main() {
     ServerConn conn = ServerConn.disconnected,
   }) {
     return ServerState(
-      spi: spiFixture(id: id, name: name, ip: ip),
+      spi: seedSshServer(id: id, name: name, host: ip),
       conn: conn,
       status: InitStatus.status,
     );
@@ -161,7 +162,7 @@ void main() {
 
     // Copy action includes displayAddr note
     final copyAction = disActions.firstWhere((a) => a.text == libL10n.copy);
-    expect(copyAction.note, disconnected.spi.displayAddr);
+    expect(copyAction.note, SpiRouteQuery.displayAddrOf(disconnected.spi));
 
     // Connect action refreshes via serverConnectionsProvider
     final connectAction = disActions.firstWhere(
@@ -259,11 +260,13 @@ void main() {
     tester,
   ) async {
     final disconnected = makeSrv(
+      id: 'srv-alpha',
       name: 'Alpha',
       ip: '10.1.2.3',
       conn: ServerConn.disconnected,
     );
     final failed = makeSrv(
+      id: 'srv-beta',
       name: 'Beta',
       ip: '10.1.2.4',
       conn: ServerConn.failed,
@@ -293,7 +296,7 @@ void main() {
     await tester.pump();
 
     expect(find.text('Alpha'), findsOneWidget);
-    expect(find.text(disconnected.spi.displayAddr), findsOneWidget);
+    expect(find.text(SpiRouteQuery.displayAddrOf(disconnected.spi)), findsOneWidget);
     expect(find.text('Beta'), findsOneWidget);
     expect(find.text(libL10n.fail), findsOneWidget);
   });

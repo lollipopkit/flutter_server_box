@@ -12,8 +12,8 @@ import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/server/widget/server_power.dart';
 
+import '../../helpers/route_fixture.dart';
 import '../../helpers/rust_lib_helper.dart';
-import '../../helpers/spi_fixture.dart';
 import '../../helpers/test_db.dart';
 
 class _FakeExec implements CommandExec {
@@ -99,7 +99,7 @@ void main() {
   testWidgets('label and icon map suspend, reboot, shutdown, and fallback', (
     tester,
   ) async {
-    final spi = spiFixture(id: 'p-1', name: 'Box1', ip: '10.0.0.1');
+    final spi = seedSshServer(id: 'p-1', name: 'Box1', host: '10.0.0.1');
     final notifier = _FakeServerNotifier(
       ServerState(spi: spi, conn: ServerConn.finished, status: InitStatus.status),
       _FakeExec(),
@@ -125,7 +125,7 @@ void main() {
   testWidgets('confirmAndRun executes command after confirmation and skips on cancel', (
     tester,
   ) async {
-    final spi = spiFixture(id: 'p-2', name: 'Prod', ip: '10.0.0.2');
+    final spi = seedSshServer(id: 'p-2', name: 'Prod', host: '10.0.0.2');
     final exec = _FakeExec();
     final notifier = _FakeServerNotifier(
       ServerState(spi: spi, conn: ServerConn.finished, status: InitStatus.status),
@@ -179,7 +179,7 @@ void main() {
     tester,
   ) async {
     Stores.setting.showSuspendTip.put(true);
-    final spi = spiFixture(id: 'p-3', name: 'Sleepy', ip: '10.0.0.3');
+    final spi = seedSshServer(id: 'p-3', name: 'Sleepy', host: '10.0.0.3');
     final exec = _FakeExec();
     final notifier = _FakeServerNotifier(
       ServerState(spi: spi, conn: ServerConn.finished, status: InitStatus.status),
@@ -223,7 +223,7 @@ void main() {
   testWidgets('pick presents all three power actions and runs chosen one', (
     tester,
   ) async {
-    final spi = spiFixture(id: 'p-4', name: 'PickerHost', ip: '10.0.0.4');
+    final spi = seedSshServer(id: 'p-4', name: 'PickerHost', host: '10.0.0.4');
     final exec = _FakeExec();
     final notifier = _FakeServerNotifier(
       ServerState(spi: spi, conn: ServerConn.finished, status: InitStatus.status),
