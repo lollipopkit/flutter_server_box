@@ -491,9 +491,6 @@ class AppLocalizationsId extends AppLocalizations {
   String get extraArgs => 'Args ekstra';
 
   @override
-  String get fallbackAddrs => 'Alamat cadangan';
-
-  @override
   String fileTooLarge(String file, String size, String sizeMax) {
     return 'Ukuran berkas “$file” adalah $size, melebihi batas $sizeMax.';
   }
@@ -669,28 +666,12 @@ class AppLocalizationsId extends AppLocalizations {
       'Format host tidak valid. Hanya karakter IPv4, IPv6, dan domain yang diizinkan.';
 
   @override
-  String get jumpServer => 'Lompat server';
-
-  @override
-  String jumpServersNotFoundFmt(String serverName, String jumpIds) {
-    return 'Jump server tidak ditemukan untuk $serverName: $jumpIds';
-  }
-
-  @override
   String nameAlreadyExistsFmt(String name) {
     return '\"$name\" sudah ada';
   }
 
   @override
   String get noJumpServerAvailable => 'Tidak ada jump server yang tersedia.';
-
-  @override
-  String get jumpServerAndProxyCommandCannotBeUsedTogether =>
-      'Jump server dan ProxyCommand tidak bisa dipakai bersamaan.';
-
-  @override
-  String get noConnectionMethod =>
-      'Konfigurasikan SSH, Monitor, atau keduanya.';
 
   @override
   String get keepForeground => 'Simpan Aplikasi Foreground!';
@@ -884,10 +865,6 @@ class AppLocalizationsId extends AppLocalizations {
   @override
   String get proxyCommandNeedsLinux =>
       'ProxyCommand berjalan di lingkungan Linux perangkat ini. Pasang sistem Linux terlebih dahulu.';
-
-  @override
-  String get proxyCommandMobileTip =>
-      'Di ponsel, perintah dijalankan di sistem Linux yang dipilih. Pasang dulu alat yang dipakainya (nc, socat, …) di sana.';
 
   @override
   String get pvePasswordRequired =>
@@ -2410,10 +2387,6 @@ class AppLocalizationsId extends AppLocalizations {
   String get connection => 'Koneksi';
 
   @override
-  String get connectionTip =>
-      'Keduanya bisa aktif bersamaan. Urutannya adalah urutan pemanggilan.';
-
-  @override
   String get transportNoneOn =>
       'Keduanya nonaktif — server ini tidak dapat dihubungi.';
 
@@ -2454,10 +2427,6 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get sshLegacyAlgorithms => 'Algoritma lama';
-
-  @override
-  String get sshLegacyAlgorithmsTip =>
-      'Untuk server SSH lama, seperti router atau switch, yang hanya menawarkan kunci host SHA-1 `ssh-rsa` atau pertukaran kunci SHA-1. Keamanannya lebih rendah; aktifkan hanya untuk host yang memerlukannya.';
 
   @override
   String get appearanceAndPlace => 'Tampilan & lokasi';
@@ -7790,13 +7759,7 @@ class AppLocalizationsId extends AppLocalizations {
   String get sshProxies => 'Proksi';
 
   @override
-  String get sshRoute => 'Rute';
-
-  @override
   String get sshRouteDirect => 'Langsung';
-
-  @override
-  String get sshRouteJump => 'Server jump';
 
   @override
   String get sshRouteCommand => 'Perintah';
@@ -7819,31 +7782,7 @@ class AppLocalizationsId extends AppLocalizations {
       'URL peta DERP tidak valid (gunakan https://, atau http:// hanya untuk host loopback atau privat, tanpa kredensial tertanam)';
 
   @override
-  String get tailcatConflict =>
-      'Tailcat tidak dapat digunakan bersama server lompatan, proksi, Tailscale, ProxyCommand, atau Mosh.';
-
-  @override
   String get tailcatScanQr => 'Pindai QR Tailcat';
-
-  @override
-  String get sshProxyConflict =>
-      'Proksi tidak dapat digunakan bersamaan dengan server jump atau ProxyCommand.';
-
-  @override
-  String get sshProxySharedTip =>
-      'Mengubah proksi ini akan memengaruhi semua server yang menggunakannya.';
-
-  @override
-  String sshProxyInUse(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other:
-          '$count server menggunakannya dan akan beralih ke koneksi langsung.',
-      one: '1 server menggunakannya dan akan beralih ke koneksi langsung.',
-    );
-    return '$_temp0';
-  }
 
   @override
   String get shareOmittedMissingProxy =>
@@ -8071,15 +8010,7 @@ class AppLocalizationsId extends AppLocalizations {
       'Tailscale userspace tidak tersedia pada build ini.';
 
   @override
-  String tailscaleAccountInUse(int count) {
-    return '$count server menggunakan akun ini. Ikatan Tailscale akan dihapus.';
-  }
-
-  @override
   String get tailscalePeers => 'Peer';
-
-  @override
-  String get tailscalePickPeer => 'Pilih peer';
 
   @override
   String get tailscaleNoPeers => 'Tidak ada peer di tailnet ini.';
@@ -8101,10 +8032,6 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get tailscaleBatchImport => 'Impor massal';
-
-  @override
-  String get sshTailscaleConflict =>
-      'Tailscale tidak dapat digabungkan dengan server jump, proksi, atau ProxyCommand.';
 
   @override
   String termLiveSessions(int count) {
@@ -8287,9 +8214,6 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get routeEditorAdvanced => 'Lanjutan';
-
-  @override
-  String get routeRoutes => 'Rute';
 
   @override
   String get routeAddRoute => 'Tambah rute';

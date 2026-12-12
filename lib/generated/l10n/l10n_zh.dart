@@ -462,9 +462,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get extraArgs => '额外参数';
 
   @override
-  String get fallbackAddrs => '备用地址';
-
-  @override
   String fileTooLarge(String file, String size, String sizeMax) {
     return '文件“$file”大小为 $size，超过上限 $sizeMax。';
   }
@@ -631,27 +628,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get invalidHostFormat => '主机格式无效，仅支持 IPv4、IPv6 和域名字符。';
 
   @override
-  String get jumpServer => '跳板服务器';
-
-  @override
-  String jumpServersNotFoundFmt(String serverName, String jumpIds) {
-    return '未找到 $serverName 配置的跳板服务器：$jumpIds';
-  }
-
-  @override
   String nameAlreadyExistsFmt(String name) {
     return '「$name」已存在';
   }
 
   @override
   String get noJumpServerAvailable => '没有可用的跳板服务器。';
-
-  @override
-  String get jumpServerAndProxyCommandCannotBeUsedTogether =>
-      '跳板服务器与 ProxyCommand 不能同时使用。';
-
-  @override
-  String get noConnectionMethod => '请配置 SSH、Monitor，或两者都配置';
 
   @override
   String get keepForeground => '请将应用保持在前台运行';
@@ -830,10 +812,6 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get proxyCommandNeedsLinux =>
       'ProxyCommand 在本机的 Linux 环境中运行，请先安装一个 Linux 系统。';
-
-  @override
-  String get proxyCommandMobileTip =>
-      '在手机上，该命令会在所选的 Linux 系统中运行。请先在其中安装命令用到的工具（nc、socat 等）。';
 
   @override
   String get pvePasswordRequired => '需要提供 PVE 密码，请在服务器设置中填写。';
@@ -2234,9 +2212,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get connection => '连接方式';
 
   @override
-  String get connectionTip => '可同时启用多种方式，连接时按列表顺序依次尝试。';
-
-  @override
   String get transportNoneOn => '请至少启用一种连接方式。';
 
   @override
@@ -2274,10 +2249,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get sshLegacyAlgorithms => '兼容旧版算法';
-
-  @override
-  String get sshLegacyAlgorithmsTip =>
-      '用于只提供 SHA-1 `ssh-rsa` 主机密钥或 SHA-1 密钥交换的旧 SSH 服务端（路由器、交换机）。安全性较低，仅在设备确实需要时开启。';
 
   @override
   String get appearanceAndPlace => '外观与位置';
@@ -7376,13 +7347,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sshProxies => '代理';
 
   @override
-  String get sshRoute => '连接路由';
-
-  @override
   String get sshRouteDirect => '直连';
-
-  @override
-  String get sshRouteJump => '跳板';
 
   @override
   String get sshRouteCommand => '命令';
@@ -7404,22 +7369,7 @@ class AppLocalizationsZh extends AppLocalizations {
       '无效的 DERP 映射 URL（请使用 https://，仅环回或内网地址允许 http://，且不能包含凭据）';
 
   @override
-  String get tailcatConflict =>
-      'Tailcat 不能与跳板机、代理、Tailscale、ProxyCommand 或 Mosh 同时使用。';
-
-  @override
   String get tailcatScanQr => '扫描 Tailcat 二维码';
-
-  @override
-  String get sshProxyConflict => '代理不能与跳板服务器或 ProxyCommand 同时使用。';
-
-  @override
-  String get sshProxySharedTip => '修改此代理将同步影响所有关联的服务器。';
-
-  @override
-  String sshProxyInUse(int count) {
-    return '有 $count 台服务器正在使用该代理，删除后将转为直连。';
-  }
 
   @override
   String get shareOmittedMissingProxy => 'SSH 代理，因为当前设备的代理列表中不存在该记录。';
@@ -7642,15 +7592,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get tailscaleUnavailable => '当前构建未包含用户态 Tailscale 支持。';
 
   @override
-  String tailscaleAccountInUse(int count) {
-    return '有 $count 台服务器正在使用此账号，删除后将清除其 Tailscale 绑定。';
-  }
-
-  @override
   String get tailscalePeers => '节点';
-
-  @override
-  String get tailscalePickPeer => '选择节点';
 
   @override
   String get tailscaleNoPeers => '此 tailnet 中暂无节点。';
@@ -7672,10 +7614,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get tailscaleBatchImport => '批量导入';
-
-  @override
-  String get sshTailscaleConflict =>
-      'Tailscale 不能与跳板服务器、代理或 ProxyCommand 同时使用。';
 
   @override
   String termLiveSessions(int count) {
@@ -7857,9 +7795,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get routeEditorAdvanced => '高级';
-
-  @override
-  String get routeRoutes => '路由';
 
   @override
   String get routeAddRoute => '添加路由';
@@ -8544,9 +8479,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get extraArgs => '額外參數';
 
   @override
-  String get fallbackAddrs => '備用位址';
-
-  @override
   String fileTooLarge(String file, String size, String sizeMax) {
     return '檔案“$file”大小為 $size，超過上限 $sizeMax。';
   }
@@ -8713,27 +8645,12 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get invalidHostFormat => '主機格式無效，僅支援 IPv4、IPv6 和網域字元。';
 
   @override
-  String get jumpServer => '跳板伺服器';
-
-  @override
-  String jumpServersNotFoundFmt(String serverName, String jumpIds) {
-    return '未找到 $serverName 配置的跳板伺服器：$jumpIds';
-  }
-
-  @override
   String nameAlreadyExistsFmt(String name) {
     return '「$name」已存在';
   }
 
   @override
   String get noJumpServerAvailable => '沒有可用的跳板伺服器。';
-
-  @override
-  String get jumpServerAndProxyCommandCannotBeUsedTogether =>
-      '跳板伺服器與 ProxyCommand 不能同時使用。';
-
-  @override
-  String get noConnectionMethod => '請設定 SSH、Monitor，或兩者都設定';
 
   @override
   String get keepForeground => '請讓 App 保持在前景執行';
@@ -8912,10 +8829,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   @override
   String get proxyCommandNeedsLinux =>
       'ProxyCommand 在本機的 Linux 環境中執行，請先安裝一個 Linux 系統。';
-
-  @override
-  String get proxyCommandMobileTip =>
-      '在手機上，該指令會在所選的 Linux 系統中執行。請先在其中安裝指令用到的工具（nc、socat 等）。';
 
   @override
   String get pvePasswordRequired => '需要提供 PVE 密碼，請在伺服器設定中填寫。';
@@ -10316,9 +10229,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get connection => '連線方式';
 
   @override
-  String get connectionTip => '可同時啟用多種方式，連線時依列表順序依次嘗試。';
-
-  @override
   String get transportNoneOn => '請至少啟用一種連線方式。';
 
   @override
@@ -10355,10 +10265,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get sshLegacyAlgorithms => '舊版演算法相容模式';
-
-  @override
-  String get sshLegacyAlgorithmsTip =>
-      '適用於只提供 SHA-1 `ssh-rsa` 主機金鑰或 SHA-1 金鑰交換的舊式 SSH 伺服器，例如路由器或交換器。此模式安全性較低，只在裝置確實需要時開啟。';
 
   @override
   String get appearanceAndPlace => '外觀與位置';
@@ -15462,13 +15368,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get sshProxies => '代理';
 
   @override
-  String get sshRoute => '連線路由';
-
-  @override
   String get sshRouteDirect => '直連';
-
-  @override
-  String get sshRouteJump => '跳板';
 
   @override
   String get sshRouteCommand => '命令';
@@ -15490,22 +15390,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
       '無效的 DERP 對應 URL（請使用 https://，僅環回或區域網路位址允許 http://，且不可包含憑證）';
 
   @override
-  String get tailcatConflict =>
-      'Tailcat 不能與跳板機、代理、Tailscale、ProxyCommand 或 Mosh 同時使用。';
-
-  @override
   String get tailcatScanQr => '掃描 Tailcat QR 碼';
-
-  @override
-  String get sshProxyConflict => '代理不能與跳板伺服器或 ProxyCommand 同時使用。';
-
-  @override
-  String get sshProxySharedTip => '修改此代理會同步影響所有關聯的伺服器。';
-
-  @override
-  String sshProxyInUse(int count) {
-    return '有 $count 台伺服器正在使用該代理，刪除後將轉為直連。';
-  }
 
   @override
   String get shareOmittedMissingProxy => 'SSH 代理，因為目前裝置的代理清單中不存在該紀錄。';
@@ -15728,15 +15613,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get tailscaleUnavailable => '目前建置未包含使用者態 Tailscale 支援。';
 
   @override
-  String tailscaleAccountInUse(int count) {
-    return '有 $count 台伺服器正在使用此帳號，刪除後將清除其 Tailscale 綁定。';
-  }
-
-  @override
   String get tailscalePeers => '節點';
-
-  @override
-  String get tailscalePickPeer => '選擇節點';
 
   @override
   String get tailscaleNoPeers => '此 tailnet 中尚無節點。';
@@ -15758,10 +15635,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get tailscaleBatchImport => '批次匯入';
-
-  @override
-  String get sshTailscaleConflict =>
-      'Tailscale 無法與跳板伺服器、代理或 ProxyCommand 同時使用。';
 
   @override
   String termLiveSessions(int count) {
@@ -15858,9 +15731,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get routeEditorAdvanced => '進階';
-
-  @override
-  String get routeRoutes => '路由';
 
   @override
   String get routeAddRoute => '新增路由';

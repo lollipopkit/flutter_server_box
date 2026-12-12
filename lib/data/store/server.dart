@@ -247,7 +247,7 @@ class ServerStore extends EntityStore<Spi> {
     );
   }
 
-  // ---- Pending reference compatibility getters (TODO(#2107): remove in PR 5/7) ----
+  // ---- Pending reference compatibility getters (TODO(#2107): remove once pre-v53 sync/backup compatibility is retired) ----
 
   /// Returns an unresolved SSH proxy node ID pending on [serverId]'s primary
   /// SSH route, or null if resolved.
@@ -1156,7 +1156,7 @@ class ServerStore extends EntityStore<Spi> {
   /// The SSH nodes a server going through [jumpServerId] goes via
   /// ([LegacySpi.dialableSshNodeIds]).
   ///
-  /// TODO(#2107): remove with the legacy `Spi` fields (PR 7).
+  /// TODO(#2107): remove once pre-v53 backup/sync/share compatibility is retired.
   List<String> dialableSshNodeIdsOf(String jumpServerId) =>
       LegacySpi.dialableSshNodeIds([
         for (final r in db.select(
@@ -1336,18 +1336,6 @@ class ServerStore extends EntityStore<Spi> {
       row['id'] as String: '${row['host']}:${row['port']}',
   };
 
-  /// The servers routing to each SSH node.
-  Map<String, Set<String>> serversBySshNode() {
-    final out = <String, Set<String>>{};
-    for (final row in db.select(
-      'SELECT DISTINCT sr.node_id, sr.server_id FROM server_route sr '
-      "JOIN node n ON n.id = sr.node_id WHERE n.kind = 'ssh';",
-    )) {
-      (out[row['node_id'] as String] ??= {}).add(row['server_id'] as String);
-    }
-    return out;
-  }
-
   /// Moves the host keys [serverId]'s SSH nodes held before a save
   /// ([before], from [sshNodeAddressesOf]) onto the nodes replacing them at
   /// the same address, and v52's `serverId::*` (or [formerId]'s) onto every
@@ -1356,7 +1344,7 @@ class ServerStore extends EntityStore<Spi> {
   /// spared by LWW) keeps its keys intact. In the caller's transaction, so a
   /// save rolled back moves nothing.
   ///
-  /// TODO(#2107): remove with the legacy `Spi` fields (PR 7).
+  /// TODO(#2107): remove once pre-v53 backup/sync/share compatibility is retired.
   void rehomeLiftedHostKeys(
     String serverId,
     Map<String, String> before, {

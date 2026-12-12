@@ -493,9 +493,6 @@ class AppLocalizationsDe extends AppLocalizations {
   String get extraArgs => 'Extra args';
 
   @override
-  String get fallbackAddrs => 'Ausweichadressen';
-
-  @override
   String fileTooLarge(String file, String size, String sizeMax) {
     return 'Die Datei „$file“ ist $size groß und überschreitet damit das Limit von $sizeMax.';
   }
@@ -671,28 +668,12 @@ class AppLocalizationsDe extends AppLocalizations {
       'Ungültiges Host-Format. Erlaubt sind nur IPv4, IPv6 und Domain-Zeichen.';
 
   @override
-  String get jumpServer => 'Server springen';
-
-  @override
-  String jumpServersNotFoundFmt(String serverName, String jumpIds) {
-    return 'Jump-Server für $serverName nicht gefunden: $jumpIds';
-  }
-
-  @override
   String nameAlreadyExistsFmt(String name) {
     return '„$name“ existiert bereits';
   }
 
   @override
   String get noJumpServerAvailable => 'Kein Jump-Server verfügbar.';
-
-  @override
-  String get jumpServerAndProxyCommandCannotBeUsedTogether =>
-      'Jump-Server und ProxyCommand können nicht zusammen verwendet werden.';
-
-  @override
-  String get noConnectionMethod =>
-      'SSH, den Monitor oder beides konfigurieren.';
 
   @override
   String get keepForeground => 'Stelle sicher, dass die App geöffnet bleibt.';
@@ -887,10 +868,6 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String get proxyCommandNeedsLinux =>
       'ProxyCommand läuft in der Linux-Umgebung dieses Geräts. Installiere zuerst ein Linux-System.';
-
-  @override
-  String get proxyCommandMobileTip =>
-      'Auf einem Telefon läuft der Befehl im ausgewählten Linux-System. Installiere dort zuerst die Werkzeuge, die er verwendet (nc, socat, …).';
 
   @override
   String get pvePasswordRequired =>
@@ -2434,10 +2411,6 @@ class AppLocalizationsDe extends AppLocalizations {
   String get connection => 'Verbindung';
 
   @override
-  String get connectionTip =>
-      'Beide können gleichzeitig an sein. Die Reihenfolge ist die Reihenfolge, in der gewählt wird.';
-
-  @override
   String get transportNoneOn =>
       'Beide sind aus — dieser Server kann nicht verbunden werden.';
 
@@ -2478,10 +2451,6 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get sshLegacyAlgorithms => 'Veraltete Algorithmen';
-
-  @override
-  String get sshLegacyAlgorithmsTip =>
-      'Für alte SSH-Server wie Router oder Switches, die nur einen SHA-1-`ssh-rsa`-Host-Schlüssel oder einen SHA-1-Schlüsselaustausch anbieten. Weniger sicher; nur für Hosts aktivieren, die dies benötigen.';
 
   @override
   String get appearanceAndPlace => 'Darstellung & Ort';
@@ -7886,13 +7855,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get sshProxies => 'Proxys';
 
   @override
-  String get sshRoute => 'Route';
-
-  @override
   String get sshRouteDirect => 'Direkt';
-
-  @override
-  String get sshRouteJump => 'Jump-Server';
 
   @override
   String get sshRouteCommand => 'Befehl';
@@ -7915,31 +7878,7 @@ class AppLocalizationsDe extends AppLocalizations {
       'Ungültige DERP-Map-URL (https:// verwenden; http:// nur für Loopback- oder private Adressen, ohne eingebettete Zugangsdaten)';
 
   @override
-  String get tailcatConflict =>
-      'Tailcat kann nicht zusammen mit Jump-Server, Proxy, Tailscale, ProxyCommand oder Mosh verwendet werden.';
-
-  @override
   String get tailcatScanQr => 'Tailcat-QR scannen';
-
-  @override
-  String get sshProxyConflict =>
-      'Proxy kann nicht zusammen mit Jump-Server oder ProxyCommand verwendet werden.';
-
-  @override
-  String get sshProxySharedTip =>
-      'Änderungen an diesem Proxy wirken sich auf alle zugehörigen Server aus.';
-
-  @override
-  String sshProxyInUse(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other:
-          '$count Server nutzen ihn und wechseln zu einer direkten Verbindung.',
-      one: '1 Server nutzt ihn und wechselt zu einer direkten Verbindung.',
-    );
-    return '$_temp0';
-  }
 
   @override
   String get shareOmittedMissingProxy =>
@@ -8169,22 +8108,7 @@ class AppLocalizationsDe extends AppLocalizations {
       'Userspace-Tailscale ist in diesem Build nicht verfügbar.';
 
   @override
-  String tailscaleAccountInUse(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other:
-          '$count Server verwenden dieses Konto. Ihre Tailscale-Zuordnungen werden entfernt.',
-      one: '1 Server verwendet dieses Konto. Seine Tailscale-Zuordnung wird entfernt.',
-    );
-    return '$_temp0';
-  }
-
-  @override
   String get tailscalePeers => 'Peers';
-
-  @override
-  String get tailscalePickPeer => 'Peer auswählen';
 
   @override
   String get tailscaleNoPeers => 'Keine Peers in diesem Tailnet.';
@@ -8206,10 +8130,6 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get tailscaleBatchImport => 'Stapelimport';
-
-  @override
-  String get sshTailscaleConflict =>
-      'Tailscale kann nicht mit Jump-Server, Proxy oder ProxyCommand kombiniert werden.';
 
   @override
   String termLiveSessions(int count) {
@@ -8392,9 +8312,6 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get routeEditorAdvanced => 'Erweitert';
-
-  @override
-  String get routeRoutes => 'Routen';
 
   @override
   String get routeAddRoute => 'Route hinzufügen';

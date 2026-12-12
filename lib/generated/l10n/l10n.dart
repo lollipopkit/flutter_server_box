@@ -979,12 +979,6 @@ abstract class AppLocalizations {
   /// **'Extra arguments'**
   String get extraArgs;
 
-  /// Title of the server editor group holding each connection method's fallback address.
-  ///
-  /// In en, this message translates to:
-  /// **'Fallback addresses'**
-  String get fallbackAddrs;
-
   /// User-facing label or message for file too large.
   ///
   /// In en, this message translates to:
@@ -1291,18 +1285,6 @@ abstract class AppLocalizations {
   /// **'Invalid host format. Only IPv4, IPv6, and domain characters are allowed.'**
   String get invalidHostFormat;
 
-  /// User-facing label or message for jump server.
-  ///
-  /// In en, this message translates to:
-  /// **'Jump server'**
-  String get jumpServer;
-
-  /// Formatted user-facing message for jump servers not found; runtime values are supplied by placeholders.
-  ///
-  /// In en, this message translates to:
-  /// **'Jump servers not found for {serverName}: {jumpIds}'**
-  String jumpServersNotFoundFmt(String serverName, String jumpIds);
-
   /// Formatted user-facing message for name already exists; runtime values are supplied by placeholders.
   ///
   /// In en, this message translates to:
@@ -1314,18 +1296,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No jump server available.'**
   String get noJumpServerAvailable;
-
-  /// User-facing label or message for jump server and proxy command cannot be used together.
-  ///
-  /// In en, this message translates to:
-  /// **'Jump server and ProxyCommand cannot be used together.'**
-  String get jumpServerAndProxyCommandCannotBeUsedTogether;
-
-  /// User-facing label or message for no connection method.
-  ///
-  /// In en, this message translates to:
-  /// **'Configure SSH, the Monitor, or both'**
-  String get noConnectionMethod;
 
   /// User-facing label or message for keep foreground.
   ///
@@ -1656,12 +1626,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'ProxyCommand runs in this device\'s Linux environment. Install a Linux system first.'**
   String get proxyCommandNeedsLinux;
-
-  /// Note under the ProxyCommand field on Android and iOS.
-  ///
-  /// In en, this message translates to:
-  /// **'On a phone, the command runs in the selected Linux system. Install the tools it uses (nc, socat, …) there first.'**
-  String get proxyCommandMobileTip;
 
   /// User-facing label or message for pve password required.
   ///
@@ -4188,12 +4152,6 @@ abstract class AppLocalizations {
   /// **'Connection'**
   String get connection;
 
-  /// Help text for the connection setting or action.
-  ///
-  /// In en, this message translates to:
-  /// **'Both can be enabled at once and are tried in the order shown.'**
-  String get connectionTip;
-
   /// User-facing label or message for transport none on.
   ///
   /// In en, this message translates to:
@@ -4265,12 +4223,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Legacy algorithms'**
   String get sshLegacyAlgorithms;
-
-  /// Help text for the SSH legacy algorithms setting or action.
-  ///
-  /// In en, this message translates to:
-  /// **'For an old SSH daemon (a router, a switch) that only offers the SHA-1 `ssh-rsa` host key or a SHA-1 key exchange. Less secure; turn it on only for a host that needs it.'**
-  String get sshLegacyAlgorithmsTip;
 
   /// User-facing label or message for appearance and place.
   ///
@@ -13349,23 +13301,11 @@ abstract class AppLocalizations {
   /// **'Proxies'**
   String get sshProxies;
 
-  /// No description provided for @sshRoute.
-  ///
-  /// In en, this message translates to:
-  /// **'Route'**
-  String get sshRoute;
-
   /// No description provided for @sshRouteDirect.
   ///
   /// In en, this message translates to:
   /// **'Direct'**
   String get sshRouteDirect;
-
-  /// No description provided for @sshRouteJump.
-  ///
-  /// In en, this message translates to:
-  /// **'Jump'**
-  String get sshRouteJump;
 
   /// No description provided for @sshRouteCommand.
   ///
@@ -13403,35 +13343,11 @@ abstract class AppLocalizations {
   /// **'Invalid DERP map URL (use https://, or http:// only for loopback/private hosts, with no embedded credentials)'**
   String get tailcatDerpMapUrlInvalid;
 
-  /// No description provided for @tailcatConflict.
-  ///
-  /// In en, this message translates to:
-  /// **'Tailcat cannot be used together with jump server, proxy, Tailscale, ProxyCommand, or Mosh.'**
-  String get tailcatConflict;
-
   /// No description provided for @tailcatScanQr.
   ///
   /// In en, this message translates to:
   /// **'Scan Tailcat QR'**
   String get tailcatScanQr;
-
-  /// No description provided for @sshProxyConflict.
-  ///
-  /// In en, this message translates to:
-  /// **'Proxy cannot be used together with jump server or ProxyCommand.'**
-  String get sshProxyConflict;
-
-  /// No description provided for @sshProxySharedTip.
-  ///
-  /// In en, this message translates to:
-  /// **'Editing this proxy changes what all associated servers use.'**
-  String get sshProxySharedTip;
-
-  /// No description provided for @sshProxyInUse.
-  ///
-  /// In en, this message translates to:
-  /// **'{count, plural, =1{1 server uses it. It will switch to direct connection.} other{{count} servers use it. They will switch to direct connection.}}'**
-  String sshProxyInUse(int count);
 
   /// No description provided for @shareOmittedMissingProxy.
   ///
@@ -13829,23 +13745,11 @@ abstract class AppLocalizations {
   /// **'Userspace Tailscale is not available in this build.'**
   String get tailscaleUnavailable;
 
-  /// No description provided for @tailscaleAccountInUse.
-  ///
-  /// In en, this message translates to:
-  /// **'{count, plural, =1{1 server uses it. Its Tailscale binding will be cleared.} other{{count} servers use it. Their Tailscale bindings will be cleared.}}'**
-  String tailscaleAccountInUse(int count);
-
   /// No description provided for @tailscalePeers.
   ///
   /// In en, this message translates to:
   /// **'Peers'**
   String get tailscalePeers;
-
-  /// No description provided for @tailscalePickPeer.
-  ///
-  /// In en, this message translates to:
-  /// **'Pick peer'**
-  String get tailscalePickPeer;
 
   /// No description provided for @tailscaleNoPeers.
   ///
@@ -13876,12 +13780,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Batch import'**
   String get tailscaleBatchImport;
-
-  /// No description provided for @sshTailscaleConflict.
-  ///
-  /// In en, this message translates to:
-  /// **'Tailscale cannot be combined with jump server, proxy, or ProxyCommand.'**
-  String get sshTailscaleConflict;
 
   /// Compact pill showing how many terminal sessions are running on a server.
   ///
@@ -14206,12 +14104,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Advanced'**
   String get routeEditorAdvanced;
-
-  /// No description provided for @routeRoutes.
-  ///
-  /// In en, this message translates to:
-  /// **'Routes'**
-  String get routeRoutes;
 
   /// No description provided for @routeAddRoute.
   ///

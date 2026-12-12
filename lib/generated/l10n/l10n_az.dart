@@ -492,9 +492,6 @@ class AppLocalizationsAz extends AppLocalizations {
   String get extraArgs => 'Əlavə arqumentlər';
 
   @override
-  String get fallbackAddrs => 'Ehtiyat ünvanlar';
-
-  @override
   String fileTooLarge(String file, String size, String sizeMax) {
     return '“$file” faylının ölçüsü $size-dir və $sizeMax həddini keçir.';
   }
@@ -671,28 +668,12 @@ class AppLocalizationsAz extends AppLocalizations {
       'Host formatı yanlışdır. Yalnız IPv4, IPv6 və domen simvollarına icazə verilir.';
 
   @override
-  String get jumpServer => 'Vasitəçi server';
-
-  @override
-  String jumpServersNotFoundFmt(String serverName, String jumpIds) {
-    return '$serverName üçün vasitəçi serverlər tapılmadı: $jumpIds';
-  }
-
-  @override
   String nameAlreadyExistsFmt(String name) {
     return '\"$name\" artıq mövcuddur';
   }
 
   @override
   String get noJumpServerAvailable => 'Mövcud vasitəçi server yoxdur.';
-
-  @override
-  String get jumpServerAndProxyCommandCannotBeUsedTogether =>
-      'Vasitəçi server və ProxyCommand birlikdə istifadə edilə bilməz.';
-
-  @override
-  String get noConnectionMethod =>
-      'SSH bağlantısını, Monitor-u və ya hər ikisini konfiqurasiya et.';
 
   @override
   String get keepForeground => 'Tətbiqi ön planda saxla!';
@@ -885,10 +866,6 @@ class AppLocalizationsAz extends AppLocalizations {
   @override
   String get proxyCommandNeedsLinux =>
       'ProxyCommand bu cihazın Linux mühitində işləyir. Əvvəlcə bir Linux sistemi quraşdırın.';
-
-  @override
-  String get proxyCommandMobileTip =>
-      'Telefonda əmr seçilmiş Linux sistemində işləyir. Əvvəlcə istifadə etdiyi alətləri (nc, socat, …) oraya quraşdırın.';
 
   @override
   String get pvePasswordRequired =>
@@ -2414,10 +2391,6 @@ class AppLocalizationsAz extends AppLocalizations {
   String get connection => 'Bağlantı';
 
   @override
-  String get connectionTip =>
-      'Hər ikisi eyni anda açıq ola bilər. Sıra, onların yığılma sırasıdır.';
-
-  @override
   String get transportNoneOn =>
       'Hər ikisi bağlıdır — bu serverə qoşulmaq mümkün deyil.';
 
@@ -2458,10 +2431,6 @@ class AppLocalizationsAz extends AppLocalizations {
 
   @override
   String get sshLegacyAlgorithms => 'Köhnə alqoritmlər';
-
-  @override
-  String get sshLegacyAlgorithmsTip =>
-      'Yalnız SHA-1 `ssh-rsa` host açarı və ya SHA-1 açar mübadiləsi təklif edən köhnə SSH serverləri (örnəyin, router və ya switch) üçündür. Təhlükəsizliyi daha aşağıdır; yalnız cihaz bunu tələb etdikdə aktivləşdirin.';
 
   @override
   String get appearanceAndPlace => 'Görünüş və yer';
@@ -7783,13 +7752,7 @@ class AppLocalizationsAz extends AppLocalizations {
   String get sshProxies => 'Proksilər';
 
   @override
-  String get sshRoute => 'Marşrut';
-
-  @override
   String get sshRouteDirect => 'Birbaşa';
-
-  @override
-  String get sshRouteJump => 'Vasitəçi';
 
   @override
   String get sshRouteCommand => 'Əmr';
@@ -7812,31 +7775,7 @@ class AppLocalizationsAz extends AppLocalizations {
       'Yanlış DERP xəritə URL-i (https:// istifadə edin; http:// yalnız loopback və ya özəl ünvanlar üçün icazəlidir, giriş məlumatları olmamalıdır)';
 
   @override
-  String get tailcatConflict =>
-      'Tailcat keçid serveri, proksi, Tailscale, ProxyCommand və ya Mosh ilə birlikdə istifadə edilə bilməz.';
-
-  @override
   String get tailcatScanQr => 'Tailcat QR skan et';
-
-  @override
-  String get sshProxyConflict =>
-      'Proksi vasitəçi server və ya ProxyCommand ilə birlikdə istifadə edilə bilməz.';
-
-  @override
-  String get sshProxySharedTip =>
-      'Bu proksinin redaktəsi bütün əlaqəli serverlərin istifadə etdiyi ayarları dəyişir.';
-
-  @override
-  String sshProxyInUse(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other:
-          '$count server bundan istifadə edir. Onlar birbaşa bağlantıya keçəcək.',
-      one: '1 server bundan istifadə edir. O, birbaşa bağlantıya keçəcək.',
-    );
-    return '$_temp0';
-  }
 
   @override
   String get shareOmittedMissingProxy =>
@@ -8063,22 +8002,7 @@ class AppLocalizationsAz extends AppLocalizations {
       'Bu quruluşda userspace Tailscale mövcud deyil.';
 
   @override
-  String tailscaleAccountInUse(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other:
-          '$count server bu hesabdan istifadə edir. Onların Tailscale bağlantıları silinəcək.',
-      one: '1 server bu hesabdan istifadə edir. Onun Tailscale bağlantısı silinəcək.',
-    );
-    return '$_temp0';
-  }
-
-  @override
   String get tailscalePeers => 'Düyünlər';
-
-  @override
-  String get tailscalePickPeer => 'Düyün seç';
 
   @override
   String get tailscaleNoPeers => 'Bu tailnet-də düyün yoxdur.';
@@ -8100,10 +8024,6 @@ class AppLocalizationsAz extends AppLocalizations {
 
   @override
   String get tailscaleBatchImport => 'Toplu idxal';
-
-  @override
-  String get sshTailscaleConflict =>
-      'Tailscale keçid serveri, proksi və ya ProxyCommand ilə birlikdə istifadə edilə bilməz.';
 
   @override
   String termLiveSessions(int count) {
@@ -8286,9 +8206,6 @@ class AppLocalizationsAz extends AppLocalizations {
 
   @override
   String get routeEditorAdvanced => 'Qabaqcıl';
-
-  @override
-  String get routeRoutes => 'Marşrutlar';
 
   @override
   String get routeAddRoute => 'Marşrut əlavə et';

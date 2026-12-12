@@ -475,9 +475,6 @@ class AppLocalizationsKo extends AppLocalizations {
   String get extraArgs => '추가 인수';
 
   @override
-  String get fallbackAddrs => '대체 주소';
-
-  @override
   String fileTooLarge(String file, String size, String sizeMax) {
     return '파일 “$file”의 크기 $size이(가) 최대 크기 $sizeMax을(를) 초과합니다.';
   }
@@ -646,27 +643,12 @@ class AppLocalizationsKo extends AppLocalizations {
   String get invalidHostFormat => '잘못된 호스트 형식입니다. IPv4, IPv6, 도메인 문자만 허용됩니다.';
 
   @override
-  String get jumpServer => '점프 서버';
-
-  @override
-  String jumpServersNotFoundFmt(String serverName, String jumpIds) {
-    return '$serverName에 대한 점프 서버를 찾을 수 없습니다: $jumpIds';
-  }
-
-  @override
   String nameAlreadyExistsFmt(String name) {
     return '\'$name\'은(는) 이미 존재합니다';
   }
 
   @override
   String get noJumpServerAvailable => '사용 가능한 점프 서버가 없습니다.';
-
-  @override
-  String get jumpServerAndProxyCommandCannotBeUsedTogether =>
-      '점프 서버와 ProxyCommand는 함께 사용할 수 없습니다.';
-
-  @override
-  String get noConnectionMethod => 'SSH, Monitor 또는 둘 다 설정하세요.';
 
   @override
   String get keepForeground => '앱을 포그라운드에 유지해 주세요!';
@@ -848,10 +830,6 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String get proxyCommandNeedsLinux =>
       'ProxyCommand는 이 기기의 Linux 환경에서 실행됩니다. 먼저 Linux 시스템을 설치하세요.';
-
-  @override
-  String get proxyCommandMobileTip =>
-      '휴대폰에서는 이 명령이 선택한 Linux 시스템에서 실행됩니다. 명령에 쓰이는 도구(nc, socat 등)를 먼저 그곳에 설치하세요.';
 
   @override
   String get pvePasswordRequired => 'PVE 비밀번호가 필요합니다. 서버 설정에서 설정해 주세요.';
@@ -2287,9 +2265,6 @@ class AppLocalizationsKo extends AppLocalizations {
   String get connection => '연결';
 
   @override
-  String get connectionTip => '둘 다 동시에 켤 수 있습니다. 순서가 곧 연결을 시도하는 순서입니다.';
-
-  @override
   String get transportNoneOn => '둘 다 꺼져 있습니다 — 이 서버에는 연결할 수 없습니다.';
 
   @override
@@ -2327,10 +2302,6 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get sshLegacyAlgorithms => '레거시 알고리즘';
-
-  @override
-  String get sshLegacyAlgorithmsTip =>
-      'SHA-1 `ssh-rsa` 호스트 키 또는 SHA-1 키 교환만 제공하는 구형 SSH 서버(라우터, 스위치 등)용입니다. 보안이 약하므로 필요한 호스트에서만 켜세요.';
 
   @override
   String get appearanceAndPlace => '모양과 위치';
@@ -7497,13 +7468,7 @@ class AppLocalizationsKo extends AppLocalizations {
   String get sshProxies => '프록시';
 
   @override
-  String get sshRoute => '경로';
-
-  @override
   String get sshRouteDirect => '직접 연결';
-
-  @override
-  String get sshRouteJump => '점프';
 
   @override
   String get sshRouteCommand => '명령';
@@ -7525,28 +7490,7 @@ class AppLocalizationsKo extends AppLocalizations {
       '유효하지 않은 DERP 맵 URL입니다 (https://를 사용하세요. http://는 루프백 또는 사설 IP 호스트에서만 허용되며 인증 정보를 포함할 수 없습니다)';
 
   @override
-  String get tailcatConflict =>
-      'Tailcat은 점프 서버, 프록시, Tailscale, ProxyCommand 또는 Mosh와 함께 사용할 수 없습니다.';
-
-  @override
   String get tailcatScanQr => 'Tailcat QR 스캔';
-
-  @override
-  String get sshProxyConflict => '프록시는 점프 서버나 ProxyCommand와 함께 사용할 수 없습니다.';
-
-  @override
-  String get sshProxySharedTip => '이 프록시를 수정하면 연결된 모든 서버의 설정이 함께 변경됩니다.';
-
-  @override
-  String sshProxyInUse(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: '서버 $count대가 이 프록시를 사용 중입니다. 직접 연결로 전환됩니다.',
-      one: '서버 1대가 이 프록시를 사용 중입니다. 직접 연결로 전환됩니다.',
-    );
-    return '$_temp0';
-  }
 
   @override
   String get shareOmittedMissingProxy => 'SSH 프록시. 이 기기의 프록시 목록에 없기 때문입니다.';
@@ -7771,15 +7715,7 @@ class AppLocalizationsKo extends AppLocalizations {
   String get tailscaleUnavailable => '이 빌드에서는 사용자 공간 Tailscale을 사용할 수 없습니다.';
 
   @override
-  String tailscaleAccountInUse(int count) {
-    return '$count개의 서버가 이 계정을 사용 중입니다. 삭제하면 Tailscale 연결이 해제됩니다.';
-  }
-
-  @override
   String get tailscalePeers => '피어';
-
-  @override
-  String get tailscalePickPeer => '피어 선택';
 
   @override
   String get tailscaleNoPeers => '이 tailnet에 피어가 없습니다.';
@@ -7801,10 +7737,6 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get tailscaleBatchImport => '일괄 가져오기';
-
-  @override
-  String get sshTailscaleConflict =>
-      'Tailscale은 점프 서버, 프록시 또는 ProxyCommand와 함께 사용할 수 없습니다.';
 
   @override
   String termLiveSessions(int count) {
@@ -7987,9 +7919,6 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get routeEditorAdvanced => '고급';
-
-  @override
-  String get routeRoutes => '경로';
 
   @override
   String get routeAddRoute => '경로 추가';

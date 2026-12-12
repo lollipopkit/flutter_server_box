@@ -491,9 +491,6 @@ class AppLocalizationsTr extends AppLocalizations {
   String get extraArgs => 'Ek argümanlar';
 
   @override
-  String get fallbackAddrs => 'Yedek adresler';
-
-  @override
   String fileTooLarge(String file, String size, String sizeMax) {
     return '“$file” dosyası $size boyutunda ve $sizeMax sınırını aşıyor.';
   }
@@ -668,28 +665,12 @@ class AppLocalizationsTr extends AppLocalizations {
       'Geçersiz ana makine biçimi. Yalnızca IPv4, IPv6 ve alan adı karakterlerine izin verilir.';
 
   @override
-  String get jumpServer => 'Atlama sunucusu';
-
-  @override
-  String jumpServersNotFoundFmt(String serverName, String jumpIds) {
-    return '$serverName için atlama sunucuları bulunamadı: $jumpIds';
-  }
-
-  @override
   String nameAlreadyExistsFmt(String name) {
     return '\"$name\" zaten mevcut';
   }
 
   @override
   String get noJumpServerAvailable => 'Kullanılabilir atlama sunucusu yok.';
-
-  @override
-  String get jumpServerAndProxyCommandCannotBeUsedTogether =>
-      'Atlama sunucusu ile ProxyCommand birlikte kullanılamaz.';
-
-  @override
-  String get noConnectionMethod =>
-      'SSH, Monitor veya her ikisini yapılandırın.';
 
   @override
   String get keepForeground => 'Uygulamayı ön planda tut!';
@@ -882,10 +863,6 @@ class AppLocalizationsTr extends AppLocalizations {
   @override
   String get proxyCommandNeedsLinux =>
       'ProxyCommand bu cihazın Linux ortamında çalışır. Önce bir Linux sistemi kurun.';
-
-  @override
-  String get proxyCommandMobileTip =>
-      'Telefonda komut seçili Linux sisteminde çalışır. Kullandığı araçları (nc, socat, …) önce oraya kurun.';
 
   @override
   String get pvePasswordRequired =>
@@ -2402,10 +2379,6 @@ class AppLocalizationsTr extends AppLocalizations {
   String get connection => 'Bağlantı';
 
   @override
-  String get connectionTip =>
-      'İkisi aynı anda açık olabilir. Sıra, denendikleri sıradır.';
-
-  @override
   String get transportNoneOn => 'İkisi de kapalı — bu sunucuya bağlanılamaz.';
 
   @override
@@ -2445,10 +2418,6 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get sshLegacyAlgorithms => 'Eski algoritmalar';
-
-  @override
-  String get sshLegacyAlgorithmsTip =>
-      'Yalnızca SHA-1 `ssh-rsa` host anahtarı veya SHA-1 anahtar değişimi sunan eski SSH sunucuları (yönlendirici ya da anahtar gibi) içindir. Daha az güvenlidir; yalnızca ihtiyacı olan hostlar için etkinleştirin.';
 
   @override
   String get appearanceAndPlace => 'Görünüm ve konum';
@@ -7775,13 +7744,7 @@ class AppLocalizationsTr extends AppLocalizations {
   String get sshProxies => 'Vekil sunucular';
 
   @override
-  String get sshRoute => 'Rota';
-
-  @override
   String get sshRouteDirect => 'Doğrudan';
-
-  @override
-  String get sshRouteJump => 'Atlama';
 
   @override
   String get sshRouteCommand => 'Komut';
@@ -7804,30 +7767,7 @@ class AppLocalizationsTr extends AppLocalizations {
       'Geçersiz DERP harita URL’si (https:// kullanın; http:// yalnızca loopback veya özel IP adresleri için izinlidir ve gömülü kimlik bilgisi içeremez)';
 
   @override
-  String get tailcatConflict =>
-      'Tailcat; atlama sunucusu, proxy, Tailscale, ProxyCommand veya Mosh ile birlikte kullanılamaz.';
-
-  @override
   String get tailcatScanQr => 'Tailcat QR tara';
-
-  @override
-  String get sshProxyConflict =>
-      'Vekil sunucu, atlama sunucusu veya ProxyCommand ile birlikte kullanılamaz.';
-
-  @override
-  String get sshProxySharedTip =>
-      'Bu vekil sunucuyu düzenlemek, ilişkili tüm sunucuların kullandığı ayarı değiştirir.';
-
-  @override
-  String sshProxyInUse(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: '$count sunucu bunu kullanıyor ve doğrudan bağlantıya geçecek.',
-      one: '1 sunucu bunu kullanıyor ve doğrudan bağlantıya geçecek.',
-    );
-    return '$_temp0';
-  }
 
   @override
   String get shareOmittedMissingProxy =>
@@ -8056,22 +7996,7 @@ class AppLocalizationsTr extends AppLocalizations {
       'Bu derlemede userspace Tailscale kullanılamıyor.';
 
   @override
-  String tailscaleAccountInUse(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other:
-          '$count sunucu bunu kullanıyor. Tailscale bağlantıları temizlenecek.',
-      one: '1 sunucu bunu kullanıyor. Tailscale bağlantısı temizlenecek.',
-    );
-    return '$_temp0';
-  }
-
-  @override
   String get tailscalePeers => 'Eşler';
-
-  @override
-  String get tailscalePickPeer => 'Eş seç';
 
   @override
   String get tailscaleNoPeers => 'Bu tailnet içinde eş yok.';
@@ -8093,10 +8018,6 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get tailscaleBatchImport => 'Toplu içe aktar';
-
-  @override
-  String get sshTailscaleConflict =>
-      'Tailscale, atlama sunucusu, proxy veya ProxyCommand ile birlikte kullanılamaz.';
 
   @override
   String termLiveSessions(int count) {
@@ -8279,9 +8200,6 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get routeEditorAdvanced => 'Gelişmiş';
-
-  @override
-  String get routeRoutes => 'Rotalar';
 
   @override
   String get routeAddRoute => 'Rota ekle';

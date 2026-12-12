@@ -473,9 +473,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get extraArgs => '追加引数';
 
   @override
-  String get fallbackAddrs => '代替の接続先';
-
-  @override
   String fileTooLarge(String file, String size, String sizeMax) {
     return 'ファイル「$file」のサイズ $size は上限 $sizeMax を超えています。';
   }
@@ -645,27 +642,12 @@ class AppLocalizationsJa extends AppLocalizations {
   String get invalidHostFormat => 'ホストの形式が無効です。IPv4、IPv6、ドメインで使える文字のみ利用できます。';
 
   @override
-  String get jumpServer => 'ジャンプサーバー';
-
-  @override
-  String jumpServersNotFoundFmt(String serverName, String jumpIds) {
-    return '$serverName の踏み台サーバーが見つかりません: $jumpIds';
-  }
-
-  @override
   String nameAlreadyExistsFmt(String name) {
     return '「$name」は既に存在します';
   }
 
   @override
   String get noJumpServerAvailable => '利用できる踏み台サーバーがありません。';
-
-  @override
-  String get jumpServerAndProxyCommandCannotBeUsedTogether =>
-      '踏み台サーバーと ProxyCommand は併用できません。';
-
-  @override
-  String get noConnectionMethod => 'SSH、Monitor、または両方を設定してください。';
 
   @override
   String get keepForeground => 'アプリを前面に保ってください！';
@@ -847,10 +829,6 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String get proxyCommandNeedsLinux =>
       'ProxyCommand はこの端末の Linux 環境で実行されます。先に Linux システムをインストールしてください。';
-
-  @override
-  String get proxyCommandMobileTip =>
-      'スマートフォンでは、このコマンドは選択中の Linux システムで実行されます。使用するツール（nc、socat など）を先にそこへインストールしてください。';
 
   @override
   String get pvePasswordRequired => 'PVE のパスワードが必要です。サーバー設定で指定してください。';
@@ -2284,9 +2262,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get connection => '接続';
 
   @override
-  String get connectionTip => '両方を同時に有効にできます。並び順が接続を試す順序です。';
-
-  @override
   String get transportNoneOn => 'どちらも無効です — このサーバーには接続できません。';
 
   @override
@@ -2324,10 +2299,6 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get sshLegacyAlgorithms => '古いアルゴリズム';
-
-  @override
-  String get sshLegacyAlgorithmsTip =>
-      'SHA-1 の `ssh-rsa` ホスト鍵または SHA-1 鍵交換しか提供しない古い SSH サーバー（ルーターやスイッチなど）向けです。安全性が低いため、必要なホストでのみ有効にしてください。';
 
   @override
   String get appearanceAndPlace => '外観と場所';
@@ -7497,13 +7468,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get sshProxies => 'プロキシ';
 
   @override
-  String get sshRoute => '経路';
-
-  @override
   String get sshRouteDirect => '直接接続';
-
-  @override
-  String get sshRouteJump => 'ジャンプ';
 
   @override
   String get sshRouteCommand => 'コマンド';
@@ -7525,28 +7490,7 @@ class AppLocalizationsJa extends AppLocalizations {
       '無効な DERP マップ URL です（https:// を使用してください。http:// はループバックまたはプライベート IP のみ許可され、認証情報は含められません）';
 
   @override
-  String get tailcatConflict =>
-      'Tailcat は踏み台サーバー、プロキシ、Tailscale、ProxyCommand、または Mosh と併用できません。';
-
-  @override
   String get tailcatScanQr => 'Tailcat QR をスキャン';
-
-  @override
-  String get sshProxyConflict => 'プロキシはジャンプサーバーや ProxyCommand と併用できません。';
-
-  @override
-  String get sshProxySharedTip => 'このプロキシを編集すると、関連付けられたすべてのサーバーに反映されます。';
-
-  @override
-  String sshProxyInUse(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: '$count 台のサーバーがこのプロキシを使用しています。直接接続に切り替わります。',
-      one: '1 台のサーバーがこのプロキシを使用しています。直接接続に切り替わります。',
-    );
-    return '$_temp0';
-  }
 
   @override
   String get shareOmittedMissingProxy => 'SSH プロキシ。この端末のプロキシ一覧に保存されていないためです。';
@@ -7771,15 +7715,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get tailscaleUnavailable => 'このビルドではユーザー空間 Tailscale を利用できません。';
 
   @override
-  String tailscaleAccountInUse(int count) {
-    return '$count 台のサーバーがこのアカウントを使用しています。削除すると Tailscale 紐付けが解除されます。';
-  }
-
-  @override
   String get tailscalePeers => 'ピア';
-
-  @override
-  String get tailscalePickPeer => 'ピアを選択';
 
   @override
   String get tailscaleNoPeers => 'この tailnet にピアはありません。';
@@ -7801,10 +7737,6 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get tailscaleBatchImport => '一括インポート';
-
-  @override
-  String get sshTailscaleConflict =>
-      'Tailscale は踏み台サーバー、プロキシ、ProxyCommand と併用できません。';
 
   @override
   String termLiveSessions(int count) {
@@ -7987,9 +7919,6 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get routeEditorAdvanced => '詳細';
-
-  @override
-  String get routeRoutes => 'ルート';
 
   @override
   String get routeAddRoute => 'ルートを追加';
