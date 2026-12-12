@@ -341,20 +341,6 @@ void main() {
     /// Waits for every host key write queued so far.
     Future<void> settled() => forgetHostKey('');
 
-    test('a key accepted for a stored server is filed under each of its SSH nodes', () async {
-      Stores.server.saveLegacy(
-        const LegacySpiData(
-          base: Spi(id: 's', name: 's'),
-          ssh: legacy.SshCredential(ip: '10.0.0.1', alterUrl: 'root@a.example.com:22'),
-        ),
-      );
-      await persistHostKeyFingerprint('s::ssh-ed25519', fp);
-      expect(known(), {
-        '${RouteIds.sshNode('s')}::ssh-ed25519': fp,
-        '${RouteIds.sshNodeAlt('s')}::ssh-ed25519': fp,
-      });
-    });
-
     test('a key accepted for an id no server has stays under it', () async {
       await persistHostKeyFingerprint('adhoc::ssh-ed25519', fp);
       expect(known(), {'adhoc::ssh-ed25519': fp});
@@ -385,7 +371,7 @@ void main() {
       await settled();
 
       final viaJump = RouteIds.sshNode('s', via: RouteIds.sshNode('j'));
-      expect(Stores.server.sshNodeIdsOf('s'), [viaJump]);
+      expect(Stores.server.sshNodeAddressesOf('s').keys.toList(), [viaJump]);
       expect(known(), {'$viaJump::ssh-ed25519': fp});
     });
 
@@ -396,21 +382,10 @@ void main() {
           ssh: legacy.SshCredential(ip: '10.0.0.1', alterUrl: 'root@a.example.com:22'),
         ),
       );
-      await persistHostKeyFingerprint('s::ssh-ed25519', fp);
-      await forgetHostKeysOf(Stores.server.sshNodeIdsOf('s').toSet(), keyType: 'ssh-ed25519');
+      await persistHostKeyFingerprint('${RouteIds.sshNode('s')}::ssh-ed25519', fp);
+      await persistHostKeyFingerprint('${RouteIds.sshNodeAlt('s')}::ssh-ed25519', fp);
+      await forgetHostKeysOf(Stores.server.sshNodeAddressesOf('s').keys.toSet(), keyType: 'ssh-ed25519');
       expect(known(), isEmpty);
-    });
-
-    test('a key accepted through a shared SSH node is filed under it', () async {
-      Stores.server.saveLegacy(
-        const LegacySpiData(
-          base: Spi(id: 's', name: 's'),
-          ssh: legacy.SshCredential(ip: '10.0.0.1'),
-        ),
-      );
-      Stores.node.promoteToShared(RouteIds.sshNode('s'), names: {RouteIds.sshNode('s'): 'Edge'});
-      await persistHostKeyFingerprint('s::ssh-ed25519', fp);
-      expect(known(), {'${RouteIds.sshNode('s')}::ssh-ed25519': fp});
     });
 
     test('dropping the alterUrl forgets its keys and pins nothing on the ip', () async {

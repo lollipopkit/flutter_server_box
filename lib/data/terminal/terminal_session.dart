@@ -113,7 +113,7 @@ bool isRetryableTerminalConnectionError(Object error) {
   if (error is TerminalConsoleErr) return error.retryable;
   return error is TimeoutException ||
       error is SocketException ||
-      isJumpFailoverError(error);
+      isTransientSshError(error);
 }
 
 /// A terminal and the shell feeding it, with no page attached.
@@ -506,7 +506,7 @@ class TerminalSession {
     required BuildContext? context,
     required int closes,
   }) async {
-    // Before `genClient` rather than after: a connection that never returns is
+    // Before dialing rather than after: a connection that never returns is
     // exactly the one worth having a record of, and it is the case where the
     // next crumb never arrives.
     Diag.crumb(SbDiag.terminal, 'open ssh shell', data: {'session': session});

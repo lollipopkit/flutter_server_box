@@ -47,11 +47,16 @@ void main() {
   }
 
   group('transport failover architectural guardrails', () {
-    test('direct genClient calls stay confined to core transport layers', () {
+    test('direct route dials stay confined to approved layers', () {
       const allowed = <String>{
-        'lib/core/ssh/client.dart',
+        'lib/data/file/transfer_worker.dart',
+        'lib/data/provider/ai/global_agent_server.dart',
+        'lib/data/provider/server/single.dart',
+        'lib/data/terminal/terminal_session.dart',
       };
-      final pattern = RegExp(r'\bgenClient\s*\(');
+      final pattern = RegExp(
+        r'\bRouteDialService\.(dialSsh|dialSpi|dialGraph)\s*\(',
+      );
       final matched = <String>{};
       final violations = <String>[];
       for (final file in scanLibDartSources()) {
@@ -63,14 +68,14 @@ void main() {
         violations,
         isEmpty,
         reason:
-            'New call sites must not call genClient() directly. Reuse '
+            'New call sites must not dial a route directly. Reuse '
             'ServerNotifier.ensureExec(), TerminalSession, or ServerTcpDialer '
             'with SpiRouteQuery.orderedTransportsOf() + tryServerTransports().',
       );
       expect(
         allowed.difference(matched),
         isEmpty,
-        reason: 'Remove stale entries from genClient allowlist after refactors.',
+        reason: 'Remove stale entries from the route dial allowlist after refactors.',
       );
     });
 
@@ -128,8 +133,8 @@ void main() {
         violations,
         isEmpty,
         reason:
-            'New code must share Monitor connections via RouteDialService / '
-            'MonitorClientLease (not raw MonitorHttpClient(...)) and participate '
+            'New code must share Monitor connections via '
+            'RouteDialService.acquireMonitor (not raw MonitorHttpClient(...)) and participate '
             'in failover via SpiRouteQuery.orderedTransportsOf() + tryServerTransports().',
       );
       expect(

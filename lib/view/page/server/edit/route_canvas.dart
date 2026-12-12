@@ -25,7 +25,7 @@ import 'package:server_box/view/widget/route_delete_confirm.dart';
 
 /// Interactive left-to-right route topology canvas (`This device` -> hops ->
 /// destinations) used inline in `RouteEditorSection` and expanded in
-/// [RouteCanvasPage] (#2107 PR 6).
+/// [RouteCanvasPage] (#2107).
 class RouteTopologyCanvas extends ConsumerStatefulWidget {
   const RouteTopologyCanvas({
     super.key,
@@ -1380,7 +1380,7 @@ class _RouteTopologyCanvasState extends ConsumerState<RouteTopologyCanvas> {
 }
 
 /// Full-screen interactive topology canvas editor pushed from
-/// `RouteEditorSection` (#2107 PR 6).
+/// `RouteEditorSection` (#2107).
 class RouteCanvasPage extends ConsumerStatefulWidget {
   const RouteCanvasPage({
     super.key,

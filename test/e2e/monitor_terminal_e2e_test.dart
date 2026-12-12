@@ -3,8 +3,10 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/monitor/terminal.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
+import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/data/model/terminal/shell_backend.dart';
+
+import '../helpers/route_fixture.dart';
 
 /// End-to-end against a live `monitor` agent over HTTPS or loopback.
 ///
@@ -34,16 +36,15 @@ void main() {
     return;
   }
 
-  late MonitorHttpCredential monitor;
-
-  setUpAll(() {
-    monitor = MonitorHttpCredential(addr: url, pwd: pwd);
-  });
+  final fx = monitorServerFixture(id: 'monitor-e2e', name: 'monitor-e2e', url: url, pwd: pwd);
+  tearDown(RouteDialService.resetPoolsForTesting);
+  MonitorShellBackend backendFor() =>
+      MonitorShellBackend.forServer(fx.spi, routeGraph: fx.graph);
 
   /// Opens a shell and returns it together with a buffer of everything it has
   /// written so far.
   Future<(ShellBackend, ShellSession, StringBuffer)> open() async {
-    final backend = MonitorShellBackend(monitor);
+    final backend = backendFor();
     final session = await backend.openShell(width: 80, height: 24);
     final seen = StringBuffer();
     session.stdout?.listen((data) => seen.write(utf8.decode(data, allowMalformed: true)));
@@ -125,7 +126,7 @@ void main() {
   }, timeout: const Timeout(Duration(seconds: 60)));
 
   test('refuses to run a second command on the one PTY', () async {
-    final backend = MonitorShellBackend(monitor);
+    final backend = backendFor();
     addTearDown(backend.close);
 
     expect(backend.supportsExec, isFalse);

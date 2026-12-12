@@ -1,8 +1,10 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 
 /// What happens to the store when the user says no.
@@ -30,14 +32,20 @@ void main() {
   /// [asked] collects what the user was shown, because "was the user asked at
   /// all" is half of what is under test — a host already known must connect
   /// without a dialog, or every reconnect interrupts.
-  ({HostKeyVerifier verifier, List<HostKeyPromptInfo> asked, List<String> wrote})
-  build(Map<String, String> cache, {required bool answer}) {
+  ({NodeHostKeyVerifier verifier, List<HostKeyPromptInfo> asked, List<String> wrote})
+  build(
+    Map<String, String> cache, {
+    required bool answer,
+    bool returnMismatchDirectly = false,
+  }) {
     final asked = <HostKeyPromptInfo>[];
     final wrote = <String>[];
     return (
-      verifier: HostKeyVerifier(
+      verifier: NodeHostKeyVerifier(
+        node: const SshNode(id: 'n-1', host: '10.0.0.1', port: 22, credentialId: 'c-1'),
         spi: const Spi(id: 'srv-1', name: 'srv'),
         cache: cache,
+        returnMismatchDirectly: returnMismatchDirectly,
         prompt: (info) async {
           asked.add(info);
           return answer;
@@ -54,18 +62,18 @@ void main() {
       final cache = <String, String>{};
       final t = build(cache, answer: true);
 
-      expect(await t.verifier.call('ssh-ed25519', key(1)), isTrue);
+      expect(await t.verifier.call('ssh-ed25519', key(1)), SSHHostkeyVerdict.accept);
 
       expect(t.asked.single.isMismatch, isFalse);
-      expect(t.wrote, ['srv-1::ssh-ed25519=${fingerprintOf(1)}']);
-      expect(cache['srv-1::ssh-ed25519'], fingerprintOf(1));
+      expect(t.wrote, ['n-1::ssh-ed25519=${fingerprintOf(1)}']);
+      expect(cache['n-1::ssh-ed25519'], fingerprintOf(1));
     });
 
     test('is refused, and nothing is written down', () async {
       final cache = <String, String>{};
       final t = build(cache, answer: false);
 
-      expect(await t.verifier.call('ssh-ed25519', key(1)), isFalse);
+      expect(await t.verifier.call('ssh-ed25519', key(1)), SSHHostkeyVerdict.reject);
 
       expect(t.asked, hasLength(1));
       expect(t.wrote, isEmpty, reason: 'a refusal is not a decision to store');
@@ -75,10 +83,10 @@ void main() {
 
   group('a host already on file', () {
     test('offering the same key is not asked about again', () async {
-      final cache = {'srv-1::ssh-ed25519': fingerprintOf(1)};
+      final cache = {'n-1::ssh-ed25519': fingerprintOf(1)};
       final t = build(cache, answer: false);
 
-      expect(await t.verifier.call('ssh-ed25519', key(1)), isTrue);
+      expect(await t.verifier.call('ssh-ed25519', key(1)), SSHHostkeyVerdict.accept);
 
       expect(
         t.asked,
@@ -90,10 +98,10 @@ void main() {
     });
 
     test('offering a different one is asked about as a mismatch', () async {
-      final cache = {'srv-1::ssh-ed25519': fingerprintOf(1)};
+      final cache = {'n-1::ssh-ed25519': fingerprintOf(1)};
       final t = build(cache, answer: true);
 
-      expect(await t.verifier.call('ssh-ed25519', key(9)), isTrue);
+      expect(await t.verifier.call('ssh-ed25519', key(9)), SSHHostkeyVerdict.accept);
 
       final info = t.asked.single;
       expect(info.isMismatch, isTrue);
@@ -103,18 +111,31 @@ void main() {
         reason: 'the dialog has to show what it is replacing, or the user is '
             'agreeing to nothing in particular',
       );
-      expect(cache['srv-1::ssh-ed25519'], fingerprintOf(9));
-      expect(t.wrote, ['srv-1::ssh-ed25519=${fingerprintOf(9)}']);
+      expect(cache['n-1::ssh-ed25519'], fingerprintOf(9));
+      expect(t.wrote, ['n-1::ssh-ed25519=${fingerprintOf(9)}']);
+    });
+
+    test('when dialling routes, it is a mismatch: nobody is asked, nothing moves', () async {
+      // The default for a dial: the candidate is excluded and another route
+      // tried, so a home LAN address reached from elsewhere never prompts.
+      final cache = {'n-1::ssh-ed25519': fingerprintOf(1)};
+      final t = build(cache, answer: true, returnMismatchDirectly: true);
+
+      expect(await t.verifier.call('ssh-ed25519', key(9)), SSHHostkeyVerdict.mismatch);
+
+      expect(t.asked, isEmpty);
+      expect(t.wrote, isEmpty);
+      expect(cache, {'n-1::ssh-ed25519': fingerprintOf(1)});
     });
 
     test('and refusing it leaves the key that was there', () async {
-      final cache = {'srv-1::ssh-ed25519': fingerprintOf(1)};
+      final cache = {'n-1::ssh-ed25519': fingerprintOf(1)};
       final t = build(cache, answer: false);
 
-      expect(await t.verifier.call('ssh-ed25519', key(9)), isFalse);
+      expect(await t.verifier.call('ssh-ed25519', key(9)), SSHHostkeyVerdict.reject);
 
       expect(
-        cache['srv-1::ssh-ed25519'],
+        cache['n-1::ssh-ed25519'],
         fingerprintOf(1),
         reason: 'replacing it here would trust whatever answered next time, '
             'which is what the user just refused',
@@ -127,15 +148,15 @@ void main() {
     // A server offers whichever type the client negotiated. Filed under one
     // key, an accepted ed25519 would silently vouch for an RSA key nobody has
     // seen — and the mismatch branch above would never run.
-    final cache = {'srv-1::ssh-ed25519': fingerprintOf(1)};
+    final cache = {'n-1::ssh-ed25519': fingerprintOf(1)};
     final t = build(cache, answer: true);
 
-    expect(await t.verifier.call('ssh-rsa', key(5)), isTrue);
+    expect(await t.verifier.call('ssh-rsa', key(5)), SSHHostkeyVerdict.accept);
 
     expect(t.asked.single.isMismatch, isFalse);
     expect(cache, {
-      'srv-1::ssh-ed25519': fingerprintOf(1),
-      'srv-1::ssh-rsa': fingerprintOf(5),
+      'n-1::ssh-ed25519': fingerprintOf(1),
+      'n-1::ssh-rsa': fingerprintOf(5),
     });
   });
 
@@ -145,15 +166,15 @@ void main() {
         .encode(fingerprint)
         .map((byte) => byte.toRadixString(16).padLeft(2, '0'))
         .join(':');
-    final cache = {'srv-1::ssh-ed25519': legacyMisencoded};
+    final cache = {'n-1::ssh-ed25519': legacyMisencoded};
     final t = build(cache, answer: false);
 
     expect(fingerprintToOpenSsh(key(3)), fingerprint);
     expect(normalizeStoredFingerprint(legacyMisencoded), fingerprint);
-    expect(await t.verifier.call('ssh-ed25519', key(3)), isTrue);
+    expect(await t.verifier.call('ssh-ed25519', key(3)), SSHHostkeyVerdict.accept);
     expect(t.asked, isEmpty);
-    expect(cache['srv-1::ssh-ed25519'], fingerprint);
-    expect(t.wrote, ['srv-1::ssh-ed25519=$fingerprint']);
+    expect(cache['n-1::ssh-ed25519'], fingerprint);
+    expect(t.wrote, ['n-1::ssh-ed25519=$fingerprint']);
   });
 
   test('accepts the raw SHA256 digest used by older dartssh2 versions', () {

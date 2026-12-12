@@ -249,7 +249,6 @@ final class WidgetSync {
               nodeId: ep.nodeId,
               url: previous.endpoint,
               pwd: ep.pwd,
-              legacyUser: ep.legacyUser,
               certSha256: ep.certSha256,
               allowInsecure: ep.allowInsecure,
             ),
@@ -271,7 +270,6 @@ final class WidgetSync {
                 nodeId: ep.nodeId,
                 url: legacyEndpointToRevoke,
                 pwd: ep.pwd,
-                legacyUser: ep.legacyUser,
                 certSha256: ep.certSha256,
                 allowInsecure: ep.allowInsecure,
               ),
@@ -747,7 +745,6 @@ final class WidgetSync {
       addr: ep.endpoint,
       fallbackAddr: fallbackAddr,
       pwd: ep.pwd,
-      legacyUser: ep.legacyUser,
       certSha256: ep.certSha256,
       allowInsecure: ep.allowInsecure,
     );

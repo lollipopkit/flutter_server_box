@@ -24,7 +24,6 @@ final class DirectMonitorEndpoint {
     required this.nodeId,
     required String url,
     this.pwd,
-    this.legacyUser,
     this.certSha256,
     this.allowInsecure = false,
   }) : url = url.trim(),
@@ -36,21 +35,19 @@ final class DirectMonitorEndpoint {
   /// Normalized agent endpoint (`normalizeAgentEndpoint(url)`).
   final String endpoint;
   final String? pwd;
-  final String? legacyUser;
   final String? certSha256;
   final bool allowInsecure;
 
   /// Key capturing every property that requires re-minting a scoped token when
   /// changed.
   Object get issueKey =>
-      (nodeId, endpoint, pwd, legacyUser, certSha256, allowInsecure);
+      (nodeId, endpoint, pwd, certSha256, allowInsecure);
 
   /// Temporary bridge for constructing an ad-hoc `MonitorHttpClient` for a
   /// single mint/revoke call.
   MonitorHttpCredential toLegacyCredential() => MonitorHttpCredential(
     addr: url,
     pwd: pwd,
-    legacyUser: legacyUser,
     certSha256: certSha256,
     allowInsecure: allowInsecure,
   );
@@ -62,13 +59,12 @@ final class DirectMonitorEndpoint {
       other.url == url &&
       other.endpoint == endpoint &&
       other.pwd == pwd &&
-      other.legacyUser == legacyUser &&
       other.certSha256 == certSha256 &&
       other.allowInsecure == allowInsecure;
 
   @override
   int get hashCode =>
-      Object.hash(nodeId, url, endpoint, pwd, legacyUser, certSha256, allowInsecure);
+      Object.hash(nodeId, url, endpoint, pwd, certSha256, allowInsecure);
 
   @override
   String toString() => 'DirectMonitorEndpoint($nodeId, $endpoint)';

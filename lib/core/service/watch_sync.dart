@@ -1729,7 +1729,6 @@ final class WatchSync {
       addr: targetAddr,
       fallbackAddr: fallbackAddr,
       pwd: ep.pwd,
-      legacyUser: ep.legacyUser,
       certSha256: ep.certSha256,
       allowInsecure: ep.allowInsecure,
     );

@@ -1,6 +1,6 @@
 /// Self-contained end-to-end tests dialing a real local `sshd` through real
 /// bidirectional-forwarding SOCKS5 (no-auth & RFC 1929 user/pass) and HTTP
-/// CONNECT (no-auth & Basic auth) proxies using the app's real [genClient] and
+/// CONNECT (no-auth & Basic auth) proxies using the app's real [RouteDialService.dialSsh] and
 /// [probeHostKey] code paths.
 library;
 
@@ -11,7 +11,7 @@ import 'dart:typed_data';
 
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:server_box/core/ssh/client.dart';
+import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/ssh/host_key_probe.dart';
 import 'package:server_box/core/ssh/socks5.dart';
 import 'package:server_box/data/model/app/error.dart';
@@ -546,20 +546,16 @@ void main() {
 
     Future<String> runCommandVia({
       required Spi spi,
-      Map<String, Spi>? jumpSpisById,
-      Map<String, SshProxy>? proxiesById,
       required String command,
     }) async {
-      final client = await genClient(
+      final client = (await RouteDialService.dialSsh(
         spi,
-        jumpSpisById: jumpSpisById,
-        proxiesById: proxiesById,
         timeout: const Duration(seconds: 8),
         knownHostFingerprints: const {},
         hostCertAuthorities: const [],
         onHostKeyPrompt: (_) async => true,
         onHostKeyAccepted: (_, _) {},
-      );
+      )).client;
       try {
         await client.authenticated;
         final out = await client.run(command);
@@ -590,14 +586,14 @@ void main() {
       );
 
       final before = socks5NoAuth.connectionsHandled;
-      final client = await genClient(
+      final client = (await RouteDialService.dialSsh(
         spi,
         timeout: const Duration(seconds: 8),
         knownHostFingerprints: const {},
         hostCertAuthorities: const [],
         onHostKeyPrompt: (_) async => true,
         onHostKeyAccepted: (_, _) {},
-      );
+      )).client;
       try {
         await client.authenticated;
         final out = utf8.decode(await client.run('echo socks5-e2e-ok')).trim();
@@ -1034,7 +1030,7 @@ void main() {
       expect(socks5NoAuth.connectionsHandled, before + 1);
     });
 
-    test('genClient does not retry alterUrl on HTTP 401/403/407 proxy denials, but retries on HTTP 502', () async {
+    test('a dial does not retry alterUrl on HTTP 401/403/407 proxy denials, but retries on HTTP 502', () async {
       for (final status in const ['401', '403', '407']) {
         var attempts = 0;
         final denyServer = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
@@ -1074,7 +1070,7 @@ void main() {
             dialMode: DialMode.sequential,
           );
           await expectLater(
-            genClient(spi),
+            RouteDialService.dialSsh(spi),
             throwsA(isA<SSHErr>()),
           );
           expect(attempts, 1, reason: 'HTTP $status must not retry alterUrl');
@@ -1138,7 +1134,7 @@ void main() {
           dialMode: DialMode.sequential,
         );
         await expectLater(
-          genClient(spi),
+          RouteDialService.dialSsh(spi),
           throwsA(
             isA<SSHErr>().having(
               (e) => e.message,

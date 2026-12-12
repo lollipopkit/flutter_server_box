@@ -24,7 +24,6 @@ import 'package:server_box/core/ssh/noninteractive.dart';
 import 'package:server_box/data/file/prompt_queue.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/route/credential.dart' as route;
-import 'package:server_box/data/model/route/legacy_spi.dart';
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/route/route_graph.dart';
 import 'package:server_box/data/model/server/host_cert_authority.dart';
@@ -32,7 +31,6 @@ import 'package:server_box/data/model/server/monitor/monitor_capabilities.dart';
 import 'package:server_box/data/model/server/private_key_info.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart' as legacy;
-import 'package:server_box/data/model/server/ssh_proxy.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
 import 'package:server_box/data/store/credential.dart';
 import 'package:server_box/data/store/node.dart';
@@ -75,7 +73,7 @@ final class RouteMonitorLease {
   void release() => _lease.release();
 }
 
-/// Lazily acquired, single-flight holder for a [RouteMonitorLease] (#2107 PR 4).
+/// Lazily acquired, single-flight holder for a [RouteMonitorLease] (#2107).
 ///
 /// Reuses the live pooled lease across calls, automatically invalidates it on
 /// transport errors (so the next call fails over to another Monitor route),
@@ -89,6 +87,10 @@ final class RouteMonitorHolder {
   DialCancel? _openCancel;
   var _released = false;
 
+  /// Bumped by [dropLease]: an acquisition started under an older one is
+  /// discarded rather than becoming [_lease].
+  var _generation = 0;
+
   /// Currently held live lease, or null if not yet acquired or stale.
   RouteMonitorLease? get currentLease {
     final held = _lease;
@@ -101,15 +103,28 @@ final class RouteMonitorHolder {
   /// Acquires (or reuses) a live [RouteMonitorLease], sharing one in-flight
   /// acquisition across concurrent callers.
   Future<RouteMonitorLease> current() async {
-    if (_released) throw StateError('RouteMonitorHolder used after release');
-    final held = _lease;
-    if (held != null && held.isAlive) return held;
-    final lease = await (_opening ??= _open().whenComplete(() {
-      _opening = null;
-      _openCancel = null;
-    }));
-    if (_released) throw StateError('RouteMonitorHolder used after release');
-    return lease;
+    while (true) {
+      if (_released) throw StateError('RouteMonitorHolder used after release');
+      final held = _lease;
+      if (held != null && held.isAlive) return held;
+      final generation = _generation;
+      final opening = _opening ??= _open(generation).whenComplete(() {
+        if (generation == _generation) {
+          _opening = null;
+          _openCancel = null;
+        }
+      });
+      try {
+        final lease = await opening;
+        if (_released) {
+          throw StateError('RouteMonitorHolder used after release');
+        }
+        if (generation == _generation) return lease;
+      } on DialCancelledException {
+        if (_released || generation == _generation) rethrow;
+      }
+      // Dropped while acquiring: start again under the new generation.
+    }
   }
 
   /// Acquires a live lease and immediately retains an independent reference on
@@ -124,12 +139,15 @@ final class RouteMonitorHolder {
     }
   }
 
-  Future<RouteMonitorLease> _open() async {
+  Future<RouteMonitorLease> _open(int generation) async {
     final cancel = _openCancel = DialCancel();
     final lease = await _acquire(cancel);
-    if (_released) {
+    if (_released || generation != _generation) {
       lease.release();
-      throw StateError('RouteMonitorHolder used after release');
+      if (_released) {
+        throw StateError('RouteMonitorHolder used after release');
+      }
+      throw const DialCancelledException();
     }
     _lease?.release();
     return _lease = lease;
@@ -152,6 +170,17 @@ final class RouteMonitorHolder {
     } finally {
       retained.release();
     }
+  }
+
+  /// Lets go of the lease held now, keeping this holder usable: the next
+  /// [current] acquires afresh.
+  void dropLease() {
+    _generation++;
+    _openCancel?.cancel();
+    _openCancel = null;
+    _opening = null;
+    _lease?.release();
+    _lease = null;
   }
 
   void release() {
@@ -316,7 +345,7 @@ abstract final class RouteDialService {
     Error.throwWithStackTrace(primary, e.primaryStackTrace);
   }
 
-  /// Unified SSH dial entry point shared by `genClient`, `ServerNotifier`, and
+  /// Unified SSH dial entry point shared by `ServerNotifier` and
   /// `TerminalSession` (#2107):
   /// - emits `Diag.crumb` telemetry,
   /// - wires `conn.client.done` to release underlying hop leases / transports,
@@ -331,8 +360,6 @@ abstract final class RouteDialService {
     Duration timeout = const Duration(seconds: 5),
     void Function(GenSSHClientStatus)? onStatus,
     Map<String, String>? privateKeysByKeyId,
-    Map<String, Spi>? jumpSpisById,
-    Map<String, SshProxy>? proxiesById,
     Map<String, TailscaleAccount>? tailscaleAccountsById,
     String? tailscaleStateRoot,
     SSHKeyboardInteractiveHandler? onKeyboardInteractive,
@@ -347,7 +374,6 @@ abstract final class RouteDialService {
     NodeDialerRegistry? dialers,
     RouteDialer dialer = defaultDialer,
     bool returnHostKeyMismatchDirectly = true,
-    bool awaitSshHandshake = true,
   }) async {
     final via = diagViaForSpi(spi);
     if (Diag.enabled) {
@@ -388,8 +414,6 @@ abstract final class RouteDialService {
         timeout: timeout,
         onStatus: onStatus,
         privateKeysByKeyId: privateKeysByKeyId,
-        jumpSpisById: jumpSpisById,
-        proxiesById: proxiesById,
         tailscaleAccountsById: tailscaleAccountsById,
         tailscaleStateRoot: tailscaleStateRoot,
         onKeyboardInteractive: onKeyboardInteractive,
@@ -404,7 +428,6 @@ abstract final class RouteDialService {
         dialers: dialers,
         dialer: dialer,
         returnHostKeyMismatchDirectly: returnHostKeyMismatchDirectly,
-        awaitSshHandshake: awaitSshHandshake,
       );
       final conn = result.connection as SshConnection;
       unawaited(
@@ -606,13 +629,8 @@ abstract final class RouteDialService {
     final hostEntries = <String, String>{};
     final keyEntries = <String, String>{};
     for (final hop in sshHops) {
-      final hostIds = <String>{
-        hop.id,
-        if (hop.ownerServerId != null) hop.ownerServerId!,
-      };
       for (final entry in knownHostFingerprints.entries) {
-        final (id, _) = splitHostKeyStorageKey(entry.key);
-        if (hostIds.contains(id)) {
+        if (splitHostKeyStorageKey(entry.key).$1 == hop.id) {
           hostEntries[entry.key] = entry.value;
         }
       }
@@ -788,7 +806,6 @@ abstract final class RouteDialService {
           sshHopPool: sshHopPool,
           monitorHopPool: monitorHopPool,
           dialers: dialers,
-          legacyMonitorUser: graph?.legacyMonitorUser,
         );
         final MonitorConnection conn;
         try {
@@ -1255,17 +1272,15 @@ abstract final class RouteDialService {
   /// Dials [spi] through [RoutePlanner] + [RouteDialer] using the live stores
   /// (plus any caller-supplied proxy, Tailscale account, or hook-server
   /// overlays).
-  static Future<RouteDialResult> dialSpi(
+  /// The candidates and dial context [dialSpi] works from (#2107).
+  static ({List<RouteCandidate> candidates, RouteDialContext context})
+  _spiDial(
     Spi spi, {
     Set<NodeKind>? allowed,
     String? preferNodeId,
-    DialMode? mode,
-    DialCancel? cancel,
     Duration timeout = const Duration(seconds: 5),
     void Function(GenSSHClientStatus)? onStatus,
     Map<String, String>? privateKeysByKeyId,
-    Map<String, Spi>? jumpSpisById,
-    Map<String, SshProxy>? proxiesById,
     Map<String, TailscaleAccount>? tailscaleAccountsById,
     String? tailscaleStateRoot,
     SSHKeyboardInteractiveHandler? onKeyboardInteractive,
@@ -1278,15 +1293,11 @@ abstract final class RouteDialService {
     HopPool<SSHClient>? sshHopPool,
     HopPool<MonitorHttpClient>? monitorHopPool,
     NodeDialerRegistry? dialers,
-    RouteDialer dialer = defaultDialer,
     bool returnHostKeyMismatchDirectly = true,
-    bool awaitSshHandshake = true,
-  }) async {
+  }) {
     final (:effectiveSpi, :planner, :serverNames, :hookServers) =
         _prepareFromSpi(
           spi,
-          jumpSpisById: jumpSpisById,
-          proxiesById: proxiesById,
           tailscaleAccountsById: tailscaleAccountsById,
         );
 
@@ -1295,19 +1306,6 @@ abstract final class RouteDialService {
       preferNodeId: preferNodeId,
       allowed: allowed,
     );
-    if (candidates.isEmpty) {
-      throw RouteDialException([
-        RouteAttemptFailure(
-          route: const ServerRoute(nodeId: ''),
-          failureClass: DialFailureClass.configuration,
-          error: RouteConfigurationException(
-            'No enabled routes for server ${spi.name}',
-          ),
-          stackTrace: StackTrace.current,
-        ),
-      ]);
-    }
-
     final hostKeys = knownHostFingerprints != null
         ? Map<String, String>.of(knownHostFingerprints)
         : loadKnownHostFingerprints();
@@ -1335,15 +1333,126 @@ abstract final class RouteDialService {
       monitorHopPool: monitorHopPool,
       dialers: dialers,
       returnHostKeyMismatchDirectly: returnHostKeyMismatchDirectly,
-      awaitSshHandshake: awaitSshHandshake,
     );
 
+    return (candidates: candidates, context: context);
+  }
+
+  static Future<RouteDialResult> dialSpi(
+    Spi spi, {
+    Set<NodeKind>? allowed,
+    String? preferNodeId,
+    DialMode? mode,
+    DialCancel? cancel,
+    Duration timeout = const Duration(seconds: 5),
+    void Function(GenSSHClientStatus)? onStatus,
+    Map<String, String>? privateKeysByKeyId,
+    Map<String, TailscaleAccount>? tailscaleAccountsById,
+    String? tailscaleStateRoot,
+    SSHKeyboardInteractiveHandler? onKeyboardInteractive,
+    Map<String, String>? knownHostFingerprints,
+    List<HostCertAuthority>? hostCertAuthorities,
+    HostKeyPersistCallback? onHostKeyAccepted,
+    Future<bool> Function(HostKeyPromptInfo info)? onHostKeyPrompt,
+    NonInteractiveSsh? unattended,
+    PromptQueue? promptQueue,
+    HopPool<SSHClient>? sshHopPool,
+    HopPool<MonitorHttpClient>? monitorHopPool,
+    NodeDialerRegistry? dialers,
+    RouteDialer dialer = defaultDialer,
+    bool returnHostKeyMismatchDirectly = true,
+  }) async {
+    final (:candidates, :context) = _spiDial(
+      spi,
+      allowed: allowed,
+      preferNodeId: preferNodeId,
+      timeout: timeout,
+      onStatus: onStatus,
+      privateKeysByKeyId: privateKeysByKeyId,
+      tailscaleAccountsById: tailscaleAccountsById,
+      tailscaleStateRoot: tailscaleStateRoot,
+      onKeyboardInteractive: onKeyboardInteractive,
+      knownHostFingerprints: knownHostFingerprints,
+      hostCertAuthorities: hostCertAuthorities,
+      onHostKeyAccepted: onHostKeyAccepted,
+      onHostKeyPrompt: onHostKeyPrompt,
+      unattended: unattended,
+      promptQueue: promptQueue,
+      sshHopPool: sshHopPool,
+      monitorHopPool: monitorHopPool,
+      dialers: dialers,
+      returnHostKeyMismatchDirectly: returnHostKeyMismatchDirectly,
+    );
+    if (candidates.isEmpty) {
+      throw RouteDialException([
+        RouteAttemptFailure(
+          route: const ServerRoute(nodeId: ''),
+          failureClass: DialFailureClass.configuration,
+          error: RouteConfigurationException(
+            'No enabled routes for server ${spi.name}',
+          ),
+          stackTrace: StackTrace.current,
+        ),
+      ]);
+    }
     return dialer.dial(
       candidates,
       context: context,
-      mode: resolveDialMode(mode, effectiveSpi.dialMode),
+      mode: resolveDialMode(mode, context.spi.dialMode),
       cancel: cancel,
     );
+  }
+
+  /// The [SSHClient] a dial gives [spi]'s first SSH route (or [preferNodeId]),
+  /// over a freshly opened transport, before its handshake: what that route
+  /// is configured to authenticate with.
+  @visibleForTesting
+  static Future<SSHClient> buildSshClient(
+    Spi spi, {
+    String? preferNodeId,
+    Duration timeout = const Duration(seconds: 5),
+    Map<String, String>? privateKeysByKeyId,
+    Map<String, String>? knownHostFingerprints,
+    List<HostCertAuthority>? hostCertAuthorities,
+    SSHKeyboardInteractiveHandler? onKeyboardInteractive,
+    Future<bool> Function(HostKeyPromptInfo info)? onHostKeyPrompt,
+    HostKeyPersistCallback? onHostKeyAccepted,
+  }) async {
+    final (:candidates, :context) = _spiDial(
+      spi,
+      allowed: const {NodeKind.ssh},
+      preferNodeId: preferNodeId,
+      timeout: timeout,
+      privateKeysByKeyId: privateKeysByKeyId,
+      knownHostFingerprints: knownHostFingerprints,
+      hostCertAuthorities: hostCertAuthorities,
+      onKeyboardInteractive: onKeyboardInteractive,
+      onHostKeyPrompt: onHostKeyPrompt,
+      onHostKeyAccepted: onHostKeyAccepted,
+    );
+    // As a dial does: a pending route ahead fails closed, never skipped.
+    final candidate = candidates.firstOrNull;
+    if (candidate == null || candidate.isPending) {
+      throw RouteConfigurationException(
+        'No dialable SSH route for ${spi.name}',
+        nodeId: candidate?.pendingRefNodeId,
+      );
+    }
+    final node = candidate.destination as SshNode;
+    final cancel = DialCancel();
+    final transport = await openTransportChainForNode(
+      node,
+      context: context,
+      cancel: cancel,
+    );
+    final built = await buildSshClientForNode(
+      node,
+      transport: transport,
+      context: context,
+      siblingNodeIds: RouteDialer.sshSiblingIdsOf(candidates),
+      cancel: cancel,
+    );
+    return built.client;
   }
 
   /// Builds a self-contained, isolate-safe [RouteGraph] snapshot for [spi]
@@ -1351,15 +1460,11 @@ abstract final class RouteDialService {
   static RouteGraph snapshotGraph(
     Spi spi, {
     Map<String, String>? knownHostFingerprints,
-    Map<String, Spi>? jumpSpisById,
-    Map<String, SshProxy>? proxiesById,
     Map<String, TailscaleAccount>? tailscaleAccountsById,
   }) {
     final (:effectiveSpi, :planner, :serverNames, hookServers: _) =
         _prepareFromSpi(
           spi,
-          jumpSpisById: jumpSpisById,
-          proxiesById: proxiesById,
           tailscaleAccountsById: tailscaleAccountsById,
         );
     final allKeys = getIt.isRegistered<PrivateKeyStore>()
@@ -1397,7 +1502,6 @@ abstract final class RouteDialService {
     NodeDialerRegistry? dialers,
     RouteDialer dialer = defaultDialer,
     bool returnHostKeyMismatchDirectly = true,
-    bool awaitSshHandshake = true,
   }) {
     final spi = Spi(
       id: graph.serverId,
@@ -1454,7 +1558,6 @@ abstract final class RouteDialService {
       hostCertAuthorities: hostCertAuthorities,
       serverNamesById: {...graph.serverNames, graph.serverId: graph.serverName},
       tailscaleStateRoot: tailscaleStateRoot,
-      legacyMonitorUser: graph.legacyMonitorUser,
       timeout: timeout,
       onStatus: onStatus,
       onKeyboardInteractive: onKeyboardInteractive,
@@ -1466,7 +1569,6 @@ abstract final class RouteDialService {
       monitorHopPool: monitorHopPool,
       dialers: dialers,
       returnHostKeyMismatchDirectly: returnHostKeyMismatchDirectly,
-      awaitSshHandshake: awaitSshHandshake,
     );
 
     return dialer.dial(
@@ -1485,8 +1587,6 @@ abstract final class RouteDialService {
   })
   _prepareFromSpi(
     Spi spi, {
-    Map<String, Spi>? jumpSpisById,
-    Map<String, SshProxy>? proxiesById,
     Map<String, TailscaleAccount>? tailscaleAccountsById,
   }) {
     final hasStores =
@@ -1495,10 +1595,7 @@ abstract final class RouteDialService {
         getIt.isRegistered<CredentialStore>();
 
     // Fast path: canonical route-backed Spi backed by live stores.
-    if (spi.routes.isNotEmpty &&
-        hasStores &&
-        jumpSpisById == null &&
-        proxiesById == null) {
+    if (spi.routes.isNotEmpty && hasStores) {
       final planner = Stores.server.routePlanner();
       final allServers = Stores.server.fetch();
       final serverNames = <String, String>{
@@ -1563,23 +1660,6 @@ abstract final class RouteDialService {
         hookServers.putIfAbsent(s.id, () => s);
       }
       pendingVias.addAll(PendingRefs.allNodeVias(Stores.server.db));
-    }
-
-    if (proxiesById != null) {
-      for (final p in proxiesById.values) {
-        final liftedProxy = LegacySpi.liftProxy(p);
-        nodes[liftedProxy.node.id] = liftedProxy.node;
-        if (liftedProxy.credential case final pc?) {
-          creds[pc.id] = pc;
-        }
-      }
-    }
-
-    if (jumpSpisById != null) {
-      for (final s in jumpSpisById.values) {
-        serverNames[s.id] = s.name;
-        hookServers[s.id] = s;
-      }
     }
 
     final planner = RoutePlanner(

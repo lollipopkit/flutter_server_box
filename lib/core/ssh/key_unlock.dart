@@ -325,7 +325,7 @@ abstract final class PrivateKeyUnlock {
         //
         // `compute`, not `Computer.shared`: that one has to be turned on, and
         // is not in the transfer isolate — which reaches this file through
-        // `genClient` — nor under `flutter test`.
+        // the route dialer — nor under `flutter test`.
         final opened = await compute(decryptPem, [pem, passphrase]);
         // Cached only if the key is still the one this was asked about. The
         // caller gets it either way — it passed those bytes in — but a later

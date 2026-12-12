@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:server_box/core/ssh/client.dart';
+import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/data/model/route/credential.dart' as route;
 import 'package:server_box/data/model/server/private_key_info.dart';
 import 'package:server_box/data/store/stores.dart';
@@ -74,7 +74,7 @@ Future<SSHClient> _createClient({
     pwd: pwd,
     keyId: keyId,
   );
-  final client = await genClient(
+  final client = await RouteDialService.buildSshClient(
     spi,
     privateKeysByKeyId: privateKey != null && keyId != null
         ? {route.SshCredential.keyRefForId(keyId): privateKey}

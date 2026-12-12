@@ -185,7 +185,7 @@ abstract class ServerState with _$ServerState {
 /// published apart.
 typedef StatusLatency = ({int ms, ServerTransport transport});
 
-/// Factory for opening an [SSHClient] for [spi], defaulting to [genClient].
+/// Factory for opening an [SSHClient] for [spi], defaulting to [RouteDialService.dialSsh].
 typedef SshClientFactory = Future<SSHClient> Function(
   Spi spi, {
   required Duration timeout,

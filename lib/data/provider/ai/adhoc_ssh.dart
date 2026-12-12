@@ -44,7 +44,7 @@ class AdHocSshSession {
   /// written into the conversation verbatim.
   ///
   /// Its [Spi.id] is generated up front rather than when the host is saved, so
-  /// that the host key accepted now is filed under the same key the saved
+  /// that the host key accepted now is filed under the SSH node id the saved
   /// server will use and the user is not asked about it twice.
   final Spi spi;
 
@@ -56,8 +56,7 @@ class AdHocSshSession {
   /// Unsaved owned SSH credential for this ad-hoc session.
   final route.SshCredential? sshCredential;
 
-  /// The dialed [SshNode.id] under which the accepted host key was persisted,
-  /// if different from [spi.id].
+  /// The dialed [SshNode.id], under which the accepted host key is filed.
   final String? nodeId;
 
   /// The host key the user accepted, when they were asked. Null for a host
@@ -207,11 +206,7 @@ class AdHocSshSessions extends _$AdHocSshSessions {
   }
 
   void _forgetHostKeys(AdHocSshSession session) {
-    forgetHostKeyFingerprints(session.spi.id);
-    final nodeId = session.nodeId;
-    if (nodeId != null && nodeId != session.spi.id) {
-      forgetHostKeyFingerprints(nodeId);
-    }
+    if (session.nodeId case final nodeId?) forgetHostKeyFingerprints(nodeId);
   }
 
   void _publish() => state = Map.unmodifiable(_open);
