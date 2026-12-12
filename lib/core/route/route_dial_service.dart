@@ -1417,6 +1417,7 @@ abstract final class RouteDialService {
       node,
       transport: transport,
       context: context,
+      siblingNodeIds: RouteDialer.sshSiblingIdsOf(candidates),
       cancel: cancel,
     );
     return built.client;
