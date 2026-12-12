@@ -80,6 +80,13 @@ runs:
       shell: bash
       run: rm -rf "${{ steps.where.outputs.PUB-CACHE-PATH }}/git"
 
+    # The setup action extracts the SDK with `unzip`, which the Windows runner
+    # image no longer ships.
+    - name: Install unzip
+      if: inputs.step == 'restore' && runner.os == 'Windows'
+      shell: bash
+      run: command -v unzip >/dev/null || choco install unzip --no-progress -y
+
     # Skips the download when the SDK was restored above.
     - if: inputs.step == 'restore'
       uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
