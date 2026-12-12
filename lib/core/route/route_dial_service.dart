@@ -87,6 +87,10 @@ final class RouteMonitorHolder {
   DialCancel? _openCancel;
   var _released = false;
 
+  /// Bumped by [dropLease]: an acquisition started under an older one is
+  /// discarded rather than becoming [_lease].
+  var _generation = 0;
+
   /// Currently held live lease, or null if not yet acquired or stale.
   RouteMonitorLease? get currentLease {
     final held = _lease;
@@ -99,15 +103,28 @@ final class RouteMonitorHolder {
   /// Acquires (or reuses) a live [RouteMonitorLease], sharing one in-flight
   /// acquisition across concurrent callers.
   Future<RouteMonitorLease> current() async {
-    if (_released) throw StateError('RouteMonitorHolder used after release');
-    final held = _lease;
-    if (held != null && held.isAlive) return held;
-    final lease = await (_opening ??= _open().whenComplete(() {
-      _opening = null;
-      _openCancel = null;
-    }));
-    if (_released) throw StateError('RouteMonitorHolder used after release');
-    return lease;
+    while (true) {
+      if (_released) throw StateError('RouteMonitorHolder used after release');
+      final held = _lease;
+      if (held != null && held.isAlive) return held;
+      final generation = _generation;
+      final opening = _opening ??= _open(generation).whenComplete(() {
+        if (generation == _generation) {
+          _opening = null;
+          _openCancel = null;
+        }
+      });
+      try {
+        final lease = await opening;
+        if (_released) {
+          throw StateError('RouteMonitorHolder used after release');
+        }
+        if (generation == _generation) return lease;
+      } on DialCancelledException {
+        if (_released || generation == _generation) rethrow;
+      }
+      // Dropped while acquiring: start again under the new generation.
+    }
   }
 
   /// Acquires a live lease and immediately retains an independent reference on
@@ -122,12 +139,15 @@ final class RouteMonitorHolder {
     }
   }
 
-  Future<RouteMonitorLease> _open() async {
+  Future<RouteMonitorLease> _open(int generation) async {
     final cancel = _openCancel = DialCancel();
     final lease = await _acquire(cancel);
-    if (_released) {
+    if (_released || generation != _generation) {
       lease.release();
-      throw StateError('RouteMonitorHolder used after release');
+      if (_released) {
+        throw StateError('RouteMonitorHolder used after release');
+      }
+      throw const DialCancelledException();
     }
     _lease?.release();
     return _lease = lease;
@@ -155,6 +175,10 @@ final class RouteMonitorHolder {
   /// Lets go of the lease held now, keeping this holder usable: the next
   /// [current] acquires afresh.
   void dropLease() {
+    _generation++;
+    _openCancel?.cancel();
+    _openCancel = null;
+    _opening = null;
     _lease?.release();
     _lease = null;
   }
