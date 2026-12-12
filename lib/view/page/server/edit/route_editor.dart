@@ -1667,7 +1667,11 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
       String? cur = _draft.routes[i].nodeId;
       while (cur != null && seen.add(cur)) {
         if (cur == hopId) return true;
-        cur = mergedNodes[cur]?.via;
+        cur =
+            mergedNodes[cur]?.via ??
+            (_draft.clearedPendingViaNodeIds.contains(cur)
+                ? null
+                : PendingRefs.nodeViaOf(Stores.node.db, cur));
       }
     }
     return false;
@@ -1719,12 +1723,14 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
       workingDraft.ownedCredentials,
     );
 
+    final activeVia = _currentEffectiveVia(keyRemap: rekeyed.keyRemap);
     final String nodeId;
     if (_sharedNodeId != null) {
       final existingShared = storeNodes[_sharedNodeId];
       if (existingShared == null ||
           !existingShared.isShared ||
-          existingShared.kind != _destKind) {
+          existingShared.kind != _destKind ||
+          (activeVia != null && existingShared.via != activeVia)) {
         Toast.error(l10n.routeErrMissingNode);
         return;
       }

@@ -89,7 +89,7 @@ class _RouteTopologyCanvasState extends ConsumerState<RouteTopologyCanvas> {
 
   void _onTransformChanged() {
     final scale = _transformCtrl.value.getMaxScaleOnAxis();
-    final pct = (scale * 100).round().clamp(10, 400);
+    final pct = (scale * 100).round().clamp(1, 400);
     if (_zoomPercent.value != pct) _zoomPercent.value = pct;
   }
 
@@ -110,7 +110,7 @@ class _RouteTopologyCanvasState extends ConsumerState<RouteTopologyCanvas> {
     }
     final scaleX = viewport.width / content.width;
     final scaleY = viewport.height / content.height;
-    return math.min(1.0, math.min(scaleX, scaleY)).clamp(0.1, 1.0);
+    return math.min(1.0, math.min(scaleX, scaleY));
   }
 
   void _fitToViewport(Size viewport, Size content) {
@@ -125,7 +125,7 @@ class _RouteTopologyCanvasState extends ConsumerState<RouteTopologyCanvas> {
     final dy = (viewport.height - content.height * scale) / 2;
     final matrix = Matrix4.identity()
       ..translateByDouble(dx, dy, 0, 1)
-      ..scaleByDouble(scale, scale, 1, 1);
+      ..scaleByDouble(scale, scale, scale, 1);
     _transformCtrl.value = matrix;
   }
 
@@ -199,7 +199,18 @@ class _RouteTopologyCanvasState extends ConsumerState<RouteTopologyCanvas> {
           constraints.maxWidth.isFinite ? constraints.maxWidth : 400,
           constraints.maxHeight.isFinite ? constraints.maxHeight : 240,
         );
-        final minScale = math.min(0.4, _computeFitScale(viewport, layout.size));
+        final fitScale = _computeFitScale(viewport, layout.size);
+        final minScale = math.min(0.4, fitScale);
+        // Ensure boundaryMargin covers the viewport on both axes at `minScale`
+        // so InteractiveViewer does not clamp zoom-out above `fitScale`.
+        final hMargin = math.max(
+          80.0,
+          (viewport.width / minScale - layout.size.width) / 2 + 80.0,
+        );
+        final vMargin = math.max(
+          80.0,
+          (viewport.height / minScale - layout.size.height) / 2 + 80.0,
+        );
         _scheduleAutoFit(viewport, layout.size);
         final colorScheme = Theme.of(ctx).colorScheme;
 
@@ -216,7 +227,10 @@ class _RouteTopologyCanvasState extends ConsumerState<RouteTopologyCanvas> {
                 constrained: false,
                 minScale: minScale,
                 maxScale: 2.0,
-                boundaryMargin: const EdgeInsets.all(80),
+                boundaryMargin: EdgeInsets.symmetric(
+                  horizontal: hMargin,
+                  vertical: vMargin,
+                ),
                 child: GestureDetector(
                   behavior: HitTestBehavior.translucent,
                   onTap: () {
@@ -1347,7 +1361,7 @@ class _RouteTopologyCanvasState extends ConsumerState<RouteTopologyCanvas> {
       tailcatAvailable: widget.tailcatAvailable,
       persistedCredIdsWithPwd: widget.persistedCredIdsWithPwd,
     );
-    if (updated != null) widget.onChanged(updated);
+    if (updated != null && mounted) widget.onChanged(updated);
   }
 
   Future<void> _openEditRoute(RouteDraftState baseDraft, int index) async {
@@ -1361,7 +1375,7 @@ class _RouteTopologyCanvasState extends ConsumerState<RouteTopologyCanvas> {
       tailcatAvailable: widget.tailcatAvailable,
       persistedCredIdsWithPwd: widget.persistedCredIdsWithPwd,
     );
-    if (updated != null) widget.onChanged(updated);
+    if (updated != null && mounted) widget.onChanged(updated);
   }
 }
 

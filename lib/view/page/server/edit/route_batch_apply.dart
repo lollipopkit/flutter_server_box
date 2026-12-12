@@ -566,20 +566,43 @@ RouteBatchTargetPlan _planOneTarget({
     );
   }
 
-  String routeSignature(
+  Object credSignature(String credId, Map<String, rc.Credential> creds) {
+    final c = creds[credId];
+    if (c == null) return ('missing_cred', credId);
+    if (c.isShared) return ('shared_cred', c.id);
+    return (
+      'owned_cred',
+      c.withId('').withOwnership(name: null, ownerServerId: null),
+    );
+  }
+
+  Object routeSignature(
     ServerRoute r,
-    Map<String, Node> nodes, {
+    Map<String, Node> nodes,
+    Map<String, rc.Credential> creds, {
     Map<String, String> pendingVias = const {},
   }) {
     final n = nodes[r.nodeId];
-    if (n == null) return 'missing:${r.nodeId}';
-    final effectiveVia = n.via ??
-        (pendingVias.containsKey(n.id) ? 'pending:${pendingVias[n.id]}' : '');
+    if (n == null) return ('missing', r.nodeId);
+    final effectiveVia =
+        n.via ??
+        (pendingVias.containsKey(n.id) ? ('pending', pendingVias[n.id]) : null);
     return switch (n) {
-      SshNode(:final host, :final port) => 'ssh:$host:$port:$effectiveVia',
-      MonitorNode(:final url) => 'mon:$url:$effectiveVia',
+      SshNode(:final host, :final port, :final credentialId) => (
+        'ssh',
+        host,
+        port,
+        credSignature(credentialId, creds),
+        effectiveVia,
+      ),
+      MonitorNode(:final url, :final credentialId) => (
+        'mon',
+        url,
+        credSignature(credentialId, creds),
+        effectiveVia,
+      ),
       LocalNode() => 'local',
-      _ => '${n.kind.name}:${n.id}:$effectiveVia',
+      _ => (n.kind, n.id, effectiveVia),
     };
   }
 
@@ -588,14 +611,17 @@ RouteBatchTargetPlan _planOneTarget({
     finalRoutes = appliedRoutes;
   } else {
     final mergedForSig = {...storeNodes, ...targetOwnedNodes};
+    final mergedCredsForSig = {...storeCreds, ...targetOwnedCreds};
     // Key deduplication on `(signature, enabled)` so a disabled target route
-    // stays intact without suppressing an enabled appended equivalent.
+    // stays intact without suppressing an enabled appended equivalent, while
+    // distinct credentials remain separate login alternatives.
     final existingSigs = {
       for (final r in target.routes)
         (
           routeSignature(
             r,
             mergedForSig,
+            mergedCredsForSig,
             pendingVias: basePlanner.pendingNodeVias,
           ),
           r.enabled,
@@ -608,6 +634,7 @@ RouteBatchTargetPlan _planOneTarget({
           routeSignature(
             r,
             mergedForSig,
+            mergedCredsForSig,
             pendingVias: basePlanner.pendingNodeVias,
           ),
           r.enabled,

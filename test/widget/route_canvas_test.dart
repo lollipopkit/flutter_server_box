@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart' as app_locale;
+import 'package:server_box/core/utils/sudo_password.dart';
 import 'package:server_box/data/model/route/credential.dart' as rc;
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/pve_config.dart';
@@ -329,4 +330,257 @@ void main() {
     // Existing PVE config on web-02 must remain intact.
     expect(Stores.pve.fetch('web-02')?.addr, 'https://10.0.0.2:8006');
   });
+
+  testWidgets(
+    'RouteTopologyCanvas reports actual fit zoom below 100% and sets boundaryMargin to cover viewport',
+    (tester) async {
+      const cred = rc.SshCredential(id: 'c-1', ownerServerId: 'srv', user: 'root');
+      const h1 = SshNode(
+        id: 'h1',
+        ownerServerId: 'srv',
+        host: '10.0.0.1',
+        port: 22,
+        credentialId: 'c-1',
+      );
+      const h2 = SshNode(
+        id: 'h2',
+        ownerServerId: 'srv',
+        host: '10.0.0.2',
+        port: 22,
+        credentialId: 'c-1',
+        via: 'h1',
+      );
+      const h3 = SshNode(
+        id: 'h3',
+        ownerServerId: 'srv',
+        host: '10.0.0.3',
+        port: 22,
+        credentialId: 'c-1',
+        via: 'h2',
+      );
+      const dest = SshNode(
+        id: 'dest',
+        ownerServerId: 'srv',
+        host: '10.0.0.4',
+        port: 22,
+        credentialId: 'c-1',
+        via: 'h3',
+      );
+      const draft = RouteDraftState(
+        routes: [ServerRoute(nodeId: 'dest')],
+        ownedNodes: {'h1': h1, 'h2': h2, 'h3': h3, 'dest': dest},
+        ownedCredentials: {'c-1': cred},
+      );
+
+      await pumpWidget(
+        tester,
+        SizedBox(
+          width: 320,
+          child: RouteTopologyCanvas(
+            serverId: 'srv',
+            draft: draft,
+            expanded: false,
+            otherIsLocal: false,
+            tailcatAvailable: false,
+            persistedCredIdsWithPwd: const {},
+            onChanged: (_) {},
+            onPromoted: (_, _) {},
+          ),
+        ),
+        size: const Size(360, 640),
+      );
+
+      // Fit scale on a 5-column chain in a 320px viewport is well below 100%.
+      expect(find.text('100%'), findsNothing);
+      final viewer = tester.widget<InteractiveViewer>(
+        find.byKey(const ValueKey('route_topology_canvas_viewer')),
+      );
+      final scale = viewer.transformationController!.value.getMaxScaleOnAxis();
+      expect(scale, lessThan(0.5));
+      expect(find.text('${(scale * 100).round()}%'), findsOneWidget);
+      // Vertical boundaryMargin must be expanded beyond the base 80px so
+      // InteractiveViewer allows zooming out to `minScale`.
+      expect(viewer.boundaryMargin.vertical, greaterThan(160.0));
+    },
+  );
+
+  testWidgets(
+    'showRouteItemEditorSheet rejects seeded shared destination whose via changed on sync',
+    (tester) async {
+      const cred = rc.SshCredential(id: 'c-sh', name: 'Shared', user: 'root');
+      const bastionA = SshNode(
+        id: 'b-a',
+        name: 'Bastion A',
+        host: '10.0.0.1',
+        port: 22,
+        credentialId: 'c-sh',
+      );
+      const bastionB = SshNode(
+        id: 'b-b',
+        name: 'Bastion B',
+        host: '10.0.0.2',
+        port: 22,
+        credentialId: 'c-sh',
+      );
+      const sharedDest = SshNode(
+        id: 'd-shared',
+        name: 'Shared App',
+        host: '10.0.1.5',
+        port: 22,
+        credentialId: 'c-sh',
+        via: 'b-a',
+      );
+      Stores.credential.put(cred);
+      Stores.node.put(bastionA);
+      Stores.node.put(bastionB);
+      Stores.node.put(sharedDest);
+
+      RouteDraftState? confirmed;
+      WidgetRef? capturedRef;
+      await pumpWidget(
+        tester,
+        Consumer(
+          builder: (ctx, ref, _) {
+            capturedRef = ref;
+            ref.watch(routeNodesProvider);
+            ref.watch(routeCredentialsProvider);
+            return Center(
+              child: FilledButton(
+                onPressed: () async {
+                  confirmed = await showRouteItemEditorSheet(
+                    ctx,
+                    ref: ref,
+                    serverId: 'srv',
+                    draft: const RouteDraftState(),
+                    routeIndex: null,
+                    initialViaNodeId: 'b-a',
+                    allowLocal: false,
+                    tailcatAvailable: false,
+                    persistedCredIdsWithPwd: const {},
+                  );
+                },
+                child: const Text('open_seeded'),
+              ),
+            );
+          },
+        ),
+      );
+
+      await tester.tap(find.text('open_seeded'));
+      await tester.pumpAndSettle();
+
+      // Pick the shared destination currently routed via Bastion A.
+      await tester.tap(find.text(app_locale.l10n.routeUseSharedNode));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Shared App'));
+      await tester.pumpAndSettle();
+      expect(find.text('Shared App'), findsOneWidget);
+
+      // Simulate sync rewiring Shared App to Bastion B before confirmation.
+      Stores.node.put(sharedDest.copyWith(via: () => 'b-b'));
+      capturedRef!.read(routeNodesProvider.notifier).reload();
+      await tester.pumpAndSettle();
+
+      // Confirm must fail and keep the editor open.
+      await tester.tap(find.text(libL10n.ok));
+      await tester.pumpAndSettle();
+      expect(confirmed, isNull);
+      expect(find.text('?d-shared'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'ServersNotifier.saveRoutes forgets session sudo password when Tailcat peer changes',
+    (tester) async {
+      SudoPassword.forgetAll();
+      addTearDown(SudoPassword.forgetAll);
+
+      const cred = rc.SshCredential(id: 'c-tc', ownerServerId: 'tc-srv', user: 'root');
+      const tcA = TailcatNode(
+        id: 'tc-a',
+        ownerServerId: 'tc-srv',
+        address: 'tc-peer-a',
+      );
+      const sshA = SshNode(
+        id: 'ssh-tc',
+        ownerServerId: 'tc-srv',
+        host: 'tailcat',
+        port: 22,
+        credentialId: 'c-tc',
+        via: 'tc-a',
+      );
+      const spiA = Spi(
+        id: 'tc-srv',
+        name: 'tc-srv',
+        routes: [ServerRoute(nodeId: 'ssh-tc')],
+      );
+      Stores.server.saveWithOwned(
+        spiA,
+        credentials: const [cred],
+        nodes: const [tcA, sshA],
+      );
+
+      late ProviderContainer container;
+      await pumpWidget(
+        tester,
+        Consumer(
+          builder: (ctx, ref, _) {
+            container = ProviderScope.containerOf(ctx);
+            ref.watch(serversProvider);
+            return const SizedBox.shrink();
+          },
+        ),
+      );
+
+      final current = container.read(serversProvider).servers['tc-srv']!;
+      SudoPassword.remember('tc-srv', 'session-secret');
+      expect(SudoPassword.typed('tc-srv'), 'session-secret');
+
+      // Switch Tailcat peer A -> peer B while keeping SSH host/port/user identical.
+      const tcB = TailcatNode(
+        id: 'tc-a',
+        ownerServerId: 'tc-srv',
+        address: 'tc-peer-b',
+      );
+      await container.read(serversProvider.notifier).saveRoutes(
+        current,
+        current,
+        expectedOwnedCredentials: const {'c-tc': cred},
+        expectedOwnedNodes: const {'tc-a': tcA, 'ssh-tc': sshA},
+        ownedCredentials: const [cred],
+        ownedNodes: const [tcB, sshA],
+      );
+
+      expect(SudoPassword.typed('tc-srv'), isNull);
+
+      // Adding a Monitor route without changing the SSH route/path retains
+      // the session sudo password.
+      final afterSwitch = container.read(serversProvider).servers['tc-srv']!;
+      SudoPassword.remember('tc-srv', 'session-secret-2');
+      const monCred = rc.MonitorCredential(
+        id: 'c-mon',
+        ownerServerId: 'tc-srv',
+      );
+      final monNode = MonitorNode(
+        id: 'mon-1',
+        ownerServerId: 'tc-srv',
+        url: Uri.parse('https://10.0.0.9:3770'),
+        credentialId: 'c-mon',
+      );
+      await container.read(serversProvider.notifier).saveRoutes(
+        afterSwitch,
+        afterSwitch.copyWith(
+          routes: const [
+            ServerRoute(nodeId: 'ssh-tc'),
+            ServerRoute(nodeId: 'mon-1'),
+          ],
+        ),
+        expectedOwnedCredentials: const {'c-tc': cred},
+        expectedOwnedNodes: const {'tc-a': tcB, 'ssh-tc': sshA},
+        ownedCredentials: const [cred, monCred],
+        ownedNodes: [tcB, sshA, monNode],
+      );
+      expect(SudoPassword.typed('tc-srv'), 'session-secret-2');
+    },
+  );
 }

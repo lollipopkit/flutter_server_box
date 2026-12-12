@@ -329,9 +329,7 @@ class ServersNotifier extends _$ServersNotifier {
     final oldEndpoints = old == null
         ? const <DirectMonitorEndpoint>[]
         : SpiRouteQuery.directMonitorEndpointsOf(old);
-    final oldSshLogins = old == null
-        ? const <(String, int, String)>{}
-        : _sshLoginSignature(old);
+    final oldSshLogins = old == null ? null : _sshLoginSignature(old);
     final clearedExistingPendingVia =
         old != null &&
         clearedPendingViaNodeIds.any(
@@ -424,18 +422,18 @@ class ServersNotifier extends _$ServersNotifier {
       _applyAddedState(_committed(spi), newOrder);
     } else if (old != spi || topologyChanged) {
       final committed = _committed(spi);
-      final newSshLogins = _sshLoginSignature(committed);
-      final sameSingleLogin =
-          oldSshLogins.length == 1 && setEquals(oldSshLogins, newSshLogins);
       await _applyUpdatedState(
         old,
         committed,
         newOrder,
         oldEndpoints: oldEndpoints,
         topologyChanged: topologyChanged,
-        sshLoginChanged:
-            !(sameSingleLogin ||
-                (!topologyChanged && setEquals(oldSshLogins, newSshLogins))),
+        sshLoginChanged: _sshLoginChanged(
+          old,
+          committed,
+          oldSshLogins,
+          topologyChanged: topologyChanged,
+        ),
       );
     }
 
@@ -616,28 +614,143 @@ class ServersNotifier extends _$ServersNotifier {
     unawaited(ref.read(serverLifecycleProvider).requestRefresh(spi: spi));
   }
 
-  /// Set of `(host, port, user)` across enabled SSH routes for [spi], so
-  /// route-only updates that preserve the same SSH login(s) keep any
-  /// session-cached sudo password.
-  Set<(String, int, String)> _sshLoginSignature(Spi spi) {
-    final out = <(String, int, String)>{};
-    if (spi.routes.isNotEmpty &&
-        getIt.isRegistered<NodeStore>() &&
-        getIt.isRegistered<CredentialStore>()) {
+  /// Set of effective SSH endpoint identities across enabled SSH routes for
+  /// [spi], or `null` when any enabled route cannot establish its endpoint
+  /// identity (missing node/credential, pending `via`, or cyclic hop chain).
+  ///
+  /// Used to retain session-cached sudo passwords only when an update leaves
+  /// the effective SSH login unchanged.
+  Set<Object>? _sshLoginSignature(Spi spi) {
+    final out = <Object>{};
+    if (spi.routes.isNotEmpty) {
+      if (!getIt.isRegistered<NodeStore>() ||
+          !getIt.isRegistered<CredentialStore>()) {
+        return null;
+      }
       for (final r in spi.routes) {
         if (!r.enabled) continue;
         final n = Stores.node.fetchOneRaw(r.nodeId);
+        if (n == null) return null;
         if (n is! SshNode) continue;
         final c = Stores.credential.fetchOneRaw(n.credentialId);
-        if (c is! route.SshCredential) continue;
-        out.add((n.host, n.port, c.user));
+        if (c is! route.SshCredential) return null;
+
+        Object? hopChain;
+        final seen = <String>{n.id};
+        String? curVia = n.via;
+        if (curVia == null &&
+            PendingRefs.nodeViaOf(Stores.node.db, n.id) != null) {
+          return null;
+        }
+        Node? directVia;
+        while (curVia != null) {
+          if (!seen.add(curVia)) return null;
+          final hop = Stores.node.fetchOneRaw(curVia);
+          if (hop == null || !hop.kind.canBeVia) return null;
+          directVia ??= hop;
+          final Object hopSig;
+          switch (hop) {
+            case TailcatNode(:final address, :final derpMapUrl):
+              hopSig = ('tailcat', address, derpMapUrl);
+            case CommandNode(:final command):
+              hopSig = ('command', command);
+            case TailscaleNode(:final accountId):
+              hopSig = ('tailscale', accountId);
+            case SshNode(:final host, :final port):
+              hopSig = ('ssh', host, port);
+            case MonitorNode(:final url):
+              hopSig = ('monitor', url);
+            case ProxyNode(
+              :final type,
+              :final host,
+              :final port,
+              :final credentialId,
+            ):
+              if (credentialId == null &&
+                  PendingRefs.nodeCredOf(Stores.node.db, hop.id) != null) {
+                return null;
+              }
+              hopSig = ('proxy', type, host, port);
+            case LocalNode():
+              return null;
+          }
+          hopChain = (hopSig, hopChain);
+          final nextVia = hop.via;
+          if (nextVia == null &&
+              PendingRefs.nodeViaOf(Stores.node.db, hop.id) != null) {
+            return null;
+          }
+          curVia = nextVia;
+        }
+
+        // For a direct Tailcat hop, `n.host` is only a display placeholder;
+        // the TailcatNode entry in `hopChain` identifies the peer.
+        final effectiveHost = directVia is TailcatNode ? null : n.host;
+        out.add(('ssh', effectiveHost, n.port, c.user, hopChain));
       }
       return out;
     }
     if (spi.sshOn case final s?) {
-      out.add((s.ip, s.port, s.user));
+      final tcAddr = s.tailcatAddress?.trim();
+      final proxyCmd = s.proxyCommand?.trim();
+      final proxyId = s.proxyId?.trim();
+      final tsId = s.tailscaleAccountId?.trim();
+      final hasTc = tcAddr != null && tcAddr.isNotEmpty;
+      final hasCmd = proxyCmd != null && proxyCmd.isNotEmpty;
+      final hasProxy = proxyId != null && proxyId.isNotEmpty;
+      final hasTs = tsId != null && tsId.isNotEmpty;
+      final hasJump = s.resolvedJumpIds.isNotEmpty;
+      Object? hopChain;
+      if (hasTc && !hasCmd && !hasProxy && !hasTs && !hasJump) {
+        final rawDerp = s.tailcatDerpMapUrl?.trim();
+        final derp = rawDerp != null && rawDerp.isNotEmpty ? rawDerp : null;
+        hopChain = (('tailcat', tcAddr, derp), null);
+      } else if (hasCmd && !hasTc && !hasProxy && !hasTs && !hasJump) {
+        hopChain = (('command', proxyCmd), null);
+      } else if (hasTs && !hasTc && !hasCmd && !hasProxy && !hasJump) {
+        hopChain = (('tailscale', tsId), null);
+      } else if (hasTc || hasCmd || hasProxy || hasTs || hasJump) {
+        Object? jumpChain;
+        for (final jid in s.resolvedJumpIds) {
+          jumpChain = (jid, jumpChain);
+        }
+        hopChain = (
+          'legacy_via',
+          hasTc ? tcAddr : null,
+          hasTc ? s.tailcatDerpMapUrl?.trim() : null,
+          hasCmd ? proxyCmd : null,
+          hasProxy ? proxyId : null,
+          hasTs ? tsId : null,
+          jumpChain,
+        );
+      }
+      final effectiveHost = hasTc ? null : s.ip;
+      out.add(('ssh', effectiveHost, s.port, s.user, hopChain));
+      if (s.alterUrl case final alter? when alter.trim().isNotEmpty) {
+        out.add(('alter', alter.trim()));
+      }
     }
     return out;
+  }
+
+  bool _sshLoginChanged(
+    Spi old,
+    Spi committed,
+    Set<Object>? oldSshLogins, {
+    required bool topologyChanged,
+  }) {
+    final newSshLogins = _sshLoginSignature(committed);
+    if (oldSshLogins != null && newSshLogins != null) {
+      final sameSingleLogin =
+          oldSshLogins.length == 1 && setEquals(oldSshLogins, newSshLogins);
+      if (sameSingleLogin) return false;
+      return topologyChanged ||
+          !listEquals(old.routes, committed.routes) ||
+          !setEquals(oldSshLogins, newSshLogins);
+    }
+    return topologyChanged ||
+        !listEquals(old.routes, committed.routes) ||
+        old.sshOn != committed.sshOn;
   }
 
   Future<void> _applyUpdatedState(
@@ -984,18 +1097,17 @@ class ServersNotifier extends _$ServersNotifier {
       Stores.server.update(old, newSpi);
     }
     final committed = _committed(newSpi);
-    final newSshLogins = _sshLoginSignature(committed);
-    final sameSingleLogin =
-        oldSshLogins.length == 1 && setEquals(oldSshLogins, newSshLogins);
-    final routesUnchanged = listEquals(old.routes, committed.routes);
     await _applyUpdatedState(
       old,
       committed,
       newOrder,
       oldEndpoints: oldEndpoints,
-      sshLoginChanged:
-          !(sameSingleLogin ||
-              (routesUnchanged && setEquals(oldSshLogins, newSshLogins))),
+      sshLoginChanged: _sshLoginChanged(
+        old,
+        committed,
+        oldSshLogins,
+        topologyChanged: false,
+      ),
     );
   }
 }

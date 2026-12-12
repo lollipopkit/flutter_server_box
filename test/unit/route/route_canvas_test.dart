@@ -788,5 +788,169 @@ void main() {
       expect(appendPlan.nextSpi!.routes[0].enabled, isFalse);
       expect(appendPlan.nextSpi!.routes[2].enabled, isTrue);
     });
+
+    test(
+      'append deduplication distinguishes credentials on the same host/port',
+      () {
+        const opsCred = rc.SshCredential(
+          id: 'c-ops',
+          name: 'Ops',
+          user: 'ops',
+        );
+        const deployCred = rc.SshCredential(
+          id: 'c-deploy',
+          name: 'Deploy',
+          user: 'deploy',
+        );
+        const dstNode = SshNode(
+          id: 'n-dst-ops',
+          ownerServerId: 'dst',
+          host: '10.0.0.5',
+          port: 22,
+          credentialId: 'c-ops',
+        );
+        const srcDeploy = SshNode(
+          id: 'n-src-deploy',
+          ownerServerId: 'src',
+          host: '10.0.0.5',
+          port: 22,
+          credentialId: 'c-deploy',
+        );
+        const srcOps = SshNode(
+          id: 'n-src-ops',
+          ownerServerId: 'src',
+          host: '10.0.0.5',
+          port: 22,
+          credentialId: 'c-ops',
+        );
+        const dst = Spi(
+          id: 'dst',
+          name: 'dst',
+          routes: [ServerRoute(nodeId: 'n-dst-ops')],
+        );
+        final storeNodes = <String, Node>{dstNode.id: dstNode};
+        final storeCreds = <String, rc.Credential>{
+          opsCred.id: opsCred,
+          deployCred.id: deployCred,
+        };
+        final basePlanner = RoutePlanner(
+          nodesById: storeNodes,
+          credentialsById: storeCreds,
+          tailscaleAccountsById: const {},
+        );
+
+        const draft = RouteDraftState(
+          routes: [
+            ServerRoute(nodeId: 'n-src-deploy'),
+            ServerRoute(nodeId: 'n-src-ops'),
+          ],
+          ownedNodes: {'n-src-deploy': srcDeploy, 'n-src-ops': srcOps},
+        );
+
+        var seq = 0;
+        final plan = buildRouteBatchPlans(
+          sourceServerId: 'src',
+          sourceDraft: draft,
+          targetServers: const [dst],
+          storeNodes: storeNodes,
+          storeCreds: storeCreds,
+          basePlanner: basePlanner,
+          mode: RouteBatchApplyMode.append,
+          preserveTargetEndpoints: false,
+          idGenerator: () => 'c-${++seq}',
+        ).single;
+
+        expect(plan.canApply, isTrue);
+        // Existing ops route stays; deploy route is appended; duplicate ops route is skipped.
+        expect(plan.nextSpi!.routes, hasLength(2));
+        final nodesById = {for (final n in plan.ownedNodes) n.id: n};
+        final appended = nodesById[plan.nextSpi!.routes[1].nodeId]! as SshNode;
+        expect(appended.credentialId, 'c-deploy');
+
+        // Owned credentials with identical content still deduplicate, while
+        // different owned users are preserved as alternatives.
+        const ownedOpsDst = rc.SshCredential(
+          id: 'c-dst-owned',
+          ownerServerId: 'dst2',
+          user: 'ops',
+        );
+        const ownedOpsSrc = rc.SshCredential(
+          id: 'c-src-owned-ops',
+          ownerServerId: 'src',
+          user: 'ops',
+        );
+        const ownedDeploySrc = rc.SshCredential(
+          id: 'c-src-owned-deploy',
+          ownerServerId: 'src',
+          user: 'deploy',
+        );
+        const dst2Node = SshNode(
+          id: 'n-dst2',
+          ownerServerId: 'dst2',
+          host: '10.0.0.6',
+          port: 22,
+          credentialId: 'c-dst-owned',
+        );
+        const dst2 = Spi(
+          id: 'dst2',
+          name: 'dst2',
+          routes: [ServerRoute(nodeId: 'n-dst2')],
+        );
+        const ownedDraft = RouteDraftState(
+          routes: [
+            ServerRoute(nodeId: 'n-s-ops'),
+            ServerRoute(nodeId: 'n-s-deploy'),
+          ],
+          ownedNodes: {
+            'n-s-ops': SshNode(
+              id: 'n-s-ops',
+              ownerServerId: 'src',
+              host: '10.0.0.6',
+              port: 22,
+              credentialId: 'c-src-owned-ops',
+            ),
+            'n-s-deploy': SshNode(
+              id: 'n-s-deploy',
+              ownerServerId: 'src',
+              host: '10.0.0.6',
+              port: 22,
+              credentialId: 'c-src-owned-deploy',
+            ),
+          },
+          ownedCredentials: {
+            'c-src-owned-ops': ownedOpsSrc,
+            'c-src-owned-deploy': ownedDeploySrc,
+          },
+        );
+        final ownedPlan = buildRouteBatchPlans(
+          sourceServerId: 'src',
+          sourceDraft: ownedDraft,
+          targetServers: const [dst2],
+          storeNodes: {dst2Node.id: dst2Node},
+          storeCreds: {ownedOpsDst.id: ownedOpsDst},
+          basePlanner: RoutePlanner(
+            nodesById: {dst2Node.id: dst2Node},
+            credentialsById: {ownedOpsDst.id: ownedOpsDst},
+            tailscaleAccountsById: const {},
+          ),
+          mode: RouteBatchApplyMode.append,
+          preserveTargetEndpoints: false,
+          idGenerator: () => 'o-${++seq}',
+        ).single;
+        expect(ownedPlan.canApply, isTrue);
+        expect(ownedPlan.nextSpi!.routes, hasLength(2));
+        final ownedNodesById = {for (final n in ownedPlan.ownedNodes) n.id: n};
+        final ownedCredsById = {
+          for (final c in ownedPlan.ownedCredentials) c.id: c,
+        };
+        final appendedOwned =
+            ownedNodesById[ownedPlan.nextSpi!.routes[1].nodeId]! as SshNode;
+        expect(
+          (ownedCredsById[appendedOwned.credentialId]! as rc.SshCredential)
+              .user,
+          'deploy',
+        );
+      },
+    );
   });
 }
