@@ -2361,5 +2361,16 @@
   "routeWarnSaveAnyway": "Tetap simpan",
   "routeWarnExcessiveDepth": "Kedalaman rantai hop ({depth}) melebihi 8.",
   "routeWarnTailnetNoHop": "{host} tampak seperti alamat Tailscale, tetapi tidak memiliki akun Tailscale atau hop.",
-  "routeWarnTailscaleNotInPeers": "{host} tidak ada di antara peer {account}. Jika server lain menjangkaunya lewat Tailscale-nya sendiri, hubungkan melalui server tersebut."
+  "routeWarnTailscaleNotInPeers": "{host} tidak ada di antara peer {account}. Jika server lain menjangkaunya lewat Tailscale-nya sendiri, hubungkan melalui server tersebut.",
+  "routeCanvasTitle": "Topologi",
+  "routeCanvasFitView": "Sesuaikan tampilan",
+  "routeCanvasAddRouteVia": "Tambah rute melalui hop ini",
+  "routeCanvasChangeHop": "Ubah hop",
+  "routeCanvasDeviceAnchored": "Khusus perangkat ini",
+  "routeBatchApply": "Terapkan ke server",
+  "routeBatchApplyReplace": "Ganti rute",
+  "routeBatchApplyAppend": "Tambahkan rute",
+  "routeBatchKeepEndpoints": "Pertahankan alamat & kredensial setiap server",
+  "routeBatchAppliedCount": "{count, plural, other{Rute diterapkan ke {count} server}}",
+  "routeBatchSkippedCount": "{count, plural, other{{count} server dilewati}}"
 }

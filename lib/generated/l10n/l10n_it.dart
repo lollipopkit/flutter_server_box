@@ -8573,4 +8573,54 @@ class AppLocalizationsIt extends AppLocalizations {
   String routeWarnTailscaleNotInPeers(String host, String account) {
     return '$host non è tra i peer di $account. Se un altro server lo raggiunge tramite il proprio Tailscale, collegati tramite quel server.';
   }
+
+  @override
+  String get routeCanvasTitle => 'Topologia';
+
+  @override
+  String get routeCanvasFitView => 'Adatta vista';
+
+  @override
+  String get routeCanvasAddRouteVia => 'Aggiungi rotta tramite questo hop';
+
+  @override
+  String get routeCanvasChangeHop => 'Cambia hop';
+
+  @override
+  String get routeCanvasDeviceAnchored => 'Solo questo dispositivo';
+
+  @override
+  String get routeBatchApply => 'Applica ai server';
+
+  @override
+  String get routeBatchApplyReplace => 'Sostituisci rotte';
+
+  @override
+  String get routeBatchApplyAppend => 'Accoda rotte';
+
+  @override
+  String get routeBatchKeepEndpoints =>
+      'Mantieni indirizzo e credenziali di ciascun server';
+
+  @override
+  String routeBatchAppliedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Rotte applicate a $count server',
+      one: 'Rotte applicate a 1 server',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeBatchSkippedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count server saltati',
+      one: '1 server saltato',
+    );
+    return '$_temp0';
+  }
 }

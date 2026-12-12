@@ -2361,5 +2361,16 @@
   "routeWarnSaveAnyway": "Все одно зберегти",
   "routeWarnExcessiveDepth": "Глибина ланцюга переходів ({depth}) перевищує 8.",
   "routeWarnTailnetNoHop": "{host} схожий на адресу Tailscale, але без акаунта Tailscale і без переходу.",
-  "routeWarnTailscaleNotInPeers": "{host} немає серед вузлів {account}. Якщо інший сервер досягає його через власний Tailscale, підключайтеся через той сервер."
+  "routeWarnTailscaleNotInPeers": "{host} немає серед вузлів {account}. Якщо інший сервер досягає його через власний Tailscale, підключайтеся через той сервер.",
+  "routeCanvasTitle": "Топологія",
+  "routeCanvasFitView": "Вмістити",
+  "routeCanvasAddRouteVia": "Додати маршрут через цей вузол",
+  "routeCanvasChangeHop": "Змінити вузол",
+  "routeCanvasDeviceAnchored": "Лише з цього пристрою",
+  "routeBatchApply": "Застосувати до серверів",
+  "routeBatchApplyReplace": "Замінити маршрути",
+  "routeBatchApplyAppend": "Додати маршрути",
+  "routeBatchKeepEndpoints": "Зберігати адресу та облікові дані кожного сервера",
+  "routeBatchAppliedCount": "{count, plural, one{Маршрути застосовано до {count} сервера} other{Маршрути застосовано до {count} серверів}}",
+  "routeBatchSkippedCount": "{count, plural, one{Пропущено {count} сервер} other{Пропущено серверів: {count}}}"
 }

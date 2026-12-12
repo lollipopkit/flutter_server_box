@@ -14452,6 +14452,72 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{host} is not among {account}\'s peers. If another server reaches it over its own Tailscale, connect through that server instead.'**
   String routeWarnTailscaleNotInPeers(String host, String account);
+
+  /// No description provided for @routeCanvasTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Topology'**
+  String get routeCanvasTitle;
+
+  /// No description provided for @routeCanvasFitView.
+  ///
+  /// In en, this message translates to:
+  /// **'Fit view'**
+  String get routeCanvasFitView;
+
+  /// No description provided for @routeCanvasAddRouteVia.
+  ///
+  /// In en, this message translates to:
+  /// **'Add route via this hop'**
+  String get routeCanvasAddRouteVia;
+
+  /// No description provided for @routeCanvasChangeHop.
+  ///
+  /// In en, this message translates to:
+  /// **'Change hop'**
+  String get routeCanvasChangeHop;
+
+  /// No description provided for @routeCanvasDeviceAnchored.
+  ///
+  /// In en, this message translates to:
+  /// **'Device-only'**
+  String get routeCanvasDeviceAnchored;
+
+  /// No description provided for @routeBatchApply.
+  ///
+  /// In en, this message translates to:
+  /// **'Apply to servers'**
+  String get routeBatchApply;
+
+  /// No description provided for @routeBatchApplyReplace.
+  ///
+  /// In en, this message translates to:
+  /// **'Replace routes'**
+  String get routeBatchApplyReplace;
+
+  /// No description provided for @routeBatchApplyAppend.
+  ///
+  /// In en, this message translates to:
+  /// **'Append routes'**
+  String get routeBatchApplyAppend;
+
+  /// No description provided for @routeBatchKeepEndpoints.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep each server\'s address & credentials'**
+  String get routeBatchKeepEndpoints;
+
+  /// No description provided for @routeBatchAppliedCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Applied routes to 1 server} other{Applied routes to {count} servers}}'**
+  String routeBatchAppliedCount(int count);
+
+  /// No description provided for @routeBatchSkippedCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Skipped 1 server} other{Skipped {count} servers}}'**
+  String routeBatchSkippedCount(int count);
 }
 
 class _AppLocalizationsDelegate

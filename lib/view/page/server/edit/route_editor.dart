@@ -26,6 +26,8 @@ import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/view/page/route/credentials_page.dart';
 import 'package:server_box/view/page/route/nodes_page.dart';
 import 'package:server_box/view/page/server/edit/edit.dart';
+import 'package:server_box/view/page/server/edit/route_batch_apply.dart';
+import 'package:server_box/view/page/server/edit/route_canvas.dart';
 import 'package:server_box/view/page/server/edit/route_draft.dart';
 import 'package:server_box/view/page/tailscale/edit.dart';
 import 'package:server_box/view/widget/cert_sheet.dart';
@@ -76,6 +78,17 @@ class RouteEditorSection extends ConsumerWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        RouteTopologyCanvas(
+          serverId: serverId,
+          draft: draft,
+          otherIsLocal: otherIsLocal,
+          tailcatAvailable: tailcatAvailable,
+          persistedCredIdsWithPwd: persistedCredIdsWithPwd,
+          onChanged: onChanged,
+          onPromoted: onPromoted,
+          onExpand: () => _openFullCanvas(context, ref),
+        ),
+        UIs.height7,
         if (draft.routes.isEmpty)
           CardX(
             child: Padding(
@@ -113,13 +126,26 @@ class RouteEditorSection extends ConsumerWidget {
             ],
           ),
         UIs.height7,
-        Row(
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
           children: [
             FilledButton.tonalIcon(
               onPressed: () => _openAddRoute(context, ref),
               icon: const Icon(Icons.add, size: 18),
               label: Text(l10n.routeAddRoute),
             ),
+            if (draft.routes.isNotEmpty)
+              Btn.row(
+                icon: const Icon(Icons.playlist_add_check_outlined, size: 18),
+                text: l10n.routeBatchApply,
+                onTap: () => showRouteBatchApplySheet(
+                  context,
+                  ref: ref,
+                  sourceServerId: serverId,
+                  sourceDraft: draft,
+                ),
+              ),
           ],
         ),
         UIs.height7,
@@ -354,6 +380,22 @@ class RouteEditorSection extends ConsumerWidget {
     }
   }
 
+  Future<void> _openFullCanvas(BuildContext context, WidgetRef ref) async {
+    await Navigator.of(context).push<void>(
+      AppPageRoute<void>(
+        builder: (_) => RouteCanvasPage(
+          serverId: serverId,
+          initialDraft: draft,
+          otherIsLocal: otherIsLocal,
+          tailcatAvailable: tailcatAvailable,
+          persistedCredIdsWithPwd: persistedCredIdsWithPwd,
+          onPromoted: onPromoted,
+          onDraftChanged: onChanged,
+        ),
+      ),
+    );
+  }
+
   Future<void> _openAddRoute(BuildContext context, WidgetRef ref) async {
     final updated = await showRouteItemEditorSheet(
       context,
@@ -472,6 +514,7 @@ Future<RouteDraftState?> showRouteItemEditorSheet(
   required String serverId,
   required RouteDraftState draft,
   required int? routeIndex,
+  String? initialViaNodeId,
   required bool allowLocal,
   required bool tailcatAvailable,
   Set<String> persistedCredIdsWithPwd = const {},
@@ -483,6 +526,7 @@ Future<RouteDraftState?> showRouteItemEditorSheet(
       serverId: serverId,
       initialDraft: draft,
       routeIndex: routeIndex,
+      initialViaNodeId: initialViaNodeId,
       allowLocal: allowLocal,
       tailcatAvailable: tailcatAvailable,
       persistedCredIdsWithPwd: persistedCredIdsWithPwd,
@@ -495,6 +539,7 @@ class _RouteItemEditorBody extends ConsumerStatefulWidget {
     required this.serverId,
     required this.initialDraft,
     required this.routeIndex,
+    this.initialViaNodeId,
     required this.allowLocal,
     required this.tailcatAvailable,
     required this.persistedCredIdsWithPwd,
@@ -503,6 +548,7 @@ class _RouteItemEditorBody extends ConsumerStatefulWidget {
   final String serverId;
   final RouteDraftState initialDraft;
   final int? routeIndex;
+  final String? initialViaNodeId;
   final bool allowLocal;
   final bool tailcatAvailable;
   final Set<String> persistedCredIdsWithPwd;
@@ -590,9 +636,10 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
     super.initState();
     final storeNodes = {for (final n in Stores.node.fetch()) n.id: n};
     final storeCreds = {for (final c in Stores.credential.fetch()) c.id: c};
-    _draft = widget.initialDraft
-        .rekeyCollidingPendingTailscale(storeNodes)
-        .draft;
+    final rekeyedInit = widget.initialDraft.rekeyCollidingPendingTailscale(
+      storeNodes,
+    );
+    _draft = rekeyedInit.draft;
     final merged = _draft.mergedMaps(
       serverId: widget.serverId,
       storeNodes: storeNodes,
@@ -647,6 +694,14 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
       }
     } else {
       _destKind = NodeKind.ssh;
+      if (widget.initialViaNodeId case final initVia?) {
+        final resolvedVia = rekeyedInit.keyRemap[initVia] ?? initVia;
+        _viaNodeId = resolvedVia;
+        _viaEdited = true;
+        if (merged.nodesById[resolvedVia] is TailcatNode) {
+          _hostCtrl.text = legacy.SshCredential.tailcatDisplayHost;
+        }
+      }
     }
   }
 
@@ -720,9 +775,13 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
       storeCreds: storeCreds,
     );
 
+    final activeVia = _currentEffectiveVia(keyRemap: rekeyed.keyRemap);
     final sharedDestNodes = [
       for (final n in storeNodes.values)
-        if (n.isShared && n.kind == _destKind) n,
+        if (n.isShared &&
+            n.kind == _destKind &&
+            (activeVia == null || n.via == activeVia))
+          n,
     ]..sort((a, b) => (a.name ?? '').compareTo(b.name ?? ''));
 
     final neededCredKind = _destKind.credentialKind;
@@ -762,27 +821,45 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   if (widget.routeIndex == null) ...[
-                    SegmentedTabs<NodeKind>(
-                      expand: true,
-                      selected: _destKind,
-                      onSelected: (v) => setState(() {
-                        _destKind = v;
-                        _sharedNodeId = null;
-                        _sharedCredId = null;
-                        _viaNodeId = null;
-                      }),
-                      segments: [
-                        const SegmentedTab(value: NodeKind.ssh, label: 'SSH'),
-                        SegmentedTab(
-                          value: NodeKind.monitor,
-                          label: l10n.monitorAgent,
-                        ),
-                        if (widget.allowLocal)
-                          SegmentedTab(
-                            value: NodeKind.local,
-                            label: l10n.thisDevice,
+                    Builder(
+                      builder: (_) {
+                        final activeVia = _currentEffectiveVia(
+                          keyRemap: rekeyed.keyRemap,
+                        );
+                        final viaNode = activeVia == null
+                            ? null
+                            : merged.nodesById[activeVia];
+                        final sshOnlyVia =
+                            viaNode is TailcatNode || viaNode is CommandNode;
+                        final segments = [
+                          const SegmentedTab(
+                            value: NodeKind.ssh,
+                            label: 'SSH',
                           ),
-                      ],
+                          if (!sshOnlyVia)
+                            SegmentedTab(
+                              value: NodeKind.monitor,
+                              label: l10n.monitorAgent,
+                            ),
+                          if (widget.allowLocal && activeVia == null)
+                            SegmentedTab(
+                              value: NodeKind.local,
+                              label: l10n.thisDevice,
+                            ),
+                        ];
+                        if (segments.length <= 1) return UIs.placeholder;
+                        return SegmentedTabs<NodeKind>(
+                          expand: true,
+                          selected: _destKind,
+                          onSelected: (v) => setState(() {
+                            _destKind = v;
+                            _sharedNodeId = null;
+                            _sharedCredId = null;
+                            if (v == NodeKind.local) _viaNodeId = null;
+                          }),
+                          segments: segments,
+                        );
+                      },
                     ),
                     UIs.height13,
                   ],
@@ -1452,7 +1529,11 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
       ],
     );
     if (result == null || !mounted) return;
-    final nodeId = existing is TailcatNode && existing.isOwned
+    final nodeId =
+        existing is TailcatNode &&
+            existing.isOwned &&
+            existing.ownerServerId == widget.serverId &&
+            !_isHopUsedByOtherRoute(existing.id, mergedNodes)
         ? existing.id
         : RouteDraftState.newId();
     final tcNode = TailcatNode(
@@ -1559,7 +1640,11 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
       ],
     );
     if (command == null || !mounted) return;
-    final nodeId = existing is CommandNode && existing.isOwned
+    final nodeId =
+        existing is CommandNode &&
+            existing.isOwned &&
+            existing.ownerServerId == widget.serverId &&
+            !_isHopUsedByOtherRoute(existing.id, mergedNodes)
         ? existing.id
         : RouteDraftState.newId();
     final cmdNode = CommandNode(
@@ -1573,6 +1658,23 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
       );
       _viaNodeId = nodeId;
     });
+  }
+
+  bool _isHopUsedByOtherRoute(String hopId, Map<String, Node> mergedNodes) {
+    for (var i = 0; i < _draft.routes.length; i++) {
+      if (i == widget.routeIndex) continue;
+      final seen = <String>{};
+      String? cur = _draft.routes[i].nodeId;
+      while (cur != null && seen.add(cur)) {
+        if (cur == hopId) return true;
+        cur =
+            mergedNodes[cur]?.via ??
+            (_draft.clearedPendingViaNodeIds.contains(cur)
+                ? null
+                : PendingRefs.nodeViaOf(Stores.node.db, cur));
+      }
+    }
+    return false;
   }
 
   Future<void> _pickSharedNodeHop(Map<String, Node> mergedNodes) async {
@@ -1621,12 +1723,14 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
       workingDraft.ownedCredentials,
     );
 
+    final activeVia = _currentEffectiveVia(keyRemap: rekeyed.keyRemap);
     final String nodeId;
     if (_sharedNodeId != null) {
       final existingShared = storeNodes[_sharedNodeId];
       if (existingShared == null ||
           !existingShared.isShared ||
-          existingShared.kind != _destKind) {
+          existingShared.kind != _destKind ||
+          (activeVia != null && existingShared.via != activeVia)) {
         Toast.error(l10n.routeErrMissingNode);
         return;
       }

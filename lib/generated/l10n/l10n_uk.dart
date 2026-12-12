@@ -8549,4 +8549,54 @@ class AppLocalizationsUk extends AppLocalizations {
   String routeWarnTailscaleNotInPeers(String host, String account) {
     return '$host немає серед вузлів $account. Якщо інший сервер досягає його через власний Tailscale, підключайтеся через той сервер.';
   }
+
+  @override
+  String get routeCanvasTitle => 'Топологія';
+
+  @override
+  String get routeCanvasFitView => 'Вмістити';
+
+  @override
+  String get routeCanvasAddRouteVia => 'Додати маршрут через цей вузол';
+
+  @override
+  String get routeCanvasChangeHop => 'Змінити вузол';
+
+  @override
+  String get routeCanvasDeviceAnchored => 'Лише з цього пристрою';
+
+  @override
+  String get routeBatchApply => 'Застосувати до серверів';
+
+  @override
+  String get routeBatchApplyReplace => 'Замінити маршрути';
+
+  @override
+  String get routeBatchApplyAppend => 'Додати маршрути';
+
+  @override
+  String get routeBatchKeepEndpoints =>
+      'Зберігати адресу та облікові дані кожного сервера';
+
+  @override
+  String routeBatchAppliedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Маршрути застосовано до $count серверів',
+      one: 'Маршрути застосовано до $count сервера',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeBatchSkippedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Пропущено серверів: $count',
+      one: 'Пропущено $count сервер',
+    );
+    return '$_temp0';
+  }
 }

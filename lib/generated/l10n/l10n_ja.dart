@@ -8167,4 +8167,51 @@ class AppLocalizationsJa extends AppLocalizations {
   String routeWarnTailscaleNotInPeers(String host, String account) {
     return '$host は $account のピア一覧にありません。別サーバーの Tailscale 経由で到達する場合は「サーバー経由」を使ってください。';
   }
+
+  @override
+  String get routeCanvasTitle => 'トポロジー';
+
+  @override
+  String get routeCanvasFitView => '全体を表示';
+
+  @override
+  String get routeCanvasAddRouteVia => 'このホップ経由でルートを追加';
+
+  @override
+  String get routeCanvasChangeHop => 'ホップを変更';
+
+  @override
+  String get routeCanvasDeviceAnchored => 'この端末専用';
+
+  @override
+  String get routeBatchApply => '他のサーバーに適用';
+
+  @override
+  String get routeBatchApplyReplace => 'ルートを置換';
+
+  @override
+  String get routeBatchApplyAppend => 'ルートを追加';
+
+  @override
+  String get routeBatchKeepEndpoints => '各サーバーのアドレスと認証情報を保持';
+
+  @override
+  String routeBatchAppliedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count台のサーバーにルートを適用しました',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeBatchSkippedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count台のサーバーをスキップしました',
+    );
+    return '$_temp0';
+  }
 }

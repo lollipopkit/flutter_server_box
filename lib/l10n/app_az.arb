@@ -2361,5 +2361,16 @@
   "routeWarnSaveAnyway": "Yenə də yadda saxla",
   "routeWarnExcessiveDepth": "Keçid zəncirinin dərinliyi ({depth}) 8-dən çoxdur.",
   "routeWarnTailnetNoHop": "{host} Tailscale ünvanına bənzəyir, lakin Tailscale hesabı və ya keçidi yoxdur.",
-  "routeWarnTailscaleNotInPeers": "{host} {account} qovşaqları arasında deyil. Başqa server ona öz Tailscale-i ilə çatırsa, həmin server üzərindən qoşulun."
+  "routeWarnTailscaleNotInPeers": "{host} {account} qovşaqları arasında deyil. Başqa server ona öz Tailscale-i ilə çatırsa, həmin server üzərindən qoşulun.",
+  "routeCanvasTitle": "Topologiya",
+  "routeCanvasFitView": "Görünüşə sığdır",
+  "routeCanvasAddRouteVia": "Bu keçiddən marşrut əlavə et",
+  "routeCanvasChangeHop": "Keçidi dəyiş",
+  "routeCanvasDeviceAnchored": "Yalnız bu cihaz",
+  "routeBatchApply": "Serverlərə tətbiq et",
+  "routeBatchApplyReplace": "Marşrutları əvəz et",
+  "routeBatchApplyAppend": "Marşrutları əlavə et",
+  "routeBatchKeepEndpoints": "Hər serverin ünvanını və məlumatlarını saxla",
+  "routeBatchAppliedCount": "{count, plural, =1{Marşrutlar 1 serverə tətbiq edildi} other{Marşrutlar {count} serverə tətbiq edildi}}",
+  "routeBatchSkippedCount": "{count, plural, =1{1 server ötürüldü} other{{count} server ötürüldü}}"
 }

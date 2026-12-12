@@ -8167,4 +8167,51 @@ class AppLocalizationsKo extends AppLocalizations {
   String routeWarnTailscaleNotInPeers(String host, String account) {
     return '$host는 $account의 피어 목록에 없습니다. 다른 서버의 Tailscale을 통해 접근한다면 해당 서버 경유로 연결하세요.';
   }
+
+  @override
+  String get routeCanvasTitle => '토폴로지';
+
+  @override
+  String get routeCanvasFitView => '화면에 맞추기';
+
+  @override
+  String get routeCanvasAddRouteVia => '이 홉을 통해 경로 추가';
+
+  @override
+  String get routeCanvasChangeHop => '홉 변경';
+
+  @override
+  String get routeCanvasDeviceAnchored => '이 기기 전용';
+
+  @override
+  String get routeBatchApply => '서버에 적용';
+
+  @override
+  String get routeBatchApplyReplace => '경로 교체';
+
+  @override
+  String get routeBatchApplyAppend => '경로 추가';
+
+  @override
+  String get routeBatchKeepEndpoints => '각 서버의 주소 및 자격 증명 유지';
+
+  @override
+  String routeBatchAppliedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count개 서버에 경로를 적용했습니다',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeBatchSkippedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count개 서버를 건너뛰었습니다',
+    );
+    return '$_temp0';
+  }
 }

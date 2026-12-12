@@ -8479,4 +8479,54 @@ class AppLocalizationsAz extends AppLocalizations {
   String routeWarnTailscaleNotInPeers(String host, String account) {
     return '$host $account qovşaqları arasında deyil. Başqa server ona öz Tailscale-i ilə çatırsa, həmin server üzərindən qoşulun.';
   }
+
+  @override
+  String get routeCanvasTitle => 'Topologiya';
+
+  @override
+  String get routeCanvasFitView => 'Görünüşə sığdır';
+
+  @override
+  String get routeCanvasAddRouteVia => 'Bu keçiddən marşrut əlavə et';
+
+  @override
+  String get routeCanvasChangeHop => 'Keçidi dəyiş';
+
+  @override
+  String get routeCanvasDeviceAnchored => 'Yalnız bu cihaz';
+
+  @override
+  String get routeBatchApply => 'Serverlərə tətbiq et';
+
+  @override
+  String get routeBatchApplyReplace => 'Marşrutları əvəz et';
+
+  @override
+  String get routeBatchApplyAppend => 'Marşrutları əlavə et';
+
+  @override
+  String get routeBatchKeepEndpoints =>
+      'Hər serverin ünvanını və məlumatlarını saxla';
+
+  @override
+  String routeBatchAppliedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Marşrutlar $count serverə tətbiq edildi',
+      one: 'Marşrutlar 1 serverə tətbiq edildi',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeBatchSkippedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count server ötürüldü',
+      one: '1 server ötürüldü',
+    );
+    return '$_temp0';
+  }
 }
