@@ -8270,4 +8270,216 @@ class AppLocalizationsEn extends AppLocalizations {
   String permGrantGroupApplied(String group) {
     return 'Added to $group group';
   }
+
+  @override
+  String get routeDialMode => 'Dial mode';
+
+  @override
+  String get routeDialModeGlobal => 'Follow global setting';
+
+  @override
+  String get routeDialModeSequential => 'Sequential';
+
+  @override
+  String get routeDialModeRace => 'Race';
+
+  @override
+  String get routeEditorSimple => 'Simple';
+
+  @override
+  String get routeEditorAdvanced => 'Advanced';
+
+  @override
+  String get routeRoutes => 'Routes';
+
+  @override
+  String get routeAddRoute => 'Add route';
+
+  @override
+  String get routeHop => 'Hop';
+
+  @override
+  String get routeHopThroughServer => 'Through a server';
+
+  @override
+  String get routeHopThisDeviceTailscale => 'This device\'s Tailscale';
+
+  @override
+  String get routePromoteToShared => 'Promote to shared';
+
+  @override
+  String get routeSharedBadge => 'Shared';
+
+  @override
+  String get routePrivateBadge => 'Private';
+
+  @override
+  String get routeUseSharedCredential => 'Use shared credential';
+
+  @override
+  String get routeUseSharedNode => 'Use shared node';
+
+  @override
+  String get routePickServerNode => 'Select server endpoint';
+
+  @override
+  String get sharedCredentials => 'Shared credentials';
+
+  @override
+  String get sharedNodes => 'Shared nodes';
+
+  @override
+  String routeAffectedServers(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Affects $count servers',
+      one: 'Affects 1 server',
+      zero: 'Not used by any server',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeAffectedNodes(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Used by $count nodes',
+      one: 'Used by 1 node',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteServerAffected(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          '$count other servers route through this server. Their affected routes will be removed.',
+      one: '1 other server routes through this server. Its affected routes will be removed.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteServerLeftEmpty(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count servers will have no enabled route left:',
+      one: '1 server will have no enabled route left:',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get routeDeleteSharedInUseTitle => 'Cannot delete while in use';
+
+  @override
+  String routeDeleteSharedInUseBody(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Still referenced by $count servers. Remove its references first.',
+      one: 'Still referenced by 1 server. Remove its reference first.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteSharedNodesInUse(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Still referenced by $count nodes. Remove its references first.',
+      one: 'Still referenced by 1 node. Remove its reference first.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteKeyInUse(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Used by $count credentials. Deleting removes this key from them.',
+      one: 'Used by 1 credential. Deleting removes this key from it.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get routeErrEmpty => 'Add at least one route.';
+
+  @override
+  String get routeErrNoEnabled => 'Enable at least one route.';
+
+  @override
+  String get routeErrNonDestination =>
+      'A route destination must be SSH, Monitor, or Local.';
+
+  @override
+  String get routeErrLocalNotSole =>
+      'Local cannot be enabled alongside other routes.';
+
+  @override
+  String get routeErrLocalAsVia => 'Local cannot be used as a hop.';
+
+  @override
+  String get routeErrDeviceLocalHasVia =>
+      'Tailscale, Tailcat, and ProxyCommand cannot use a hop.';
+
+  @override
+  String get routeErrTailcatOnlySsh => 'Tailcat can only carry SSH.';
+
+  @override
+  String get routeErrCommandOnlySsh => 'ProxyCommand can only carry SSH.';
+
+  @override
+  String get routeErrViaCycle => 'Hop chain contains a cycle.';
+
+  @override
+  String get routeErrMissingNode => 'A referenced node no longer exists.';
+
+  @override
+  String get routeErrMissingCredential =>
+      'A referenced credential no longer exists.';
+
+  @override
+  String get routeErrMissingTailscale =>
+      'A referenced Tailscale account no longer exists.';
+
+  @override
+  String get routeErrPendingRef => 'A referenced object is still syncing.';
+
+  @override
+  String get routeErrCredKindMismatch =>
+      'Credential type does not match the node.';
+
+  @override
+  String get routeErrInvalidOwnership =>
+      'Shared objects cannot reference private objects.';
+
+  @override
+  String get routeWarnTitle => 'Check routes before saving';
+
+  @override
+  String get routeWarnSaveAnyway => 'Save anyway';
+
+  @override
+  String routeWarnExcessiveDepth(int depth) {
+    return 'Hop chain depth ($depth) exceeds 8.';
+  }
+
+  @override
+  String routeWarnTailnetNoHop(String host) {
+    return '$host looks like a Tailscale address, but has no Tailscale account or hop.';
+  }
+
+  @override
+  String routeWarnTailscaleNotInPeers(String host, String account) {
+    return '$host is not among $account\'s peers. If another server reaches it over its own Tailscale, connect through that server instead.';
+  }
 }

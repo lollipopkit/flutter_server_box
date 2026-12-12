@@ -7839,6 +7839,204 @@ class AppLocalizationsZh extends AppLocalizations {
   String permGrantGroupApplied(String group) {
     return '已加入 $group 组';
   }
+
+  @override
+  String get routeDialMode => '连接策略';
+
+  @override
+  String get routeDialModeGlobal => '跟随全局设置';
+
+  @override
+  String get routeDialModeSequential => '按顺序';
+
+  @override
+  String get routeDialModeRace => '竞速';
+
+  @override
+  String get routeEditorSimple => '简洁';
+
+  @override
+  String get routeEditorAdvanced => '高级';
+
+  @override
+  String get routeRoutes => '路由';
+
+  @override
+  String get routeAddRoute => '添加路由';
+
+  @override
+  String get routeHop => '中继';
+
+  @override
+  String get routeHopThroughServer => '通过服务器';
+
+  @override
+  String get routeHopThisDeviceTailscale => '本机 Tailscale 账号';
+
+  @override
+  String get routePromoteToShared => '转为共享';
+
+  @override
+  String get routeSharedBadge => '共享';
+
+  @override
+  String get routePrivateBadge => '私有';
+
+  @override
+  String get routeUseSharedCredential => '使用共享凭据';
+
+  @override
+  String get routeUseSharedNode => '使用共享节点';
+
+  @override
+  String get routePickServerNode => '选择服务器节点';
+
+  @override
+  String get sharedCredentials => '共享凭据';
+
+  @override
+  String get sharedNodes => '共享节点';
+
+  @override
+  String routeAffectedServers(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '影响 $count 台服务器',
+      zero: '未被任何服务器使用',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeAffectedNodes(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '被 $count 个节点引用',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteServerAffected(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '另有 $count 台服务器经此服务器中转，相关路由将被一并移除。',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteServerLeftEmpty(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '以下 $count 台服务器将不再有可用路由：',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get routeDeleteSharedInUseTitle => '正在使用，无法删除';
+
+  @override
+  String routeDeleteSharedInUseBody(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '仍被 $count 台服务器引用，请先解除引用后再删除。',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteSharedNodesInUse(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '仍被 $count 个节点引用，请先解除引用后再删除。',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteKeyInUse(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '正被 $count 项凭据使用，删除后将从这些凭据中移除该密钥。',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get routeErrEmpty => '请至少添加一条路由。';
+
+  @override
+  String get routeErrNoEnabled => '请至少启用一条路由。';
+
+  @override
+  String get routeErrNonDestination => '路由目标必须是 SSH、Monitor 或本机。';
+
+  @override
+  String get routeErrLocalNotSole => '本机路由启用时不能同时启用其他路由。';
+
+  @override
+  String get routeErrLocalAsVia => '本机节点不能作为中继。';
+
+  @override
+  String get routeErrDeviceLocalHasVia =>
+      'Tailscale、Tailcat 和 ProxyCommand 不能再经过其他中继。';
+
+  @override
+  String get routeErrTailcatOnlySsh => 'Tailcat 仅支持承载 SSH。';
+
+  @override
+  String get routeErrCommandOnlySsh => 'ProxyCommand 仅支持承载 SSH。';
+
+  @override
+  String get routeErrViaCycle => '中继链存在循环引用。';
+
+  @override
+  String get routeErrMissingNode => '引用的节点已不存在。';
+
+  @override
+  String get routeErrMissingCredential => '引用的凭据已不存在。';
+
+  @override
+  String get routeErrMissingTailscale => '引用的 Tailscale 账号已不存在。';
+
+  @override
+  String get routeErrPendingRef => '引用的对象仍在同步中。';
+
+  @override
+  String get routeErrCredKindMismatch => '凭据类型与节点不匹配。';
+
+  @override
+  String get routeErrInvalidOwnership => '共享对象不能引用私有对象。';
+
+  @override
+  String get routeWarnTitle => '保存前请确认路由';
+
+  @override
+  String get routeWarnSaveAnyway => '仍然保存';
+
+  @override
+  String routeWarnExcessiveDepth(int depth) {
+    return '中继链深度（$depth）超过 8 层，会增加延迟和故障点。';
+  }
+
+  @override
+  String routeWarnTailnetNoHop(String host) {
+    return '$host 看起来像 Tailscale 地址，但未配置 Tailscale 账号或中继。';
+  }
+
+  @override
+  String routeWarnTailscaleNotInPeers(String host, String account) {
+    return '$host 不在 $account 的节点列表中。若该地址需经另一台服务器的系统 Tailscale 访问，请改用「通过服务器」。';
+  }
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -15595,4 +15793,202 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get settingsGroupConnections => '連線';
+
+  @override
+  String get routeDialMode => '連線策略';
+
+  @override
+  String get routeDialModeGlobal => '跟隨全域設定';
+
+  @override
+  String get routeDialModeSequential => '依順序';
+
+  @override
+  String get routeDialModeRace => '競速';
+
+  @override
+  String get routeEditorSimple => '簡潔';
+
+  @override
+  String get routeEditorAdvanced => '進階';
+
+  @override
+  String get routeRoutes => '路由';
+
+  @override
+  String get routeAddRoute => '新增路由';
+
+  @override
+  String get routeHop => '中繼';
+
+  @override
+  String get routeHopThroughServer => '透過伺服器';
+
+  @override
+  String get routeHopThisDeviceTailscale => '本機 Tailscale 帳號';
+
+  @override
+  String get routePromoteToShared => '轉為共享';
+
+  @override
+  String get routeSharedBadge => '共享';
+
+  @override
+  String get routePrivateBadge => '私有';
+
+  @override
+  String get routeUseSharedCredential => '使用共享憑據';
+
+  @override
+  String get routeUseSharedNode => '使用共享節點';
+
+  @override
+  String get routePickServerNode => '選擇伺服器節點';
+
+  @override
+  String get sharedCredentials => '共享憑據';
+
+  @override
+  String get sharedNodes => '共享節點';
+
+  @override
+  String routeAffectedServers(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '影響 $count 台伺服器',
+      zero: '未被任何伺服器使用',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeAffectedNodes(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '被 $count 個節點引用',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteServerAffected(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '另有 $count 台伺服器經此伺服器中轉，相關路由將被一併移除。',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteServerLeftEmpty(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '以下 $count 台伺服器將不再有可用路由：',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get routeDeleteSharedInUseTitle => '正在使用，無法刪除';
+
+  @override
+  String routeDeleteSharedInUseBody(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '仍被 $count 台伺服器引用，請先解除引用後再刪除。',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteSharedNodesInUse(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '仍被 $count 個節點引用，請先解除引用後再刪除。',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteKeyInUse(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '正被 $count 項憑據使用，刪除後將從這些憑據中移除該金鑰。',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get routeErrEmpty => '請至少新增一條路由。';
+
+  @override
+  String get routeErrNoEnabled => '請至少啟用一條路由。';
+
+  @override
+  String get routeErrNonDestination => '路由目標必須是 SSH、Monitor 或本機。';
+
+  @override
+  String get routeErrLocalNotSole => '本機路由啟用時不能同時啟用其他路由。';
+
+  @override
+  String get routeErrLocalAsVia => '本機節點不能作為中繼。';
+
+  @override
+  String get routeErrDeviceLocalHasVia =>
+      'Tailscale、Tailcat 和 ProxyCommand 不能再經過其他中繼。';
+
+  @override
+  String get routeErrTailcatOnlySsh => 'Tailcat 僅支援承載 SSH。';
+
+  @override
+  String get routeErrCommandOnlySsh => 'ProxyCommand 僅支援承載 SSH。';
+
+  @override
+  String get routeErrViaCycle => '中繼鏈存在循環引用。';
+
+  @override
+  String get routeErrMissingNode => '引用的節點已不存在。';
+
+  @override
+  String get routeErrMissingCredential => '引用的憑據已不存在。';
+
+  @override
+  String get routeErrMissingTailscale => '引用的 Tailscale 帳號已不存在。';
+
+  @override
+  String get routeErrPendingRef => '引用的物件仍在同步中。';
+
+  @override
+  String get routeErrCredKindMismatch => '憑據類型與節點不符。';
+
+  @override
+  String get routeErrInvalidOwnership => '共享物件不能引用私有物件。';
+
+  @override
+  String get routeWarnTitle => '儲存前請確認路由';
+
+  @override
+  String get routeWarnSaveAnyway => '仍然儲存';
+
+  @override
+  String routeWarnExcessiveDepth(int depth) {
+    return '中繼鏈深度（$depth）超過 8 層，會增加延遲與故障點。';
+  }
+
+  @override
+  String routeWarnTailnetNoHop(String host) {
+    return '$host 看起來像 Tailscale 位址，但未設定 Tailscale 帳號或中繼。';
+  }
+
+  @override
+  String routeWarnTailscaleNotInPeers(String host, String account) {
+    return '$host 不在 $account 的節點清單中。若該位址需經另一台伺服器的系統 Tailscale 存取，請改用「透過伺服器」。';
+  }
 }

@@ -50,31 +50,119 @@ extension _Widgets on _ServerEditPageState {
     if (!_methodOn(method)) return '';
     return switch (method) {
       _Method.monitorHttp => _monitor.addrCtrl.text.selfNotEmptyOrNull ?? '',
-      _Method.ssh => [
-        if (_routeMode.value == _SshRouteMode.tailcat &&
-            _tailcatAddressCtrl.text.trim().isNotEmpty)
-          '${_usernameController.text.selfNotEmptyOrNull ?? 'root'}'
-              '@${SshCredential.tailcatDisplayHost}'
-              ':${_portController.text.selfNotEmptyOrNull ?? '22'}'
-        else if (_routeMode.value != _SshRouteMode.tailcat &&
-            _ipController.text.trim().isNotEmpty)
-          '${_usernameController.text.selfNotEmptyOrNull ?? 'root'}'
-              '@${_ipController.text.trim()}'
-              ':${_portController.text.selfNotEmptyOrNull ?? '22'}',
-      ].join(),
+      _Method.ssh => _ipController.text.trim().isNotEmpty
+          ? '${_usernameController.text.selfNotEmptyOrNull ?? 'root'}'
+                '@${_ipController.text.trim()}'
+                ':${_portController.text.selfNotEmptyOrNull ?? '22'}'
+          : '',
     };
   }
 
-  /// Both ways in, in the order they are dialled, each with its own switch.
-  ///
-  /// One list rather than two switches and a segmented control below them. The
-  /// order *is* the list, so there is nothing to keep in step: a method that is
-  /// off has no number, and the one at the top is the one that is tried first.
-  ///
-  /// Turning the last one off is allowed, and says so rather than being
-  /// refused. What it produces is a server with no way in, which the save
-  /// refuses through `Spix.validate` — a switch that will not move leaves the
-  /// user guessing which of the two the app objected to.
+  /// Connection header with Simple / Advanced mode toggle and body.
+  Widget _buildConnectionSection({required bool otherIsLocal}) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([_advancedMode, _routeDraft]),
+      builder: (context, _) {
+        final advanced = _advancedMode.value;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(child: _buildGroupTitle(l10n.connection)),
+                SegmentedTabs<bool>(
+                  selected: advanced,
+                  onSelected: _switchMode,
+                  segments: [
+                    SegmentedTab(
+                      value: false,
+                      label: l10n.routeEditorSimple,
+                    ),
+                    SegmentedTab(
+                      value: true,
+                      label: l10n.routeEditorAdvanced,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            if (advanced)
+              RouteEditorSection(
+                serverId: _serverId,
+                draft: _routeDraft.value,
+                otherIsLocal: otherIsLocal,
+                tailcatAvailable: _tailcatAvailable,
+                persistedCredIdsWithPwd: _persistedCredIdsWithPwd,
+                onChanged: (next) {
+                  _clearedPendingViaNodeIds.addAll(
+                    next.clearedPendingViaNodeIds,
+                  );
+                  _routeDraft.value = next;
+                },
+                onPromoted: (promotedNodeIds, promotedCredIds) {
+                  // Only strip the promoted closure from draft ownership so
+                  // any other unsaved edits in `_routeDraft` stay intact.
+                  final cur = _routeDraft.value;
+                  _routeDraft.value = cur.copyWith(
+                    ownedNodes: {
+                      for (final e in cur.ownedNodes.entries)
+                        if (!promotedNodeIds.contains(e.key)) e.key: e.value,
+                    },
+                    ownedCredentials: {
+                      for (final e in cur.ownedCredentials.entries)
+                        if (!promotedCredIds.contains(e.key)) e.key: e.value,
+                    },
+                  );
+                  if (_initialOwnedNodes case final initNodes?) {
+                    _initialOwnedNodes = {
+                      for (final e in initNodes.entries)
+                        if (!promotedNodeIds.contains(e.key)) e.key: e.value,
+                    };
+                  }
+                  if (_initialOwnedCredentials case final initCreds?) {
+                    _initialOwnedCredentials = {
+                      for (final e in initCreds.entries)
+                        if (!promotedCredIds.contains(e.key)) e.key: e.value,
+                    };
+                  }
+                  final fresh = Stores.server.fetchOne(_serverId);
+                  if (fresh != null &&
+                      (spi == null ||
+                          fresh.withoutLegacyConnectionFields() ==
+                              spi!.withoutLegacyConnectionFields())) {
+                    spi = fresh;
+                  }
+                },
+              )
+            else ...[
+              _buildConnectionGroup(otherIsLocal: otherIsLocal),
+              ListenableBuilder(
+                listenable: Listenable.merge([_preferMonitorHttp, _local]),
+                builder: (_, _) => _local.value
+                    ? UIs.placeholder
+                    : Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (final method in _methodOrder)
+                            _buildMethodSection(method, switch (method) {
+                              _Method.monitorHttp => _buildMonitorHttpFields(),
+                              _Method.ssh => Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [_buildSshConnFields(), _buildAuth()],
+                              ),
+                            }),
+                        ],
+                      ),
+              ),
+            ],
+          ],
+        );
+      },
+    );
+  }
+
   /// [otherIsLocal] is whether another server already is this device.
   Widget _buildConnectionGroup({required bool otherIsLocal}) {
     return ListenableBuilder(
@@ -85,10 +173,6 @@ extension _Widgets on _ServerEditPageState {
         _local,
       ]),
       builder: (_, _) {
-        // Offered where this build can read this device and no other server
-        // already is it — two would be one machine polled twice under two
-        // names. Kept on screen wherever this record already says it is one:
-        // a server synced from a desktop has to be switchable back on a phone.
         final localRow =
             (LocalServer.isSupported && !otherIsLocal) || _local.value
             ? _buildLocalRow()
@@ -98,7 +182,6 @@ extension _Widgets on _ServerEditPageState {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _buildGroupTitle(l10n.connection),
               ?localRow,
               _buildGroupNote(
                 LocalServer.isSupported
@@ -115,15 +198,10 @@ extension _Widgets on _ServerEditPageState {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _buildGroupTitle(l10n.connection),
             ?localRow,
-            _buildGroupNote(l10n.connectionTip),
             ReorderableListView(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
-              // The handle is drawn where the design puts it, at the start of
-              // the row: the default listener wraps the whole tile, which on a
-              // row carrying a switch means a long press anywhere picks it up.
               buildDefaultDragHandles: false,
               onReorderItem: (_, _) =>
                   _preferMonitorHttp.value = !_preferMonitorHttp.value,
@@ -143,6 +221,19 @@ extension _Widgets on _ServerEditPageState {
   ///
   /// Above the two methods rather than a third row among them: those are
   /// ordered and this is not, and while it is on they are not dialled at all.
+  void _setLocal(bool v) {
+    _local.value = v;
+    if (!v && !_useSsh.value && !_useMonitorHttp.value) {
+      if (_ipController.text.trim().isNotEmpty) {
+        _useSsh.value = true;
+      } else if (_monitor.addrCtrl.text.trim().isNotEmpty) {
+        _useMonitorHttp.value = true;
+      } else {
+        _useSsh.value = true;
+      }
+    }
+  }
+
   Widget _buildLocalRow() {
     return ListTile(
       leading: const Icon(Icons.computer),
@@ -155,9 +246,9 @@ extension _Widgets on _ServerEditPageState {
       ),
       trailing: SwitchX(
         value: _local.value,
-        onChanged: (v) => _local.value = v,
+        onChanged: _setLocal,
       ),
-      onTap: () => _local.value = !_local.value,
+      onTap: () => _setLocal(!_local.value),
     ).cardx;
   }
 
@@ -173,8 +264,6 @@ extension _Widgets on _ServerEditPageState {
     final summaryListenable = switch (method) {
       _Method.monitorHttp => _monitor.addrCtrl,
       _Method.ssh => Listenable.merge([
-        _routeMode,
-        _tailcatAddressCtrl,
         _ipController,
         _usernameController,
         _portController,
@@ -340,6 +429,7 @@ extension _Widgets on _ServerEditPageState {
                 _useKeyAuth.value = false;
                 _keyIds.value = const [];
                 _keyPath.value = null;
+                _simpleIdentityFiles = const [];
               }
             },
           ),
@@ -386,7 +476,10 @@ extension _Widgets on _ServerEditPageState {
         trailing: IconButton(
           tooltip: libL10n.close,
           icon: const Icon(Icons.close, size: 20),
-          onPressed: () => _keyPath.value = null,
+          onPressed: () {
+            _keyPath.value = null;
+            _simpleIdentityFiles = const [];
+          },
         ),
       ).cardx;
     });
@@ -589,11 +682,7 @@ extension _Widgets on _ServerEditPageState {
   ///
   /// [ExpandTile] rather than a page each: a group's fields belong to the
   /// server being edited, and a page would be a second form with its own save.
-  Widget _buildOptionalGroup({
-    required Map<String, Spi> servers,
-    required List<SshProxy> proxies,
-    required List<TailscaleAccount> tailscaleAccounts,
-  }) {
+  Widget _buildOptionalGroup() {
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -603,22 +692,13 @@ extension _Widgets on _ServerEditPageState {
           icon: Icons.tune,
           title: l10n.sshAdvanced,
           summary: Text(l10n.sshAdvancedTip),
-          initiallyExpanded: widget.args?.tailcatAddress != null,
           children: [
-            _buildSshRoute(
-              servers: servers,
-              proxies: proxies,
-              tailscaleAccounts: tailscaleAccounts,
-            ),
-            if (controlMasterSupported) _buildControlPath(),
             _buildFileTransport(),
-            _buildAllowLegacyAlgorithms(),
             _buildMosh(),
             _buildScriptDir(),
             _buildSystemType(),
           ],
         ),
-        _buildFallbacks(),
         _buildOptionalTile(
           icon: Icons.image_outlined,
           title: l10n.appearanceAndPlace,
@@ -843,111 +923,14 @@ extension _Widgets on _ServerEditPageState {
     });
   }
 
-  /// Where each enabled method is dialled when its address does not answer:
-  /// another route to the same machine, such as a Tailscale or public one.
-  Widget _buildFallbacks() {
+  Widget _buildFileTransport() {
     return ListenableBuilder(
-      listenable: Listenable.merge([_useSsh, _useMonitorHttp, _local]),
+      listenable: Listenable.merge([_advancedMode, _routeDraft, _useSsh, _local]),
       builder: (_, _) {
-        final ssh = _useSsh.value;
-        final monitor = _useMonitorHttp.value;
-        if (_local.value || (!ssh && !monitor)) return UIs.placeholder;
-        return _buildOptionalTile(
-          icon: MingCute.link_line,
-          title: l10n.fallbackAddrs,
-          summary: ListenableBuilder(
-            listenable: Listenable.merge([
-              _altUrlController,
-              _monitor.fallbackCtrl,
-            ]),
-            builder: (_, _) => Text(
-              [
-                if (ssh) _altUrlController.text.trim(),
-                if (monitor) _monitor.fallbackCtrl.text.trim(),
-              ].where((e) => e.isNotEmpty).join(' · '),
-            ),
-          ),
-          children: [
-            if (ssh)
-              Input(
-                controller: _altUrlController,
-                type: TextInputType.url,
-                icon: Icons.terminal,
-                label: 'SSH',
-                hint: 'user@ip:port',
-                suggestion: false,
-              ),
-            if (monitor)
-              Input(
-                controller: _monitor.fallbackCtrl,
-                type: TextInputType.url,
-                icon: MingCute.web_line,
-                label: 'Monitor URL',
-                hint: 'https://100.64.0.1:3770',
-                suggestion: false,
-              ),
-          ],
-        );
+        if (!_hasAnySshConfigured) return UIs.placeholder;
+        return _buildFileTransportTile();
       },
     );
-  }
-
-  Widget _buildProxyCommand() {
-    final input = Input(
-      controller: _proxyCommandCtrl,
-      type: TextInputType.multiline,
-      node: _proxyCommandFocus,
-      label: 'ProxyCommand',
-      icon: MingCute.command_line,
-      hint: 'socat - PROXY:x.x.x.x:%h:%p,proxyport=5002',
-      suggestion: false,
-      maxLines: 3,
-    );
-    // On a phone the command runs in the Linux system, where `nc` and the
-    // like have to be installed before anything can.
-    final tip = isAndroid || isIOS ? l10n.proxyCommandMobileTip : null;
-    if (tip == null) return input;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        input,
-        ListTile(
-          leading: const Icon(MingCute.question_line),
-          title: TipText(libL10n.note, tip),
-        ).cardx,
-      ],
-    );
-  }
-
-  Widget _buildControlPath() {
-    return Input(
-      controller: _controlPathCtrl,
-      type: TextInputType.text,
-      label: 'ControlPath',
-      icon: Icons.hub_outlined,
-      hint: '~/.ssh/cm-%C',
-      suggestion: false,
-    );
-  }
-
-  /// Which protocol this server's files move over.
-  ///
-  /// Offered rather than probed: opening an SFTP session and falling back when
-  /// it fails would take a link that dropped, or an account that was locked,
-  /// for a host with no subsystem — and answer the second failure instead of
-  /// the first. Nobody has to come here unless SFTP does not work, and the
-  /// browser's own failure says so when it does not.
-  Widget _buildFileTransport() {
-    // Follows the *SSH* switch. Nothing to set with SSH off: saving then
-    // writes `ssh: null`, so a choice made here would be accepted, saved and
-    // discarded without a word. It used to follow the monitor switch, which
-    // was the same question only while the two were exclusive — a server
-    // carrying both had its file transport hidden and could not be told to
-    // use SCP.
-    return _useSsh.listenVal((useSsh) {
-      if (!useSsh) return UIs.placeholder;
-      return _buildFileTransportTile();
-    });
   }
 
   Widget _buildFileTransportTile() {
@@ -975,52 +958,19 @@ extension _Widgets on _ServerEditPageState {
     });
   }
 
-  /// Whether this host is allowed the algorithms SSH has retired.
-  ///
-  /// Follows the *SSH* switch, for the file transport's reason: with SSH off
-  /// the save writes `ssh: null`, so a choice made here would be accepted,
-  /// saved and discarded without a word.
-  ///
-  /// A switch rather than something the app finds out for itself. The handshake
-  /// is where the answer would be, and the only way to get there is to try a
-  /// set the server has already refused — which for a host that *is* current
-  /// means giving a stranger a list containing SHA-1 that they do not need.
-  Widget _buildAllowLegacyAlgorithms() {
-    return _useSsh.listenVal((useSsh) {
-      if (!useSsh) return UIs.placeholder;
-      return _allowLegacyAlgorithms.listenVal((val) {
-        return ListTile(
-          leading: const Icon(MingCute.lock_line),
-          title: TipText(
-            l10n.sshLegacyAlgorithms,
-            l10n.sshLegacyAlgorithmsTip,
-          ),
-          trailing: SwitchX(
-            value: val,
-            onChanged: (v) => _allowLegacyAlgorithms.value = v,
-          ),
-          onTap: () => _allowLegacyAlgorithms.value = !val,
-        ).cardx;
-      });
-    });
-  }
-
   Widget _buildMosh() {
     return ListenableBuilder(
       listenable: Listenable.merge([
+        _advancedMode,
+        _routeDraft,
         _useSsh,
+        _local,
         _moshEnabled,
         _moshPrediction,
-        _routeMode,
-        _jumpServers,
-        _proxyId,
-        _sshTailscaleAccountId,
-        _proxyCommandCtrl,
-        _tailcatAddressCtrl,
       ]),
       builder: (_, _) {
-        if (!_useSsh.value) return UIs.placeholder;
-        final blockedByProxy = _isMoshBlockedByRoute();
+        if (!_hasAnySshConfigured) return UIs.placeholder;
+        final blockedByProxy = _isMoshBlockedByRoute;
         final enabled = _moshEnabled.value && !blockedByProxy;
         final prediction = _moshPrediction.value;
         String predictionLabel(MoshPrediction mode) => switch (mode) {
@@ -1115,17 +1065,14 @@ extension _Widgets on _ServerEditPageState {
   }
 
   Widget _buildPveAuthMode() {
-    // A password login is the SSH user's; with no SSH host there is none, and
-    // saving refuses it.
     return ListenableBuilder(
       listenable: Listenable.merge([
         _pve.useToken,
+        _advancedMode,
+        _routeDraft,
         _useSsh,
         _local,
         _ipController,
-        _routeMode,
-        _tailcatAddressCtrl,
-        _tailcatDerpMapCtrl,
       ]),
       builder: (_, _) => _buildPveAuthModeTile(_pve.useToken.value),
     );
@@ -1134,6 +1081,9 @@ extension _Widgets on _ServerEditPageState {
   Widget _buildPveAuthModeTile(bool useToken) {
     final token = l10n.pveAuthToken;
     final pwd = libL10n.pwd;
+    final hasSsh = _advancedMode.value
+        ? _hasAnySshConfigured
+        : (_useSsh.value && !_local.value && _ipController.text.trim().isNotEmpty);
     return ListTile(
       leading: const Icon(MingCute.key_2_line),
       title: TipText(
@@ -1158,7 +1108,7 @@ extension _Widgets on _ServerEditPageState {
           ContextMenuAction(
             text: pwd,
             checked: !useToken,
-            enabled: _hasPveLoginUser,
+            enabled: hasSsh,
             onTap: () => _pve.useToken.value = false,
           ),
         ],
@@ -1200,10 +1150,21 @@ extension _Widgets on _ServerEditPageState {
       for (final k in ref.watch(privateKeyProvider).keys) k.id,
     };
     return ListenableBuilder(
-      listenable: _keyAuthChanges,
+      listenable: Listenable.merge([_keyAuthChanges, _advancedMode, _routeDraft]),
       builder: (_, _) {
-        final useKeyAuth =
-            _useKeyAuth.value && _keyIds.value.any(liveIds.contains);
+        final bool useKeyAuth;
+        if (_advancedMode.value) {
+          final storeNodes = {for (final n in Stores.node.fetch()) n.id: n};
+          final storeCreds = {for (final c in Stores.credential.fetch()) c.id: c};
+          final primary = _routeDraft.value.primarySshCredential(
+            allNodes: storeNodes,
+            allCreds: storeCreds,
+          );
+          useKeyAuth = primary != null && primary.keyIds.any(liveIds.contains);
+        } else {
+          useKeyAuth =
+              _useKeyAuth.value && _keyIds.value.any(liveIds.contains);
+        }
         if (!useKeyAuth) return UIs.placeholder;
         return Input(
           controller: _pve.pwdCtrl,
@@ -1257,73 +1218,55 @@ extension _Widgets on _ServerEditPageState {
   /// for. What survives of the exclusivity is the order, which only has to be
   /// asked when there are two things to order.
   Widget _buildSshConnFields() {
-    return _routeMode.listenVal((mode) {
-      final hostField = Input(
-        controller: _ipController,
-        type: TextInputType.url,
-        onSubmitted: (_) => _focusScope.requestFocus(_portFocus),
-        node: _ipFocus,
-        label: libL10n.host,
-        icon: BoxIcons.bx_server,
-        hint: 'example.com',
-        suggestion: false,
-      );
-      final portField = Input(
-        controller: _portController,
-        type: TextInputType.number,
-        node: _portFocus,
-        onSubmitted: (_) => _focusScope.requestFocus(_usernameFocus),
-        label: libL10n.port,
-        icon: Bootstrap.number_123,
-        hint: '22',
-        suggestion: false,
-      );
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (mode != _SshRouteMode.tailcat)
-            _FieldPair(
-              first: hostField,
-              second: portField,
-              firstFlex: 5,
-              secondFlex: 3,
-            )
-          else
-            portField,
-          Input(
-            controller: _usernameController,
-            type: TextInputType.text,
-            node: _usernameFocus,
-            label: libL10n.user,
-            icon: Icons.account_box,
-            hint: 'root',
-            suggestion: false,
-          ),
-        ],
-      );
-    });
+    final hostField = Input(
+      controller: _ipController,
+      type: TextInputType.url,
+      onSubmitted: (_) => _focusScope.requestFocus(_portFocus),
+      node: _ipFocus,
+      label: libL10n.host,
+      icon: BoxIcons.bx_server,
+      hint: 'example.com',
+      suggestion: false,
+    );
+    final portField = Input(
+      controller: _portController,
+      type: TextInputType.number,
+      node: _portFocus,
+      onSubmitted: (_) => _focusScope.requestFocus(_usernameFocus),
+      label: libL10n.port,
+      icon: Bootstrap.number_123,
+      hint: '22',
+      suggestion: false,
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _FieldPair(
+          first: hostField,
+          second: portField,
+          firstFlex: 5,
+          secondFlex: 3,
+        ),
+        Input(
+          controller: _usernameController,
+          type: TextInputType.text,
+          node: _usernameFocus,
+          label: libL10n.user,
+          icon: Icons.account_box,
+          hint: 'root',
+          suggestion: false,
+        ),
+      ],
+    );
   }
 
-  /// The agent's own fields.
-  ///
-  /// Which of the last two rows is here is decided by the URL, because they
-  /// answer questions only one scheme raises: a certificate to trust is an
-  /// `https://` question, and permission to send a password in the clear is an
-  /// `http://` one. Showing both put a switch on the page that could not
-  /// matter whichever way it was set.
-  ///
-  /// Read as "anything that is not explicitly `http://`", so typing
-  /// `https://…` never passes through the plaintext warning on its way: the
-  /// callout appears when the user has actually declared plaintext, not while
-  /// they are still typing the scheme.
   Widget _buildMonitorHttpFields() {
     const addr = 'https://127.0.0.1:3770';
     return ListenableBuilder(
-      listenable: Listenable.merge([_monitor.addrCtrl, _monitor.fallbackCtrl]),
+      listenable: _monitor.addrCtrl,
       builder: (_, _) {
-        bool http(TextEditingController c) =>
-            c.text.trim().toLowerCase().startsWith('http://');
-        final plain = http(_monitor.addrCtrl);
+        final plain =
+            _monitor.addrCtrl.text.trim().toLowerCase().startsWith('http://');
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -1335,8 +1278,6 @@ extension _Widgets on _ServerEditPageState {
               hint: addr,
               suggestion: false,
             ),
-            // Prefixed to say which password this is: the agent's own login,
-            // not a system account's on the far host.
             Input(
               controller: _monitor.pwdCtrl,
               type: TextInputType.visiblePassword,
@@ -1346,15 +1287,8 @@ extension _Widgets on _ServerEditPageState {
               onReveal: _revealStored(_monitor.pwdCtrl),
               suggestion: false,
             ),
-            // Wherever either address is TLS — the pin is the agent's, and
-            // `_monitor.tlsAddr` is the one of the two that is `https://`.
-            // Never with neither: there would be no certificate to review,
-            // and the pin of an earlier address to delete.
             if (_monitor.tlsAddr != null) _buildMonitorCert(),
-            _buildMonitorTailscalePicker(),
-            // The fallback is the same agent, so permission for plaintext is
-            // asked whichever of the two is `http://`.
-            if (plain || http(_monitor.fallbackCtrl)) _buildPlainHttpCallout(),
+            if (plain) _buildPlainHttpCallout(),
           ],
         );
       },
@@ -1654,15 +1588,9 @@ extension _Widgets on _ServerEditPageState {
       listenable: Listenable.merge([
         _monitor.cert,
         _monitor.certListenable,
-        _monitorTailscaleAccountId,
       ]),
       builder: (context, _) {
-        // Rebuilt with the URL field (`_buildMonitorHttpFields`) and monitor
-        // Tailscale route: a pin taken at another address or tailnet is not
-        // this route's.
-        final pinned = _monitor.pinnedCertFor(
-          tailscaleAccountId: _monitorTailscaleAccountId.value,
-        );
+        final pinned = _monitor.pinnedCertForCurrentAddr;
         final has = pinned != null && pinned.isNotEmpty;
         return ListTile(
           leading: Icon(has ? Icons.verified_user : MingCute.certificate_line),
@@ -1768,490 +1696,6 @@ extension _Widgets on _ServerEditPageState {
     );
   }
 
-  Widget _buildMonitorTailscalePicker() {
-    final accounts = ref.watch(tailscaleAccountProvider).accounts;
-    return _monitorTailscaleAccountId.listenVal((selectedId) {
-      final selected = accounts.firstWhereOrNull((e) => e.id == selectedId);
-      final trimmedId = selectedId?.trim();
-      final subtitle = selected != null
-          ? selected.name
-          : (trimmedId != null && trimmedId.isNotEmpty
-                ? '${l10n.tailscaleAccount} ($trimmedId)'
-                : l10n.sshRouteDirect);
-      final accountTile = ListTile(
-        leading: const Icon(Icons.hub_outlined),
-        title: Text(l10n.tailscaleAccounts),
-        subtitle: Text(
-          subtitle,
-          style: UIs.textGrey,
-        ),
-        trailing: const Icon(Icons.keyboard_arrow_right),
-        onTap: _onTapMonitorTailscaleAccount,
-      );
-      if (selected == null) return accountTile.cardx;
-      return CardX(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            accountTile,
-            Divider(
-              height: Hairline.thickness,
-              thickness: Hairline.thickness,
-              indent: 16,
-              endIndent: 16,
-              color: Hairline.color(context),
-            ),
-            ListTile(
-              dense: true,
-              leading: const Icon(Icons.devices_outlined, size: 20),
-              title: Text(l10n.tailscalePickPeer),
-              trailing: const Icon(Icons.chevron_right, size: 20),
-              onTap: () => _onPickMonitorTailscalePeer(selected),
-            ),
-          ],
-        ),
-      );
-    });
-  }
-
-  Widget _buildSshRoute({
-    required Map<String, Spi> servers,
-    required List<SshProxy> proxies,
-    required List<TailscaleAccount> tailscaleAccounts,
-  }) {
-    return ListenableBuilder(
-      listenable: Listenable.merge([
-        _routeMode,
-        _jumpServers,
-        _proxyId,
-        _sshTailscaleAccountId,
-        _proxyCommandCtrl,
-        _tailcatAddressCtrl,
-      ]),
-      builder: (context, _) {
-        final mode = _routeMode.value;
-        final scheme = Theme.of(context).colorScheme;
-        final isNonDirect = mode != _SshRouteMode.direct;
-        final summary = _sshRouteSummary(
-          mode,
-          servers: servers,
-          proxies: proxies,
-          tailscaleAccounts: tailscaleAccounts,
-        );
-
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  const Icon(Icons.alt_route, size: 20),
-                  UIs.width13,
-                  Text(
-                    l10n.sshRoute,
-                    style: Theme.of(context).textTheme.titleSmall,
-                  ),
-                  UIs.width13,
-                  Expanded(
-                    child: Align(
-                      alignment: Alignment.centerRight,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 9,
-                          vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: isNonDirect
-                              ? scheme.primaryContainer
-                              : scheme.surfaceContainerHigh,
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Text(
-                          summary,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: isNonDirect
-                                ? scheme.onPrimaryContainer
-                                : scheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              UIs.height13,
-              _buildSshRouteSegments(context, mode),
-              if (mode != _SshRouteMode.direct) ...[
-                UIs.height13,
-                switch (mode) {
-                  _SshRouteMode.direct => UIs.placeholder,
-                  _SshRouteMode.jump => _buildJumpChoices(servers),
-                  _SshRouteMode.proxy => _buildProxyChoices(context, proxies),
-                  _SshRouteMode.tailscale => _buildTailscaleChoices(
-                    context,
-                    tailscaleAccounts,
-                  ),
-                  _SshRouteMode.command => _buildProxyCommand(),
-                  _SshRouteMode.tailcat => _buildTailcatFields(),
-                },
-              ],
-            ],
-          ),
-        ).cardx;
-      },
-    );
-  }
-
-  String _sshRouteSummary(
-    _SshRouteMode mode, {
-    required Map<String, Spi> servers,
-    required List<SshProxy> proxies,
-    required List<TailscaleAccount> tailscaleAccounts,
-  }) {
-    switch (mode) {
-      case _SshRouteMode.direct:
-        return l10n.sshRouteDirect;
-      case _SshRouteMode.jump:
-        final names = [
-          for (final id in _jumpServers.value) ?servers[id]?.name,
-        ];
-        return names.isEmpty ? l10n.sshRouteJump : names.join(' → ');
-      case _SshRouteMode.proxy:
-        final id = _proxyId.value;
-        if (id == null) return l10n.sshProxy;
-        final proxy = proxies.firstWhereOrNull((e) => e.id == id);
-        return proxy == null
-            ? l10n.sshProxy
-            : '${proxy.name} · ${proxy.type.label}';
-      case _SshRouteMode.tailscale:
-        final id = _sshTailscaleAccountId.value;
-        if (id == null) return l10n.tailscaleAccounts;
-        final account = tailscaleAccounts.firstWhereOrNull((e) => e.id == id);
-        return account == null
-            ? '${l10n.tailscaleAccount} ($id)'
-            : account.name;
-      case _SshRouteMode.command:
-        return l10n.sshRouteCommand;
-      case _SshRouteMode.tailcat:
-        return l10n.sshRouteTailcat;
-    }
-  }
-
-  Widget _buildTailcatFields() {
-    final canScan = isMobile || ServerEditPage.tailcatQrScannerOverride != null;
-    final addrInput = Input(
-      controller: _tailcatAddressCtrl,
-      type: TextInputType.visiblePassword,
-      obscureText: true,
-      onReveal: _revealStored(_tailcatAddressCtrl),
-      label: l10n.tailcatAddress,
-      icon: MingCute.link_line,
-      hint: 'tc...',
-      suggestion: false,
-      noWrap: canScan,
-    );
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (canScan)
-          CardX(
-            clipBehavior: Clip.antiAlias,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 3),
-              child: Row(
-                children: [
-                  Expanded(child: addrInput),
-                  Btn.icon(
-                    key: const ValueKey('tailcat_scan_qr'),
-                    text: l10n.tailcatScanQr,
-                    icon: const Icon(Icons.qr_code_scanner),
-                    onTap: _onTapScanTailcatQr,
-                  ),
-                ],
-              ),
-            ),
-          )
-        else
-          addrInput,
-        Input(
-          controller: _tailcatDerpMapCtrl,
-          type: TextInputType.url,
-          label: l10n.tailcatDerpMapUrl,
-          icon: Icons.public,
-          hint: 'https://tailcat.dev/derpmap.json',
-          suggestion: false,
-        ),
-      ],
-    );
-  }
-
-  Widget _buildSshRouteSegments(BuildContext context, _SshRouteMode current) {
-    final scheme = Theme.of(context).colorScheme;
-    final showTailcat =
-        _tailcatAvailable ||
-        current == _SshRouteMode.tailcat ||
-        _isStoredTailcatRecord(spi?.ssh);
-    final segments = [
-      SegmentedTab(value: _SshRouteMode.direct, label: l10n.sshRouteDirect),
-      SegmentedTab(value: _SshRouteMode.jump, label: l10n.sshRouteJump),
-      SegmentedTab(value: _SshRouteMode.proxy, label: l10n.sshProxy),
-      SegmentedTab(
-        value: _SshRouteMode.tailscale,
-        label: l10n.tailscaleAccounts,
-      ),
-      SegmentedTab(value: _SshRouteMode.command, label: l10n.sshRouteCommand),
-      if (showTailcat)
-        SegmentedTab(value: _SshRouteMode.tailcat, label: l10n.sshRouteTailcat),
-    ];
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final wide = constraints.maxWidth >= (segments.length > 5 ? 520 : 420);
-        final tabs = SegmentedTabs<_SshRouteMode>(
-          trackColor: scheme.surfaceContainerHigh,
-          selected: current,
-          expand: wide,
-          segments: segments,
-          onSelected: (mode) => _routeMode.value = mode,
-        );
-        if (wide) return tabs;
-        return SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: tabs,
-        );
-      },
-    );
-  }
-
-  Widget _buildRouteChoiceTile(
-    BuildContext context, {
-    required bool selected,
-    required String title,
-    required String subtitle,
-    required VoidCallback onTap,
-    String? badge,
-    VoidCallback? onEdit,
-  }) {
-    final scheme = Theme.of(context).colorScheme;
-    return Material(
-      color: selected ? scheme.primaryContainer : scheme.surfaceContainerHigh,
-      borderRadius: BorderRadius.circular(11),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(11),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
-          child: Row(
-            children: [
-              Icon(
-                selected ? Icons.radio_button_checked : Icons.radio_button_off,
-                size: 18,
-                color: selected ? scheme.primary : scheme.onSurfaceVariant,
-              ),
-              UIs.width7,
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontWeight: FontWeight.w500,
-                        color: selected ? scheme.onPrimaryContainer : null,
-                      ),
-                    ),
-                    Text(
-                      subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: UIs.text13Grey.copyWith(
-                        color: selected
-                            ? scheme.onPrimaryContainer.withValues(alpha: 0.78)
-                            : null,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (badge != null)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: scheme.surfaceContainerHighest,
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Text(badge, style: const TextStyle(fontSize: 10.5)),
-                ),
-              if (onEdit != null)
-                Btn.icon(
-                  text: libL10n.edit,
-                  icon: const Icon(Icons.edit, size: 18),
-                  onTap: onEdit,
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildProxyChoices(BuildContext context, List<SshProxy> proxies) {
-    final selectedId = _proxyId.value;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final proxy in proxies) ...[
-          _buildRouteChoiceTile(
-            context,
-            selected: selectedId == proxy.id,
-            title: proxy.name,
-            subtitle: proxy.label,
-            badge: proxy.type.label,
-            onTap: () =>
-                _proxyId.value = selectedId == proxy.id ? null : proxy.id,
-            onEdit: () => _onEditSshProxy(proxy),
-          ),
-          const SizedBox(height: 6),
-        ],
-        OutlinedButton.icon(
-          onPressed: _onAddSshProxy,
-          icon: const Icon(Icons.add, size: 18),
-          label: Text(libL10n.add),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildTailscaleChoices(
-    BuildContext context,
-    List<TailscaleAccount> accounts,
-  ) {
-    final selectedId = _sshTailscaleAccountId.value;
-    final selectedAccount = accounts.firstWhereOrNull((e) => e.id == selectedId);
-    final missingSelected =
-        selectedId != null &&
-        selectedId.trim().isNotEmpty &&
-        !accounts.any((e) => e.id == selectedId);
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (missingSelected) ...[
-          _buildRouteChoiceTile(
-            context,
-            selected: true,
-            title: '${l10n.tailscaleAccount} ($selectedId)',
-            subtitle: libL10n.empty,
-            onTap: () => _sshTailscaleAccountId.value = null,
-          ),
-          const SizedBox(height: 6),
-        ],
-        for (final account in accounts) ...[
-          _buildRouteChoiceTile(
-            context,
-            selected: selectedId == account.id,
-            title: account.name,
-            subtitle: account.label,
-            onTap: () {
-              _sshTailscaleAccountId.value =
-                  selectedId == account.id ? null : account.id;
-            },
-            onEdit: () => _onEditTailscaleAccount(account),
-          ),
-          const SizedBox(height: 6),
-        ],
-        if (selectedAccount != null)
-          Row(
-            children: [
-              Expanded(
-                child: FilledButton.tonalIcon(
-                  onPressed: () => _onPickSshTailscalePeer(selectedAccount),
-                  icon: const Icon(Icons.devices_outlined, size: 18),
-                  label: Text(l10n.tailscalePickPeer),
-                ),
-              ),
-              UIs.width7,
-              OutlinedButton.icon(
-                onPressed: _onAddTailscaleAccount,
-                icon: const Icon(Icons.add, size: 18),
-                label: Text(libL10n.add),
-              ),
-            ],
-          )
-        else
-          OutlinedButton.icon(
-            onPressed: _onAddTailscaleAccount,
-            icon: const Icon(Icons.add, size: 18),
-            label: Text(libL10n.add),
-          ),
-      ],
-    );
-  }
-
-  Widget _buildJumpChoices(Map<String, Spi> servers) {
-    final srvs = servers.values
-        .where((e) => e.id != spi?.id)
-        .where((e) => !_isInvalidJumpSelection(e.id))
-        .toList();
-    if (srvs.isEmpty) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        child: Text(
-          libL10n.empty,
-          textAlign: TextAlign.center,
-          style: UIs.textGrey,
-        ),
-      );
-    }
-    final val = _jumpServers.value;
-    final selectedSrvs = <Spi>[
-      for (final id in val) ?srvs.firstWhereOrNull((e) => e.id == id),
-    ];
-    return Choice<Spi>(
-      multiple: true,
-      clearable: true,
-      value: selectedSrvs,
-      builder: (state, _) => Wrap(
-        children: List<Widget>.generate(srvs.length, (index) {
-          final item = srvs[index];
-          final selectedIndex = val.indexOf(item.id);
-          return ChoiceChipX<Spi>(
-            key: ValueKey(item),
-            label: selectedIndex == -1
-                ? item.name
-                : '${selectedIndex + 1}. ${item.name}',
-            state: state,
-            value: item,
-            onSelected: (srv, on) {
-              final next = List<String>.from(_jumpServers.value);
-              if (on) {
-                if (next.contains(srv.id)) return;
-                if (next.length >= 2) {
-                  Toast.show('${l10n.jumpServer}: 2');
-                  return;
-                }
-                next.add(srv.id);
-              } else {
-                next.remove(srv.id);
-              }
-              _jumpServers.value = next;
-            },
-          );
-        }),
-      ),
-    );
-  }
-
   Widget _buildDiscoverBtn() {
     return IconButton(
       tooltip: l10n.discoverSshServers,
@@ -2262,9 +1706,9 @@ extension _Widgets on _ServerEditPageState {
 
   Widget _buildWriteScriptTip() {
     return ListenableBuilder(
-      listenable: Listenable.merge([_useSsh, _local]),
+      listenable: Listenable.merge([_advancedMode, _routeDraft, _useSsh, _local]),
       builder: (_, _) {
-        if (!_useSsh.value || _local.value) return UIs.placeholder;
+        if (!_hasAnySshConfigured) return UIs.placeholder;
         return IconButton(
           tooltip: libL10n.attention,
           onPressed: () {
@@ -2281,36 +1725,30 @@ extension _Widgets on _ServerEditPageState {
   }
 
   Widget _buildDelBtn() {
-    return IconButton(
-      tooltip: libL10n.delete,
-      onPressed: () async {
-        final cur = spi;
-        if (cur == null) return;
-        // The dialog answers; this — which is on the page — acts on the answer
-        // and then closes the page. Doing both from inside the button meant
-        // two pops in a row from a callback that can see two navigators: the
-        // dialog is on the root one, and this page may be inside a pane, so
-        // whichever `pop` was written first decided which of the two closed.
-        final confirmed = await context.showSheet<bool>(
-          title: libL10n.attention,
-          child: Text(
-            libL10n.askContinue(
-              '${libL10n.delete} ${libL10n.server}(${cur.name})',
-            ),
-          ),
-          actions: Btn.ok(red: true).toList,
-        );
-        if (confirmed != true || !mounted) return;
-        try {
-          await ref.read(serversProvider.notifier).delServer(cur.id);
-        } catch (e, s) {
-          if (mounted) context.showErrSheet(e, s);
-          return;
-        }
-        if (!mounted) return;
-        context.pop(true);
-      },
-      icon: const Icon(Icons.delete),
+    return _saving.listenVal(
+      (saving) => IconButton(
+        tooltip: libL10n.delete,
+        onPressed: saving
+            ? null
+            : () async {
+                if (_saving.value) return;
+                final cur = spi;
+                if (cur == null) return;
+                _saving.value = true;
+                try {
+                  final deleted = await confirmAndDeleteServers(
+                    context,
+                    ref,
+                    [cur],
+                  );
+                  if (!deleted || !mounted) return;
+                  context.pop(true);
+                } finally {
+                  if (mounted) _saving.value = false;
+                }
+              },
+        icon: const Icon(Icons.delete),
+      ),
     );
   }
 }

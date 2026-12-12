@@ -27,7 +27,6 @@ import 'package:server_box/data/file/transfer.dart';
 import 'package:server_box/data/model/file/file_backend.dart';
 import 'package:server_box/data/model/file/file_ref.dart';
 import 'package:server_box/data/model/route/node.dart' show NodeKind;
-import 'package:server_box/data/model/route/route_graph.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/src/rust/frb_generated.dart';
@@ -1248,23 +1247,11 @@ Future<FileBackend> _openBackend(
       if (ref.effectiveRouteGraph case final graph?) {
         final effectiveGraph = ref.pinnedNodeId == null
             ? graph
-            : RouteGraph(
-                serverId: graph.serverId,
-                serverName: graph.serverName,
+            : graph.copyWith(
                 routes: [
                   for (final r in graph.routes)
                     if (r.nodeId == ref.pinnedNodeId) r,
                 ],
-                nodes: graph.nodes,
-                credentials: graph.credentials,
-                tailscaleAccounts: graph.tailscaleAccounts,
-                dialMode: graph.dialMode,
-                sshUsage: graph.sshUsage,
-                privateKeys: graph.privateKeys,
-                knownHostFingerprints: graph.knownHostFingerprints,
-                pendingNodeVias: graph.pendingNodeVias,
-                serverNames: graph.serverNames,
-                legacyMonitorUser: graph.legacyMonitorUser,
               );
         try {
           final result = await RouteDialService.dialGraph(

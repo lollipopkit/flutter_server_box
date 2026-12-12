@@ -425,24 +425,12 @@ final class MonitorFileRef extends FileRef {
     if (cancel?.isCancelled == true) return;
     _transferState.privateKeysByKeyId = mergedKeys;
     if (removedRefs.isNotEmpty) {
-      _transferState.preparedRouteGraph = RouteGraph(
-        serverId: graph.serverId,
-        serverName: graph.serverName,
-        routes: graph.routes,
-        nodes: graph.nodes,
-        credentials: graph.credentials,
-        tailscaleAccounts: graph.tailscaleAccounts,
-        dialMode: graph.dialMode,
-        sshUsage: graph.sshUsage,
+      _transferState.preparedRouteGraph = graph.copyWith(
         privateKeys: {
           for (final e in graph.privateKeys.entries)
             if (!removedRefs.contains(SshCredential.keyRefForId(e.key)))
               e.key: e.value,
         },
-        knownHostFingerprints: graph.knownHostFingerprints,
-        pendingNodeVias: graph.pendingNodeVias,
-        serverNames: graph.serverNames,
-        legacyMonitorUser: graph.legacyMonitorUser,
       );
     }
     final remainingPrimary = mergedKeys.keys.where(primaryRefs.contains).length;
@@ -858,24 +846,12 @@ class SshTransferCreds {
     if (cancel?.isCancelled == true) return;
     if (removedRefs.isNotEmpty && routeGraph != null) {
       final g = routeGraph!;
-      routeGraph = RouteGraph(
-        serverId: g.serverId,
-        serverName: g.serverName,
-        routes: g.routes,
-        nodes: g.nodes,
-        credentials: g.credentials,
-        tailscaleAccounts: g.tailscaleAccounts,
-        dialMode: g.dialMode,
-        sshUsage: g.sshUsage,
+      routeGraph = g.copyWith(
         privateKeys: {
           for (final e in g.privateKeys.entries)
             if (!removedRefs.contains(SshCredential.keyRefForId(e.key)))
               e.key: e.value,
         },
-        knownHostFingerprints: g.knownHostFingerprints,
-        pendingNodeVias: g.pendingNodeVias,
-        serverNames: g.serverNames,
-        legacyMonitorUser: g.legacyMonitorUser,
       );
     }
     final remainingPrimaryKeys = hasExplicitPrimaryRefs

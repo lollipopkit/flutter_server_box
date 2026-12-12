@@ -27,6 +27,7 @@ import 'package:server_box/data/model/virt/virt_resources.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/provider/server/tcp_dialer.dart';
 import 'package:server_box/data/provider/virt/backend.dart';
+import 'package:server_box/data/store/private_key.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/src/rust/api/bmc.dart';
 import 'package:server_box/src/rust/api/pve.dart';
@@ -79,6 +80,17 @@ class PveBackend implements VirtBackend {
   factory PveBackend.of(Ref ref, Spi spi, PveConfig config) {
     final dialer = ref.serverTcpDialer(spi);
     final sshCred = SpiRouteQuery.primarySshCredentialOf(spi);
+    final candidateKeyIds =
+        sshCred != null ? sshCred.keyIds : (spi.ssh?.resolvedKeyIds ?? const <String>[]);
+    final String? liveSshKeyId;
+    if (candidateKeyIds.isEmpty) {
+      liveSshKeyId = null;
+    } else if (getIt.isRegistered<PrivateKeyStore>()) {
+      final liveIds = {for (final k in Stores.key.fetch()) k.id};
+      liveSshKeyId = candidateKeyIds.firstWhereOrNull(liveIds.contains);
+    } else {
+      liveSshKeyId = candidateKeyIds.firstOrNull;
+    }
     // TODO(#2107): drop legacy `spi.ssh` fallback in PR 7.
     return PveBackend(
       serverId: spi.id,
@@ -86,7 +98,7 @@ class PveBackend implements VirtBackend {
       tunnel: dialer.loopback,
       connect: dialer.startConnect,
       user: sshCred?.user ?? spi.ssh?.user,
-      sshKeyId: sshCred != null ? sshCred.keyIds.firstOrNull : spi.ssh?.firstKeyId,
+      sshKeyId: liveSshKeyId,
       sshPassword: sshCred?.pwd ?? spi.ssh?.pwd,
       exec: () => ref.read(serverProvider(spi.id).notifier).ensureExec(),
       onClose: dialer.close,

@@ -8,6 +8,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart' as app_locale;
 import 'package:server_box/core/ssh/agent.dart';
 import 'package:server_box/data/model/bmc/bmc_cfg.dart';
+import 'package:server_box/data/model/route/credential.dart' as rc;
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/private_key_info.dart';
 import 'package:server_box/data/model/server/pve_config.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
@@ -46,6 +48,9 @@ void main() {
         pwd: 'password123',
         keyId: 'key-id-1',
         id: 'combined-auth-server-id',
+      );
+      Stores.key.put(
+        const PrivateKeyInfo(id: 'key-id-1', name: 'prod key', key: 'unused'),
       );
       Spi? persisted;
 
@@ -150,6 +155,9 @@ void main() {
         keyPath: '~/.ssh/id_ed25519',
         id: 'imported-server-id',
       );
+      Stores.key.put(
+        const PrivateKeyInfo(id: 'key-id-1', name: 'prod key', key: 'unused'),
+      );
       Spi? persisted;
 
       await tester.pumpWidget(
@@ -222,7 +230,10 @@ void main() {
         WidgetTester tester,
         Spi server,
       ) async {
-        Spi? persisted;
+        Stores.key.put(
+        const PrivateKeyInfo(id: 'key-id-1', name: 'prod key', key: 'unused'),
+      );
+      Spi? persisted;
         FlutterSecureStorage.setMockInitialValues({});
         await tester.pumpWidget(
           ProviderScope(
@@ -336,6 +347,9 @@ void main() {
         pwd: 'hunter2',
         id: 'pwd-server-id',
       );
+      Stores.key.put(
+        const PrivateKeyInfo(id: 'key-id-1', name: 'prod key', key: 'unused'),
+      );
       Spi? persisted;
 
       await tester.pumpWidget(
@@ -435,11 +449,31 @@ final class _PersistingServersNotifier extends ServersNotifier {
   Future<void> save(
     Spi? old,
     Spi spi, {
+    Map<String, rc.Credential>? expectedOwnedCredentials,
+    Map<String, Node>? expectedOwnedNodes,
+    List<rc.Credential>? ownedCredentials,
+    List<Node>? ownedNodes,
+    Map<String, TailscaleNode> pendingTailscaleNodes = const {},
+    Set<String> clearedPendingViaNodeIds = const {},
     PveConfig? pve,
     BmcCfg? bmc,
     String? sudoPassword,
     bool updateSudoPassword = false,
-  }) => old == null ? addServer(spi) : updateServer(old, spi);
+  }) {
+    final Spi projected;
+    if (ownedCredentials != null || ownedNodes != null) {
+      Stores.server.saveWithOwned(
+        spi,
+        credentials: ownedCredentials ?? const [],
+        nodes: ownedNodes ?? const [],
+        pendingTailscaleNodes: pendingTailscaleNodes,
+      );
+      projected = Stores.server.fetchOne(spi.id) ?? spi;
+    } else {
+      projected = spi;
+    }
+    return old == null ? addServer(projected) : updateServer(old, projected);
+  }
 
   @override
   Future<void> updateServer(Spi old, Spi newSpi) async {

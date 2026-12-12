@@ -7,6 +7,7 @@ import 'package:server_box/core/tailscale/manager.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
 import 'package:server_box/data/provider/entity_helpers.dart';
 import 'package:server_box/data/provider/file_transfer.dart';
+import 'package:server_box/data/provider/route/topology.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/provider/server/try_limiter.dart';
@@ -94,9 +95,12 @@ class TailscaleAccountNotifier extends _$TailscaleAccountNotifier {
     }
   }
 
-  /// Deletes [account], detaches routes traversing its `TailscaleNode`s
-  /// atomically via `TailscaleAccountStore.deleteById`, and tears down its
-  /// device-local `tsnet` node and state directory.
+  /// Deletes [account] and its device-local `tsnet` node and state directory.
+  ///
+  /// Throws `SharedObjectInUseException` if any active `TailscaleNode` or
+  /// server still references [account] (clearing the deletion mark and
+  /// rethrowing without detaching those routes — callers must handle the
+  /// exception and ask the user to remove references before retrying).
   void delete(TailscaleAccount account) {
     // Block cross-isolate worker dials before tearing down storage; reverse
     // the native + Dart deletion mark if the transaction fails so the account
@@ -127,6 +131,15 @@ class TailscaleAccountNotifier extends _$TailscaleAccountNotifier {
             Loggers.app.warning('tailscale delete cleanup (${account.id})', e, s);
           }),
     );
+    try {
+      ref.read(routeNodesProvider.notifier).reload();
+    } catch (e, s) {
+      Loggers.app.warning(
+        'Reload route nodes after deleting Tailscale account ${account.id}',
+        e,
+        s,
+      );
+    }
 
     if (affectedIds.isNotEmpty) {
       for (final serverId in affectedIds) {

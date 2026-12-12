@@ -10,6 +10,7 @@ import 'package:server_box/data/model/server/monitor/monitor_http_credential.dar
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
+import 'package:server_box/data/store/entity_store.dart';
 import 'package:server_box/data/store/migrations/all.dart';
 import 'package:server_box/data/store/migrations/m050_tailscale_account.dart';
 import 'package:server_box/data/store/migrations/m051_ssh_tailcat.dart';
@@ -145,12 +146,15 @@ void main() {
     expect(serverStore.fetchOneRaw('legacy')?.ssh?.ip, '10.0.0.10');
     expect(accountStore.serversUsing('ts1'), 1);
 
-    // Deleting the account clears both foreign keys via ON DELETE SET NULL.
+    // Deleting an account still referenced by active server routes is refused
+    // (#2107 Storage) until the referencing server is removed.
+    expect(
+      () => accountStore.deleteById('ts1'),
+      throwsA(isA<SharedObjectInUseException>()),
+    );
+    serverStore.deleteById('s1');
     accountStore.deleteById('ts1');
-    serverStore.invalidate();
-    final afterDelete = serverStore.fetchOneRaw('s1')!;
-    expect(afterDelete.ssh?.tailscaleAccountId, isNull);
-    expect(afterDelete.monitorHttp?.tailscaleAccountId, isNull);
+    expect(accountStore.fetchOne('ts1'), isNull);
   });
 
   test(

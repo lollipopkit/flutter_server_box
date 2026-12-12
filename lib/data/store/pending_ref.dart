@@ -181,6 +181,23 @@ abstract final class PendingRefs {
   static void clearNodeCred(Database db, String nodeId) =>
       _delete(db, '$nodeCredPrefix$nodeId');
 
+  static String? nodeCredOf(Database db, String nodeId) {
+    try {
+      final row = db
+          .select('SELECT v FROM sync_state WHERE k = ?;', [
+            '$nodeCredPrefix$nodeId',
+          ])
+          .firstOrNull;
+      if (row == null) return null;
+      final decoded = jsonDecode(row['v'] as String);
+      if (decoded is Map) {
+        final target = decoded['targetId'];
+        if (target is String && target.isNotEmpty) return target;
+      }
+    } catch (_) {}
+    return null;
+  }
+
   /// Whether [nodeId] currently holds any pending link (`via` or optional
   /// `credential_id`) in `sync_state`.
   static bool hasNodeLinkRef(Database db, String nodeId) {

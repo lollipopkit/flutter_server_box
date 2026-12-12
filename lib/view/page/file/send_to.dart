@@ -206,6 +206,7 @@ String fileEndpointRouteDigest(Spi spi) {
             credentialsById: graph.credentials,
             tailscaleAccountsById: graph.tailscaleAccounts,
             pendingNodeVias: graph.pendingNodeVias,
+            pendingNodeCreds: graph.pendingNodeCreds,
           ),
         ),
       );

@@ -8332,4 +8332,221 @@ class AppLocalizationsUk extends AppLocalizations {
   String permGrantGroupApplied(String group) {
     return 'Added to $group group';
   }
+
+  @override
+  String get routeDialMode => 'Режим підключення';
+
+  @override
+  String get routeDialModeGlobal => 'За глобальним налаштуванням';
+
+  @override
+  String get routeDialModeSequential => 'Послідовно';
+
+  @override
+  String get routeDialModeRace => 'Гонка';
+
+  @override
+  String get routeEditorSimple => 'Простий';
+
+  @override
+  String get routeEditorAdvanced => 'Розширений';
+
+  @override
+  String get routeRoutes => 'Маршрути';
+
+  @override
+  String get routeAddRoute => 'Додати маршрут';
+
+  @override
+  String get routeHop => 'Перехід';
+
+  @override
+  String get routeHopThroughServer => 'Через сервер';
+
+  @override
+  String get routeHopThisDeviceTailscale => 'Tailscale цього пристрою';
+
+  @override
+  String get routePromoteToShared => 'Зробити спільним';
+
+  @override
+  String get routeSharedBadge => 'Спільний';
+
+  @override
+  String get routePrivateBadge => 'Приватний';
+
+  @override
+  String get routeUseSharedCredential => 'Використати спільні облікові дані';
+
+  @override
+  String get routeUseSharedNode => 'Використати спільний вузол';
+
+  @override
+  String get routePickServerNode => 'Виберіть вузол сервера';
+
+  @override
+  String get sharedCredentials => 'Спільні облікові дані';
+
+  @override
+  String get sharedNodes => 'Спільні вузли';
+
+  @override
+  String routeAffectedServers(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Стосується серверів: $count',
+      one: 'Стосується 1 сервера',
+      zero: 'Не використовується серверами',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeAffectedNodes(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Використовується вузлами: $count',
+      one: 'Використовується 1 вузлом',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteServerAffected(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Інших серверів через цей сервер: $count. Зачеплені маршрути буде видалено.',
+      one: '1 інший сервер підключається через цей сервер. Зачеплені маршрути буде видалено.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteServerLeftEmpty(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Залишаться без активних маршрутів ($count):',
+      one: '1 сервер залишиться без активних маршрутів:',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get routeDeleteSharedInUseTitle =>
+      'Неможливо видалити: об\'єкт використовується';
+
+  @override
+  String routeDeleteSharedInUseBody(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Ще використовується серверами ($count). Спочатку приберіть посилання.',
+      one: 'Ще використовується 1 сервером. Спочатку приберіть посилання.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteSharedNodesInUse(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Ще використовується вузлами ($count). Спочатку приберіть посилання.',
+      one: 'Ще використовується 1 вузлом. Спочатку приберіть посилання.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteKeyInUse(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Використовується в облікових даних ($count). Видалення прибере цей ключ із них.',
+      one: 'Використовується в 1 наборі облікових даних. Видалення прибере цей ключ із нього.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get routeErrEmpty => 'Додайте принаймні один маршрут.';
+
+  @override
+  String get routeErrNoEnabled => 'Увімкніть принаймні один маршрут.';
+
+  @override
+  String get routeErrNonDestination =>
+      'Призначенням маршруту може бути лише SSH, Monitor або локальний вузол.';
+
+  @override
+  String get routeErrLocalNotSole =>
+      'Локальний вузол не можна вмикати разом з іншими маршрутами.';
+
+  @override
+  String get routeErrLocalAsVia =>
+      'Локальний вузол не можна використовувати як перехід.';
+
+  @override
+  String get routeErrDeviceLocalHasVia =>
+      'Tailscale, Tailcat і ProxyCommand не можуть використовувати перехід.';
+
+  @override
+  String get routeErrTailcatOnlySsh => 'Tailcat підтримує лише SSH.';
+
+  @override
+  String get routeErrCommandOnlySsh => 'ProxyCommand підтримує лише SSH.';
+
+  @override
+  String get routeErrViaCycle => 'Ланцюг переходів містить цикл.';
+
+  @override
+  String get routeErrMissingNode => 'Згаданий вузол більше не існує.';
+
+  @override
+  String get routeErrMissingCredential =>
+      'Згадані облікові дані більше не існують.';
+
+  @override
+  String get routeErrMissingTailscale =>
+      'Згаданий акаунт Tailscale більше не існує.';
+
+  @override
+  String get routeErrPendingRef => 'Згаданий об\'єкт ще синхронізується.';
+
+  @override
+  String get routeErrCredKindMismatch =>
+      'Тип облікових даних не відповідає вузлу.';
+
+  @override
+  String get routeErrInvalidOwnership =>
+      'Спільні об\'єкти не можуть посилатися на приватні об\'єкти.';
+
+  @override
+  String get routeWarnTitle => 'Перевірте маршрути перед збереженням';
+
+  @override
+  String get routeWarnSaveAnyway => 'Все одно зберегти';
+
+  @override
+  String routeWarnExcessiveDepth(int depth) {
+    return 'Глибина ланцюга переходів ($depth) перевищує 8.';
+  }
+
+  @override
+  String routeWarnTailnetNoHop(String host) {
+    return '$host схожий на адресу Tailscale, але без акаунта Tailscale і без переходу.';
+  }
+
+  @override
+  String routeWarnTailscaleNotInPeers(String host, String account) {
+    return '$host немає серед вузлів $account. Якщо інший сервер досягає його через власний Tailscale, підключайтеся через той сервер.';
+  }
 }

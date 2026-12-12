@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:fl_pi_llm_ui/fl_pi_llm_ui.dart' show LlmStores;
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart' show listEquals, mapEquals;
 import 'package:server_box/core/monitor/monitor_login_devices.dart';
 import 'package:server_box/core/route/route_planner.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
@@ -341,45 +341,202 @@ class ServerStore extends EntityStore<Spi> {
   /// Atomically writes [spi] together with its owned [credentials] and [nodes],
   /// then deletes any previously owned nodes/credentials of [spi.id] that are
   /// no longer referenced (each removed owned object gets its own tombstone).
+  ///
+  /// When [old] is provided, checks for concurrent modifications against the
+  /// stored server before writing. Set [insideTransaction] when the caller
+  /// already owns the outer `runStoreTransaction` and will invalidate caches
+  /// after commit.
   void saveWithOwned(
     Spi spi, {
+    Spi? old,
+    Map<String, route.Credential>? expectedOwnedCredentials,
+    Map<String, Node>? expectedOwnedNodes,
     List<route.Credential> credentials = const [],
     List<Node> nodes = const [],
+    Map<String, TailscaleNode> pendingTailscaleNodes = const {},
+    Set<String> clearedPendingViaNodeIds = const {},
     bool strict = true,
+    bool insideTransaction = false,
   }) {
-    final sshNodesToForget = <String>{};
-    final monitorNodesToDrop = <String, String?>{};
-    runStoreTransaction(() {
-      final at = SyncClock.now();
-      final credSync = SyncedTable('credential');
-      final nodeSync = SyncedTable('node');
+    try {
+      runStoreTransaction(() {
+        if (old != null) {
+          _requireStored(old);
+          _requireStoredOwned(
+            old.id,
+            expectedCredentials: expectedOwnedCredentials,
+            expectedNodes: expectedOwnedNodes,
+          );
+        }
+        final at = SyncClock.now();
+        _writeWithOwnedInTx(
+          spi,
+          credentials: credentials,
+          nodes: nodes,
+          pendingTailscaleNodes: pendingTailscaleNodes,
+          clearedPendingViaNodeIds: clearedPendingViaNodeIds,
+          strict: strict,
+          at: at,
+        );
+        synced.stamp(spi.id, at: at);
+      });
+    } on SqliteException catch (e) {
+      if (e.extendedResultCode == 2067) {
+        throw DuplicateNameException(spi.name);
+      }
+      rethrow;
+    }
+    if (!insideTransaction) {
+      _credentials?.invalidate();
+      _nodes?.invalidate();
+      invalidate();
+    }
+  }
 
-      _writeServerRowAndChildren(spi);
+  void _writeWithOwnedInTx(
+    Spi spi, {
+    required List<route.Credential> credentials,
+    required List<Node> nodes,
+    Map<String, TailscaleNode> pendingTailscaleNodes = const {},
+    Set<String> clearedPendingViaNodeIds = const {},
+    required bool strict,
+    required int at,
+  }) {
+    for (final c in credentials) {
+      if (c.ownerServerId != spi.id) {
+        throw ArgumentError.value(
+          c.ownerServerId,
+          'credentials[${c.id}].ownerServerId',
+          'Expected owned credential belonging to server ${spi.id}',
+        );
+      }
+    }
+    for (final n in nodes) {
+      if (n.ownerServerId != spi.id) {
+        throw ArgumentError.value(
+          n.ownerServerId,
+          'nodes[${n.id}].ownerServerId',
+          'Expected owned node belonging to server ${spi.id}',
+        );
+      }
+    }
 
-      for (final c in credentials) {
+    // Materialize any lazy shared TailscaleNode(s) atomically inside the same
+    // transaction so a rejected/rolled-back save leaves no orphan shared nodes.
+    var effectiveNodes = nodes;
+    if (pendingTailscaleNodes.isNotEmpty) {
+      final remap = <String, String>{};
+      for (final entry in pendingTailscaleNodes.entries) {
+        final ensured = _nodeStore.ensureTailscaleNodeInTx(
+          entry.value.accountId,
+          accountName: entry.value.name,
+          at: at,
+        );
+        if (ensured.id != entry.key) {
+          remap[entry.key] = ensured.id;
+        }
+      }
+      if (remap.isNotEmpty) {
+        effectiveNodes = [
+          for (final n in nodes) _remapOwnedNodeVia(n, remap),
+        ];
+      }
+    }
+
+    final credSync = SyncedTable('credential');
+    final nodeSync = SyncedTable('node');
+
+    _writeServerRowAndChildren(spi);
+
+    // Read transaction-visible rows directly from SQLite for only the submitted
+    // IDs (skipping empty write sets) so diff-skipping never acts on a stale
+    // cache and save cost stays proportional to the server being saved.
+    final storedCreds = credentials.isEmpty
+        ? const <String, route.Credential>{}
+        : _credStore.readByIds(credentials.map((c) => c.id));
+    final storedNodes = effectiveNodes.isEmpty
+        ? const <String, Node>{}
+        : _nodeStore.readByIds(effectiveNodes.map((n) => n.id));
+
+    for (final c in credentials) {
+      final existing = storedCreds[c.id];
+      if (existing != c) {
         _credStore.write(c);
         _credStore.writeLinks(c, strict: strict);
         credSync.stamp(c.id, at: at);
       }
-      for (final n in nodes) {
+    }
+    final changedNodes = <Node>[];
+    for (final n in effectiveNodes) {
+      final existing = storedNodes[n.id];
+      final reconcilePending =
+          (n.via != null || clearedPendingViaNodeIds.contains(n.id)) &&
+          PendingRefs.hasNodeLinkRef(db, n.id);
+      if (existing != n || reconcilePending) {
+        changedNodes.add(n);
         _nodeStore.write(n);
       }
-      for (final n in nodes) {
-        _nodeStore.writeLinks(n, strict: strict);
-        nodeSync.stamp(n.id, at: at);
-      }
+    }
+    for (final n in changedNodes) {
+      _nodeStore.writeLinks(
+        n,
+        strict: strict,
+        preservePendingVia: !clearedPendingViaNodeIds.contains(n.id),
+      );
+      nodeSync.stamp(n.id, at: at);
+    }
 
-      _writeServerRoutes(spi.id, spi.routes, strict: strict);
-      final cleaned = cleanupOrphanedOwned(spi.id, at: at);
-      synced.stamp(spi.id, at: at);
-      sshNodesToForget.addAll(cleaned.sshNodes);
-      monitorNodesToDrop.addAll(cleaned.monitorNodes);
-    });
-    _scheduleForgetHostKeys(sshNodesToForget);
-    _scheduleDropMonitorDevices(monitorNodesToDrop);
-    _credentials?.invalidate();
-    _nodes?.invalidate();
-    invalidate();
+    _writeServerRoutes(spi.id, spi.routes, strict: strict);
+    final cleaned = cleanupOrphanedOwned(spi.id, at: at);
+    if (cleaned.sshNodes.isNotEmpty || cleaned.monitorNodes.isNotEmpty) {
+      final sshNodes = Set<String>.of(cleaned.sshNodes);
+      final monitorNodes = Map<String, String?>.of(cleaned.monitorNodes);
+      afterStoreCommit(() {
+        _scheduleForgetHostKeys(sshNodes);
+        _scheduleDropMonitorDevices(monitorNodes);
+      });
+    }
+  }
+
+  static Node _remapOwnedNodeVia(Node node, Map<String, String> remap) {
+    final via = node.via;
+    if (via == null) return node;
+    final mapped = remap[via];
+    if (mapped == null) return node;
+    return switch (node) {
+      SshNode n => SshNode(
+        id: n.id,
+        name: n.name,
+        ownerServerId: n.ownerServerId,
+        host: n.host,
+        port: n.port,
+        credentialId: n.credentialId,
+        via: mapped,
+        legacyAlgorithms: n.legacyAlgorithms,
+        controlPath: n.controlPath,
+      ),
+      MonitorNode n => MonitorNode(
+        id: n.id,
+        name: n.name,
+        ownerServerId: n.ownerServerId,
+        url: n.url,
+        credentialId: n.credentialId,
+        certSha256: n.certSha256,
+        allowInsecure: n.allowInsecure,
+        via: mapped,
+      ),
+      ProxyNode n => ProxyNode(
+        id: n.id,
+        name: n.name,
+        ownerServerId: n.ownerServerId,
+        type: n.type,
+        host: n.host,
+        port: n.port,
+        credentialId: n.credentialId,
+        via: mapped,
+      ),
+      TailscaleNode() || TailcatNode() || CommandNode() || LocalNode() => node,
+    };
   }
 
   @override
@@ -892,6 +1049,7 @@ class ServerStore extends EntityStore<Spi> {
     heldCredentialIds: HeldRows.heldIds(db, 'credential'),
     heldTailscaleAccountIds: HeldRows.heldIds(db, 'tailscale_account'),
     pendingNodeVias: PendingRefs.allNodeVias(db),
+    pendingNodeCreds: PendingRefs.allNodeCreds(db),
   );
 
   /// The SSH nodes [serverId]'s routes go to, owned or shared, held or not:
@@ -1051,30 +1209,52 @@ class ServerStore extends EntityStore<Spi> {
     Set<String> affectedServerIds,
     Set<String> serversLeftWithoutEnabledRoute,
   })
-  dependantsOf(String serverId) {
-    final ownNodeIds = {
+  dependantsOf(String serverId) => dependantsOfMany([serverId]);
+
+  /// Batch equivalent of [dependantsOf] for deleting [serverIds] together.
+  ///
+  /// Excludes [serverIds] themselves from both returned sets.
+  ({
+    Set<String> affectedServerIds,
+    Set<String> serversLeftWithoutEnabledRoute,
+  })
+  dependantsOfMany(Iterable<String> serverIds) {
+    final deleting = serverIds.toSet();
+    if (deleting.isEmpty) {
+      return (
+        affectedServerIds: const {},
+        serversLeftWithoutEnabledRoute: const {},
+      );
+    }
+    final ownNodeIds = <String>{};
+    for (final sid in deleting) {
       for (final row in db.select(
-        'SELECT id FROM node WHERE owner_server_id = ? AND held = 0;',
-        [serverId],
-      ))
-        row['id'] as String,
-    };
+        'SELECT id FROM node WHERE owner_server_id = ?;',
+        [sid],
+      )) {
+        ownNodeIds.add(row['id'] as String);
+      }
+    }
     if (ownNodeIds.isEmpty) {
       return (
         affectedServerIds: const {},
         serversLeftWithoutEnabledRoute: const {},
       );
     }
-    final closure = _nodeStore.transitiveDependantNodes(ownNodeIds);
+    final closure = _nodeStore.transitiveDependantNodes(
+      ownNodeIds,
+      includeHeld: true,
+    );
     final affected = <String>{};
     for (final nid in closure) {
       for (final row in db.select(
         'SELECT sr.server_id FROM server_route sr '
         'JOIN server s ON s.id = sr.server_id '
-        'WHERE sr.node_id = ? AND sr.server_id != ? AND s.held = 0;',
-        [nid, serverId],
+        'WHERE sr.node_id = ? AND s.held = 0;',
+        [nid],
       )) {
-        affected.add(row['server_id'] as String);
+        final sid = row['server_id'] as String;
+        if (!deleting.contains(sid)) affected.add(sid);
       }
     }
     final leftEmpty = <String>{};
@@ -1096,64 +1276,130 @@ class ServerStore extends EntityStore<Spi> {
 
   @override
   void deleteById(String id, {bool notify = true}) {
-    final pfIds = db
-        .select('SELECT id FROM port_forward WHERE server_id = ?;', [id])
-        .map((r) => r['id'] as String)
-        .toList();
-    final remoteDesktopIds = db
-        .select('SELECT id FROM remote_desktop_profile WHERE server_id = ?;', [
-          id,
-        ])
-        .map((r) => r['id'] as String)
-        .toList();
-    final snippetIds = _referencingIds(
-      'SELECT snippet_id AS id FROM snippet_auto_run_on WHERE server_id = ?;',
-      id,
-    );
-    final bmcTargetIds = _referencingIds(
-      'SELECT id FROM bmc_target WHERE server_id = ?;',
-      id,
-    );
-    final hadPve = _hasPve(id);
+    deleteByIdReturningAffected(id, notify: notify);
+  }
 
-    final ownNodes = db
-        .select('SELECT id, kind FROM node WHERE owner_server_id = ?;', [id])
-        .map((r) => (id: r['id'] as String, kind: r['kind'] as String))
-        .toList();
-    final ownNodeIds = {for (final n in ownNodes) n.id};
-    final ownCredIds = db
-        .select('SELECT id FROM credential WHERE owner_server_id = ?;', [id])
-        .map((r) => r['id'] as String)
-        .toList();
-
-    final closure = ownNodeIds.isEmpty
-        ? const <String>{}
-        : _nodeStore.transitiveDependantNodes(ownNodeIds, includeHeld: true);
-    final externalClosureNodes = closure.difference(ownNodeIds);
-
-    final sshNodeIdsToForget = <String>{
-      for (final n in ownNodes)
-        if (n.kind == 'ssh') n.id,
-      for (final nid in externalClosureNodes)
-        if (db.select(
-          "SELECT 1 FROM node WHERE id = ? AND kind = 'ssh';",
-          [nid],
-        ).isNotEmpty)
-          nid,
-    };
-
-    final affectedServerIds = <String>{};
-    for (final nid in closure) {
-      for (final row in db.select(
-        'SELECT server_id FROM server_route WHERE node_id = ? AND server_id != ?;',
-        [nid, id],
-      )) {
-        affectedServerIds.add(row['server_id'] as String);
-      }
-    }
-
+  /// Deletes server [id] and its transitive route-dependant closure, returning
+  /// the live set of surviving server IDs whose routes were modified.
+  ///
+  /// When [confirmedAffectedServerIds] or
+  /// [confirmedServersLeftWithoutEnabledRoute] is supplied, checks the
+  /// commit-time impact inside the transaction and throws
+  /// [DeleteImpactChangedException] if any unconfirmed surviving server would
+  /// lose routes or lose its last remaining enabled route.
+  Set<String> deleteByIdReturningAffected(
+    String id, {
+    bool notify = true,
+    Set<String>? confirmedAffectedServerIds,
+    Set<String>? confirmedServersLeftWithoutEnabledRoute,
+  }) {
+    late final List<String> pfIds;
+    late final List<String> remoteDesktopIds;
+    late final List<String> snippetIds;
+    late final List<String> bmcTargetIds;
+    late final bool hadPve;
+    late final Set<String> sshNodeIdsToForget;
+    late final Set<String> affectedServerIds;
     final monitorNodesAfterTx = <String, String?>{};
+
     runStoreTransaction(() {
+      pfIds = db
+          .select('SELECT id FROM port_forward WHERE server_id = ?;', [id])
+          .map((r) => r['id'] as String)
+          .toList();
+      remoteDesktopIds = db
+          .select('SELECT id FROM remote_desktop_profile WHERE server_id = ?;', [
+            id,
+          ])
+          .map((r) => r['id'] as String)
+          .toList();
+      snippetIds = _referencingIds(
+        'SELECT snippet_id AS id FROM snippet_auto_run_on WHERE server_id = ?;',
+        id,
+      );
+      bmcTargetIds = _referencingIds(
+        'SELECT id FROM bmc_target WHERE server_id = ?;',
+        id,
+      );
+      hadPve = _hasPve(id);
+
+      final ownNodes = db
+          .select('SELECT id, kind FROM node WHERE owner_server_id = ?;', [id])
+          .map((r) => (id: r['id'] as String, kind: r['kind'] as String))
+          .toList();
+      final ownNodeIds = {for (final n in ownNodes) n.id};
+      final ownCredIds = db
+          .select('SELECT id FROM credential WHERE owner_server_id = ?;', [id])
+          .map((r) => r['id'] as String)
+          .toList();
+
+      final closure = ownNodeIds.isEmpty
+          ? const <String>{}
+          : _nodeStore.transitiveDependantNodes(ownNodeIds, includeHeld: true);
+      final externalClosureNodes = closure.difference(ownNodeIds);
+
+      affectedServerIds = <String>{};
+      final heldAffectedServerIds = <String>{};
+      for (final nid in closure) {
+        for (final row in db.select(
+          'SELECT sr.server_id, s.held FROM server_route sr '
+          'JOIN server s ON s.id = sr.server_id '
+          'WHERE sr.node_id = ? AND sr.server_id != ?;',
+          [nid, id],
+        )) {
+          final sid = row['server_id'] as String;
+          if ((row['held'] as int? ?? 0) == 0) {
+            affectedServerIds.add(sid);
+          } else {
+            heldAffectedServerIds.add(sid);
+          }
+        }
+      }
+      final serversLeftWithoutEnabledRoute = <String>{};
+      if (confirmedServersLeftWithoutEnabledRoute != null) {
+        for (final sid in affectedServerIds) {
+          final hasRemainingEnabled = db
+              .select(
+                'SELECT node_id FROM server_route '
+                'WHERE server_id = ? AND enabled = 1;',
+                [sid],
+              )
+              .any((r) => !closure.contains(r['node_id'] as String));
+          if (!hasRemainingEnabled) {
+            serversLeftWithoutEnabledRoute.add(sid);
+          }
+        }
+      }
+      final unconfirmedAffected =
+          confirmedAffectedServerIds != null &&
+          affectedServerIds.any(
+            (sid) => !confirmedAffectedServerIds.contains(sid),
+          );
+      final unconfirmedLeftEmpty =
+          confirmedServersLeftWithoutEnabledRoute != null &&
+          serversLeftWithoutEnabledRoute.any(
+            (sid) => !confirmedServersLeftWithoutEnabledRoute.contains(sid),
+          );
+      if (unconfirmedAffected || unconfirmedLeftEmpty) {
+        throw DeleteImpactChangedException(
+          Set<String>.unmodifiable(affectedServerIds),
+          serversLeftWithoutEnabledRoute: Set<String>.unmodifiable(
+            serversLeftWithoutEnabledRoute,
+          ),
+        );
+      }
+
+      sshNodeIdsToForget = <String>{
+        for (final n in ownNodes)
+          if (n.kind == 'ssh') n.id,
+        for (final nid in externalClosureNodes)
+          if (db.select(
+            "SELECT 1 FROM node WHERE id = ? AND kind = 'ssh';",
+            [nid],
+          ).isNotEmpty)
+            nid,
+      };
+
       final at = SyncClock.now();
       final nodeSync = SyncedTable('node');
       final credSync = SyncedTable('credential');
@@ -1185,8 +1431,11 @@ class ServerStore extends EntityStore<Spi> {
         }
       }
 
-      // Remove affected routes on other servers and stamp each affected server.
-      for (final sid in affectedServerIds) {
+      // Remove affected routes on other servers and stamp each active affected
+      // server. Also strip references on held servers (without stamping) and on
+      // the server being deleted so deleting `externalClosureNodes` never
+      // trips a `server_route(node_id)` foreign-key constraint.
+      for (final sid in {...affectedServerIds, ...heldAffectedServerIds}) {
         final kept = db
             .select(
               'SELECT node_id, enabled FROM server_route WHERE server_id = ? ORDER BY ord;',
@@ -1202,8 +1451,11 @@ class ServerStore extends EntityStore<Spi> {
             [sid, i, kept[i]['node_id'], kept[i]['enabled']],
           );
         }
-        synced.stamp(sid, at: at);
+        if (affectedServerIds.contains(sid)) {
+          synced.stamp(sid, at: at);
+        }
       }
+      db.execute('DELETE FROM server_route WHERE server_id = ?;', [id]);
 
       final monitorNodesToDrop = <String, String?>{};
       // Delete external closure nodes (each active node gets its own stamped
@@ -1267,7 +1519,7 @@ class ServerStore extends EntityStore<Spi> {
       }
     }
     ConnectionStatsStore.invalidateCache();
-    if (!notify) return;
+    if (!notify) return affectedServerIds;
     _nodes?.invalidate();
     _credentials?.invalidate();
     invalidate();
@@ -1276,6 +1528,7 @@ class ServerStore extends EntityStore<Spi> {
     if (snippetIds.isNotEmpty) _snippets?.invalidate();
     if (hadPve) _pve?.invalidate();
     if (bmcTargetIds.isNotEmpty) _bmcTargets?.invalidate();
+    return affectedServerIds;
   }
 
   @override
@@ -1293,11 +1546,61 @@ class ServerStore extends EntityStore<Spi> {
     throw const ServerChangedConcurrently();
   }
 
+  void _requireStoredOwned(
+    String serverId, {
+    Map<String, route.Credential>? expectedCredentials,
+    Map<String, Node>? expectedNodes,
+  }) {
+    if (expectedCredentials != null) {
+      final storedCreds = {
+        for (final c in _credStore.readAll())
+          if (c.ownerServerId == serverId) c.id: c,
+      };
+      if (!mapEquals(storedCreds, expectedCredentials)) {
+        throw const ServerChangedConcurrently();
+      }
+    }
+    if (expectedNodes != null) {
+      final storedNodes = {
+        for (final n in _nodeStore.readAll())
+          if (n.ownerServerId == serverId) n.id: n,
+      };
+      if (!mapEquals(storedNodes, expectedNodes)) {
+        throw const ServerChangedConcurrently();
+      }
+    }
+  }
+
   /// Changes a server's stable id without exposing a state in which either
   /// the parent or one of its dependent rows is missing.
-  void rename(Spi old, Spi replacement) {
+  void rename(
+    Spi old,
+    Spi replacement, {
+    Map<String, route.Credential>? expectedOwnedCredentials,
+    Map<String, Node>? expectedOwnedNodes,
+    List<route.Credential>? ownedCredentials,
+    List<Node>? ownedNodes,
+    Map<String, TailscaleNode> pendingTailscaleNodes = const {},
+    Set<String> clearedPendingViaNodeIds = const {},
+    bool insideTransaction = false,
+  }) {
+    final isRouteSave = ownedCredentials != null || ownedNodes != null;
     if (old.id == replacement.id) {
-      update(old, replacement);
+      if (isRouteSave) {
+        saveWithOwned(
+          replacement,
+          old: old,
+          expectedOwnedCredentials: expectedOwnedCredentials,
+          expectedOwnedNodes: expectedOwnedNodes,
+          credentials: ownedCredentials ?? const [],
+          nodes: ownedNodes ?? const [],
+          pendingTailscaleNodes: pendingTailscaleNodes,
+          clearedPendingViaNodeIds: clearedPendingViaNodeIds,
+          insideTransaction: insideTransaction,
+        );
+      } else {
+        update(old, replacement);
+      }
       return;
     }
     if (db.select('SELECT 1 FROM server WHERE id = ?;', [
@@ -1327,6 +1630,11 @@ class ServerStore extends EntityStore<Spi> {
     try {
       runStoreTransaction(() {
         _requireStored(old);
+        _requireStoredOwned(
+          old.id,
+          expectedCredentials: expectedOwnedCredentials,
+          expectedNodes: expectedOwnedNodes,
+        );
         final at = SyncClock.now();
         final nodeSync = SyncedTable('node');
         final credSync = SyncedTable('credential');
@@ -1395,8 +1703,20 @@ class ServerStore extends EntityStore<Spi> {
 
         final sshNodesBeforeWrite = sshNodeAddressesOf(replacement.id);
 
-        write(replacement);
-        writeLinks(replacement, strict: true);
+        if (isRouteSave) {
+          _writeWithOwnedInTx(
+            replacement,
+            credentials: ownedCredentials ?? const [],
+            nodes: ownedNodes ?? const [],
+            pendingTailscaleNodes: pendingTailscaleNodes,
+            clearedPendingViaNodeIds: clearedPendingViaNodeIds,
+            strict: true,
+            at: at,
+          );
+        } else {
+          write(replacement);
+          writeLinks(replacement, strict: true);
+        }
 
         rehomeLiftedHostKeys(
           replacement.id,
@@ -1424,6 +1744,12 @@ class ServerStore extends EntityStore<Spi> {
           'UPDATE snippet_auto_run_on SET server_id = ? WHERE server_id = ?;',
           [replacement.id, old.id],
         );
+        // Drop cached BMC targets inside the transaction so subsequent
+        // in-transaction lookups (`_writeLinkedBmcInTx`) see the moved target
+        // under `replacement.id` without notifying listeners before commit.
+        if (bmcTargetIds.isNotEmpty) {
+          _bmcTargets?.dropCache();
+        }
 
         _rescopeTerminalChats(old.id, replacement.id);
 
@@ -1448,6 +1774,16 @@ class ServerStore extends EntityStore<Spi> {
         PendingRefs.clearForServer(db, old.id);
         synced.tombstone(old.id, at: at);
         synced.stamp(replacement.id, at: at);
+        if (insideTransaction) {
+          afterStoreCommit(() {
+            ConnectionStatsStore.invalidateCache();
+            if (portForwardIds.isNotEmpty) _portForwards?.invalidate();
+            if (remoteDesktopIds.isNotEmpty) _remoteDesktops?.invalidate();
+            if (snippetIds.isNotEmpty) _snippets?.invalidate();
+            if (hadPve) _pve?.invalidate();
+            if (bmcTargetIds.isNotEmpty) _bmcTargets?.invalidate();
+          });
+        }
       });
     } on SqliteException catch (e) {
       if (e.extendedResultCode == 2067) {
@@ -1456,15 +1792,17 @@ class ServerStore extends EntityStore<Spi> {
       rethrow;
     }
 
-    _nodes?.invalidate();
-    _credentials?.invalidate();
-    ConnectionStatsStore.invalidateCache();
-    invalidate();
-    if (portForwardIds.isNotEmpty) _portForwards?.invalidate();
-    if (remoteDesktopIds.isNotEmpty) _remoteDesktops?.invalidate();
-    if (snippetIds.isNotEmpty) _snippets?.invalidate();
-    if (hadPve) _pve?.invalidate();
-    if (bmcTargetIds.isNotEmpty) _bmcTargets?.invalidate();
+    if (!insideTransaction) {
+      _nodes?.invalidate();
+      _credentials?.invalidate();
+      ConnectionStatsStore.invalidateCache();
+      invalidate();
+      if (portForwardIds.isNotEmpty) _portForwards?.invalidate();
+      if (remoteDesktopIds.isNotEmpty) _remoteDesktops?.invalidate();
+      if (snippetIds.isNotEmpty) _snippets?.invalidate();
+      if (hadPve) _pve?.invalidate();
+      if (bmcTargetIds.isNotEmpty) _bmcTargets?.invalidate();
+    }
   }
 
   void _rescopeTerminalChats(String from, String to) {

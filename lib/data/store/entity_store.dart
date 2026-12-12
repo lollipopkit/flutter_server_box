@@ -118,6 +118,43 @@ class DuplicateNameException implements Exception {
   String toString() => 'DuplicateNameException: $name';
 }
 
+/// Raised when deleting a shared object (credential, node, or Tailscale
+/// account) that is still referenced by active servers or nodes (#2107).
+class SharedObjectInUseException implements Exception {
+  const SharedObjectInUseException({
+    required this.objectId,
+    this.affectedServerIds = const {},
+    this.referencingNodeIds = const {},
+  });
+
+  final String objectId;
+  final Set<String> affectedServerIds;
+  final Set<String> referencingNodeIds;
+
+  @override
+  String toString() =>
+      'SharedObjectInUseException($objectId, '
+      'servers: ${affectedServerIds.length}, '
+      'nodes: ${referencingNodeIds.length})';
+}
+
+/// Raised when deleting a server discovers surviving servers whose routes
+/// would be removed beyond the set the user confirmed (#2107).
+class DeleteImpactChangedException implements Exception {
+  const DeleteImpactChangedException(
+    this.affectedServerIds, {
+    this.serversLeftWithoutEnabledRoute = const {},
+  });
+
+  final Set<String> affectedServerIds;
+  final Set<String> serversLeftWithoutEnabledRoute;
+
+  @override
+  String toString() =>
+      'DeleteImpactChangedException(affected: ${affectedServerIds.length}, '
+      'leftEmpty: ${serversLeftWithoutEnabledRoute.length})';
+}
+
 /// One table that carries `updated_at` and `rev`, and the writes that keep
 /// them true.
 ///
@@ -260,6 +297,10 @@ abstract class EntityStore<T extends Object> {
 
   /// [item] as a backup carries it.
   Map<String, dynamic> toJson(T item);
+
+  /// Serializes an unpersisted candidate value without overlaying DB side-state
+  /// keyed by [idOf] (such as pending reference links). Defaults to [toJson].
+  Map<String, dynamic> toValueJson(T item) => toJson(item);
 
   /// Decodes one record from backup/sync JSON. May throw on malformed input;
   /// callers go through [fromJson] so failures are logged and skipped cleanly.

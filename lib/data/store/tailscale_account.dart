@@ -84,70 +84,39 @@ class TailscaleAccountStore extends EntityStore<TailscaleAccount> {
   @override
   TailscaleAccount? fetchOne(String? id) => id == null ? null : fetchOneRaw(id);
 
-  /// Deletes this Tailscale account and detaches any `TailscaleNode` referencing
-  /// it so pre-PR 5 callers match the legacy `ON DELETE SET NULL` behaviour.
-  ///
-  /// TODO(#2107): once PR 5 adds delete-confirmation UI for shared objects,
-  /// replace automatic detachment with explicit dependant confirmation.
-  @override
-  void deleteById(String id, {bool notify = true}) {
-    final tsNodeIds = db
-        .select(
-          "SELECT id FROM node WHERE kind = 'tailscale' AND account_id = ?;",
-          [id],
-        )
-        .map((r) => r['id'] as String)
-        .toList();
-
-    runStoreTransaction(() {
-      final at = SyncClock.now();
-      final nodeSync = SyncedTable('node');
-      for (final nid in tsNodeIds) {
-        final downstream = db
-            .select('SELECT id FROM node WHERE via = ?;', [nid])
-            .map((r) => r['id'] as String)
-            .toList();
-        if (downstream.isNotEmpty) {
-          db.execute('UPDATE node SET via = NULL WHERE via = ?;', [nid]);
-          for (final dep in downstream) {
-            nodeSync.stamp(dep, at: at);
-          }
-        }
-        db.execute('DELETE FROM node WHERE id = ?;', [nid]);
-        PendingRefs.clearForNode(db, nid);
-        nodeSync.tombstone(nid, at: at);
-      }
-      db.execute('DELETE FROM tailscale_account WHERE id = ?;', [id]);
-      synced.tombstone(id, at: at);
-    });
-
-    if (getIt.isRegistered<NodeStore>()) {
-      getIt<NodeStore>().invalidate();
-    }
-    if (getIt.isRegistered<ServerStore>()) {
-      getIt<ServerStore>().invalidate();
-    }
-    if (notify) invalidate();
-  }
-
-  /// Distinct non-held server ids that reach any route traversing a
-  /// `TailscaleNode` referencing [id].
-  Set<String> serverIdsUsing(String id) {
+  /// Structured dependency impact for deleting or editing Tailscale account [id].
+  ({
+    Set<String> tailscaleNodeIds,
+    Set<String> referencingNodeIds,
+    Set<String> affectedServerIds,
+  })
+  deleteImpact(String id) {
     final seedNodes = {
       for (final row in db.select(
-        "SELECT id FROM node WHERE kind = 'tailscale' AND account_id = ? AND held = 0;",
+        'SELECT n.id FROM node n '
+        'LEFT JOIN server s ON s.id = n.owner_server_id '
+        "WHERE n.kind = 'tailscale' AND n.account_id = ? AND n.held = 0 "
+        '  AND (s.id IS NULL OR s.held = 0);',
         [id],
       ))
         row['id'] as String,
     };
-    if (seedNodes.isEmpty) return const {};
+    if (seedNodes.isEmpty) {
+      return (
+        tailscaleNodeIds: const {},
+        referencingNodeIds: const {},
+        affectedServerIds: const {},
+      );
+    }
     final closure = <String>{...seedNodes};
     var frontier = <String>{...seedNodes};
     while (frontier.isNotEmpty) {
       final next = <String>{};
       for (final nid in frontier) {
         for (final row in db.select(
-          'SELECT id FROM node WHERE via = ? AND held = 0;',
+          'SELECT n.id FROM node n '
+          'LEFT JOIN server s ON s.id = n.owner_server_id '
+          'WHERE n.via = ? AND n.held = 0 AND (s.id IS NULL OR s.held = 0);',
           [nid],
         )) {
           final child = row['id'] as String;
@@ -167,8 +136,68 @@ class TailscaleAccountStore extends EntityStore<TailscaleAccount> {
         servers.add(row['server_id'] as String);
       }
     }
-    return servers;
+    return (
+      tailscaleNodeIds: seedNodes,
+      referencingNodeIds: closure.difference(seedNodes),
+      affectedServerIds: servers,
+    );
   }
+
+  /// Deletes this Tailscale account and its unreferenced `TailscaleNode`(s).
+  ///
+  /// Throws [SharedObjectInUseException] if any active node or server still
+  /// references this account (#2107 Storage).
+  @override
+  void deleteById(String id, {bool notify = true}) {
+    final impact = deleteImpact(id);
+    if (impact.referencingNodeIds.isNotEmpty ||
+        impact.affectedServerIds.isNotEmpty) {
+      throw SharedObjectInUseException(
+        objectId: id,
+        affectedServerIds: impact.affectedServerIds,
+        referencingNodeIds: impact.referencingNodeIds,
+      );
+    }
+    final tsNodeIds = db
+        .select(
+          "SELECT id FROM node WHERE kind = 'tailscale' AND account_id = ?;",
+          [id],
+        )
+        .map((r) => r['id'] as String)
+        .toList();
+
+    runStoreTransaction(() {
+      final at = SyncClock.now();
+      final nodeSync = SyncedTable('node');
+      for (final nid in tsNodeIds) {
+        if (HeldRows.isReferenced(db, 'node', nid)) {
+          HeldRows.markHeld(db, 'node', nid);
+        } else {
+          db.execute('DELETE FROM node WHERE id = ?;', [nid]);
+        }
+        PendingRefs.clearForNode(db, nid);
+        nodeSync.tombstone(nid, at: at);
+      }
+      if (HeldRows.isReferenced(db, 'tailscale_account', id)) {
+        HeldRows.markHeld(db, 'tailscale_account', id);
+      } else {
+        db.execute('DELETE FROM tailscale_account WHERE id = ?;', [id]);
+      }
+      synced.tombstone(id, at: at);
+    });
+
+    if (getIt.isRegistered<NodeStore>()) {
+      getIt<NodeStore>().invalidate();
+    }
+    if (getIt.isRegistered<ServerStore>()) {
+      getIt<ServerStore>().invalidate();
+    }
+    if (notify) invalidate();
+  }
+
+  /// Distinct non-held server ids that reach any route traversing a
+  /// `TailscaleNode` referencing [id].
+  Set<String> serverIdsUsing(String id) => deleteImpact(id).affectedServerIds;
 
   /// How many distinct non-held servers reach any route traversing a
   /// `TailscaleNode` referencing [id].

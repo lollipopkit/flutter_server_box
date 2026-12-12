@@ -16,7 +16,7 @@ import 'package:server_box/data/res/terminal_palettes.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/agent/settings.dart';
-import 'package:server_box/view/page/private_key/list.dart';
+import 'package:server_box/view/page/route/credentials_page.dart';
 import 'package:server_box/view/page/setting/app_page.dart';
 import 'package:server_box/view/page/setting/entries/terminal_palette_studio.dart';
 import 'package:server_box/view/page/setting/entry.dart';
@@ -1079,7 +1079,7 @@ void main() {
     await pump(tester, width: 500);
     await tester.tap(menuRow(l10n.settingsCredentials));
     await settle(tester, 20);
-    final list = tester.element(find.byType(PrivateKeysListPage));
+    final list = tester.element(find.byType(SharedCredentialsPage));
     expect(NavTargetScope.maybeOf(list), NavTarget.root);
 
     await tester.tap(backBtn);
@@ -1099,31 +1099,33 @@ void main() {
     await pump(tester, width: 1400);
     await tester.tap(menuRow(l10n.settingsCredentials));
     await settle(tester, 20);
-    final list = tester.element(find.byType(PrivateKeysListPage));
+    final list = tester.element(find.byType(SharedCredentialsPage));
     expect(NavTargetScope.maybeOf(list), isNull);
   });
 
-  testWidgets('credentials and network branches split keys/BMC/known hosts from proxies/Tailscale', (
+  testWidgets('credentials and network branches split shared credentials/keys/BMC/known hosts from shared nodes/Tailscale', (
     tester,
   ) async {
     await pump(tester, width: 1400);
     expect(menuRow(l10n.settingsCredentials), findsOneWidget);
     expect(menuRow(l10n.settingsNetwork), findsOneWidget);
+    expect(menuRow(l10n.sharedCredentials), findsNothing);
     expect(menuRow(l10n.privateKey), findsNothing);
-    expect(menuRow(l10n.sshProxies), findsNothing);
+    expect(menuRow(l10n.sharedNodes), findsNothing);
     expect(menuRow(l10n.tailscaleAccounts), findsNothing);
     expect(menuRow(l10n.bmcAccounts), findsNothing);
 
     await tester.tap(menuRow(l10n.settingsCredentials));
     await settle(tester, 20);
+    expect(headerTab(l10n.sharedCredentials), findsOneWidget);
     expect(headerTab(l10n.privateKey), findsOneWidget);
     expect(headerTab(l10n.bmcAccounts), findsOneWidget);
     expect(headerTab(l10n.sshKnownHostKeys), findsOneWidget);
-    expect(headerTab(l10n.sshProxies), findsNothing);
+    expect(headerTab(l10n.sharedNodes), findsNothing);
 
     await tester.tap(menuRow(l10n.settingsNetwork));
     await settle(tester, 20);
-    expect(headerTab(l10n.sshProxies), findsOneWidget);
+    expect(headerTab(l10n.sharedNodes), findsOneWidget);
     expect(headerTab(l10n.tailscaleAccounts), findsOneWidget);
   });
 
@@ -1325,7 +1327,15 @@ void main() {
       await tester.tap(menuRow(l10n.settingsCredentials));
       await settle(tester, 20);
 
+      // Shared credentials uses a top-bar `+` control instead of a FAB.
+      expect(find.byType(FloatingActionButton), findsNothing);
+      expect(find.byTooltip(libL10n.add), findsOneWidget);
+
       // Private keys uses a top-bar `+` menu instead of a FAB.
+      await tester.ensureVisible(tabRow(l10n.privateKey));
+      await settle(tester, 10);
+      await tester.tap(tabRow(l10n.privateKey));
+      await settle(tester, 20);
       expect(find.byType(FloatingActionButton), findsNothing);
       await tester.tap(find.byTooltip(libL10n.add));
       await settle(tester, 20);
@@ -1347,7 +1357,7 @@ void main() {
       await settle(tester, 20);
       await tester.tap(menuRow(l10n.settingsNetwork));
       await settle(tester, 20);
-      for (final tab in [l10n.sshProxies, l10n.tailscaleAccounts]) {
+      for (final tab in [l10n.sharedNodes, l10n.tailscaleAccounts]) {
         await tester.ensureVisible(tabRow(tab));
         await settle(tester, 10);
         await tester.tap(tabRow(tab));
@@ -1363,7 +1373,7 @@ void main() {
     (tester) async {
       await pump(tester, width: 700, height: 400);
       await tester.scrollUntilVisible(
-        menuRow(l10n.settingsCredentials),
+        menuRow(l10n.settingsNetwork),
         150,
         scrollable: find
             .descendant(
@@ -1372,9 +1382,9 @@ void main() {
             )
             .first,
       );
-      await tester.ensureVisible(menuRow(l10n.settingsCredentials));
+      await tester.ensureVisible(menuRow(l10n.settingsNetwork));
       await settle(tester, 5);
-      await tester.tap(menuRow(l10n.settingsCredentials));
+      await tester.tap(menuRow(l10n.settingsNetwork));
       await settle(tester, 20);
 
       final pillRect = tester.getRect(find.byKey(settingsTabsKey));
@@ -1398,10 +1408,10 @@ void main() {
         );
       }
 
-      // Switch to BMC accounts under Credentials and verify top-bar `+` opens cleanly.
-      await tester.ensureVisible(tabRow(l10n.bmcAccounts));
+      // Switch to Tailscale accounts under Network and verify top-bar `+` opens cleanly.
+      await tester.ensureVisible(tabRow(l10n.tailscaleAccounts));
       await settle(tester, 10);
-      await tester.tap(tabRow(l10n.bmcAccounts));
+      await tester.tap(tabRow(l10n.tailscaleAccounts));
       await settle(tester, 20);
 
       expect(find.byType(FloatingActionButton), findsNothing);

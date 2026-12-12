@@ -61,6 +61,15 @@ abstract final class ServerSyncRecords {
     final tailscaleAccountsBefore =
         EntityRecords.instance._tailscaleAccountsBefore;
     EntityRecords.instance._tailscaleAccountsBefore = null;
+    final credentialsBefore = EntityRecords.instance._credentialsBefore;
+    EntityRecords.instance._credentialsBefore = null;
+    final nodesBefore = EntityRecords.instance._nodesBefore;
+    EntityRecords.instance._nodesBefore = null;
+    final pendingNodeViasBefore = EntityRecords.instance._pendingNodeViasBefore;
+    EntityRecords.instance._pendingNodeViasBefore = null;
+    final pendingNodeCredsBefore =
+        EntityRecords.instance._pendingNodeCredsBefore;
+    EntityRecords.instance._pendingNodeCredsBefore = null;
     // The preset may have come before or after its theme.
     if (won.any((op) => op.c == SyncThemes.c) || written.contains('kv:${Stores.setting.name}')) SyncThemes.reselect();
     final servers = written.contains(Stores.server.table);
@@ -81,6 +90,10 @@ abstract final class ServerSyncRecords {
       containers: servers,
       keysBefore: keysBefore,
       tailscaleAccountsBefore: tailscaleAccountsBefore,
+      credentialsBefore: credentialsBefore,
+      nodesBefore: nodesBefore,
+      pendingNodeViasBefore: pendingNodeViasBefore,
+      pendingNodeCredsBefore: pendingNodeCredsBefore,
       fromSync: true,
     );
   }
@@ -103,6 +116,13 @@ final class EntityRecords implements SyncTableRecords {
   /// The Tailscale accounts before a write that touched them, so sync reload
   /// can mark removed accounts deleted even without an active UI handle.
   List<TailscaleAccount>? _tailscaleAccountsBefore;
+
+  /// Pre-write snapshots of credentials and nodes so [StoreReload] can detect
+  /// changed route topology even when the route providers were never built.
+  List<route.Credential>? _credentialsBefore;
+  List<Node>? _nodesBefore;
+  Map<String, String>? _pendingNodeViasBefore;
+  Map<String, String>? _pendingNodeCredsBefore;
 
   @override
   bool claims(String c) =>
@@ -154,6 +174,21 @@ final class EntityRecords implements SyncTableRecords {
     _tailscaleAccountsBefore =
         ops.any((op) => op.c == Stores.tailscaleAccount.table)
         ? Stores.tailscaleAccount.fetch()
+        : null;
+    final touchesTopology = ops.any(
+      (op) =>
+          op.c == Stores.credential.table ||
+          op.c == Stores.node.table ||
+          op.c == Stores.server.table ||
+          op.c == _legacyProxyTable,
+    );
+    _credentialsBefore = touchesTopology ? Stores.credential.fetch() : null;
+    _nodesBefore = touchesTopology ? Stores.node.fetch() : null;
+    _pendingNodeViasBefore = touchesTopology
+        ? PendingRefs.allNodeVias(Stores.node.db)
+        : null;
+    _pendingNodeCredsBefore = touchesTopology
+        ? PendingRefs.allNodeCreds(Stores.node.db)
         : null;
 
     // Order parents before dependants within a batch to minimize pending hops,
@@ -1391,7 +1426,7 @@ final class EntityRecords implements SyncTableRecords {
     final incoming = store.fromJson({...map, 'id': holder});
     if (item == null || incoming == null) return false;
     return jsonEncode(store.toJson(item)) ==
-        jsonEncode(store.toJson(incoming));
+        jsonEncode(store.toValueJson(incoming));
   }
 
   /// The id this device holds another device's record [id] under, the same

@@ -8261,4 +8261,220 @@ class AppLocalizationsTr extends AppLocalizations {
   String permGrantGroupApplied(String group) {
     return 'Added to $group group';
   }
+
+  @override
+  String get routeDialMode => 'Bağlantı modu';
+
+  @override
+  String get routeDialModeGlobal => 'Genel ayarı izle';
+
+  @override
+  String get routeDialModeSequential => 'Sıralı';
+
+  @override
+  String get routeDialModeRace => 'Yarış';
+
+  @override
+  String get routeEditorSimple => 'Basit';
+
+  @override
+  String get routeEditorAdvanced => 'Gelişmiş';
+
+  @override
+  String get routeRoutes => 'Rotalar';
+
+  @override
+  String get routeAddRoute => 'Rota ekle';
+
+  @override
+  String get routeHop => 'Atlama';
+
+  @override
+  String get routeHopThroughServer => 'Bir sunucu üzerinden';
+
+  @override
+  String get routeHopThisDeviceTailscale => 'Bu cihazın Tailscale hesabı';
+
+  @override
+  String get routePromoteToShared => 'Paylaşılan yap';
+
+  @override
+  String get routeSharedBadge => 'Paylaşılan';
+
+  @override
+  String get routePrivateBadge => 'Özel';
+
+  @override
+  String get routeUseSharedCredential => 'Paylaşılan kimlik bilgisi kullan';
+
+  @override
+  String get routeUseSharedNode => 'Paylaşılan düğüm kullan';
+
+  @override
+  String get routePickServerNode => 'Sunucu uç noktası seç';
+
+  @override
+  String get sharedCredentials => 'Paylaşılan kimlik bilgileri';
+
+  @override
+  String get sharedNodes => 'Paylaşılan düğümler';
+
+  @override
+  String routeAffectedServers(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count sunucuyu etkiler',
+      one: '1 sunucuyu etkiler',
+      zero: 'Hiçbir sunucu kullanmıyor',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeAffectedNodes(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count düğüm kullanıyor',
+      one: '1 düğüm kullanıyor',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteServerAffected(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          '$count başka sunucu bu sunucu üzerinden yönlendiriliyor. İlgili rotalar kaldırılacak.',
+      one: '1 başka sunucu bu sunucu üzerinden yönlendiriliyor. İlgili rotalar kaldırılacak.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteServerLeftEmpty(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count sunucuda etkin rota kalmayacak:',
+      one: '1 sunucuda etkin rota kalmayacak:',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get routeDeleteSharedInUseTitle =>
+      'Kullanımda olduğu için silinemiyor';
+
+  @override
+  String routeDeleteSharedInUseBody(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Hâlâ $count sunucu tarafından kullanılıyor. Önce bağlantıları kaldırın.',
+      one: 'Hâlâ 1 sunucu tarafından kullanılıyor. Önce bağlantıyı kaldırın.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteSharedNodesInUse(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Hâlâ $count düğüm tarafından kullanılıyor. Önce bağlantıları kaldırın.',
+      one: 'Hâlâ 1 düğüm tarafından kullanılıyor. Önce bağlantıyı kaldırın.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteKeyInUse(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          '$count kimlik bilgisi kullanıyor. Silindiğinde bu anahtar onlardan kaldırılır.',
+      one: '1 kimlik bilgisi kullanıyor. Silindiğinde bu anahtar ondan kaldırılır.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get routeErrEmpty => 'En az bir rota ekleyin.';
+
+  @override
+  String get routeErrNoEnabled => 'En az bir rotayı etkinleştirin.';
+
+  @override
+  String get routeErrNonDestination =>
+      'Rota hedefi SSH, Monitor veya Yerel olmalıdır.';
+
+  @override
+  String get routeErrLocalNotSole =>
+      'Yerel rota diğer rotalarla birlikte etkinleştirilemez.';
+
+  @override
+  String get routeErrLocalAsVia => 'Yerel düğüm atlama olarak kullanılamaz.';
+
+  @override
+  String get routeErrDeviceLocalHasVia =>
+      'Tailscale, Tailcat ve ProxyCommand atlama kullanamaz.';
+
+  @override
+  String get routeErrTailcatOnlySsh => 'Tailcat yalnızca SSH taşıyabilir.';
+
+  @override
+  String get routeErrCommandOnlySsh => 'ProxyCommand yalnızca SSH taşıyabilir.';
+
+  @override
+  String get routeErrViaCycle => 'Atlama zincirinde döngü var.';
+
+  @override
+  String get routeErrMissingNode => 'Başvurulan düğüm artık mevcut değil.';
+
+  @override
+  String get routeErrMissingCredential =>
+      'Başvurulan kimlik bilgisi artık mevcut değil.';
+
+  @override
+  String get routeErrMissingTailscale =>
+      'Başvurulan Tailscale hesabı artık mevcut değil.';
+
+  @override
+  String get routeErrPendingRef => 'Başvurulan nesne hâlâ eşitleniyor.';
+
+  @override
+  String get routeErrCredKindMismatch =>
+      'Kimlik bilgisi türü düğümle eşleşmiyor.';
+
+  @override
+  String get routeErrInvalidOwnership =>
+      'Paylaşılan nesneler özel nesnelere başvuramaz.';
+
+  @override
+  String get routeWarnTitle => 'Kaydetmeden önce rotaları kontrol edin';
+
+  @override
+  String get routeWarnSaveAnyway => 'Yine de kaydet';
+
+  @override
+  String routeWarnExcessiveDepth(int depth) {
+    return 'Atlama zinciri derinliği ($depth) 8\'i aşıyor.';
+  }
+
+  @override
+  String routeWarnTailnetNoHop(String host) {
+    return '$host bir Tailscale adresi gibi görünüyor, ancak Tailscale hesabı veya atlama yok.';
+  }
+
+  @override
+  String routeWarnTailscaleNotInPeers(String host, String account) {
+    return '$host, $account eşleri arasında değil. Başka bir sunucu kendi Tailscale\'i üzerinden ulaşıyorsa o sunucu üzerinden bağlanın.';
+  }
 }

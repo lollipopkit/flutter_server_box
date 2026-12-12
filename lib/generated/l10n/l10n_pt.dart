@@ -8351,4 +8351,220 @@ class AppLocalizationsPt extends AppLocalizations {
   String permGrantGroupApplied(String group) {
     return 'Added to $group group';
   }
+
+  @override
+  String get routeDialMode => 'Modo de conexão';
+
+  @override
+  String get routeDialModeGlobal => 'Seguir configuração global';
+
+  @override
+  String get routeDialModeSequential => 'Sequencial';
+
+  @override
+  String get routeDialModeRace => 'Corrida';
+
+  @override
+  String get routeEditorSimple => 'Simples';
+
+  @override
+  String get routeEditorAdvanced => 'Avançado';
+
+  @override
+  String get routeRoutes => 'Rotas';
+
+  @override
+  String get routeAddRoute => 'Adicionar rota';
+
+  @override
+  String get routeHop => 'Salto';
+
+  @override
+  String get routeHopThroughServer => 'Por um servidor';
+
+  @override
+  String get routeHopThisDeviceTailscale => 'Tailscale deste dispositivo';
+
+  @override
+  String get routePromoteToShared => 'Promover a compartilhado';
+
+  @override
+  String get routeSharedBadge => 'Compartilhado';
+
+  @override
+  String get routePrivateBadge => 'Privado';
+
+  @override
+  String get routeUseSharedCredential => 'Usar credencial compartilhada';
+
+  @override
+  String get routeUseSharedNode => 'Usar nó compartilhado';
+
+  @override
+  String get routePickServerNode => 'Selecionar endpoint do servidor';
+
+  @override
+  String get sharedCredentials => 'Credenciais compartilhadas';
+
+  @override
+  String get sharedNodes => 'Nós compartilhados';
+
+  @override
+  String routeAffectedServers(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Afeta $count servidores',
+      one: 'Afeta 1 servidor',
+      zero: 'Não usado por nenhum servidor',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeAffectedNodes(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Usado por $count nós',
+      one: 'Usado por 1 nó',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteServerAffected(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          '$count outros servidores roteiam por este servidor. Suas rotas afetadas serão removidas.',
+      one: '1 outro servidor roteia por este servidor. Suas rotas afetadas serão removidas.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteServerLeftEmpty(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count servidores ficarão sem rotas ativas:',
+      one: '1 servidor ficará sem rotas ativas:',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get routeDeleteSharedInUseTitle =>
+      'Não é possível excluir enquanto estiver em uso';
+
+  @override
+  String routeDeleteSharedInUseBody(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Ainda referenciado por $count servidores. Remova as referências primeiro.',
+      one: 'Ainda referenciado por 1 servidor. Remova a referência primeiro.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteSharedNodesInUse(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Ainda referenciado por $count nós. Remova as referências primeiro.',
+      one: 'Ainda referenciado por 1 nó. Remova a referência primeiro.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteKeyInUse(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Usada por $count credenciais. Excluir removerá esta chave delas.',
+      one: 'Usada por 1 credencial. Excluir removerá esta chave dela.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get routeErrEmpty => 'Adicione pelo menos uma rota.';
+
+  @override
+  String get routeErrNoEnabled => 'Ative pelo menos uma rota.';
+
+  @override
+  String get routeErrNonDestination =>
+      'O destino de uma rota deve ser SSH, Monitor ou Local.';
+
+  @override
+  String get routeErrLocalNotSole =>
+      'Local não pode ser ativado junto com outras rotas.';
+
+  @override
+  String get routeErrLocalAsVia => 'Local não pode ser usado como salto.';
+
+  @override
+  String get routeErrDeviceLocalHasVia =>
+      'Tailscale, Tailcat e ProxyCommand não podem usar um salto.';
+
+  @override
+  String get routeErrTailcatOnlySsh => 'Tailcat suporta apenas SSH.';
+
+  @override
+  String get routeErrCommandOnlySsh => 'ProxyCommand suporta apenas SSH.';
+
+  @override
+  String get routeErrViaCycle => 'A cadeia de saltos contém um ciclo.';
+
+  @override
+  String get routeErrMissingNode => 'Um nó referenciado não existe mais.';
+
+  @override
+  String get routeErrMissingCredential =>
+      'Uma credencial referenciada não existe mais.';
+
+  @override
+  String get routeErrMissingTailscale =>
+      'Uma conta Tailscale referenciada não existe mais.';
+
+  @override
+  String get routeErrPendingRef =>
+      'Um objeto referenciado ainda está sincronizando.';
+
+  @override
+  String get routeErrCredKindMismatch =>
+      'O tipo de credencial não corresponde ao nó.';
+
+  @override
+  String get routeErrInvalidOwnership =>
+      'Objetos compartilhados não podem referenciar objetos privados.';
+
+  @override
+  String get routeWarnTitle => 'Verifique as rotas antes de salvar';
+
+  @override
+  String get routeWarnSaveAnyway => 'Salvar mesmo assim';
+
+  @override
+  String routeWarnExcessiveDepth(int depth) {
+    return 'A profundidade da cadeia de saltos ($depth) excede 8.';
+  }
+
+  @override
+  String routeWarnTailnetNoHop(String host) {
+    return '$host parece um endereço Tailscale, mas não tem conta Tailscale nem salto.';
+  }
+
+  @override
+  String routeWarnTailscaleNotInPeers(String host, String account) {
+    return '$host não está entre os peers de $account. Se outro servidor alcançá-lo pelo próprio Tailscale, conecte-se por esse servidor.';
+  }
 }

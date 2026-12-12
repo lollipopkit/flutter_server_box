@@ -8321,4 +8321,212 @@ class AppLocalizationsFa extends AppLocalizations {
   String permGrantGroupApplied(String group) {
     return 'Added to $group group';
   }
+
+  @override
+  String get routeDialMode => 'حالت اتصال';
+
+  @override
+  String get routeDialModeGlobal => 'پیروی از تنظیم سراسری';
+
+  @override
+  String get routeDialModeSequential => 'متوالی';
+
+  @override
+  String get routeDialModeRace => 'رقابتی';
+
+  @override
+  String get routeEditorSimple => 'ساده';
+
+  @override
+  String get routeEditorAdvanced => 'پیشرفته';
+
+  @override
+  String get routeRoutes => 'مسیرها';
+
+  @override
+  String get routeAddRoute => 'افزودن مسیر';
+
+  @override
+  String get routeHop => 'میانی';
+
+  @override
+  String get routeHopThroughServer => 'از طریق یک سرور';
+
+  @override
+  String get routeHopThisDeviceTailscale => 'Tailscale این دستگاه';
+
+  @override
+  String get routePromoteToShared => 'تبدیل به اشتراکی';
+
+  @override
+  String get routeSharedBadge => 'اشتراکی';
+
+  @override
+  String get routePrivateBadge => 'خصوصی';
+
+  @override
+  String get routeUseSharedCredential => 'استفاده از اعتبارنامه اشتراکی';
+
+  @override
+  String get routeUseSharedNode => 'استفاده از گره اشتراکی';
+
+  @override
+  String get routePickServerNode => 'انتخاب نقطه پایانی سرور';
+
+  @override
+  String get sharedCredentials => 'اعتبارنامه‌های اشتراکی';
+
+  @override
+  String get sharedNodes => 'گره‌های اشتراکی';
+
+  @override
+  String routeAffectedServers(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'بر $count سرور اثر می‌گذارد',
+      zero: 'هیچ سروری از آن استفاده نمی‌کند',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeAffectedNodes(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'توسط $count گره استفاده می‌شود',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteServerAffected(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          '$count سرور دیگر از طریق این سرور مسیریابی می‌شوند. مسیرهای مرتبط حذف خواهند شد.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteServerLeftEmpty(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count سرور بدون مسیر فعال باقی خواهد ماند:',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get routeDeleteSharedInUseTitle =>
+      'در حال استفاده است و قابل حذف نیست';
+
+  @override
+  String routeDeleteSharedInUseBody(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'هنوز توسط $count سرور استفاده می‌شود. ابتدا ارجاع را حذف کنید.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteSharedNodesInUse(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'هنوز توسط $count گره استفاده می‌شود. ابتدا ارجاع را حذف کنید.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String routeDeleteKeyInUse(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'توسط $count اعتبارنامه استفاده می‌شود. با حذف، این کلید از آن‌ها برداشته می‌شود.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get routeErrEmpty => 'حداقل یک مسیر اضافه کنید.';
+
+  @override
+  String get routeErrNoEnabled => 'حداقل یک مسیر را فعال کنید.';
+
+  @override
+  String get routeErrNonDestination =>
+      'مقصد مسیر باید SSH، Monitor یا محلی باشد.';
+
+  @override
+  String get routeErrLocalNotSole =>
+      'مسیر محلی نمی‌تواند هم‌زمان با مسیرهای دیگر فعال باشد.';
+
+  @override
+  String get routeErrLocalAsVia =>
+      'گره محلی نمی‌تواند به‌عنوان میانی استفاده شود.';
+
+  @override
+  String get routeErrDeviceLocalHasVia =>
+      'Tailscale، Tailcat و ProxyCommand نمی‌توانند میانی داشته باشند.';
+
+  @override
+  String get routeErrTailcatOnlySsh => 'Tailcat فقط می‌تواند SSH را منتقل کند.';
+
+  @override
+  String get routeErrCommandOnlySsh =>
+      'ProxyCommand فقط می‌تواند SSH را منتقل کند.';
+
+  @override
+  String get routeErrViaCycle => 'زنجیره میانی دارای حلقه است.';
+
+  @override
+  String get routeErrMissingNode => 'گره ارجاع‌شده دیگر وجود ندارد.';
+
+  @override
+  String get routeErrMissingCredential =>
+      'اعتبارنامه ارجاع‌شده دیگر وجود ندارد.';
+
+  @override
+  String get routeErrMissingTailscale =>
+      'حساب Tailscale ارجاع‌شده دیگر وجود ندارد.';
+
+  @override
+  String get routeErrPendingRef => 'شیء ارجاع‌شده هنوز در حال همگام‌سازی است.';
+
+  @override
+  String get routeErrCredKindMismatch => 'نوع اعتبارنامه با گره همخوانی ندارد.';
+
+  @override
+  String get routeErrInvalidOwnership =>
+      'اشیای اشتراکی نمی‌توانند به اشیای خصوصی ارجاع دهند.';
+
+  @override
+  String get routeWarnTitle => 'پیش از ذخیره مسیرها را بررسی کنید';
+
+  @override
+  String get routeWarnSaveAnyway => 'ذخیره در هر حال';
+
+  @override
+  String routeWarnExcessiveDepth(int depth) {
+    return 'عمق زنجیره میانی ($depth) بیش از ۸ است.';
+  }
+
+  @override
+  String routeWarnTailnetNoHop(String host) {
+    return '$host شبیه نشانی Tailscale است، اما حساب Tailscale یا میانی ندارد.';
+  }
+
+  @override
+  String routeWarnTailscaleNotInPeers(String host, String account) {
+    return '$host در میان همتاهای $account نیست. اگر سرور دیگری از طریق Tailscale خود به آن دسترسی دارد، از طریق همان سرور متصل شوید.';
+  }
 }

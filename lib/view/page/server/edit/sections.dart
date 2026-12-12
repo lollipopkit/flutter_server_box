@@ -2,10 +2,16 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/data/model/bmc/bmc_cfg.dart';
 import 'package:server_box/data/model/bmc/bmc_target.dart';
+import 'package:server_box/data/model/route/credential.dart' as rc;
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/pve_config.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/wol_cfg.dart';
+import 'package:server_box/data/store/server.dart';
+import 'package:server_box/data/store/stores.dart';
+import 'package:server_box/data/store/tailscale_account.dart';
+import 'package:server_box/view/page/server/edit/route_draft.dart';
 
 /// Typed validation outcome for an optional server-edit form section.
 sealed class SectionResult<T, E> {
@@ -133,27 +139,75 @@ final class PveSectionState {
     PveConfig? cfg, {
     required Spi? oldSpi,
     required Spi nextSpi,
+    Map<String, Node>? oldNodes,
+    Map<String, Node>? nextNodes,
   }) {
     if (cfg == null || cfg.certSha256 == null) return cfg;
-    if (oldSpi != null && _farEnd(oldSpi) == _farEnd(nextSpi)) return cfg;
+    if (oldSpi != null &&
+        _farEnd(oldSpi, oldNodes) == _farEnd(nextSpi, nextNodes)) {
+      return cfg;
+    }
     return cfg.copyWith(certSha256: null);
   }
 
-  static String _farEnd(Spi s) {
-    final ssh = s.sshOn;
-    return [
-      s.local,
-      ssh?.ip.trim(),
-      ssh?.port,
-      ssh?.alterUrl?.trim(),
-      ssh?.resolvedJumpIds.join(','),
-      ssh?.proxyId?.trim(),
-      ssh?.tailscaleAccountId?.trim(),
-      ssh?.proxyCommand?.trim(),
-      ssh?.tailcatAddress?.trim(),
-      s.monitorOn?.addr.trim(),
-      s.monitorOn?.tailscaleAccountId?.trim(),
-    ].join('\u0000');
+  static String _farEnd(Spi s, Map<String, Node>? nodesById) {
+    final List<ServerRoute> routes;
+    final Map<String, Node> nodes;
+    if (s.routes.isNotEmpty) {
+      routes = s.routes;
+      nodes = nodesById ?? const <String, Node>{};
+    } else if (s.hasLegacyConnectionFields) {
+      final draft = RouteDraftState.fromStored(
+        s,
+        allNodes: nodesById ?? const <String, Node>{},
+        allCreds: const <String, rc.Credential>{},
+        tailscaleAccounts: getIt.isRegistered<TailscaleAccountStore>()
+            ? {for (final a in Stores.tailscaleAccount.fetch()) a.id: a}
+            : const {},
+        resolveJumpNodes: getIt.isRegistered<ServerStore>()
+            ? Stores.server.dialableSshNodeIdsOf
+            : null,
+      );
+      routes = draft.routes;
+      nodes = {
+        ...?nodesById,
+        ...draft.pendingTailscaleNodes,
+        ...draft.ownedNodes,
+      };
+    } else {
+      return '';
+    }
+    final parts = <String>[];
+    for (final r in routes) {
+      if (!r.enabled) continue;
+      parts.add(_serializeNode(r.nodeId, nodes, <String>{}));
+    }
+    return parts.join('\u0000');
+  }
+
+  static String _serializeNode(
+    String nodeId,
+    Map<String, Node> nodesById,
+    Set<String> visited,
+  ) {
+    if (!visited.add(nodeId)) return 'cycle:$nodeId';
+    final n = nodesById[nodeId];
+    if (n == null) return 'missing:$nodeId';
+    final viaPart = n.via == null
+        ? ''
+        : '>${_serializeNode(n.via!, nodesById, Set<String>.from(visited))}';
+    return switch (n) {
+      LocalNode() => 'local',
+      SshNode(:final host, :final port, :final controlPath) =>
+        'ssh:${host.trim()}:$port:${controlPath?.trim() ?? ''}$viaPart',
+      MonitorNode(:final url) => 'mon:${url.toString().trim()}$viaPart',
+      ProxyNode(:final type, :final host, :final port) =>
+        'proxy:${type.name}:${host.trim()}:$port$viaPart',
+      TailscaleNode(:final accountId) => 'ts:${accountId.trim()}',
+      TailcatNode(:final address, :final derpMapUrl) =>
+        'tc:${address.trim()}:${derpMapUrl?.trim() ?? ''}',
+      CommandNode(:final command) => 'cmd:${command.trim()}',
+    };
   }
 
   void dispose() {
@@ -218,43 +272,48 @@ final class BmcSectionState {
   }
 }
 
-/// Form state for the Monitor HTTP section in [ServerEditPage].
+/// Form state for the Monitor HTTP section in [ServerEditPage] (Simple mode).
 final class MonitorSectionState {
   final addrCtrl = TextEditingController();
-  final fallbackCtrl = TextEditingController();
   final pwdCtrl = TextEditingController();
   final cert = ValueNotifier<String?>(null);
   final _certRouteNotifier = ValueNotifier<int>(0);
   String? _certAddr;
-  String? _certTailscaleAccountId;
   final allowInsecure = ValueNotifier(false);
 
   Listenable get certListenable => _certRouteNotifier;
 
   Iterable<TextEditingController> get secretControllers => [pwdCtrl];
 
-  /// The first of URL and fallback on `https://`, as `MonitorHttpCredential.tlsAddr`.
-  String? get tlsAddr => MonitorHttpCredential(
-    addr: addrCtrl.text,
-    fallbackAddr: fallbackCtrl.text,
-  ).tlsAddr?.trim();
+  /// The Monitor URL when it uses `https://`.
+  String? get tlsAddr {
+    final addr = addrCtrl.text.trim();
+    final uri = Uri.tryParse(addr);
+    if (uri == null || !uri.isScheme('https') || uri.host.isEmpty) return null;
+    return addr;
+  }
 
-  String? get pinnedCertForCurrentAddr => pinnedCertFor();
+  String? get pinnedCertForCurrentAddr {
+    final addr = tlsAddr;
+    if (addr == null) return null;
+    return _certAddr?.trim() == addr ? cert.value : null;
+  }
 
-  String? pinnedCertFor({String? tailscaleAccountId}) =>
-      _certAddr?.trim() == tlsAddr &&
-          _certTailscaleAccountId == tailscaleAccountId?.selfNotEmptyOrNull
-      ? cert.value
-      : null;
+  void initFromNode(MonitorNode node, rc.MonitorCredential? cred) {
+    addrCtrl.text = node.url.toString();
+    pwdCtrl.text = cred?.pwd ?? '';
+    cert.value = node.certSha256;
+    _certAddr = node.url.isScheme('https') ? node.url.toString() : null;
+    allowInsecure.value = node.allowInsecure;
+    _certRouteNotifier.value++;
+  }
 
   void init(MonitorHttpCredential? monitorHttp) {
     if (monitorHttp == null) return;
     addrCtrl.text = monitorHttp.addr;
-    fallbackCtrl.text = monitorHttp.fallbackAddr ?? '';
     pwdCtrl.text = monitorHttp.pwd ?? '';
     cert.value = monitorHttp.certSha256;
     _certAddr = monitorHttp.tlsAddr;
-    _certTailscaleAccountId = monitorHttp.tailscaleAccountId?.selfNotEmptyOrNull;
     _certRouteNotifier.value++;
     allowInsecure.value = monitorHttp.allowInsecure;
   }
@@ -262,10 +321,8 @@ final class MonitorSectionState {
   void setPinnedCert({
     required String addr,
     required String pin,
-    String? tailscaleAccountId,
   }) {
     _certAddr = addr;
-    _certTailscaleAccountId = tailscaleAccountId?.selfNotEmptyOrNull;
     cert.value = pin;
     _certRouteNotifier.value++;
   }
@@ -273,38 +330,11 @@ final class MonitorSectionState {
   void clearCert() {
     cert.value = null;
     _certAddr = null;
-    _certTailscaleAccountId = null;
     _certRouteNotifier.value++;
-  }
-
-  SectionResult<MonitorHttpCredential?, MonitorValidationError> validate({
-    required bool enabled,
-    required MonitorHttpCredential? previous,
-    String? tailscaleAccountId,
-  }) {
-    final addr = addrCtrl.text.selfNotEmptyOrNull;
-    if (enabled && addr == null) {
-      return const SectionInvalid(MonitorValidationError.missingAddr);
-    }
-    if (addr == null) return const SectionValid(null);
-    return SectionValid(
-      MonitorHttpCredential(
-        addr: addr,
-        fallbackAddr: fallbackCtrl.text.selfNotEmptyOrNull,
-        pwd: pwdCtrl.text.selfNotEmptyOrNull,
-        // Not edited here: kept for the same agent only.
-        // TODO: remove with `MonitorHttpCredential.legacyUser`.
-        legacyUser: previous?.addr == addr ? previous?.legacyUser : null,
-        certSha256: pinnedCertFor(tailscaleAccountId: tailscaleAccountId),
-        allowInsecure: allowInsecure.value,
-        tailscaleAccountId: tailscaleAccountId,
-      ),
-    );
   }
 
   void dispose() {
     addrCtrl.dispose();
-    fallbackCtrl.dispose();
     pwdCtrl.dispose();
     cert.dispose();
     _certRouteNotifier.dispose();

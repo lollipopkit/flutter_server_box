@@ -57,6 +57,8 @@ import 'package:server_box/view/page/port_forward.dart';
 import 'package:server_box/view/page/private_key/edit.dart';
 import 'package:server_box/view/page/private_key/generate.dart';
 import 'package:server_box/view/page/process/process.dart';
+import 'package:server_box/view/page/route/credentials_page.dart';
+import 'package:server_box/view/page/route/nodes_page.dart';
 import 'package:server_box/view/page/scheduled_tasks/scheduled_tasks.dart';
 import 'package:server_box/view/page/server/connection_stats.dart';
 import 'package:server_box/view/page/server/custom_cmds.dart';
@@ -430,6 +432,8 @@ void main() {
         source: LocalChunkedFileSource('${Paths.doc}/big.log', 0),
       ),
     ),
+    'SharedCredentialEditPage': (c) => SharedCredentialEditPage.route.go(c),
+    'SharedNodeEditPage': (c) => SharedNodeEditPage.route.go(c),
     'SshProxyEditPage': (c) => SshProxyEditPage.route.go(c),
     'TailscaleAccountEditPage': (c) => TailscaleAccountEditPage.route.go(c),
     'WebAppPage': (c) {

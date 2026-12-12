@@ -10132,5 +10132,125 @@
         "type": "String"
       }
     }
+  },
+  "routeDialMode": "Dial mode",
+  "routeDialModeGlobal": "Follow global setting",
+  "routeDialModeSequential": "Sequential",
+  "routeDialModeRace": "Race",
+  "routeEditorSimple": "Simple",
+  "routeEditorAdvanced": "Advanced",
+  "routeRoutes": "Routes",
+  "routeAddRoute": "Add route",
+  "routeHop": "Hop",
+  "routeHopThroughServer": "Through a server",
+  "routeHopThisDeviceTailscale": "This device's Tailscale",
+  "routePromoteToShared": "Promote to shared",
+  "routeSharedBadge": "Shared",
+  "routePrivateBadge": "Private",
+  "routeUseSharedCredential": "Use shared credential",
+  "routeUseSharedNode": "Use shared node",
+  "routePickServerNode": "Select server endpoint",
+  "sharedCredentials": "Shared credentials",
+  "sharedNodes": "Shared nodes",
+  "routeAffectedServers": "{count, plural, =0{Not used by any server} =1{Affects 1 server} other{Affects {count} servers}}",
+  "@routeAffectedServers": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "routeAffectedNodes": "{count, plural, =1{Used by 1 node} other{Used by {count} nodes}}",
+  "@routeAffectedNodes": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "routeDeleteServerAffected": "{count, plural, =1{1 other server routes through this server. Its affected routes will be removed.} other{{count} other servers route through this server. Their affected routes will be removed.}}",
+  "@routeDeleteServerAffected": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "routeDeleteServerLeftEmpty": "{count, plural, =1{1 server will have no enabled route left:} other{{count} servers will have no enabled route left:}}",
+  "@routeDeleteServerLeftEmpty": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "routeDeleteSharedInUseTitle": "Cannot delete while in use",
+  "routeDeleteSharedInUseBody": "{count, plural, =1{Still referenced by 1 server. Remove its reference first.} other{Still referenced by {count} servers. Remove its references first.}}",
+  "@routeDeleteSharedInUseBody": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "routeDeleteSharedNodesInUse": "{count, plural, =1{Still referenced by 1 node. Remove its reference first.} other{Still referenced by {count} nodes. Remove its references first.}}",
+  "@routeDeleteSharedNodesInUse": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "routeDeleteKeyInUse": "{count, plural, =1{Used by 1 credential. Deleting removes this key from it.} other{Used by {count} credentials. Deleting removes this key from them.}}",
+  "@routeDeleteKeyInUse": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "routeErrEmpty": "Add at least one route.",
+  "routeErrNoEnabled": "Enable at least one route.",
+  "routeErrNonDestination": "A route destination must be SSH, Monitor, or Local.",
+  "routeErrLocalNotSole": "Local cannot be enabled alongside other routes.",
+  "routeErrLocalAsVia": "Local cannot be used as a hop.",
+  "routeErrDeviceLocalHasVia": "Tailscale, Tailcat, and ProxyCommand cannot use a hop.",
+  "routeErrTailcatOnlySsh": "Tailcat can only carry SSH.",
+  "routeErrCommandOnlySsh": "ProxyCommand can only carry SSH.",
+  "routeErrViaCycle": "Hop chain contains a cycle.",
+  "routeErrMissingNode": "A referenced node no longer exists.",
+  "routeErrMissingCredential": "A referenced credential no longer exists.",
+  "routeErrMissingTailscale": "A referenced Tailscale account no longer exists.",
+  "routeErrPendingRef": "A referenced object is still syncing.",
+  "routeErrCredKindMismatch": "Credential type does not match the node.",
+  "routeErrInvalidOwnership": "Shared objects cannot reference private objects.",
+  "routeWarnTitle": "Check routes before saving",
+  "routeWarnSaveAnyway": "Save anyway",
+  "routeWarnExcessiveDepth": "Hop chain depth ({depth}) exceeds 8.",
+  "@routeWarnExcessiveDepth": {
+    "placeholders": {
+      "depth": {
+        "type": "int"
+      }
+    }
+  },
+  "routeWarnTailnetNoHop": "{host} looks like a Tailscale address, but has no Tailscale account or hop.",
+  "@routeWarnTailnetNoHop": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "routeWarnTailscaleNotInPeers": "{host} is not among {account}'s peers. If another server reaches it over its own Tailscale, connect through that server instead.",
+  "@routeWarnTailscaleNotInPeers": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      },
+      "account": {
+        "type": "String"
+      }
+    }
   }
 }
