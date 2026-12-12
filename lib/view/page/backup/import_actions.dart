@@ -120,65 +120,7 @@ abstract final class BackupImportActions {
       if (sure == true && context.mounted) {
         final (suc, err) = await context.showLoadingSheet(
           fn: () async {
-            final usedIds = <String>{};
-            final prepared = <({LegacySpiData data, PveConfig? pve})>[];
-            for (final (:data, :pve) in records) {
-              final id = data.base.id;
-              final isIdUsed = id.isEmpty || usedIds.contains(id);
-              final resolved = isIdUsed
-                  ? data.withId(ShortId.generate())
-                  : data;
-              usedIds.add(resolved.base.id);
-              prepared.add((data: resolved, pve: pve));
-            }
-            // Topologically order imported servers by `resolvedJumpIds` so
-            // multi-hop jump chains (e.g. C -> B -> A) persist upstream jumps
-            // before downstream targets resolve `dialableSshNodeIdsOf`.
-            final byId = {for (final item in prepared) item.data.base.id: item};
-            final ordered = <({LegacySpiData data, PveConfig? pve})>[];
-            final visited = <String>{};
-            final visiting = <String>{};
-            void visit(String id) {
-              if (!visited.add(id)) return;
-              visiting.add(id);
-              final item = byId[id];
-              if (item != null) {
-                for (final jid in item.data.ssh?.resolvedJumpIds ?? const <String>[]) {
-                  if (byId.containsKey(jid) && !visiting.contains(jid)) {
-                    visit(jid);
-                  }
-                }
-                ordered.add(item);
-              }
-              visiting.remove(id);
-            }
-            for (final item in prepared) {
-              visit(item.data.base.id);
-            }
-            for (final (:data, :pve) in ordered) {
-              if (data.hasLegacyConnectionFields && data.base.routes.isEmpty) {
-                final lifted = LegacySpi.liftData(
-                  data,
-                  resolveJumpNodes: Stores.server.dialableSshNodeIdsOf,
-                  proxyExists: (id) => Stores.node.fetchOne(id) is ProxyNode,
-                  tailscaleAccountName: (id) =>
-                      Stores.tailscaleAccount.fetchOne(id)?.name,
-                );
-                Stores.server.saveWithOwned(
-                  lifted.spi,
-                  credentials: lifted.credentials,
-                  nodes: lifted.nodes,
-                  pendingTailscaleNodes: {
-                    for (final n in lifted.sharedTailscaleNodes) n.id: n,
-                  },
-                );
-              } else {
-                Stores.server.put(data.base);
-              }
-              // Only when the record has one: an import adds, and a record
-              // without PVE says nothing about a server that already had it.
-              if (pve != null) Stores.pve.put(data.base.id, pve);
-            }
+            persistImportedServers(records);
             return true;
           },
         );
@@ -193,6 +135,74 @@ abstract final class BackupImportActions {
     } catch (e, s) {
       if (context.mounted) context.showErrSheet(e, s, libL10n.import);
       Loggers.app.warning('Import servers failed', e, s);
+    }
+  }
+
+  /// Persists bulk-imported server records in topological jump order, lifting
+  /// legacy records into v53 routes and preserving unresolved proxy / Tailscale
+  /// / jump hops as pending references instead of silently dropping them.
+  @visibleForTesting
+  static void persistImportedServers(
+    List<({LegacySpiData data, PveConfig? pve})> records,
+  ) {
+    final usedIds = <String>{};
+    final prepared = <({LegacySpiData data, PveConfig? pve})>[];
+    for (final (:data, :pve) in records) {
+      final id = data.base.id;
+      final isIdUsed = id.isEmpty || usedIds.contains(id);
+      final resolved = isIdUsed ? data.withId(ShortId.generate()) : data;
+      usedIds.add(resolved.base.id);
+      prepared.add((data: resolved, pve: pve));
+    }
+    // Topologically order imported servers by `resolvedJumpIds` so multi-hop
+    // jump chains (e.g. C -> B -> A) persist upstream jumps before downstream
+    // targets resolve `dialableSshNodeIdsOf`.
+    final byId = {for (final item in prepared) item.data.base.id: item};
+    final ordered = <({LegacySpiData data, PveConfig? pve})>[];
+    final visited = <String>{};
+    final visiting = <String>{};
+    void visit(String id) {
+      if (!visited.add(id)) return;
+      visiting.add(id);
+      final item = byId[id];
+      if (item != null) {
+        for (final jid in item.data.ssh?.resolvedJumpIds ?? const <String>[]) {
+          if (byId.containsKey(jid) && !visiting.contains(jid)) {
+            visit(jid);
+          }
+        }
+        ordered.add(item);
+      }
+      visiting.remove(id);
+    }
+    for (final item in prepared) {
+      visit(item.data.base.id);
+    }
+    for (final (:data, :pve) in ordered) {
+      if (data.hasLegacyConnectionFields && data.base.routes.isEmpty) {
+        final lifted = LegacySpi.liftData(
+          data,
+          resolveJumpNodes: Stores.server.dialableSshNodeIdsOf,
+          proxyExists: (id) => Stores.node.fetchOne(id) is ProxyNode,
+          tailscaleAccountName: (id) =>
+              Stores.tailscaleAccount.fetchOne(id)?.name,
+        );
+        Stores.server.saveWithOwned(
+          lifted.spi,
+          credentials: lifted.credentials,
+          nodes: lifted.nodes,
+          pendingTailscaleNodes: {
+            for (final n in lifted.sharedTailscaleNodes) n.id: n,
+          },
+          deferredPendingNodes: lifted.pendingTailscaleNodes,
+          pendingViaRefs: lifted.pendingViaRefs,
+        );
+      } else {
+        Stores.server.put(data.base);
+      }
+      // Only when the record has one: an import adds, and a record without PVE
+      // says nothing about a server that already had it.
+      if (pve != null) Stores.pve.put(data.base.id, pve);
     }
   }
 

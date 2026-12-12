@@ -79,7 +79,12 @@ class PveBackend implements VirtBackend {
   /// writing a confirmed certificate to `Stores.pve`.
   factory PveBackend.of(Ref ref, Spi spi, PveConfig config) {
     final dialer = ref.serverTcpDialer(spi);
-    final sshCred = SpiRouteQuery.primarySshCredentialOf(spi);
+    // PVE password login reuses the server's SSH credential even when its SSH
+    // route is disabled (e.g. a Monitor-only server with a parked SSH route).
+    final sshCred = SpiRouteQuery.primarySshCredentialOf(
+      spi,
+      includeDisabled: true,
+    );
     final candidateKeyIds = sshCred?.keyIds ?? const <String>[];
     final String? liveSshKeyId;
     if (candidateKeyIds.isEmpty) {

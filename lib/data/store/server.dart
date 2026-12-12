@@ -352,6 +352,8 @@ class ServerStore extends EntityStore<Spi> {
     List<route.Credential> credentials = const [],
     List<Node> nodes = const [],
     Map<String, TailscaleNode> pendingTailscaleNodes = const {},
+    List<Node> deferredPendingNodes = const [],
+    List<PendingViaRef> pendingViaRefs = const [],
     Set<String> clearedPendingViaNodeIds = const {},
     bool strict = true,
     bool insideTransaction = false,
@@ -372,6 +374,8 @@ class ServerStore extends EntityStore<Spi> {
           credentials: credentials,
           nodes: nodes,
           pendingTailscaleNodes: pendingTailscaleNodes,
+          deferredPendingNodes: deferredPendingNodes,
+          pendingViaRefs: pendingViaRefs,
           clearedPendingViaNodeIds: clearedPendingViaNodeIds,
           strict: strict,
           at: at,
@@ -396,6 +400,8 @@ class ServerStore extends EntityStore<Spi> {
     required List<route.Credential> credentials,
     required List<Node> nodes,
     Map<String, TailscaleNode> pendingTailscaleNodes = const {},
+    List<Node> deferredPendingNodes = const [],
+    List<PendingViaRef> pendingViaRefs = const [],
     Set<String> clearedPendingViaNodeIds = const {},
     required bool strict,
     required int at,
@@ -416,6 +422,26 @@ class ServerStore extends EntityStore<Spi> {
           'nodes[${n.id}].ownerServerId',
           'Expected owned node belonging to server ${spi.id}',
         );
+      }
+    }
+    if (pendingViaRefs.isNotEmpty) {
+      final ownedById = {for (final n in nodes) n.id: n};
+      for (final pvr in pendingViaRefs) {
+        final node = ownedById[pvr.nodeId];
+        if (node == null) {
+          throw ArgumentError.value(
+            pvr.nodeId,
+            'pendingViaRefs.nodeId',
+            'Expected node owned by server ${spi.id}',
+          );
+        }
+        if (node.via != null) {
+          throw ArgumentError.value(
+            node.via,
+            'nodes[${pvr.nodeId}].via',
+            'Cannot set pendingViaRef on a node with a resolved via',
+          );
+        }
       }
     }
 
@@ -482,6 +508,20 @@ class ServerStore extends EntityStore<Spi> {
         preservePendingVia: !clearedPendingViaNodeIds.contains(n.id),
       );
       nodeSync.stamp(n.id, at: at);
+    }
+
+    for (final pendingNode in deferredPendingNodes) {
+      PendingRefs.setPendingNode(db, pendingNode.id, pendingNode.toJson());
+    }
+    if (pendingViaRefs.isNotEmpty) {
+      final stampedNodeIds = {for (final n in changedNodes) n.id};
+      for (final pvr in pendingViaRefs) {
+        final prev = PendingRefs.nodeViaOf(db, pvr.nodeId);
+        PendingRefs.setNodeVia(db, pvr.nodeId, pvr.targetNodeId);
+        if (prev != pvr.targetNodeId && stampedNodeIds.add(pvr.nodeId)) {
+          nodeSync.stamp(pvr.nodeId, at: at);
+        }
+      }
     }
 
     _writeServerRoutes(spi.id, spi.routes, strict: strict);

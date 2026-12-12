@@ -231,32 +231,69 @@ abstract final class SpiRouteQuery {
   }
 
   /// First enabled [SshNode] in [spi.routes], if any.
+  ///
+  /// When [includeDisabled] is true, falls back to the first disabled [SshNode]
+  /// if no enabled [SshNode] exists.
   static SshNode? primarySshNodeOf(
     Spi spi, {
     Map<String, Node>? nodesById,
+    bool includeDisabled = false,
   }) {
-    for (final node in enabledDestinationsOf(spi, nodesById: nodesById)) {
-      if (node is SshNode) return node;
+    if (spi.routes.isEmpty) return null;
+    final hasNodeStore = nodesById == null && getIt.isRegistered<NodeStore>();
+    if (nodesById == null && !hasNodeStore) return null;
+    SshNode? firstDisabled;
+    for (final r in spi.routes) {
+      if (!r.enabled && (!includeDisabled || firstDisabled != null)) continue;
+      final node = _lookupNode(
+        r.nodeId,
+        nodesById: nodesById,
+        hasNodeStore: hasNodeStore,
+      );
+      if (node is! SshNode) continue;
+      if (r.enabled) return node;
+      firstDisabled ??= node;
     }
-    return null;
+    return firstDisabled;
   }
 
-  /// Credential of [primarySshNodeOf], if any.
+  /// Credential of the first enabled [SshNode] in [spi.routes] whose
+  /// credential resolves to a [route.SshCredential], if any.
+  ///
+  /// When [includeDisabled] is true, falls back to the first disabled
+  /// [SshNode] with a resolvable [route.SshCredential] if no enabled one
+  /// resolves. Matches `RouteDraftState.primarySshCredential`.
   static route.SshCredential? primarySshCredentialOf(
     Spi spi, {
     Map<String, Node>? nodesById,
     Map<String, route.Credential>? credentialsById,
+    bool includeDisabled = false,
   }) {
-    final node = primarySshNodeOf(spi, nodesById: nodesById);
-    if (node == null) return null;
+    if (spi.routes.isEmpty) return null;
+    final hasNodeStore = nodesById == null && getIt.isRegistered<NodeStore>();
+    if (nodesById == null && !hasNodeStore) return null;
     final hasCredStore =
         credentialsById == null && getIt.isRegistered<CredentialStore>();
-    final cred = _lookupCredential(
-      node.credentialId,
-      credentialsById: credentialsById,
-      hasCredStore: hasCredStore,
-    );
-    return cred is route.SshCredential ? cred : null;
+    if (credentialsById == null && !hasCredStore) return null;
+    route.SshCredential? firstDisabled;
+    for (final r in spi.routes) {
+      if (!r.enabled && (!includeDisabled || firstDisabled != null)) continue;
+      final node = _lookupNode(
+        r.nodeId,
+        nodesById: nodesById,
+        hasNodeStore: hasNodeStore,
+      );
+      if (node is! SshNode) continue;
+      final cred = _lookupCredential(
+        node.credentialId,
+        credentialsById: credentialsById,
+        hasCredStore: hasCredStore,
+      );
+      if (cred is! route.SshCredential) continue;
+      if (r.enabled) return cred;
+      firstDisabled ??= cred;
+    }
+    return firstDisabled;
   }
 
   /// Effective SSH username of [spi]'s leading enabled SSH route.

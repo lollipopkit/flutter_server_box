@@ -384,10 +384,16 @@ abstract class ServerShare with _$ServerShare {
   static SshProxy? _fetchLegacyProxy(String proxyId) {
     final node = Stores.node.fetchOne(proxyId);
     if (node is! ProxyNode || !node.isShared || node.via != null) return null;
-    final cred = node.credentialId == null
-        ? null
-        : Stores.credential.fetchOne(node.credentialId!);
-    final proxyCred = cred is route.ProxyCredential ? cred : null;
+    if (PendingRefs.nodeViaOf(Stores.node.db, node.id) != null) return null;
+    final route.ProxyCredential? proxyCred;
+    if (node.credentialId case final credId?) {
+      final cred = Stores.credential.fetchOne(credId);
+      if (cred is! route.ProxyCredential) return null;
+      proxyCred = cred;
+    } else {
+      if (PendingRefs.nodeCredOf(Stores.node.db, node.id) != null) return null;
+      proxyCred = null;
+    }
     return SshProxy(
       id: node.id,
       name: node.name ?? node.id,

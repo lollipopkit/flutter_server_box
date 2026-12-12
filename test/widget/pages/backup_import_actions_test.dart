@@ -6,9 +6,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart' as app_locale;
+import 'package:server_box/data/model/route/legacy_spi.dart';
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/pve_config.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/snippet.dart';
+import 'package:server_box/data/model/server/ssh_credential.dart';
+import 'package:server_box/data/model/server/tailscale_account.dart';
 import 'package:server_box/data/provider/snippet.dart';
+import 'package:server_box/data/store/pending_ref.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/backup/import_actions.dart';
@@ -170,4 +176,89 @@ void main() {
     expect(stored.map((e) => e.name), containsAll(['srv-a', 'srv-b']));
     expect(Stores.pve.fetch('dup-id'), isNotNull);
   });
+
+  test(
+    'persistImportedServers preserves missing proxy and Tailscale hops as pending refs',
+    () {
+      const missingProxyId = 'missing-proxy-1';
+      const missingTsAccId = 'missing-ts-acc';
+      const existingTsAccId = 'existing-ts-acc';
+      Stores.tailscaleAccount.put(
+        const TailscaleAccount(
+          id: existingTsAccId,
+          name: 'Work Tailnet',
+        ),
+      );
+
+      BackupImportActions.persistImportedServers([
+        (
+          data: LegacySpiData(
+            base: const Spi(id: 'srv-px', name: 'via-proxy'),
+            ssh: const SshCredential(
+              ip: '10.0.0.10',
+              port: 22,
+              user: 'root',
+              proxyId: missingProxyId,
+            ),
+          ),
+          pve: null,
+        ),
+        (
+          data: LegacySpiData(
+            base: const Spi(id: 'srv-ts-miss', name: 'via-missing-ts'),
+            ssh: const SshCredential(
+              ip: '100.64.0.10',
+              port: 22,
+              user: 'root',
+              tailscaleAccountId: missingTsAccId,
+            ),
+          ),
+          pve: null,
+        ),
+        (
+          data: LegacySpiData(
+            base: const Spi(id: 'srv-ts-ok', name: 'via-existing-ts'),
+            ssh: const SshCredential(
+              ip: '100.64.0.20',
+              port: 22,
+              user: 'root',
+              tailscaleAccountId: existingTsAccId,
+            ),
+          ),
+          pve: null,
+        ),
+      ]);
+
+      final proxyServer = Stores.server.fetchOneRaw('srv-px')!;
+      final proxySshNodeId = proxyServer.routes.single.nodeId;
+      final proxySshNode = Stores.node.fetchOne(proxySshNodeId) as SshNode;
+      expect(proxySshNode.via, isNull);
+      expect(
+        PendingRefs.nodeViaOf(Stores.node.db, proxySshNodeId),
+        RouteIds.proxyNode(missingProxyId),
+      );
+
+      final missingTsServer = Stores.server.fetchOneRaw('srv-ts-miss')!;
+      final missingTsSshNodeId = missingTsServer.routes.single.nodeId;
+      final missingTsSshNode =
+          Stores.node.fetchOne(missingTsSshNodeId) as SshNode;
+      final expectedPendingTsId = RouteIds.tailscaleNode(missingTsAccId);
+      expect(missingTsSshNode.via, isNull);
+      expect(
+        PendingRefs.nodeViaOf(Stores.node.db, missingTsSshNodeId),
+        expectedPendingTsId,
+      );
+      final pendingNodes = PendingRefs.allPendingNodes(Stores.node.db);
+      expect(pendingNodes.containsKey(expectedPendingTsId), isTrue);
+      expect(pendingNodes[expectedPendingTsId]!.data['accountId'], missingTsAccId);
+
+      final existingTsServer = Stores.server.fetchOneRaw('srv-ts-ok')!;
+      final existingTsSshNode =
+          Stores.node.fetchOne(existingTsServer.routes.single.nodeId) as SshNode;
+      expect(existingTsSshNode.via, isNotNull);
+      final tsNode = Stores.node.fetchOne(existingTsSshNode.via!);
+      expect(tsNode, isA<TailscaleNode>());
+      expect((tsNode! as TailscaleNode).accountId, existingTsAccId);
+    },
+  );
 }

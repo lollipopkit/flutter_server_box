@@ -1081,9 +1081,7 @@ extension _Widgets on _ServerEditPageState {
   Widget _buildPveAuthModeTile(bool useToken) {
     final token = l10n.pveAuthToken;
     final pwd = libL10n.pwd;
-    final hasSsh = _advancedMode.value
-        ? _hasAnySshConfigured
-        : (_useSsh.value && !_local.value && _ipController.text.trim().isNotEmpty);
+    final hasSsh = _hasPveSshCredential;
     return ListTile(
       leading: const Icon(MingCute.key_2_line),
       title: TipText(
@@ -1159,6 +1157,7 @@ extension _Widgets on _ServerEditPageState {
           final primary = _routeDraft.value.primarySshCredential(
             allNodes: storeNodes,
             allCreds: storeCreds,
+            includeDisabled: true,
           );
           useKeyAuth = primary != null && primary.keyIds.any(liveIds.contains);
         } else {

@@ -16,6 +16,7 @@ import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/private_key_info.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_proxy.dart';
+import 'package:server_box/data/store/pending_ref.dart';
 import 'package:server_box/data/store/stores.dart';
 
 /// How a share payload is carried to the other device.
@@ -614,8 +615,15 @@ abstract final class ServerShareInstaller {
     }
 
     final existing = Stores.server.fetch();
-    if (spi.id.isEmpty || existing.any((e) => e.id == spi.id)) {
-      spi = spi.copyWith(id: ShortId.generate());
+    var spiId = spi.id.trim();
+    while (spiId.isEmpty ||
+        Stores.server.db
+            .select('SELECT 1 FROM server WHERE id = ? LIMIT 1;', [spiId])
+            .isNotEmpty) {
+      spiId = ShortId.generate();
+    }
+    if (spiId != spi.id) {
+      spi = spi.copyWith(id: spiId);
     }
     // `existingServers` passed: the list just read, with the id fixed above.
     spi = ServerDeduplication.resolveNameConflicts(
@@ -836,7 +844,15 @@ abstract final class ServerShareInstaller {
         c.id: c,
     };
     for (final node in existingNodes) {
-      final cred = node.credentialId == null ? null : credsById[node.credentialId!];
+      if (PendingRefs.nodeViaOf(Stores.node.db, node.id) != null) continue;
+      final route.ProxyCredential? cred;
+      if (node.credentialId case final credId?) {
+        cred = credsById[credId];
+        if (cred == null) continue;
+      } else {
+        if (PendingRefs.nodeCredOf(Stores.node.db, node.id) != null) continue;
+        cred = null;
+      }
       final existingProxy = SshProxy(
         id: node.id,
         name: node.name ?? node.id,
@@ -863,10 +879,26 @@ abstract final class ServerShareInstaller {
       incoming.name.trim(),
       taken: names.contains,
     );
-    final existingIds = Stores.node.fetch().map((n) => n.id).toSet();
-    final id = incoming.id.isEmpty || existingIds.contains(incoming.id)
-        ? ShortId.generate()
-        : incoming.id;
+    // Check raw SQLite tables (including `held = 1` rows that `fetch()` hides)
+    // for both the derived node ID and derived credential ID so importing a
+    // proxy can never upsert over an existing node or leftover credential row.
+    bool idTaken(String candidate) {
+      final nodeId = RouteIds.proxyNode(candidate);
+      if (Stores.node.db
+          .select('SELECT 1 FROM node WHERE id = ? LIMIT 1;', [nodeId])
+          .isNotEmpty) {
+        return true;
+      }
+      final credId = RouteIds.proxyCredential(candidate);
+      return Stores.credential.db
+          .select('SELECT 1 FROM credential WHERE id = ? LIMIT 1;', [credId])
+          .isNotEmpty;
+    }
+
+    var id = incoming.id.trim();
+    while (id.isEmpty || idTaken(id)) {
+      id = ShortId.generate();
+    }
     final saved = incoming.copyWith(id: id, name: name);
     final lifted = LegacySpi.liftProxy(saved);
     if (lifted.credential case final cred?) {
