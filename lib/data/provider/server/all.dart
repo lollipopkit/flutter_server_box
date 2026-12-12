@@ -476,6 +476,7 @@ class ServersNotifier extends _$ServersNotifier {
       heldCredentialIds: base.heldCredentialIds,
       heldTailscaleAccountIds: base.heldTailscaleAccountIds,
       pendingNodeVias: pendingVias,
+      pendingNodeCreds: base.pendingNodeCreds,
     );
   }
 

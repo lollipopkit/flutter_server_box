@@ -633,7 +633,18 @@ class NodeStore extends EntityStore<Node> {
       String? sshUser;
       if (node.credentialId case final cid?) {
         final cred = _credentials?.fetchOneRaw(cid);
-        if (cred != null) {
+        if (cred == null) {
+          if (_credentials != null && visitedCreds.add(cid)) {
+            items.add(
+              NodePromotePreviewItem(
+                id: cid,
+                isCredential: true,
+                defaultName: cid,
+                isMissingOrHeld: true,
+              ),
+            );
+          }
+        } else {
           if (cred is SshCredential) sshUser = cred.user;
           if (cred.isOwned && visitedCreds.add(cid)) {
             items.add(
@@ -712,7 +723,11 @@ class NodeStore extends EntityStore<Node> {
         String? sshUser;
         if (node.credentialId case final cid?) {
           final cred = promotedCreds[cid] ?? _credentials?.fetchOneRaw(cid);
-          if (cred != null) {
+          if (cred == null) {
+            if (_credentials != null) {
+              throw StateError('Credential not found or held: $cid');
+            }
+          } else {
             if (cred is SshCredential) sshUser = cred.user;
             if (cred.isOwned && !promotedCreds.containsKey(cid)) {
               final desiredCredName = (names[cid] ?? cred.derivedLabel).trim();
@@ -848,7 +863,21 @@ class NodeStore extends EntityStore<Node> {
   }
 
   @override
-  Map<String, dynamic> toJson(Node item) => item.toJson();
+  Map<String, dynamic> toJson(Node item) {
+    final json = item.toJson();
+    if (json['via'] == null) {
+      final pendingVia = PendingRefs.nodeViaOf(db, item.id);
+      if (pendingVia != null) json['via'] = pendingVia;
+    }
+    if (item is ProxyNode && json['credentialId'] == null) {
+      final pendingCred = PendingRefs.nodeCredOf(db, item.id);
+      if (pendingCred != null) json['credentialId'] = pendingCred;
+    }
+    return json;
+  }
+
+  @override
+  Map<String, dynamic> toValueJson(Node item) => item.toJson();
 
   @override
   Node decodeJson(Map<String, dynamic> json) => Node.fromJson(json);

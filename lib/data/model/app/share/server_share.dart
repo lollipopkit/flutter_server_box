@@ -223,6 +223,7 @@ abstract class ServerShare with _$ServerShare {
     final nodesById = {for (final n in Stores.node.fetch()) n.id: n};
     final credsById = {for (final c in Stores.credential.fetch()) c.id: c};
     final pendingVias = PendingRefs.allNodeVias(SqliteDb.instance);
+    final pendingCreds = PendingRefs.allNodeCreds(SqliteDb.instance);
     final pendingTs = PendingRefs.pendingTailscaleAccountsByNodeId(
       SqliteDb.instance,
     );
@@ -269,6 +270,13 @@ abstract class ServerShare with _$ServerShare {
           } else {
             omissions.add(ServerShareOmission.missingProxy);
           }
+          dropRoute = true;
+          break;
+        }
+        if (node is ProxyNode &&
+            node.credentialId == null &&
+            pendingCreds.containsKey(node.id)) {
+          omissions.add(ServerShareOmission.missingProxy);
           dropRoute = true;
           break;
         }

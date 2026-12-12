@@ -1426,7 +1426,7 @@ final class EntityRecords implements SyncTableRecords {
     final incoming = store.fromJson({...map, 'id': holder});
     if (item == null || incoming == null) return false;
     return jsonEncode(store.toJson(item)) ==
-        jsonEncode(store.toJson(incoming));
+        jsonEncode(store.toValueJson(incoming));
   }
 
   /// The id this device holds another device's record [id] under, the same

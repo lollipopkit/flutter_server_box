@@ -283,7 +283,14 @@ extension _Discovery on _ServerEditPageState {
     if (existingByAccount != null) {
       return existingByAccount.id;
     }
-    final stagedId = '__pending_ts_$accountId';
+    final occupied = <String, Node>{
+      for (final n in Stores.node.fetch()) n.id: n,
+      ...pendingTs,
+    };
+    final stagedId = RouteDraftState.uniquePendingTailscaleAlias(
+      accountId,
+      occupied,
+    );
     pendingTs[stagedId] = TailscaleNode(
       id: stagedId,
       name: accountName,
@@ -1098,7 +1105,10 @@ extension _Actions on _ServerEditPageState {
       rawDraft = validated;
     }
 
-    final pruned = rawDraft.pruned(storeNodes);
+    final pruned = rawDraft
+        .rekeyCollidingPendingTailscale(storeNodes)
+        .draft
+        .pruned(storeNodes);
     final merged = pruned.mergedMaps(
       serverId: _serverId,
       storeNodes: storeNodes,

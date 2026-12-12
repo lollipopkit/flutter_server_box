@@ -27,6 +27,7 @@ List<Object?> routeChainPayload(
   required Map<String, route.Credential> credentialsById,
   required Map<String, TailscaleAccount> tailscaleAccountsById,
   Map<String, String> pendingNodeVias = const {},
+  Map<String, String> pendingNodeCreds = const {},
   String? Function(String keyId)? privateKeyOf,
   String? Function(SshNode node, String path)? identityFileOf,
 }) {
@@ -63,6 +64,7 @@ List<Object?> routeChainPayload(
               'authKey': account.authKey,
             },
       'pendingVia': ?pendingNodeVias[cur.id],
+      'pendingCred': ?pendingNodeCreds[cur.id],
     });
     cur = cur.via == null ? null : nodesById[cur.via!];
   }
@@ -149,6 +151,7 @@ final class HopPoolKey {
     required Map<String, route.Credential> credentialsById,
     required Map<String, TailscaleAccount> tailscaleAccountsById,
     Map<String, String> pendingNodeVias = const {},
+    Map<String, String> pendingNodeCreds = const {},
     String? Function(String keyId)? privateKeyOf,
     String? Function(SshNode node, String path)? identityFileOf,
     bool unattended = false,
@@ -161,6 +164,7 @@ final class HopPoolKey {
         credentialsById: credentialsById,
         tailscaleAccountsById: tailscaleAccountsById,
         pendingNodeVias: pendingNodeVias,
+        pendingNodeCreds: pendingNodeCreds,
         privateKeyOf: privateKeyOf,
         identityFileOf: identityFileOf,
       ),

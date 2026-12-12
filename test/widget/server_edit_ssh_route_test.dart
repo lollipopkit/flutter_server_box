@@ -756,4 +756,63 @@ void main() {
       expect(monNodes.every((n) => n.via != null), isTrue);
     },
   );
+
+  test(
+    'RouteDraftState.rekeyCollidingPendingTailscale keeps pending hop intact across pruned and mergedMaps',
+    () {
+      const foreignCollision = SshNode(
+        id: '__pending_ts_ts-1',
+        name: 'ForeignBastion',
+        host: '198.51.100.5',
+        port: 22,
+        credentialId: 'c-foreign',
+      );
+      const pendingTs = TailscaleNode(
+        id: '__pending_ts_ts-1',
+        name: 'CorpNet',
+        accountId: 'ts-1',
+      );
+      const ownedSsh = SshNode(
+        id: 'n-owned',
+        ownerServerId: 'srv-1',
+        host: '100.64.0.20',
+        port: 22,
+        credentialId: 'c-owned',
+        via: '__pending_ts_ts-1',
+      );
+      const draft = RouteDraftState(
+        routes: [ServerRoute(nodeId: 'n-owned')],
+        ownedNodes: {'n-owned': ownedSsh},
+        ownedCredentials: {
+          'c-owned': rc.SshCredential(
+            id: 'c-owned',
+            ownerServerId: 'srv-1',
+            user: 'root',
+          ),
+        },
+        pendingTailscaleNodes: {'__pending_ts_ts-1': pendingTs},
+      );
+      final storeNodes = {'__pending_ts_ts-1': foreignCollision};
+
+      final rekeyed = draft.rekeyCollidingPendingTailscale(storeNodes);
+      final newKey = rekeyed.keyRemap['__pending_ts_ts-1'];
+      expect(newKey, isNotNull);
+      expect(newKey, isNot('__pending_ts_ts-1'));
+      expect(rekeyed.draft.ownedNodes['n-owned']?.via, newKey);
+      expect(rekeyed.draft.pendingTailscaleNodes[newKey]?.accountId, 'ts-1');
+
+      final pruned = rekeyed.draft.pruned(storeNodes);
+      expect(pruned.pendingTailscaleNodes.keys, [newKey]);
+      expect(pruned.ownedNodes['n-owned']?.via, newKey);
+
+      final merged = pruned.mergedMaps(
+        serverId: 'srv-1',
+        storeNodes: storeNodes,
+        storeCreds: const {},
+      );
+      expect(merged.nodesById['__pending_ts_ts-1'], foreignCollision);
+      expect(merged.nodesById[newKey], isA<TailscaleNode>());
+      expect(merged.nodesById['n-owned']?.via, newKey);
+    },
+  );
 }

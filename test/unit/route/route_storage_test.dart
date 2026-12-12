@@ -4,6 +4,7 @@ import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/data/model/route/credential.dart';
 import 'package:server_box/data/model/route/legacy_spi.dart';
 import 'package:server_box/data/model/route/node.dart';
+import 'package:server_box/data/model/route/route_graph.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/private_key_info.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
@@ -1077,5 +1078,87 @@ void main() {
     );
     expect(Stores.node.fetchOneRaw('p-pend')?.name, 'CorpProxyRenamed');
     expect(PendingRefs.allNodeCreds(Stores.node.db)['p-pend'], 'missing-cred');
+    // Serialized node op for sync must carry the pending credential target.
+    expect(
+      Stores.node.toJson(Stores.node.fetchOneRaw('p-pend')!)['credentialId'],
+      'missing-cred',
+    );
+    // Ordinary RoutePlanner must mark a route through that proxy as pending.
+    Stores.server.saveWithOwned(
+      const Spi(
+        id: 'srv-via-pend-proxy',
+        name: 'BehindPendProxy',
+        routes: [ServerRoute(nodeId: 'n-behind-pp')],
+      ),
+      credentials: const [
+        SshCredential(
+          id: 'c-behind-pp',
+          ownerServerId: 'srv-via-pend-proxy',
+          user: 'root',
+        ),
+      ],
+      nodes: const [
+        SshNode(
+          id: 'n-behind-pp',
+          ownerServerId: 'srv-via-pend-proxy',
+          host: '10.0.0.99',
+          port: 22,
+          credentialId: 'c-behind-pp',
+          via: 'p-pend',
+        ),
+      ],
+    );
+    final srv = Stores.server.fetchOne('srv-via-pend-proxy')!;
+    final planner = Stores.server.routePlanner();
+    final cands = planner.candidates(srv);
+    expect(cands.single.isPending, isTrue);
+    expect(cands.single.pendingRefNodeId, 'missing-cred');
+    final snap = planner.snapshot(srv);
+    expect(snap.pendingNodeCreds, {'p-pend': 'missing-cred'});
+    final roundtripped = RouteGraph.fromJson(snap.toJson());
+    expect(roundtripped.pendingNodeCreds, {'p-pend': 'missing-cred'});
+    // Also verify NodeStore.toJson preserves pending `via` when column is null,
+    // while toValueJson omits DB-side pending refs so incoming null comparisons
+    // in sync deduplication do not falsely match.
+    PendingRefs.setNodeVia(Stores.node.db, 'p-pend', 'missing-hop');
+    final storedProxy = Stores.node.fetchOneRaw('p-pend')!;
+    expect(Stores.node.toJson(storedProxy)['via'], 'missing-hop');
+    expect(Stores.node.toValueJson(storedProxy)['via'], isNull);
+    expect(Stores.node.toValueJson(storedProxy)['credentialId'], isNull);
+  });
+
+  test('NodeStore.promotePreview and promoteToShared reject held credentials', () {
+    Stores.server.saveWithOwned(
+      const Spi(
+        id: 'srv-held-cred',
+        name: 'HeldCredSrv',
+        routes: [ServerRoute(nodeId: 'n-hc')],
+      ),
+      credentials: const [
+        SshCredential(
+          id: 'c-hc',
+          ownerServerId: 'srv-held-cred',
+          user: 'root',
+        ),
+      ],
+      nodes: const [
+        SshNode(
+          id: 'n-hc',
+          ownerServerId: 'srv-held-cred',
+          host: '10.0.0.5',
+          port: 22,
+          credentialId: 'c-hc',
+        ),
+      ],
+    );
+    HeldRows.markHeld(Stores.credential.db, 'credential', 'c-hc');
+    Stores.credential.invalidate();
+
+    final preview = Stores.node.promotePreview('n-hc');
+    expect(
+      preview.any((i) => i.id == 'c-hc' && i.isCredential && i.isMissingOrHeld),
+      isTrue,
+    );
+    expect(() => Stores.node.promoteToShared('n-hc'), throwsStateError);
   });
 }

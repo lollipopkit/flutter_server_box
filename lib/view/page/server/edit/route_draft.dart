@@ -104,14 +104,19 @@ final class RouteDraftState {
       if (existing != null) return existing.id;
       final acc = tailscaleAccounts[accountId];
       if (acc != null) {
-        final stagedId = '__pending_ts_$accountId';
-        pendingTs.putIfAbsent(
-          stagedId,
-          () => TailscaleNode(
-            id: stagedId,
-            name: acc.name,
-            accountId: acc.id,
-          ),
+        final existingPending = pendingTs.values.firstWhereOrNull(
+          (n) => n.accountId == accountId,
+        );
+        if (existingPending != null) return existingPending.id;
+        final stagedId = uniquePendingTailscaleAlias(accountId, {
+          ...allNodes,
+          ...ownedNodes,
+          ...pendingTs,
+        });
+        pendingTs[stagedId] = TailscaleNode(
+          id: stagedId,
+          name: acc.name,
+          accountId: acc.id,
         );
         return stagedId;
       }
@@ -411,37 +416,73 @@ final class RouteDraftState {
   }) {
     final nodes = Map<String, Node>.from(storeNodes)
       ..removeWhere((_, n) => n.ownerServerId == serverId);
-    final pendingAliasRemap = <String, String>{};
-    for (final e in pendingTailscaleNodes.entries) {
-      final existing = nodes[e.key];
-      if (existing is TailscaleNode &&
-          existing.isShared &&
-          existing.accountId == e.value.accountId) {
-        continue;
-      }
-      if (existing == null) {
-        nodes[e.key] = e.value;
-      } else {
-        final aliasId = uniquePendingTailscaleAlias(e.value.accountId, nodes);
-        nodes[aliasId] = TailscaleNode(
-          id: aliasId,
-          name: e.value.name,
-          accountId: e.value.accountId,
-        );
-        pendingAliasRemap[e.key] = aliasId;
-      }
-    }
-    if (pendingAliasRemap.isEmpty) {
-      nodes.addAll(ownedNodes);
-    } else {
-      for (final e in ownedNodes.entries) {
-        nodes[e.key] = _remapVia(e.value, pendingAliasRemap);
-      }
-    }
+    final rekeyed = rekeyCollidingPendingTailscale(nodes);
+    nodes
+      ..addAll(rekeyed.draft.pendingTailscaleNodes)
+      ..addAll(rekeyed.draft.ownedNodes);
     final creds = Map<String, rc.Credential>.from(storeCreds)
       ..removeWhere((_, c) => c.ownerServerId == serverId)
       ..addAll(ownedCredentials);
     return (nodesById: nodes, credsById: creds);
+  }
+
+  /// Re-keys any entry in [pendingTailscaleNodes] whose key collides with a
+  /// non-matching node in [storeNodes] (or [ownedNodes]) to a collision-free
+  /// draft alias and updates all [ownedNodes] `via` references to match.
+  ///
+  /// Calling this before hydrating an editor or pruning guarantees that
+  /// `ownedNodes.via`, `pendingTailscaleNodes` keys, and `mergedMaps` always
+  /// agree even if a concurrent sync inserts a stored node with the same key.
+  ({RouteDraftState draft, Map<String, String> keyRemap})
+  rekeyCollidingPendingTailscale(Map<String, Node> storeNodes) {
+    if (pendingTailscaleNodes.isEmpty) {
+      return (draft: this, keyRemap: const {});
+    }
+    final occupied = <String, Node>{...storeNodes, ...ownedNodes};
+    final nextPending = <String, TailscaleNode>{};
+    final remap = <String, String>{};
+    for (final e in pendingTailscaleNodes.entries) {
+      final existing = occupied[e.key];
+      if (existing is TailscaleNode &&
+          existing.isShared &&
+          existing.accountId == e.value.accountId) {
+        // Matching shared node now exists in store; no pending entry needed.
+        continue;
+      }
+      if (existing == null && !nextPending.containsKey(e.key)) {
+        nextPending[e.key] = e.value;
+        occupied[e.key] = e.value;
+      } else {
+        final aliasId = uniquePendingTailscaleAlias(e.value.accountId, {
+          ...occupied,
+          ...nextPending,
+        });
+        final rekeyed = TailscaleNode(
+          id: aliasId,
+          name: e.value.name,
+          accountId: e.value.accountId,
+        );
+        nextPending[aliasId] = rekeyed;
+        occupied[aliasId] = rekeyed;
+        remap[e.key] = aliasId;
+      }
+    }
+    if (remap.isEmpty && nextPending.length == pendingTailscaleNodes.length) {
+      return (draft: this, keyRemap: const {});
+    }
+    final nextOwned = remap.isEmpty
+        ? ownedNodes
+        : {
+            for (final e in ownedNodes.entries)
+              e.key: _remapVia(e.value, remap),
+          };
+    return (
+      draft: copyWith(
+        ownedNodes: nextOwned,
+        pendingTailscaleNodes: nextPending,
+      ),
+      keyRemap: remap,
+    );
   }
 
   /// Picks a draft-local Tailscale alias ID guaranteed to be absent from
@@ -560,6 +601,7 @@ final class RouteDraftState {
       heldCredentialIds: basePlanner.heldCredentialIds,
       heldTailscaleAccountIds: basePlanner.heldTailscaleAccountIds,
       pendingNodeVias: pendingVias,
+      pendingNodeCreds: basePlanner.pendingNodeCreds,
       tailscalePeersByAccountId: tailscalePeersByAccountId,
     );
   }

@@ -1049,6 +1049,7 @@ class ServerStore extends EntityStore<Spi> {
     heldCredentialIds: HeldRows.heldIds(db, 'credential'),
     heldTailscaleAccountIds: HeldRows.heldIds(db, 'tailscale_account'),
     pendingNodeVias: PendingRefs.allNodeVias(db),
+    pendingNodeCreds: PendingRefs.allNodeCreds(db),
   );
 
   /// The SSH nodes [serverId]'s routes go to, owned or shared, held or not:

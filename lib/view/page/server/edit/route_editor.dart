@@ -546,8 +546,8 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
   String? _viaNodeId;
   bool _viaEdited = false;
 
-  String? _currentEffectiveVia() {
-    if (_viaNodeId != null) return _viaNodeId;
+  String? _currentEffectiveVia({Map<String, String> keyRemap = const {}}) {
+    if (_viaNodeId != null) return keyRemap[_viaNodeId] ?? _viaNodeId;
     if (!_viaEdited &&
         _ownedNodeId != null &&
         !_draft.clearedPendingViaNodeIds.contains(_ownedNodeId)) {
@@ -556,29 +556,43 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
     return null;
   }
 
-  Map<String, Node> _liveMergedNodes() {
+  ({Map<String, Node> nodesById, Map<String, String> keyRemap})
+  _liveMergedState() {
     final storeNodes = {for (final n in Stores.node.fetch()) n.id: n};
-    return _draft
-        .mergedMaps(
-          serverId: widget.serverId,
-          storeNodes: storeNodes,
-          storeCreds: const {},
-        )
-        .nodesById;
+    final rekeyed = _draft.rekeyCollidingPendingTailscale(storeNodes);
+    final merged = rekeyed.draft.mergedMaps(
+      serverId: widget.serverId,
+      storeNodes: storeNodes,
+      storeCreds: const {},
+    );
+    return (nodesById: merged.nodesById, keyRemap: rekeyed.keyRemap);
   }
 
-  String _liveHopSnapshot([Map<String, Node>? nodesById]) =>
-      RouteDraftState.hopEndpointSnapshot(
-        _currentEffectiveVia(),
-        nodesById ?? _liveMergedNodes(),
+  String _liveHopSnapshot([
+    Map<String, Node>? nodesById,
+    Map<String, String> keyRemap = const {},
+  ]) {
+    if (nodesById != null) {
+      return RouteDraftState.hopEndpointSnapshot(
+        _currentEffectiveVia(keyRemap: keyRemap),
+        nodesById,
       );
+    }
+    final live = _liveMergedState();
+    return RouteDraftState.hopEndpointSnapshot(
+      _currentEffectiveVia(keyRemap: live.keyRemap),
+      live.nodesById,
+    );
+  }
 
   @override
   void initState() {
     super.initState();
-    _draft = widget.initialDraft;
     final storeNodes = {for (final n in Stores.node.fetch()) n.id: n};
     final storeCreds = {for (final c in Stores.credential.fetch()) c.id: c};
+    _draft = widget.initialDraft
+        .rekeyCollidingPendingTailscale(storeNodes)
+        .draft;
     final merged = _draft.mergedMaps(
       serverId: widget.serverId,
       storeNodes: storeNodes,
@@ -699,7 +713,8 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
     };
     final serversById = ref.watch(serversProvider).servers;
     final pkis = ref.watch(privateKeyProvider).keys;
-    final merged = _draft.mergedMaps(
+    final rekeyed = _draft.rekeyCollidingPendingTailscale(storeNodes);
+    final merged = rekeyed.draft.mergedMaps(
       serverId: widget.serverId,
       storeNodes: storeNodes,
       storeCreds: storeCreds,
@@ -782,6 +797,7 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
                       pkis,
                       merged.nodesById,
                       merged.credsById,
+                      rekeyed.keyRemap,
                     ),
                     UIs.height7,
                     _buildHopTile(
@@ -789,6 +805,7 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
                       mergedCreds: merged.credsById,
                       tsAccounts: tsAccounts,
                       serversById: serversById,
+                      keyRemap: rekeyed.keyRemap,
                     ),
                   ],
                 ],
@@ -855,6 +872,7 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
     List<PrivateKeyInfo> pkis,
     Map<String, Node> mergedNodes,
     Map<String, rc.Credential> mergedCreds,
+    Map<String, String> keyRemap,
   ) {
     final credPicker = ListTile(
       leading: const Icon(Icons.key_outlined),
@@ -897,9 +915,9 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
     ).cardx;
 
     if (_destKind == NodeKind.ssh) {
-      final isTailcatVia = _viaNodeId != null &&
-          (_draft.ownedNodes[_viaNodeId] ?? Stores.node.fetchOneRaw(_viaNodeId!))
-              is TailcatNode;
+      final effectiveVia = _currentEffectiveVia(keyRemap: keyRemap);
+      final isTailcatVia =
+          effectiveVia != null && mergedNodes[effectiveVia] is TailcatNode;
       return [
         if (!isTailcatVia)
           Input(
@@ -1034,7 +1052,7 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
             _certPinnedHopSnapshot = null;
           } else {
             _certPinnedUrl = url;
-            _certPinnedHopSnapshot = _liveHopSnapshot(mergedNodes);
+            _certPinnedHopSnapshot = _liveHopSnapshot(mergedNodes, keyRemap);
           }
         },
       ),
@@ -1043,7 +1061,7 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
           leading: const Icon(Icons.security_outlined),
           title: Text(l10n.bmcCert),
           trailing: const Icon(Icons.keyboard_arrow_right),
-          onTap: () => _reviewMonitorCert(mergedNodes, mergedCreds),
+          onTap: () => _reviewMonitorCert(mergedNodes, mergedCreds, keyRemap),
         ).cardx,
       if (isHttp || _allowInsecure)
         ListTile(
@@ -1061,6 +1079,7 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
   Future<void> _reviewMonitorCert(
     Map<String, Node> mergedNodes,
     Map<String, rc.Credential> mergedCreds,
+    Map<String, String> keyRemap,
   ) async {
     final raw = _urlCtrl.text.trim();
     final uri = Uri.tryParse(raw);
@@ -1079,7 +1098,9 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
       Toast.error(l10n.routeErrPendingRef);
       return;
     }
-    final capturedViaId = _viaNodeId;
+    final capturedViaId = _viaNodeId == null
+        ? null
+        : (keyRemap[_viaNodeId] ?? _viaNodeId);
     final viaNode = capturedViaId == null ? null : mergedNodes[capturedViaId];
     if (capturedViaId != null && viaNode == null) {
       Toast.error(l10n.routeErrMissingNode);
@@ -1091,11 +1112,13 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
     );
     final tsId = viaNode is TailscaleNode ? viaNode.accountId : null;
     final useViaHop = capturedViaId != null && viaNode is! TailscaleNode;
-    bool stale() =>
-        !mounted ||
-        _urlCtrl.text.trim() != raw ||
-        _currentEffectiveVia() != capturedViaId ||
-        _liveHopSnapshot() != capturedHopSnapshot;
+    bool stale() {
+      if (!mounted || _urlCtrl.text.trim() != raw) return true;
+      final live = _liveMergedState();
+      return _currentEffectiveVia(keyRemap: live.keyRemap) != capturedViaId ||
+          _liveHopSnapshot(live.nodesById, live.keyRemap) !=
+              capturedHopSnapshot;
+    }
     final pinMatchesScope =
         _certPinnedUrl == null ||
         (_certPinnedUrl == raw &&
@@ -1132,8 +1155,9 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
     required Map<String, rc.Credential> mergedCreds,
     required Map<String, TailscaleAccount> tsAccounts,
     required Map<String, Spi> serversById,
+    required Map<String, String> keyRemap,
   }) {
-    final effectiveViaId = _currentEffectiveVia();
+    final effectiveViaId = _currentEffectiveVia(keyRemap: keyRemap);
     final hopNode = effectiveViaId == null ? null : mergedNodes[effectiveViaId];
     final summary = effectiveViaId == null
         ? l10n.sshRouteDirect
@@ -1274,7 +1298,19 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
       setState(() => _viaNodeId = existingByAccount.id);
       return;
     }
-    final stagedId = '__pending_ts_${acc.id}';
+    final existingPending = _draft.pendingTailscaleNodes.values
+        .firstWhereOrNull((n) => n.accountId == acc.id);
+    if (existingPending != null &&
+        !mergedNodes.containsKey(existingPending.id) ||
+        (existingPending != null &&
+            mergedNodes[existingPending.id] == existingPending)) {
+      setState(() => _viaNodeId = existingPending.id);
+      return;
+    }
+    final stagedId = RouteDraftState.uniquePendingTailscaleAlias(
+      acc.id,
+      {...mergedNodes, ..._draft.pendingTailscaleNodes},
+    );
     final pending = TailscaleNode(
       id: stagedId,
       name: acc.name,
@@ -1575,8 +1611,15 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
   }
 
   void _onConfirm(Map<String, Node> storeNodes) {
-    final ownedNodes = Map<String, Node>.from(_draft.ownedNodes);
-    final ownedCreds = Map<String, rc.Credential>.from(_draft.ownedCredentials);
+    final rekeyed = _draft.rekeyCollidingPendingTailscale(storeNodes);
+    final workingDraft = rekeyed.draft;
+    final effectiveVia = _viaNodeId == null
+        ? null
+        : (rekeyed.keyRemap[_viaNodeId] ?? _viaNodeId);
+    final ownedNodes = Map<String, Node>.from(workingDraft.ownedNodes);
+    final ownedCreds = Map<String, rc.Credential>.from(
+      workingDraft.ownedCredentials,
+    );
 
     final String nodeId;
     if (_sharedNodeId != null) {
@@ -1597,9 +1640,11 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
             ownerServerId: widget.serverId,
           );
         case NodeKind.ssh:
-          final viaNode = _viaNodeId == null
+          final viaNode = effectiveVia == null
               ? null
-              : (ownedNodes[_viaNodeId] ?? storeNodes[_viaNodeId]);
+              : (ownedNodes[effectiveVia] ??
+                    workingDraft.pendingTailscaleNodes[effectiveVia] ??
+                    storeNodes[effectiveVia]);
           final isTailcatVia = viaNode is TailcatNode;
           final host = isTailcatVia
               ? legacy.SshCredential.tailcatDisplayHost
@@ -1643,9 +1688,9 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
             host: host,
             port: port,
             credentialId: credId,
-            via: _viaNodeId,
+            via: effectiveVia,
             legacyAlgorithms: _legacyAlgorithms,
-            controlPath: _viaNodeId == null && cp.isNotEmpty ? cp : null,
+            controlPath: effectiveVia == null && cp.isNotEmpty ? cp : null,
           );
         case NodeKind.monitor:
           final rawUrl = _urlCtrl.text.trim();
@@ -1668,8 +1713,9 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
             );
           }
           final rawCert = _certCtrl.text.trim();
-          final currentHopSnapshot = _liveHopSnapshot(
-            _draft
+          final currentHopSnapshot = RouteDraftState.hopEndpointSnapshot(
+            effectiveVia ?? _currentEffectiveVia(),
+            workingDraft
                 .mergedMaps(
                   serverId: widget.serverId,
                   storeNodes: storeNodes,
@@ -1689,14 +1735,14 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
             credentialId: credId,
             certSha256: cert,
             allowInsecure: _allowInsecure,
-            via: _viaNodeId,
+            via: effectiveVia,
           );
         default:
           return;
       }
     }
 
-    final nextRoutes = List<ServerRoute>.from(_draft.routes);
+    final nextRoutes = List<ServerRoute>.from(workingDraft.routes);
     if (widget.routeIndex case final idx?) {
       nextRoutes[idx] = ServerRoute(
         nodeId: nodeId,
@@ -1706,12 +1752,14 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
       nextRoutes.add(ServerRoute(nodeId: nodeId, enabled: true));
     }
 
-    final nextClearedPending = Set<String>.from(_draft.clearedPendingViaNodeIds);
-    if (_sharedNodeId == null && (_viaEdited || _viaNodeId != null)) {
+    final nextClearedPending = Set<String>.from(
+      workingDraft.clearedPendingViaNodeIds,
+    );
+    if (_sharedNodeId == null && (_viaEdited || effectiveVia != null)) {
       nextClearedPending.add(nodeId);
     }
 
-    final result = _draft
+    final result = workingDraft
         .copyWith(
           routes: nextRoutes,
           ownedNodes: ownedNodes,

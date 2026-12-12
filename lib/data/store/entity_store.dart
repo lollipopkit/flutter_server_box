@@ -298,6 +298,10 @@ abstract class EntityStore<T extends Object> {
   /// [item] as a backup carries it.
   Map<String, dynamic> toJson(T item);
 
+  /// Serializes an unpersisted candidate value without overlaying DB side-state
+  /// keyed by [idOf] (such as pending reference links). Defaults to [toJson].
+  Map<String, dynamic> toValueJson(T item) => toJson(item);
+
   /// Decodes one record from backup/sync JSON. May throw on malformed input;
   /// callers go through [fromJson] so failures are logged and skipped cleanly.
   T decodeJson(Map<String, dynamic> json);

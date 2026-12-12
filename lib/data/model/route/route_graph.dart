@@ -179,6 +179,7 @@ final class RouteGraph {
     this.privateKeys = const {},
     this.knownHostFingerprints = const {},
     this.pendingNodeVias = const {},
+    this.pendingNodeCreds = const {},
     this.serverNames = const {},
     this.legacyMonitorUser,
   });
@@ -197,6 +198,9 @@ final class RouteGraph {
   /// Nodes whose `via` target has not yet arrived locally (or is held).
   final Map<String, String> pendingNodeVias;
 
+  /// Proxy nodes whose optional `credentialId` has not yet arrived locally.
+  final Map<String, String> pendingNodeCreds;
+
   /// Names of the servers owning [nodes], by id: what `%n` expands to for a
   /// hop another server owns (ProxyCommand, IdentityFile, ControlPath).
   final Map<String, String> serverNames;
@@ -204,6 +208,26 @@ final class RouteGraph {
   /// Legacy pre-v2 Monitor basic-auth username carried for isolate workers.
   // TODO(#2107): remove once legacy Monitor basic-auth agents are dropped.
   final String? legacyMonitorUser;
+
+  RouteGraph copyWith({
+    List<ServerRoute>? routes,
+    Map<String, PrivateKeyInfo>? privateKeys,
+  }) => RouteGraph(
+    serverId: serverId,
+    serverName: serverName,
+    routes: routes ?? this.routes,
+    nodes: nodes,
+    credentials: credentials,
+    tailscaleAccounts: tailscaleAccounts,
+    dialMode: dialMode,
+    sshUsage: sshUsage,
+    privateKeys: privateKeys ?? this.privateKeys,
+    knownHostFingerprints: knownHostFingerprints,
+    pendingNodeVias: pendingNodeVias,
+    pendingNodeCreds: pendingNodeCreds,
+    serverNames: serverNames,
+    legacyMonitorUser: legacyMonitorUser,
+  );
 
   Map<String, dynamic> toJson() => {
     'serverId': serverId,
@@ -226,6 +250,7 @@ final class RouteGraph {
     if (knownHostFingerprints.isNotEmpty)
       'knownHostFingerprints': knownHostFingerprints,
     if (pendingNodeVias.isNotEmpty) 'pendingNodeVias': pendingNodeVias,
+    if (pendingNodeCreds.isNotEmpty) 'pendingNodeCreds': pendingNodeCreds,
     if (serverNames.isNotEmpty) 'serverNames': serverNames,
     if (legacyMonitorUser != null && legacyMonitorUser!.isNotEmpty)
       'legacyMonitorUser': legacyMonitorUser,
@@ -281,6 +306,12 @@ final class RouteGraph {
     pendingNodeVias: {
       for (final e
           in (json['pendingNodeVias'] as Map? ?? const <String, dynamic>{})
+              .entries)
+        e.key as String: e.value as String,
+    },
+    pendingNodeCreds: {
+      for (final e
+          in (json['pendingNodeCreds'] as Map? ?? const <String, dynamic>{})
               .entries)
         e.key as String: e.value as String,
     },

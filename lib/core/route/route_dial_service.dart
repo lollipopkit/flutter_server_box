@@ -480,6 +480,7 @@ abstract final class RouteDialService {
         credentialsById: graph.credentials,
         tailscaleAccountsById: graph.tailscaleAccounts,
         pendingNodeVias: graph.pendingNodeVias,
+        pendingNodeCreds: graph.pendingNodeCreds,
       ),
     );
   }
@@ -690,6 +691,7 @@ abstract final class RouteDialService {
           credentialsById: graph.credentials,
           tailscaleAccountsById: graph.tailscaleAccounts,
           pendingNodeVias: graph.pendingNodeVias,
+          pendingNodeCreds: graph.pendingNodeCreds,
         ),
         serverNames: graph.serverNames,
         hookServers: {spi.id: spi},
@@ -1138,6 +1140,7 @@ abstract final class RouteDialService {
                 credentialsById: planner.credentialsById,
                 tailscaleAccountsById: planner.tailscaleAccountsById,
                 pendingNodeVias: planner.pendingNodeVias,
+                pendingNodeCreds: planner.pendingNodeCreds,
               ),
           },
       ],
@@ -1429,6 +1432,7 @@ abstract final class RouteDialService {
       credentialsById: graph.credentials,
       tailscaleAccountsById: graph.tailscaleAccounts,
       pendingNodeVias: graph.pendingNodeVias,
+      pendingNodeCreds: graph.pendingNodeCreds,
     );
     final candidates = planner.candidates(
       spi,
@@ -1539,6 +1543,7 @@ abstract final class RouteDialService {
           heldCredentialIds: planner.heldCredentialIds,
           heldTailscaleAccountIds: planner.heldTailscaleAccountIds,
           pendingNodeVias: planner.pendingNodeVias,
+          pendingNodeCreds: planner.pendingNodeCreds,
         );
         return (
           effectiveSpi: spi,
@@ -1666,6 +1671,9 @@ abstract final class RouteDialService {
           ? HeldRows.heldIds(Stores.server.db, 'tailscale_account')
           : const {},
       pendingNodeVias: pendingVias,
+      pendingNodeCreds: hasStores
+          ? PendingRefs.allNodeCreds(Stores.server.db)
+          : const {},
     );
     return (
       effectiveSpi: effectiveSpi,
