@@ -2,8 +2,9 @@ import 'dart:io';
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
+import 'package:server_box/data/model/route/credential.dart' as route;
+import 'package:server_box/data/store/credential.dart';
 import 'package:server_box/data/store/migrations/all.dart';
 import 'package:server_box/data/store/migrations/m040_ssh_forward_agent.dart';
 import 'package:server_box/data/store/migrations/m041_ssh_control_path.dart';
@@ -15,10 +16,12 @@ import 'package:server_box/data/store/migrations/m047_drop_ssh_key_path.dart';
 import 'package:server_box/data/store/migrations/m050_tailscale_account.dart';
 import 'package:server_box/data/store/migrations/m051_ssh_tailcat.dart';
 import 'package:server_box/data/store/migrations/m052_server_routes.dart';
+import 'package:server_box/data/store/node.dart';
 import 'package:server_box/data/store/schema.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/tables.dart';
 
+import '../helpers/route_fixture.dart';
 import '../helpers/server_ddl.dart';
 
 /// Each `server` column by name.
@@ -98,26 +101,43 @@ void main() {
     await const SshForwardAgentMigration().apply();
     await const ServerRoutesMigration().apply();
 
-    final ssh = ServerStore().fetchOneRaw('s1')!.ssh!;
-    expect(ssh.identityAgent, SshCredential.authSock);
-    expect(ssh.forwardAgent, isFalse);
+    final spi = ServerStore().fetchOneRaw('s1')!;
+    final nodes = {for (final n in NodeStore().fetch()) n.id: n};
+    final creds = {for (final c in CredentialStore().fetch()) c.id: c};
+    final cred = SpiRouteQuery.primarySshCredentialOf(
+      spi,
+      nodesById: nodes,
+      credentialsById: creds,
+    )!;
+    expect(cred.identityAgent, route.SshCredential.authSock);
+    expect(cred.forwardAgent, isFalse);
   });
 
   test('the switch survives the round trip', () async {
     await createTables(SqliteDb.instance);
     final store = ServerStore();
-    const spi = Spi(
+    final fixture = sshServerFixture(
       name: 'box',
       id: 's2',
-      ssh: SshCredential(
-        ip: '10.0.0.2',
-        identityAgent: SshCredential.authSock,
-        forwardAgent: true,
-      ),
+      host: '10.0.0.2',
+      identityAgent: route.SshCredential.authSock,
+      forwardAgent: true,
     );
-    store.put(spi);
+    store.saveWithOwned(
+      fixture.spi,
+      credentials: fixture.credentials,
+      nodes: fixture.nodes,
+    );
 
-    expect(store.fetchOneRaw('s2')!.ssh?.forwardAgent, isTrue);
-    expect(SshCredential.fromJson(spi.ssh!.toJson()).forwardAgent, isTrue);
+    final spi = store.fetchOneRaw('s2')!;
+    final nodes = {for (final n in NodeStore().fetch()) n.id: n};
+    final creds = {for (final c in CredentialStore().fetch()) c.id: c};
+    final cred = SpiRouteQuery.primarySshCredentialOf(
+      spi,
+      nodesById: nodes,
+      credentialsById: creds,
+    )!;
+    expect(cred.forwardAgent, isTrue);
+    expect(route.SshCredential.fromJson(cred.toJson()).forwardAgent, isTrue);
   });
 }

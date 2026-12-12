@@ -8,6 +8,8 @@ import 'package:server_box/core/monitor/http.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/service/scoped_token.dart';
 import 'package:server_box/core/utils/coalesced.dart';
+import 'package:server_box/data/model/route/credential.dart' as route;
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/monitor/agent_endpoint.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
@@ -558,10 +560,11 @@ final class WatchSync {
         slot.seedLegacy(
           token: entry.value,
           key: ep.issueKey,
+          endpoint: ep,
           legacyEndpoint: entry.value.endpoint,
         );
       } else {
-        slot.seed(token: entry.value, key: ep.issueKey);
+        slot.seed(token: entry.value, key: ep.issueKey, endpoint: ep);
       }
     }
 
@@ -748,14 +751,13 @@ final class WatchSync {
       final activeTok = slot.activeToken;
       if (activeTok == null && pendingLegacy == null) continue;
       if (activeTok != null) {
-        final fallbackEp = DirectMonitorEndpoint(
-          nodeId: slot.nodeId,
-          url: activeTok.endpoint,
-          pwd: spi.monitor?.pwd,
-          legacyUser: spi.monitor?.legacyUser,
-          certSha256: spi.monitor?.certSha256,
-          allowInsecure: spi.monitor?.allowInsecure ?? false,
-        );
+        final fallbackEp =
+            slot.activeEndpoint ??
+            _lookupStoredMonitorEndpoint(slot.nodeId, activeTok.endpoint) ??
+            DirectMonitorEndpoint(
+              nodeId: slot.nodeId,
+              url: activeTok.endpoint,
+            );
         final clientId = slot.needsLegacyUpgrade
             ? legacyWatchClientId(spi.id)
             : watchClientId(spi.id, slot.nodeId);
@@ -795,6 +797,27 @@ final class WatchSync {
     }
   }
 
+  static DirectMonitorEndpoint? _lookupStoredMonitorEndpoint(
+    String nodeId,
+    String fallbackUrl,
+  ) {
+    if (!getIt.isRegistered<NodeStore>() ||
+        !getIt.isRegistered<CredentialStore>()) {
+      return null;
+    }
+    final node = Stores.node.fetchOne(nodeId);
+    if (node is! MonitorNode) return null;
+    final cred = Stores.credential.fetchOne(node.credentialId);
+    if (cred is! route.MonitorCredential) return null;
+    return DirectMonitorEndpoint(
+      nodeId: node.id,
+      url: fallbackUrl,
+      pwd: cred.pwd,
+      certSha256: node.certSha256,
+      allowInsecure: node.allowInsecure,
+    );
+  }
+
   /// Resolves a verified credential for [legacyEndpoint] on [spi], returning
   /// null when only unrelated Monitor nodes are configured so another node's
   /// login is never sent to [legacyEndpoint].
@@ -807,20 +830,22 @@ final class WatchSync {
         .where((e) => e.endpoint == legacyEndpoint)
         .firstOrNull;
     if (matching != null) return matching;
-    final legacy = spi.monitor;
-    if (legacy != null) {
-      final normAddr = normalizeAgentEndpoint(legacy.addr);
-      final normFb = legacy.fallbackAddr != null
-          ? normalizeAgentEndpoint(legacy.fallbackAddr!)
-          : '';
-      if (normAddr == legacyEndpoint || normFb == legacyEndpoint) {
+    if (spi.routes.isNotEmpty &&
+        getIt.isRegistered<NodeStore>() &&
+        getIt.isRegistered<CredentialStore>()) {
+      for (final r in spi.routes) {
+        final node = Stores.node.fetchOne(r.nodeId);
+        if (node is! MonitorNode) continue;
+        final normUrl = normalizeAgentEndpoint(node.url.toString());
+        if (normUrl != legacyEndpoint) continue;
+        final cred = Stores.credential.fetchOne(node.credentialId);
+        if (cred is! route.MonitorCredential) continue;
         return DirectMonitorEndpoint(
-          nodeId: '',
-          url: legacyEndpoint,
-          pwd: legacy.pwd,
-          legacyUser: legacy.legacyUser,
-          certSha256: legacy.certSha256,
-          allowInsecure: legacy.allowInsecure,
+          nodeId: node.id,
+          url: normUrl,
+          pwd: cred.pwd,
+          certSha256: node.certSha256,
+          allowInsecure: node.allowInsecure,
         );
       }
     }
@@ -1074,7 +1099,11 @@ final class WatchSync {
         return;
       }
 
-      slot.activate(token: minted.copyWith(legacySlot: false), key: key);
+      slot.activate(
+        token: minted.copyWith(legacySlot: false),
+        key: key,
+        endpoint: ep,
+      );
 
       // Defer revoking the pre-#2107 `watch:$serverId` token until the watch
       // acknowledges persisting this replacement per-node token in Keychain.
@@ -2020,6 +2049,7 @@ final class _EndpointTokenSlot {
   _SlotPhase phase = _SlotPhase.idle;
   ScopedToken? activeToken;
   Object? activeKey;
+  DirectMonitorEndpoint? activeEndpoint;
 
   /// When seeded from a legacy `watch:$serverId` payload, keeps serving that
   /// token until a new `watch:$serverId:$nodeId` token is minted, then revokes
@@ -2052,9 +2082,14 @@ final class _EndpointTokenSlot {
     return token;
   }
 
-  void seed({required ScopedToken token, required Object key}) {
+  void seed({
+    required ScopedToken token,
+    required Object key,
+    required DirectMonitorEndpoint endpoint,
+  }) {
     activeToken = token;
     activeKey = key;
+    activeEndpoint = endpoint;
     legacyEndpointToRevoke = null;
     phase = _SlotPhase.active;
   }
@@ -2062,17 +2097,24 @@ final class _EndpointTokenSlot {
   void seedLegacy({
     required ScopedToken token,
     required Object key,
+    required DirectMonitorEndpoint endpoint,
     required String legacyEndpoint,
   }) {
     activeToken = token;
     activeKey = key;
+    activeEndpoint = endpoint;
     legacyEndpointToRevoke = legacyEndpoint;
     phase = _SlotPhase.active;
   }
 
-  void activate({required ScopedToken token, required Object key}) {
+  void activate({
+    required ScopedToken token,
+    required Object key,
+    required DirectMonitorEndpoint endpoint,
+  }) {
     activeToken = token;
     activeKey = key;
+    activeEndpoint = endpoint;
     legacyEndpointToRevoke = null;
     phase = _SlotPhase.active;
   }
@@ -2080,6 +2122,7 @@ final class _EndpointTokenSlot {
   void clearActive() {
     activeToken = null;
     activeKey = null;
+    activeEndpoint = null;
     legacyEndpointToRevoke = null;
   }
 

@@ -13,13 +13,12 @@ import 'package:server_box/core/monitor/exec.dart';
 import 'package:server_box/core/monitor/monitor_login_devices.dart';
 import 'package:server_box/core/route/dial_cancel.dart';
 import 'package:server_box/core/route/route_dial_service.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/ssh/exec.dart';
 import 'package:server_box/core/utils/transport_failover.dart';
 import 'package:server_box/data/model/app/error.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/server/system.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/connections.dart';
@@ -250,20 +249,57 @@ void main() {
       await expectLater(pending, throwsA(isA<ServerChangedConcurrently>()));
     });
 
-    // TODO(#2107): remove with legacy `Spi.shouldReconnect` in PR 7c.
-    test('Spi.shouldReconnect detects toggling fallback transport enable flags', () {
-      final both = Spi(
+    test('SpiRouteQuery.routeSignatureOf detects toggling fallback route enable flags', () {
+      final both = dualServerFixture(
         name: 'dual',
         id: 'dual',
-        ssh: const SshCredential(ip: '10.0.0.1', port: 22, user: 'root'),
-        monitorHttp: MonitorHttpCredential(
-          addr: 'http://127.0.0.1:${agent.port}',
-          pwd: 'pw',
-        ),
-        preferredTransport: ServerTransport.ssh,
+        host: '10.0.0.1',
+        port: 22,
+        user: 'root',
+        monitorUrl: 'http://127.0.0.1:${agent.port}',
+        monitorPwd: 'pw',
       );
-      expect(both.shouldReconnect(both.copyWith(monitorEnabled: false)), isTrue);
-      expect(both.shouldReconnect(both.copyWith(sshEnabled: false)), isTrue);
+      final monOff = dualServerFixture(
+        name: 'dual',
+        id: 'dual',
+        host: '10.0.0.1',
+        port: 22,
+        user: 'root',
+        monitorUrl: 'http://127.0.0.1:${agent.port}',
+        monitorPwd: 'pw',
+        monitorEnabled: false,
+      );
+      final sshOff = dualServerFixture(
+        name: 'dual',
+        id: 'dual',
+        host: '10.0.0.1',
+        port: 22,
+        user: 'root',
+        monitorUrl: 'http://127.0.0.1:${agent.port}',
+        monitorPwd: 'pw',
+        sshEnabled: false,
+      );
+      final sigBoth = SpiRouteQuery.routeSignatureOf(
+        both.spi,
+        nodesById: both.nodesById,
+        credentialsById: both.credentialsById,
+      );
+      expect(
+        SpiRouteQuery.routeSignatureOf(
+          monOff.spi,
+          nodesById: monOff.nodesById,
+          credentialsById: monOff.credentialsById,
+        ),
+        isNot(sigBoth),
+      );
+      expect(
+        SpiRouteQuery.routeSignatureOf(
+          sshOff.spi,
+          nodesById: sshOff.nodesById,
+          credentialsById: sshOff.credentialsById,
+        ),
+        isNot(sigBoth),
+      );
     });
 
     test('ensureExec probes half-open SSH client past liveness window and falls back to Monitor', () async {

@@ -1,10 +1,8 @@
 import 'package:fl_lib/fl_lib.dart';
 import 'package:server_box/core/route/route_planner.dart';
 import 'package:server_box/data/model/route/credential.dart' as rc;
-import 'package:server_box/data/model/route/legacy_spi.dart' show LegacySpi;
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart' as legacy;
 import 'package:server_box/data/model/server/tailscale_account.dart';
 
 /// Pure in-memory draft of one server's routes and server-owned nodes and
@@ -51,25 +49,12 @@ final class RouteDraftState {
   );
 
   /// Loads an existing persisted server's route graph into an editable draft.
-  ///
-  /// Falls back to lifting legacy connection fields in memory when given an
-  /// unpersisted legacy-shaped [Spi] (e.g. from tests or pre-migration callers).
-  /// TODO(#2107): remove legacy fallback once PR 7 drops `Spi` legacy fields.
   factory RouteDraftState.fromStored(
     Spi spi, {
     required Map<String, Node> allNodes,
     required Map<String, rc.Credential> allCreds,
     Map<String, TailscaleAccount> tailscaleAccounts = const {},
-    List<String> Function(String jumpServerId)? resolveJumpNodes,
   }) {
-    if (spi.routes.isEmpty && spi.hasLegacyConnectionFields) {
-      return _fromLegacyInMemory(
-        spi,
-        allNodes: allNodes,
-        tailscaleAccounts: tailscaleAccounts,
-        resolveJumpNodes: resolveJumpNodes,
-      );
-    }
     final ownedNodes = <String, Node>{
       for (final n in allNodes.values)
         if (n.ownerServerId == spi.id) n.id: n,
@@ -82,249 +67,6 @@ final class RouteDraftState {
       routes: List<ServerRoute>.from(spi.routes),
       ownedNodes: ownedNodes,
       ownedCredentials: ownedCreds,
-      dialMode: spi.dialMode,
-    );
-  }
-
-  static RouteDraftState _fromLegacyInMemory(
-    Spi spi, {
-    required Map<String, Node> allNodes,
-    required Map<String, TailscaleAccount> tailscaleAccounts,
-    List<String> Function(String jumpServerId)? resolveJumpNodes,
-  }) {
-    final ownedNodes = <String, Node>{};
-    final ownedCreds = <String, rc.Credential>{};
-    final pendingTs = <String, TailscaleNode>{};
-    final routes = <ServerRoute>[];
-
-    String resolveTailscaleVia(String accountId) {
-      final existing = allNodes.values.firstWhereOrNull(
-        (n) => n is TailscaleNode && n.isShared && n.accountId == accountId,
-      );
-      if (existing != null) return existing.id;
-      final acc = tailscaleAccounts[accountId];
-      if (acc != null) {
-        final existingPending = pendingTs.values.firstWhereOrNull(
-          (n) => n.accountId == accountId,
-        );
-        if (existingPending != null) return existingPending.id;
-        final stagedId = uniquePendingTailscaleAlias(accountId, {
-          ...allNodes,
-          ...ownedNodes,
-          ...pendingTs,
-        });
-        pendingTs[stagedId] = TailscaleNode(
-          id: stagedId,
-          name: acc.name,
-          accountId: acc.id,
-        );
-        return stagedId;
-      }
-      // Keep the unresolved hop visible in Advanced mode instead of silently
-      // falling back to direct connections.
-      return '__missing_ts_$accountId';
-    }
-
-    if (spi.local) {
-      final lid = newId();
-      ownedNodes[lid] = LocalNode(id: lid, ownerServerId: spi.id);
-      routes.add(ServerRoute(nodeId: lid, enabled: true));
-    }
-
-    final sshRoutes = <ServerRoute>[];
-    if (spi.ssh case final ssh?) {
-      final primaryCredId = newId();
-      ownedCreds[primaryCredId] = rc.SshCredential(
-        id: primaryCredId,
-        ownerServerId: spi.id,
-        user: ssh.user,
-        pwd: ssh.pwd,
-        keyIds: ssh.resolvedKeyIds,
-        identityFiles: ssh.resolvedIdentityFiles,
-        identityAgent: ssh.identityAgent,
-        forwardAgent: ssh.forwardAgent,
-      );
-      final parsedAlter = LegacySpi.parseAlterUrlStrict(ssh.alterUrl);
-      var altCredId = primaryCredId;
-      if (parsedAlter != null && parsedAlter.user != ssh.user) {
-        altCredId = newId();
-        ownedCreds[altCredId] = rc.SshCredential(
-          id: altCredId,
-          ownerServerId: spi.id,
-          user: parsedAlter.user,
-          pwd: ssh.pwd,
-          keyIds: ssh.resolvedKeyIds,
-          identityFiles: ssh.resolvedIdentityFiles,
-          identityAgent: ssh.identityAgent,
-          forwardAgent: ssh.forwardAgent,
-        );
-      }
-
-      final sshEnabled = !spi.local && spi.sshEnabled;
-
-      void addSshPair({
-        required String? primaryVia,
-        required String? altVia,
-        required bool altEnabled,
-      }) {
-        final host = primaryVia != null && ownedNodes[primaryVia] is TailcatNode
-            ? legacy.SshCredential.tailcatDisplayHost
-            : ssh.ip;
-        final nid = newId();
-        ownedNodes[nid] = SshNode(
-          id: nid,
-          ownerServerId: spi.id,
-          host: host,
-          port: ssh.port,
-          credentialId: primaryCredId,
-          via: primaryVia,
-          legacyAlgorithms: ssh.allowLegacyAlgorithms,
-          controlPath: primaryVia == null ? ssh.controlPath : null,
-        );
-        sshRoutes.add(ServerRoute(nodeId: nid, enabled: sshEnabled));
-        if (parsedAlter != null) {
-          final altId = newId();
-          ownedNodes[altId] = SshNode(
-            id: altId,
-            ownerServerId: spi.id,
-            host: parsedAlter.host,
-            port: parsedAlter.port,
-            credentialId: altCredId,
-            via: altVia,
-            legacyAlgorithms: ssh.allowLegacyAlgorithms,
-            controlPath: altVia == null ? ssh.controlPath : null,
-          );
-          sshRoutes.add(ServerRoute(nodeId: altId, enabled: altEnabled));
-        }
-      }
-
-      // Priority matches LegacySpi.lift: jump -> proxy -> tailscale -> command -> tailcat -> direct.
-      final otherJumpIds = [
-        for (final jid in ssh.resolvedJumpIds)
-          if (jid != spi.id) jid,
-      ];
-      final resolvedJumpNodes = <String>[];
-      if (resolveJumpNodes != null) {
-        for (final jid in otherJumpIds) {
-          for (final jn in resolveJumpNodes(jid)) {
-            if (!resolvedJumpNodes.contains(jn)) resolvedJumpNodes.add(jn);
-          }
-        }
-      }
-
-      if (otherJumpIds.isNotEmpty) {
-        if (resolvedJumpNodes.isNotEmpty) {
-          for (final jn in resolvedJumpNodes) {
-            addSshPair(primaryVia: jn, altVia: jn, altEnabled: sshEnabled);
-          }
-        } else {
-          final missing = '__missing_jump_${otherJumpIds.first}';
-          addSshPair(
-            primaryVia: missing,
-            altVia: missing,
-            altEnabled: sshEnabled,
-          );
-        }
-      } else if (ssh.proxyId case final pid? when pid.trim().isNotEmpty) {
-        final via = pid.trim();
-        addSshPair(primaryVia: via, altVia: via, altEnabled: sshEnabled);
-      } else if (ssh.tailscaleAccountId case final tsId?
-          when tsId.trim().isNotEmpty) {
-        final via = resolveTailscaleVia(tsId.trim());
-        addSshPair(primaryVia: via, altVia: via, altEnabled: sshEnabled);
-      } else if (ssh.proxyCommand case final cmd? when cmd.trim().isNotEmpty) {
-        final cmdId = newId();
-        ownedNodes[cmdId] = CommandNode(
-          id: cmdId,
-          ownerServerId: spi.id,
-          command: cmd.trim(),
-        );
-        // Matches LegacySpi.lift: ProxyCommand dials primary ip only; alterUrl
-        // stays as a disabled direct route.
-        addSshPair(primaryVia: cmdId, altVia: null, altEnabled: false);
-      } else if (ssh.tailcatAddress case final addr? when addr.trim().isNotEmpty) {
-        final tcId = newId();
-        ownedNodes[tcId] = TailcatNode(
-          id: tcId,
-          ownerServerId: spi.id,
-          address: addr.trim(),
-          derpMapUrl: ssh.tailcatDerpMapUrl?.trim().selfNotEmptyOrNull,
-        );
-        // Matches LegacySpi.lift: primary uses Tailcat; alterUrl stays as an
-        // enabled direct fallback route after it.
-        addSshPair(primaryVia: tcId, altVia: null, altEnabled: sshEnabled);
-      } else {
-        addSshPair(primaryVia: null, altVia: null, altEnabled: sshEnabled);
-      }
-    }
-
-    final monitorRoutes = <ServerRoute>[];
-    if (spi.monitorHttp case final mon?) {
-      final primaryUri = LegacySpi.parseMonitorUri(mon.addr);
-      final fallbackUri = LegacySpi.parseMonitorUri(mon.fallbackAddr);
-      final validPrimary =
-          primaryUri != null &&
-          (primaryUri.scheme == 'http' || primaryUri.scheme == 'https');
-      final validFallback =
-          fallbackUri != null &&
-          (fallbackUri.scheme == 'http' || fallbackUri.scheme == 'https');
-      if (validPrimary || validFallback) {
-        final cid = newId();
-        ownedCreds[cid] = rc.MonitorCredential(
-          id: cid,
-          ownerServerId: spi.id,
-          pwd: mon.pwd,
-        );
-        final monTsId = mon.tailscaleAccountId?.trim();
-        final monVia = (monTsId != null && monTsId.isNotEmpty)
-            ? resolveTailscaleVia(monTsId)
-            : null;
-        final monEnabled = !spi.local && spi.monitorEnabled;
-        if (validPrimary) {
-          final nid = newId();
-          ownedNodes[nid] = MonitorNode(
-            id: nid,
-            ownerServerId: spi.id,
-            url: primaryUri,
-            credentialId: cid,
-            certSha256: mon.certSha256,
-            allowInsecure: mon.allowInsecure,
-            via: monVia,
-          );
-          monitorRoutes.add(ServerRoute(nodeId: nid, enabled: monEnabled));
-        }
-        if (validFallback) {
-          final nid = newId();
-          ownedNodes[nid] = MonitorNode(
-            id: nid,
-            ownerServerId: spi.id,
-            url: fallbackUri,
-            credentialId: cid,
-            certSha256: mon.certSha256,
-            allowInsecure: mon.allowInsecure,
-            via: monVia,
-          );
-          monitorRoutes.add(ServerRoute(nodeId: nid, enabled: monEnabled));
-        }
-      }
-    }
-
-    final preferMonitor = spi.preferredTransport == ServerTransport.monitorHttp;
-    if (preferMonitor) {
-      routes
-        ..addAll(monitorRoutes)
-        ..addAll(sshRoutes);
-    } else {
-      routes
-        ..addAll(sshRoutes)
-        ..addAll(monitorRoutes);
-    }
-
-    return RouteDraftState(
-      routes: routes,
-      ownedNodes: ownedNodes,
-      ownedCredentials: ownedCreds,
-      pendingTailscaleNodes: pendingTs,
       dialMode: spi.dialMode,
     );
   }

@@ -56,7 +56,7 @@ final class AdHocSshSessionsProvider
   }
 }
 
-String _$adHocSshSessionsHash() => r'f2165cd40cb5a2cdd1a31ade4a9999129640a23a';
+String _$adHocSshSessionsHash() => r'8bb65beeeebb9f97edf79920609dcf88ea028ce9';
 
 /// Every host the Agent has open that is not a configured server.
 ///

@@ -18,8 +18,8 @@ import 'package:pretty_qr_code/pretty_qr_code.dart';
 import 'package:server_box/core/utils/server_share_codec.dart';
 import 'package:server_box/data/model/app/share/server_share.dart';
 import 'package:server_box/data/model/server/private_key_info.dart';
-import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
+
+import '../../helpers/route_fixture.dart';
 
 /// An ed25519 private key is 399 bytes of key material in base64, which is the
 /// case this format is sized for. Random, and a different one per call, so the
@@ -36,27 +36,30 @@ String _ed25519(int seed) {
       '-----END OPENSSH PRIVATE KEY-----';
 }
 
-Spi _spi() => Spi(
+RouteServerFixture _fixture() => sshServerFixture(
   id: 'b3f1c2d4-5a6b-7c8d-9e0f-1a2b3c4d5e6f',
   name: 'hetzner-fsn1-web-01',
-  ssh: const SshCredential(
-    ip: 'web-01.fsn1.example.com',
-    port: 22,
-    user: 'deploy',
-    pwd: 'correct-horse-battery-staple',
-    keyId: 'k1',
-  ),
+  host: 'web-01.fsn1.example.com',
+  port: 22,
+  user: 'deploy',
+  pwd: 'correct-horse-battery-staple',
+  keyId: 'k1',
   tags: const ['prod', 'web', 'eu'],
 );
 
-ServerShare _share({int keys = 0}) => ServerShare(
-  version: ServerShare.formatVer,
-  spi: _spi(),
-  keys: [
-    for (var i = 0; i < keys; i++)
-      PrivateKeyInfo(id: 'k$i', name: 'key$i', key: _ed25519(i)),
-  ],
-);
+ServerShare _share({int keys = 0}) {
+  final fx = _fixture();
+  return ServerShare(
+    version: ServerShare.formatVer,
+    spi: fx.spi,
+    credentials: [for (final c in fx.credentials) c.toJson()],
+    nodes: [for (final n in fx.nodes) n.toJson()],
+    keys: [
+      for (var i = 0; i < keys; i++)
+        PrivateKeyInfo(id: 'k$i', name: 'key$i', key: _ed25519(i)),
+    ],
+  );
+}
 
 /// The guard's own sentence, not just its type: every other way these inputs
 /// fail also raises [ServerShareUnreadableException].

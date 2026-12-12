@@ -2001,6 +2001,9 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
   final String? dialMode;
 
   /// `SshUsage`: how the machine is used once connected over SSH.
+  ///
+  /// `SshFileTransport`, by name. Null is `sftp`, which is what every row
+  /// written before the column existed meant — see `m014`.
   final String? sshFileTransport;
   final bool sshMoshEnabled;
   final String? sshMoshPort;
@@ -2014,8 +2017,20 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
   final String? logoUrl;
   final String? netDev;
   final String? scriptDir;
+
+  /// Where this server is drawn on the globe, said by hand.
+  ///
+  /// Both or neither: half a coordinate is not a place. Nothing in SQL
+  /// enforces that, and nothing checks the ranges either — a CHECK here would
+  /// make a restore carrying one bad value fail the whole insert, losing the
+  /// server over a field nothing else reads. The pair is made whole on the way
+  /// out instead, by `GeoCoord.tryNew` in `ServerStore._customOf`.
   final double? geoLat;
   final double? geoLon;
+
+  /// Whether NFS, SMB and the like count in the disk total when status comes
+  /// over SSH; see [ServerCustom.diskCountsNetwork]. False for every row
+  /// written before the column (#1669).
   final bool diskCountsNetwork;
   const ServerRow({
     required this.updatedAt,

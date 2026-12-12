@@ -130,37 +130,25 @@ extension SnippetX on Snippet {
   /// no SSH credential, or one without a password — and a script that asks
   /// for it is refused rather than run with a hole in it.
   static ffi.SnippetContext _context(Spi? spi) {
-    if (spi != null) {
-      final node = SpiRouteQuery.primarySshNodeOf(spi);
-      if (node != null) {
-        final cred = SpiRouteQuery.primarySshCredentialOf(spi);
-        final viaNode = node.via != null && getIt.isRegistered<NodeStore>()
-            ? Stores.node.fetchOne(node.via!)
-            : null;
-        final trimmedHost = node.host.trim();
-        return ffi.SnippetContext(
-          host: (viaNode is TailcatNode || trimmedHost.isEmpty)
-              ? null
-              : trimmedHost,
-          port: node.port.toString(),
-          user: cred?.user,
-          pwd: cred?.pwd,
-          id: spi.id,
-          name: spi.name,
-        );
-      }
+    if (spi == null) return const ffi.SnippetContext();
+    final node = SpiRouteQuery.primarySshNodeOf(spi);
+    if (node == null) {
+      return ffi.SnippetContext(id: spi.id, name: spi.name);
     }
-    // TODO(#2107): drop legacy `spi?.ssh` fallback in PR 7.
-    final ssh = spi?.ssh;
+    final cred = SpiRouteQuery.primarySshCredentialOf(spi);
+    final viaNode = node.via != null && getIt.isRegistered<NodeStore>()
+        ? Stores.node.fetchOne(node.via!)
+        : null;
+    final trimmedHost = node.host.trim();
     return ffi.SnippetContext(
-      host: (ssh == null || ssh.hasTailcat || ssh.ip.trim().isEmpty)
+      host: (viaNode is TailcatNode || trimmedHost.isEmpty)
           ? null
-          : ssh.ip,
-      port: ssh?.port.toString(),
-      user: ssh?.user,
-      pwd: ssh?.pwd,
-      id: spi?.id,
-      name: spi?.name,
+          : trimmedHost,
+      port: node.port.toString(),
+      user: cred?.user,
+      pwd: cred?.pwd,
+      id: spi.id,
+      name: spi.name,
     );
   }
 

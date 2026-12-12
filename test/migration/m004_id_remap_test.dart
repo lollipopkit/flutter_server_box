@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/data/model/container/type.dart';
 import 'package:server_box/data/store/container.dart';
 import 'package:server_box/data/store/migrations/m004_kv_to_tables.dart';
@@ -92,7 +93,10 @@ void main() {
 
     await migrate();
 
-    expect(servers.fetch().single.ssh?.keyId, 'generated-id');
+    expect(
+      SpiRouteQuery.primarySshCredentialOf(servers.fetch().single)?.keyIds,
+      ['generated-id'],
+    );
   });
 
   test('the server is given a real id', () async {

@@ -3,16 +3,20 @@ import 'dart:io';
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/sync/backup_restore.dart';
 import 'package:server_box/data/model/app/bak/backup.dart';
 import 'package:server_box/data/model/app/bak/backup2.dart';
 import 'package:server_box/data/model/app/menu/server_func.dart';
 import 'package:server_box/data/model/container/type.dart';
+import 'package:server_box/data/model/route/legacy_spi.dart';
 import 'package:server_box/data/model/server/private_key_info.dart';
 import 'package:server_box/data/model/server/pve_config.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/store/stores.dart';
+
+import '../../helpers/route_fixture.dart';
 
 /// Who a restored record *is*, and what a restore is allowed to overwrite.
 ///
@@ -56,90 +60,85 @@ void main() {
               .single['rev']
           as int;
 
+  String? primaryHostOf(String serverId) {
+    final spi = Stores.server.fetchOneRaw(serverId);
+    return spi == null ? null : SpiRouteQuery.primarySshNodeOf(spi)?.host;
+  }
+
+  BackupV2 holding(List<RouteServerFixture> servers) => BackupV2(
+    version: BackupV2.formatVer,
+    date: DateTime.now().millisecondsSinceEpoch,
+    spis: {for (final fx in servers) fx.spi.id: encoded(fx.spi)},
+    nodes: {
+      for (final fx in servers)
+        for (final n in fx.nodes) n.id: n.toJson(),
+    },
+    credentials: {
+      for (final fx in servers)
+        for (final c in fx.credentials) c.id: c.toJson(),
+    },
+    snippets: const {},
+    keys: const {},
+    container: const {},
+    history: const {},
+    settings: const {},
+  );
+
   group('a name is not an identity', () {
     test('two servers sharing a name keep their own ids', () async {
-      const a = Spi(id: 'srv-a', name: 'web', ssh: SshCredential(ip: '10.0.0.1'));
-      const b = Spi(id: 'srv-b', name: 'web', ssh: SshCredential(ip: '10.0.0.2'));
-      Stores.server.put(a);
-      Stores.server.put(b);
+      final a = sshServerFixture(id: 'srv-a', name: 'web', host: '10.0.0.1');
+      final b = sshServerFixture(id: 'srv-b', name: 'web', host: '10.0.0.2');
+      a.save();
+      b.save();
 
       // The same two records coming back. Matching them by name sent both at
       // whichever one the lookup answered with — which the graph then reported
       // as a malformed backup, so every restore on such a device failed.
-      final backup = BackupV2(
-        version: BackupV2.formatVer,
-        date: DateTime.now().millisecondsSinceEpoch,
-        spis: {a.id: encoded(a), b.id: encoded(b)},
-        snippets: const {},
-        keys: const {},
-        container: const {},
-        history: const {},
-        settings: const {},
-      );
-
-      await backup.merge(force: true);
+      await holding([a, b]).merge(force: true);
       Stores.server.dropCache();
+      Stores.node.dropCache();
 
-      expect(Stores.server.fetchOneRaw('srv-a')?.ssh?.ip, '10.0.0.1');
-      expect(Stores.server.fetchOneRaw('srv-b')?.ssh?.ip, '10.0.0.2');
+      expect(primaryHostOf('srv-a'), '10.0.0.1');
+      expect(primaryHostOf('srv-b'), '10.0.0.2');
     });
 
-    BackupV2 holding(List<Spi> servers) => BackupV2(
-      version: BackupV2.formatVer,
-      date: DateTime.now().millisecondsSinceEpoch,
-      spis: {for (final s in servers) s.id: encoded(s)},
-      snippets: const {},
-      keys: const {},
-      container: const {},
-      history: const {},
-      settings: const {},
-    );
-
     test('two of the same name, one of them here: both are restored, as themselves', () async {
-      const a = Spi(id: 'srv-a', name: 'web', ssh: SshCredential(ip: '10.0.0.1'));
-      const b = Spi(id: 'srv-b', name: 'web', ssh: SshCredential(ip: '10.0.0.2'));
-      Stores.server.put(b);
+      final a = sshServerFixture(id: 'srv-a', name: 'web', host: '10.0.0.1');
+      final b = sshServerFixture(id: 'srv-b', name: 'web', host: '10.0.0.2');
+      b.save();
 
       // `a` matched by name onto `b`, which the backup also holds: both
       // restored to one id, refused as a malformed backup.
       await holding([a, b]).merge(force: true);
       Stores.server.dropCache();
-      expect(Stores.server.fetchOneRaw('srv-a')?.ssh?.ip, '10.0.0.1');
-      expect(Stores.server.fetchOneRaw('srv-b')?.ssh?.ip, '10.0.0.2');
+      Stores.node.dropCache();
+      expect(primaryHostOf('srv-a'), '10.0.0.1');
+      expect(primaryHostOf('srv-b'), '10.0.0.2');
     });
 
     test("in a sync, another device's server of the same name is another server", () async {
-      const here = Spi(id: 'srv-here', name: 'web', ssh: SshCredential(ip: '10.0.0.1'));
-      const there = Spi(id: 'srv-there', name: 'web', ssh: SshCredential(ip: '10.0.0.2'));
-      Stores.server.put(here);
+      final here = sshServerFixture(id: 'srv-here', name: 'web', host: '10.0.0.1');
+      final there = sshServerFixture(id: 'srv-there', name: 'web', host: '10.0.0.2');
+      here.save();
 
       await holding([there]).merge();
       Stores.server.dropCache();
-      expect(Stores.server.fetchOneRaw('srv-here')?.ssh?.ip, '10.0.0.1');
-      expect(Stores.server.fetchOneRaw('srv-there')?.ssh?.ip, '10.0.0.2');
+      Stores.node.dropCache();
+      expect(primaryHostOf('srv-here'), '10.0.0.1');
+      expect(primaryHostOf('srv-there'), '10.0.0.2');
     });
 
     test('an ambiguous name resolves to nothing rather than to one of them', () {
-      Stores.server.put(
-        const Spi(id: 'srv-a', name: 'web', ssh: SshCredential(ip: '10.0.0.1')),
-      );
-      Stores.server.put(
-        const Spi(id: 'srv-b', name: 'web', ssh: SshCredential(ip: '10.0.0.2')),
-      );
+      seedSshServer(id: 'srv-a', name: 'web', host: '10.0.0.1');
+      seedSshServer(id: 'srv-b', name: 'web', host: '10.0.0.2');
 
-      const incoming = Spi(
-        id: 'web',
-        name: 'web',
-        ssh: SshCredential(ip: '10.0.0.9'),
-      );
+      const incoming = Spi(id: 'web', name: 'web');
       expect(Stores.server.reconcile(incoming).id, 'web');
     });
 
     test('a legacy record does not adopt one of two same-named servers', () async {
-      const a = Spi(id: 'srv-a', name: 'web', ssh: SshCredential(ip: '10.0.0.1'));
-      const b = Spi(id: 'srv-b', name: 'web', ssh: SshCredential(ip: '10.0.0.2'));
-      Stores.server.put(a);
-      Stores.server.put(b);
+      seedSshServer(id: 'srv-a', name: 'web', host: '10.0.0.1');
+      seedSshServer(id: 'srv-b', name: 'web', host: '10.0.0.2');
 
       // Keyed by name, the way a record written before ids was. Resolving it
       // through a name->id map answers with whichever of the two came last,
@@ -163,22 +162,17 @@ void main() {
 
       await backup.merge(force: true);
       Stores.server.dropCache();
+      Stores.node.dropCache();
 
-      expect(Stores.server.fetchOneRaw('srv-a')?.ssh?.ip, '10.0.0.1');
-      expect(Stores.server.fetchOneRaw('srv-b')?.ssh?.ip, '10.0.0.2');
+      expect(primaryHostOf('srv-a'), '10.0.0.1');
+      expect(primaryHostOf('srv-b'), '10.0.0.2');
       expect(Stores.server.fetch().length, 3, reason: 'it arrives as its own');
     });
 
     test('one local server of that name still adopts a legacy record', () {
-      Stores.server.put(
-        const Spi(id: 'srv-a', name: 'web', ssh: SshCredential(ip: '10.0.0.1')),
-      );
+      seedSshServer(id: 'srv-a', name: 'web', host: '10.0.0.1');
 
-      const incoming = Spi(
-        id: 'web',
-        name: 'web',
-        ssh: SshCredential(ip: '10.0.0.9'),
-      );
+      const incoming = Spi(id: 'web', name: 'web');
       expect(Stores.server.reconcile(incoming).id, 'srv-a');
     });
   });
@@ -191,9 +185,8 @@ void main() {
       Stores.key.put(local);
 
       const backupKey = PrivateKeyInfo(id: 'mykey', name: 'mykey', key: 'PEM');
-      const spi = Spi(
-        id: 'srv-1',
-        name: 'web',
+      const spi = LegacySpiData(
+        base: Spi(id: 'srv-1', name: 'web'),
         ssh: SshCredential(ip: '10.0.0.1', keyId: 'mykey'),
       );
 
@@ -217,15 +210,19 @@ void main() {
 
       final restored = Stores.server.fetchOneRaw('srv-1');
       expect(restored, isNotNull, reason: 'the restore failed outright');
-      expect(restored!.ssh?.keyId, Stores.key.fetchByName('mykey')?.id);
-      expect(Stores.key.fetchOneRaw(restored.ssh!.keyId!), isNotNull);
+      final cred = SpiRouteQuery.primarySshCredentialOf(restored!);
+      expect(cred?.keyIds, [Stores.key.fetchByName('mykey')?.id]);
+      expect(Stores.key.fetchOneRaw(cred!.keyIds.single), isNotNull);
     });
 
     test('leaves every restored server without PVE', () async {
-      const spi = Spi(id: 'srv-1', name: 'pve', ssh: SshCredential(ip: '10.0.0.1'));
-      Stores.server.put(spi);
+      final spi = seedSshServer(id: 'srv-1', name: 'pve', host: '10.0.0.1');
       Stores.pve.put(spi.id, const PveConfig(addr: 'https://h:8006'));
-      final record = json.decode(json.encode(spi.toJson())) as Map;
+      const legacy = LegacySpiData(
+        base: Spi(id: 'srv-1', name: 'pve'),
+        ssh: SshCredential(ip: '10.0.0.1'),
+      );
+      final record = json.decode(json.encode(legacy.toJson())) as Map;
       // What that build kept inside `custom`; not read any more.
       record['custom'] = {'pveAddr': 'https://10.0.0.9:8006', 'pvePwd': 'p'};
 
@@ -303,12 +300,7 @@ void main() {
 
   group('a pull that changes nothing', () {
     test('does not stamp every server as edited here', () async {
-      const spi = Spi(
-        id: 'srv-1',
-        name: 'web',
-        ssh: SshCredential(ip: '10.0.0.1'),
-      );
-      Stores.server.put(spi);
+      final spi = seedSshServer(id: 'srv-1', name: 'web', host: '10.0.0.1');
       Stores.container.put(spi.id, ContainerType.docker, 'tcp://host:2375');
       final before = revOf(spi.id);
 
@@ -326,12 +318,7 @@ void main() {
     });
 
     test('a restore that changes something keeps the timestamp it came with', () async {
-      const spi = Spi(
-        id: 'srv-1',
-        name: 'web',
-        ssh: SshCredential(ip: '10.0.0.1'),
-      );
-      Stores.server.put(spi);
+      final spi = seedSshServer(id: 'srv-1', name: 'web', host: '10.0.0.1');
       final before = revOf(spi.id);
       await Future<void>.delayed(const Duration(milliseconds: 2));
 
@@ -348,12 +335,8 @@ void main() {
     });
 
     test('leaves a container host this device configured later', () async {
-      const spi = Spi(
-        id: 'srv-1',
-        name: 'web',
-        ssh: SshCredential(ip: '10.0.0.1'),
-      );
-      Stores.server.put(spi);
+      final fx = sshServerFixture(id: 'srv-1', name: 'web', host: '10.0.0.1');
+      final spi = fx.save();
       Stores.container.put(spi.id, ContainerType.docker, 'tcp://local:2375');
 
       // A backup taken before that, which `merge` correctly declines to apply
@@ -362,6 +345,8 @@ void main() {
         version: BackupV2.formatVer,
         date: 1,
         spis: {spi.id: encoded(spi)},
+        nodes: {for (final n in fx.nodes) n.id: n.toJson()},
+        credentials: {for (final c in fx.credentials) c.id: c.toJson()},
         snippets: const {},
         keys: const {},
         container: const {},

@@ -8,22 +8,6 @@ part of 'server_private_info.dart';
 
 _Spi _$SpiFromJson(Map<String, dynamic> json) => _Spi(
   name: json['name'] as String,
-  ssh: json['ssh'] == null
-      ? null
-      : SshCredential.fromJson(json['ssh'] as Map<String, dynamic>),
-  monitorHttp: json['monitorHttp'] == null
-      ? null
-      : MonitorHttpCredential.fromJson(
-          json['monitorHttp'] as Map<String, dynamic>,
-        ),
-  sshEnabled: json['sshEnabled'] as bool? ?? true,
-  monitorEnabled: json['monitorEnabled'] as bool? ?? true,
-  local: json['local'] as bool? ?? false,
-  preferredTransport: $enumDecodeNullable(
-    _$ServerTransportEnumMap,
-    json['preferredTransport'],
-    unknownValue: JsonKey.nullForUndefinedEnumValue,
-  ),
   tags: (json['tags'] as List<dynamic>?)?.map((e) => e as String).toList(),
   autoConnect: json['autoConnect'] as bool? ?? true,
   custom: json['custom'] == null
@@ -60,12 +44,6 @@ _Spi _$SpiFromJson(Map<String, dynamic> json) => _Spi(
 
 Map<String, dynamic> _$SpiToJson(_Spi instance) => <String, dynamic>{
   'name': instance.name,
-  'ssh': ?instance.ssh?.toJson(),
-  'monitorHttp': ?instance.monitorHttp?.toJson(),
-  'sshEnabled': instance.sshEnabled,
-  'monitorEnabled': instance.monitorEnabled,
-  'local': instance.local,
-  'preferredTransport': ?_$ServerTransportEnumMap[instance.preferredTransport],
   'tags': ?instance.tags,
   'autoConnect': instance.autoConnect,
   'custom': ?instance.custom?.toJson(),
@@ -77,12 +55,6 @@ Map<String, dynamic> _$SpiToJson(_Spi instance) => <String, dynamic>{
   'routes': instance.routes.map((e) => e.toJson()).toList(),
   'dialMode': ?_$DialModeEnumMap[instance.dialMode],
   'sshUsage': ?instance.sshUsage?.toJson(),
-};
-
-const _$ServerTransportEnumMap = {
-  ServerTransport.ssh: 'ssh',
-  ServerTransport.monitorHttp: 'monitorHttp',
-  ServerTransport.local: 'local',
 };
 
 const _$SystemTypeEnumMap = {

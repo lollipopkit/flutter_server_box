@@ -2,8 +2,8 @@ import 'dart:io';
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
-import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/store/migrations/all.dart';
 import 'package:server_box/data/store/migrations/m042_monitor_fallback_addr.dart';
 import 'package:server_box/data/store/migrations/m043_bmc_target.dart';
@@ -13,10 +13,12 @@ import 'package:server_box/data/store/migrations/m047_drop_ssh_key_path.dart';
 import 'package:server_box/data/store/migrations/m050_tailscale_account.dart';
 import 'package:server_box/data/store/migrations/m051_ssh_tailcat.dart';
 import 'package:server_box/data/store/migrations/m052_server_routes.dart';
+import 'package:server_box/data/store/node.dart';
 import 'package:server_box/data/store/schema.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/tables.dart';
 
+import '../helpers/route_fixture.dart';
 import '../helpers/server_ddl.dart';
 
 /// Each `server` column by name.
@@ -93,30 +95,41 @@ void main() {
     await const MonitorFallbackAddrMigration().apply();
     await const ServerRoutesMigration().apply();
 
-    final monitor = ServerStore().fetchOneRaw('s1')!.monitorHttp!;
-    expect(monitor.addr, 'https://10.0.0.1:3770');
-    expect(monitor.fallbackAddr, isNull);
+    final spi = ServerStore().fetchOneRaw('s1')!;
+    final nodes = {for (final n in NodeStore().fetch()) n.id: n};
+    final monitors = SpiRouteQuery.enabledMonitorNodesOf(spi, nodesById: nodes);
+    expect(monitors, hasLength(1));
+    expect(monitors.single.url.toString(), 'https://10.0.0.1:3770');
   });
 
   test('the fallback survives the round trip', () async {
     await createTables(SqliteDb.instance);
     final store = ServerStore();
-    const spi = Spi(
+    final fixture = monitorServerFixture(
       name: 'agent',
       id: 's2',
-      monitorHttp: MonitorHttpCredential(
-        addr: 'https://192.168.1.2:3770',
-        fallbackAddr: 'https://100.64.0.2:3770',
-      ),
+      url: 'https://192.168.1.2:3770',
+      fallbackUrl: 'https://100.64.0.2:3770',
     );
-    store.put(spi);
+    store.saveWithOwned(
+      fixture.spi,
+      credentials: fixture.credentials,
+      nodes: fixture.nodes,
+    );
 
+    final spi = store.fetchOneRaw('s2')!;
+    final nodes = {for (final n in NodeStore().fetch()) n.id: n};
+    final monitors = SpiRouteQuery.enabledMonitorNodesOf(spi, nodesById: nodes);
     expect(
-      store.fetchOneRaw('s2')!.monitorHttp?.fallbackAddr,
-      'https://100.64.0.2:3770',
+      monitors.map((m) => m.url.toString()).toList(),
+      ['https://192.168.1.2:3770', 'https://100.64.0.2:3770'],
+    );
+    const legacyMon = MonitorHttpCredential(
+      addr: 'https://192.168.1.2:3770',
+      fallbackAddr: 'https://100.64.0.2:3770',
     );
     expect(
-      MonitorHttpCredential.fromJson(spi.monitorHttp!.toJson()).fallbackAddr,
+      MonitorHttpCredential.fromJson(legacyMon.toJson()).fallbackAddr,
       'https://100.64.0.2:3770',
     );
   });

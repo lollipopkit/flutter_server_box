@@ -41,17 +41,17 @@ import 'package:xterm_plus/ui.dart' show TerminalPredictionOverlay;
 
 /// Whether a server's shell comes from its agent rather than over SSH.
 ///
-/// [Spix.transport] is the whole of the decision, because that field is what
-/// the server editor's ordering means. It used to be "only when there is no
-/// SSH credential at all", from when a server carried one transport or the
-/// other; with both, that made the order a claim about status and commands
-/// which the terminal quietly ignored — putting the agent first did not move
-/// the terminal onto it.
+/// [SpiRouteQuery.primaryTransportOf] is the whole of the decision, because
+/// that ordering is what the server editor's route list means. It used to be
+/// "only when there is no SSH credential at all", from when a server carried
+/// one transport or the other; with both, that made the order a claim about
+/// status and commands which the terminal quietly ignored — putting the agent
+/// first did not move the terminal onto it.
 ///
 /// A preference the agent will not honour is not honoured into a dead end:
 /// with an agent whose access is refused ([MonitorAccess.ok]) this answers false and
-/// SSH carries the session, the same way [Spix.transport] ignores a preference
-/// for a transport that is not configured.
+/// SSH carries the session, the same way [SpiRouteQuery.primaryTransportOf]
+/// ignores a transport that is not configured.
 ///
 /// [granted] is a hint from the status poller. [activeTransport] is the
 /// transport currently answering status polls, so a dual-transport server that
@@ -624,70 +624,45 @@ class TerminalSession {
     final server = spi;
     if (server == null || bypassMosh) return SshShellBackend(client);
     final usage = server.sshUsage;
-    // TODO(#2107): drop legacy `server.sshOn` fallback in PR 7.
-    final legacySsh = server.sshOn;
-    final effectiveUsage =
-        usage ??
-        (legacySsh == null
-            ? null
-            : SshUsage(
-                fileTransport: legacySsh.fileTransport,
-                moshEnabled: legacySsh.moshEnabled,
-                moshPort: legacySsh.moshPort,
-                moshServerPath: legacySsh.moshServerPath,
-                moshPrediction: legacySsh.moshPrediction,
-              ));
-    final moshEnabled = effectiveUsage?.moshEnabled ?? false;
-    if (moshEnabled) {
-      if (sshConnection != null) {
-        if (sshConnection.canUseMosh) {
-          return MoshShellBackend.forConnection(
-            sshConnection,
-            usage: effectiveUsage,
-          );
-        }
-        return SshShellBackend(client);
+    if (usage == null || !usage.moshEnabled) return SshShellBackend(client);
+    if (sshConnection != null) {
+      if (sshConnection.canUseMosh) {
+        return MoshShellBackend.forConnection(
+          sshConnection,
+          usage: usage,
+        );
       }
-      if (effectiveUsage != null) {
-        final destinations = SpiRouteQuery.enabledDestinationsOf(server);
-        if (destinations.isNotEmpty) {
-          SshNode? targetNode;
-          if (adoptedRouteNodeId != null) {
-            for (final n in destinations) {
-              if (n is SshNode && n.id == adoptedRouteNodeId) {
-                targetNode = n;
-                break;
-              }
-            }
-          }
-          if (targetNode == null && adoptedDirect) {
-            // The poller confirmed the winning route is direct (`viaHop: false`),
-            // so pick the first enabled direct SshNode even if an earlier hop
-            // route failed over to it.
-            for (final n in destinations) {
-              if (n is SshNode && n.via == null) {
-                targetNode = n;
-                break;
-              }
-            }
-          }
-          targetNode ??= SpiRouteQuery.primarySshNodeOf(server);
-          if (targetNode != null) {
-            if (targetNode.via == null) {
-              return MoshShellBackend.withUsage(
-                client,
-                usage: effectiveUsage,
-                fallbackHost: targetNode.host,
-              );
-            }
-            return SshShellBackend(client);
+      return SshShellBackend(client);
+    }
+    final destinations = SpiRouteQuery.enabledDestinationsOf(server);
+    if (destinations.isNotEmpty) {
+      SshNode? targetNode;
+      if (adoptedRouteNodeId != null) {
+        for (final n in destinations) {
+          if (n is SshNode && n.id == adoptedRouteNodeId) {
+            targetNode = n;
+            break;
           }
         }
       }
-      // TODO(#2107): remove legacy `legacySsh.canUseMosh` fallback once custom
-      // `_sshDialer` tests pass route connections directly.
-      if (legacySsh != null && legacySsh.canUseMosh) {
-        return MoshShellBackend(client, legacySsh);
+      if (targetNode == null && adoptedDirect) {
+        // The poller confirmed the winning route is direct (`viaHop: false`),
+        // so pick the first enabled direct SshNode even if an earlier hop
+        // route failed over to it.
+        for (final n in destinations) {
+          if (n is SshNode && n.via == null) {
+            targetNode = n;
+            break;
+          }
+        }
+      }
+      targetNode ??= SpiRouteQuery.primarySshNodeOf(server);
+      if (targetNode != null && targetNode.via == null) {
+        return MoshShellBackend.withUsage(
+          client,
+          usage: usage,
+          fallbackHost: targetNode.host,
+        );
       }
     }
     return SshShellBackend(client);

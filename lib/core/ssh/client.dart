@@ -55,22 +55,11 @@ Future<SSHClient> genClient(
   Future<bool> Function(HostKeyPromptInfo info)? onHostKeyPrompt,
   NonInteractiveSsh? unattended,
 }) async {
-  // TODO(#2107): remove legacy Spi validation once PR 7 drops legacy Spi
-  // connection fields.
-  final ssh = spi.ssh;
   if (spi.routes.isEmpty) {
-    if (ssh == null) {
-      throw SSHErr(
-        type: SSHErrType.connect,
-        message: 'No SSH credential configured for ${spi.name}',
-      );
-    }
-    if (!ssh.hasTailcat && ssh.ip.trim().isEmpty) {
-      throw SSHErr(
-        type: SSHErrType.connect,
-        message: 'No SSH host or Tailcat address configured for ${spi.name}',
-      );
-    }
+    throw SSHErr(
+      type: SSHErrType.connect,
+      message: 'No SSH route configured for ${spi.name}',
+    );
   }
 
   final effectiveMode = RouteDialService.resolveDialMode(null, spi.dialMode);

@@ -1104,23 +1104,6 @@ final class WidgetSync {
         );
       }
     }
-    final legacyMon = spi.monitor;
-    if (legacyMon != null) {
-      final normAddr = normalizeAgentEndpoint(legacyMon.addr);
-      final normFb = legacyMon.fallbackAddr != null
-          ? normalizeAgentEndpoint(legacyMon.fallbackAddr!)
-          : '';
-      if (normAddr == legacyEndpoint || normFb == legacyEndpoint) {
-        return DirectMonitorEndpoint(
-          nodeId: '',
-          url: legacyEndpoint,
-          pwd: legacyMon.pwd,
-          legacyUser: legacyMon.legacyUser,
-          certSha256: legacyMon.certSha256,
-          allowInsecure: legacyMon.allowInsecure,
-        );
-      }
-    }
     return null;
   }
 

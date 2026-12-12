@@ -599,39 +599,47 @@ final class EntityRecords implements SyncTableRecords {
     Set<String> touched, {
     bool replay = false,
   }) {
-    final rawSpi = Stores.server.fromJson(spiMap);
-    if (rawSpi == null) return null;
+    final LegacySpiData rawLegacy;
+    try {
+      rawLegacy = LegacySpiData.fromJson(spiMap);
+    } catch (e, s) {
+      Loggers.app.warning('Sync skipped legacy server/${op.id}', e, s);
+      return null;
+    }
     // Rewrite legacy proxyId and tailscaleAccountId through recorded aliases
     // before lifting so derived TailscaleNode / ProxyNode FKs target canonical
     // ids rather than aliased/deleted ones.
-    final aliasedSsh = rawSpi.ssh?.copyWith(
-      proxyId: rawSpi.ssh!.proxyId == null
+    final aliasedSsh = rawLegacy.ssh?.copyWith(
+      proxyId: rawLegacy.ssh!.proxyId == null
           ? null
           : () {
-              final raw = rawSpi.ssh!.proxyId!;
+              final raw = rawLegacy.ssh!.proxyId!;
               return _aliasOf('node', raw) ??
                   _aliasOf(_legacyProxyTable, raw) ??
                   raw;
             },
-      tailscaleAccountId: rawSpi.ssh!.tailscaleAccountId == null
+      tailscaleAccountId: rawLegacy.ssh!.tailscaleAccountId == null
           ? null
           : () {
-              final raw = rawSpi.ssh!.tailscaleAccountId!;
+              final raw = rawLegacy.ssh!.tailscaleAccountId!;
               return _aliasOf('tailscale_account', raw) ?? raw;
             },
     );
-    final aliasedMon = rawSpi.monitorHttp == null
+    final aliasedMon = rawLegacy.monitorHttp == null
         ? null
-        : rawSpi.monitorHttp!.tailscaleAccountId == null
-        ? rawSpi.monitorHttp
-        : rawSpi.monitorHttp!.withTailscaleAccountId(
+        : rawLegacy.monitorHttp!.tailscaleAccountId == null
+        ? rawLegacy.monitorHttp
+        : rawLegacy.monitorHttp!.withTailscaleAccountId(
             _aliasOf(
                   'tailscale_account',
-                  rawSpi.monitorHttp!.tailscaleAccountId!,
+                  rawLegacy.monitorHttp!.tailscaleAccountId!,
                 ) ??
-                rawSpi.monitorHttp!.tailscaleAccountId!,
+                rawLegacy.monitorHttp!.tailscaleAccountId!,
           );
-    final spi = rawSpi.copyWith(ssh: aliasedSsh, monitorHttp: aliasedMon);
+    final legacyData = rawLegacy.copyWith(
+      ssh: () => aliasedSsh,
+      monitorHttp: () => aliasedMon,
+    );
     final db = SqliteDb.instance;
 
     bool proxyExists(String proxyId) {
@@ -655,8 +663,8 @@ final class EntityRecords implements SyncTableRecords {
           .firstOrNull?['name'] as String?;
     }
 
-    final lifted = LegacySpi.lift(
-      spi,
+    final lifted = LegacySpi.liftData(
+      legacyData,
       resolveJumpNodes: (jid) => _resolvedJumpSshNodeIds(db, jid),
       proxyExists: proxyExists,
       tailscaleAccountName: tailscaleName,
@@ -697,7 +705,7 @@ final class EntityRecords implements SyncTableRecords {
     try {
       runStoreTransaction(() {
         final sshNodesBefore = Stores.server.sshNodeAddressesOf(serverId);
-        final canonicalSpi = lifted.spi.withoutLegacyConnectionFields();
+        final canonicalSpi = lifted.spi;
         Stores.server.write(canonicalSpi);
         Stores.server.synced.stamp(serverId);
         if (serverId != op.id) SyncRecorder.record(op.c, op.id);
@@ -817,7 +825,7 @@ final class EntityRecords implements SyncTableRecords {
         // settled dialable SSH nodes, so multi-jump and chained-jump targets
         // converge identically regardless of arrival order.
         final jumpIds = [
-          for (final jid in spi.ssh?.resolvedJumpIds ?? const <String>[])
+          for (final jid in legacyData.resolvedJumpIds)
             if (jid != serverId) jid,
         ];
         final resolvedJumpIds = [
@@ -850,7 +858,7 @@ final class EntityRecords implements SyncTableRecords {
         }
       });
     }
-    return lifted.spi.withoutLegacyConnectionFields();
+    return lifted.spi;
   }
 
   /// Returns [jumpServerId]'s dialable SSH node IDs only once [jumpServerId]

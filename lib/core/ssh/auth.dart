@@ -33,6 +33,23 @@ typedef SSHKeyboardInteractiveHandler =
 abstract final class KeyboardInteractiveAuth {
   static const promptTimeout = Duration(minutes: 3);
 
+  static final _passwordOverrideSentinel = Object();
+  static final _passwordOverrideKey = Object();
+
+  /// Runs [action] with keyboard-interactive password pre-fill bound strictly
+  /// to [password] (even when null/empty) instead of looking up the server's
+  /// primary route credential.
+  static FutureOr<T> withPasswordOverride<T>(
+    String? password,
+    FutureOr<T> Function() action,
+  ) => runZoned(
+    action,
+    zoneValues: {
+      _passwordOverrideSentinel: true,
+      _passwordOverrideKey: password,
+    },
+  );
+
   static final _dialogQueue = Queue<_QueuedKeyboardInteractiveRequest>();
   static bool _isDrainingQueue = false;
   static _QueuedKeyboardInteractiveRequest? _activeRequest;
@@ -148,10 +165,10 @@ abstract final class KeyboardInteractiveAuth {
     final responses = List<String?>.filled(request.prompts.length, null);
     final pendingIndexes = <int>[];
     final pendingPrompts = <SSHUserInfoPrompt>[];
-    final routeCred = SpiRouteQuery.primarySshCredentialOf(spi);
-    final password = routeCred != null
-        ? routeCred.pwd
-        : (spi.routes.isEmpty ? spi.ssh?.pwd : null);
+    final hasOverride = Zone.current[_passwordOverrideSentinel] == true;
+    final password = hasOverride
+        ? Zone.current[_passwordOverrideKey] as String?
+        : SpiRouteQuery.primarySshCredentialOf(spi)?.pwd;
     var usedStoredPassword = false;
 
     for (var i = 0; i < request.prompts.length; i++) {

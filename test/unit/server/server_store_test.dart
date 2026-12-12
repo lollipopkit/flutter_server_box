@@ -2,10 +2,13 @@ import 'dart:convert';
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/data/model/bmc/bmc_credential.dart';
 import 'package:server_box/data/model/bmc/bmc_target.dart';
+import 'package:server_box/data/model/route/credential.dart' as route;
+import 'package:server_box/data/model/route/legacy_spi.dart';
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/custom.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/snippet.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
@@ -16,7 +19,9 @@ import 'package:server_box/data/store/bmc_target.dart';
 import 'package:server_box/data/store/entity_store.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/snippet.dart';
+import 'package:server_box/data/store/stores.dart';
 
+import '../../helpers/route_fixture.dart';
 import '../../helpers/test_db.dart';
 
 /// SHA-256 of a DER certificate, lowercase hex: 64 characters, which is what
@@ -36,32 +41,41 @@ void main() {
 
   tearDown(closeTestDb);
 
-  const rich = Spi(
+  final richFx = sshServerFixture(
     id: 'srv-1',
     name: 'prod',
     autoConnect: false,
-    tags: ['prod', 'db'],
-    envs: {'TERM': 'xterm', 'LANG': 'C'},
-    disabledCmdTypes: ['sensors'],
+    tags: const ['prod', 'db'],
+    envs: const {'TERM': 'xterm', 'LANG': 'C'},
+    disabledCmdTypes: const ['sensors'],
     customSystemType: SystemType.linux,
-    ssh: SshCredential(
-      ip: '10.0.0.1',
-      port: 2222,
-      user: 'admin',
-      pwd: 'hunter2',
-      alterUrl: 'a@b:22',
-      proxyCommand: 'nc %h %p',
-    ),
-    wolCfg: WakeOnLanCfg(mac: 'AA:BB:CC:DD:EE:FF', ip: '10.0.0.255'),
-    custom: ServerCustom(
+    host: '10.0.0.1',
+    port: 2222,
+    user: 'admin',
+    pwd: 'hunter2',
+    alterHost: 'b',
+    alterPort: 22,
+    alterUser: 'a',
+    proxyCommand: 'nc %h %p',
+    wolCfg: const WakeOnLanCfg(mac: 'AA:BB:CC:DD:EE:FF', ip: '10.0.0.255'),
+    custom: const ServerCustom(
       tempIsCelsius: false,
       netDev: 'eth0',
     ),
   );
+  final rich = richFx.spi;
+
+  void saveFixture(RouteServerFixture fx) => store.saveWithOwned(
+    fx.spi,
+    credentials: fx.credentials,
+    nodes: fx.nodes,
+  );
 
   test('a record survives the round trip through six tables', () {
-    store.put(rich);
+    saveFixture(richFx);
     store.invalidate();
+    Stores.node.invalidate();
+    Stores.credential.invalidate();
 
     final got = store.fetchOneRaw('srv-1')!;
     expect(got.name, 'prod');
@@ -73,10 +87,13 @@ void main() {
     expect(got.envs, {'TERM': 'xterm', 'LANG': 'C'});
     expect(got.disabledCmdTypes, ['sensors']);
     expect(got.customSystemType, SystemType.linux);
-    expect(got.ssh?.ip, '10.0.0.1');
-    expect(got.ssh?.port, 2222);
-    expect(got.ssh?.pwd, 'hunter2');
-    expect(got.ssh?.proxyCommand, 'nc %h %p');
+    final sshNode = SpiRouteQuery.primarySshNodeOf(got)!;
+    final sshCred = SpiRouteQuery.primarySshCredentialOf(got)!;
+    expect(sshNode.host, '10.0.0.1');
+    expect(sshNode.port, 2222);
+    expect(sshCred.pwd, 'hunter2');
+    final viaCmd = Stores.node.fetchOne(sshNode.via!) as CommandNode;
+    expect(viaCmd.command, 'nc %h %p');
     expect(got.wolCfg?.mac, 'AA:BB:CC:DD:EE:FF');
     expect(got.custom?.tempIsCelsius, isFalse);
 
@@ -89,43 +106,48 @@ void main() {
   });
 
   test('a monitor server round trips too', () {
-    store.put(
-      const Spi(
+    saveFixture(
+      monitorServerFixture(
         id: 'mon',
         name: 'agent',
-        monitorHttp: MonitorHttpCredential(
-          addr: 'http://h:3770',
-          pwd: 'p',
-          allowInsecure: true,
-        ),
+        url: 'http://h:3770',
+        pwd: 'p',
+        allowInsecure: true,
       ),
     );
     store.invalidate();
+    Stores.node.invalidate();
+    Stores.credential.invalidate();
 
     final got = store.fetchOneRaw('mon')!;
-    expect(got.ssh, isNull);
-    expect(got.monitorHttp?.addr, 'http://h:3770');
-    expect(got.monitorHttp?.pwd, 'p');
-    expect(got.monitorHttp?.allowInsecure, isTrue);
+    expect(SpiRouteQuery.primarySshNodeOf(got), isNull);
+    final monNode = SpiRouteQuery.enabledMonitorNodesOf(got).single;
+    final monCred =
+        Stores.credential.fetchOne(monNode.credentialId) as route.MonitorCredential;
+    expect(monNode.url.toString(), 'http://h:3770');
+    expect(monCred.pwd, 'p');
+    expect(monNode.allowInsecure, isTrue);
   });
 
   test('multiple IdentityFile paths survive the server table', () {
     const paths = ['~/.ssh/work', '~/.ssh/personal'];
-    store.put(
-      const Spi(
+    saveFixture(
+      sshServerFixture(
         id: 'multi-key',
         name: 'multi-key',
-        ssh: SshCredential(
-          ip: 'host',
-          identityFiles: paths,
-        ),
+        host: 'host',
+        identityFiles: paths,
       ),
     );
     store.invalidate();
+    Stores.node.invalidate();
+    Stores.credential.invalidate();
 
-    final ssh = store.fetchOneRaw('multi-key')!.ssh!;
-    expect(ssh.resolvedIdentityFiles.firstOrNull, paths.first);
-    expect(ssh.resolvedIdentityFiles, paths);
+    final sshCred = SpiRouteQuery.primarySshCredentialOf(
+      store.fetchOneRaw('multi-key')!,
+    )!;
+    expect(sshCred.identityFiles.firstOrNull, paths.first);
+    expect(sshCred.identityFiles, paths);
   });
 
   group('linked BMC targets', () {
@@ -139,11 +161,14 @@ void main() {
       pwd: 'calvin',
     );
 
-    const metal = Spi(
+    final metalFx = sshServerFixture(
       id: 'metal',
       name: 'r730',
-      ssh: SshCredential(ip: '10.0.0.2', port: 22, user: 'root'),
+      host: '10.0.0.2',
+      port: 22,
+      user: 'root',
     );
+    final metal = metalFx.spi;
 
     const target = BmcTarget(
       id: 'bmc-metal',
@@ -163,7 +188,7 @@ void main() {
     });
 
     test('round trips linked to a server and resolves via forServer', () {
-      store.put(metal);
+      saveFixture(metalFx);
       bmcTargets.put(target);
       bmcTargets.invalidate();
 
@@ -175,7 +200,7 @@ void main() {
     });
 
     test('deleting the server unlinks the BMC target instead of deleting it', () {
-      store.put(metal);
+      saveFixture(metalFx);
       bmcTargets.put(target);
 
       store.deleteById('metal');
@@ -187,7 +212,7 @@ void main() {
     });
 
     test('renaming the server id repoints linked BMC targets', () {
-      store.put(metal);
+      saveFixture(metalFx);
       bmcTargets.put(target);
 
       store.rename(metal, metal.copyWith(id: 'metal-new'));
@@ -198,7 +223,7 @@ void main() {
     });
 
     test('deleting the account keeps the BMC target without a credential', () {
-      store.put(metal);
+      saveFixture(metalFx);
       bmcTargets.put(target);
       creds.deleteById('cred-1');
       bmcTargets.invalidate();
@@ -211,7 +236,7 @@ void main() {
   });
 
   test('what an update drops is really dropped', () {
-    store.put(rich);
+    saveFixture(richFx);
     final stored = store.fetchOneRaw('srv-1')!;
     store.update(stored, stored.copyWith(tags: ['prod'], envs: null));
     store.invalidate();
@@ -222,7 +247,7 @@ void main() {
   });
 
   test('deleting takes the child rows with it', () {
-    store.put(rich);
+    saveFixture(richFx);
     store.deleteById('srv-1');
 
     for (final t in const [
@@ -248,7 +273,7 @@ void main() {
   });
 
   test('a write stamps the row for the incremental sync', () {
-    store.put(rich);
+    saveFixture(richFx);
     final first = SqliteDb.instance
         .select('SELECT updated_at, rev FROM server;')
         .single;
@@ -266,13 +291,15 @@ void main() {
   });
 
   test('tags are answered by the database', () {
-    store.put(rich);
-    store.put(
-      const Spi(
+    saveFixture(richFx);
+    saveFixture(
+      sshServerFixture(
         id: 'srv-2',
         name: 'other',
-        tags: ['prod'],
-        ssh: SshCredential(ip: '10.0.0.2', user: 'root', port: 22),
+        tags: const ['prod'],
+        host: '10.0.0.2',
+        user: 'root',
+        port: 22,
       ),
     );
 
@@ -289,30 +316,25 @@ void main() {
   });
 
   test('a jump host that does not exist is not written', () {
-    store.put(rich.copyWith(ssh: rich.ssh!.copyWith(jumpIds: () => ['nope'])));
+    store.saveLegacy(
+      const LegacySpiData(
+        base: Spi(id: 'srv-1', name: 'prod'),
+        ssh: SshCredential(ip: '10.0.0.1', jumpIds: ['nope']),
+      ),
+      strict: false,
+    );
     store.invalidate();
-    expect(store.fetchOneRaw('srv-1')!.ssh?.jumpIds, anyOf(isNull, isEmpty));
+    Stores.node.invalidate();
+    expect(SpiRouteQuery.primarySshNodeOf(store.fetchOneRaw('srv-1')!)?.via, isNull);
   });
 
   group('restoring a backup', () {
-    /// What a backup file holds, rather than what `toJson` returns.
-    ///
-    /// `Spi.toJson` leaves the nested `SshCredential` as an object — the
-    /// backup encoder is what walks it — so a merge is only ever handed the
-    /// decoded form.
-    Map<String, dynamic> asStored(Spi spi) => Map<String, dynamic>.from(
-      json.decode(
-            json.encode(
-              spi.toJson(),
-              toEncodable: (o) => (o as dynamic).toJson(),
-            ),
-          )
-          as Map,
+    Map<String, dynamic> asStored(LegacySpiData data) => Map<String, dynamic>.from(
+      json.decode(json.encode(data.toJson())) as Map,
     );
 
-    const jumper = Spi(
-      id: 'srv-a',
-      name: 'jumper',
+    const jumper = LegacySpiData(
+      base: Spi(id: 'srv-a', name: 'jumper'),
       ssh: SshCredential(
         ip: '10.0.0.10',
         user: 'root',
@@ -320,9 +342,8 @@ void main() {
         jumpIds: ['srv-b'],
       ),
     );
-    const target = Spi(
-      id: 'srv-b',
-      name: 'target',
+    const target = LegacySpiData(
+      base: Spi(id: 'srv-b', name: 'target'),
       ssh: SshCredential(ip: '10.0.0.11', user: 'root', port: 22),
     );
 
@@ -330,16 +351,22 @@ void main() {
       // The order a backup lists them in is not the order the rows can be
       // written in: a jump host is a server, so `srv-a` names a row that does
       // not exist yet. Writing the link inline dropped it silently.
-      store.replaceAll([jumper, target]);
+      store.replaceAllLegacy([jumper, target]);
+      Stores.node.invalidate();
 
-      expect(store.fetchOneRaw('srv-a')!.ssh?.jumpIds, ['srv-b']);
+      final targetNodeId =
+          SpiRouteQuery.primarySshNodeOf(store.fetchOneRaw('srv-b')!)!.id;
+      expect(
+        SpiRouteQuery.primarySshNodeOf(store.fetchOneRaw('srv-a')!)?.via,
+        targetNodeId,
+      );
     });
 
     test('a backup carrying no timestamps still adds its records', () {
       // Every older envelope is like this. Comparing timestamps first made the
       // absent one a tie against a record this device does not have, and the
       // whole backup restored as nothing.
-      final added = store.merge({'srv-b': asStored(target)}, force: false);
+      final added = store.mergeLegacy({'srv-b': asStored(target)}, force: false);
 
       expect(added, isTrue);
       expect(store.fetchOneRaw('srv-b')?.name, 'target');
@@ -351,16 +378,28 @@ void main() {
     });
 
     test('a record the backup never knew about is not deleted', () {
-      store.put(rich);
-      store.merge({'srv-b': asStored(target)}, force: false);
+      saveFixture(richFx);
+      store.mergeLegacy({'srv-b': asStored(target)}, force: false);
 
       expect(store.fetchOneRaw('srv-1'), isNotNull);
     });
 
     test('a merged server tombstone stamps cascaded relationship owners', () {
       final snippets = SnippetStore();
-      store.put(target);
-      store.put(jumper);
+      final targetFx = sshServerFixture(
+        id: 'srv-b',
+        name: 'target',
+        host: '10.0.0.11',
+      );
+      saveFixture(targetFx);
+      saveFixture(
+        sshServerFixture(
+          id: 'srv-a',
+          name: 'jumper',
+          host: '10.0.0.10',
+          via: targetFx.spi.routes.single.nodeId,
+        ),
+      );
       snippets.put(
         const Snippet(
           id: 'snippet-1',
@@ -381,13 +420,19 @@ void main() {
         EntityStore.lastModKey: {'srv-b': deletedAt},
       }, force: false);
       store.invalidate();
+      Stores.node.invalidate();
       snippets.invalidate();
 
       // In v53 (#2107), a tombstone for a server whose owned nodes another
       // server still routes through holds the server row locally instead of
       // mutating the dependent server on the receiving side.
       expect(store.fetchOneRaw('srv-b'), isNull);
-      expect(store.fetchOneRaw('srv-a')?.ssh?.resolvedJumpIds, isEmpty);
+      expect(
+        Stores.node.fetchOne(
+          SpiRouteQuery.primarySshNodeOf(store.fetchOneRaw('srv-a')!)!.via!,
+        ),
+        isNull,
+      );
       expect(snippets.fetch().single.autoRunOn, anyOf(isNull, isEmpty));
       expect(
         SqliteDb.instance.select('SELECT rev FROM snippet WHERE id = ?;', [

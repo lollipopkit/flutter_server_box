@@ -9,15 +9,16 @@ library;
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/store/migrations/all.dart';
 import 'package:server_box/data/store/migrations/m017_both_transports.dart';
+import 'package:server_box/data/store/node.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/tables.dart';
 import 'package:sqlite3/sqlite3.dart';
 
+import '../helpers/route_fixture.dart';
 import '../helpers/server_ddl.dart';
 import '../helpers/test_db.dart';
 
@@ -231,21 +232,34 @@ void main() {
     await applyThisAndEverythingAfter();
 
     final store = ServerStore();
-    store.put(
-      Spi(
-        name: 'both',
-        id: 'b-1',
-        ssh: const SshCredential(ip: '10.0.0.1'),
-        monitorHttp: const MonitorHttpCredential(addr: 'https://h:3770'),
-        preferredTransport: ServerTransport.monitorHttp,
-      ),
+    final fixture = dualServerFixture(
+      name: 'both',
+      id: 'b-1',
+      host: '10.0.0.1',
+      monitorUrl: 'https://h:3770',
+      monitorFirst: true,
+    );
+    store.saveWithOwned(
+      fixture.spi,
+      credentials: fixture.credentials,
+      nodes: fixture.nodes,
     );
 
     final read = store.fetch().single;
-    expect(read.ssh?.ip, '10.0.0.1');
-    expect(read.monitor?.addr, 'https://h:3770');
-    expect(read.transport, ServerTransport.monitorHttp);
-    expect(read.fallbackTransport, ServerTransport.ssh);
+    final nodes = {for (final n in NodeStore().fetch()) n.id: n};
+    expect(SpiRouteQuery.primarySshNodeOf(read, nodesById: nodes)?.host, '10.0.0.1');
+    expect(
+      SpiRouteQuery.enabledMonitorNodesOf(read, nodesById: nodes).single.url.toString(),
+      'https://h:3770',
+    );
+    expect(
+      SpiRouteQuery.primaryTransportOf(read, nodesById: nodes),
+      ServerTransport.monitorHttp,
+    );
+    expect(
+      SpiRouteQuery.fallbackTransportOf(read, nodesById: nodes),
+      ServerTransport.ssh,
+    );
   });
 
   test('the indexes on server come back', () async {

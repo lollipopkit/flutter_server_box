@@ -21,7 +21,6 @@ import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/backup/import_actions.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../../helpers/spi_fixture.dart';
 import '../../helpers/test_db.dart';
 
 void main() {
@@ -147,8 +146,14 @@ void main() {
     tester,
   ) async {
     final (ctx, _) = await pumpHost(tester);
-    final base = spiFixture(id: 'dup-id', name: 'srv-a', ip: '10.0.0.1');
-    final dup = spiFixture(id: 'dup-id', name: 'srv-b', ip: '10.0.0.2');
+    const base = LegacySpiData(
+      base: Spi(id: 'dup-id', name: 'srv-a'),
+      ssh: SshCredential(ip: '10.0.0.1'),
+    );
+    const dup = LegacySpiData(
+      base: Spi(id: 'dup-id', name: 'srv-b'),
+      ssh: SshCredential(ip: '10.0.0.2'),
+    );
     clipboardText = jsonEncode([
       {...base.toJson(), 'pve': PveConfig.example.toJson()},
       dup.toJson(),

@@ -3,7 +3,6 @@ import 'dart:io';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/store/migrations/all.dart';
 import 'package:server_box/data/store/migrations/m045_ssh_mosh.dart';
 import 'package:server_box/data/store/migrations/m046_ssh_proxy.dart';
@@ -15,6 +14,7 @@ import 'package:server_box/data/store/schema.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/tables.dart';
 
+import '../helpers/route_fixture.dart';
 import '../helpers/server_ddl.dart';
 
 Map<String, (String, bool, Object?)> _serverColumns() => {
@@ -89,34 +89,43 @@ void main() {
     await const SshTailcatMigration().apply();
     await const ServerRoutesMigration().apply();
 
-    final ssh = ServerStore().fetchOneRaw('s1')!.ssh!;
-    expect(ssh.moshEnabled, isFalse);
-    expect(ssh.moshPort, isNull);
-    expect(ssh.moshServerPath, isNull);
-    expect(ssh.moshPrediction, MoshPrediction.adaptive);
+    final usage = ServerStore().fetchOneRaw('s1')!.sshUsage;
+    expect(usage?.moshEnabled ?? false, isFalse);
+    expect(usage?.moshPort, isNull);
+    expect(usage?.moshServerPath, isNull);
+    expect(
+      usage?.moshPrediction ?? MoshPrediction.adaptive,
+      MoshPrediction.adaptive,
+    );
   });
 
   test('Mosh settings survive SQLite and JSON round trips', () async {
     await createTables(SqliteDb.instance);
     final store = ServerStore();
-    const spi = Spi(
+    const expectedUsage = SshUsage(
+      moshEnabled: true,
+      moshPort: '60000:60100',
+      moshServerPath: '/opt/homebrew/bin/mosh-server',
+      moshPrediction: MoshPrediction.always,
+    );
+    final fixture = sshServerFixture(
       name: 'mosh-host',
       id: 's2',
-      ssh: SshCredential(
-        ip: '10.0.0.2',
-        moshEnabled: true,
-        moshPort: '60000:60100',
-        moshServerPath: '/opt/homebrew/bin/mosh-server',
-        moshPrediction: MoshPrediction.always,
-      ),
+      host: '10.0.0.2',
+      sshUsage: expectedUsage,
     );
-    store.put(spi);
+    store.saveWithOwned(
+      fixture.spi,
+      credentials: fixture.credentials,
+      nodes: fixture.nodes,
+    );
 
-    final loaded = store.fetchOneRaw('s2')!.ssh!;
+    final loaded = store.fetchOneRaw('s2')!.sshUsage!;
     expect(loaded.moshEnabled, isTrue);
     expect(loaded.moshPort, '60000:60100');
     expect(loaded.moshServerPath, '/opt/homebrew/bin/mosh-server');
     expect(loaded.moshPrediction, MoshPrediction.always);
-    expect(loaded, equals(spi.ssh));
+    expect(loaded, equals(expectedUsage));
+    expect(SshUsage.fromJson(loaded.toJson()), equals(expectedUsage));
   });
 }

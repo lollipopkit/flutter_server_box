@@ -76,7 +76,10 @@ void main() {
     await const ServerRoutesMigration().apply();
 
     final spi = ServerStore().fetch().single;
-    expect(spi.ssh?.fileTransport, SshFileTransport.sftp);
+    expect(
+      spi.sshUsage?.fileTransport ?? SshFileTransport.sftp,
+      SshFileTransport.sftp,
+    );
   });
 
   test('a value nothing recognises reads as SFTP rather than throwing', () async {
@@ -92,7 +95,10 @@ void main() {
     // Stored by name, so a build that grows a third protocol writes a word this
     // one has never seen. Falling back beats refusing to list the server.
     final spi = ServerStore().fetch().single;
-    expect(spi.ssh?.fileTransport, SshFileTransport.sftp);
+    expect(
+      spi.sshUsage?.fileTransport ?? SshFileTransport.sftp,
+      SshFileTransport.sftp,
+    );
   });
 
   test('runs again without complaining', () async {

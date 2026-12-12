@@ -10,7 +10,7 @@ BackupV1 _$BackupV1FromJson(Map<String, dynamic> json) => BackupV1(
   version: (json['version'] as num).toInt(),
   date: json['date'] as String,
   spis: (json['spis'] as List<dynamic>)
-      .map((e) => Spi.fromJson(e as Map<String, dynamic>))
+      .map((e) => LegacySpiData.fromJson(e as Map<String, dynamic>))
       .toList(),
   snippets: (json['snippets'] as List<dynamic>)
       .map((e) => Snippet.fromJson(e as Map<String, dynamic>))

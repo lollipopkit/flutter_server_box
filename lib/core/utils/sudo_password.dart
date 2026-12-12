@@ -205,8 +205,7 @@ abstract final class SudoPassword {
     if (saved(spi.id) case final saved?) return saved;
     if (_unread.contains(spi.id)) throw SudoPasswordUnreadable(spi.id);
 
-    // TODO(#2107): drop legacy `spi.ssh?.pwd` fallback in PR 7.
-    final pwd = SpiRouteQuery.primarySshCredentialOf(spi)?.pwd ?? spi.ssh?.pwd;
+    final pwd = SpiRouteQuery.primarySshCredentialOf(spi)?.pwd;
     if (pwd == null || pwd.isEmpty) return null;
     return pwd;
   }

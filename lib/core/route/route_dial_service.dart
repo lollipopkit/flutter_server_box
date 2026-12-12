@@ -15,6 +15,7 @@ import 'package:server_box/core/route/loopback_bridge.dart';
 import 'package:server_box/core/route/node_dialers.dart';
 import 'package:server_box/core/route/route_dialer.dart';
 import 'package:server_box/core/route/route_planner.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/ssh/auth.dart';
 import 'package:server_box/core/ssh/client.dart' show GenSSHClientStatus;
 import 'package:server_box/core/ssh/dial_hooks.dart';
@@ -288,19 +289,7 @@ abstract final class RouteDialService {
         };
       }
     }
-    // TODO(#2107): remove legacy Spi `via` inference once PR 7 drops old fields.
-    final ssh = spi.ssh;
-    return switch (ssh) {
-      _ when spi.resolvedJumpIds.isNotEmpty => 'jump',
-      _ when ssh?.proxyId != null && ssh!.proxyId!.trim().isNotEmpty =>
-        'ssh_proxy',
-      _ when ssh?.tailscaleAccountId != null &&
-          ssh!.tailscaleAccountId!.trim().isNotEmpty =>
-        'tailscale',
-      _ when ssh?.proxyCommand != null => 'proxy',
-      _ when ssh?.hasTailcat == true => 'tailcat',
-      _ => 'direct',
-    };
+    return 'direct';
   }
 
   /// Converts a [RouteDialException] from an SSH dial into a non-retryable
@@ -309,18 +298,9 @@ abstract final class RouteDialService {
   static Never rethrowSshDialException(RouteDialException e, {Spi? spi}) {
     final primary = e.primaryError;
     if (primary is RouteConfigurationException) {
-      final proxyId = spi?.ssh?.proxyId?.trim();
-      final isMissingProxy =
-          proxyId != null &&
-          proxyId.isNotEmpty &&
-          (primary.nodeId == proxyId ||
-              primary.nodeId == RouteIds.proxyNode(proxyId));
-      final msg = isMissingProxy
-          ? 'SSH proxy not found ($proxyId): ${primary.message}'
-          : primary.message;
       throw SSHErr(
         type: SSHErrType.connect,
-        message: msg,
+        message: primary.message,
         cause: primary,
         retryable: false,
       );
@@ -370,16 +350,20 @@ abstract final class RouteDialService {
     bool awaitSshHandshake = true,
   }) async {
     final via = diagViaForSpi(spi);
-    final ssh = spi.ssh;
     if (Diag.enabled) {
+      final primaryNode = SpiRouteQuery.primarySshNodeOf(spi);
+      final viaNode =
+          primaryNode?.via != null && getIt.isRegistered<NodeStore>()
+          ? Stores.node.fetchOne(primaryNode!.via!)
+          : null;
       Diag.crumb(
         SbDiag.server,
         'ssh connect',
         data: {
           'server': Redact.id(spi.id),
-          'host': ssh?.hasTailcat == true
+          'host': viaNode is TailcatNode
               ? legacy.SshCredential.tailcatDisplayHost
-              : Redact.host(ssh?.ip ?? spi.name),
+              : Redact.host(primaryNode?.host ?? spi.name),
           'via': via,
         },
       );
@@ -1559,8 +1543,6 @@ abstract final class RouteDialService {
       );
     }
 
-    // TODO(#2107): remove in-memory legacy Spi lift fallback once PR 7 drops
-    // legacy Spi connection fields.
     final nodes = <String, Node>{};
     final creds = <String, route.Credential>{};
     final accounts = <String, TailscaleAccount>{...?tailscaleAccountsById};
@@ -1597,72 +1579,19 @@ abstract final class RouteDialService {
       }
     }
 
-    // Lift any supplied jump servers first in topological order so target
-    // routes resolve cleanly against their SSH nodes.
-    final jumpRoutesByServer = <String, List<String>>{};
-    final allInMemoryServers = <String, Spi>{
-      ...?jumpSpisById,
-      spi.id: spi,
-    };
-    for (final s in allInMemoryServers.values) {
-      serverNames[s.id] = s.name;
-      hookServers[s.id] = s;
+    if (jumpSpisById != null) {
+      for (final s in jumpSpisById.values) {
+        serverNames[s.id] = s.name;
+        hookServers[s.id] = s;
+      }
     }
 
-    final liftedCache = <String, Spi>{};
-    final visiting = <String>{};
-    Spi ensureLifted(Spi s) {
-      if (liftedCache[s.id] case final cached?) return cached;
-      if (s.routes.isNotEmpty) {
-        liftedCache[s.id] = s;
-        return s;
-      }
-      if (!visiting.add(s.id)) return s;
-      for (final jid in s.ssh?.resolvedJumpIds ?? const <String>[]) {
-        final j = allInMemoryServers[jid];
-        if (j != null) ensureLifted(j);
-      }
-      final lifted = LegacySpi.lift(
-        s,
-        resolveJumpNodes: (jid) {
-          if (jumpRoutesByServer[jid] case final list?) return list;
-          if (hasStores) return Stores.server.dialableSshNodeIdsOf(jid);
-          return const [];
-        },
-        proxyExists: (pid) =>
-            nodes.containsKey(RouteIds.proxyNode(pid)) ||
-            (proxiesById?.containsKey(pid) ?? false),
-        tailscaleAccountName: (aid) => accounts[aid]?.name,
-      );
-      for (final ts in lifted.sharedTailscaleNodes) {
-        nodes.putIfAbsent(ts.id, () => ts);
-      }
-      for (final c in lifted.credentials) {
-        creds[c.id] = c;
-      }
-      for (final n in lifted.nodes) {
-        nodes[n.id] = n;
-      }
-      for (final pv in lifted.pendingViaRefs) {
-        pendingVias[pv.nodeId] = pv.targetNodeId;
-      }
-      jumpRoutesByServer[s.id] = LegacySpi.dialableSshNodeIds(
-        [
-          for (final r in lifted.spi.routes)
-            if (nodes[r.nodeId] is SshNode) r,
-        ],
-      );
-      liftedCache[s.id] = lifted.spi;
-      visiting.remove(s.id);
-      return lifted.spi;
-    }
-
-    final effectiveSpi = ensureLifted(spi);
     final planner = RoutePlanner(
       nodesById: nodes,
       credentialsById: creds,
       tailscaleAccountsById: accounts,
-      heldNodeIds: hasStores ? HeldRows.heldIds(Stores.server.db, 'node') : const {},
+      heldNodeIds:
+          hasStores ? HeldRows.heldIds(Stores.server.db, 'node') : const {},
       heldCredentialIds: hasStores
           ? HeldRows.heldIds(Stores.server.db, 'credential')
           : const {},
@@ -1675,7 +1604,7 @@ abstract final class RouteDialService {
           : const {},
     );
     return (
-      effectiveSpi: effectiveSpi,
+      effectiveSpi: spi,
       planner: planner,
       serverNames: serverNames,
       hookServers: hookServers,

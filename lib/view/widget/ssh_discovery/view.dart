@@ -6,14 +6,24 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/local/server.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/ssh/host_key_probe.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/core/ssh_discovery/sources.dart';
 import 'package:server_box/core/ssh_discovery/ssh_discovery.dart';
 import 'package:server_box/core/utils/server_dedup.dart';
+import 'package:server_box/data/model/route/credential.dart' as route;
+import 'package:server_box/data/model/route/legacy_spi.dart';
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/provider/server/all.dart';
+import 'package:server_box/data/store/credential.dart';
+import 'package:server_box/data/store/node.dart';
+import 'package:server_box/data/store/pending_ref.dart';
+import 'package:server_box/data/store/server.dart';
+import 'package:server_box/data/store/stores.dart';
+import 'package:server_box/data/store/tailscale_account.dart';
 import 'package:server_box/view/widget/column_inset.dart';
 
 part 'actions.dart';
@@ -454,7 +464,11 @@ final class _SshDiscoveryViewState extends ConsumerState<SshDiscoveryView> {
   }
 
   Widget _buildThisDevice(BuildContext context, _SshDiscoveryState ui) {
-    final exists = ref.watch(serversProvider).servers.values.any((e) => e.local);
+    final exists = ref
+        .watch(serversProvider)
+        .servers
+        .values
+        .any(SpiRouteQuery.isLocalServer);
     void toggle() => _notifier.toggleSelf();
     return ListTile(
       leading: const Icon(Icons.computer),
@@ -594,7 +608,7 @@ final class _SshDiscoveryViewState extends ConsumerState<SshDiscoveryView> {
         ? st.hosts
         : st.hosts.where(
             (h) => [
-              h.server.name,
+              h.server.base.name,
               h.address,
               ?h.detail,
             ].any((e) => e.toLowerCase().contains(query)),
@@ -691,7 +705,7 @@ final class _SshDiscoveryViewState extends ConsumerState<SshDiscoveryView> {
         offline ? Opacity(opacity: .5, child: child) : child;
     return ListTile(
       leading: dim(const Icon(Icons.dns_outlined)),
-      title: dim(Text(h.server.name, style: h.unnamed ? _mono : null)),
+      title: dim(Text(h.server.base.name, style: h.unnamed ? _mono : null)),
       subtitle: subtitle.isEmpty
           ? null
           : dim(

@@ -1,12 +1,12 @@
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/data/model/server/custom.dart';
-import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/store/migrations/all.dart';
 import 'package:server_box/data/store/migrations/m032_disk_counts_network.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/tables.dart';
+
+import '../helpers/route_fixture.dart';
 
 /// By name, not in order: `ADD COLUMN` appends, and a fresh table declares the
 /// column in the middle.
@@ -80,13 +80,19 @@ void main() {
   test('the switch survives the round trip', () async {
     await createTables(SqliteDb.instance);
     final store = ServerStore();
-    const spi = Spi(
+    final fixture = sshServerFixture(
       name: 'nas-client',
       id: 's2',
-      ssh: SshCredential(ip: '10.0.0.2', port: 22, user: 'root'),
-      custom: ServerCustom(tempIsCelsius: true, diskCountsNetwork: true),
+      host: '10.0.0.2',
+      port: 22,
+      user: 'root',
+      custom: const ServerCustom(tempIsCelsius: true, diskCountsNetwork: true),
     );
-    store.put(spi);
+    store.saveWithOwned(
+      fixture.spi,
+      credentials: fixture.credentials,
+      nodes: fixture.nodes,
+    );
 
     final read = store.fetchOneRaw('s2')!;
     expect(read.custom?.diskCountsNetwork, isTrue);

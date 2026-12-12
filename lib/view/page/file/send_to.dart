@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:dartssh2/dartssh2.dart';
 import 'package:fl_lib/fl_lib.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
@@ -164,11 +165,14 @@ Spi? _serverOf(WidgetRef ref, _Place place) => switch (place) {
   _Server(:final spiId) => ref.read(serversProvider).servers[spiId],
 };
 
-/// Whether [a] and [b] reach the same files the same way: the same host and
-/// account, the same transports, the same file transport.
+/// Whether [a] and [b] reach the same files the same way: the same server,
+/// route topology, dial mode, and file transport.
 bool sameFileEndpoint(Spi a, Spi b) =>
-    !a.shouldReconnect(b) &&
-    a.sshUsage?.fileTransport == b.sshUsage?.fileTransport;
+    a.id == b.id &&
+    listEquals(a.routes, b.routes) &&
+    a.dialMode == b.dialMode &&
+    (a.sshUsage?.fileTransport ?? SshFileTransport.sftp) ==
+        (b.sshUsage?.fileTransport ?? SshFileTransport.sftp);
 
 /// Captures the full enabled route graph (destinations, upstream hops,
 /// credentials, dial mode, and file transport) so in-place store edits that
@@ -971,14 +975,13 @@ Future<({FileBackend backend, FileRef resolvedRef})> _openBackend(
         );
         final backend = await openSshFileBackend(
           await notifier.ensureShellClient(),
-          transport:
-              latest.sshUsage?.fileTransport ??
-              latest.ssh?.fileTransport ??
-              SshFileTransport.sftp,
+          transport: latest.sshUsage?.fileTransport ?? SshFileTransport.sftp,
           timeout: sftpOperationTimeout(Stores.setting.timeout.fetch()),
         );
         final afterDial = _currentServerSpi(ref, spi.id);
-        if (afterDial == null || !sameFileEndpoint(afterDial, spi)) {
+        if (afterDial == null ||
+            !sameFileEndpoint(afterDial, spi) ||
+            fileEndpointRouteDigest(afterDial) != beforeDigest) {
           unawaited(backend.close().catchError((_) {}));
           throw _StaleDestination(spi.name);
         }
@@ -992,11 +995,17 @@ Future<({FileBackend backend, FileRef resolvedRef})> _openBackend(
           resolvedRef: SshFileRef.forServer(afterDial, file.path),
         );
       }
-    case SshFileRef(:final spi, :final transport):
+    case SshFileRef(:final spi, :final transport, :final creds):
       final current = _currentServerSpi(ref, spi.id);
       if (current == null || !sameFileEndpoint(current, spi)) {
         throw _StaleDestination(spi.name);
       }
+      final capturedKey = creds.routeGraph?.endpointKey;
+      if (capturedKey != null &&
+          RouteDialService.snapshotGraph(current).endpointKey != capturedKey) {
+        throw _StaleDestination(spi.name);
+      }
+      final beforeDigest = fileEndpointRouteDigest(current);
       final notifier = ref.read(serverProvider(spi.id).notifier);
       try {
         final backend = await openSshFileBackend(
@@ -1005,7 +1014,9 @@ Future<({FileBackend backend, FileRef resolvedRef})> _openBackend(
           timeout: sftpOperationTimeout(Stores.setting.timeout.fetch()),
         );
         final afterDial = _currentServerSpi(ref, spi.id);
-        if (afterDial == null || !sameFileEndpoint(afterDial, spi)) {
+        if (afterDial == null ||
+            !sameFileEndpoint(afterDial, spi) ||
+            fileEndpointRouteDigest(afterDial) != beforeDigest) {
           unawaited(backend.close().catchError((_) {}));
           throw _StaleDestination(spi.name);
         }
@@ -1020,7 +1031,9 @@ Future<({FileBackend backend, FileRef resolvedRef})> _openBackend(
       } catch (e, s) {
         if (!allowFallback || isTransportFailoverBlocked(e)) rethrow;
         final latest = _currentServerSpi(ref, spi.id);
-        if (latest == null || !sameFileEndpoint(latest, spi)) {
+        if (latest == null ||
+            !sameFileEndpoint(latest, spi) ||
+            fileEndpointRouteDigest(latest) != beforeDigest) {
           throw _StaleDestination(spi.name);
         }
         if (!SpiRouteQuery.hasEnabledKind(latest, NodeKind.monitor)) rethrow;

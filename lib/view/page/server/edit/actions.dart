@@ -98,7 +98,9 @@ extension _Discovery on _ServerEditPageState {
         }
         if (ssh.forwardAgent) _forwardAgent.value = true;
       }
-      if (_nameController.text.isEmpty) _nameController.text = found.server.name;
+      if (_nameController.text.isEmpty) {
+        _nameController.text = found.server.base.name;
+      }
       return;
     }
 
@@ -124,7 +126,7 @@ extension _Discovery on _ServerEditPageState {
       ];
       final plannedAddById = {
         for (final hop in plan.add)
-          if (hop.id != found.server.id) hop.id: hop,
+          if (hop.base.id != found.server.base.id) hop.base.id: hop,
       };
       // Verify every referenced jump hop can produce an enabled SSH node
       // before persisting any newly planned jump servers.
@@ -154,7 +156,23 @@ extension _Discovery on _ServerEditPageState {
       }
       try {
         for (final hop in plan.add) {
-          if (hop.id != found.server.id) await notifier.addServer(hop);
+          if (hop.base.id == found.server.base.id) continue;
+          final lifted = liftDiscoveredServer(hop);
+          if (lifted.pendingViaRefs.isNotEmpty) {
+            if (mounted) {
+              Toast.error(libL10n.fail, body: l10n.routeErrMissingNode);
+            }
+            return;
+          }
+          await notifier.save(
+            null,
+            lifted.spi,
+            ownedCredentials: lifted.credentials,
+            ownedNodes: lifted.nodes,
+            pendingTailscaleNodes: {
+              for (final n in lifted.sharedTailscaleNodes) n.id: n,
+            },
+          );
         }
       } catch (e, s) {
         if (mounted) context.showErrSheet(e, s);
@@ -258,7 +276,9 @@ extension _Discovery on _ServerEditPageState {
       pendingTailscaleNodes: pendingTs,
     );
     _advancedMode.value = true;
-    if (_nameController.text.isEmpty) _nameController.text = found.server.name;
+    if (_nameController.text.isEmpty) {
+      _nameController.text = found.server.base.name;
+    }
   }
 
   /// Resolves an existing shared [TailscaleNode] for [accountId], or stages a
@@ -1593,15 +1613,10 @@ extension _Utils on _ServerEditPageState {
 
     final allNodes = {for (final n in Stores.node.fetch()) n.id: n};
     final allCreds = {for (final c in Stores.credential.fetch()) c.id: c};
-    final allTsAccounts = {
-      for (final a in Stores.tailscaleAccount.fetch()) a.id: a,
-    };
     final storedDraft = RouteDraftState.fromStored(
       spi,
       allNodes: allNodes,
       allCreds: allCreds,
-      tailscaleAccounts: allTsAccounts,
-      resolveJumpNodes: Stores.server.dialableSshNodeIdsOf,
     );
     if (spi.routes.isNotEmpty) {
       _initialOwnedCredentials = Map<String, rc.Credential>.of(
