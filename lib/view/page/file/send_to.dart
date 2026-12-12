@@ -305,17 +305,18 @@ bool _canSend(FileRef source, FileRef destination, {required bool isDir}) {
   return true;
 }
 
-/// Whether [a] and [b] live on the same underlying filesystem (local device or
-/// the same endpoint and credential snapshot over the same transport).
+/// Whether [a] and [b] live on the same underlying filesystem: this device, or
+/// one server over the same transport. How the server is reached (routes,
+/// credentials) does not change whose filesystem it is, so containment checks
+/// keep holding across such edits.
 bool sameFileSystem(FileRef a, FileRef b) => switch ((a, b)) {
   (LocalFileRef(), LocalFileRef()) => true,
-  (SshFileRef(spi: final x, creds: final cx), SshFileRef(spi: final y, creds: final cy)) =>
-    x == y && cx.routeGraph.endpointKey == cy.routeGraph.endpointKey,
+  (SshFileRef(spi: final x), SshFileRef(spi: final y)) => x == y,
   (
-    MonitorFileRef(spi: final x, routeGraph: final gx, pinnedNodeId: final px),
-    MonitorFileRef(spi: final y, routeGraph: final gy, pinnedNodeId: final py),
+    MonitorFileRef(spi: final x, pinnedNodeId: final px),
+    MonitorFileRef(spi: final y, pinnedNodeId: final py),
   ) =>
-    x == y && gx.endpointKey == gy.endpointKey && px == py,
+    x == y && px == py,
   _ => false,
 };
 

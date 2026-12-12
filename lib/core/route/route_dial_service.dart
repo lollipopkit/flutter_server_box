@@ -1306,19 +1306,6 @@ abstract final class RouteDialService {
       preferNodeId: preferNodeId,
       allowed: allowed,
     );
-    if (candidates.isEmpty) {
-      throw RouteDialException([
-        RouteAttemptFailure(
-          route: const ServerRoute(nodeId: ''),
-          failureClass: DialFailureClass.configuration,
-          error: RouteConfigurationException(
-            'No enabled routes for server ${spi.name}',
-          ),
-          stackTrace: StackTrace.current,
-        ),
-      ]);
-    }
-
     final hostKeys = knownHostFingerprints != null
         ? Map<String, String>.of(knownHostFingerprints)
         : loadKnownHostFingerprints();
@@ -1396,6 +1383,18 @@ abstract final class RouteDialService {
       dialers: dialers,
       returnHostKeyMismatchDirectly: returnHostKeyMismatchDirectly,
     );
+    if (candidates.isEmpty) {
+      throw RouteDialException([
+        RouteAttemptFailure(
+          route: const ServerRoute(nodeId: ''),
+          failureClass: DialFailureClass.configuration,
+          error: RouteConfigurationException(
+            'No enabled routes for server ${spi.name}',
+          ),
+          stackTrace: StackTrace.current,
+        ),
+      ]);
+    }
     return dialer.dial(
       candidates,
       context: context,

@@ -30,4 +30,13 @@ void main() {
       throwsA(isA<RouteConfigurationException>()),
     );
   });
+
+  test('a server with no SSH route is a configuration error', () async {
+    final spi = seedMonitorServer(id: 'monitor-only', name: 'monitor-only');
+
+    await expectLater(
+      RouteDialService.buildSshClient(spi),
+      throwsA(isA<RouteConfigurationException>()),
+    );
+  });
 }
