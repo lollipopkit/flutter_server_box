@@ -344,10 +344,8 @@ final class RouteDialer {
         // NodeHostKeyVerifier before reaching the first-contact gate, whereas
         // an unrecorded node presenting a new key must wait for recorded-key
         // candidates and confirm in route order).
-        final ids = <String>{dest.id, context.spi.id};
         for (final k in context.knownHostFingerprints.keys) {
-          final (id, _) = splitHostKeyStorageKey(k);
-          if (ids.contains(id)) return true;
+          if (splitHostKeyStorageKey(k).$1 == dest.id) return true;
         }
         return false;
       case MonitorNode():

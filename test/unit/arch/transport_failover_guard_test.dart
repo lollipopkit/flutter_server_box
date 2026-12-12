@@ -47,12 +47,16 @@ void main() {
   }
 
   group('transport failover architectural guardrails', () {
-    test('direct SSH route dials stay confined to the server and terminal layers', () {
+    test('direct route dials stay confined to approved layers', () {
       const allowed = <String>{
+        'lib/data/file/transfer_worker.dart',
+        'lib/data/provider/ai/global_agent_server.dart',
         'lib/data/provider/server/single.dart',
         'lib/data/terminal/terminal_session.dart',
       };
-      final pattern = RegExp(r'\bRouteDialService\.dialSsh\s*\(');
+      final pattern = RegExp(
+        r'\bRouteDialService\.(dialSsh|dialSpi|dialGraph)\s*\(',
+      );
       final matched = <String>{};
       final violations = <String>[];
       for (final file in scanLibDartSources()) {
@@ -64,14 +68,14 @@ void main() {
         violations,
         isEmpty,
         reason:
-            'New call sites must not dial SSH directly. Reuse '
+            'New call sites must not dial a route directly. Reuse '
             'ServerNotifier.ensureExec(), TerminalSession, or ServerTcpDialer '
             'with SpiRouteQuery.orderedTransportsOf() + tryServerTransports().',
       );
       expect(
         allowed.difference(matched),
         isEmpty,
-        reason: 'Remove stale entries from the dialSsh allowlist after refactors.',
+        reason: 'Remove stale entries from the route dial allowlist after refactors.',
       );
     });
 

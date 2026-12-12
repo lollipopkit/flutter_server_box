@@ -152,6 +152,13 @@ final class RouteMonitorHolder {
     }
   }
 
+  /// Lets go of the lease held now, keeping this holder usable: the next
+  /// [current] acquires afresh.
+  void dropLease() {
+    _lease?.release();
+    _lease = null;
+  }
+
   void release() {
     _released = true;
     _openCancel?.cancel();
@@ -598,13 +605,8 @@ abstract final class RouteDialService {
     final hostEntries = <String, String>{};
     final keyEntries = <String, String>{};
     for (final hop in sshHops) {
-      final hostIds = <String>{
-        hop.id,
-        if (hop.ownerServerId != null) hop.ownerServerId!,
-      };
       for (final entry in knownHostFingerprints.entries) {
-        final (id, _) = splitHostKeyStorageKey(entry.key);
-        if (hostIds.contains(id)) {
+        if (splitHostKeyStorageKey(entry.key).$1 == hop.id) {
           hostEntries[entry.key] = entry.value;
         }
       }

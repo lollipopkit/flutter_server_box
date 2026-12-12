@@ -16,6 +16,11 @@ import 'package:server_box/data/store/schema.dart';
 import 'package:server_box/data/store/setting.dart';
 import 'package:sqlite3/sqlite3.dart';
 
+/// v52's `sync_state` keys for a server's links still waiting on their target.
+const _pendingProxyPrefix = 'pending_link:server_proxy:';
+const _pendingSshTailscalePrefix = 'pending_link:server_ssh_tailscale:';
+const _pendingMonitorTailscalePrefix = 'pending_link:server_monitor_tailscale:';
+
 /// Schema v52 -> v53: replaces every connection column on `server` (and
 /// `server_jump`, `server_key`, `server_identity_file`, `ssh_proxy`,
 /// `known_host`) with ordered `server_route` entries over shared/owned
@@ -28,10 +33,6 @@ import 'package:sqlite3/sqlite3.dart';
 /// - Rewrites `sshKnownHostFingerprints` from `serverId::keyType` to
 ///   `nodeId::keyType` for every owned SSH node, reading only from the setting
 ///   (never the obsolete `known_host` table).
-/// v52's `sync_state` keys for a server's links still waiting on their target.
-const _pendingProxyPrefix = 'pending_link:server_proxy:';
-const _pendingSshTailscalePrefix = 'pending_link:server_ssh_tailscale:';
-const _pendingMonitorTailscalePrefix = 'pending_link:server_monitor_tailscale:';
 
 class ServerRoutesMigration extends SchemaMigration {
   const ServerRoutesMigration();

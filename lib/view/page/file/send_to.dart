@@ -309,7 +309,8 @@ bool _canSend(FileRef source, FileRef destination, {required bool isDir}) {
 /// the same endpoint and credential snapshot over the same transport).
 bool sameFileSystem(FileRef a, FileRef b) => switch ((a, b)) {
   (LocalFileRef(), LocalFileRef()) => true,
-  (SshFileRef(spi: final x), SshFileRef(spi: final y)) => x == y,
+  (SshFileRef(spi: final x, creds: final cx), SshFileRef(spi: final y, creds: final cy)) =>
+    x == y && cx.routeGraph.endpointKey == cy.routeGraph.endpointKey,
   (
     MonitorFileRef(spi: final x, routeGraph: final gx, pinnedNodeId: final px),
     MonitorFileRef(spi: final y, routeGraph: final gy, pinnedNodeId: final py),

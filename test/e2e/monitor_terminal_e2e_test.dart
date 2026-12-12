@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/monitor/terminal.dart';
+import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/data/model/terminal/shell_backend.dart';
 
 import '../helpers/route_fixture.dart';
@@ -36,6 +37,7 @@ void main() {
   }
 
   final fx = monitorServerFixture(id: 'monitor-e2e', name: 'monitor-e2e', url: url, pwd: pwd);
+  tearDown(RouteDialService.resetPoolsForTesting);
   MonitorShellBackend backendFor() =>
       MonitorShellBackend.forServer(fx.spi, routeGraph: fx.graph);
 

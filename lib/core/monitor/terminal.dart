@@ -242,7 +242,7 @@ class MonitorShellSession implements ShellSession {
         _pinnedNodeId != null &&
         holder.currentLease != null &&
         holder.currentLease!.route.nodeId != _pinnedNodeId) {
-      holder.release();
+      holder.dropLease();
     }
     final lease = await holder.current();
     if (_finished) return;

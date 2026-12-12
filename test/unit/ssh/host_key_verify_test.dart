@@ -33,7 +33,11 @@ void main() {
   /// all" is half of what is under test — a host already known must connect
   /// without a dialog, or every reconnect interrupts.
   ({NodeHostKeyVerifier verifier, List<HostKeyPromptInfo> asked, List<String> wrote})
-  build(Map<String, String> cache, {required bool answer}) {
+  build(
+    Map<String, String> cache, {
+    required bool answer,
+    bool returnMismatchDirectly = false,
+  }) {
     final asked = <HostKeyPromptInfo>[];
     final wrote = <String>[];
     return (
@@ -41,7 +45,7 @@ void main() {
         node: const SshNode(id: 'n-1', host: '10.0.0.1', port: 22, credentialId: 'c-1'),
         spi: const Spi(id: 'srv-1', name: 'srv'),
         cache: cache,
-        returnMismatchDirectly: false,
+        returnMismatchDirectly: returnMismatchDirectly,
         prompt: (info) async {
           asked.add(info);
           return answer;
@@ -109,6 +113,19 @@ void main() {
       );
       expect(cache['n-1::ssh-ed25519'], fingerprintOf(9));
       expect(t.wrote, ['n-1::ssh-ed25519=${fingerprintOf(9)}']);
+    });
+
+    test('when dialling routes, it is a mismatch: nobody is asked, nothing moves', () async {
+      // The default for a dial: the candidate is excluded and another route
+      // tried, so a home LAN address reached from elsewhere never prompts.
+      final cache = {'n-1::ssh-ed25519': fingerprintOf(1)};
+      final t = build(cache, answer: true, returnMismatchDirectly: true);
+
+      expect(await t.verifier.call('ssh-ed25519', key(9)), SSHHostkeyVerdict.mismatch);
+
+      expect(t.asked, isEmpty);
+      expect(t.wrote, isEmpty);
+      expect(cache, {'n-1::ssh-ed25519': fingerprintOf(1)});
     });
 
     test('and refusing it leaves the key that was there', () async {

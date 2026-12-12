@@ -546,8 +546,6 @@ void main() {
 
     Future<String> runCommandVia({
       required Spi spi,
-      Map<String, Spi>? jumpSpisById,
-      Map<String, SshProxy>? proxiesById,
       required String command,
     }) async {
       final client = (await RouteDialService.dialSsh(

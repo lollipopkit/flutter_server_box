@@ -288,13 +288,8 @@ final class RouteDialContext {
   }
 
   bool _hasRecordedHostKeyOrCertTrust(SshNode node) {
-    final ids = <String>{
-      node.id,
-      if (node.ownerServerId != null) node.ownerServerId!,
-    };
     for (final k in knownHostFingerprints.keys) {
-      final (id, _) = splitHostKeyStorageKey(k);
-      if (ids.contains(id)) return true;
+      if (splitHostKeyStorageKey(k).$1 == node.id) return true;
     }
     final lastHop = node.via == null ? null : nodesById[node.via!];
     if (lastHop is! TailcatNode && hostCertAuthorities.isNotEmpty) {
