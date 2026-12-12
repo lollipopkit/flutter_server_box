@@ -67,24 +67,45 @@ final class DiscoveredSshHost {
     credentialsById: credentialsById,
   );
 
-  /// The one rule for "already a server": [existing] has an SSH route targeting
-  /// the same address (and Tailscale account, and SSH username when [user] is
-  /// true) as [discovered].
+  /// The one rule for "already a server": [existing] has an enabled SSH route
+  /// targeting the same address (and Tailscale account, and SSH username when
+  /// [user] is true) as [discovered].
   static bool sameHost(
     LegacySpiData discovered,
     Spi existing, {
     required bool user,
+    bool includeDisabled = false,
+    Map<String, Node>? nodesById,
+    Map<String, route.Credential>? credentialsById,
+  }) =>
+      matchingRouteNodeId(
+        discovered,
+        existing,
+        user: user,
+        includeDisabled: includeDisabled,
+        nodesById: nodesById,
+        credentialsById: credentialsById,
+      ) !=
+      null;
+
+  /// Returns the ID of the first SSH route node on [existing] that matches
+  /// [discovered], or null when none matches.
+  static String? matchingRouteNodeId(
+    LegacySpiData discovered,
+    Spi existing, {
+    required bool user,
+    bool includeDisabled = false,
     Map<String, Node>? nodesById,
     Map<String, route.Credential>? credentialsById,
   }) {
     final x = discovered.ssh;
-    if (discovered.local || x == null || x.hasTailcat) return false;
-    if (existing.routes.isEmpty) return false;
+    if (discovered.local || x == null || x.hasTailcat) return null;
+    if (existing.routes.isEmpty) return null;
 
     final hasNodeStore = nodesById == null && getIt.isRegistered<NodeStore>();
-    if (nodesById == null && !hasNodeStore) return false;
+    if (nodesById == null && !hasNodeStore) return null;
     if (SpiRouteQuery.isLocalServer(existing, nodesById: nodesById)) {
-      return false;
+      return null;
     }
 
     final hasCredStore =
@@ -106,6 +127,7 @@ final class DiscoveredSshHost {
     Map<String, String>? pendingTsByNodeId;
 
     for (final r in existing.routes) {
+      if (!includeDisabled && !r.enabled) continue;
       final node = lookupNode(r.nodeId);
       if (node is! SshNode) continue;
 
@@ -140,9 +162,9 @@ final class DiscoveredSshHost {
         final cred = lookupCred(node.credentialId);
         if (cred is! route.SshCredential || cred.user != x.user) continue;
       }
-      return true;
+      return node.id;
     }
-    return false;
+    return null;
   }
 
   /// Whether two unpersisted [LegacySpiData] entries target the same SSH

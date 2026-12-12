@@ -576,6 +576,8 @@ class ServerStore extends EntityStore<Spi> {
     Iterable<LegacySpiData> items, {
     bool notify = true,
     bool fromSync = false,
+    Map<String, String>? outIdMap,
+    List<String>? outFinalIds,
   }) {
     try {
       runStoreTransaction(() {
@@ -600,28 +602,40 @@ class ServerStore extends EntityStore<Spi> {
         db.execute('DELETE FROM $table;');
         onClearedInTransaction();
 
-        // Resolve every destination ID up front (handling id-less v1 entries
-        // and name-reconciled local IDs) so `jumpIds` pointing at another
-        // server in the same backup follow its reconciled ID.
+        // Reserve all explicit non-empty backup IDs before name matching so a
+        // name-reconciled server can never steal an ID that belongs to another
+        // server in the same backup.
+        final itemList = items.toList();
+        final backupIds = <String>{
+          for (final item in itemList)
+            if (item.base.id.isNotEmpty) item.base.id,
+        };
         final idRemap = <String, String>{};
         final assignedIds = <String>{};
         final resolvedItems = <LegacySpiData>[];
-        for (final item in items) {
+        for (final item in itemList) {
           final originalId = item.base.id;
           var resolvedBase = reconcile(item.base);
+          if (resolvedBase.id != originalId &&
+              (backupIds.contains(resolvedBase.id) ||
+                  assignedIds.contains(resolvedBase.id))) {
+            resolvedBase = item.base;
+          }
           if (resolvedBase.id.isEmpty ||
               !assignedIds.add(resolvedBase.id)) {
             String fresh;
             do {
               fresh = ShortId.generate();
-            } while (!assignedIds.add(fresh));
+            } while (backupIds.contains(fresh) || !assignedIds.add(fresh));
             resolvedBase = resolvedBase.copyWith(id: fresh);
           }
           if (originalId.isNotEmpty) {
             idRemap[originalId] = resolvedBase.id;
           }
+          outFinalIds?.add(resolvedBase.id);
           resolvedItems.add(item.copyWith(base: resolvedBase));
         }
+        outIdMap?.addAll(idRemap);
 
         final remapped = <LegacySpiData>[
           for (final item in resolvedItems)
@@ -795,6 +809,11 @@ class ServerStore extends EntityStore<Spi> {
         pendingLegacy.add((legacy.copyWith(base: resolvedBase), at));
       }
 
+      // Link winning route-native servers first so legacy jump dependants in
+      // the same batch resolve against the updated routes.
+      for (final item in writtenRoutes) {
+        writeLinks(item);
+      }
       if (pendingLegacy.isNotEmpty) {
         final atById = {for (final e in pendingLegacy) e.$1.base.id: e.$2};
         final ordered = _topologicalLegacyOrder([
@@ -809,7 +828,12 @@ class ServerStore extends EntityStore<Spi> {
             // records in the same restore.
             runStoreTransaction(() {
               _writeServerRowAndChildren(item.base);
-              _applyLegacyLiftData(item, strict: false, at: at);
+              _applyLegacyLiftData(
+                item,
+                strict: false,
+                at: at,
+                respectExistingStamps: !force,
+              );
               synced.stamp(item.base.id, at: at);
             });
             appliedIds?.add(item.base.id);
@@ -823,9 +847,6 @@ class ServerStore extends EntityStore<Spi> {
             );
           }
         }
-      }
-      for (final item in writtenRoutes) {
-        writeLinks(item);
       }
     });
     if (changed) {
@@ -973,11 +994,22 @@ class ServerStore extends EntityStore<Spi> {
     LegacySpiData data, {
     required bool strict,
     required int at,
+    bool respectExistingStamps = false,
   }) {
     final serverId = data.base.id;
     final sshNodesBefore = sshNodeAddressesOf(serverId);
     final credSync = SyncedTable('credential');
     final nodeSync = SyncedTable('node');
+    final existingCredTs =
+        respectExistingStamps ? _credStore.timestamps : const <String, int>{};
+    final existingNodeTs =
+        respectExistingStamps ? _nodeStore.timestamps : const <String, int>{};
+    bool canOverwriteDerived(String tbl, String objId) {
+      if (!respectExistingStamps) return true;
+      final existingTs =
+          (tbl == 'credential' ? existingCredTs : existingNodeTs)[objId];
+      return existingTs == null || at > existingTs;
+    }
 
     final existingPendingProxy = pendingProxyIdOf(serverId);
     final existingPendingSshTs = pendingSshTailscaleIdOf(serverId);
@@ -1037,7 +1069,8 @@ class ServerStore extends EntityStore<Spi> {
       final existing = db
           .select('SELECT id, held FROM node WHERE id = ?;', [tsNode.id])
           .firstOrNull;
-      if (existing == null || (existing['held'] as int? ?? 0) == 1) {
+      if ((existing == null || (existing['held'] as int? ?? 0) == 1) &&
+          canOverwriteDerived('node', tsNode.id)) {
         final uniqueName = _uniqueSharedNodeName(tsNode.name ?? 'tailscale');
         final toWrite = tsNode.copyWith(name: () => uniqueName);
         _nodeStore.write(toWrite);
@@ -1046,30 +1079,39 @@ class ServerStore extends EntityStore<Spi> {
       }
     }
 
-    // 2. Write owned credentials (never overwriting a promoted shared one).
+    // 2. Write owned credentials (never overwriting a promoted shared one or a
+    // newer local edit on non-force merge).
     // One unchanged since the last lift is neither written nor stamped: a
     // stamp is an edit every peer takes over its own.
     _credStore.dropCache();
     _nodeStore.dropCache();
     for (final cred in lifted.credentials) {
       if (_isSharedRow('credential', cred.id)) continue;
+      if (!canOverwriteDerived('credential', cred.id)) continue;
       if (_credStore.fetchOneRaw(cred.id) == cred) continue;
       _credStore.write(cred);
       _credStore.writeLinks(cred, strict: strict);
       credSync.stamp(cred.id, at: at);
     }
 
-    // 3. Write owned nodes (never overwriting a promoted shared one).
+    // 3. Write owned nodes (never overwriting a promoted shared one or a newer
+    // local edit on non-force merge).
+    final pendingViaByNode = {
+      for (final pvr in lifted.pendingViaRefs) pvr.nodeId: pvr.targetNodeId,
+    };
     final writtenNodes = <Node>[];
     for (final node in lifted.nodes) {
       if (_isSharedRow('node', node.id)) continue;
+      if (!canOverwriteDerived('node', node.id)) continue;
       if (_nodeStore.fetchOneRaw(node.id) == node &&
-          !PendingRefs.hasNodeLinkRef(db, node.id)) {
+          !PendingRefs.hasNodeLinkRef(db, node.id) &&
+          !pendingViaByNode.containsKey(node.id)) {
         continue;
       }
       _nodeStore.write(node);
       writtenNodes.add(node);
     }
+    final writtenNodeIds = {for (final node in writtenNodes) node.id};
     for (final node in writtenNodes) {
       _nodeStore.writeLinks(node, strict: strict);
       nodeSync.stamp(node.id, at: at);
@@ -1077,9 +1119,19 @@ class ServerStore extends EntityStore<Spi> {
 
     // 4. Persist pending via refs & pending Tailscale nodes from the lift.
     for (final pendingTs in lifted.pendingTailscaleNodes) {
-      PendingRefs.setPendingNode(db, pendingTs.id, pendingTs.toJson());
+      if (!respectExistingStamps ||
+          lifted.pendingViaRefs.any(
+            (pvr) =>
+                pvr.targetNodeId == pendingTs.id &&
+                writtenNodeIds.contains(pvr.nodeId),
+          )) {
+        PendingRefs.setPendingNode(db, pendingTs.id, pendingTs.toJson());
+      }
     }
     for (final pvr in lifted.pendingViaRefs) {
+      if (respectExistingStamps && !writtenNodeIds.contains(pvr.nodeId)) {
+        continue;
+      }
       PendingRefs.setNodeVia(db, pvr.nodeId, pvr.targetNodeId);
     }
 
@@ -1089,7 +1141,11 @@ class ServerStore extends EntityStore<Spi> {
     // 6. Clean up owned nodes/credentials left unreferenced after this save.
     // The host did not change with the nodes the legacy fields lift to: their
     // keys move to the nodes that replace them, and v52's `serverId::*` too.
-    final cleaned = cleanupOrphanedOwned(serverId, at: at);
+    final cleaned = cleanupOrphanedOwned(
+      serverId,
+      at: at,
+      mayDelete: respectExistingStamps ? canOverwriteDerived : null,
+    );
     _scheduleDropMonitorDevices(cleaned.monitorNodes);
     rehomeLiftedHostKeys(serverId, sshNodesBefore);
 

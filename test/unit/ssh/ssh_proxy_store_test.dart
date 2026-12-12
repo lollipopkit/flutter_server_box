@@ -1017,6 +1017,7 @@ void main() {
         ownedNodes: nodes2,
         clearedPendingViaNodeIds: {node2.id},
       );
+      expect(_primarySshNodeOf('srv-new-2'), isNotNull);
       expect(_proxyViaOf('srv-new-2'), isNull);
 
       const p2 = SshProxy(
@@ -1028,6 +1029,7 @@ void main() {
       EntityRecords.instance.write([
         (c: 'ssh_proxy', id: p2.id, h: h(4), d: p2.toJson()),
       ]);
+      expect(_primarySshNodeOf('srv-new-2'), isNotNull);
       expect(_proxyViaOf('srv-new-2'), isNull);
 
       // Case 3: ID change that switches to a CommandNode does NOT transfer pending.

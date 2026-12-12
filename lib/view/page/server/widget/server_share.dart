@@ -343,14 +343,27 @@ abstract final class ServerShareUi {
   static String _addrOf(ServerShare share) {
     if (share.spi.routes.isEmpty && share.legacySpi != null) {
       final legacy = share.legacySpi!;
-      if (legacy.local) return 'local';
-      if (legacy.ssh case final ssh? when legacy.sshEnabled) {
-        if (ssh.hasTailcat) return ssh.tailcatAddress!;
-        return '${ssh.user}@${ssh.ip}:${ssh.port}';
+      if (legacy.local) return 'localhost';
+      final ssh = legacy.sshEnabled ? legacy.ssh : null;
+      final mon = legacy.monitorEnabled ? legacy.monitorHttp : null;
+      String formatSsh() {
+        final s = ssh!;
+        final trimmedIp = s.ip.trim();
+        final host = (s.hasTailcat || trimmedIp.isEmpty)
+            ? 'tailcat'
+            : (trimmedIp.contains(':') && !trimmedIp.startsWith('[')
+                  ? '[$trimmedIp]'
+                  : trimmedIp);
+        final hostPort = '$host:${s.port}';
+        return s.user.isEmpty ? hostPort : '${s.user}@$hostPort';
       }
-      if (legacy.monitorHttp case final mon? when legacy.monitorEnabled) {
+
+      if (legacy.preferredTransport == ServerTransport.monitorHttp &&
+          mon != null) {
         return mon.addr;
       }
+      if (ssh != null) return formatSsh();
+      if (mon != null) return mon.addr;
     }
     final nodesById = <String, Node>{};
     for (final raw in share.nodes) {

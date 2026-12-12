@@ -170,15 +170,22 @@ extension BackupV1Restore on BackupV1 {
 
     SqliteStore.transact(() {
       Stores.key.replaceAll(keys, notify: false);
-      Stores.server.replaceAllLegacy(restoredSpis, notify: false);
+      final serverIdMap = <String, String>{};
+      final finalServerIds = <String>[];
+      Stores.server.replaceAllLegacy(
+        restoredSpis,
+        notify: false,
+        outIdMap: serverIdMap,
+        outFinalIds: finalServerIds,
+      );
       Stores.snippet.replaceAll(snippets, notify: false);
-      Stores.container.restoreLegacyMap(container, notify: false);
-      for (final data in restoredSpis) {
-        Stores.pve.restoreOne(
-          Stores.server.reconcile(data.base).id,
-          null,
-          notify: false,
-        );
+      Stores.container.restoreLegacyMap(
+        container,
+        notify: false,
+        serverIdMap: serverIdMap,
+      );
+      for (final finalId in finalServerIds) {
+        Stores.pve.restoreOne(finalId, null, notify: false);
       }
       _restoreInto(Stores.history, history);
 

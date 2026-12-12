@@ -522,8 +522,11 @@ abstract final class SpiRouteQuery {
         serializedNodes[nodeId] = null;
         return;
       }
+      final nodeJson = node.toJson()
+        ..remove('name')
+        ..remove('ownerServerId');
       serializedNodes[nodeId] = {
-        'node': node.toJson(),
+        'node': nodeJson,
         'pendingVia': ?pendingVias[nodeId],
         'pendingCred': ?pendingCreds[nodeId],
       };
@@ -534,13 +537,18 @@ abstract final class SpiRouteQuery {
           credentialsById: credentialsById,
           hasCredStore: hasCredStore,
         );
-        serializedCreds[credId] = cred?.toJson();
+        serializedCreds[credId] = cred == null
+            ? null
+            : (cred.toJson()
+                ..remove('name')
+                ..remove('ownerServerId'));
       }
       if (node is TailscaleNode &&
           hasTsStore &&
           !serializedTs.containsKey(node.accountId)) {
+        final account = Stores.tailscaleAccount.fetchOne(node.accountId);
         serializedTs[node.accountId] =
-            Stores.tailscaleAccount.fetchOne(node.accountId)?.toJson();
+            account == null ? null : (account.toJson()..remove('name'));
       }
       if (node.via case final nextVia?) {
         visitNode(nextVia);

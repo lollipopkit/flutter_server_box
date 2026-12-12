@@ -725,21 +725,29 @@ Future<({SettledNames settled, FileRef resolvedRef})?> _settleTakenAt(
     return null;
   }
 
-  final fallbackRef = allowTransportFallback
-      ? _alternateTransportRef(ref, opened.resolvedRef)
-      : null;
+  final hasFallback = allowTransportFallback &&
+      _hasAlternateTransport(ref, opened.resolvedRef);
   try {
     // A pinned destination's transport failure is the whole destination's,
     // not one entry's: raised so the catch below forgets it.
     return await runOn(
       opened,
-      raiseTransportErrors: fallbackRef != null || !allowTransportFallback,
+      raiseTransportErrors: hasFallback || !allowTransportFallback,
     );
   } catch (e, s) {
-    if (fallbackRef == null ||
-        !_isStatTransportFailure(e) ||
-        !context.mounted) {
+    if (!hasFallback || !_isStatTransportFailure(e) || !context.mounted) {
       if (!allowTransportFallback) _last = null;
+      Toast.error(libL10n.fail, body: '$e');
+      return null;
+    }
+    final FileRef? fallbackRef;
+    try {
+      fallbackRef = _alternateTransportRef(ref, opened.resolvedRef);
+    } catch (_) {
+      Toast.error(libL10n.fail, body: '$e');
+      return null;
+    }
+    if (fallbackRef == null) {
       Toast.error(libL10n.fail, body: '$e');
       return null;
     }
@@ -778,6 +786,25 @@ Spi? _currentServerSpi(WidgetRef ref, String id) {
     return ref.read(serverProvider(id)).spi;
   } on StateError {
     return null;
+  }
+}
+
+/// Whether [currentRef]'s server still has another enabled transport available
+/// for stat-time failover without eagerly constructing its transfer creds.
+bool _hasAlternateTransport(WidgetRef ref, FileRef currentRef) {
+  switch (currentRef) {
+    case LocalFileRef():
+      return false;
+    case MonitorFileRef(:final spi):
+      final current = _currentServerSpi(ref, spi.id);
+      return current != null &&
+          sameFileEndpoint(current, spi) &&
+          SpiRouteQuery.hasEnabledKind(current, NodeKind.ssh);
+    case SshFileRef(:final spi):
+      final current = _currentServerSpi(ref, spi.id);
+      return current != null &&
+          sameFileEndpoint(current, spi) &&
+          SpiRouteQuery.hasEnabledKind(current, NodeKind.monitor);
   }
 }
 

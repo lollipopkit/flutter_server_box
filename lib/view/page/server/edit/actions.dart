@@ -121,8 +121,13 @@ extension _Discovery on _ServerEditPageState {
       final plan = planDiscoveredServers([
         found,
       ], ref.read(serversProvider).servers.values.toList());
-      final resolvedJumpIds = [
-        for (final id in ssh.resolvedJumpIds) plan.ids[id] ?? id,
+      final resolvedJumpPairs = [
+        for (final origId in ssh.resolvedJumpIds)
+          (
+            origId: origId,
+            serverId: plan.ids[origId] ?? origId,
+            matchedNodeId: plan.matchedNodeIds[origId],
+          ),
       ];
       final plannedAddById = {
         for (final hop in plan.add)
@@ -130,8 +135,8 @@ extension _Discovery on _ServerEditPageState {
       };
       // Verify every referenced jump hop can produce an enabled SSH node
       // before persisting any newly planned jump servers.
-      for (final jumpServerId in resolvedJumpIds) {
-        final planned = plannedAddById[jumpServerId];
+      for (final jump in resolvedJumpPairs) {
+        final planned = plannedAddById[jump.serverId];
         if (planned != null) {
           if (planned.ssh?.ip.trim().isEmpty ?? true) {
             if (mounted) {
@@ -141,12 +146,21 @@ extension _Discovery on _ServerEditPageState {
           }
           continue;
         }
-        final existingJump = Stores.server.fetchOne(jumpServerId);
-        final hasEnabledSsh =
-            existingJump?.routes.any(
-              (r) => r.enabled && Stores.node.fetchOneRaw(r.nodeId) is SshNode,
-            ) ??
-            false;
+        final existingJump = Stores.server.fetchOne(jump.serverId);
+        final hasEnabledSsh = jump.matchedNodeId != null
+            ? (existingJump?.routes.any(
+                    (r) =>
+                        r.enabled &&
+                        r.nodeId == jump.matchedNodeId &&
+                        Stores.node.fetchOneRaw(r.nodeId) is SshNode,
+                  ) ??
+                  false)
+            : (existingJump?.routes.any(
+                    (r) =>
+                        r.enabled &&
+                        Stores.node.fetchOneRaw(r.nodeId) is SshNode,
+                  ) ??
+                  false);
         if (!hasEnabledSsh) {
           if (mounted) {
             Toast.error(libL10n.fail, body: l10n.routeErrMissingNode);
@@ -157,7 +171,10 @@ extension _Discovery on _ServerEditPageState {
       try {
         for (final hop in plan.add) {
           if (hop.base.id == found.server.base.id) continue;
-          final lifted = liftDiscoveredServer(hop);
+          final lifted = liftDiscoveredServer(
+            hop,
+            resolvedJumpNodes: plan.jumpNodeOverrides[hop.base.id],
+          );
           if (lifted.pendingViaRefs.isNotEmpty) {
             if (mounted) {
               Toast.error(libL10n.fail, body: l10n.routeErrMissingNode);
@@ -179,12 +196,16 @@ extension _Discovery on _ServerEditPageState {
         return;
       }
       String? prevVia;
-      for (final jumpServerId in resolvedJumpIds) {
-        final jumpServer = Stores.server.fetchOne(jumpServerId);
-        final jumpNodeId = jumpServer?.routes
-            .where((r) => r.enabled)
-            .map((r) => r.nodeId)
-            .firstWhereOrNull((nid) => Stores.node.fetchOneRaw(nid) is SshNode);
+      for (final jump in resolvedJumpPairs) {
+        final jumpServer = Stores.server.fetchOne(jump.serverId);
+        final jumpNodeId =
+            jump.matchedNodeId ??
+            jumpServer?.routes
+                .where((r) => r.enabled)
+                .map((r) => r.nodeId)
+                .firstWhereOrNull(
+                  (nid) => Stores.node.fetchOneRaw(nid) is SshNode,
+                );
         final jumpNode = jumpNodeId == null
             ? null
             : Stores.node.fetchOneRaw(jumpNodeId);

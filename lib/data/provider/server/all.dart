@@ -301,7 +301,7 @@ class ServersNotifier extends _$ServersNotifier {
     if (isRouteSave) {
       validateDraftRoute();
     } else if (old == null ||
-        spi.routes.isEmpty ||
+        !spi.routes.any((r) => r.enabled) ||
         !listEquals(old.routes, spi.routes)) {
       _validateStoredRoutes(spi);
     }
@@ -1107,7 +1107,8 @@ class ServersNotifier extends _$ServersNotifier {
       _mutate(() => _updateServer(old, newSpi));
 
   Future<void> _updateServer(Spi old, Spi newSpi) async {
-    if (newSpi.routes.isEmpty || !listEquals(old.routes, newSpi.routes)) {
+    if (!newSpi.routes.any((r) => r.enabled) ||
+        !listEquals(old.routes, newSpi.routes)) {
       _validateStoredRoutes(newSpi);
     }
 

@@ -19,6 +19,7 @@ import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_proxy.dart';
 import 'package:server_box/data/store/pending_ref.dart';
 import 'package:server_box/data/store/stores.dart';
+import 'package:server_box/data/store/tailscale_account.dart';
 
 /// How a share payload is carried to the other device.
 ///
@@ -368,6 +369,12 @@ abstract final class ServerShareCodec {
         } else {
           share = rawShare;
         }
+        // Validate bundled v5 route records inside the decode error boundary
+        // so malformed nodes/credentials fail cleanly before previewing.
+        if (share.nodes.isNotEmpty || share.credentials.isNotEmpty) {
+          share.decodedNodes;
+          share.decodedCredentials;
+        }
       } catch (e) {
         // Wrapped for the same reason the `Spi` branch below is. A truncated
         // or hand-edited payload — `{"version": 1}`, a `version` that is a
@@ -509,14 +516,14 @@ abstract final class ServerShareInstaller {
       if (existing.id == incoming.base.id) return existing;
     }
     final incomingTokens = <Object>{};
-    if (incoming.ssh case final a?) {
+    if (incoming.ssh case final a? when incoming.sshEnabled) {
       if (a.hasTailcat) {
         incomingTokens.add(('tailcat', a.tailcatAddress!.trim(), a.port, a.user));
       } else if (a.ip.trim().isNotEmpty) {
         incomingTokens.add(('ssh', a.ip, a.port, a.user));
       }
     }
-    if (incoming.monitorHttp case final ma?) {
+    if (incoming.monitorHttp case final ma? when incoming.monitorEnabled) {
       final uri = Uri.tryParse(ma.addr.trim());
       incomingTokens.add(('mon', uri?.toString() ?? ma.addr.trim()));
     }
@@ -635,35 +642,99 @@ abstract final class ServerShareInstaller {
 
     final lifted = LegacySpi.liftData(
       legacy,
+      resolveJumpNodes: Stores.server.dialableSshNodeIdsOf,
       proxyExists: (id) =>
           id == mappedProxyId || Stores.node.fetchOneRaw(id) is ProxyNode,
     );
+
+    // Remap any derived owned node/credential IDs that collide with existing
+    // rows in SQLite (including promoted shared or held rows) so installing a
+    // legacy share never overwrites records it does not own.
+    final db = SqliteDb.instance;
+    final existingCredIds = {
+      for (final row in db.select('SELECT id FROM credential;'))
+        row['id'] as String,
+    };
+    final existingNodeIds = {
+      for (final row in db.select('SELECT id FROM node;')) row['id'] as String,
+    };
+    final credIdMap = <String, String>{};
+    final creds = <route.Credential>[];
+    for (final rawCred in lifted.credentials) {
+      var newId = rawCred.id;
+      while (existingCredIds.contains(newId)) {
+        newId = ShortId.generate();
+      }
+      credIdMap[rawCred.id] = newId;
+      existingCredIds.add(newId);
+      creds.add(newId == rawCred.id ? rawCred : rawCred.withId(newId));
+    }
+    final nodeIdMap = <String, String>{};
+    for (final rawNode in lifted.nodes) {
+      var newId = rawNode.id;
+      while (existingNodeIds.contains(newId)) {
+        newId = ShortId.generate();
+      }
+      nodeIdMap[rawNode.id] = newId;
+      existingNodeIds.add(newId);
+    }
+    final nodes = <Node>[
+      for (final rawNode in lifted.nodes)
+        _remapOwnedNode(
+          rawNode,
+          ownerServerId: lifted.spi.id,
+          newId: nodeIdMap[rawNode.id]!,
+          nodeIdMap: nodeIdMap,
+          credIdMap: credIdMap,
+        ),
+    ];
+    final remappedRoutes = [
+      for (final r in lifted.spi.routes)
+        r.copyWith(nodeId: nodeIdMap[r.nodeId] ?? r.nodeId),
+    ];
+    final remappedPendingVias = [
+      for (final pvr in lifted.pendingViaRefs)
+        PendingViaRef(
+          nodeId: nodeIdMap[pvr.nodeId] ?? pvr.nodeId,
+          targetNodeId: nodeIdMap[pvr.targetNodeId] ?? pvr.targetNodeId,
+        ),
+    ];
+    final spiToSave = lifted.spi.copyWith(routes: remappedRoutes);
+
     final planner = RoutePlanner(
       nodesById: {
         for (final n in Stores.node.fetch()) n.id: n,
-        for (final n in lifted.nodes) n.id: n,
+        for (final n in nodes) n.id: n,
       },
       credentialsById: {
         for (final c in Stores.credential.fetch()) c.id: c,
-        for (final c in lifted.credentials) c.id: c,
+        for (final c in creds) c.id: c,
       },
-      tailscaleAccountsById: const {},
+      tailscaleAccountsById: getIt.isRegistered<TailscaleAccountStore>()
+          ? {for (final t in Stores.tailscaleAccount.fetch()) t.id: t}
+          : const {},
+      pendingNodeVias: {
+        ...PendingRefs.allNodeVias(db),
+        for (final pvr in remappedPendingVias) pvr.nodeId: pvr.targetNodeId,
+      },
+      pendingNodeCreds: PendingRefs.allNodeCreds(db),
     );
-    final validation = planner.validate(lifted.spi);
+    final validation = planner.validate(spiToSave);
     if (!validation.isValid) {
       throw RouteValidationException(validation.errors);
     }
 
     Stores.server.saveWithOwned(
-      lifted.spi,
-      credentials: lifted.credentials,
-      nodes: lifted.nodes,
+      spiToSave,
+      credentials: creds,
+      nodes: nodes,
+      pendingViaRefs: remappedPendingVias,
       insideTransaction: true,
     );
     Stores.credential.dropCache();
     Stores.node.dropCache();
     Stores.server.dropCache();
-    final saved = Stores.server.fetchOneRaw(lifted.spi.id) ?? lifted.spi;
+    final saved = Stores.server.fetchOneRaw(spiToSave.id) ?? spiToSave;
     final pve = share.pve;
     if (pve != null) Stores.pve.put(saved.id, pve);
     final bmc = share.bmc;
@@ -757,62 +828,16 @@ abstract final class ServerShareInstaller {
       existingNodeIds.add(newId);
     }
 
-    final nodes = <Node>[];
-    for (final rawNode in decodedNodes) {
-      final newId = nodeIdMap[rawNode.id]!;
-      // Preserve unmapped `via` / `credentialId` so `RoutePlanner.validate`
-      // rejects malformed shares instead of silently stripping a hop or auth.
-      final mappedVia = rawNode.via == null
-          ? null
-          : (nodeIdMap[rawNode.via!] ?? rawNode.via!);
-      final mappedCred = rawNode.credentialId == null
-          ? null
-          : (credIdMap[rawNode.credentialId!] ?? rawNode.credentialId!);
-      final Node mapped = switch (rawNode) {
-        SshNode() => rawNode.copyWith(
-          id: newId,
-          name: () => null,
-          ownerServerId: () => spi.id,
-          credentialId: mappedCred ?? rawNode.credentialId,
-          via: () => mappedVia,
+    final nodes = <Node>[
+      for (final rawNode in decodedNodes)
+        _remapOwnedNode(
+          rawNode,
+          ownerServerId: spi.id,
+          newId: nodeIdMap[rawNode.id]!,
+          nodeIdMap: nodeIdMap,
+          credIdMap: credIdMap,
         ),
-        MonitorNode() => rawNode.copyWith(
-          id: newId,
-          name: () => null,
-          ownerServerId: () => spi.id,
-          credentialId: mappedCred ?? rawNode.credentialId,
-          via: () => mappedVia,
-        ),
-        ProxyNode() => rawNode.copyWith(
-          id: newId,
-          name: () => null,
-          ownerServerId: () => spi.id,
-          credentialId: () => mappedCred,
-          via: () => mappedVia,
-        ),
-        TailscaleNode() => rawNode.copyWith(
-          id: newId,
-          name: () => null,
-          ownerServerId: () => spi.id,
-        ),
-        TailcatNode() => rawNode.copyWith(
-          id: newId,
-          name: () => null,
-          ownerServerId: () => spi.id,
-        ),
-        CommandNode() => rawNode.copyWith(
-          id: newId,
-          name: () => null,
-          ownerServerId: () => spi.id,
-        ),
-        LocalNode() => rawNode.copyWith(
-          id: newId,
-          name: () => null,
-          ownerServerId: () => spi.id,
-        ),
-      };
-      nodes.add(mapped);
-    }
+    ];
 
     final mappedRoutes = [
       for (final r in spi.routes)
@@ -824,7 +849,9 @@ abstract final class ServerShareInstaller {
     final planner = RoutePlanner(
       nodesById: {for (final n in nodes) n.id: n},
       credentialsById: {for (final c in creds) c.id: c},
-      tailscaleAccountsById: const {},
+      tailscaleAccountsById: getIt.isRegistered<TailscaleAccountStore>()
+          ? {for (final t in Stores.tailscaleAccount.fetch()) t.id: t}
+          : const {},
     );
     final validation = planner.validate(spi);
     if (!validation.isValid) {
@@ -858,6 +885,66 @@ abstract final class ServerShareInstaller {
       );
     }
     return ServerShareResult(spi: saved, addedKeys: added);
+  }
+
+  static Node _remapOwnedNode(
+    Node rawNode, {
+    required String ownerServerId,
+    required String newId,
+    required Map<String, String> nodeIdMap,
+    required Map<String, String> credIdMap,
+  }) {
+    // Preserve unmapped `via` / `credentialId` so `RoutePlanner.validate`
+    // rejects malformed shares instead of silently stripping a hop or auth.
+    final mappedVia = rawNode.via == null
+        ? null
+        : (nodeIdMap[rawNode.via!] ?? rawNode.via!);
+    final mappedCred = rawNode.credentialId == null
+        ? null
+        : (credIdMap[rawNode.credentialId!] ?? rawNode.credentialId!);
+    return switch (rawNode) {
+      SshNode() => rawNode.copyWith(
+        id: newId,
+        name: () => null,
+        ownerServerId: () => ownerServerId,
+        credentialId: mappedCred ?? rawNode.credentialId,
+        via: () => mappedVia,
+      ),
+      MonitorNode() => rawNode.copyWith(
+        id: newId,
+        name: () => null,
+        ownerServerId: () => ownerServerId,
+        credentialId: mappedCred ?? rawNode.credentialId,
+        via: () => mappedVia,
+      ),
+      ProxyNode() => rawNode.copyWith(
+        id: newId,
+        name: () => null,
+        ownerServerId: () => ownerServerId,
+        credentialId: () => mappedCred,
+        via: () => mappedVia,
+      ),
+      TailscaleNode() => rawNode.copyWith(
+        id: newId,
+        name: () => null,
+        ownerServerId: () => ownerServerId,
+      ),
+      TailcatNode() => rawNode.copyWith(
+        id: newId,
+        name: () => null,
+        ownerServerId: () => ownerServerId,
+      ),
+      CommandNode() => rawNode.copyWith(
+        id: newId,
+        name: () => null,
+        ownerServerId: () => ownerServerId,
+      ),
+      LocalNode() => rawNode.copyWith(
+        id: newId,
+        name: () => null,
+        ownerServerId: () => ownerServerId,
+      ),
+    };
   }
 
   /// Installs a legacy v3/v4 [incoming] proxy into [Stores.node] /

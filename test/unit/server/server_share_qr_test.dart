@@ -36,28 +36,29 @@ String _ed25519(int seed) {
       '-----END OPENSSH PRIVATE KEY-----';
 }
 
-RouteServerFixture _fixture() => sshServerFixture(
+RouteServerFixture _fixture({List<String> keyIds = const []}) => sshServerFixture(
   id: 'b3f1c2d4-5a6b-7c8d-9e0f-1a2b3c4d5e6f',
   name: 'hetzner-fsn1-web-01',
   host: 'web-01.fsn1.example.com',
   port: 22,
   user: 'deploy',
   pwd: 'correct-horse-battery-staple',
-  keyId: 'k1',
+  keyIds: keyIds,
   tags: const ['prod', 'web', 'eu'],
 );
 
 ServerShare _share({int keys = 0}) {
-  final fx = _fixture();
+  final bundledKeys = [
+    for (var i = 0; i < keys; i++)
+      PrivateKeyInfo(id: 'k$i', name: 'key$i', key: _ed25519(i)),
+  ];
+  final fx = _fixture(keyIds: [for (final k in bundledKeys) k.id]);
   return ServerShare(
     version: ServerShare.formatVer,
     spi: fx.spi,
     credentials: [for (final c in fx.credentials) c.toJson()],
     nodes: [for (final n in fx.nodes) n.toJson()],
-    keys: [
-      for (var i = 0; i < keys; i++)
-        PrivateKeyInfo(id: 'k$i', name: 'key$i', key: _ed25519(i)),
-    ],
+    keys: bundledKeys,
   );
 }
 

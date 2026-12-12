@@ -112,7 +112,11 @@ extension _Actions on _SshDiscoveryViewState {
       for (final data in plan.add) {
         final ok =
             !data.resolvedJumpIds.any(failed.contains) &&
-            await _add(notifier, data);
+            await _add(
+              notifier,
+              data,
+              resolvedJumpNodes: plan.jumpNodeOverrides[data.base.id],
+            );
         if (ok) {
           added++;
         } else {
@@ -161,8 +165,14 @@ extension _Actions on _SshDiscoveryViewState {
       }
       direct[key] = ssh;
     }
-    final known = hostKeysByServer(loadKnownHostFingerprints());
-    final storedTypes = hostKeyTypesOf(known, servers.keys.toSet());
+    final known = loadKnownHostFingerprints();
+    final keyOwners = <String>{
+      ...servers.keys,
+      for (final s in servers.values)
+        for (final r in s.routes)
+          if (r.enabled) r.nodeId,
+    };
+    final storedTypes = hostKeyTypesOf(known, keyOwners);
     // Nothing to compare one key with.
     if (direct.length < 2 && storedTypes.isEmpty) {
       return (hosts: selected, into: const <String, List<String>>{});
@@ -276,9 +286,16 @@ extension _Actions on _SshDiscoveryViewState {
     return _ui.sources.firstWhereOrNull((s) => s.id == id)?.label ?? id;
   }
 
-  Future<bool> _add(ServersNotifier notifier, LegacySpiData data) async {
+  Future<bool> _add(
+    ServersNotifier notifier,
+    LegacySpiData data, {
+    Map<String, List<String>>? resolvedJumpNodes,
+  }) async {
     try {
-      final lifted = liftDiscoveredServer(data);
+      final lifted = liftDiscoveredServer(
+        data,
+        resolvedJumpNodes: resolvedJumpNodes,
+      );
       final hasStores =
           getIt.isRegistered<ServerStore>() ||
           getIt.isRegistered<NodeStore>() ||
@@ -306,11 +323,18 @@ extension _Actions on _SshDiscoveryViewState {
 
 /// Lifts a discovered [LegacySpiData] into its route-native [LiftedServer]
 /// using the live stores when registered.
-LiftedServer liftDiscoveredServer(LegacySpiData data) => LegacySpi.liftData(
+LiftedServer liftDiscoveredServer(
+  LegacySpiData data, {
+  Map<String, List<String>>? resolvedJumpNodes,
+}) => LegacySpi.liftData(
   data,
-  resolveJumpNodes: getIt.isRegistered<ServerStore>()
-      ? Stores.server.dialableSshNodeIdsOf
-      : null,
+  resolveJumpNodes: (jumpId) {
+    if (resolvedJumpNodes?[jumpId] case final pinned?) return pinned;
+    if (getIt.isRegistered<ServerStore>()) {
+      return Stores.server.dialableSshNodeIdsOf(jumpId);
+    }
+    return const [];
+  },
   proxyExists: getIt.isRegistered<NodeStore>()
       ? (id) => Stores.node.fetchOne(id) is ProxyNode
       : null,
@@ -348,33 +372,56 @@ LiftedServer liftDiscoveredServer(LegacySpiData data) => LegacySpi.liftData(
     return Stores.credential.fetchOne(id);
   }
 
-  bool matchesDirectServer(Spi? server, String? user) {
-    if (server == null || server.routes.isEmpty) return false;
-    if (nodesById == null && !hasNodeStore) return false;
-    if (SpiRouteQuery.isLocalServer(server, nodesById: nodesById)) return false;
-    for (final r in server.routes) {
-      if (!r.enabled) continue;
-      final node = lookupNode(r.nodeId);
-      if (node is! SshNode) continue;
-      if (node.via != null) continue;
-      if (nodesById == null &&
-          hasNodeStore &&
-          PendingRefs.nodeViaOf(Stores.node.db, node.id) != null) {
-        continue;
-      }
-      if (user == null) return true;
-      final cred = lookupCred(node.credentialId);
-      if (cred is route.SshCredential && cred.user == user) return true;
+  bool matchesDirectNode(SshNode node, String? user) {
+    if (node.via != null) return false;
+    if (nodesById == null &&
+        hasNodeStore &&
+        PendingRefs.nodeViaOf(Stores.node.db, node.id) != null) {
+      return false;
     }
-    return false;
+    if (user == null) return true;
+    final cred = lookupCred(node.credentialId);
+    return cred is route.SshCredential && cred.user == user;
   }
 
+  // Index enabled direct SSH nodes by node ID and by server ID so per-node
+  // pins verify fingerprint, direct-route eligibility, and username on the
+  // exact pinned node (never mixing route A's pin with route B's username).
+  final directNodesById = <String, List<SshNode>>{};
+  final directNodesByServerId = <String, List<SshNode>>{};
+  if (nodesById != null || hasNodeStore) {
+    for (final server in servers.values) {
+      if (server.routes.isEmpty) continue;
+      if (SpiRouteQuery.isLocalServer(server, nodesById: nodesById)) continue;
+      for (final r in server.routes) {
+        if (!r.enabled) continue;
+        final node = lookupNode(r.nodeId);
+        if (node is! SshNode) continue;
+        (directNodesById[node.id] ??= []).add(node);
+        (directNodesByServerId[server.id] ??= []).add(node);
+      }
+    }
+  }
+  final validOwnerIds = <String>{
+    ...directNodesById.keys,
+    ...directNodesByServerId.keys,
+  };
+
   for (final MapEntry(:key, value: (:ids, :user)) in keys.entries) {
-    final matches = {
+    final matchedOwners = {
       for (final id in ids)
-        ...serversWithHostKey(id, knownHosts, servers.keys.toSet()),
+        ...serversWithHostKey(id, knownHosts, validOwnerIds),
     };
-    if (matches.any((id) => matchesDirectServer(servers[id], user))) {
+    final alreadyKnown = matchedOwners.any((ownerId) {
+      final byNode = directNodesById[ownerId];
+      if (byNode != null) {
+        return byNode.any((n) => matchesDirectNode(n, user));
+      }
+      final byServer = directNodesByServerId[ownerId];
+      return byServer != null &&
+          byServer.any((n) => matchesDirectNode(n, user));
+    });
+    if (alreadyKnown) {
       known.add(key);
       continue;
     }
@@ -408,13 +455,20 @@ LiftedServer liftDiscoveredServer(LegacySpiData data) => LegacySpi.liftData(
 ///
 /// "Already there" is an address a server connects to, its alternate
 /// included: a hop at the address merged into another server is that server.
-({List<LegacySpiData> add, Map<String, String> ids}) planDiscoveredServers(
+({
+  List<LegacySpiData> add,
+  Map<String, String> ids,
+  Map<String, String> matchedNodeIds,
+  Map<String, Map<String, List<String>>> jumpNodeOverrides,
+})
+planDiscoveredServers(
   Iterable<DiscoveredSshHost> hosts,
   List<Spi> existing, {
   Map<String, Node>? nodesById,
   Map<String, route.Credential>? credentialsById,
 }) {
   final ids = <String, String>{};
+  final matchedNodeIds = <String, String>{};
   final fresh = <LegacySpiData>[];
 
   bool reachesLegacy(
@@ -449,18 +503,19 @@ LiftedServer liftDiscoveredServer(LegacySpiData data) => LegacySpi.liftData(
 
   void take(LegacySpiData data, {required bool user}) {
     if (ids.containsKey(data.base.id)) return;
-    final existingMatch = existing.firstWhereOrNull(
-      (e) => DiscoveredSshHost.sameHost(
+    for (final e in existing) {
+      final matchedNodeId = DiscoveredSshHost.matchingRouteNodeId(
         data,
         e,
         user: user,
         nodesById: nodesById,
         credentialsById: credentialsById,
-      ),
-    );
-    if (existingMatch != null) {
-      ids[data.base.id] = existingMatch.id;
-      return;
+      );
+      if (matchedNodeId != null) {
+        ids[data.base.id] = e.id;
+        matchedNodeIds[data.base.id] = matchedNodeId;
+        return;
+      }
     }
     final freshMatch = fresh.firstWhereOrNull(
       (e) => reachesLegacy(e, data, user: user),
@@ -501,17 +556,31 @@ LiftedServer liftDiscoveredServer(LegacySpiData data) => LegacySpi.liftData(
   for (final data in fresh) {
     place(data, {});
   }
-  final pointed = [
-    for (final data in ordered)
-      switch (data.ssh) {
-        final ssh? when ssh.resolvedJumpIds.isNotEmpty => data.copyWith(
-          ssh: () => ssh.copyWith(
-            jumpIds: () => [for (final id in ssh.resolvedJumpIds) ids[id] ?? id],
-          ),
-        ),
-        _ => data,
-      },
-  ];
+  final jumpNodeOverrides = <String, Map<String, List<String>>>{};
+  final pointed = <LegacySpiData>[];
+  for (final data in ordered) {
+    final ssh = data.ssh;
+    if (ssh != null && ssh.resolvedJumpIds.isNotEmpty) {
+      final overrides = <String, List<String>>{};
+      final mappedJumpIds = <String>[];
+      for (final origId in ssh.resolvedJumpIds) {
+        final resolvedId = ids[origId] ?? origId;
+        mappedJumpIds.add(resolvedId);
+        if (matchedNodeIds[origId] case final matchedNodeId?) {
+          final list = overrides[resolvedId] ??= [];
+          if (!list.contains(matchedNodeId)) list.add(matchedNodeId);
+        }
+      }
+      if (overrides.isNotEmpty) {
+        jumpNodeOverrides[data.base.id] = overrides;
+      }
+      pointed.add(
+        data.copyWith(ssh: () => ssh.copyWith(jumpIds: () => mappedJumpIds)),
+      );
+    } else {
+      pointed.add(data);
+    }
+  }
   final resolvedBases = ServerDeduplication.resolveNameConflicts(
     [for (final data in pointed) data.base],
     existingServers: existing,
@@ -522,5 +591,7 @@ LiftedServer liftDiscoveredServer(LegacySpiData data) => LegacySpi.liftData(
         pointed[i].copyWith(base: resolvedBases[i]),
     ],
     ids: ids,
+    matchedNodeIds: matchedNodeIds,
+    jumpNodeOverrides: jumpNodeOverrides,
   );
 }
