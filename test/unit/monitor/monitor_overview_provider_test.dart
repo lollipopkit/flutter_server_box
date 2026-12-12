@@ -7,14 +7,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
 import 'package:server_box/data/model/server/monitor/monitor_capabilities.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server.dart';
-import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/server/monitor_overview.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/res/status.dart';
 import 'package:server_box/data/store/stores.dart';
 
+import '../../helpers/route_fixture.dart';
 import '../../helpers/test_db.dart';
 
 class _Server extends ServerNotifier {
@@ -42,13 +41,12 @@ void main() {
   });
 
   test('an agent with nothing to poll is built without a read', () async {
-    Stores.server.put(
-      Spi(
-        id: 'a',
-        name: 'box',
-        // Nothing listens: a read would fail, and none is made.
-        monitorHttp: const MonitorHttpCredential(addr: 'http://127.0.0.1:9', pwd: 'pw'),
-      ),
+    seedMonitorServer(
+      id: 'a',
+      name: 'box',
+      // Nothing listens: a read would fail, and none is made.
+      url: 'http://127.0.0.1:9',
+      pwd: 'pw',
     );
     final container = ProviderContainer(overrides: [serverProvider.overrideWith2((_) => _Server())]);
     addTearDown(container.dispose);

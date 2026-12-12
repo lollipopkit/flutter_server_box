@@ -17,6 +17,7 @@ import 'package:server_box/data/model/app/scripts/cmd_types.dart';
 import 'package:server_box/data/model/app/tab.dart';
 import 'package:server_box/data/model/server/pve_config.dart';
 import 'package:server_box/data/model/server/server.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/status/disk_smart.dart';
 import 'package:server_box/data/provider/app/session_requests.dart';
 import 'package:server_box/data/provider/server/single.dart';
@@ -25,25 +26,25 @@ import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/server/detail/view.dart';
 
-import '../helpers/spi_fixture.dart';
+import '../helpers/route_fixture.dart';
 import '../helpers/test_db.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   const sid = 'srv-cards';
-  final spi = spiFixture(
-    id: sid,
-    name: 'web',
-    ip: 'h',
-    user: 'u',
-    autoConnect: false,
-  );
+  late Spi spi;
 
   setUp(() async {
     await openTestDb();
     Stores.setting.serverStatusUpdateInterval.put(0);
-    Stores.server.put(spi);
+    spi = seedSshServer(
+      id: sid,
+      name: 'web',
+      host: 'h',
+      user: 'u',
+      autoConnect: false,
+    );
   });
 
   tearDown(closeTestDb);

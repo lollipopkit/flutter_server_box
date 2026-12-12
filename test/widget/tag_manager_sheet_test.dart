@@ -18,7 +18,7 @@ import 'package:server_box/view/page/server/tab/empty.dart';
 import 'package:server_box/view/widget/tag_manager_sheet.dart';
 import 'package:server_box/view/widget/tag_switcher.dart';
 
-import '../helpers/spi_fixture.dart';
+import '../helpers/route_fixture.dart';
 import '../helpers/test_db.dart';
 
 void main() {
@@ -96,22 +96,18 @@ void main() {
   testWidgets(
     'manages server tags on one SheetStack: create, duplicate check, rename, hide-instead, delete, and ungrouped filter',
     (tester) async {
-      Stores.server.put(
-        spiFixture(
-          id: 'srv-1',
-          name: 'web-1',
-          ip: '10.0.0.1',
-          user: 'root',
-          tags: const ['prod'],
-        ),
+      seedSshServer(
+        id: 'srv-1',
+        name: 'web-1',
+        host: '10.0.0.1',
+        user: 'root',
+        tags: const ['prod'],
       );
-      Stores.server.put(
-        spiFixture(
-          id: 'srv-2',
-          name: 'lab-1',
-          ip: '10.0.0.2',
-          user: 'root',
-        ),
+      seedSshServer(
+        id: 'srv-2',
+        name: 'lab-1',
+        host: '10.0.0.2',
+        user: 'root',
       );
 
       final picked = <String>[];
@@ -265,14 +261,12 @@ void main() {
   testWidgets(
     'showManagedTagPicker creates, toggles, shows hidden badge, and follows live renames from Manage tags',
     (tester) async {
-      Stores.server.put(
-        spiFixture(
-          id: 'srv-1',
-          name: 'web-1',
-          ip: '10.0.0.1',
-          user: 'root',
-          tags: const ['prod', 'archive'],
-        ),
+      seedSshServer(
+        id: 'srv-1',
+        name: 'web-1',
+        host: '10.0.0.1',
+        user: 'root',
+        tags: const ['prod', 'archive'],
       );
       final tags = ValueNotifier<Set<String>>({'prod'});
       addTearDown(tags.dispose);
@@ -369,14 +363,12 @@ void main() {
   testWidgets(
     'showManagedTagSheet toggles Server, BMC, and Uptimer category filters',
     (tester) async {
-      Stores.server.put(
-        spiFixture(
-          id: 'srv-1',
-          name: 'web-1',
-          ip: '10.0.0.1',
-          user: 'root',
-          tags: const ['prod'],
-        ),
+      seedSshServer(
+        id: 'srv-1',
+        name: 'web-1',
+        host: '10.0.0.1',
+        user: 'root',
+        tags: const ['prod'],
       );
       Stores.bmcTarget.put(
         const BmcTarget(
@@ -478,14 +470,12 @@ void main() {
   testWidgets(
     'showManagedTagSinglePicker syncs live rename/delete without ghost chips and clears to None',
     (tester) async {
-      Stores.server.put(
-        spiFixture(
-          id: 'srv-1',
-          name: 'web-1',
-          ip: '10.0.0.1',
-          user: 'root',
-          tags: const ['ops'],
-        ),
+      seedSshServer(
+        id: 'srv-1',
+        name: 'web-1',
+        host: '10.0.0.1',
+        user: 'root',
+        tags: const ['ops'],
       );
       String? pickedResult;
       final container = ProviderContainer();

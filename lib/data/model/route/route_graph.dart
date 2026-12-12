@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:server_box/data/model/route/credential.dart';
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/route/server_route.dart';
@@ -208,6 +210,44 @@ final class RouteGraph {
   /// Legacy pre-v2 Monitor basic-auth username carried for isolate workers.
   // TODO(#2107): remove once legacy Monitor basic-auth agents are dropped.
   final String? legacyMonitorUser;
+
+  /// Canonical value key capturing the server's route topology, endpoints,
+  /// credentials, and pending hops so queued transfers with the same `Spi.id`
+  /// remain distinct after a route or endpoint edit.
+  String get endpointKey => jsonEncode({
+    'serverId': serverId,
+    'routes': [for (final r in routes) r.toJson()],
+    'nodes': {
+      for (final k in nodes.keys.toList()..sort()) k: nodes[k]!.toJson(),
+    },
+    'credentials': {
+      for (final k in credentials.keys.toList()..sort())
+        k: credentials[k]!.toJson(),
+    },
+    'tailscaleAccounts': {
+      for (final k in tailscaleAccounts.keys.toList()..sort())
+        k: tailscaleAccounts[k]!.toJson(),
+    },
+    if (dialMode != null) 'dialMode': dialMode!.name,
+    if (sshUsage != null && !sshUsage!.isDefault)
+      'sshUsage': sshUsage!.toJson(),
+    if (pendingNodeVias.isNotEmpty)
+      'pendingNodeVias': {
+        for (final k in pendingNodeVias.keys.toList()..sort())
+          k: pendingNodeVias[k],
+      },
+    if (pendingNodeCreds.isNotEmpty)
+      'pendingNodeCreds': {
+        for (final k in pendingNodeCreds.keys.toList()..sort())
+          k: pendingNodeCreds[k],
+      },
+    if (serverNames.isNotEmpty)
+      'serverNames': {
+        for (final k in serverNames.keys.toList()..sort()) k: serverNames[k],
+      },
+    if (legacyMonitorUser != null && legacyMonitorUser!.isNotEmpty)
+      'legacyMonitorUser': legacyMonitorUser,
+  });
 
   RouteGraph copyWith({
     List<ServerRoute>? routes,

@@ -26,9 +26,9 @@ import 'package:server_box/view/page/virt/resources.dart';
 import 'package:server_box/view/page/virt/storage.dart';
 import 'package:server_box/view/page/virt/tab.dart';
 
+import '../helpers/route_fixture.dart';
 import '../helpers/rust_lib_helper.dart';
 import '../helpers/segment.dart';
-import '../helpers/spi_fixture.dart';
 import '../helpers/test_db.dart';
 
 const _pve = 'srv-pve';
@@ -325,9 +325,7 @@ void main() {
   setUp(() async {
     await openTestDb();
     Stores.setting.serverStatusUpdateInterval.put(0);
-    Stores.server.put(
-      spiFixture(id: _pve, name: 'pve-host', ip: 'h1', autoConnect: false),
-    );
+    seedSshServer(id: _pve, name: 'pve-host', host: 'h1', autoConnect: false);
     Stores.pve.put(_pve, const PveConfig(addr: 'https://localhost:8006'));
     _calls.clear();
     _sent.clear();

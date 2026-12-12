@@ -25,8 +25,8 @@ import 'package:server_box/view/page/server/card/style.dart';
 import 'package:server_box/view/page/server/tab/tab.dart';
 import 'package:server_box/view/widget/status/density.dart';
 
+import '../helpers/route_fixture.dart';
 import '../helpers/rust_lib_helper.dart';
-import '../helpers/spi_fixture.dart';
 import '../helpers/test_db.dart';
 
 const _cred = BmcCredential(id: 'c1', name: 'rack', user: 'root', pwd: 'pw');
@@ -187,13 +187,12 @@ void main() {
     tester,
   ) async {
     final l10nEn = AppLocalizationsEn();
-    final srv = spiFixture(
+    seedSshServer(
       id: 'srv-1',
       name: 'host-one',
-      ip: '10.0.0.1',
+      host: '10.0.0.1',
       autoConnect: false,
     );
-    Stores.server.put(srv);
     Stores.bmcTarget.put(
       const BmcTarget(
         id: 'bmc-linked',

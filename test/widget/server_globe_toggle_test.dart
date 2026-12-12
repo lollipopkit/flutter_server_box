@@ -15,7 +15,7 @@ import 'package:server_box/view/page/server/widget/server_globe.dart';
 import 'package:server_box/view/widget/globe/view.dart';
 
 import '../helpers/geo_fixture.dart';
-import '../helpers/spi_fixture.dart';
+import '../helpers/route_fixture.dart';
 import '../helpers/test_db.dart';
 
 /// The globe as the server tab reaches it: whether the button is there, what
@@ -82,14 +82,12 @@ void main() {
   }
 
   void addServer({String id = 'srv-1', String ip = '8.8.8.8'}) {
-    Stores.server.put(
-      spiFixture(
-        id: id,
-        name: 'srv $id',
-        ip: ip,
-        user: 'u',
-        autoConnect: false,
-      ),
+    seedSshServer(
+      id: id,
+      name: 'srv $id',
+      host: ip,
+      user: 'u',
+      autoConnect: false,
     );
   }
 

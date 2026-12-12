@@ -17,7 +17,6 @@ import 'package:server_box/data/model/server/pve_config.dart';
 import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/server_exec.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/virt/virt.dart';
 import 'package:server_box/data/model/virt/virt_hardware.dart';
 import 'package:server_box/data/model/virt/virt_manage.dart';
@@ -30,6 +29,7 @@ import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/src/rust/api/script.dart' as script;
 import 'package:server_box/view/page/virt/console_connect.dart';
 
+import '../../helpers/route_fixture.dart';
 import '../../helpers/rust_lib_helper.dart';
 
 const _dir = 'crates/sbm_virt/tests/fixtures/libvirt';
@@ -55,8 +55,21 @@ String _overviewStopped() => _overview().replaceFirst(
 
 const _run = '8a2ed2a2-83e1-4c41-ad0a-a57d54d0d649'; // cirros-run
 
-Spi _spi(String id) =>
-    Spi(id: id, name: id, ssh: const SshCredential(ip: '10.0.0.1'));
+Spi _spi(String id, {String host = '10.0.0.1', bool autoConnect = true}) =>
+    sshServerFixture(
+      id: id,
+      name: id,
+      host: host,
+      autoConnect: autoConnect,
+    ).spi;
+
+Spi _seedSpi(String id, {String host = '10.0.0.1', bool autoConnect = true}) =>
+    seedSshServer(
+      id: id,
+      name: id,
+      host: host,
+      autoConnect: autoConnect,
+    );
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -99,7 +112,7 @@ void main() {
 
   test('hosts: PVE by its row, libvirt by probing, the rest aside', () async {
     for (final id in ['pve', 'kvm', 'plain']) {
-      Stores.server.put(_spi(id));
+      _seedSpi(id);
     }
     Stores.pve.put('pve', const PveConfig(addr: 'https://localhost:8006'));
     final pveExec = _Exec((_) => fail('a PVE host is not probed'));
@@ -131,7 +144,7 @@ void main() {
   });
 
   test('a host: loads, tracks an action in flight, refreshes after', () async {
-    Stores.server.put(_spi('kvm'));
+    _seedSpi('kvm');
     final gate = Completer<void>();
     final exec = _Exec((call) async {
       if (call.script.contains('V shutdown')) {
@@ -173,7 +186,7 @@ void main() {
   });
 
   test('force stop takes over from a shutdown still waiting', () async {
-    Stores.server.put(_spi('kvm'));
+    _seedSpi('kvm');
     final shutdownGate = Completer<void>();
     final exec = _Exec((call) async {
       if (call.script.contains('V shutdown')) {
@@ -214,7 +227,7 @@ void main() {
   });
 
   test('a refresh asked for during another waits for its own run', () async {
-    Stores.server.put(_spi('kvm'));
+    _seedSpi('kvm');
     var gate = Completer<void>();
     var loads = 0;
     final exec = _Exec((call) async {
@@ -247,7 +260,7 @@ void main() {
 
   test('a snapshot operation: one per guest, power included; lists follow',
       () async {
-    Stores.server.put(_spi('kvm'));
+    _seedSpi('kvm');
     final gate = Completer<void>();
     final exec = _Exec((call) async {
       if (call.script.contains('V snapshot-create-as')) {
@@ -299,7 +312,7 @@ void main() {
 
   test('a storage or network change: one per pool at a time; lists read again',
       () async {
-    Stores.server.put(_spi('kvm'));
+    _seedSpi('kvm');
     final gate = Completer<void>();
     var storageReads = 0;
     var networkReads = 0;
@@ -369,7 +382,7 @@ void main() {
 
   test('a rebuild: what ran on the old backend leaves the new one alone',
       () async {
-    Stores.server.put(_spi('kvm'));
+    _seedSpi('kvm');
     final gates = <Completer<void>>[];
     final exec = _Exec((call) async {
       if (call.script.contains('V snapshot-create-as')) {
@@ -416,7 +429,7 @@ void main() {
   });
 
   test('a snapshot operation has the hardware and snapshots read again', () async {
-    Stores.server.put(_spi('kvm'));
+    _seedSpi('kvm');
     var failCreate = false;
     final exec = _Exec((call) async {
       if (call.script.contains('V snapshot-create-as')) {
@@ -458,7 +471,7 @@ void main() {
   });
 
   test('changeHardware bumps hw and storage revisions even on failure', () async {
-    Stores.server.put(_spi('kvm'));
+    _seedSpi('kvm');
     final exec = _Exec((call) async {
       if (call.script.contains('setvcpus') || call.script.contains('virt.hw')) {
         return _fail('error: failed');
@@ -498,7 +511,7 @@ void main() {
 
   group('restart to apply (libvirt)', () {
     test('the guest stays reserved from the shutdown to the start', () async {
-      Stores.server.put(_spi('kvm'));
+      _seedSpi('kvm');
       var down = false;
       Completer<void>? wait;
       final exec = _Exec((call) async {
@@ -553,7 +566,7 @@ void main() {
     });
 
     test('a force stop taking over ends it: the guest is not started', () async {
-      Stores.server.put(_spi('kvm'));
+      _seedSpi('kvm');
       var down = false;
       Completer<void>? wait;
       final exec = _Exec((call) async {
@@ -596,7 +609,7 @@ void main() {
 
   test('the reads below the host follow a rebuild onto the same kind',
       () async {
-    Stores.server.put(_spi('kvm'));
+    _seedSpi('kvm');
     var networkReads = 0;
     final exec = _Exec((call) async {
       if (call.script.contains('net-list')) {
@@ -621,7 +634,7 @@ void main() {
   });
 
   test('a guest\'s hardware read does not keep the host alive', () async {
-    Stores.server.put(_spi('kvm'));
+    _seedSpi('kvm');
     final c = container({'kvm': _Exec((_) => _ok(_overview()))});
     final hw = c.listen(virtHardwareProvider('kvm', _run), (_, _) {});
     await _until(() => !c.read(virtHardwareProvider('kvm', _run)).isLoading);
@@ -633,7 +646,7 @@ void main() {
 
   test('a pool is not changed while something is uploaded into it, nor '
       'uploaded into while it is changed', () async {
-    Stores.server.put(_spi('kvm'));
+    _seedSpi('kvm');
     final gate = Completer<void>();
     final exec = _Exec((call) async {
       if (call.script.contains('vol-create-as')) {
@@ -693,7 +706,7 @@ void main() {
   });
 
   test('a PVE node\'s networks take one change at a time', () async {
-    Stores.server.put(_spi('kvm'));
+    _seedSpi('kvm');
     final c = container({'kvm': _Exec((_) async => _ok(_overview()))});
     final provider = virtHostProvider('kvm');
     final sub = c.listen(provider, (_, _) {});
@@ -745,12 +758,8 @@ void main() {
   });
 
   group('what is probed without being asked', () {
-    Spi spi({bool autoConnect = true}) => Spi(
-      id: 's',
-      name: 's',
-      ssh: const SshCredential(ip: '10.0.0.1'),
-      autoConnect: autoConnect,
-    );
+    Spi spi({bool autoConnect = true}) =>
+        _spi('s', autoConnect: autoConnect);
     ServerState st(ServerConn conn) =>
         ServerState(spi: spi(), status: InitStatus.status, conn: conn);
 
@@ -809,15 +818,8 @@ void main() {
     });
 
     test('the first listing probes only those; "Check all" probes the rest', () async {
-      Stores.server.put(_spi('up'));
-      Stores.server.put(
-        Spi(
-          id: 'closed',
-          name: 'closed',
-          ssh: const SshCredential(ip: '10.0.0.2'),
-          autoConnect: false,
-        ),
-      );
+      _seedSpi('up');
+      _seedSpi('closed', host: '10.0.0.2', autoConnect: false);
       final version = _section('virt.version', _fixture('version_libvirt11.txt'));
       final up = _Exec((_) => _ok(version));
       final closed = _Exec((_) => _ok(version));
@@ -841,7 +843,7 @@ void main() {
   });
 
   test('a console opened on a host not built yet loads it once', () async {
-    Stores.server.put(_spi('kvm'));
+    _seedSpi('kvm');
     final exec = _Exec((_) => _ok(_overview()));
     final c = container({'kvm': exec});
     // One overview script per load (the pool types are read once, besides).
@@ -868,7 +870,7 @@ void main() {
 
   group('the backend follows the PVE row', () {
     test('gaining one makes a PVE host, losing it a libvirt one', () async {
-      Stores.server.put(_spi('kvm'));
+      _seedSpi('kvm');
       final c = container({'kvm': _Exec((_) => _ok(_overview()))});
       final provider = virtHostProvider('kvm');
       final sub = c.listen(provider, (_, _) {});
@@ -889,7 +891,7 @@ void main() {
     });
 
     test('an edit reaches the running backend without a rebuild', () async {
-      Stores.server.put(_spi('pve'));
+      _seedSpi('pve');
       Stores.pve.put('pve', const PveConfig(addr: 'https://127.0.0.1:1'));
       final c = container({'pve': _Exec((_) => fail('not probed'))});
       final provider = virtHostProvider('pve');
@@ -925,7 +927,7 @@ void main() {
   });
 
   test('a host that needs a sudo password waits for it', () async {
-    Stores.server.put(_spi('kvm'));
+    _seedSpi('kvm');
     final refused = [
       for (final key in [
         'virt.version',

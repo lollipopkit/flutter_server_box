@@ -13,13 +13,13 @@ import 'package:server_box/core/ssh/adhoc_prompt.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/data/model/ai/agent_command.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/provider/ai/adhoc_ssh.dart';
 import 'package:server_box/data/provider/ai/global_agent_tools.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/store/stores.dart';
 
+import '../../helpers/route_fixture.dart';
 import '../../helpers/rust_lib_helper.dart';
 
 void main() {
@@ -45,14 +45,8 @@ void main() {
     await SqliteDb.close();
   });
 
-  const remoteSpi = Spi(
-    name: 'Prod',
-    id: 'srv-prod',
-    ssh: SshCredential(ip: '10.0.0.10', port: 22, user: 'root'),
-  );
-  const localSpi = Spi(name: 'This Mac', id: 'srv-local', local: true);
-
   group('GlobalAgentToolService dispatch', () {
+    late Spi remoteSpi;
     late _FakeExec exec;
     late _ExecNotifier notifier;
     late ProviderContainer container;
@@ -62,7 +56,13 @@ void main() {
     setUp(() {
       exec = _FakeExec();
       notifier = _ExecNotifier(exec);
-      Stores.server.put(remoteSpi);
+      remoteSpi = seedSshServer(
+        name: 'Prod',
+        id: 'srv-prod',
+        host: '10.0.0.10',
+        port: 22,
+        user: 'root',
+      );
       container = ProviderContainer(
         overrides: [
           serverProvider(remoteSpi.id).overrideWith(() => notifier),
@@ -228,6 +228,8 @@ void main() {
         ? null
         : 'host local exec is not available on this platform';
 
+    late Spi remoteSpi;
+    late Spi localSpi;
     late _FakeExec localExec;
     late _ExecNotifier localNotifier;
     late ProviderContainer container;
@@ -237,8 +239,14 @@ void main() {
     setUp(() {
       localExec = _FakeExec();
       localNotifier = _ExecNotifier(localExec);
-      Stores.server.put(remoteSpi);
-      Stores.server.put(localSpi);
+      remoteSpi = seedSshServer(
+        name: 'Prod',
+        id: 'srv-prod',
+        host: '10.0.0.10',
+        port: 22,
+        user: 'root',
+      );
+      localSpi = seedLocalServer(name: 'This Mac', id: 'srv-local');
       container = ProviderContainer(
         overrides: [
           serverProvider(localSpi.id).overrideWith(() => localNotifier),

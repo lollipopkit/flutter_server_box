@@ -99,8 +99,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:xterm_plus/core.dart';
 
 import '../helpers/fake_shell.dart';
+import '../helpers/route_fixture.dart';
 import '../helpers/rust_lib_helper.dart';
-import '../helpers/spi_fixture.dart';
 import '../helpers/test_db.dart';
 
 /// Every page a route pushes has a way back on screen, at any width and after
@@ -112,13 +112,10 @@ import '../helpers/test_db.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  final spi = spiFixture(id: 's', name: 'web', ip: 'h', user: 'u');
+  const sid = 's';
 
-  /// [spi], saved: most pages over a server look it up by id.
-  Spi stored() {
-    Stores.server.put(spi);
-    return spi;
-  }
+  /// Pure route-backed server, saved: most pages over a server look it up by id.
+  Spi stored() => seedSshServer(id: sid, name: 'web', host: 'h', user: 'u');
 
   SpiRequiredArgs onServer() => SpiRequiredArgs(stored());
 
@@ -252,10 +249,11 @@ void main() {
     'PermissionsPage': (c) => AgentPermissions.route.go(
       c,
       MonitorPermissionsSource(
-        const Spi(
+        seedMonitorServer(
           id: 'perm',
           name: 'perm',
-          monitorHttp: MonitorHttpCredential(addr: 'http://127.0.0.1:9', pwd: 'p'),
+          url: 'http://127.0.0.1:9',
+          pwd: 'p',
         ),
       ),
     ),
@@ -296,13 +294,11 @@ void main() {
     'MonitorSettingsPage': (c) => MonitorSettingsPage.route.go(
       c,
       MonitorSettingsArgs(
-        spi: Spi(
+        spi: seedMonitorServer(
           id: 'way-back-monitor',
           name: 'web',
-          monitorHttp: const MonitorHttpCredential(
-            addr: 'http://127.0.0.1:9',
-            pwd: 'p',
-          ),
+          url: 'http://127.0.0.1:9',
+          pwd: 'p',
         ),
         subtitle: 'web',
       ),
@@ -310,13 +306,11 @@ void main() {
     'MonitorApiTokensPage': (c) => MonitorApiTokensPage.route.go(
       c,
       MonitorApiTokensArgs(
-        Spi(
+        seedMonitorServer(
           id: 'way-back-monitor',
           name: 'web',
-          monitorHttp: const MonitorHttpCredential(
-            addr: 'http://127.0.0.1:9',
-            pwd: 'p',
-          ),
+          url: 'http://127.0.0.1:9',
+          pwd: 'p',
         ),
       ),
     ),
@@ -509,7 +503,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          serverProvider(spi.id).overrideWith(_OfflineServer.new),
+          serverProvider(sid).overrideWith(_OfflineServer.new),
           uptimerAuthSourceProvider.overrideWithValue((
             enabled: false,
             user: uptimerUser,

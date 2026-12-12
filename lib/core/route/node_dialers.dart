@@ -9,6 +9,7 @@ import 'package:server_box/core/route/dial_cancel.dart';
 import 'package:server_box/core/route/failures.dart';
 import 'package:server_box/core/route/hop_pool.dart';
 import 'package:server_box/core/route/route_transport.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/ssh/agent.dart';
 import 'package:server_box/core/ssh/algorithms.dart';
 import 'package:server_box/core/ssh/auth.dart';
@@ -272,6 +273,35 @@ final class RouteDialContext {
     return Spi(id: node.id, name: node.name ?? node.id);
   }
 
+  /// Additional host principals accepted for SSH host certificates on [node]
+  /// (i.e. the server's primary non-Tailcat SSH host when dialing a secondary
+  /// route such as an alternate address).
+  List<String> hostCertAlsoKnownAs(SshNode node) {
+    final nodeSpi = spiForNode(node);
+    final primaryNode = SpiRouteQuery.primarySshNodeOf(
+      nodeSpi,
+      nodesById: nodesById,
+    );
+    final String? primaryHost;
+    if (primaryNode != null) {
+      final primaryVia = primaryNode.via == null
+          ? null
+          : nodesById[primaryNode.via!];
+      primaryHost = primaryVia is TailcatNode ? null : primaryNode.host.trim();
+    } else {
+      // TODO(#2107): remove legacy fallback in PR 7c.
+      primaryHost = nodeSpi.ssh?.hasTailcat == true
+          ? null
+          : nodeSpi.ssh?.ip.trim();
+    }
+    if (primaryHost == null ||
+        primaryHost.isEmpty ||
+        primaryHost == node.host.trim()) {
+      return const <String>[];
+    }
+    return [primaryHost];
+  }
+
   bool _hasRecordedHostKeyOrCertTrust(SshNode node) {
     final ids = <String>{
       node.id,
@@ -283,19 +313,11 @@ final class RouteDialContext {
     }
     final lastHop = node.via == null ? null : nodesById[node.via!];
     if (lastHop is! TailcatNode && hostCertAuthorities.isNotEmpty) {
-      final nodeSpi = spiForNode(node);
-      final primaryHost = nodeSpi.ssh?.ip.trim();
-      final alsoKnownAs =
-          (primaryHost != null &&
-              primaryHost.isNotEmpty &&
-              primaryHost != node.host)
-          ? [primaryHost]
-          : const <String>[];
       if (HostCertAuthority.trustFor(
             hostCertAuthorities,
             host: node.host,
             port: node.port,
-            alsoKnownAs: alsoKnownAs,
+            alsoKnownAs: hostCertAlsoKnownAs(node),
           ) !=
           null) {
         return true;
@@ -1343,10 +1365,8 @@ Future<VerifiedSshHandle> verifySshOverTransport(
   final lastHop = node.via == null ? null : context.nodesById[node.via!];
   // Host certificates are trusted only when the last hop is NOT a TailcatNode (#2107 Other).
   final allowHostCert = lastHop is! TailcatNode;
-  final primaryHost = nodeSpi.ssh?.ip.trim();
-  final alsoKnownAs =
-      (primaryHost != null && primaryHost.isNotEmpty && primaryHost != node.host)
-      ? [primaryHost]
+  final alsoKnownAs = allowHostCert
+      ? context.hostCertAlsoKnownAs(node)
       : const <String>[];
   final hostCertificateTrust = allowHostCert && context.hostCertAuthorities.isNotEmpty
       ? HostCertAuthority.trustFor(

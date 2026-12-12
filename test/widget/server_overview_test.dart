@@ -23,7 +23,7 @@ import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/server/card/overview.dart';
 import 'package:server_box/view/page/server/card/style.dart';
 
-import '../helpers/spi_fixture.dart';
+import '../helpers/route_fixture.dart';
 import '../helpers/test_db.dart';
 
 void main() {
@@ -37,9 +37,7 @@ void main() {
     tempDir = await Directory.systemTemp.createTemp('server-box-overview-');
     await openTestDb();
     Stores.setting.serverStatusUpdateInterval.put(0);
-    Stores.server.put(
-      spiFixture(id: id, name: 'web', ip: 'h', user: 'u', autoConnect: false),
-    );
+    seedSshServer(id: id, name: 'web', host: 'h', user: 'u', autoConnect: false);
   });
 
   tearDown(() async {

@@ -9,12 +9,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart' as app_locale;
 import 'package:server_box/data/provider/ai/agent_scope.dart';
-import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/agent/history.dart';
 
 import '../helpers/llm_lib_helper.dart';
-import '../helpers/spi_fixture.dart';
+import '../helpers/route_fixture.dart';
 import '../helpers/test_db.dart';
 
 void main() {
@@ -59,7 +58,7 @@ void main() {
   testWidgets(
     'app-wide AgentHistoryPanel unifies local and terminal chats, keeps row menu buttons, and filters SSH-only servers',
     (tester) async {
-      Stores.server.put(spiFixture(id: 'srv-1', name: 'prod-web', ip: '10.0.0.1', user: 'root'));
+      seedSshServer(id: 'srv-1', name: 'prod-web', host: '10.0.0.1', user: 'root');
 
       LlmStores.chat.put(
         ChatMeta(

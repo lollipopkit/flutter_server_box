@@ -41,7 +41,7 @@ import 'package:server_box/view/widget/status/server_side_tile.dart';
 import 'package:server_box/view/widget/status/sizes.dart';
 
 import '../helpers/l10n.dart';
-import '../helpers/spi_fixture.dart';
+import '../helpers/route_fixture.dart';
 import '../helpers/test_db.dart';
 
 /// Opening a server does not leave the list.
@@ -87,14 +87,12 @@ void main() {
       });
     }
     for (final (i, name) in ['web', 'db'].indexed) {
-      Stores.server.put(
-        spiFixture(
-          id: 'srv-$i',
-          name: name,
-          ip: 'h$i',
-          user: 'u',
-          autoConnect: false,
-        ),
+      seedSshServer(
+        id: 'srv-$i',
+        name: name,
+        host: 'h$i',
+        user: 'u',
+        autoConnect: false,
       );
     }
   }
@@ -775,14 +773,12 @@ void main() {
     // with room for the cards, and nothing happened when a window was made
     // too narrow for the ones it had.
     for (var i = 0; i < 10; i++) {
-      Stores.server.put(
-        spiFixture(
-          id: 'many-$i',
-          name: 'm$i',
-          ip: 'h$i',
-          user: 'u',
-          autoConnect: false,
-        ),
+      seedSshServer(
+        id: 'many-$i',
+        name: 'm$i',
+        host: 'h$i',
+        user: 'u',
+        autoConnect: false,
       );
     }
     await pump(tester, size: const Size(1200, 900));
@@ -814,14 +810,12 @@ void main() {
     'cached card heights are reused across height resizes and invalidated when state changes in rows',
     (tester) async {
       for (var i = 0; i < 10; i++) {
-        Stores.server.put(
-          spiFixture(
-            id: 'state-$i',
-            name: 's$i',
-            ip: 'h$i',
-            user: 'u',
-            autoConnect: false,
-          ),
+        seedSshServer(
+          id: 'state-$i',
+          name: 's$i',
+          host: 'h$i',
+          user: 'u',
+          autoConnect: false,
         );
       }
       // Keep width fixed at 500 (same colWidth=484 throughout) so

@@ -5,12 +5,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/data/file/transfer.dart';
 import 'package:server_box/data/file/transfer_worker.dart';
 import 'package:server_box/data/model/file/file_ref.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
+import 'package:server_box/data/model/route/server_route.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/src/rust/frb_generated.dart';
 
+import '../../helpers/route_fixture.dart';
 import '../../helpers/rust_lib_helper.dart';
-import '../../helpers/spi_fixture.dart';
 import '../../helpers/test_db.dart';
 
 void _silentReadyEntryPoint(SendPort mainSendPort) {
@@ -234,9 +234,12 @@ void main() {
   test(
     'transferNeedsNativeLibrary allows local-to-SFTP uploads without RustLib and guards native-dependent jobs',
     () async {
-      final sftpSpi = spiFixture(name: 'srv', id: 'srv', ip: '10.0.0.1');
-      final scpSpi = sftpSpi.copyWith(
-        ssh: sftpSpi.ssh!.copyWith(fileTransport: SshFileTransport.scp),
+      final sftpSpi = seedSshServer(name: 'srv', id: 'srv', host: '10.0.0.1');
+      final scpSpi = seedSshServer(
+        name: 'srv',
+        id: 'srv-scp',
+        host: '10.0.0.1',
+        sshUsage: const SshUsage(fileTransport: SshFileTransport.scp),
       );
       final sftpRef = SshFileRef.forServer(sftpSpi, '/remote/file.txt');
       final scpRef = SshFileRef.forServer(scpSpi, '/remote/file.txt');

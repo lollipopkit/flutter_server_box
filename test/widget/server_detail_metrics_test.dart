@@ -35,26 +35,26 @@ import 'package:server_box/view/page/server/detail/focus_parts.dart';
 import 'package:server_box/view/page/server/detail/view.dart';
 import 'package:server_box/view/page/server/widget/server_func_btns.dart';
 
-import '../helpers/spi_fixture.dart';
+import '../helpers/route_fixture.dart';
 import '../helpers/test_db.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   const sid = 'srv-metrics';
-  final spi = spiFixture(
-    id: sid,
-    name: 'web',
-    ip: 'h',
-    user: 'u',
-    autoConnect: false,
-  );
+  late Spi spi;
 
   setUp(() async {
     await openTestDb();
     // 0 is off: a periodic refresh outliving the tree fails the run.
     Stores.setting.serverStatusUpdateInterval.put(0);
-    Stores.server.put(spi);
+    spi = seedSshServer(
+      id: sid,
+      name: 'web',
+      host: 'h',
+      user: 'u',
+      autoConnect: false,
+    );
   });
 
   tearDown(closeTestDb);
@@ -359,14 +359,13 @@ void main() {
 
   testWidgets('which reading leads is the machine\'s, so it goes with the '
       'machine', (tester) async {
-    final other = spiFixture(
+    final other = seedSshServer(
       id: 'srv-other',
       name: 'db',
-      ip: 'h2',
+      host: 'h2',
       user: 'u',
       autoConnect: false,
     );
-    Stores.server.put(other);
     await pump(tester, size: const Size(1200, 900));
     await tester.tap(find.text(libL10n.memory).first);
     for (var i = 0; i < 3; i++) {

@@ -16,7 +16,7 @@ import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/terminal/terminal_source.dart';
 import 'package:server_box/view/agent/screen.dart';
 
-import '../../helpers/spi_fixture.dart';
+import '../../helpers/route_fixture.dart';
 import '../../helpers/test_db.dart';
 
 Widget _page({Key? key, required SpiRequiredArgs args}) =>
@@ -50,10 +50,8 @@ void main() {
   testWidgets('names what is on screen, and the server by the id its tools take', (
     tester,
   ) async {
-    final web = spiFixture(id: 's1', name: 'web', ip: 'h', user: 'u');
-    final db = spiFixture(id: 's2', name: 'db', ip: 'h2', user: 'u');
-    Stores.server.put(web);
-    Stores.server.put(db);
+    final web = seedSshServer(id: 's1', name: 'web', host: 'h', user: 'u');
+    final db = seedSshServer(id: 's2', name: 'db', host: 'h2', user: 'u');
     final c = ProviderContainer();
     final unbind = AppContainer.bind(c);
     addTearDown(() {

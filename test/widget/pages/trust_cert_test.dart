@@ -3,9 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart' as app_locale;
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/data/model/app/error.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
-import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/res/status.dart';
@@ -13,6 +12,7 @@ import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/src/rust/api/bmc.dart' show CertInfo;
 import 'package:server_box/view/page/server/trust_cert.dart';
 
+import '../../helpers/route_fixture.dart';
 import '../../helpers/rust_lib_helper.dart';
 import '../../helpers/test_db.dart';
 
@@ -58,10 +58,10 @@ void main() {
     return (capturedContext, capturedRef);
   }
 
-  testWidgets('does nothing when monitorHttp or cert is null', (tester) async {
+  testWidgets('does nothing when monitor route or cert is null', (tester) async {
     final (context, ref) = await pumpHost(tester);
     final noMonitor = ServerState(
-      spi: const Spi(id: 'srv-1', name: 'NoMonitor', local: true),
+      spi: seedLocalServer(id: 'srv-1', name: 'NoMonitor'),
       status: InitStatus.status,
     );
     await trustMonitorCert(
@@ -76,13 +76,11 @@ void main() {
     expect(find.text(app_locale.l10n.remoteDesktopTrustCertificate), findsNothing);
 
     final withMonitor = ServerState(
-      spi: const Spi(
+      spi: seedMonitorServer(
         id: 'srv-2',
         name: 'WithMonitor',
-        monitorHttp: MonitorHttpCredential(
-          addr: 'https://10.0.0.2:3770',
-          pwd: 'secret',
-        ),
+        url: 'https://10.0.0.2:3770',
+        pwd: 'secret',
       ),
       status: InitStatus.status,
     );
@@ -99,19 +97,24 @@ void main() {
     tester,
   ) async {
     final (context, ref) = await pumpHost(tester);
-    const spi = Spi(
+    final fx = monitorServerFixture(
       id: 'srv-trust-1',
       name: 'AgentHost',
       autoConnect: false,
-      monitorHttp: MonitorHttpCredential(
-        addr: 'https://10.0.0.5:3770',
-        pwd: 'secret',
-      ),
+      url: 'https://10.0.0.5:3770',
+      pwd: 'secret',
     );
-    await ref.read(serversProvider.notifier).addServer(spi);
+    await ref
+        .read(serversProvider.notifier)
+        .save(
+          null,
+          fx.spi,
+          ownedCredentials: fx.credentials,
+          ownedNodes: fx.nodes,
+        );
     await tester.pump();
 
-    final srv = ref.read(serverProvider(spi.id));
+    final srv = ref.read(serverProvider(fx.spi.id));
     final future = trustMonitorCert(
       context,
       ref,
@@ -131,25 +134,31 @@ void main() {
     await tester.pumpAndSettle();
     await future;
 
-    final updated = ref.read(serversProvider).servers[spi.id];
-    expect(updated?.monitorHttp?.certSha256, testCert.fingerprint);
+    final updated = ref.read(serversProvider).servers[fx.spi.id]!;
+    final pinned = SpiRouteQuery.enabledMonitorNodesOf(updated).single;
+    expect(pinned.certSha256, testCert.fingerprint);
   });
 
   testWidgets('does not pin certificate when user cancels', (tester) async {
     final (context, ref) = await pumpHost(tester);
-    const spi = Spi(
+    final fx = monitorServerFixture(
       id: 'srv-trust-cancel',
       name: 'AgentCancel',
       autoConnect: false,
-      monitorHttp: MonitorHttpCredential(
-        addr: 'https://10.0.0.6:3770',
-        pwd: 'secret',
-      ),
+      url: 'https://10.0.0.6:3770',
+      pwd: 'secret',
     );
-    await ref.read(serversProvider.notifier).addServer(spi);
+    await ref
+        .read(serversProvider.notifier)
+        .save(
+          null,
+          fx.spi,
+          ownedCredentials: fx.credentials,
+          ownedNodes: fx.nodes,
+        );
     await tester.pump();
 
-    final srv = ref.read(serverProvider(spi.id));
+    final srv = ref.read(serverProvider(fx.spi.id));
     final future = trustMonitorCert(
       context,
       ref,
@@ -168,7 +177,8 @@ void main() {
     await tester.pumpAndSettle();
     await future;
 
-    final updated = ref.read(serversProvider).servers[spi.id];
-    expect(updated?.monitorHttp?.certSha256, isNull);
+    final updated = ref.read(serversProvider).servers[fx.spi.id]!;
+    final node = SpiRouteQuery.enabledMonitorNodesOf(updated).single;
+    expect(node.certSha256, isNull);
   });
 }

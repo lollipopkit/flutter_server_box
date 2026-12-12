@@ -8,11 +8,10 @@ import 'package:server_box/core/service/watch_sync.dart';
 import 'package:server_box/data/model/route/credential.dart' as route;
 import 'package:server_box/data/model/route/legacy_spi.dart' show RouteIds;
 import 'package:server_box/data/model/route/node.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/store/stores.dart';
 
-import '../../helpers/spi_fixture.dart';
+import '../../helpers/route_fixture.dart';
 import '../../helpers/test_db.dart';
 
 /// The watch app parses this payload (`PhoneConnMgr.parse`) and has no way to
@@ -35,7 +34,7 @@ void main() {
     expiresAt: inDays(90),
   );
 
-  Spi monitorSpi({
+  RouteServerFixture monitorBundle({
     required String id,
     required String name,
     String addr = addr,
@@ -44,16 +43,67 @@ void main() {
     String? certSha256,
     bool allowInsecure = false,
   }) {
-    return spiFixture(name: name, id: id).copyWith(
-      monitorHttp: MonitorHttpCredential(
-        addr: addr,
-        fallbackAddr: fallbackAddr,
-        pwd: pwd,
+    final credId = '$id:mon-cred';
+    final nodeId = RouteIds.monitorNode(id);
+    final creds = <route.Credential>[
+      route.MonitorCredential(id: credId, ownerServerId: id, pwd: pwd),
+    ];
+    final nodes = <Node>[
+      MonitorNode(
+        id: nodeId,
+        ownerServerId: id,
+        url: Uri.parse(addr.trim()),
+        credentialId: credId,
         certSha256: certSha256,
         allowInsecure: allowInsecure,
       ),
+    ];
+    final routes = <ServerRoute>[ServerRoute(nodeId: nodeId)];
+    if (fallbackAddr != null && fallbackAddr.trim().isNotEmpty) {
+      final altId = RouteIds.monitorNodeAlt(id);
+      nodes.add(
+        MonitorNode(
+          id: altId,
+          ownerServerId: id,
+          url: Uri.parse(fallbackAddr.trim()),
+          credentialId: credId,
+          certSha256: certSha256,
+          allowInsecure: allowInsecure,
+        ),
+      );
+      routes.add(ServerRoute(nodeId: altId));
+    }
+    return (
+      spi: Spi(id: id, name: name, routes: routes),
+      nodes: nodes,
+      credentials: creds,
     );
   }
+
+  Spi monitorSpi({
+    required String id,
+    required String name,
+    String addr = addr,
+    String? fallbackAddr,
+    String? pwd = 'secret',
+    String? certSha256,
+    bool allowInsecure = false,
+  }) => monitorBundle(
+    id: id,
+    name: name,
+    addr: addr,
+    fallbackAddr: fallbackAddr,
+    pwd: pwd,
+    certSha256: certSha256,
+    allowInsecure: allowInsecure,
+  ).save();
+
+  DirectMonitorEndpoint endpointOf(RouteServerFixture bundle) =>
+      SpiRouteQuery.directMonitorEndpointsOf(
+        bundle.spi,
+        nodesById: bundle.nodesById,
+        credentialsById: bundle.credentialsById,
+      ).single;
 
   Map<String, dynamic> payload({
     required List<String> selectedIds,
@@ -83,6 +133,15 @@ void main() {
   }
 
   group('the payload the watch is handed', () {
+    setUp(() async {
+      await openTestDb();
+    });
+
+    tearDown(() async {
+      await getIt.reset();
+      await closeTestDb();
+    });
+
     test('carries the plaintext opt-in, which the watch checks before sending '
         'the token', () {
       final result = payload(
@@ -180,7 +239,7 @@ void main() {
       final result = payload(
         selectedIds: ['ssh', 'a'],
         servers: [
-          spiFixture(name: 'SSH only', id: 'ssh', ip: '10.0.0.9'),
+          seedSshServer(name: 'SSH only', id: 'ssh', host: '10.0.0.9'),
           monitorSpi(id: 'a', name: 'A'),
         ],
         tokens: {'a': tok('a-token'), 'ssh': tok('ssh-token')},
@@ -240,6 +299,15 @@ void main() {
   });
 
   group('deciding which tokens survive a rebuild', () {
+    setUp(() async {
+      await openTestDb();
+    });
+
+    tearDown(() async {
+      await getIt.reset();
+      await closeTestDb();
+    });
+
     test('reuses one only for the endpoint that issued it', () {
       // A token is meaningful against one agent. Point the server somewhere
       // else and the held credential is not stale, it is the wrong agent's.
@@ -344,7 +412,7 @@ void main() {
     test('has nothing to reuse for a server that lost its monitor', () {
       final result = reusable(
         serverIds: ['ssh'],
-        servers: [spiFixture(name: 'SSH only', id: 'ssh', ip: '10.0.0.9')],
+        servers: [seedSshServer(name: 'SSH only', id: 'ssh', host: '10.0.0.9')],
         existing: {'ssh': tok('ssh-token')},
       );
 
@@ -415,7 +483,6 @@ void main() {
       test('a stale DELETE result (success=$firstSucceeds) leaves the new '
           'request its own attempts', () async {
         final server = monitorSpi(id: 'a', name: 'Alpha');
-        Stores.server.put(server);
         final first = Completer<void>();
         final lastAttempt = Completer<void>();
         var attempts = 0;
@@ -450,13 +517,13 @@ void main() {
 
     test('an exclusion during a backstop DELETE prevents a replacement mint',
         () async {
+      const movedAddr = 'https://10.0.0.2:3770';
       final original = monitorSpi(id: 'a', name: 'Alpha');
-      final moved = monitorSpi(
+      final movedBundle = monitorBundle(
         id: 'a',
         name: 'Alpha',
-        addr: 'https://10.0.0.2:3770',
+        addr: movedAddr,
       );
-      Stores.server.put(original);
       final releaseBackstop = Completer<void>();
       final attempts = <String>[];
       var issueCalls = 0;
@@ -468,39 +535,40 @@ void main() {
           tokens: {'a': tok('original')},
         ),
         writeContext: (_) async {},
-        issueToken: (_, endpoint) async {
+        issueEndpointToken: (_, ep, _) async {
           issueCalls++;
-          return tok('unexpected', endpoint: endpoint);
+          return tok('unexpected', endpoint: ep.endpoint);
         },
-        revokeToken: (spi, endpoint) async {
-          attempts.add(endpoint ?? spi.monitor!.addr);
+        revokeEndpointToken: (_, ep, _, endpointOverride) async {
+          attempts.add(endpointOverride ?? ep.url);
           if (attempts.length == 1) await releaseBackstop.future;
         },
       );
       addTearDown(sync.dispose);
 
       expect(payloadServers(await sync.buildPayload()).single['token'], 'original');
-      Stores.server.put(moved);
+      movedBundle.save();
       expect(payloadServers(await sync.buildPayload()), isEmpty);
       expect(attempts, [addr]);
       sync.updateExclusions(['a']);
       releaseBackstop.complete();
       await Future<void>.delayed(Duration.zero);
 
-      expect(attempts, [addr, moved.monitor!.addr]);
+      expect(attempts, [addr, movedAddr]);
       expect(issueCalls, 0);
     });
 
     test('a discarded mint revokes its endpoint alongside a different edit '
         'revoke after the monitor is removed', () async {
-      final original = monitorSpi(id: 'a', name: 'Alpha', pwd: 'first');
-      final moved = monitorSpi(
+      const movedAddr = 'https://10.0.0.2:3770';
+      monitorSpi(id: 'a', name: 'Alpha', pwd: 'first');
+      final movedBundle = monitorBundle(
         id: 'a',
         name: 'Alpha',
-        addr: 'https://10.0.0.2:3770',
+        addr: movedAddr,
         pwd: 'second',
       );
-      Stores.server.put(original);
+      final movedEp = endpointOf(movedBundle);
       final mint = Completer<ScopedToken>();
       final revokes = <(String, String?)>[];
       var issueCalls = 0;
@@ -508,34 +576,33 @@ void main() {
         now: () => now,
         readContext: () async => null,
         writeContext: (_) async {},
-        issueToken: (_, _) {
+        issueEndpointToken: (_, _, _) {
           issueCalls++;
           return mint.future;
         },
-        revokeToken: (spi, endpoint) async {
-          revokes.add((endpoint ?? spi.monitor!.addr, spi.monitor!.pwd));
+        revokeEndpointToken: (_, ep, _, endpointOverride) async {
+          revokes.add((endpointOverride ?? ep.url, ep.pwd));
         },
       );
       addTearDown(sync.dispose);
 
       expect(payloadServers(await sync.buildPayload()), isEmpty);
       expect(issueCalls, 1);
-      Stores.server.put(spiFixture(id: 'a', name: 'Alpha', ip: '10.0.0.2'));
-      sync.revokeEditedServer(moved);
+      seedSshServer(id: 'a', name: 'Alpha', host: '10.0.0.2');
+      sync.revokeEndpoint(movedBundle.spi, movedEp);
       expect(sync.hasPendingRevokeFor('a'), isTrue);
       expect(payloadServers(await sync.buildPayload()), isEmpty);
       mint.complete(tok('stale'));
       await Future<void>.delayed(Duration.zero);
 
-      expect(revokes, [(moved.monitor!.addr, 'second'), (addr, 'first')]);
+      expect(revokes, [(movedAddr, 'second'), (addr, 'first')]);
       expect(issueCalls, 1);
       expect(sync.hasPendingRevokeFor('a'), isFalse);
     });
 
     testWidgets('a retry timer at the credential deadline sends no DELETE',
         (tester) async {
-      final server = monitorSpi(id: 'a', name: 'Alpha');
-      Stores.server.put(server);
+      monitorSpi(id: 'a', name: 'Alpha');
       var currentTime = now;
       var attempts = 0;
       final sync = WatchSync.forTest(
@@ -565,7 +632,7 @@ void main() {
     });
 
     test('a mint without an expiry does not schedule another mint', () async {
-      Stores.server.put(monitorSpi(id: 'a', name: 'Alpha'));
+      monitorSpi(id: 'a', name: 'Alpha');
       var issueCalls = 0;
       final writes = <Map<String, dynamic>>[];
       final sync = WatchSync.forTest(
@@ -592,18 +659,16 @@ void main() {
       're-including a server while its revoke is in flight never reuses the '
       'old token, issues only after revoke settles, and does not block others',
       () async {
-        final serverA = monitorSpi(
+        monitorSpi(
           id: 'a',
           name: 'Alpha',
           addr: 'https://10.0.0.1:3770',
         );
-        final serverB = monitorSpi(
+        monitorSpi(
           id: 'b',
           name: 'Beta',
           addr: 'https://10.0.0.2:3770',
         );
-        Stores.server.put(serverA);
-        Stores.server.put(serverB);
 
         final futureExpiry =
             DateTime.now().add(const Duration(days: 60)).millisecondsSinceEpoch ~/
@@ -741,12 +806,11 @@ void main() {
     test(
       'a server that remains excluded is never re-issued after revoke finishes',
       () async {
-        final serverA = monitorSpi(
+        monitorSpi(
           id: 'a',
           name: 'Alpha',
           addr: 'https://10.0.0.1:3770',
         );
-        Stores.server.put(serverA);
 
         final futureExpiry =
             DateTime.now().add(const Duration(days: 60)).millisecondsSinceEpoch ~/
@@ -811,18 +875,16 @@ void main() {
     test(
       'an offline monitor minting slowly does not block publishing other servers',
       () async {
-        final serverA = monitorSpi(
+        monitorSpi(
           id: 'a',
           name: 'Alpha',
           addr: 'https://10.0.0.1:3770',
         );
-        final serverB = monitorSpi(
+        monitorSpi(
           id: 'b',
           name: 'Beta',
           addr: 'https://10.0.0.2:3770',
         );
-        Stores.server.put(serverA);
-        Stores.server.put(serverB);
 
         final futureExpiry =
             DateTime.now().add(const Duration(days: 60)).millisecondsSinceEpoch ~/
@@ -882,14 +944,12 @@ void main() {
     test(
       'concurrent push and requestData share one in-flight slot mint per server',
       () async {
-        final serverA = monitorSpi(
+        monitorSpi(
           id: 'a',
           name: 'Alpha',
           addr: 'https://10.0.0.1:3770',
         );
         final serverB = monitorSpi(id: 'b', name: 'Beta');
-        Stores.server.put(serverA);
-        Stores.server.put(serverB);
 
         final futureExpiry =
             DateTime.now().add(const Duration(days: 60)).millisecondsSinceEpoch ~/
@@ -972,7 +1032,6 @@ void main() {
           addr: 'https://10.0.0.9:3770',
           pwd: 'old-password',
         );
-        Stores.server.put(doomed);
 
         var attempts = 0;
         var issueCalls = 0;
@@ -982,13 +1041,13 @@ void main() {
         final sync = WatchSync.forTest(
           readContext: () async => null,
           writeContext: (_) async {},
-          issueToken: (_, _) async {
+          issueEndpointToken: (_, _, _) async {
             issueCalls++;
             throw StateError('must not mint');
           },
-          revokeToken: (spi, _) async {
+          revokeEndpointToken: (_, ep, _, _) async {
             attempts++;
-            seenPwds.add(spi.monitor?.pwd);
+            seenPwds.add(ep.pwd);
             if (attempts == 3 && !doneRetrying.isCompleted) {
               doneRetrying.complete();
             }
@@ -1017,10 +1076,8 @@ void main() {
 
     test('a reply to the watch stops waiting for a mint that never ends',
         () async {
-      Stores.server.put(monitorSpi(id: 'a', name: 'Alpha'));
-      Stores.server.put(
-        monitorSpi(id: 'b', name: 'Beta', addr: 'https://10.0.0.2:3770'),
-      );
+      monitorSpi(id: 'a', name: 'Alpha');
+      monitorSpi(id: 'b', name: 'Beta', addr: 'https://10.0.0.2:3770');
       final sync = WatchSync.forTest(
         now: () => now,
         readContext: () async => null,
@@ -1042,15 +1099,16 @@ void main() {
 
     test('a revoke queued behind slow work past its deadline is still sent',
         () async {
-      final atA = monitorSpi(id: 'a', name: 'Alpha');
-      final atB = monitorSpi(
+      final atABundle = monitorBundle(id: 'a', name: 'Alpha');
+      final atAEp = endpointOf(atABundle);
+      const addrB = 'https://10.0.0.2:3770';
+      final atBBundle = monitorBundle(
         id: 'a',
         name: 'Alpha',
-        addr: 'https://10.0.0.2:3770',
+        addr: addrB,
       );
-      Stores.server.put(
-        monitorSpi(id: 'a', name: 'Alpha', addr: 'https://10.0.0.3:3770'),
-      );
+      final atBEp = endpointOf(atBBundle);
+      monitorSpi(id: 'a', name: 'Alpha', addr: 'https://10.0.0.3:3770');
       var currentTime = now;
       final releaseFirst = Completer<void>();
       final revoked = <String>[];
@@ -1059,9 +1117,9 @@ void main() {
         now: () => currentTime,
         readContext: () async => null,
         writeContext: (_) async {},
-        issueToken: (_, endpoint) async => tok('new', endpoint: endpoint),
-        revokeToken: (spi, _) async {
-          revoked.add(spi.monitor!.addr);
+        issueEndpointToken: (_, ep, _) async => tok('new', endpoint: ep.endpoint),
+        revokeEndpointToken: (_, ep, _, endpointOverride) async {
+          revoked.add(endpointOverride ?? ep.url);
           if (revoked.length == 1) await releaseFirst.future;
           if (revoked.length == 2) secondSent.complete();
         },
@@ -1069,20 +1127,19 @@ void main() {
       );
       addTearDown(sync.dispose);
 
-      sync.revokeEditedServer(atA);
+      sync.revokeEndpoint(atABundle.spi, atAEp);
       await Future<void>.delayed(Duration.zero);
-      sync.revokeEditedServer(atB);
+      sync.revokeEndpoint(atBBundle.spi, atBEp);
       currentTime = now.add(const Duration(seconds: 10));
       releaseFirst.complete();
       await secondSent.future.timeout(const Duration(seconds: 1));
 
-      expect(revoked, [atA.monitor!.addr, atB.monitor!.addr]);
+      expect(revoked, [addr, addrB]);
     });
 
     test('a deleted server leaves no slot behind once its revoke is done',
         () async {
       final doomed = monitorSpi(id: 'a', name: 'Alpha');
-      Stores.server.put(doomed);
       final revoked = Completer<void>();
       final sync = WatchSync.forTest(
         now: () => now,
@@ -1632,7 +1689,6 @@ void main() {
         addr: 'https://10.0.0.60:3770',
         fallbackAddr: 'https://wan.example.com:3770',
       );
-      Stores.server.put(spi);
       final eps = SpiRouteQuery.directMonitorEndpointsOf(spi);
       expect(eps, hasLength(2));
 

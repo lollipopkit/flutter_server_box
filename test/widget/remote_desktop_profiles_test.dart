@@ -19,6 +19,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart' as app_locale;
 import 'package:server_box/core/route.dart';
 import 'package:server_box/data/model/server/remote_desktop.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/app/session_requests.dart';
 import 'package:server_box/data/provider/remote_desktop.dart';
 import 'package:server_box/data/store/stores.dart';
@@ -30,8 +31,8 @@ import 'package:server_box/view/page/remote_desktop/profiles.dart';
 import 'package:server_box/view/page/remote_desktop/tab.dart';
 import 'package:server_box/view/widget/group_title.dart';
 
+import '../helpers/route_fixture.dart';
 import '../helpers/rust_lib_helper.dart';
-import '../helpers/spi_fixture.dart';
 import '../helpers/test_db.dart';
 
 class _FixedRemoteDesktopSessions extends RemoteDesktopSessions {
@@ -75,19 +76,19 @@ void main() {
   setUpAll(initRustLibForTest);
 
   const sid = 'srv-rdp-1';
-  final spi = spiFixture(
-    id: sid,
-    name: 'web',
-    ip: 'h',
-    user: 'u',
-    autoConnect: false,
-  );
+  late Spi spi;
   late Directory tempDir;
 
   setUp(() async {
     tempDir = await Directory.systemTemp.createTemp('server-box-rdp-');
     await openTestDb();
-    Stores.server.put(spi);
+    spi = seedSshServer(
+      id: sid,
+      name: 'web',
+      host: 'h',
+      user: 'u',
+      autoConnect: false,
+    );
     Stores.remoteDesktop.put(
       const RemoteDesktopProfile(
         id: 'rdp-1',
@@ -303,13 +304,11 @@ void main() {
   });
 
   testWidgets('switching servers slides the right pane', (tester) async {
-    Stores.server.put(
-      spiFixture(
-        id: 'srv-other',
-        name: 'other',
-        ip: 'other',
-        autoConnect: false,
-      ),
+    seedSshServer(
+      id: 'srv-other',
+      name: 'other',
+      host: 'other',
+      autoConnect: false,
     );
     await pumpPage(tester, width: 834, home: const RemoteDesktopTabPage());
 
@@ -389,32 +388,26 @@ void main() {
   );
 
   testWidgets('the rail sorts servers and groups them by tag', (tester) async {
-    Stores.server.put(
-      spiFixture(
-        id: 'srv-lower',
-        name: 'aardvark',
-        ip: 'lower',
-        tags: ['prod'],
-        autoConnect: false,
-      ),
+    seedSshServer(
+      id: 'srv-lower',
+      name: 'aardvark',
+      host: 'lower',
+      tags: ['prod'],
+      autoConnect: false,
     );
-    Stores.server.put(
-      spiFixture(
-        id: 'srv-alpha',
-        name: 'Alpha',
-        ip: 'alpha',
-        tags: ['prod'],
-        autoConnect: false,
-      ),
+    seedSshServer(
+      id: 'srv-alpha',
+      name: 'Alpha',
+      host: 'alpha',
+      tags: ['prod'],
+      autoConnect: false,
     );
-    Stores.server.put(
-      spiFixture(
-        id: 'srv-beta',
-        name: 'Beta',
-        ip: 'beta',
-        tags: ['prod'],
-        autoConnect: false,
-      ),
+    seedSshServer(
+      id: 'srv-beta',
+      name: 'Beta',
+      host: 'beta',
+      tags: ['prod'],
+      autoConnect: false,
     );
     await pumpPage(tester, width: 834, home: const RemoteDesktopTabPage());
     expect(find.text('Alpha'), findsOneWidget);

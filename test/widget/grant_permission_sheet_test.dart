@@ -8,15 +8,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart' as app_locale;
 import 'package:server_box/core/ssh/exec.dart';
 import 'package:server_box/core/utils/sudo_password.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_exec.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/res/status.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/widget/grant_permission_sheet.dart';
 
+import '../helpers/route_fixture.dart';
 import '../helpers/rust_lib_helper.dart';
 import '../helpers/test_db.dart';
 
@@ -105,12 +104,14 @@ void main() {
     await closeTestDb();
   });
 
-  Spi dualSpi({ServerTransport? preferredTransport}) => Spi(
+  Spi dualSpi({bool monitorFirst = false}) => seedDualServer(
     id: 'dual-1',
     name: 'dual',
-    ssh: const SshCredential(ip: '10.0.0.10', port: 22, user: 'alice'),
-    monitorHttp: const MonitorHttpCredential(addr: 'https://10.0.0.10:3770'),
-    preferredTransport: preferredTransport,
+    host: '10.0.0.10',
+    port: 22,
+    user: 'alice',
+    monitorUrl: 'https://10.0.0.10:3770',
+    monitorFirst: monitorFirst,
   );
 
   Future<void> pumpHost(
@@ -172,7 +173,7 @@ void main() {
   testWidgets(
     'disables in-app setup and avoids SSH username when Monitor is active',
     (tester) async {
-      final spi = dualSpi(preferredTransport: ServerTransport.monitorHttp);
+      final spi = dualSpi(monitorFirst: true);
       final monitorExec = _NonSshExec();
       final state = ServerState(
         spi: spi,
@@ -205,7 +206,7 @@ void main() {
   testWidgets(
     'refuses to run SSH-account script when ensureExec falls back to non-SSH',
     (tester) async {
-      final spi = dualSpi(preferredTransport: ServerTransport.ssh);
+      final spi = dualSpi();
       final monitorExec = _NonSshExec();
       final state = ServerState(
         spi: spi,
@@ -237,8 +238,8 @@ void main() {
   testWidgets(
     'uses the authenticated SshExec username to generate and run the script',
     (tester) async {
-      final spi = dualSpi(preferredTransport: ServerTransport.ssh);
-      // Failover SSH credential authenticated as `bob`, differing from spi.ssh.user (`alice`).
+      final spi = dualSpi();
+      // Failover SSH credential authenticated as `bob`, differing from primary SSH user (`alice`).
       final sshExec = _FakeSshExec('bob');
       SudoPassword.remember(spi.id, 'secret');
       final state = ServerState(

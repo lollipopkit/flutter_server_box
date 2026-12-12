@@ -11,8 +11,8 @@ import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/snippet/list.dart';
 
+import '../helpers/route_fixture.dart';
 import '../helpers/rust_lib_helper.dart';
-import '../helpers/spi_fixture.dart';
 import '../helpers/test_db.dart';
 
 /// There has to be a way to make the first snippet, and to search for one, at
@@ -102,8 +102,8 @@ void main() {
   testWidgets('a wide window with snippets lists them under the same row', (
     tester,
   ) async {
-    Stores.server.put(spiFixture(id: 'srv-1', name: 'web-1', ip: '10.0.0.1'));
-    Stores.server.put(spiFixture(id: 'srv-2', name: 'web-2', ip: '10.0.0.2'));
+    seedSshServer(id: 'srv-1', name: 'web-1', host: '10.0.0.1');
+    seedSshServer(id: 'srv-2', name: 'web-2', host: '10.0.0.2');
     Stores.snippet.put(
       const Snippet(
         id: 'sn-1',
