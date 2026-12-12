@@ -21,6 +21,7 @@ import 'package:server_box/data/model/bmc/bmc_target.dart';
 import 'package:server_box/data/model/route/credential.dart' as route;
 import 'package:server_box/data/model/route/legacy_spi.dart';
 import 'package:server_box/data/model/route/node.dart';
+import 'package:server_box/data/model/route/route_graph.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/private_key_info.dart';
 import 'package:server_box/data/model/server/pve_config.dart';
@@ -983,6 +984,76 @@ void main() {
           expect(
             unauthShare.decodedNodes.whereType<SshNode>().single.via,
             unauthProxyId,
+          );
+        },
+      );
+
+      test(
+        'legacy share with enabled Monitor and disabled SSH missing jump imports and preserves pending link, while enabled missing jump still fails closed',
+        () {
+          const disabledJumpLegacy = LegacySpiData(
+            base: Spi(id: 'srv-mon-ok', name: 'srv-mon-ok'),
+            sshEnabled: false,
+            monitorEnabled: true,
+            ssh: SshCredential(
+              ip: '10.0.0.20',
+              port: 22,
+              user: 'ops',
+              jumpIds: ['missing-bastion'],
+            ),
+            monitorHttp: MonitorHttpCredential(addr: 'https://10.0.0.20:3770'),
+          );
+          const disabledJumpShare = ServerShare(
+            version: 4,
+            spi: Spi(id: 'srv-mon-ok', name: 'srv-mon-ok'),
+            legacySpi: disabledJumpLegacy,
+          );
+
+          final installed = ServerShareInstaller.install(disabledJumpShare);
+          final enabledRoutes = [
+            for (final r in installed.spi.routes)
+              if (r.enabled) r,
+          ];
+          final disabledRoutes = [
+            for (final r in installed.spi.routes)
+              if (!r.enabled) r,
+          ];
+          expect(enabledRoutes, hasLength(1));
+          expect(
+            Stores.node.fetchOneRaw(enabledRoutes.single.nodeId),
+            isA<MonitorNode>(),
+          );
+          expect(disabledRoutes, hasLength(1));
+          final disabledSshNodeId = disabledRoutes.single.nodeId;
+          expect(
+            Stores.node.fetchOneRaw(disabledSshNodeId),
+            isA<SshNode>(),
+          );
+          expect(
+            PendingRefs.allNodeVias(Stores.node.db)[disabledSshNodeId],
+            RouteIds.sshNode('missing-bastion'),
+          );
+
+          const enabledJumpLegacy = LegacySpiData(
+            base: Spi(id: 'srv-ssh-bad', name: 'srv-ssh-bad'),
+            sshEnabled: true,
+            monitorEnabled: true,
+            ssh: SshCredential(
+              ip: '10.0.0.21',
+              port: 22,
+              user: 'ops',
+              jumpIds: ['missing-bastion'],
+            ),
+            monitorHttp: MonitorHttpCredential(addr: 'https://10.0.0.21:3770'),
+          );
+          const enabledJumpShare = ServerShare(
+            version: 4,
+            spi: Spi(id: 'srv-ssh-bad', name: 'srv-ssh-bad'),
+            legacySpi: enabledJumpLegacy,
+          );
+          expect(
+            () => ServerShareInstaller.install(enabledJumpShare),
+            throwsA(isA<RouteValidationException>()),
           );
         },
       );

@@ -712,6 +712,11 @@ Future<({SettledNames settled, FileRef resolvedRef})?> _settleTakenAt(
     }
   }
 
+  final destinationEndpointKey = switch (destination) {
+    LocalFileRef() => null,
+    MonitorFileRef() => destination.effectiveRouteGraph?.endpointKey,
+    SshFileRef(:final creds) => creds.routeGraph?.endpointKey,
+  };
   final ({FileBackend backend, FileRef resolvedRef}) opened;
   try {
     opened = await _openBackend(
@@ -725,8 +730,14 @@ Future<({SettledNames settled, FileRef resolvedRef})?> _settleTakenAt(
     return null;
   }
 
-  final hasFallback = allowTransportFallback &&
-      _hasAlternateTransport(ref, opened.resolvedRef);
+  final fallbackDigest = allowTransportFallback
+      ? _alternateEndpointDigest(
+          ref,
+          opened.resolvedRef,
+          expectedEndpointKey: destinationEndpointKey,
+        )
+      : null;
+  final hasFallback = fallbackDigest != null;
   try {
     // A pinned destination's transport failure is the whole destination's,
     // not one entry's: raised so the catch below forgets it.
@@ -742,8 +753,14 @@ Future<({SettledNames settled, FileRef resolvedRef})?> _settleTakenAt(
     }
     final FileRef? fallbackRef;
     try {
-      fallbackRef = _alternateTransportRef(ref, opened.resolvedRef);
-    } catch (_) {
+      fallbackRef = _alternateTransportRef(
+        ref,
+        opened.resolvedRef,
+        expectedDigest: fallbackDigest,
+        expectedEndpointKey: destinationEndpointKey,
+      );
+    } catch (fallbackErr) {
+      if (fallbackErr is _StaleDestination) _last = null;
       Toast.error(libL10n.fail, body: '$e');
       return null;
     }
@@ -789,28 +806,43 @@ Spi? _currentServerSpi(WidgetRef ref, String id) {
   }
 }
 
-/// Whether [currentRef]'s server still has another enabled transport available
-/// for stat-time failover without eagerly constructing its transfer creds.
-bool _hasAlternateTransport(WidgetRef ref, FileRef currentRef) {
-  switch (currentRef) {
-    case LocalFileRef():
-      return false;
-    case MonitorFileRef(:final spi):
-      final current = _currentServerSpi(ref, spi.id);
-      return current != null &&
-          sameFileEndpoint(current, spi) &&
-          SpiRouteQuery.hasEnabledKind(current, NodeKind.ssh);
-    case SshFileRef(:final spi):
-      final current = _currentServerSpi(ref, spi.id);
-      return current != null &&
-          sameFileEndpoint(current, spi) &&
-          SpiRouteQuery.hasEnabledKind(current, NodeKind.monitor);
+/// Returns the server's current endpoint digest when [currentRef] still has
+/// another enabled transport available for stat-time failover without eagerly
+/// constructing its transfer credentials, or null otherwise.
+String? _alternateEndpointDigest(
+  WidgetRef ref,
+  FileRef currentRef, {
+  String? expectedEndpointKey,
+}) {
+  final (spi, alternateKind) = switch (currentRef) {
+    LocalFileRef() => (null, null),
+    MonitorFileRef(:final spi) => (spi, NodeKind.ssh),
+    SshFileRef(:final spi) => (spi, NodeKind.monitor),
+  };
+  if (spi == null || alternateKind == null) return null;
+  final current = _currentServerSpi(ref, spi.id);
+  if (current == null ||
+      !sameFileEndpoint(current, spi) ||
+      !SpiRouteQuery.hasEnabledKind(current, alternateKind)) {
+    return null;
   }
+  if (expectedEndpointKey != null &&
+      RouteDialService.snapshotGraph(current).endpointKey !=
+          expectedEndpointKey) {
+    return null;
+  }
+  return fileEndpointRouteDigest(current);
 }
 
 /// Alternate server [FileRef] for stat-time failover, or null when the server
-/// has no other enabled transport or was edited away from [ref]'s endpoint.
-FileRef? _alternateTransportRef(WidgetRef ref, FileRef currentRef) {
+/// has no other enabled transport. Throws [_StaleDestination] if the server
+/// endpoint changed since the destination was opened or the stat began.
+FileRef? _alternateTransportRef(
+  WidgetRef ref,
+  FileRef currentRef, {
+  required String expectedDigest,
+  String? expectedEndpointKey,
+}) {
   switch (currentRef) {
     case LocalFileRef():
       return null;
@@ -818,15 +850,25 @@ FileRef? _alternateTransportRef(WidgetRef ref, FileRef currentRef) {
       final current = _currentServerSpi(ref, spi.id);
       if (current == null ||
           !sameFileEndpoint(current, spi) ||
-          !SpiRouteQuery.hasEnabledKind(current, NodeKind.ssh)) {
-        return null;
+          fileEndpointRouteDigest(current) != expectedDigest ||
+          (expectedEndpointKey != null &&
+              RouteDialService.snapshotGraph(current).endpointKey !=
+                  expectedEndpointKey)) {
+        throw _StaleDestination(spi.name);
       }
+      if (!SpiRouteQuery.hasEnabledKind(current, NodeKind.ssh)) return null;
       return SshFileRef.forServer(current, path);
     case SshFileRef(:final spi, :final path):
       final current = _currentServerSpi(ref, spi.id);
       if (current == null ||
           !sameFileEndpoint(current, spi) ||
-          !SpiRouteQuery.hasEnabledKind(current, NodeKind.monitor)) {
+          fileEndpointRouteDigest(current) != expectedDigest ||
+          (expectedEndpointKey != null &&
+              RouteDialService.snapshotGraph(current).endpointKey !=
+                  expectedEndpointKey)) {
+        throw _StaleDestination(spi.name);
+      }
+      if (!SpiRouteQuery.hasEnabledKind(current, NodeKind.monitor)) {
         return null;
       }
       return MonitorFileRef.forServer(current, path);

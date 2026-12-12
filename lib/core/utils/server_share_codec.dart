@@ -719,7 +719,29 @@ abstract final class ServerShareInstaller {
       },
       pendingNodeCreds: PendingRefs.allNodeCreds(db),
     );
-    final validation = planner.validate(spiToSave);
+    if (spiToSave.routes.isEmpty) {
+      throw const RouteValidationException([
+        RouteValidationError(kind: RouteValidationErrorKind.emptyRoutes),
+      ]);
+    }
+    final enabledRoutes = [
+      for (final r in spiToSave.routes)
+        if (r.enabled) r,
+    ];
+    if (enabledRoutes.isEmpty) {
+      throw const RouteValidationException([
+        RouteValidationError(
+          kind: RouteValidationErrorKind.noEnabledDestination,
+        ),
+      ]);
+    }
+    // Validate only enabled legacy routes so parked disabled routes (e.g. a
+    // disabled SSH jump missing on this device while Monitor is enabled) are
+    // preserved with their pending links instead of blocking the import, while
+    // any enabled unresolved jump still fails closed.
+    final validation = planner.validate(
+      spiToSave.copyWith(routes: enabledRoutes),
+    );
     if (!validation.isValid) {
       throw RouteValidationException(validation.errors);
     }
