@@ -101,6 +101,18 @@ class _RouteTopologyCanvasState extends ConsumerState<RouteTopologyCanvas> {
     super.dispose();
   }
 
+  double _computeFitScale(Size viewport, Size content) {
+    if (viewport.width <= 0 ||
+        viewport.height <= 0 ||
+        content.width <= 0 ||
+        content.height <= 0) {
+      return 1.0;
+    }
+    final scaleX = viewport.width / content.width;
+    final scaleY = viewport.height / content.height;
+    return math.min(1.0, math.min(scaleX, scaleY)).clamp(0.1, 1.0);
+  }
+
   void _fitToViewport(Size viewport, Size content) {
     if (viewport.width <= 0 ||
         viewport.height <= 0 ||
@@ -108,9 +120,7 @@ class _RouteTopologyCanvasState extends ConsumerState<RouteTopologyCanvas> {
         content.height <= 0) {
       return;
     }
-    final scaleX = viewport.width / content.width;
-    final scaleY = viewport.height / content.height;
-    final scale = math.min(1.0, math.min(scaleX, scaleY)).clamp(0.4, 1.0);
+    final scale = _computeFitScale(viewport, content);
     final dx = (viewport.width - content.width * scale) / 2;
     final dy = (viewport.height - content.height * scale) / 2;
     final matrix = Matrix4.identity()
@@ -189,6 +199,7 @@ class _RouteTopologyCanvasState extends ConsumerState<RouteTopologyCanvas> {
           constraints.maxWidth.isFinite ? constraints.maxWidth : 400,
           constraints.maxHeight.isFinite ? constraints.maxHeight : 240,
         );
+        final minScale = math.min(0.4, _computeFitScale(viewport, layout.size));
         _scheduleAutoFit(viewport, layout.size);
         final colorScheme = Theme.of(ctx).colorScheme;
 
@@ -203,7 +214,7 @@ class _RouteTopologyCanvasState extends ConsumerState<RouteTopologyCanvas> {
                 key: const ValueKey('route_topology_canvas_viewer'),
                 transformationController: _transformCtrl,
                 constrained: false,
-                minScale: 0.4,
+                minScale: minScale,
                 maxScale: 2.0,
                 boundaryMargin: const EdgeInsets.all(80),
                 child: GestureDetector(
@@ -1365,6 +1376,7 @@ class RouteCanvasPage extends ConsumerStatefulWidget {
     required this.tailcatAvailable,
     required this.persistedCredIdsWithPwd,
     required this.onPromoted,
+    this.onDraftChanged,
   });
 
   final String serverId;
@@ -1374,6 +1386,7 @@ class RouteCanvasPage extends ConsumerStatefulWidget {
   final Set<String> persistedCredIdsWithPwd;
   final void Function(Set<String> promotedNodeIds, Set<String> promotedCredIds)
   onPromoted;
+  final ValueChanged<RouteDraftState>? onDraftChanged;
 
   @override
   ConsumerState<RouteCanvasPage> createState() => _RouteCanvasPageState();
@@ -1387,6 +1400,11 @@ class _RouteCanvasPageState extends ConsumerState<RouteCanvasPage> {
   void initState() {
     super.initState();
     _draft = widget.initialDraft;
+  }
+
+  void _updateDraft(RouteDraftState next) {
+    setState(() => _draft = next);
+    widget.onDraftChanged?.call(next);
   }
 
   @override
@@ -1407,159 +1425,149 @@ class _RouteCanvasPageState extends ConsumerState<RouteCanvasPage> {
       storeCreds: storeCreds,
     );
 
-    return PopScope<RouteDraftState>(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, _) {
-        if (didPop) return;
-        Navigator.of(context).pop(_draft);
-      },
-      child: Scaffold(
-        appBar: CustomAppBar(
-          title: Text(l10n.routeCanvasTitle),
-          actions: [
-            Btn.icon(
-              icon: const Icon(Icons.playlist_add_check_outlined),
-              text: l10n.routeBatchApply,
-              onTap: _draft.routes.isEmpty
-                  ? null
-                  : () => showRouteBatchApplySheet(
-                      context,
-                      ref: ref,
-                      sourceServerId: widget.serverId,
-                      sourceDraft: _draft,
-                    ),
-            ),
-            Btn.icon(
-              icon: const Icon(Icons.add),
-              text: l10n.routeAddRoute,
-              onTap: () async {
-                final updated = await showRouteItemEditorSheet(
-                  context,
-                  ref: ref,
-                  serverId: widget.serverId,
-                  draft: _draft,
-                  routeIndex: null,
-                  allowLocal: LocalServer.isSupported && !widget.otherIsLocal,
-                  tailcatAvailable: widget.tailcatAvailable,
-                  persistedCredIdsWithPwd: widget.persistedCredIdsWithPwd,
-                );
-                if (updated != null && mounted) {
-                  setState(() => _draft = updated);
-                }
-              },
-            ),
-          ],
-        ),
-        body: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(
-              child: RouteTopologyCanvas(
+    return Scaffold(
+      appBar: CustomAppBar(
+        title: Text(l10n.routeCanvasTitle),
+        actions: [
+          Btn.icon(
+            icon: const Icon(Icons.playlist_add_check_outlined),
+            text: l10n.routeBatchApply,
+            onTap: _draft.routes.isEmpty
+                ? null
+                : () => showRouteBatchApplySheet(
+                    context,
+                    ref: ref,
+                    sourceServerId: widget.serverId,
+                    sourceDraft: _draft,
+                  ),
+          ),
+          Btn.icon(
+            icon: const Icon(Icons.add),
+            text: l10n.routeAddRoute,
+            onTap: () async {
+              final updated = await showRouteItemEditorSheet(
+                context,
+                ref: ref,
                 serverId: widget.serverId,
                 draft: _draft,
-                otherIsLocal: widget.otherIsLocal,
+                routeIndex: null,
+                allowLocal: LocalServer.isSupported && !widget.otherIsLocal,
                 tailcatAvailable: widget.tailcatAvailable,
                 persistedCredIdsWithPwd: widget.persistedCredIdsWithPwd,
-                expanded: true,
-                selectedVertexId: _selectedVertexId,
-                onSelectedVertexChanged: (id) =>
-                    setState(() => _selectedVertexId = id),
-                onChanged: (next) => setState(() => _draft = next),
-                onPromoted: (promotedNodes, promotedCreds) {
-                  widget.onPromoted(promotedNodes, promotedCreds);
-                  setState(() {
-                    _draft = _draft.copyWith(
-                      ownedNodes: {
-                        for (final e in _draft.ownedNodes.entries)
-                          if (!promotedNodes.contains(e.key)) e.key: e.value,
-                      },
-                      ownedCredentials: {
-                        for (final e in _draft.ownedCredentials.entries)
-                          if (!promotedCreds.contains(e.key)) e.key: e.value,
-                      },
-                    );
-                  });
-                },
-              ),
+              );
+              if (updated != null && mounted) {
+                _updateDraft(updated);
+              }
+            },
+          ),
+        ],
+      ),
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: RouteTopologyCanvas(
+              serverId: widget.serverId,
+              draft: _draft,
+              otherIsLocal: widget.otherIsLocal,
+              tailcatAvailable: widget.tailcatAvailable,
+              persistedCredIdsWithPwd: widget.persistedCredIdsWithPwd,
+              expanded: true,
+              selectedVertexId: _selectedVertexId,
+              onSelectedVertexChanged: (id) =>
+                  setState(() => _selectedVertexId = id),
+              onChanged: _updateDraft,
+              onPromoted: (promotedNodes, promotedCreds) {
+                widget.onPromoted(promotedNodes, promotedCreds);
+                final stripped = _draft.copyWith(
+                  ownedNodes: {
+                    for (final e in _draft.ownedNodes.entries)
+                      if (!promotedNodes.contains(e.key)) e.key: e.value,
+                  },
+                  ownedCredentials: {
+                    for (final e in _draft.ownedCredentials.entries)
+                      if (!promotedCreds.contains(e.key)) e.key: e.value,
+                  },
+                );
+                _updateDraft(stripped);
+              },
             ),
-            if (_draft.routes.isNotEmpty)
-              SafeArea(
-                top: false,
-                child: Container(
-                  decoration: BoxDecoration(
-                    border: Border(
-                      top: BorderSide(
-                        color: Hairline.color(context),
-                        width: Hairline.thickness,
-                      ),
+          ),
+          if (_draft.routes.isNotEmpty)
+            SafeArea(
+              top: false,
+              child: Container(
+                decoration: BoxDecoration(
+                  border: Border(
+                    top: BorderSide(
+                      color: Hairline.color(context),
+                      width: Hairline.thickness,
                     ),
-                  ),
-                  height: 54,
-                  child: ReorderableListView.builder(
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 8,
-                    ),
-                    buildDefaultDragHandles: false,
-                    itemCount: _draft.routes.length,
-                    onReorderItem: (oldIndex, newIndex) {
-                      final next = List<ServerRoute>.from(_draft.routes);
-                      final moved = next.removeAt(oldIndex);
-                      next.insert(newIndex, moved);
-                      setState(() => _draft = _draft.copyWith(routes: next));
-                    },
-                    itemBuilder: (ctx, i) {
-                      final r = _draft.routes[i];
-                      final n = merged.nodesById[r.nodeId];
-                      final label = n == null
-                          ? r.nodeId
-                          : RouteDraftState.describeNode(
-                              n,
-                              allCreds: merged.credsById,
-                              tsAccounts: tsAccounts,
-                              serversById: serversById,
-                            );
-                      final isSelected = _selectedVertexId == r.nodeId;
-                      return Padding(
-                        key: ValueKey('canvas-strip-$i-${r.nodeId}'),
-                        padding: const EdgeInsets.only(right: 8),
-                        child: ReorderableDragStartListener(
-                          index: i,
-                          child: InputChip(
-                            avatar: Text('#${i + 1}', style: UIs.text11Bold),
-                            label: Text(
-                              label,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: r.enabled ? null : UIs.textGrey,
-                            ),
-                            selected: isSelected,
-                            onPressed: () {
-                              if (isSelected) {
-                                final next = List<ServerRoute>.from(
-                                  _draft.routes,
-                                );
-                                next[i] = ServerRoute(
-                                  nodeId: r.nodeId,
-                                  enabled: !r.enabled,
-                                );
-                                setState(
-                                  () => _draft = _draft.copyWith(routes: next),
-                                );
-                              } else {
-                                setState(() => _selectedVertexId = r.nodeId);
-                              }
-                            },
-                          ),
-                        ),
-                      );
-                    },
                   ),
                 ),
+                height: 54,
+                child: ReorderableListView.builder(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  buildDefaultDragHandles: false,
+                  itemCount: _draft.routes.length,
+                  onReorderItem: (oldIndex, newIndex) {
+                    final next = List<ServerRoute>.from(_draft.routes);
+                    final moved = next.removeAt(oldIndex);
+                    next.insert(newIndex, moved);
+                    _updateDraft(_draft.copyWith(routes: next));
+                  },
+                  itemBuilder: (ctx, i) {
+                    final r = _draft.routes[i];
+                    final n = merged.nodesById[r.nodeId];
+                    final label = n == null
+                        ? r.nodeId
+                        : RouteDraftState.describeNode(
+                            n,
+                            allCreds: merged.credsById,
+                            tsAccounts: tsAccounts,
+                            serversById: serversById,
+                          );
+                    final isSelected = _selectedVertexId == r.nodeId;
+                    return Padding(
+                      key: ValueKey('canvas-strip-$i-${r.nodeId}'),
+                      padding: const EdgeInsets.only(right: 8),
+                      child: ReorderableDragStartListener(
+                        index: i,
+                        child: InputChip(
+                          avatar: Text('#${i + 1}', style: UIs.text11Bold),
+                          label: Text(
+                            label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: r.enabled ? null : UIs.textGrey,
+                          ),
+                          selected: isSelected,
+                          onPressed: () {
+                            if (isSelected) {
+                              final next = List<ServerRoute>.from(
+                                _draft.routes,
+                              );
+                              next[i] = ServerRoute(
+                                nodeId: r.nodeId,
+                                enabled: !r.enabled,
+                              );
+                              _updateDraft(_draft.copyWith(routes: next));
+                            } else {
+                              setState(() => _selectedVertexId = r.nodeId);
+                            }
+                          },
+                        ),
+                      ),
+                    );
+                  },
+                ),
               ),
-          ],
-        ),
+            ),
+        ],
       ),
     );
   }

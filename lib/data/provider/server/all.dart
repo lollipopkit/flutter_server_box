@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:fl_lib/fl_lib.dart';
-import 'package:flutter/foundation.dart' show listEquals, mapEquals;
+import 'package:flutter/foundation.dart' show listEquals, mapEquals, setEquals;
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:server_box/core/route/route_planner.dart';
@@ -26,7 +26,9 @@ import 'package:server_box/data/provider/server/selection.dart';
 import 'package:server_box/data/provider/server/ssh_proxy.dart';
 import 'package:server_box/data/provider/server/try_limiter.dart';
 import 'package:server_box/data/provider/workspace.dart';
+import 'package:server_box/data/store/credential.dart';
 import 'package:server_box/data/store/entity_store.dart';
+import 'package:server_box/data/store/node.dart';
 import 'package:server_box/data/store/pending_ref.dart';
 import 'package:server_box/data/store/server.dart' show ServerChangedConcurrently;
 import 'package:server_box/data/store/setting.dart';
@@ -327,6 +329,9 @@ class ServersNotifier extends _$ServersNotifier {
     final oldEndpoints = old == null
         ? const <DirectMonitorEndpoint>[]
         : SpiRouteQuery.directMonitorEndpointsOf(old);
+    final oldSshLogins = old == null
+        ? const <(String, int, String)>{}
+        : _sshLoginSignature(old);
     final clearedExistingPendingVia =
         old != null &&
         clearedPendingViaNodeIds.any(
@@ -418,12 +423,19 @@ class ServersNotifier extends _$ServersNotifier {
     if (old == null) {
       _applyAddedState(_committed(spi), newOrder);
     } else if (old != spi || topologyChanged) {
+      final committed = _committed(spi);
+      final newSshLogins = _sshLoginSignature(committed);
+      final sameSingleLogin =
+          oldSshLogins.length == 1 && setEquals(oldSshLogins, newSshLogins);
       await _applyUpdatedState(
         old,
-        _committed(spi),
+        committed,
         newOrder,
         oldEndpoints: oldEndpoints,
         topologyChanged: topologyChanged,
+        sshLoginChanged:
+            !(sameSingleLogin ||
+                (!topologyChanged && setEquals(oldSshLogins, newSshLogins))),
       );
     }
 
@@ -604,12 +616,37 @@ class ServersNotifier extends _$ServersNotifier {
     unawaited(ref.read(serverLifecycleProvider).requestRefresh(spi: spi));
   }
 
+  /// Set of `(host, port, user)` across enabled SSH routes for [spi], so
+  /// route-only updates that preserve the same SSH login(s) keep any
+  /// session-cached sudo password.
+  Set<(String, int, String)> _sshLoginSignature(Spi spi) {
+    final out = <(String, int, String)>{};
+    if (spi.routes.isNotEmpty &&
+        getIt.isRegistered<NodeStore>() &&
+        getIt.isRegistered<CredentialStore>()) {
+      for (final r in spi.routes) {
+        if (!r.enabled) continue;
+        final n = Stores.node.fetchOneRaw(r.nodeId);
+        if (n is! SshNode) continue;
+        final c = Stores.credential.fetchOneRaw(n.credentialId);
+        if (c is! route.SshCredential) continue;
+        out.add((n.host, n.port, c.user));
+      }
+      return out;
+    }
+    if (spi.sshOn case final s?) {
+      out.add((s.ip, s.port, s.user));
+    }
+    return out;
+  }
+
   Future<void> _applyUpdatedState(
     Spi old,
     Spi newSpi,
     List<String> newOrder, {
     List<DirectMonitorEndpoint>? oldEndpoints,
     bool topologyChanged = false,
+    bool sshLoginChanged = true,
   }) async {
     // Both surfaces revoke in the background with the old credential
     // snapshot, ahead of their next mint for this server.
@@ -668,7 +705,7 @@ class ServersNotifier extends _$ServersNotifier {
       }
       TermSessionManager.remove(TermSessionManager.statusSessionId(old.id));
       _clearSudoPasswordOverrideBestEffort(old.id);
-    } else {
+    } else if (sshLoginChanged) {
       // The login may be another account now, whose sudo password the one
       // typed this session is not.
       SudoPassword.forget(old.id);
@@ -929,6 +966,7 @@ class ServersNotifier extends _$ServersNotifier {
     }
     // After the wait, so a reorder published meanwhile is kept.
     final oldEndpoints = SpiRouteQuery.directMonitorEndpointsOf(old);
+    final oldSshLogins = _sshLoginSignature(old);
     final newOrder = _nextOrderForSave(old, newSpi);
     if (newSpi.id != old.id) {
       try {
@@ -945,11 +983,19 @@ class ServersNotifier extends _$ServersNotifier {
     } else {
       Stores.server.update(old, newSpi);
     }
+    final committed = _committed(newSpi);
+    final newSshLogins = _sshLoginSignature(committed);
+    final sameSingleLogin =
+        oldSshLogins.length == 1 && setEquals(oldSshLogins, newSshLogins);
+    final routesUnchanged = listEquals(old.routes, committed.routes);
     await _applyUpdatedState(
       old,
-      _committed(newSpi),
+      committed,
       newOrder,
       oldEndpoints: oldEndpoints,
+      sshLoginChanged:
+          !(sameSingleLogin ||
+              (routesUnchanged && setEquals(oldSshLogins, newSshLogins))),
     );
   }
 }

@@ -443,10 +443,10 @@ RouteBatchTargetPlan _planOneTarget({
             : n.port;
         final srcCred = sourceMerged.credsById[n.credentialId];
         final String? credId;
-        if (srcCred != null && srcCred.isShared) {
-          credId = srcCred.id;
-        } else if (matchesSourcePrimary && targetPrimarySsh != null) {
+        if (matchesSourcePrimary && targetPrimarySsh != null) {
           credId = targetPrimarySsh.credentialId;
+        } else if (srcCred != null && srcCred.isShared) {
+          credId = srcCred.id;
         } else {
           credId = cloneCredIfOwned(n.credentialId);
         }
@@ -480,18 +480,44 @@ RouteBatchTargetPlan _planOneTarget({
           continue;
         }
         final url = matchesSourcePrimary ? targetPrimaryMonitor!.url : n.url;
-        final certSha256 = matchesSourcePrimary
-            ? targetPrimaryMonitor!.certSha256
-            : n.certSha256;
+        final String? certSha256;
+        if (matchesSourcePrimary) {
+          final targetHasPendingVia =
+              targetPrimaryMonitor!.via == null &&
+              basePlanner.pendingNodeVias.containsKey(targetPrimaryMonitor.id);
+          final oldHopScope = RouteDraftState.hopEndpointSnapshot(
+            targetPrimaryMonitor.via,
+            storeNodes,
+          );
+          final newHopScope = RouteDraftState.hopEndpointSnapshot(
+            clonedVia,
+            {...storeNodes, ...targetOwnedNodes, ...targetPendingTs},
+          );
+          // Carry the target's existing TLS pin only when both URL and
+          // effective hop scope match; a new hop path requires fresh review.
+          certSha256 = (!targetHasPendingVia && oldHopScope == newHopScope)
+              ? targetPrimaryMonitor.certSha256
+              : null;
+        } else {
+          final srcHopScope = RouteDraftState.hopEndpointSnapshot(
+            n.via,
+            sourceMerged.nodesById,
+          );
+          final newHopScope = RouteDraftState.hopEndpointSnapshot(
+            clonedVia,
+            {...storeNodes, ...targetOwnedNodes, ...targetPendingTs},
+          );
+          certSha256 = srcHopScope == newHopScope ? n.certSha256 : null;
+        }
         final allowInsecure = matchesSourcePrimary
             ? targetPrimaryMonitor!.allowInsecure
             : n.allowInsecure;
         final srcCred = sourceMerged.credsById[n.credentialId];
         final String? credId;
-        if (srcCred != null && srcCred.isShared) {
-          credId = srcCred.id;
-        } else if (matchesSourcePrimary && targetPrimaryMonitor != null) {
+        if (matchesSourcePrimary && targetPrimaryMonitor != null) {
           credId = targetPrimaryMonitor.credentialId;
+        } else if (srcCred != null && srcCred.isShared) {
+          credId = srcCred.id;
         } else {
           credId = cloneCredIfOwned(n.credentialId);
         }
@@ -525,7 +551,11 @@ RouteBatchTargetPlan _planOneTarget({
     );
   }
 
-  if (appliedRoutes.isEmpty) {
+  // In replace mode, if any template route required a matching target endpoint
+  // that does not exist (e.g. an SSH+Monitor template targeting an SSH-only
+  // server), mark the target ineligible rather than silently dropping routes.
+  if (appliedRoutes.isEmpty ||
+      (mode == RouteBatchApplyMode.replace && skippedDueToMissingEndpoint)) {
     return RouteBatchTargetPlan(
       target: target,
       expectedOwnedNodes: expectedOwnedNodes,
@@ -536,15 +566,20 @@ RouteBatchTargetPlan _planOneTarget({
     );
   }
 
-  String routeSignature(ServerRoute r, Map<String, Node> nodes) {
+  String routeSignature(
+    ServerRoute r,
+    Map<String, Node> nodes, {
+    Map<String, String> pendingVias = const {},
+  }) {
     final n = nodes[r.nodeId];
+    if (n == null) return 'missing:${r.nodeId}';
+    final effectiveVia = n.via ??
+        (pendingVias.containsKey(n.id) ? 'pending:${pendingVias[n.id]}' : '');
     return switch (n) {
-      SshNode(:final host, :final port, :final via) =>
-        'ssh:$host:$port:${via ?? ''}',
-      MonitorNode(:final url, :final via) => 'mon:$url:${via ?? ''}',
+      SshNode(:final host, :final port) => 'ssh:$host:$port:$effectiveVia',
+      MonitorNode(:final url) => 'mon:$url:$effectiveVia',
       LocalNode() => 'local',
-      null => 'missing:${r.nodeId}',
-      _ => '${n.kind.name}:${n.id}:${n.via ?? ''}',
+      _ => '${n.kind.name}:${n.id}:$effectiveVia',
     };
   }
 
@@ -552,16 +587,31 @@ RouteBatchTargetPlan _planOneTarget({
   if (mode == RouteBatchApplyMode.replace) {
     finalRoutes = appliedRoutes;
   } else {
+    final mergedForSig = {...storeNodes, ...targetOwnedNodes};
+    // Key deduplication on `(signature, enabled)` so a disabled target route
+    // stays intact without suppressing an enabled appended equivalent.
     final existingSigs = {
       for (final r in target.routes)
-        routeSignature(r, {...storeNodes, ...targetOwnedNodes}),
+        (
+          routeSignature(
+            r,
+            mergedForSig,
+            pendingVias: basePlanner.pendingNodeVias,
+          ),
+          r.enabled,
+        ),
     };
     finalRoutes = [
       ...target.routes,
       for (final r in appliedRoutes)
-        if (existingSigs.add(
-          routeSignature(r, {...storeNodes, ...targetOwnedNodes}),
-        ))
+        if (existingSigs.add((
+          routeSignature(
+            r,
+            mergedForSig,
+            pendingVias: basePlanner.pendingNodeVias,
+          ),
+          r.enabled,
+        )))
           r,
     ];
   }
@@ -653,6 +703,13 @@ class _RouteBatchApplySheetBodyState
   RouteBatchApplyMode _mode = RouteBatchApplyMode.replace;
   bool _preserveEndpoints = true;
   bool _applying = false;
+  bool _cancelRequested = false;
+
+  @override
+  void dispose() {
+    _cancelRequested = true;
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -690,89 +747,118 @@ class _RouteBatchApplySheetBodyState
     final allSelected =
         eligibleIds.isNotEmpty && selectedEligible.length == eligibleIds.length;
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(17, 4, 17, 17),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(l10n.routeBatchApply, style: UIs.text18),
-              ),
-              Btn.cancel(),
-              UIs.width7,
-              FilledButton(
-                onPressed: (_applying || selectedEligible.isEmpty)
-                    ? null
-                    : () => _apply(
-                          [
-                            for (final id in selectedEligible) planById[id]!,
-                          ],
+    return PopScope(
+      canPop: !_applying,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _applying) {
+          setState(() => _cancelRequested = true);
+        }
+      },
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(17, 4, 17, 17),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(l10n.routeBatchApply, style: UIs.text18),
+                ),
+                Btn.cancel(
+                  onTap: _applying
+                      ? () => setState(() => _cancelRequested = true)
+                      : () => context.popSheet(),
+                ),
+                UIs.width7,
+                FilledButton(
+                  onPressed: (_applying || selectedEligible.isEmpty)
+                      ? null
+                      : () => _apply(
+                            [
+                              for (final id in selectedEligible) planById[id]!,
+                            ],
+                          ),
+                  child: _applying
+                      ? SizedLoading.small
+                      : Text(
+                          selectedEligible.isEmpty
+                              ? libL10n.ok
+                              : '${libL10n.ok} (${selectedEligible.length})',
                         ),
-                child: Text(
-                  selectedEligible.isEmpty
-                      ? libL10n.ok
-                      : '${libL10n.ok} (${selectedEligible.length})',
                 ),
-              ),
-            ],
-          ),
-          UIs.height13,
-          SegmentedTabs<RouteBatchApplyMode>(
-            expand: true,
-            selected: _mode,
-            onSelected: (v) => setState(() => _mode = v),
-            segments: [
-              SegmentedTab(
-                value: RouteBatchApplyMode.replace,
-                label: l10n.routeBatchApplyReplace,
-              ),
-              SegmentedTab(
-                value: RouteBatchApplyMode.append,
-                label: l10n.routeBatchApplyAppend,
-              ),
-            ],
-          ),
-          UIs.height7,
-          ListTile(
-            leading: const Icon(Icons.dns_outlined),
-            title: Text(l10n.routeBatchKeepEndpoints),
-            trailing: SwitchX(
-              value: _preserveEndpoints,
-              onChanged: (v) => setState(() => _preserveEndpoints = v),
+              ],
             ),
-            onTap: () =>
-                setState(() => _preserveEndpoints = !_preserveEndpoints),
-          ).cardx,
-          UIs.height7,
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  '${selectedEligible.length} / ${eligibleIds.length}',
-                  style: UIs.text12Grey,
+            UIs.height13,
+            IgnorePointer(
+              ignoring: _applying,
+              child: Opacity(
+                opacity: _applying ? 0.55 : 1.0,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SegmentedTabs<RouteBatchApplyMode>(
+                      expand: true,
+                      selected: _mode,
+                      onSelected: (v) => setState(() => _mode = v),
+                      segments: [
+                        SegmentedTab(
+                          value: RouteBatchApplyMode.replace,
+                          label: l10n.routeBatchApplyReplace,
+                        ),
+                        SegmentedTab(
+                          value: RouteBatchApplyMode.append,
+                          label: l10n.routeBatchApplyAppend,
+                        ),
+                      ],
+                    ),
+                    UIs.height7,
+                    ListTile(
+                      leading: const Icon(Icons.dns_outlined),
+                      title: Text(l10n.routeBatchKeepEndpoints),
+                      trailing: SwitchX(
+                        value: _preserveEndpoints,
+                        onChanged: (v) =>
+                            setState(() => _preserveEndpoints = v),
+                      ),
+                      onTap: () => setState(
+                        () => _preserveEndpoints = !_preserveEndpoints,
+                      ),
+                    ).cardx,
+                    UIs.height7,
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '${selectedEligible.length} / ${eligibleIds.length}',
+                            style: UIs.text12Grey,
+                          ),
+                        ),
+                        Btn.text(
+                          text: allSelected ? libL10n.clear : libL10n.all,
+                          onTap: eligibleIds.isEmpty
+                              ? null
+                              : () => setState(() {
+                                  if (allSelected) {
+                                    _selectedIds.clear();
+                                  } else {
+                                    _selectedIds
+                                      ..clear()
+                                      ..addAll(eligibleIds);
+                                  }
+                                }),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
               ),
-              Btn.text(
-                text: allSelected ? libL10n.clear : libL10n.all,
-                onTap: eligibleIds.isEmpty
-                    ? null
-                    : () => setState(() {
-                        if (allSelected) {
-                          _selectedIds.clear();
-                        } else {
-                          _selectedIds
-                            ..clear()
-                            ..addAll(eligibleIds);
-                        }
-                      }),
-              ),
-            ],
-          ),
-          Flexible(
-            child: ListView.builder(
+            ),
+            Flexible(
+              child: IgnorePointer(
+                ignoring: _applying,
+                child: ListView.builder(
               shrinkWrap: true,
               itemCount: plans.length,
               itemBuilder: (ctx, index) {
@@ -841,7 +927,9 @@ class _RouteBatchApplySheetBodyState
               },
             ),
           ),
+        ),
         ],
+      ),
       ),
     );
   }
@@ -886,12 +974,23 @@ class _RouteBatchApplySheetBodyState
   }
 
   Future<void> _apply(List<RouteBatchTargetPlan> selectedPlans) async {
-    setState(() => _applying = true);
+    setState(() {
+      _applying = true;
+      _cancelRequested = false;
+    });
     var applied = 0;
     var skipped = 0;
     final notifier = ref.read(serversProvider.notifier);
     try {
-      for (final plan in selectedPlans) {
+      for (var i = 0; i < selectedPlans.length; i++) {
+        // Yield to the event queue so Cancel / back taps are processed between
+        // same-ID saves whose continuations otherwise complete as microtasks.
+        await Future<void>.delayed(Duration.zero);
+        if (_cancelRequested) {
+          skipped += selectedPlans.length - i;
+          break;
+        }
+        final plan = selectedPlans[i];
         final next = plan.nextSpi;
         if (next == null) {
           skipped++;
@@ -919,11 +1018,15 @@ class _RouteBatchApplySheetBodyState
         }
       }
     } finally {
-      if (mounted) setState(() => _applying = false);
+      if (mounted) {
+        setState(() {
+          _applying = false;
+          _cancelRequested = false;
+        });
+      }
     }
 
-    if (!mounted) return;
-    if (applied > 0) {
+    if (applied > 0 && mounted) {
       ref.read(routeNodesProvider.notifier).reload();
       ref.read(routeCredentialsProvider.notifier).reload();
     }
@@ -934,9 +1037,10 @@ class _RouteBatchApplySheetBodyState
         l10n.routeBatchAppliedCount(applied),
         body: l10n.routeBatchSkippedCount(skipped),
       );
-    } else {
+    } else if (skipped > 0) {
       Toast.error(l10n.routeBatchSkippedCount(skipped));
     }
+    if (!mounted) return;
     context.popSheet();
   }
 }

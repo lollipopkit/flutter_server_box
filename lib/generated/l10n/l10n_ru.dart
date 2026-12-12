@@ -8583,7 +8583,7 @@ class AppLocalizationsRu extends AppLocalizations {
       count,
       locale: localeName,
       other: 'Маршруты применены к $count серверам',
-      one: 'Маршруты применены к 1 серверу',
+      one: 'Маршруты применены к $count серверу',
     );
     return '$_temp0';
   }
@@ -8594,7 +8594,7 @@ class AppLocalizationsRu extends AppLocalizations {
       count,
       locale: localeName,
       other: 'Пропущено серверов: $count',
-      one: 'Пропущен 1 сервер',
+      one: 'Пропущен $count сервер',
     );
     return '$_temp0';
   }

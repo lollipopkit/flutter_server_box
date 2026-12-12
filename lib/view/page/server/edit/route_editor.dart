@@ -381,8 +381,8 @@ class RouteEditorSection extends ConsumerWidget {
   }
 
   Future<void> _openFullCanvas(BuildContext context, WidgetRef ref) async {
-    final updated = await Navigator.of(context).push<RouteDraftState>(
-      AppPageRoute<RouteDraftState>(
+    await Navigator.of(context).push<void>(
+      AppPageRoute<void>(
         builder: (_) => RouteCanvasPage(
           serverId: serverId,
           initialDraft: draft,
@@ -390,10 +390,10 @@ class RouteEditorSection extends ConsumerWidget {
           tailcatAvailable: tailcatAvailable,
           persistedCredIdsWithPwd: persistedCredIdsWithPwd,
           onPromoted: onPromoted,
+          onDraftChanged: onChanged,
         ),
       ),
     );
-    if (updated != null) onChanged(updated);
   }
 
   Future<void> _openAddRoute(BuildContext context, WidgetRef ref) async {
@@ -775,9 +775,13 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
       storeCreds: storeCreds,
     );
 
+    final activeVia = _currentEffectiveVia(keyRemap: rekeyed.keyRemap);
     final sharedDestNodes = [
       for (final n in storeNodes.values)
-        if (n.isShared && n.kind == _destKind) n,
+        if (n.isShared &&
+            n.kind == _destKind &&
+            (activeVia == null || n.via == activeVia))
+          n,
     ]..sort((a, b) => (a.name ?? '').compareTo(b.name ?? ''));
 
     final neededCredKind = _destKind.credentialKind;
@@ -1525,7 +1529,11 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
       ],
     );
     if (result == null || !mounted) return;
-    final nodeId = existing is TailcatNode && existing.isOwned
+    final nodeId =
+        existing is TailcatNode &&
+            existing.isOwned &&
+            existing.ownerServerId == widget.serverId &&
+            !_isHopUsedByOtherRoute(existing.id, mergedNodes)
         ? existing.id
         : RouteDraftState.newId();
     final tcNode = TailcatNode(
@@ -1632,7 +1640,11 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
       ],
     );
     if (command == null || !mounted) return;
-    final nodeId = existing is CommandNode && existing.isOwned
+    final nodeId =
+        existing is CommandNode &&
+            existing.isOwned &&
+            existing.ownerServerId == widget.serverId &&
+            !_isHopUsedByOtherRoute(existing.id, mergedNodes)
         ? existing.id
         : RouteDraftState.newId();
     final cmdNode = CommandNode(
@@ -1646,6 +1658,19 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
       );
       _viaNodeId = nodeId;
     });
+  }
+
+  bool _isHopUsedByOtherRoute(String hopId, Map<String, Node> mergedNodes) {
+    for (var i = 0; i < _draft.routes.length; i++) {
+      if (i == widget.routeIndex) continue;
+      final seen = <String>{};
+      String? cur = _draft.routes[i].nodeId;
+      while (cur != null && seen.add(cur)) {
+        if (cur == hopId) return true;
+        cur = mergedNodes[cur]?.via;
+      }
+    }
+    return false;
   }
 
   Future<void> _pickSharedNodeHop(Map<String, Node> mergedNodes) async {

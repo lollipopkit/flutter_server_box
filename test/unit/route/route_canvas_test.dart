@@ -289,6 +289,63 @@ void main() {
       expect(layout.vertexOf('deleted-hop')!.isMissing, isTrue);
       expect(layout.vertexOf('deleted-hop')!.isPending, isFalse);
     });
+
+    test('marks every vertex in a multi-node cycle, excludes lead-in, and blocks spawning from cycle nodes', () {
+      const a = SshNode(
+        id: 'cyc-a',
+        ownerServerId: 'srv-1',
+        host: '10.0.0.1',
+        port: 22,
+        credentialId: 'c1',
+        via: 'cyc-b',
+      );
+      const b = SshNode(
+        id: 'cyc-b',
+        ownerServerId: 'srv-1',
+        host: '10.0.0.2',
+        port: 22,
+        credentialId: 'c1',
+        via: 'cyc-c',
+      );
+      const c = SshNode(
+        id: 'cyc-c',
+        ownerServerId: 'srv-1',
+        host: '10.0.0.3',
+        port: 22,
+        credentialId: 'c1',
+        via: 'cyc-a',
+      );
+      const leadIn = SshNode(
+        id: 'lead-d',
+        ownerServerId: 'srv-1',
+        host: '10.0.0.4',
+        port: 22,
+        credentialId: 'c1',
+        via: 'cyc-a',
+      );
+
+      final layout = RouteCanvasLayout.compute(
+        serverId: 'srv-1',
+        routes: const [ServerRoute(nodeId: 'lead-d')],
+        nodesById: const {
+          'lead-d': leadIn,
+          'cyc-a': a,
+          'cyc-b': b,
+          'cyc-c': c,
+        },
+      );
+
+      expect(layout.vertexOf('lead-d')!.hasCycle, isFalse);
+      expect(layout.vertexOf('lead-d')!.inCyclicChain, isTrue);
+      expect(layout.vertexOf('lead-d')!.canSpawnDownstreamRoute, isFalse);
+      expect(layout.vertexOf('lead-d')!.canRewireVia, isTrue);
+      for (final id in ['cyc-a', 'cyc-b', 'cyc-c']) {
+        final v = layout.vertexOf(id)!;
+        expect(v.hasCycle, isTrue, reason: '$id is on the cycle');
+        expect(v.canSpawnDownstreamRoute, isFalse);
+        expect(v.canRewireVia, isTrue);
+      }
+    });
   });
 
   group('buildRouteBatchPlans (Scenario S3)', () {
@@ -571,6 +628,165 @@ void main() {
       final clonedCmd = dstNodes[appliedDest.via] as CommandNode;
       expect(clonedCmd.ownerServerId, 'dst');
       expect(clonedCmd.command, 'nc %h %p');
+    });
+
+    test('prefers target credential when adapting primary, drops Monitor pin across hop changes, and handles disabled/pending append dedup', () {
+      const sharedSshCred = rc.SshCredential(
+        id: 'c-shared',
+        name: 'TeamOps',
+        user: 'teamops',
+      );
+      const bastionNode = SshNode(
+        id: 'n-bastion',
+        name: 'Bastion',
+        host: '198.51.100.10',
+        port: 22,
+        credentialId: 'c-shared',
+      );
+      const srcSsh = SshNode(
+        id: 'n-src-ssh',
+        ownerServerId: 'src',
+        host: '10.0.0.1',
+        port: 22,
+        credentialId: 'c-shared',
+      );
+      final srcMonViaBastion = MonitorNode(
+        id: 'n-src-mon',
+        ownerServerId: 'src',
+        url: Uri.parse('https://10.0.0.1:3770'),
+        credentialId: 'c-src-mon',
+        via: 'n-bastion',
+      );
+      final draft = RouteDraftState(
+        routes: const [
+          ServerRoute(nodeId: 'n-src-ssh', enabled: true),
+          ServerRoute(nodeId: 'n-src-mon', enabled: true),
+        ],
+        ownedNodes: {'n-src-ssh': srcSsh, 'n-src-mon': srcMonViaBastion},
+        ownedCredentials: const {
+          'c-src-mon': rc.MonitorCredential(
+            id: 'c-src-mon',
+            ownerServerId: 'src',
+            pwd: 'srcpw',
+          ),
+        },
+      );
+
+      const dstSshCred = rc.SshCredential(
+        id: 'c-dst-ssh',
+        ownerServerId: 'dst',
+        user: 'deploy',
+      );
+      const dstMonCred = rc.MonitorCredential(
+        id: 'c-dst-mon',
+        ownerServerId: 'dst',
+        pwd: 'dstpw',
+      );
+      // Target has a disabled direct SSH route and a pinned direct Monitor route.
+      const dstDisabledSsh = SshNode(
+        id: 'n-dst-ssh',
+        ownerServerId: 'dst',
+        host: '10.0.0.2',
+        port: 22,
+        credentialId: 'c-dst-ssh',
+      );
+      final dstDirectMon = MonitorNode(
+        id: 'n-dst-mon',
+        ownerServerId: 'dst',
+        url: Uri.parse('https://10.0.0.2:3770'),
+        credentialId: 'c-dst-mon',
+        certSha256: 'sha256-direct-pin',
+      );
+      const dst = Spi(
+        id: 'dst',
+        name: 'dst',
+        routes: [
+          ServerRoute(nodeId: 'n-dst-ssh', enabled: false),
+          ServerRoute(nodeId: 'n-dst-mon', enabled: true),
+        ],
+      );
+
+      // SSH-only target cannot accept an SSH+Monitor replace template.
+      const sshOnlyCred = rc.SshCredential(
+        id: 'c-only',
+        ownerServerId: 'ssh-only',
+        user: 'root',
+      );
+      const sshOnlyNode = SshNode(
+        id: 'n-only',
+        ownerServerId: 'ssh-only',
+        host: '10.0.0.3',
+        port: 22,
+        credentialId: 'c-only',
+      );
+      const sshOnly = Spi(
+        id: 'ssh-only',
+        name: 'ssh-only',
+        routes: [ServerRoute(nodeId: 'n-only')],
+      );
+
+      final storeNodes = <String, Node>{
+        'n-bastion': bastionNode,
+        'n-dst-ssh': dstDisabledSsh,
+        'n-dst-mon': dstDirectMon,
+        'n-only': sshOnlyNode,
+      };
+      final storeCreds = <String, rc.Credential>{
+        'c-shared': sharedSshCred,
+        'c-dst-ssh': dstSshCred,
+        'c-dst-mon': dstMonCred,
+        'c-only': sshOnlyCred,
+      };
+      final basePlanner = RoutePlanner(
+        nodesById: storeNodes,
+        credentialsById: storeCreds,
+        tailscaleAccountsById: const {},
+      );
+
+      var seq = 0;
+      final replacePlans = buildRouteBatchPlans(
+        sourceServerId: 'src',
+        sourceDraft: draft,
+        targetServers: const [dst, sshOnly],
+        storeNodes: storeNodes,
+        storeCreds: storeCreds,
+        basePlanner: basePlanner,
+        mode: RouteBatchApplyMode.replace,
+        preserveTargetEndpoints: true,
+        idGenerator: () => 'r-${++seq}',
+      );
+      final dstReplace = replacePlans.firstWhere((p) => p.target.id == 'dst');
+      expect(dstReplace.canApply, isTrue);
+      final dstNodes = {for (final n in dstReplace.ownedNodes) n.id: n};
+      final adaptedSsh = dstNodes[dstReplace.nextSpi!.routes[0].nodeId]! as SshNode;
+      final adaptedMon = dstNodes[dstReplace.nextSpi!.routes[1].nodeId]! as MonitorNode;
+      // Preserves target credential even though source used shared TeamOps.
+      expect(adaptedSsh.credentialId, 'c-dst-ssh');
+      // Drops direct-path TLS pin when Monitor route moves behind Bastion.
+      expect(adaptedMon.via, 'n-bastion');
+      expect(adaptedMon.certSha256, isNull);
+
+      final sshOnlyReplace = replacePlans.firstWhere((p) => p.target.id == 'ssh-only');
+      expect(sshOnlyReplace.canApply, isFalse);
+      expect(sshOnlyReplace.skipReason, RouteBatchSkipReason.noMatchingEndpoint);
+
+      // Append mode retains enabled direct SSH even though target has disabled direct SSH.
+      final appendPlan = buildRouteBatchPlans(
+        sourceServerId: 'src',
+        sourceDraft: draft,
+        targetServers: const [dst],
+        storeNodes: storeNodes,
+        storeCreds: storeCreds,
+        basePlanner: basePlanner,
+        mode: RouteBatchApplyMode.append,
+        preserveTargetEndpoints: true,
+        idGenerator: () => 'a-${++seq}',
+      ).single;
+      expect(appendPlan.canApply, isTrue);
+      // Keeps 2 existing + appends 2 new (enabled SSH + bastion Monitor).
+      expect(appendPlan.nextSpi!.routes, hasLength(4));
+      expect(appendPlan.nextSpi!.routes[0].enabled, isFalse);
+      expect(appendPlan.nextSpi!.routes[2].enabled, isTrue);
     });
   });
 }

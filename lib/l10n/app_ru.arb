@@ -2371,6 +2371,6 @@
   "routeBatchApplyReplace": "Заменить маршруты",
   "routeBatchApplyAppend": "Добавить маршруты",
   "routeBatchKeepEndpoints": "Сохранять адрес и учётные данные каждого сервера",
-  "routeBatchAppliedCount": "{count, plural, =1{Маршруты применены к 1 серверу} other{Маршруты применены к {count} серверам}}",
-  "routeBatchSkippedCount": "{count, plural, =1{Пропущен 1 сервер} other{Пропущено серверов: {count}}}"
+  "routeBatchAppliedCount": "{count, plural, one{Маршруты применены к {count} серверу} other{Маршруты применены к {count} серверам}}",
+  "routeBatchSkippedCount": "{count, plural, one{Пропущен {count} сервер} other{Пропущено серверов: {count}}}"
 }

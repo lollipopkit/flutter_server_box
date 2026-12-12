@@ -68,6 +68,7 @@ final class RouteCanvasLayout {
     final pendingByNode = <String, bool>{};
     final missingByNode = <String, bool>{};
     final cycleNodes = <String>{};
+    final cyclicChainNodes = <String>{};
 
     // Directed edges keyed by (fromId, toId) — deduplicated so converging
     // routes through a shared hop draw each hop and edge once.
@@ -109,12 +110,20 @@ final class RouteCanvasLayout {
       (destRouteIndices[route.nodeId] ??= <int>[]).add(i);
 
       final walkVisited = <String>{};
+      final walkPath = <String>[];
       String? curId = route.nodeId;
       while (curId != null) {
         if (!walkVisited.add(curId)) {
-          cycleNodes.add(curId);
+          cyclicChainNodes.addAll(walkPath);
+          final startIdx = walkPath.indexOf(curId);
+          if (startIdx >= 0) {
+            cycleNodes.addAll(walkPath.sublist(startIdx));
+          } else {
+            cycleNodes.add(curId);
+          }
           break;
         }
+        walkPath.add(curId);
         touchNode(curId, i, route.enabled);
         final node = nodesById[curId];
         if (node == null) {
@@ -149,9 +158,15 @@ final class RouteCanvasLayout {
         }
 
         if (walkVisited.contains(parentId)) {
-          cycleNodes
-            ..add(curId)
-            ..add(parentId);
+          cyclicChainNodes.addAll(walkPath);
+          final startIdx = walkPath.indexOf(parentId);
+          if (startIdx >= 0) {
+            cycleNodes.addAll(walkPath.sublist(startIdx));
+          } else {
+            cycleNodes
+              ..add(curId)
+              ..add(parentId);
+          }
           addEdge(
             parentId,
             curId,
@@ -364,6 +379,7 @@ final class RouteCanvasLayout {
             isMissing: missingByNode[id] ?? false,
             isPending: pendingByNode[id] ?? false,
             hasCycle: cycleNodes.contains(id),
+            inCyclicChain: cyclicChainNodes.contains(id),
           ),
         );
       }
@@ -407,6 +423,7 @@ final class RouteCanvasVertex {
     required this.isMissing,
     required this.isPending,
     required this.hasCycle,
+    this.inCyclicChain = false,
   });
 
   final String id;
@@ -428,6 +445,10 @@ final class RouteCanvasVertex {
   final bool isPending;
   final bool hasCycle;
 
+  /// True for vertices on a cycle and lead-in vertices whose upstream `via`
+  /// enters a cycle; prevents spawning new downstream routes onto broken loops.
+  final bool inCyclicChain;
+
   bool get isDestination => routeIndicesAtDestination.isNotEmpty;
   bool get isShared => node?.isShared ?? false;
   bool get isDeviceOnly => RouteCanvasLayout.isDeviceOnlyNode(node);
@@ -437,7 +458,7 @@ final class RouteCanvasVertex {
   /// server's private non-SSH/Monitor hops cannot be referenced directly).
   bool get canSpawnDownstreamRoute {
     if (isDeviceAnchor) return true;
-    if (isMissing || isPending) return false;
+    if (isMissing || isPending || hasCycle || inCyclicChain) return false;
     final n = node;
     if (n == null || n is LocalNode) return false;
     if (n.isShared || n.ownerServerId == serverId) return true;
