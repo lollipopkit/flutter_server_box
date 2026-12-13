@@ -1,0 +1,202 @@
+{
+  "batch": "abstraction_fitness",
+  "batch_index": 6,
+  "assessments": {
+    "abstraction_fitness": 81.5
+  },
+  "dimension_notes": {
+    "abstraction_fitness": {
+      "evidence": [
+        "Core transport seams (CommandExec, ShellBackend, FileBackend, ServerCapabilities, ServerTcpDialer, ServerDataSource) and newer Rust-backed admin modules (lib/data/model/server/{storage,system_user,service,proc,firewall/*}.dart) provide high-leverage polymorphism and direct FRB type reuse with lightweight Dart extensions.",
+        "lib/data/model/virt/ maintains 11 hand-written mirror model files (4,807 LOC plus 11,665 generated .freezed.dart LOC) and 53 bidirectional .virt/.ffi conversion extensions duplicating lib/src/rust/api/{virt_model,virt_view}.dart field-for-field.",
+        "VirtBackend declares 45 Future methods of which 16 are PVE-only (stubbed in LibvirtBackend via _noBackups()/VirtErrType.unsupported/empty lists/null), while VirtHostNotifier still downcasts to PveBackend/LibvirtBackend 5 times and delegates 24 methods verbatim to _backend.",
+        "ServerAgentTool wraps legacy AskAiToolDefinition/AskAiCommand and GlobalAgentToolService.execute; AskAiCommand.fromToolCall calls jsonEncode(args) into rawArguments and AskAiCommand.arguments runs jsonDecode(rawArguments) on every getter access.",
+        "Four long-lived Monitor surfaces (MonitorSettingsView, MonitorApiTokensPage, MonitorPermissionsSource, MonitorShellBackend) bypass MonitorClientLease and construct unshared MonitorHttpClient instances.",
+        "BackupSource declares unused displayName/icon getters while its sole consumer BackupService checks source is ClipboardBackupSource three times."
+      ],
+      "impact_scope": "subsystem",
+      "fix_scope": "architectural_change",
+      "confidence": "high",
+      "sub_axes": {
+        "abstraction_leverage": 83.0,
+        "indirection_cost": 76.5,
+        "interface_honesty": 79.0,
+        "delegation_density": 81.5,
+        "definition_directness": 84.5,
+        "type_discipline": 83.5
+      }
+    }
+  },
+  "dimension_judgment": {
+    "abstraction_fitness": {
+      "dimension_character": "Across most of the codebase, core abstractions pay for themselves cleanly: transport seams (CommandExec, ShellBackend, FileBackend, ServerTcpDialer, ServerCapabilities), storage/discovery hierarchies (EntityStore, SchemaMigration, SshDiscovery), and newer FRB-backed admin modules are direct, polymorphic, and cohesive without util dumping grounds. However, quality is uneven in three major subsystems where migration residue or fat contracts add substantial drag: Virtualization carries a 4.8k-LOC duplicate mirror model layer and a 45-method VirtBackend with 16 PVE-only stubs and 5 concrete downcasts; Agent server tools still route through a JSON-round-tripping AskAiCommand wrapper chain; and several long-lived Monitor views bypass MonitorClientLease.",
+      "score_rationale": "At 81.5 (just above the 80 'solid but uneven' anchor), the codebase benefits from genuinely strong architectural seams across networking, files, storage, and newer Rust-backed features, preventing this dimension from dropping into the 70s. It falls short of the 90 'strong' range because developers working in Virtualization, Agent tools, or Monitor settings regularly navigate avoidable indirection—53 .virt/.ffi converters, 24 VirtHostNotifier pass-throughs, repeated AskAiCommand JSON re-decoding, and MonitorClientLease bypasses—that increases maintenance cost without adding a distinct domain boundary."
+    }
+  },
+  "issues": [
+    {
+      "dimension": "abstraction_fitness",
+      "identifier": "virt_mirror_model_layer",
+      "summary": "lib/data/model/virt/ duplicates FRB sbm_virt types across 4,807 hand-written LOC and 53 .virt/.ffi converters",
+      "related_files": [
+        "lib/data/model/virt/virt.dart",
+        "lib/data/model/virt/virt_hardware.dart",
+        "lib/data/model/virt/virt_resources.dart",
+        "lib/data/model/virt/virt_manage.dart",
+        "lib/data/model/virt/virt_create.dart",
+        "lib/data/model/virt/virt_backup.dart",
+        "lib/data/model/virt/virt_detail.dart"
+      ],
+      "evidence": [
+        "11 hand-written files in lib/data/model/virt/ (4,807 LOC + 11,665 generated .freezed.dart LOC) mirror lib/src/rust/api/{virt_model,virt_view}.dart field-for-field with 53 bidirectional .virt/.ffi conversion extensions.",
+        "VirtCapabilities copies all 37 fields from vv.Capabilities (virt.dart:519-559); VirtHardware copies 21 fields bidirectionally to/from vm.Hardware (virt_hardware.dart:824-963); VirtNetwork copies 22 fields bidirectionally to/from vm.Network (virt_resources.dart:738-796); VirtHwChange and VirtResourceChange mirror every sealed variant of vm.HwChange and vm.ResourceChange.",
+        "Sibling Rust-backed modules (storage.dart 51 LOC, system_user.dart 56 LOC, service.dart 111 LOC, proc.dart 71 LOC, firewall/*.dart 119 LOC) expose FRB types directly with lightweight Dart extension getters for BigInt/DateTime/UI helpers."
+      ],
+      "suggestion": "Incrementally replace the hand-written @freezed mirror classes in lib/data/model/virt/ with direct re-exports of src/rust/api/{virt_model,virt_view}.dart plus Dart extension helpers for DateTime/int/label accessors, starting with read-only DTOs (VirtCapabilities, VirtGuestDetail, VirtBackup, VirtGuestSnapshot, VirtSnapDiff, VirtSnapChain) and deleting each .virt/.ffi converter as its type migrates.",
+      "confidence": "high",
+      "impact_scope": "subsystem",
+      "fix_scope": "architectural_change",
+      "root_cause_cluster": "rust_port_dart_wrapper_residue"
+    },
+    {
+      "dimension": "abstraction_fitness",
+      "identifier": "virt_backend_fat_interface_and_downcasts",
+      "summary": "VirtBackend forces 16 PVE-only stubs onto LibvirtBackend while VirtHostNotifier downcasts 5 times and forwards 24 methods",
+      "related_files": [
+        "lib/data/provider/virt/backend.dart",
+        "lib/data/provider/virt/virt.dart",
+        "lib/data/provider/virt/libvirt/clone.dart",
+        "lib/data/provider/virt/pve_backend.dart"
+      ],
+      "evidence": [
+        "Of 45 Future methods on VirtBackend (backend.dart:19-278), 16 are PVE-only (makeTemplate, backups, backupJobs, allBackupJobs, editBackupJob, deleteBackupJob, checkSchedule, backupStorages, allBackupStorages, backup, runBackupJob, restoreBackup, editBackup, deleteBackup, networkChanges, nextVmid), forcing libvirt/clone.dart:58-111, libvirt/manage.dart:52, and libvirt/create.dart:6 to implement dead stubs via _noBackups(), VirtErrType.unsupported, empty lists, or null; PveBackend likewise stubs snapshotChain (pve_backend.dart:284).",
+        "VirtHostNotifier still bypasses VirtBackend with 5 concrete type checks: backend is PveBackend (virt.dart:554), backend is! PveBackend (virt.dart:1197, 1216, 1233), and backend is! LibvirtBackend (virt.dart:1246).",
+        "24 public methods on VirtHostNotifier are single-expression pass-through forwards directly to _backend.* (detail, snapshots, snapshotChain, snapshotRefusal, snapshotDiff, hardware, hostDevices, cloudInit, nextVmid, createOptions, backups, backupJobs, allBackupJobs, allBackupStorages, runBackupJob, checkSchedule, backupStorages, editBackup, deleteBackup, networkChanges, storagePools, volumes, networks, console)."
+      ],
+      "suggestion": "Extract the PVE-only backup/job operations out of VirtBackend into an optional VirtBackupBackend interface implemented only by PveBackend (removing 13 backup stubs and _noBackups() from libvirt/clone.dart), and expose a scoped backend accessor for sibling Riverpod read providers so VirtHostNotifier only wraps stateful/busy-guarded mutations instead of 24 verbatim forwards.",
+      "confidence": "high",
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor"
+    },
+    {
+      "dimension": "abstraction_fitness",
+      "identifier": "ask_ai_command_legacy_wrapper_chain",
+      "summary": "ServerAgentTool bridges ToolFunc through legacy AskAiCommand that JSON-encodes args and re-decodes on every getter",
+      "related_files": [
+        "lib/view/agent/tools.dart",
+        "lib/data/model/ai/ask_ai_models.dart",
+        "lib/data/provider/ai/global_agent_tools.dart",
+        "lib/view/agent/tool_preview.dart"
+      ],
+      "evidence": [
+        "While newer tools in lib/view/agent/app_tools.dart (SnippetTool, VirtReadTool, BenchmarkTool, RemoteDesktopTool) and TerminalRunTool implement ToolFunc directly over Map<String, Object?> args, the 6 server tools wrap AskAiToolDefinition in ServerAgentTool, construct throwaway AskAiCommand wrappers in summary/effect/shellCommand/preview/run (tools.dart:106-132), and dispatch through a string switch in GlobalAgentToolService.execute (global_agent_tools.dart:730-740).",
+        "AskAiCommand.fromToolCall (ask_ai_models.dart:80) serializes the incoming Map via jsonEncode(args) into rawArguments, and AskAiCommand.arguments (ask_ai_models.dart:138-148) runs jsonDecode(rawArguments) from scratch on every call to argumentString, serverId, sessionId, path, action, displayValue, risk, onThisDevice, and claimedEffect."
+      ],
+      "suggestion": "Retain the parsed Map<String, Object?> directly on AskAiCommand (decoding only in fromJson if legacy deserialization is still required), and migrate the 6 server tools from AskAiToolDefinition + ServerAgentTool + the GlobalAgentToolService.execute switch to direct ToolFunc subclasses matching AppDataTools, sharing target-resolution and risk helpers.",
+      "confidence": "high",
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor",
+      "root_cause_cluster": "legacy_ask_ai_bridge_residue"
+    },
+    {
+      "dimension": "abstraction_fitness",
+      "identifier": "monitor_client_lease_bypasses",
+      "summary": "Long-lived Monitor settings, API token, permissions, and terminal surfaces bypass MonitorClientLease",
+      "related_files": [
+        "lib/view/page/monitor/settings/view.dart",
+        "lib/view/page/monitor/settings/api_tokens.dart",
+        "lib/view/page/agent/permissions.dart",
+        "lib/core/monitor/terminal.dart",
+        "lib/core/monitor/http.dart"
+      ],
+      "evidence": [
+        "MonitorClientLease (lib/core/monitor/http.dart:34-48) shares one authenticated MonitorHttpClient and Dio pool per MonitorHttpCredential across status polls, overview, files, tunnels, port forwards, and remote agent tasks.",
+        "Four long-lived Monitor surfaces bypass MonitorClientLease and instantiate MonitorHttpClient directly: MonitorSettingsView (view.dart:101, 211, 762—whose comment at lines 74-77 rejects ServerNotifier but ignores MonitorClientLease), MonitorApiTokensPage (api_tokens.dart:35, 52), MonitorPermissionsSource (permissions.dart:19), and MonitorShellBackend.openShell (terminal.dart:70, held for the full terminal session and reconnect lifecycle)."
+      ],
+      "suggestion": "Acquire and release a MonitorClientLease(monitor) instead of constructing raw MonitorHttpClient instances in MonitorSettingsView, MonitorApiTokensPage, MonitorPermissionsSource, and MonitorShellSession, replacing the lease when credentials or passwords change.",
+      "confidence": "high",
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor"
+    },
+    {
+      "dimension": "abstraction_fitness",
+      "identifier": "backup_source_leaky_interface",
+      "summary": "BackupSource declares unused displayName/icon getters while BackupService checks source is ClipboardBackupSource 3 times",
+      "related_files": [
+        "lib/view/page/backup/source.dart",
+        "lib/view/page/backup/service.dart",
+        "lib/view/page/backup/sync.dart"
+      ],
+      "evidence": [
+        "BackupSource (source.dart:9-22) declares displayName and icon on FileBackupSource and ClipboardBackupSource, but zero call sites in lib/ or test/ read either property.",
+        "BackupService (service.dart:25, 39, 59)—the sole consumer of BackupSource—branches on source is ClipboardBackupSource three times to pick the diagnostic kind ('clipboard' vs 'file'), toast on save success, and toast on empty content."
+      ],
+      "suggestion": "Delete the unused displayName and icon getters from BackupSource and move the behavior BackupService actually needs (e.g., diagKind and post-save/empty notification flags or hooks) onto BackupSource so BackupService has no concrete type checks.",
+      "confidence": "medium",
+      "impact_scope": "local",
+      "fix_scope": "single_edit"
+    }
+  ],
+  "retrospective": {
+    "root_causes": [
+      "Incremental migrations to Rust (sbm_virt) and fl_pi_llm left full Dart-side mirror/wrapper layers in place (lib/data/model/virt/ and AskAiCommand/ServerAgentTool) even though newer sibling modules consume FRB types and ToolFunc directly.",
+      "Shared infrastructure abstractions introduced later (MonitorClientLease) were adopted by providers and backends but missed in several standalone Monitor UI views and MonitorShellBackend."
+    ],
+    "likely_symptoms": [
+      "virt_backend_fat_interface_and_downcasts",
+      "monitor_client_lease_bypasses"
+    ],
+    "possible_false_positives": [
+      "Feature-local common.dart files (virt, firewall, uptimer, monitor, bmc) and the 7 single_use detector files are cohesive domain splits rather than util dumping grounds or redundant wrappers.",
+      "Single-implementation testability interfaces (PipeIo, ScpChannel, PveConsoleLink, DeviceTokenStore, SftpEscalation) are justified DI seams for unit testing without live I/O."
+    ]
+  },
+  "context_updates": {
+    "abstraction_fitness": {
+      "add": [
+        {
+          "header": "Three clean transport seams isolate protocol details",
+          "description": "CommandExec (SSH/Monitor/Local), ShellBackend (SSH/Monitor/Local/IUL), and FileBackend (SFTP/SCP/Monitor/Local) give feature managers, browsers, and transfer engines a uniform contract without leaking transport branches.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Polymorphic ServerCapabilities and unified ServerTcpDialer",
+          "description": "Transport feature gates live on polymorphic ServerCapabilities implementations rather than scattered transport checks, and ServerTcpDialer unifies SSH direct-tcpip, Monitor WebSocket relay, and local sockets with fallback ordering behind SshTunnelChannel.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Direct FRB type reuse in newer admin modules",
+          "description": "lib/data/model/server/{storage,system_user,service,proc,firewall/*}.dart and lib/data/admin/* expose FRB-generated types directly with lightweight Dart extensions rather than duplicating mirror DTOs.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "High-leverage core generic and storage hierarchies",
+          "description": "EntityStore<T> (7 stores), SchemaMigration (40+ steps), SshDiscovery (4 backends), ServerDataSource (2 sources), TimeSeq<T> (3 counter sequences), WsNode<T> (pane and template trees), and FieldProp<T, F> all serve multiple concrete types and eliminate real duplication.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Feature-scoped common.dart modules avoid god-util dumping grounds",
+          "description": "virt/common.dart, firewall/common.dart, uptimer/common.dart, monitor/common.dart, bmc/common.dart, and lib/core/utils/* stay scoped to single features or focused primitives instead of accumulating unrelated helpers.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Single-implementation interfaces kept strictly for testability",
+          "description": "PipeIo, ScpChannel, PveConsoleLink, DeviceTokenStore, and SftpEscalation each pair one production implementation with unit-test fakes to isolate native/network/UI side effects.",
+          "settled": true,
+          "positive": false
+        },
+        {
+          "header": "AppSettingsHost base class breaks settings section cycles",
+          "description": "AppSettingsHost<W> in lib/view/page/setting/helpers.dart has one concrete subclass (_AppSettingsPageState) solely so 12 standalone settings entry extension libraries can share controllers and sheet helpers without circular imports.",
+          "settled": true,
+          "positive": false
+        }
+      ]
+    }
+  }
+}

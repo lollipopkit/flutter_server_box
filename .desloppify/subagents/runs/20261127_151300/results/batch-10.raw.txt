@@ -1,0 +1,224 @@
+{
+  "batch": "test_strategy",
+  "batch_index": 10,
+  "assessments": {
+    "test_strategy": 81.5
+  },
+  "dimension_notes": {
+    "test_strategy": {
+      "evidence": [
+        "Strong behavioral portfolio: 490 Dart test files (~121.8k LOC) organized by feature with 0 golden/snapshot tests, 44/44 SQLite schema migration suites against immutable release SQL fixtures, real native FFI loading (sbm_ffi, fl_lib_ffi, fl_pi_llm) in test/flutter_test_config.dart and test/helpers/rust_lib_helper.dart, and real loopback HttpServer/ServerSocket protocol suites.",
+        "Core server transport and orchestration blind spot: ServerNotifier._ensureExec() failover (lib/data/provider/server/single.dart:618-680) is overridden in every non-e2e test, _refreshStatusSsh() (single_ssh.dart, 546 LOC) lacks an injectable client seam, and ServerConnections (connections.dart, 172 LOC, 11 importers) and ServerLifecycle (lifecycle.dart, 87 LOC, 4 importers) have zero references in test/.",
+        "AI tool execution gap: test/unit/ai/global_agent_tools_test.dart tests 37 pure schema/prompt/risk cases (lines 1-680) but GlobalAgentToolService (lines 681-1709, >1,020 LOC) and AdHocSshSessions (adhoc_ssh.dart, 128 LOC) have zero test references.",
+        "Remote blob GC and file transfer gaps: LkcThemeBlobs (lib/core/sync/lkc.dart, 161 LOC) is a private singleton with zero tests on sweep()/_keptByVersions(); ScpFileBackend (525 LOC) and transfer_worker.dart (862 LOC) have only 1 narrow edge-case test each, and FileTransferNotifier (6 importers) has zero direct tests.",
+        "Pure protocol/adapter gaps: WindowsStreamDecoder (lib/core/ssh/decoder.dart, 189 LOC), MonitorExec (lib/core/monitor/exec.dart, 108 LOC), MonitorHttpDataSource (monitor_http_source.dart, 143 LOC), and TmuxPaneModeSnapshot (177 LOC) have zero direct tests.",
+        "Test isolation drift: 51 of 126 openTestDb() test files call raw SqliteDb.close() instead of closeTestDb() (skipping closeTables() and SqliteStore microtask queue draining), 9 files overwrite HttpOverrides.global = null without restoring the prior override, and .github/workflows/analysis.yml:768-770 notes ~24 suites require a fresh process isolate."
+      ],
+      "impact_scope": "codebase",
+      "fix_scope": "multi_file_refactor",
+      "confidence": "high"
+    }
+  },
+  "dimension_judgment": {
+    "test_strategy": {
+      "dimension_character": "ServerBox has an unusually mature behavioral test portfolio across Dart and Rust—featuring zero golden-test overuse, 44/44 immutable schema migration tests, live FFI and loopback protocol verification, and structural invariant guards like pushed_page_way_back_test.dart and paths_init_test.dart. However, coverage is markedly uneven across architectural layers: while pure parsers, models, backup envelopes, and virtualization backends are thoroughly tested, several high-blast-radius Dart orchestration hubs (server transport failover/lifecycle, AI tool execution, SCP/isolate file transfers, and LK Cloud blob garbage collection) sit behind concrete singletons or free-function I/O with zero unit coverage. In addition, inconsistent database and global-state teardown across test files forces CI to rely on per-file process isolation.",
+      "score_rationale": "Against the global anchors (100=exemplary, 80=solid but uneven, 60=significant drag), the codebase clearly exceeds 70 thanks to its disciplined non-snapshot behavioral assertions, complete migration coverage, real FFI/loopback integration tests, and deep virtualization/backup test suites. It falls well short of 90 because a developer modifying ServerNotifier._ensureExec() fallback, ServerConnections, GlobalAgentToolService, ScpFileBackend, transfer_worker.dart, or LkcThemeBlobs.sweep() has no automated CI safety net for those critical paths, and 51/126 DB tests bypass closeTestDb() while ~24 suites cannot share an isolate. Placing the score at 81.5 reflects a solid test foundation undermined by strategic orchestration blind spots and teardown inconsistency."
+    }
+  },
+  "issues": [
+    {
+      "dimension": "test_strategy",
+      "identifier": "untested_server_transport_orchestration",
+      "summary": "Server transport failover, SSH polling state machine, and multi-server orchestration lack unit coverage",
+      "related_files": [
+        "lib/data/provider/server/single.dart",
+        "lib/data/provider/server/single_ssh.dart",
+        "lib/data/provider/server/connections.dart",
+        "lib/data/provider/server/lifecycle.dart"
+      ],
+      "evidence": [
+        "ServerNotifier._ensureExec() (lib/data/provider/server/single.dart:618-680) is the sole command-routing and SSH/Monitor failover hub, yet every non-e2e test overrides ensureExec() with a fake; test/unit/monitor/transport_order_test.dart:149 tests only ServerConnectCredential.fromSpi without invoking ensureExec().",
+        "_refreshStatusSsh() (lib/data/provider/server/single_ssh.dart, 546 LOC) calls free-function genClient() directly, leaving SSH connect, persistent-shell fallback, generation-counter stale-failure suppression, and keyboard-interactive retry-limiter exemption untested in CI.",
+        "ServerConnections (lib/data/provider/server/connections.dart, 172 LOC, 11 importers) and ServerLifecycle (lib/data/provider/server/lifecycle.dart, 87 LOC, 4 importers) have zero references anywhere in test/, leaving refresh filtering (onlyFailed, manualDisconnectedIds, interactiveAuth, !autoConnect), auto-refresh timer generation guards, and re-entrant beforeDelete hook draining unverified."
+      ],
+      "suggestion": "Introduce an optional SSH dialer/client factory seam on ServerNotifier so unit tests can exercise real _ensureExec() lead-to-fallback failover (including probe: fallbackExists and onSshDial) and _refreshStatusSsh() state transitions without live sockets, and add Riverpod unit tests for ServerConnections (including fake-async auto-refresh generation guards) and ServerLifecycle.",
+      "confidence": "high",
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor",
+      "root_cause_cluster": "uninjectable_orchestration_seams"
+    },
+    {
+      "dimension": "test_strategy",
+      "identifier": "untested_agent_tool_execution_service",
+      "summary": "GlobalAgentToolService (>1,020 LOC) and AdHocSshSessions have zero test coverage",
+      "related_files": [
+        "lib/data/provider/ai/global_agent_tools.dart",
+        "lib/data/provider/ai/adhoc_ssh.dart",
+        "test/unit/ai/global_agent_tools_test.dart"
+      ],
+      "evidence": [
+        "test/unit/ai/global_agent_tools_test.dart has 37 tests covering pure schemas, instructions, target parsing, and risk classification in lines 1-680 of lib/data/provider/ai/global_agent_tools.dart, but never references or invokes GlobalAgentToolService (lines 681-1709).",
+        "Neither GlobalAgentToolService nor AdHocSshSessions (lib/data/provider/ai/adhoc_ssh.dart, 128 LOC) appears anywhere in test/, leaving live tool dispatch, cancellation handling, _maxReadBytes/_maxWriteBytes limits, local-exec gating, and AdHocSshSessions.close(keepHostKey:) host-key cleanup completely unverified."
+      ],
+      "suggestion": "Add unit tests in test/unit/ai/ exercising GlobalAgentToolService.execute() through a ProviderContainer with overridden serverProvider/CommandExec fakes and stubbed AdHocSshSessions, verifying dispatch, cancellation, file-size caps, local-exec permission gates, and host-key removal vs preservation on add_server.",
+      "confidence": "high",
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor",
+      "root_cause_cluster": "uninjectable_orchestration_seams"
+    },
+    {
+      "dimension": "test_strategy",
+      "identifier": "inconsistent_test_isolation_and_db_teardown",
+      "summary": "51 DB test files bypass closeTestDb() and global overrides leak across tests, forcing fresh-process isolation",
+      "related_files": [
+        "test/helpers/test_db.dart",
+        "test/unit/server/server_store_test.dart",
+        "test/widget/bio_auth_lock_test.dart",
+        "test/unit/server/server_notifier_status_test.dart",
+        ".github/workflows/analysis.yml"
+      ],
+      "evidence": [
+        "test/helpers/test_db.dart:19-26 defines closeTestDb() specifically to drain SqliteStore's serialized timestamp microtask queue and call closeTables() before SqliteDb.close(), yet 51 of 126 test files calling openTestDb() (such as test/unit/server/server_store_test.dart:37 and test/widget/bio_auth_lock_test.dart:34) call raw SqliteDb.close() instead.",
+        "9 test files (including test/unit/server/server_notifier_status_test.dart:164 and test/widget/webdav_sync_ux_test.dart:58) assign HttpOverrides.global = null without saving and restoring the prior override in tearDown.",
+        ".github/workflows/analysis.yml:768-770 explicitly documents that combining suites in one isolate failed because ~24 test suites depend on a fresh process."
+      ],
+      "suggestion": "Standardize all openTestDb() test files to use tearDown(closeTestDb) (and update CLAUDE.md accordingly), scope real-HTTP tests with HttpOverrides.runWithHttpOverrides (as in monitor_ws_frames_test.dart) or restore the prior override in addTearDown, and reset process-wide test hooks consistently in tearDown.",
+      "confidence": "high",
+      "impact_scope": "codebase",
+      "fix_scope": "multi_file_refactor"
+    },
+    {
+      "dimension": "test_strategy",
+      "identifier": "untested_lkc_theme_blob_gc_and_singleton_coupling",
+      "summary": "LkcThemeBlobs remote blob GC and version-retention logic is untested and locked behind a private singleton",
+      "related_files": [
+        "lib/core/sync/lkc.dart",
+        "lib/core/lkc.dart"
+      ],
+      "evidence": [
+        "lib/core/sync/lkc.dart (161 LOC) implements content-addressed encrypted theme blob upload, concurrent-upload LkcSyncErrorKind.changed handling, download, and remote garbage collection (sweep() with a 1-day _grace window and _keptByVersions() checks across historical backup versions), with zero tests anywhere in test/.",
+        "LkcThemeBlobs._() is a private singleton directly coupled to Lkc.client.sync(Lkc.app) and lkcLog.key(), making it impossible to unit-test sweep() retention invariants with a fake LkcSync client or deterministic clock."
+      ],
+      "suggestion": "Allow constructing LkcThemeBlobs with injected LkcSync, SyncKeyHandle, and clock callbacks (keeping LkcThemeBlobs.shared as the default wiring) and add unit tests covering put() deduplication, changed-etag races, keep() retention, grace-period filtering, and aborting deletion when any historical backup version fails to read.",
+      "confidence": "high",
+      "impact_scope": "module",
+      "fix_scope": "single_edit",
+      "root_cause_cluster": "uninjectable_orchestration_seams"
+    },
+    {
+      "dimension": "test_strategy",
+      "identifier": "untested_scp_and_transfer_worker_execution_paths",
+      "summary": "ScpFileBackend (525 LOC) and FileTransferWorker (862 LOC) have only one narrow edge-case test each",
+      "related_files": [
+        "lib/data/model/file/backend/scp.dart",
+        "lib/data/model/file/transfer_worker.dart",
+        "lib/data/provider/file_transfer.dart",
+        "test/unit/file/scp_close_test.dart",
+        "test/unit/file/file_transfer_worker_test.dart"
+      ],
+      "evidence": [
+        "test/unit/file/scp_close_test.dart (32 LOC, 1 test) only verifies closing an unsized write while spooling; ScpFileBackend's list, stat, read, write staging/rename, sudo escalation, and close()-during-_opened()/_exec() cleanup paths (lib/data/model/file/backend/scp.dart, 525 LOC) are untested.",
+        "test/unit/file/file_transfer_worker_test.dart (90 LOC, 1 test) only verifies pre-init disposal; transfer_worker.dart (862 LOC) SFTP segmented transfer loops, staging cleanup, idle timers, and cross-isolate keyboard-interactive/host-key prompt handshakes have no unit tests, and FileTransferNotifier (lib/data/provider/file_transfer.dart, 89 LOC, 6 importers) has zero direct tests."
+      ],
+      "suggestion": "Add fake-SSHClient unit tests for ScpFileBackend covering list/stat/read/write, sudo fallback, and close() races during channel/session open; add unit tests for transfer_worker.dart prompt handshakes, staging cleanup, and idle-timeout paths plus FileTransferNotifier add/cancel/speed-refresh lifecycle tests.",
+      "confidence": "high",
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor",
+      "root_cause_cluster": "uninjectable_orchestration_seams"
+    },
+    {
+      "dimension": "test_strategy",
+      "identifier": "untested_pure_protocol_decoders_and_monitor_exec",
+      "summary": "Error-prone byte decoders, MonitorExec cancellation, and tmux mode restoration lack direct unit tests",
+      "related_files": [
+        "lib/core/ssh/decoder.dart",
+        "lib/core/monitor/exec.dart",
+        "lib/data/provider/server/monitor_http_source.dart",
+        "lib/data/terminal/tmux/tmux_pane_mode_snapshot.dart"
+      ],
+      "evidence": [
+        "WindowsStreamDecoder (lib/core/ssh/decoder.dart, 189 LOC) implements hand-rolled UTF-8 boundary checks (surrogate 0xED, overlong 0xE0/0xF0, upper-bound 0xF4, continuation walks) and stateful GBK fallback with unpaired trailing-byte RangeError protection, with zero tests.",
+        "MonitorExec (lib/core/monitor/exec.dart, 108 LOC, 3 importers) handles stdin/entry composition, Future.any cancellation with unawaited error suppression, truncation warnings, and timedOut stderr mapping, and MonitorHttpDataSource (143 LOC) maps metrics/history timestamps and GPU/interface/mount snapshots; neither has direct unit tests.",
+        "TmuxPaneModeSnapshot (lib/data/terminal/tmux/tmux_pane_mode_snapshot.dart, 177 LOC) parses 20 tab-delimited tmux fields and generates ordered ANSI/DECSET restorePrefix sequences (entering alternate screen 1049 last), with zero tests."
+      ],
+      "suggestion": "Add focused, deterministic unit tests for each self-contained module: split-chunk UTF-8/GBK edge vectors for WindowsStreamDecoder, loopback HttpServer tests for MonitorExec cancel/timeout/truncation and MonitorHttpDataSource fetchStatus/fetchHistory, and parse/restorePrefix round-trip tests for TmuxPaneModeSnapshot.",
+      "confidence": "medium",
+      "impact_scope": "module",
+      "fix_scope": "single_edit"
+    },
+    {
+      "dimension": "test_strategy",
+      "identifier": "misplaced_e2e_test_under_unit_directory",
+      "summary": "Live-host opt-in e2e suites sit under test/unit/ and test/platform/ instead of test/e2e/",
+      "related_files": [
+        "test/unit/terminal/monitor_terminal_e2e_test.dart",
+        "test/platform/windows_install_ssh_e2e_test.dart",
+        ".github/workflows/analysis.yml"
+      ],
+      "evidence": [
+        "test/unit/terminal/monitor_terminal_e2e_test.dart requires SBM_E2E_MONITOR_URL/SBM_E2E_MONITOR_PASSWORD, skips unconditionally when unset, and polls with a 100ms Future.delayed loop, while test/platform/windows_install_ssh_e2e_test.dart requires a live Windows OpenSSH host via SBM_E2E_SSH_HOST_WINDOWS.",
+        "Because these live-host suites sit outside test/e2e/, .github/workflows/analysis.yml:826 has to maintain a second filename-based exclusion glob (':!test/*_e2e_test.dart') alongside ':!test/e2e/*'."
+      ],
+      "suggestion": "Move test/unit/terminal/monitor_terminal_e2e_test.dart and test/platform/windows_install_ssh_e2e_test.dart into test/e2e/ so test/unit/ and test/platform/ hold only deterministic CI-runnable tests and CI excludes a single directory.",
+      "confidence": "medium",
+      "impact_scope": "local",
+      "fix_scope": "single_edit"
+    }
+  ],
+  "retrospective": {
+    "root_causes": [
+      "Production orchestration hubs (ServerNotifier, GlobalAgentToolService, LkcThemeBlobs, transfer_worker) bind directly to free-function I/O or process-wide singletons instead of accepting injectable seams, causing tests to thoroughly cover pure leaf logic while bypassing or stubbing out the orchestration layer.",
+      "Process-wide mutable test state (raw SqliteDb.close(), un-restored HttpOverrides.global, global singletons) accumulated incrementally across suites, locking CI into per-file process isolation rather than uniform teardown hygiene."
+    ],
+    "likely_symptoms": [
+      "untested_lkc_theme_blob_gc_and_singleton_coupling",
+      "misplaced_e2e_test_under_unit_directory"
+    ],
+    "possible_false_positives": [
+      "57 mechanical test_coverage findings target Dart `part of` files (such as lib/data/model/app/bak/backup_restore.dart and lib/data/provider/virt/libvirt/*.dart) reported as having 0 importers, whereas their parent libraries (backup2.dart, libvirt_backend.dart) have extensive direct test suites (102 and 278 tests respectively).",
+      "Mechanical test_coverage flagged lib/core/utils/db_rescue.dart, lib/core/utils/store_recovery.dart, and lib/core/service/tombstone.dart as transitive_only despite direct unit test suites (db_rescue_test.dart, store_recovery_test.dart, tombstone_test.dart)."
+    ]
+  },
+  "context_updates": {
+    "test_strategy": {
+      "add": [
+        {
+          "header": "Feature-mirrored behavioral suite with zero golden overuse",
+          "description": "490 Dart test files (~121.8k LOC), 2,111 Rust tests, and 91 Vitest frontend tests verify domain contracts and localized UI behavior with zero matchesGoldenFile snapshots, keeping refactors resilient to visual churn.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Immutable migration and backup envelope compatibility fixtures",
+          "description": "All 44 SQLite schema migrations have dedicated tests in test/migration/ fed by frozen release SQL fixtures, and backup/rescue suites test every historical encryption envelope against real on-disk encrypted SQLite databases.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Real FFI and loopback network integration testing",
+          "description": "Dart tests load the native-asset hook libraries (sbm_ffi, fl_lib_ffi, fl_pi_llm) via flutter_test_config.dart and rust_lib_helper.dart, and network suites bind real loopback HttpServer/ServerSocket endpoints instead of mocking HTTP clients.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Cross-cutting structural invariant regression tests",
+          "description": "Dedicated tests enforce app-wide contracts directly, including pushed_page_way_back_test.dart (navigation safety across widths), paths_init_test.dart (PathDir initialization parity), and monitor_ws_frames_test.dart (Dart/Rust MAX_FRAME parity).",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Opt-in live-host e2e suites excluded from CI shards",
+          "description": "GitHub Actions shards deterministic Dart tests across 3 runners while excluding test/e2e/* and *_e2e_test.dart (which target real SSH/PVE/libvirt/WebDAV hosts via environment configuration) and only statically analyzes device-bound integration_test/ suites.",
+          "settled": true,
+          "positive": false
+        },
+        {
+          "header": "Dart part-of files appear zero-importer to file scanners",
+          "description": "Large libraries split with Dart part directives (backup2.dart, libvirt_backend.dart, server/tab/tab.dart) cause file-level import graphs to report part files as untested even when parent libraries have substantial test coverage.",
+          "settled": true,
+          "positive": false
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,234 @@
+{
+  "batch": "error_consistency",
+  "batch_index": 4,
+  "assessments": {
+    "error_consistency": 83.5
+  },
+  "dimension_notes": {
+    "error_consistency": {
+      "evidence": [
+        "lib/data/model/app/error.dart defines an explicit three-tier error policy (Err<Type> with actionable solution, typed/sealed domain Exception beside each service, StateError/ArgumentError only for programming invariants, never bare Exception or thrown String), and most subsystems (ServerTcpDialer, VirtErr, FileBackend/classifyFileError, syncFailureText, SharesManager, MethodChans) adhere to it well.",
+        "CrashReport.isAppFault (lib/core/service/crash_report.dart:69-89) and ReportFilter.isDefect (lib/core/service/report_filter.dart:36-70) both classify uncaught errors for the two halves of main.dart:_onUncaught (lines 126-138) but disagree on SSHStateError, TimeoutException, SftpUnavailable/AsyncError unwrapping, DioException(badResponse), and all sync/LKC/WebDAV/iCloud/MCP errors.",
+        "Several newer or untouched paths still violate the error.dart policy by throwing StateError for user-reachable runtime failures (app_mcp.dart:120, app_mcp_tokens.dart:54,73, benchmark.dart:145,199, copy_tree.dart:118, lkc.dart:90, sudo_password.dart:171) or throwing a bare String (single_local.dart:78-80).",
+        "lib/core/service/app_mcp.dart swallows exceptions with zero or error-stripped logging in startAppMcp (206), _handle (334), _run (451), and _bounded (514), drops original bind failures if overlap rollback fails (178-188), and misclassifies MonitorHttpErr cert errors as unavailable in _run despite _failureOf classifying them as needsUser.",
+        "lib/data/provider/services.dart logs all three error catches (161, 216, 268) via debug-only dprint instead of Loggers.app.warning, making release-build failures silent (including recentLog returning null).",
+        "Five catch-and-wrap SSHErr sites (single_ssh.dart:180,377, client.dart:529, identities.dart:291,340) omit cause: e despite SSHErr.cause existing for log/crash tracing.",
+        "lib/view/page/storage_admin/page.dart:808 still matches StorageRefused on 8 FFI string error codes right next to StorageInvalid's exhaustive FRB enum StorageError.",
+        "lib/view/page/backup.dart:413-423 checks snippets.isEmpty before errs.isNotEmpty during snippet import, silently swallowing all parse errors behind an Empty toast when every record fails to parse.",
+        "lib/core/monitor/http.dart:_openWs (1393-1414) lets raw SocketException/WebSocketException escape and labels all WebSocket open timeouts as 'monitor terminal' even for stream/listen sockets."
+      ],
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor",
+      "confidence": "high"
+    }
+  },
+  "dimension_judgment": {
+    "error_consistency": {
+      "dimension_character": "Error handling across the core codebase is unusually deliberate and well-structured, anchored by an explicit policy in lib/data/model/app/error.dart and strong typed boundaries in networking, virtualization, file backends, sync, and platform channels. However, migration to that policy is incomplete in pockets: two divergent uncaught-error classifiers disagree on what counts as an app defect, several runtime paths still throw user-visible StateError or bare String values, and isolated modules (app_mcp, services, backup snippet import, MonitorHttpClient._openWs) swallow context or break their sibling error contracts.",
+      "score_rationale": "The systemic foundation—typed Err<T> hierarchies, sealed domain exceptions, type-first classification in classifyFileError and syncFailureText, and cause-preserving multi-transport chaining in ServerTcpDialer—pushes the codebase well above the 70 mixed anchor. What holds the score at 83.5 (above the 80 uneven anchor, below the 90 strong anchor) is a cluster of concrete half-migrated outliers: contradictory defect filters in crash_report.dart vs report_filter.dart, localized/runtime StateError and bare String throws, silent catches in app_mcp.dart and release-silent dprint calls in services.dart, plus minor contract drift in SSHErr.cause, StorageRefused string codes, and MonitorHttpClient._openWs."
+    }
+  },
+  "issues": [
+    {
+      "dimension": "error_consistency",
+      "identifier": "divergent_defect_classifiers",
+      "summary": "CrashReport.isAppFault and ReportFilter.isDefect contradict each other on the same uncaught error stream",
+      "related_files": [
+        "lib/core/service/crash_report.dart",
+        "lib/core/service/report_filter.dart",
+        "lib/main.dart",
+        "lib/core/service/diagnostics_upload.dart"
+      ],
+      "evidence": [
+        "main.dart:_onUncaught feeds the exact same uncaught error into Diag.error (filtered by ReportFilter.isDefect in diagnostics_upload.dart:142) and CrashReport.isAppFault (main.dart:138) to decide whether to mark a crash locally.",
+        "ReportFilter.isDefect (report_filter.dart:44-51) deliberately treats SSHStateError as a defect, whereas CrashReport.isAppFault (crash_report.dart:85) excludes all SSHError including SSHStateError.",
+        "CrashReport.isAppFault unwraps SftpUnavailable and AsyncError (lines 72-73) and excludes TimeoutException and all DioException/IOException, whereas ReportFilter.isDefect does not unwrap SftpUnavailable/AsyncError, reports TimeoutException and DioException(badResponse) as defects, and excludes sync/cloud/MCP exceptions (LkcException, WebdavException, ICloudContainerAccessException, SyncError, SyncPasswordMismatch, McpTools.isRemoteFailure) that CrashReport.isAppFault still marks as local crashes."
+      ],
+      "suggestion": "Unify defect-vs-external classification in ReportFilter.isDefect (adding SftpUnavailable/AsyncError unwrapping and reconciling TimeoutException/IOException/DioException policy) and have CrashReport.isAppFault delegate to it instead of maintaining a second, drifting predicate.",
+      "confidence": "high",
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor"
+    },
+    {
+      "dimension": "error_consistency",
+      "identifier": "runtime_state_errors_and_bare_string_throw",
+      "summary": "Expected runtime failures still throw StateError (some localized and shown to users) and a bare String, violating error.dart",
+      "related_files": [
+        "lib/core/service/app_mcp.dart",
+        "lib/core/service/app_mcp_tokens.dart",
+        "lib/data/provider/benchmark.dart",
+        "lib/data/provider/server/single_local.dart",
+        "lib/data/model/file/copy_tree.dart",
+        "lib/core/sync/lkc.dart",
+        "lib/core/utils/sudo_password.dart",
+        "lib/data/model/app/error.dart"
+      ],
+      "evidence": [
+        "lib/data/model/app/error.dart:17-19 states StateError is only for programming errors (never shown as a message) and thrown Strings are never used.",
+        "app_mcp.dart:120 (StateError(l10n.appMcpListenBusy)) and app_mcp_tokens.dart:54,73 (StateError(l10n.appMcpBusy), StateError(l10n.appMcpProtect)) throw localized StateErrors rendered directly in mcp.dart via showErrSheet as 'Bad state: ...'.",
+        "benchmark.dart:145,199 throw StateError for remote script install/start failures, which line 169 renders directly to BenchmarkState.error via '$e'.",
+        "single_local.dart:78-80 throws a bare String ('Empty response from this device' / 'No status segments...') into its own catch block two lines later, unlike sibling single_ssh.dart:335 which calls _failSsh directly.",
+        "copy_tree.dart:118 (file-over-directory conflict), lkc.dart:90 (missing remote theme blob), and sudo_password.dart:171 (unreadable keychain entry) also use StateError for external/runtime failures."
+      ],
+      "suggestion": "Replace these runtime StateError throws with small typed Exception classes beside each service whose toString() returns the user-facing message (e.g., AppMcpException, BenchmarkException, CopyConflictException, ThemeBlobMissingException, SudoPasswordUnreadable), and in single_local.dart:78 call _failLocal directly instead of throwing a String.",
+      "confidence": "high",
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor",
+      "root_cause_cluster": "incomplete_error_policy_migration"
+    },
+    {
+      "dimension": "error_consistency",
+      "identifier": "app_mcp_silent_catches_and_misclassification",
+      "summary": "app_mcp.dart silently swallows errors without logging, masks bind failures on rollback, and misclassifies cert errors in _run",
+      "related_files": [
+        "lib/core/service/app_mcp.dart"
+      ],
+      "evidence": [
+        "startAppMcp (line 206) catches (_) and logs only a static string without the error type or cause, hiding port conflicts, TLS file issues, or registry errors.",
+        "_handle (line 334) catches (_) and answers HTTP 503 with zero logging.",
+        "_run (line 451) catches (_) with no logging and maps all non-SshInteractionRequired failures (including MonitorHttpErr certUnconfirmed/certChanged from ensureUnattendedExec) to AppMcpFailure.unavailable, whereas _failureOf (lines 524-528) maps those exact cert errors to AppMcpFailure.needsUser; _bounded (line 514) also drops e without logging.",
+        "configureAppMcp (lines 178-188) runs await bindAppMcp(previousRegistry, ...) unguarded inside catch (_); if restoring the previous listener fails, the original bind error is lost."
+      ],
+      "suggestion": "Log redacted error type/context in startAppMcp, _handle, _run, and _bounded (matching lines 236 and 563); reuse _failureOf in _run so cert errors map consistently to needsUser; and wrap the overlap fallback bindAppMcp in its own try/catch that logs rollback failure before rethrowing the original error.",
+      "confidence": "high",
+      "impact_scope": "module",
+      "fix_scope": "single_edit"
+    },
+    {
+      "dimension": "error_consistency",
+      "identifier": "services_notifier_debug_only_dprint",
+      "summary": "ServicesNotifier logs all caught errors via debug-only dprint instead of Loggers.app, hiding release-build failures",
+      "related_files": [
+        "lib/data/provider/services.dart"
+      ],
+      "evidence": [
+        "lib/data/provider/services.dart lines 161 (recentLog), 216 (refresh ensureExec), and 268 (refresh probe/list) all use dprint(..., e, s), which is a no-op in release builds.",
+        "In recentLog (lines 160-163), the catch returns null after dprint, making unit log fetch failures completely invisible in production logs.",
+        "Every sibling notifier (ContainerNotifier, BenchmarkNotifier, UptimerNotifier, VirtHostNotifier, PortForwardNotifier) logs caught errors with Loggers.app.warning."
+      ],
+      "suggestion": "Replace all three dprint(..., e, s) calls in lib/data/provider/services.dart with Loggers.app.warning(..., e, s).",
+      "confidence": "high",
+      "impact_scope": "local",
+      "fix_scope": "single_edit",
+      "root_cause_cluster": "incomplete_error_policy_migration"
+    },
+    {
+      "dimension": "error_consistency",
+      "identifier": "ssh_err_drops_cause",
+      "summary": "Five catch-and-wrap SSHErr sites omit cause: e, discarding the original exception type",
+      "related_files": [
+        "lib/data/provider/server/single_ssh.dart",
+        "lib/core/ssh/client.dart",
+        "lib/core/ssh/identities.dart",
+        "lib/data/model/app/error.dart"
+      ],
+      "evidence": [
+        "SSHErr.cause (lib/data/model/app/error.dart:49-51) is documented as keeping the thrown object for logs and crash reports, and _failSsh (single_ssh.dart:38), control_master.dart:88, and agent.dart:111 pass cause: e.",
+        "Five catch sites wrap e into SSHErr without passing cause: e: single_ssh.dart:180 (_connectSsh), single_ssh.dart:377 (TimeoutException in _readStatusSsh), client.dart:529 (identitiesOf parse failure), and identities.dart:291,340 (key file read failures)."
+      ],
+      "suggestion": "Pass cause: e at all five SSHErr construction sites so callers, logs, and crash diagnostics preserve the underlying error object.",
+      "confidence": "medium",
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor"
+    },
+    {
+      "dimension": "error_consistency",
+      "identifier": "storage_refused_string_codes",
+      "summary": "StorageRefused still switches on 8 FFI string error codes right beside StorageInvalid's typed FRB enum",
+      "related_files": [
+        "lib/view/page/storage_admin/page.dart",
+        "lib/data/admin/storage_manager.dart",
+        "crates/sbm_ffi/src/api/storage.rs"
+      ],
+      "evidence": [
+        "lib/data/model/app/error.dart:14-16 specifies that refusals from sbm_parser must be FRB enums matched by case, never string codes.",
+        "In lib/view/page/storage_admin/page.dart:806-831, StorageInvalid switches exhaustively on the FRB enum StorageError, while StorageRefused immediately above switches on 8 magic strings ('inUse', 'busy', 'systemMount', 'notMounted', 'mounted', 'notRemovable', 'notGrowable', 'overlapping') with a fallback that displays raw camelCase tokens."
+      ],
+      "suggestion": "Expose Refusal.error as a mirrored FRB enum (keeping camelCase serde serialization for the Monitor HTTP API) so _showActionError matches StorageRefused exhaustively at compile time, consistent with StorageError, ShareError, and UserError.",
+      "confidence": "medium",
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor",
+      "root_cause_cluster": "incomplete_error_policy_migration"
+    },
+    {
+      "dimension": "error_consistency",
+      "identifier": "snippet_import_swallows_all_parse_errors",
+      "summary": "Snippet import checks snippets.isEmpty before errs.isNotEmpty, swallowing all parse errors as an 'Empty' toast",
+      "related_files": [
+        "lib/view/page/backup.dart"
+      ],
+      "evidence": [
+        "In lib/view/page/backup.dart:401-423, per-item Snippet.fromJson failures are collected into errs while valid items go into snippets.",
+        "Line 413 returns early with Toast.show(libL10n.empty) when snippets.isEmpty before line 417 checks errs.isNotEmpty, so when every item in an imported JSON array fails to parse, all collected error messages are discarded."
+      ],
+      "suggestion": "Check if (errs.isNotEmpty) before if (snippets.isEmpty) so parse failures are always shown to the user rather than misreported as an empty import.",
+      "confidence": "high",
+      "impact_scope": "local",
+      "fix_scope": "single_edit"
+    },
+    {
+      "dimension": "error_consistency",
+      "identifier": "monitor_open_ws_inconsistent_error_contract",
+      "summary": "MonitorHttpClient._openWs leaks raw SocketException/WebSocketException and uses a terminal-specific timeout message for all WebSocket purposes",
+      "related_files": [
+        "lib/core/monitor/http.dart"
+      ],
+      "evidence": [
+        "Every HTTP method in MonitorHttpClient converts transport failures via _authed/_toMonitorHttpErr into MonitorHttpErr, and _openWs (lines 1407-1414) converts timeouts to MonitorHttpErr(net) and HandshakeException via _certErr.",
+        "However, WebSocket.connect failures such as SocketException, WebSocketException, or HttpException bypass _authed's on DioException catch and escape as raw dart:io exceptions.",
+        "Line 1409 hardcodes 'Timed out opening the monitor terminal' even when _openWs is called by openStream (purpose: 'stream') or openListen (purpose: 'listen')."
+      ],
+      "suggestion": "Catch SocketException, WebSocketException, and HttpException around WebSocket.connect in _openWs and wrap them in MonitorHttpErr(type: MonitorHttpErrType.net, message: '$e'), and parameterize the timeout message with purpose ('Timed out opening the monitor $purpose').",
+      "confidence": "medium",
+      "impact_scope": "module",
+      "fix_scope": "single_edit"
+    }
+  ],
+  "retrospective": {
+    "root_causes": [
+      "The codebase adopted a clear typed-error policy (lib/data/model/app/error.dart) and migrated core subsystems (PR #1879, #1980-#1990), but newer features (app_mcp, benchmark, storage refusals) and a few pre-existing corners (services.dart, single_local.dart) drifted or were missed during migration.",
+      "Local crash marking (CrashReport.isAppFault) and Sentry/GlitchTip filtering (ReportFilter.isDefect) evolved separately without a single shared classifier."
+    ],
+    "likely_symptoms": [
+      "runtime_state_errors_and_bare_string_throw",
+      "services_notifier_debug_only_dprint",
+      "storage_refused_string_codes"
+    ]
+  },
+  "context_updates": {
+    "error_consistency": {
+      "add": [
+        {
+          "header": "Explicit three-tier error policy in error.dart",
+          "description": "lib/data/model/app/error.dart documents and enforces Err<Type> with actionable solution for transport/server refusals, typed/sealed domain Exceptions beside services, and StateError/ArgumentError strictly for programming invariants. Most core modules adhere to it consistently.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Type-first classification at file and sync boundaries",
+          "description": "classifyFileError (lib/data/model/file/file_issue.dart) and syncFailureText (lib/core/sync/failure.dart) switch on concrete exception types before falling back to text matching only for untyped shell stderr, avoiding fragile substring checks.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Context-preserving dual-transport error chaining",
+          "description": "ServerTcpDialer (lib/core/utils/server_tcp.dart) wraps transport failures in ServerTcpErr with original cause, preserves stack traces via Error.throwWithStackTrace, and attaches the fallback transport error as other so dual-transport failures remain traceable.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Centralized platform channel error wrappers in MethodChans",
+          "description": "MethodChans._invoke and _invokeVoid (lib/core/chan.dart) standardize warning logging and safe degradation for best-effort native calls while letting credential-critical calls propagate PlatformException.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Intentional wide catches at crash and native crypto boundaries",
+          "description": "Tombstone.decode and NativeSshCrypto intentionally catch Object and return null because truncated crash protobufs can throw RangeError and missing native crypto libraries must fall back to Dart rather than abort startup or SSH connections.",
+          "settled": true,
+          "positive": false
+        }
+      ]
+    }
+  }
+}

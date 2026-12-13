@@ -1,0 +1,228 @@
+{
+  "batch": "naming_quality",
+  "batch_index": 5,
+  "assessments": {
+    "naming_quality": 82.5
+  },
+  "dimension_notes": {
+    "naming_quality": {
+      "evidence": [
+        "Positive: across 775 production Dart files, boolean predicates (is*/has*/can*/should*) consistently return bool, try* factories (tryParse, tryFromJson, tryFromToolMessage, tryListSessions) consistently return nullable values instead of throwing, and generic verb pollution (process/handle/do/perform) is near-zero outside framework and PointyCastle overrides.",
+        "Positive: newer subsystems (lib/data/terminal/, lib/data/model/file/, lib/data/admin/, lib/core/service/, lib/core/utils/, lib/view/page/virt/, lib/view/page/bmc/, lib/view/page/remote_desktop/) use concise, domain-accurate identifiers and consistent *X / *Ui / *Ffi extension conventions.",
+        "Defect: 'agent' is overloaded for both the Monitor daemon and the AI Agent — even on sibling members of MonitorHttpClient (lib/core/monitor/http.dart: agentUri/agentTooOld = Monitor daemon vs agentFlows/agentStart/agentPermissions = AI Agent) and sibling files in lib/view/page/storage/ (server_file.dart serverFilesUseAgent = Monitor vs tab.dart _hideFromAgent = AI Agent), plus AgentPoll, normalizeAgentEndpoint, ServerState.{agentAccess,agentVersion,agentCapabilities}, and update_agent.dart.",
+        "Defect: lib/view/page/storage/ holds FileTabPage, FileBrowserPage, ServerFilePage, SftpPage, and TransferListPage (zero disk storage administration), forcing StoragePage (/storage, disks/RAID/ZFS) into lib/view/page/storage_admin/, while ServerFilePage still accepts SftpPageArgs and FileTabPage drains SftpRequests across local/Monitor/SCP/SFTP backends.",
+        "Defect: SchemaVersion.checkReadable() (lib/data/store/schema.dart:166) returns false on the normal readable path, true only when the schema is ahead of current, and throws when unreadable — forcing stores.dart:177 to write 'final ahead = SchemaVersion.checkReadable();'.",
+        "Defect: ServerDetailOrderPage (lib/view/page/setting/seq/srv_detail_seq.dart:15) no longer orders anything (its doc explicitly notes 'There is no order any more') and renders SwitchListTile visibility toggles under l10n.serverDetailCards.",
+        "Defect: 30+ declarations including public APIs (CrashReportDialog, HostKeyDialog, installHostKeyDialog, showTextSettingDialog, showFontSizeDialog) retain Dialog names in a strictly sheet-only UI with zero showDialog/AlertDialog calls.",
+        "Defect: active Agent models and terminal panel code (lib/data/model/ai/ask_ai_models.dart, lib/view/page/ssh/ask_ai_layout.dart, lib/view/page/ssh/page/ask_ai.dart, buildAskAiConfig) still use pre-rename AskAi* names alongside Agent* types (AgentToolExecutionResult, GlobalAgentToolService, openAgentFromToolbar() => _showAskAiPanel()).",
+        "Defect: lib/data/model/server/status/nvdia.dart misspells 'nvidia' while declaring NvidiaSmiItem, NvidiaSmiMem, and NvidiaSmiMemProcess."
+      ],
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor",
+      "confidence": "high"
+    }
+  },
+  "dimension_judgment": {
+    "naming_quality": {
+      "dimension_character": "Day-to-day naming discipline across the 775-file Dart codebase is strong: predicates and try* helpers are honest, generic verbs are nearly absent, and newer domain subsystems (terminal, file backends, admin managers, virt, BMC, remote desktop) use crisp, intention-revealing vocabulary. That clarity is undercut in several high-traffic areas by vocabulary left behind after feature and UX transitions — most visibly 'agent' meaning both the Monitor daemon and the AI Agent, 'storage' naming the file browser while disk storage sits in 'storage_admin', 'Dialog' naming bottom sheets, and 'AskAi' remaining on active Agent types. A couple of localized name/behavior mismatches (SchemaVersion.checkReadable() returning 'ahead', ServerDetailOrderPage only toggling visibility) add further second-look friction.",
+      "score_rationale": "Scored 82.5 against the global and dimension anchors (90 = mostly precise with only isolated rough edges; 80 = solid but uneven with recurring vocabulary drift and name/behavior mismatches). Core naming hygiene and consistent conventions keep the codebase solidly above 80, while the cross-subsystem Monitor-vs-Agent and Storage-vs-File collisions, 30+ stale Dialog names on SheetStack surfaces, lingering AskAi* core models, and inverted SchemaVersion.checkReadable() boolean prevent a 90-range score."
+    }
+  },
+  "issues": [
+    {
+      "dimension": "naming_quality",
+      "identifier": "agent_vs_monitor_vocabulary_collision",
+      "summary": "'agent*' names both the Monitor daemon and the AI Agent, even on sibling methods of MonitorHttpClient",
+      "related_files": [
+        "lib/core/monitor/http.dart",
+        "lib/data/provider/server/single.dart",
+        "lib/data/provider/server/agent_poll.dart",
+        "lib/data/model/server/monitor/agent_endpoint.dart",
+        "lib/data/model/server/capabilities.dart",
+        "lib/view/page/storage/server_file.dart",
+        "lib/view/page/storage/tab.dart",
+        "lib/view/page/monitor/update_agent.dart"
+      ],
+      "evidence": [
+        "In lib/core/monitor/http.dart, MonitorHttpClient mixes both meanings on the same class: agentUri (L769) and MonitorHttpErrType.agentTooOld (L358) refer to the Monitor daemon, whereas agentFlows (L993), agentStart (L1012), and agentPermissions (L1062) refer to AI Agent mode.",
+        "In lib/data/provider/server/single.dart (L95-108), fields typed MonitorAccess? and MonitorCapabilities? are named agentAccess, agentVersion, and agentCapabilities.",
+        "lib/data/provider/server/agent_poll.dart defines AgentPoll over MonitorClientLease/MonitorHttpClient, lib/data/model/server/monitor/agent_endpoint.dart defines normalizeAgentEndpoint, and lib/view/page/monitor/update_agent.dart defines MonitorUpdateReason/showMonitorUpdate.",
+        "In lib/view/page/storage/, server_file.dart uses serverFilesUseAgent / ServerCapabilities.filesViaAgent for the Monitor daemon while sibling tab.dart uses _hideFromAgent for the AI Agent (AgentScreen)."
+      ],
+      "suggestion": "Reserve 'monitor*' for the Monitor daemon and 'agent*' for the AI Agent across Dart code: rename AgentPoll -> MonitorPoll (monitor_poll.dart), normalizeAgentEndpoint -> normalizeMonitorEndpoint (monitor_endpoint.dart), MonitorHttpClient.agentUri -> monitorUri (and agentTooOld -> monitorTooOld), ServerState.{agentAccess,agentVersion,agentCapabilities} -> monitorAccess/monitorVersion/monitorCapabilities, ServerCapabilities.{filesViaAgent,forwardsViaAgent} -> filesViaMonitor/forwardsViaMonitor, serverFilesUseAgent -> serverFilesUseMonitor, and update_agent.dart -> update_monitor.dart.",
+      "confidence": "high",
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor",
+      "root_cause_cluster": "incomplete_feature_rename_vocabulary_drift"
+    },
+    {
+      "dimension": "naming_quality",
+      "identifier": "storage_vs_file_page_directory_inversion",
+      "summary": "view/page/storage/ holds the file browser while StoragePage lives in storage_admin/, with stale Sftp* names",
+      "related_files": [
+        "lib/view/page/storage/tab.dart",
+        "lib/view/page/storage/server_file.dart",
+        "lib/view/page/storage/args.dart",
+        "lib/view/page/storage_admin/page.dart",
+        "lib/data/provider/app/session_requests.dart"
+      ],
+      "evidence": [
+        "lib/view/page/storage/ contains FileTabPage, FileBrowserPage, LocalFilePage, ServerFilePage, SftpPage, and TransferListPage (all file browsing/transfers, matching data/model/file/ and AppTab.file), with no disk/storage administration code.",
+        "StoragePage (route '/storage', managing disks, RAID, and ZFS via StorageManager and data/model/server/storage.dart) had to be placed in lib/view/page/storage_admin/page.dart.",
+        "ServerFilePage (lib/view/page/storage/server_file.dart:55) dispatches across local, Monitor HTTP, SCP, and SFTP backends yet accepts SftpPageArgs, and lib/data/provider/app/session_requests.dart:193 names the multi-transport file browser queue SftpRequests."
+      ],
+      "suggestion": "Rename lib/view/page/storage/ to lib/view/page/file/ and lib/view/page/storage_admin/ to lib/view/page/storage/ so UI directories match data/model/file/, data/admin/storage_manager.dart, AppTab.file, and StoragePage; rename SftpPageArgs -> ServerFilePageArgs and SftpRequests -> FileBrowserRequests.",
+      "confidence": "high",
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor",
+      "root_cause_cluster": "incomplete_feature_rename_vocabulary_drift"
+    },
+    {
+      "dimension": "naming_quality",
+      "identifier": "schema_check_readable_inverted_bool",
+      "summary": "SchemaVersion.checkReadable() returns false when readable/current and true when ahead, inverting caller expectations",
+      "related_files": [
+        "lib/data/store/schema.dart",
+        "lib/data/store/stores.dart"
+      ],
+      "evidence": [
+        "lib/data/store/schema.dart:166 defines `static bool checkReadable()`, which returns `false` when `!readsAhead` (the normal readable case), throws SchemaTooNewException when unreadable, and returns `true` only when the DB is ahead of `current` yet still readable.",
+        "lib/data/store/stores.dart:177 assigns its result to `final ahead = SchemaVersion.checkReadable();` and lib/data/store/schema.dart:199 writes `if (checkReadable()) { ... return; }`, which reads backwards without inspecting the implementation."
+      ],
+      "suggestion": "Change `SchemaVersion.checkReadable()` to `static void ensureReadable()` (throwing SchemaTooNewException when unreadable) and have both callers read the existing `SchemaVersion.readsAhead` getter directly (`SchemaVersion.ensureReadable(); if (SchemaVersion.readsAhead) return;`).",
+      "confidence": "high",
+      "impact_scope": "module",
+      "fix_scope": "single_edit"
+    },
+    {
+      "dimension": "naming_quality",
+      "identifier": "server_detail_order_page_no_ordering",
+      "summary": "ServerDetailOrderPage (srv_detail_seq.dart) no longer reorders anything; it only toggles card visibility",
+      "related_files": [
+        "lib/view/page/setting/seq/srv_detail_seq.dart",
+        "lib/view/page/setting/seq/srv_orders.dart"
+      ],
+      "evidence": [
+        "lib/view/page/setting/seq/srv_detail_seq.dart:10 explicitly comments 'There is no order any more' on class ServerDetailOrderPage (L15).",
+        "Its body (L75-103) is a static ListView of SwitchListTile items toggling Stores.setting.detailCardDisabled under title l10n.serverDetailCards, and srv_orders.dart:34 labels its tab l10n.serverDetailCards."
+      ],
+      "suggestion": "Rename ServerDetailOrderPage and _ServerDetailOrderPageState to ServerDetailCardsPage and _ServerDetailCardsPageState, and rename srv_detail_seq.dart to srv_detail_cards.dart (updating imports in srv_orders.dart and routes).",
+      "confidence": "high",
+      "impact_scope": "local",
+      "fix_scope": "single_edit",
+      "root_cause_cluster": "incomplete_feature_rename_vocabulary_drift"
+    },
+    {
+      "dimension": "naming_quality",
+      "identifier": "stale_dialog_names_for_sheets",
+      "summary": "30+ symbols including public CrashReportDialog, HostKeyDialog, and show*SettingDialog actually open bottom sheets",
+      "related_files": [
+        "lib/view/widget/crash_report_dialog.dart",
+        "lib/view/widget/host_key_dialog.dart",
+        "lib/core/ssh/host_keys.dart",
+        "lib/view/page/setting/helpers.dart",
+        "lib/view/page/monitor/update_agent.dart",
+        "lib/view/page/container/actions.dart",
+        "lib/view/page/ssh/page/init.dart"
+      ],
+      "evidence": [
+        "There are zero showDialog/AlertDialog calls anywhere in lib/, yet 30+ declarations still use Dialog.",
+        "lib/view/widget/crash_report_dialog.dart (CrashReportDialog.show) and lib/view/widget/host_key_dialog.dart (installHostKeyDialog / HostKeyDialog) sit beside cert_sheet.dart and call context.showSheet + ctx.popSheet.",
+        "lib/view/page/setting/helpers.dart exposes showTextSettingDialog (L39) and showFontSizeDialog (L74), both calling context.showSheet and context.popSheet; private helpers in update_agent.dart (_UpdateDialog), container/actions.dart (_show*Dialog), and ssh/page/init.dart (_showReconnectingDialog/_showDisconnectDialog) similarly open sheets."
+      ],
+      "suggestion": "Rename public sheet entry points and files to match SheetStack semantics: CrashReportDialog -> CrashReportSheet (crash_report_sheet.dart), HostKeyDialog / installHostKeyDialog -> HostKeySheet / installHostKeySheet (host_key_sheet.dart), and showTextSettingDialog / showFontSizeDialog -> showTextSettingSheet / showFontSizeSheet; align private _show*Dialog helpers as those files are touched.",
+      "confidence": "medium",
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor",
+      "root_cause_cluster": "incomplete_feature_rename_vocabulary_drift"
+    },
+    {
+      "dimension": "naming_quality",
+      "identifier": "legacy_ask_ai_names_on_active_agent_code",
+      "summary": "Active Agent command models, terminal panel, and settings still use pre-rename AskAi* names",
+      "related_files": [
+        "lib/data/model/ai/ask_ai_models.dart",
+        "lib/view/page/ssh/ask_ai_layout.dart",
+        "lib/view/page/ssh/page/ask_ai.dart",
+        "lib/view/page/ssh/page/page.dart",
+        "lib/view/page/setting/entries/ai.dart"
+      ],
+      "evidence": [
+        "The feature has been renamed to Agent (AgentPage, AgentTools, GlobalAgentToolService, AgentToolExecutionResult, and LegacyAskAiMigration in lib/view/agent/host.dart for migrating old askAi settings).",
+        "Despite that, live core tool types in lib/data/model/ai/ask_ai_models.dart are still named AskAiCommand, AskAiCommandRisk, AskAiCommandResult, and AskAiToolDefinition (with doc comment 'A tool the Agent offers the model').",
+        "lib/view/page/ssh/page/page.dart:364 bridges both names on one line: `Future<void> openAgentFromToolbar() => _showAskAiPanel();`, backed by ask_ai.dart (_AskAi, _AskAiPanel) and ask_ai_layout.dart (AskAiPanelPlacement, AskAiHistoryPresentation.dialog), and setting/entries/ai.dart:16 exports buildAskAiConfig()."
+      ],
+      "suggestion": "Rename active AskAi* types and files to Agent*: ask_ai_models.dart -> agent_command.dart (AgentCommand, AgentCommandRisk, AgentCommandResult, AgentToolDefinition), ask_ai_layout.dart -> agent_panel_layout.dart (AgentPanelPlacement), ssh/page/ask_ai.dart -> agent_panel.dart, and buildAskAiConfig -> buildAgentSettings, leaving 'AskAi' only in LegacyAskAiMigration and historical schema migrations.",
+      "confidence": "medium",
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor",
+      "root_cause_cluster": "incomplete_feature_rename_vocabulary_drift"
+    },
+    {
+      "dimension": "naming_quality",
+      "identifier": "nvdia_filename_typo",
+      "summary": "lib/data/model/server/status/nvdia.dart misspells 'nvidia' while declaring NvidiaSmiItem types",
+      "related_files": [
+        "lib/data/model/server/status/nvdia.dart",
+        "lib/data/model/server/server.dart",
+        "lib/data/model/server/status/server_status_update_req.dart"
+      ],
+      "evidence": [
+        "lib/data/model/server/status/nvdia.dart declares NvidiaSmiItem, NvidiaSmiMem, and NvidiaSmiMemProcess beside sibling amd.dart and gpu.dart.",
+        "Only two files import it (lib/data/model/server/server.dart:14 and lib/data/model/server/status/server_status_update_req.dart:15), plus one comment reference in gpu.dart:5."
+      ],
+      "suggestion": "Rename lib/data/model/server/status/nvdia.dart to nvidia.dart and update the two import lines and the comment in gpu.dart.",
+      "confidence": "medium",
+      "impact_scope": "local",
+      "fix_scope": "single_edit"
+    }
+  ],
+  "retrospective": {
+    "root_causes": [
+      "Incomplete feature/UX renames are the dominant source of naming friction: when Monitor gained an AI Agent, SFTP became multi-transport Files alongside disk Storage, dialogs became bottom sheets, Ask AI became Agent, and detail card reordering became visibility toggles, UI copy and newly added types switched to the new terms while surviving Dart files and public identifiers kept the old vocabulary."
+    ],
+    "likely_symptoms": [
+      "agent_vs_monitor_vocabulary_collision",
+      "storage_vs_file_page_directory_inversion",
+      "server_detail_order_page_no_ordering",
+      "stale_dialog_names_for_sheets",
+      "legacy_ask_ai_names_on_active_agent_code"
+    ]
+  },
+  "context_updates": {
+    "naming_quality": {
+      "add": [
+        {
+          "header": "Domain-specific verbs with honest predicates and try* factories",
+          "description": "Across 775 production Dart files, public methods avoid generic verbs (process/handle/do/perform appear only for framework or PointyCastle overrides), boolean predicates consistently return bool, and try* helpers return nullable results without throwing.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Clear capability and service naming in newer subsystems",
+          "description": "Core abstractions and newer feature modules (ServerCapabilities, FileBackend, PersistentShell, BmcPollBudget, PendingOps, CancelScope, SbDiag, data/admin/*Manager, view/page/virt/*, view/page/bmc/*) communicate domain responsibility directly without requiring implementation reads.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Consistent *X, *Ui, and *Ffi extension suffix conventions",
+          "description": "Named public extensions predominantly use the terse <Type>X convention (44 extensions) or explicit layer suffixes (*Ui for widget/l10n adapters, *Ffi for FRB bridge mappers, *SettingEntries for settings groups), while file-local widget splits use anonymous extensions on State.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Established terse domain abbreviations (Spi, Spix, Lkc, Pve, Bmc, Virt)",
+          "description": "Spi (192 importers) and Spix, along with Lkc, Pve, Bmc, and Virt, are project-wide canonical vocabulary across models, stores, providers, and views rather than inconsistent local shorthand.",
+          "settled": true,
+          "positive": false
+        },
+        {
+          "header": "Riverpod codegen notifier names mix *Notifier and bare nouns",
+          "description": "@riverpod classes use either <Domain>Notifier (ServerNotifier, VirtHostNotifier) or bare plural/noun names (Workspaces, TerminalRequests, RemoteDesktopProfiles) because codegen strips Notifier when emitting <name>Provider; RemoteDesktopProfiles happens to match the Drift table class name in db.dart.",
+          "settled": true,
+          "positive": false
+        }
+      ]
+    }
+  }
+}

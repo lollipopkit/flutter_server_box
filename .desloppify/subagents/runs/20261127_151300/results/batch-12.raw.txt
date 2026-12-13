@@ -1,0 +1,177 @@
+{
+  "batch": "authorization_consistency",
+  "batch_index": 12,
+  "assessments": {
+    "authorization_consistency": 79.5
+  },
+  "dimension_notes": {
+    "authorization_consistency": {
+      "evidence": [
+        "MonitorHttpClient (lib/core/monitor/http.dart) consistently wraps every authenticated endpoint in _authed, uses single-use purpose-bound WebSocket tickets over subprotocol headers in _openWs, and delegates TLS pinning to certPinAccepts.",
+        "SSH connections uniformly route through genClient with HostKeyVerifier (lib/core/ssh/client.dart, lib/core/ssh/host_keys.dart), and internal loopback tunnels (lib/core/utils/server_tcp.dart:351, lib/core/pve/console.dart:222) both bind with authenticated: true.",
+        "App MCP (lib/core/service/app_mcp.dart:358-360, 422-424) enforces LocalDevice.isOffered for both LocalDevice.id and configured Spi(local: true) servers, whereas the sibling AI Agent path (lib/data/provider/ai/global_agent_tools.dart:692-704, 853-901 and lib/data/model/ai/ask_ai_models.dart:246) omits both the agentLocalExec consent gate and the onThisDevice approval floor for configured Spi.local servers.",
+        "WatchSync.syncedServerIds (lib/core/service/watch_sync.dart:555) and WidgetSync.monitorServers (lib/core/service/widget_sync.dart:228) migrated to Spi.monitorOn, but revokeScopedTokensLeftBehind and reusableScopedTokens (lib/core/service/scoped_token.dart:125, 159-167) still read Spi.monitor, leaving 90-day read-only tokens unrevoked when Monitor is switched off via monitorEnabled=false or Spi.local=true.",
+        "AppAuth.confirm guards stored-secret reveals across server/BMC/RDP/private-key editors and single-server shares (lib/view/page/server/widget/server_share.dart:38), but is omitted on stored backup password reveal, stored WebDAV password reveal, and full database backup export (lib/view/page/backup.dart:227-250, 611, 809-819; lib/view/page/backup/service.dart:16-53).",
+        "App MCP settings (lib/view/page/setting/entries/mcp.dart:177-185, 268-302) mint multi-server API tokens and expose the listener without AppAuth.confirm and hardcode raw scope string literals in _mcpScopeName instead of reusing MonitorApiToken.scope* constants."
+      ],
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor",
+      "confidence": "high"
+    }
+  },
+  "dimension_judgment": {
+    "authorization_consistency": {
+      "dimension_character": "The codebase exhibits strong foundational security discipline across its primary transport and boundary layers: Monitor HTTP authentication, SSH host-key verification, TLS certificate pinning, App MCP request validation, authenticated loopback tunnels, lock-screen deep-link ordering, and device-local sync isolation are each centralized and thoughtfully constructed. However, as new capabilities and toggles were introduced (Spi.local servers, per-transport monitorEnabled switches, backup/sync credentials, and App MCP), several sibling surfaces were only partially updated, leaving concrete authorization and revocation gaps.",
+      "score_rationale": "On the global scale (100=exemplary, 80=solid but uneven, 60=significant drag), authorization consistency sits at 79.5: the core patterns serve a developer well, but three high-confidence sibling gaps pull it just below 80. In particular, configured Spi.local servers bypassing the AI Agent's local-exec consent and unattended-execution floor, disabled Monitor configs failing to revoke live 90-day scoped tokens due to half-migrated Spi.monitor checks, and backup secret reveals/exports omitting AppAuth.confirm mean a security reviewer cannot yet assume uniform enforcement across sibling features."
+    }
+  },
+  "issues": [
+    {
+      "dimension": "authorization_consistency",
+      "identifier": "agent_local_spi_bypasses_local_exec_gate",
+      "summary": "AI Agent omits agentLocalExec consent and onThisDevice review floor for configured Spi.local servers",
+      "related_files": [
+        "lib/data/provider/ai/global_agent_tools.dart",
+        "lib/data/model/ai/ask_ai_models.dart",
+        "lib/view/agent/tools.dart"
+      ],
+      "evidence": [
+        "lib/core/service/app_mcp.dart:358-360 and 422-424 gate both LocalDevice.id and configured Spi(local: true) entries behind LocalDevice.isOffered (which checks Stores.setting.agentLocalExec).",
+        "GlobalAgentToolService.serverContexts() (lib/data/provider/ai/global_agent_tools.dart:692-704) lists configured spi.local servers even when agentLocalExec is false, and _connectedServer() (lines 853-901) calls notifier.ensureExec() -> LocalServer.exec() (ProcessExec on the host OS) without checking spi.local && !LocalDevice.isOffered.",
+        "AskAiCommand.onThisDevice (lib/data/model/ai/ask_ai_models.dart:246) checks only serverId == LocalDevice.id ('#local'), so a configured Spi.local server is not recognized as this device in claimedEffect (lines 252-256), allowing read-only shell commands to auto-run unattended on the host holding ServerBox's stores and keys."
+      ],
+      "suggestion": "Filter out spi.local entries in GlobalAgentToolService.serverContexts() when !LocalDevice.isOffered, reject spi.local && !LocalDevice.isOffered in _connectedServer() (mirroring app_mcp.dart:422), and resolve onThisDevice in ServerAgentTool.effect() (or pass isLocal into AskAiCommand) by checking serverId == LocalDevice.id || (servers[serverId]?.local ?? false) so local targets never resolve to LlmEffect.read.",
+      "confidence": "high",
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor",
+      "root_cause_cluster": "sibling_auth_gate_drift"
+    },
+    {
+      "dimension": "authorization_consistency",
+      "identifier": "scoped_token_revocation_half_migrated_to_monitor_on",
+      "summary": "Scoped token reuse and revocation check Spi.monitor instead of Spi.monitorOn, leaving tokens live when Monitor is disabled",
+      "related_files": [
+        "lib/core/service/scoped_token.dart",
+        "lib/core/service/watch_sync.dart",
+        "lib/core/service/widget_sync.dart"
+      ],
+      "evidence": [
+        "WatchSync.syncedServerIds() (lib/core/service/watch_sync.dart:555) and WidgetSync.monitorServers() (lib/core/service/widget_sync.dart:228) check spi.monitorOn != null, honoring monitorEnabled=false and spi.local=true.",
+        "revokeScopedTokensLeftBehind (lib/core/service/scoped_token.dart:159-167) still reads old.monitor and next.monitor; when a user switches monitorEnabled off (retaining parked monitorHttp fields) or switches a server to local=true, next.monitor stays non-null so movedOn is false and 90-day read-only watch and widget tokens are never revoked on the agent.",
+        "reusableScopedTokens (lib/core/service/scoped_token.dart:125), WatchSync._mintToken (watch_sync.dart:526), WatchSync.payloadFrom (watch_sync.dart:695), and WidgetSync.payloadFrom (widget_sync.dart:280) also still read .monitor instead of .monitorOn."
+      ],
+      "suggestion": "Update revokeScopedTokensLeftBehind to compare old.monitorOn and next.monitorOn (triggering revocation whenever monitorOn is removed, disabled, or moved to a new endpoint), and update reusableScopedTokens, WatchSync._mintToken, WatchSync.payloadFrom, and WidgetSync.payloadFrom to use spi.monitorOn.",
+      "confidence": "high",
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor",
+      "root_cause_cluster": "sibling_auth_gate_drift"
+    },
+    {
+      "dimension": "authorization_consistency",
+      "identifier": "backup_secret_reveal_and_export_missing_app_auth",
+      "summary": "Backup password reveal, WebDAV password reveal, and full backup export bypass AppAuth.confirm biometric guard",
+      "related_files": [
+        "lib/view/page/backup.dart",
+        "lib/view/page/backup/service.dart"
+      ],
+      "evidence": [
+        "All sibling credential editors (lib/view/page/server/edit/widget.dart:331,1065,1091,1211,1591; lib/view/page/server/edit/actions.dart:448; lib/view/page/bmc/credential/edit.dart:116; lib/view/page/remote_desktop/profile_edit.dart:204; lib/view/page/private_key/edit.dart:377,383) pass AppAuth.confirm to gate revealing stored secrets, and ServerShareUi.send (lib/view/page/server/widget/server_share.dart:38) requires AppAuth.confirm before exporting a single server with secrets.",
+        "lib/view/page/backup.dart:227-250 (_onTapSetBakPwd) pre-populates the stored master backup encryption password (SecureStoreProps.bakPwd.read()) into Input(obscureText: true) with no onReveal guard.",
+        "lib/view/page/backup.dart:611 and 809-819 (_onTapWebdavSetting) pre-populate SyncRemotes.webdavPwd into Input(obscureText: true) with no onReveal guard.",
+        "lib/view/page/backup/service.dart:16-53 (BackupService.backup) exports every stored server password, SSH private key, BMC credential, and remote desktop password to a file or clipboard (unencrypted when no backup password is set) without calling AppAuth.confirm()."
+      ],
+      "suggestion": "Pass onReveal: (currentPwd?.isNotEmpty ?? false) ? AppAuth.confirm : null in _onTapSetBakPwd, pass onReveal: (SyncRemotes.webdavPwd?.isNotEmpty ?? false) ? AppAuth.confirm : null in _onTapWebdavSetting, and add `if (!await AppAuth.confirm()) return;` at the start of BackupService.backup.",
+      "confidence": "high",
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor",
+      "root_cause_cluster": "sibling_auth_gate_drift"
+    },
+    {
+      "dimension": "authorization_consistency",
+      "identifier": "app_mcp_settings_missing_auth_and_shared_scope_constants",
+      "summary": "App MCP token creation and listener exposure omit AppAuth.confirm, and _mcpScopeName duplicates scope names as magic literals",
+      "related_files": [
+        "lib/view/page/setting/entries/mcp.dart"
+      ],
+      "evidence": [
+        "_McpTokensState._add (lib/view/page/setting/entries/mcp.dart:268-302) mints persistent App MCP tokens granting cross-server command execution and buildMcpSettings (lines 29-38, 106-110) enables or binds the listener without calling AppAuth.confirm(), unlike sibling Monitor MCP token minting (lib/view/page/monitor/settings/api_tokens.dart:485-535, which requires password re-authentication) and secret-exporting flows.",
+        "_mcpScopeName (lib/view/page/setting/entries/mcp.dart:177-185) matches raw string literals ('read', 'exec', 'process', 'service', 'container', 'settings'), whereas sibling monitorScopeLabel (lib/view/page/monitor/settings/api_tokens.dart:246-259) uses shared MonitorApiToken.scope* constants."
+      ],
+      "suggestion": "Call `if (!await AppAuth.confirm()) return;` before minting an App MCP token in _McpTokensState._add and before enabling or rebinding the MCP listener in McpSettingEntries; reuse monitorScopeLabel (or MonitorApiToken.scope* constants) in _mcpScopeName with a named constant for the app-only 'settings' scope.",
+      "confidence": "medium",
+      "impact_scope": "local",
+      "fix_scope": "single_edit"
+    }
+  ],
+  "retrospective": {
+    "root_causes": [
+      "Feature additions that introduced new authorization dimensions (Spi.local servers, per-transport monitorEnabled toggles, AppAuth.confirm on secret reveals/exports) updated the primary code path that motivated the feature (e.g. AppMcp, WatchSync/WidgetSync listing, server/BMC/RDP editors) but missed sibling consumers reading the older model property or UI flow."
+    ],
+    "likely_symptoms": [
+      "agent_local_spi_bypasses_local_exec_gate",
+      "scoped_token_revocation_half_migrated_to_monitor_on",
+      "backup_secret_reveal_and_export_missing_app_auth"
+    ],
+    "possible_false_positives": []
+  },
+  "context_updates": {
+    "authorization_consistency": {
+      "add": [
+        {
+          "header": "Centralized Monitor HTTP _authed and _openWs wrappers",
+          "description": "Every authenticated Monitor HTTP endpoint in lib/core/monitor/http.dart flows through _authed (with single-retry 401 re-login and unified 401/403/426 mapping) and WebSocket upgrades use short-lived purpose-bound tickets in the sbm-ticket subprotocol rather than query parameters, preventing token leakage in logs and inconsistent auth handling.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Fail-closed AppAuth biometric confirmation helper",
+          "description": "AppAuth.confirm() in lib/core/utils/app_auth.dart centralizes biometric verification for secret reveals and exports, failing closed by accepting only AuthResult.success when app lock is enabled so unavailable or locked-out hardware keeps secrets hidden.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Uniform SSH host-key verification and TLS cert pinning",
+          "description": "Every SSH connection goes through genClient with HostKeyVerifier (defaulting to reject before UI wiring and in unattended mode; probeHostKey always rejects after capture), while Monitor HTTP, PVE, and BMC all delegate self-signed certificate pinning to Rust's certPinAccepts.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Defense-in-depth App MCP server request pipeline",
+          "description": "lib/core/service/app_mcp.dart enforces TLS on non-loopback listeners, rejects browser Origin headers, verifies BLAKE3-hashed bearer tokens both before reading the request body and again from disk before dispatch, audit-logs opaque token prefixes only, allowlists safe UI settings, and enforces LocalDevice.isOffered.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Authenticated internal loopback tunnels for relays",
+          "description": "Both ServerTcpDialer.loopback (lib/core/utils/server_tcp.dart) and PveConsoleTunnelChannel.loopbackOnce (lib/core/pve/console.dart) bind loopback sockets with authenticated: true so other local processes cannot hijack internal RDP, VNC, or PVE console tunnels.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Lock-screen gating for deep links and shares",
+          "description": "lib/view/page/home/lifecycle.dart awaits _authed before consuming .sbxsrv shares, serverbox:// links, or incoming shared files, and AppLinkRouter routes every action through the same confirmation sheets as manual taps while keeping credentials out of URLs.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Device-local exclusion of security settings from sync",
+          "description": "SettingStore.deviceLocalKeys (lib/data/store/setting.dart) excludes agentLocalExec, appMcp, useBioAuth, delayBioAuthLock, rememberKeyPassphrase, and liveActivity from backup and sync so another device cannot silently enable local execution or weaken lock posture.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Unified Uptimer API authentication via LK Cloud",
+          "description": "All Uptimer API methods in lib/data/provider/uptimer/client.dart delegate through Lkc.client.uptimerCall, keeping OIDC bearer auth and Rauthy refresh-window rules centralized in fl_lkc.",
+          "settled": true,
+          "positive": false
+        },
+        {
+          "header": "Bounded legacy Monitor username compatibility shim",
+          "description": "MonitorHttpClient.toUpdate and MonitorHttpCredential.legacyUser in lib/core/monitor/http.dart remain strictly bounded and TODO-marked for upgrading pre-single-account Monitor agents.",
+          "settled": true,
+          "positive": false
+        }
+      ]
+    }
+  }
+}

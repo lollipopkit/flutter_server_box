@@ -1,0 +1,240 @@
+{
+  "batch": "type_safety",
+  "batch_index": 20,
+  "assessments": {
+    "type_safety": 83.5
+  },
+  "dimension_notes": {
+    "type_safety": {
+      "evidence": [
+        "analysis_options.yaml enforces strict-casts: true, strict-raw-types: true, always_declare_return_types: true, and library_private_types_in_public_api: true across 775 production Dart files with zero type-error // ignore suppressions (strict-inference remains commented out).",
+        "Strong algebraic modeling across core domains: 27 sealed classes (TerminalSource, StorageFailure, MonitorAgentEvent, FileRef, AgentSshTarget), 77 @freezed models, and 192 enums.",
+        "Seven hand-written models/states (SshCredential, UptimerDetailState, UptimerState, BmcCfg, BmcCredential, PortForwardStatus, PrivateKeyInfo) erase 23 typed nullable copyWith parameters to Object? with unchecked `as T?` casts, even though sibling classes use `T? Function()?` or @freezed.",
+        "MonitorAgentPending wraps a raw Map<String, dynamic> and performs unchecked `as` casts lazily inside 12 getters, while MonitorAgentDetail exposes raw List<Map<String, dynamic>> entries poked in remote_task.dart.",
+        "Uptimer defines UptimerMonitorStatus yet leaves UptimerHeartbeat.status and UptimerTestResult.status as raw String (duplicating string-switch helpers in common.dart), and threads untyped Map<String, dynamic> mutation payloads from edit_validator.dart through UptimerNotifier and UptimerApi.",
+        "Write-only legacy GPU parallel types (NvidiaSmiItem/AmdSmiItem and empty *SmiMem subclasses in amd.dart/nvdia.dart) are still populated on ServerStatus alongside GpuItem even though all readers consume gpus exclusively.",
+        "AskAiCommand represents a closed set of 6 tools as a raw String matched across 7 switches and re-decodes JSON string rawArguments on every getter; five SettingStore map properties use unguarded `obj as Map` casts in fromObj; EntityRecords dispatches covariant EntityStore<T> writes through erased EntityStore."
+      ],
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor",
+      "confidence": "high"
+    }
+  },
+  "dimension_judgment": {
+    "type_safety": {
+      "dimension_character": "The codebase has a disciplined static typing foundation — strict-casts, strict-raw-types, zero type-error suppressions, 27 sealed classes, 77 @freezed models, and 192 enums make most domain contracts trustworthy. However, that discipline drops unevenly at hand-written model copyWith methods, newer JSON-backed features (Monitor Agent, Uptimer, AI tool dispatch), and incomplete migrations where Object? erasure, lazy unchecked casts, enum bypasses, and stale parallel types persist. A developer can generally rely on the type system, but encounters recurring pockets where runtime TypeErrors or silent string-switch fallthroughs replace compile-time checks.",
+      "score_rationale": "Against the global anchors (100 exemplary, 90 strong with only minor rough edges, 80 solid but uneven), this codebase sits clearly above 80 because its analyzer strictness, sealed hierarchies, and defensive wire-boundary parsing hold across most of the 775 production files. It falls short of 90 due to recurring, concrete type-safety gaps across multiple subsystems — notably 23 Object?-erased copyWith parameters with unchecked casts, lazy getter downcasts in MonitorAgentPending, Uptimer enum bypasses and untyped mutation payloads, and stale parallel GPU models — yielding 83.5."
+    }
+  },
+  "issues": [
+    {
+      "dimension": "type_safety",
+      "identifier": "copywith_object_sentinel_erasure",
+      "summary": "Seven hand-written models/states erase 23 typed nullable copyWith parameters to Object? with unchecked `as T?` casts",
+      "related_files": [
+        "lib/data/model/server/ssh_credential.dart",
+        "lib/data/provider/uptimer/detail.dart",
+        "lib/data/provider/uptimer/state.dart",
+        "lib/data/model/bmc/bmc_cfg.dart",
+        "lib/data/model/bmc/bmc_credential.dart",
+        "lib/data/model/server/port_forward.dart",
+        "lib/data/model/server/private_key_info.dart"
+      ],
+      "evidence": [
+        "SshCredential.copyWith (lib/data/model/server/ssh_credential.dart:308-363) types 11 nullable fields as `Object? = _unset`, placing legacy String? parameters (keyId, keyPath, jumpId) directly next to List<String>? parameters (keyIds, identityFiles, jumpIds) so passing a String to keyIds compiles silently and throws TypeError at runtime.",
+        "UptimerDetailState.copyWith (lib/data/provider/uptimer/detail.dart:47-89) erases 4 typed fields (UptimerLatencyData?, int?, UptimerTestResult?, DateTime?) and UptimerState.copyWith (lib/data/provider/uptimer/state.dart:72-96) erases 3 typed fields (String?, UptimerPageData?, UptimerAccountQuota?) to `Object? = _sentinel` with `as T?` casts.",
+        "BmcCfg.copyWith (bmc_cfg.dart:100-112), BmcCredential.copyWith (bmc_credential.dart:56-66), PortForwardStatus.copyWith (port_forward.dart:107-117, directly below @freezed PortForwardState in the same file), and PrivateKeyInfo.copyWith (private_key_info.dart:51-61) repeat the same sentinel pattern, whereas sibling hand-written models MonitorPushEntry.copyWith (monitor_push.dart:78) and MonitorHttpCredential._copy (monitor_http_credential.dart:112) preserve compile-time safety with `T? Function()?`."
+      ],
+      "suggestion": "Replace `Object? = _unset/_sentinel` parameters with `T? Function()?` callbacks (matching MonitorPushEntry.copyWith and MonitorHttpCredential._copy) or migrate these immutable models/states to @freezed (matching Spi and PortForwardState) so mistyped arguments fail at compile time.",
+      "confidence": "high",
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor",
+      "root_cause_cluster": "hand_written_model_type_erasure"
+    },
+    {
+      "dimension": "type_safety",
+      "identifier": "monitor_agent_pending_lazy_unsafe_casts",
+      "summary": "MonitorAgentPending stores raw Map<String, dynamic> and performs unchecked `as` casts lazily inside 12 getters",
+      "related_files": [
+        "lib/data/model/server/monitor/monitor_agent.dart",
+        "lib/view/page/agent/remote_task.dart"
+      ],
+      "evidence": [
+        "MonitorAgentPending (lib/data/model/server/monitor/monitor_agent.dart:216-262) exposes raw `final Map<String, dynamic> json` and casts `json['id'] as String`, `json['toolCallId'] as String?`, `json['steps'] as List?`, `s['text'] as String?`, `o['label'] as String?`, etc. lazily in getters instead of validating during fromJson.",
+        "MonitorAgentEvent._decodeFlow (monitor_agent.dart:318-325) explicitly catches TypeError when decoding agent payloads, yet MonitorAgentPending defers all casts until UI build() reads its getters, and MonitorAgentDetail.fromJson (line 177) performs an unguarded `j['flow'] as Map<String, dynamic>`.",
+        "MonitorAgentDetail.entries (line 193) and MonitorAgentPiEvent.event (line 353) remain untyped Map<String, dynamic>, forcing lib/view/page/agent/remote_task.dart:115-137,206 to access raw string keys (`e['event'] as Map?`, `u['delta'] as String?`, `a['seq'] as num?`) and wrap every entry in `LlmEntry(e)` inside build()."
+      ],
+      "suggestion": "Parse all MonitorAgentPending fields eagerly into typed final fields inside MonitorAgentPending.fromJson using safe type checks (matching MonitorUpdate/MonitorOverview helpers), validate `j['flow']` safely in MonitorAgentDetail.fromJson, and decode MonitorAgentDetail.entries to `List<LlmEntry>` at the model boundary.",
+      "confidence": "high",
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor",
+      "root_cause_cluster": "untyped_json_bags_past_boundary"
+    },
+    {
+      "dimension": "type_safety",
+      "identifier": "uptimer_status_enum_bypass",
+      "summary": "UptimerHeartbeat and UptimerTestResult use raw String status instead of UptimerMonitorStatus, duplicating string switches",
+      "related_files": [
+        "lib/data/model/uptimer/uptimer.dart",
+        "lib/view/page/uptimer/common.dart",
+        "lib/view/page/uptimer/detail_sections.dart"
+      ],
+      "evidence": [
+        "UptimerMonitorStatus enum (up, down, maintenance, paused, unknown) with fromWire() is defined at lib/data/model/uptimer/uptimer.dart:27-44, yet UptimerHeartbeat.status (line 119) and UptimerTestResult.status (line 849) are typed as raw String.",
+        "UptimerHeartbeat (lines 128-129) and UptimerTestResult (line 863) compare `status == 'up'` / `status == 'down'`, and lib/view/page/uptimer/detail_sections.dart:74 checks `test.status == 'down'`.",
+        "lib/view/page/uptimer/common.dart:42-52 duplicates uptimerStatusText(UptimerMonitorStatus) and uptimerStatusColor(UptimerMonitorStatus) as uptimerTestStatusText and uptimerTestStatusColor switching on raw `'up'` and `'down'` string literals."
+      ],
+      "suggestion": "Change UptimerHeartbeat.status and UptimerTestResult.status to UptimerMonitorStatus parsed via UptimerMonitorStatus.fromWire in fromJson, delete the duplicate uptimerTestStatusText/uptimerTestStatusColor helpers in common.dart, and reuse uptimerStatusText/uptimerStatusColor.",
+      "confidence": "high",
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor",
+      "root_cause_cluster": "enum_bypass_and_stringly_typed_apis"
+    },
+    {
+      "dimension": "type_safety",
+      "identifier": "uptimer_untyped_mutation_payload",
+      "summary": "Uptimer monitor creation/update passes raw Map<String, dynamic> payloads and raw String option modes across 3 layers",
+      "related_files": [
+        "lib/view/page/uptimer/edit_validator.dart",
+        "lib/data/provider/uptimer/uptimer.dart",
+        "lib/data/provider/uptimer/client.dart"
+      ],
+      "evidence": [
+        "validateAndBuildUptimerPayload (lib/view/page/uptimer/edit_validator.dart:115-256) returns a nullable-pair record `({Map<String, dynamic>? payload, String? error})` and accepts raw String parameters for closed sets `httpMethod`, `keywordMode`, and `forbiddenKeywordMode` (compared against `'regex'`, `'GET'`, `'HEAD'`).",
+        "UptimerNotifier.createMonitor/updateMonitor (lib/data/provider/uptimer/uptimer.dart:266-285) and UptimerApi.createMonitor/updateMonitor (lib/data/provider/uptimer/client.dart:93-106) accept raw `Map<String, dynamic> body` despite UptimerMonitorConfig already modeling monitor fields in uptimer.dart."
+      ],
+      "suggestion": "Define a typed UptimerMonitorDraft (with toJson() and enums for HTTP method and keyword match mode) and return a sealed validation result from validateAndBuildUptimerPayload, updating UptimerNotifier and UptimerApi create/update methods to take UptimerMonitorDraft.",
+      "confidence": "high",
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor",
+      "root_cause_cluster": "untyped_json_bags_past_boundary"
+    },
+    {
+      "dimension": "type_safety",
+      "identifier": "legacy_gpu_parallel_types",
+      "summary": "Write-only legacy NvidiaSmiItem/AmdSmiItem parallel models and empty *SmiMem subclasses duplicate GpuItem/GpuSmiMem",
+      "related_files": [
+        "lib/data/model/server/status/amd.dart",
+        "lib/data/model/server/status/nvdia.dart",
+        "lib/data/model/server/status/gpu.dart",
+        "lib/data/model/server/server.dart",
+        "lib/data/model/server/status/server_status_update_req.dart",
+        "lib/data/provider/server/single.dart"
+      ],
+      "evidence": [
+        "ServerStatus (lib/data/model/server/server.dart:46-48) carries three GPU lists — `List<NvidiaSmiItem>? nvidia`, `List<AmdSmiItem>? amd`, and `List<GpuItem> gpus` — yet every production reader (info_card.dart:153, extra_cards.dart:127-184, metric.dart:732) reads only `gpus`.",
+        "amd.dart:36-42 and nvdia.dart:29-35 keep empty compatibility subclasses (AmdSmiMem, NvidiaSmiMem extending GpuSmiMem; AmdSmiMemProcess, NvidiaSmiMemProcess extending GpuSmiMemProcess) with no added fields or behavior.",
+        "server_status_update_req.dart:473-526 still constructs all three parallel lists and single.dart:349,356 still clones nvidia and amd; meanwhile GpuItem.fromJson (gpu.dart:31-62) uses 10 unguarded `as` casts."
+      ],
+      "suggestion": "Remove ServerStatus.nvidia, ServerStatus.amd, amd.dart, and nvdia.dart, update server_status_update_req.dart and single.dart to populate only `gpus` (checking `status.gpus` for NVIDIA presence on line 186), and use safe JSON type checks in GpuItem.fromJson.",
+      "confidence": "high",
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor",
+      "root_cause_cluster": "stale_migration_parallel_types"
+    },
+    {
+      "dimension": "type_safety",
+      "identifier": "ask_ai_command_stringly_typed_tools",
+      "summary": "AskAiCommand models a closed set of 6 server agent tools as raw String toolName across 7 switches and re-decodes JSON arguments",
+      "related_files": [
+        "lib/data/model/ai/ask_ai_models.dart",
+        "lib/data/provider/ai/global_agent_tools.dart",
+        "lib/view/agent/tools.dart"
+      ],
+      "evidence": [
+        "AskAiCommand.toolName (lib/data/model/ai/ask_ai_models.dart:116) is a raw String matched across 7 string-literal switches (ask_ai_models.dart:65,165,184; global_agent_tools.dart:730; view/agent/tools.dart:70,92) plus a raw Set<String> `_targetedTools` (ask_ai_models.dart:205).",
+        "Because toolName is not an enum, ServerAgentTool.l10nName and icon (tools.dart:70,92) silently fall through to wildcard `_` for `'serverbox'` or any misspelled/new tool, and AskAiCommand.intrinsicRisk (ask_ai_models.dart:184) silently falls through to shell command classification.",
+        "AskAiCommand.rawArguments is stored as a JSON-encoded String and re-decoded into an untyped Map<String, dynamic> on every call to arguments, argumentString, serverId, sessionId, path, action, and displayValue."
+      ],
+      "suggestion": "Introduce a ServerAgentToolKind enum (carrying each tool's wire name and fromWire parser) on AskAiToolDefinition/AskAiCommand so all switches are exhaustively checked, and parse arguments once into an immutable Map<String, Object?> instead of re-decoding rawArguments on every getter.",
+      "confidence": "medium",
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor",
+      "root_cause_cluster": "enum_bypass_and_stringly_typed_apis"
+    },
+    {
+      "dimension": "type_safety",
+      "identifier": "setting_store_unguarded_map_casts",
+      "summary": "Five SettingStore map properties perform unguarded `obj as Map` casts in fromObj where sibling properties validate safely",
+      "related_files": [
+        "lib/data/store/setting.dart"
+      ],
+      "evidence": [
+        "serverCardMetric (line 1031), serverCardExpandedOverride (line 1047), serverListDensity (line 1061), serverListSort (line 1079), and serverListGroup (line 1095) define `fromObj: (obj) => Map<String, String>.from(obj as Map)` (or `Map<String, bool>.from(obj as Map)`).",
+        "Sibling map settings in the same class (sshKnownHostFingerprints at lines 143-150 and linuxMirrors at lines 196-203) check `if (raw is Map)` and coerce entries defensively because fromObj receives untrusted Object? from SQLite, backup restores, and synced KV logs."
+      ],
+      "suggestion": "Extract small shared helpers `_stringMap(Object? raw)` and `_boolMap(Object? raw)` in setting.dart that check `raw is Map` and safely filter/coerce entries, returning `const {}` on malformed values, and use them across all map-valued settings.",
+      "confidence": "medium",
+      "impact_scope": "local",
+      "fix_scope": "single_edit",
+      "root_cause_cluster": "untyped_json_bags_past_boundary"
+    },
+    {
+      "dimension": "type_safety",
+      "identifier": "raw_entity_store_covariant_dispatch",
+      "summary": "Stores.syncedEntities and EntityRecords erase EntityStore<T> to raw EntityStore, relying on runtime covariance for write/toJson",
+      "related_files": [
+        "lib/data/store/stores.dart",
+        "lib/data/store/sync_records.dart",
+        "lib/data/store/entity_store.dart"
+      ],
+      "evidence": [
+        "Stores._entityStores (lib/data/store/stores.dart:96) and Stores.syncedEntities (line 110) expose raw `EntityStore` (instantiated to `EntityStore<Object>` via `<T extends Object>`), erasing concrete entity types.",
+        "EntityRecords (lib/data/store/sync_records.dart:115,138,151,190,255) holds erased `(EntityStore, Object, String)` tuples and passes `Object` into covariant `T` parameters (`store.toJson(item)`, `store.write(item)`, `store.writeLinks(item)`), where any store/item mismatch compiles silently and fails with TypeError at runtime."
+      ],
+      "suggestion": "Keep T-typed dispatch inside EntityStore<T> via non-covariant JSON-level methods (e.g. `readSyncJson(String id)`, `applySyncJson(Map<String, dynamic> map)` returning a `void Function()` link callback, and `sameJson(String holder, Map<String, dynamic> map)`) so EntityRecords never pairs erased EntityStore instances with untyped Object values.",
+      "confidence": "medium",
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor"
+    }
+  ],
+  "retrospective": {
+    "root_causes": [
+      "Hand-written models opting out of @freezed often reach for `Object? = _sentinel/_unset` copyWith parameters instead of the codebase's safer `T? Function()?` convention, silently bypassing strict-casts.",
+      "Several JSON-backed feature boundaries (Monitor Agent, Uptimer mutations, AI tool calls, newer SettingStore maps) stop decoding one layer short of the model boundary, pushing raw Map<String, dynamic> pokes and unchecked `as` casts into providers and widgets.",
+      "Partial migrations (legacy GPU item wrappers alongside GpuItem; legacy single-key fields alongside list fields on SshCredential) leave parallel type shapes active after consumers have already moved."
+    ],
+    "likely_symptoms": [
+      "copywith_object_sentinel_erasure",
+      "uptimer_status_enum_bypass",
+      "setting_store_unguarded_map_casts"
+    ],
+    "possible_false_positives": []
+  },
+  "context_updates": {
+    "type_safety": {
+      "add": [
+        {
+          "header": "Strict analyzer config with zero type-error ignores",
+          "description": "analysis_options.yaml enables strict-casts, strict-raw-types, always_declare_return_types, and library_private_types_in_public_api across 775 production Dart files with zero type-checker ignore suppressions. This gives developers a reliable static baseline across the repository.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Widespread sealed classes, @freezed models, and enums",
+          "description": "The Dart layer defines 27 sealed class hierarchies, 77 @freezed models, and 192 enums (including typed Err<T> and sealed failure families in error.dart). Exhaustive switch expressions catch missing domain and error cases at compile time.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Defensive wire decoding for agent version skew",
+          "description": "MonitorHttpClient._object, MonitorMetrics, MonitorOverview, and YabsResult validate raw JSON shapes explicitly via Object? pattern matching and lenient coercers instead of blind generic casts. Because the app and monitor agent update independently, this prevents minor wire skew from crashing whole responses.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Intentional open wire strings for forward-compatible agent kinds",
+          "description": "Fields like MonitorAuditEntry.kind, MonitorNotice.kind, and MonitorPushList.pushTypes intentionally remain String rather than closed enums so newer monitor agents can add kinds without requiring an app release. Reviewers should distinguish these documented open vocabularies from closed-set enum bypasses.",
+          "settled": true,
+          "positive": false
+        },
+        {
+          "header": "strict-inference disabled in analysis_options.yaml",
+          "description": "strict-inference: true is commented out in analysis_options.yaml while strict-casts and strict-raw-types are enabled, allowing occasional unconstrained generic calls (such as untyped context.showSheet calls) to infer dynamic.",
+          "settled": true,
+          "positive": false
+        }
+      ]
+    }
+  }
+}

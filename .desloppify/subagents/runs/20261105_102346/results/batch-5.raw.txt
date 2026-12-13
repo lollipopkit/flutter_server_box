@@ -1,0 +1,175 @@
+{
+  "batch": "naming_quality",
+  "batch_index": 5,
+  "assessments": {"naming_quality": 84.0},
+  "dimension_notes": {
+    "naming_quality": {
+      "evidence": [
+        "lib/data/provider/server/single.dart method names state intent precisely: ensureExec, ensureShellClient, _answersPing, _installScriptSsh, _readStatusSsh, _applyStatusSsh, _refreshStatusMonitorHttp; the earlier _getData* issue is fixed and holds.",
+        "Error types follow one family convention: SSHErr/SSHErrType, ContainerErr/ContainerErrType, VirtErr/VirtErrType, MonitorHttpErr/MonitorHttpErrType all extend Err<T> (lib/data/model/app/error.dart).",
+        "Keyboard-shortcut types form a consistent Kb* family (KbCommand, KbChord, KbScope, KbIntent, KbState, 15 types) kept apart from VirtualKeyboard for the on-screen keys.",
+        "lib/view/page/setting/seq/srv_func_seq.dart: class ServerFuncBtnsOrderPage creates _ServerDetailOrderPageState, the state-class name of srv_detail_seq.dart (copy-paste leftover).",
+        "lib/view/page/setting/seq/: srv_seq.dart defines ServerOrderPage and srv_orders.dart defines ServerOrdersPage (the tab host of the three orderings); the two names differ by one letter.",
+        "Spi.oldId (lib/data/model/server/server_private_info.dart:312) is documented as 'the pre-1155 storage key', yet 7 of its 9 uses read it as a user@ip:port label in subtitles and logs (srv_seq.dart:117, ssh/page/page.dart:659, single.dart:1385, system_detector.dart x5).",
+        "SSHClient extension runSafe/execSafe (lib/core/extension/ssh_client.dart:149,162) still throw (FormatException from _decodeOutput, SSH errors from run); 'Safe' refers to codepage-aware decoding.",
+        "VirtHostNotifier.manage(VirtResourceChange) (lib/data/provider/virt/virt.dart:1116), VirtBackend.manage, libvirt/manage.dart and the UI _manage wrappers apply one storage/network change; the verb does not say so.",
+        "lib/view/page/virt/host_error.dart: VirtHostError is a ConsumerWidget (a card), named like an exception type next to the sibling widget VirtErrCard in virt/common.dart."
+      ],
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor",
+      "confidence": "medium",
+      "issues_preventing_higher_score": "A copy-pasted state-class name and near-identical page names in setting/seq, a legacy-key getter (Spi.oldId) used as the display address, a 'Safe' suffix that does not mean non-throwing, and the generic manage() verb for virt resource changes.",
+      "sub_axes": {}
+    }
+  },
+  "dimension_judgment": {
+    "naming_quality": {
+      "dimension_character": "Names across lib/ are mostly precise and follow stable family conventions (XErr/XErrType, Kb*, X-suffixed extensions, short private verbs like _run/_pump/_drop within small scopes), and the five earlier naming issues stay fixed. The remaining defects are local: a few names describe history or implementation detail instead of what callers use them for (oldId, runSafe), one generic verb spans the virt resource path (manage), and the setting/seq pages carry copy-paste and near-collision names.",
+      "score_rationale": "The codebase sits above the 80 'solid but uneven' anchor because the large provider and model files read clearly and conventions are applied consistently over ~700 files. It stays below the upper 80s because several misleading names sit on widely used surfaces (Spi.oldId as a label, runSafe/execSafe, VirtHostNotifier.manage) and a newcomer would trip on ServerOrderPage vs ServerOrdersPage and the mismatched state class."
+    }
+  },
+  "issues": [
+    {
+      "dimension": "naming_quality",
+      "identifier": "seq_order_page_names",
+      "summary": "setting/seq pages: copy-pasted state class name and ServerOrderPage vs ServerOrdersPage near-collision",
+      "related_files": [
+        "lib/view/page/setting/seq/srv_func_seq.dart",
+        "lib/view/page/setting/seq/srv_seq.dart",
+        "lib/view/page/setting/seq/srv_orders.dart",
+        "lib/view/page/setting/seq/srv_detail_seq.dart"
+      ],
+      "evidence": [
+        "srv_func_seq.dart:17,25: ServerFuncBtnsOrderPage.createState() returns _ServerDetailOrderPageState, the same state-class name used by ServerDetailOrderPage in srv_detail_seq.dart:33.",
+        "srv_seq.dart:12 ServerOrderPage (server list order) and srv_orders.dart:19 ServerOrdersPage (tab host of all three orderings) differ by one letter.",
+        "File names use srv_*_seq while every class uses Server*OrderPage."
+      ],
+      "suggestion": "Rename _ServerDetailOrderPageState in srv_func_seq.dart to _ServerFuncBtnsOrderPageState; rename ServerOrderPage to ServerListOrderPage (file server_list_order.dart) so it no longer collides with ServerOrdersPage; optionally rename srv_detail_seq.dart/srv_func_seq.dart to server_detail_order.dart/server_func_order.dart to match their classes.",
+      "confidence": "high",
+      "impact_scope": "local",
+      "fix_scope": "multi_file_refactor"
+    },
+    {
+      "dimension": "naming_quality",
+      "identifier": "spi_oldid_as_label",
+      "summary": "Spi.oldId names a pre-1155 storage key but most callers use it as the server's user@ip:port display label",
+      "related_files": [
+        "lib/data/model/server/server_private_info.dart",
+        "lib/view/page/setting/seq/srv_seq.dart",
+        "lib/view/page/ssh/page/page.dart",
+        "lib/data/provider/server/single.dart",
+        "lib/core/ssh/system_detector.dart",
+        "lib/core/ssh/host_keys.dart"
+      ],
+      "evidence": [
+        "server_private_info.dart:309-315: '/// The pre-1155 storage key.' String get oldId => '${s.user}@${s.ip}:${s.port}' (or id).",
+        "Only host_keys.dart:339 (hostKeyServerId fallback) uses it as a key; srv_seq.dart:117, ssh/page/page.dart:659 and single.dart:1385 show it as a subtitle, system_detector.dart uses it five times in log labels."
+      ],
+      "suggestion": "Add a getter named for what the display callers want (e.g. `String get addressLabel` returning user@ip:port, or id when there is no SSH) and switch the subtitle/log callers to it; keep oldId only for the host-key fallback, marked TODO for removal with the legacy key.",
+      "confidence": "medium",
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor"
+    },
+    {
+      "dimension": "naming_quality",
+      "identifier": "runsafe_execsafe_throw",
+      "summary": "SSHClient.runSafe/execSafe still throw; 'Safe' means codepage-aware decoding",
+      "related_files": [
+        "lib/core/extension/ssh_client.dart",
+        "lib/core/ssh/system_detector.dart",
+        "lib/data/provider/server/single.dart"
+      ],
+      "evidence": [
+        "ssh_client.dart:149-160: runSafe awaits run(command) and returns _decodeOutput(...), which rethrows FormatException (lines 58-61); no error is caught.",
+        "system_detector.dart:24-34 wraps runSafe calls in its own try/catch, which shows the name does not tell callers it may throw."
+      ],
+      "suggestion": "Rename runSafe to runDecoded and execSafe to execDecoded (3 call sites plus test/unit/ssh/ssh_client_exit_code_test.dart), so the name states the decoding behaviour instead of implying no failure.",
+      "confidence": "medium",
+      "impact_scope": "local",
+      "fix_scope": "multi_file_refactor"
+    },
+    {
+      "dimension": "naming_quality",
+      "identifier": "virt_manage_generic_verb",
+      "summary": "manage(VirtResourceChange) is a generic verb for applying one storage/network change",
+      "related_files": [
+        "lib/data/provider/virt/virt.dart",
+        "lib/data/provider/virt/backend.dart",
+        "lib/data/provider/virt/libvirt/manage.dart",
+        "lib/data/provider/virt/pve_backend.dart",
+        "lib/view/page/virt/storage.dart",
+        "lib/view/page/virt/network.dart"
+      ],
+      "evidence": [
+        "virt.dart:1112-1116 doc: 'Makes [change] to the host's storage or networks, then reads them again' on `Future<void> manage(VirtResourceChange change)`.",
+        "The same verb is repeated in VirtBackend.manage (backend.dart:127), the libvirt part file manage.dart, PveBackend.manage, and _manage wrappers in storage.dart:727 and network.dart:866."
+      ],
+      "suggestion": "Rename manage to applyChange (or apply, since the argument type already says what is applied) across the notifier, VirtBackend and both backends, rename libvirt/manage.dart to libvirt/resource_change.dart, and rename the UI wrappers to _applyChange.",
+      "confidence": "medium",
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor"
+    },
+    {
+      "dimension": "naming_quality",
+      "identifier": "virt_host_error_widget_name",
+      "summary": "VirtHostError is a widget but reads as an exception type next to VirtErr and VirtErrCard",
+      "related_files": [
+        "lib/view/page/virt/host_error.dart",
+        "lib/view/page/virt/common.dart",
+        "lib/view/page/virt/list.dart"
+      ],
+      "evidence": [
+        "host_error.dart:21: `class VirtHostError extends ConsumerWidget` with a `final VirtErr err` field, returning a CardX.",
+        "common.dart:352 names the comparable widget VirtErrCard; the codebase reserves *Err/*Error for error values (VirtErr, SpiValidationError, NativeExitError)."
+      ],
+      "suggestion": "Rename VirtHostError to VirtHostErrCard (file host_err_card.dart); two references in host_error.dart and one in list.dart.",
+      "confidence": "low",
+      "impact_scope": "local",
+      "fix_scope": "single_edit"
+    }
+  ],
+  "retrospective": {
+    "root_causes": [
+      "Names chosen for history or implementation (oldId, Safe suffix) remain after their callers moved on to other uses.",
+      "Copy-paste of sibling pages without renaming private state classes."
+    ],
+    "likely_symptoms": ["seq_order_page_names", "spi_oldid_as_label"],
+    "possible_false_positives": ["virt_host_error_widget_name"]
+  },
+  "context_updates": {
+    "naming_quality": {
+      "add": [
+        {
+          "header": "XErr / XErrType error family",
+          "description": "Domain errors extend Err<T> with a paired enum (SSHErr/SSHErrType, VirtErr/VirtErrType, ContainerErr/ContainerErrType), so a reader can predict an error type's name and shape from its domain.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Kb prefix means keyboard shortcuts",
+          "description": "KbCommand, KbChord, KbScope, KbIntent and related types all concern shortcuts and key bindings; the on-screen terminal keys use VirtualKey*/VirtualKeyboard. The prefix is consistent and should not be flagged as an abbreviation outlier.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Short private verbs in small scopes",
+          "description": "_run, _pump, _drop, _fire, _save are used as private helpers inside one class or file (_run alone 100+ times); each wraps one local concern, so the short verb is a project convention.",
+          "settled": true,
+          "positive": false
+        },
+        {
+          "header": "Spi abbreviation is the server-config convention",
+          "description": "Spi (server private info) and its Spix extension are used across the whole app and named in CLAUDE.md; treat it as established vocabulary.",
+          "settled": true,
+          "positive": false
+        },
+        {
+          "header": "Descriptive verbs in server provider",
+          "description": "single.dart names its steps by what they do and on which transport (ensureExec, _answersPing, _installScriptSsh, _refreshStatusMonitorHttp), which keeps a 1800-line notifier navigable by name.",
+          "settled": true,
+          "positive": true
+        }
+      ]
+    }
+  }
+}

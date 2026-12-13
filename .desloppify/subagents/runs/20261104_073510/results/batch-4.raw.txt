@@ -1,0 +1,183 @@
+{
+  "batch": "error_consistency",
+  "batch_index": 4,
+  "assessments": {"error_consistency": 74.0},
+  "dimension_notes": {
+    "error_consistency": {
+      "evidence": [
+        "lib/data/model/app/error.dart defines a typed Err<T> hierarchy (SSHErr, LocalServerErr, ContainerErr, MonitorHttpErr, ServerTcpErr, VirtErr) with localized `solution` getters; ServerTcpErr and VirtErr carry `cause`/`other` and derive `retryable` and `solution` from the cause chain.",
+        "Data-layer managers translate typed FFI errors into domain exceptions at the boundary: SharesManager/StorageManager `on ffi.SharesFfiError catch (e) { throw SharesManagerException(e.code); }`, CronManager `_exception(e, fallback)`, UserManager `on ffi.UserFfiError`; FFI calls that throw String are wrapped (shell_file_ops.dart `on String catch (e) { throw ShellFileRecordException(e); }`).",
+        "About 20 standalone `implements Exception` classes (SchemaTooNewException, ScpException, SnippetException, SpiValidationException, ...) coexist with the Err<T> hierarchy; there is no rule for which one a new failure uses.",
+        "Remote/user-facing failures are also thrown as StateError (lkc_log_sync.dart:213 `throw StateError('LK Cloud sync is off')` surfaced via backup.dart _showLkcErr), bare Exception (backup2.dart:460, sftp_sudo.dart:177, port_forward_provider.dart:292-376, update_agent.dart:314) and bare String (single.dart:1053/1075/1541, custom_cmds.dart:185/217).",
+        "Sudo password rejection has four representations: ContainerErrType.sudoPasswordIncorrect, string code 'sudo_rejected' in SharesManagerException/StorageManagerException, MonitorHttpErrType.sudoRefused, and `throw Exception('Incorrect sudo password')` in sftp_sudo.dart.",
+        "SSHErr carries only a message: single.dart `_failSsh` builds `SSHErr(type: type, message: message ?? e.toString())` and logs `Loggers.app.warning('SSH ...', err)` without the original object or stack; one call passes `''` as the error object.",
+        "32 empty `catch (_) {}` blocks, nearly all on cleanup paths (client.close, sink.close, decoder.close, temp-file delete) and mostly commented; backup2.dart:517 closes then rethrows; _migrateCustomCmds logs with stack and documents why it does not raise.",
+        "No `on Exception catch` filters anywhere, so StateError/ArgumentError thrown as runtime errors are still caught by the broad `catch (e)` sites; the broad catches are the codebase's normal error boundary pattern."
+      ],
+      "impact_scope": "codebase",
+      "fix_scope": "multi_file_refactor",
+      "confidence": "medium",
+      "sub_axes": {}
+    }
+  },
+  "dimension_judgment": {
+    "error_consistency": {
+      "dimension_character": "Error handling is deliberate and heavily documented: a typed Err<T> hierarchy with localized solutions and cause chains for transport and virtualization, FFI errors translated into per-manager domain exceptions, and cleanup-only swallowing that is mostly explained in comments. The weak points are the conventions outside that core. User-visible failures are also thrown as StateError, bare Exception or bare String. Concepts that recur across features, sudo rejection in particular, have a different representation in each module, and the SSH status error drops its cause and stack trace.",
+      "score_rationale": "Most failure paths are designed rather than accidental, and the main boundaries (FFI, transport, virt) preserve context, which puts this above the middle of the scale. Several error types run side by side with no rule for choosing among them, some user-facing messages are unlocalized `Bad state:`/`Exception:` strings, and the SSH error drops its cause, so a developer cannot handle these failures by type. That keeps the score in the low 70s."
+    }
+  },
+  "issues": [
+    {
+      "dimension": "error_consistency",
+      "identifier": "sudo_rejection_four_shapes",
+      "summary": "Sudo password rejection is represented four different ways across modules, one of them an untyped Exception",
+      "related_files": [
+        "lib/core/utils/sftp_sudo.dart",
+        "lib/data/service/shares_manager.dart",
+        "lib/data/service/storage_manager.dart",
+        "lib/data/provider/container.dart",
+        "lib/data/model/app/error.dart",
+        "lib/view/page/shares/page.dart"
+      ],
+      "evidence": [
+        "sftp_sudo.dart:177 `throw Exception('Incorrect sudo password')` and :180/188 `throw Exception('Sudo command failed')`, while cancellation in the same file is a typed `SftpSudoCancelled`.",
+        "shares_manager.dart:103/158 and storage_manager.dart:58/112 use the string code 'sudo_rejected'; shares/page.dart matches `e.code == 'sudo_rejected'` / 'sudo_cancelled' by string literal.",
+        "container.dart:415/811 uses ContainerErrType.sudoPasswordIncorrect; monitor_http.dart:1060 maps to MonitorHttpErrType.sudoRefused."
+      ],
+      "suggestion": "Introduce one shared sudo failure type (e.g. a `SudoRejected`/`SudoCancelled` exception or a shared enum used by PrivilegedExec) and have SftpSudoHelper, the managers and the container provider throw or wrap it, so callers can detect rejection by type and show the one localized message.",
+      "confidence": "high",
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor"
+    },
+    {
+      "dimension": "error_consistency",
+      "identifier": "ssh_err_drops_cause_and_stack",
+      "summary": "SSHErr keeps only e.toString(); the original error and stack trace are lost on every SSH status failure",
+      "related_files": [
+        "lib/data/provider/server/single.dart",
+        "lib/data/model/app/error.dart"
+      ],
+      "evidence": [
+        "single.dart:1285 `final err = SSHErr(type: type, message: message ?? e.toString());` followed by `Loggers.app.warning('SSH ${state.spi.name}', err);` with no stack trace.",
+        "Callers such as single.dart:1668 `} catch (e) { _failSsh(SSHErrType.getStatus, e, operation: operation); }` do not capture the stack; single.dart:1615 passes `''` as the error object.",
+        "ServerTcpErr and VirtErr in the same file keep `cause` and derive `solution` from it; SSHErr cannot, so an SSHChannelOpenError or Err cause behind an SSH failure gives no solution."
+      ],
+      "suggestion": "Give SSHErr an optional `cause` (as ServerTcpErr has), make `_failSsh` take `Object? cause, StackTrace? stack` and log both, and replace the `''` placeholder with a null cause.",
+      "confidence": "high",
+      "impact_scope": "module",
+      "fix_scope": "single_edit"
+    },
+    {
+      "dimension": "error_consistency",
+      "identifier": "stateerror_exception_user_facing",
+      "summary": "Expected runtime failures shown to users are thrown as StateError, bare Exception or bare String, so they appear as unlocalized 'Bad state:'/'Exception:' text",
+      "related_files": [
+        "lib/core/lkc_log_sync.dart",
+        "lib/view/page/backup.dart",
+        "lib/data/model/app/bak/backup2.dart",
+        "lib/data/provider/port_forward_provider.dart",
+        "lib/view/page/monitor/update_agent.dart",
+        "lib/view/page/server/custom_cmds.dart",
+        "lib/data/service/service_manager.dart"
+      ],
+      "evidence": [
+        "lkc_log_sync.dart:213 `throw StateError('LK Cloud sync is off')` in rotateKey, documented as 'Throws what went wrong, for the user to see'; backup.dart:712-722 passes non-LkcException errors straight to showErrDialog.",
+        "backup2.dart:460 `throw Exception('Backup is encrypted but no password provided')` although error.dart already has the typed, localized RemoteBackupPasswordMissing for the same kind of condition.",
+        "port_forward_provider.dart:292/308/338/353 wrap reasons in `Exception(...)`; update_agent.dart:314 `throw Exception('${out.stdout}${out.stderr}'.trim())` next to a typed MonitorHttpErr in the same try.",
+        "custom_cmds.dart:185/217 and single.dart:1053/1075/1541 `throw '...exited with ...'` strings; service_manager.dart:40 `throw StateError(result.combined.trim())` while list() in the same class throws ServiceManagerLoadException."
+      ],
+      "suggestion": "Keep StateError for programming errors only. For expected failures, throw the module's typed exception (ServiceManagerLoadException, RemoteBackupPasswordMissing, a small command-failed type carrying exitCode/output) and localize at the display boundary.",
+      "confidence": "medium",
+      "impact_scope": "codebase",
+      "fix_scope": "multi_file_refactor"
+    },
+    {
+      "dimension": "error_consistency",
+      "identifier": "two_error_hierarchies_no_rule",
+      "summary": "Err<T> subclasses and ~20 standalone Exception classes coexist with no convention for which a new failure uses",
+      "related_files": [
+        "lib/data/model/app/error.dart",
+        "lib/data/service/shares_manager.dart",
+        "lib/data/service/storage_manager.dart",
+        "lib/data/service/cron_manager.dart",
+        "lib/data/service/user_manager.dart",
+        "lib/data/service/service_manager.dart"
+      ],
+      "evidence": [
+        "error.dart: SSHErr/ContainerErr/MonitorHttpErr/VirtErr extend Err<EnumType> with a `solution`.",
+        "Sibling managers each have a different exception shape: SharesManagerException(code, path, detail) and StorageManagerException(code, device, why, detail) use stringly codes; CronManagerException(message, unavailable); UserManagerException(message); ServiceManagerLoadException(detail).",
+        "UserManager._command converts ffi.UserFfiError into ArgumentError (user_manager.dart:160) while the rest of the class throws UserManagerException."
+      ],
+      "suggestion": "Document one rule (e.g. Err<Enum> for failures with a user-facing solution, a typed Exception per service otherwise) and switch the stringly 'code' fields in Shares/Storage exceptions to enums, matching the FFI error codes.",
+      "confidence": "medium",
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor"
+    },
+    {
+      "dimension": "error_consistency",
+      "identifier": "security_placeholder_secret_dismissed",
+      "summary": "Hardcoded-secret signal on PveConfig.example tokenSecret is a documented placeholder",
+      "related_files": ["lib/data/model/server/pve_config.dart"],
+      "evidence": ["pve_config.dart:68-74 `static const example = PveConfig(... tokenSecret: 'token-secret')` documented as 'Just for showing the shape ... **Not** a default.'"],
+      "suggestion": "No change needed.",
+      "confidence": "high",
+      "impact_scope": "local",
+      "fix_scope": "single_edit",
+      "concern_verdict": "dismissed",
+      "concern_fingerprint": "security::lib/data/model/server/pve_config.dart::security::hardcoded_secret_name::lib/data/model/server/pve_config.dart::73",
+      "reasoning": "Example value for a shape preview, not a credential."
+    },
+    {
+      "dimension": "error_consistency",
+      "identifier": "security_template_token_dismissed",
+      "summary": "Hardcoded-secret signal on _brightToken is a URL template placeholder",
+      "related_files": ["lib/view/widget/dist_icon.dart"],
+      "evidence": ["dist_icon.dart:76-77 `const _distToken = '{DIST}'; const _brightToken = '{BRIGHT}';` are substitution markers in an icon URL template."],
+      "suggestion": "No change needed.",
+      "confidence": "high",
+      "impact_scope": "local",
+      "fix_scope": "single_edit",
+      "concern_verdict": "dismissed",
+      "concern_fingerprint": "security::lib/view/widget/dist_icon.dart::security::hardcoded_secret_name::lib/view/widget/dist_icon.dart::77",
+      "reasoning": "'Token' here means a template token, not a secret."
+    }
+  ],
+  "retrospective": {
+    "root_causes": [
+      "Each feature (shares, storage, containers, SFTP sudo, monitor) grew its own error type when it was written, with no shared vocabulary for cross-cutting failures such as sudo rejection or a non-zero command exit.",
+      "StateError is used as the general-purpose runtime failure type, which blurs programming errors and expected remote failures."
+    ],
+    "likely_symptoms": ["stateerror_exception_user_facing", "sudo_rejection_four_shapes"],
+    "possible_false_positives": ["security_placeholder_secret_dismissed", "security_template_token_dismissed"]
+  },
+  "context_updates": {
+    "error_consistency": {
+      "add": [
+        {
+          "header": "Typed Err hierarchy with localized solutions",
+          "description": "error.dart's Err<Enum> subclasses carry a localized `solution`, and ServerTcpErr/VirtErr keep the cause chain to derive solution and `retryable`, so the UI can give advice without parsing strings.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "FFI errors translated at the manager boundary",
+          "description": "Data-layer managers catch typed FFI errors (or String from anyhow-style APIs) and rethrow a domain exception, so Rust error shapes do not leak into pages.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Empty catches are cleanup-only and commented",
+          "description": "Nearly all `catch (_) {}` blocks guard close/delete calls on failure or dispose paths, with comments explaining why; they are not hiding primary failures.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "StateError used for runtime failures",
+          "description": "StateError is thrown both for programming errors and for expected remote/sync failures; any that reach the UI show 'Bad state:' text that is not localized.",
+          "settled": false,
+          "positive": false
+        }
+      ]
+    }
+  }
+}

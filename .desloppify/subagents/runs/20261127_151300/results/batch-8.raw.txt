@@ -1,0 +1,213 @@
+{
+  "batch": "low_level_elegance",
+  "batch_index": 8,
+  "assessments": {
+    "low_level_elegance": 84.2
+  },
+  "dimension_notes": {
+    "low_level_elegance": {
+      "evidence": [
+        "Core infrastructure modules (lib/data/provider/server/single.dart, lib/data/provider/virt/virt.dart, lib/data/model/app/bak/backup_restore.dart, lib/core/monitor/http.dart, lib/data/provider/ai/global_agent_tools.dart, lib/core/service/watch_sync.dart) exhibit disciplined Dart 3 control flow, explicit generation guards, try/finally cleanup, and bounded side effects.",
+        "lib/data/provider/container.dart:228-544 contains a 316-line refresh() method with 10 manual await _finishRefresh(refreshGeneration) exits, 7 stale checks, mutable pre-declared output locals, and a redundant _refreshError(target) == null check immediately after _clearRefreshError(target).",
+        "lib/view/page/setting/entries/app.dart:365-538 retains ~85 lines of dead Cryptor (LKFL_ENC) decrypt/re-encrypt logic inside _editRawSettings() even though Stores.setting is stored in SQLCipher SQLite and never writes Cryptor-encrypted keys.",
+        "Multi-field sheet forms diverge from lib/view/page/scheduled_tasks/scheduled_tasks.dart (_TaskEditorState): lib/view/page/firewall/ufw.dart:422-687, lib/view/page/users/users.dart:1273-1536, and lib/view/page/server/custom_cmds.dart:250-297 use while-loop sheet-reopen validation with stale AlertDialog sizing wrappers, while lib/view/page/backup.dart:603-863 emulates a StatefulWidget via 9 DisposeWith notifiers and 5 mutable closure flags.",
+        "lib/data/model/file/transfer_worker.dart:404-469 keeps a hand-rolled idle timer in _download directly above _upload's migration to SftpIdleWatchdog (lines 622-661).",
+        "lib/view/page/ssh/page/page.dart and init.dart coordinate ~25 flat mutable State flags (overloading _disconnectDialogOpen as a reconnect mutex) and repeat identical 10-line tmux control wrappers six times (init.dart:243-307).",
+        "lib/view/page/agent/history.dart:379-412 mutates _known/_arriving and triggers RemoteAgentTasks.loadMore inside build() and SideBarList.builder's itemBuilder.",
+        "lib/data/model/server/ssh_credential.dart:178-238,327-355 duplicates legacy-single/list dedup logic four times and synchronizes keyIds/keyId in copyWith() while omitting the same pair clearing for jumpIds/jumpId and identityFiles/keyPath."
+      ],
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor",
+      "confidence": "high"
+    }
+  },
+  "dimension_judgment": {
+    "low_level_elegance": {
+      "dimension_character": "The codebase's core services, storage restore pipeline, and newer feature modules show strong, intentional Dart 3 craft with explicit generation guards, atomic transactions, and concise domain helpers (median file size 149 LOC across 775 files). However, low-level quality is uneven across older providers and modal-heavy UI pages, where half-migrated helpers, monolithic refresh/editor functions, closure-simulated widget state, and build-time mutations create localized drag. Most defects stem from incremental migrations (AlertDialog to showSheet, legacy Cryptor/fields, SftpIdleWatchdog extraction) that cleaned up one call site without finishing siblings.",
+      "score_rationale": "At 84.2, the codebase sits above the 80 anchor (solid but uneven) because its systemic patterns in core providers and newer UI modules are reliably clean and well-bounded, yet below 90 (mostly clean with isolated rough edges) because inconsistent modal-form state handling spans multiple feature pages and several high-traffic files (container.dart, ssh/page/init.dart, setting/entries/app.dart, agent/history.dart, transfer_worker.dart) carry tangible local complexity and half-completed cleanups. Finishing these targeted refactors would align older modules with the high craft already demonstrated in VirtHost, ServerNotifier, and ScheduledTasks."
+    }
+  },
+  "issues": [
+    {
+      "dimension": "low_level_elegance",
+      "identifier": "container_refresh_monolith_and_exit_sprawl",
+      "summary": "ContainerNotifier.refresh() is a 316-line monolith repeating manual _finishRefresh cleanup at 10 exit points",
+      "related_files": [
+        "lib/data/provider/container.dart"
+      ],
+      "evidence": [
+        "ContainerNotifier.refresh() (lines 228-544) manually calls await _finishRefresh(refreshGeneration); return; across 10 separate exit branches (lines 271, 287, 358, 375, 405, 419, 433, 447, 463, 543) plus an ad-hoc unmounted reset at lines 380-384, rather than guaranteeing teardown in a try/finally like sibling VirtHost.refresh (lib/data/provider/virt/virt.dart:592-636).",
+        "Lines 320-326 declare late final ExecResult result and mutable String raw/errOut outside the try block even though every catch branch returns early.",
+        "Line 485 checks if (_refreshError(target) == null) immediately after line 476 called _clearRefreshError(target), making that guard dead."
+      ],
+      "suggestion": "Structure refresh() around a single try/finally that owns _finishRefresh(refreshGeneration) (skipping only when superseded or restarted), split command execution/validation from output parsing into two private helpers, and remove the dead _refreshError(target) == null check at line 485.",
+      "confidence": "high",
+      "impact_scope": "local",
+      "fix_scope": "single_edit"
+    },
+    {
+      "dimension": "low_level_elegance",
+      "identifier": "dead_cryptor_branch_in_raw_settings_editor",
+      "summary": "_editRawSettings() carries ~85 lines of vestigial Cryptor decrypt/encrypt logic for unencrypted SQLite settings",
+      "related_files": [
+        "lib/view/page/setting/entries/app.dart"
+      ],
+      "evidence": [
+        "Lines 373-466 inside _editRawSettings() (174 lines total) define resolvePassword(), scan every Stores.setting entry for Cryptor.isEncrypted(value), decrypt it as a JSON map, and re-encrypt on save via Cryptor.encrypt().",
+        "No production code in lib/ or packages/fl_lib writes Cryptor-encrypted blobs into Stores.setting (settings live in SQLCipher-encrypted SQLite kv rows, and Cryptor is legacy read-only for old backups/server shares).",
+        "Any string value starting with LKFL_ENC: in Stores.setting would inadvertently hijack the raw settings editor to edit only that key."
+      ],
+      "suggestion": "Delete resolvePassword(), the Cryptor.isEncrypted scan loop (lines 402-440), and the encryptedKey branch in onSave (lines 449-466), keeping only the direct transactional JSON settings editor path.",
+      "confidence": "high",
+      "impact_scope": "local",
+      "fix_scope": "single_edit",
+      "root_cause_cluster": "incomplete_legacy_cleanup"
+    },
+    {
+      "dimension": "low_level_elegance",
+      "identifier": "sheet_form_retry_loops_and_closure_state_sprawl",
+      "summary": "Multi-field sheet editors use while-loop sheet reopens, stale dialog constraints, or 260-line closure-simulated state",
+      "related_files": [
+        "lib/view/page/firewall/ufw.dart",
+        "lib/view/page/users/users.dart",
+        "lib/view/page/backup.dart",
+        "lib/view/page/server/custom_cmds.dart"
+      ],
+      "evidence": [
+        "ufw.dart:422-687 (_showEditor, 266 lines), users.dart:1273-1536 (_showEditor 176 lines, _showGroupEditor 87 lines), and custom_cmds.dart:250-297 wrap showSheet in while (mounted)/while (true) loops that close the sheet on submit, copy 2-7 strings out of controllers, validate, and allocate new controllers to re-open the sheet on error.",
+        "ufw.dart:474-479 and users.dart:1305-1309,1464-1468 keep leftover AlertDialog sizing wrappers (SizedBox width clamp and ConstrainedBox maxHeight 0.72) inside 10-12 levels of nesting even though showSheet already manages sheet width/height.",
+        "backup.dart:603-863 (_onTapWebdavSetting, 260 lines) simulates a StatefulWidget inside one function with 9 DisposeWith controllers/focus-nodes/notifiers, 5 mutable closure flags (activeCancel, closeSelf, commitInFlight, completedOutcome, closed), and 4 nested functions with async IIFEs.",
+        "By contrast, lib/view/page/scheduled_tasks/scheduled_tasks.dart:1052-1471 (_TaskEditorState) already demonstrates the clean StatefulWidget sheet-body pattern with inline validation before popping."
+      ],
+      "suggestion": "Extract multi-field sheet bodies in ufw.dart, users.dart, and backup.dart (and optionally custom_cmds.dart) into focused private StatefulWidgets that own their controllers in initState/dispose and validate before popping, removing the while-reopen loops and leftover dialog BoxConstraints.",
+      "confidence": "high",
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor",
+      "root_cause_cluster": "dialog_to_sheet_migration_drift"
+    },
+    {
+      "dimension": "low_level_elegance",
+      "identifier": "half_migrated_idle_watchdog_in_transfer_download",
+      "summary": "_download() retains a hand-rolled idle timer loop despite SftpIdleWatchdog being extracted from it for _upload()",
+      "related_files": [
+        "lib/data/model/file/transfer_worker.dart",
+        "lib/data/model/file/backend/sftp_timeout.dart"
+      ],
+      "evidence": [
+        "_upload() at transfer_worker.dart:622-661 uses SftpIdleWatchdog('upload', _idleTimeout(job)) with a comment noting the helper was created from _download's own copy.",
+        "_download() right above it at lines 404-469 still duplicates 30 lines of inline Timer? idleTimer, Completer<Never> idleTimeout, resetIdleTimer(), Future.any([pending, idleTimeout.future]), and finally { idleTimer?.cancel(); }."
+      ],
+      "suggestion": "Replace _download()'s inline idleTimer/idleTimeout/resetIdleTimer code (lines 404-469) with SftpIdleWatchdog('download', timeout), calling watchdog.beat() in onProgress and awaiting watchdog.guard(pending).",
+      "confidence": "high",
+      "impact_scope": "local",
+      "fix_scope": "single_edit",
+      "root_cause_cluster": "incomplete_legacy_cleanup"
+    },
+    {
+      "dimension": "low_level_elegance",
+      "identifier": "ssh_page_state_flag_soup_and_repeated_tmux_wrappers",
+      "summary": "SSHPageState overloads flat boolean flags across lifecycles and repeats identical tmux error wrappers six times",
+      "related_files": [
+        "lib/view/page/ssh/page/page.dart",
+        "lib/view/page/ssh/page/init.dart"
+      ],
+      "evidence": [
+        "SSHPageState (page.dart:258-290) manages ~25 interleaved mutable booleans/timers/callbacks directly on the State object; _disconnectDialogOpen is reused as a general reconnect mutex during manual reconnect() even when no disconnect dialog is open (init.dart:636, 707, 723, 733).",
+        "init.dart:243-307 repeats the exact same 10-line null-check/try/catch/log/Toast wrapper across six tmux methods (_selectTmuxWindow, _selectTmuxPane, _closeTmuxPane, _createTmuxWindow, _closeTmuxWindow, _toggleTmuxZoom).",
+        "_reconnect() (init.dart:896-948) repeats if (!mounted || _reconnectCancelled) { await _failReconnect(); return false; } six times across its retry and tmux-reattach stages."
+      ],
+      "suggestion": "Extract one _runTmuxControl(String label, Future<void> Function(TmuxControlClient) action) helper for the six tmux commands, replace the overloaded _disconnectDialogOpen/_reportedDisconnected/_reconnectCancelled flags with an explicit recovery phase enum, and centralize _reconnect() cancellation cleanup.",
+      "confidence": "high",
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor"
+    },
+    {
+      "dimension": "low_level_elegance",
+      "identifier": "build_time_state_mutation_in_agent_history",
+      "summary": "AgentHistory.build() and itemBuilder mutate animation tracking sets and schedule pagination loads as build side effects",
+      "related_files": [
+        "lib/view/page/agent/history.dart"
+      ],
+      "evidence": [
+        "Lines 379-388 inside build() mutate _known and _arriving and enqueue WidgetsBinding.instance.addPostFrameCallback closures to clear _arriving and set _primed = true.",
+        "Line 403 mutates _arriving.remove(row.key) directly inside SideBarList.builder's itemBuilder, making item construction non-idempotent across rebuilds.",
+        "Lines 408-412 trigger RemoteAgentTasks.loadMore(id) from itemBuilder via addPostFrameCallback on every build while the footer item is mounted."
+      ],
+      "suggestion": "Compute the visible row list and update _known/_arriving in a listener reaction when the underlying chat/task listenables change so build() and itemBuilder are pure, and gate loadMore() behind a scroll/visibility trigger rather than firing from itemBuilder.",
+      "confidence": "high",
+      "impact_scope": "local",
+      "fix_scope": "single_edit"
+    },
+    {
+      "dimension": "low_level_elegance",
+      "identifier": "asymmetric_legacy_pair_handling_in_ssh_credential",
+      "summary": "SshCredential duplicates list/legacy resolution four times and leaves jumpId/keyPath unsynchronized in copyWith()",
+      "related_files": [
+        "lib/data/model/server/ssh_credential.dart"
+      ],
+      "evidence": [
+        "_normalizeKeyIds (lines 178-186), resolvedKeyIds (lines 190-202), resolvedJumpIds (lines 211-223), and resolvedIdentityFiles (lines 225-238) all duplicate the same non-empty deduplication and legacy-fallback loop.",
+        "copyWith() (lines 327-355) keeps keyId synchronized when keyIds is updated or cleared, but setting jumpIds: null or identityFiles: null leaves legacy this.jumpId / this.keyPath intact so resolvedJumpIds / resolvedIdentityFiles silently resurrect the old single value."
+      ],
+      "suggestion": "Extract one private _resolveLegacyList(List<String>? list, String? legacy) helper shared by all three getters, and apply the same legacy-pair synchronization used for keyIds/keyId to jumpIds/jumpId and identityFiles/keyPath inside copyWith().",
+      "confidence": "medium",
+      "impact_scope": "local",
+      "fix_scope": "single_edit",
+      "root_cause_cluster": "incomplete_legacy_cleanup"
+    }
+  ],
+  "retrospective": {
+    "root_causes": [
+      "Incremental migrations (AlertDialog to showSheet, SftpIdleWatchdog extraction, Cryptor retirement, legacy single-to-list fields on SshCredential) left older call sites on previous local patterns while newer siblings adopted cleaner idioms.",
+      "Large StatefulWidget pages (SSHPageState, BackupPage) occasionally accumulate lifecycle flags or inline closure state instead of extracting small state holders or StatefulWidget sheet bodies."
+    ],
+    "likely_symptoms": [
+      "half_migrated_idle_watchdog_in_transfer_download",
+      "dead_cryptor_branch_in_raw_settings_editor",
+      "asymmetric_legacy_pair_handling_in_ssh_credential"
+    ],
+    "possible_false_positives": []
+  },
+  "context_updates": {
+    "low_level_elegance": {
+      "add": [
+        {
+          "header": "Generation-token stale guards and try/finally in core notifiers",
+          "description": "ServerNotifier, VirtHost, TerminalSession, and WatchSync bound async races with explicit operation-generation counters, Coalesced deduplication, and try/finally cleanup, keeping state mutations safe across server edits, reconnects, and disposal.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Single-transaction backup restore with post-commit invalidation",
+          "description": "BackupV2Restore.restoreStores runs all SQLite store merges and legacy setting migrations inside one SqliteStore.transact unit and only invalidates/reloads providers afterward, preventing half-restored state on failure.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Exhaustive Dart 3 sealed switches and pattern bindings",
+          "description": "Transport, tool, and metric dispatch (ServerConnectCredential, AgentSshTarget, TerminalSource, serverMetrics) rely on sealed types and null-checking case patterns, keeping branching direct without defensive null sprawl.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Consistent extension-on-State splitting keeps median file size low",
+          "description": "Pages split build, actions, and helpers via private extension on State and shared row builders (VirtPaneRows, SettingsGroupView, _TaskEditorState), keeping median production file size at 149 LOC across 775 files.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Documented backward-compatibility shims marked with migration TODOs",
+          "description": "Intentional upgrade and backup compatibility paths (HiveImport, pre-v44 BMC lifting, legacy backup names, SettingStore retired keys) are explicitly marked with TODO(migration) explaining removal criteria rather than left as undocumented dead code.",
+          "settled": true,
+          "positive": false
+        },
+        {
+          "header": "DisposeWith lifecycle wrapper for short modal sheet inputs",
+          "description": "Simple 1-2 field sheets tie TextEditingController and FocusNode disposal to widget unmount via DisposeWith so exit animations do not read disposed controllers, whereas multi-field validated forms belong in dedicated StatefulWidgets.",
+          "settled": true,
+          "positive": false
+        }
+      ]
+    }
+  }
+}

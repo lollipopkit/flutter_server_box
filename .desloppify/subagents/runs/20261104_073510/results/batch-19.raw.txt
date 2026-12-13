@@ -1,0 +1,112 @@
+{
+  "batch": "logic_clarity",
+  "batch_index": 19,
+  "assessments": {"logic_clarity": 83.0},
+  "dimension_notes": {
+    "logic_clarity": {
+      "evidence": [
+        "`dart analyze lib` reports no issues, so the analyzer-detectable classes (dead_code, unnecessary_null_comparison, dead null-aware expressions, unreachable switch cases) are absent across lib/.",
+        "A regex sweep for identical ternary branches and `if (x) return true; else return false` found only loop-based early returns (private_address.dart, disk.dart, terminal_a11y.dart), none simplifiable.",
+        "lib/data/provider/server/single.dart ensureScriptExec captures `gen`/`origSpi` and compares them against `_operationGeneration`/`state.spi` with no await in between (lines ~1115-1119), so the guard is always true.",
+        "lib/data/provider/container.dart refresh(): after `await ffi.containerParsePs`/`containerParseImages` the result is written to state with no `_isStaleRefresh` check, and `_finishRefresh` clears `_refreshing` before its own staleness check even though `_resetSudoProbe` (the only generation bump) already clears it.",
+        "Generation guards elsewhere (ServerNotifier connect path ~1225, range.dart history loads, all.dart auto refresh) are checked after each await and are correct.",
+        "About a dozen Future-returning methods have bodies with no await over synchronous SQLite stores: SnippetNotifier.add/del/update/renameTag, PrivateKeyNotifier.add/update, BmcCredentialNotifier.add/update, ConnectionStatStore.recordConnection, _setPendingSudoPassword in server/edit/actions.dart, _getPersistentShell in single.dart."
+      ],
+      "impact_scope": "module",
+      "fix_scope": "single_edit",
+      "confidence": "medium",
+      "issues_preventing_higher_score": "Not applicable (score is not above 85)."
+    }
+  },
+  "dimension_judgment": {
+    "logic_clarity": {
+      "dimension_character": "Control flow is mostly explicit and defensive: the analyzer is clean, most async paths re-check a generation counter or mounted flag after every await, and the reasoning behind a branch is usually written next to it. The defects are in concurrency guards: one guard runs where nothing can have changed, so it is always true, and one refresh pipeline leaves stale-result checks out after its last awaits. Many CRUD notifiers also keep Future signatures over synchronous bodies.",
+      "score_rationale": "Lexical logic defects (identical branches, dead code, redundant null checks) are effectively absent, which pushes the score up toward the solid band. The always-true guard in ensureScriptExec and the stale-refresh writes in ContainerNotifier mean some guards do not do what their comments say, and the sync-as-async pattern is widespread. Together these keep the score in the low 80s, near 80=solid but uneven."
+    }
+  },
+  "issues": [
+    {
+      "dimension": "logic_clarity",
+      "identifier": "ensure_script_exec_always_true_guard",
+      "summary": "ensureScriptExec checks a generation/spi guard that cannot fail because no await separates capture and comparison",
+      "related_files": ["lib/data/provider/server/single.dart"],
+      "evidence": [
+        "`final exec = await ensureExec(); final gen = _operationGeneration; final origSpi = state.spi; if (_scriptWritten) { final spi = state.spi; if (spi.custom?.cmds?.isNotEmpty == true && gen == _operationGeneration && origSpi == spi) {` - all four reads happen synchronously, so `gen == _operationGeneration && origSpi == spi` is always true.",
+        "`gen` is captured after `await ensureExec()`, so a supersession that happens while ensureExec is pending is not detected either. The only meaningful use of the guard is at the end of the function, after `await exec.run(...)`."
+      ],
+      "suggestion": "Delete the two always-true conjuncts in the `_scriptWritten` branch (keep only the custom-cmds check). If supersession during ensureExec matters, capture `gen`/`origSpi` before `await ensureExec()` so the final check after `exec.run` covers the whole operation.",
+      "confidence": "high",
+      "impact_scope": "local",
+      "fix_scope": "single_edit"
+    },
+    {
+      "dimension": "logic_clarity",
+      "identifier": "container_refresh_stale_writes_after_parse",
+      "summary": "A superseded container refresh still writes parsed results to state and clears the newer refresh's _refreshing guard",
+      "related_files": ["lib/data/provider/container.dart"],
+      "evidence": [
+        "After `final items = await ffi.containerParsePs(...)` / `await ffi.containerParseImages(...)` the code runs `state = state.copyWith(items: ...)` with no `_isStaleRefresh(refreshGeneration)` check, while every earlier await in refresh() is followed by one.",
+        "`_finishRefresh` sets `_refreshing = false` before `if (_isStaleRefresh(generation)) return;`, and the comment says this is needed so a superseded refresh 'still has to let the next one start'. However `_resetSudoProbe`, the only place `_refreshGeneration` is incremented, already sets `_refreshing = false`. A stale refresh that reaches `_finishRefresh` therefore clears the flag of the refresh that superseded it, which lets two refreshes run concurrently.",
+        "Result: if a runtime switch or server edit happens while results are being parsed, the old runtime's/server's list can overwrite state."
+      ],
+      "suggestion": "Add `if (_isStaleRefresh(refreshGeneration)) return;` after each awaited ffi parse, before writing state. In `_finishRefresh`, check staleness first and only then clear `_refreshing`, since a supersession has already lifted the guard in `_resetSudoProbe`.",
+      "confidence": "medium",
+      "impact_scope": "module",
+      "fix_scope": "single_edit"
+    },
+    {
+      "dimension": "logic_clarity",
+      "identifier": "sync_bodies_declared_async",
+      "summary": "Many notifier/store methods are declared async but never await, wrapping synchronous SQLite writes in a Future",
+      "related_files": [
+        "lib/data/provider/snippet.dart",
+        "lib/data/provider/private_key.dart",
+        "lib/data/provider/bmc_credential.dart",
+        "lib/data/store/connection_stats.dart",
+        "lib/view/page/server/edit/actions.dart",
+        "lib/data/provider/server/single.dart"
+      ],
+      "evidence": [
+        "SnippetNotifier.add/del/update/renameTag call synchronous `entityAdd`/`entityDelete`/`entityUpdate`/`Stores.snippet.renameTag` and assign state; there is no await in any of them.",
+        "PrivateKeyNotifier.add/update and BmcCredentialNotifier.add/update follow the same shape. PrivateKeyNotifier.delete, in the same class, does await, so the signature does not show which methods actually suspend.",
+        "ConnectionStatStore.recordConnection does a synchronous `_insert`/`_prune` inside `Future<void> ... async`. `_setPendingSudoPassword` (server/edit/actions.dart) only assigns fields. `_getPersistentShell` (single.dart) only reads and creates an object."
+      ],
+      "suggestion": "Change the signatures of the purely synchronous methods to `void` / plain return types (for example `void add(Snippet s)`, `PersistentShell _getPersistentShell()`) and drop the matching `await`s at call sites. Keep `Future` only on methods that actually suspend.",
+      "confidence": "medium",
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor"
+    }
+  ],
+  "retrospective": {
+    "root_causes": [
+      "Storage moved from async (Hive) to synchronous SQLite, but notifier signatures kept their Future shape.",
+      "Generation-guard boilerplate is placed by habit rather than at each await boundary, so it is sometimes redundant (ensureScriptExec) and sometimes missing (container parse steps)."
+    ],
+    "likely_symptoms": ["sync_bodies_declared_async"],
+    "possible_false_positives": ["structural large-file findings are size signals and do not bear on logic_clarity"]
+  },
+  "context_updates": {
+    "logic_clarity": {
+      "add": [
+        {
+          "header": "Analyzer-clean lib with no dead code",
+          "description": "`dart analyze lib` reports zero issues, so dead code, redundant null comparisons and unreachable branches the analyzer can detect are absent. Remaining logic defects are semantic (await ordering, guard placement).",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Generation counters guard async supersession",
+          "description": "ServerNotifier, ContainerNotifier, ServersNotifier and the detail range page bump an int generation on supersession and compare it after awaits. This is the house pattern for edits or disconnects that happen during a request; review should check that a comparison follows every await.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Synchronous SQLite behind Future-returning notifiers",
+          "description": "Stores are synchronous (Drift DDL, hand-written sync queries), but many notifier CRUD methods still return Future without awaiting. The signatures read as asynchronous when the work is not.",
+          "settled": false,
+          "positive": false
+        }
+      ]
+    }
+  }
+}

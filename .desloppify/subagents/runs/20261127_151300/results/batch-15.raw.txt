@@ -1,0 +1,300 @@
+{
+  "batch": "package_organization",
+  "batch_index": 15,
+  "assessments": {
+    "package_organization": 74.5
+  },
+  "dimension_notes": {
+    "package_organization": {
+      "evidence": [
+        "Top-level layer boundary is strictly preserved in one direction: across 775 production Dart files in lib/, zero files in core/, data/model/, data/store/, data/provider/, data/admin/, or data/terminal/ import lib/view/, maintained via startup registration hooks (StoreReload, HostKeyDialog, AppRoutes).",
+        "Four flat production directories exhibit low cohesion and mixed concerns: lib/core/service/ (21 files, 5,658 LOC, 9 components across 6 domains), lib/core/utils/ (23 files, 2,953 LOC, 22 components with 9 single-domain files showing 100% external affinity), lib/data/model/server/ (34 files + 4 subdirs, 17 components across ~10 feature domains), and lib/view/widget/ (29 files + 2 subdirs, 26 components mixing generic primitives with single-page sheets).",
+        "Three directories under lib/data/model/ house behavioral orchestration or Riverpod provider wiring rather than pure models: lib/data/model/app/bak/ (1,723 LOC, 11 imports into data/store/*, 5/1 bidirectional cycle with core/sync/), lib/data/model/file/ + backend/ (4,831 LOC, SSH/Monitor I/O worker, 8/8 bidirectional cycle between file/ and backend/), and lib/data/model/status/card_item.dart (sole model importing flutter_riverpod and 3 selection providers, forming a 1/1 cycle with data/provider/server/).",
+        "View-layer naming and root placement create navigation traps: lib/view/page/storage/ defines FileTabPage/SftpPage while StoragePage (route /storage) lives in lib/view/page/storage_admin/; Agent UI is split across lib/view/agent/ (sole feature dir outside view/page/) and lib/view/page/agent/ (1/1 cycle); lib/view/tray.dart is the sole loose file at lib/view/; lib/view/page/ keeps backup.dart and 5 home* files outside their own subdirs; setting/ <-> setting/entries/ has 13/26 bidirectional edges.",
+        "test/widget/ places all 111 widget test files in a single flat directory (0 subdirs), contrasting sharply with test/unit/'s 18 feature-aligned subdirectories."
+      ],
+      "impact_scope": "codebase",
+      "fix_scope": "multi_file_refactor",
+      "confidence": "high"
+    }
+  },
+  "dimension_judgment": {
+    "package_organization": {
+      "dimension_character": "The codebase has a disciplined macro-architecture—zero reverse imports into lib/view/, explicit dependency-inversion hooks, feature-aligned unit tests, and cohesive packages for storage, admin managers, tmux, and major feature pages—but its mid-level placement has drifted as features grew. Developers routinely encounter overloaded flat dumping grounds (core/service, core/utils, data/model/server, view/widget, test/widget), behavioral engines misfiled under data/model/, reciprocal directory cycles, and inverted folder names like view/page/storage vs storage_admin.",
+      "score_rationale": "At 74.5, package organization sits between the 80 ('solid but uneven') and 70 ('mixed') anchors. The strong downward UI boundary and cohesive core subsystems keep the architecture well above 60 ('significant drag'), but recurring structural mismatches across all three top-level layers—flat multi-domain folders, 100%-affinity stragglers, model-layer boundary inversions, and misleading folder names—prevent a developer from reliably predicting where code lives without searching."
+    }
+  },
+  "issues": [
+    {
+      "dimension": "package_organization",
+      "identifier": "core_service_flat_overload_and_misplaced_domains",
+      "summary": "lib/core/service/ mixes 6 unrelated domains in 21 flat files and creates core->provider and monitor cycles",
+      "related_files": [
+        "lib/core/service/app_mcp.dart",
+        "lib/core/service/app_mcp_settings.dart",
+        "lib/core/service/monitor_login_devices.dart",
+        "lib/core/service/program_status_alerts.dart",
+        "lib/core/service/crash_report.dart",
+        "lib/core/service/ip_geo.dart",
+        "lib/core/service/watch_sync.dart",
+        "lib/core/service/CLAUDE.md"
+      ],
+      "evidence": [
+        "holistic_context.structure shows lib/core/service/ has 21 flat files (5,658 LOC, avg fan-in 3.8, 0 subdirs) split into 9 disconnected intra-directory components across 6 unrelated concerns: crash/diagnostics (7 files), app MCP server (3 files), IP geolocation (4 files), watch/widget companion sync (3 files — the only topic in lib/core/service/CLAUDE.md), monitor login device tokens (1 file), terminal status alerts (1 file), plus theme_host and in_flight_work.",
+        "monitor_login_devices.dart has 100% (1/1) production importer affinity to lib/core/monitor/http.dart and creates the sole core/monitor -> core/service edge in the bidirectional pair core/monitor <-> core/service (1/3).",
+        "app_mcp.dart (imports data/provider/server/{all,single}.dart) and app_mcp_settings.dart (imports data/provider/app/keybindings.dart) are the only 3 core -> provider imports in the entire codebase, creating a reciprocal edge core/service <-> data/provider/server (2/3).",
+        "program_status_alerts.dart has 100% (1/1) production importer affinity to lib/view/page/ssh/page/page.dart."
+      ],
+      "suggestion": "Staged reorg plan: (1) Break reciprocal edges first: move monitor_login_devices.dart -> lib/core/monitor/monitor_login_devices.dart and program_status_alerts.dart -> lib/data/terminal/program_status_alerts.dart. (2) Extract cohesive sub-packages: move crash_report.dart, diagnostics_platform.dart, diagnostics_upload.dart, known_identifiers.dart, native_exit.dart, report_filter.dart, tombstone.dart -> lib/core/diagnostics/; move geo_bundle.dart, geo_data.dart, ip_geo.dart, self_addr.dart (plus lib/core/utils/private_address.dart) -> lib/core/geo/; move watch_sync.dart, widget_sync.dart, scoped_token.dart, CLAUDE.md -> lib/core/companion/. (3) Move app_mcp*.dart -> lib/data/provider/mcp/ (or inject server/keybinding callbacks at startup into lib/core/mcp/ as StoreReload does). (4) Update imports via `rg -l 'core/service/' lib test` and verify with `make analyze && flutter test --timeout 30s`.",
+      "confidence": "high",
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor",
+      "root_cause_cluster": "flat_catchall_directories"
+    },
+    {
+      "dimension": "package_organization",
+      "identifier": "core_utils_junk_drawer_and_affinity_mismatches",
+      "summary": "lib/core/utils/ (23 flat files, 22 components) houses 9 single-domain feature files and a dead helper",
+      "related_files": [
+        "lib/core/utils/serial_wake.dart",
+        "lib/core/utils/version.dart",
+        "lib/core/utils/db_rescue.dart",
+        "lib/core/utils/server_share.dart",
+        "lib/core/utils/private_address.dart",
+        "lib/core/utils/secure_endpoint.dart",
+        "lib/core/utils/desktop_shortcuts.dart",
+        "lib/core/utils/cancel_scope.dart",
+        "lib/core/utils/shell_quote.dart"
+      ],
+      "evidence": [
+        "lib/core/utils/ contains 23 files (2,953 LOC, 0 subdirs) with only 1 intra-directory edge (22 disconnected components, 21 isolated files).",
+        "Eight files have 100% production import affinity to a single external domain (>60% threshold): serial_wake.dart (202 LOC, hardcoded PVE/libvirt console banners — 1/1 lib importer in view/page/virt/console.dart), version.dart (1/1 in data/model/virt/virt.dart), db_rescue.dart (303 LOC, docstring states SchemaTooNewPage is its entire audience — 1/1 in view/page/rescue/schema_too_new.dart), server_share.dart (540 LOC, colliding in filename with data/model/app/share/server_share.dart — 1/1 in view/page/server/widget/server_share.dart), private_address.dart (167 LOC, 'gate in front of every geo lookup' — 2/2 in core/service/{ip_geo,self_addr}.dart), secure_endpoint.dart (2/2 in monitor), desktop_shortcuts.dart (1/1 in view/page/home.dart), and cancel_scope.dart (1/1 in data/provider/port_forward.dart).",
+        "shell_quote.dart (3 LOC) has 0 production importers across lib/ (1 test importer only)."
+      ],
+      "suggestion": "Staged reorg plan: (1) Move domain-owned files to their owning packages: serial_wake.dart -> lib/view/page/virt/serial_wake.dart; version.dart -> lib/data/model/virt/version.dart; db_rescue.dart -> lib/view/page/rescue/db_rescue.dart (or lib/data/store/db_rescue.dart); private_address.dart -> lib/core/geo/private_address.dart; secure_endpoint.dart -> lib/core/monitor/secure_endpoint.dart; desktop_shortcuts.dart -> lib/view/page/home/desktop_shortcuts.dart; server_share.dart -> lib/core/share/server_share_codec.dart (eliminating the filename collision with data/model/app/share/server_share.dart); cancel_scope.dart -> lib/data/provider/cancel_scope.dart. (2) Delete shell_quote.dart if unused or inline into its sole test. (3) Update imports with `rg -l 'core/utils/(serial_wake|version|db_rescue|server_share|private_address|secure_endpoint|desktop_shortcuts|cancel_scope|shell_quote)' lib test` and run `make analyze && flutter test --timeout 30s`.",
+      "confidence": "high",
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor",
+      "root_cause_cluster": "flat_catchall_directories"
+    },
+    {
+      "dimension": "package_organization",
+      "identifier": "data_model_hosts_behavioral_engines_and_provider_logic",
+      "summary": "Backup engine, file transport worker, and Riverpod selection live under lib/data/model/, inverting layer boundaries",
+      "related_files": [
+        "lib/data/model/status/card_item.dart",
+        "lib/data/model/app/bak/backup2.dart",
+        "lib/data/model/app/bak/backup_restore.dart",
+        "lib/data/model/app/bak/backup.dart",
+        "lib/data/model/file/transfer_worker.dart",
+        "lib/data/model/file/transfer_status.dart",
+        "lib/data/model/file/file_ref.dart",
+        "lib/data/model/file/backend/ssh.dart",
+        "lib/data/model/server/try_limiter.dart"
+      ],
+      "evidence": [
+        "lib/data/model/status/card_item.dart (a 1-file directory) bundles StatusSelection (lines 134-165), which imports flutter_riverpod and 3 selection providers (bmc/selection.dart, server/selection.dart, uptimer/selection.dart) — the only model->provider edges (3) in the codebase, creating a reciprocal cycle data/provider/server <-> data/model/status (1/1).",
+        "lib/data/model/app/bak/ (4 files, 1,723 LOC) orchestrates store reads/writes, schema migrations, SSH key decryption, and StoreReload across 11 imports into lib/data/store/*, 3 into lib/core/ssh/*, and lib/core/sync/category.dart, creating a reciprocal cycle core/sync <-> data/model/app/bak (5/1).",
+        "lib/data/model/file/ + backend/ (20 files, 4,831 LOC) implements SFTP/SCP/Monitor/Local file transports and a background transfer isolate (transfer_worker.dart, 863 LOC) importing core/ssh/*, core/monitor/http.dart, data/store/stores.dart, and core/service/in_flight_work.dart, with an 8/8 bidirectional cycle between data/model/file/ and data/model/file/backend/.",
+        "lib/data/model/server/try_limiter.dart is stateful retry tracking reading Stores.setting.maxRetryCount directly from lib/data/store/stores.dart."
+      ],
+      "suggestion": "Staged reorg plan: (1) Quick win: extract StatusSelection from lib/data/model/status/card_item.dart into lib/data/provider/status_selection.dart and move try_limiter.dart into lib/data/provider/server/try_limiter.dart so data/model/ has zero provider imports. (2) Split backup DTOs from backup/restore orchestration: move backup_reader.dart, backup_restore.dart, and store/SSH orchestration from lib/data/model/app/bak/ into lib/core/backup/ (leaving only serializable payload schemas in data/model/app/bak/), breaking the core/sync <-> data/model/app/bak cycle. (3) Promote file transport runtime out of data/model/: move backend/* and transfer_worker.dart/transfer_status.dart/file_ref.dart to lib/core/file/ (keeping pure contracts file_backend.dart, file_issue.dart, browse_path.dart in lib/core/file/contract/ or lib/data/model/file/ so contract <- backend <- transfer_worker is strictly acyclic). (4) Run `dart run build_runner build` if any freezed/json part paths move, then `make analyze && flutter test test/unit/file/ test/unit/store/ test/migration/ --timeout 30s`.",
+      "confidence": "high",
+      "impact_scope": "subsystem",
+      "fix_scope": "architectural_change",
+      "root_cause_cluster": "model_layer_boundary_erosion"
+    },
+    {
+      "dimension": "package_organization",
+      "identifier": "data_model_server_flat_overload",
+      "summary": "lib/data/model/server/ mixes 34 flat files across ~10 distinct feature domains alongside 4 extracted subdirs",
+      "related_files": [
+        "lib/data/model/server/server_private_info.dart",
+        "lib/data/model/server/cron.dart",
+        "lib/data/model/server/proc.dart",
+        "lib/data/model/server/service.dart",
+        "lib/data/model/server/shares.dart",
+        "lib/data/model/server/storage.dart",
+        "lib/data/model/server/system_user.dart",
+        "lib/data/model/server/remote_desktop.dart",
+        "lib/data/model/server/port_forward.dart",
+        "lib/data/model/server/shell_backend.dart"
+      ],
+      "evidence": [
+        "holistic_context.structure and flat_dirs flag lib/data/model/server/ with 34 flat files + 4 subdirs (benchmark/, firewall/, monitor/, status/), 4,167 LOC, 17 disconnected components, and 14 isolated files.",
+        "Core server identity/connection models (server.dart, server_private_info.dart, ssh_credential.dart, connect_credential.dart, transport.dart, custom.dart, wol_cfg.dart, pve_config.dart, capabilities.dart, server_exec.dart, system.dart, server_sort.dart) sit flat alongside unrelated feature models that already have their own pages/managers: admin models (cron*, proc*, service, shares, storage, system_user, sudo_error), standalone features (remote_desktop, port_forward, snippet, private_key_info, host_cert_authority), terminal (shell_backend), geo (geo, geo_source), and distro metadata (dist, dist_license)."
+      ],
+      "suggestion": "Staged reorg plan: (1) Create lib/data/model/admin/ (mirroring lib/data/admin/) and move cron.dart, cron_schedule.dart, proc.dart, proc_kill.dart, service.dart, shares.dart, storage.dart, system_user.dart, sudo_error.dart there. (2) Move shell_backend.dart -> lib/data/model/terminal/shell_backend.dart, geo.dart + geo_source.dart -> lib/data/model/geo/, and private_key_info.dart + host_cert_authority.dart -> lib/data/model/ssh/. (3) Group remote_desktop.dart, port_forward.dart, snippet.dart under their respective feature model folders (or keep high-fan-in Spi dependencies in data/model/server/ so it shrinks from 34 to ~14 cohesive core server files). (4) Update imports and regenerate any affected freezed/json parts via `dart run build_runner build`, then run `make analyze && flutter test test/unit/server/ --timeout 30s`.",
+      "confidence": "high",
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor",
+      "root_cause_cluster": "flat_catchall_directories"
+    },
+    {
+      "dimension": "package_organization",
+      "identifier": "ambiguous_storage_vs_storage_admin_naming",
+      "summary": "lib/view/page/storage/ actually contains the File Browser/SFTP UI while StoragePage (/storage) lives in storage_admin/",
+      "related_files": [
+        "lib/view/page/storage/tab.dart",
+        "lib/view/page/storage/file_browser.dart",
+        "lib/view/page/storage/sftp.dart",
+        "lib/view/page/storage_admin/page.dart",
+        "lib/view/page/storage_admin/helpers.dart"
+      ],
+      "evidence": [
+        "lib/view/page/storage/ (15 files, 4,751 LOC) defines FileTabPage, FileBrowser, SftpPage, LocalFilePage, ServerFilePage, and TransferList — the file browser feature whose models live in lib/data/model/file/, provider in lib/data/provider/file_transfer.dart, and unit tests in test/unit/file/.",
+        "lib/view/page/storage_admin/ (2 files, 1,271 LOC) defines StoragePage (AppRoute path '/storage', tabs disks/raid/zfs), backed by lib/data/admin/storage_manager.dart and lib/data/model/server/storage.dart.",
+        "The folder name storage/ directly contradicts the class, route, model, and test naming of both features."
+      ],
+      "suggestion": "Staged reorg plan (two-step rename to avoid git path collision): (1) Rename `git mv lib/view/page/storage lib/view/page/file` and update imports `package:server_box/view/page/storage/` -> `package:server_box/view/page/file/` across lib/ and test/. (2) Rename `git mv lib/view/page/storage_admin lib/view/page/storage` and update imports `package:server_box/view/page/storage_admin/` -> `package:server_box/view/page/storage/`. (3) Verify with `make analyze && flutter test test/widget/ test/unit/file/ --timeout 30s`.",
+      "confidence": "high",
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor"
+    },
+    {
+      "dimension": "package_organization",
+      "identifier": "view_root_stragglers_and_split_agent_layout",
+      "summary": "lib/view/ splits Agent across agent/ vs page/agent/, leaves tray.dart loose, and keeps backup/home roots outside their dirs",
+      "related_files": [
+        "lib/view/tray.dart",
+        "lib/view/agent/host.dart",
+        "lib/view/agent/redact_source.dart",
+        "lib/view/page/agent/settings.dart",
+        "lib/view/page/backup.dart",
+        "lib/view/page/home.dart",
+        "lib/view/page/home_tab.dart",
+        "lib/view/page/home_tab_page.dart",
+        "lib/view/page/floating_panels.dart",
+        "lib/view/page/macos_menu_bar.dart"
+      ],
+      "evidence": [
+        "lib/view/ contains only three directories (agent/, page/, widget/) and one loose file (lib/view/tray.dart, 341 LOC, fan-in 2). TrayService is a desktop MethodChannel/WidgetsBindingObserver platform service (not a widget), while lib/view/agent/ (6 files) is the only feature directory placed beside page/ and widget/, forming a reciprocal edge with lib/view/page/agent/ (host.dart -> page/agent/settings.dart and page/agent/settings.dart -> agent/redact_source.dart).",
+        "lib/view/page/ holds 9 root files beside 27 feature subdirs, 8 with fan-in < 5: backup.dart (fan-in 3) declares `part 'backup/sync.dart'` from outside lib/view/page/backup/; five home-shell files (home.dart fan-in 1, home_tab.dart 3, home_tab_page.dart 1, floating_panels.dart 1, macos_menu_bar.dart 1) sit outside lib/view/page/home/; and iperf.dart (fan-in 1) and port_forward.dart (fan-in 1) sit loose beside 27 feature dirs."
+      ],
+      "suggestion": "Staged reorg plan: (1) Move lib/view/tray.dart -> lib/core/service/tray.dart (or lib/core/desktop/tray.dart) since it is a platform channel service rather than a view widget. (2) Consolidate lib/view/agent/* into lib/view/page/agent/host/ (or lib/view/page/agent/) so all Agent UI/host integration lives under one feature root with acyclic dependencies. (3) Move lib/view/page/backup.dart -> lib/view/page/backup/page.dart (updating `part 'sync.dart'` and `part of 'page.dart'`) and move home.dart, home_tab.dart, home_tab_page.dart, floating_panels.dart, macos_menu_bar.dart -> lib/view/page/home/ (retaining lib/view/page/routes.dart as the sole cross-page router contract). (4) Update imports via `rg -l 'view/(tray|agent/|page/(backup|home|floating_panels|macos_menu_bar))' lib test` and run `make analyze && flutter test test/widget/ --timeout 30s`.",
+      "confidence": "high",
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor",
+      "root_cause_cluster": "root_stragglers_and_split_ownership"
+    },
+    {
+      "dimension": "package_organization",
+      "identifier": "setting_bidirectional_directory_coupling",
+      "summary": "lib/view/page/setting/ and setting/entries/ have 13/26 bidirectional edges because shell and entry primitives share one dir",
+      "related_files": [
+        "lib/view/page/setting/app_page.dart",
+        "lib/view/page/setting/nodes.dart",
+        "lib/view/page/setting/group.dart",
+        "lib/view/page/setting/helpers.dart",
+        "lib/view/page/setting/tiles.dart",
+        "lib/view/page/setting/entries/app.dart",
+        "lib/view/page/setting/entries/server.dart"
+      ],
+      "evidence": [
+        "holistic_context.structure.coupling_matrix reports lib/view/page/setting/entries/ -> lib/view/page/setting/ (26 edges) and lib/view/page/setting/ -> lib/view/page/setting/entries/ (13 edges) — the largest non-migration bidirectional directory pair in the codebase.",
+        "app_page.dart (11 edges) and nodes.dart (2 edges) in setting/ compose the 14 entry files in setting/entries/, while 12 of the 14 entry files reach back up into setting/ for shared UI primitives (group.dart imported 12 times, helpers.dart 12 times, tiles.dart 2 times)."
+      ],
+      "suggestion": "Staged reorg plan: (1) Create lib/view/page/setting/shared/ (or widgets/) and move group.dart, helpers.dart, tiles.dart there. (2) Update the 14 files in lib/view/page/setting/entries/ and remaining callers (`rg -l 'view/page/setting/(group|helpers|tiles)' lib test`) so dependency direction becomes strictly acyclic: setting/ -> setting/entries/ -> setting/shared/ and setting/ -> setting/shared/. (3) Validate with `make analyze && flutter test test/widget/ --timeout 30s`.",
+      "confidence": "medium",
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor"
+    },
+    {
+      "dimension": "package_organization",
+      "identifier": "view_widget_flat_overload_and_single_domain_widgets",
+      "summary": "lib/view/widget/ mixes 29 flat files (26 components): generic UI primitives alongside single-page domain sheets",
+      "related_files": [
+        "lib/view/widget/unix_perm.dart",
+        "lib/view/widget/crash_debug.dart",
+        "lib/view/widget/crash_report_dialog.dart",
+        "lib/view/widget/nav_bar.dart",
+        "lib/view/widget/nav_rail.dart",
+        "lib/view/widget/server_picker.dart",
+        "lib/view/widget/server_picker_sort.dart",
+        "lib/view/widget/server_sort_rows.dart"
+      ],
+      "evidence": [
+        "lib/view/widget/ contains 29 flat files (4,477 LOC, 26 disconnected components, 24 isolated files) alongside 2 domain subdirs (globe/, ssh_discovery/).",
+        "Several domain-specific widgets have 100% (1/1) production importer affinity to a single page: unix_perm.dart (175 LOC, chmod editor — only imported by view/page/storage/file_browser.dart), crash_debug.dart (only view/page/setting/entry.dart), crash_report_dialog.dart (docstring: 'Reached from Settings -> Privacy' — only view/page/setting/entries/app.dart), and nav_bar.dart (301 LOC — only view/page/home.dart).",
+        "Multi-file domain clusters (server_picker.dart + server_picker_sort.dart + server_sort_rows.dart; nav_bar.dart + nav_rail.dart) sit flat beside ~14 genuinely reusable generic primitives (built_from, delayed_loading, edge_fade_scroll, group_title, marked_title, progress_line, pullable_issue, search_pill, swap_switcher, tag_switcher)."
+      ],
+      "suggestion": "Staged reorg plan: (1) Move single-consumer domain widgets into their owning feature folders: unix_perm.dart -> lib/view/page/storage/unix_perm.dart (or lib/view/page/file/); crash_debug.dart and crash_report_dialog.dart -> lib/view/page/setting/. (2) Group multi-file widget clusters into subdirs matching existing globe/ and ssh_discovery/: lib/view/widget/nav/ (nav_bar.dart, nav_rail.dart) and lib/view/widget/server_picker/ (server_picker.dart, server_picker_sort.dart, server_sort_rows.dart). (3) Keep genuine zero-domain primitives (progress_line, built_from, delayed_loading, etc.) flat in lib/view/widget/. (4) Update imports and run `make analyze && flutter test test/widget/ --timeout 30s`.",
+      "confidence": "medium",
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor",
+      "root_cause_cluster": "flat_catchall_directories"
+    },
+    {
+      "dimension": "package_organization",
+      "identifier": "test_widget_flat_overload",
+      "summary": "test/widget/ places all 111 widget tests in one flat directory instead of mirroring feature subdirs like test/unit/",
+      "related_files": [
+        "test/widget/pushed_page_way_back_test.dart",
+        "test/widget/sftp_page_test.dart",
+        "test/widget/virt_tab_test.dart",
+        "test/widget/setting_page_test.dart"
+      ],
+      "evidence": [
+        "flat_dirs flags test/widget/ with 111 Dart test files and 0 subdirectories.",
+        "Unlike test/unit/ (which splits tests cleanly into 18 domain subdirectories: ai/, app/, benchmark/, bmc/, file/, geo/, mcp/, monitor/, remote_desktop/, rootfs/, server/, ssh/, store/, terminal/, uptimer/, view/, virt/, workspace/) and test/migration/ (mirroring data/store/migrations/), test/widget/ does not mirror lib/view/page/<feature>/, forcing search over 111 files to find or add feature widget tests."
+      ],
+      "suggestion": "Staged reorg plan: (1) Create domain subdirs under test/widget/ mirroring lib/view/page/ (server/, ssh/, virt/, monitor/, setting/, file/, agent/, bmc/, uptimer/, home/, widget/) and move test files in feature batches with `git mv`. (2) Update any relative helper imports (`../helpers/...` -> `../../helpers/...`, or standardize on `package:` / depth-checked paths) and check CLAUDE.md reference to `test/widget/pushed_page_way_back_test.dart` (keep cross-cutting app-wide tests in `test/widget/app/` or at `test/widget/` root). (3) Verify with `flutter test test/widget/ --timeout 30s`.",
+      "confidence": "medium",
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor",
+      "root_cause_cluster": "flat_catchall_directories"
+    }
+  ],
+  "retrospective": {
+    "root_causes": [
+      "Organic feature additions repeatedly landed in shared catch-all folders (core/service, core/utils, data/model/server, view/widget, test/widget) rather than co-locating with their owning feature package, producing low-cohesion flat directories and 100%-affinity stragglers.",
+      "Historical model folders (data/model/app/bak, data/model/file) accrued full I/O engines, background workers, and store orchestration over time without being promoted out of data/model/, eroding the model layer boundary."
+    ],
+    "likely_symptoms": [
+      "core_service_flat_overload_and_misplaced_domains",
+      "core_utils_junk_drawer_and_affinity_mismatches",
+      "view_widget_flat_overload_and_single_domain_widgets",
+      "setting_bidirectional_directory_coupling"
+    ],
+    "possible_false_positives": [
+      "flat_dirs flags lib/data/provider/server (22 files, 1 connected component), lib/data/provider (15 single-file feature providers), lib/core (9 high-fan-in core entrypoints), test/unit (18 feature subdirs), and test/migration (44 sequential schema migrations), all of which are cohesive or intentionally structured rather than mixed-concern overloads.",
+      "Generic UI primitives in lib/view/widget/ (progress_line.dart, built_from.dart, delayed_loading.dart) show high single-directory importer share only because few pages currently adopt them; they carry zero domain imports and belong in shared widgets."
+    ]
+  },
+  "context_updates": {
+    "package_organization": {
+      "add": [
+        {
+          "header": "Zero reverse imports into lib/view/ across codebase",
+          "description": "Every non-view layer (core, model, store, provider, admin, terminal) has zero imports into lib/view/. Startup registration hooks (StoreReload, HostKeyDialog, AppRoutes) keep lower layers UI-free and peer pages acyclic.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Cohesive domain packages in store, admin, and terminal",
+          "description": "lib/data/store/ (28 files, 1 component + 44 sequential migrations), lib/data/admin/ (8 stateless command managers), lib/data/provider/server/ (22 files, 1 component), and lib/data/terminal/tmux/ (17 files, 1 component) maintain clean single-domain ownership without unnecessary wrapper nesting.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Feature-aligned unit test hierarchy in test/unit/",
+          "description": "Unit tests are partitioned into 18 domain subdirectories matching application features alongside test/migration/ mirroring data/store/migrations/, making unit test ownership predictable.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Single-file vs multi-file provider layout convention",
+          "description": "lib/data/provider/ places single-file feature providers directly at root while giving multi-file domains subdirectories (ai/, app/, bmc/, server/, uptimer/, virt/), avoiding single-file wrapper folders.",
+          "settled": true,
+          "positive": false
+        },
+        {
+          "header": "Core cross-cutting entrypoints kept flat in lib/core/",
+          "description": "The 9 files directly under lib/core/ are predominantly high-fan-in app-wide primitives (route, diag, chan, lkc, app_navigator) and platform lifecycle hooks, keeping core imports direct.",
+          "settled": true,
+          "positive": false
+        }
+      ]
+    }
+  }
+}

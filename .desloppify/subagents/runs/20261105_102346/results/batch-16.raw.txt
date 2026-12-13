@@ -1,0 +1,105 @@
+{
+  "batch": "initialization_coupling",
+  "batch_index": 16,
+  "assessments": {"initialization_coupling": 78.0},
+  "dimension_notes": {
+    "initialization_coupling": {
+      "evidence": [
+        "lib/main.dart _initApp is one explicit, linear boot sequence (AppBinding -> hook installs -> _setupDebug -> Paths.init/CrashLog.attach -> RustLib.init -> _initData -> LlmHost.init -> AppMotion.init -> _initWindow -> _startBackgroundServices), with each ordering constraint documented at the call site.",
+        "Layer-inversion hooks (StoreReload.reload, BackupThemeBlobs.source, HostKeyDialog.show) are static function slots installed from main; HostKeyDialog defaults to refusing, the other two log a warning when used before install.",
+        "lib/data/provider/ai/agent_scope.dart: the app-wide ProviderContainer is published through AgentScope.container (an Agent-specific namespace), assigned only inside LlmHost.init (lib/view/agent/host.dart:37) after _initData; lib/data/provider/store_reload.dart reads AgentScope.maybeContainer and silently returns when it is null.",
+        "lib/data/store/stores.dart: every GetIt registration wraps a static `X.instance` singleton, so `getIt.reset()` in main._openStores does not discard the singletons; Stores.init carries a hand-maintained dropCache loop plus a special case for serverDist, and the comments record that stale caches already shipped once.",
+        "lib/data/store/schema.dart, sync_recorder.dart and migrations m013/m015/m016/m021/m022/m023 use SettingStore.instance directly while ~346 other call sites go through Stores.setting (GetIt): two access paths to the same singleton.",
+        "lib/core/extension/context/locale.dart: top-level mutable `AppLocalizations l10n = AppLocalizationsEn();` is reassigned as a side effect inside a FutureBuilder.builder in lib/app.dart:213; non-widget code in lib/core and lib/data (ssh/auth.dart, program_status_alerts.dart, monitor/http.dart, port_forward_provider.dart and others) reads this snapshot.",
+        "main.dart sets `sshCryptoBackend = const NativeSshCrypto()` directly, while lib/core/ssh/native_crypto.dart installNativeSshCrypto() with its `_installed` once-guard covers other isolates: two install paths for one dartssh2 global.",
+        "No module-scope I/O: top-level state is limited to lazily-null fields (tables.dart _appDb, native_crypto _installed) and `final bakSync = BakSyncer._()`, whose constructor does no work."
+      ],
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor",
+      "confidence": "medium",
+      "issues_preventing_higher_score": "The app container is published from the Agent init; GetIt wraps static singletons that outlive reset; the global l10n is set from a widget build; there are two paths each to SettingStore and to the SSH crypto backend.",
+      "sub_axes": {}
+    }
+  },
+  "dimension_judgment": {
+    "initialization_coupling": {
+      "dimension_character": "Boot order is centralized in main.dart and every ordering constraint is documented, while layer inversions go through install-at-start hooks with safe or logged defaults. The weak points sit in shared global state. The app's ProviderContainer is published from an Agent-specific static during the Agent's init, store singletons sit behind a GetIt facade that does not own them, and localized strings come from a global assigned inside a widget build.",
+      "score_rationale": "No import-time side effects, and the boot sequence is explicit and fail-safe, so the score is above the 60 'significant drag' anchor. It stays below 80 because several global singletons depend on setters called at the right moment (AgentScope.container, l10n), and because the GetIt/static dual singleton has already caused a stale-cache bug that is now handled by a manual dropCache list."
+    }
+  },
+  "issues": [
+    {
+      "dimension": "initialization_coupling",
+      "identifier": "app_container_owned_by_agent_init",
+      "summary": "The app-wide ProviderContainer is published via AgentScope inside LlmHost.init; StoreReload silently does nothing before that.",
+      "related_files": ["lib/data/provider/ai/agent_scope.dart", "lib/view/agent/host.dart", "lib/data/provider/store_reload.dart", "lib/main.dart"],
+      "evidence": [
+        "main() creates the container, but it only becomes globally reachable at host.dart:37 `AgentScope.container = container;`, which runs after _initData (stores open, migrations, unawaited bakSync.inheritLegacyRemote).",
+        "store_reload.dart `_reload` reads `AgentScope.maybeContainer` and returns with no log when it is null, so a store rewrite in that window loses its provider reload without any trace; StoreReload.after warns only when the hook itself is missing.",
+        "store_reload.dart is not Agent code, yet it has to go through the Agent namespace to reach the app's providers."
+      ],
+      "suggestion": "Move the container into an app-level holder (e.g. `AppProviders.container` in lib/data/provider/) and assign it in main right after `ProviderContainer()`, before installStoreReload. LlmHost.init and AgentScope then read it from there. Make `_reload` log a warning when the container is missing, the way StoreReload.after does.",
+      "confidence": "medium",
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor"
+    },
+    {
+      "dimension": "initialization_coupling",
+      "identifier": "getit_facade_over_static_singletons",
+      "summary": "Stores registers static `X.instance` singletons in GetIt, so getIt.reset() does not reset them and caches must be dropped by hand.",
+      "related_files": ["lib/data/store/stores.dart", "lib/main.dart", "lib/data/store/schema.dart", "lib/data/store/sync_recorder.dart"],
+      "evidence": [
+        "stores.dart:102-127 `getIt.registerLazySingleton<SettingStore>(() => SettingStore.instance)` and the same for every other store; `static final instance` lives outside GetIt.",
+        "main._openStores calls `getIt.reset()` and then Stores.init again. The singletons survive, so Stores.init has to loop `dropCache()` over _entityStores and special-case `serverDist.dropCache()`; the comments say a stale cache already reached users.",
+        "Migrations and schema.dart read `SettingStore.instance` directly, while other code reads `Stores.setting`: two paths to one object."
+      ],
+      "suggestion": "Choose one owner. Either register freshly constructed stores in GetIt (`registerLazySingleton(() => SettingStore())`) and remove the static `instance` fields, so that reset and init really rebuild them and the dropCache list goes away, or drop GetIt for stores and keep `Stores.x => X.instance` with one explicit `resetAll()`. Then change the migrations and schema.dart to use the same accessor.",
+      "confidence": "medium",
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor"
+    },
+    {
+      "dimension": "initialization_coupling",
+      "identifier": "global_l10n_set_in_build",
+      "summary": "A top-level mutable `l10n` defaults to English and is reassigned inside a FutureBuilder.builder; non-UI code reads that snapshot.",
+      "related_files": ["lib/core/extension/context/locale.dart", "lib/app.dart", "lib/core/ssh/auth.dart", "lib/core/service/program_status_alerts.dart"],
+      "evidence": [
+        "locale.dart:7 `AppLocalizations l10n = AppLocalizationsEn();`",
+        "app.dart:213 `if (appL10n != null) l10n = appL10n;` runs as a side effect of building the home FutureBuilder.",
+        "lib/core/** and lib/data/** (ssh auth/client/identities, monitor/http.dart, program_status_alerts.dart, port_forward_provider.dart, etc.) read the global, so a string produced during startup or before the first build is English whatever the device locale."
+      ],
+      "suggestion": "Set the global from a single non-build place: resolve it via `lookupAppLocalizations(locale)` in MaterialApp's `localeListResolutionCallback` (or a locale listener) and assign it there, and remove the assignment from the builder. Keep `context.l10n` for widgets.",
+      "confidence": "low",
+      "impact_scope": "codebase",
+      "fix_scope": "single_edit"
+    },
+    {
+      "dimension": "initialization_coupling",
+      "identifier": "dual_ssh_crypto_install",
+      "summary": "main assigns the dartssh2 `sshCryptoBackend` global directly, bypassing the guarded installNativeSshCrypto used elsewhere.",
+      "related_files": ["lib/main.dart", "lib/core/ssh/native_crypto.dart"],
+      "evidence": [
+        "main.dart: `sshCryptoBackend = const NativeSshCrypto();` right after `await RustLib.init();`.",
+        "native_crypto.dart:392 `Future<void>? _installed; Future<void> installNativeSshCrypto(...) => _installed ??= ...` does the same assignment with RustLib init and a fallback log, but main leaves `_installed` unset."
+      ],
+      "suggestion": "Replace the assignment in main with `await installNativeSshCrypto();`. RustLib is already initialized there, so it performs the same assignment, and every isolate then goes through one install path.",
+      "confidence": "medium",
+      "impact_scope": "local",
+      "fix_scope": "single_edit"
+    }
+  ],
+  "retrospective": {
+    "root_causes": ["Static singletons predate GetIt/Riverpod adoption, and the newer containers were added as facades instead of becoming the owners."],
+    "likely_symptoms": ["getit_facade_over_static_singletons", "dual_ssh_crypto_install"]
+  },
+  "context_updates": {
+    "initialization_coupling": {
+      "add": [
+        {"header": "Single documented boot sequence in main", "description": "All startup ordering lives in main.dart's _initApp/_initData/_startBackgroundServices, each step commented with why it must precede the next, so reordering hazards are visible at one site.", "settled": true, "positive": true},
+        {"header": "Install-at-start hooks with safe defaults", "description": "Lower layers expose static function slots (HostKeyDialog.show, StoreReload.reload, BackupThemeBlobs.source) that main fills, which keeps imports one-directional; when one is unset it either refuses or logs a warning.", "settled": true, "positive": true},
+        {"header": "No module-scope I/O", "description": "Top-level state is limited to null-initialized fields and side-effect-free constructors; databases, Rust and network all start from explicit init calls.", "settled": true, "positive": true},
+        {"header": "Startup failures route to rescue screens", "description": "SchemaTooNew, unreadable stores and any other init throw are caught in main and shown on a RescueApp before anything writes, so a partial boot does not continue silently.", "settled": true, "positive": true}
+      ]
+    }
+  }
+}

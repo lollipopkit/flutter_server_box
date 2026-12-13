@@ -1,0 +1,123 @@
+{
+  "batch": "package_organization",
+  "batch_index": 15,
+  "assessments": {"package_organization": 79.0},
+  "dimension_notes": {
+    "package_organization": {
+      "evidence": [
+        "Layer direction is clean: no file under lib/core imports lib/data/provider or lib/view, no lib/data file imports lib/view, and no lib/data/model file imports lib/data/provider (grep verified); coupling_matrix edges all point view -> provider -> model, core -> model.",
+        "lib/core/service/ holds 25 flat files, 7 of them a prefix cluster ssh_discovery{,_cloudflare,_lan,_parse,_sources,_ssh_config,_tailscale}.dart (~1030 LOC) that only import each other plus app.dart/edit.dart/entry.dart, while its UI already lives in lib/view/widget/ssh_discovery/.",
+        "lib/data/model/app/bak/backup_service.dart is a UI flow (BackupService.backup(BuildContext ...), context.showErrDialog, imports material_ui and core/extension/context/locale.dart) sitting in the model layer; backup.dart/backup2.dart import core/ssh (6 edges) and data/store migrations; the backup page is lib/view/page/backup.dart (1442 LOC) at page root and sync is lib/core/sync/ - one feature in four unrelated places.",
+        "lib/core/utils/ (22 files) mixes pure helpers (shell_quote, version, temp_file, coalesced) with the transport component ServerTcpDialer (server_tcp.dart, 471 LOC, imports core/monitor, core/ssh, core/local) and BuildContext-driven flows (sudo_password.dart, db_rescue.dart, store_recovery.dart); its Riverpod wrapper is lib/data/provider/server/tcp_dialer.dart.",
+        "lib/data/model/server/ has 36 hand-written files spanning BMC (bmc_cfg, bmc_credential), PVE (pve_config), remote desktop, snippets, port forwards, private keys, cron and WOL, while sibling domains already have folders (model/virt, model/container, model/server/{monitor,firewall,status,benchmark}).",
+        "test/widget/ has 98 flat files (25 server_*, 9 terminal_*, 5 virt_*) although test/unit is split by feature per CLAUDE.md.",
+        "lib/view/page/ root keeps home.dart, home_tab.dart, home_tab_page.dart next to a home/ directory, plus backup.dart, port_forward.dart, iperf.dart beside 24 feature folders.",
+        "Thin and duplicated folder names: lib/data/model/terminal/ (1 file) vs lib/data/terminal/ (13 + tmux/), lib/data/model/ai/ (1 file) vs lib/data/provider/ai/, lib/data/provider/bmc_credential.dart at provider root next to lib/data/provider/bmc/, lib/view/agent/ vs lib/view/page/agent/.",
+        "Positive: feature CLAUDE.md files next to code, libvirt backend split into part-of mixins under provider/virt/libvirt/, test/unit split by feature."
+      ],
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor",
+      "confidence": "high"
+    }
+  },
+  "dimension_judgment": {
+    "package_organization": {
+      "dimension_character": "The top-level layering (core / data{model,provider,store} / view) is enforced and import direction is clean, and most features have their own folders. Placement drifts at the second level: prefix-named clusters left flat in service/utils directories, the backup feature split across model, core, and page root with a UI service inside the model layer, and a 36-file catch-all model/server.",
+      "score_rationale": "A developer can find the layer of a file but must search to find a feature's pieces (backup, ssh discovery, tcp dialing, terminal models), which matches the 80 anchor's structural mismatches and flat mixed directories. Clean dependency direction and per-feature test/unit keep it from sliding lower; the mismatches are numerous enough to stay below 80."
+    }
+  },
+  "issues": [
+    {
+      "dimension": "package_organization",
+      "identifier": "ssh_discovery_flat_prefix_cluster",
+      "summary": "Seven ssh_discovery_*.dart files sit flat in the 25-file lib/core/service/ instead of a focused package",
+      "related_files": ["lib/core/service/ssh_discovery.dart", "lib/core/service/ssh_discovery_cloudflare.dart", "lib/core/service/ssh_discovery_lan.dart", "lib/core/service/ssh_discovery_parse.dart", "lib/core/service/ssh_discovery_sources.dart", "lib/core/service/ssh_discovery_ssh_config.dart", "lib/core/service/ssh_discovery_tailscale.dart"],
+      "evidence": ["~1030 LOC across 7 files using a filename prefix as a namespace; ssh_discovery_sources.dart imports the other six; external importers are only app.dart, view/page/server/edit/edit.dart, view/page/setting/entry.dart, view/widget/ssh_discovery/view.dart.", "Other concern groups in the same folder (geo_bundle/geo_data/ip_geo; crash_report/diagnostics_*/report_filter/tombstone) make the directory mixed-purpose."],
+      "suggestion": "Stage 1: create lib/core/service/ssh_discovery/ and move the 7 files as discovery.dart, cloudflare.dart, lan.dart, parse.dart, sources.dart, ssh_config.dart, tailscale.dart (git mv). Stage 2: rewrite imports with `rg -l 'core/service/ssh_discovery' lib test | xargs sed -i '' ...`, move tests to test/unit/ssh/discovery/. Stage 3 (optional): group geo_* into core/service/geo/ and crash/diagnostics into core/service/diagnostics/. Validate with `make analyze` and `flutter test --timeout 30s test/unit/ssh test/widget/ssh_discovery_view_test.dart`.",
+      "confidence": "high",
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor"
+    },
+    {
+      "dimension": "package_organization",
+      "identifier": "backup_feature_scattered_ui_in_model",
+      "summary": "Backup is split across data/model/app/bak (including a BuildContext UI service), core/sync, and a 1442-line page at view/page root",
+      "related_files": ["lib/data/model/app/bak/backup_service.dart", "lib/data/model/app/bak/backup_restore.dart", "lib/data/model/app/bak/backup_source.dart", "lib/view/page/backup.dart", "lib/core/sync/sync.dart"],
+      "evidence": ["backup_service.dart: `static Future<void> backup(BuildContext context, BackupSource source)` with context.showErrDialog and imports of material_ui and core/extension/context/locale.dart, inside data/model.", "backup_source.dart imports material_ui (clipboard) in the model folder; backup.dart imports data/store migrations m008..m021; 'bak' under 'app' does not name the domain.", "lib/view/page/backup.dart (1442 LOC) is a root-level page file while 24 other features have folders."],
+      "suggestion": "Stage 1: move backup.dart/backup2.dart/backup_reader.dart/backup_restore.dart to lib/data/model/backup/ (pure data + restore). Stage 2: move backup_service.dart and backup_source.dart to lib/view/page/backup/ (flow.dart, source.dart) since they drive dialogs, and split lib/view/page/backup.dart into lib/view/page/backup/{page.dart,...}. Stage 3: update imports (`rg -l 'model/app/bak/|view/page/backup.dart' lib test`), run `make analyze`, `flutter test --timeout 30s test/widget/backup_restore_flow_test.dart test/migration`, and `scripts/app-backup-e2e.sh`.",
+      "confidence": "high",
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor"
+    },
+    {
+      "dimension": "package_organization",
+      "identifier": "core_utils_mixed_transport_and_ui",
+      "summary": "lib/core/utils mixes pure helpers with the ServerTcpDialer transport and BuildContext flows",
+      "related_files": ["lib/core/utils/server_tcp.dart", "lib/data/provider/server/tcp_dialer.dart", "lib/core/utils/sudo_password.dart", "lib/core/utils/privileged_exec.dart", "lib/core/utils/db_rescue.dart", "lib/core/utils/store_recovery.dart"],
+      "evidence": ["server_tcp.dart (471 LOC) defines ServerTcpDialer, which CLAUDE.md names 'the one place a TCP connection from the server's side is made'; it imports core/monitor/http.dart, core/monitor/tunnel.dart, core/ssh/local_tunnel.dart, core/local/server.dart.", "sudo_password.dart uses BuildContext; db_rescue.dart and store_recovery.dart are store-recovery flows; these share the folder with shell_quote.dart, version.dart, temp_file.dart."],
+      "suggestion": "Stage 1: move server_tcp.dart to lib/core/transport/server_tcp.dart (or lib/core/ssh/ if preferred). Stage 2: move sudo_password.dart and privileged_exec.dart to lib/core/ssh/sudo/; db_rescue.dart and store_recovery.dart to lib/data/store/recovery/. Stage 3: `rg -l 'core/utils/(server_tcp|sudo_password|privileged_exec|db_rescue|store_recovery)' lib test` and rewrite; validate with `make analyze` and `flutter test --timeout 30s test/unit/server test/unit/ssh test/unit/app`.",
+      "confidence": "medium",
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor"
+    },
+    {
+      "dimension": "package_organization",
+      "identifier": "model_server_catch_all",
+      "summary": "lib/data/model/server holds 36 files across BMC, PVE, remote desktop, snippet, port forward, key and cron domains",
+      "related_files": ["lib/data/model/server/bmc_cfg.dart", "lib/data/model/server/bmc_credential.dart", "lib/data/model/server/pve_config.dart", "lib/data/model/server/remote_desktop.dart", "lib/data/model/server/snippet.dart", "lib/data/model/server/port_forward.dart", "lib/data/model/server/private_key_info.dart"],
+      "evidence": ["36 hand-written files (plus .g/.freezed) with avg fan_in 16.9; providers for these domains already live apart (data/provider/bmc/, data/provider/bmc_credential.dart, data/provider/remote_desktop.dart, data/provider/snippet.dart, data/provider/private_key.dart).", "Sibling domains already have folders: model/virt/, model/container/, model/server/{monitor,firewall,status,benchmark}/."],
+      "suggestion": "Stage 1: create model/bmc/ (bmc_cfg, bmc_credential), model/remote_desktop/, model/snippet/, model/private_key/ and move files together with their part files. Stage 2: run `dart run build_runner build` because part directives move, then rewrite imports with rg+sed. Stage 3: `make analyze`, `flutter test --timeout 30s`; check that store/backup code still compiles (backup2.dart imports these).",
+      "confidence": "medium",
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor"
+    },
+    {
+      "dimension": "package_organization",
+      "identifier": "test_widget_flat_98",
+      "summary": "test/widget is a flat 98-file directory while test/unit is split by feature",
+      "related_files": ["test/widget/server_card_test.dart", "test/widget/terminal_reconnect_test.dart", "test/widget/virt_tab_test.dart"],
+      "evidence": ["98 files, 0 child dirs: 25 server_*, 9 terminal_*, 5 virt_*, 3 monitor_*, 2 benchmark_*.", "CLAUDE.md states test/unit is split by feature (ssh/, terminal/, server/, virt/, ...); test/widget does not follow the same rule."],
+      "suggestion": "Stage 1: create test/widget/{server,terminal,virt,monitor,benchmark,setting,app}/ matching test/unit names. Stage 2: git mv by prefix; fix relative imports of test/helpers (`rg -l \"'\\.\\./helpers\" test/widget`). Stage 3: `flutter test --timeout 30s test/widget` and update any CI path filters.",
+      "confidence": "high",
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor"
+    },
+    {
+      "dimension": "package_organization",
+      "identifier": "view_page_root_stragglers",
+      "summary": "home.dart/home_tab.dart/home_tab_page.dart sit beside a home/ folder; port_forward.dart and iperf.dart are root-level pages",
+      "related_files": ["lib/view/page/home.dart", "lib/view/page/home_tab.dart", "lib/view/page/home_tab_page.dart", "lib/view/page/port_forward.dart", "lib/view/page/iperf.dart"],
+      "evidence": ["lib/view/page/home/ exists with android_system, app_link, incoming, lifecycle, nav, settings, tabs; the home page itself (659 LOC) and its tab files stay at the parent level.", "port_forward.dart (456 LOC) and iperf.dart are features without folders among 24 feature folders."],
+      "suggestion": "Stage 1: move home.dart -> home/page.dart, home_tab.dart and home_tab_page.dart -> home/. Stage 2: port_forward.dart -> port_forward/page.dart, iperf.dart -> iperf/page.dart. Stage 3: rewrite imports (`rg -l 'view/page/(home|home_tab|home_tab_page|port_forward|iperf)\\.dart' lib test integration_test`), `make analyze`, `flutter test --timeout 30s test/widget`.",
+      "confidence": "high",
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor"
+    },
+    {
+      "dimension": "package_organization",
+      "identifier": "duplicate_domain_folders",
+      "summary": "Same domains appear under two folder names: model/terminal vs data/terminal, view/agent vs view/page/agent, provider/bmc_credential.dart vs provider/bmc/",
+      "related_files": ["lib/data/model/terminal/virtual_key.dart", "lib/data/terminal/virtual_key_support.dart", "lib/data/model/ai/ask_ai_models.dart", "lib/view/agent/host.dart", "lib/view/page/agent/view.dart", "lib/data/provider/bmc_credential.dart", "lib/data/provider/bmc/bmc.dart"],
+      "evidence": ["lib/data/model/terminal/ and lib/data/model/ai/ hold one file each while lib/data/terminal/ (13 files + tmux/) and lib/data/provider/ai/ hold the rest of those domains.", "lib/view/agent/ (5 files, avg fan_out 9.4) imports lib/view/page/agent/ files (activity.dart, view.dart, history.dart); a developer must check both to find agent UI.", "bmc_credential.dart provider sits at provider root next to provider/bmc/."],
+      "suggestion": "Stage 1: move data/model/terminal/virtual_key.dart into data/terminal/ and data/model/ai/ask_ai_models.dart into data/provider/ai/ (or a data/model/agent/ that collects agent models). Stage 2: move provider/bmc_credential.dart into provider/bmc/. Stage 3: merge view/agent/ into view/page/agent/host/ (or document the split in a CLAUDE.md if view/agent is meant as the LlmHost integration layer). Rewrite imports with rg, run build_runner for moved part files, `make analyze`, `flutter test --timeout 30s`.",
+      "confidence": "medium",
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor"
+    }
+  ],
+  "retrospective": {
+    "root_causes": ["Features added by appending prefixed files to an existing broad folder (core/service, core/utils, model/server) rather than creating a feature folder.", "Layer-first layout (model/provider/view) without a rule for where a feature's UI-driving service goes."],
+    "likely_symptoms": ["ssh_discovery_flat_prefix_cluster", "view_page_root_stragglers", "test_widget_flat_98"],
+    "possible_false_positives": ["flat_dirs on lib/view/page and test/unit (mostly child dirs, already feature-split)", "flat_dirs on lib/core (8 root files with avg fan_in 11.6 are genuine core)"]
+  },
+  "context_updates": {
+    "package_organization": {
+      "add": [
+        {"header": "Layer import direction is enforced", "description": "core never imports provider or view, data never imports view, model never imports provider (after #1872). Directory boundaries can be trusted as dependency boundaries.", "settled": true, "positive": true},
+        {"header": "Feature notes beside code", "description": "CLAUDE.md files in lib/data/store, lib/core/service, lib/view/page/server/monitor_settings etc. document local rules where the code lives, so placement rules are discoverable when navigating.", "settled": true, "positive": true},
+        {"header": "Prefix-named clusters in broad folders", "description": "core/service and core/utils use filename prefixes (ssh_discovery_*, geo_*, diagnostics_*) instead of subfolders; this is the main source of flat-directory overload.", "settled": false, "positive": false},
+        {"header": "lib/core root files are genuine core", "description": "The 8 files in lib/core root (route, diag, chan, lkc, tty...) have avg fan_in 11.6 and are imported across many directories; they should not be flagged as stragglers.", "settled": true, "positive": true}
+      ]
+    }
+  }
+}

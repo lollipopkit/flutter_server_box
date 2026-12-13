@@ -1,0 +1,154 @@
+{
+  "batch": "dependency_health",
+  "batch_index": 7,
+  "assessments": {"dependency_health": 82.0},
+  "dimension_notes": {
+    "dependency_health": {
+      "evidence": [
+        "pubspec.yaml documents why nearly every non-obvious direct dependency is named (clock, crypto, pointycastle, sqlite3, drift, icloud_storage_plus, protobuf, ffi/path/collection), and the dependency_overrides entry for fl_lib explains the submodule-vs-git conflict.",
+        "Three isolate mechanisms coexist in lib/: package:computer (Computer.shared, lib/main.dart:551, lib/view/page/backup.dart, lib/data/model/app/bak/backup_service.dart:262), Flutter compute/Isolate.run (lib/core/sync.dart:161, lib/core/utils/ssh_key_unlock.dart:200, lib/core/utils/server_share.dart:207, lib/core/utils/db_rescue.dart:69), and package:easy_isolate (lib/data/model/file/transfer_worker.dart).",
+        "Comments in ssh_key_unlock.dart:197 and server_share.dart:201 record that Computer.shared must be turned on and is absent in the transfer isolate and under flutter test, yet backup_service.dart:262 still parses the same MergeableUtils.fromBytes payload on Computer.shared that sync.dart:171 parses with compute.",
+        "icons_plus is a git dependency on `ref: main` (31 importing files); only the lock's resolved-ref pins it, so `flutter pub upgrade` moves it silently, unlike `computer` which is pinned to tag v1.0.88.",
+        "Small import cycles from misplaced shared types: lib/data/model/app/error.dart imports server_private_info.dart only for the ServerTransport enum (error.dart:214) while server_private_info.dart and ssh_credential.dart import error.dart for SSHErr; lib/core/utils/server.dart and ssh_key_unlock.dart import each other (decryptPem one way, PrivateKeyUnlock the other); scoped_token.dart -> monitor_http.dart -> monitor_login_devices.dart -> scoped_token.dart.",
+        "Large cycles cross layers: lib/core/llm/screen.dart imports lib/view/page/ssh/page/page.dart and lib/view/page/storage/sftp.dart, closing a 39-file cycle through view/page/agent.",
+        "Light-use packages: equatable is used by one class (lib/data/model/server/disk.dart), choice by one page (lib/view/page/server/edit/edit.dart); circle_chart and fl_chart both draw charts, though for different shapes.",
+        "hive_ce/hive_ce_flutter remain for HiveImport with an explicit TODO (lib/main.dart:322), but non-legacy models lib/data/model/app/tab.dart and lib/data/model/server/connection_stat.dart still carry @HiveType annotations."
+      ],
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor",
+      "confidence": "medium",
+      "issues_preventing_higher_score": "n/a"
+    }
+  },
+  "dimension_judgment": {
+    "dependency_health": {
+      "dimension_character": "The dependency set is deliberate and unusually well documented: pubspec.yaml explains why transitive packages are named directly, overrides are justified, and Hive is fenced as a TODO-marked migration residue. The drift shows in overlapping isolate libraries (computer, easy_isolate and Flutter compute), whose differing availability is already a known trap per in-code comments, an unpinned git branch dependency, and several import cycles caused by shared types living in the wrong file.",
+      "score_rationale": "Strengths are systemic (purposeful, commented deps; HTTP consolidated on dio; one storage stack with a bounded legacy), which keeps this above 80. The three-way isolate overlap with a documented failure mode, the floating icons_plus ref and the cross-layer/model-level cycles are recurring friction rather than isolated nits, so it sits at solid-but-uneven rather than strong."
+    }
+  },
+  "issues": [
+    {
+      "dimension": "dependency_health",
+      "identifier": "three_isolate_libraries",
+      "summary": "computer, easy_isolate and Flutter compute all run isolates; Computer.shared is a known trap but still used",
+      "related_files": [
+        "lib/main.dart",
+        "lib/data/model/app/bak/backup_service.dart",
+        "lib/view/page/backup.dart",
+        "lib/core/sync.dart",
+        "lib/core/utils/ssh_key_unlock.dart",
+        "lib/core/utils/server_share.dart",
+        "lib/data/model/file/transfer_worker.dart"
+      ],
+      "evidence": [
+        "ssh_key_unlock.dart:197: \"`compute`, not `Computer.shared`: that one has to be turned on, and is not in the transfer isolate ... nor under `flutter test`\"; server_share.dart:201 repeats the reason.",
+        "backup_service.dart:262 `Computer.shared.start(MergeableUtils.fromBytes, plain)` while sync.dart:161/171 parses the same bytes via `compute(_parse, plain)` -> `MergeableUtils.fromBytes`.",
+        "backup.dart:887, 961, 1355 still use Computer.shared.start; main.dart:551 boots a 1-worker pool only for these.",
+        "transfer_worker.dart uses easy_isolate's Worker for a long-lived bidirectional isolate."
+      ],
+      "suggestion": "Replace the four remaining Computer.shared.start calls (backup_service.dart:262, backup.dart:887/961/1355) with compute(...), delete `Computer.shared.turnOn` from main.dart and drop the `computer` dependency. Keep easy_isolate only for the long-lived transfer worker (or move it to Isolate.spawn + ports if that is the only use).",
+      "confidence": "high",
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor"
+    },
+    {
+      "dimension": "dependency_health",
+      "identifier": "icons_plus_floating_ref",
+      "summary": "icons_plus git dependency tracks `ref: main`, so pub upgrade can move 31 importing files silently",
+      "related_files": ["pubspec.yaml"],
+      "evidence": [
+        "pubspec.yaml: `icons_plus: git: url: https://github.com/lollipopkit/icons_plus ref: main`; pubspec.lock pins only resolved-ref 42670d29.",
+        "The sibling git dep `computer` uses `ref: v1.0.88`, so pinning convention is inconsistent."
+      ],
+      "suggestion": "Pin icons_plus to a tag or commit sha in pubspec.yaml (as done for computer) and bump it deliberately.",
+      "confidence": "medium",
+      "impact_scope": "codebase",
+      "fix_scope": "single_edit"
+    },
+    {
+      "dimension": "dependency_health",
+      "identifier": "error_spi_cycle_server_transport",
+      "summary": "error.dart <-> server_private_info.dart <-> ssh_credential.dart cycle exists only for the ServerTransport enum",
+      "related_files": [
+        "lib/data/model/app/error.dart",
+        "lib/data/model/server/server_private_info.dart",
+        "lib/data/model/server/ssh_credential.dart"
+      ],
+      "evidence": [
+        "error.dart:4 imports server_private_info.dart; its only use is `final ServerTransport transport;` (error.dart:214), an enum declared at server_private_info.dart:35.",
+        "server_private_info.dart:5 and ssh_credential.dart:3 import error.dart for SSHErr."
+      ],
+      "suggestion": "Move `enum ServerTransport` into its own small file (e.g. lib/data/model/server/transport.dart) imported by both error.dart and server_private_info.dart; error.dart then no longer depends on the Spi model.",
+      "confidence": "high",
+      "impact_scope": "module",
+      "fix_scope": "single_edit",
+      "concern_verdict": "confirmed"
+    },
+    {
+      "dimension": "dependency_health",
+      "identifier": "server_ssh_key_unlock_cycle",
+      "summary": "core/utils/server.dart and ssh_key_unlock.dart import each other",
+      "related_files": ["lib/core/utils/server.dart", "lib/core/utils/ssh_key_unlock.dart"],
+      "evidence": [
+        "ssh_key_unlock.dart:9 imports server.dart for `decryptPem` (used at :166 and :200).",
+        "server.dart:16 imports ssh_key_unlock.dart for `PrivateKeyUnlock.open` (server.dart:743)."
+      ],
+      "suggestion": "Move `decryptPem` (and `PrivateKeyParseException` if it follows) from server.dart into ssh_key_unlock.dart or a leaf key-parsing file, so the dependency only runs server.dart -> ssh_key_unlock.dart.",
+      "confidence": "high",
+      "impact_scope": "local",
+      "fix_scope": "single_edit",
+      "concern_verdict": "confirmed"
+    },
+    {
+      "dimension": "dependency_health",
+      "identifier": "monitor_http_scoped_token_cycle",
+      "summary": "monitor_http.dart -> monitor_login_devices.dart -> scoped_token.dart -> monitor_http.dart cycle crosses provider/service layers",
+      "related_files": [
+        "lib/data/provider/server/monitor_http.dart",
+        "lib/core/service/monitor_login_devices.dart",
+        "lib/core/service/scoped_token.dart"
+      ],
+      "evidence": [
+        "monitor_http.dart:10 imports core/service/monitor_login_devices.dart (MonitorLoginDevices.signingIn/remember at :168/:175).",
+        "monitor_login_devices.dart:6 imports scoped_token.dart; scoped_token.dart:4 imports data/provider/server/monitor_http.dart and constructs MonitorHttpClient (:177)."
+      ],
+      "suggestion": "Make scoped_token.dart take the MonitorHttpClient (or a callback) from its caller instead of importing the provider, or move the ScopedToken pieces monitor_login_devices needs into a leaf file without the provider import.",
+      "confidence": "medium",
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor",
+      "concern_verdict": "confirmed"
+    },
+    {
+      "dimension": "dependency_health",
+      "identifier": "core_llm_imports_view_pages",
+      "summary": "core/llm/screen.dart imports view pages, closing a 39-file core<->view import cycle",
+      "related_files": ["lib/core/llm/screen.dart", "lib/view/page/ssh/page/page.dart", "lib/view/page/storage/sftp.dart"],
+      "evidence": [
+        "screen.dart:13-14 import package:server_box/view/page/ssh/page/page.dart and view/page/storage/sftp.dart, while view/page/agent/* imports core/llm.",
+        "desloppify cycles reports a 39-file cycle starting at lib/core/llm/screen.dart -> view/page/agent/agent.dart."
+      ],
+      "suggestion": "Have screen.dart navigate through route builders registered by the view layer (or move screen.dart under lib/view/page/agent/) so lib/core/llm no longer imports lib/view.",
+      "confidence": "medium",
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor",
+      "concern_verdict": "confirmed"
+    }
+  ],
+  "retrospective": {
+    "root_causes": [
+      "Isolate helper migrated to compute piecemeal, leaving computer in a few backup paths",
+      "Shared enums/helpers declared inside heavy feature files create avoidable import cycles"
+    ],
+    "likely_symptoms": ["server_ssh_key_unlock_cycle", "error_spi_cycle_server_transport"],
+    "possible_false_positives": []
+  },
+  "context_updates": {
+    "dependency_health": {
+      "add": [
+        {"header": "pubspec documents why each direct dependency exists", "description": "Comments justify naming transitive packages directly, the fl_lib override and the sqlite3mc hook choice, so a developer can tell which deps are safe to drop.", "settled": true, "positive": true},
+        {"header": "HTTP consolidated on dio", "description": "All app HTTP clients (monitor, PVE, geo data, crash report, releases) use dio; package:http is only transitive, avoiding duplicate client stacks.", "settled": true, "positive": true},
+        {"header": "Hive kept only as TODO-marked import path", "description": "hive_ce stays for HiveImport with an explicit removal TODO in main.dart; SQLite+drift is the single live storage stack.", "settled": false, "positive": false}
+      ]
+    }
+  }
+}

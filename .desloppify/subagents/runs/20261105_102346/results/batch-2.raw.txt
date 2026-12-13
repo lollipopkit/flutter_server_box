@@ -1,0 +1,122 @@
+{
+  "batch": "high_level_elegance",
+  "batch_index": 2,
+  "assessments": {"high_level_elegance": 78.0},
+  "dimension_notes": {
+    "high_level_elegance": {
+      "evidence": [
+        "The documented split (Rust owns commands and parsers, Dart runs them) holds in most admin areas: data/admin/user_manager.dart, data/model/server/cron_schedule.dart and core/ssh/system_detector.dart all take commands and parsed models from sbm_ffi.",
+        "Earlier restructurings are in place: core/sync/ owns backup sync, data/terminal/ holds the transport-agnostic terminal layer, data/model/file/backend/ sits next to the FileBackend interface, data/store/stores.dart owns the store registry.",
+        "view/page/container/resource_views.dart:1639-1720 parses docker/podman stats strings ('1.2GiB / 4GiB', '12.5%') with regexes in a view, after data/model/container/ps.dart:38-45 concatenated the FFI ContainerStatsItem fields into display strings; Rust exposes only Option<String> fields (crates/sbm_ffi/src/api/container.rs:48-57).",
+        "core/service/ssh_discovery_tailscale.dart:93-138 parses `tailscale status --json` peers in Dart, while crates/sbm_parser/src/tailscale.rs:153-185 already parses the same Peer map (id, HostName, DNSName, TailscaleIPs, OS, Online) with the same online-first sort.",
+        "SSH discovery (7 files, ~1000 LOC: ssh_discovery*.dart) is a flat filename-prefix family inside core/service, a misc bucket whose CLAUDE.md only covers watch/widgets; its UI has its own directory view/widget/ssh_discovery/.",
+        "ServerTcpDialer, documented in CLAUDE.md as 'the one place a TCP connection from the server's side is made', lives in core/utils/server_tcp.dart next to logo_url.dart, tag_group.dart and temp_file.dart; core/utils also holds privileged_exec.dart, sudo_password.dart, server_share.dart (imports Stores) and server_dedup.dart.",
+        "The monitor agent's backup destination is core/monitor/backup_storage.dart while the LK Cloud destination is core/sync/lkc.dart, so the sync destinations are split across two subsystems."
+      ],
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor",
+      "confidence": "medium",
+      "issues_preventing_higher_score": "n/a (score <= 85)"
+    }
+  },
+  "dimension_judgment": {
+    "high_level_elegance": {
+      "dimension_character": "The repository has a clear, documented architecture (Rust owns commands and parsing, one entry point each for exec, TCP dialing and agent leases, feature notes next to the code) and most subsystems now sit in domain directories after the earlier restructuring. Remaining defects are residues: some Dart code still parses tool output against the stated contract (container stats in a view, Tailscale status duplicating sbm_parser), and a few subsystems (SSH discovery, ServerTcpDialer, the monitor backup destination) sit in generic or neighbouring buckets instead of the directory that owns their domain.",
+      "score_rationale": "The decomposition is mostly predictable and the documented patterns are followed in the majority of features, which keeps the score near the 80 'solid but uneven' anchor. It is pulled below 80 by contract breaks that a new engineer reading CLAUDE.md would not expect (a view re-parsing strings the model just formatted, a second Tailscale parser) and by core/service and core/utils still holding domain subsystems."
+    }
+  },
+  "issues": [
+    {
+      "dimension": "high_level_elegance",
+      "identifier": "container_stats_parsed_in_view",
+      "summary": "The container page parses docker/podman stats strings with regexes after the model flattened Rust's stats into display strings",
+      "related_files": ["lib/view/page/container/resource_views.dart", "lib/data/model/container/ps.dart", "crates/sbm_ffi/src/api/container.rs", "crates/sbm_parser/src/container.rs"],
+      "evidence": [
+        "resource_views.dart:1282-1285 calls _parsePercent(item.cpu), _parseUsagePercent(item.mem), _parseMetricPair(item.net/disk); lines 1639-1720 implement percent, byte-size (kb..eib) and pair parsers with RegExp.",
+        "ps.dart:38-45 builds cpu as '$cpu / ${libL10n.pingAvg} $cpuAvg' and net as '↓ $netDown / ↑ $netUp', which the view then splits on '/' and re-parses.",
+        "ContainerStatsItem (sbm_ffi/src/api/container.rs:48-57) carries only Option<String> values, so every client must parse them; CLAUDE.md states Dart never parses output."
+      ],
+      "suggestion": "Have sbm_parser::container parse the stats into numbers (cpu_percent, mem_used_bytes, mem_limit_bytes, net_rx/tx_bytes, block_read/write_bytes) and expose them on ContainerStatsItem; ContainerPs keeps the numbers and formats labels only for display; delete _parsePercent/_parseUsagePercent/_parseByteSize/_parseMetricPair from resource_views.dart and move their Dart tests to Rust.",
+      "confidence": "high",
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor",
+      "root_cause_cluster": "rust-owned-residuals"
+    },
+    {
+      "dimension": "high_level_elegance",
+      "identifier": "tailscale_status_parsed_twice",
+      "summary": "SSH discovery parses `tailscale status --json` in Dart while sbm_parser::tailscale already parses the same peers",
+      "related_files": ["lib/core/service/ssh_discovery_tailscale.dart", "crates/sbm_parser/src/tailscale.rs"],
+      "evidence": [
+        "ssh_discovery_tailscale.dart:93-138 reads BackendState, CurrentTailnet.MagicDNSEnabled, Peer[*].{ID,HostName,DNSName,TailscaleIPs,OS,Online} and sorts online first.",
+        "sbm_parser/src/tailscale.rs:153-185 parses the same Peer map into Peer {id, name, dns_name, ips, os, online, ...} and sorts by online then name."
+      ],
+      "suggestion": "Expose a pure sbm_parser::tailscale function over the status JSON alone (the existing parse already does the Peer extraction; add BackendState/MagicDNS/suffix to its view) through sbm_ffi, and have TailscaleDiscovery map the returned peers to DiscoveredSshHost; drop the Dart jsonDecode parser.",
+      "confidence": "high",
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor",
+      "root_cause_cluster": "rust-owned-residuals"
+    },
+    {
+      "dimension": "high_level_elegance",
+      "identifier": "ssh_discovery_in_service_bucket",
+      "summary": "SSH discovery is seven ssh_discovery_* files inside core/service instead of a directory of its own",
+      "related_files": ["lib/core/service/ssh_discovery.dart", "lib/core/service/ssh_discovery_sources.dart", "lib/core/service/ssh_discovery_lan.dart", "lib/core/service/ssh_discovery_parse.dart", "lib/core/service/ssh_discovery_tailscale.dart", "lib/core/service/ssh_discovery_cloudflare.dart", "lib/core/service/ssh_discovery_ssh_config.dart", "lib/core/service/CLAUDE.md"],
+      "evidence": [
+        "core/service holds 25 unrelated files (crash_report, geo_bundle, ip_geo, tombstone, watch_sync, widget_sync, theme_host, ...) plus the 7-file discovery family distinguished only by a filename prefix.",
+        "The discovery UI is already grouped as view/widget/ssh_discovery/{actions,same_machine,view}.dart; core/service/CLAUDE.md documents only watch and home widgets."
+      ],
+      "suggestion": "Move the files to lib/core/ssh_discovery/ (discovery.dart, sources.dart, lan.dart, parse.dart, tailscale.dart, cloudflare.dart, ssh_config.dart) and update imports mechanically.",
+      "confidence": "medium",
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor"
+    },
+    {
+      "dimension": "high_level_elegance",
+      "identifier": "transport_contract_in_core_utils",
+      "summary": "ServerTcpDialer and the privileged-exec helpers still live in core/utils next to generic helpers",
+      "related_files": ["lib/core/utils/server_tcp.dart", "lib/core/utils/privileged_exec.dart", "lib/core/utils/sudo_password.dart", "lib/core/utils/server_share.dart", "lib/core/utils/server_dedup.dart", "lib/data/provider/server/tcp_dialer.dart"],
+      "evidence": [
+        "CLAUDE.md names ServerTcpDialer the one place a server-side TCP connection is made; it is core/utils/server_tcp.dart (471 lines) composing core/ssh/local_tunnel, core/monitor/tunnel and core/local/server.",
+        "core/utils also holds privileged_exec.dart and sudo_password.dart (exec), server_share.dart (imports data/store/stores.dart) and server_dedup.dart, beside logo_url.dart, tag_group.dart and temp_file.dart."
+      ],
+      "suggestion": "Move server_tcp.dart to a transport-owned location (e.g. lib/core/transport/tcp_dialer.dart beside the ssh/monitor/local dialers it composes), privileged_exec.dart and sudo_password.dart next to the exec code in core/ssh or the same transport directory, and server_share/server_dedup next to data/model/app/share; leave core/utils for domain-free helpers.",
+      "confidence": "medium",
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor",
+      "root_cause_cluster": "core_utils_grab_bag"
+    },
+    {
+      "dimension": "high_level_elegance",
+      "identifier": "monitor_backup_destination_outside_sync",
+      "summary": "The monitor agent backup destination lives in core/monitor while the LK Cloud destination lives in core/sync",
+      "related_files": ["lib/core/monitor/backup_storage.dart", "lib/core/sync/lkc.dart", "lib/core/sync/sync.dart"],
+      "evidence": [
+        "MonitorBackupStorage implements RemoteStorage<String> and is imported only by core/sync/sync.dart and view/page/backup.dart.",
+        "The sync subsystem was grouped into core/sync with one file per destination, yet this destination sits in the monitor client directory."
+      ],
+      "suggestion": "Move core/monitor/backup_storage.dart to core/sync/monitor.dart so every app-owned sync destination is under core/sync; it can keep importing MonitorHttpClient from core/monitor.",
+      "confidence": "low",
+      "impact_scope": "local",
+      "fix_scope": "single_edit"
+    }
+  ],
+  "retrospective": {
+    "root_causes": [
+      "Features added after the Rust-owns-parsing rule sometimes start with a Dart parser (discovery, container stats display, yabs rates in data/model/server/benchmark/yabs_result.dart) and are not ported.",
+      "Generic buckets (core/service, core/utils) absorb new subsystems because there is no rule for when a feature gets its own directory."
+    ],
+    "likely_symptoms": ["container_stats_parsed_in_view", "tailscale_status_parsed_twice"],
+    "possible_false_positives": ["Local-device tool parsing (ip neigh, arp, ifconfig in ssh_discovery_parse.dart) may be read as outside the 'said to a server' scope of the Rust rule; it was not reported for that reason."]
+  },
+  "context_updates": {
+    "high_level_elegance": {
+      "add": [
+        {"header": "Admin managers delegate to Rust via FFI", "description": "data/admin/*_manager.dart, CronSchedule and SystemDetector only run sbm_ffi commands and carry parsed results, so command semantics are shared with the agent panel and change in one place.", "settled": true, "positive": true},
+        {"header": "Single entry points for transport", "description": "ensureExec, ServerTcpDialer and MonitorClientLease are documented as the only paths for exec, TCP and agent sessions, which makes SSH/monitor fallback behaviour predictable across features.", "settled": true, "positive": true},
+        {"header": "Feature notes beside the code", "description": "CLAUDE.md files next to store, file, service, monitor and platform code record invariants where the code lives, so structural contracts are discoverable from the tree.", "settled": true, "positive": true},
+        {"header": "Rust-owned rule has Dart parser residues", "description": "Container stats display, Tailscale discovery and yabs rates still parse output in Dart; the documented contract is broader than what the code enforces.", "settled": false, "positive": false}
+      ]
+    }
+  }
+}

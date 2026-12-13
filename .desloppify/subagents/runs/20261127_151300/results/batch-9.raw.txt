@@ -1,0 +1,231 @@
+{
+  "batch": "mid_level_elegance",
+  "batch_index": 9,
+  "assessments": {
+    "mid_level_elegance": 78.5
+  },
+  "dimension_notes": {
+    "mid_level_elegance": {
+      "evidence": [
+        "Strong foundational seams exist in transport/capability dispatch (ServerNotifier.ensureExec + ServerCapabilities in lib/data/provider/server/single.dart), FileBackend + FileBackendTraits (lib/data/model/file/file_backend.dart), MonitorClientLease + AgentPoll (lib/core/monitor/http.dart, lib/data/provider/server/agent_poll.dart), ServerLifecycle hooks (lib/data/provider/server/lifecycle.dart), and workspace ActionsSink + session_requests mailboxes.",
+        "Store-to-provider reload and cascade invalidation are duplicated between lib/data/model/app/bak/backup_restore.dart:187-232 and lib/data/store/sync_records.dart:49-88 with concrete drift (sync_records omits PrivateKeyUnlock.forgetAll and forgetParsedIdentities), while keepAlive PortForwardNotifier and RemoteDesktopProfiles are excluded from both StoreReload and store.watch() and omit bakSync.syncSoon().",
+        "Backup UI (lib/view/page/backup/sync.dart:308-341,506-601; lib/view/page/backup.dart:87-97) directly snapshots/rolls back BakSyncer.lastFailure, BakSyncer.remoteTooNew, and SyncKeyring.release, compares storage.writtenTag ETags to detect sync success, and merges 9 global listenables; BakSyncer itself passes _key/_themeBlobs/_remote to saveToFile() via mutable singleton fields.",
+        "SSHPageState (lib/view/page/ssh/page/page.dart:407,431-446) owns TmuxPageController separately from TerminalSession and unconditionally disposes _tmuxPageController (closing TmuxControlClient) before checking _handedOff, breaking tmux on workspace handoff (lib/view/page/ssh/tab.dart:704); SshPageArgs.embeddedIn() also drops onSession and onReveal.",
+        "ServerAgentTool (lib/view/agent/tools.dart) serializes Map<String, Object?> args into AskAiCommand.rawArguments via jsonEncode and AskAiCommand re-decodes JSON on every property getter, while duplicating tool-name switches across three files and keeping unused fromJson/fromToolMessage deserializers.",
+        "ContainerNotifier (lib/data/provider/container.dart:71) keys its Riverpod family on (userName, hostId, BuildContext) solely to call SudoPassword.ask(context, ...), coupling provider identity to a widget Element.",
+        "VirtHostNotifier mixes automatic VirtRevision bumps (revertPending, setCloudInit, manage, backupJobs) with manual view ref.invalidate calls (changeHardware, snapshots) across lib/data/provider/virt/virt.dart and lib/view/page/virt/."
+      ],
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor",
+      "confidence": "high"
+    }
+  },
+  "dimension_judgment": {
+    "mid_level_elegance": {
+      "dimension_character": "The codebase has several genuinely clean, pragmatic integration seams in its core infrastructure — capability-driven ServerExec/FileBackend/VirtBackend abstractions, reference-counted MonitorClientLease/AgentPoll lifecycles, thin Rust FFI admin managers, and unidirectional ActionsSink/request-mailbox UI handoffs. However, quality is uneven across feature boundaries: sync/store invalidation, backup UI orchestration, SSH-to-workspace session handoff, server agent tool translation, and container/server-edit state management rely on leaky side channels, duplicated boundary glue, and widget-owned lifecycle choreography that create real maintenance traps and concrete bugs.",
+      "score_rationale": "Against the global anchors (90 = strong with minor friction, 80 = solid but uneven with recurring awkward translations or glue-code entropy, 70 = mixed), mid_level_elegance lands at 78.5. Strong foundational abstractions keep day-to-day work in transport, files, admin, and workspace features clear and predictable, but five high-confidence cross-layer seam defects (drifting store-reload/sync matrices, backup UI mutating sync internals, tmux teardown on SSH handoff, JSON round-tripping in AskAiCommand glue, and BuildContext in ContainerNotifier's family key) plus two moderate boundary splits pull the score just below 80."
+    }
+  },
+  "issues": [
+    {
+      "dimension": "mid_level_elegance",
+      "identifier": "store_sync_reload_seam_drift",
+      "summary": "Store-to-provider reload, cascade invalidation, and outbound sync handoffs are duplicated and drifting",
+      "related_files": [
+        "lib/data/model/app/bak/backup_restore.dart",
+        "lib/data/store/sync_records.dart",
+        "lib/data/provider/store_reload.dart",
+        "lib/data/provider/port_forward.dart",
+        "lib/data/provider/remote_desktop.dart",
+        "lib/data/provider/bmc/targets.dart",
+        "lib/data/provider/entity_helpers.dart"
+      ],
+      "evidence": [
+        "lib/data/model/app/bak/backup_restore.dart:187-232 and lib/data/store/sync_records.dart:49-88 duplicate the same post-commit store invalidation cascade and StoreReload.after({...}) mapping, and have diverged: backup_restore.dart calls PrivateKeyUnlock.forgetAll() and forgetParsedIdentities() on key changes, whereas sync_records.dart:56-59 omits both.",
+        "Provider reloads after sync/restore use three inconsistent mechanisms: PveConfigs and SnippetNotifier subscribe to Stores.X.watch(), StoreReload (lib/data/provider/store_reload.dart:19-40) reloads six stores (double-reloading SnippetNotifier), while keepAlive PortForwardNotifier (lib/data/provider/port_forward.dart:61,130) and RemoteDesktopProfiles (lib/data/provider/remote_desktop.dart:274-278) use neither StoreReload nor store.watch(), leaving stale in-memory lists after sync or restore.",
+        "Outbound bakSync.syncSoon() is called manually in ServersNotifier and entity_helpers.dart (SnippetNotifier, PrivateKeyNotifier, BmcCredentialNotifier), but omitted in PortForwardNotifier, RemoteDesktopProfiles, BmcTargetsNotifier, and PveBackend.confirmCert even though those stores are serialized in BackupV2."
+      ],
+      "suggestion": "Extract one shared post-write invalidation/reload helper used by both BackupV2Restore and ServerSyncRecords._announce (including PrivateKeyUnlock.forgetAll and forgetParsedIdentities), unify entity provider refreshes onto one mechanism (adding PortForwardNotifier and RemoteDesktopProfiles and removing redundant dual watch() + StoreReload reloads), and trigger bakSync.syncSoon() from a single entity-store mutation hook instead of per-notifier calls.",
+      "confidence": "high",
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor",
+      "root_cause_cluster": "sync_boundary_fragmentation"
+    },
+    {
+      "dimension": "mid_level_elegance",
+      "identifier": "backup_ui_sync_internals_coupling",
+      "summary": "BackupPage orchestrates sync enable, rollback, ETag checks, and 9-way status by mutating sync internals",
+      "related_files": [
+        "lib/view/page/backup/sync.dart",
+        "lib/view/page/backup.dart",
+        "lib/core/sync/sync.dart"
+      ],
+      "evidence": [
+        "Because BakSyncer.sync() (lib/core/sync/sync.dart:119-150) swallows failures into global ValueNotifiers (bakSync.lastFailure, BakSyncer.remoteTooNew, SyncKeyring.passwordMismatch) and returns Future<void>, _BackupPageState._enable (lib/view/page/backup/sync.dart:506-575) snapshots prevFailure/prevTooNew, tracks fileLog.storeIdOf(...), reads back bakSync.lastFailure.value, and manually calls SyncKeyring.release(id) and restores the notifiers from widget code.",
+        "For LK Cloud (lib/view/page/backup/sync.dart:581-596), the widget calls BakSyncer.forgetCheckpoint() and compares storage.writtenTag(Miscs.bakFileName) before and after bakSync.sync(rs: storage) to infer whether the sync actually succeeded.",
+        "lib/view/page/backup.dart:87-97 and lib/view/page/backup/sync.dart:308-341 merge 9 global/static listenables across bakSync, lkcLog, fileLog, and SyncKeyring directly in the widget to render one status tile.",
+        "Inside BakSyncer (lib/core/sync/sync.dart:42-53,68-77,299-318), backup() passes cycle state to saveToFile() through mutable singleton fields (_key, _themeBlobs, _remote) and saveToFile() throws StateError if _key was not pre-populated."
+      ],
+      "suggestion": "Add a small sync coordinator in lib/core/sync/ exposing an explicit enableDestination() returning a typed result (encapsulating rollback, checkpoint reset, and write verification), syncNow(), and a single derived SyncStatus listenable aggregating bakSync, lkcLog, fileLog, and SyncKeyring; pass key/blobs explicitly inside the backup cycle rather than through singleton fields.",
+      "confidence": "high",
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor",
+      "root_cause_cluster": "sync_boundary_fragmentation"
+    },
+    {
+      "dimension": "mid_level_elegance",
+      "identifier": "ssh_page_session_tmux_handoff_split",
+      "summary": "SSHPageState and TerminalSession split tmux/session ownership, tearing down tmux on workspace handoff",
+      "related_files": [
+        "lib/view/page/ssh/page/page.dart",
+        "lib/view/page/ssh/page/init.dart",
+        "lib/view/page/ssh/page/tmux_page_controller.dart",
+        "lib/view/page/ssh/tab.dart",
+        "lib/data/terminal/terminal_session.dart",
+        "lib/view/page/ssh/page/args.dart"
+      ],
+      "evidence": [
+        "TerminalSession owns the terminal and foreground TmuxControlShellSession, while SSHPageState owns _tmuxPageController (holding TmuxControlClient), reconnect/keep-alive, four overlapping lifecycle flags (_handedOff, onLeave, notFromTab, _adopted), and single-slot callbacks requiring function-pointer identity checks on dispose (page.dart:418,431-446).",
+        "When moving an SSH tab to a workspace via state.handOff() (lib/view/page/ssh/tab.dart:704-708), SSHPageState.dispose() runs unawaited(_tmuxPageController.dispose()) at page.dart:407 — calling await _client?.dispose() (tmux_page_controller.dart:97) — before checking if (_handedOff) at page.dart:432, killing the live TmuxControlClient behind the handed-off session. The adopting SSHPage also returns early in _initTerminal when _adopted is true (init.dart:371-383) without re-attaching _tmuxPageController.",
+        "SshPageArgs.embeddedIn() (lib/view/page/ssh/page/args.dart:108-128) omits onSession and onReveal when cloning args for an embedded host."
+      ],
+      "suggestion": "Move TmuxControlClient and its snapshot/restore state onto TerminalSession so handOff() transfers both shell and tmux state intact without widget dispose() tearing down the client, simplify the four-flag dispose matrix into an explicit ownership mode, and preserve onSession/onReveal in SshPageArgs.embeddedIn().",
+      "confidence": "high",
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor",
+      "root_cause_cluster": "widget_owned_lifecycle_and_orchestration"
+    },
+    {
+      "dimension": "mid_level_elegance",
+      "identifier": "agent_tool_askai_command_glue",
+      "summary": "Server agent tools round-trip parsed args through JSON strings in AskAiCommand with 3x duplicated switches",
+      "related_files": [
+        "lib/view/agent/tools.dart",
+        "lib/data/model/ai/ask_ai_models.dart",
+        "lib/data/provider/ai/global_agent_tools.dart",
+        "lib/view/agent/app_tools.dart"
+      ],
+      "evidence": [
+        "Unlike AppDataTools (lib/view/agent/app_tools.dart), which reads ToolFunc's parsed Map<String, Object?> args directly, ServerAgentTool (lib/view/agent/tools.dart:36-37,106-132) constructs AskAiCommand.fromToolCall(...) separately in summary, effect, shellCommand, preview, and run, encoding args back into a String via jsonEncode(args) (ask_ai_models.dart:80).",
+        "AskAiCommand.arguments (ask_ai_models.dart:138-148) runs jsonDecode(rawArguments) on every getter access (argumentString, serverId, sessionId, path, action, displayValue, _sshTarget, intrinsicRisk, risk).",
+        "The six server tool names are switched on separately in ask_ai_models.dart (fromToolCall, displayValue, intrinsicRisk), tools.dart (l10nName, icon), and global_agent_tools.dart (execute), while AskAiToolDefinition duplicates ToolFunc metadata and AskAiCommand.fromJson / AgentToolExecutionResult.fromToolMessage / AskAiCommandResult.tryFromToolMessage have zero callers in lib/."
+      ],
+      "suggestion": "Keep the parsed Map<String, Object?> directly on AskAiCommand instead of encoding/re-decoding rawArguments (or replace ServerAgentTool + AskAiToolDefinition with concrete ToolFunc subclasses matching AppDataTools so schema, display metadata, risk, and execution stay in one place per tool), and delete the unused fromJson/fromToolMessage helpers.",
+      "confidence": "high",
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor"
+    },
+    {
+      "dimension": "mid_level_elegance",
+      "identifier": "container_provider_buildcontext_family_key",
+      "summary": "ContainerNotifier keys its Riverpod family on BuildContext and userName to prompt for sudo",
+      "related_files": [
+        "lib/data/provider/container.dart",
+        "lib/view/page/container/container.dart"
+      ],
+      "evidence": [
+        "ContainerNotifier.build(String userName, String hostId, BuildContext context) (lib/data/provider/container.dart:71) is the only provider in lib/data/provider/ that imports material_ui.dart and embeds a live BuildContext in its Riverpod family key.",
+        "context is used only for SudoPassword.ask(context, hostId, label: userName) (container.dart:81-82) and a context.mounted check (container.dart:380), while userName is already available via serverProvider(hostId).",
+        "Keying on BuildContext ties provider identity to a specific widget Element, preventing multiple views of the same server from sharing container state and forcing ContainerPage to cache _provider in initState (lib/view/page/container/container.dart:81-85)."
+      ],
+      "suggestion": "Key containerProvider on String hostId alone, read the SSH user from serverProvider(hostId), and decouple sudo prompting across the view/provider seam by passing an optional askSudo callback into refresh/run or surfacing a typed sudo-required error state as VirtHostNotifier does.",
+      "confidence": "high",
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor",
+      "root_cause_cluster": "widget_owned_lifecycle_and_orchestration"
+    },
+    {
+      "dimension": "mid_level_elegance",
+      "identifier": "virt_revision_vs_view_invalidation_split",
+      "summary": "VirtHostNotifier mixes internal VirtRevision bumps with manual view ref.invalidate for sibling mutations",
+      "related_files": [
+        "lib/data/provider/virt/virt.dart",
+        "lib/view/page/virt/edit_pane.dart",
+        "lib/view/page/virt/snapshots.dart",
+        "lib/view/page/virt/guest.dart",
+        "lib/view/page/virt/storage.dart"
+      ],
+      "evidence": [
+        "VirtHostNotifier automatically bumps VirtRevision for revertPending ('hw:$guestId'), setCloudInit ('ci:$guestId', 'hw:$guestId'), editBackupJob/deleteBackupJob (backupJobs), manage/upload (storage/network), and _snapshotOp ('hw:$guestId') (lib/data/provider/virt/virt.dart:718,880,916,937-938,1002,1008,1104,1114,1169).",
+        "In contrast, changeHardware() (virt.dart:896-906) does not bump 'hw:$guestId' or storage, forcing edit_pane.dart:1026,1031, guest.dart:512, and storage.dart:827-828 to manually call ref.invalidate(virtHardwareProvider(...)) and ref.invalidate(virtStoragePoolsProvider(...)).",
+        "Likewise, _snapshotOp() bumps 'hw:$guestId' internally, but virtSnapshotsProvider, virtSnapChainProvider, and virtSnapshotRefusalProvider (virt.dart:1320-1356) do not watch a revision, requiring snapshots.dart:784-786 to manually invalidate all three after every snapshot mutation."
+      ],
+      "suggestion": "Make VirtHostNotifier consistently own post-mutation invalidation via VirtRevision — bumping 'hw:$guestId' (and storage on disk mutations) inside changeHardware() and adding a 'snap:$guestId' revision watched by the three snapshot providers — leaving view-side ref.invalidate strictly for user pull-to-refresh and retry buttons.",
+      "confidence": "medium",
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor"
+    },
+    {
+      "dimension": "mid_level_elegance",
+      "identifier": "server_edit_multi_store_persist_in_widget",
+      "summary": "ServerEditPage._persist mutates five stores directly from widget state with mounted-gated provider reload",
+      "related_files": [
+        "lib/view/page/server/edit/actions.dart",
+        "lib/data/provider/server/all.dart",
+        "lib/data/provider/bmc/targets.dart"
+      ],
+      "evidence": [
+        "_Actions._persist (lib/view/page/server/edit/actions.dart:879-937) writes directly across five seams from widget state: SudoPassword.save, serversProvider.notifier.addServer/updateServer, raw Stores.pve.put, raw Stores.bmcTarget.deleteById/update/put (with a manual getIt.isRegistered<BmcTargetStore>() check), and per-server _applyTagRenames() calls.",
+        "In _persistLinkedBmc (actions.dart:911-937), the SQLite write runs after an await (addServer/updateServer) unconditionally, while ref.read(bmcTargetsProvider.notifier).reload() is gated on if (mounted) (line 934) — so unmounting mid-save leaves Stores.bmcTarget mutated without reloading BmcTargetsNotifier."
+      ],
+      "suggestion": "Move composite server + PVE + linked BMC + tag-rename persistence into one method on ServersNotifier (or a small server-save collaborator in lib/data/provider/server/) that writes the SQLite changes atomically inside SqliteStore.transact and reloads affected providers unconditionally without depending on widget mounted state.",
+      "confidence": "medium",
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor",
+      "root_cause_cluster": "widget_owned_lifecycle_and_orchestration"
+    }
+  ],
+  "retrospective": {
+    "root_causes": [
+      "sync_boundary_fragmentation: Snapshot sync (BakSyncer), log sync (lkcLog/fileLog), SQLite entity stores, and Riverpod providers evolved separately without a single store-change/sync coordinator, causing duplicated cascade invalidation, missed provider reloads, and UI code reaching into sync internals.",
+      "widget_owned_lifecycle_and_orchestration: Stateful widgets (SSHPageState, BackupPage, ServerEditPage, ContainerPage) retain non-UI lifecycle/persistence responsibilities (tmux client ownership, multi-store saves, sync rollback, sudo-prompting BuildContext in provider keys) instead of delegating to data-layer objects."
+    ],
+    "likely_symptoms": [
+      "backup_ui_sync_internals_coupling",
+      "server_edit_multi_store_persist_in_widget"
+    ],
+    "possible_false_positives": []
+  },
+  "context_updates": {
+    "mid_level_elegance": {
+      "add": [
+        {
+          "header": "Capability-driven transport, file, and virt seams",
+          "description": "ServerNotifier.ensureExec()/ServerCapabilities, FileBackend/FileBackendTraits, and VirtBackend isolate transport and backend differences behind explicit capability contracts so callers avoid runtime transport conditionals and double-execution on fallback.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Scoped lifecycle hooks and shared client leases",
+          "description": "ServerLifecycle, MonitorClientLease/AgentPoll, and TerminalHosts return explicit release/unregister closures and carry staleness guards, keeping cross-module teardown acyclic and preventing leaked connections or stale async publishes.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Unidirectional workspace ActionsSink and tab request mailboxes",
+          "description": "Embedded pages publish toolbar actions via ActionsSink without knowing about Workspace chrome, and cross-tab navigation uses typed request providers (session_requests.dart) so lazily built tabs drain intents cleanly.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Thin Rust FFI managers in lib/data/admin",
+          "description": "Admin managers such as UserManager and FirewallProbe act as minimal seams connecting CommandExec/PrivilegedExec to sbm_parser scripts and typed FFI error enums without re-implementing parsing or command building in Dart.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Coexisting snapshot BakSyncer and fl_lib log sync engines",
+          "description": "Snapshot-based BakSyncer remains alongside fl_lib's log-based lkcLog/fileLog for export and legacy compatibility, which creates coordination obligations across store invalidation and the Backup settings UI.",
+          "settled": true,
+          "positive": false
+        },
+        {
+          "header": "Static ValueNotifier bridge at the fl_pi_llm_ui seam",
+          "description": "AgentChats and RemoteAgentTasks use static ValueNotifiers with AppContainer bridging rather than Riverpod notifiers to match fl_pi_llm_ui's static Chats API.",
+          "settled": true,
+          "positive": false
+        }
+      ]
+    }
+  }
+}

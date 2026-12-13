@@ -1,0 +1,476 @@
+{
+  "command": "show",
+  "query": "cycles",
+  "status_filter": "open",
+  "total": 0,
+  "issues": [],
+  "narrative": {
+    "phase": "stagnation",
+    "headline": "All T1 items cleared!",
+    "dimensions": {
+      "lowest_dimensions": [
+        {
+          "name": "Test health",
+          "strict": 53.2,
+          "failing": 64,
+          "impact": 0.0
+        },
+        {
+          "name": "Structure nav",
+          "strict": 74.5,
+          "failing": 0,
+          "impact": 0.0,
+          "subjective": true,
+          "impact_description": "re-review to improve"
+        },
+        {
+          "name": "API coherence",
+          "strict": 78.5,
+          "failing": 0,
+          "impact": 0.0,
+          "subjective": true,
+          "impact_description": "re-review to improve"
+        }
+      ],
+      "biggest_gap_dimensions": [
+        {
+          "name": "Test health",
+          "lenient": 89.7,
+          "strict": 53.2,
+          "gap": 36.5,
+          "wontfix_count": 0
+        },
+        {
+          "name": "File health",
+          "lenient": 87.0,
+          "strict": 82.0,
+          "gap": 5.0,
+          "wontfix_count": 0
+        },
+        {
+          "name": "Code quality",
+          "lenient": 94.6,
+          "strict": 91.1,
+          "gap": 3.5,
+          "wontfix_count": 0
+        }
+      ],
+      "stagnant_dimensions": [
+        {
+          "name": "Code quality",
+          "strict": 91.1,
+          "stuck_scans": 5
+        },
+        {
+          "name": "Security",
+          "strict": 99.0,
+          "stuck_scans": 5
+        },
+        {
+          "name": "File health",
+          "strict": 82.0,
+          "stuck_scans": 5
+        },
+        {
+          "name": "Duplication",
+          "strict": 99.1,
+          "stuck_scans": 5
+        },
+        {
+          "name": "Abstraction fit",
+          "strict": 81.5,
+          "stuck_scans": 5
+        },
+        {
+          "name": "AI generated debt",
+          "strict": 86.5,
+          "stuck_scans": 5
+        },
+        {
+          "name": "API coherence",
+          "strict": 78.5,
+          "stuck_scans": 5
+        },
+        {
+          "name": "Auth consistency",
+          "strict": 79.5,
+          "stuck_scans": 5
+        },
+        {
+          "name": "Contracts",
+          "strict": 85.5,
+          "stuck_scans": 5
+        },
+        {
+          "name": "Convention drift",
+          "strict": 81.5,
+          "stuck_scans": 5
+        },
+        {
+          "name": "Cross-module arch",
+          "strict": 83.5,
+          "stuck_scans": 5
+        },
+        {
+          "name": "Dep health",
+          "strict": 83.5,
+          "stuck_scans": 5
+        },
+        {
+          "name": "Design coherence",
+          "strict": 82.5,
+          "stuck_scans": 5
+        },
+        {
+          "name": "Error consistency",
+          "strict": 83.5,
+          "stuck_scans": 5
+        },
+        {
+          "name": "High elegance",
+          "strict": 84.5,
+          "stuck_scans": 5
+        },
+        {
+          "name": "Stale migration",
+          "strict": 82.5,
+          "stuck_scans": 5
+        },
+        {
+          "name": "Init coupling",
+          "strict": 82.5,
+          "stuck_scans": 5
+        },
+        {
+          "name": "Logic clarity",
+          "strict": 84.5,
+          "stuck_scans": 5
+        },
+        {
+          "name": "Low elegance",
+          "strict": 84.2,
+          "stuck_scans": 5
+        },
+        {
+          "name": "Mid elegance",
+          "strict": 78.5,
+          "stuck_scans": 5
+        },
+        {
+          "name": "Naming quality",
+          "strict": 82.5,
+          "stuck_scans": 5
+        },
+        {
+          "name": "Structure nav",
+          "strict": 74.5,
+          "stuck_scans": 5
+        },
+        {
+          "name": "Test strategy",
+          "strict": 81.5,
+          "stuck_scans": 5
+        },
+        {
+          "name": "Type safety",
+          "strict": 83.5,
+          "stuck_scans": 5
+        }
+      ]
+    },
+    "actions": [
+      {
+        "type": "reorganize",
+        "detector": "orphaned",
+        "count": 65,
+        "description": "65 orphaned issues \u2014 delete dead files or relocate with `desloppify move`",
+        "command": "desloppify show orphaned --status open",
+        "impact": 0.0,
+        "dimension": "Code quality",
+        "priority": 1,
+        "lane": "restructure"
+      },
+      {
+        "type": "reorganize",
+        "detector": "flat_dirs",
+        "count": 8,
+        "description": "8 flat_dirs issues \u2014 create subdirectories and use `desloppify move`",
+        "command": "desloppify show flat_dirs --status open",
+        "impact": 0.0,
+        "dimension": "Code quality",
+        "priority": 2,
+        "lane": "restructure"
+      },
+      {
+        "type": "reorganize",
+        "detector": "single_use",
+        "count": 14,
+        "description": "14 single_use issues \u2014 inline or relocate with `desloppify move`",
+        "command": "desloppify show single_use --status open",
+        "impact": 0.0,
+        "dimension": "Code quality",
+        "priority": 3,
+        "lane": "restructure"
+      },
+      {
+        "type": "refactor",
+        "detector": "structural",
+        "count": 142,
+        "description": "142 structural work items \u2014 review large files \u2014 split only when responsibilities are clearly separable",
+        "command": "desloppify show structural --status open",
+        "impact": 0.0,
+        "dimension": "File health",
+        "priority": 4,
+        "lane": "refactor_0"
+      },
+      {
+        "type": "refactor",
+        "detector": "dupes",
+        "count": 148,
+        "description": "148 dupes work items \u2014 extract shared utility or consolidate duplicates",
+        "command": "desloppify show dupes --status open",
+        "impact": 0.0,
+        "dimension": "Duplication",
+        "priority": 5,
+        "lane": "refactor_0"
+      },
+      {
+        "type": "refactor",
+        "detector": "test_coverage",
+        "count": 64,
+        "description": "64 test_coverage work items \u2014 review test coverage gaps \u2014 focus on critical modules with many importers first; defer test writing until code quality issues are resolved",
+        "command": "desloppify show test_coverage --status open",
+        "impact": 0.0,
+        "dimension": "Test health",
+        "priority": 6,
+        "lane": "test_coverage"
+      },
+      {
+        "type": "refactor",
+        "detector": "signature",
+        "count": 156,
+        "description": "156 signature work items \u2014 consolidate inconsistent function signatures",
+        "command": "desloppify show signature --status open",
+        "impact": 0.0,
+        "dimension": "Unknown",
+        "priority": 7,
+        "lane": "refactor_0"
+      },
+      {
+        "type": "manual_fix",
+        "detector": "stale_exclude",
+        "count": 1,
+        "description": "1 stale_exclude work items \u2014 remove stale exclusion or verify it's still needed",
+        "command": "desloppify show stale_exclude --status open",
+        "impact": 0.0,
+        "dimension": "Code quality",
+        "priority": 8,
+        "lane": "refactor_1"
+      }
+    ],
+    "strategy": {
+      "fixer_leverage": {
+        "auto_fixable_count": 0,
+        "total_count": 598,
+        "coverage": 0.0,
+        "impact_ratio": 0.0,
+        "recommendation": "none"
+      },
+      "lanes": {
+        "restructure": {
+          "actions": [
+            1,
+            2,
+            3
+          ],
+          "file_count": 87,
+          "total_impact": 0.0,
+          "automation": "manual",
+          "run_first": false
+        },
+        "refactor_0": {
+          "actions": [
+            4,
+            5,
+            7
+          ],
+          "file_count": 252,
+          "total_impact": 0.0,
+          "automation": "manual",
+          "run_first": false
+        },
+        "refactor_1": {
+          "actions": [
+            8
+          ],
+          "file_count": 1,
+          "total_impact": 0.0,
+          "automation": "manual",
+          "run_first": false
+        },
+        "test_coverage": {
+          "actions": [
+            6
+          ],
+          "file_count": 64,
+          "total_impact": 0.0,
+          "automation": "manual",
+          "run_first": false
+        }
+      },
+      "can_parallelize": true,
+      "hint": "4 independent workstreams, safe to parallelize. Rescan after each phase to verify."
+    },
+    "tools": {
+      "fixers": [],
+      "move": {
+        "available": true,
+        "relevant": true,
+        "reason": "65 orphaned files + 14 single-use files + 8 flat directories",
+        "usage": "desloppify move <source> <dest> [--dry-run]"
+      },
+      "plan": {
+        "command": "desloppify plan",
+        "description": "Generate prioritized markdown cleanup plan"
+      },
+      "badge": {
+        "generated": false,
+        "in_readme": false,
+        "path": "scorecard.png",
+        "recommendation": null
+      }
+    },
+    "debt": {
+      "overall_gap": 1.8,
+      "wontfix_count": 94,
+      "worst_dimension": "Test health",
+      "worst_gap": 36.5,
+      "trend": "stable"
+    },
+    "milestone": "All T1 items cleared!",
+    "primary_action": {
+      "command": "desloppify show orphaned --status open",
+      "description": "65 orphaned issues \u2014 delete dead files or relocate with `desloppify move`"
+    },
+    "why_now": "4 independent workstreams, safe to parallelize. Rescan after each phase to verify.",
+    "verification_step": {
+      "command": "desloppify scan",
+      "reason": "revalidate after changes"
+    },
+    "risk_flags": [
+      {
+        "type": "wontfix_gap",
+        "severity": "high",
+        "message": "Strict/lenient gap is 1.8 pts with 94 wontfix issues"
+      }
+    ],
+    "strict_target": {
+      "target": 85.0,
+      "current": 82.9,
+      "gap": 2.1,
+      "state": "below",
+      "warning": null
+    },
+    "reminders": [],
+    "reminder_history": {
+      "zone_classification": 3,
+      "report_scores": 20,
+      "feedback_nudge": 3,
+      "review_issues_pending": 3,
+      "stagnant_nudge": 3,
+      "wontfix_growing": 3,
+      "review_not_run": 3
+    }
+  },
+  "config": {
+    "target_strict_score": 85,
+    "review_max_age_days": 30,
+    "review_batch_max_files": 80,
+    "holistic_max_age_days": 30,
+    "generate_scorecard": true,
+    "badge_path": "scorecard.png",
+    "exclude": [
+      "packages",
+      "docs",
+      "store",
+      "third_party",
+      "build",
+      "target",
+      "target-alpine",
+      "node_modules",
+      "dist",
+      ".vite",
+      "Pods",
+      ".symlinks",
+      "ephemeral",
+      "lib/src/rust",
+      "lib/hive",
+      "*.g.dart",
+      "*.freezed.dart",
+      "lib/generated",
+      ".dart_tool",
+      "android",
+      "web",
+      "scripts/release/*.dart",
+      "hook",
+      ".claude",
+      "lib/src/proto",
+      "frb_generated*",
+      "crates/sbm_ffi/src/frb_generated.rs",
+      "crates/sbm_ffi/src/frb_generated.io.rs",
+      "monitor/apps",
+      "monitor/target",
+      "monitor/frontend/build",
+      "monitor/frontend/dist",
+      "website/dist"
+    ],
+    "ignore": [
+      "security::lib/data/model/server/pve_config.dart::security::hardcoded_secret_name::lib/data/model/server/pve_config.dart::73",
+      "security::lib/view/widget/dist_icon.dart::security::hardcoded_secret_name::lib/view/widget/dist_icon.dart::77",
+      "security::lib/data/model/server/pve_config.dart::security::hardcoded_secret_name::lib/data/model/server/pve_config.dart::71"
+    ],
+    "ignore_metadata": {
+      "security::lib/data/model/server/pve_config.dart::security::hardcoded_secret_name::lib/data/model/server/pve_config.dart::73": {
+        "note": "Path-independent suppression fingerprints captured by suppress.",
+        "added_at": "2026-11-04T07:53:38+00:00",
+        "fingerprints": [
+          "fff0abb27bf6a777"
+        ]
+      },
+      "security::lib/view/widget/dist_icon.dart::security::hardcoded_secret_name::lib/view/widget/dist_icon.dart::77": {
+        "note": "Path-independent suppression fingerprints captured by suppress.",
+        "added_at": "2026-11-04T07:53:39+00:00",
+        "fingerprints": [
+          "2a3a322272f7f619"
+        ]
+      },
+      "security::lib/data/model/server/pve_config.dart::security::hardcoded_secret_name::lib/data/model/server/pve_config.dart::71": {
+        "note": "Path-independent suppression fingerprints captured by suppress.",
+        "added_at": "2026-11-24T13:28:37+00:00",
+        "fingerprints": [
+          "3e5c7f94154bbb83"
+        ]
+      }
+    },
+    "zone_overrides": {},
+    "review_dimensions": [],
+    "large_files_threshold": 0,
+    "props_threshold": 0,
+    "issue_noise_budget": 10,
+    "issue_noise_global_budget": 0,
+    "execution_log_max_entries": 10000,
+    "needs_rescan": false,
+    "languages": {},
+    "commit_tracking_enabled": true,
+    "commit_pr": 0,
+    "commit_default_branch": "",
+    "commit_message_template": "desloppify: {status} {count} issue(s) \u2014 {summary}",
+    "trust_plugins": false,
+    "transition_messages": {},
+    "hermes_enabled": false,
+    "hermes_models": {
+      "execute": "openrouter:x-ai/grok-4.20-beta",
+      "review": "openrouter:google/gemini-3.1-pro-preview"
+    }
+  }
+}

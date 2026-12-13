@@ -1,0 +1,107 @@
+{
+  "batch": "test_strategy",
+  "batch_index": 10,
+  "assessments": {"test_strategy": 81.0},
+  "dimension_notes": {
+    "test_strategy": {
+      "evidence": [
+        "408 *_test.dart files against ~674 non-generated lib files, split by feature under test/unit/{ssh,terminal,file,server,virt,monitor,store,...} plus test/widget, test/e2e and test/migration.",
+        "test/migration/ has one permanent test per schema step (m004_id_remap_test.dart ... m029_drop_theme_store_url_test.dart) plus Hive import tests, so every storage migration is checked against data the previous release wrote.",
+        "Parser tests read the Rust crate's own fixtures (test/unit/server/proc_test.dart reads crates/sbm_parser/tests/fixtures/process/$name; services_action_command_test.dart reads crates/sbm_parser/tests/fixtures/systemd/list_units.txt), so Dart and Rust assert against one copy of server output.",
+        "The generic sync engine is tested through in-memory fakes of its ports (test/unit/store/log_sync_test.dart `_Log implements SyncLogTransport`, segment_sync_test.dart `_KeyFile implements SyncKeyFile`), but the LK Cloud adapter that maps server refusals onto those ports (lib/core/lkc_log_sync.dart: 'sync_log_full' -> SyncLogFull, 'sync_snapshot_stale' -> false, LkcSyncErrorKind.changed -> false) has no test.",
+        "No golden/snapshot tests (0 matchesGoldenFile); timing waits are bounded deadline polls on real sockets (e.g. test/unit/ssh/socks5_test.dart, virt/pve_termproxy_test.dart) and real-binary tests skip cleanly (tmux_control_real_protocol_test.dart markTestSkipped when tmux is absent).",
+        "Platform-gated logic is extracted into pure functions to be testable (test/widget/live_activity_switch_test.dart documents that TermSessionManager._syncLatest is behind isIOS and tests ios_live_activity_policy.dart instead), yet the rest of TermSessionManager (active-id fallback in remove(), _mostUrgentProgram, _drainSync coalescing) has no test.",
+        "lib/core/service/ssh_discovery.dart parses `ip -o -4 addr`, `/sbin/ifconfig`, dns-sd and avahi output with regexes and does CIDR math in private helpers (_Cidr.enumerateHosts, hex netmask conversion) with no tests.",
+        "lib/data/provider/ai/remote_agent.dart exposes `@visibleForTesting static void reset()` but no test references RemoteAgentTasks; its pagination/selection state (tasks, more, loading, _loadingMore, newOn/selected exclusivity) is untested.",
+        "The mechanical test_coverage detector over-reports: lib/core/llm/app_tools.dart is flagged untested but test/unit/ai/llm_agent_test.dart asserts SnippetTool/BenchmarkTool/RemoteDesktopTool preApprove decisions through tools.dart."
+      ],
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor",
+      "confidence": "medium",
+      "sub_axes": {}
+    }
+  },
+  "dimension_judgment": {
+    "test_strategy": {
+      "dimension_character": "The test strategy is deliberate and broad: feature-split unit suites, a permanent migration test per schema step, fixtures shared with the Rust parser, fakes at the sync engine's ports, opt-in real-host e2e, and no snapshot reliance. The gaps sit at adapter and orchestration edges — the LK Cloud sync adapter's error mapping, the Dart-side SSH discovery parser, and static global coordinators (TermSessionManager, RemoteAgentTasks) whose logic is reachable only through platform gates or unused test hooks.",
+      "score_rationale": "Core business logic, storage and parsers are well covered with low fragility, which places this above the 80 'solid but uneven' anchor. It is held near that anchor by untested adapters that translate server refusals into sync semantics, untested regex parsing of local command output, and static-singleton coordinators with no tests despite a test hook existing."
+    }
+  },
+  "issues": [
+    {
+      "dimension": "test_strategy",
+      "identifier": "lkc_sync_adapter_error_mapping_untested",
+      "summary": "LK Cloud sync adapter's refusal-to-semantics mapping has no test, while the engine it feeds is tested only through fakes",
+      "related_files": ["lib/core/lkc_log_sync.dart", "test/unit/store/log_sync_test.dart", "test/unit/store/segment_sync_test.dart"],
+      "evidence": [
+        "LkcLogTransport.append rethrows as SyncLogFull only when e.kind == refused && e.reason == 'sync_log_full'; putSnapshot returns false only for reason 'sync_snapshot_stale'; putBlob swallows only LkcSyncErrorKind.changed; LkcKeyFile.write returns false on changed.",
+        "log_sync_test.dart and segment_sync_test.dart implement SyncLogTransport / SyncKeyFile with in-memory fakes, so the engine's handling of SyncLogFull / stale snapshot is tested but nothing verifies the real adapter produces those signals.",
+        "grep for LkcLogTransport, LkcKeyFile, LkcLogSync in test/ returns no files."
+      ],
+      "suggestion": "Add a contract test that runs LkcLogTransport and LkcKeyFile against a stub of the LkcSync client throwing each LkcSyncError (refused/sync_log_full, refused/sync_snapshot_stale, changed, other) and asserts the SyncLogFull throw, false returns and rethrows; reuse the same assertions the fake _Log satisfies so both implementations share one contract.",
+      "confidence": "high",
+      "impact_scope": "module",
+      "fix_scope": "single_edit"
+    },
+    {
+      "dimension": "test_strategy",
+      "identifier": "ssh_discovery_parsing_untested",
+      "summary": "SSH discovery parses ip/ifconfig/dns-sd/avahi output and does CIDR math in private, untested code",
+      "related_files": ["lib/core/service/ssh_discovery.dart"],
+      "evidence": [
+        "_localIPv4Cidrs parses `ip -o -4 addr show scope global` with _ipv4AddrRegExp and `/sbin/ifconfig` with _ifconfigAddrRegExp, converting a hex netmask by shifts into a dotted mask.",
+        "_Cidr.enumerateHosts iterates network+1..broadcast-1; _mdnsSshCandidates parses dns-sd and avahi output with _sshServiceRegExp/_dnsSdAddressRegExp/_avahiAddressRegExp.",
+        "All of these are private (_Cidr, static _localIPv4Cidrs) and no test references SshDiscoveryService."
+      ],
+      "suggestion": "Extract the output parsers and CIDR helpers into pure functions (or move them to Rust per the project's 'Rust owns parsing' rule) and test them against captured `ip`, `ifconfig`, `dns-sd` and `avahi-browse` outputs, including /31, /32 and non-matching lines.",
+      "confidence": "high",
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor"
+    },
+    {
+      "dimension": "test_strategy",
+      "identifier": "remote_agent_tasks_unused_test_hook",
+      "summary": "RemoteAgentTasks has a @visibleForTesting reset() but no test exercises its pagination and selection state",
+      "related_files": ["lib/data/provider/ai/remote_agent.dart"],
+      "evidence": [
+        "remote_agent.dart:263 declares `@visibleForTesting static void reset()`; grep for RemoteAgentTasks in test/ returns nothing.",
+        "The class holds static ValueNotifiers tasks/more/loading/errors/modes plus _loadingMore, _links and _followers, and servers() filters by agentCapabilities features 'agent_mode' and access.ok — none of it covered."
+      ],
+      "suggestion": "Add a unit test using a ProviderContainer as AgentScope.container and a fake monitor client: verify servers() filtering, first-page/next-page cursor handling in more/loading, and newOn/selected exclusivity, calling reset() in tearDown.",
+      "confidence": "medium",
+      "impact_scope": "module",
+      "fix_scope": "single_edit"
+    },
+    {
+      "dimension": "test_strategy",
+      "identifier": "term_session_registry_untested",
+      "summary": "TermSessionManager's session registry logic is untested; only the extracted Live Activity policy is",
+      "related_files": ["lib/data/ssh/session_manager.dart", "test/widget/live_activity_switch_test.dart"],
+      "evidence": [
+        "remove() falls back _activeId to _entries.keys.firstOrNull; _mostUrgentProgram picks the lowest ProgramState.index; _drainSync coalesces via _syncDirty/_syncing — none tested.",
+        "live_activity_switch_test.dart states that _syncLatest is behind isIOS and so tests only ios_live_activity_policy.dart; the manager is all static state with no reset hook."
+      ],
+      "suggestion": "Extract the registry (entries, active-id selection, most-urgent selection) into a pure class the static facade delegates to, and unit-test add/updateStatus/updateProgram/remove sequences; keep platform calls behind an injected sink so _drainSync coalescing can be tested with a fake.",
+      "confidence": "medium",
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor"
+    }
+  ],
+  "retrospective": {
+    "root_causes": ["Static global coordinators (abstract final class with static state) make adapter/orchestration code hard to test, so tests target extracted pure pieces and leave the coordinators uncovered."],
+    "likely_symptoms": ["term_session_registry_untested", "remote_agent_tasks_unused_test_hook"],
+    "possible_false_positives": ["test_coverage detector flags lib/core/llm/app_tools.dart as untested although llm_agent_test.dart covers its preApprove decisions via tools.dart; file-name-based mapping overstates gaps."]
+  },
+  "context_updates": {
+    "test_strategy": {
+      "add": [
+        {"header": "Permanent per-step migration tests", "description": "test/migration holds one test per schema step fed by data a previous release wrote, so storage upgrades are protected from regeneration-to-pass.", "settled": true, "positive": true},
+        {"header": "Parser fixtures shared with Rust crates", "description": "Dart tests read crates/sbm_parser/tests/fixtures directly, so both sides assert against one copy of real server output and cannot drift.", "settled": true, "positive": true},
+        {"header": "Fakes at sync engine ports", "description": "LogSync and segment sync are tested through in-memory SyncLogTransport/SyncKeyFile fakes, keeping engine tests independent of network and the LK Cloud client.", "settled": true, "positive": true},
+        {"header": "Opt-in real-host e2e, skipped cleanly", "description": "e2e and real-binary tests (SSH hosts, tmux, RDP) skip via env vars or markTestSkipped, so the default suite has no external-state dependency.", "settled": true, "positive": true},
+        {"header": "Source-scan guard tests", "description": "A few tests regex-scan lib/ for known bug shapes (paths_init_test, dialog_controller_dispose_test); a deliberate lint-like tradeoff that is heuristic but cheap.", "settled": false, "positive": false},
+        {"header": "Coverage detector overstates gaps", "description": "Tests are organized by feature, not by file, so file-name-based coverage mapping flags modules (e.g. app_tools.dart) that are tested through their facade.", "settled": true, "positive": false}
+      ]
+    }
+  }
+}

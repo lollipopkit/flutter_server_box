@@ -1,0 +1,187 @@
+{
+  "batch": "ai_generated_debt",
+  "batch_index": 13,
+  "assessments": {
+    "ai_generated_debt": 86.5
+  },
+  "dimension_notes": {
+    "ai_generated_debt": {
+      "evidence": [
+        "Across 775 non-generated Dart files in lib/, there are zero debugPrint() calls, zero ad-hoc print() console dumps, virtually zero generic verb-noun placeholders (handleData/processItem/doOperation), and almost no restating inline comments; high comment ratios in files such as lib/data/model/file/file_backend.dart, lib/core/service/ip_geo.dart, lib/core/utils/db_rescue.dart, and lib/core/service/diagnostics_platform.dart reflect genuine WHY explanations (invariants, privacy policies, platform quirks, bug history).",
+        "Core subsystems deliberately centralize repetitive error handling: MethodChans._invoke/_invokeVoid in lib/core/chan.dart, FirewallView.read/run/privileged in lib/view/page/firewall/common.dart, and bmcFailureText/toastBmcPowerResult in lib/view/page/bmc/common.dart.",
+        "Identical multi-clause VirtErr + fallback Toast.error catch blocks are copied verbatim across 8 files in lib/view/page/virt/ (16+ sites in backup_jobs.dart, backups.dart, create.dart, guest.dart, hardware.dart, settings.dart, snapshots.dart, storage.dart), with copy-paste drift omitting Loggers.app.warning in settings.dart:891 and hardware.dart:1728 and dropping the fallback catch in hardware.dart:1944.",
+        "lib/view/page/ssh/page/init.dart lines 243-307 repeat the exact same 9-line null-check, try/catch, warning log, and Toast.error(libL10n.fail) pattern across 6 consecutive tmux control action methods.",
+        "lib/view/page/private_key/edit.dart wraps synchronous _keyController.text writes in impossible try/catch blocks immediately after if (!mounted) return; (lines 152-161 and 538-546) and splits three sequential File operations into three separate identical try/catch blocks (lines 497-537); lib/data/provider/file_transfer.dart:28-34 uses try/catch around singleWhere instead of firstWhereOrNull.",
+        "Pass-through wrappers with no added logic appear in lib/data/provider/virt/virt.dart (11 one-line _backend.* forwarders with boilerplate 'See [VirtBackend.*].' doc comments despite backend already being exposed publicly at line 519) and lib/view/page/ssh/page/page.dart (reconnectFromToolbar() forwarding to its own already-public reconnect() at line 329, plus pickSnippetFromToolbar/openAgentFromToolbar).",
+        "Verbose multi-paragraph docstrings drifted in lib/core/service/diagnostics_upload.dart:189-247, where the 17-line docstring for scrubWithStoredIdentifiers is stacked directly onto groupByCallSite's 8-line docstring, leaving scrubWithStoredIdentifiers undocumented."
+      ],
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor",
+      "confidence": "high",
+      "issues_preventing_higher_score": "Eliminating the 8-file copy-pasted VirtErr/Toast catch boilerplate in lib/view/page/virt/, collapsing the 6 verbatim tmux control catch blocks in lib/view/page/ssh/page/init.dart, removing the impossible synchronous try/catch guards in lib/view/page/private_key/edit.dart, pruning zero-logic pass-through forwarders in virt.dart and ssh/page/page.dart, and re-attaching the misplaced docstring in diagnostics_upload.dart would bring this dimension cleanly into the 90+ range."
+    }
+  },
+  "dimension_judgment": {
+    "ai_generated_debt": {
+      "dimension_character": "The Dart codebase is largely purpose-driven and remarkably free of classic LLM-hallmark clutter: comments consistently explain WHY rather than narrating syntax, debug logging is disciplined with no console-dump spam, and domain naming is crisp across 775 files. The friction that does exist is concentrated in specific pockets rather than pervasive noise — chiefly copy-pasted UI error-handling boilerplate across the virtualization pages and tmux control actions, clusters of zero-logic pass-through forwarders on VirtHostNotifier and SSHPageState, and isolated defensive overengineering in private-key editing.",
+      "score_rationale": "Against the global anchors (90 = strong with isolated rough edges, 80 = solid but uneven with recurring friction), the codebase sits at 86.5: strong codebase-wide hygiene in comments, logging, and naming pushes the score well above 80, while one subsystem-wide boilerplate cluster (16+ duplicated VirtErr catch blocks across 8 virt views with observable drift) plus several module-level pockets of pass-through ceremony and redundant try/catch guards keep it just shy of 90."
+    }
+  },
+  "issues": [
+    {
+      "dimension": "ai_generated_debt",
+      "identifier": "virt_err_toast_boilerplate",
+      "summary": "Verbatim VirtErr and fallback Toast.error catch blocks copied across 8 virt pages with logging drift",
+      "related_files": [
+        "lib/view/page/virt/common.dart",
+        "lib/view/page/virt/backup_jobs.dart",
+        "lib/view/page/virt/guest.dart",
+        "lib/view/page/virt/storage.dart",
+        "lib/view/page/virt/settings.dart",
+        "lib/view/page/virt/hardware.dart",
+        "lib/view/page/virt/backups.dart",
+        "lib/view/page/virt/create.dart",
+        "lib/view/page/virt/snapshots.dart"
+      ],
+      "evidence": [
+        "16+ call sites across 8 files (backup_jobs.dart:466,486,507; guest.dart:505,618,710,729; storage.dart:836,998,1252; backups.dart:659; create.dart:1207; snapshots.dart:777; settings.dart:340,889; hardware.dart:1726) repeat the same on VirtErr catch (e) { Toast.error(e.title, body: e.detail); } catch (e, s) { Loggers.app.warning(...); Toast.error(libL10n.fail, body: '$e'); } block.",
+        "Copy-paste drift has already occurred: settings.dart:891 and hardware.dart:1728 drop Loggers.app.warning in the fallback catch, and hardware.dart:1944 drops the fallback catch entirely.",
+        "lib/view/page/virt/common.dart already centralizes VirtErrUi and VirtErrCard, while lib/view/page/virt/edit_pane.dart only wraps VirtResourceChange via virtManageFor."
+      ],
+      "suggestion": "Add a small toastVirtError(Object error, StackTrace stack, String context) helper in lib/view/page/virt/common.dart that toasts e.title/e.detail for VirtErr and logs plus toasts unexpected failures, then replace the 16+ duplicated multi-clause catches across the virt pages with catch (e, s) { toastVirtError(e, s, '...'); }.",
+      "confidence": "high",
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor",
+      "root_cause_cluster": "repeated_ui_action_error_boilerplate"
+    },
+    {
+      "dimension": "ai_generated_debt",
+      "identifier": "tmux_control_action_boilerplate",
+      "summary": "Six consecutive tmux control methods in ssh/page/init.dart repeat the same 9-line guard and catch block",
+      "related_files": [
+        "lib/view/page/ssh/page/init.dart"
+      ],
+      "evidence": [
+        "_selectTmuxWindow (lines 243-252), _selectTmuxPane (254-263), _closeTmuxPane (265-274), _createTmuxWindow (276-285), _closeTmuxWindow (287-296), and _toggleTmuxZoom (298-307) each duplicate final control = _tmuxControl; if (control == null) return; try { await control.<op>; } catch (e, st) { Loggers.app.warning('Failed to ...', e, st); if (mounted) Toast.error(libL10n.fail); }.",
+        "The identical catch body appears a seventh time in _showTmuxControlSessionSwitcher (lines 1299-1302)."
+      ],
+      "suggestion": "Extract a private _runTmuxControl(String label, Future<void> Function(TmuxControlClient control) run) helper in lib/view/page/ssh/page/init.dart so each of the six tmux actions becomes a single-line call.",
+      "confidence": "high",
+      "impact_scope": "module",
+      "fix_scope": "single_edit",
+      "root_cause_cluster": "repeated_ui_action_error_boilerplate"
+    },
+    {
+      "dimension": "ai_generated_debt",
+      "identifier": "private_key_edit_defensive_overengineering",
+      "summary": "Impossible try/catch guards after mounted checks and split identical File try/catch blocks in private_key/edit.dart",
+      "related_files": [
+        "lib/view/page/private_key/edit.dart"
+      ],
+      "evidence": [
+        "Lines 152-161 check if (!mounted) return; (line 152), check if (!mounted || _keyController.text.isNotEmpty) return; four lines later with no await in between (line 156), and then wrap _keyController.text = clipdata; in try { ... } catch (_) { // Controller may be disposed if page was popped. } even though _keyController is only disposed in dispose().",
+        "_onTapPickFile (lines 497-546) splits file.exists(), file.stat(), and file.readAsString() into three separate identical try { ... } catch (e) { if (!mounted) return; Toast.error('${libL10n.fail}: $e'); return; } blocks (each immediately followed by another if (!mounted) return;), and then wraps synchronous _keyController.text = ...; _keyShown.value = true; in try { ... } catch (_) { // Controller disposed. } immediately after if (!mounted) return; at line 538."
+      ],
+      "suggestion": "Merge the three sequential File operations in _onTapPickFile into one try/catch block, remove the duplicate if (!mounted) checks that have no intervening await, and delete both try/catch wrappers around synchronous _keyController.text assignments.",
+      "confidence": "high",
+      "impact_scope": "local",
+      "fix_scope": "single_edit"
+    },
+    {
+      "dimension": "ai_generated_debt",
+      "identifier": "virt_host_notifier_passthrough_wrappers",
+      "summary": "VirtHostNotifier defines 11 zero-logic _backend pass-through methods despite exposing backend publicly",
+      "related_files": [
+        "lib/data/provider/virt/virt.dart"
+      ],
+      "evidence": [
+        "VirtHostNotifier already exposes VirtBackend get backend => _backend; publicly at line 519 (carrying the VirtErrType.serverRemoved guard).",
+        "Lines 942-1047 and 1180-1188 still declare 11 zero-logic forwarders (nextVmid, createOptions, allBackupJobs, allBackupStorages, runBackupJob, checkSchedule, editBackup, networkChanges, storagePools, volumes, networks) that only delegate to _backend with identical parameters and boilerplate '/// See [VirtBackend.*].' doc comments; allBackupJobs, allBackupStorages, and networkChanges are only called by providers in virt.dart itself (lines 1291, 1301, 1442)."
+      ],
+      "suggestion": "Call host.backend.<method>() directly from the providers in virt.dart and stateless view callers, keeping methods on VirtHostNotifier only when the notifier adds state transitions, _guest() resolution, or revision bumps.",
+      "confidence": "medium",
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor"
+    },
+    {
+      "dimension": "ai_generated_debt",
+      "identifier": "ssh_page_toolbar_passthroughs",
+      "summary": "SSHPageState defines redundant *FromToolbar pass-through wrappers, including one wrapping its own public reconnect()",
+      "related_files": [
+        "lib/view/page/ssh/page/page.dart",
+        "lib/view/page/ssh/tab.dart"
+      ],
+      "evidence": [
+        "lib/view/page/ssh/page/page.dart:329 defines Future<void> reconnectFromToolbar() => reconnect(); even though reconnect() is already public on SSHPageState.",
+        "Lines 326 and 364 define pickSnippetFromToolbar() => _pickSnippet() and openAgentFromToolbar() => _showAskAiPanel() with no added logic, and page.dart:928 calls openAgentFromToolbar internally."
+      ],
+      "suggestion": "Delete reconnectFromToolbar() and call reconnect() directly from lib/view/page/ssh/tab.dart:720; expose pickSnippet() and openAgent() directly instead of wrapping private methods behind *FromToolbar pass-throughs.",
+      "confidence": "medium",
+      "impact_scope": "local",
+      "fix_scope": "single_edit"
+    },
+    {
+      "dimension": "ai_generated_debt",
+      "identifier": "diagnostics_upload_misplaced_docstring",
+      "summary": "17-line docstring for scrubWithStoredIdentifiers is merged onto groupByCallSite, leaving the target undocumented",
+      "related_files": [
+        "lib/core/service/diagnostics_upload.dart"
+      ],
+      "evidence": [
+        "Lines 189-205 document scrubbing outgoing events with stored server/BMC identifiers and returning null if stores cannot be read (the contract of scrubWithStoredIdentifiers at line 231).",
+        "Lines 206-213 immediately continue with the RangeError fingerprinting doc for groupByCallSite (line 215) with no separator, so groupByCallSite displays a contradictory 25-line hybrid doc comment while scrubWithStoredIdentifiers has none."
+      ],
+      "suggestion": "Move lines 189-205 directly above @visibleForTesting static sentry.SentryEvent? scrubWithStoredIdentifiers at line 230.",
+      "confidence": "high",
+      "impact_scope": "local",
+      "fix_scope": "single_edit"
+    }
+  ],
+  "retrospective": {
+    "root_causes": [
+      "UI action flows that handle typed domain errors (VirtErr, TmuxControlClient failures) grew page-by-page without extracting a tiny local error-to-toast helper early, leading to repeated catch blocks and gradual drift.",
+      "High-volume prose docstrings on core services carry valuable WHY context but are more brittle under insertion edits when kept far from or split across sibling helpers."
+    ],
+    "likely_symptoms": [
+      "virt_err_toast_boilerplate",
+      "tmux_control_action_boilerplate"
+    ],
+    "possible_false_positives": []
+  },
+  "context_updates": {
+    "ai_generated_debt": {
+      "add": [
+        {
+          "header": "Comments consistently explain WHY rather than restating code",
+          "description": "High comment ratios in core services and models (file_backend.dart, ip_geo.dart, db_rescue.dart, diagnostics_platform.dart, self_addr.dart) exist to record invariants, privacy/F-Droid boundaries, platform quirks, and bug postmortems rather than narrating syntax. Treating comment ratio alone as AI bloat would misclassify deliberate engineering documentation.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Structured logging with zero debug console dump spam",
+          "description": "Production Dart code contains zero debugPrint() calls, zero ad-hoc print() dumps, and no entry/exit function trace logging. Diagnostics route through Loggers.app.* at real I/O and failure boundaries, keeping control flow readable.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Domain-specific naming without generic LLM verb placeholders",
+          "description": "Classes and methods across lib/ use concrete server-management domain terms rather than vague generic handlers (handleData, processItem, doOperation), making responsibilities clear without reading implementations.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Centralized boundary helpers in core and newer feature views",
+          "description": "Modules such as MethodChans (lib/core/chan.dart), FirewallView (lib/view/page/firewall/common.dart), and bmc/common.dart deliberately factor platform-channel, sudo-exec, and Redfish error handling into small shared helpers rather than copying try/catch blocks per action.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Prose-heavy architectural docstrings on core modules",
+          "description": "Core services, stores, and complex widgets often carry 15-35 line essay-style doc blocks explaining design tradeoffs and rejected alternatives. This preserves valuable context for future maintainers but requires care during edits so doc blocks stay aligned with their target declarations.",
+          "settled": true,
+          "positive": false
+        }
+      ]
+    }
+  }
+}

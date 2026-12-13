@@ -1,0 +1,237 @@
+{
+  "batch": "contract_coherence",
+  "batch_index": 18,
+  "assessments": {
+    "contract_coherence": 85.5
+  },
+  "dimension_notes": {
+    "contract_coherence": {
+      "evidence": [
+        "Core seams (FileBackend, VirtBackend, ServerCapabilities, ServerDataSource, CommandExec, ShellBackend, SshDiscovery, EntityStore) define explicit contracts with capability traits and domain error types, and 95%+ of implementations uphold them.",
+        "lib/core/monitor/exec.dart:59 returns ExecResult(exitCode: null, stdout: '', stderr: '') on cancel without mayStillRun: true despite class doc lines 21-24 stating cancellation does not stop the remote command, suppressing safety warnings in lib/data/provider/ai/global_agent_tools.dart:982,999,1017.",
+        "lib/data/admin/firewall.dart:7-10 omits checking result.succeeded unlike all six sibling managers in lib/data/admin/, silently turning non-zero exec failures into an empty FirewallProbeResult.",
+        "lib/data/terminal/tmux/tmux_session_scanner.dart:35-51 catches all exceptions inside isTmuxAvailable(), causing tryListSessions() to return [] instead of null on shell failure; lib/data/terminal/tmux/tmux_session.dart:57,60 exposes network-bound commands with mutation as Dart getters.",
+        "lib/data/model/file/backend/monitor.dart:84 delegates chmod() to _client.fsChmod() even when traits.permissions is false, violating FileBackend.chmod's UnsupportedError contract.",
+        "lib/data/provider/virt/pve_backend.dart:655-658 rethrows non-DioException errors raw in upload(), breaking VirtBackend's 'Every method throws VirtErr' contract assumed by lib/view/page/virt/storage.dart:998.",
+        "lib/data/provider/services.dart:144 short-circuits _isRoot(exec) on _spi.isRoot despite comments at lines 62-64 and 95-98 explaining Spi.isRoot only reflects SSH and is wrong for MonitorExec.",
+        "Docstring drift at lib/data/model/file/backend/scp.dart:31-32 (claiming close() does nothing while it cancels active channels/sessions/spoolers), lib/data/model/file/file_backend.dart:168,221, lib/core/monitor/http.dart:1106, and lib/core/sync/category.dart:36-42; static-map read mutation in lib/data/model/app/scripts/script_consts.dart:55-62."
+      ],
+      "impact_scope": "subsystem",
+      "fix_scope": "single_edit",
+      "confidence": "high",
+      "issues_preventing_higher_score": "Six localized behavioral contract breaches across transport, file, virtualization, and tmux seams (omitted mayStillRun on MonitorExec cancel, unchecked exit status in FirewallProbe.run, error-as-empty in TmuxSessionScanner plus I/O getters on TmuxSession, unguarded MonitorFileBackend.chmod, non-VirtErr leak in PveBackend.upload, and _spi.isRoot short-circuit in ServicesNotifier._isRoot) carry concrete caller-visible impact and prevent a 90+ score."
+    }
+  },
+  "dimension_judgment": {
+    "contract_coherence": {
+      "dimension_character": "The codebase exhibits unusually strong contract discipline at its primary architectural boundaries: interfaces like FileBackend, VirtBackend, ServerCapabilities, ServerDataSource, and EntityStore declare explicit behavioral and error contracts that most implementations honor, with minimal dynamic usage and clean getter purity across stores and models. However, several secondary transport and backend edge cases — especially where Monitor HTTP behavior diverges from SSH assumptions, plus isolated slips in FirewallProbe, TmuxSessionScanner, and PveBackend.upload — silently violate their stated error, return, or capability contracts, and a few thorough docstrings have drifted after refactors.",
+      "score_rationale": "Against the global anchors (100=exemplary, 90=strong with minor low-impact rough edges, 80=solid but uneven with recurring friction), the systemic clarity and adherence of core contracts keep this well above 80. It is held back from 90 by six high-confidence behavioral contract violations that break real downstream expectations (missed mayStillRun warnings, swallowed firewall probe failures, bypassed tmux retry paths, uncaught non-VirtErr upload failures, and skipped sudo on dual-transport Monitor servers), yielding 85.5."
+    }
+  },
+  "issues": [
+    {
+      "dimension": "contract_coherence",
+      "identifier": "monitor_exec_cancel_missing_may_still_run",
+      "summary": "MonitorExec.run omits mayStillRun: true when cancelled despite leaving remote command running",
+      "related_files": [
+        "lib/core/monitor/exec.dart",
+        "lib/data/provider/ai/global_agent_tools.dart"
+      ],
+      "evidence": [
+        "lib/core/monitor/exec.dart:21-24 documents that cancelling MonitorExec stops waiting, not the remote command on the agent.",
+        "ExecResult.mayStillRun (packages/fl_tty/lib/src/exec/exec.dart:35-39) explicitly covers sources that cannot stop a cancelled command.",
+        "lib/core/monitor/exec.dart:59 returns const ExecResult(exitCode: null, stdout: '', stderr: '') with mayStillRun defaulting to false (and ExecResult.succeeded evaluating to true).",
+        "lib/data/provider/ai/global_agent_tools.dart:982,999,1017 relies on result.mayStillRun to show l10n.agentCommandMayStillRun and emit may_still_run: true to the model."
+      ],
+      "suggestion": "Return const ExecResult(exitCode: null, stdout: '', stderr: '', mayStillRun: true) on cancellation at lib/core/monitor/exec.dart:59.",
+      "confidence": "high",
+      "impact_scope": "subsystem",
+      "fix_scope": "single_edit",
+      "root_cause_cluster": "monitor_transport_contract_edge_cases"
+    },
+    {
+      "dimension": "contract_coherence",
+      "identifier": "firewall_probe_ignores_command_failure",
+      "summary": "FirewallProbe.run ignores result.succeeded and returns an empty probe instead of throwing",
+      "related_files": [
+        "lib/data/admin/firewall.dart",
+        "lib/data/admin/service_manager.dart",
+        "lib/view/page/firewall/firewall.dart"
+      ],
+      "evidence": [
+        "Every sibling manager in lib/data/admin/ (ServiceManager.probe, CronManager.list, SharesManager.read, StorageManager.view, UserManager.list, CustomCmdManager.list) checks result.succeeded or exit status and throws on command failure.",
+        "lib/data/admin/firewall.dart:7-10 passes result.stdout directly to firewallParseProbe without checking result.succeeded, even though PROBE_SCRIPT exits 0 on normal completion.",
+        "lib/view/page/firewall/firewall.dart:117-128 catches exceptions from FirewallProbe.run to populate _failure, so non-zero exec failures silently render as no firewall detected."
+      ],
+      "suggestion": "Add `if (!result.succeeded) throw CommandFailed('firewall probe', result);` in FirewallProbe.run before calling firewallParseProbe, matching ServiceManager.probe.",
+      "confidence": "high",
+      "impact_scope": "module",
+      "fix_scope": "single_edit"
+    },
+    {
+      "dimension": "contract_coherence",
+      "identifier": "tmux_scanner_error_contract_and_io_getters",
+      "summary": "TmuxSessionScanner returns [] instead of null on discovery errors; TmuxSession hides SSH I/O in getters",
+      "related_files": [
+        "lib/data/terminal/tmux/tmux_session_scanner.dart",
+        "lib/data/terminal/tmux/tmux_session.dart",
+        "lib/view/page/ssh/page/init.dart"
+      ],
+      "evidence": [
+        "lib/data/terminal/tmux/tmux_session_scanner.dart:46-51 promises tryListSessions() returns null when listing fails and [] only when tmux is absent or no server is running.",
+        "Line 51 delegates to _ensureTmuxResolved() -> isTmuxAvailable() (lines 35-44), which swallows all exceptions into false, making a shell timeout or dropped channel return const [] instead of null and bypassing the null-check retry path at lib/view/page/ssh/page/init.dart:1167.",
+        "lib/data/terminal/tmux/tmux_session.dart:57,60 exposes isAvailable and sessions as Dart getters that run remote shell commands with 5s timeouts and mutate _scanner._tmuxBin, while sibling tryListWindows (line 63) is a method."
+      ],
+      "suggestion": "Let _ensureTmuxResolved() propagate shell/timeout failures (returning false only when tmuxParseFind returns null) so tryListSessions() returns null on error and [] only when tmux is absent; replace TmuxSession.isAvailable and TmuxSession.sessions getters with async methods.",
+      "confidence": "high",
+      "impact_scope": "module",
+      "fix_scope": "single_edit"
+    },
+    {
+      "dimension": "contract_coherence",
+      "identifier": "monitor_file_backend_chmod_ignores_permissions_trait",
+      "summary": "MonitorFileBackend.chmod calls fsChmod even when traits.permissions is false",
+      "related_files": [
+        "lib/data/model/file/backend/monitor.dart",
+        "lib/data/model/file/file_backend.dart"
+      ],
+      "evidence": [
+        "lib/data/model/file/file_backend.dart:208-211 specifies that FileBackend.chmod throws UnsupportedError wherever FileBackendTraits.permissions is false.",
+        "LocalFileBackend (lib/data/model/file/backend/local.dart:127-130) enforces this contract by throwing UnsupportedError.",
+        "lib/data/model/file/backend/monitor.dart:22-25,34-40 exposes traits.permissions from _permissions (default false), but chmod() at line 84 unconditionally calls _client.fsChmod(path, mode)."
+      ],
+      "suggestion": "Add `if (!_permissions) throw UnsupportedError('This Monitor does not expose file permissions');` at the start of MonitorFileBackend.chmod.",
+      "confidence": "high",
+      "impact_scope": "module",
+      "fix_scope": "single_edit",
+      "root_cause_cluster": "monitor_transport_contract_edge_cases"
+    },
+    {
+      "dimension": "contract_coherence",
+      "identifier": "pve_backend_upload_leaks_non_virterr",
+      "summary": "PveBackend.upload rethrows non-DioException errors raw instead of VirtErr",
+      "related_files": [
+        "lib/data/provider/virt/pve_backend.dart",
+        "lib/data/provider/virt/backend.dart",
+        "lib/view/page/virt/storage.dart"
+      ],
+      "evidence": [
+        "lib/data/provider/virt/backend.dart:17 and lib/data/provider/virt/virt.dart:1135 state that every VirtBackend method and VirtHostNotifier.upload throws VirtErr.",
+        "LibvirtBackend.upload wraps all non-VirtErr errors (including upload.open() failures) into VirtErr (lib/data/provider/virt/libvirt/manage.dart:260-262).",
+        "lib/data/provider/virt/pve_backend.dart:655-658 catches non-DioException errors with `catch (_) { if (cancelled) return false; rethrow; }`, letting FileSystemException from upload.open() bypass `on VirtErr catch (e)` in lib/view/page/virt/storage.dart:998."
+      ],
+      "suggestion": "Replace `catch (_) { if (cancelled) return false; rethrow; }` in PveBackend.upload with `catch (e) { if (cancelled) return false; throw _toErr(e); }`.",
+      "confidence": "high",
+      "impact_scope": "module",
+      "fix_scope": "single_edit"
+    },
+    {
+      "dimension": "contract_coherence",
+      "identifier": "services_is_root_contradicts_monitor_contract",
+      "summary": "ServicesNotifier._isRoot short-circuits on Spi.isRoot despite documenting it is invalid for Monitor",
+      "related_files": [
+        "lib/data/provider/services.dart"
+      ],
+      "evidence": [
+        "lib/data/provider/services.dart:62-64 and 95-98 explicitly document that root status must be queried from the server rather than taken from Spi.isRoot, because Spi.isRoot only knows the SSH user while a Monitor agent runs as its own account.",
+        "lib/data/provider/services.dart:143-148 immediately returns true when `_spi.isRoot` is true before checking the transport or running `id -u`, so a server with SSH user root and a non-root Monitor agent skips sudo in runAction and omits sudo in commandFor."
+      ],
+      "suggestion": "Restrict the shortcut to SSH (`if (exec is SshExec && _spi.isRoot) return true;`) or always resolve `id -u` per CommandExec transport, matching the documented contract.",
+      "confidence": "high",
+      "impact_scope": "local",
+      "fix_scope": "single_edit",
+      "root_cause_cluster": "monitor_transport_contract_edge_cases"
+    },
+    {
+      "dimension": "contract_coherence",
+      "identifier": "doc_contract_drift_after_refactors",
+      "summary": "Contract docstrings contradict current behavior or parameter names in four core files",
+      "related_files": [
+        "lib/data/model/file/backend/scp.dart",
+        "lib/data/model/file/file_backend.dart",
+        "lib/core/monitor/http.dart",
+        "lib/core/sync/category.dart"
+      ],
+      "evidence": [
+        "lib/data/model/file/backend/scp.dart:31-32 states ScpFileBackend holds no channel of its own so close() has nothing to do, contradicting lines 53-91 and close() which actively terminate _open channels, _sessions, and _spooling and reject later calls.",
+        "lib/data/model/file/file_backend.dart:221 documents `[data]` on FileBackend.write whose parameter is `open`, and line 168 says 'these seven methods' for a ten-method interface.",
+        "lib/core/monitor/http.dart:1106 references `[action]` on agentAnswer(String id, Map<String, Object?> answer) where no action parameter exists.",
+        "lib/core/sync/category.dart:36-42 states every pref except passphrases defaults on, while passphrases returns PrefPropDefault('sync_passphrases', true, ...) and defers gating to group.on."
+      ],
+      "suggestion": "Update each docstring in place to match its current signature and behavior (ScpFileBackend.close cancellation, FileBackend.write's open factory and method count, agentAnswer's answer map, and SyncCategory.pref vs group.on).",
+      "confidence": "medium",
+      "impact_scope": "module",
+      "fix_scope": "single_edit"
+    },
+    {
+      "dimension": "contract_coherence",
+      "identifier": "script_paths_getter_mutates_static_cache",
+      "summary": "ScriptPaths.getScriptDir mutates an unbounded static map on every read",
+      "related_files": [
+        "lib/data/model/app/scripts/script_consts.dart"
+      ],
+      "evidence": [
+        "lib/data/model/app/scripts/script_consts.dart:55-62 assigns `_scriptDirMap[key] ??= defaultTmpDir` inside getScriptDir(id), so read-only calls to getScriptDir and getScriptPath permanently populate static state that is never evicted on server deletion.",
+        "switchScriptDir (lines 65-81) already handles absent keys in its default branch, so pre-populating _scriptDirMap on read serves no purpose."
+      ],
+      "suggestion": "Change getScriptDir to return `_scriptDirMap[key] ?? defaultTmpDir` without writing to _scriptDirMap.",
+      "confidence": "medium",
+      "impact_scope": "local",
+      "fix_scope": "single_edit"
+    }
+  ],
+  "retrospective": {
+    "root_causes": [
+      "Several behavioral contract slips share a single pattern: features originally written with SSH assumptions (cancellation signals, POSIX chmod, Spi.isRoot) were adapted for Monitor HTTP without updating every secondary edge case in the shared interface contract.",
+      "Detailed architectural docstrings in core modules occasionally lagged behind follow-up refactors (e.g., adding active teardown to ScpFileBackend.close and changing FileBackend.write to accept a stream factory)."
+    ],
+    "likely_symptoms": [
+      "monitor_exec_cancel_missing_may_still_run",
+      "monitor_file_backend_chmod_ignores_permissions_trait",
+      "services_is_root_contradicts_monitor_contract"
+    ],
+    "possible_false_positives": []
+  },
+  "context_updates": {
+    "contract_coherence": {
+      "add": [
+        {
+          "header": "Explicit capability-trait interfaces across transport seams",
+          "description": "Core abstractions (FileBackend + FileBackendTraits, ServerCapabilities, VirtBackend, ServerDataSource, CommandExec, ShellBackend, SshDiscovery, EntityStore) state behavioral guarantees and capability flags explicitly so callers avoid runtime type checks across SSH, Monitor HTTP, and local transports.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Disciplined domain error translation at backend boundaries",
+          "description": "ServerTcpDialer (ServerTcpErr), PveBackend and LibvirtBackend (VirtErr), MonitorHttpClient._object (MonitorHttpErr), and EntityStore.fromJson (null-on-malformed) consistently translate transport, FFI, and decode failures into typed domain contracts.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Strict static typing and pure memoized getters",
+          "description": "Non-JSON dynamic usage is confined to framework/wire boundaries (Dio responses, WebSocket frames, Route<dynamic>), and getters across stores and sync modules limit writes to transparent memoization caches rather than mutating domain state.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Uniform CommandExec and Rust-parser boundary in lib/data/admin",
+          "description": "Admin managers uniformly accept transport-agnostic CommandExec, pass entry: 'sh' for POSIX scripts to stay compatible with non-POSIX login shells like fish, and delegate command generation and parsing to sbm_parser via FRB.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Intentional per-subsystem error hierarchies in admin managers",
+          "description": "lib/data/admin/ mixes sealed *Failure hierarchies (SharesManager, StorageManager), single *ManagerException classes (CronManager, UserManager), and CommandFailed (ServiceManager, CustomCmdManager) because each page consumes its own domain error vocabulary.",
+          "settled": true,
+          "positive": false
+        },
+        {
+          "header": "Detailed docstrings act as architectural contract specs",
+          "description": "Interfaces and services rely heavily on prose doc comments to specify error types, concurrency, and atomicity guarantees, making docstring upkeep directly relevant to contract accuracy after refactors.",
+          "settled": true,
+          "positive": false
+        }
+      ]
+    }
+  }
+}

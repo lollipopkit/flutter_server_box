@@ -1,0 +1,223 @@
+{
+  "batch": "cross_module_architecture",
+  "batch_index": 1,
+  "assessments": {
+    "cross_module_architecture": 83.5
+  },
+  "dimension_notes": {
+    "cross_module_architecture": {
+      "evidence": [
+        "Strict one-way UI boundary across all 775 production Dart files in lib/: 0 imports from lib/core/ or lib/data/ into lib/view/.",
+        "File-level import cycles have been completely eliminated from lib/data/provider/ and lib/view/ via ServerLifecycle (lib/data/provider/server/lifecycle.dart), AppRoutes (lib/view/page/routes.dart), StoreReload (lib/data/store/store_reload.dart), and neutral AppContainer (lib/data/provider/app_container.dart).",
+        "Documented architecture contracts hold in runtime code: remote command building/parsing delegates to Rust FFI (e.g. lib/data/model/file/backend/shell_file_ops.dart, lib/data/admin/), all server-side TCP tunneling goes through ServerTcpDialer, and 0 bare MaterialPageRoute/MaterialPage/showDialog/AlertDialog usages exist in lib/.",
+        "Two file-level import cycles remain in lib/data/store/ (a 6-file cycle around stores.dart/pve.dart/container.dart/server.dart/private_key.dart/m003_hive_to_sqlite.dart and a 4-file cycle around setting.dart/schema.dart/m008_settings_fixups.dart/m011_virt_key_rows.dart).",
+        "lib/core and lib/data form a 14-directory cycle driven by inverted edges: lib/data/model/status/card_item.dart imports flutter_riverpod and 3 feature selection providers (only 3 data/model -> data/provider edges), lib/core/service/app_mcp*.dart imports ProviderContainer and 3 providers (only 3 core -> data/provider edges), and runtime engines in lib/data/model/app/bak/ and lib/data/model/file/ import core/ssh, core/monitor, core/sync, core/service, and data/store.",
+        "Shared Status-tab UI shells (status_shell.dart, status_detail_shell.dart, density.dart, sizes.dart, shared_hero.dart, focus_parts.dart, element_flight.dart, metric_row.dart) live inside lib/view/page/server/, causing 29 imports from view/page/{bmc,uptimer}/ into view/page/server/ while view/page/server/ imports 15 files from bmc/ and uptimer/ and server/tab/tab.dart reaches 65 outgoing imports."
+      ],
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor",
+      "confidence": "high"
+    }
+  },
+  "dimension_judgment": {
+    "cross_module_architecture": {
+      "dimension_character": "The codebase has strong macro-level discipline: lib/view never leaks downward, provider and view file-level cycles have been cleanly resolved via small startup hooks, and documented Rust-FFI, ServerTcpDialer, and AppRoute invariants hold across the entire app. Friction concentrates in three localized areas where boundaries drifted as features expanded: two remaining file-level cycles inside lib/data/store/, runtime I/O and backup-restore engines housed inside lib/data/model/ (plus isolated model/core inversions into data/provider), and shared Status-tab UI shells left inside lib/view/page/server/ after BMC and Uptimer cards joined the Status tab.",
+      "score_rationale": "This sits clearly above 80 (solid but uneven) because UI separation, transport boundaries, and acyclic provider/view graphs let a new developer trust most cross-module boundaries immediately. It falls short of 90 (strong) because the two file-level cycles in foundational lib/data/store/, the 14-directory core-data cycle caused by runtime orchestration in data/model/ and app_mcp in core/service/, and the mutual server-bmc-uptimer view package coupling still create recurring moments where code lives on the wrong side of a boundary."
+    }
+  },
+  "issues": [
+    {
+      "dimension": "cross_module_architecture",
+      "identifier": "store_import_cycles",
+      "summary": "Two remaining file-level import cycles persist inside lib/data/store/ around Stores and SchemaVersion",
+      "related_files": [
+        "lib/data/store/stores.dart",
+        "lib/data/store/pve.dart",
+        "lib/data/store/container.dart",
+        "lib/data/store/server.dart",
+        "lib/data/store/private_key.dart",
+        "lib/data/store/migrations/m003_hive_to_sqlite.dart",
+        "lib/data/store/setting.dart",
+        "lib/data/store/schema.dart",
+        "lib/data/store/migrations/m008_settings_fixups.dart",
+        "lib/data/store/migrations/m011_virt_key_rows.dart"
+      ],
+      "evidence": [
+        "Cycle 1 (6 files): stores.dart imports pve.dart, container.dart, server.dart, private_key.dart, and m003_hive_to_sqlite.dart; pve.dart (lines 112, 118) and container.dart (lines 41, 43, 55) import stores.dart to stamp/invalidate Stores.server (and read Stores.setting.usePodman); private_key.dart (line 65) imports server.dart solely for the static SQL helper ServerStore.backfillPrimaryKeys(db); m003_hive_to_sqlite.dart (lines 46-47) imports stores.dart solely for Stores.setting and Stores.history.",
+        "Cycle 2 (4 files): schema.dart (lines 2, 135-142, 170, 205) imports the 1307-line SettingStore and instantiates SettingStore() on every static call to read/write schemaVersion and schemaMinReader, while setting.dart (lines 18-20, 1209-1227) imports schema.dart, m008_settings_fixups.dart, and m011_virt_key_rows.dart inside removeRetiredKeys(), and both migrations import schema.dart and setting.dart.",
+        "These are the only two file-level import cycles left across all 775 production Dart files in lib/, and both sit in the foundational storage layer imported by 122+ files."
+      ],
+      "suggestion": "Break Cycle 1 by injecting a stamp/invalidate callback (or ServerStore/SettingStore, matching ServerStore's existing constructor DI in Stores.init()) into PveStore and ContainerStore, moving the 8-line static backfillPrimaryKeys(Database) SQL helper into tables.dart or entity_store.dart, and passing setting/history into HiveImport.runIfNeeded(). Break Cycle 2 by reading/writing the two internal schema keys directly via SqliteStore('setting') in schema.dart and removing the migration imports from SettingStore.removeRetiredKeys() (either passing the schema version in from Stores.init() and inlining the three retired key strings alongside the existing retired key list, or running the post-migration cleanup from Stores.init()).",
+      "confidence": "high",
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor"
+    },
+    {
+      "dimension": "cross_module_architecture",
+      "identifier": "status_selection_in_model",
+      "summary": "StatusSelection in lib/data/model/status/card_item.dart imports Riverpod WidgetRef and three feature providers",
+      "related_files": [
+        "lib/data/model/status/card_item.dart",
+        "lib/view/page/server/tab/tab.dart"
+      ],
+      "evidence": [
+        "lib/data/model/status/card_item.dart lines 1 and 5-7 import package:flutter_riverpod/flutter_riverpod.dart, data/provider/bmc/selection.dart, data/provider/server/selection.dart, and data/provider/uptimer/selection.dart for StatusSelection.watchCardKey(WidgetRef) and StatusSelection.selectItem(WidgetRef, StatusCardItem?).",
+        "These are the only 3 imports from lib/data/model/ into lib/data/provider/ in the entire codebase.",
+        "StatusSelection is called in only one file (lib/view/page/server/tab/tab.dart lines 588, 645, 682, 841)."
+      ],
+      "suggestion": "Move StatusSelection out of lib/data/model/status/card_item.dart into lib/data/provider/status/selection.dart (or directly into lib/view/page/server/tab/utils.dart since tab.dart is its sole caller), leaving card_item.dart a pure model file with zero Riverpod or provider imports.",
+      "confidence": "high",
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor"
+    },
+    {
+      "dimension": "cross_module_architecture",
+      "identifier": "status_shells_trapped_in_server_page",
+      "summary": "Shared Status-tab card/detail shells live inside lib/view/page/server/, creating bidirectional coupling with bmc/ and uptimer/",
+      "related_files": [
+        "lib/view/page/server/card/status_shell.dart",
+        "lib/view/page/server/detail/status_detail_shell.dart",
+        "lib/view/page/server/tab/tab.dart",
+        "lib/view/page/bmc/card.dart",
+        "lib/view/page/bmc/detail.dart",
+        "lib/view/page/uptimer/card.dart",
+        "lib/view/page/uptimer/detail.dart"
+      ],
+      "evidence": [
+        "lib/view/page/server/detail/status_detail_shell.dart has zero imports from view/page/server/ and is imported exclusively by view/page/bmc/detail.dart and view/page/uptimer/detail.dart.",
+        "lib/view/page/bmc/ (13 imports) and lib/view/page/uptimer/ (16 imports) reach into lib/view/page/server/ for shared Status-tab primitives (status_shell.dart, status_detail_shell.dart, density.dart, sizes.dart, shared_hero.dart, focus_parts.dart, element_flight.dart, metric_row.dart).",
+        "Simultaneously, lib/view/page/server/{tab/tab.dart, add_menu.dart, edit/edit.dart, detail/view.dart} make 15 imports into view/page/bmc/ and view/page/uptimer/, locking the three sibling page directories in a mutual cycle and pushing server/tab/tab.dart to 65 outgoing imports (highest in lib/)."
+      ],
+      "suggestion": "Move the shared Status-tab primitives (status_shell.dart, status_detail_shell.dart, density.dart, sizes.dart, shared_hero.dart, focus_parts.dart, element_flight.dart, metric_row.dart) into a shared leaf directory such as lib/view/widget/status/ so server/, bmc/, and uptimer/ depend only downward on shared status widgets rather than on each other.",
+      "confidence": "high",
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor"
+    },
+    {
+      "dimension": "cross_module_architecture",
+      "identifier": "backup_orchestration_in_model_layer",
+      "summary": "Backup restore orchestration, migration execution, and sync hooks live inside lib/data/model/app/bak/, creating a core/sync <-> data/model cycle",
+      "related_files": [
+        "lib/data/model/app/bak/backup2.dart",
+        "lib/data/model/app/bak/backup_restore.dart",
+        "lib/data/model/app/bak/backup.dart",
+        "lib/core/sync/sync.dart",
+        "lib/core/sync/lkc.dart"
+      ],
+      "evidence": [
+        "lib/data/model/app/bak/backup2.dart (with part backup_restore.dart, 1,437 LOC combined) and backup.dart (223 LOC) combine Freezed/JSON backup DTOs with multi-store SQLite transaction orchestration, migration runners (migrations/all.dart, m030_pve_virt.dart, m043_bmc_target.dart), Stores.* writes, StoreReload, SyncRecorder, SSH key cache clearing (core/ssh/{identities,key_passphrase,key_unlock}.dart), and core/sync/category.dart.",
+        "lib/core/sync/sync.dart imports backup.dart, backup2.dart, and backup_reader.dart while backup2.dart imports core/sync/category.dart, creating a bidirectional cycle between core/sync and data/model/app/bak.",
+        "Because restore logic sits in data/model below core/sync/lkc.dart, backup2.dart introduces a global mutable callback BackupThemeBlobs.source wired via installThemeBlobs() in main.dart solely to hand LkcThemeBlobs back down to the model layer."
+      ],
+      "suggestion": "Keep BackupV2/BackupV1 as pure serializable DTOs in lib/data/model/app/bak/ and move restore/export orchestration (backup_restore.dart and BackupV1.merge) into lib/core/sync/ (e.g. lib/core/sync/backup_restore.dart). That eliminates the core/sync <-> data/model cycle, removes the BackupThemeBlobs.source global hook by letting restore read LkcThemeBlobs directly, and clears 12 data/model -> data/store and 7 data/model -> core inverted imports.",
+      "confidence": "high",
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor",
+      "root_cause_cluster": "runtime_engines_in_data_model"
+    },
+    {
+      "dimension": "cross_module_architecture",
+      "identifier": "file_transports_and_worker_in_model_layer",
+      "summary": "Live SFTP/SCP/Monitor file backends and isolate transfer worker live under lib/data/model/file/, coupling data/model bidirectionally with lib/core/",
+      "related_files": [
+        "lib/data/model/file/file_ref.dart",
+        "lib/data/model/file/transfer.dart",
+        "lib/data/model/file/transfer_status.dart",
+        "lib/data/model/file/transfer_worker.dart",
+        "lib/data/model/file/backend/monitor.dart",
+        "lib/data/model/file/backend/ssh.dart",
+        "lib/core/service/crash_report.dart"
+      ],
+      "evidence": [
+        "lib/data/model/file/ houses ~4,000 LOC of live transport backends (backend/{sftp,scp,scp_protocol,sftp_sudo,monitor,local}.dart) and an 862-LOC isolate transfer worker (transfer_worker.dart) that import core/ssh/{auth,client,host_keys,identities,jump_chain,key_unlock,native_crypto}.dart, core/monitor/http.dart, core/service/in_flight_work.dart, core/utils/refresh_interval.dart, and data/store/stores.dart.",
+        "lib/core/service/crash_report.dart (line 11) imports lib/data/model/file/backend/ssh.dart while lib/data/model/file/transfer_status.dart imports lib/core/service/in_flight_work.dart, forming a bidirectional core/service <-> data/model/file dependency.",
+        "New contributors looking in data/model/ expect pure data structures rather than SSH/HTTP I/O clients, isolate workers, and store lookups."
+      ],
+      "suggestion": "Move the runtime file transport backends and isolate transfer engine (backend/, transfer_worker.dart, transfer.dart, transfer_status.dart, copy_tree.dart, prompt_queue.dart, and server-store credential builders) into lib/core/file/ alongside core/ssh/ and core/monitor/, leaving pure value models (FileEntry, BrowsePath, FileIssue, serializable FileRef data) in lib/data/model/file/.",
+      "confidence": "medium",
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor",
+      "root_cause_cluster": "runtime_engines_in_data_model"
+    },
+    {
+      "dimension": "cross_module_architecture",
+      "identifier": "app_mcp_core_to_provider_inversion",
+      "summary": "lib/core/service/app_mcp.dart and app_mcp_settings.dart depend directly on ProviderContainer and three Riverpod providers",
+      "related_files": [
+        "lib/core/service/app_mcp.dart",
+        "lib/core/service/app_mcp_settings.dart",
+        "lib/main.dart",
+        "lib/view/page/setting/entries/mcp.dart"
+      ],
+      "evidence": [
+        "lib/core/service/app_mcp.dart imports data/provider/server/all.dart and data/provider/server/single.dart; lib/core/service/app_mcp_settings.dart imports data/provider/app/keybindings.dart.",
+        "These are the only 3 imports from lib/core/ into lib/data/provider/ across all 775 files in lib/.",
+        "Only main.dart and view/page/setting/entries/mcp.dart import app_mcp.dart, so no lower-layer core code depends on it."
+      ],
+      "suggestion": "Move app_mcp.dart and app_mcp_settings.dart out of lib/core/service/ into lib/data/provider/app_mcp/ (alongside other Riverpod-coordinated services) so lib/core/ has zero dependencies on lib/data/provider/ without adding wrapper indirection.",
+      "confidence": "medium",
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor"
+    }
+  ],
+  "retrospective": {
+    "root_causes": [
+      "Hosting runtime I/O and transactional orchestration (backup restore and file transfer backends/workers) inside lib/data/model/ alongside pure DTOs drives most of the 14-directory core <-> data cycle and forces callback shims like BackupThemeBlobs.",
+      "Expanding the Status tab from servers-only to servers + BMC + Uptimer left shared Status-tab shells inside lib/view/page/server/ and put multi-provider StatusSelection inside lib/data/model/status/."
+    ],
+    "likely_symptoms": [
+      "status_selection_in_model",
+      "backup_orchestration_in_model_layer",
+      "file_transports_and_worker_in_model_layer"
+    ],
+    "possible_false_positives": []
+  },
+  "context_updates": {
+    "cross_module_architecture": {
+      "add": [
+        {
+          "header": "Strict one-way UI separation from core and data",
+          "description": "Across all 775 production Dart files in lib/, zero files in lib/core/ or lib/data/ import lib/view/. This keeps UI changes strictly downstream and prevents view-layer churn from rippling into storage, transport, or state logic.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Acyclic provider and view graphs via startup hooks",
+          "description": "File-level cycles in lib/data/provider/ and lib/view/ have been eliminated using small explicit hooks wired in main.dart (ServerLifecycle, AppRoutes, StoreReload) and the neutral AppContainer holder. Keeping only cycle-forming teardown behind ServerLifecycle while leaving acyclic teardown explicit in ServersNotifier avoids over-engineering.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Runtime adherence to Rust-FFI, dialer, and route contracts",
+          "description": "Documented architecture boundaries hold consistently in production Dart code: server commands and parsers delegate to Rust FFI (sbm_parser/sbm_ffi), server-side TCP tunneling goes exclusively through ServerTcpDialer, and navigation/sheets use AppRoute and fl_lib sheets with zero bare MaterialPageRoute or AlertDialog drift.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Isolated data/admin command facade layer",
+          "description": "Server admin managers (users, services, cron, firewall, shares, storage, custom_cmd) live cleanly in lib/data/admin/ with unidirectional dependencies on data/model and core, never importing providers or views.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Stores GetIt facade as shared synchronous storage hub",
+          "description": "lib/data/store/stores.dart (122 importers in lib/) exposes SQLite and KV stores through static GetIt getters so UI and services can read synchronously without async Drift boilerplate, trading lower-layer decoupling (41 core -> data/store edges) for directness.",
+          "settled": true,
+          "positive": false
+        },
+        {
+          "header": "Explicit TODO-tagged migration compatibility shims",
+          "description": "Legacy compatibility paths (HiveImport, BackupV1, retired settings keys, LegacyAskAiMigration, MonitorHttpCredential.legacyUser) serve active upgrade compatibility and carry explicit TODO removal criteria rather than silently blurring boundaries.",
+          "settled": true,
+          "positive": false
+        },
+        {
+          "header": "Global mutable l10n reference for non-UI strings",
+          "description": "lib/core/extension/context/locale.dart exports a top-level mutable AppLocalizations l10n (235 importers in lib/, including 13 model files) so errors and domain labels can localize without threading BuildContext through non-UI layers.",
+          "settled": true,
+          "positive": false
+        }
+      ]
+    }
+  }
+}

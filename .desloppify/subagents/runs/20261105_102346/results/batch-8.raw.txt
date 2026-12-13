@@ -1,0 +1,177 @@
+{
+  "batch": "low_level_elegance",
+  "batch_index": 8,
+  "assessments": {"low_level_elegance": 78.0},
+  "dimension_notes": {
+    "low_level_elegance": {
+      "evidence": [
+        "lib/data/provider/server/single.dart: the four-field script/extended cache reset (_scriptWritten=false; _extendedRaw=''; _extendedFetchedAt=null; _extendedAcceptedAt=null) is written out inline in both _setClient and updateSpi, while _setFailedState and closeConnection reset only _scriptWritten.",
+        "lib/data/provider/server/single.dart: _refreshStatusMonitorHttp, _refreshStatusLocal and _refreshStatusSsh each repeat the same prologue (TryLimiter.canTry guard -> updateConnection(failed) -> updateStatus(_copyStatus(err: null, setErr: true)) -> connecting) and the local and SSH paths repeat the same extended-merge tail ('$extended\\n$raw', ScriptDataSource(runScript: () async => combined), status.diskSmartAt = _extendedAcceptedAt).",
+        "lib/data/provider/server/single.dart: leftover one-line section comments ('// Update SPI configuration', '// Refresh server status', '// Update SSH client', '// Close connection') sit directly above newer /// docs; '// Refresh server status' is attached to the _refreshingOperation field rather than to refresh().",
+        "lib/data/provider/server/single.dart ensureScriptExec wraps _migrateCustomCmds in its own try/catch, but _migrateCustomCmds already catches and logs every error internally; inside it, 'final custom = spi.custom; if (custom == null) return;' cannot fire after 'spi.custom?.cmds' was checked non-empty.",
+        "lib/data/model/app/bak/backup_restore.dart restoreStores: about 170 lines, nine 'late bool/Set' flags assigned inside a transaction closure and then read after it, with per-store merge, container/PVE child restore, settings migrations and invalidation all in one body.",
+        "lib/data/model/app/bak/backup.dart:154-160 and backup_restore.dart:137-144 each hand-list the same five settings migrations (m008..m021) in two forms (apply vs applySync); kSchemaMigrations also holds AiEndpointVersionMigration (m022, a settings migration with applySync), and neither restore list includes it or says why it is left out.",
+        "lib/core/chan.dart: about 27 MethodChans methods repeat the same 'if (!isX) return; try { await _channel.invokeMethod(...) } catch (e, s) { Loggers.app.warning(...) }' body.",
+        "Positive: generation-token cancellation (_operationGeneration / _isRefreshCurrent) is checked after every await; _copyStatus, _failSsh/_failLocal and _refreshExtendedRaw are focused helpers with precise edge handling; hardware.dart builds rows with small, consistent _seg/_choice/_text/_actions builders."
+      ],
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor",
+      "confidence": "medium",
+      "sub_axes": {}
+    }
+  },
+  "dimension_judgment": {
+    "low_level_elegance": {
+      "dimension_character": "Function internals are careful. Async staleness is guarded the same way throughout, error edges are handled precisely, and helpers such as _copyStatus, _failSsh and _refreshExtendedRaw are well scoped. The hotspot files also contain recurring local repetition: cache resets and refresh prologues copied across sibling paths, hand-maintained migration lists in two restore paths, wide monolithic bodies coordinated through late flags, and leftover section comments from earlier versions of the code.",
+      "score_rationale": "This fits the 80 anchor for 'solid but uneven'. A developer can trust individual functions, but in single.dart, the backup restore code and chan.dart they repeatedly find the same few lines copied and must keep the copies in sync by hand. Because the duplicated migration list and the duplicated cache reset carry correctness risk, the score is slightly below 80. The consistent guard discipline keeps it well above 70."
+    }
+  },
+  "issues": [
+    {
+      "dimension": "low_level_elegance",
+      "identifier": "stale_section_comments_single_notifier",
+      "summary": "Leftover '// Update X' section comments sit above newer doc comments in ServerNotifier, one attached to the wrong member",
+      "related_files": ["lib/data/provider/server/single.dart"],
+      "evidence": [
+        "'// Update SPI configuration' immediately precedes the '/// The record behind this server was edited.' doc of updateSpi",
+        "'// Refresh server status' precedes the /// doc of the _refreshingOperation field, not refresh()",
+        "'// Update SSH client', '// Update connection status', '// Close connection' restate the method names"
+      ],
+      "suggestion": "Delete the five one-line '// Update ...'/'// Refresh ...'/'// Close ...' comments; the /// docs and method names already cover them.",
+      "confidence": "high",
+      "impact_scope": "local",
+      "fix_scope": "single_edit"
+    },
+    {
+      "dimension": "low_level_elegance",
+      "identifier": "duplicated_script_cache_reset",
+      "summary": "The script/extended-status cache reset is inlined in several places with different subsets of fields",
+      "related_files": ["lib/data/provider/server/single.dart"],
+      "evidence": [
+        "_setClient and updateSpi both set _scriptWritten=false, _extendedRaw='', _extendedFetchedAt=null, _extendedAcceptedAt=null inline",
+        "_setFailedState, closeConnection and the platform-change branches reset only _scriptWritten, so whether a path clears the extended cache depends on which copy was edited"
+      ],
+      "suggestion": "Add one private method, e.g. void _forgetInstalledScript({bool extended = true}), that resets these fields, and call it from _setClient, updateSpi and the other reset sites so the set of fields is defined in one place.",
+      "confidence": "medium",
+      "impact_scope": "local",
+      "fix_scope": "single_edit"
+    },
+    {
+      "dimension": "low_level_elegance",
+      "identifier": "refresh_paths_repeat_prologue_and_merge",
+      "summary": "The three status refresh paths copy the same limiter/clear-error/connecting prologue, and local and SSH copy the extended-merge tail",
+      "related_files": ["lib/data/provider/server/single.dart"],
+      "evidence": [
+        "_refreshStatusMonitorHttp, _refreshStatusLocal and _refreshStatusSsh each open with 'if (!TryLimiter.canTry(..)) { if (state.conn != failed) updateConnection(failed); return; } updateStatus(_copyStatus(state.status, err: null, setErr: true)); if (state.conn < connecting) updateConnection(connecting);'",
+        "_refreshStatusLocal and _applyStatusSsh both build 'extended.isEmpty ? raw : \"$extended\\n$raw\"', a ScriptDataSource around it, and set status.diskSmartAt = _extendedAcceptedAt, each with its own copy of the ordering comment"
+      ],
+      "suggestion": "Move the shared prologue into refresh() or _refreshStatus() before the switch, with one bool-returning helper such as _beginRefresh(spi). Extract one Future<ServerStatus> _parseScriptStatus(Spi spi, String raw, String extended) used by both the local and SSH paths.",
+      "confidence": "medium",
+      "impact_scope": "local",
+      "fix_scope": "single_edit"
+    },
+    {
+      "dimension": "low_level_elegance",
+      "identifier": "redundant_guards_around_migrate_custom_cmds",
+      "summary": "ensureScriptExec try/catches a method that already swallows all errors, which also has an unreachable null check",
+      "related_files": ["lib/data/provider/server/single.dart"],
+      "evidence": [
+        "_migrateCustomCmds's whole body is in try { ... } catch (e, st) { Loggers.app.warning(...) }, yet ensureScriptExec wraps the call again in try/catch with another warning",
+        "Inside _migrateCustomCmds: 'final custom = spi.custom; if (custom == null) return;' after an early return when spi.custom?.cmds is null or empty"
+      ],
+      "suggestion": "Remove the outer try/catch in ensureScriptExec's _scriptWritten branch, and use spi.custom! (or bind custom at the top next to 'local') instead of the second null check. This is migration code marked TODO, so keep it minimal until it is deleted.",
+      "confidence": "high",
+      "impact_scope": "local",
+      "fix_scope": "single_edit"
+    },
+    {
+      "dimension": "low_level_elegance",
+      "identifier": "restore_settings_migrations_hand_listed_twice",
+      "summary": "Both restore paths hand-copy a settings-migration sequence that is not derived from kSchemaMigrations and has drifted from it",
+      "related_files": [
+        "lib/data/model/app/bak/backup.dart",
+        "lib/data/model/app/bak/backup_restore.dart",
+        "lib/data/store/migrations/all.dart"
+      ],
+      "evidence": [
+        "backup.dart:155-159 awaits SettingsFixups/GroupedSettings/VirtKeyRows/VirtKeyNames/HomeTabsBar .apply(); backup_restore.dart:138-144 calls the same five with .applySync()",
+        "kSchemaMigrations also lists AiEndpointVersionMigration (m022), which rewrites the 'askAi' setting and exposes applySync; neither list runs it or records why, unlike EnumNamesMigration, whose omission a test explains"
+      ],
+      "suggestion": "Define one ordered constant, e.g. kRestoreSettingsMigrations in migrations/all.dart, with a comment on why each listed or skipped step applies to restored settings. Have both restore paths iterate over it so adding a settings migration means editing one list.",
+      "confidence": "medium",
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor"
+    },
+    {
+      "dimension": "low_level_elegance",
+      "identifier": "restore_stores_monolith_late_flags",
+      "summary": "BackupV2Restore.restoreStores is a ~170-line body coordinated through nine late flags written inside a closure",
+      "related_files": ["lib/data/model/app/bak/backup_restore.dart"],
+      "evidence": [
+        "late bool keysChanged/credsChanged/serversChanged/snippetsChanged/forwardsChanged/remoteDesktopsChanged/containerChanged and late Set historyNotifications/settingNotifications are assigned inside SqliteStore.transact(() {...}) and read after it",
+        "The same body also restores container and PVE children per server, runs the settings migrations and does post-commit invalidation"
+      ],
+      "suggestion": "Have the transaction closure return a small private record or class (_RestoreChanges) built by focused helpers (_mergeServerGraph, _restoreServerChildren, _mergeSettings). Then the post-commit invalidation reads one returned value instead of nine late variables.",
+      "confidence": "medium",
+      "impact_scope": "local",
+      "fix_scope": "single_edit"
+    },
+    {
+      "dimension": "low_level_elegance",
+      "identifier": "method_chans_repeated_invoke_boilerplate",
+      "summary": "MethodChans repeats the same platform-guard plus try/invoke/warn body in about 27 methods",
+      "related_files": ["lib/core/chan.dart"],
+      "evidence": [
+        "linuxSystemsChanged, stopService, setKeepAliveInBackground, updateHomeWidget and others are each 'if (!isAndroid ...) return; try { await _channel.invokeMethod(name, arg); } catch (e, s) { Loggers.app.warning(...); }'",
+        "27 invokeMethod calls and 30 warning calls across 30 static methods"
+      ],
+      "suggestion": "Add one private static Future<T?> _invoke<T>(String method, [Object? args]) that does the try/invoke/warn, and reduce each method to its platform guard plus a one-line _invoke call. Keep the few methods that intentionally rethrow (publishWidgetServers, widgetTokenState) as they are.",
+      "confidence": "low",
+      "impact_scope": "local",
+      "fix_scope": "single_edit"
+    }
+  ],
+  "retrospective": {
+    "root_causes": [
+      "Fixes land as local patches with explanatory comments at the site, not as shared helpers, so sibling paths (SSH/monitor/local refresh, v1/v2 restore) accumulate parallel copies"
+    ],
+    "likely_symptoms": [
+      "duplicated_script_cache_reset",
+      "refresh_paths_repeat_prologue_and_merge",
+      "restore_settings_migrations_hand_listed_twice"
+    ],
+    "possible_false_positives": [
+      "method_chans_repeated_invoke_boilerplate: the explicit per-method shape may be a deliberate choice for readability"
+    ]
+  },
+  "context_updates": {
+    "low_level_elegance": {
+      "add": [
+        {
+          "header": "Generation-token staleness checks after every await",
+          "description": "ServerNotifier captures _operationGeneration and re-checks _isRefreshCurrent after each await, including in catch paths. This keeps edits and disconnects from letting stale async work publish state, and readers can rely on the same guard everywhere.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Sibling transport paths tend to be copied",
+          "description": "SSH, monitor HTTP and local refresh paths, and v1/v2 backup restore, were written as parallel bodies. Shared steps (limiter prologue, cache reset, settings migration list) live in several copies that must be edited together.",
+          "settled": false,
+          "positive": false
+        },
+        {
+          "header": "Long explanatory comments inside function bodies",
+          "description": "Most non-trivial branches carry a multi-line comment on the reason (history of a bug, platform quirk). This helps with intent but makes long functions longer, which raises the cost of their size.",
+          "settled": true,
+          "positive": false
+        },
+        {
+          "header": "Small consistent row builders in virt views",
+          "description": "hardware.dart and sibling virt views compose sections from the same _seg/_choice/_text/_actions/_disc builders, so large build methods read as lists of declarative rows instead of nested widget trees.",
+          "settled": false,
+          "positive": true
+        }
+      ]
+    }
+  }
+}

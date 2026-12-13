@@ -1,0 +1,103 @@
+{
+  "batch": "convention_outlier",
+  "batch_index": 3,
+  "assessments": {"convention_outlier": 84.0},
+  "dimension_notes": {
+    "convention_outlier": {
+      "evidence": [
+        "File names under lib/ are uniformly snake_case; no camelCase or hyphenated Dart files outside generated code.",
+        "Admin pages (process, users, scheduled_tasks, firewall, shares, storage_admin) share one protocol: local State, Future.microtask(_refresh) in initState, ref.read(serverProvider(id).notifier).ensureExec(), PullableIssueView for failures.",
+        "Split pages consistently use `part` files with `extension on _XState` (server/detail/view.dart, ssh/page/page.dart, workspace/tab.dart, setting/entry.dart), except home.dart whose library root sits outside its home/ directory.",
+        "Card readings (data/provider/server/metric.dart _readings -> ServerMetric) and detail rows (view/page/server/detail/metric_model.dart serverDetailMetrics -> DetailMetric) build the same per-kind metric rows twice, with the same comments copied.",
+        "Domain models in data/model/server mix freezed (snippet, port_forward, pve_config, remote_desktop, connection_stat) and json_serializable classes with hand-written ==/hashCode/copyWith and sentinels (ssh_credential, bmc_cfg, custom, private_key_info).",
+        "ServerCustom.operator== compares `cmds` (Map<String,String>?) with ==, i.e. by identity, so two Spi values read separately with legacy cmds compare unequal.",
+        "Riverpod notifier classes mix `XNotifier` (ServerNotifier, SnippetNotifier, VirtHostNotifier) and bare names (Workspaces, Keybindings, VirtHosts, PveConfigs), even inside data/provider/virt/virt.dart; only data/provider/port_forward_provider.dart carries a `_provider` file suffix."
+      ],
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor",
+      "confidence": "medium",
+      "issues_preventing_higher_score": "Duplicated metric row builders across provider and view, mixed freezed vs hand-rolled model equality (with an identity-equality bug in ServerCustom), home.dart placed outside its part directory, and notifier/file naming drift."
+    }
+  },
+  "dimension_judgment": {
+    "convention_outlier": {
+      "dimension_character": "Conventions are strong at the macro level: snake_case files, a shared admin-page protocol through ensureExec and PullableIssueView, and a uniform part/extension split for large pages. Drift remains in a few places: two parallel metric-row builders, two model strategies (freezed versus hand-written equality) side by side in one directory, and small naming outliers in providers and the home page layout.",
+      "score_rationale": "Most patterns learned in one area hold in sibling areas, which places this above the 80 anchor. The duplicated metric builders and the mixed model equality strategy (which already produced an identity-equality defect in ServerCustom) are recurring 'why is this different?' moments that keep it below 90."
+    }
+  },
+  "issues": [
+    {
+      "dimension": "convention_outlier",
+      "identifier": "duplicated_metric_row_builders",
+      "summary": "Card metrics (ServerMetric) and detail metrics (DetailMetric) are built by two parallel per-kind builders",
+      "related_files": ["lib/data/provider/server/metric.dart", "lib/view/page/server/detail/metric_model.dart"],
+      "evidence": [
+        "metric.dart _readings (line ~497) and metric_model.dart serverDetailMetrics (line ~293) each build the CPU row with identical label/icon/value/note/bigNote/percent and the same copied comment ('every machine has a CPU, so an absent row would say...').",
+        "The detector reports four further 8-11 line duplicated windows between the two files (metric.dart:508/563/589/672 vs metric_model.dart:308/398/450/605).",
+        "A change to how a reading is formatted or when a row appears must be made twice, and the two already differ (DetailMetric adds stats, ServerMetric adds samples/times)."
+      ],
+      "suggestion": "Build the per-kind base row once in metric.dart (kind, label, icon, value, note, bigNote, percent) and have serverDetailMetrics extend each base row with its stats instead of recomputing it; delete the duplicated per-kind branches in metric_model.dart.",
+      "confidence": "medium",
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor"
+    },
+    {
+      "dimension": "convention_outlier",
+      "identifier": "mixed_model_equality_strategy",
+      "summary": "Server models mix freezed with hand-written ==/hashCode/copyWith; ServerCustom compares its Map by identity",
+      "related_files": ["lib/data/model/server/custom.dart", "lib/data/model/server/ssh_credential.dart", "lib/data/model/server/bmc_cfg.dart", "lib/data/model/server/private_key_info.dart", "lib/data/model/server/server_private_info.dart"],
+      "evidence": [
+        "snippet.dart, port_forward.dart, pve_config.dart, remote_desktop.dart, connection_stat.dart use @freezed (deep collection equality); ssh_credential.dart, bmc_cfg.dart, custom.dart, private_key_info.dart hand-write copyWith with sentinel objects and operator ==/hashCode.",
+        "custom.dart:86-107: `other.cmds == cmds` on Map<String,String>? is identity equality, and hashCode XORs cmds.hashCode; Spi (freezed, server_private_info.dart) embeds ServerCustom, so two Spi values decoded from the same stored JSON with legacy cmds are unequal.",
+        "ssh_credential.dart's own comment records a previous ==/hashCode mismatch fixed by hand, a defect class freezed removes."
+      ],
+      "suggestion": "Fix ServerCustom now: compare cmds with mapEquals and hash it with Object.hashAll over sorted entries (or Object.hash with MapEquality().hash). Then move the hand-written models whose copyWith only exists to distinguish null (bmc_cfg, private_key_info, custom) to @freezed like their siblings; keep ssh_credential hand-written only for its custom isSameAs semantics, documented in the class.",
+      "confidence": "medium",
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor"
+    },
+    {
+      "dimension": "convention_outlier",
+      "identifier": "home_library_root_outside_dir",
+      "summary": "home.dart keeps its library root outside home/, while every other split page keeps the root inside its directory",
+      "related_files": ["lib/view/page/home.dart", "lib/view/page/home_tab.dart", "lib/view/page/home_tab_page.dart", "lib/view/page/home/lifecycle.dart"],
+      "evidence": [
+        "home.dart declares `part 'home/lifecycle.dart'` etc.; server/detail/view.dart, ssh/page/page.dart, workspace/tab.dart, remote_desktop/viewer.dart all live inside the directory holding their parts.",
+        "home/ mixes `part of '../home.dart'` files (lifecycle, nav, settings, tabs) with standalone libraries (android_system, app_link, incoming), and the home tab extensions home_tab.dart / home_tab_page.dart sit flat beside the directory."
+      ],
+      "suggestion": "Move home.dart to home/home.dart (parts become `part of 'home.dart'`) and move home_tab.dart and home_tab_page.dart into home/, updating imports.",
+      "confidence": "low",
+      "impact_scope": "local",
+      "fix_scope": "single_edit"
+    },
+    {
+      "dimension": "convention_outlier",
+      "identifier": "notifier_and_provider_file_naming_drift",
+      "summary": "Riverpod notifiers mix XNotifier and bare names, and one provider file alone has a _provider suffix",
+      "related_files": ["lib/data/provider/virt/virt.dart", "lib/data/provider/workspace.dart", "lib/data/provider/app/keybindings.dart", "lib/data/provider/port_forward_provider.dart"],
+      "evidence": [
+        "virt.dart defines PveConfigs, VirtHosts, VirtRevision next to VirtHostNotifier; ServersNotifier vs Workspaces/RemoteDesktopProfiles both hold collections.",
+        "port_forward_provider.dart is the only file in data/provider with a `_provider` suffix; siblings are snippet.dart, container.dart, private_key.dart."
+      ],
+      "suggestion": "Rename port_forward_provider.dart to port_forward.dart. For classes, pick one rule (e.g. XNotifier for every class-based notifier, since generated provider names are unaffected) and apply it when touching each file.",
+      "confidence": "low",
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor"
+    }
+  ],
+  "retrospective": {
+    "root_causes": ["Features added in parallel copy a nearby implementation instead of extending it (metric builders, models written before freezed was adopted)."],
+    "likely_symptoms": ["duplicated_metric_row_builders"],
+    "possible_false_positives": []
+  },
+  "context_updates": {
+    "convention_outlier": {
+      "add": [
+        {"header": "Shared admin-page protocol via ensureExec", "description": "Process, users, scheduled tasks, firewall, shares and storage pages all fetch through ServerNotifier.ensureExec and show failures with PullableIssueView, so transport fallback and error display behave the same across admin features.", "settled": true, "positive": true},
+        {"header": "Uniform part plus extension page split", "description": "Large pages are split into `part` files holding `extension on _XState` groups, matching the project rule; a reader can find build/actions/utils in predictable places.", "settled": true, "positive": true},
+        {"header": "Consistent snake_case Dart file names", "description": "No naming-style islands in lib/ file names; outliers are suffix choices (port_forward_provider.dart), not case style.", "settled": true, "positive": true},
+        {"header": "Two model strategies in data/model/server", "description": "freezed and hand-written json_serializable classes coexist; the hand-written ones need manual equality that has already drifted (ServerCustom map identity, past SshCredential hash mismatch).", "settled": false, "positive": false}
+      ]
+    }
+  }
+}

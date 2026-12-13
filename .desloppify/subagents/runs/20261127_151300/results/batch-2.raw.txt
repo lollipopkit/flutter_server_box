@@ -1,0 +1,212 @@
+{
+  "batch": "high_level_elegance",
+  "batch_index": 2,
+  "assessments": {
+    "high_level_elegance": 84.5
+  },
+  "dimension_notes": {
+    "high_level_elegance": {
+      "evidence": [
+        "Rust/Dart ownership boundary is consistently upheld: remote shell commands and parsers live in crates/sbm_parser and crates/sbm_ffi (even shell_file_ops.dart and guest file tools delegate to sbm_ffi::api::files).",
+        "Layer direction into lib/view/ is strictly unidirectional (0 imports from lib/core/ or lib/data/ into lib/view/), reinforced by dedicated inversion seams: StoreReload, ServerLifecycle, AppContainer, and AppRoutes.",
+        "Project reference docs (CLAUDE.md, README.md, CONTRIBUTING.md, and co-located feature CLAUDE.md files) closely match runtime reality with zero broken paths in root CLAUDE.md.",
+        "lib/data/model/ absorbs two full operational subsystems: lib/data/model/file/ (20 files, 4,831 LOC of SFTP/SCP/Monitor/Local transport backends and an 862-LOC isolate transfer worker) and lib/data/model/app/bak/ (1,723 LOC of multi-store transactional backup/restore orchestration), plus a Riverpod WidgetRef selection helper in lib/data/model/status/card_item.dart.",
+        "lib/core/monitor/http.dart (1,473 LOC) packs transport leasing, TLS pinning, auth/failover, WebSocket dialing, and ~55 domain endpoints across 10 unrelated domains (including fl_pi_llm Agent flows and inline SSE parsing) into one MonitorHttpClient class.",
+        "Agent tool execution is split across lib/data/provider/ai/global_agent_tools.dart (1,709 LOC) and lib/view/agent/app_tools.dart (576 LOC of store/provider mutations), while Agent file tools still reject monitor-only servers with _noSftp despite MonitorFileBackend existing and CLAUDE.md requiring SSH/Monitor parity.",
+        "lib/core/service/ (21 files, 5,658 LOC) mixes four distinct multi-file subsystems flat alongside 4 standalone services, including app_mcp*.dart which accounts for the only core -> data/provider upward imports.",
+        "lib/view/page/ssh/page/init.dart (1,385 LOC on SSHPageState) retains connection-health polling, reconnect state machines, and tmux launch/reattach orchestration outside lib/data/terminal/."
+      ],
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor",
+      "confidence": "high"
+    }
+  },
+  "dimension_judgment": {
+    "high_level_elegance": {
+      "dimension_character": "The codebase has a disciplined macro architecture: Rust consistently owns remote commands and parsers, lib/view/ is strictly isolated from upward imports via explicit inversion hooks (StoreReload, ServerLifecycle, AppContainer, AppRoutes), storage and Riverpod responsibilities are clear, and project contracts in CLAUDE.md closely match the tree. However, several large subsystems have outgrown their original folders and blurred layer ownership — notably live file-transport/isolate engines and transactional backup orchestration inside lib/data/model/, a 1,473-line multi-domain MonitorHttpClient, split Agent tool ownership with a stale SSH-only file-tool boundary, a flat 21-file lib/core/service/ directory, and terminal reconnect/tmux orchestration embedded in SSHPageState.",
+      "score_rationale": "Against the global anchors (90 = strong with only minor friction, 80 = solid but uneven), the strict Rust/Dart split, unidirectional view boundary, clean Stores/Riverpod separation, and trustworthy architecture docs place this codebase clearly above 80. It is held back from the high-80s/90 range by recurring, sizeable ownership blurs where a new engineer would not expect to find 4,831 LOC of transport backends in data/model/file/, 55 endpoints across 10 domains in one HTTP client, domain-mutating Agent tools inside view/agent/, or 1,385 LOC of terminal reconnect orchestration on a widget State. A score of 84.5 reflects a strong architectural spine weighed down by localized but substantial subsystem boundary drift."
+    }
+  },
+  "issues": [
+    {
+      "dimension": "high_level_elegance",
+      "identifier": "operational_subsystems_in_data_model",
+      "summary": "File transport/isolate engine (4.8k LOC) and backup/restore orchestrator (1.7k LOC) live inside lib/data/model/",
+      "related_files": [
+        "lib/data/model/file/file_backend.dart",
+        "lib/data/model/file/transfer_worker.dart",
+        "lib/data/model/file/backend/sftp.dart",
+        "lib/data/model/file/backend/scp.dart",
+        "lib/data/model/file/backend/monitor.dart",
+        "lib/data/model/app/bak/backup2.dart",
+        "lib/data/model/app/bak/backup_restore.dart"
+      ],
+      "evidence": [
+        "lib/data/model/file/ (20 files, 4,831 LOC; CLAUDE.md titled 'File transport') implements SFTP/SCP/Monitor/Local transport backends, a 565-line SCP wire protocol, sudo escalation, recursive copy_tree, and an 862-line isolate transfer_worker importing core/ssh/{auth,client,host_keys,native_crypto}, core/monitor/http, core/service/in_flight_work, and data/store/stores.",
+        "lib/data/model/app/bak/backup2.dart and backup_restore.dart (845 LOC) orchestrate multi-store SqliteStore transactions, SyncRecorder, StoreReload, ThemeBackup, KeyPassphrase, and three schema migrations directly inside data/model/.",
+        "Peer transport and session engines live in lib/core/{ssh,monitor,local,pve}/ and lib/data/terminal/, leaving data/model/ responsible for 50+ upward imports into core/ and data/store/."
+      ],
+      "suggestion": "Move live file transport backends and transfer execution (backend/, file_backend.dart, copy_tree.dart, transfer_worker.dart, prompt_queue.dart, transfer_status.dart) into a dedicated sibling directory such as lib/data/file/ or lib/core/file/ (matching lib/data/terminal/), keeping passive types in lib/data/model/file/. Similarly, move BackupV2 backup/restore orchestration out of lib/data/model/app/bak/ into lib/core/sync/ or lib/data/backup/, leaving only serialized backup DTOs in data/model/.",
+      "confidence": "high",
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor",
+      "root_cause_cluster": "data_model_boundary_blur"
+    },
+    {
+      "dimension": "high_level_elegance",
+      "identifier": "monitor_http_client_monolith",
+      "summary": "MonitorHttpClient (1,473 LOC) bundles transport/auth/WS dialing with ~55 endpoints across 10 unrelated domains",
+      "related_files": [
+        "lib/core/monitor/http.dart"
+      ],
+      "evidence": [
+        "lib/core/monitor/http.dart combines MonitorClientLease, _SharedClient, TLS pinning, auth/failover, and WebSocket opening with ~55 domain methods covering metrics/watch-tokens, exec, filesystem, web/desk apps, alerts/notices/audit/live/updates, settings/push, MCP policy/API tokens, password changes, and remote AI Agent flows (including 110 lines of inline SSE parsing).",
+        "The single client file imports fl_pi_llm (LlmPermissions, LlmPermissionsView, LlmPermissionMode) and 12 monitor_*.dart domain models, coupling unrelated consumers (MonitorFileBackend, WatchSync, settings, status poll) to one wide API surface.",
+        "Line 751 still retains a stale '// --- backup' section header above stacks() after monitor backup was removed."
+      ],
+      "suggestion": "Keep lib/core/monitor/http.dart focused on authenticated transport, failover, TLS pinning, leasing, and low-level request/WS helpers, and split domain endpoints into focused files/extensions under lib/core/monitor/ (e.g., agent_api.dart for Agent flows + SSE + fl_pi_llm dependency, fs_api.dart, admin_api.dart for settings/push/MCP/tokens, overview_api.dart). Remove the stale backup section comment.",
+      "confidence": "high",
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor"
+    },
+    {
+      "dimension": "high_level_elegance",
+      "identifier": "agent_file_tools_monitor_contract_gap",
+      "summary": "Agent file tools reject monitor-only servers as SSH-only despite MonitorFileBackend and documented Monitor parity",
+      "related_files": [
+        "lib/data/provider/ai/agent_target.dart",
+        "lib/data/provider/ai/global_agent_tools.dart",
+        "lib/data/model/file/backend/monitor.dart"
+      ],
+      "evidence": [
+        "CLAUDE.md requires every SSH-supported feature to also work over Monitor HTTP (listing only libvirt disk upload as an open SSH-only gap), and MonitorFileBackend already implements FileBackend (stat, read, write) over MonitorHttpClient.",
+        "AgentShellHandle (lib/data/provider/ai/agent_target.dart lines 21-23, 37-43) still carries raw SSHClient? client with the outdated comment 'SFTP is a byte stream, and there is no equivalent over the agent's HTTP API'.",
+        "GlobalAgentToolService._readFile and _writeFile (lib/data/provider/ai/global_agent_tools.dart lines 670, 1033, 1322) throw _noSftp whenever client == null, rejecting monitor-only servers."
+      ],
+      "suggestion": "Replace the SSH-only client/fileTransport fields on AgentShellHandle with a transport-agnostic FileBackend opener (opening MonitorFileBackend via MonitorClientLease for monitor-only servers and openSshFileBackend for SSH servers), remove the _noSftp refusal for monitor hosts, and update the stale AgentShellHandle documentation.",
+      "confidence": "high",
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor"
+    },
+    {
+      "dimension": "high_level_elegance",
+      "identifier": "agent_tools_split_across_view_and_provider",
+      "summary": "Agent tool execution is split across data/provider/ai (1.7k LOC) and view/agent/app_tools.dart (576 LOC)",
+      "related_files": [
+        "lib/view/agent/app_tools.dart",
+        "lib/view/agent/tools.dart",
+        "lib/data/provider/ai/global_agent_tools.dart"
+      ],
+      "evidence": [
+        "Server Agent tools have their execution logic in lib/data/provider/ai/global_agent_tools.dart (1,709 LOC) and thin UI-preview adapters in lib/view/agent/tools.dart.",
+        "By contrast, SnippetTool, VirtReadTool, BenchmarkTool, and RemoteDesktopTool in lib/view/agent/app_tools.dart (576 LOC) implement all domain logic directly inside lib/view/ — reading/mutating Stores.snippet, querying virtProvider, starting benchmarkProvider, and launching remoteDesktopProvider — with only one preview() method touching Flutter UI.",
+        "global_agent_tools.dart itself merges tool JSON schemas, target resolution, SSH/local/guest file I/O, ad-hoc SSH connect, and server creation in a single 1,709-line file."
+      ],
+      "suggestion": "Move the domain execution logic of SnippetTool, VirtReadTool, BenchmarkTool, and RemoteDesktopTool into lib/data/provider/ai/ alongside server tools, keeping lib/view/agent/ strictly as thin fl_pi_llm_ui ToolFunc preview/wiring adapters. Split global_agent_tools.dart by capability (target/shell, file tools, server/connect) under lib/data/provider/ai/.",
+      "confidence": "medium",
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor"
+    },
+    {
+      "dimension": "high_level_elegance",
+      "identifier": "core_service_multi_subsystem_flat_dir",
+      "summary": "lib/core/service/ mixes four distinct multi-file subsystems flat, including the only core -> provider upward dependency",
+      "related_files": [
+        "lib/core/service/app_mcp.dart",
+        "lib/core/service/app_mcp_settings.dart",
+        "lib/core/service/diagnostics_upload.dart",
+        "lib/core/service/geo_data.dart",
+        "lib/core/service/watch_sync.dart"
+      ],
+      "evidence": [
+        "Even after ssh_discovery was extracted to lib/core/ssh_discovery/, lib/core/service/ (21 files, 5,658 LOC) holds four cohesive multi-file subsystems flat: diagnostics/crash reporting (7 files, 1,662 LOC, split from lib/core/diag.dart), GeoIP (4 files, 1,103 LOC), App MCP server (3 files, 897 LOC), and watch/widget companion sync (3 files, 1,476 LOC).",
+        "lib/core/service/CLAUDE.md documents only watch and home-screen widget sync, creating a mismatch with the directory's actual scope.",
+        "app_mcp.dart and app_mcp_settings.dart are the only files anywhere in lib/core/ that import upward into lib/data/provider/ (serversProvider, serverProvider, keybindings.dart)."
+      ],
+      "suggestion": "Group the cohesive multi-file clusters into domain directories mirroring lib/core/ssh_discovery/ and lib/core/sync/ (e.g., lib/core/diagnostics/ including diag.dart, lib/core/geo/, and lib/core/companion/ with the watch/widget CLAUDE.md), and either move app_mcp*.dart to lib/data/provider/mcp/ or inject its provider callbacks at startup so lib/core/ has zero upward dependencies on data/provider/.",
+      "confidence": "medium",
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor"
+    },
+    {
+      "dimension": "high_level_elegance",
+      "identifier": "ssh_page_state_owns_terminal_orchestration",
+      "summary": "Terminal reconnect, health-check, and tmux launch/reattach orchestration (1,385 LOC) live on SSHPageState",
+      "related_files": [
+        "lib/view/page/ssh/page/init.dart",
+        "lib/view/page/ssh/page/tmux_page_controller.dart",
+        "lib/data/terminal/terminal_session.dart"
+      ],
+      "evidence": [
+        "Terminal lifecycle ownership is split across three locations: TerminalSession (lib/data/terminal/terminal_session.dart, 841 LOC), TmuxPageController (lib/view/page/ssh/page/tmux_page_controller.dart, 112 LOC holding only 4 fields and a snapshot subscription), and 1,385 LOC of extension _Init on SSHPageState (lib/view/page/ssh/page/init.dart).",
+        "SSHPageState directly owns connection-health polling (_checkConnectionHealth, _setupDiscontinuityTimer), reconnect retry state machines (_onConnectionLossSuspected, _tryReconnect, _reconnect, _failReconnect), and tmux discovery/launch-plan/reattach/fallback orchestration (_openTmuxControlSession, _resolveForegroundLaunchPlan, _fallbackToRawShellAfterTmuxExit, _reattachTmux) interleaved with mounted/setState and modal sheets."
+      ],
+      "suggestion": "Move non-UI connection-health polling, reconnect coordination, and tmux launch/reattach orchestration into TerminalSession (or a sibling coordinator in lib/data/terminal/) exposing narrow callbacks/events for UI prompts (reconnecting sheet, tmux picker, disconnect dialog), leaving SSHPageState focused on rendering and input.",
+      "confidence": "medium",
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor"
+    },
+    {
+      "dimension": "high_level_elegance",
+      "identifier": "status_selection_riverpod_in_data_model",
+      "summary": "StatusSelection in lib/data/model/status/card_item.dart imports WidgetRef and three Riverpod selection providers",
+      "related_files": [
+        "lib/data/model/status/card_item.dart"
+      ],
+      "evidence": [
+        "lib/data/model/status/card_item.dart (lines 1-7, 134-165) is the only file in lib/data/model/ that imports flutter_riverpod (WidgetRef) and lib/data/provider/ (bmc/selection, server/selection, uptimer/selection).",
+        "StatusSelection is consumed exclusively by lib/view/page/server/tab/tab.dart."
+      ],
+      "suggestion": "Move StatusSelection out of lib/data/model/status/card_item.dart into lib/view/page/server/tab/ (or lib/data/provider/server/selection.dart) so lib/data/model/status/card_item.dart stays a pure sealed model file with zero provider/Riverpod dependencies.",
+      "confidence": "high",
+      "impact_scope": "local",
+      "fix_scope": "single_edit",
+      "root_cause_cluster": "data_model_boundary_blur"
+    }
+  ],
+  "retrospective": {
+    "root_causes": [
+      "Incremental feature growth inside existing files and folders without periodic boundary re-evaluation (file transport backends growing inside data/model/file/, MonitorHttpClient absorbing 10 domains, core/service/ accumulating multi-file subsystems, and SSHPageState keeping reconnect/tmux state machines)."
+    ],
+    "likely_symptoms": [
+      "status_selection_riverpod_in_data_model"
+    ],
+    "possible_false_positives": []
+  },
+  "context_updates": {
+    "high_level_elegance": {
+      "add": [
+        {
+          "header": "Strict Rust ownership of remote commands and parsers",
+          "description": "Every remote shell command, parser, and system protocol lives in Rust (sbm_parser, sbm_virt, sbm_mcp, sbm_redfish) and is called through sbm_ffi, keeping Dart free of fragile command assembly and output parsing even for shell file ops and Linux-guest file tools.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Unidirectional layer boundary into lib/view/ via inversion hooks",
+          "description": "Zero files in lib/core/ or lib/data/ import lib/view/; cross-layer notifications and navigation are cleanly inverted through StoreReload, ServerLifecycle, AppContainer, and AppRoutes so base layers stay acyclic and testable.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Consistent GetIt stores, Riverpod state, and thin admin facades",
+          "description": "GetIt is scoped strictly to the 18 persistent stores in lib/data/store/stores.dart, Riverpod (@riverpod) owns reactive state, and lib/data/admin/ provides uniform stateless CommandExec + sbm_ffi facades across server administration features.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Trustworthy architecture docs matching runtime structure",
+          "description": "Root CLAUDE.md, README.md, CONTRIBUTING.md, and co-located feature CLAUDE.md files accurately reflect runtime invariants and real paths, giving engineers reliable architectural documentation.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Intentional lib/view/agent/ adapter seam to fl_pi_llm_ui",
+          "description": "lib/view/agent/ exists separately from lib/view/page/agent/ because fl_pi_llm_ui couples ToolFunc registrations with Widget preview callbacks and NavigatorObserver screen awareness; this boundary is documented in CLAUDE.md.",
+          "settled": true,
+          "positive": false
+        }
+      ]
+    }
+  }
+}

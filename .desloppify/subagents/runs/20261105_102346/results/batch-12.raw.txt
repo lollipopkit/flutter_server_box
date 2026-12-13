@@ -1,0 +1,105 @@
+{
+  "batch": "authorization_consistency",
+  "batch_index": 12,
+  "assessments": {"authorization_consistency": 84.0},
+  "dimension_notes": {
+    "authorization_consistency": {
+      "evidence": [
+        "lib/core/utils/app_auth.dart defines AppAuth.confirm() as the single re-authentication gate before a stored secret is shown or used; it is applied in view/page/private_key/edit.dart (_onTapShowKey, _onTapShowPwd) and view/page/ssh/page/page.dart (_insertSudoPassword).",
+        "fl_lib Input with obscureText: true always renders an ungated visibility toggle (packages/fl_lib/lib/src/view/widget/input.dart _buildSuffix), so stored secrets prefilled into such fields can be revealed without AppAuth.confirm: server edit SSH password (_initWithSpi sets _passwordController.text = ssh.pwd, view/page/server/edit/actions.dart:1030), PVE token secret (actions.dart:1066), remote desktop saved password (view/page/remote_desktop/profile_edit.dart:90).",
+        "ServerShareUi.send (view/page/server/widget/server_share.dart) exports the server's password and private key (ServerShare.keys) to QR/file with no AppAuth.confirm, while merely viewing the same key on the key edit page requires it.",
+        "Agent tool approval is centralized: AgentTools.autoRun (view/agent/tools.dart) + AskAiCommand.canAutoRun/risk (data/model/ai/ask_ai_models.dart) combine model flag, pattern classifier, unvetted-host floor, this-device exclusion and a per-prompt run cap; app data tools pre-approve only list/read actions.",
+        "Feature gating goes through ServerCapabilities.of / MonitorAccess (data/model/server/capabilities.dart, monitor/monitor_access.dart) rather than transport checks; privileged execution goes through PrivilegedExec.run with sudo entries from Rust.",
+        "Agent refusal codes are matched as string literals in three places with different mappings: http.dart accessErr ('reauth', 'sudo_password', message == 'insecure_transport'), tunnel.dart ('forbidden' -> relayForbidden), listener.dart ('forbidden' || 'not_permitted' -> notGranted); 'not_permitted' was removed from the agent in #1658 and is kept without a TODO."
+      ],
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor",
+      "confidence": "medium",
+      "issues_preventing_higher_score": "Secret reveal/export gating via AppAuth.confirm is applied to private keys and sudo insertion but not to sibling stored secrets (SSH password, PVE token secret, RDP password) or to server sharing that exports password and key; agent refusal-code literals are scattered with an unmarked legacy code."
+    }
+  },
+  "dimension_judgment": {
+    "authorization_consistency": {
+      "dimension_character": "Authorization decisions that concern remote action are well centralized: Agent tool approval flows through one risk model and one auto-run gate, capability checks go through ServerCapabilities/MonitorAccess, and root execution through PrivilegedExec. The local secret-reveal gate (AppAuth.confirm) is a clean single helper, but it is applied only to private keys and the terminal sudo insert, while sibling screens and the share flow expose the same class of secrets through ungated paths.",
+      "score_rationale": "The centralized agent approval and capability layers would place this near 90, but the uneven application of AppAuth.confirm across stored secrets is a recurring trust-boundary gap of the kind the 80 anchor describes. Scattered refusal-code literals, including one legacy code without a TODO, add minor friction; together these put the score in the low-to-mid 80s."
+    }
+  },
+  "issues": [
+    {
+      "dimension": "authorization_consistency",
+      "identifier": "secret_reveal_gate_uneven",
+      "summary": "AppAuth.confirm gates private key reveal, but stored SSH/PVE/RDP passwords and server share export are ungated",
+      "related_files": [
+        "lib/core/utils/app_auth.dart",
+        "lib/view/page/private_key/edit.dart",
+        "lib/view/page/server/edit/widget.dart",
+        "lib/view/page/server/edit/actions.dart",
+        "lib/view/page/remote_desktop/profile_edit.dart",
+        "lib/view/page/server/widget/server_share.dart"
+      ],
+      "evidence": [
+        "private_key/edit.dart:383/389 call AppAuth.confirm before showing a stored key or passphrase; ssh/page/page.dart:1449 does the same before inserting the sudo password.",
+        "server/edit/actions.dart:1030 prefills _passwordController with ssh.pwd and :1066 prefills _pveTokenSecretCtrl; the Inputs in server/edit/widget.dart:325 and :960 use obscureText: true, whose fl_lib suffix toggle reveals the value with no AppAuth check.",
+        "remote_desktop/profile_edit.dart:90 prefills the saved password into an obscureText Input with the same ungated toggle.",
+        "ServerShareUi.send exports ServerShare.of(spi), which carries the password and the private key by value, without AppAuth.confirm."
+      ],
+      "suggestion": "Apply the existing AppAuth.confirm gate uniformly: give fl_lib Input an optional onViewPwdTap-style async guard (or wrap the reveal in the app) so prefilled stored secrets require AppAuth.confirm before unobscuring, use it for the SSH password, PVE token secret and RDP password fields, and call AppAuth.confirm at the start of ServerShareUi.send.",
+      "confidence": "medium",
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor"
+    },
+    {
+      "dimension": "authorization_consistency",
+      "identifier": "agent_refusal_code_literals",
+      "summary": "Agent refusal codes are matched as scattered literals with diverging mappings and an unmarked legacy 'not_permitted'",
+      "related_files": [
+        "lib/core/monitor/http.dart",
+        "lib/core/monitor/tunnel.dart",
+        "lib/core/monitor/listener.dart"
+      ],
+      "evidence": [
+        "listener.dart:98 maps 'forbidden' || 'not_permitted' to notGranted; the agent stopped sending 'not_permitted' in #1658 (monitor/src/api/ws/listen.rs now sends 'forbidden'), and the fallback carries no TODO.",
+        "tunnel.dart:218 maps the same 'forbidden' code to relayForbidden, while http.dart:1108-1115 maps 403 bodies via literals 'reauth', 'sudo_password' and message == 'insecure_transport'."
+      ],
+      "suggestion": "Drop 'not_permitted' or mark it `// TODO: remove when MIN_AGENT_PROTOCOL reaches 2` like MonitorAccess.fromCapabilities, and move the agent refusal codes into one shared mapping (e.g. a static on MonitorHttpErr next to accessErr) that tunnel.dart and listener.dart call.",
+      "confidence": "low",
+      "impact_scope": "module",
+      "fix_scope": "single_edit"
+    }
+  ],
+  "retrospective": {
+    "root_causes": [
+      "fl_lib Input's built-in reveal toggle makes the ungated path the default, so each page must opt into AppAuth.confirm by hand."
+    ]
+  },
+  "context_updates": {
+    "authorization_consistency": {
+      "add": [
+        {
+          "header": "Centralized Agent tool approval model",
+          "description": "AgentTools.autoRun and AskAiCommand.canAutoRun combine the model's flag, a pattern classifier, an unvetted-host floor, a this-device exclusion and a per-prompt cap, so every server tool shares one approval policy instead of per-tool rules.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Capability checks instead of transport checks",
+          "description": "ServerCapabilities.of and MonitorAccess decide what the UI offers per transport and agent grant, keeping permission logic out of individual features.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "AppAuth.confirm is the secret reveal gate",
+          "description": "One helper re-authenticates when the app lock is on before a stored secret is shown or used; new secret-revealing paths should call it.",
+          "settled": false,
+          "positive": true
+        },
+        {
+          "header": "Agent places refusal reason in message",
+          "description": "The monitor agent sends 403 {error: forbidden, message: <Why>}, so the app matches 'insecure_transport' on the message field by design, not by mistake.",
+          "settled": true,
+          "positive": false
+        }
+      ]
+    }
+  }
+}

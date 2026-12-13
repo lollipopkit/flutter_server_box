@@ -1,0 +1,208 @@
+{
+  "batch": "logic_clarity",
+  "batch_index": 19,
+  "assessments": {
+    "logic_clarity": 84.5
+  },
+  "dimension_notes": {
+    "logic_clarity": {
+      "evidence": [
+        "Across 775 scoped Dart files in lib/, control flow is generally crisp: zero identical if/else or ternary branches, zero dead statements after unconditional return/throw/break, zero duplicate else-if conditions, zero trivial catch-rethrow blocks, and consistent return-await inside try/catch blocks.",
+        "lib/data/provider/server/single_ssh.dart:71-79 interacts with lib/data/provider/server/single.dart:522-523 to wedge an SSH server permanently in ServerConn.connecting when the user presses Retry after any closeClient:false failure (segments/getStatus/parse).",
+        "lib/data/provider/server/single_ssh.dart:33 and single_local.dart:140 call _isRefreshCurrent(operation, state.spi), turning state.spi == spi into an always-true tautology and reading state before the _operationGeneration disposal guard can short-circuit.",
+        "lib/data/provider/server/single.dart:726-764 (ensureScriptExec) captures gen and origSpi before await ensureExec() but runs the remote script install against state.spi before ever checking _isRefreshCurrent(gen, origSpi).",
+        "lib/data/provider/server/single_monitor.dart:35-40 sets ServerConn.connecting and immediately overwrites it synchronously with ServerConn.loading on the next line.",
+        "lib/data/terminal/persistent_shell.dart:228-231 returns an unattached Future.error inside _withStateLock, emitting an unhandled zone error before run() resumes to attach a listener.",
+        "~20 non-override, non-contract functions across stores, services, providers, and edit pages remain marked async without any await (post-SQLite/native sync migration residue), including dead mounted checks and a misleading await _revokeSelectedServers() in lib/core/service/watch_sync.dart:158.",
+        "lib/core/monitor/http.dart:431-436 unconditionally nulls _token on HTTP 401 without verifying whether another concurrent request on the shared MonitorClientLease already refreshed it.",
+        "Minor isolated redundancies observed without elevating to findings: redundant mounted ? context : null after if (!mounted) throw in lib/view/page/ssh/page/init.dart:28-33, and await entity.list().isEmpty == false in lib/core/utils/sandbox_import.dart:358."
+      ],
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor",
+      "confidence": "high"
+    }
+  },
+  "dimension_judgment": {
+    "logic_clarity": {
+      "dimension_character": "Across most of the 775-file Dart codebase, control flow is unusually direct, well-guarded against async races, and free of mechanical logic clutter such as identical branches, unreachable statements, or broken try/catch return-without-await patterns. However, quality is uneven in two concrete areas: the central ServerNotifier status-refresh state machine contains real control-flow bugs that break its own retry and disposal/edit currency invariants, and roughly twenty functions across stores, services, providers, and UI pages remain wrapped in async with no awaits after synchronous storage and window-API migrations. A developer can trust most subsystems, but modifying ServerNotifier or tracing synchronous-looking async call chains still produces real surprises.",
+      "score_rationale": "Strong codebase-wide hygiene—zero identical branches or dead post-return code and disciplined concurrency guards in MonitorHttpClient, BackupV2Restore, PortForwardNotifier, TmuxControlClient, and WidgetSync—keeps this well above the 80 anchor. What pulls the score below 90 and just under 85 is a cluster of concrete, high-confidence logic defects in the core server refresh pipeline (a permanent ServerConn.connecting Retry wedge, tautological and disposal-unsafe currency checks in _failSsh/_failLocal, late currency verification in ensureScriptExec, and an overwritten state transition), alongside a detached Future.error in PersistentShell and a multi-layer cluster of synchronous functions wrapped in async."
+    }
+  },
+  "issues": [
+    {
+      "dimension": "logic_clarity",
+      "identifier": "ssh_retry_wedges_connecting",
+      "summary": "Interactive Retry on a failed SSH server with an open client hits an obsolete early return and wedges conn in ServerConn.connecting",
+      "related_files": [
+        "lib/data/provider/server/single_ssh.dart",
+        "lib/data/provider/server/single.dart",
+        "lib/data/model/server/server.dart"
+      ],
+      "evidence": [
+        "lib/data/provider/server/single_ssh.dart:335, 390, and 431 call _failSsh with default closeClient: false, which calls _setFailedState (single.dart:456-472) leaving state.client open, clearing _scriptWritten, and setting state.conn = ServerConn.failed.",
+        "When the user triggers Retry via refresh(interactive: true), single.dart:522-523 sees ServerConn.failed < ServerConn.connecting and calls updateConnection(ServerConn.connecting) before calling _refreshStatusSsh.",
+        "Inside _refreshStatusSsh, single_ssh.dart:71 checks `state.conn < ServerConn.connecting || (state.client?.isClosed ?? true)`, which evaluates to false (connecting < connecting is false and client is open), skipping reconnect and script reinstall.",
+        "Line 79 then executes `if (state.conn == ServerConn.connecting) return;`, exiting immediately and leaving state.conn stuck at ServerConn.connecting for both this retry and every subsequent timer poll until the socket closes."
+      ],
+      "suggestion": "Remove the obsolete `if (state.conn == ServerConn.connecting) return;` guard in lib/data/provider/server/single_ssh.dart:79 (concurrent refreshes are already prevented by _refreshingOperation in single.dart:504), and update line 71 so that when `state.conn <= ServerConn.connecting || (state.client?.isClosed ?? true) || !_scriptWritten`, it connects if the client is null/closed, transitions to ServerConn.connected, and runs _installScriptSsh when !_scriptWritten.",
+      "confidence": "high",
+      "impact_scope": "module",
+      "fix_scope": "single_edit",
+      "root_cause_cluster": "server_refresh_state_machine_guards"
+    },
+    {
+      "dimension": "logic_clarity",
+      "identifier": "fail_handlers_tautological_currency_check",
+      "summary": "_failSsh and _failLocal pass state.spi into _isRefreshCurrent, creating an always-true spi comparison and crashing after disposal",
+      "related_files": [
+        "lib/data/provider/server/single_ssh.dart",
+        "lib/data/provider/server/single_local.dart",
+        "lib/data/provider/server/single.dart",
+        "lib/data/provider/server/single_script.dart"
+      ],
+      "evidence": [
+        "single.dart:195-198 and 549-550 design `_isRefreshCurrent(int operation, Spi spi) => operation == _operationGeneration && state.spi == spi` specifically so operation == _operationGeneration short-circuits before touching `state` on a disposed notifier.",
+        "single_ssh.dart:33 (`if (!_isRefreshCurrent(operation, state.spi))`) and single_local.dart:140 (`if (!_isRefreshCurrent(operation, state.spi))`) evaluate `state.spi` at the call site before `_isRefreshCurrent` runs—throwing StateError after disposal (and single_ssh.dart:34 reads `state.spi.name` again inside the superseded branch) while turning `state.spi == spi` into an always-true tautology that misses non-reconnecting updateSpi edits.",
+        "Similarly, single_ssh.dart:410-423 and single_local.dart:88-93 call `_parseScriptStatus` (which reads `state.status` at single_script.dart:114) directly after `await _refreshExtendedRaw(...)` without first checking `_isRefreshCurrent(operation, spi)`, routing post-disposal failures into `_failSsh`/`_failLocal`."
+      ],
+      "suggestion": "Pass `required Spi spi` into `_failSsh` and `_failLocal` from their callers (all of which already hold `spi`), check `if (!_isRefreshCurrent(operation, spi))` and log `spi.name` instead of reading `state.spi`, and add `if (!_isRefreshCurrent(operation, spi)) return ...;` immediately after `await _refreshExtendedRaw(...)` before `_parseScriptStatus(...)` in both single_ssh.dart and single_local.dart.",
+      "confidence": "high",
+      "impact_scope": "module",
+      "fix_scope": "single_edit",
+      "root_cause_cluster": "server_refresh_state_machine_guards"
+    },
+    {
+      "dimension": "logic_clarity",
+      "identifier": "ensure_script_exec_stale_after_connect",
+      "summary": "ensureScriptExec checks operation/spi currency only after installing the script onto a potentially superseded transport",
+      "related_files": [
+        "lib/data/provider/server/single.dart"
+      ],
+      "evidence": [
+        "lib/data/provider/server/single.dart:724-728 captures `gen = _operationGeneration` and `origSpi = state.spi` before `await ensureExec(...)` with a comment stating that an edited/reconnected server must not have this call's script written for it.",
+        "Lines 731-761 proceed to read `final spi = state.spi`, execute `exec.run(...)` to write the script remotely, and call `ShellFuncManager.switchScriptDir(spi.id, ...)` on failure without checking `_isRefreshCurrent(gen, origSpi)` first.",
+        "Only at line 762—after the remote write has already occurred—does it check `if (gen == _operationGeneration && origSpi == state.spi)` to guard `_scriptWritten = true`."
+      ],
+      "suggestion": "Immediately after `await ensureExec(...)` (and after the `_scriptWritten` fast path, or before it), check `if (!_isRefreshCurrent(gen, origSpi))` and bail out before reading `state.spi` or running `exec.run(...)`; use `origSpi` consistently for the install payload and command.",
+      "confidence": "high",
+      "impact_scope": "local",
+      "fix_scope": "single_edit",
+      "root_cause_cluster": "server_refresh_state_machine_guards"
+    },
+    {
+      "dimension": "logic_clarity",
+      "identifier": "sync_functions_wrapped_in_async",
+      "summary": "Around 20 non-contract functions across stores, services, providers, and pages are marked async without ever awaiting",
+      "related_files": [
+        "lib/data/store/setting.dart",
+        "lib/data/provider/bmc/bmc_credential.dart",
+        "lib/data/provider/port_forward.dart",
+        "lib/data/provider/server/all.dart",
+        "lib/data/provider/server/single_ssh.dart",
+        "lib/core/service/ip_geo.dart",
+        "lib/core/service/watch_sync.dart",
+        "lib/view/tray.dart",
+        "lib/view/page/server/edit/actions.dart",
+        "lib/view/page/server/tab/full_screen.dart",
+        "lib/view/page/bmc/credential/edit.dart",
+        "lib/view/page/remote_desktop/profile_edit.dart",
+        "lib/view/page/snippet/edit.dart",
+        "lib/view/page/workspace/tab.dart"
+      ],
+      "evidence": [
+        "Purely synchronous methods declared `Future<...> ... async` with no `await` and no returned Future include: SettingStore.removeRetiredKeys (setting.dart:1154), BmcCredentialNotifier.delete (bmc_credential.dart:78, whereas sibling add/update are sync), PortForwardNotifier.addConfig (port_forward.dart:243), ServersNotifier._clearSudoPasswordOverrideBestEffort (all.dart:130), _SshStatus._getPersistentShell (single_ssh.dart:522), IpGeoService._fromSelfAddr (ip_geo.dart:96), WatchSync.updateExclusions/revokeServer/_revokeSelectedServers (watch_sync.dart:597, 622, 645), TrayService.init/applySetting/_quitWindow/_showWindow (tray.dart:80, 140, 273, 285), _setPendingSudoPassword/_persistPendingSudoPassword (actions.dart:210, 488), _enterFullScreen/_exitFullScreen (full_screen.dart:305, 324), _onSave (bmc/credential/edit.dart:135), _save (remote_desktop/profile_edit.dart:319; snippet/edit.dart:177), and _saveTemplate (workspace/tab.dart:376).",
+        "The misleading async signatures produce dead post-sync `mounted` checks (actions.dart:501, bmc/credential/edit.dart:170, profile_edit.dart:339,342, snippet/edit.dart:195) and misleading call sites such as `await _revokeSelectedServers()` in watch_sync.dart:158 (which returns immediately after scheduling background revokes without waiting for any revocation)."
+      ],
+      "suggestion": "Change these non-contract methods to synchronous return types (`void`, `bool`, `PersistentShell`, etc.), remove the dead `mounted` checks in synchronous save helpers, and drop the misleading `await`/`unawaited` wrappers at their call sites.",
+      "confidence": "high",
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor",
+      "root_cause_cluster": "sync_migration_async_residue"
+    },
+    {
+      "dimension": "logic_clarity",
+      "identifier": "persistent_shell_detached_error_future",
+      "summary": "PersistentShell.run returns a detached Future.error across _withStateLock, causing an unhandled async error before run() attaches a listener",
+      "related_files": [
+        "lib/data/terminal/persistent_shell.dart"
+      ],
+      "evidence": [
+        "In lib/data/terminal/persistent_shell.dart:222-235, when `session.stdin.add(...)` throws inside `_withStateLock(() async { ... })`, the catch block cleans up and returns `_StartedCommand(Future<PersistentShellCommandResult>.error(error, stackTrace), commandId)`.",
+        "Because `_withStateLock` is itself `async` and `run()` awaits `_withStateLock(...)` before returning or awaiting `started.future` (lines 238, 242), the errored Future has no error listener during the microtask in which it is created, triggering an uncaught zone error."
+      ],
+      "suggestion": "Replace lines 228-231 in lib/data/terminal/persistent_shell.dart with `rethrow;` after resetting `_pending`/`_pendingCommandId` and awaiting `_disposeSession()`, so the exception propagates directly out of `_withStateLock` and `run()` without constructing a detached errored Future.",
+      "confidence": "high",
+      "impact_scope": "local",
+      "fix_scope": "single_edit"
+    },
+    {
+      "dimension": "logic_clarity",
+      "identifier": "monitor_status_overwritten_connecting_state",
+      "summary": "_refreshStatusMonitorHttp sets ServerConn.connecting and immediately overwrites it synchronously with ServerConn.loading",
+      "related_files": [
+        "lib/data/provider/server/single_monitor.dart"
+      ],
+      "evidence": [
+        "lib/data/provider/server/single_monitor.dart:35-40 runs `if (state.conn < ServerConn.connecting) { updateConnection(ServerConn.connecting); }` followed synchronously with no await by `if (state.conn != ServerConn.finished) { updateConnection(ServerConn.loading); }`.",
+        "Whenever the first branch runs, `state.conn` is set to `connecting`, making the second condition guaranteed true and immediately emitting a second state update to `loading` in the same microtask."
+      ],
+      "suggestion": "Delete lines 35-37 in lib/data/provider/server/single_monitor.dart and keep only `if (state.conn != ServerConn.finished) updateConnection(ServerConn.loading);` (interactive retry already renders `connecting` for a frame in single.dart:522-527).",
+      "confidence": "high",
+      "impact_scope": "local",
+      "fix_scope": "single_edit",
+      "root_cause_cluster": "server_refresh_state_machine_guards"
+    },
+    {
+      "dimension": "logic_clarity",
+      "identifier": "monitor_http_401_concurrent_relogin_race",
+      "summary": "MonitorHttpClient._authed unconditionally clears _token on 401, wiping a fresh token when concurrent requests fail together",
+      "related_files": [
+        "lib/core/monitor/http.dart"
+      ],
+      "evidence": [
+        "MonitorHttpClient is shared across concurrent callers (status poll, Monitor tab, web apps, file browser) via MonitorClientLease (lib/core/monitor/http.dart:34-72).",
+        "In `_authed` (lines 424-443), a 401 response unconditionally executes `_token = null; await _login();`. If requests A and B were both sent with an expired token and B receives its 401 after A already finished `_login()` and stored a new token, B clears A's fresh token and triggers a redundant re-login."
+      ],
+      "suggestion": "Capture `final usedToken = _token;` right before `await fn()` in `_authed`; on HTTP 401, clear `_token = null` only when `_token == usedToken`, and call `await _login()` only if `_token == null` before retrying `fn()`.",
+      "confidence": "medium",
+      "impact_scope": "local",
+      "fix_scope": "single_edit"
+    }
+  ],
+  "retrospective": {
+    "root_causes": [
+      "server_refresh_state_machine_guards: Incremental hardening of ServerNotifier (interactive retry frame yield, generation/disposal guards, multi-transport mixins) left inconsistent transition and currency-check ordering across single.dart, single_ssh.dart, single_local.dart, and single_monitor.dart.",
+      "sync_migration_async_residue: Migrating Stores.* from async Hive to synchronous SQLite and switching desktop window/tray calls to synchronous bindings left ~20 non-contract methods wrapped in async with dead mounted checks."
+    ]
+  },
+  "context_updates": {
+    "logic_clarity": {
+      "add": [
+        {
+          "header": "Disciplined async currency and cancellation guards across state machines",
+          "description": "Core async controllers (PortForwardNotifier CancelScope, VirtHostNotifier endpoint counter, TmuxControlClient in-flight/follow-up refresh coalescing, WidgetSync edit generation guards, SSHPageState foreground identity checks) re-verify currency after awaits so stale completions do not overwrite newer state.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Clean branching and exception-propagation hygiene across lib/",
+          "description": "Across 775 Dart files, mechanical and manual review found zero identical if/else or ternary branches, zero dead statements after unconditional returns/throws, zero duplicate else-if conditions, and consistent return-await inside try/catch blocks so async errors do not silently escape.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Explicit invariant documentation on complex control-flow paths",
+          "description": "High-complexity files such as BackupV2Restore, BakSyncer, genClient, SshExec, and MonitorHttpClient pair Dart 3 exhaustive switch expressions with focused comments explaining non-obvious ordering invariants (transaction commit before invalidation, socket destroy on auth failure, non-idempotent failover bounds).",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Residual async wrappers after synchronous SQLite and window migrations",
+          "description": "Moving Stores.* from Hive to synchronous SQLite and native desktop APIs to synchronous calls left ~20 non-contract methods still declared Future/async without awaits, sometimes retaining dead mounted guards from when those calls suspended.",
+          "settled": true,
+          "positive": false
+        }
+      ]
+    }
+  }
+}

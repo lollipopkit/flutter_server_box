@@ -1,0 +1,246 @@
+{
+  "batch": "api_surface_coherence",
+  "batch_index": 11,
+  "assessments": {
+    "api_surface_coherence": 78.5
+  },
+  "dimension_notes": {
+    "api_surface_coherence": {
+      "evidence": [
+        "Core transport and admin seams (CommandExec, FileBackend, VirtBackend, SshTunnelChannel, lib/data/admin/*) are well-shaped and consistently async with explicit capability models and typed errors.",
+        "lib/data/provider/container.dart:71 keys ContainerNotifier.build(String userName, String hostId, BuildContext context) on a Flutter BuildContext and puts userName before hostId, diverging from every other per-server Riverpod provider keyed solely on serverId.",
+        "Sibling entity CRUD notifiers mix sync and async within the same class (PrivateKeyNotifier.delete, BmcCredentialNotifier.delete with zero awaits, PortForwardNotifier.addConfig with zero awaits) and diverge on method names (del/delete/remove/removeConfig/delServer) and delete argument types (entity vs id).",
+        "lib/data/provider/bmc/bmc.dart returns BmcPowerResult from power(), setBoot(), and setLocator(), yet power() catches all errors into enum values while setBoot()/setLocator() return BmcPowerResult.failed only for concurrent writes and throw BmcError for all other failures.",
+        "lib/core/monitor/http.dart breaks MonitorHttpErr translation on WebSocket openers (_openWs leaks WebSocketException/SocketException and hardcodes 'monitor terminal' on timeout), mixes failover-checked Uri agentUri with raw String mcpEndpointUrl, takes untyped Map<String, Object?> in agentAnswer, and silently caches fsRoots() without invalidation.",
+        "lib/data/store/container.dart inverts parameter order between fetch(id, type)/put(id, type, host) and setType(type, id), while sibling stores overload fetch() for opposite cardinalities (all rows on EntityStore vs single row on PveStore/ContainerStore) and drift across fetchOne/fetchOneRaw/get, watch()/changes, and forServer/fetchForServer.",
+        "lib/core/ssh/client.dart:25 exposes a 12-parameter genClient() that leaks internal recursion state (visitedServerIds) publicly and silently ignores onHostKeyPrompt when unattended is set; ServerNotifier's ensure* methods split unattended inconsistently and silently drop onSshDial in ensureScriptExec(unattended: true); SshExec.runSudo collides in naming with CommandExec.runWithSudo under opposite stdin contracts."
+      ],
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor",
+      "confidence": "high"
+    }
+  },
+  "dimension_judgment": {
+    "api_surface_coherence": {
+      "dimension_character": "The codebase has exemplary API coherence at its primary abstraction seams (CommandExec, FileBackend, VirtBackend, SshTunnelChannel, and the seven lib/data/admin managers), where async contracts, capability descriptors, and typed errors are clean and uniform. However, the public API surfaces of the Riverpod providers, SQLite stores, MonitorHttpClient, and SSH connection helpers exhibit recurring shape drift, mixed sync/async signatures, and inconsistent error contracts that create real bug traps under concurrent access or error handling.",
+      "score_rationale": "Against the global anchors (100=exemplary, 80=solid but uneven, 60=significant drag), strong transport and admin interfaces keep overall API usability well above mixed or drag territory, but recurring irregularities across high-traffic provider, store, and HTTP client surfaces pull the score just below 80 to 78.5. Concrete edge-case hazards — BuildContext as a Riverpod family key, BmcPowerResult methods that both return failed and throw BmcError, raw WebSocket exceptions leaking from MonitorHttpClient, gratuitous async CRUD methods, and inverted store parameter ordering — force developers to inspect implementations rather than trusting sibling conventions."
+    }
+  },
+  "issues": [
+    {
+      "dimension": "api_surface_coherence",
+      "identifier": "container_provider_build_context_key",
+      "summary": "ContainerNotifier keys its Riverpod family on BuildContext and puts userName before hostId",
+      "related_files": [
+        "lib/data/provider/container.dart",
+        "lib/view/page/container/container.dart"
+      ],
+      "evidence": [
+        "lib/data/provider/container.dart:71 declares ContainerNotifier.build(String userName, String hostId, BuildContext context), unlike sibling per-server providers (serverProvider(serverId), virtProvider(serverId), benchmarkProvider(serverId), portForwardProvider(serverId), monitorOverviewProvider(serverId)).",
+        "Keying a Riverpod family on a transient BuildContext creates separate provider instances whenever a different BuildContext is passed and couples data-layer provider construction to UI widget lifecycles (line 81 checks context.mounted inside _getSudoPassword).",
+        "userName is already available via ref.read(serverProvider(hostId)).spi.ssh?.user rather than needing to be the first family key argument."
+      ],
+      "suggestion": "Change ContainerNotifier.build to take only (String serverId), read the SSH user name from serverProvider(serverId), and remove BuildContext from the provider key (pass an optional password-prompt callback to interactive actions or let callers handle ContainerErrType.sudoPasswordRequired via SudoPassword.ask).",
+      "confidence": "high",
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor",
+      "root_cause_cluster": "provider_api_drift"
+    },
+    {
+      "dimension": "api_surface_coherence",
+      "identifier": "entity_notifier_crud_inconsistency",
+      "summary": "Entity CRUD notifiers mix sync/async (including no-await async methods) and diverge on delete names and argument types",
+      "related_files": [
+        "lib/data/provider/private_key.dart",
+        "lib/data/provider/bmc/bmc_credential.dart",
+        "lib/data/provider/snippet.dart",
+        "lib/data/provider/bmc/targets.dart",
+        "lib/data/provider/port_forward.dart",
+        "lib/data/provider/remote_desktop.dart",
+        "lib/data/provider/server/all.dart"
+      ],
+      "evidence": [
+        "BmcCredentialNotifier (lib/data/provider/bmc/bmc_credential.dart:43-103) has sync void add/update alongside Future<void> delete(...) async whose body contains zero await expressions; PortForwardNotifier.addConfig (lib/data/provider/port_forward.dart:243) is likewise Future<void> async with zero awaits.",
+        "PrivateKeyNotifier (lib/data/provider/private_key.dart:41-77) mixes sync add/update with async delete, where missing an await races with serversProvider.reload.",
+        "Deletion across the seven sibling entity notifiers uses five different verb/argument shapes: SnippetNotifier.del(Snippet), PrivateKeyNotifier.delete(PrivateKeyInfo), BmcCredentialNotifier.delete(BmcCredential), BmcTargetsNotifier.delete(String id), RemoteDesktopProfiles.remove(RemoteDesktopProfile), PortForwardNotifier.removeConfig(String id), and ServersNotifier.delServer(String id)."
+      ],
+      "suggestion": "Remove the gratuitous async/Future<void> from BmcCredentialNotifier.delete and PortForwardNotifier.addConfig so synchronous mutations stay void, and standardize CRUD method names and delete parameter shapes across sibling entity notifiers (e.g., add/update/delete taking either T or String id uniformly).",
+      "confidence": "high",
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor",
+      "root_cause_cluster": "provider_api_drift"
+    },
+    {
+      "dimension": "api_surface_coherence",
+      "identifier": "bmc_notifier_mixed_error_contract",
+      "summary": "BmcNotifier methods returning BmcPowerResult use contradictory error contracts (return-enum vs throw)",
+      "related_files": [
+        "lib/data/provider/bmc/bmc.dart",
+        "lib/view/page/bmc/panel.dart",
+        "lib/view/page/bmc/common.dart"
+      ],
+      "evidence": [
+        "BmcNotifier.power (lib/data/provider/bmc/bmc.dart:268-333) catches all BmcError and generic exceptions and returns BmcPowerResult.notSupported or BmcPowerResult.failed, never throwing.",
+        "BmcNotifier.setBoot (line 420) and setLocator (line 435) declare the exact same Future<BmcPowerResult> return type, yet _write (lines 448-472) returns BmcPowerResult.failed only when _writing is true and throws BmcError for stale expectedGeneration, closed client, missing topology, or Redfish errors.",
+        "power() guards staleness with expectedRequest while every sibling mutator (setBoot, setLocator, clearLog, insertMedia, ejectMedia) uses expectedGeneration, making callers handle two distinct failure and staleness protocols on the same notifier."
+      ],
+      "suggestion": "Give setBoot and setLocator a dedicated outcome type (e.g., BmcWriteOutcome { applied, queued }) and throw BmcError consistently for all failure modes including concurrent _writing (or make all BmcPowerResult methods consistently non-throwing), and document the error contract on BmcNotifier.",
+      "confidence": "high",
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor"
+    },
+    {
+      "dimension": "api_surface_coherence",
+      "identifier": "monitor_http_client_surface_inconsistencies",
+      "summary": "MonitorHttpClient breaks its error, typing, URL, and caching contracts across sibling endpoints",
+      "related_files": [
+        "lib/core/monitor/http.dart",
+        "lib/data/model/file/backend/monitor.dart"
+      ],
+      "evidence": [
+        "_openWs (lib/core/monitor/http.dart:1359-1417), backing openTerminal/openStream/openListen, only catches HandshakeException (and rethrows it when _refusedCert is null) while letting WebSocketException and SocketException escape raw instead of translating to MonitorHttpErr like every HTTP method; line 1409 also hardcodes 'Timed out opening the monitor terminal' even for openStream and openListen.",
+        "agentUri (line 769) returns a Uri built from failover-aware, HTTPS-checked _addr, whereas sibling getter mcpEndpointUrl (line 883) returns a raw String from monitor.addr, bypassing _route failover and _addrAt security validation.",
+        "agentAnswer(String id, Map<String, Object?> answer) (line 1108) takes an untyped map with magic wire keys (and a broken [action] doc reference), unlike every other MonitorHttpClient endpoint which uses typed models or named parameters.",
+        "fsRoots() (lines 599-622) silently memoizes its future for the lifetime of a shared MonitorHttpClient with no invalidation (unlike capabilities()/settings()/agentChoices()), even though MonitorFileBackend.reachableRoots() already caches per browser instance."
+      ],
+      "suggestion": "Translate SocketException, WebSocketException, and HandshakeException in _openWs to MonitorHttpErr and include $purpose in the timeout message; replace Map<String, Object?> in agentAnswer with typed parameters or a sealed answer type; derive mcpEndpointUrl from agentUri (or return Uri with documented primary-address semantics); and remove the hidden lifetime cache on MonitorHttpClient.fsRoots() or invalidate it on saveSettings.",
+      "confidence": "high",
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor"
+    },
+    {
+      "dimension": "api_surface_coherence",
+      "identifier": "store_layer_inconsistent_read_and_param_order",
+      "summary": "Store APIs invert parameter order in ContainerStore, overload fetch() with opposite cardinalities, and expose unprotected EntityStore hooks",
+      "related_files": [
+        "lib/data/store/container.dart",
+        "lib/data/store/entity_store.dart",
+        "lib/data/store/pve.dart",
+        "lib/data/store/server_dist.dart",
+        "lib/data/store/benchmark.dart",
+        "lib/data/store/private_key.dart",
+        "lib/data/store/bmc_target.dart",
+        "lib/data/store/bmc_credential.dart",
+        "lib/data/store/port_forward.dart",
+        "lib/data/store/remote_desktop.dart"
+      ],
+      "evidence": [
+        "ContainerStore (lib/data/store/container.dart:24,33,61) puts (id, type) in fetch(String? id, ContainerType type) and put(String id, ContainerType type, String host), then reverses them to setType(ContainerType type, String id).",
+        "EntityStore.fetch() returns List<T> (all rows), whereas PveStore.fetch(String? serverId) and ContainerStore.fetch(String? id, ContainerType type) return a single entry (with PveStore.fetchAll() for all rows).",
+        "Single-record lookup, per-server queries, and change feeds drift across sibling stores: PrivateKeyStore/BmcTargetStore/BmcCredentialStore add fetchOne(String? id) while four sibling EntityStores only expose fetchOneRaw(String id); ServerDistStore/BenchmarkStore use get(); PortForwardStore/RemoteDesktopStore use fetchForServer() vs BmcTargetStore/BenchmarkStore forServer(); EntityStore/PveStore expose watch() while ServerDistStore exposes a changes getter.",
+        "EntityStore leaves internal persistence hooks (write, writeLinks, upsert, readAll, decodeJson) public without @protected, allowing callers to bypass transactions, synced.stamp, DuplicateNameException translation, and cache invalidation."
+      ],
+      "suggestion": "Change ContainerStore.setType to setType(String id, ContainerType type); lift fetchOne(String? id) onto EntityStore and annotate write/writeLinks/upsert/readAll/decodeJson with @protected; align ServerDistStore.changes to watch() and unify per-server lookup naming (forServer vs fetchForServer) across stores.",
+      "confidence": "high",
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor"
+    },
+    {
+      "dimension": "api_surface_coherence",
+      "identifier": "gen_client_overloaded_12_param_signature",
+      "summary": "genClient exposes 12 parameters including internal recursion state and silently ignored callback overrides",
+      "related_files": [
+        "lib/core/ssh/client.dart"
+      ],
+      "evidence": [
+        "genClient (lib/core/ssh/client.dart:25-48) takes 12 parameters combining interactive UI callbacks, four isolate-mode preloaded store maps/lists (privateKeysByKeyId, jumpSpisById, knownHostFingerprints, hostCertAuthorities), unattended mode, and visitedServerIds.",
+        "visitedServerIds is an internal jump-chain cycle guard mutated in place (lines 59-70) that should not be on the public API; passing a shared set across concurrent connects triggers spurious cycle errors.",
+        "When unattended is non-null, onHostKeyPrompt is silently ignored (lines 129-134) with no assertion or documentation."
+      ],
+      "suggestion": "Keep visitedServerIds private inside an internal _genClient helper, group the four isolate-mode preloaded store overrides into a single optional SshConnectSnapshot parameter, and assert or document that unattended and onHostKeyPrompt are mutually exclusive.",
+      "confidence": "medium",
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor"
+    },
+    {
+      "dimension": "api_surface_coherence",
+      "identifier": "server_notifier_ensure_family_inconsistency",
+      "summary": "ServerNotifier ensure* methods inconsistently split unattended mode, rename callbacks, and drop onSshDial when unattended",
+      "related_files": [
+        "lib/data/provider/server/single.dart"
+      ],
+      "evidence": [
+        "lib/data/provider/server/single.dart:618-776 defines ensureExec({VoidCallback? onSshDial}) and a separate ensureUnattendedExec(), whereas sibling ensureScriptExec({VoidCallback? onSshDial, bool unattended = false}) merges both via a boolean flag — and line 728 silently ignores onSshDial whenever unattended is true.",
+        "ensureShellClient({VoidCallback? onDial}) renames the same callback parameter from onSshDial to onDial and omits the unattended option that private _ensureShellClient already accepts.",
+        "_ensureShellClient throws an undocumented StateError('superseded shell connect ...') at line 828 on concurrent server edit/disconnect, whereas ensureShellClient's docstring only declares SSHErr."
+      ],
+      "suggestion": "Align the sibling signatures to ensureExec({VoidCallback? onSshDial, bool unattended = false}), ensureScriptExec({VoidCallback? onSshDial, bool unattended = false}), and ensureShellClient({VoidCallback? onSshDial, bool unattended = false}) (passing onSshDial through or asserting if unsupported in unattended mode), and replace the superseded StateError with a typed SSHErr or ServerChangedConcurrently.",
+      "confidence": "medium",
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor",
+      "root_cause_cluster": "provider_api_drift"
+    },
+    {
+      "dimension": "api_surface_coherence",
+      "identifier": "ssh_exec_run_sudo_vs_run_with_sudo",
+      "summary": "SshExec exposes both runSudo(script) and inherited runWithSudo(script, password:) with opposite stdin/password contracts",
+      "related_files": [
+        "lib/core/ssh/exec.dart",
+        "lib/data/model/server/server_exec.dart",
+        "lib/view/page/storage/sftp.dart"
+      ],
+      "evidence": [
+        "ServerExecSudo.runWithSudo (lib/data/model/server/server_exec.dart:67) runs script directly and sends password on stdin so credentials never enter the script text.",
+        "SshExec.runSudo (lib/core/ssh/exec.dart:299) wraps script via entry: 'cat | sh' expecting sudo credentials to be embedded inside script itself, and has only one caller (lib/view/page/storage/sftp.dart:261).",
+        "Because SshExec implements CommandExec, both runSudo and runWithSudo appear side-by-side in autocomplete with nearly identical names and opposite security contracts."
+      ],
+      "suggestion": "Remove SshExec.runSudo (or rename it to runStdinScriptWithSudoCheck) and inline the single cat | sh + SudoExecResult helper at the SftpSudo wiring site in lib/view/page/storage/sftp.dart, leaving CommandExec.runWithSudo as the single public sudo execution API.",
+      "confidence": "medium",
+      "impact_scope": "local",
+      "fix_scope": "single_edit"
+    }
+  ],
+  "retrospective": {
+    "root_causes": [
+      "Core transport/admin interfaces were recently refactored around Rust FFI seams with strict contracts, while older Riverpod providers, stores, and the expanding MonitorHttpClient accumulated endpoints incrementally without a shared API shape convention."
+    ],
+    "likely_symptoms": [
+      "container_provider_build_context_key",
+      "entity_notifier_crud_inconsistency",
+      "server_notifier_ensure_family_inconsistency"
+    ],
+    "possible_false_positives": []
+  },
+  "context_updates": {
+    "api_surface_coherence": {
+      "add": [
+        {
+          "header": "Transport-agnostic async seams with capability descriptors",
+          "description": "Core I/O interfaces (CommandExec, FileBackend, VirtBackend, SshTunnelChannel) expose uniform async signatures paired with explicit capability types (ServerCapabilities, FileBackendTraits, VirtCapabilities), letting callers check features without switching on concrete transports.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Consistent CommandExec-first admin managers in lib/data/admin",
+          "description": "All seven admin managers accept CommandExec as the first positional parameter and delegate script generation and parsing to Rust FFI with domain-scoped typed exceptions, making each manager predictable from seeing one.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Documented error taxonomy in lib/data/model/app/error.dart",
+          "description": "A central error policy distinguishes user-actionable Err<Type> enums, domain-scoped sealed Exception families, FRB parser errors, and programming-error StateError/ArgumentError, keeping most boundary contracts explicit.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Idempotent lease and generation-guarded concurrency helpers",
+          "description": "MonitorClientLease, AgentPoll, ServerTcpDialer, and VirtNotifier._guestOp encapsulate reference counting, single-flight polling, and generation checks behind small, idempotent lifecycle APIs.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "EntityStore.clear async signature matches SqliteStore",
+          "description": "EntityStore operations are synchronous SQLite queries, except clear() which intentionally returns Future<bool> without awaiting so backup and reset callers can clear EntityStore and SqliteStore polymorphically.",
+          "settled": true,
+          "positive": false
+        },
+        {
+          "header": "Single-class MonitorHttpClient aggregates all agent endpoints",
+          "description": "MonitorHttpClient concentrates ~45 REST and WebSocket endpoints across 10 feature domains in one class to share Dio session state, 401 token refresh, TLS cert pinning, and multi-address failover.",
+          "settled": true,
+          "positive": false
+        }
+      ]
+    }
+  }
+}

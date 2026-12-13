@@ -1,0 +1,136 @@
+{
+  "batch": "initialization_coupling",
+  "batch_index": 16,
+  "assessments": {"initialization_coupling": 77.0},
+  "dimension_notes": {
+    "initialization_coupling": {
+      "evidence": [
+        "lib/main.dart drives the whole boot as one explicit sequence (_initApp -> Paths.init/CrashLog.attach -> RustLib.init -> _initData -> LlmHost.init -> AppMotion.init -> _initWindow -> _doPlatformRelated), each step commented with why it sits where it does; no module-scope I/O or network at import time was found in lib/.",
+        "lib/data/res/store.dart Stores.init registers every store as getIt.registerLazySingleton(() => XStore.instance), so the GetIt registry only wraps static singletons that are also reachable directly.",
+        "Direct XStore.instance reads bypass that registry: lib/core/utils/server_dedup.dart:15/44/134 (ServerStore.instance.fetch()), lib/data/model/server/server_private_info.dart:333 (Spi.save -> ServerStore.instance.put), lib/data/store/schema.dart:107/109 (SettingStore.instance), every migration under lib/data/store/migrations/, and BenchmarkStore.instance (never registered in Stores) in lib/view/page/benchmark/tab.dart, result.dart, lib/core/llm/app_tools.dart:372.",
+        "lib/core/utils/server_share.dart:455-458 documents a real bug from the dual path: the default of resolveNameConflicts reads ServerStore.instance, 'a different object from Stores.server with a cache of its own', and two installs in a row saw an empty list.",
+        "lib/intro.dart:24 'static final _setting = Stores.setting' snapshots the GetIt lookup once, so a later getIt.reset()+Stores.init() (main.dart _openStores retry path, tests) leaves it on the old instance.",
+        "Stores.init performs writes (connectionStats.init sweep, HiveImport.runIfNeeded, setting.removeRetiredKeys) before _doDbMigrate's SchemaVersion.migrate refuses a too-new database; each writer carries its own 'schemaVersion > SchemaVersion.current' guard (store.dart connectionStats block, setting.dart:1096).",
+        "72 @visibleForTesting seams in lib/, many being public mutable statics on abstract final utility classes (MonitorLoginDevices.store, SyncThemes.root/readForTest, LocalFiles._copyFileExclusive, RemoteDesktop debugTouchScreenOverride) with hand-written resetForTest functions."
+      ],
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor",
+      "confidence": "high",
+      "sub_axes": {}
+    }
+  },
+  "dimension_judgment": {
+    "initialization_coupling": {
+      "dimension_character": "Startup ordering is centralized in main.dart and unusually well justified: every dependency between steps (crash log before Rust, database before schema refusal, stores before LLM host) is stated beside the call, and there are no import-time side effects. The weakness is the store layer: a GetIt registry layered over static `.instance` singletons gives two access paths that have already diverged in practice, and the schema refusal runs after Stores.init has written, so every writer inside Stores.init carries its own guard. Static utility classes with mutable caches and test-only setters stand in for injection across the services.",
+      "score_rationale": "The explicit, documented boot sequence and the lack of module-scope side effects keep this above 'significant drag'. Still, the dual store path has produced a documented production bug, BenchmarkStore sits outside the registry entirely, and the guards inside Stores.init are a coupling that needs per-step guards to hold. That puts it in the 'solid but uneven' band, a little below 80."
+    }
+  },
+  "issues": [
+    {
+      "dimension": "initialization_coupling",
+      "identifier": "dual_store_access_path",
+      "summary": "Stores are reachable both through GetIt (Stores.x) and through static XStore.instance, and callers mix them, so a registry override or re-init does not reach half the code",
+      "related_files": [
+        "lib/data/res/store.dart",
+        "lib/core/utils/server_dedup.dart",
+        "lib/core/utils/server_share.dart",
+        "lib/data/model/server/server_private_info.dart",
+        "lib/data/store/schema.dart",
+        "lib/data/store/benchmark.dart",
+        "lib/view/page/benchmark/tab.dart",
+        "lib/core/llm/app_tools.dart",
+        "lib/intro.dart"
+      ],
+      "evidence": [
+        "store.dart registers getIt.registerLazySingleton<ServerStore>(() => ServerStore.instance) etc.; the registry adds only a test override point.",
+        "server_dedup.dart defaults existingServers to ServerStore.instance.fetch() (lines 15, 44, 134); Spi.save() calls ServerStore.instance.put(this) (server_private_info.dart:333); SchemaVersion.stored/_store use SettingStore.instance (schema.dart:107/109).",
+        "server_share.dart:455-458 comment: the default 'reads ServerStore.instance — a different object from Stores.server with a cache of its own ... Two installs in a row saw an empty list the second time.' The bug was fixed at that one call site by passing the list; the default is still there.",
+        "BenchmarkStore is never registered in Stores and is used only through BenchmarkStore.instance (benchmark/tab.dart:90/106/147/427, result.dart:54, app_tools.dart:372, provider/benchmark.dart:50).",
+        "intro.dart:24 caches Stores.setting in a static final, which keeps the first instance across getIt.reset()."
+      ],
+      "suggestion": "Pick one path. Simplest: route every app-side read through Stores (replace ServerStore.instance in server_dedup.dart and Spi.save with Stores.server, SettingStore.instance in schema.dart with Stores.setting, add `static BenchmarkStore get benchmark` to Stores and use it), make the `instance` fields private to the registration in store.dart, and replace intro.dart's static field with a getter. Migrations that must run against a specific store can take it as a parameter.",
+      "confidence": "high",
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor"
+    },
+    {
+      "dimension": "initialization_coupling",
+      "identifier": "schema_refusal_after_store_writes",
+      "summary": "The too-new-schema refusal runs in _doDbMigrate after Stores.init has already run writers, so each writer inside Stores.init has to repeat the schema guard",
+      "related_files": [
+        "lib/data/res/store.dart",
+        "lib/data/store/setting.dart",
+        "lib/main.dart",
+        "lib/data/store/migrations/m003_hive_to_sqlite.dart"
+      ],
+      "evidence": [
+        "store.dart Stores.init: 'if (setting.schemaVersion.fetch() <= SchemaVersion.current) await connectionStats.init();' with a long comment that the sweep would otherwise write to a database the app is about to refuse.",
+        "setting.dart:1096 removeRetiredKeys repeats 'if (schemaVersion.fetch() > SchemaVersion.current) return;' for the same reason.",
+        "HiveImport.runIfNeeded (also called inside Stores.init) writes the marker and SchemaVersion.initFresh before the refusal in main.dart _doDbMigrate -> SchemaVersion.migrate.",
+        "Any future writer added to Stores.init must remember the same guard, or the SchemaTooNewPage guarantee ('nothing has been changed') breaks."
+      ],
+      "suggestion": "Check the stored schema version once, right after the KV stores' Future.wait in Stores.init, and throw SchemaTooNewException there (main.dart already catches it before runApp). Then remove the per-writer guards in Stores.init and SettingStore.removeRetiredKeys.",
+      "confidence": "medium",
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor"
+    },
+    {
+      "dimension": "initialization_coupling",
+      "identifier": "static_mutable_test_seams",
+      "summary": "Services are abstract final classes with mutable static state and public test-only setters, so test isolation depends on remembering each resetForTest",
+      "related_files": [
+        "lib/core/service/monitor_login_devices.dart",
+        "lib/data/store/sync_themes.dart",
+        "lib/core/utils/local_files.dart",
+        "lib/view/page/remote_desktop/viewer.dart"
+      ],
+      "evidence": [
+        "monitor_login_devices.dart: 'static DeviceTokenStore store = const _SecureDeviceTokenStore();' (public mutable, @visibleForTesting) next to static _cache/_writes/_signingIn and a resetForTest().",
+        "sync_themes.dart:24-28: public mutable 'static String? root' and 'static ... readForTest' read by production code paths.",
+        "local_files.dart:16: 'static var _copyFileExclusive = ffi.copyFileExclusive;' plus copyFileExclusiveForTesting/resetCopyFileExclusiveForTesting.",
+        "72 @visibleForTesting annotations across lib/, many of them seams of this kind."
+      ],
+      "suggestion": "Where a service already has an instance form, inject the dependency through its constructor and register it in GetIt like the stores, so a test replaces one registration and getIt.reset() clears it. Keep static seams only where no instance exists, and give them one shared reset that the test helpers call in tearDown.",
+      "confidence": "low",
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor"
+    }
+  ],
+  "retrospective": {
+    "root_causes": [
+      "GetIt was added over pre-existing static `.instance` singletons without retiring the static path."
+    ],
+    "likely_symptoms": ["static_mutable_test_seams"],
+    "possible_false_positives": []
+  },
+  "context_updates": {
+    "initialization_coupling": {
+      "add": [
+        {
+          "header": "Boot order centralized and justified in main.dart",
+          "description": "All startup steps run from _initApp in a fixed order, and each order constraint (crash log before RustLib, stores before LlmHost, schema refusal before writes) is commented at the call. A developer can see why a step must not move.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "No import-time side effects in lib",
+          "description": "Top-level and static finals are constants, RegExps or lazily created clients; database, file and network work only starts from explicit init calls driven by main.dart, which keeps tests able to control setup.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "GetIt registry wraps static store singletons",
+          "description": "Stores.init registers lazy singletons that return XStore.instance, so the registry mainly exists so tests can override stores; code that reads XStore.instance directly skips those overrides.",
+          "settled": true,
+          "positive": false
+        },
+        {
+          "header": "Launch failures routed to rescue screens",
+          "description": "main.dart catches SchemaTooNewException and any other init failure, shows the hidden desktop window and runs a RescueApp, so a failed step in the boot order does not leave a process with no window.",
+          "settled": true,
+          "positive": true
+        }
+      ]
+    }
+  }
+}

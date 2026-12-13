@@ -1,0 +1,215 @@
+{
+  "batch": "convention_outlier",
+  "batch_index": 3,
+  "assessments": {
+    "convention_outlier": 81.5
+  },
+  "dimension_notes": {
+    "convention_outlier": {
+      "evidence": [
+        "Dart naming hygiene is uniform across 700+ production files: lower_snake_case.dart filenames, zero snake_case functions/methods, zero UPPER_SNAKE_CASE constants, and consistent abstract final class namespaces in lib/core/ and lib/data/admin/.",
+        "UI navigation and capability conventions hold cleanly: zero showDialog/AlertDialog/Cupertino/MaterialPageRoute usages, uniform AppRoute declarations, SwitcherBar/WindowControlsInset tab bars, and ServerCapabilities checks.",
+        "Sudo password protocol outliers: ServerPower (lib/view/page/server/widget/server_power.dart:109-140) and SftpSudoHelper (lib/data/model/file/backend/sftp_sudo.dart:23-67, lib/view/page/storage/sftp.dart:258-272) bypass SudoPassword with separate caches and an uncancelled 5-minute Timer.",
+        "Store-to-provider reload protocol gaps: PortForwardNotifier (keepAlive), RemoteDesktopProfiles (keepAlive), Keybindings (keepAlive), and WorkspaceTemplates (keepAlive) neither subscribe to store watch()/listenable() nor join StoreReload, and backup.dart:_onBulkImportServers writes Stores.server.put without reloading serversProvider.",
+        "Server-scoped Riverpod family key outliers: ContainerNotifier (lib/data/provider/container.dart:71) embeds BuildContext in its family key and shows sheets from the provider layer, while ServicesNotifier (lib/data/provider/services.dart:64) keys on full Spi and logs errors with debug-only dprint instead of Loggers.app.warning.",
+        "Background-pause polling outliers: BmcNotifier, VirtHostNotifier, ContainerPage, and StorageAdminPage omit lifecycle pause checks used by direct siblings BmcSummaryNotifier, AgentPoll, Uptimer, and ProcessPage.",
+        "Value-equality outliers: PrivateKeyInfo and BenchmarkRun omit operator ==/hashCode inside @freezed provider states, making PrivateKeyNotifier.reload()'s equality guard always false after dropCache().",
+        "Monitor client lease outlier: MonitorShellSession (lib/core/monitor/terminal.dart:70) instantiates a standalone MonitorHttpClient instead of holding a MonitorClientLease like all other long-lived agent users."
+      ],
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor",
+      "confidence": "high"
+    }
+  },
+  "dimension_judgment": {
+    "convention_outlier": {
+      "dimension_character": "Surface naming, file structure, UI sheet/route conventions, and capability checks are highly disciplined across the codebase, making routine navigation predictable. However, behavioral protocols across sibling modules show recurring drift: shared conventions such as SudoPassword, StoreReload/watch(), String serverId provider keys, background-paused polling, and MonitorClientLease are bypassed by specific sibling features in ways that cause real edge-case bugs (stale state after sync/import, re-prompted sudo passwords, background polling, and BuildContext-keyed provider instances).",
+      "score_rationale": "Against the global anchors, naming and UI structural conventions sit near 90 (strong), but recurring behavioral protocol outliers across five subsystems pull the dimension squarely into the 80 (solid but uneven) band. A developer who trusts a protocol learned in one feature (for example, SudoPassword.retry, StoreReload, or BmcSummaryNotifier's lifecycle pause) will hit surprising exceptions in adjacent siblings like ServerPower, SftpSudoHelper, PortForwardNotifier, ContainerNotifier, and BmcNotifier. Scoring at 81.5 reflects strong baseline craft offset by concrete sibling-protocol gaps."
+    }
+  },
+  "issues": [
+    {
+      "dimension": "convention_outlier",
+      "identifier": "sudo_password_protocol_outliers",
+      "summary": "ServerPower and SftpSudoHelper bypass SudoPassword, breaking shared session/saved sudo caching",
+      "related_files": [
+        "lib/view/page/server/widget/server_power.dart",
+        "lib/data/model/file/backend/sftp_sudo.dart",
+        "lib/view/page/storage/sftp.dart",
+        "lib/core/utils/sudo_password.dart"
+      ],
+      "evidence": [
+        "All sibling privileged features (process, services, shares, storage_admin, firewall, users, virt, container) share saved and session-typed sudo passwords through SudoPassword (known/ask/remember/forget/retry/retryOnRejected).",
+        "lib/view/page/server/widget/server_power.dart:109-140 calls exec.runWithSudo(cmd) without trying SudoPassword.known(spi.id), prompts via context.showPwdSheet(title: libL10n.pwd, id: '${spi.id}_sudo', remember: ...) using fl_lib's separate cache and a generic title, and never calls SudoPassword.remember or SudoPassword.forget on rejection.",
+        "lib/data/model/file/backend/sftp_sudo.dart:23-67 and lib/view/page/storage/sftp.dart:258-272 maintain a third independent sudo cache (_cachedPassword + 5-minute _cacheTimer that SftpPage never cancels via clearCache() on dispose, plus showPwdSheet id '${spi.id}_sftp_sudo'), never reading SudoPassword.known(spi.id) or sharing entered passwords with SudoPassword."
+      ],
+      "suggestion": "Route ServerPower._run through SudoPassword.retry(context, spi.id, label: spi.ssh?.user, attempt: (pwd) => exec.runWithSudo(cmd, password: pwd), rejected: (r) => r.sudoRejected) and remove _askPassword. In SftpSudoHelper and SftpPage, read SudoPassword.known(spi.id) first, prompt through SudoPassword.ask, call SudoPassword.forget(spi.id) on rejection, and remove the uncancelled _cachedPassword/_cacheTimer.",
+      "confidence": "high",
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor",
+      "root_cause_cluster": "sibling_behavioral_protocol_drift"
+    },
+    {
+      "dimension": "convention_outlier",
+      "identifier": "store_reload_protocol_gaps",
+      "summary": "KeepAlive providers and bulk server import bypass StoreReload/watch(), leaving stale state after sync or restore",
+      "related_files": [
+        "lib/data/provider/port_forward.dart",
+        "lib/data/provider/remote_desktop.dart",
+        "lib/data/provider/app/keybindings.dart",
+        "lib/data/provider/workspace.dart",
+        "lib/data/store/sync_records.dart",
+        "lib/data/model/app/bak/backup_restore.dart",
+        "lib/view/page/backup.dart"
+      ],
+      "evidence": [
+        "ServerSyncRecords._announce (lib/data/store/sync_records.dart:66-87) and backup_restore.dart:198-233 call Stores.portForward.invalidate() and Stores.remoteDesktop.invalidate(), and reload 6 entity providers via StoreReload.after(...) while PveConfigs and SnippetNotifier subscribe to Stores.*.watch().",
+        "PortForwardNotifier (lib/data/provider/port_forward.dart:61, 130) and RemoteDesktopProfiles (lib/data/provider/remote_desktop.dart:274-282) are @Riverpod(keepAlive: true) family providers that fetch from their EntityStore once in build(serverId) and neither subscribe to Stores.*.watch() nor participate in StoreReload, leaving mounted or previously opened instances stale after sync or restore.",
+        "Keybindings (lib/data/provider/app/keybindings.dart:54-60) and WorkspaceTemplates (lib/data/provider/workspace.dart:372-386) are @Riverpod(keepAlive: true) providers backed by synced Stores.setting keys without subscribing to .listenable(), unlike SessionKeepAlive and ServerNotifier.",
+        "lib/view/page/backup.dart:905-924 (_onBulkImportServers) writes Stores.server.put(spiWithId) directly without calling StoreReload.after({ReloadedStore.servers}) or serversProvider.notifier.reload() (unlike ServerShareWidget.consume in lib/view/page/server/widget/server_share.dart:299)."
+      ],
+      "suggestion": "Subscribe PortForwardNotifier to Stores.portForward.watch() (updating state.configs while preserving active forwards) and RemoteDesktopProfiles to Stores.remoteDesktop.watch(). Subscribe Keybindings and WorkspaceTemplates to Stores.setting.keybindings.listenable() and Stores.setting.workspaceTemplates.listenable(). Call StoreReload.after({ReloadedStore.servers}) and bakSync.syncSoon() after the import loop in backup.dart:_onBulkImportServers.",
+      "confidence": "high",
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor",
+      "root_cause_cluster": "sibling_behavioral_protocol_drift"
+    },
+    {
+      "dimension": "convention_outlier",
+      "identifier": "server_provider_family_key_outliers",
+      "summary": "ContainerNotifier (takes BuildContext) and ServicesNotifier (takes Spi) break the String serverId provider-key convention",
+      "related_files": [
+        "lib/data/provider/container.dart",
+        "lib/view/page/container/container.dart",
+        "lib/data/provider/services.dart",
+        "lib/data/provider/benchmark.dart"
+      ],
+      "evidence": [
+        "Every other server-scoped Riverpod family provider (ServerNotifier, BenchmarkNotifier, PortForwardNotifier, RemoteDesktopProfiles, MonitorOverviewNotifier, WebAppsNotifier, VirtHostNotifier, VirtRevision) keys on String serverId; BenchmarkNotifier (lib/data/provider/benchmark.dart:53-62) documents that keying on Spi disposes in-flight work on any server edit.",
+        "ContainerNotifier.build(String userName, String hostId, BuildContext context) (lib/data/provider/container.dart:71-83) is the only provider in lib/data/provider/ accepting BuildContext as a family key and showing UI sheets (SudoPassword.ask) from the provider layer, splitting provider identity per widget/workspace pane and blocking headless tests.",
+        "ServicesNotifier.build(Spi spi) (lib/data/provider/services.dart:53-68, 204-208) keys on the full Spi object (stored in late final Spi _spi), disposing in-flight listings whenever any field of Spi changes; it is also the only provider logging failures via debug-only dprint (lines 161, 216, 268) instead of Loggers.app.warning."
+      ],
+      "suggestion": "Change ServicesNotifier.build to accept String serverId, read current Spi from serversProvider instead of late final Spi _spi, and replace its dprint error calls with Loggers.app.warning. Change ContainerNotifier.build to accept String serverId, removing BuildContext and userName from the family key, and drive sudo password prompts from ContainerPage via SudoPassword.retry.",
+      "confidence": "high",
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor",
+      "root_cause_cluster": "sibling_behavioral_protocol_drift"
+    },
+    {
+      "dimension": "convention_outlier",
+      "identifier": "background_polling_lifecycle_outliers",
+      "summary": "BmcNotifier, VirtHostNotifier, ContainerPage, and StorageAdminPage keep polling in the background unlike sibling pollers",
+      "related_files": [
+        "lib/data/provider/bmc/bmc.dart",
+        "lib/data/provider/bmc/summary.dart",
+        "lib/data/provider/virt/virt.dart",
+        "lib/view/page/container/actions.dart",
+        "lib/view/page/storage_admin/page.dart",
+        "lib/data/provider/server/agent_poll.dart"
+      ],
+      "evidence": [
+        "Sibling periodic pollers suspend network requests while backgrounded: AgentPoll (lib/data/provider/server/agent_poll.dart:24-25) skips ticks when WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed; BmcSummaryNotifier (lib/data/provider/bmc/summary.dart:166-175) and Uptimer use AppLifecycleListener; ProcessPage uses WidgetsBindingObserver.",
+        "Direct siblings run Timer.periodic network polls with no lifecycle check: BmcNotifier (lib/data/provider/bmc/bmc.dart:185, beside BmcSummaryNotifier), VirtHostNotifier (lib/data/provider/virt/virt.dart:575), ContainerPage (lib/view/page/container/actions.dart:372, beside ProcessPage), and StorageAdminPage (lib/view/page/storage_admin/page.dart:686-697)."
+      ],
+      "suggestion": "Guard the Timer.periodic callbacks in BmcNotifier, VirtHostNotifier, ContainerPage, and StorageAdminPage against non-resumed WidgetsBinding.instance.lifecycleState (matching AgentPoll), or pause and resume their timers with AppLifecycleListener.",
+      "confidence": "medium",
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor",
+      "root_cause_cluster": "sibling_behavioral_protocol_drift"
+    },
+    {
+      "dimension": "convention_outlier",
+      "identifier": "entity_model_value_equality_outliers",
+      "summary": "PrivateKeyInfo and BenchmarkRun omit ==/hashCode inside @freezed provider states, breaking reload equality guards",
+      "related_files": [
+        "lib/data/model/server/private_key_info.dart",
+        "lib/data/provider/private_key.dart",
+        "lib/data/model/server/benchmark/benchmark_run.dart",
+        "lib/data/model/bmc/bmc_credential.dart"
+      ],
+      "evidence": [
+        "Every other persisted entity model stored in @freezed provider state implements value equality (Spi, BmcTarget, Snippet, PortForwardConfig, RemoteDesktopProfile, PveConfig via @freezed; BmcCredential, BmcCfg, SshCredential, MonitorHttpCredential, ServerCustom, WakeOnLanCfg via hand-written ==/hashCode).",
+        "PrivateKeyInfo (lib/data/model/server/private_key_info.dart) omits operator == and hashCode even though PrivateKeyNotifier.reload() (lib/data/provider/private_key.dart:29-32) checks if (newState == state) return after Stores.key.dropCache(); with identity equality, that guard is always false whenever keys are non-empty, unlike sibling BmcCredentialNotifier.reload().",
+        "BenchmarkRun (lib/data/model/server/benchmark/benchmark_run.dart) also omits operator == and hashCode despite sitting beside @freezed siblings YabsOptions and YabsResult and being held in @freezed BenchmarkState."
+      ],
+      "suggestion": "Implement value operator == and hashCode on PrivateKeyInfo (matching BmcCredential) and BenchmarkRun so @freezed state equality and reload no-op guards work as intended.",
+      "confidence": "medium",
+      "impact_scope": "module",
+      "fix_scope": "single_edit"
+    },
+    {
+      "dimension": "convention_outlier",
+      "identifier": "monitor_terminal_bypasses_client_lease",
+      "summary": "MonitorShellSession instantiates a raw MonitorHttpClient instead of sharing MonitorClientLease like sibling agent users",
+      "related_files": [
+        "lib/core/monitor/terminal.dart",
+        "lib/core/monitor/http.dart"
+      ],
+      "evidence": [
+        "lib/core/monitor/http.dart:30-33 and 74-75 specify that long-lived Monitor agent users share one sign-in and connection pool via MonitorClientLease, which is followed by monitor_http_source.dart, monitor_overview.dart, web_apps.dart, remote_agent.dart, port_forward.dart, server_tcp.dart, and file/backend/monitor.dart.",
+        "MonitorShellBackend.openShell (lib/core/monitor/terminal.dart:69-73) constructs a standalone MonitorHttpClient(monitor) for a long-lived reconnecting terminal session and disposes it in _finish() (line 411), incurring a duplicate /health + sign-in and separate Dio pool per open terminal."
+      ],
+      "suggestion": "Acquire a MonitorClientLease(monitor) in MonitorShellBackend.openShell, pass it to MonitorShellSession, use _lease.client for openTerminal(), and call _lease.release() in _finish().",
+      "confidence": "medium",
+      "impact_scope": "local",
+      "fix_scope": "single_edit",
+      "root_cause_cluster": "sibling_behavioral_protocol_drift"
+    }
+  ],
+  "retrospective": {
+    "root_causes": [
+      "Incremental feature evolution left older or newly added sibling modules bypassing shared runtime protocols (SudoPassword, StoreReload/watch(), String serverId family keys, background-pause polling, MonitorClientLease) even though surface naming and UI conventions were kept strictly consistent."
+    ],
+    "likely_symptoms": [
+      "sudo_password_protocol_outliers",
+      "store_reload_protocol_gaps",
+      "background_polling_lifecycle_outliers",
+      "monitor_terminal_bypasses_client_lease"
+    ],
+    "possible_false_positives": [
+      "Mechanical dupes and signature findings in Dart (e.g. build <-> Padding near-dupes, 'test'/'expect' signature variance, ContextMenuAction/Expanded constructor variance) are parser artifacts rather than real convention drift."
+    ]
+  },
+  "context_updates": {
+    "convention_outlier": {
+      "add": [
+        {
+          "header": "Strict Dart naming hygiene across lib/",
+          "description": "All 700+ production Dart files follow lower_snake_case.dart filenames, lowerCamelCase methods and variables, and UpperCamelCase types with zero snake_case functions or UPPER_SNAKE_CASE constants, keeping identifier style predictable everywhere.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Dart 3 abstract final class namespaces in core and admin",
+          "description": "Stateless services, utilities, and server admin managers (PrivilegedExec, SudoPassword, CronManager, UserManager, StorageManager, SharesManager, FirewallProbe, Stores) consistently use abstract final class namespaces so they cannot be instantiated or subclassed.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Uniform sheet, route, tab bar, and capability protocols",
+          "description": "Production UI avoids bare dialogs, Cupertino widgets, and MaterialPageRoute entirely, declaring AppRoute on pushed pages, SwitcherBar/WindowControlsInset on narrow tab headers, and querying ServerCapabilities rather than branching on transport enums.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Centralized GetIt registration behind Stores facade",
+          "description": "All 18 persistent stores are registered in one place in Stores.init() and exposed via typed static getters on Stores, eliminating scattered service-locator lookups.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Coexistence of part extensions and standalone page files",
+          "description": "Large stateful pages split State methods via part files and extension on _State (home, server/edit, ssh/page, container, workspace, remote_desktop), while multi-screen features (bmc, uptimer, monitor, firewall, users) use separate imported files; both layouts are established idioms.",
+          "settled": true,
+          "positive": false
+        },
+        {
+          "header": "Split between freezed entities and manual Monitor DTOs",
+          "description": "Persisted entity models mostly use @freezed or @JsonSerializable with value equality, while most Monitor HTTP response DTOs under lib/data/model/server/monitor/ hand-write fromJson/toJson to keep wire parsing explicit without build_runner churn.",
+          "settled": true,
+          "positive": false
+        }
+      ]
+    }
+  }
+}

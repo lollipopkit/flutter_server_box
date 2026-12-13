@@ -1,0 +1,145 @@
+{
+  "batch": "abstraction_fitness",
+  "batch_index": 6,
+  "assessments": {"abstraction_fitness": 82.0},
+  "dimension_notes": {
+    "abstraction_fitness": {
+      "evidence": [
+        "Interfaces earn their keep: VirtBackend (PveBackend, LibvirtBackend), ShellBackend (SshShellBackend, MonitorShellBackend, PveTermShellBackend), FileBackend (sftp, scp, monitor, local), SshDiscovery (4 impls); single-impl interfaces (ScpChannel, SftpEscalation, SyncSeal, SyncLogTransport, PveConsoleLink) each have a test fake, so they are test seams.",
+        "data/admin managers (UserManager, ServiceManager, CronManager, StorageManager, SharesManager, FirewallProbe) are thin over FFI but add real policy: the `entry: 'sh'` choice, exit-status checks and error mapping.",
+        "lib/data/model/server/{storage,system_user,service,proc,firewall/*}.dart re-export FRB types alongside UI/behaviour extensions; lib/data/model/server/shares.dart is a 3-line pure re-export facade.",
+        "VirtHostNotifier (lib/data/provider/virt/virt.dart:677-1100) copies the 'isBusy guard -> mark state -> capture _generation -> finally clear + refresh' block in power, changeHardware, revertPending, setCloudInit, delete, plus the two parallel helpers _snapshotOp and _copyOp; ~20 other methods are one-line forwards to _backend that only resolve guestId -> VirtGuest.",
+        "TmuxCommandBuilder (lib/data/terminal/tmux/tmux_command_builder.dart) is a pure pass-through over ffi.tmux*Command that only adds a `tmuxBin = 'tmux'` default; tmux_session_scanner.dart imports both it and the ffi module, and the window-or-session attach choice is written three times (tmux_launch_plan.dart:72 and :147, view/page/ssh/page/init.dart:1000).",
+        "SftpPage (lib/view/page/storage/sftp.dart:350-360, 526-529) runs files.filesHomeCommand / filesWritableCommand on its own SSHClient and orchestrates the sudo upload in the view, outside the FileBackend / SftpSudoHelper layer in lib/data/model/file/backend.",
+        "No delegation-heavy classes, typed-dict violations or facade-only modules flagged mechanically; the one `is PveBackend` downcast (virt.dart:554) is at the construction site and is legitimate."
+      ],
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor",
+      "confidence": "medium",
+      "issues_preventing_higher_score": "Copy-pasted guarded-operation scaffolding in VirtHostNotifier with two half-generalised helpers; a pure pass-through TmuxCommandBuilder with duplicated attach-command selection; SftpPage executing file commands in the view, bypassing the file backend layer.",
+      "sub_axes": {"abstraction_leverage": 86.0, "indirection_cost": 80.0, "interface_honesty": 88.0, "delegation_density": 78.0, "definition_directness": 84.0, "type_discipline": 90.0}
+    }
+  },
+  "dimension_judgment": {
+    "abstraction_fitness": {
+      "dimension_character": "Abstractions are mostly earned. Backend interfaces have several real implementations or exist as test seams, Rust owns command logic, and the Dart managers add execution and error policy rather than renaming FFI calls. The weak spots are local: a provider whose guarded-operation scaffolding is copied instead of being one helper, a tmux wrapper that only forwards, and a page that runs file commands itself instead of going through the file layer.",
+      "score_rationale": "The leverage is solid and consistent across virt, shell, file and discovery, which puts this well above the 60 'significant drag' anchor. Duplicated scaffolding and pass-through layers in a few high-traffic modules (virt.dart, the tmux builders, sftp.dart) keep it from the high 80s; this is 'solid but slightly uneven', a little above 80."
+    }
+  },
+  "issues": [
+    {
+      "dimension": "abstraction_fitness",
+      "identifier": "virt_guarded_op_copies",
+      "summary": "VirtHostNotifier repeats the busy-guard/state-flag/generation/refresh scaffolding in five methods next to two parallel helpers (_snapshotOp, _copyOp)",
+      "related_files": ["lib/data/provider/virt/virt.dart"],
+      "evidence": [
+        "throw VirtErr(type: VirtErrType.unsupported, message: '${guest.name} is busy') appears at lines 702, 852, 894, 917, 949, 986, 1097",
+        "changeHardware, revertPending, setCloudInit and delete each inline: _guest(id); if (state.isBusy(id)) throw; state = copyWith(<flag>: {..., id}); final generation = _generation; try { await _backend.X } finally { if (_current(generation)) { clear flag; refresh/_bump } }",
+        "_snapshotOp (line ~840) and _copyOp<T> (line ~1089) are the same shape specialised to one state field each"
+      ],
+      "suggestion": "Replace _snapshotOp/_copyOp and the inline copies with one private `Future<T> _guestOp<T>(String guestId, {required VirtHostState Function(VirtHostState, bool on) mark, required Future<T> Function(VirtGuest) run, void Function()? after})` and have power/changeHardware/revertPending/setCloudInit/delete/snapshot/clone call it; the per-op differences are only which flag is set and what is bumped or refreshed afterwards.",
+      "confidence": "high",
+      "impact_scope": "module",
+      "fix_scope": "single_edit"
+    },
+    {
+      "dimension": "abstraction_fitness",
+      "identifier": "tmux_command_builder_passthrough",
+      "summary": "TmuxCommandBuilder only forwards to ffi.tmux*Command with a default tmuxBin, while the session-or-window attach choice is duplicated three times",
+      "related_files": [
+        "lib/data/terminal/tmux/tmux_command_builder.dart",
+        "lib/data/terminal/tmux/tmux_launch_plan.dart",
+        "lib/view/page/ssh/page/init.dart",
+        "lib/data/terminal/tmux/tmux_session_scanner.dart"
+      ],
+      "evidence": [
+        "Every member of TmuxCommandBuilder is `=> ffi.tmuxXCommand(bin: tmuxBin, ...)`; the doc comment says 'This only carries them.'",
+        "tmux_session_scanner.dart imports both TmuxCommandBuilder and src/rust/api/tmux.dart as ffi, so callers already reach the ffi directly",
+        "`windowIndex != null ? attachSessionWindow(target, windowIndex, tmuxBin:) : attachSession(target, tmuxBin:)` appears at tmux_launch_plan.dart:72, :147 and ssh/page/init.dart:1000"
+      ],
+      "suggestion": "Delete TmuxCommandBuilder and call ffi.tmux*Command directly. If a helper is still wanted, keep the single function that removes duplication, `String tmuxAttachCommand(String target, int? windowIndex, String bin)`, in tmux_launch_plan.dart, and use it from all three sites.",
+      "confidence": "medium",
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor"
+    },
+    {
+      "dimension": "abstraction_fitness",
+      "identifier": "sftp_page_bypasses_file_layer",
+      "summary": "SftpPage runs file commands (home lookup, writable probe) on its raw SSHClient and orchestrates the sudo upload in the view, outside the FileBackend/SftpSudoHelper layer",
+      "related_files": [
+        "lib/view/page/storage/sftp.dart",
+        "lib/data/model/file/backend/sftp_sudo.dart",
+        "lib/data/model/file/backend/sftp.dart"
+      ],
+      "evidence": [
+        "sftp.dart:353 `_client.run(files.filesHomeCommand(user: user))` and :358 `files.filesHomeFrom(...)` in a State method",
+        "sftp.dart:527 `_client.execWithPwd(files.filesWritableCommand(dir: dir))`",
+        "sftp.dart:534-590 _uploadViaSudo builds the /tmp staging path, queues the transfer and calls _sudoHelper.rename/delete; filesHome*/filesWritable* are used nowhere else in lib/"
+      ],
+      "suggestion": "Move _homeDir, _canWrite and the staging-then-rename upload into SftpSudoHelper (or the SFTP FileBackend) as `homeDir(user)`, `canWrite(dir)` and `uploadAsRoot(local, remote)`, so the page calls one data-layer method per action and the logic can be tested without a widget.",
+      "confidence": "medium",
+      "impact_scope": "local",
+      "fix_scope": "multi_file_refactor"
+    },
+    {
+      "dimension": "abstraction_fitness",
+      "identifier": "ffi_facade_inconsistent",
+      "summary": "Model re-export facades over FRB types exist, but views still import src/rust/api modules directly, and shares.dart is a 3-line facade with no logic",
+      "related_files": [
+        "lib/data/model/server/shares.dart",
+        "lib/view/page/users/user_detail.dart",
+        "lib/data/admin/user_manager.dart"
+      ],
+      "evidence": [
+        "lib/data/model/server/shares.dart contains only `export 'package:server_box/src/rust/api/shares.dart' show ...`",
+        "user_detail.dart imports system_user.dart (the facade) and also `src/rust/api/users.dart as users_ffi` to call usersLoginShellCommand at line 295, bypassing UserManager, which wraps the other users_* calls",
+        "14 files under lib/view import src/rust/api/* directly"
+      ],
+      "suggestion": "Add `static String loginShellCommand(SystemUser u)` to UserManager next to its other script getters and drop the users_ffi import from user_detail.dart. Then either drop shares.dart and import the generated module, or make the rule 'views import model facades only' and apply it everywhere.",
+      "confidence": "low",
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor"
+    }
+  ],
+  "retrospective": {
+    "root_causes": [
+      "Per-feature growth of providers adds new guarded operations by copying the nearest one instead of extending a shared helper",
+      "Rust migration left thin Dart forwarding layers whose only remaining value is a default argument"
+    ],
+    "likely_symptoms": ["virt_guarded_op_copies", "tmux_command_builder_passthrough"],
+    "possible_false_positives": [
+      "single_use findings (github_id.dart, intro.dart, store_reload.dart, ufw.dart, image.dart): one importer is normal for a data table, a page or a startup hook, and is not an abstraction defect",
+      "structural large-file findings are a file-size matter that belongs to other dimensions"
+    ]
+  },
+  "context_updates": {
+    "abstraction_fitness": {
+      "add": [
+        {
+          "header": "Backend interfaces have multiple real implementations",
+          "description": "VirtBackend, ShellBackend, FileBackend and SshDiscovery each have 2-4 production implementations selected per connection method, so the interfaces carry the SSH/Monitor/PVE split rather than speculative generality.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Single-impl interfaces are test seams",
+          "description": "ScpChannel, SftpEscalation, SyncSeal, SyncLogTransport and PveConsoleLink have one production implementation and a fake in test/, so they fall under the testability skip and should not be flagged.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Dart managers over Rust add execution policy",
+          "description": "data/admin *Manager classes get commands and parsers from FFI but own the shell entry, exit-status checks and error mapping. A one-line forward inside them is acceptable when the class as a whole adds policy.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Model files re-export FRB types",
+          "description": "lib/data/model/server/*.dart re-export generated FRB types with Dart extensions for UI and behaviour, so callers have one import. Views do not use this consistently and still import src/rust/api in places.",
+          "settled": false,
+          "positive": false
+        }
+      ]
+    }
+  }
+}

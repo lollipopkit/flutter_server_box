@@ -1,0 +1,157 @@
+{
+  "created_at": "2026-11-27T15:13:00+00:00",
+  "run_stamp": "20261127_151300",
+  "runner": "dry-run",
+  "parallel": false,
+  "selected_batches": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20
+  ],
+  "successful_batches": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20
+  ],
+  "failed_batches": [],
+  "immutable_packet": "/Users/lk/proj/flutter_server_box/.worktrees/opt-code-health/.desloppify/review_packets/holistic_packet_20261127_151300.json",
+  "blind_packet": "/Users/lk/proj/flutter_server_box/.worktrees/opt-code-health/.desloppify/review_packet_blind.json",
+  "run_dir": "/Users/lk/proj/flutter_server_box/.worktrees/opt-code-health/.desloppify/subagents/runs/20261127_151300",
+  "logs_dir": "/Users/lk/proj/flutter_server_box/.worktrees/opt-code-health/.desloppify/subagents/runs/20261127_151300/logs",
+  "batches": {
+    "1": {
+      "status": "pending",
+      "prompt_path": "/Users/lk/proj/flutter_server_box/.worktrees/opt-code-health/.desloppify/subagents/runs/20261127_151300/prompts/batch-1.md",
+      "result_path": "/Users/lk/proj/flutter_server_box/.worktrees/opt-code-health/.desloppify/subagents/runs/20261127_151300/results/batch-1.raw.txt"
+    },
+    "2": {
+      "status": "pending",
+      "prompt_path": "/Users/lk/proj/flutter_server_box/.worktrees/opt-code-health/.desloppify/subagents/runs/20261127_151300/prompts/batch-2.md",
+      "result_path": "/Users/lk/proj/flutter_server_box/.worktrees/opt-code-health/.desloppify/subagents/runs/20261127_151300/results/batch-2.raw.txt"
+    },
+    "3": {
+      "status": "pending",
+      "prompt_path": "/Users/lk/proj/flutter_server_box/.worktrees/opt-code-health/.desloppify/subagents/runs/20261127_151300/prompts/batch-3.md",
+      "result_path": "/Users/lk/proj/flutter_server_box/.worktrees/opt-code-health/.desloppify/subagents/runs/20261127_151300/results/batch-3.raw.txt"
+    },
+    "4": {
+      "status": "pending",
+      "prompt_path": "/Users/lk/proj/flutter_server_box/.worktrees/opt-code-health/.desloppify/subagents/runs/20261127_151300/prompts/batch-4.md",
+      "result_path": "/Users/lk/proj/flutter_server_box/.worktrees/opt-code-health/.desloppify/subagents/runs/20261127_151300/results/batch-4.raw.txt"
+    },
+    "5": {
+      "status": "pending",
+      "prompt_path": "/Users/lk/proj/flutter_server_box/.worktrees/opt-code-health/.desloppify/subagents/runs/20261127_151300/prompts/batch-5.md",
+      "result_path": "/Users/lk/proj/flutter_server_box/.worktrees/opt-code-health/.desloppify/subagents/runs/20261127_151300/results/batch-5.raw.txt"
+    },
+    "6": {
+      "status": "pending",
+      "prompt_path": "/Users/lk/proj/flutter_server_box/.worktrees/opt-code-health/.desloppify/subagents/runs/20261127_151300/prompts/batch-6.md",
+      "result_path": "/Users/lk/proj/flutter_server_box/.worktrees/opt-code-health/.desloppify/subagents/runs/20261127_151300/results/batch-6.raw.txt"
+    },
+    "7": {
+      "status": "pending",
+      "prompt_path": "/Users/lk/proj/flutter_server_box/.worktrees/opt-code-health/.desloppify/subagents/runs/20261127_151300/prompts/batch-7.md",
+      "result_path": "/Users/lk/proj/flutter_server_box/.worktrees/opt-code-health/.desloppify/subagents/runs/20261127_151300/results/batch-7.raw.txt"
+    },
+    "8": {
+      "status": "pending",
+      "prompt_path": "/Users/lk/proj/flutter_server_box/.worktrees/opt-code-health/.desloppify/subagents/runs/20261127_151300/prompts/batch-8.md",
+      "result_path": "/Users/lk/proj/flutter_server_box/.worktrees/opt-code-health/.desloppify/subagents/runs/20261127_151300/results/batch-8.raw.txt"
+    },
+    "9": {
+      "status": "pending",
+      "prompt_path": "/Users/lk/proj/flutter_server_box/.worktrees/opt-code-health/.desloppify/subagents/runs/20261127_151300/prompts/batch-9.md",
+      "result_path": "/Users/lk/proj/flutter_server_box/.worktrees/opt-code-health/.desloppify/subagents/runs/20261127_151300/results/batch-9.raw.txt"
+    },
+    "10": {
+      "status": "pending",
+      "prompt_path": "/Users/lk/proj/flutter_server_box/.worktrees/opt-code-health/.desloppify/subagents/runs/20261127_151300/prompts/batch-10.md",
+      "result_path": "/Users/lk/proj/flutter_server_box/.worktrees/opt-code-health/.desloppify/subagents/runs/20261127_151300/results/batch-10.raw.txt"
+    },
+    "11": {
+      "status": "pending",
+      "prompt_path": "/Users/lk/proj/flutter_server_box/.worktrees/opt-code-health/.desloppify/subagents/runs/20261127_151300/prompts/batch-11.md",
+      "result_path": "/Users/lk/proj/flutter_server_box/.worktrees/opt-code-health/.desloppify/subagents/runs/20261127_151300/results/batch-11.raw.txt"
+    },
+    "12": {
+      "status": "pending",
+      "prompt_path": "/Users/lk/proj/flutter_server_box/.worktrees/opt-code-health/.desloppify/subagents/runs/20261127_151300/prompts/batch-12.md",
+      "result_path": "/Users/lk/proj/flutter_server_box/.worktrees/opt-code-health/.desloppify/subagents/runs/20261127_151300/results/batch-12.raw.txt"
+    },
+    "13": {
+      "status": "pending",
+      "prompt_path": "/Users/lk/proj/flutter_server_box/.worktrees/opt-code-health/.desloppify/subagents/runs/20261127_151300/prompts/batch-13.md",
+      "result_path": "/Users/lk/proj/flutter_server_box/.worktrees/opt-code-health/.desloppify/subagents/runs/20261127_151300/results/batch-13.raw.txt"
+    },
+    "14": {
+      "status": "pending",
+      "prompt_path": "/Users/lk/proj/flutter_server_box/.worktrees/opt-code-health/.desloppify/subagents/runs/20261127_151300/prompts/batch-14.md",
+      "result_path": "/Users/lk/proj/flutter_server_box/.worktrees/opt-code-health/.desloppify/subagents/runs/20261127_151300/results/batch-14.raw.txt"
+    },
+    "15": {
+      "status": "pending",
+      "prompt_path": "/Users/lk/proj/flutter_server_box/.worktrees/opt-code-health/.desloppify/subagents/runs/20261127_151300/prompts/batch-15.md",
+      "result_path": "/Users/lk/proj/flutter_server_box/.worktrees/opt-code-health/.desloppify/subagents/runs/20261127_151300/results/batch-15.raw.txt"
+    },
+    "16": {
+      "status": "pending",
+      "prompt_path": "/Users/lk/proj/flutter_server_box/.worktrees/opt-code-health/.desloppify/subagents/runs/20261127_151300/prompts/batch-16.md",
+      "result_path": "/Users/lk/proj/flutter_server_box/.worktrees/opt-code-health/.desloppify/subagents/runs/20261127_151300/results/batch-16.raw.txt"
+    },
+    "17": {
+      "status": "pending",
+      "prompt_path": "/Users/lk/proj/flutter_server_box/.worktrees/opt-code-health/.desloppify/subagents/runs/20261127_151300/prompts/batch-17.md",
+      "result_path": "/Users/lk/proj/flutter_server_box/.worktrees/opt-code-health/.desloppify/subagents/runs/20261127_151300/results/batch-17.raw.txt"
+    },
+    "18": {
+      "status": "pending",
+      "prompt_path": "/Users/lk/proj/flutter_server_box/.worktrees/opt-code-health/.desloppify/subagents/runs/20261127_151300/prompts/batch-18.md",
+      "result_path": "/Users/lk/proj/flutter_server_box/.worktrees/opt-code-health/.desloppify/subagents/runs/20261127_151300/results/batch-18.raw.txt"
+    },
+    "19": {
+      "status": "pending",
+      "prompt_path": "/Users/lk/proj/flutter_server_box/.worktrees/opt-code-health/.desloppify/subagents/runs/20261127_151300/prompts/batch-19.md",
+      "result_path": "/Users/lk/proj/flutter_server_box/.worktrees/opt-code-health/.desloppify/subagents/runs/20261127_151300/results/batch-19.raw.txt"
+    },
+    "20": {
+      "status": "pending",
+      "prompt_path": "/Users/lk/proj/flutter_server_box/.worktrees/opt-code-health/.desloppify/subagents/runs/20261127_151300/prompts/batch-20.md",
+      "result_path": "/Users/lk/proj/flutter_server_box/.worktrees/opt-code-health/.desloppify/subagents/runs/20261127_151300/results/batch-20.raw.txt"
+    }
+  }
+}

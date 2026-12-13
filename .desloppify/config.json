@@ -1,0 +1,91 @@
+{
+  "target_strict_score": 85,
+  "review_max_age_days": 30,
+  "review_batch_max_files": 80,
+  "holistic_max_age_days": 30,
+  "generate_scorecard": true,
+  "badge_path": "scorecard.png",
+  "exclude": [
+    "packages",
+    "docs",
+    "store",
+    "third_party",
+    "build",
+    "target",
+    "target-alpine",
+    "node_modules",
+    "dist",
+    ".vite",
+    "Pods",
+    ".symlinks",
+    "ephemeral",
+    "lib/src/rust",
+    "lib/hive",
+    "*.g.dart",
+    "*.freezed.dart",
+    "lib/generated",
+    ".dart_tool",
+    "android",
+    "web",
+    "scripts/release/*.dart",
+    "hook",
+    ".claude",
+    "lib/src/proto",
+    "frb_generated*",
+    "crates/sbm_ffi/src/frb_generated.rs",
+    "crates/sbm_ffi/src/frb_generated.io.rs",
+    "monitor/apps",
+    "monitor/target",
+    "monitor/frontend/build",
+    "monitor/frontend/dist",
+    "website/dist"
+  ],
+  "ignore": [
+    "security::lib/data/model/server/pve_config.dart::security::hardcoded_secret_name::lib/data/model/server/pve_config.dart::73",
+    "security::lib/view/widget/dist_icon.dart::security::hardcoded_secret_name::lib/view/widget/dist_icon.dart::77",
+    "security::lib/data/model/server/pve_config.dart::security::hardcoded_secret_name::lib/data/model/server/pve_config.dart::71"
+  ],
+  "ignore_metadata": {
+    "security::lib/data/model/server/pve_config.dart::security::hardcoded_secret_name::lib/data/model/server/pve_config.dart::73": {
+      "note": "Path-independent suppression fingerprints captured by suppress.",
+      "added_at": "2026-11-04T07:53:38+00:00",
+      "fingerprints": [
+        "fff0abb27bf6a777"
+      ]
+    },
+    "security::lib/view/widget/dist_icon.dart::security::hardcoded_secret_name::lib/view/widget/dist_icon.dart::77": {
+      "note": "Path-independent suppression fingerprints captured by suppress.",
+      "added_at": "2026-11-04T07:53:39+00:00",
+      "fingerprints": [
+        "2a3a322272f7f619"
+      ]
+    },
+    "security::lib/data/model/server/pve_config.dart::security::hardcoded_secret_name::lib/data/model/server/pve_config.dart::71": {
+      "note": "Path-independent suppression fingerprints captured by suppress.",
+      "added_at": "2026-11-24T13:28:37+00:00",
+      "fingerprints": [
+        "3e5c7f94154bbb83"
+      ]
+    }
+  },
+  "zone_overrides": {},
+  "review_dimensions": [],
+  "large_files_threshold": 0,
+  "props_threshold": 0,
+  "issue_noise_budget": 10,
+  "issue_noise_global_budget": 0,
+  "execution_log_max_entries": 10000,
+  "needs_rescan": false,
+  "languages": {},
+  "commit_tracking_enabled": true,
+  "commit_pr": 0,
+  "commit_default_branch": "",
+  "commit_message_template": "desloppify: {status} {count} issue(s) \u2014 {summary}",
+  "trust_plugins": false,
+  "transition_messages": {},
+  "hermes_enabled": false,
+  "hermes_models": {
+    "execute": "openrouter:x-ai/grok-4.20-beta",
+    "review": "openrouter:google/gemini-3.1-pro-preview"
+  }
+}

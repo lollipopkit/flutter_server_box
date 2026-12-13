@@ -1,0 +1,213 @@
+{
+  "batch": "design_coherence",
+  "batch_index": 17,
+  "assessments": {
+    "design_coherence": 82.5
+  },
+  "dimension_notes": {
+    "design_coherence": {
+      "evidence": [
+        "lib/data/provider/container.dart:71 keys ContainerNotifier on BuildContext (sole provider in lib/data/provider/ importing material_ui), while refresh() (lines 228-544, 317 LOC) and _run() (lines 750-842) repeat manual _finishRefresh/_finishRun cleanup across 9 and 7 exit paths instead of try/finally and duplicate sudo/error classification.",
+        "lib/view/page/ssh/page/{page.dart,init.dart,ask_ai.dart,virtual_key.dart,status.dart,keyboard.dart} put 3,583 LOC and ~40 mutable fields onto one SSHPageState; init.dart (1,385 LOC) mixes keepalive/reconnect sheets, ~700 LOC of tmux lifecycle (despite TmuxPageController already existing), 6 identical tmux try/catch/toast wrappers (lines 243-307), and duplicated picker-to-TmuxAttachChoice mapping (lines 1234-1256 vs 1339-1363).",
+        "lib/view/page/server/edit/{edit.dart,actions.dart,widget.dart} flatten ~58 mutable controllers/notifiers across 7 configuration domains onto a single 3,570-LOC _ServerEditPageState with a 50-line manual dispose(), an identical(pve, _pveInvalid) sentinel, and a duplicated tag-rewrite loop in _applyTagRenames() (actions.dart:79-130).",
+        "lib/view/page/server/tab/{tab.dart,grid.dart,full_screen.dart,...} span 3,598 LOC across 9 part files sharing ~40 fields on _ServerPageState (full-screen OLED jitter/window listener, morph choreography, card-height measurement cache, globe, bulk actions); _buildGrid (grid.dart:10-219) nests 5 local closures and mutates _lastGridViewport/_heroDensity inside LayoutBuilder.",
+        "Complex modal sheets in lib/view/page/backup.dart:603-863 (_onTapWebdavSetting, 261 LOC, 9 local notifiers, 4 nested closures), lib/view/page/firewall/ufw.dart:422-687 (_showEditor, 266 LOC), and lib/view/page/users/users.dart:1273-1448 (_showEditor, 176 LOC) use giant imperative methods or while(mounted) close-and-reopen validation loops instead of small form StatefulWidgets.",
+        "Core/data modules and newer feature UIs show strong structural coherence: ServerNotifier and LibvirtBackend decompose transports cleanly via mixins behind explicit core contracts, SudoPassword.retry/EntityStore/MonitorClientLease/VirtEditPane/FirewallView centralize cross-cutting workflows, and large domain modules (MonitorHttpClient, GlobalAgentToolExecutor, VirtHostNotifier, WatchSync, PortForwardNotifier, BackupV2Restore, SSHConfig) keep single cohesive responsibilities."
+      ],
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor",
+      "confidence": "high"
+    }
+  },
+  "dimension_judgment": {
+    "design_coherence": {
+      "dimension_character": "The codebase's core services, data providers, and newer feature views are well-structured, using explicit mixin contracts, shared scaffolds, and clean Rust FFI boundaries so individual domain files remain easy to follow even when large. However, three central UI hubs (SSHPageState, _ServerEditPageState, _ServerPageState) have grown into ~3.5k-LOC part-file god States sharing 40-58 flat mutable fields, ContainerNotifier breaks the provider/UI boundary by keying its family on BuildContext alongside a 317-LOC refresh method, and several complex modal editors rely on 175-266 LOC imperative closure or reopen-loop functions. A new developer can understand core and newer modules quickly, but faces steep cognitive load when modifying the terminal, server editor, server tab, or container provider.",
+      "score_rationale": "Scored 82.5, squarely in the 'solid but uneven' band (80 anchor) with credit for genuinely strong architectural discipline across lib/core/, lib/data/, and newer feature modules. What keeps the score below 90 is recurring structural drag in high-churn areas: three 3,500+ LOC part-file god States mixing unrelated lifecycles, ContainerNotifier's BuildContext family key and multi-exit manual cleanup, and 200+ LOC imperative sheet-editor functions."
+    }
+  },
+  "issues": [
+    {
+      "dimension": "design_coherence",
+      "identifier": "container_notifier_ui_coupling_and_monolithic_refresh",
+      "summary": "ContainerNotifier keys Riverpod family on BuildContext and duplicates multi-exit cleanup across 317-LOC refresh() and _run()",
+      "related_files": [
+        "lib/data/provider/container.dart"
+      ],
+      "evidence": [
+        "Line 71 declares `ContainerState build(String userName, String hostId, BuildContext context)`, making ContainerNotifier the only provider in `lib/data/provider/` coupled to `package:material_ui/material_ui.dart` and widget Element identity.",
+        "`refresh()` (lines 228-544, 317 LOC) repeats `await _finishRefresh(refreshGeneration); return;` across 9 separate exit paths (and manually resets `_pendingRefresh`/`_refreshing`/`isBusy` at lines 380-385) rather than using `try/finally`.",
+        "`_run()` (lines 750-842) repeats `await _finishRun(); return ...;` across 7 exit paths and duplicates `refresh()`'s sudo-probe, `_getSudoPassword()`, `sudoRejected`, `outputIncomplete`, and `containerIsNotInstalled` classification logic."
+      ],
+      "suggestion": "Remove `BuildContext` from `ContainerNotifier.build` (key on `(userName, hostId)` or `hostId`) and let the container page prompt on `ContainerErrType.sudoPasswordRequired`/`sudoPasswordIncorrect` like `VirtHostNotifier` and admin pages do; wrap `_refreshing`/`isBusy`/`runLog` teardown in `try/finally`; extract one shared `_classifyExecError` helper used by both `refresh()` and `_run()`.",
+      "confidence": "high",
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor",
+      "root_cause_cluster": "provider_ui_boundary",
+      "concern_verdict": "confirmed",
+      "concern_fingerprint": "78560f023f94fac8"
+    },
+    {
+      "dimension": "design_coherence",
+      "identifier": "ssh_page_god_state_and_mixed_init_extension",
+      "summary": "SSHPageState spans 3,583 LOC across 6 part files with ~40 flat flags; init.dart mixes reconnect, tmux orchestration, and boilerplate",
+      "related_files": [
+        "lib/view/page/ssh/page/init.dart",
+        "lib/view/page/ssh/page/page.dart",
+        "lib/view/page/ssh/page/tmux_page_controller.dart"
+      ],
+      "evidence": [
+        "`SSHPageState` shares ~40 mutable fields and raw boolean state flags (`_isCheckingConnection`, `_hasPendingImmediateCheck`, `_reconnectCancelled`, `_disconnectDialogOpen`, `_reportedDisconnected`, `_endRequested`, `_openingTerminal`, `_switchingTmux`, `_retryInitialConnectionOnResume`, `_keyboardHandlerReady/Attached/Active`) across 6 `part` files totaling 3,583 LOC.",
+        "`init.dart` (1,385 LOC) mixes keepalive health checks + exponential-backoff reconnect + reconnecting/disconnect sheets (lines 750-1061) with ~700 LOC of tmux discovery, launch planning, control-mode attach, fallback, and switcher UI even though `TmuxPageController` (112 LOC) already exists.",
+        "Lines 243-307 repeat 6 identical try/catch/log/Toast wrappers (`_selectTmuxWindow`, `_selectTmuxPane`, `_closeTmuxPane`, `_createTmuxWindow`, `_closeTmuxWindow`, `_toggleTmuxZoom`), and lines 1234-1256 duplicate the picker-to-`TmuxAttachChoice` switch from lines 1339-1363."
+      ],
+      "suggestion": "Complete the extraction already started in `TmuxPageController` by moving tmux discovery/attach/fallback/switcher orchestration and a single `_runTmuxControl(label, action)` helper into it, and extract the reconnect/keepalive state machine (flags, backoff timer, reconnecting sheet handle) into a small focused controller owned by `SSHPageState`.",
+      "confidence": "high",
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor",
+      "root_cause_cluster": "part_file_god_state",
+      "concern_verdict": "confirmed",
+      "concern_fingerprint": "59b1db75693277d5"
+    },
+    {
+      "dimension": "design_coherence",
+      "identifier": "server_edit_flat_god_state",
+      "summary": "_ServerEditPageState flattens ~58 fields across 7 config domains in 3,570 LOC of part files with duplicated tag-rename logic",
+      "related_files": [
+        "lib/view/page/server/edit/actions.dart",
+        "lib/view/page/server/edit/edit.dart",
+        "lib/view/page/server/edit/widget.dart"
+      ],
+      "evidence": [
+        "`_ServerEditPageState` declares ~58 mutable TextEditingControllers, ValueNotifiers, FocusNodes, and flags in `edit.dart` (490 LOC) accessed across `actions.dart` (1,347 LOC) and `widget.dart` (1,733 LOC) for 7 independent sections: SSH, Monitor HTTP, Proxmox VE, BMC, Wake-on-LAN, ServerCustom/geo/env, and global tag renames/sudo password.",
+        "Changing any section requires updating 5 monolithic routines: field declarations + manual 50-line `dispose()`, `_initWithSpi` (120 LOC), `_validateForm` (115 LOC, relying on an `identical(pve, _pveInvalid)` sentinel at line 696), `_buildSpi` (110 LOC), and `_persist`.",
+        "`_applyTagRenames()` (`actions.dart:79-130`) duplicates the same 20-line tag-rewriting loop verbatim for `serversProvider` (lines 87-100) and `bmcTargetsProvider` (lines 114-125)."
+      ],
+      "suggestion": "Extract the optional self-contained config sections (PVE, BMC, Monitor HTTP, Wake-on-LAN) into small section form-state classes that each own their controllers, `init`, `validate`, `buildModel`, and `dispose()`, and factor a shared pure `_rewriteTags(List<String>? tags, Map<String, String> renames)` helper in `_applyTagRenames()`.",
+      "confidence": "high",
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor",
+      "root_cause_cluster": "part_file_god_state",
+      "concern_verdict": "confirmed",
+      "concern_fingerprint": "f33ca094dcec0fe3"
+    },
+    {
+      "dimension": "design_coherence",
+      "identifier": "server_tab_god_state_and_nested_grid_builder",
+      "summary": "_ServerPageState mixes 5 UI subsystems across 3,598 LOC of part files; _buildGrid nests 5 closures and mutates state during layout",
+      "related_files": [
+        "lib/view/page/server/tab/tab.dart",
+        "lib/view/page/server/tab/grid.dart",
+        "lib/view/page/server/tab/full_screen.dart"
+      ],
+      "evidence": [
+        "`_ServerPageState` spans 3,598 LOC across 9 `part` files with ~40 mutable fields mixing full-screen OLED burn-in jitter/WindowManager listener/landscape pager (`full_screen.dart`, 435 LOC), card-to-detail morph choreography, masonry card-height measurement cache (`_cardHeights`, `_pendingCardHeights`, `_cardHeightsEpoch`, `_cardHeightCommitTimer`), globe view + guide timer, and tag/search/bulk-selection state.",
+        "`_buildGrid` (`grid.dart:10-219`, 210 LOC) nests 5 local closures (`gridOf`, `cardOf`, `masonry`, `buildBody`, `grid`) and writes `_lastGridViewport` (line 128) and `_heroDensity` (line 166) directly inside `LayoutBuilder`'s `builder` callback."
+      ],
+      "suggestion": "Follow the controller pattern already proven in the same folder (`StatusElementFlight`, `MasonryMemory`, `InlineSearchController`): extract full-screen mode (window listener, burn-in timer, landscape pager) and the card-height measurement cache into small dedicated controllers/widgets, and flatten `_buildGrid` into concise methods without build-time state writes.",
+      "confidence": "high",
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor",
+      "root_cause_cluster": "part_file_god_state"
+    },
+    {
+      "dimension": "design_coherence",
+      "identifier": "imperative_sheet_form_monsters",
+      "summary": "Multi-field modal editors are written as 175-266 LOC imperative methods with nested closures or while(mounted) reopen loops",
+      "related_files": [
+        "lib/view/page/backup.dart",
+        "lib/view/page/firewall/ufw.dart",
+        "lib/view/page/users/users.dart"
+      ],
+      "evidence": [
+        "`lib/view/page/backup.dart:603-863` (`_onTapWebdavSetting`, 261 LOC) allocates 9 local controllers/notifiers, 5 mutable closure variables, 4 nested functions (`isSheetOpen`, `clearError`, `submit`, `remove`), and a 120-line inline widget tree while directly mutating `SyncRemotes`, `fileLog`, `BakSyncer`, and `PrefProps`.",
+        "`lib/view/page/firewall/ufw.dart:422-687` (`_showEditor`, 266 LOC) and `lib/view/page/users/users.dart:1273-1448` (`_showEditor`, 176 LOC; plus `_showGroupEditor` at line 1450) recreate 7 `TextEditingController`s inside a `while (mounted)` loop that closes the sheet on `Btnx.cancelOk`, validates after dismissal, and reopens a fresh sheet on every validation error."
+      ],
+      "suggestion": "Extract each complex modal form (`_WebdavSettingSheet`, `_UfwRuleEditorSheet`, `_UserEditorSheet`) into a small private `StatefulWidget` owning its controllers in `initState`/`dispose` and validating inside the submit handler before calling `context.popSheet(result)`, eliminating the 200+ LOC imperative closures and close-and-reopen retry loops.",
+      "confidence": "high",
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor",
+      "root_cause_cluster": "imperative_sheet_forms",
+      "concern_verdict": "confirmed",
+      "concern_fingerprint": "9dc5488302971a35"
+    },
+    {
+      "concern_verdict": "dismissed",
+      "concern_fingerprint": "81549a881c15014f",
+      "concern_type": "systemic_pattern",
+      "concern_file": "lib/data/model/app/bak/backup_restore.dart",
+      "reasoning": "False positive from Dart part-file resolution: all 11 files in this systemic cluster are active `part of` library parts rather than orphaned dead code, and `backup_restore.dart` is a cohesive atomic multi-store restore implementation."
+    },
+    {
+      "concern_verdict": "dismissed",
+      "concern_fingerprint": "efb3c12f26ced80f",
+      "concern_type": "systemic_pattern",
+      "concern_file": "lib/data/model/app/float_shell_config.dart",
+      "reasoning": "False positive: `float_shell_config.dart` is imported by `lib/data/store/setting.dart` and `m009_grouped_settings.dart`, and the other 4 files (`libvirt/{clone,create,snapshots}.dart`, `container/actions.dart`) are active Dart `part of` files."
+    },
+    {
+      "concern_verdict": "dismissed",
+      "concern_fingerprint": "c79f6a4aae1bffaf",
+      "concern_type": "mixed_responsibilities",
+      "concern_file": "lib/core/monitor/http.dart",
+      "reasoning": "Cohesive single-responsibility HTTP API client (`MonitorHttpClient` + `MonitorClientLease`); its 1,473 LOC come from ~40 short, uniform endpoint methods over shared `_authed`/`_object` helpers rather than mixed concerns."
+    },
+    {
+      "concern_verdict": "dismissed",
+      "concern_fingerprint": "506572795898a84b",
+      "concern_type": "mixed_responsibilities",
+      "concern_file": "lib/data/provider/virt/libvirt/hardware.dart",
+      "reasoning": "Clean 174-LOC `part of '../libvirt_backend.dart'` mixin delegating command building and parsing to Rust FFI; flagged only due to Dart `part of` orphan detection and shared `VirtBackend` interface method signatures."
+    },
+    {
+      "concern_verdict": "dismissed",
+      "concern_fingerprint": "1c57b7189137058a",
+      "concern_type": "mixed_responsibilities",
+      "concern_file": "lib/view/page/firewall/firewalld.dart",
+      "reasoning": "Clean single-concern view built on the shared `FirewallView` mixin; flagged due to Dart widget-constructor (`Column`) signature variance and nested-widget near-duplicate detector artifacts."
+    }
+  ],
+  "retrospective": {
+    "root_causes": [
+      "Using Dart `part` files + `extension on _State` as the primary way to scale complex StatefulWidgets splits source text without encapsulating mutable fields or lifecycle ownership, producing ~3.5k-LOC god States in `ssh/page/`, `server/edit/`, and `server/tab/`.",
+      "Using `showSheet` with unconditional `Btnx.cancelOk` pop-on-tap encourages giant imperative async methods with `StatefulBuilder` + `DisposeWith` and `while (mounted)` close-and-reopen validation loops instead of small self-contained form widgets.",
+      "`ContainerNotifier` predates the codebase's cleaner UI-agnostic provider error-handling convention (`VirtHostNotifier`, `SudoPassword.retry`), leaving UI `BuildContext` coupling and multi-exit manual busy-state management inside the data layer."
+    ],
+    "likely_symptoms": [
+      "Repeated manual `_finishRefresh`/`_finishRun` exits in `container.dart` and 6 copy-pasted tmux control wrappers in `ssh/page/init.dart`."
+    ],
+    "possible_false_positives": [
+      "Dart `part of` files systematically trigger the `orphaned` detector (29/30 entries in `scan_evidence.dead_code`).",
+      "Flutter widget constructors (`Column`, `LayoutBuilder`, `Scaffold`, `ContextMenuAction`, `MouseRegion`) systematically trigger `signature` variance and self-nested `dupes` findings inside `build()` methods."
+    ]
+  },
+  "context_updates": {
+    "design_coherence": {
+      "add": [
+        {
+          "header": "Mixin-decomposed transport and backend providers",
+          "description": "`ServerNotifier` (`single_*.dart`) and `LibvirtBackend` (`libvirt/*.dart`) isolate distinct transport and feature concerns behind explicit `_ServerCore`/`_LibvirtCore` mixin contracts, keeping each file focused while preserving a single public provider API.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Centralized cross-cutting workflows and UI scaffolds",
+          "description": "Privileged command retry (`SudoPassword.retry`), SQLite entity CRUD/sync (`EntityStore<T>`), pooled agent HTTP leases (`MonitorClientLease`), Rust FFI command/parser ownership, and shared UI mixins (`FirewallView`, `VirtEditPane`, `VirtPaneRows`) eliminate structural boilerplate across sibling features.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Cohesive domain-complex core and data modules",
+          "description": "Large core/data files such as `MonitorHttpClient`, `GlobalAgentToolExecutor`, `VirtHostNotifier`, `WatchSync`, `PortForwardNotifier`, `BackupV2Restore`, `SSHConfig`, and `transfer_worker.dart` stay readable because each owns one coherent domain responsibility with explicit guard clauses and typed unions.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Part-file StatefulWidget splitting without state encapsulation",
+          "description": "The app's largest interactive hubs (`SSHPageState`, `_ServerEditPageState`, `_ServerPageState`) split code across `part` files and extensions on a single `State` class, organizing source text while leaving 40-58 mutable fields and multiple lifecycles coupled in one shared scope.",
+          "settled": true,
+          "positive": false
+        }
+      ]
+    }
+  }
+}

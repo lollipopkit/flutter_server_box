@@ -1,0 +1,190 @@
+{
+  "batch": "initialization_coupling",
+  "batch_index": 16,
+  "assessments": {
+    "initialization_coupling": 82.5
+  },
+  "dimension_notes": {
+    "initialization_coupling": {
+      "evidence": [
+        "Importing any module in lib/ is free of import-time I/O, network, DB, or Platform.environment side effects; lib/main.dart documents and sequences _initApp/_initData/_migrateStorage/_startBackgroundServices with RescueApp fallback paths.",
+        "lib/intro.dart:14 (static final _setting = Stores.setting) and lib/core/wake_lock.dart:12-16 (static final instance capturing Stores.setting listenables) freeze snapshots of the dynamic GetIt getter instead of re-resolving across getIt.reset().",
+        "Stores.init() (lib/data/store/stores.dart:112-190) couples GetIt registration with production DB open/migrations, leaving tests to register store subsets by hand and producing 6 defensive getIt.isRegistered<BmcTargetStore>() shims across 4 production files.",
+        "AppContainer (lib/data/provider/app_container.dart:8-21) enforces an irreversible one-shot setter (assert(_container == null, 'set once')) with no detach/reset path and retains a legacy fallback assignment in LlmHost.init (lib/view/agent/host.dart:44-51).",
+        "ServersNotifier (lib/data/provider/server/all.dart:78,203,401) relies on an undocumented side-effect-only container.read(serverConnectionsProvider) at lib/main.dart:187 (repeated in lib/data/provider/store_reload.dart:27) to register ServerLifecycle.onRefresh.",
+        "SyncRemotes.dropRetired() (lib/core/sync/remotes.dart:131), AppMotion.init() (lib/core/motion.dart:38,48-53), and TermSessionManager.init() (lib/data/terminal/session_manager.dart:250-277) attach untracked store listeners with permanent latches or leaked subscriptions across store resets."
+      ],
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor",
+      "confidence": "high"
+    }
+  },
+  "dimension_judgment": {
+    "initialization_coupling": {
+      "dimension_character": "Module imports themselves are clean across the 775-file Dart codebase with zero import-time I/O or environment-read side effects, and production startup in lib/main.dart is explicitly sequenced and well-documented. However, runtime initialization still relies heavily on process-global singletons (18 GetIt stores, a one-shot AppContainer, and static startup hook slots) whose lifecycle boundaries leak into both production code and tests. Half-migrated workarounds—such as scattered getIt.isRegistered<BmcTargetStore>() guards, stale static final snapshots of Stores.setting, side-effect-only provider priming, and untracked static init() listeners—create recurring boot-order and reset fragility.",
+      "score_rationale": "Against the global anchors (100=exemplary, 90=strong, 80=solid but uneven, 60=significant drag), the codebase clears 80 comfortably because imports have no side effects, the import graph has only two small store-migration cycles, and main.dart's boot pipeline handles early failures safely. It falls short of 90 because global singleton ordering and reset fragility cause real friction across multiple subsystems—forcing single-test isolates around AppContainer, 56 hand-rolled store setups with 6 production BmcTargetStore registration shims, stale static store snapshots, and silent no-ops when lazy provider priming is missed."
+    }
+  },
+  "issues": [
+    {
+      "dimension": "initialization_coupling",
+      "identifier": "stale_store_snapshots_in_static_finals",
+      "summary": "Static final fields cache Stores.setting and its listenables instead of reading the dynamic getter",
+      "related_files": [
+        "lib/intro.dart",
+        "lib/core/wake_lock.dart",
+        "lib/data/store/stores.dart"
+      ],
+      "evidence": [
+        "Stores.setting (lib/data/store/stores.dart:46) is a dynamic getIt<SettingStore>() getter because getIt is reset during _openStores recovery (lib/main.dart:285) and between tests; SqliteStore keeps per-instance _listeners and prepared statements.",
+        "lib/intro.dart:14 declares `static final _setting = Stores.setting;`, permanently pinning _IntroPage to the first SettingStore instance resolved in the isolate even after getIt.reset() (as occurs between tests in test/widget/intro_test.dart).",
+        "lib/core/wake_lock.dart:12-16 declares `static final instance = WakeLock(general: Stores.setting.generalWakeLock.listenable(), terminal: Stores.setting.sshWakeLock.listenable(), ...);`, permanently binding WakeLock.instance to the first SettingStore's ValueListenables.",
+        "Sibling modules explicitly guard against this: SyncCategory._groups (lib/core/sync/category.dart:51-58) validates identical(_groupsSetting, Stores.setting), while PickedFiles._roles (lib/data/store/picked_files.dart:35) and initThemeHost (lib/core/service/theme_host.dart:19) resolve Stores.setting via closures."
+      ],
+      "suggestion": "Change `static final _setting = Stores.setting;` in lib/intro.dart to `static SettingStore get _setting => Stores.setting;` (or read `Stores.setting` directly). In lib/core/wake_lock.dart, resolve the current `Stores.setting` listenables when `start()` binds (tracking the bound `SettingStore` identity or rebinding on mismatch) instead of capturing them once in `static final instance`.",
+      "confidence": "high",
+      "impact_scope": "module",
+      "fix_scope": "single_edit",
+      "root_cause_cluster": "global_store_singleton_lifecycle"
+    },
+    {
+      "dimension": "initialization_coupling",
+      "identifier": "bmc_target_store_getit_registration_shims",
+      "summary": "Stores.init couples GetIt registration with production DB open, leaving 6 BmcTargetStore isRegistered shims in prod",
+      "related_files": [
+        "lib/data/store/stores.dart",
+        "lib/core/service/crash_report.dart",
+        "lib/core/service/diagnostics_upload.dart",
+        "lib/data/provider/bmc/targets.dart",
+        "lib/view/page/server/edit/actions.dart"
+      ],
+      "evidence": [
+        "Stores.init() (lib/data/store/stores.dart:112-190) bundles registering all 18 GetIt lazy singletons with opening the encrypted production SQLite file, SchemaVersion.checkReadable(), HiveImport.runIfNeeded(), and setting.removeRetiredKeys(), offering no standalone registration method.",
+        "Because tests cannot reuse Stores' registration wiring, 56 test files manually register subsets of stores in GetIt, and 52 of those omit BmcTargetStore (introduced in schema v44).",
+        "To keep those tests passing, 6 production sites guard only BmcTargetStore with `getIt.isRegistered<BmcTargetStore>()`—lib/core/service/crash_report.dart:99, lib/core/service/diagnostics_upload.dart:238, lib/data/provider/bmc/targets.dart:47,63, and lib/view/page/server/edit/actions.dart:107,912—right beside unconditional `Stores.server.fetch()` calls even though ServerStore itself depends on BmcTargetStore in Stores.init().",
+        "In production, an unregistered BmcTargetStore would silently skip persisting linked BMC edits (_persistLinkedBmc) and silently skip scrubbing BMC identifiers in DiagnosticsUpload."
+      ],
+      "suggestion": "Extract `Stores.register()` from `Stores.init()` to register the 18 lazy singletons without touching the production file DB or migrations. Call it from a shared test setup helper (e.g. alongside `openTestDb()` in test/helpers/test_db.dart) and remove all 6 `getIt.isRegistered<BmcTargetStore>()` guards from production code.",
+      "confidence": "high",
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor",
+      "root_cause_cluster": "global_store_singleton_lifecycle"
+    },
+    {
+      "dimension": "initialization_coupling",
+      "identifier": "app_container_irreversible_singleton_and_dual_init",
+      "summary": "AppContainer is an irreversible one-shot global with no teardown and a leftover dual-init shim in LlmHost.init",
+      "related_files": [
+        "lib/data/provider/app_container.dart",
+        "lib/view/agent/host.dart",
+        "lib/main.dart"
+      ],
+      "evidence": [
+        "lib/data/provider/app_container.dart:8-21 stores a process-global `static ProviderContainer? _container` with `assert(_container == null, 'set once')`, no reset/detach method, and a force-unwrapped `get container => _container!`.",
+        "Tests that need AppContainer are forced into isolate-wide workarounds (`// Set once per isolate: the one test in this file` in test/unit/ai/agent_screen_test.dart:67-68, and `setUpAll` sharing in test/unit/ai/remote_agent_tasks_test.dart:155-156); disposing the container leaves `_container` dangling for the rest of the isolate.",
+        "lib/view/agent/host.dart:44-51 still carries a migration shim (`if (AppContainer.maybeContainer == null) AppContainer.container = container; else assert(identical(...))`) left over from when LlmHost.init owned the global container prior to main.dart:171 assigning it."
+      ],
+      "suggestion": "Replace the one-shot setter with an explicit bind/unbind API (e.g., `VoidCallback AppContainer.bind(ProviderContainer c)` that clears `_container` if still identical on dispose, or `@visibleForTesting static void reset()`) and throw a descriptive `StateError` when `AppContainer.container` is read before binding. Remove the legacy fallback assignment in `LlmHost.init` so `main.dart` (and test `setUp`/`tearDown`) is the sole owner.",
+      "confidence": "high",
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor"
+    },
+    {
+      "dimension": "initialization_coupling",
+      "identifier": "lazy_provider_side_effect_required_for_server_refresh",
+      "summary": "ServerLifecycle.requestRefresh silently no-ops unless serverConnectionsProvider was primed as a boot side effect",
+      "related_files": [
+        "lib/main.dart",
+        "lib/data/provider/store_reload.dart",
+        "lib/data/provider/server/connections.dart",
+        "lib/data/provider/server/lifecycle.dart",
+        "lib/data/provider/server/all.dart"
+      ],
+      "evidence": [
+        "ServersNotifier calls `ref.read(serverLifecycleProvider).requestRefresh(...)` on reload, addServer, and updateServer (lib/data/provider/server/all.dart:78, 203, 401), but ServerLifecycle.requestRefresh (lib/data/provider/server/lifecycle.dart:77-82) silently does nothing if `_refreshHandler` is null.",
+        "`_refreshHandler` is installed solely as a side effect when `serverConnectionsProvider` is first read (lib/data/provider/server/connections.dart:162-166).",
+        "Because of this hidden boot-order requirement, lib/main.dart:187 executes an uncommented bare `container.read(serverConnectionsProvider);` before Stores.init()—which would crash if ServerConnections ever read a store on construction—and lib/data/provider/store_reload.dart:27 redundantly calls `providers.read(serverConnectionsProvider);` before `serversProvider.notifier.reload()`."
+      ],
+      "suggestion": "Either move the `container.read(serverConnectionsProvider)` priming in lib/main.dart after `_initData()` and have `ServerLifecycle.requestRefresh` warn in debug/log when no handler is registered (removing the duplicate priming in lib/data/provider/store_reload.dart), or let `ServerConnections` listen directly to `serversProvider` / have callers that want a refresh invoke `serverConnectionsProvider` explicitly.",
+      "confidence": "medium",
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor"
+    },
+    {
+      "dimension": "initialization_coupling",
+      "identifier": "untracked_store_listeners_in_static_inits",
+      "summary": "Static init helpers attach untracked GetIt store listeners with permanent latches or leaked subscriptions",
+      "related_files": [
+        "lib/core/sync/remotes.dart",
+        "lib/core/motion.dart",
+        "lib/data/terminal/session_manager.dart"
+      ],
+      "evidence": [
+        "SyncRemotes.dropRetired() (lib/core/sync/remotes.dart:130-133) unconditionally calls `Stores.syncRemote.watch().listen(...)` on every invocation without saving, deduplicating, or cancelling the StreamSubscription.",
+        "AppMotion.init() (lib/core/motion.dart:38, 48-53) attaches a listener to `Stores.setting.motionPref.listenable()` and flips a permanent `_started = true` latch with no reset or store-identity rebinding if getIt is reset.",
+        "TermSessionManager.init() (lib/data/terminal/session_manager.dart:250-277) registers listeners on `Stores.setting.bgRun` and `Stores.setting.liveActivity` with no idempotency guard, and `TermSessionManager.reset()` (lines 234-245) does not detach or clear them."
+      ],
+      "suggestion": "Track and replace/cancel the `StreamSubscription` in `SyncRemotes.dropRetired()` (keyed to the current `Stores.syncRemote` instance), remove/rebind the `Stores.setting` listener on reset in `TermSessionManager.reset()`, and guard `AppMotion.init()` against a replaced `SettingStore` (or provide a reset/rebind helper) so store listeners never leak or go stale.",
+      "confidence": "medium",
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor",
+      "root_cause_cluster": "global_store_singleton_lifecycle"
+    }
+  ],
+  "retrospective": {
+    "root_causes": [
+      "global_store_singleton_lifecycle: Stores.init() conflates GetIt registration with production database opening/migrations, and several static singletons treat GetIt store instances as permanent process-lifetime objects rather than resettable dependencies."
+    ],
+    "likely_symptoms": [
+      "bmc_target_store_getit_registration_shims",
+      "stale_store_snapshots_in_static_finals",
+      "untracked_store_listeners_in_static_inits"
+    ],
+    "possible_false_positives": [
+      "holistic_context.coupling.module_level_io matches Dart doc-comment prose (e.g. 'open a terminal', 'open file') rather than actual module-level I/O.",
+      "Top-level/static final FFI constants (shell_file_ops.dart, core/ssh/exec.dart, core/monitor/http.dart, privileged_exec.dart) are lazily evaluated on first read in Dart after RustLib.init(), not at import time."
+    ]
+  },
+  "context_updates": {
+    "initialization_coupling": {
+      "add": [
+        {
+          "header": "Documented staged boot sequence with rescue fallback in main.dart",
+          "description": "lib/main.dart explicitly orders binding, crash logging, Rust FFI, storage open/migration, and background services with inline rationale for every ordering constraint, routing early failures like SchemaTooNewException or unreadable vaults to RescueApp so desktop launches never hang hidden.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "No import-time I/O or environment reads across lib/",
+          "description": "Production Dart modules perform no file, DB, or network I/O at library load, and Platform.environment lookups occur inside functions/getters (with injection parameters in SSHConfig) rather than frozen module-level constants.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Closure-based store resolution prevents stale GetIt references",
+          "description": "SyncCategory._groups (identity-checked cache), PickedFiles._roles, and initThemeHost resolve Stores.setting dynamically through getters/closures so replacing GetIt singletons in recovery or tests does not leave them bound to stale store instances.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Container-scoped ServerLifecycle breaks provider teardown cycles",
+          "description": "PortForwardNotifier and RemoteDesktopSessionsNotifier register deletion/rename hooks onto ServerLifecycle and unregister via ref.onDispose, keeping the provider graph acyclic without global teardown registries.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Process-global startup hook slots bridge layered boundaries",
+          "description": "To keep lower layers independent of UI and provider layers without circular imports, main.dart installs mutable static callbacks (HostKeyDialog.show, StoreReload.reload, BackupThemeBlobs.source, AppRoutes, sshCryptoBackend, StoreCredentials.adopt) during startup.",
+          "settled": true,
+          "positive": false
+        },
+        {
+          "header": "Dual store/provider container lifecycle via GetIt and AppContainer",
+          "description": "All 18 SQLite stores are accessed via static GetIt getters on Stores while reactive state lives in a Riverpod ProviderContainer published via AppContainer, requiring coordinated initialization and teardown in both recovery flows and tests.",
+          "settled": true,
+          "positive": false
+        }
+      ]
+    }
+  }
+}

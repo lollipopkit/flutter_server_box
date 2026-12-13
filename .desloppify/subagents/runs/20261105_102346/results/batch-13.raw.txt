@@ -1,0 +1,134 @@
+{
+  "batch": "ai_generated_debt",
+  "batch_index": 13,
+  "assessments": {"ai_generated_debt": 77.0},
+  "dimension_notes": {
+    "ai_generated_debt": {
+      "evidence": [
+        "lib/ (excluding generated code) carries about 40k `///` lines in about 183k lines; median per-file comment-line ratio is 0.19, and files such as lib/view/page/server/card/sizes.dart (0.64), lib/data/model/app/diagnostics_level.dart (0.70) and lib/data/model/server/server_sort.dart (0.60) have more prose than code",
+        "Trivial members get multi-paragraph docs: ServerSortField.directional/readsStatus/reorderable (one-line getters, 4-6 line docs each); DiagnosticsLevel.fromName has a 9-line doc on a 5-line body; FileEntry fields in lib/data/model/file/file_backend.dart",
+        "167 `used to` occurrences in lib/ plus design-history prose (`An earlier design had the server fetch...` in lib/core/service/self_addr.dart; `asking for one is what used to refuse it` / `the tools have stopped assuming it is` in lib/data/provider/ai/agent_target.dart:18,49)",
+        "Stale forward-looking comment: lib/core/service/ip_geo.dart:23 says `Phase two is what will fill this`, while `_fromSelfAddr` in the same file already implements it",
+        "Step-by-step info logging in lib/data/model/file/transfer_worker.dart:348-404 (connected, opening session, opening file, reading size, `started`, then `start size=`) - two consecutive start logs",
+        "dprint per candidate path in lib/core/ssh/config.dart:536-550",
+        "Positive: no pass-through wrappers, no entry/exit logging, no try/catch around pure expressions; empty `catch (_) {}` blocks found (sftp.dart, scp.dart, port_forward_provider.dart) are cleanup paths that preserve the original error, with comments saying so"
+      ],
+      "impact_scope": "codebase",
+      "fix_scope": "multi_file_refactor",
+      "confidence": "medium",
+      "sub_axes": {}
+    }
+  },
+  "dimension_judgment": {
+    "ai_generated_debt": {
+      "dimension_character": "The executable code is purposeful: wrappers add behaviour, catch blocks protect real I/O boundaries, and names use domain terms. The cost is in the prose: nearly every declaration, including one-line getters and constants, carries an essay-length doc comment in a uniform narrative register, often including design history and rejected alternatives, so a reader filters several lines of text per line of logic.",
+      "score_rationale": "Most comments explain WHY and are accurate, which keeps this above the 70 anchor; but the volume is pervasive across lib/, includes changelog-style history and at least one stale comment, and the transfer worker has step-by-step info logging, which matches the 80 anchor's recurring friction and pulls slightly below it."
+    }
+  },
+  "issues": [
+    {
+      "dimension": "ai_generated_debt",
+      "identifier": "essay_docs_on_trivial_members",
+      "summary": "Multi-paragraph doc comments on one-line getters, constants and enum cases across lib/",
+      "related_files": ["lib/data/model/server/server_sort.dart", "lib/data/model/app/diagnostics_level.dart", "lib/view/page/server/card/sizes.dart", "lib/data/model/file/file_backend.dart", "lib/core/service/ip_geo.dart"],
+      "evidence": [
+        "ServerSortField.reorderable (`=> this == manual`) has a 5-line doc; directional and readsStatus 6 and 5 lines",
+        "ip_geo.dart: the class doc is 30 lines and `locate` has a 13-line doc plus inline paragraphs inside the body",
+        "about 40k `///` lines in lib/ excluding generated code; sizes.dart is 64% comment lines"
+      ],
+      "suggestion": "Cap docs on members whose body fits one line at one sentence that states the rule (e.g. `/// Only [manual] can be dragged; any other order would undo the drag.`). Keep multi-paragraph rationale only on type-level docs for non-obvious invariants, and move design discussion (alternatives considered, privacy reasoning) to the feature CLAUDE.md or docs.",
+      "confidence": "medium",
+      "impact_scope": "codebase",
+      "fix_scope": "multi_file_refactor",
+      "root_cause_cluster": "verbose_prose_comments"
+    },
+    {
+      "dimension": "ai_generated_debt",
+      "identifier": "design_history_in_comments",
+      "summary": "Comments narrate past designs and fixed bugs instead of the current constraint",
+      "related_files": ["lib/core/service/self_addr.dart", "lib/data/provider/ai/agent_target.dart", "lib/data/model/file/transfer_worker.dart", "lib/core/utils/db_rescue.dart"],
+      "evidence": [
+        "self_addr.dart: `An earlier design had the server fetch its egress address from an outside service...`",
+        "agent_target.dart:18 `asking for one is what used to refuse it`; :49 `the tools have stopped assuming it is`",
+        "transfer_worker.dart: `a download that dies halfway used to leave a truncated file`",
+        "db_rescue.dart:119 `which is what a real v23 database did on the first device this ran on`",
+        "167 `used to` occurrences in lib/"
+      ],
+      "suggestion": "Delete the history clauses and keep the present-tense rule (e.g. `Staged beside the destination so a failed download never leaves a truncated file under its name.`). History belongs in git log/PR descriptions; keep `used to` only where old data is still read (migration TODOs).",
+      "confidence": "medium",
+      "impact_scope": "codebase",
+      "fix_scope": "multi_file_refactor",
+      "root_cause_cluster": "verbose_prose_comments"
+    },
+    {
+      "dimension": "ai_generated_debt",
+      "identifier": "ip_geo_stale_phase_two",
+      "summary": "IpGeo class doc describes self-reported addresses as future `phase two` though it is implemented",
+      "related_files": ["lib/core/service/ip_geo.dart"],
+      "evidence": [
+        "ip_geo.dart:23 `Phase two is what will fill this: the machine can read its own interfaces...`",
+        "the same file's `locate` already calls `_fromSelfAddr` for GeoMiss.private, and the chain lists GeoSource.selfReported as link 2"
+      ],
+      "suggestion": "Replace the gate-two paragraph with the current behaviour: `A private address is not looked up; locate then tries the address the server reported for itself ([SelfAddr]) and otherwise returns [GeoMiss.private].`",
+      "confidence": "high",
+      "impact_scope": "local",
+      "fix_scope": "single_edit",
+      "root_cause_cluster": "verbose_prose_comments"
+    },
+    {
+      "dimension": "ai_generated_debt",
+      "identifier": "transfer_worker_step_logging",
+      "summary": "Download path logs every setup step at info, with two consecutive `start` logs",
+      "related_files": ["lib/data/model/file/transfer_worker.dart"],
+      "evidence": [
+        "lines 348, 353, 361, 369: `SSH connected`, `opening session`, `opening remote file`, `reading remote size`",
+        "line 382 `Transfer download started: path, chunk=..., pending=...` then line 404 `Transfer download start size=$size` a few lines later"
+      ],
+      "suggestion": "Keep one info log when the transfer starts (path, size, chunk, pending) and one at completion/failure; drop the per-step logs or move them to `fine`. The stage messages sent to mainSendPort already record progress.",
+      "confidence": "medium",
+      "impact_scope": "local",
+      "fix_scope": "single_edit"
+    },
+    {
+      "dimension": "ai_generated_debt",
+      "identifier": "ssh_config_probe_dprints",
+      "summary": "configExists prints each candidate path it checks",
+      "related_files": ["lib/core/ssh/config.dart"],
+      "evidence": [
+        "lines 536, 542, 545, 550: `Checking SSH config at path`, `Found SSH config at`, `SSH config file not found in any of the expected locations`"
+      ],
+      "suggestion": "Remove the per-path dprints; the returned `(File?, bool)` already tells the caller what was found. Keep only the existing warning for a missing home directory.",
+      "confidence": "low",
+      "impact_scope": "local",
+      "fix_scope": "single_edit"
+    },
+    {
+      "dimension": "ai_generated_debt",
+      "identifier": "duplicated_v4_first_tiebreak",
+      "summary": "IPv4-first selection loop and its comment are copied in IpGeo._addressOf and SelfAddr.pick",
+      "related_files": ["lib/core/service/ip_geo.dart", "lib/core/service/self_addr.dart"],
+      "evidence": [
+        "ip_geo.dart:185-191 loops `unwrapV4Mapped(addr).type == InternetAddressType.IPv4` then `found.firstOrNull`, with a 4-line comment",
+        "self_addr.dart:55-66 has the same loop and the same explanation in its doc and inline comment"
+      ],
+      "suggestion": "Add `InternetAddress? preferV4(Iterable<InternetAddress> addrs)` to lib/core/utils/private_address.dart (where unwrapV4Mapped lives) with the one explanation, and call it from both places.",
+      "confidence": "medium",
+      "impact_scope": "local",
+      "fix_scope": "single_edit"
+    }
+  ],
+  "retrospective": {
+    "root_causes": ["Agent-written code with a house style that documents every declaration in long narrative prose, including the reasoning history of each change"],
+    "likely_symptoms": ["design_history_in_comments", "ip_geo_stale_phase_two"],
+    "possible_false_positives": ["High comment_ratio signals are mostly WHY comments, not restating comments; the issue is volume, not redundancy"]
+  },
+  "context_updates": {
+    "ai_generated_debt": {
+      "add": [
+        {"header": "Narrative WHY-prose doc comments everywhere", "description": "Nearly every declaration carries a multi-paragraph doc explaining constraints and rejected alternatives. Content is mostly accurate WHY, but the volume makes reading slow and lets stale statements survive.", "settled": true, "positive": false},
+        {"header": "Cleanup catch blocks preserve the original error", "description": "Empty `catch (_) {}` blocks in the file backends and port forwarding wrap cleanup inside an outer catch that rethrows, with comments explaining why the cleanup error must not replace the real one.", "settled": true, "positive": true},
+        {"header": "No pass-through wrappers or entry/exit logging", "description": "Wrappers such as withSftpOpTimeout and _bounded add timeouts or cleanup; logging is mostly at failure points, with the transfer worker as the exception.", "settled": false, "positive": true}
+      ]
+    }
+  }
+}

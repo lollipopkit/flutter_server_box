@@ -1,0 +1,211 @@
+{
+  "batch": "dependency_health",
+  "batch_index": 7,
+  "assessments": {
+    "dependency_health": 83.5
+  },
+  "dimension_notes": {
+    "dependency_health": {
+      "evidence": [
+        "All 775 active Dart files in lib/, plus test/ and hook/, have zero undeclared package imports and zero completely unused direct runtime dependencies in pubspec.yaml; flutter_rust_bridge and flutter_rust_bridge_hooks are exact-pinned to 2.13.0 across pubspec.yaml, crates/sbm_ffi/Cargo.toml, and local Rust submodules.",
+        "easy_isolate (^1.3.0) is a sole-use wrapper over dart:isolate used only in lib/data/model/file/transfer_worker.dart and transfer_status.dart, introducing uninitialized late-field hazards, an uncancelled 2-second teardown delay in easy_isolate's onDone, and silent isolate error dropping via errorHandler: print with no exitHandler.",
+        "Full Tarjan SCC analysis over all 775 active lib/ files found exactly two circular dependency cycles, both in lib/data/store/: a 6-file SCC around stores.dart/pve.dart/container.dart/server.dart/private_key.dart/m003_hive_to_sqlite.dart and a 4-file SCC around setting.dart/schema.dart/m008_settings_fixups.dart/m011_virt_key_rows.dart.",
+        "pubspec.yaml declares flutter_highlight (^0.7.0) directly solely for themeMap.keys in editor.dart and app_mcp_settings.dart while file_edit.dart and setting/entries/app.dart consume fl_lib's HighlightTheme.fromThemeMapKey (which already covers all 90 keys 1:1 alongside re_highlight/re_editor).",
+        "icons_plus in pubspec.yaml:72-75 tracks a moving git branch (ref: main) unlike all eight other forked packages managed as submodules under packages/, and bundles 15 TTF font packs (~4.7 MB) with four families referenced once each.",
+        "analysis_options.yaml:57 disables depend_on_referenced_packages: false despite zero current violations and explicit manifest policy in pubspec.yaml; url_launcher (1 call site in macos_menu_bar.dart vs 16 fl_lib launchUrl() call sites) and equatable (1 class Disk vs 31 freezed models) remain as single-use direct dependencies."
+      ],
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor",
+      "confidence": "high"
+    }
+  },
+  "dimension_judgment": {
+    "dependency_health": {
+      "dimension_character": "The dependency set is largely disciplined and purposeful: HTTP is unified on dio, FFI versions are exact-pinned across Dart and Rust manifests, legacy Hive migration deps are cleanly bounded with removal TODOs, and there are zero undeclared transitive imports or unused runtime packages. However, isolated drift undermines that cohesion in specific areas: a sole-use isolate wrapper introduces real lifecycle and error-swallowing bugs, two circular import cycles persist inside the store layer, a runtime git dependency tracks an unpinned branch, and a few single-use direct dependencies bypass fl_lib abstractions or duplicate existing tools.",
+      "score_rationale": "Weighing against global anchors (90 = strong with minor rough edges, 80 = solid but uneven with recurring friction), the manifest discipline, zero-unused/zero-undeclared baseline, and 98.7% acyclic import graph push the score above 80, while concrete runtime/maintenance defects—easy_isolate's error-swallowing and late-field teardown hazards, two store-layer import cycles, unpinned icons_plus ref: main, split flutter_highlight theme truth, and disabled depend_on_referenced_packages enforcement—keep it below 90 at 83.5."
+    }
+  },
+  "issues": [
+    {
+      "dimension": "dependency_health",
+      "identifier": "easy_isolate_sole_use_lifecycle_hazards",
+      "summary": "Sole-use easy_isolate wrapper duplicates dart:isolate and swallows unhandled worker errors",
+      "related_files": [
+        "pubspec.yaml",
+        "lib/data/model/file/transfer_worker.dart",
+        "lib/data/model/file/transfer_status.dart"
+      ],
+      "evidence": [
+        "pubspec.yaml:31 declares easy_isolate: ^1.3.0 with zero other dependents in pubspec.lock; only transfer_worker.dart and transfer_status.dart import it, while 8 other background operations in lib/ use standard Isolate.run or compute.",
+        "easy_isolate's Worker stores _isolate, _mainReceivePort, and _isolateSendPort as uninitialized late fields, forcing defensive !worker.isInitialized guards in FileTransferWorker._disposeWorker (transfer_worker.dart:208-212, explicitly tested in test/unit/file/file_transfer_worker_test.dart:46).",
+        "easy_isolate's Worker.init onDone handler spawns an uncancelled Future.delayed(Duration(seconds: 2)) before closing errorPort/exitPort on every disposal.",
+        "transfer_worker.dart:218-222 calls worker.init(..., errorHandler: print) without an exitHandler, so unexpected isolate errors or sendError(Exception('unknown event')) (line 321) are printed and never forwarded to onNotify, leaving FileTransferStatus.completer unresolved and InFlightWork.hold() unreleased."
+      ],
+      "suggestion": "Replace easy_isolate's Worker in FileTransferWorker with direct dart:isolate (Isolate.spawn + ReceivePort with onError and onExit forwarding failures to onNotify and closing ports immediately in dispose()), then remove easy_isolate from pubspec.yaml.",
+      "confidence": "high",
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor"
+    },
+    {
+      "dimension": "dependency_health",
+      "identifier": "store_circular_dependency_cycles",
+      "summary": "Two circular import cycles (6-file and 4-file SCCs) couple lib/data/store/ stores and migrations",
+      "related_files": [
+        "lib/data/store/stores.dart",
+        "lib/data/store/pve.dart",
+        "lib/data/store/container.dart",
+        "lib/data/store/server.dart",
+        "lib/data/store/private_key.dart",
+        "lib/data/store/migrations/m003_hive_to_sqlite.dart",
+        "lib/data/store/setting.dart",
+        "lib/data/store/schema.dart",
+        "lib/data/store/migrations/m008_settings_fixups.dart",
+        "lib/data/store/migrations/m011_virt_key_rows.dart"
+      ],
+      "evidence": [
+        "Tarjan SCC analysis over all 775 active lib/ Dart files shows exactly two cycles, both in lib/data/store/.",
+        "SCC #1 (6 files): stores.dart imports and registers PveStore, ContainerStore, ServerStore, PrivateKeyStore, and HiveImport; PveStore (pve.dart:112,118), ContainerStore (container.dart:41,43,57,75,77,141,191), and HiveImport (m003_hive_to_sqlite.dart:46-47,108,132,215-216,236,242) import stores.dart to reach static GetIt getters, while PrivateKeyStore (private_key.dart:65) calls ServerStore.backfillPrimaryKeys and ServerStore imports PveStore. Calling PveStore.put or ContainerStore methods without pre-registering ServerStore/SettingStore in getIt throws a runtime StateError.",
+        "SCC #2 (4 files): setting.dart imports schema.dart (lines 20, referenced only in doc comments) and m008_settings_fixups.dart / m011_virt_key_rows.dart (lines 18-19, only for retired-key constants in removeRetiredKeys at lines 1209-1226), while schema.dart, m008, and m011 all import setting.dart to instantiate SettingStore()."
+      ],
+      "suggestion": "Pass required collaborators/callbacks into PveStore, ContainerStore, and HiveImport.runIfNeeded (matching how stores.dart already injects pve/snippets/portForwards into ServerStore) so leaf stores and migrations do not import stores.dart; drop the doc-only schema.dart import in setting.dart and move migration-gated retired-key cleanup coordination into schema.dart or stores.dart.",
+      "confidence": "high",
+      "impact_scope": "subsystem",
+      "fix_scope": "multi_file_refactor"
+    },
+    {
+      "dimension": "dependency_health",
+      "identifier": "flutter_highlight_redundant_direct_dep",
+      "summary": "Direct flutter_highlight dependency is used solely for themeMap.keys despite fl_lib's HighlightTheme",
+      "related_files": [
+        "pubspec.yaml",
+        "lib/view/page/setting/entries/editor.dart",
+        "lib/core/service/app_mcp_settings.dart",
+        "lib/view/page/storage/file_edit.dart"
+      ],
+      "evidence": [
+        "pubspec.yaml:36 declares flutter_highlight: ^0.7.0 (pulling in legacy highlight: 0.7.0 alongside re_highlight: 0.0.3 / re_editor in pubspec.lock).",
+        "Only two files in lib/ import flutter_highlight (editor.dart:4 and app_mcp_settings.dart:2), and both use only themeMap.keys.toList() (editor.dart:15, app_mcp_settings.dart:178-179).",
+        "All consumers of editorTheme/editorDarkTheme (file_edit.dart:18-23 and setting/entries/app.dart:529-534) parse those strings via fl_lib's HighlightTheme.fromThemeMapKey(...), whose 90 enum values match themeMap.keys 1:1; reading choices from flutter_highlight while resolving through fl_lib creates a split source of truth."
+      ],
+      "suggestion": "Replace themeMap.keys.toList() in lib/view/page/setting/entries/editor.dart and lib/core/service/app_mcp_settings.dart with [for (final t in HighlightTheme.values) t.themeMapKey] (both files already import package:fl_lib/fl_lib.dart) and remove flutter_highlight from pubspec.yaml.",
+      "confidence": "high",
+      "impact_scope": "module",
+      "fix_scope": "multi_file_refactor",
+      "root_cause_cluster": "fl_lib_wrapper_bypass"
+    },
+    {
+      "dimension": "dependency_health",
+      "identifier": "icons_plus_unpinned_branch_and_pack_sprawl",
+      "summary": "Runtime dependency icons_plus tracks moving git branch ref: main and bundles 15 font packs (~4.7 MB)",
+      "related_files": [
+        "pubspec.yaml",
+        "pubspec.lock"
+      ],
+      "evidence": [
+        "pubspec.yaml:72-75 declares icons_plus from https://github.com/lollipopkit/icons_plus with ref: main—the only runtime direct dependency on a moving git branch (the other 8 forked dependencies live as versioned git submodules under packages/).",
+        "Running flutter pub upgrade silently resolves new commits on main without any diff in pubspec.yaml.",
+        "icons_plus declares 15 TTF font assets totaling ~4.7 MB (e.g., Iconsax.ttf 970 KB, MingCute.ttf 676 KB, Bootstrap.ttf 580 KB, FontAwesome.ttf 580 KB), while lib/ uses 10 distinct families including four packs (AntDesign, EvaIcons, LineAwesome, ZondIcons) with exactly 1 reference each."
+      ],
+      "suggestion": "Pin icons_plus in pubspec.yaml to an explicit commit SHA (currently ea621e48285d57d0be43ba6b31031be392b53674 in pubspec.lock) or release tag—or vendor it as a submodule under packages/ like the other lollipopkit forks—and consider consolidating the four single-reference icon families onto MingCute or Material Icons.",
+      "confidence": "high",
+      "impact_scope": "codebase",
+      "fix_scope": "single_edit"
+    },
+    {
+      "dimension": "dependency_health",
+      "identifier": "depend_on_referenced_packages_lint_disabled",
+      "summary": "analysis_options.yaml disables depend_on_referenced_packages despite zero violations and explicit policy",
+      "related_files": [
+        "analysis_options.yaml",
+        "pubspec.yaml"
+      ],
+      "evidence": [
+        "pubspec.yaml explicitly documents declaring directly imported transitive packages (lines 16-28, 65-68, 109-116, 162-164) so transitive drops cannot break the build.",
+        "Scanning all Dart imports across lib/, test/, and hook/ confirms zero undeclared package imports anywhere in the repository.",
+        "analysis_options.yaml:57 still sets depend_on_referenced_packages: false, preventing flutter analyze from catching future undeclared transitive imports."
+      ],
+      "suggestion": "Remove depend_on_referenced_packages: false from analysis_options.yaml so the flutter_lints default (true) enforces the manifest's direct-dependency policy automatically.",
+      "confidence": "high",
+      "impact_scope": "codebase",
+      "fix_scope": "single_edit"
+    },
+    {
+      "dimension": "dependency_health",
+      "identifier": "single_use_direct_deps_url_launcher_and_equatable",
+      "summary": "url_launcher and equatable remain as direct dependencies for one call site and one model each",
+      "related_files": [
+        "pubspec.yaml",
+        "lib/view/page/macos_menu_bar.dart",
+        "lib/data/model/server/status/disk.dart"
+      ],
+      "evidence": [
+        "url_launcher (^6.3.3, pubspec.yaml:69) is imported only in lib/view/page/macos_menu_bar.dart:10,111-116 (which already imports package:fl_lib/fl_lib.dart), while all 16 other URL-opening call sites in lib/ use fl_lib's String.launchUrl() extension.",
+        "equatable (^2.1.0, pubspec.yaml:30) is imported only in lib/data/model/server/status/disk.dart:2,8 for a single model (Disk), whereas 31 models across lib/ (including sibling disk_smart.dart) use freezed_annotation and other simple models implement ==/hashCode directly."
+      ],
+      "suggestion": "Replace _openURL in lib/view/page/macos_menu_bar.dart with url.launchUrl() from fl_lib and remove url_launcher from pubspec.yaml; migrate Disk in lib/data/model/server/status/disk.dart to @freezed or explicit ==/hashCode (using listEquals on children) and remove equatable from pubspec.yaml.",
+      "confidence": "medium",
+      "impact_scope": "local",
+      "fix_scope": "multi_file_refactor",
+      "root_cause_cluster": "fl_lib_wrapper_bypass"
+    }
+  ],
+  "retrospective": {
+    "root_causes": [
+      "Direct imports of transitive packages that fl_lib already wraps (flutter_highlight themeMap, url_launcher) keep redundant entries in pubspec.yaml and split ownership from fl_lib.",
+      "Using the static Stores/GetIt locator inside leaf stores and migrations creates avoidable upward dependencies back to stores.dart."
+    ],
+    "likely_symptoms": [
+      "flutter_highlight_redundant_direct_dep",
+      "single_use_direct_deps_url_launcher_and_equatable"
+    ],
+    "possible_false_positives": []
+  },
+  "context_updates": {
+    "dependency_health": {
+      "add": [
+        {
+          "header": "Explicit direct-dependency hygiene with documented rationales",
+          "description": "Every package imported across lib/, test/, and hook/ is explicitly declared in pubspec.yaml with rationale comments for transitive packages, preventing surprise breakage when transitive dependencies change.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Unified HTTP client layer on dio",
+          "description": "All 11 Dart HTTP consumers go through dio, with dart:io HttpClient confined strictly to IOHttpClientAdapter.createHttpClient hooks for certificate pinning and custom TCP dialing.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Exact flutter_rust_bridge pinning across Dart and Rust",
+          "description": "flutter_rust_bridge and flutter_rust_bridge_hooks are exact-pinned to 2.13.0 across pubspec.yaml, crates/sbm_ffi/Cargo.toml, and local Rust submodules, preventing silent runtime ABI failures in RustLib.init.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Lightweight pure-Dart choices for privacy and reproducible builds",
+          "description": "Uses pure-Dart sentry + device_info_plus (omitting native crash SDKs and device IDs for privacy) and pure-Dart protobuf + fixnum for Android tombstone decoding (avoiding Gradle protobuf codegen on F-Droid reproducible builds), plus sqlite3mc via hooks.user_defines to avoid system OpenSSL.",
+          "settled": true,
+          "positive": true
+        },
+        {
+          "header": "Bounded legacy Hive migration dependencies",
+          "description": "hive_ce and hive_ce_flutter are retained strictly for one-time HiveImport migration, legacy adapter registration in main.dart, and .hive cleanup in DbRescue.wipe, with explicit removal TODOs.",
+          "settled": true,
+          "positive": false
+        },
+        {
+          "header": "Forked core packages vendored as path submodules",
+          "description": "Core forked dependencies (dartssh2, xterm, fl_lib, fl_tty, fl_pi_llm, watch_connectivity, plain_notification_token) are tracked as versioned git submodules under packages/ rather than remote git branches.",
+          "settled": true,
+          "positive": false
+        },
+        {
+          "header": "Scoped coexistence of get_it and flutter_riverpod",
+          "description": "get_it serves exclusively as the singleton locator for persistent stores (Stores.* and test setup), while flutter_riverpod manages reactive domain and UI state.",
+          "settled": true,
+          "positive": false
+        }
+      ]
+    }
+  }
+}
