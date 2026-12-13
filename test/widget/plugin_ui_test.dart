@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:fl_lib/fl_lib.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -519,6 +520,172 @@ void main() {
 
     expect(find.text('Server srv-a'), findsNothing);
     expect(find.textContaining('server unreachable'), findsOneWidget);
+    expect(find.text('Beta'), findsOneWidget);
+    expect(find.text('Alpha'), findsNothing);
+
+    // Tapping the top title line also opens the server picker.
+    await tester.tap(find.text('Native Demo'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Alpha'), findsOneWidget);
+    await tester.tap(find.text('Alpha'));
+    await tester.pumpAndSettle();
+    expect(find.text('Server srv-a'), findsOneWidget);
+    expect(find.text('Alpha'), findsOneWidget);
+  });
+
+  testWidgets('PluginRunPage two-line title handles narrow width, text scaling, and button semantics', (
+    tester,
+  ) async {
+    addTearDown(closeTestDb);
+    await openTestDb();
+    Stores.setting.serverStatusUpdateInterval.put(0);
+    final spiA = seedSshServer(
+      id: 'srv-a',
+      name: 'Very Long Production Cluster Node Name Alpha-01',
+      host: '10.0.0.1',
+    );
+    final spiB = seedSshServer(id: 'srv-b', name: 'Beta', host: '10.0.0.2');
+
+    final adapter = _CardFfiAdapter();
+    final svc = PluginService(ffiAdapter: adapter);
+    final plugin = ffi.PluginInfo(
+      id: 'example.native_demo',
+      version: '1.0.0',
+      title: 'Very Long Plugin Title For Narrow Viewport Overflow Check',
+      description: null,
+      glyph: 'dashboard',
+      tone: 'teal',
+      permissions: const ['status'],
+      approvedPermissions: const ['status'],
+      pendingPermissions: const [],
+      signer: null,
+      wasmDigest: 'digest',
+      generation: BigInt.one,
+      enabled: true,
+      isDev: false,
+      hasNativeUi: true,
+      hasReactiveUi: false,
+      hasServerCard: false,
+      hasWebUi: false,
+      methods: const [
+        ffi.PluginMethodInfo(
+          kind: ffi.PluginExportKind.ui,
+          name: 'render',
+          params: ['serverId'],
+        ),
+      ],
+      sourcePath: '/tmp/native_demo.fsba',
+    );
+    final notifier = _StaticPluginsNotifier(PluginsState(plugins: [plugin]));
+    final servers = ServersState(
+      servers: {'srv-a': spiA, 'srv-b': spiB},
+      serverOrder: const ['srv-a', 'srv-b'],
+    );
+
+    await tester.binding.setSurfaceSize(const Size(320, 640));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final semanticsHandle = tester.ensureSemantics();
+    try {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            pluginServiceProvider.overrideWithValue(svc),
+            pluginsProvider.overrideWith(() => notifier),
+            serversProvider.overrideWith(() => _EmptyServersNotifier(servers)),
+          ],
+          child: MaterialApp(
+            localizationsDelegates: appLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(
+                textScaler: const TextScaler.linear(1.3),
+              ),
+              child: child!,
+            ),
+            home: const PluginRunPage(
+              args: PluginRunArgs('example.native_demo', initialServerId: 'srv-a'),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      final appBarRect = tester.getRect(find.byType(CustomAppBar));
+      final chevronRect = tester.getRect(find.byIcon(Icons.expand_more));
+      expect(chevronRect.right, lessThanOrEqualTo(appBarRect.right));
+      final semantics = tester.getSemantics(find.byType(InkWell).first);
+      final data = semantics.getSemanticsData();
+      expect(semantics.flagsCollection.isButton, isTrue);
+      expect(data.hasAction(SemanticsAction.tap), isTrue);
+      expect(data.tooltip, isNotEmpty);
+    } finally {
+      semanticsHandle.dispose();
+    }
+  });
+
+  testWidgets('PluginRunPage falls back to plain Text title when no targets exist', (
+    tester,
+  ) async {
+    addTearDown(closeTestDb);
+    await openTestDb();
+    Stores.setting.serverStatusUpdateInterval.put(0);
+
+    final adapter = _CardFfiAdapter();
+    final svc = PluginService(ffiAdapter: adapter);
+    final plugin = ffi.PluginInfo(
+      id: 'example.native_demo',
+      version: '1.0.0',
+      title: 'Native Demo',
+      description: null,
+      glyph: 'dashboard',
+      tone: 'teal',
+      permissions: const ['status'],
+      approvedPermissions: const ['status'],
+      pendingPermissions: const [],
+      signer: null,
+      wasmDigest: 'digest',
+      generation: BigInt.one,
+      enabled: true,
+      isDev: false,
+      hasNativeUi: true,
+      hasReactiveUi: false,
+      hasServerCard: false,
+      hasWebUi: false,
+      methods: const [
+        ffi.PluginMethodInfo(
+          kind: ffi.PluginExportKind.ui,
+          name: 'render',
+          params: ['serverId'],
+        ),
+      ],
+      sourcePath: '/tmp/native_demo.fsba',
+    );
+    final notifier = _StaticPluginsNotifier(PluginsState(plugins: [plugin]));
+    const emptyServers = ServersState(servers: {}, serverOrder: []);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          pluginServiceProvider.overrideWithValue(svc),
+          pluginsProvider.overrideWith(() => notifier),
+          serversProvider.overrideWith(() => _EmptyServersNotifier(emptyServers)),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const PluginRunPage(
+            args: PluginRunArgs('example.native_demo'),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Native Demo'), findsOneWidget);
+    expect(find.byType(TwoLineText), findsNothing);
+    expect(find.byIcon(Icons.expand_more), findsNothing);
   });
 
   testWidgets('PluginRunPage uses TwoLineText instead of switcher when only one target exists', (

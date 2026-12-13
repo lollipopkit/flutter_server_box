@@ -772,37 +772,64 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
     required String? selectedLabel,
     required List<(String id, String label)> choices,
   }) {
-    if (selectedLabel == null) return Text(title);
+    if (selectedLabel == null) {
+      return Text(
+        title,
+        maxLines: 1,
+        softWrap: false,
+        overflow: TextOverflow.ellipsis,
+      );
+    }
     if (plugin == null || choices.length <= 1) {
       return TwoLineText(up: title, down: selectedLabel);
     }
     final subColor = Theme.of(context).colorScheme.onSurfaceVariant;
-    return InkWell(
-      borderRadius: BorderRadius.circular(6),
-      onTap: () => _pickServer(plugin),
-      child: Padding(
-        padding: const EdgeInsets.only(top: 2, bottom: 2, right: 4),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.center,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(title, style: UIs.text15, overflow: TextOverflow.ellipsis),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Flexible(
-                  child: Text(
-                    selectedLabel,
-                    style: UIs.text11.copyWith(color: subColor),
+    return Tooltip(
+      message: libL10n.server,
+      child: Semantics(
+        button: true,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(6),
+          onTap: () => _pickServer(plugin),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              minHeight: CustomAppBar.appBarHeight,
+              minWidth: 44,
+            ),
+            child: Padding(
+              padding: const EdgeInsetsDirectional.only(end: 4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    title,
+                    style: UIs.text15,
+                    maxLines: 1,
+                    softWrap: false,
                     overflow: TextOverflow.ellipsis,
                   ),
-                ),
-                const SizedBox(width: 2),
-                Icon(Icons.expand_more, size: 14, color: subColor),
-              ],
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          selectedLabel,
+                          style: UIs.text11.copyWith(color: subColor),
+                          maxLines: 1,
+                          softWrap: false,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      const SizedBox(width: 2),
+                      Icon(Icons.expand_more, size: 14, color: subColor),
+                    ],
+                  ),
+                ],
+              ),
             ),
-          ],
+          ),
         ),
       ),
     );
