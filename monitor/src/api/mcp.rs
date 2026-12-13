@@ -24,7 +24,6 @@ use serde_json::{Value, json};
 
 use sbm_mcp::{Answer, CallToolResult, Host, Tool, catalog, structured, tool_error};
 
-use super::cron::{self, CronEdit};
 use super::firewall;
 use super::fs;
 use super::json;
@@ -108,9 +107,6 @@ impl Host for TokenHost {
                 };
                 structured(serde_json::to_value(process::table(state, sort, ascending).await).unwrap_or(Value::Null))
             }
-            "cron" => structured(
-                serde_json::to_value(cron::read_crontab(&state.remote_access.exec).await).unwrap_or(Value::Null),
-            ),
             "firewall" => {
                 let kind = match arguments.get("kind") {
                     None => None,
@@ -244,7 +240,6 @@ impl Host for TokenHost {
                 ];
                 sbm_mcp::machine::run_command(&self.here(), &arguments, &layers, max_bytes).await
             }
-            "cron_edit" => self.cron_edit(arguments).await,
             "virt_power" => self.virt_power(arguments).await,
             "stack_action" => self.stack_action(arguments).await,
             "power" => self.power(arguments).await,
@@ -291,17 +286,6 @@ impl TokenHost {
         match fs::mcp_ops::write(&self.state, path, &bytes, if_version, self.remote_ip.clone()).await {
             Ok(v) => structured(v),
             Err(e) => tool_error(e),
-        }
-    }
-
-    async fn cron_edit(&self, arguments: Value) -> CallToolResult {
-        let edit: CronEdit = match serde_json::from_value(arguments) {
-            Ok(edit) => edit,
-            Err(e) => return tool_error(format!("invalid arguments: {e}")),
-        };
-        match cron::apply_edit(&self.state, edit, self.remote_ip.clone()).await {
-            Ok(response) => structured(serde_json::to_value(response).unwrap_or(Value::Null)),
-            Err(e) => tool_error(format!("invalid cron edit: {e}")),
         }
     }
 

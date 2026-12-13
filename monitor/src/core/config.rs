@@ -510,6 +510,10 @@ impl Config {
         if let Some(mcp) = self.mcp.as_ref() {
             for scope in &mcp.disabled_scopes {
                 if Scope::parse(Scope::MONITOR, scope).is_none() {
+                    if Scope::is_retired(scope) {
+                        tracing::warn!("mcp.disabled_scopes: ignoring retired scope {scope:?}");
+                        continue;
+                    }
                     anyhow::bail!("mcp.disabled_scopes: unknown scope {scope:?}");
                 }
             }

@@ -52,8 +52,6 @@ import type {
   ContainerActionResult,
   ContainerPart,
   ContainerView,
-  CronEdit,
-  CronView,
   PowerAction,
   PowerResult,
   ProcessSignalRequest,
@@ -483,7 +481,6 @@ export const ALL_API_TOKEN_SCOPES = [
   'process',
   'service',
   'container',
-  'cron',
   'virt',
   'stacks',
   'power',
@@ -593,21 +590,6 @@ export const api = {
     request<ServiceActResult>(
       '/services',
       { method: 'POST', body: JSON.stringify(payload) },
-      undefined,
-      MACHINE_TIMEOUT_MS,
-    ),
-  /// The account's crontab, expanded on the agent against its own clock.
-  getCron: () =>
-    request<CronView>('/cron', {}, undefined, MACHINE_TIMEOUT_MS),
-  /// One change; answers with the schedule as it now stands. The file is
-  /// re-read at the moment of the write, so only `line_index` can be stale,
-  /// and one that no longer names a job is refused (400) rather than applied
-  /// to whatever moved into its place. A refusal arrives as
-  /// `ApiError.message`, holding the rule's own name (`scheduleEmpty`, ...).
-  editCron: (edit: CronEdit) =>
-    request<CronView>(
-      '/cron',
-      { method: 'PUT', body: JSON.stringify(edit) },
       undefined,
       MACHINE_TIMEOUT_MS,
     ),

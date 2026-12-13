@@ -6,7 +6,6 @@ pub mod bmc;
 pub mod control_master;
 pub mod container;
 pub mod create;
-pub mod cron;
 pub mod desktop;
 pub mod digest;
 pub mod exec_session;

@@ -25,7 +25,6 @@ enum ServerFuncBtn {
   portForward(1340),
   power(1491),
   users(1579),
-  scheduledTasks(1579),
   remoteDesktop(1617),
   firewall(1719),
   storage(1719),
@@ -79,7 +78,6 @@ enum ServerFuncBtn {
     portForward,
     power,
     users,
-    scheduledTasks,
     remoteDesktop,
     firewall,
     storage,
@@ -103,6 +101,27 @@ enum ServerFuncBtn {
     'systemd',
     'portForward',
     'power',
+  ];
+
+  /// Frozen integer layout after post-m021 additions so removing migrated
+  /// entries (e.g. `scheduledTasks` -> plugin `lk.cron`) drops old indices
+  /// cleanly instead of shifting later buttons.
+  static const _legacyIndexNamesCurrent = <String?>[
+    'terminal',
+    'files',
+    'container',
+    'process',
+    'snippet',
+    'iperf',
+    'systemd',
+    'portForward',
+    'power',
+    'users',
+    null, // scheduledTasks (migrated to lk.cron plugin)
+    'remoteDesktop',
+    'firewall',
+    'storage',
+    'shares',
   ];
 
   static const _storedLayoutKey = 'layout';
@@ -140,7 +159,10 @@ enum ServerFuncBtn {
       final name = names[stored];
       return values.firstWhereOrNull((btn) => btn.name == name);
     }
-    return stored >= 0 && stored < values.length ? values[stored] : null;
+    if (stored < 0 || stored >= _legacyIndexNamesCurrent.length) return null;
+    final name = _legacyIndexNamesCurrent[stored];
+    if (name == null) return null;
+    return values.firstWhereOrNull((btn) => btn.name == name);
   }
 
   /// A stored list in either shape, as names this build knows.
@@ -209,7 +231,6 @@ enum ServerFuncBtn {
     portForward => Icons.compare_arrows,
     power => Icons.power_settings_new,
     users => Icons.manage_accounts_outlined,
-    scheduledTasks => Icons.schedule,
     remoteDesktop => Icons.desktop_windows_outlined,
     firewall => Icons.shield_outlined,
     storage => Icons.storage,
@@ -230,7 +251,6 @@ enum ServerFuncBtn {
     systemd ||
     power ||
     users ||
-    scheduledTasks ||
     firewall ||
     storage ||
     shares => caps.shell,
@@ -295,7 +315,6 @@ enum ServerFuncBtn {
     portForward => libL10n.portForward,
     power => l10n.power,
     users => l10n.systemUsers,
-    scheduledTasks => l10n.scheduledTasks,
     remoteDesktop => l10n.remoteDesktop,
     firewall => l10n.firewall,
     storage => l10n.storageTitle,

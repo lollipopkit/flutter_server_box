@@ -14,7 +14,6 @@ import 'api/bmc.dart';
 import 'api/container.dart';
 import 'api/control_master.dart';
 import 'api/create.dart';
-import 'api/cron.dart';
 import 'api/desktop.dart';
 import 'api/digest.dart';
 import 'api/exec_session.dart';
@@ -594,15 +593,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CreateSpec dco_decode_box_autoadd_create_spec(dynamic raw);
 
   @protected
-  CronScheduleFields dco_decode_box_autoadd_cron_schedule_fields(dynamic raw);
-
-  @protected
-  CronServerClock dco_decode_box_autoadd_cron_server_clock(dynamic raw);
-
-  @protected
-  CronWall dco_decode_box_autoadd_cron_wall(dynamic raw);
-
-  @protected
   Display dco_decode_box_autoadd_display(dynamic raw);
 
   @protected
@@ -1031,30 +1021,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Created dco_decode_created(dynamic raw);
 
   @protected
-  CronDocumentData dco_decode_cron_document_data(dynamic raw);
-
-  @protected
-  CronEditError dco_decode_cron_edit_error(dynamic raw);
-
-  @protected
-  CronFfiError dco_decode_cron_ffi_error(dynamic raw);
-
-  @protected
-  CronJobLine dco_decode_cron_job_line(dynamic raw);
-
-  @protected
-  CronListing dco_decode_cron_listing(dynamic raw);
-
-  @protected
-  CronScheduleFields dco_decode_cron_schedule_fields(dynamic raw);
-
-  @protected
-  CronServerClock dco_decode_cron_server_clock(dynamic raw);
-
-  @protected
-  CronWall dco_decode_cron_wall(dynamic raw);
-
-  @protected
   CustomCmd dco_decode_custom_cmd(dynamic raw);
 
   @protected
@@ -1284,9 +1250,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<CpuCore> dco_decode_list_cpu_core(dynamic raw);
-
-  @protected
-  List<CronJobLine> dco_decode_list_cron_job_line(dynamic raw);
 
   @protected
   List<CustomCmd> dco_decode_list_custom_cmd(dynamic raw);
@@ -1766,17 +1729,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CreateIssue? dco_decode_opt_box_autoadd_create_issue(dynamic raw);
-
-  @protected
-  CronScheduleFields? dco_decode_opt_box_autoadd_cron_schedule_fields(
-    dynamic raw,
-  );
-
-  @protected
-  CronServerClock? dco_decode_opt_box_autoadd_cron_server_clock(dynamic raw);
-
-  @protected
-  CronWall? dco_decode_opt_box_autoadd_cron_wall(dynamic raw);
 
   @protected
   Display? dco_decode_opt_box_autoadd_display(dynamic raw);
@@ -3152,19 +3104,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CreateSpec sse_decode_box_autoadd_create_spec(SseDeserializer deserializer);
 
   @protected
-  CronScheduleFields sse_decode_box_autoadd_cron_schedule_fields(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  CronServerClock sse_decode_box_autoadd_cron_server_clock(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  CronWall sse_decode_box_autoadd_cron_wall(SseDeserializer deserializer);
-
-  @protected
   Display sse_decode_box_autoadd_display(SseDeserializer deserializer);
 
   @protected
@@ -3713,32 +3652,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Created sse_decode_created(SseDeserializer deserializer);
 
   @protected
-  CronDocumentData sse_decode_cron_document_data(SseDeserializer deserializer);
-
-  @protected
-  CronEditError sse_decode_cron_edit_error(SseDeserializer deserializer);
-
-  @protected
-  CronFfiError sse_decode_cron_ffi_error(SseDeserializer deserializer);
-
-  @protected
-  CronJobLine sse_decode_cron_job_line(SseDeserializer deserializer);
-
-  @protected
-  CronListing sse_decode_cron_listing(SseDeserializer deserializer);
-
-  @protected
-  CronScheduleFields sse_decode_cron_schedule_fields(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  CronServerClock sse_decode_cron_server_clock(SseDeserializer deserializer);
-
-  @protected
-  CronWall sse_decode_cron_wall(SseDeserializer deserializer);
-
-  @protected
   CustomCmd sse_decode_custom_cmd(SseDeserializer deserializer);
 
   @protected
@@ -3986,9 +3899,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<CpuCore> sse_decode_list_cpu_core(SseDeserializer deserializer);
-
-  @protected
-  List<CronJobLine> sse_decode_list_cron_job_line(SseDeserializer deserializer);
 
   @protected
   List<CustomCmd> sse_decode_list_custom_cmd(SseDeserializer deserializer);
@@ -4584,19 +4494,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CreateIssue? sse_decode_opt_box_autoadd_create_issue(
     SseDeserializer deserializer,
   );
-
-  @protected
-  CronScheduleFields? sse_decode_opt_box_autoadd_cron_schedule_fields(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  CronServerClock? sse_decode_opt_box_autoadd_cron_server_clock(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  CronWall? sse_decode_opt_box_autoadd_cron_wall(SseDeserializer deserializer);
 
   @protected
   Display? sse_decode_opt_box_autoadd_display(SseDeserializer deserializer);
@@ -6238,24 +6135,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_box_autoadd_cron_schedule_fields(
-    CronScheduleFields self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_cron_server_clock(
-    CronServerClock self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_cron_wall(
-    CronWall self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_box_autoadd_display(Display self, SseSerializer serializer);
 
   @protected
@@ -6964,39 +6843,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_created(Created self, SseSerializer serializer);
 
   @protected
-  void sse_encode_cron_document_data(
-    CronDocumentData self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_cron_edit_error(CronEditError self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_cron_ffi_error(CronFfiError self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_cron_job_line(CronJobLine self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_cron_listing(CronListing self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_cron_schedule_fields(
-    CronScheduleFields self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_cron_server_clock(
-    CronServerClock self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_cron_wall(CronWall self, SseSerializer serializer);
-
-  @protected
   void sse_encode_custom_cmd(CustomCmd self, SseSerializer serializer);
 
   @protected
@@ -7307,12 +7153,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_list_cpu_core(List<CpuCore> self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_list_cron_job_line(
-    List<CronJobLine> self,
-    SseSerializer serializer,
-  );
 
   @protected
   void sse_encode_list_custom_cmd(
@@ -8079,24 +7919,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_create_issue(
     CreateIssue? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_cron_schedule_fields(
-    CronScheduleFields? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_cron_server_clock(
-    CronServerClock? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_cron_wall(
-    CronWall? self,
     SseSerializer serializer,
   );
 

@@ -206,7 +206,6 @@ async fn a_default_token_gets_full_control_and_runs_commands_out_of_the_box() {
         "kill_process",
         "service_action",
         "container_action",
-        "cron_edit",
         "virt_power",
         "stack_action",
         "power",

@@ -59,8 +59,6 @@
         return ll.mcpScopeService()
       case 'container':
         return ll.mcpScopeContainer()
-      case 'cron':
-        return ll.mcpScopeCron()
       case 'virt':
         return ll.mcpScopeVirt()
       case 'stacks':

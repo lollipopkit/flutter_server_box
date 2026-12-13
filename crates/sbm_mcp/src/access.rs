@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "snake_case")]
 pub enum Scope {
     /// Readings and listings: status, metrics, capabilities, processes,
-    /// services, containers, cron, tmux, firewall, storage, virt, stacks, users.
+    /// services, containers, tmux, firewall, storage, virt, stacks, users.
     Read,
     /// Reading files and directory listings (`fs_roots`, `fs_list`, `fs_stat`, `fs_read`).
     FsRead,
@@ -33,8 +33,6 @@ pub enum Scope {
     Service,
     /// Managing containers and images (`container_action`).
     Container,
-    /// Editing scheduled tasks (`cron_edit`).
-    Cron,
     /// Controlling virtual machines and LXC containers (`virt_power`).
     Virt,
     /// Controlling deployed web apps (`stack_action`).
@@ -55,7 +53,6 @@ impl Scope {
         Scope::Process,
         Scope::Service,
         Scope::Container,
-        Scope::Cron,
         Scope::Virt,
         Scope::Stacks,
         Scope::Power,
@@ -81,12 +78,20 @@ impl Scope {
             Scope::Process => "process",
             Scope::Service => "service",
             Scope::Container => "container",
-            Scope::Cron => "cron",
             Scope::Virt => "virt",
             Scope::Stacks => "stacks",
             Scope::Power => "power",
             Scope::Settings => "settings",
         }
+    }
+
+    /// Retired scope names ignored on read/validation so existing configs and
+    /// older clients keep working after a feature migrates to a plugin.
+    /// TODO: remove once all clients have migrated past these scopes.
+    pub const RETIRED: &'static [&'static str] = &["cron"];
+
+    pub fn is_retired(s: &str) -> bool {
+        Self::RETIRED.contains(&s)
     }
 
     /// [s] as one of [among]: a scope another server serves is no scope here.

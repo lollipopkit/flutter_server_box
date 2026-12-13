@@ -956,7 +956,7 @@ pub fn parse_timestamp(value: &str) -> Option<i64> {
         part(2) as u32,
         part(3) as u32,
     );
-    Some(crate::cron::utc_millis(
+    Some(utc_millis(
         year,
         month,
         day,
@@ -964,6 +964,23 @@ pub fn parse_timestamp(value: &str) -> Option<i64> {
         part(5) as u32,
         part(6) as u32,
     ))
+}
+
+fn days_from_civil(year: i32, month: u32, day: u32) -> i64 {
+    let y = if month <= 2 { year - 1 } else { year } as i64;
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = y - era * 400;
+    let m = i64::from(month);
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + i64::from(day) - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+fn utc_millis(year: i32, month: u32, day: u32, hour: u32, minute: u32, second: u32) -> i64 {
+    days_from_civil(year, month, day) * 86_400_000
+        + i64::from(hour) * 3_600_000
+        + i64::from(minute) * 60_000
+        + i64::from(second) * 1_000
 }
 
 /// The number of bytes systemd says a unit is using.
@@ -1025,8 +1042,8 @@ pub fn with_details(unit: &ServiceUnit, details: Option<&SystemdUnitDetails>) ->
 /// the host: the date is almost always today's, and every line of one machine's
 /// log has the same host.
 ///
-/// Newlines are normalized first, the way [`crate::cron`] and the users module
-/// do. The reason differs from the Dart port's: Rust's `.` matches a carriage
+/// Newlines are normalized first, the way the users module does. The reason
+/// differs from the Dart port's: Rust's `.` matches a carriage
 /// return, so without this the whole `\r` would end up inside the captured
 /// message rather than keeping the line from matching at all. Either way the
 /// line is not what it should be.

@@ -55,10 +55,10 @@ void main() {
       });
     });
 
-    test('preserves post-feature users and scheduled tasks indexes', () {
+    test('preserves post-feature users and drops removed scheduledTasks index', () {
       store.set(
         EnumNamesMigration.btnsKey,
-        [9, 10],
+        [9, 10, 11],
         updateLastUpdateTsOnSet: false,
       );
 
@@ -68,7 +68,7 @@ void main() {
         'layout': 'current',
         'values': [
           ServerFuncBtn.users.name,
-          ServerFuncBtn.scheduledTasks.name,
+          ServerFuncBtn.remoteDesktop.name,
         ],
       });
     });
@@ -104,17 +104,17 @@ void main() {
     });
 
     test(
-      'settings decoding preserves post-feature users and scheduled tasks',
+      'settings decoding preserves post-feature users and drops removed scheduledTasks',
       () {
         store.set(
           EnumNamesMigration.btnsKey,
-          [9, 10],
+          [9, 10, 11],
           updateLastUpdateTsOnSet: false,
         );
 
         expect(store.serverFuncBtns.fetch(), [
           ServerFuncBtn.users.name,
-          ServerFuncBtn.scheduledTasks.name,
+          ServerFuncBtn.remoteDesktop.name,
         ]);
       },
     );
@@ -122,14 +122,14 @@ void main() {
     test('writes a current layout marker for synchronized rows', () {
       store.serverFuncBtns.put([
         ServerFuncBtn.users.name,
-        ServerFuncBtn.scheduledTasks.name,
+        ServerFuncBtn.remoteDesktop.name,
       ]);
 
       expect(store.get<Object>(EnumNamesMigration.btnsKey), {
         'layout': 'current',
         'values': [
           ServerFuncBtn.users.name,
-          ServerFuncBtn.scheduledTasks.name,
+          ServerFuncBtn.remoteDesktop.name,
         ],
       });
     });
@@ -183,7 +183,9 @@ void main() {
         ['iperf', 'systemd', 'portForward', 'power'],
       );
       expect(ServerFuncBtn.byStored('nothing-of-the-sort'), isNull);
-      expect(ServerFuncBtn.byStored(ServerFuncBtn.values.length), isNull);
+      expect(ServerFuncBtn.byStored(10), isNull); // removed scheduledTasks slot
+      expect(ServerFuncBtn.byStored(14), ServerFuncBtn.shares);
+      expect(ServerFuncBtn.byStored(99), isNull);
       expect(ServerFuncBtn.byStored(-1), isNull);
     });
 

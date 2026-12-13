@@ -1,5 +1,5 @@
 //! What the machine-management endpoints share: the panel's power, process,
-//! service, cron, container, benchmark, system user, snippet and desktop pages (issue
+//! service, container, benchmark, system user, snippet and desktop pages (issue
 //! #1623).
 //!
 //! Each of them runs a command on the machine the agent is installed on,
@@ -34,7 +34,6 @@ pub const FEATURES: &[&str] = &[
     "power",
     "process",
     "services",
-    "cron",
     "containers",
     // A shell inside a container, opened through the terminal's `target`. Not
     // a page: a panel offers the action only where an agent lists it, since an

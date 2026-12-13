@@ -221,14 +221,13 @@ argument or value), and `fs_*` tools record `fs` audit rows.
 
 | Scope | Tools |
 |---|---|
-| `read` | `machine_status`, `machine_metrics`, `machine_capabilities`, `processes`, `services`, `containers`, `cron`, `tmux`, `firewall`, `storage`, `virt`, `stacks`, `system_users` |
+| `read` | `machine_status`, `machine_metrics`, `machine_capabilities`, `processes`, `services`, `containers`, `tmux`, `firewall`, `storage`, `virt`, `stacks`, `system_users` |
 | `fs_read` | `fs_roots`, `fs_list`, `fs_stat`, `fs_read` |
 | `fs_write` | `fs_write`, `fs_mkdir`, `fs_rename`, `fs_chmod`, `fs_remove` |
 | `exec` | `run_command` |
 | `process` | `kill_process` |
 | `service` | `service_action` |
 | `container` | `container_action` |
-| `cron` | `cron_edit` |
 | `virt` | `virt_power` |
 | `stacks` | `stack_action` |
 | `power` | `power` |

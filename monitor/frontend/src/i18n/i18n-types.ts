@@ -822,149 +822,6 @@ type RootTranslation = {
 	 */
 	containerPruneVolumesConfirm: string
 	/**
-	 * S​c​h​e​d​u​l​e
-	 */
-	cron: string
-	/**
-	 * N​e​w​ ​j​o​b
-	 */
-	cronAdd: string
-	/**
-	 * C​o​m​m​a​n​d
-	 */
-	cronCommand: string
-	/**
-	 * R​u​n​ ​b​y​ ​a​ ​s​h​e​l​l​ ​a​s​ ​t​h​e​ ​M​o​n​i​t​o​r​’​s​ ​u​s​e​r​.​ ​U​s​e​ ​a​b​s​o​l​u​t​e​ ​p​a​t​h​s​ ​—​ ​a​ ​j​o​b​’​s​ ​P​A​T​H​ ​i​s​ ​n​e​a​r​l​y​ ​e​m​p​t​y​.
-	 */
-	cronCommandHint: string
-	/**
-	 * E​v​e​r​y​ ​d​a​y​ ​a​t​ ​{​t​i​m​e​}
-	 * @param {unknown} time
-	 */
-	cronDailyAt: RequiredParams<'time'>
-	/**
-	 * P​a​u​s​e
-	 */
-	cronDisable: string
-	/**
-	 * P​a​u​s​e​d
-	 */
-	cronDisabled: string
-	/**
-	 * P​a​u​s​e​d​ ​j​o​b​s​ ​a​r​e​ ​c​o​m​m​e​n​t​e​d​ ​o​u​t​:​ ​t​h​e​y​ ​n​o​ ​l​o​n​g​e​r​ ​r​u​n​,​ ​b​u​t​ ​r​e​m​a​i​n​ ​v​i​s​i​b​l​e​ ​o​n​ ​t​h​e​ ​p​a​g​e​.
-	 */
-	cronDisabledHint: string
-	/**
-	 * E​d​i​t​ ​j​o​b
-	 */
-	cronEditJob: string
-	/**
-	 * E​n​a​b​l​e
-	 */
-	cronEnable: string
-	/**
-	 * E​n​a​b​l​e​d
-	 */
-	cronEnabled: string
-	/**
-	 * E​v​e​r​y​ ​m​i​n​u​t​e
-	 */
-	cronEveryMinute: string
-	/**
-	 * C​r​o​n​t​a​b​ ​o​f​ ​{​u​s​e​r​}
-	 * @param {unknown} user
-	 */
-	cronForUser: RequiredParams<'user'>
-	/**
-	 * E​v​e​r​y​ ​h​o​u​r​ ​a​t​ ​m​i​n​u​t​e​ ​{​m​i​n​u​t​e​}
-	 * @param {unknown} minute
-	 */
-	cronHourly: RequiredParams<'minute'>
-	/**
-	 * i​n​ ​{​d​a​y​s​}​ ​d​a​y​s
-	 * @param {unknown} days
-	 */
-	cronInDays: RequiredParams<'days'>
-	/**
-	 * i​n​ ​{​h​o​u​r​s​}​ ​h​o​u​r​s
-	 * @param {unknown} hours
-	 */
-	cronInHours: RequiredParams<'hours'>
-	/**
-	 * i​n​ ​{​m​i​n​u​t​e​s​}​ ​m​i​n​u​t​e​s
-	 * @param {unknown} minutes
-	 */
-	cronInMinutes: RequiredParams<'minutes'>
-	/**
-	 * T​h​e​ ​c​o​m​m​a​n​d​ ​i​s​ ​e​m​p​t​y​.
-	 */
-	cronInvalidCommandEmpty: string
-	/**
-	 * T​h​e​ ​s​c​h​e​d​u​l​e​ ​m​u​s​t​ ​c​o​n​t​a​i​n​ ​f​i​v​e​ ​f​i​e​l​d​s​ ​s​e​p​a​r​a​t​e​d​ ​b​y​ ​s​p​a​c​e​s​.
-	 */
-	cronInvalidFieldCount: string
-	/**
-	 * L​i​n​e​ ​b​r​e​a​k​s​ ​a​r​e​ ​n​o​t​ ​a​l​l​o​w​e​d​ ​b​e​c​a​u​s​e​ ​t​h​e​y​ ​w​o​u​l​d​ ​s​p​l​i​t​ ​t​h​i​s​ ​i​n​t​o​ ​m​u​l​t​i​p​l​e​ ​j​o​b​s​.
-	 */
-	cronInvalidLineBreak: string
-	/**
-	 * T​h​i​s​ ​a​p​p​ ​d​o​e​s​ ​n​o​t​ ​r​e​c​o​g​n​i​z​e​ ​t​h​a​t​ ​@​m​a​c​r​o​.​ ​U​s​e​ ​t​h​e​ ​f​i​v​e​-​f​i​e​l​d​ ​s​c​h​e​d​u​l​e​ ​f​o​r​m​a​t​ ​i​n​s​t​e​a​d​.
-	 */
-	cronInvalidMacro: string
-	/**
-	 * T​h​e​ ​s​c​h​e​d​u​l​e​ ​i​s​ ​e​m​p​t​y​.
-	 */
-	cronInvalidScheduleEmpty: string
-	/**
-	 * T​h​e​ ​j​o​b​ ​i​s​ ​n​o​ ​l​o​n​g​e​r​ ​a​t​ ​t​h​a​t​ ​p​o​s​i​t​i​o​n​.​ ​T​h​e​ ​s​c​h​e​d​u​l​e​ ​h​a​s​ ​b​e​e​n​ ​r​e​l​o​a​d​e​d​.
-	 */
-	cronInvalidUnknownLine: string
-	/**
-	 * N​e​x​t​ ​r​u​n​ ​{​i​n​}
-	 * @param {unknown} in
-	 */
-	cronNextRun: RequiredParams<'in'>
-	/**
-	 * c​r​o​n​t​a​b​ ​i​s​ ​n​o​t​ ​i​n​s​t​a​l​l​e​d​ ​o​n​ ​t​h​i​s​ ​m​a​c​h​i​n​e​,​ ​s​o​ ​t​h​e​r​e​ ​a​r​e​ ​n​o​ ​s​c​h​e​d​u​l​e​d​ ​j​o​b​s​ ​t​o​ ​v​i​e​w​ ​o​r​ ​e​d​i​t​.
-	 */
-	cronNotInstalled: string
-	/**
-	 * O​t​h​e​r​ ​l​i​n​e​s
-	 */
-	cronPreserved: string
-	/**
-	 * C​o​m​m​e​n​t​s​,​ ​e​n​v​i​r​o​n​m​e​n​t​ ​a​s​s​i​g​n​m​e​n​t​s​,​ ​a​n​d​ ​l​i​n​e​s​ ​t​h​i​s​ ​a​p​p​ ​c​a​n​n​o​t​ ​p​a​r​s​e​ ​a​r​e​ ​p​r​e​s​e​r​v​e​d​ ​a​n​d​ ​w​r​i​t​t​e​n​ ​b​a​c​k​ ​u​n​c​h​a​n​g​e​d​.
-	 */
-	cronPreservedHint: string
-	/**
-	 * A​t​ ​e​v​e​r​y​ ​r​e​s​t​a​r​t
-	 */
-	cronReboot: string
-	/**
-	 * D​e​l​e​t​e​ ​j​o​b
-	 */
-	cronRemove: string
-	/**
-	 * S​c​h​e​d​u​l​e
-	 */
-	cronSchedule: string
-	/**
-	 * F​i​v​e​ ​f​i​e​l​d​s​:​ ​m​i​n​u​t​e​,​ ​h​o​u​r​,​ ​d​a​y​ ​o​f​ ​m​o​n​t​h​,​ ​m​o​n​t​h​,​ ​d​a​y​ ​o​f​ ​w​e​e​k​.​ ​A​n​ ​@​m​a​c​r​o​ ​s​u​c​h​ ​a​s​ ​@​d​a​i​l​y​ ​i​s​ ​a​c​c​e​p​t​e​d​ ​t​o​o​.
-	 */
-	cronScheduleHint: string
-	/**
-	 * T​h​i​s​ ​a​p​p​ ​c​a​n​n​o​t​ ​p​a​r​s​e​ ​t​h​e​ ​s​c​h​e​d​u​l​e​ ​e​x​p​r​e​s​s​i​o​n​,​ ​s​o​ ​t​h​e​ ​j​o​b​ ​i​s​ ​d​i​s​p​l​a​y​e​d​ ​a​s​ ​w​r​i​t​t​e​n​.
-	 */
-	cronUnparsed: string
-	/**
-	 * T​h​e​ ​c​r​o​n​t​a​b​ ​c​o​u​l​d​ ​n​o​t​ ​b​e​ ​r​e​a​d​.
-	 */
-	cronUnreadable: string
-	/**
-	 * T​h​e​ ​M​o​n​i​t​o​r​ ​r​u​n​s​ ​o​n​ ​W​i​n​d​o​w​s​,​ ​w​h​i​c​h​ ​h​a​s​ ​n​o​ ​c​r​o​n​t​a​b​.
-	 */
-	cronUnsupportedPlatform: string
-	/**
 	 * D​i​s​a​b​l​e​ ​a​t​ ​b​o​o​t
 	 */
 	serviceActionDisable: string
@@ -6055,10 +5912,6 @@ type RootTranslation = {
 	 */
 	servicesEmptyState: string
 	/**
-	 * N​o​ ​j​o​b​s
-	 */
-	cronEmptyState: string
-	/**
 	 * N​o​ ​a​c​c​o​u​n​t​s
 	 */
 	systemUsersEmptyState: string
@@ -10718,10 +10571,6 @@ type RootTranslation = {
 	 */
 	mcpScopeContainer: string
 	/**
-	 * C​r​o​n
-	 */
-	mcpScopeCron: string
-	/**
 	 * V​i​r​t​u​a​l​i​z​a​t​i​o​n
 	 */
 	mcpScopeVirt: string
@@ -11516,142 +11365,6 @@ export type TranslationFunctions = {
 	 * Remove every volume no container uses? The data in them is deleted and cannot be recovered.
 	 */
 	containerPruneVolumesConfirm: () => LocalizedString
-	/**
-	 * Schedule
-	 */
-	cron: () => LocalizedString
-	/**
-	 * New job
-	 */
-	cronAdd: () => LocalizedString
-	/**
-	 * Command
-	 */
-	cronCommand: () => LocalizedString
-	/**
-	 * Run by a shell as the Monitor’s user. Use absolute paths — a job’s PATH is nearly empty.
-	 */
-	cronCommandHint: () => LocalizedString
-	/**
-	 * Every day at {time}
-	 */
-	cronDailyAt: (arg: { time: unknown }) => LocalizedString
-	/**
-	 * Pause
-	 */
-	cronDisable: () => LocalizedString
-	/**
-	 * Paused
-	 */
-	cronDisabled: () => LocalizedString
-	/**
-	 * Paused jobs are commented out: they no longer run, but remain visible on the page.
-	 */
-	cronDisabledHint: () => LocalizedString
-	/**
-	 * Edit job
-	 */
-	cronEditJob: () => LocalizedString
-	/**
-	 * Enable
-	 */
-	cronEnable: () => LocalizedString
-	/**
-	 * Enabled
-	 */
-	cronEnabled: () => LocalizedString
-	/**
-	 * Every minute
-	 */
-	cronEveryMinute: () => LocalizedString
-	/**
-	 * Crontab of {user}
-	 */
-	cronForUser: (arg: { user: unknown }) => LocalizedString
-	/**
-	 * Every hour at minute {minute}
-	 */
-	cronHourly: (arg: { minute: unknown }) => LocalizedString
-	/**
-	 * in {days} days
-	 */
-	cronInDays: (arg: { days: unknown }) => LocalizedString
-	/**
-	 * in {hours} hours
-	 */
-	cronInHours: (arg: { hours: unknown }) => LocalizedString
-	/**
-	 * in {minutes} minutes
-	 */
-	cronInMinutes: (arg: { minutes: unknown }) => LocalizedString
-	/**
-	 * The command is empty.
-	 */
-	cronInvalidCommandEmpty: () => LocalizedString
-	/**
-	 * The schedule must contain five fields separated by spaces.
-	 */
-	cronInvalidFieldCount: () => LocalizedString
-	/**
-	 * Line breaks are not allowed because they would split this into multiple jobs.
-	 */
-	cronInvalidLineBreak: () => LocalizedString
-	/**
-	 * This app does not recognize that @macro. Use the five-field schedule format instead.
-	 */
-	cronInvalidMacro: () => LocalizedString
-	/**
-	 * The schedule is empty.
-	 */
-	cronInvalidScheduleEmpty: () => LocalizedString
-	/**
-	 * The job is no longer at that position. The schedule has been reloaded.
-	 */
-	cronInvalidUnknownLine: () => LocalizedString
-	/**
-	 * Next run {in}
-	 */
-	cronNextRun: (arg: { in: unknown }) => LocalizedString
-	/**
-	 * crontab is not installed on this machine, so there are no scheduled jobs to view or edit.
-	 */
-	cronNotInstalled: () => LocalizedString
-	/**
-	 * Other lines
-	 */
-	cronPreserved: () => LocalizedString
-	/**
-	 * Comments, environment assignments, and lines this app cannot parse are preserved and written back unchanged.
-	 */
-	cronPreservedHint: () => LocalizedString
-	/**
-	 * At every restart
-	 */
-	cronReboot: () => LocalizedString
-	/**
-	 * Delete job
-	 */
-	cronRemove: () => LocalizedString
-	/**
-	 * Schedule
-	 */
-	cronSchedule: () => LocalizedString
-	/**
-	 * Five fields: minute, hour, day of month, month, day of week. An @macro such as @daily is accepted too.
-	 */
-	cronScheduleHint: () => LocalizedString
-	/**
-	 * This app cannot parse the schedule expression, so the job is displayed as written.
-	 */
-	cronUnparsed: () => LocalizedString
-	/**
-	 * The crontab could not be read.
-	 */
-	cronUnreadable: () => LocalizedString
-	/**
-	 * The Monitor runs on Windows, which has no crontab.
-	 */
-	cronUnsupportedPlatform: () => LocalizedString
 	/**
 	 * Disable at boot
 	 */
@@ -16613,10 +16326,6 @@ pveum acl modify / --tokens 'root@pam!serverbox' --roles PVEAuditor,PVEVMAdmin
 	 */
 	servicesEmptyState: () => LocalizedString
 	/**
-	 * No jobs
-	 */
-	cronEmptyState: () => LocalizedString
-	/**
 	 * No accounts
 	 */
 	systemUsersEmptyState: () => LocalizedString
@@ -21060,10 +20769,6 @@ pveum acl modify / --tokens 'root@pam!serverbox' --roles PVEAuditor,PVEVMAdmin
 	 * Containers
 	 */
 	mcpScopeContainer: () => LocalizedString
-	/**
-	 * Cron
-	 */
-	mcpScopeCron: () => LocalizedString
 	/**
 	 * Virtualization
 	 */

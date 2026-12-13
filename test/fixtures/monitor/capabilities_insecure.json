@@ -26,7 +26,6 @@
         "power",
         "process",
         "services",
-        "cron",
         "containers",
         "container_exec",
         "container_backups",

@@ -91,7 +91,6 @@ class MonitorApiToken {
   static const scopeProcess = 'process';
   static const scopeService = 'service';
   static const scopeContainer = 'container';
-  static const scopeCron = 'cron';
   static const scopeVirt = 'virt';
   static const scopeStacks = 'stacks';
   static const scopePower = 'power';
@@ -104,7 +103,6 @@ class MonitorApiToken {
     scopeProcess,
     scopeService,
     scopeContainer,
-    scopeCron,
     scopeVirt,
     scopeStacks,
     scopePower,

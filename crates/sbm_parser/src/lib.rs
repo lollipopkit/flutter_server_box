@@ -25,7 +25,6 @@ pub mod desktop;
 pub mod exec_session;
 pub mod files;
 pub mod firewall;
-pub mod cron;
 pub mod gpu;
 pub mod inference;
 pub mod iperf;

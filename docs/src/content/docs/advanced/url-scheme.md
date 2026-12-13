@@ -28,8 +28,8 @@ and change.
 | `serverbox://add-server?host=…&port=…&user=…&name=…` | The add-server form, filled in |
 
 `<function>` is one of `terminal`, `files`, `container`, `process`, `snippet`,
-`iperf`, `systemd`, `portForward`, `power`, `users`, `scheduledTasks`,
-`remoteDesktop`, `firewall`.
+`iperf`, `systemd`, `portForward`, `power`, `users`, `remoteDesktop`,
+`firewall`.
 
 `<tab>` is one of `server`, `ssh`, `file`, `snippet`, `agent`, `benchmark`,
 `remoteDesktop`, `virt`, `workspace`, `monitor`.

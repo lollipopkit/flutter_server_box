@@ -288,12 +288,6 @@ fn forbidden_routes() -> Vec<(Method, &'static str, Option<serde_json::Value>)> 
             Some(json!({ "action": "estimate" })),
         ),
         (Method::DELETE, "/api/v1/benchmark?run=bench_scope_test", None),
-        (Method::GET, "/api/v1/cron", None),
-        (
-            Method::PUT,
-            "/api/v1/cron",
-            Some(json!({ "op": "remove", "line_index": 4_294_967_295u32 })),
-        ),
         (Method::GET, "/api/v1/system-users", None),
         (
             Method::POST,
