@@ -70,29 +70,110 @@ static SHIPPED: LazyLock<BTreeMap<String, Arc<Offered>>> = LazyLock::new(|| {
 /// could not be read.
 pub type RepoFiles = (String, Result<Vec<(String, Vec<u8>)>, ()>);
 
+/// Local directories scanned for built `.fsba` plugin bundles in priority
+/// order (highest first): `SBM_PLUGINS_DIR`, `<exe_dir>/plugins`, and (in
+/// non-test debug builds only) `assets/plugins`.
+fn local_bundled_dirs() -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Ok(raw) = std::env::var("SBM_PLUGINS_DIR") {
+        let p = PathBuf::from(raw.trim());
+        if p.is_dir() {
+            dirs.push(p);
+        }
+    }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(parent) = exe.parent()
+    {
+        let beside = parent.join("plugins");
+        if beside.is_dir() && !dirs.contains(&beside) {
+            dirs.push(beside);
+        }
+    }
+    #[cfg(all(debug_assertions, not(test)))]
+    {
+        let dev_assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../assets/plugins");
+        if dev_assets.is_dir() && !dirs.contains(&dev_assets) {
+            dirs.push(dev_assets);
+        }
+    }
+    dirs
+}
+
+/// Picks `override_pkg` over `existing` when `override_pkg` has the same or
+/// newer semver version (so local `SBM_PLUGINS_DIR` rebuilds override shipped
+/// packages without allowing an older local bundle to downgrade a newer one).
+fn prefer_override(existing: Option<&Arc<Offered>>, override_pkg: Arc<Offered>) -> Arc<Offered> {
+    let Some(cur) = existing else {
+        return override_pkg;
+    };
+    let version = |o: &Offered| semver::Version::parse(&o.package.manifest.version).ok();
+    match (version(cur), version(&override_pkg)) {
+        (Some(cv), Some(ov)) if ov < cv => cur.clone(),
+        _ => override_pkg,
+    }
+}
+
+fn read_local_bundled_dir(dir: &Path, out: &mut BTreeMap<String, Arc<Offered>>) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Some(id) = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .and_then(|n| n.strip_suffix(".fsba"))
+            .map(str::to_owned)
+        else {
+            continue;
+        };
+        if id.starts_with("example.") {
+            continue;
+        }
+        match std::fs::read(&path)
+            .map_err(|e| e.to_string())
+            .and_then(|b| read_package(&b).map(|p| (b, p)).map_err(|e| e.error.to_string()))
+        {
+            Ok((bytes, package)) if package.manifest.id() == id => {
+                let candidate = Arc::new(Offered { bytes, package, source: Source::Bundled, repo: None });
+                let picked = prefer_override(out.get(&id), candidate);
+                out.insert(id, picked);
+            }
+            Ok(_) => tracing::warn!("bundled plugins: {} does not match {id}", path.display()),
+            Err(e) => tracing::warn!("bundled plugins: {}: {e}", path.display()),
+        }
+    }
+}
+
 pub struct DeskCatalog {
     cache: PathBuf,
+    bundled: BTreeMap<String, Arc<Offered>>,
     store: RwLock<BTreeMap<String, Arc<Offered>>>,
 }
 
 impl DeskCatalog {
-    /// The store's packages as cached in [cache].
+    /// The store's packages as cached in [cache], merged with shipped and local
+    /// bundled `.fsba` packages.
     pub fn new(cache: PathBuf) -> Self {
         let store = read_cache(&cache);
-        Self { cache, store: RwLock::new(store) }
+        let mut bundled = SHIPPED.clone();
+        // Iterate lowest-to-highest priority so higher-priority local dirs
+        // (e.g. `SBM_PLUGINS_DIR`) override same-version shipped packages.
+        for dir in local_bundled_dirs().into_iter().rev() {
+            read_local_bundled_dir(&dir, &mut bundled);
+        }
+        Self { cache, bundled, store: RwLock::new(store) }
     }
 
     pub fn get(&self, id: &str) -> Option<Arc<Offered>> {
-        newer(self.store.read_locked().get(id), SHIPPED.get(id))
+        newer(self.store.read_locked().get(id), self.bundled.get(id))
     }
 
     /// Every package on offer, by id.
     pub fn all(&self) -> Vec<Arc<Offered>> {
         let store = self.store.read_locked();
-        let mut ids: Vec<&String> = store.keys().chain(SHIPPED.keys()).collect();
+        let mut ids: Vec<&String> = store.keys().chain(self.bundled.keys()).collect();
         ids.sort();
         ids.dedup();
-        ids.into_iter().filter_map(|id| newer(store.get(id), SHIPPED.get(id))).collect()
+        ids.into_iter().filter_map(|id| newer(store.get(id), self.bundled.get(id))).collect()
     }
 
     /// The repositories' packages as just read: [read] each repository's
@@ -213,6 +294,17 @@ mod tests {
         assert_eq!(pick("1.1.0", "1.1.0"), Source::Store);
         assert_eq!(pick("x", "1.1.0"), Source::Store);
         assert_eq!(newer(None, Some(&offered("1.0.0", Source::Bundled))).unwrap().source, Source::Bundled);
+    }
+
+    #[test]
+    fn prefer_override_replaces_same_or_older_but_does_not_downgrade() {
+        let existing = offered("1.2.0", Source::Bundled);
+        let same = offered("1.2.0", Source::Store);
+        let newer_v = offered("1.3.0", Source::Store);
+        let older = offered("1.1.0", Source::Store);
+        assert_eq!(prefer_override(Some(&existing), same).source, Source::Store);
+        assert_eq!(prefer_override(Some(&existing), newer_v).source, Source::Store);
+        assert_eq!(prefer_override(Some(&existing), older).source, Source::Bundled);
     }
 
     #[test]

@@ -212,7 +212,7 @@ test('Settings → MCP access mints, restricts and revokes a live MCP token', as
       })
       expect(listRes.status()).toBe(200)
       const tools = ((await listRes.json()).result.tools as Array<{ name: string }>).map((t) => t.name)
-      expect(tools.length).toBe(30)
+      expect(tools.length).toBe(28)
       expect(tools).toEqual(
         expect.arrayContaining([
           'machine_status',
@@ -221,7 +221,6 @@ test('Settings → MCP access mints, restricts and revokes a live MCP token', as
           'processes',
           'services',
           'containers',
-          'cron',
           'tmux',
           'firewall',
           'storage',
@@ -241,7 +240,6 @@ test('Settings → MCP access mints, restricts and revokes a live MCP token', as
           'kill_process',
           'service_action',
           'container_action',
-          'cron_edit',
           'virt_power',
           'stack_action',
           'power',
@@ -258,7 +256,7 @@ test('Settings → MCP access mints, restricts and revokes a live MCP token', as
       expect(capsRes.isError).toBeFalsy()
       expect(JSON.parse(capsRes.content[0].text).features).toContain('mcp')
 
-      for (const toolName of ['processes', 'services', 'containers', 'cron', 'storage', 'stacks', 'system_users']) {
+      for (const toolName of ['processes', 'services', 'containers', 'storage', 'stacks', 'system_users']) {
         const r = await callTool(request, mintedToken, toolName)
         expect(r.isError, `${toolName}: ${r.content[0]?.text}`).toBeFalsy()
       }
@@ -370,7 +368,6 @@ test('Settings → MCP access mints, restricts and revokes a live MCP token', as
         'Processes',
         'Services',
         'Containers',
-        'Cron',
         'Virtualization',
         'Web apps',
         'Power',
@@ -382,7 +379,7 @@ test('Settings → MCP access mints, restricts and revokes a live MCP token', as
 
       const narrowedList = await mcpRpc(request, mintedToken, { jsonrpc: '2.0', id: 4, method: 'tools/list' })
       const narrowedTools = ((await narrowedList.json()).result.tools as Array<{ name: string }>).map((t) => t.name)
-      expect(narrowedTools.length).toBe(13)
+      expect(narrowedTools.length).toBe(12)
       expect(narrowedTools).not.toContain('run_command')
 
       const deniedExec = await mcpRpc(request, mintedToken, {

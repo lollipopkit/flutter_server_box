@@ -3,7 +3,7 @@
 //! [`shell`] is what any machine reached through a shell serves — the
 //! monitor on its own machine and the app on each of its servers, both
 //! answered by [`crate::machine`]. [`monitor`] adds what only the monitor
-//! has: its own readings, files, cron, virtualization, stacks and power.
+//! has: its own readings, files, virtualization, stacks and power.
 //! A server reaching several machines names one with [`with_host`].
 
 use std::sync::Arc;
@@ -158,7 +158,7 @@ pub fn shell(scope: Scope) -> Vec<Tool> {
                 "additionalProperties": false
             }),
         )],
-        Scope::FsRead | Scope::FsWrite | Scope::Cron | Scope::Virt | Scope::Stacks | Scope::Power | Scope::Settings => {
+        Scope::FsRead | Scope::FsWrite | Scope::Virt | Scope::Stacks | Scope::Power | Scope::Settings => {
             Vec::new()
         }
     }
@@ -186,7 +186,6 @@ pub fn monitor(scope: Scope) -> Vec<Tool> {
     tools.extend(shell(scope));
     tools.extend(match scope {
         Scope::Read => vec![
-            no_args("cron", "Crontab jobs and preserved lines of the account the Monitor runs as."),
             tool(
                 "firewall",
                 "Firewall state and rules (ufw or firewalld) and how this Monitor and SSH reach the machine.",
@@ -317,22 +316,6 @@ pub fn monitor(scope: Scope) -> Vec<Tool> {
                 }),
             ),
         ],
-        Scope::Cron => vec![tool(
-            "cron_edit",
-            "Creates, updates, enables/disables or removes a job in the Monitor account's crontab.",
-            json!({
-                "type": "object",
-                "properties": {
-                    "op": { "type": "string", "enum": ["upsert", "remove", "set_enabled"] },
-                    "line_index": { "type": "integer", "minimum": 0, "description": "Job line_index from `cron`; omit on `upsert` to append." },
-                    "schedule": { "type": "string", "description": "5-field cron expression or `@reboot` / `@daily` (for `upsert`)." },
-                    "command": { "type": "string", "description": "Command to schedule (for `upsert`)." },
-                    "enabled": { "type": "boolean", "description": "Whether the job is active (for `upsert` and `set_enabled`)." }
-                },
-                "required": ["op"],
-                "additionalProperties": false
-            }),
-        )],
         Scope::Virt => vec![tool(
             "virt_power",
             "Starts, shuts down, reboots, force-stops, suspends or resumes a VM or LXC guest.",

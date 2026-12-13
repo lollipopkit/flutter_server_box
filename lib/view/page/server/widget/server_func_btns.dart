@@ -28,7 +28,6 @@ import 'package:server_box/view/page/iperf.dart';
 import 'package:server_box/view/page/plugin/run.dart';
 import 'package:server_box/view/page/port_forward.dart';
 import 'package:server_box/view/page/process/process.dart';
-import 'package:server_box/view/page/scheduled_tasks/scheduled_tasks.dart';
 import 'package:server_box/view/page/server/widget/server_power.dart';
 import 'package:server_box/view/page/services/services.dart';
 import 'package:server_box/view/page/shares/page.dart';
@@ -795,12 +794,6 @@ void runServerFunc(
         if (!context.mounted) return;
         final args = SpiRequiredArgs(spi);
         unawaited(UsersPage.route.go(context, args));
-        break;
-      case ServerFuncBtn.scheduledTasks:
-        if (!await _ensureExec(context, spi.id, ref)) return;
-        if (!context.mounted) return;
-        final args = SpiRequiredArgs(spi);
-        unawaited(ScheduledTasksPage.route.go(context, args));
         break;
       case ServerFuncBtn.firewall:
         if (!await _ensureExec(context, spi.id, ref)) return;

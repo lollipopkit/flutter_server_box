@@ -370,7 +370,6 @@ String monitorScopeLabel(String scope) => switch (scope) {
   MonitorApiToken.scopeProcess => l10n.monitorMcpScopeProcess,
   MonitorApiToken.scopeService => l10n.monitorMcpScopeService,
   MonitorApiToken.scopeContainer => l10n.monitorMcpScopeContainer,
-  MonitorApiToken.scopeCron => l10n.monitorMcpScopeCron,
   MonitorApiToken.scopeVirt => l10n.monitorMcpScopeVirt,
   MonitorApiToken.scopeStacks => l10n.monitorMcpScopeStacks,
   MonitorApiToken.scopePower => l10n.monitorMcpScopePower,

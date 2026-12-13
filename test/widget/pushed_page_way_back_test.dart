@@ -60,7 +60,6 @@ import 'package:server_box/view/page/private_key/generate.dart';
 import 'package:server_box/view/page/process/process.dart';
 import 'package:server_box/view/page/route/credentials_page.dart';
 import 'package:server_box/view/page/route/nodes_page.dart';
-import 'package:server_box/view/page/scheduled_tasks/scheduled_tasks.dart';
 import 'package:server_box/view/page/server/connection_stats.dart';
 import 'package:server_box/view/page/server/custom_cmds.dart';
 import 'package:server_box/view/page/server/detail/view.dart';
@@ -337,8 +336,6 @@ void main() {
       );
     },
     'SSHVirtualKeySettingPage': (c) => SSHVirtualKeySettingPage.route.go(c),
-    'ScheduledTasksPage': (c) =>
-        ScheduledTasksPage.route.go(c, onServer()),
     'ServerDetailPage': (c) => ServerDetailPage.route.go(c, onServer()),
     'ServerEditPage': (c) => ServerEditPage.route.go(c),
     'ServerFilePage': (c) =>

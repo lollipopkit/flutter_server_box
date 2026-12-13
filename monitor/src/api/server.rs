@@ -138,11 +138,6 @@ pub fn configure_api(cfg: &mut web::ServiceConfig<Agent>) {
                     .route(web::post().to(crate::api::service::act)),
             )
             .service(
-                web::resource("/cron")
-                    .route(web::get().to(crate::api::cron::list))
-                    .route(web::put().to(crate::api::cron::edit)),
-            )
-            .service(
                 web::resource("/containers")
                     .route(web::get().to(crate::api::containers::list))
                     .route(web::post().to(crate::api::containers::act)),

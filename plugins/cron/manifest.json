@@ -12,7 +12,7 @@
     "en": "Inspect, edit, toggle, and run user crontab schedules with live log streaming.",
     "zh": "查看、编辑、启停并实时运行用户 crontab 定时任务。"
   },
-  "glyph": "cron",
+  "glyph": "schedule",
   "tone": "teal",
   "permissions": ["process"],
   "keywords": ["cron", "crontab", "schedule", "timer"],

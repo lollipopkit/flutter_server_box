@@ -68,7 +68,6 @@ void main() {
       ServerFuncBtn.portForward.name,
       ServerFuncBtn.power.name,
       ServerFuncBtn.users.name,
-      ServerFuncBtn.scheduledTasks.name,
     ]);
   });
 
@@ -98,7 +97,6 @@ void main() {
       (1340, ServerFuncBtn.portForward),
       (1491, ServerFuncBtn.power),
       (1579, ServerFuncBtn.users),
-      (1579, ServerFuncBtn.scheduledTasks),
       (1617, ServerFuncBtn.remoteDesktop),
       (1719, ServerFuncBtn.firewall),
       (1719, ServerFuncBtn.storage),
@@ -208,7 +206,6 @@ void main() {
         ServerFuncBtn.portForward.name,
         ServerFuncBtn.power.name,
         ServerFuncBtn.users.name,
-        ServerFuncBtn.scheduledTasks.name,
         ServerFuncBtn.remoteDesktop.name,
       ]),
     );

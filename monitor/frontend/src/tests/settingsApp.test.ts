@@ -81,9 +81,9 @@ beforeEach(() => {
   })
   mocked.listApiTokens.mockResolvedValue([])
   mocked.getMcpPolicy.mockResolvedValue({
-    scopes: ['read', 'fs_read', 'fs_write', 'exec', 'process', 'service', 'container', 'cron', 'virt', 'stacks', 'power'],
+    scopes: ['read', 'fs_read', 'fs_write', 'exec', 'process', 'service', 'container', 'virt', 'stacks', 'power'],
     commands: { mode: 'allow_all', allow: [], deny: [] },
-    config_scopes: ['read', 'fs_read', 'fs_write', 'exec', 'process', 'service', 'container', 'cron', 'virt', 'stacks', 'power'],
+    config_scopes: ['read', 'fs_read', 'fs_write', 'exec', 'process', 'service', 'container', 'virt', 'stacks', 'power'],
   })
 })
 

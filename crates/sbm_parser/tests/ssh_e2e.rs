@@ -24,7 +24,7 @@
 
 use sbm_parser::commands;
 use sbm_parser::output::CommandOutput;
-use sbm_parser::{bench, container, cron, files, service, tmux};
+use sbm_parser::{bench, container, files, service, tmux};
 use sbm_parser::script::{self, ScriptOptions, ShellFunc};
 use sbm_parser::SystemType;
 use std::io::{Read, Write};
@@ -790,36 +790,6 @@ fn ssh_e2e_unix_bench_install_and_poll() {
     assert!(!poll.dir_exists, "{poll:?}");
 
     let _ = ssh(&host, &format!("rm -rf {HOME}"), None);
-}
-
-/// The account's crontab, read as the app reads it, and written back by
-/// nobody: the check is that the document renders back to exactly what
-/// `crontab -l` printed, which is what a save would send.
-#[test]
-#[ignore = "requires SBM_E2E_SSH_HOST and a reachable SSH server"]
-fn ssh_e2e_unix_cron_listing() {
-    let host =
-        ssh_host().expect("SBM_E2E_SSH_HOST must be set in the environment or workspace-root .env");
-    let quoted = format!("sh -c '{}'", cron::LIST_SCRIPT.replace('\'', r"'\''"));
-    let out = run_ssh(&host, &quoted, None).expect("ssh");
-    let (stdout, stderr) = (
-        String::from_utf8_lossy(&out.stdout).into_owned(),
-        String::from_utf8_lossy(&out.stderr).into_owned(),
-    );
-    let catalog = match cron::read_listing(&stdout, &stderr, out.status.code(), out.status.success()) {
-        Ok(catalog) => catalog,
-        Err(failure) if failure.not_installed => {
-            eprintln!("skipped: crontab is not installed on {host}");
-            return;
-        }
-        Err(failure) => panic!("listing: {failure:?}"),
-    };
-    assert!(!catalog.user.is_empty());
-    assert!(catalog.clock.is_some(), "a date that knows %z: {stdout}");
-
-    let raw = ssh_stdout(&host, "crontab -l 2>/dev/null").replace("\r\n", "\n");
-    let expected = if raw.is_empty() || raw.ends_with('\n') { raw } else { format!("{raw}\n") };
-    assert_eq!(catalog.document.render(), expected);
 }
 
 /// Docker and Podman, each the host has, listed the way the app refreshes

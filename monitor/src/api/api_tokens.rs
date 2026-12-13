@@ -106,6 +106,9 @@ fn parse_checked_scopes(asked: &[String], allow_empty: bool) -> Result<Vec<Scope
     let mut scopes = Vec::new();
     for item in asked {
         let Some(scope) = Scope::parse(Scope::MONITOR, item) else {
+            if Scope::is_retired(item) {
+                continue;
+            }
             return Err(MonitorError::Parse(format!("unknown scope: {item}")));
         };
         if !scopes.contains(&scope) {

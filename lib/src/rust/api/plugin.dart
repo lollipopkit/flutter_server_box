@@ -146,7 +146,8 @@ String pluginValidateUiJson({required String jsonStr}) =>
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<PluginCancelToken>>
 abstract class PluginCancelToken implements RustOpaqueInterface {
-  /// Signals any in-flight invocation bound to this token to cancel immediately.
+  /// Signals any in-flight or future invocation bound to this token to cancel
+  /// immediately, retaining `true` even before any receiver subscribes.
   void cancel();
 
   bool isCancelled();

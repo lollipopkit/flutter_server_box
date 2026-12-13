@@ -44,7 +44,6 @@ import 'package:server_box/view/page/container/container.dart';
 import 'package:server_box/view/page/firewall/firewall.dart';
 import 'package:server_box/view/page/port_forward.dart';
 import 'package:server_box/view/page/process/process.dart';
-import 'package:server_box/view/page/scheduled_tasks/scheduled_tasks.dart';
 import 'package:server_box/view/page/services/services.dart';
 import 'package:server_box/view/page/shares/page.dart';
 import 'package:server_box/view/page/storage/page.dart';
@@ -1503,13 +1502,6 @@ void main() {
         'shares',
         primary,
         (ctx, spi) => SharesPage.route.go(ctx, SpiRequiredArgs(spi)),
-      );
-
-      // 20. scheduled-tasks
-      await pushAndSnap(
-        'scheduled-tasks',
-        primary,
-        (ctx, spi) => ScheduledTasksPage.route.go(ctx, SpiRequiredArgs(spi)),
       );
 
       // 21. snippets
