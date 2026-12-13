@@ -41,7 +41,6 @@ import 'package:server_box/data/res/build_data.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/main.dart' as app_main;
 import 'package:server_box/view/page/container/container.dart';
-import 'package:server_box/view/page/firewall/firewall.dart';
 import 'package:server_box/view/page/port_forward.dart';
 import 'package:server_box/view/page/process/process.dart';
 import 'package:server_box/view/page/shares/page.dart';
@@ -96,7 +95,6 @@ const kAllScreenshotFeatures = <String>[
   'workspace',
   'remote-desktop',
   'storage',
-  'firewall',
   'shares',
   'scheduled-tasks',
   'snippets',
@@ -1472,13 +1470,6 @@ void main() {
         'storage',
         primary,
         (ctx, spi) => StoragePage.route.go(ctx, SpiRequiredArgs(spi)),
-      );
-
-      // 18. firewall (ufw host with in-memory sudo password)
-      await pushAndSnap(
-        'firewall',
-        secondary,
-        (ctx, spi) => FirewallPage.route.go(ctx, SpiRequiredArgs(spi)),
       );
 
       // 19. shares

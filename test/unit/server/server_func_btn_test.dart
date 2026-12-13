@@ -94,7 +94,6 @@ void main() {
       (1340, ServerFuncBtn.portForward),
       (1491, ServerFuncBtn.power),
       (1617, ServerFuncBtn.remoteDesktop),
-      (1719, ServerFuncBtn.firewall),
       (1719, ServerFuncBtn.storage),
       (1719, ServerFuncBtn.shares),
     ];
@@ -137,7 +136,6 @@ void main() {
 
     expect(row(), [
       ServerFuncBtn.terminal.name,
-      ServerFuncBtn.firewall.name,
       ServerFuncBtn.storage.name,
       ServerFuncBtn.shares.name,
     ]);

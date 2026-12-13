@@ -161,17 +161,6 @@ pub fn monitor(scope: Scope) -> Vec<Tool> {
     tools.extend(shell(scope));
     tools.extend(match scope {
         Scope::Read => vec![
-            tool(
-                "firewall",
-                "Firewall state and rules (ufw or firewalld) and how this Monitor and SSH reach the machine.",
-                json!({
-                    "type": "object",
-                    "properties": {
-                        "kind": { "type": "string", "enum": ["ufw", "firewalld"] }
-                    },
-                    "additionalProperties": false
-                }),
-            ),
             no_args("storage", "Block devices, filesystems, mounts, RAID arrays, ZFS pools and disk health."),
             no_args("virt", "Virtualization host (Proxmox VE or libvirt) and its virtual machines and containers."),
             no_args("stacks", "Catalog and deployed web app stacks managed by this Monitor."),

@@ -15,7 +15,8 @@
   import { servers } from '../../../lib/servers.svelte'
   import type { NfsClient, NfsExport, ShareConnections, SharesView, SmbShare, StackJob } from '../../../types'
   import SudoConfirm from '../../../components/SudoConfirm.svelte'
-  import { firewallIntent, mountedFolders, shareNameOk, withExport, withShare, withoutExport, withoutShare } from './model'
+  import { app } from '../../registry.svelte'
+  import { firewallAppState, mountedFolders, shareNameOk, withExport, withShare, withoutExport, withoutShare } from './model'
   import { untrack } from 'svelte'
 
   type Tab = 'smb' | 'nfs'
@@ -43,7 +44,7 @@
   let foldersTried = false
   const win = useWindow()
   const folderListId = `sharing-folders-${win.id || 'detached'}`
-  const canFirewall = $derived(capabilitiesStore.byServer[servers.currentId]?.features?.includes('firewall') === true)
+  const canFirewall = $derived(app('lk.firewall')?.available(capabilitiesStore.byServer[servers.currentId]) === true)
 
   let loadGen = 0
 
@@ -150,7 +151,7 @@
   }
 
   function allowFirewall(protocol: Tab) {
-    win.open('serverbox.firewall', { intent: firewallIntent(protocol) })
+    win.open('lk.firewall', { appState: firewallAppState(protocol) })
   }
 
   function connectionSince(value: string | null): string | undefined {

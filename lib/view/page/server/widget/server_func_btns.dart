@@ -23,7 +23,6 @@ import 'package:server_box/data/provider/tag_registry.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/src/rust/api/plugin.dart' as ffi;
 import 'package:server_box/view/page/container/container.dart';
-import 'package:server_box/view/page/firewall/firewall.dart';
 import 'package:server_box/view/page/iperf.dart';
 import 'package:server_box/view/page/plugin/run.dart';
 import 'package:server_box/view/page/port_forward.dart';
@@ -780,12 +779,6 @@ void runServerFunc(
         // relay when it starts, and says there why it could not.
         final args = SpiRequiredArgs(spi);
         unawaited(PortForwardPage.route.go(context, args));
-        break;
-      case ServerFuncBtn.firewall:
-        if (!await _ensureExec(context, spi.id, ref)) return;
-        if (!context.mounted) return;
-        final args = SpiRequiredArgs(spi);
-        unawaited(FirewallPage.route.go(context, args));
         break;
       case ServerFuncBtn.storage:
         if (!await _ensureExec(context, spi.id, ref)) return;

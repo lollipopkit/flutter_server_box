@@ -1,7 +1,6 @@
 /// What the Sharing app changes, as the lists the agent writes whole: pure,
 /// tested in `tests/sharing.test.ts`.
 
-import type { Intent } from '../../sys'
 import type { NfsExport, SmbShare, StorageView } from '../../../types'
 
 /// ServerBox's shares with [draft] in place of [original] (by name), or
@@ -35,10 +34,17 @@ export function shareNameOk(name: string): boolean {
   return /^[A-Za-z0-9_.-]{1,32}$/.test(name) && !['global', 'homes', 'printers', 'ipc$'].includes(name.toLowerCase())
 }
 
-export function firewallIntent(tab: 'smb' | 'nfs'): Intent {
+export function firewallAppState(tab: 'smb' | 'nfs'): Record<string, unknown> {
+  const isSmb = tab === 'smb'
+  const port = isSmb ? '445' : '2049'
   return {
-    action: 'allowPorts',
-    data: { label: tab === 'smb' ? 'SMB' : 'NFS', ports: [{ port: tab === 'smb' ? '445' : '2049', protocol: 'tcp' }] },
+    ufwAddAction: 'allow',
+    ufwAddFlow: 'incoming',
+    ufwAddProto: 'tcp',
+    ufwAddPort: port,
+    ufwAddComment: isSmb ? 'SMB' : 'NFS',
+    fwdAddKind: 'port',
+    fwdAddValue: `${port}/tcp`,
   }
 }
 

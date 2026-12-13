@@ -16,7 +16,6 @@ import 'api/digest.dart';
 import 'api/exec_session.dart';
 import 'api/file.dart';
 import 'api/files.dart';
-import 'api/firewall.dart';
 import 'api/hardware.dart';
 import 'api/iperf.dart';
 import 'api/mosh.dart';
@@ -326,15 +325,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Map<String, List<String>> dco_decode_Map_String_list_String_None(dynamic raw);
 
   @protected
-  Map<String, List<FirewalldPort>>
-  dco_decode_Map_String_list_firewalld_port_None(dynamic raw);
-
-  @protected
-  Map<UfwChain, UfwPolicy> dco_decode_Map_ufw_chain_ufw_policy_None(
-    dynamic raw,
-  );
-
-  @protected
   AgentPipe
   dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAgentPipe(
     dynamic raw,
@@ -595,24 +585,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   double dco_decode_box_autoadd_f_64(dynamic raw);
 
   @protected
-  FirewallAccess dco_decode_box_autoadd_firewall_access(dynamic raw);
-
-  @protected
-  FirewallKind dco_decode_box_autoadd_firewall_kind(dynamic raw);
-
-  @protected
-  FirewallProbeResult dco_decode_box_autoadd_firewall_probe_result(dynamic raw);
-
-  @protected
-  FirewalldChange dco_decode_box_autoadd_firewalld_change(dynamic raw);
-
-  @protected
-  FirewalldPort dco_decode_box_autoadd_firewalld_port(dynamic raw);
-
-  @protected
-  FirewalldSnapshot dco_decode_box_autoadd_firewalld_snapshot(dynamic raw);
-
-  @protected
   Firmware dco_decode_box_autoadd_firmware(dynamic raw);
 
   @protected
@@ -673,9 +645,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MoshPredictionOverlay dco_decode_box_autoadd_mosh_prediction_overlay(
     dynamic raw,
   );
-
-  @protected
-  Plan dco_decode_box_autoadd_plan(dynamic raw);
 
   @protected
   PluginInvokeRequest dco_decode_box_autoadd_plugin_invoke_request(dynamic raw);
@@ -799,24 +768,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int dco_decode_box_autoadd_u_8(dynamic raw);
 
   @protected
-  UfwChange dco_decode_box_autoadd_ufw_change(dynamic raw);
-
-  @protected
-  UfwDraftIssue dco_decode_box_autoadd_ufw_draft_issue(dynamic raw);
-
-  @protected
-  UfwLog dco_decode_box_autoadd_ufw_log(dynamic raw);
-
-  @protected
-  UfwLogLevel dco_decode_box_autoadd_ufw_log_level(dynamic raw);
-
-  @protected
-  UfwRuleDraft dco_decode_box_autoadd_ufw_rule_draft(dynamic raw);
-
-  @protected
-  UfwSnapshot dco_decode_box_autoadd_ufw_snapshot(dynamic raw);
-
-  @protected
   VirtCiIpv4 dco_decode_box_autoadd_virt_ci_ipv_4(dynamic raw);
 
   @protected
@@ -925,9 +876,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ChainFile dco_decode_chain_file(dynamic raw);
 
   @protected
-  ChangeError dco_decode_change_error(dynamic raw);
-
-  @protected
   CloneRequest dco_decode_clone_request(dynamic raw);
 
   @protected
@@ -1024,55 +972,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   EcdsaSignature dco_decode_ecdsa_signature(dynamic raw);
 
   @protected
-  Effect dco_decode_effect(dynamic raw);
-
-  @protected
   double dco_decode_f_64(dynamic raw);
 
   @protected
   FilesStatMarkers dco_decode_files_stat_markers(dynamic raw);
-
-  @protected
-  FirewallAccess dco_decode_firewall_access(dynamic raw);
-
-  @protected
-  FirewallAccessVia dco_decode_firewall_access_via(dynamic raw);
-
-  @protected
-  FirewallKind dco_decode_firewall_kind(dynamic raw);
-
-  @protected
-  FirewallProbeResult dco_decode_firewall_probe_result(dynamic raw);
-
-  @protected
-  FirewallReach dco_decode_firewall_reach(dynamic raw);
-
-  @protected
-  FirewalldChange dco_decode_firewalld_change(dynamic raw);
-
-  @protected
-  FirewalldInputIssue dco_decode_firewalld_input_issue(dynamic raw);
-
-  @protected
-  FirewalldItem dco_decode_firewalld_item(dynamic raw);
-
-  @protected
-  FirewalldPolicy dco_decode_firewalld_policy(dynamic raw);
-
-  @protected
-  FirewalldPort dco_decode_firewalld_port(dynamic raw);
-
-  @protected
-  FirewalldRichRule dco_decode_firewalld_rich_rule(dynamic raw);
-
-  @protected
-  FirewalldSnapshot dco_decode_firewalld_snapshot(dynamic raw);
-
-  @protected
-  FirewalldTarget dco_decode_firewalld_target(dynamic raw);
-
-  @protected
-  FirewalldZone dco_decode_firewalld_zone(dynamic raw);
 
   @protected
   Firmware dco_decode_firmware(dynamic raw);
@@ -1231,24 +1134,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<Drive> dco_decode_list_drive(dynamic raw);
 
   @protected
-  List<Effect> dco_decode_list_effect(dynamic raw);
-
-  @protected
-  List<FirewallAccess> dco_decode_list_firewall_access(dynamic raw);
-
-  @protected
-  List<FirewalldPolicy> dco_decode_list_firewalld_policy(dynamic raw);
-
-  @protected
-  List<FirewalldPort> dco_decode_list_firewalld_port(dynamic raw);
-
-  @protected
-  List<FirewalldRichRule> dco_decode_list_firewalld_rich_rule(dynamic raw);
-
-  @protected
-  List<FirewalldZone> dco_decode_list_firewalld_zone(dynamic raw);
-
-  @protected
   List<FirmwareDescriptor> dco_decode_list_firmware_descriptor(dynamic raw);
 
   @protected
@@ -1324,9 +1209,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<PendingField> dco_decode_list_pending_field(dynamic raw);
 
   @protected
-  List<PlanNote> dco_decode_list_plan_note(dynamic raw);
-
-  @protected
   List<PluginInfo> dco_decode_list_plugin_info(dynamic raw);
 
   @protected
@@ -1381,10 +1263,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<(String, double)> dco_decode_list_record_string_f_64(dynamic raw);
 
   @protected
-  List<(String, List<FirewalldPort>)>
-  dco_decode_list_record_string_list_firewalld_port(dynamic raw);
-
-  @protected
   List<(String, List<String>)> dco_decode_list_record_string_list_string(
     dynamic raw,
   );
@@ -1400,11 +1278,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<(String, BigInt)> dco_decode_list_record_string_u_64(dynamic raw);
-
-  @protected
-  List<(UfwChain, UfwPolicy)> dco_decode_list_record_ufw_chain_ufw_policy(
-    dynamic raw,
-  );
 
   @protected
   List<ResourcePool> dco_decode_list_resource_pool(dynamic raw);
@@ -1465,15 +1338,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<TopProcess> dco_decode_list_top_process(dynamic raw);
-
-  @protected
-  List<UfwApp> dco_decode_list_ufw_app(dynamic raw);
-
-  @protected
-  List<UfwAppPort> dco_decode_list_ufw_app_port(dynamic raw);
-
-  @protected
-  List<UfwRule> dco_decode_list_ufw_rule(dynamic raw);
 
   @protected
   List<Vdev> dco_decode_list_vdev(dynamic raw);
@@ -1675,12 +1539,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   double? dco_decode_opt_box_autoadd_f_64(dynamic raw);
 
   @protected
-  FirewallAccess? dco_decode_opt_box_autoadd_firewall_access(dynamic raw);
-
-  @protected
-  FirewallKind? dco_decode_opt_box_autoadd_firewall_kind(dynamic raw);
-
-  @protected
   Firmware? dco_decode_opt_box_autoadd_firmware(dynamic raw);
 
   @protected
@@ -1812,15 +1670,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int? dco_decode_opt_box_autoadd_u_8(dynamic raw);
 
   @protected
-  UfwDraftIssue? dco_decode_opt_box_autoadd_ufw_draft_issue(dynamic raw);
-
-  @protected
-  UfwLog? dco_decode_opt_box_autoadd_ufw_log(dynamic raw);
-
-  @protected
-  UfwLogLevel? dco_decode_opt_box_autoadd_ufw_log_level(dynamic raw);
-
-  @protected
   VirtCiIpv4? dco_decode_opt_box_autoadd_virt_ci_ipv_4(dynamic raw);
 
   @protected
@@ -1872,9 +1721,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<CustomCmd>? dco_decode_opt_list_custom_cmd(dynamic raw);
 
   @protected
-  List<FirewalldZone>? dco_decode_opt_list_firewalld_zone(dynamic raw);
-
-  @protected
   Float64List? dco_decode_opt_list_prim_f_64_strict(dynamic raw);
 
   @protected
@@ -1896,13 +1742,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PendingField dco_decode_pending_field(dynamic raw);
 
   @protected
-  Plan dco_decode_plan(dynamic raw);
-
-  @protected
   PlanError dco_decode_plan_error(dynamic raw);
-
-  @protected
-  PlanNote dco_decode_plan_note(dynamic raw);
 
   @protected
   PluginBridgeError dco_decode_plugin_bridge_error(dynamic raw);
@@ -2028,11 +1868,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   (String, double) dco_decode_record_string_f_64(dynamic raw);
 
   @protected
-  (String, List<FirewalldPort>) dco_decode_record_string_list_firewalld_port(
-    dynamic raw,
-  );
-
-  @protected
   (String, List<String>) dco_decode_record_string_list_string(dynamic raw);
 
   @protected
@@ -2046,9 +1881,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   (String, BigInt) dco_decode_record_string_u_64(dynamic raw);
-
-  @protected
-  (UfwChain, UfwPolicy) dco_decode_record_ufw_chain_ufw_policy(dynamic raw);
 
   @protected
   RedfishChassis dco_decode_redfish_chassis(dynamic raw);
@@ -2246,51 +2078,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   int dco_decode_u_8(dynamic raw);
-
-  @protected
-  UfwAction dco_decode_ufw_action(dynamic raw);
-
-  @protected
-  UfwApp dco_decode_ufw_app(dynamic raw);
-
-  @protected
-  UfwAppPort dco_decode_ufw_app_port(dynamic raw);
-
-  @protected
-  UfwChain dco_decode_ufw_chain(dynamic raw);
-
-  @protected
-  UfwChange dco_decode_ufw_change(dynamic raw);
-
-  @protected
-  UfwDirection dco_decode_ufw_direction(dynamic raw);
-
-  @protected
-  UfwDraftIssue dco_decode_ufw_draft_issue(dynamic raw);
-
-  @protected
-  UfwEndpoint dco_decode_ufw_endpoint(dynamic raw);
-
-  @protected
-  UfwIpVersion dco_decode_ufw_ip_version(dynamic raw);
-
-  @protected
-  UfwLog dco_decode_ufw_log(dynamic raw);
-
-  @protected
-  UfwLogLevel dco_decode_ufw_log_level(dynamic raw);
-
-  @protected
-  UfwPolicy dco_decode_ufw_policy(dynamic raw);
-
-  @protected
-  UfwRule dco_decode_ufw_rule(dynamic raw);
-
-  @protected
-  UfwRuleDraft dco_decode_ufw_rule_draft(dynamic raw);
-
-  @protected
-  UfwSnapshot dco_decode_ufw_snapshot(dynamic raw);
 
   @protected
   void dco_decode_unit(dynamic raw);
@@ -2675,15 +2462,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  Map<String, List<FirewalldPort>>
-  sse_decode_Map_String_list_firewalld_port_None(SseDeserializer deserializer);
-
-  @protected
-  Map<UfwChain, UfwPolicy> sse_decode_Map_ufw_chain_ufw_policy_None(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   AgentPipe
   sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAgentPipe(
     SseDeserializer deserializer,
@@ -2966,36 +2744,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   double sse_decode_box_autoadd_f_64(SseDeserializer deserializer);
 
   @protected
-  FirewallAccess sse_decode_box_autoadd_firewall_access(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  FirewallKind sse_decode_box_autoadd_firewall_kind(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  FirewallProbeResult sse_decode_box_autoadd_firewall_probe_result(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  FirewalldChange sse_decode_box_autoadd_firewalld_change(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  FirewalldPort sse_decode_box_autoadd_firewalld_port(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  FirewalldSnapshot sse_decode_box_autoadd_firewalld_snapshot(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   Firmware sse_decode_box_autoadd_firmware(SseDeserializer deserializer);
 
   @protected
@@ -3062,9 +2810,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MoshPredictionOverlay sse_decode_box_autoadd_mosh_prediction_overlay(
     SseDeserializer deserializer,
   );
-
-  @protected
-  Plan sse_decode_box_autoadd_plan(SseDeserializer deserializer);
 
   @protected
   PluginInvokeRequest sse_decode_box_autoadd_plugin_invoke_request(
@@ -3234,30 +2979,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int sse_decode_box_autoadd_u_8(SseDeserializer deserializer);
 
   @protected
-  UfwChange sse_decode_box_autoadd_ufw_change(SseDeserializer deserializer);
-
-  @protected
-  UfwDraftIssue sse_decode_box_autoadd_ufw_draft_issue(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  UfwLog sse_decode_box_autoadd_ufw_log(SseDeserializer deserializer);
-
-  @protected
-  UfwLogLevel sse_decode_box_autoadd_ufw_log_level(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  UfwRuleDraft sse_decode_box_autoadd_ufw_rule_draft(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  UfwSnapshot sse_decode_box_autoadd_ufw_snapshot(SseDeserializer deserializer);
-
-  @protected
   VirtCiIpv4 sse_decode_box_autoadd_virt_ci_ipv_4(SseDeserializer deserializer);
 
   @protected
@@ -3404,9 +3125,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ChainFile sse_decode_chain_file(SseDeserializer deserializer);
 
   @protected
-  ChangeError sse_decode_change_error(SseDeserializer deserializer);
-
-  @protected
   CloneRequest sse_decode_clone_request(SseDeserializer deserializer);
 
   @protected
@@ -3511,63 +3229,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   EcdsaSignature sse_decode_ecdsa_signature(SseDeserializer deserializer);
 
   @protected
-  Effect sse_decode_effect(SseDeserializer deserializer);
-
-  @protected
   double sse_decode_f_64(SseDeserializer deserializer);
 
   @protected
   FilesStatMarkers sse_decode_files_stat_markers(SseDeserializer deserializer);
-
-  @protected
-  FirewallAccess sse_decode_firewall_access(SseDeserializer deserializer);
-
-  @protected
-  FirewallAccessVia sse_decode_firewall_access_via(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  FirewallKind sse_decode_firewall_kind(SseDeserializer deserializer);
-
-  @protected
-  FirewallProbeResult sse_decode_firewall_probe_result(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  FirewallReach sse_decode_firewall_reach(SseDeserializer deserializer);
-
-  @protected
-  FirewalldChange sse_decode_firewalld_change(SseDeserializer deserializer);
-
-  @protected
-  FirewalldInputIssue sse_decode_firewalld_input_issue(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  FirewalldItem sse_decode_firewalld_item(SseDeserializer deserializer);
-
-  @protected
-  FirewalldPolicy sse_decode_firewalld_policy(SseDeserializer deserializer);
-
-  @protected
-  FirewalldPort sse_decode_firewalld_port(SseDeserializer deserializer);
-
-  @protected
-  FirewalldRichRule sse_decode_firewalld_rich_rule(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  FirewalldSnapshot sse_decode_firewalld_snapshot(SseDeserializer deserializer);
-
-  @protected
-  FirewalldTarget sse_decode_firewalld_target(SseDeserializer deserializer);
-
-  @protected
-  FirewalldZone sse_decode_firewalld_zone(SseDeserializer deserializer);
 
   @protected
   Firmware sse_decode_firmware(SseDeserializer deserializer);
@@ -3736,34 +3401,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<Drive> sse_decode_list_drive(SseDeserializer deserializer);
 
   @protected
-  List<Effect> sse_decode_list_effect(SseDeserializer deserializer);
-
-  @protected
-  List<FirewallAccess> sse_decode_list_firewall_access(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<FirewalldPolicy> sse_decode_list_firewalld_policy(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<FirewalldPort> sse_decode_list_firewalld_port(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<FirewalldRichRule> sse_decode_list_firewalld_rich_rule(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<FirewalldZone> sse_decode_list_firewalld_zone(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   List<FirmwareDescriptor> sse_decode_list_firmware_descriptor(
     SseDeserializer deserializer,
   );
@@ -3851,9 +3488,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  List<PlanNote> sse_decode_list_plan_note(SseDeserializer deserializer);
-
-  @protected
   List<PluginInfo> sse_decode_list_plugin_info(SseDeserializer deserializer);
 
   @protected
@@ -3918,12 +3552,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  List<(String, List<FirewalldPort>)>
-  sse_decode_list_record_string_list_firewalld_port(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   List<(String, List<String>)> sse_decode_list_record_string_list_string(
     SseDeserializer deserializer,
   );
@@ -3945,11 +3573,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<(String, BigInt)> sse_decode_list_record_string_u_64(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<(UfwChain, UfwPolicy)> sse_decode_list_record_ufw_chain_ufw_policy(
     SseDeserializer deserializer,
   );
 
@@ -4034,15 +3657,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<TopProcess> sse_decode_list_top_process(SseDeserializer deserializer);
-
-  @protected
-  List<UfwApp> sse_decode_list_ufw_app(SseDeserializer deserializer);
-
-  @protected
-  List<UfwAppPort> sse_decode_list_ufw_app_port(SseDeserializer deserializer);
-
-  @protected
-  List<UfwRule> sse_decode_list_ufw_rule(SseDeserializer deserializer);
 
   @protected
   List<Vdev> sse_decode_list_vdev(SseDeserializer deserializer);
@@ -4290,16 +3904,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   double? sse_decode_opt_box_autoadd_f_64(SseDeserializer deserializer);
 
   @protected
-  FirewallAccess? sse_decode_opt_box_autoadd_firewall_access(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  FirewallKind? sse_decode_opt_box_autoadd_firewall_kind(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   Firmware? sse_decode_opt_box_autoadd_firmware(SseDeserializer deserializer);
 
   @protected
@@ -4471,19 +4075,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int? sse_decode_opt_box_autoadd_u_8(SseDeserializer deserializer);
 
   @protected
-  UfwDraftIssue? sse_decode_opt_box_autoadd_ufw_draft_issue(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  UfwLog? sse_decode_opt_box_autoadd_ufw_log(SseDeserializer deserializer);
-
-  @protected
-  UfwLogLevel? sse_decode_opt_box_autoadd_ufw_log_level(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   VirtCiIpv4? sse_decode_opt_box_autoadd_virt_ci_ipv_4(
     SseDeserializer deserializer,
   );
@@ -4559,11 +4150,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<CustomCmd>? sse_decode_opt_list_custom_cmd(SseDeserializer deserializer);
 
   @protected
-  List<FirewalldZone>? sse_decode_opt_list_firewalld_zone(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   Float64List? sse_decode_opt_list_prim_f_64_strict(
     SseDeserializer deserializer,
   );
@@ -4593,13 +4179,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PendingField sse_decode_pending_field(SseDeserializer deserializer);
 
   @protected
-  Plan sse_decode_plan(SseDeserializer deserializer);
-
-  @protected
   PlanError sse_decode_plan_error(SseDeserializer deserializer);
-
-  @protected
-  PlanNote sse_decode_plan_note(SseDeserializer deserializer);
 
   @protected
   PluginBridgeError sse_decode_plugin_bridge_error(
@@ -4729,11 +4309,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   (String, double) sse_decode_record_string_f_64(SseDeserializer deserializer);
 
   @protected
-  (String, List<FirewalldPort>) sse_decode_record_string_list_firewalld_port(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   (String, List<String>) sse_decode_record_string_list_string(
     SseDeserializer deserializer,
   );
@@ -4751,11 +4326,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   (String, BigInt) sse_decode_record_string_u_64(SseDeserializer deserializer);
-
-  @protected
-  (UfwChain, UfwPolicy) sse_decode_record_ufw_chain_ufw_policy(
-    SseDeserializer deserializer,
-  );
 
   @protected
   RedfishChassis sse_decode_redfish_chassis(SseDeserializer deserializer);
@@ -4981,51 +4551,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   int sse_decode_u_8(SseDeserializer deserializer);
-
-  @protected
-  UfwAction sse_decode_ufw_action(SseDeserializer deserializer);
-
-  @protected
-  UfwApp sse_decode_ufw_app(SseDeserializer deserializer);
-
-  @protected
-  UfwAppPort sse_decode_ufw_app_port(SseDeserializer deserializer);
-
-  @protected
-  UfwChain sse_decode_ufw_chain(SseDeserializer deserializer);
-
-  @protected
-  UfwChange sse_decode_ufw_change(SseDeserializer deserializer);
-
-  @protected
-  UfwDirection sse_decode_ufw_direction(SseDeserializer deserializer);
-
-  @protected
-  UfwDraftIssue sse_decode_ufw_draft_issue(SseDeserializer deserializer);
-
-  @protected
-  UfwEndpoint sse_decode_ufw_endpoint(SseDeserializer deserializer);
-
-  @protected
-  UfwIpVersion sse_decode_ufw_ip_version(SseDeserializer deserializer);
-
-  @protected
-  UfwLog sse_decode_ufw_log(SseDeserializer deserializer);
-
-  @protected
-  UfwLogLevel sse_decode_ufw_log_level(SseDeserializer deserializer);
-
-  @protected
-  UfwPolicy sse_decode_ufw_policy(SseDeserializer deserializer);
-
-  @protected
-  UfwRule sse_decode_ufw_rule(SseDeserializer deserializer);
-
-  @protected
-  UfwRuleDraft sse_decode_ufw_rule_draft(SseDeserializer deserializer);
-
-  @protected
-  UfwSnapshot sse_decode_ufw_snapshot(SseDeserializer deserializer);
 
   @protected
   void sse_decode_unit(SseDeserializer deserializer);
@@ -5480,18 +5005,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_Map_String_list_firewalld_port_None(
-    Map<String, List<FirewalldPort>> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_Map_ufw_chain_ufw_policy_None(
-    Map<UfwChain, UfwPolicy> self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void
   sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAgentPipe(
     AgentPipe self,
@@ -5833,42 +5346,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_box_autoadd_f_64(double self, SseSerializer serializer);
 
   @protected
-  void sse_encode_box_autoadd_firewall_access(
-    FirewallAccess self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_firewall_kind(
-    FirewallKind self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_firewall_probe_result(
-    FirewallProbeResult self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_firewalld_change(
-    FirewalldChange self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_firewalld_port(
-    FirewalldPort self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_firewalld_snapshot(
-    FirewalldSnapshot self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_box_autoadd_firmware(Firmware self, SseSerializer serializer);
 
   @protected
@@ -5960,9 +5437,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     MoshPredictionOverlay self,
     SseSerializer serializer,
   );
-
-  @protected
-  void sse_encode_box_autoadd_plan(Plan self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_plugin_invoke_request(
@@ -6178,39 +5652,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_box_autoadd_u_8(int self, SseSerializer serializer);
 
   @protected
-  void sse_encode_box_autoadd_ufw_change(
-    UfwChange self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_ufw_draft_issue(
-    UfwDraftIssue self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_ufw_log(UfwLog self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_box_autoadd_ufw_log_level(
-    UfwLogLevel self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_ufw_rule_draft(
-    UfwRuleDraft self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_ufw_snapshot(
-    UfwSnapshot self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_box_autoadd_virt_ci_ipv_4(
     VirtCiIpv4 self,
     SseSerializer serializer,
@@ -6400,9 +5841,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_chain_file(ChainFile self, SseSerializer serializer);
 
   @protected
-  void sse_encode_change_error(ChangeError self, SseSerializer serializer);
-
-  @protected
   void sse_encode_clone_request(CloneRequest self, SseSerializer serializer);
 
   @protected
@@ -6517,9 +5955,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_effect(Effect self, SseSerializer serializer);
-
-  @protected
   void sse_encode_f_64(double self, SseSerializer serializer);
 
   @protected
@@ -6527,75 +5962,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     FilesStatMarkers self,
     SseSerializer serializer,
   );
-
-  @protected
-  void sse_encode_firewall_access(
-    FirewallAccess self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_firewall_access_via(
-    FirewallAccessVia self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_firewall_kind(FirewallKind self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_firewall_probe_result(
-    FirewallProbeResult self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_firewall_reach(FirewallReach self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_firewalld_change(
-    FirewalldChange self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_firewalld_input_issue(
-    FirewalldInputIssue self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_firewalld_item(FirewalldItem self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_firewalld_policy(
-    FirewalldPolicy self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_firewalld_port(FirewalldPort self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_firewalld_rich_rule(
-    FirewalldRichRule self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_firewalld_snapshot(
-    FirewalldSnapshot self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_firewalld_target(
-    FirewalldTarget self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_firewalld_zone(FirewalldZone self, SseSerializer serializer);
 
   @protected
   void sse_encode_firmware(Firmware self, SseSerializer serializer);
@@ -6811,39 +6177,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_drive(List<Drive> self, SseSerializer serializer);
 
   @protected
-  void sse_encode_list_effect(List<Effect> self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_list_firewall_access(
-    List<FirewallAccess> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_firewalld_policy(
-    List<FirewalldPolicy> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_firewalld_port(
-    List<FirewalldPort> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_firewalld_rich_rule(
-    List<FirewalldRichRule> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_firewalld_zone(
-    List<FirewalldZone> self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_list_firmware_descriptor(
     List<FirmwareDescriptor> self,
     SseSerializer serializer,
@@ -6952,9 +6285,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_list_plan_note(List<PlanNote> self, SseSerializer serializer);
-
-  @protected
   void sse_encode_list_plugin_info(
     List<PluginInfo> self,
     SseSerializer serializer,
@@ -7054,12 +6384,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_list_record_string_list_firewalld_port(
-    List<(String, List<FirewalldPort>)> self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_list_record_string_list_string(
     List<(String, List<String>)> self,
     SseSerializer serializer,
@@ -7086,12 +6410,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_record_string_u_64(
     List<(String, BigInt)> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_record_ufw_chain_ufw_policy(
-    List<(UfwChain, UfwPolicy)> self,
     SseSerializer serializer,
   );
 
@@ -7196,18 +6514,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     List<TopProcess> self,
     SseSerializer serializer,
   );
-
-  @protected
-  void sse_encode_list_ufw_app(List<UfwApp> self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_list_ufw_app_port(
-    List<UfwAppPort> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_ufw_rule(List<UfwRule> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_vdev(List<Vdev> self, SseSerializer serializer);
@@ -7519,18 +6825,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_opt_box_autoadd_f_64(double? self, SseSerializer serializer);
 
   @protected
-  void sse_encode_opt_box_autoadd_firewall_access(
-    FirewallAccess? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_firewall_kind(
-    FirewallKind? self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_opt_box_autoadd_firmware(
     Firmware? self,
     SseSerializer serializer,
@@ -7759,24 +7053,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_opt_box_autoadd_u_8(int? self, SseSerializer serializer);
 
   @protected
-  void sse_encode_opt_box_autoadd_ufw_draft_issue(
-    UfwDraftIssue? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_ufw_log(
-    UfwLog? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_ufw_log_level(
-    UfwLogLevel? self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_opt_box_autoadd_virt_ci_ipv_4(
     VirtCiIpv4? self,
     SseSerializer serializer,
@@ -7870,12 +7146,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_opt_list_firewalld_zone(
-    List<FirewalldZone>? self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_opt_list_prim_f_64_strict(
     Float64List? self,
     SseSerializer serializer,
@@ -7912,13 +7182,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_pending_field(PendingField self, SseSerializer serializer);
 
   @protected
-  void sse_encode_plan(Plan self, SseSerializer serializer);
-
-  @protected
   void sse_encode_plan_error(PlanError self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_plan_note(PlanNote self, SseSerializer serializer);
 
   @protected
   void sse_encode_plugin_bridge_error(
@@ -8098,12 +7362,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_record_string_list_firewalld_port(
-    (String, List<FirewalldPort>) self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_record_string_list_string(
     (String, List<String>) self,
     SseSerializer serializer,
@@ -8130,12 +7388,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_record_string_u_64(
     (String, BigInt) self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_record_ufw_chain_ufw_policy(
-    (UfwChain, UfwPolicy) self,
     SseSerializer serializer,
   );
 
@@ -8411,51 +7663,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_u_8(int self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_ufw_action(UfwAction self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_ufw_app(UfwApp self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_ufw_app_port(UfwAppPort self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_ufw_chain(UfwChain self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_ufw_change(UfwChange self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_ufw_direction(UfwDirection self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_ufw_draft_issue(UfwDraftIssue self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_ufw_endpoint(UfwEndpoint self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_ufw_ip_version(UfwIpVersion self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_ufw_log(UfwLog self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_ufw_log_level(UfwLogLevel self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_ufw_policy(UfwPolicy self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_ufw_rule(UfwRule self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_ufw_rule_draft(UfwRuleDraft self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_ufw_snapshot(UfwSnapshot self, SseSerializer serializer);
 
   @protected
   void sse_encode_unit(void self, SseSerializer serializer);

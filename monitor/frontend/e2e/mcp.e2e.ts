@@ -212,7 +212,7 @@ test('Settings → MCP access mints, restricts and revokes a live MCP token', as
       })
       expect(listRes.status()).toBe(200)
       const tools = ((await listRes.json()).result.tools as Array<{ name: string }>).map((t) => t.name)
-      expect(tools.length).toBe(25)
+      expect(tools.length).toBe(24)
       expect(tools).toEqual(
         expect.arrayContaining([
           'machine_status',
@@ -221,7 +221,6 @@ test('Settings → MCP access mints, restricts and revokes a live MCP token', as
           'processes',
           'containers',
           'tmux',
-          'firewall',
           'storage',
           'virt',
           'stacks',
