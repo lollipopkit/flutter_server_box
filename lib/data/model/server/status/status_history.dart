@@ -74,6 +74,12 @@ class StatusHistory {
   /// Monotonically increases whenever samples are appended or cleared.
   int get revision => _revision;
 
+  bool _hasLive = false;
+
+  /// Whether at least one live sample has been appended via [add] (as opposed
+  /// to history populated solely by [seed]).
+  bool get hasLive => _hasLive;
+
   List<int>? _timeSnap;
   List<double?>? _cpuSnap;
   List<double?>? _memSnap;
@@ -141,6 +147,11 @@ class StatusHistory {
   /// Appends [s]. Anything this refresh could not measure is `null`, which
   /// keeps every series index-aligned with [time].
   void add(StatusHistorySample s) {
+    _hasLive = true;
+    _append(s);
+  }
+
+  void _append(StatusHistorySample s) {
     // A repeated sampling instant means the source hasn't advanced (monitor
     // refreshes its metrics once per collection cycle, which is slower than
     // the app polls). Appending it again would flat-line the charts.
@@ -184,10 +195,12 @@ class StatusHistory {
         if (firstLive == null || s.timeMs < firstLive) s,
     ];
     if (older.isEmpty) return;
+    final hadLive = _hasLive;
     final live = [for (var i = 0; i < length; i++) _sampleAt(i)];
     _clear();
-    older.forEach(add);
-    live.forEach(add);
+    older.forEach(_append);
+    live.forEach(_append);
+    _hasLive = hadLive;
   }
 
   /// The sample at [i], devices included.

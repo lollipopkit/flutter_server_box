@@ -645,7 +645,7 @@ class ServerCardLine extends StatelessWidget {
       ServerConn.failed when _isBmcOff => (l10n.bmcPowerOff, StatePalette.idle),
       ServerConn.failed => (libL10n.retry, StatePalette.failed),
       ServerConn.finished when stale != null => (
-        stale.toAgoStr(),
+        serverStaleAgo(stale),
         StatePalette.warn,
       ),
       ServerConn.finished => (
