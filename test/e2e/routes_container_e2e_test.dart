@@ -20,6 +20,7 @@ import 'package:server_box/core/route/route_dialer.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/core/tailscale/bindings.dart';
 import 'package:server_box/core/tailscale/manager.dart';
+import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/route/credential.dart' as route;
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/host_cert_authority.dart';
@@ -28,6 +29,7 @@ import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
 import 'package:server_box/data/store/stores.dart';
 
+import '../helpers/route_e2e_harness.dart';
 import '../helpers/route_fixture.dart';
 import '../helpers/rust_lib_helper.dart';
 import '../helpers/test_db.dart';
@@ -415,6 +417,165 @@ void main() {
         );
         pinKey(privViaTsBastion.routes.first.nodeId, env.privateTargetFp);
         expect(await sshHostname(privViaTsBastion), 'private-target-e2e');
+
+        // Containerized Monitor as a relay hop across isolated private_net:
+        // Tailscale -> Monitor(ts-peer-a:3770) -> SSH(private-target:22)
+        final privSshViaTsMon = seedSshServer(
+          id: 'c-ts-mon-ssh-priv',
+          name: 'priv-ssh-via-ts-mon',
+          host: env.privateTargetIp,
+          port: 22,
+          user: env.sshUser,
+          keyId: 'k-e2e',
+          via: peerAMon.routes.first.nodeId,
+        );
+        pinKey(privSshViaTsMon.routes.first.nodeId, env.privateTargetFp);
+        expect(await sshHostname(privSshViaTsMon), 'private-target-e2e');
+
+        // Tailscale -> Monitor(ts-peer-a:3770) -> Monitor(private-target:3770)
+        final privMonViaTsMon = seedMonitorServer(
+          id: 'c-ts-mon-mon-priv',
+          name: 'priv-mon-via-ts-mon',
+          url: 'https://${env.privateTargetIp}:3770',
+          pwd: env.monitorPassword,
+          certSha256: env.privateTargetMonitorCertSha256,
+          via: peerAMon.routes.first.nodeId,
+        );
+        final monMonLease = await RouteDialService.acquireMonitor(
+          privMonViaTsMon,
+          timeout: const Duration(seconds: 25),
+          tailscaleStateRoot: tsStateRoot.path,
+        );
+        try {
+          expect((await monMonLease.client.metrics()).serverName, 'private-target');
+        } finally {
+          monMonLease.release();
+        }
+
+        // S6: Private target reachable via two independent bastion entries
+        // (mismatched/failing edge bastion -> falls over to Tailscale bastion entry).
+        final badEdgeBastion = seedSshServer(
+          id: 'c-s6-bad-edge',
+          name: 's6-bad-edge',
+          host: env.bastionHost,
+          port: env.bastionPort,
+          user: env.sshUser,
+          keyId: 'k-e2e',
+        );
+        // Deliberately pin a mismatched fingerprint on badEdgeBastion.
+        pinKey(badEdgeBastion.routes.first.nodeId, env.privateTargetFp);
+        const sidS6 = 'c-s6-dual-bastion';
+        final credS6 = route.SshCredential(
+          id: '$sidS6:c',
+          ownerServerId: sidS6,
+          user: env.sshUser,
+          keyIds: const ['k-e2e'],
+        );
+        final rEdge = SshNode(
+          id: '$sidS6:via-edge',
+          ownerServerId: sidS6,
+          host: env.privateTargetIp,
+          port: 22,
+          credentialId: credS6.id,
+          via: badEdgeBastion.routes.first.nodeId,
+        );
+        final rTs = SshNode(
+          id: '$sidS6:via-ts',
+          ownerServerId: sidS6,
+          host: env.privateTargetIp,
+          port: 22,
+          credentialId: credS6.id,
+          via: peerASsh.routes.first.nodeId,
+        );
+        final spiS6 = Spi(
+          id: sidS6,
+          name: 's6-container-dual-entry',
+          routes: [ServerRoute(nodeId: rEdge.id), ServerRoute(nodeId: rTs.id)],
+        );
+        Stores.server.saveWithOwned(
+          spiS6,
+          credentials: [credS6],
+          nodes: [rEdge, rTs],
+        );
+        pinKey(rEdge.id, env.privateTargetFp);
+        pinKey(rTs.id, env.privateTargetFp);
+        final s6Conn = await RouteDialService.dialSsh(
+          spiS6,
+          mode: DialMode.sequential,
+          tailscaleStateRoot: tsStateRoot.path,
+          timeout: const Duration(seconds: 25),
+        );
+        try {
+          expect(s6Conn.destination.id, rTs.id);
+          expect(
+            utf8.decode(await s6Conn.client.run('hostname')).trim(),
+            'private-target-e2e',
+          );
+        } finally {
+          s6Conn.client.close();
+        }
+
+        // ControlMaster: direct bastion hop reuses external ControlMaster
+        // without hop credentials, whereas an SshNode with via: TailscaleNode
+        // MUST NEVER reuse ControlMaster even with the exact same literal socket.
+        final master = await EphemeralControlMaster.startForEndpoint(
+          host: env.bastionHost,
+          port: env.bastionPort,
+          user: env.sshUser,
+          privateKeyPath: env.clientPrivateKeyPath,
+          literalSocketName: true,
+        );
+        addTearDown(master.stop);
+
+        final directCmJump = seedSshServer(
+          id: 'c-cm-direct-bastion',
+          name: 'cm-direct-bastion',
+          host: env.bastionHost,
+          port: env.bastionPort,
+          user: env.sshUser,
+          controlPath: master.controlPathTemplate,
+        );
+        final privViaDirectCm = seedSshServer(
+          id: 'c-cm-priv-ok',
+          name: 'cm-priv-ok',
+          host: env.privateTargetIp,
+          port: 22,
+          user: env.sshUser,
+          keyId: 'k-e2e',
+          via: directCmJump.routes.first.nodeId,
+        );
+        pinKey(privViaDirectCm.routes.first.nodeId, env.privateTargetFp);
+        expect(await sshHostname(privViaDirectCm), 'private-target-e2e');
+
+        final tsCmJump = seedSshServer(
+          id: 'c-cm-ts-jump',
+          name: 'cm-ts-jump',
+          host: env.tsPeerAIp,
+          port: 22,
+          user: env.sshUser,
+          controlPath: master.controlPathTemplate,
+          via: tsNodeA.id,
+        );
+        pinKey(tsCmJump.routes.first.nodeId, env.tsPeerAFp);
+        final privViaTsCm = seedSshServer(
+          id: 'c-cm-priv-blocked',
+          name: 'cm-priv-blocked',
+          host: env.privateTargetIp,
+          port: 22,
+          user: env.sshUser,
+          keyId: 'k-e2e',
+          via: tsCmJump.routes.first.nodeId,
+        );
+        pinKey(privViaTsCm.routes.first.nodeId, env.privateTargetFp);
+        await expectLater(
+          sshHostname(privViaTsCm),
+          throwsA(
+            anyOf(
+              isA<SSHAuthFailError>(),
+              isA<SSHErr>().having((e) => e.type, 'type', SSHErrType.auth),
+            ),
+          ),
+        );
 
         // Concurrent second TailscaleAccount (acct-b) -> ts-peer-b
         final peerBSsh = seedSshServer(

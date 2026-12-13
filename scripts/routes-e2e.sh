@@ -45,19 +45,51 @@ export PROXY_PASS="${PROXY_PASS:-e2eproxypass}"
 export MONITOR_PASSWORD="${MONITOR_PASSWORD:-RouteContainerMonPass!2026}"
 
 TMP_ROOT="${TMPDIR:-/tmp}"
-STATE_BASE="${TMP_ROOT%/}/sbox-routes-e2e-work"
+TMP_BASE="${TMP_ROOT%/}"
+CURRENT_FILE="${TMP_BASE}/sbox-routes-e2e.current"
+STATE_BASE=""
 
 compose() {
     docker compose -p "$PROJECT_NAME" -f "$COMPOSE_FILE" "$@"
 }
 
+is_safe_state_dir() {
+    case "$1" in
+        "${TMP_BASE}/sbox-routes-e2e."*)
+            [ -d "$1" ] && [ ! -L "$1" ]
+            ;;
+        *)
+            return 1
+            ;;
+    esac
+}
+
 teardown() {
-    if [ -d "$STATE_BASE" ]; then
-        WORK_DIR="$STATE_BASE" compose down -v --remove-orphans >/dev/null 2>&1 || true
-        rm -rf "$STATE_BASE"
-    else
-        WORK_DIR="/tmp" compose down -v --remove-orphans >/dev/null 2>&1 || true
+    prev="$STATE_BASE"
+    cur=""
+    if [ -f "$CURRENT_FILE" ] && [ ! -L "$CURRENT_FILE" ]; then
+        cur=$(cat "$CURRENT_FILE" 2>/dev/null || true)
     fi
+    if [ -z "$prev" ]; then
+        prev="$cur"
+    fi
+    # Only tear down containers owned by this run (or when MODE=down / current matches).
+    if [ -z "$cur" ] || [ -z "$prev" ] || [ "$cur" = "$prev" ]; then
+        if [ -n "$prev" ] && is_safe_state_dir "$prev"; then
+            WORK_DIR="$prev" compose down -v --remove-orphans >/dev/null 2>&1 || true
+        else
+            WORK_DIR="/tmp" compose down -v --remove-orphans >/dev/null 2>&1 || true
+        fi
+        if [ -f "$CURRENT_FILE" ] && [ ! -L "$CURRENT_FILE" ]; then
+            if [ -z "$prev" ] || [ "$cur" = "$prev" ]; then
+                rm -f "$CURRENT_FILE" || true
+            fi
+        fi
+    fi
+    if [ -n "$prev" ] && is_safe_state_dir "$prev"; then
+        rm -rf "$prev" || true
+    fi
+    STATE_BASE=""
 }
 
 if [ "$MODE" = "down" ]; then
@@ -108,6 +140,10 @@ wait_http() { # url [max_tries]
 
 bring_up() {
     teardown
+    STATE_BASE=$(mktemp -d "${TMP_BASE}/sbox-routes-e2e.XXXXXX")
+    tmp_cur=$(mktemp "${TMP_BASE}/sbox-routes-e2e.cur.XXXXXX")
+    printf '%s\n' "$STATE_BASE" > "$tmp_cur"
+    mv -f "$tmp_cur" "$CURRENT_FILE"
     mkdir -p "$STATE_BASE/keys" "$STATE_BASE/state" "$STATE_BASE/headscale"
     chmod 777 "$STATE_BASE/state"
     export WORK_DIR="$STATE_BASE"
@@ -233,7 +269,11 @@ PY
 build_images
 
 if [ "$MODE" = "up" ]; then
+    trap teardown EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
     bring_up
+    trap - EXIT INT TERM
     exit 0
 fi
 

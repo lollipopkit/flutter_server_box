@@ -146,6 +146,34 @@ Future<void> waitUntilCondition(
   throw TimeoutException(reason ?? 'Condition not met', timeout);
 }
 
+Future<String> generateEncryptedEd25519KeyPem(String passphrase) async {
+  final keygen = resolveLocalSshKeygenPath();
+  if (keygen == null) {
+    throw StateError('ssh-keygen not found');
+  }
+  final dir = await Directory.systemTemp.createTemp('sbox-enckey-');
+  try {
+    final keyPath = '${dir.path}/id_ed25519';
+    final res = await Process.run(keygen, [
+      '-t',
+      'ed25519',
+      '-N',
+      passphrase,
+      '-f',
+      keyPath,
+      '-q',
+    ]);
+    if (res.exitCode != 0) {
+      throw StateError('ssh-keygen encrypted key failed: ${res.stderr}');
+    }
+    return await File(keyPath).readAsString();
+  } finally {
+    if (dir.existsSync()) {
+      await dir.delete(recursive: true);
+    }
+  }
+}
+
 /// Real ephemeral OpenSSH daemon bound to `127.0.0.1` with server-side
 /// connection/auth log inspection.
 final class EphemeralSshd {
@@ -789,6 +817,7 @@ final class LocalForwardingProxy {
   static Future<LocalForwardingProxy> startSocks5({
     String? requiredUser,
     String? requiredPwd,
+    Map<String, ({String host, int port})> targetRewrites = const {},
   }) async {
     final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
     final proxy = LocalForwardingProxy._(server);
@@ -802,6 +831,7 @@ final class LocalForwardingProxy {
           requireAuth: requireAuth,
           requiredUser: requiredUser ?? '',
           requiredPwd: requiredPwd ?? '',
+          targetRewrites: targetRewrites,
         ).whenComplete(() => proxy._activeSockets.remove(client)),
       );
     }, onError: (_) {});
@@ -811,6 +841,8 @@ final class LocalForwardingProxy {
   static Future<LocalForwardingProxy> startHttpConnect({
     String? requiredUser,
     String? requiredPwd,
+    int? rejectAllWithStatus,
+    Map<String, ({String host, int port})> targetRewrites = const {},
   }) async {
     final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
     final proxy = LocalForwardingProxy._(server);
@@ -824,6 +856,8 @@ final class LocalForwardingProxy {
           client: client,
           proxy: proxy,
           expectedBasicToken: expectedToken,
+          rejectAllWithStatus: rejectAllWithStatus,
+          targetRewrites: targetRewrites,
         ).whenComplete(() => proxy._activeSockets.remove(client)),
       );
     }, onError: (_) {});
@@ -836,6 +870,7 @@ final class LocalForwardingProxy {
     required bool requireAuth,
     required String requiredUser,
     required String requiredPwd,
+    Map<String, ({String host, int port})> targetRewrites = const {},
   }) async {
     final head = SocketHead(client);
     unawaited(client.done.catchError((_) {}));
@@ -912,12 +947,16 @@ final class LocalForwardingProxy {
       final port = (portBytes[0] << 8) | portBytes[1];
 
       proxy.connectionsHandled++;
-      proxy.connectedTargets.add('$host:$port');
+      final targetKey = '$host:$port';
+      proxy.connectedTargets.add(targetKey);
+      final rewrite = targetRewrites[targetKey];
+      final dialHost = rewrite?.host ?? host;
+      final dialPort = rewrite?.port ?? port;
 
       try {
         upstream = await Socket.connect(
-          host,
-          port,
+          dialHost,
+          dialPort,
           timeout: const Duration(seconds: 3),
         );
       } catch (_) {
@@ -945,6 +984,8 @@ final class LocalForwardingProxy {
     required Socket client,
     required LocalForwardingProxy proxy,
     required String? expectedBasicToken,
+    int? rejectAllWithStatus,
+    Map<String, ({String host, int port})> targetRewrites = const {},
   }) async {
     final head = SocketHead(client);
     unawaited(client.done.catchError((_) {}));
@@ -955,6 +996,18 @@ final class LocalForwardingProxy {
       final parts = lines.first.split(' ');
       if (parts.length < 3 || parts[0] != 'CONNECT') {
         client.add(utf8.encode('HTTP/1.1 405 Method Not Allowed\r\n\r\n'));
+        await client.flush();
+        return;
+      }
+
+      if (rejectAllWithStatus != null) {
+        proxy.authFailures++;
+        final reason = rejectAllWithStatus == 403
+            ? 'Forbidden'
+            : 'Proxy Authentication Required';
+        client.add(
+          utf8.encode('HTTP/1.1 $rejectAllWithStatus $reason\r\n\r\n'),
+        );
         await client.flush();
         return;
       }
@@ -991,12 +1044,16 @@ final class LocalForwardingProxy {
       }
 
       proxy.connectionsHandled++;
-      proxy.connectedTargets.add('$host:$port');
+      final targetKey = '$host:$port';
+      proxy.connectedTargets.add(targetKey);
+      final rewrite = targetRewrites[targetKey];
+      final dialHost = rewrite?.host ?? host;
+      final dialPort = rewrite?.port ?? port;
 
       try {
         upstream = await Socket.connect(
-          host,
-          port,
+          dialHost,
+          dialPort,
           timeout: const Duration(seconds: 3),
         );
       } catch (_) {
@@ -1250,24 +1307,47 @@ final class EphemeralControlMaster {
   EphemeralControlMaster._({
     required this.dir,
     required this.controlPathTemplate,
-    required this.sshd,
+    required this.host,
+    required this.port,
+    required this.user,
     required this.sshPath,
+    required this.pid,
   });
 
   final Directory dir;
   final String controlPathTemplate;
-  final EphemeralSshd sshd;
+  final String host;
+  final int port;
+  final String user;
   final String sshPath;
+  final int? pid;
 
-  static Future<EphemeralControlMaster> start(EphemeralSshd sshd) async {
+  static final _masterPidRe = RegExp(r'pid=(\d+)');
+
+  static Future<EphemeralControlMaster> start(EphemeralSshd sshd) =>
+      startForEndpoint(
+        host: '127.0.0.1',
+        port: sshd.port,
+        user: sshd.user,
+        privateKeyPath: sshd.clientKeyPath,
+      );
+
+  static Future<EphemeralControlMaster> startForEndpoint({
+    required String host,
+    required int port,
+    required String user,
+    required String privateKeyPath,
+    bool literalSocketName = false,
+  }) async {
     final sshPath = resolveLocalSshPath();
     if (sshPath == null) {
       throw StateError('ssh binary not found');
     }
     // Keep path short for macOS sockaddr_un.sun_path (104 bytes max).
     final dir = await Directory('/tmp').createTemp('sbmcm-');
-    final controlPath = '${dir.path}/m-%C';
+    final controlPath = literalSocketName ? '${dir.path}/m.sock' : '${dir.path}/m-%C';
     var masterStarted = false;
+    int? parsedPid;
     try {
       final res = await Process.run(sshPath, [
         '-F',
@@ -1287,12 +1367,12 @@ final class EphemeralControlMaster {
         '-o',
         'BatchMode=yes',
         '-i',
-        sshd.clientKeyPath,
+        privateKeyPath,
         '-p',
-        '${sshd.port}',
+        '$port',
         '-fN',
-        '${sshd.user}@127.0.0.1',
-      ]);
+        '$user@$host',
+      ]).timeout(const Duration(seconds: 10));
       if (res.exitCode != 0) {
         throw StateError(
           'ssh ControlMaster start failed (${res.exitCode}): ${res.stderr}',
@@ -1307,24 +1387,32 @@ final class EphemeralControlMaster {
         '-o',
         'ControlPath=$controlPath',
         '-p',
-        '${sshd.port}',
-        '${sshd.user}@127.0.0.1',
-      ]);
+        '$port',
+        '$user@$host',
+      ]).timeout(const Duration(seconds: 5));
       if (check.exitCode != 0) {
         throw StateError(
           'ssh ControlMaster check failed (${check.exitCode}): ${check.stderr}',
         );
       }
+      final pidMatch = _masterPidRe.firstMatch('${check.stderr}\n${check.stdout}');
+      if (pidMatch != null) {
+        parsedPid = int.tryParse(pidMatch.group(1)!);
+      }
       return EphemeralControlMaster._(
         dir: dir,
         controlPathTemplate: controlPath,
-        sshd: sshd,
+        host: host,
+        port: port,
+        user: user,
         sshPath: sshPath,
+        pid: parsedPid,
       );
     } catch (_) {
       if (masterStarted) {
+        var exited = false;
         try {
-          await Process.run(sshPath, [
+          final exitRes = await Process.run(sshPath, [
             '-F',
             '/dev/null',
             '-O',
@@ -1332,10 +1420,14 @@ final class EphemeralControlMaster {
             '-o',
             'ControlPath=$controlPath',
             '-p',
-            '${sshd.port}',
-            '${sshd.user}@127.0.0.1',
+            '$port',
+            '$user@$host',
           ]).timeout(const Duration(seconds: 3));
+          exited = exitRes.exitCode == 0;
         } catch (_) {}
+        if (!exited && parsedPid != null) {
+          Process.killPid(parsedPid, ProcessSignal.sigterm);
+        }
       }
       if (dir.existsSync()) await dir.delete(recursive: true);
       rethrow;
@@ -1343,8 +1435,9 @@ final class EphemeralControlMaster {
   }
 
   Future<void> stop() async {
+    var exited = false;
     try {
-      await Process.run(sshPath, [
+      final exitRes = await Process.run(sshPath, [
         '-F',
         '/dev/null',
         '-O',
@@ -1352,10 +1445,14 @@ final class EphemeralControlMaster {
         '-o',
         'ControlPath=$controlPathTemplate',
         '-p',
-        '${sshd.port}',
-        '${sshd.user}@127.0.0.1',
+        '$port',
+        '$user@$host',
       ]).timeout(const Duration(seconds: 3));
+      exited = exitRes.exitCode == 0;
     } catch (_) {}
+    if (!exited && pid != null) {
+      Process.killPid(pid!, ProcessSignal.sigterm);
+    }
     if (dir.existsSync()) {
       await dir.delete(recursive: true);
     }

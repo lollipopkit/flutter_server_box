@@ -46,6 +46,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/monitor/http.dart';
 import 'package:server_box/core/route/connection.dart';
 import 'package:server_box/core/route/dial_cancel.dart';
+import 'package:server_box/core/route/failures.dart';
 import 'package:server_box/core/route/hop_pool.dart';
 import 'package:server_box/core/route/node_dialers.dart';
 import 'package:server_box/core/route/route_dial_service.dart';
@@ -56,7 +57,9 @@ import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/ssh/host_key_probe.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/core/ssh/mosh.dart';
+import 'package:server_box/core/ssh/noninteractive.dart';
 import 'package:server_box/core/utils/server_tcp.dart';
+import 'package:server_box/core/utils/transport_failover.dart';
 import 'package:server_box/data/file/backend/ssh.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/route/credential.dart' as route;
@@ -772,6 +775,158 @@ void main() {
         } finally {
           await hopPool.closeAll();
         }
+      });
+
+      test('S5 4-hop chain (Proxy->SSH->SSH->SSH) and S6 bastion with two entry routes failover', () async {
+        // S5: 4-node chain Proxy(SOCKS5) -> Bastion A (sshdA) -> Bastion B (sshdB) -> Target (sshdA).
+        final s5 = saveProxy(
+          id: 'p-s5-4hop',
+          type: ProxyType.socks5,
+          port: socks5Auth.port,
+          user: 's5u',
+          pwd: 's5p',
+        );
+        final hopA = seedSshServer(
+          id: 's5-hop-a',
+          name: 's5-hop-a',
+          host: '127.0.0.1',
+          port: sshdA.port,
+          user: sshdA.user,
+          keyId: 'k1',
+          via: s5.id,
+        );
+        final hopB = seedSshServer(
+          id: 's5-hop-b',
+          name: 's5-hop-b',
+          host: '127.0.0.1',
+          port: sshdB.port,
+          user: sshdB.user,
+          keyId: 'k1',
+          via: hopA.routes.first.nodeId,
+        );
+        final target4Hop = seedSshServer(
+          id: 's5-target-4hop',
+          name: 's5-target-4hop',
+          host: '127.0.0.1',
+          port: sshdA.port,
+          user: sshdA.user,
+          keyId: 'k1',
+          via: hopB.routes.first.nodeId,
+        );
+        expect(await runSshEcho(target4Hop, 'four-hop-ok'), 'four-hop-ok');
+        expect(socks5Auth.connectionsHandled, 1);
+
+        // S6: One bastion reachable via two distinct entry nodes (entry1 down ->
+        // fails over to entry2; entry1 impostor mismatch -> fails over to entry2).
+        final entry1Proxy = await FaultTcpProxy.start(sshdB.port);
+        addTearDown(entry1Proxy.close);
+        entry1Proxy.setMode(FaultProxyMode.refuse);
+
+        final bastionEntry1 = seedSshServer(
+          id: 's6-b-lan',
+          name: 'bastion-lan',
+          host: '127.0.0.1',
+          port: entry1Proxy.port,
+          user: sshdA.user,
+          keyId: 'k1',
+        );
+        final bastionEntry2 = seedSshServer(
+          id: 's6-b-alt',
+          name: 'bastion-alt',
+          host: '127.0.0.1',
+          port: sshdA.port,
+          user: sshdA.user,
+          keyId: 'k1',
+        );
+        final b1Id = bastionEntry1.routes.first.nodeId;
+        final b2Id = bastionEntry2.routes.first.nodeId;
+        pinHostKey(b1Id, sshdA); // expects sshdA (will mismatch when pointing to sshdB!)
+        pinHostKey(b2Id, sshdA);
+
+        const sid = 's6-target';
+        final cred = route.SshCredential(
+          id: '$sid:c',
+          ownerServerId: sid,
+          user: sshdB.user,
+          keyIds: const ['k1'],
+        );
+        final rViaEntry1 = SshNode(
+          id: '$sid:via-lan',
+          ownerServerId: sid,
+          host: '127.0.0.1',
+          port: sshdB.port,
+          credentialId: cred.id,
+          via: b1Id,
+        );
+        final rViaEntry1b = SshNode(
+          id: '$sid:via-lan-2',
+          ownerServerId: sid,
+          host: 'localhost',
+          port: sshdB.port,
+          credentialId: cred.id,
+          via: b1Id,
+        );
+        final rViaEntry2 = SshNode(
+          id: '$sid:via-alt',
+          ownerServerId: sid,
+          host: '127.0.0.1',
+          port: sshdB.port,
+          credentialId: cred.id,
+          via: b2Id,
+        );
+        final s6Spi = Spi(
+          id: sid,
+          name: 's6-dual-entry-bastion',
+          dialMode: DialMode.race,
+          routes: [
+            ServerRoute(nodeId: rViaEntry1.id),
+            ServerRoute(nodeId: rViaEntry1b.id),
+            ServerRoute(nodeId: rViaEntry2.id),
+          ],
+        );
+        Stores.server.saveWithOwned(
+          s6Spi,
+          credentials: [cred],
+          nodes: [rViaEntry1, rViaEntry1b, rViaEntry2],
+        );
+        pinHostKey(rViaEntry1.id, sshdB);
+        pinHostKey(rViaEntry1b.id, sshdB);
+        pinHostKey(rViaEntry2.id, sshdB);
+
+        // Case 1: entry1 refused -> fails over cleanly to entry2.
+        final c1 = await RouteDialService.dialSsh(
+          s6Spi,
+          mode: DialMode.sequential,
+        );
+        try {
+          expect(c1.destination.id, rViaEntry2.id);
+          expect(utf8.decode(await c1.client.run('echo s6-refuse')).trim(), 's6-refuse');
+        } finally {
+          c1.client.close();
+        }
+
+        // Case 2: entry1 now answers with wrong sshd (impostor mismatch) ->
+        // excludes b1Id after 1 TCP attempt (skipping rViaEntry1b), sends 0 auth
+        // to sshdB via entry1, and succeeds via entry2 (1 auth total on sshdB).
+        entry1Proxy.resetCounters();
+        sshdB.resetCounters();
+        entry1Proxy.setMode(FaultProxyMode.pass);
+        final c2 = await RouteDialService.dialSsh(
+          s6Spi,
+          mode: DialMode.sequential,
+        );
+        try {
+          expect(c2.destination.id, rViaEntry2.id);
+          expect(utf8.decode(await c2.client.run('echo s6-mismatch')).trim(), 's6-mismatch');
+        } finally {
+          c2.client.close();
+        }
+        await waitUntilCondition(
+          () => sshdB.authAttemptCount >= 1,
+          timeout: const Duration(seconds: 3),
+        );
+        expect(entry1Proxy.accepted, 1);
+        expect(sshdB.authAttemptCount, 1);
       });
     });
 
@@ -2032,6 +2187,663 @@ void main() {
         // badHttp was tried ONCE (h1 -> 407), then excluded so h2 was skipped.
         expect(httpBasic.authFailures, 1);
         expect(socks5Auth.connectionsHandled, 1);
+
+        // HTTP CONNECT 403 Forbidden proxy denial also excludes remaining candidates through badHttp403.
+        socks5Auth.resetCounters();
+        final forbiddenProxy = await LocalForwardingProxy.startHttpConnect(
+          rejectAllWithStatus: 403,
+        );
+        addTearDown(forbiddenProxy.close);
+        final badHttp403 = saveProxy(
+          id: 'p-bad-http-403',
+          type: ProxyType.http,
+          port: forbiddenProxy.port,
+        );
+        const sid403 = 'srv-http-403-failover';
+        final cred403 = route.SshCredential(
+          id: '$sid403:c',
+          ownerServerId: sid403,
+          user: sshdA.user,
+          keyIds: const ['k1'],
+        );
+        final f1 = SshNode(
+          id: '$sid403:f1',
+          ownerServerId: sid403,
+          host: '127.0.0.1',
+          port: sshdA.port,
+          credentialId: cred403.id,
+          via: badHttp403.id,
+        );
+        final f2 = SshNode(
+          id: '$sid403:f2',
+          ownerServerId: sid403,
+          host: 'localhost',
+          port: sshdB.port,
+          credentialId: cred403.id,
+          via: badHttp403.id,
+        );
+        final f3 = SshNode(
+          id: '$sid403:f3',
+          ownerServerId: sid403,
+          host: '127.0.0.1',
+          port: sshdA.port,
+          credentialId: cred403.id,
+          via: goodS5.id,
+        );
+        final spi403 = Spi(
+          id: sid403,
+          name: 'http-403-denial',
+          routes: [
+            ServerRoute(nodeId: f1.id),
+            ServerRoute(nodeId: f2.id),
+            ServerRoute(nodeId: f3.id),
+          ],
+        );
+        Stores.server.saveWithOwned(
+          spi403,
+          credentials: [cred403],
+          nodes: [f1, f2, f3],
+        );
+        pinHostKey(f1.id, sshdA);
+        pinHostKey(f2.id, sshdB);
+        pinHostKey(f3.id, sshdA);
+
+        final conn403 = await RouteDialService.dialSsh(
+          spi403,
+          mode: DialMode.sequential,
+        );
+        try {
+          expect(conn403.destination.id, f3.id);
+        } finally {
+          conn403.client.close();
+        }
+        expect(forbiddenProxy.authFailures, 1);
+        expect(socks5Auth.connectionsHandled, 1);
+      });
+
+      test('disabled routes are skipped, and all-candidates-failed returns typed per-candidate RouteDialException', () async {
+        // 1. ServerRoute(enabled: false) is completely skipped during dialing.
+        final disabledProxy = await FaultTcpProxy.start(sshdB.port);
+        addTearDown(disabledProxy.close);
+        const sidDis = 'srv-disabled-route';
+        final credDis = route.SshCredential(
+          id: '$sidDis:c',
+          ownerServerId: sidDis,
+          user: sshdA.user,
+          keyIds: const ['k1'],
+        );
+        final nDisabled = SshNode(
+          id: '$sidDis:dis',
+          ownerServerId: sidDis,
+          host: '127.0.0.1',
+          port: disabledProxy.port,
+          credentialId: credDis.id,
+        );
+        final nEnabled = SshNode(
+          id: '$sidDis:en',
+          ownerServerId: sidDis,
+          host: '127.0.0.1',
+          port: sshdA.port,
+          credentialId: credDis.id,
+        );
+        final spiDis = Spi(
+          id: sidDis,
+          name: 'disabled-route',
+          routes: [
+            ServerRoute(nodeId: nDisabled.id, enabled: false),
+            ServerRoute(nodeId: nEnabled.id, enabled: true),
+          ],
+        );
+        Stores.server.saveWithOwned(
+          spiDis,
+          credentials: [credDis],
+          nodes: [nDisabled, nEnabled],
+        );
+        pinHostKey(nDisabled.id, sshdB);
+        pinHostKey(nEnabled.id, sshdA);
+
+        final connDis = await RouteDialService.dialSsh(
+          spiDis,
+          mode: DialMode.sequential,
+        );
+        try {
+          expect(connDis.destination.id, nEnabled.id);
+        } finally {
+          connDis.client.close();
+        }
+        expect(disabledProxy.accepted, 0);
+
+        // 2. All candidates failing returns RouteDialException with typed per-candidate failures.
+        final badS5 = saveProxy(
+          id: 'p-allfail-s5',
+          type: ProxyType.socks5,
+          port: socks5Auth.port,
+          user: 's5u',
+          pwd: 'bad-password',
+        );
+        const sidFail = 'srv-all-fail';
+        final credFail = route.SshCredential(
+          id: '$sidFail:c',
+          ownerServerId: sidFail,
+          user: sshdA.user,
+          keyIds: const ['k1'],
+        );
+        final rUnreach = SshNode(
+          id: '$sidFail:unreach',
+          ownerServerId: sidFail,
+          host: '127.0.0.1',
+          port: closedPort,
+          credentialId: credFail.id,
+        );
+        final rMismatch = SshNode(
+          id: '$sidFail:mismatch',
+          ownerServerId: sidFail,
+          host: '127.0.0.1',
+          port: sshdB.port,
+          credentialId: credFail.id,
+        );
+        final rProxyDeny = SshNode(
+          id: '$sidFail:proxy',
+          ownerServerId: sidFail,
+          host: '127.0.0.1',
+          port: sshdA.port,
+          credentialId: credFail.id,
+          via: badS5.id,
+        );
+        final spiFail = Spi(
+          id: sidFail,
+          name: 'all-fail-typed',
+          routes: [
+            ServerRoute(nodeId: rUnreach.id),
+            ServerRoute(nodeId: rMismatch.id),
+            ServerRoute(nodeId: rProxyDeny.id),
+          ],
+        );
+        Stores.server.saveWithOwned(
+          spiFail,
+          credentials: [credFail],
+          nodes: [rUnreach, rMismatch, rProxyDeny],
+        );
+        pinHostKey(rMismatch.id, sshdA); // mismatched pin for sshdB
+        pinHostKey(rProxyDeny.id, sshdA);
+
+        RouteDialException? dialEx;
+        try {
+          await RouteDialService.dialSpi(
+            spiFail,
+            mode: DialMode.sequential,
+            unattended: NonInteractiveSsh(),
+            returnHostKeyMismatchDirectly: true,
+          );
+        } on RouteDialException catch (e) {
+          dialEx = e;
+        }
+        expect(dialEx, isNotNull);
+        expect(dialEx!.failures, hasLength(3));
+        expect(dialEx.failures[0].route.nodeId, rUnreach.id);
+        expect(dialEx.failures[0].failureClass, DialFailureClass.unreachable);
+        expect(dialEx.failures[1].route.nodeId, rMismatch.id);
+        expect(
+          dialEx.failures[1].failureClass,
+          DialFailureClass.verificationMismatch,
+        );
+        expect(dialEx.failures[2].route.nodeId, rProxyDeny.id);
+        expect(dialEx.failures[2].failingNodeId, badS5.id);
+        expect(dialEx.failures[2].failureClass, DialFailureClass.proxyDenial);
+      });
+
+      test('Monitor TLS unpinned cert raises certUnconfirmed; remote plain HTTP requires allowInsecure', () async {
+        // 1. Self-signed HTTPS Monitor with no certSha256 and allowInsecure=false -> certUnconfirmed.
+        final unpinned = seedMonitorServer(
+          id: 'mon-tls-unpinned',
+          name: 'mon-tls-unpinned',
+          url: monTls.url,
+          pwd: monTls.password,
+          allowInsecure: false,
+        );
+        MonitorHttpErr? certErr;
+        try {
+          await RouteDialService.acquireMonitor(unpinned);
+        } on MonitorHttpErr catch (e) {
+          certErr = e;
+        }
+        expect(certErr, isNotNull);
+        expect(certErr!.type, MonitorHttpErrType.certUnconfirmed);
+        expect(certErr.cert, isNotNull);
+        expect(certErr.cert!.fingerprint, monTls.certSha256);
+
+        // 2. Even with allowInsecure=true, self-signed HTTPS still enforces cert pinning
+        //    (allowInsecure only permits plaintext HTTP to non-loopback remotes).
+        final tlsWithAllowInsecure = seedMonitorServer(
+          id: 'mon-tls-allow-insecure',
+          name: 'mon-tls-allow-insecure',
+          url: monTls.url,
+          pwd: monTls.password,
+          allowInsecure: true,
+        );
+        await expectLater(
+          RouteDialService.acquireMonitor(tlsWithAllowInsecure),
+          throwsA(
+            isA<MonitorHttpErr>().having(
+              (e) => e.type,
+              'type',
+              MonitorHttpErrType.certUnconfirmed,
+            ),
+          ),
+        );
+
+        // 3. Plain HTTP to a non-loopback endpoint is refused client-side when
+        //    allowInsecure=false (zero traffic forwarded through proxy), whereas
+        //    allowInsecure=true dials over plain HTTP through a local rewriting
+        //    SOCKS5 proxy to monHttpA (no external network traffic).
+        final rewriteSocks = await LocalForwardingProxy.startSocks5(
+          requiredUser: 's5u',
+          requiredPwd: 's5p',
+          targetRewrites: {
+            '192.0.2.1:3770': (host: '127.0.0.1', port: monHttpA.port),
+          },
+        );
+        addTearDown(rewriteSocks.close);
+        final s5 = saveProxy(
+          id: 'p-http-allow-insec',
+          type: ProxyType.socks5,
+          port: rewriteSocks.port,
+          user: 's5u',
+          pwd: 's5p',
+        );
+        final remotePlainBlocked = seedMonitorServer(
+          id: 'mon-remote-plain-blocked',
+          name: 'mon-remote-plain-blocked',
+          url: 'http://192.0.2.1:3770',
+          pwd: monHttpA.password,
+          allowInsecure: false,
+          via: s5.id,
+        );
+        await expectLater(
+          RouteDialService.acquireMonitor(
+            remotePlainBlocked,
+            timeout: const Duration(seconds: 2),
+          ),
+          throwsA(
+            isA<MonitorHttpErr>().having(
+              (e) => e.type,
+              'type',
+              MonitorHttpErrType.net,
+            ),
+          ),
+        );
+        expect(rewriteSocks.connectionsHandled, 0);
+
+        final remotePlainAllowed = seedMonitorServer(
+          id: 'mon-remote-plain-allowed',
+          name: 'mon-remote-plain-allowed',
+          url: 'http://192.0.2.1:3770',
+          pwd: monHttpA.password,
+          allowInsecure: true,
+          via: s5.id,
+        );
+        final plainLease = await RouteDialService.acquireMonitor(
+          remotePlainAllowed,
+          timeout: const Duration(seconds: 5),
+        );
+        try {
+          expect((await plainLease.client.metrics()).serverName, 'mon-a');
+        } finally {
+          plainLease.release();
+        }
+        expect(rewriteSocks.connectionsHandled, greaterThan(0));
+      });
+
+      test('user decisions (unattended locked key SshInteractionRequired & in-flight DialCancel) stop without fallback', () async {
+        // 1. Unattended dial hitting a passphrase-protected key triggers SshInteractionRequired
+        //    and stops immediately without falling back to a healthy second route.
+        final encPem = await generateEncryptedEd25519KeyPem('e2e-locked-pass');
+        Stores.key.put(
+          PrivateKeyInfo(id: 'k-locked', name: 'locked-key', key: encPem),
+        );
+
+        const sidLock = 'srv-locked-key';
+        final lockedCred = route.SshCredential(
+          id: '$sidLock:c-lock',
+          ownerServerId: sidLock,
+          user: sshdA.user,
+          keyIds: const ['k-locked'],
+        );
+        final okCred = route.SshCredential(
+          id: '$sidLock:c-ok',
+          ownerServerId: sidLock,
+          user: sshdB.user,
+          keyIds: const ['k1'],
+        );
+        final rLocked = SshNode(
+          id: '$sidLock:r1',
+          ownerServerId: sidLock,
+          host: '127.0.0.1',
+          port: sshdA.port,
+          credentialId: lockedCred.id,
+        );
+        final rFallback = SshNode(
+          id: '$sidLock:r2',
+          ownerServerId: sidLock,
+          host: '127.0.0.1',
+          port: sshdB.port,
+          credentialId: okCred.id,
+        );
+        final spiLock = Spi(
+          id: sidLock,
+          name: 'locked-key',
+          routes: [
+            ServerRoute(nodeId: rLocked.id),
+            ServerRoute(nodeId: rFallback.id),
+          ],
+        );
+        Stores.server.saveWithOwned(
+          spiLock,
+          credentials: [lockedCred, okCred],
+          nodes: [rLocked, rFallback],
+        );
+        pinHostKey(rLocked.id, sshdA);
+        pinHostKey(rFallback.id, sshdB);
+
+        final gate = NonInteractiveSsh();
+        await expectLater(
+          RouteDialService.dialSsh(
+            spiLock,
+            mode: DialMode.sequential,
+            unattended: gate,
+          ),
+          throwsA(isA<SshInteractionRequired>()),
+        );
+        expect(gate.needsUser, isTrue);
+        expect(sshdB.authAttemptCount, 0);
+
+        // 2. Cancelling an in-flight dial via DialCancel stops immediately without trying route 2.
+        final blackholeCancelProxy = await FaultTcpProxy.start(sshdA.port);
+        addTearDown(blackholeCancelProxy.close);
+        blackholeCancelProxy.setMode(FaultProxyMode.blackhole);
+
+        const sidCancel = 'srv-dial-cancel';
+        final cancelCred = route.SshCredential(
+          id: '$sidCancel:c',
+          ownerServerId: sidCancel,
+          user: sshdA.user,
+          keyIds: const ['k1'],
+        );
+        final c1 = SshNode(
+          id: '$sidCancel:c1',
+          ownerServerId: sidCancel,
+          host: '127.0.0.1',
+          port: blackholeCancelProxy.port,
+          credentialId: cancelCred.id,
+        );
+        final c2 = SshNode(
+          id: '$sidCancel:c2',
+          ownerServerId: sidCancel,
+          host: '127.0.0.1',
+          port: sshdB.port,
+          credentialId: cancelCred.id,
+        );
+        final spiCancel = Spi(
+          id: sidCancel,
+          name: 'dial-cancel',
+          routes: [ServerRoute(nodeId: c1.id), ServerRoute(nodeId: c2.id)],
+        );
+        Stores.server.saveWithOwned(
+          spiCancel,
+          credentials: [cancelCred],
+          nodes: [c1, c2],
+        );
+        pinHostKey(c1.id, sshdA);
+        pinHostKey(c2.id, sshdB);
+
+        final cancelToken = DialCancel();
+        final dialFuture = RouteDialService.dialSpi(
+          spiCancel,
+          mode: DialMode.sequential,
+          cancel: cancelToken,
+        );
+        await waitUntilCondition(
+          () => blackholeCancelProxy.accepted > 0,
+          timeout: const Duration(seconds: 3),
+        );
+        cancelToken.cancel();
+        await expectLater(
+          dialFuture,
+          throwsA(
+            isA<RouteDialException>()
+                .having((e) => e.failures, 'failures', hasLength(1))
+                .having(
+                  (e) => e.failures.single.failureClass,
+                  'failureClass',
+                  DialFailureClass.userDecision,
+                )
+                .having(
+                  (e) => e.primaryError,
+                  'primaryError',
+                  isA<DialCancelledException>(),
+                ),
+          ),
+        );
+        expect(sshdB.authAttemptCount, 0);
+      });
+
+      test('post-login Monitor 401 re-authenticates in place and 403 insecure_transport stays with operation without route failover', () async {
+        var loginCalls = 0;
+        var execCalls = 0;
+        final execAuthHeaders = <String?>[];
+        final stubMonitor = await HttpServer.bind(
+          InternetAddress.loopbackIPv4,
+          0,
+        );
+        stubMonitor.listen((req) async {
+          if (req.uri.path == '/api/v1/health') {
+            req.response
+              ..headers.contentType = ContentType.json
+              ..write(
+                jsonEncode({
+                  'status': 'ok',
+                  'protocol': 2,
+                  'min_client_protocol': 1,
+                }),
+              );
+            await req.response.close();
+          } else if (req.uri.path == '/api/v1/login') {
+            loginCalls++;
+            req.response
+              ..headers.contentType = ContentType.json
+              ..write(jsonEncode({'token': 'tok-$loginCalls'}));
+            await req.response.close();
+          } else if (req.uri.path == '/api/v1/exec') {
+            execCalls++;
+            execAuthHeaders.add(req.headers.value(HttpHeaders.authorizationHeader));
+            if (execCalls == 1) {
+              // Expired token -> MonitorHttpClient must re-login and retry in place.
+              req.response.statusCode = 401;
+              req.response.headers.contentType = ContentType.json;
+              req.response.write(jsonEncode({'error': 'unauthorized'}));
+            } else if (execCalls == 2) {
+              req.response.statusCode = 200;
+              req.response.headers.contentType = ContentType.json;
+              req.response.write(
+                jsonEncode({
+                  'exit_code': 0,
+                  'stdout': 'reauthed-ok\n',
+                  'stderr': '',
+                }),
+              );
+            } else {
+              // Post-login 403 insecure_transport must stay with the operation,
+              // never invalidating the lease or failing over to the backup SSH route.
+              req.response.statusCode = 403;
+              req.response.headers.contentType = ContentType.json;
+              req.response.write(
+                jsonEncode({
+                  'error': 'forbidden',
+                  'message': 'insecure_transport',
+                }),
+              );
+            }
+            await req.response.close();
+          } else {
+            req.response.statusCode = 404;
+            await req.response.close();
+          }
+        });
+        addTearDown(() => stubMonitor.close(force: true));
+
+        const sid = 'srv-mon-postlogin';
+        final monCred = route.MonitorCredential(
+          id: '$sid:mc',
+          ownerServerId: sid,
+          pwd: 'stub-pass',
+        );
+        final sshCred = route.SshCredential(
+          id: '$sid:sc',
+          ownerServerId: sid,
+          user: sshdA.user,
+          keyIds: const ['k1'],
+        );
+        final monNode = MonitorNode(
+          id: '$sid:mon',
+          ownerServerId: sid,
+          url: Uri.parse('http://127.0.0.1:${stubMonitor.port}'),
+          credentialId: monCred.id,
+        );
+        final sshBackup = SshNode(
+          id: '$sid:ssh',
+          ownerServerId: sid,
+          host: '127.0.0.1',
+          port: sshdA.port,
+          credentialId: sshCred.id,
+        );
+        final spi = Spi(
+          id: sid,
+          name: 'mon-postlogin',
+          routes: [
+            ServerRoute(nodeId: monNode.id),
+            ServerRoute(nodeId: sshBackup.id),
+          ],
+        );
+        Stores.server.saveWithOwned(
+          spi,
+          credentials: [monCred, sshCred],
+          nodes: [monNode, sshBackup],
+        );
+        pinHostKey(sshBackup.id, sshdA);
+
+        final holder = RouteMonitorHolder(
+          (c) => RouteDialService.acquireMonitor(spi, cancel: c),
+        );
+        addTearDown(holder.release);
+
+        Future<String> runViaTransportFailover(String cmd) async {
+          final outcome = await tryServerTransports<String>(
+            const [ServerTransport.monitorHttp, ServerTransport.ssh],
+            logContext: 'post-login-test',
+            shouldFallback: (err) =>
+                !isTransportFailoverBlocked(err) &&
+                RouteDialService.isMonitorTransportError(err),
+            run: (transport, {required hasNext}) async {
+              if (transport == ServerTransport.monitorHttp) {
+                return holder.run((c) async => (await c.exec(cmd)).stdout.trim());
+              }
+              return runSshEcho(spi, 'ssh-fallback');
+            },
+          );
+          return outcome.value;
+        }
+
+        // 1. 401 triggers transparent re-login (tok-1 -> tok-2) and succeeds on Monitor.
+        expect(await runViaTransportFailover('echo reauthed-ok'), 'reauthed-ok');
+        expect(loginCalls, 2);
+        expect(execAuthHeaders, ['Bearer tok-1', 'Bearer tok-2']);
+        expect(holder.currentLease?.isAlive, isTrue);
+        expect(sshdA.authAttemptCount, 0);
+
+        // 2. 403 insecure_transport stays with the operation: lease stays alive,
+        //    tryServerTransports does NOT fail over to SSH.
+        await expectLater(
+          runViaTransportFailover('echo blocked'),
+          throwsA(
+            isA<MonitorHttpErr>().having(
+              (e) => e.type,
+              'type',
+              MonitorHttpErrType.notGranted,
+            ),
+          ),
+        );
+        expect(holder.currentLease?.isAlive, isTrue);
+        expect(sshdA.authAttemptCount, 0);
+      });
+
+      test('concurrent server invalidation during in-flight dial throws ServerChangedConcurrently without fallback', () async {
+        final blackholeSshProxy = await FaultTcpProxy.start(sshdA.port);
+        final monProxy = await FaultTcpProxy.start(
+          monHttpA.port,
+          inspectHttp: true,
+        );
+        addTearDown(() async {
+          await blackholeSshProxy.close();
+          await monProxy.close();
+        });
+        blackholeSshProxy.setMode(FaultProxyMode.blackhole);
+
+        const sid = 'srv-concurrent-edit';
+        final sshCred = route.SshCredential(
+          id: '$sid:sc',
+          ownerServerId: sid,
+          user: sshdA.user,
+          keyIds: const ['k1'],
+        );
+        final monCred = route.MonitorCredential(
+          id: '$sid:mc',
+          ownerServerId: sid,
+          pwd: monHttpA.password,
+        );
+        final sshNode = SshNode(
+          id: '$sid:ssh',
+          ownerServerId: sid,
+          host: '127.0.0.1',
+          port: blackholeSshProxy.port,
+          credentialId: sshCred.id,
+        );
+        final monNode = MonitorNode(
+          id: '$sid:mon',
+          ownerServerId: sid,
+          url: Uri.parse('http://127.0.0.1:${monProxy.port}'),
+          credentialId: monCred.id,
+        );
+        final spi = Spi(
+          id: sid,
+          name: 'concurrent-edit',
+          routes: [
+            ServerRoute(nodeId: sshNode.id),
+            ServerRoute(nodeId: monNode.id),
+          ],
+        );
+        Stores.server.saveWithOwned(
+          spi,
+          credentials: [sshCred, monCred],
+          nodes: [sshNode, monNode],
+        );
+        pinHostKey(sshNode.id, sshdA);
+
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+        container.read(serversProvider);
+        final notifier = container.read(serverProvider(sid).notifier);
+
+        final pending = notifier.ensureExec();
+        await waitUntilCondition(
+          () => blackholeSshProxy.accepted > 0,
+          timeout: const Duration(seconds: 3),
+        );
+        // Supersede the in-flight dial deterministically, then unblock the blackholed socket.
+        notifier.closeConnection();
+        blackholeSshProxy.setMode(FaultProxyMode.refuse);
+
+        await expectLater(pending, throwsA(isA<ServerChangedConcurrently>()));
+        expect(monProxy.countHttpPath('/api/v1/login'), 0);
       });
 
       test('pending reference fails closed and never falls back past the pending route', () async {
