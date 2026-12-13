@@ -16,7 +16,6 @@ import 'package:server_box/data/model/route/credential.dart' as route;
 import 'package:server_box/data/model/route/legacy_spi.dart';
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/store/credential.dart';
 import 'package:server_box/data/store/node.dart';
@@ -319,8 +318,7 @@ final class SshDiscoveryView extends ConsumerStatefulWidget {
   final List<SshDiscovery>? sources;
 
   /// [probeHostKey] when null.
-  final Future<HostKeyId?> Function(SshCredential ssh, {String? prefer})?
-  probe;
+  final Future<HostKeyId?> Function(SshNode node, {String? prefer})? probe;
 
   bool get _picking => onPick != null;
 

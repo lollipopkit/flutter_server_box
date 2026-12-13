@@ -30,7 +30,7 @@ import '../helpers/test_db.dart';
 
 final _l10n = AppLocalizationsEn();
 
-Future<HostKeyId?> _noKey(SshCredential _, {String? prefer}) async => null;
+Future<HostKeyId?> _noKey(SshNode _, {String? prefer}) async => null;
 
 DiscoveredSshHost _host(
   String ip, {
@@ -251,7 +251,7 @@ void main() {
   testWidgets('one machine at two addresses becomes one server, as picked', (
     tester,
   ) async {
-    Future<HostKeyId?> sameKey(SshCredential ssh, {String? prefer}) async =>
+    Future<HostKeyId?> sameKey(SshNode node, {String? prefer}) async =>
         (type: 'ssh-ed25519', fingerprint: 'SHA256:same');
     final ts = DiscoveredSshHost(
       key: 'nas-ts',

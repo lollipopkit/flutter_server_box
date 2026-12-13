@@ -14,7 +14,6 @@ import 'package:server_box/data/model/route/legacy_spi.dart' show RouteIds;
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/private_key_info.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart' as legacy;
 import 'package:server_box/data/model/server/ssh_proxy.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
 import 'package:server_box/data/provider/private_key.dart';
@@ -699,7 +698,7 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
         _viaNodeId = resolvedVia;
         _viaEdited = true;
         if (merged.nodesById[resolvedVia] is TailcatNode) {
-          _hostCtrl.text = legacy.SshCredential.tailcatDisplayHost;
+          _hostCtrl.text = TailcatNode.displayHost;
         }
       }
     }
@@ -1548,7 +1547,7 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
       );
       _viaNodeId = nodeId;
       if (_hostCtrl.text.trim().isEmpty) {
-        _hostCtrl.text = legacy.SshCredential.tailcatDisplayHost;
+        _hostCtrl.text = TailcatNode.displayHost;
       }
     });
   }
@@ -1751,7 +1750,7 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
                     storeNodes[effectiveVia]);
           final isTailcatVia = viaNode is TailcatNode;
           final host = isTailcatVia
-              ? legacy.SshCredential.tailcatDisplayHost
+              ? TailcatNode.displayHost
               : _hostCtrl.text.trim();
           final port = int.tryParse(_portCtrl.text.trim());
           if (!isTailcatVia &&

@@ -11,6 +11,7 @@ import 'package:server_box/data/model/app/bak/backup2.dart';
 import 'package:server_box/data/model/app/share/server_share.dart';
 import 'package:server_box/data/model/route/credential.dart' as route;
 import 'package:server_box/data/model/route/legacy_spi.dart';
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/private_key_info.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
@@ -96,16 +97,18 @@ void main() {
     Stores.key.put(const PrivateKeyInfo(id: 'k1', name: 'one', key: 'PEM-1'));
     Stores.key.put(const PrivateKeyInfo(id: 'k2', name: 'two', key: 'PEM-2'));
 
-    const ssh = SshCredential(
-      ip: '10.0.0.1',
+    const node = SshNode(id: 'n', host: '10.0.0.1', credentialId: 'c');
+    const cred = route.SshCredential(
+      id: 'c',
+      user: 'root',
       keyIds: ['k2', 'missing', 'k1'],
     );
 
-    final syncResolved = resolvePrivateKeys(ssh);
+    final syncResolved = resolvePrivateKeys(node, cred);
     expect(syncResolved.keys.toList(), ['id:k2', 'id:k1']);
     expect(syncResolved.values.toList(), ['PEM-2', 'PEM-1']);
 
-    final asyncResolved = await resolvePrivateKeysAsync(ssh);
+    final asyncResolved = await resolvePrivateKeysAsync(node, cred);
     expect(asyncResolved.keys.toList(), ['id:k2', 'id:k1']);
     expect(asyncResolved.values.toList(), ['PEM-2', 'PEM-1']);
   });

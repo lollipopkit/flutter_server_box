@@ -12,7 +12,6 @@ import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/route/route_graph.dart';
 import 'package:server_box/data/model/server/private_key_info.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 
 const _address = String.fromEnvironment('TAILCAT_TEST_ADDRESS');
 
@@ -49,15 +48,25 @@ void main() {
         const credId = 'tailcat-e2e-cred';
         const tailcatNodeId = 'tailcat-e2e-hop';
         const sshNodeId = 'tailcat-e2e-ssh';
-        final credential = SshCredential(
-          ip: '',
-          user: user,
-          port: port,
-          keyId: keyId,
-          tailcatAddress: _address,
-          tailcatDerpMapUrl: derpMapUrl.isEmpty ? null : derpMapUrl,
+        final tailcat = TailcatNode(
+          id: tailcatNodeId,
+          ownerServerId: serverId,
+          address: _address,
+          derpMapUrl: derpMapUrl.isEmpty ? null : derpMapUrl,
         );
-        final hostKey = await probeHostKey(credential, timeout: timeout);
+        final sshNode = SshNode(
+          id: sshNodeId,
+          ownerServerId: serverId,
+          host: TailcatNode.displayHost,
+          port: port,
+          credentialId: credId,
+          via: tailcatNodeId,
+        );
+        final hostKey = await probeHostKey(
+          sshNode,
+          nodesById: {tailcatNodeId: tailcat},
+          timeout: timeout,
+        );
         expect(hostKey?.fingerprint, fingerprint);
 
         final pem = utf8.decode(base64Decode(privateKey));
@@ -65,22 +74,7 @@ void main() {
           serverId: serverId,
           serverName: 'Tailcat E2E',
           routes: const [ServerRoute(nodeId: sshNodeId)],
-          nodes: {
-            tailcatNodeId: TailcatNode(
-              id: tailcatNodeId,
-              ownerServerId: serverId,
-              address: _address,
-              derpMapUrl: derpMapUrl.isEmpty ? null : derpMapUrl,
-            ),
-            sshNodeId: SshNode(
-              id: sshNodeId,
-              ownerServerId: serverId,
-              host: SshCredential.tailcatDisplayHost,
-              port: port,
-              credentialId: credId,
-              via: tailcatNodeId,
-            ),
-          },
+          nodes: {tailcatNodeId: tailcat, sshNodeId: sshNode},
           credentials: {
             credId: route.SshCredential(
               id: credId,

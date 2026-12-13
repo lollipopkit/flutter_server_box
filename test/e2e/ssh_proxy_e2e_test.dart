@@ -20,7 +20,6 @@ import 'package:server_box/data/model/route/legacy_spi.dart';
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/private_key_info.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/server/ssh_proxy.dart';
 import 'package:server_box/data/store/stores.dart';
 
@@ -847,11 +846,12 @@ void main() {
 
       final s5Before = socks5NoAuth.connectionsHandled;
       final s5Key = await probeHostKey(
-        SshCredential(
-          ip: '127.0.0.1',
+        SshNode(
+          id: 'probe',
+          host: '127.0.0.1',
           port: sshd.port,
-          user: sshd.user,
-          proxyId: s5.id,
+          credentialId: '',
+          via: s5.id,
         ),
       );
       expect(s5Key, isNotNull);
@@ -861,11 +861,12 @@ void main() {
 
       final httpBefore = httpAuth.connectionsHandled;
       final httpKey = await probeHostKey(
-        SshCredential(
-          ip: '127.0.0.1',
+        SshNode(
+          id: 'probe',
+          host: '127.0.0.1',
           port: sshd.port,
-          user: sshd.user,
-          proxyId: http.id,
+          credentialId: '',
+          via: http.id,
         ),
       );
       expect(httpKey, isNotNull);
@@ -874,11 +875,12 @@ void main() {
 
       // Missing proxy returns null instead of bypassing proxy to connect directly.
       final missingKey = await probeHostKey(
-        SshCredential(
-          ip: '127.0.0.1',
+        SshNode(
+          id: 'probe',
+          host: '127.0.0.1',
           port: sshd.port,
-          user: sshd.user,
-          proxyId: 'does-not-exist',
+          credentialId: '',
+          via: 'does-not-exist',
         ),
       );
       expect(missingKey, isNull);

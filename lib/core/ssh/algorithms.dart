@@ -1,5 +1,5 @@
 import 'package:dartssh2/dartssh2.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
+import 'package:server_box/data/model/route/node.dart';
 
 /// The algorithm sets this app proposes to a server.
 ///
@@ -18,7 +18,7 @@ import 'package:server_box/data/model/server/ssh_credential.dart';
 /// A router's dropbear, a managed switch, an old embedded appliance — the
 /// machine in front of the user is the only place that answer can be known, and
 /// it cannot be probed for without answering the second failure behind it, so
-/// [SshCredential.allowLegacyAlgorithms] is a per-server choice.
+/// [SshNode.legacyAlgorithms] is a per-node choice.
 ///
 /// The retired algorithms are appended *after* the modern ones rather than
 /// replacing them, so even on an opted-in host a server that offers anything
@@ -39,11 +39,11 @@ abstract final class SshAlgorithms {
   /// on, nor asked about one it was never pinned on, only because the list
   /// preferred another.
   static SSHAlgorithms of(
-    SshCredential ssh, {
+    SshNode node, {
     bool preferCertificates = false,
     Set<String> pinnedKeyTypes = const {},
   }) {
-    final base = ssh.allowLegacyAlgorithms ? legacy : const SSHAlgorithms();
+    final base = node.legacyAlgorithms ? legacy : const SSHAlgorithms();
     // Host keys this device cannot verify are never proposed (KEX capability
     // gating happens in `SSHTransport._supportedKexAlgorithms` against each
     // connection's pinned backend).

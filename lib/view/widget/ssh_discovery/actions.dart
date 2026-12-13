@@ -152,7 +152,7 @@ extension _Actions on _SshDiscoveryViewState {
     };
     // Only what is reached directly: a hop or a ProxyCommand stands between
     // this device and the key.
-    final direct = <String, SshCredential>{};
+    final direct = <String, ({SshNode node, String user})>{};
     for (final MapEntry(:key, value: h) in selected.entries) {
       final ssh = h.server.ssh;
       if (h.via.isNotEmpty || ssh == null) continue;
@@ -163,7 +163,16 @@ extension _Actions on _SshDiscoveryViewState {
           ssh.hasTailcat) {
         continue;
       }
-      direct[key] = ssh;
+      direct[key] = (
+        node: SshNode(
+          id: key,
+          host: ssh.ip,
+          port: ssh.port,
+          credentialId: '',
+          legacyAlgorithms: ssh.allowLegacyAlgorithms,
+        ),
+        user: ssh.user,
+      );
     }
     final known = loadKnownHostFingerprints();
     final keyOwners = <String>{
@@ -179,14 +188,14 @@ extension _Actions on _SshDiscoveryViewState {
     }
 
     final probe = widget.probe ?? probeHostKey;
-    final keys = await _pool(direct, (ssh) async {
-      final id = await probe(ssh);
+    final keys = await _pool(direct, (d) async {
+      final id = await probe(d.node);
       if (id == null) return null;
       return [
         id,
         // The type a server here was trusted with, when it is not this one.
         for (final type in storedTypes)
-          if (type != id.type) await probe(ssh, prefer: type),
+          if (type != id.type) await probe(d.node, prefer: type),
       ].nonNulls.toList();
     });
     if (keys == null || !mounted) return null;

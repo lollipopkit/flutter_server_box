@@ -30,7 +30,6 @@ import 'package:server_box/data/model/server/host_cert_authority.dart';
 import 'package:server_box/data/model/server/monitor/monitor_capabilities.dart';
 import 'package:server_box/data/model/server/private_key_info.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart' as legacy;
 import 'package:server_box/data/model/server/tailscale_account.dart';
 import 'package:server_box/data/store/credential.dart';
 import 'package:server_box/data/store/node.dart';
@@ -388,7 +387,7 @@ abstract final class RouteDialService {
         data: {
           'server': Redact.id(spi.id),
           'host': viaNode is TailcatNode
-              ? legacy.SshCredential.tailcatDisplayHost
+              ? TailcatNode.displayHost
               : Redact.host(primaryNode?.host ?? spi.name),
           'via': via,
         },
@@ -713,7 +712,7 @@ abstract final class RouteDialService {
         preloadedKeyMap == null && graph != null
         ? <String, String>{
             for (final e in graph.privateKeys.entries)
-              legacy.SshCredential.keyRefForId(e.key): e.value.key,
+              route.SshCredential.keyRefForId(e.key): e.value.key,
           }
         : null;
 
@@ -721,7 +720,7 @@ abstract final class RouteDialService {
     final liveStoredKeys = getIt.isRegistered<PrivateKeyStore>()
         ? <String, String>{
             for (final k in Stores.key.fetch())
-              legacy.SshCredential.keyRefForId(k.id): k.key,
+              route.SshCredential.keyRefForId(k.id): k.key,
           }
         : const <String, String>{};
     final effectiveHostKeys = graph?.knownHostFingerprints ?? liveHostKeys;
@@ -1129,7 +1128,7 @@ abstract final class RouteDialService {
         (getIt.isRegistered<PrivateKeyStore>()
             ? <String, String>{
                 for (final k in Stores.key.fetch())
-                  legacy.SshCredential.keyRefForId(k.id): k.key,
+                  route.SshCredential.keyRefForId(k.id): k.key,
               }
             : const <String, String>{});
     final sshTrustDigest = _monitorSshTrustAndKeyDigest(
@@ -1555,7 +1554,7 @@ abstract final class RouteDialService {
         ? Map<String, String>.of(privateKeysByKeyId)
         : <String, String>{
             for (final e in graph.privateKeys.entries)
-              legacy.SshCredential.keyRefForId(e.key): e.value.key,
+              route.SshCredential.keyRefForId(e.key): e.value.key,
           };
 
     final context = RouteDialContext(
