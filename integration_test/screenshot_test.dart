@@ -44,7 +44,6 @@ import 'package:server_box/view/page/container/container.dart';
 import 'package:server_box/view/page/firewall/firewall.dart';
 import 'package:server_box/view/page/port_forward.dart';
 import 'package:server_box/view/page/process/process.dart';
-import 'package:server_box/view/page/services/services.dart';
 import 'package:server_box/view/page/shares/page.dart';
 import 'package:server_box/view/page/storage/page.dart';
 import 'package:xterm_plus/ui.dart' hide TerminalThemes;
@@ -87,7 +86,6 @@ const kAllScreenshotFeatures = <String>[
   'files',
   'container',
   'process',
-  'services',
   'users',
   'agent',
   'bench',
@@ -1196,14 +1194,7 @@ void main() {
         (ctx, spi) => ProcessPage.route.go(ctx, SpiRequiredArgs(spi)),
       );
 
-      // 7. services (systemd host)
-      await pushAndSnap(
-        'services',
-        primary,
-        (ctx, spi) => ServicesPage.route.go(ctx, SpiRequiredArgs(spi)),
-      );
-
-      // 8. users
+      // 7. services & 8. users migrated to plugins (lk.services, lk.users)
       // 9. agent
       if (wanted.contains('agent')) {
         await goTab(AppTab.agent);

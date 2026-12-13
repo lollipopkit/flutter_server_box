@@ -58,10 +58,6 @@ import type {
   ProcessSignalResult,
   ProcessSortMode,
   ProcessView,
-  ServiceActRequest,
-  ServiceActResult,
-  ServicePart,
-  ServiceView,
   WsTicketPurpose,
   WsTicketResponse,
   FirewallActResult,
@@ -475,7 +471,6 @@ export const ALL_API_TOKEN_SCOPES = [
   'fs_write',
   'exec',
   'process',
-  'service',
   'container',
   'virt',
   'stacks',
@@ -567,24 +562,6 @@ export const api = {
   signalProcess: (payload: ProcessSignalRequest) =>
     request<ProcessSignalResult>(
       '/process',
-      { method: 'POST', body: JSON.stringify(payload) },
-      undefined,
-      MACHINE_TIMEOUT_MS,
-    ),
-  /// The machine's service units, or one unit's log, definition or status.
-  /// A unit is named by the key its listing gave it.
-  getServices: (part: ServicePart = 'list', key?: string) =>
-    request<ServiceView>(
-      `/services?${new URLSearchParams({ part, ...(key ? { key } : {}) })}`,
-      {},
-      undefined,
-      MACHINE_TIMEOUT_MS,
-    ),
-  /// One action on one unit. The agent resolves the key against a fresh
-  /// listing and decides itself whether it needs root.
-  actService: (payload: ServiceActRequest) =>
-    request<ServiceActResult>(
-      '/services',
       { method: 'POST', body: JSON.stringify(payload) },
       undefined,
       MACHINE_TIMEOUT_MS,

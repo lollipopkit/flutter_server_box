@@ -822,146 +822,9 @@ type RootTranslation = {
 	 */
 	containerPruneVolumesConfirm: string
 	/**
-	 * D​i​s​a​b​l​e​ ​a​t​ ​b​o​o​t
-	 */
-	serviceActionDisable: string
-	/**
-	 * {​a​c​t​i​o​n​}​ ​r​e​q​u​e​s​t​ ​f​o​r​ ​{​n​a​m​e​}​ ​w​a​s​ ​a​c​c​e​p​t​e​d​.
-	 * @param {unknown} action
-	 * @param {unknown} name
-	 */
-	serviceActionDone: RequiredParams<'action' | 'name'>
-	/**
-	 * E​n​a​b​l​e​ ​a​t​ ​b​o​o​t
-	 */
-	serviceActionEnable: string
-	/**
-	 * T​h​e​ ​a​c​t​i​o​n​ ​f​a​i​l​e​d​.
-	 */
-	serviceActionFailed: string
-	/**
-	 * R​e​s​t​a​r​t
-	 */
-	serviceActionRestart: string
-	/**
-	 * S​t​a​r​t
-	 */
-	serviceActionStart: string
-	/**
-	 * S​t​o​p
-	 */
-	serviceActionStop: string
-	/**
-	 * D​e​f​i​n​i​t​i​o​n
-	 */
-	serviceDefinition: string
-	/**
-	 * T​h​e​ ​u​n​i​t​s​ ​a​r​e​ ​l​i​s​t​e​d​,​ ​b​u​t​ ​s​o​m​e​ ​o​f​ ​t​h​e​i​r​ ​d​e​s​c​r​i​p​t​i​o​n​s​ ​c​o​u​l​d​ ​n​o​t​ ​b​e​ ​r​e​a​d​ ​f​r​o​m​ ​t​h​e​ ​s​e​r​v​i​c​e​ ​m​a​n​a​g​e​r​.
-	 */
-	serviceDetailsUnavailable: string
-	/**
-	 * A​l​l
-	 */
-	servicesFilterAll: string
-	/**
-	 * T​h​i​s​ ​u​n​i​t​ ​h​a​s​ ​l​o​g​g​e​d​ ​n​o​t​h​i​n​g​.
-	 */
-	serviceLogEmpty: string
-	/**
-	 * T​h​i​s​ ​a​c​c​o​u​n​t​ ​m​a​y​ ​n​o​t​ ​r​e​a​d​ ​t​h​e​ ​l​o​g​ ​o​f​ ​t​h​a​t​ ​u​n​i​t​,​ ​s​o​ ​n​o​t​h​i​n​g​ ​i​s​ ​s​h​o​w​n​.
-	 */
-	serviceLogUnreadable: string
-	/**
-	 * L​o​g
-	 */
-	serviceLogs: string
-	/**
-	 * M​e​m​o​r​y
-	 */
-	serviceMemory: string
-	/**
-	 * N​e​x​t​ ​r​u​n
-	 */
-	serviceNextRun: string
-	/**
-	 * N​o​ ​j​o​u​r​n​a​l​ ​i​s​ ​a​v​a​i​l​a​b​l​e​ ​f​o​r​ ​t​h​i​s​ ​u​n​i​t​ ​o​n​ ​t​h​e​ ​m​a​c​h​i​n​e​.
-	 */
-	serviceNoLog: string
-	/**
-	 * N​o​ ​u​n​i​t​ ​m​a​t​c​h​e​s​ ​t​h​e​ ​f​i​l​t​e​r​.
-	 */
-	serviceNoMatch: string
-	/**
-	 * T​h​a​t​ ​u​n​i​t​ ​i​s​ ​n​o​ ​l​o​n​g​e​r​ ​i​n​ ​t​h​e​ ​l​i​s​t​i​n​g​.​ ​T​h​e​ ​l​i​s​t​ ​h​a​s​ ​b​e​e​n​ ​r​e​a​d​ ​a​g​a​i​n​.
-	 */
-	serviceNoSuchUnit: string
-	/**
-	 * R​e​t​r​y​ ​a​s​ ​r​o​o​t
-	 */
-	serviceRetryAsRoot: string
-	/**
-	 * T​h​i​s​ ​a​c​c​o​u​n​t
-	 */
-	serviceScopeUser: string
-	/**
-	 * N​a​m​e​ ​o​r​ ​d​e​s​c​r​i​p​t​i​o​n
-	 */
-	serviceSearchHint: string
-	/**
-	 * S​i​n​c​e
-	 */
-	serviceSince: string
-	/**
-	 * F​a​i​l​e​d
-	 */
-	serviceStateFailed: string
-	/**
-	 * R​u​n​n​i​n​g
-	 */
-	serviceStateRunning: string
-	/**
-	 * S​t​a​r​t​i​n​g
-	 */
-	serviceStateStarting: string
-	/**
-	 * S​t​o​p​p​e​d
-	 */
-	serviceStateStopped: string
-	/**
-	 * S​t​o​p​p​i​n​g
-	 */
-	serviceStateStopping: string
-	/**
-	 * S​t​a​t​e​ ​u​n​k​n​o​w​n
-	 */
-	serviceStateUnknown: string
-	/**
 	 * S​t​a​t​u​s
 	 */
 	serviceStatus: string
-	/**
-	 * {​m​a​n​a​g​e​r​}​ ​·​ ​{​c​o​u​n​t​}​ ​u​n​i​t​s
-	 * @param {unknown} count
-	 * @param {unknown} manager
-	 */
-	serviceSubtitle: RequiredParams<'count' | 'manager'>
-	/**
-	 * T​h​e​ ​s​e​r​v​i​c​e​ ​m​a​n​a​g​e​r​ ​c​o​u​l​d​ ​n​o​t​ ​b​e​ ​r​e​a​d​.
-	 */
-	serviceUnreadable: string
-	/**
-	 * T​h​i​s​ ​m​a​c​h​i​n​e​ ​r​u​n​s​ ​{​m​a​n​a​g​e​r​}​,​ ​w​h​i​c​h​ ​t​h​i​s​ ​M​o​n​i​t​o​r​ ​c​a​n​n​o​t​ ​l​i​s​t​.​ ​I​t​ ​l​i​s​t​s​ ​s​y​s​t​e​m​d​,​ ​p​r​o​c​d​ ​a​n​d​ ​O​p​e​n​R​C​.
-	 * @param {unknown} manager
-	 */
-	serviceUnsupportedManager: RequiredParams<'manager'>
-	/**
-	 * T​h​e​ ​M​o​n​i​t​o​r​ ​r​u​n​s​ ​o​n​ ​W​i​n​d​o​w​s​,​ ​w​h​i​c​h​ ​h​a​s​ ​n​o​ ​s​e​r​v​i​c​e​ ​m​a​n​a​g​e​r​ ​t​h​e​s​e​ ​c​o​m​m​a​n​d​s​ ​r​e​a​c​h​.
-	 */
-	serviceUnsupportedPlatform: string
-	/**
-	 * C​o​u​l​d​ ​n​o​t​ ​r​e​a​d​ ​t​h​i​s​ ​a​c​c​o​u​n​t​'​s​ ​u​s​e​r​ ​s​e​r​v​i​c​e​s​.​ ​S​y​s​t​e​m​ ​s​e​r​v​i​c​e​s​ ​a​r​e​ ​s​t​i​l​l​ ​l​i​s​t​e​d​.
-	 */
-	serviceUserScopeUnavailable: string
 	/**
 	 * S​e​r​v​i​c​e​s
 	 */
@@ -5594,10 +5457,6 @@ type RootTranslation = {
 	 */
 	processEmptyState: string
 	/**
-	 * N​o​ ​s​e​r​v​i​c​e​s
-	 */
-	servicesEmptyState: string
-	/**
 	 * F​i​r​e​w​a​l​l
 	 */
 	fwFirewallType: string
@@ -6153,59 +6012,6 @@ type RootTranslation = {
 	 * P​r​o​c​e​s​s​e​s​ ​b​y​ ​m​e​m​o​r​y
 	 */
 	statusProcessesByMemory: string
-	/**
-	 * A​l​l​ ​t​y​p​e​s
-	 */
-	serviceTypeAll: string
-	/**
-	 * S​e​r​v​i​c​e​s
-	 */
-	serviceTypeService: string
-	/**
-	 * T​i​m​e​r​s
-	 */
-	serviceTypeTimer: string
-	/**
-	 * S​o​c​k​e​t​s
-	 */
-	serviceTypeSocket: string
-	/**
-	 * M​o​u​n​t​s
-	 */
-	serviceTypeMount: string
-	/**
-	 * S​t​a​t​e
-	 */
-	serviceSectionState: string
-	/**
-	 * T​y​p​e
-	 */
-	serviceSectionType: string
-	/**
-	 * N​o​ ​f​a​i​l​e​d​ ​u​n​i​t​s
-	 */
-	serviceNoFailed: string
-	/**
-	 * {​c​o​u​n​t​}​ ​u​n​i​t​s
-	 * @param {unknown} count
-	 */
-	serviceUnits: RequiredParams<'count'>
-	/**
-	 * U​n​i​t
-	 */
-	serviceUnit: string
-	/**
-	 * D​e​s​c​r​i​p​t​i​o​n
-	 */
-	serviceDescription: string
-	/**
-	 * S​t​a​r​t​u​p
-	 */
-	serviceStartup: string
-	/**
-	 * L​a​s​t​ ​r​e​s​u​l​t
-	 */
-	serviceResult: string
 	/**
 	 * I​n​s​t​a​l​l​e​d
 	 */
@@ -10241,10 +10047,6 @@ type RootTranslation = {
 	 */
 	mcpScopeProcess: string
 	/**
-	 * S​e​r​v​i​c​e​s
-	 */
-	mcpScopeService: string
-	/**
 	 * C​o​n​t​a​i​n​e​r​s
 	 */
 	mcpScopeContainer: string
@@ -11044,141 +10846,9 @@ export type TranslationFunctions = {
 	 */
 	containerPruneVolumesConfirm: () => LocalizedString
 	/**
-	 * Disable at boot
-	 */
-	serviceActionDisable: () => LocalizedString
-	/**
-	 * {action} request for {name} was accepted.
-	 */
-	serviceActionDone: (arg: { action: unknown, name: unknown }) => LocalizedString
-	/**
-	 * Enable at boot
-	 */
-	serviceActionEnable: () => LocalizedString
-	/**
-	 * The action failed.
-	 */
-	serviceActionFailed: () => LocalizedString
-	/**
-	 * Restart
-	 */
-	serviceActionRestart: () => LocalizedString
-	/**
-	 * Start
-	 */
-	serviceActionStart: () => LocalizedString
-	/**
-	 * Stop
-	 */
-	serviceActionStop: () => LocalizedString
-	/**
-	 * Definition
-	 */
-	serviceDefinition: () => LocalizedString
-	/**
-	 * The units are listed, but some of their descriptions could not be read from the service manager.
-	 */
-	serviceDetailsUnavailable: () => LocalizedString
-	/**
-	 * All
-	 */
-	servicesFilterAll: () => LocalizedString
-	/**
-	 * This unit has logged nothing.
-	 */
-	serviceLogEmpty: () => LocalizedString
-	/**
-	 * This account may not read the log of that unit, so nothing is shown.
-	 */
-	serviceLogUnreadable: () => LocalizedString
-	/**
-	 * Log
-	 */
-	serviceLogs: () => LocalizedString
-	/**
-	 * Memory
-	 */
-	serviceMemory: () => LocalizedString
-	/**
-	 * Next run
-	 */
-	serviceNextRun: () => LocalizedString
-	/**
-	 * No journal is available for this unit on the machine.
-	 */
-	serviceNoLog: () => LocalizedString
-	/**
-	 * No unit matches the filter.
-	 */
-	serviceNoMatch: () => LocalizedString
-	/**
-	 * That unit is no longer in the listing. The list has been read again.
-	 */
-	serviceNoSuchUnit: () => LocalizedString
-	/**
-	 * Retry as root
-	 */
-	serviceRetryAsRoot: () => LocalizedString
-	/**
-	 * This account
-	 */
-	serviceScopeUser: () => LocalizedString
-	/**
-	 * Name or description
-	 */
-	serviceSearchHint: () => LocalizedString
-	/**
-	 * Since
-	 */
-	serviceSince: () => LocalizedString
-	/**
-	 * Failed
-	 */
-	serviceStateFailed: () => LocalizedString
-	/**
-	 * Running
-	 */
-	serviceStateRunning: () => LocalizedString
-	/**
-	 * Starting
-	 */
-	serviceStateStarting: () => LocalizedString
-	/**
-	 * Stopped
-	 */
-	serviceStateStopped: () => LocalizedString
-	/**
-	 * Stopping
-	 */
-	serviceStateStopping: () => LocalizedString
-	/**
-	 * State unknown
-	 */
-	serviceStateUnknown: () => LocalizedString
-	/**
 	 * Status
 	 */
 	serviceStatus: () => LocalizedString
-	/**
-	 * {manager} · {count} units
-	 */
-	serviceSubtitle: (arg: { count: unknown, manager: unknown }) => LocalizedString
-	/**
-	 * The service manager could not be read.
-	 */
-	serviceUnreadable: () => LocalizedString
-	/**
-	 * This machine runs {manager}, which this Monitor cannot list. It lists systemd, procd and OpenRC.
-	 */
-	serviceUnsupportedManager: (arg: { manager: unknown }) => LocalizedString
-	/**
-	 * The Monitor runs on Windows, which has no service manager these commands reach.
-	 */
-	serviceUnsupportedPlatform: () => LocalizedString
-	/**
-	 * Could not read this account's user services. System services are still listed.
-	 */
-	serviceUserScopeUnavailable: () => LocalizedString
 	/**
 	 * Services
 	 */
@@ -15696,10 +15366,6 @@ pveum acl modify / --tokens 'root@pam!serverbox' --roles PVEAuditor,PVEVMAdmin
 	 */
 	processEmptyState: () => LocalizedString
 	/**
-	 * No services
-	 */
-	servicesEmptyState: () => LocalizedString
-	/**
 	 * Firewall
 	 */
 	fwFirewallType: () => LocalizedString
@@ -16239,58 +15905,6 @@ pveum acl modify / --tokens 'root@pam!serverbox' --roles PVEAuditor,PVEVMAdmin
 	 * Processes by memory
 	 */
 	statusProcessesByMemory: () => LocalizedString
-	/**
-	 * All types
-	 */
-	serviceTypeAll: () => LocalizedString
-	/**
-	 * Services
-	 */
-	serviceTypeService: () => LocalizedString
-	/**
-	 * Timers
-	 */
-	serviceTypeTimer: () => LocalizedString
-	/**
-	 * Sockets
-	 */
-	serviceTypeSocket: () => LocalizedString
-	/**
-	 * Mounts
-	 */
-	serviceTypeMount: () => LocalizedString
-	/**
-	 * State
-	 */
-	serviceSectionState: () => LocalizedString
-	/**
-	 * Type
-	 */
-	serviceSectionType: () => LocalizedString
-	/**
-	 * No failed units
-	 */
-	serviceNoFailed: () => LocalizedString
-	/**
-	 * {count} units
-	 */
-	serviceUnits: (arg: { count: unknown }) => LocalizedString
-	/**
-	 * Unit
-	 */
-	serviceUnit: () => LocalizedString
-	/**
-	 * Description
-	 */
-	serviceDescription: () => LocalizedString
-	/**
-	 * Startup
-	 */
-	serviceStartup: () => LocalizedString
-	/**
-	 * Last result
-	 */
-	serviceResult: () => LocalizedString
 	/**
 	 * Installed
 	 */
@@ -20127,10 +19741,6 @@ pveum acl modify / --tokens 'root@pam!serverbox' --roles PVEAuditor,PVEVMAdmin
 	 * Processes
 	 */
 	mcpScopeProcess: () => LocalizedString
-	/**
-	 * Services
-	 */
-	mcpScopeService: () => LocalizedString
 	/**
 	 * Containers
 	 */

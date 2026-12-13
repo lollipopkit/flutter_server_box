@@ -683,3 +683,237 @@ async fn lk_users_plugin_reactive_spec_inspect_and_root_mutations_e2e() {
     let catalog: serde_json::Value = serde_json::from_str(api_val.as_str().unwrap()).unwrap();
     assert_eq!(catalog["current_user"], json!("alice"));
 }
+
+struct MockServicesHost {
+    user_scripts: std::sync::Mutex<Vec<String>>,
+    root_scripts: std::sync::Mutex<Vec<String>>,
+    job_cmds: std::sync::Mutex<Vec<String>>,
+}
+
+#[async_trait]
+impl AppHost for MockServicesHost {
+    async fn exec(&self, script: String, _stdin: Option<Vec<u8>>) -> Result<ExecOutput, AppError> {
+        let (status, stdout) = if script.contains("pid1=$(cat /proc/1/comm") {
+            (0, "systemd\tDebian GNU/Linux 12".to_string())
+        } else if script.starts_with("systemctl --user list-unit-files") {
+            (0, String::new())
+        } else if script.starts_with("systemctl list-unit-files") {
+            (
+                0,
+                concat!(
+                    "sshd.service enabled enabled\n",
+                    "disabled-app.service disabled disabled\n",
+                    "getty@.service static -\n",
+                )
+                .to_string(),
+            )
+        } else if script.starts_with("systemctl --user list-units") {
+            (0, "pipewire.service loaded active running PipeWire Multimedia Service\n".to_string())
+        } else if script.starts_with("systemctl list-units") {
+            (
+                0,
+                concat!(
+                    "sshd.service loaded active running OpenSSH server daemon\n",
+                    "broken.service loaded failed failed Broken daemon\n",
+                )
+                .to_string(),
+            )
+        } else if script.contains("systemctl --user show") {
+            (
+                0,
+                concat!(
+                    "1770000000\n",
+                    "Id=pipewire.service\n",
+                    "UnitFileState=enabled\n",
+                    "SubState=running\n",
+                    "MemoryCurrent=4194304\n",
+                    "ActiveEnterTimestamp=Mon 2026-02-02 00:00:00 UTC\n",
+                )
+                .to_string(),
+            )
+        } else if script.contains("systemctl show") {
+            (
+                0,
+                concat!(
+                    "1770000000\n",
+                    "Id=sshd.service\n",
+                    "UnitFileState=enabled\n",
+                    "SubState=running\n",
+                    "MemoryCurrent=12582912\n",
+                    "ActiveEnterTimestamp=Mon 2026-02-02 00:00:00 UTC\n",
+                    "\n",
+                    "Id=broken.service\n",
+                    "UnitFileState=disabled\n",
+                    "SubState=failed\n",
+                    "Result=exit-code\n",
+                    "ExecMainStatus=2\n",
+                    "InactiveEnterTimestamp=Mon 2026-02-02 01:00:00 UTC\n",
+                )
+                .to_string(),
+            )
+        } else if script.contains("journalctl") {
+            (
+                0,
+                "2026-09-16T21:09:58+0800 pve sshd[12]: Server listening on 0.0.0.0 port 22.\n"
+                    .to_string(),
+            )
+        } else if script.starts_with("systemctl status") {
+            (3, "● broken.service - Broken daemon\n   Active: failed\n".to_string())
+        } else if script.starts_with("systemctl cat") {
+            (0, "# /lib/systemd/system/sshd.service\n[Unit]\nDescription=OpenSSH\n".to_string())
+        } else {
+            self.user_scripts.lock().unwrap().push(script);
+            (0, String::new())
+        };
+        Ok(ExecOutput { status, stdout: stdout.into_bytes(), stderr: Vec::new() })
+    }
+
+    async fn exec_root(&self, script: String) -> Result<ExecOutput, AppError> {
+        self.root_scripts.lock().unwrap().push(script);
+        Ok(ExecOutput { status: 0, stdout: Vec::new(), stderr: Vec::new() })
+    }
+
+    async fn job_run(&self, command: String) -> Result<i32, AppError> {
+        self.job_cmds.lock().unwrap().push(command);
+        Ok(0)
+    }
+}
+
+#[tokio::test]
+async fn lk_services_plugin_reactive_spec_inspect_actions_and_jobs_e2e() {
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../assets/plugins/lk.services.fsba");
+    let Ok(fsba) = std::fs::read(&path) else {
+        return;
+    };
+
+    let root = tempdir().unwrap();
+    #[cfg(feature = "pulley")]
+    let engine = build_engine(true).unwrap();
+    #[cfg(not(feature = "pulley"))]
+    let engine = build_engine(false).unwrap();
+    let mgr = PluginManager::with_engine(root.path().to_path_buf(), engine).unwrap();
+
+    let snap = mgr.install_fsba(&fsba, "en", true).unwrap();
+    assert_eq!(snap.id, "lk.services");
+    assert!(snap.has_reactive_ui);
+    assert!(snap.has_server_card);
+
+    let host = Arc::new(MockServicesHost {
+        user_scripts: std::sync::Mutex::new(Vec::new()),
+        root_scripts: std::sync::Mutex::new(Vec::new()),
+        job_cmds: std::sync::Mutex::new(Vec::new()),
+    });
+
+    // 1. Validate reactive UiSpec
+    let spec_val = mgr.invoke("lk.services", ExportKind::Ui, "spec", &json!({}), host.clone()).await.unwrap();
+    let spec = sbm_app_runtime::ui::parse_ui_spec_str(spec_val.as_str().unwrap()).unwrap();
+    assert_eq!(spec.init_action.as_deref(), Some("load"));
+    assert!(spec.pages.contains_key("service_detail"));
+    assert!(spec.sheets.contains_key("unit_status"));
+    assert!(spec.sheets.contains_key("unit_file"));
+
+    // 2. Load units
+    let load_val = mgr
+        .invoke("lk.services", ExportKind::Ui, "action", &json!({"actionId": "load", "payload": "{}"}), host.clone())
+        .await
+        .unwrap();
+    let load_res = sbm_app_runtime::ui::parse_ui_action_result_str(load_val.as_str().unwrap()).unwrap();
+    assert_eq!(load_res.patch["managerLabel"], json!("systemd (Debian GNU/Linux 12)"));
+    let loaded_units = load_res.patch["units"].as_array().unwrap();
+    assert_eq!(loaded_units.len(), 4);
+    assert!(loaded_units.iter().any(|u| u["key"] == json!("system:disabled-app.service")));
+    assert!(!loaded_units.iter().any(|u| u["name"] == json!("getty@")));
+
+    // 3. Inspect unit detail & logs
+    let inspect_val = mgr
+        .invoke(
+            "lk.services",
+            ExportKind::Ui,
+            "action",
+            &json!({"actionId": "inspect_unit", "payload": json!({"key": "system:sshd.service"}).to_string()}),
+            host.clone(),
+        )
+        .await
+        .unwrap();
+    let inspect_res = sbm_app_runtime::ui::parse_ui_action_result_str(inspect_val.as_str().unwrap()).unwrap();
+    assert_eq!(inspect_res.patch["detailFullName"], json!("sshd.service"));
+    assert_eq!(inspect_res.patch["detailHasLogs"], json!(true));
+    assert_eq!(inspect_res.patch["detailLogLines"].as_array().unwrap().len(), 1);
+
+    // 4. System unit action uses exec_root; user unit action uses exec (never exec_root!)
+    mgr.invoke(
+        "lk.services",
+        ExportKind::Ui,
+        "action",
+        &json!({"actionId": "unit_action", "payload": json!({"key": "system:sshd.service", "op": "restart"}).to_string()}),
+        host.clone(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(host.root_scripts.lock().unwrap().as_slice(), ["systemctl restart -- 'sshd.service'"]);
+    assert!(host.user_scripts.lock().unwrap().is_empty());
+
+    mgr.invoke(
+        "lk.services",
+        ExportKind::Ui,
+        "action",
+        &json!({"actionId": "unit_action", "payload": json!({"key": "user:pipewire.service", "op": "restart"}).to_string()}),
+        host.clone(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(host.root_scripts.lock().unwrap().len(), 1);
+    assert_eq!(host.user_scripts.lock().unwrap().as_slice(), ["systemctl --user restart -- 'pipewire.service'"]);
+
+    // 5. Status sheet tolerates non-zero exit code from `systemctl status`
+    let status_val = mgr
+        .invoke(
+            "lk.services",
+            ExportKind::Ui,
+            "action",
+            &json!({"actionId": "view_status", "payload": json!({"key": "system:broken.service"}).to_string()}),
+            host.clone(),
+        )
+        .await
+        .unwrap();
+    let status_res = sbm_app_runtime::ui::parse_ui_action_result_str(status_val.as_str().unwrap()).unwrap();
+    assert!(!status_res.patch["previewLines"].as_array().unwrap().is_empty());
+
+    // 6. stream_logs emits RunJob & jobs.tailLogs validates unit key
+    let stream_val = mgr
+        .invoke(
+            "lk.services",
+            ExportKind::Ui,
+            "action",
+            &json!({"actionId": "stream_logs", "payload": json!({"key": "system:sshd.service"}).to_string()}),
+            host.clone(),
+        )
+        .await
+        .unwrap();
+    let stream_res = sbm_app_runtime::ui::parse_ui_action_result_str(stream_val.as_str().unwrap()).unwrap();
+    assert!(stream_res.effects.iter().any(|e| matches!(
+        e,
+        sbm_app_runtime::ui::UiEffect::RunJob { method, .. } if method == "tailLogs"
+    )));
+
+    let job_code = mgr
+        .invoke("lk.services", ExportKind::Job, "tailLogs", &json!({"unit": "system:sshd.service"}), host.clone())
+        .await
+        .unwrap();
+    assert_eq!(job_code, json!(0));
+    assert!(host.job_cmds.lock().unwrap()[0].contains("journalctl"));
+
+    let bad_job = mgr
+        .invoke("lk.services", ExportKind::Job, "tailLogs", &json!({"unit": "system:nonexistent.service; id"}), host.clone())
+        .await;
+    assert!(bad_job.is_err());
+
+    // 7. Card & API
+    let card_val = mgr.invoke("lk.services", ExportKind::Ui, "card", &json!({}), host.clone()).await.unwrap();
+    sbm_app_runtime::ui::parse_ui_tree_str(card_val.as_str().unwrap()).unwrap();
+    let api_val = mgr.invoke("lk.services", ExportKind::Api, "listServices", &json!({}), host).await.unwrap();
+    let api_json: serde_json::Value = serde_json::from_str(api_val.as_str().unwrap()).unwrap();
+    assert_eq!(api_json["available"], json!(true));
+    assert_eq!(api_json["units"].as_array().unwrap().len(), 4);
+}

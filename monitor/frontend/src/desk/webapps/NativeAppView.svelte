@@ -33,7 +33,10 @@
 
   let spec = $state<UiSpec | null>(null)
   let node = $state<UiNode | null>(null)
-  let reactiveView = $state<{ refresh: () => Promise<void> } | null>(null)
+  let reactiveView = $state<{
+    refresh: () => Promise<void>
+    applyState: (patch: Record<string, unknown>) => void
+  } | null>(null)
   let values = $state<Record<string, string>>({})
   let lastPluginValues: Record<string, string> = {}
   let loading = $state(false)
@@ -367,6 +370,17 @@
       await deskApi.cancelAppJob(desk.entry, win.appId)
     } catch {}
   }
+
+  $effect(() => {
+    const view = reactiveView
+    const currentSpec = spec
+    const st = win.appState as { query?: unknown; search?: unknown } | null
+    if (!view || !currentSpec || !st) return
+    const q = typeof st.search === 'string' ? st.search : typeof st.query === 'string' ? st.query : null
+    if (q !== null && 'search' in currentSpec.initialState) {
+      view.applyState({ search: q })
+    }
+  })
 
   onMount(() => {
     void load(true)

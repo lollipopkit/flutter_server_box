@@ -28,7 +28,6 @@ import 'api/pve.dart';
 import 'api/remote_desktop.dart';
 import 'api/resource.dart';
 import 'api/script.dart';
-import 'api/service.dart';
 import 'api/shares.dart';
 import 'api/snippet.dart';
 import 'api/ssh_asym.dart';
@@ -759,20 +758,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SelfTest dco_decode_box_autoadd_self_test(dynamic raw);
 
   @protected
-  ServiceListingNotice dco_decode_box_autoadd_service_listing_notice(
-    dynamic raw,
-  );
-
-  @protected
-  ServiceLog dco_decode_box_autoadd_service_log(dynamic raw);
-
-  @protected
-  ServiceManagerType dco_decode_box_autoadd_service_manager_type(dynamic raw);
-
-  @protected
-  ServiceUnit dco_decode_box_autoadd_service_unit(dynamic raw);
-
-  @protected
   SessionMarker dco_decode_box_autoadd_session_marker(dynamic raw);
 
   @protected
@@ -1434,23 +1419,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<SensorItem> dco_decode_list_sensor_item(dynamic raw);
 
   @protected
-  List<ServiceAction> dco_decode_list_service_action(dynamic raw);
-
-  @protected
-  List<ServiceCommand> dco_decode_list_service_command(dynamic raw);
-
-  @protected
-  List<ServiceCommandOutput> dco_decode_list_service_command_output(
-    dynamic raw,
-  );
-
-  @protected
-  List<ServiceLogLine> dco_decode_list_service_log_line(dynamic raw);
-
-  @protected
-  List<ServiceUnit> dco_decode_list_service_unit(dynamic raw);
-
-  @protected
   List<ShellFileRecord> dco_decode_list_shell_file_record(dynamic raw);
 
   @protected
@@ -1807,19 +1775,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SelfTest? dco_decode_opt_box_autoadd_self_test(dynamic raw);
 
   @protected
-  ServiceListingNotice? dco_decode_opt_box_autoadd_service_listing_notice(
-    dynamic raw,
-  );
-
-  @protected
-  ServiceLog? dco_decode_opt_box_autoadd_service_log(dynamic raw);
-
-  @protected
-  ServiceManagerType? dco_decode_opt_box_autoadd_service_manager_type(
-    dynamic raw,
-  );
-
-  @protected
   SessionMarker? dco_decode_opt_box_autoadd_session_marker(dynamic raw);
 
   @protected
@@ -2168,45 +2123,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SensorItem dco_decode_sensor_item(dynamic raw);
-
-  @protected
-  ServiceAction dco_decode_service_action(dynamic raw);
-
-  @protected
-  ServiceCommand dco_decode_service_command(dynamic raw);
-
-  @protected
-  ServiceCommandOutput dco_decode_service_command_output(dynamic raw);
-
-  @protected
-  ServiceListing dco_decode_service_listing(dynamic raw);
-
-  @protected
-  ServiceListingNotice dco_decode_service_listing_notice(dynamic raw);
-
-  @protected
-  ServiceLog dco_decode_service_log(dynamic raw);
-
-  @protected
-  ServiceLogLine dco_decode_service_log_line(dynamic raw);
-
-  @protected
-  ServiceManagerType dco_decode_service_manager_type(dynamic raw);
-
-  @protected
-  ServiceProbe dco_decode_service_probe(dynamic raw);
-
-  @protected
-  ServiceScope dco_decode_service_scope(dynamic raw);
-
-  @protected
-  ServiceState dco_decode_service_state(dynamic raw);
-
-  @protected
-  ServiceUnit dco_decode_service_unit(dynamic raw);
-
-  @protected
-  ServiceUnitType dco_decode_service_unit_type(dynamic raw);
 
   @protected
   SessionMarker dco_decode_session_marker(dynamic raw);
@@ -3267,22 +3183,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SelfTest sse_decode_box_autoadd_self_test(SseDeserializer deserializer);
 
   @protected
-  ServiceListingNotice sse_decode_box_autoadd_service_listing_notice(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  ServiceLog sse_decode_box_autoadd_service_log(SseDeserializer deserializer);
-
-  @protected
-  ServiceManagerType sse_decode_box_autoadd_service_manager_type(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  ServiceUnit sse_decode_box_autoadd_service_unit(SseDeserializer deserializer);
-
-  @protected
   SessionMarker sse_decode_box_autoadd_session_marker(
     SseDeserializer deserializer,
   );
@@ -4070,29 +3970,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<SensorItem> sse_decode_list_sensor_item(SseDeserializer deserializer);
 
   @protected
-  List<ServiceAction> sse_decode_list_service_action(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<ServiceCommand> sse_decode_list_service_command(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<ServiceCommandOutput> sse_decode_list_service_command_output(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<ServiceLogLine> sse_decode_list_service_log_line(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<ServiceUnit> sse_decode_list_service_unit(SseDeserializer deserializer);
-
-  @protected
   List<ShellFileRecord> sse_decode_list_shell_file_record(
     SseDeserializer deserializer,
   );
@@ -4549,21 +4426,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SelfTest? sse_decode_opt_box_autoadd_self_test(SseDeserializer deserializer);
 
   @protected
-  ServiceListingNotice? sse_decode_opt_box_autoadd_service_listing_notice(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  ServiceLog? sse_decode_opt_box_autoadd_service_log(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  ServiceManagerType? sse_decode_opt_box_autoadd_service_manager_type(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   SessionMarker? sse_decode_opt_box_autoadd_session_marker(
     SseDeserializer deserializer,
   );
@@ -4980,51 +4842,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SensorItem sse_decode_sensor_item(SseDeserializer deserializer);
-
-  @protected
-  ServiceAction sse_decode_service_action(SseDeserializer deserializer);
-
-  @protected
-  ServiceCommand sse_decode_service_command(SseDeserializer deserializer);
-
-  @protected
-  ServiceCommandOutput sse_decode_service_command_output(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  ServiceListing sse_decode_service_listing(SseDeserializer deserializer);
-
-  @protected
-  ServiceListingNotice sse_decode_service_listing_notice(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  ServiceLog sse_decode_service_log(SseDeserializer deserializer);
-
-  @protected
-  ServiceLogLine sse_decode_service_log_line(SseDeserializer deserializer);
-
-  @protected
-  ServiceManagerType sse_decode_service_manager_type(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  ServiceProbe sse_decode_service_probe(SseDeserializer deserializer);
-
-  @protected
-  ServiceScope sse_decode_service_scope(SseDeserializer deserializer);
-
-  @protected
-  ServiceState sse_decode_service_state(SseDeserializer deserializer);
-
-  @protected
-  ServiceUnit sse_decode_service_unit(SseDeserializer deserializer);
-
-  @protected
-  ServiceUnitType sse_decode_service_unit_type(SseDeserializer deserializer);
 
   @protected
   SessionMarker sse_decode_session_marker(SseDeserializer deserializer);
@@ -6298,30 +6115,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_box_autoadd_service_listing_notice(
-    ServiceListingNotice self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_service_log(
-    ServiceLog self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_service_manager_type(
-    ServiceManagerType self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_service_unit(
-    ServiceUnit self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_box_autoadd_session_marker(
     SessionMarker self,
     SseSerializer serializer,
@@ -7324,36 +7117,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_list_service_action(
-    List<ServiceAction> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_service_command(
-    List<ServiceCommand> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_service_command_output(
-    List<ServiceCommandOutput> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_service_log_line(
-    List<ServiceLogLine> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_service_unit(
-    List<ServiceUnit> self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_list_shell_file_record(
     List<ShellFileRecord> self,
     SseSerializer serializer,
@@ -7945,24 +7708,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_opt_box_autoadd_service_listing_notice(
-    ServiceListingNotice? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_service_log(
-    ServiceLog? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_service_manager_type(
-    ServiceManagerType? self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_opt_box_autoadd_session_marker(
     SessionMarker? self,
     SseSerializer serializer,
@@ -8501,66 +8246,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_sensor_item(SensorItem self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_service_action(ServiceAction self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_service_command(
-    ServiceCommand self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_service_command_output(
-    ServiceCommandOutput self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_service_listing(
-    ServiceListing self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_service_listing_notice(
-    ServiceListingNotice self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_service_log(ServiceLog self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_service_log_line(
-    ServiceLogLine self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_service_manager_type(
-    ServiceManagerType self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_service_probe(ServiceProbe self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_service_scope(ServiceScope self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_service_state(ServiceState self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_service_unit(ServiceUnit self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_service_unit_type(
-    ServiceUnitType self,
-    SseSerializer serializer,
-  );
 
   @protected
   void sse_encode_session_marker(SessionMarker self, SseSerializer serializer);

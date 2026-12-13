@@ -55,18 +55,6 @@ pub fn shell(scope: Scope) -> Vec<Tool> {
                 }),
             ),
             tool(
-                "services",
-                "Service units of the service manager, or one unit's logs, status or definition.",
-                json!({
-                    "type": "object",
-                    "properties": {
-                        "part": { "type": "string", "enum": ["list", "logs", "definition", "status"] },
-                        "key": { "type": "string", "description": "Unit key from `list` (required when `part` is not `list`)." }
-                    },
-                    "additionalProperties": false
-                }),
-            ),
-            tool(
                 "containers",
                 "Docker or Podman containers, images, disk usage, or bounded tail logs of one container.",
                 json!({
@@ -106,19 +94,6 @@ pub fn shell(scope: Scope) -> Vec<Tool> {
                     "signal": { "type": "string", "enum": ["term", "kill"], "description": "Defaults to term; required on Windows, which takes kill alone." }
                 },
                 "required": ["pid", "start_id"],
-                "additionalProperties": false
-            }),
-        )],
-        Scope::Service => vec![tool(
-            "service_action",
-            "Starts, stops, restarts, enables or disables a service unit.",
-            json!({
-                "type": "object",
-                "properties": {
-                    "key": { "type": "string", "description": "Unit key from `services`." },
-                    "action": { "type": "string", "enum": ["start", "stop", "restart", "enable", "disable"] }
-                },
-                "required": ["key", "action"],
                 "additionalProperties": false
             }),
         )],
@@ -342,7 +317,7 @@ pub fn monitor(scope: Scope) -> Vec<Tool> {
                 "additionalProperties": false
             }),
         )],
-        Scope::Exec | Scope::Process | Scope::Service | Scope::Container | Scope::Settings => Vec::new(),
+        Scope::Exec | Scope::Process | Scope::Container | Scope::Settings => Vec::new(),
     });
     tools
 }

@@ -33,7 +33,6 @@ use super::ws::audit::{Action, Event, Kind, Outcome, peer_ip};
 pub const FEATURES: &[&str] = &[
     "power",
     "process",
-    "services",
     "containers",
     // A shell inside a container, opened through the terminal's `target`. Not
     // a page: a panel offers the action only where an agent lists it, since an

@@ -44,11 +44,32 @@ struct Registry {
     tokens: Vec<TokenEntry>,
 }
 
+// TODO: remove once all saved App MCP registries have migrated past retired scopes.
+fn deserialize_opt_scopes<'de, D>(deserializer: D) -> Result<Option<Vec<Scope>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let raw: Option<Vec<String>> = Option::deserialize(deserializer)?;
+    let Some(names) = raw else {
+        return Ok(None);
+    };
+    let mut out = Vec::with_capacity(names.len());
+    for name in names {
+        if Scope::is_retired(&name) {
+            continue;
+        }
+        let scope: Scope = serde_json::from_value(serde_json::Value::String(name))
+            .map_err(serde::de::Error::custom)?;
+        out.push(scope);
+    }
+    Ok(Some(out))
+}
+
 #[flutter_rust_bridge::frb(ignore)]
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Policy {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "deserialize_opt_scopes")]
     scopes: Option<Vec<Scope>>,
     #[serde(default)]
     commands: CommandPolicy,
@@ -61,7 +82,7 @@ struct TokenEntry {
     /// [`sbm_mcp::token::hash`] of the token.
     id: String,
     name: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "deserialize_opt_scopes")]
     scopes: Option<Vec<Scope>>,
     #[serde(default)]
     commands: CommandPolicy,
@@ -718,11 +739,12 @@ mod tests {
     async fn a_token_lists_only_what_its_scopes_and_the_policy_allow() {
         let minted = app_mcp_mint(String::new(), "ci".into(), Some(vec!["read".into(), "exec".into()]), 0).unwrap();
         let mut registry: Value = serde_json::from_str(&minted.registry).unwrap();
-        registry["policy"]["scopes"] = json!(["read", "service"]);
+        // Retired scopes (`service`) in existing persisted registries are ignored cleanly.
+        registry["policy"]["scopes"] = json!(["read", "service", "container"]);
         let listed = call(&registry.to_string(), &minted.token, rpc("tools/list", json!({})), |_| ran("")).await;
         let names: Vec<&str> = listed["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-        assert!(names.contains(&"list") && names.contains(&"services"));
-        assert!(!names.contains(&"run_command") && !names.contains(&"service_action"));
+        assert!(names.contains(&"list") && names.contains(&"containers"));
+        assert!(!names.contains(&"run_command") && !names.contains(&"container_action"));
     }
 
     #[tokio::test]
@@ -755,7 +777,7 @@ mod tests {
             AppMcpFailure::Unavailable,
             AppMcpFailure::Failed,
         ] {
-            for tool in ["services", "containers", "tmux"] {
+            for tool in ["containers", "tmux"] {
                 let mut req = request(&minted.registry, &minted.token, json!({}));
                 req.hosts[0].system = Some(SystemType::Linux);
                 let params = json!({ "name": tool, "arguments": { "host": host_key("spi-1") } });

@@ -42,7 +42,6 @@ void registerHiveFrozenAdapters({bool override = false}) {
     3: ServerFuncBtn.process,
     5: ServerFuncBtn.snippet,
     6: ServerFuncBtn.iperf,
-    8: ServerFuncBtn.systemd,
     9: ServerFuncBtn.portForward,
     10: ServerFuncBtn.power,
     14: ServerFuncBtn.remoteDesktop,

@@ -13,8 +13,6 @@
 //! - `SBM_E2E_SSH_HOST`: a Unix remote (Linux or BSD/macOS)
 //! - `SBM_E2E_SSH_HOST_WINDOWS`: a Windows remote (OpenSSH server; both
 //!   cmd.exe and PowerShell default shells are supported)
-//! - `SBM_E2E_SSH_HOST_JOURNAL`: a disposable systemd machine laid out by
-//!   `scripts/service-log-e2e.sh`, which sets it
 //! - `SBM_E2E_SSH_CONFIG`: an `ssh_config` to read instead of `~/.ssh/config`
 //!
 //! Run with `cargo test -p sbm_parser --test ssh_e2e -- --ignored`.
@@ -24,7 +22,7 @@
 
 use sbm_parser::commands;
 use sbm_parser::output::CommandOutput;
-use sbm_parser::{bench, container, files, service, tmux};
+use sbm_parser::{bench, container, files, tmux};
 use sbm_parser::script::{self, ScriptOptions, ShellFunc};
 use sbm_parser::SystemType;
 use std::io::{Read, Write};
@@ -47,10 +45,6 @@ fn ssh_host() -> Option<String> {
 
 fn windows_host() -> Option<String> {
     env_host("SBM_E2E_SSH_HOST_WINDOWS")
-}
-
-fn journal_host() -> Option<String> {
-    env_host("SBM_E2E_SSH_HOST_JOURNAL")
 }
 
 /// Put back whatever the account had in the custom-command directory before
@@ -655,111 +649,6 @@ fn ssh_e2e_unix_process_function() {
         "first line should be the process table's header, got: {:?}",
         lines[0]
     );
-}
-
-/// The services page on a real machine, run the way the app runs it: the
-/// detector through `sh`, then every command a listing is read from handed
-/// to the account's login shell as it is (fish on some test machines), read
-/// by `parse_listing`. Read-only: no unit is acted on.
-#[test]
-#[ignore = "requires SBM_E2E_SSH_HOST and a reachable SSH server"]
-fn ssh_e2e_unix_service_listing() {
-    let host =
-        ssh_host().expect("SBM_E2E_SSH_HOST must be set in the environment or workspace-root .env");
-    let probe = service::parse_probe(&ssh(&host, service::DETECT_SCRIPT, None).expect("run the detector"));
-    let manager = probe
-        .manager_type
-        .unwrap_or_else(|| panic!("no manager this build lists: {:?}", probe.description()));
-
-    let outputs: std::collections::HashMap<String, CommandOutput> = service::listing_commands(manager)
-        .into_iter()
-        .map(|(name, command)| {
-            let output = match command {
-                Some(command) => match run_ssh(&host, &command, None) {
-                    Ok(out) => CommandOutput {
-                        stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
-                        stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
-                        succeeded: out.status.success(),
-                    },
-                    Err(e) => CommandOutput::failed(e),
-                },
-                None => CommandOutput::failed("no such command"),
-            };
-            (name.to_string(), output)
-        })
-        .collect();
-    let listing = service::parse_listing(manager, &outputs).unwrap_or_else(|e| panic!("listing: {}", e.detail));
-    assert!(!listing.units.is_empty(), "a machine with no units: {:?}", listing.notice);
-    if manager == service::ServiceManagerType::Systemd {
-        assert!(listing.sampled_at_millis.is_some(), "the machine's clock comes with the timestamps");
-        assert!(
-            listing.units.iter().any(|u| u.state == service::ServiceState::Running),
-            "a systemd machine runs something"
-        );
-    }
-    // The commands for a unit are built from it, and its log reads.
-    let unit = &listing.units[0];
-    if let Some(command) = manager.recent_log_command(unit, 3) {
-        let out = run_ssh(&host, &command, None).expect("read a log");
-        let output = CommandOutput {
-            stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
-            stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
-            succeeded: out.status.success(),
-        };
-        let _ = service::parse_recent_log(manager, &output);
-    }
-}
-
-/// A unit's recent log on a real systemd machine, read as accounts that can,
-/// partly can and cannot read the journal, the way the app reads it.
-///
-/// The machine is `scripts/service-log-e2e.sh`'s: `e2e-logger.service` has
-/// logged, `ownlog` has a journal file of its own, `nojournal` has none and is
-/// in neither `adm` nor `systemd-journal`.
-#[test]
-#[ignore = "requires SBM_E2E_SSH_HOST_JOURNAL (scripts/service-log-e2e.sh)"]
-fn ssh_e2e_unix_service_log() {
-    use service::{ServiceManagerType::Systemd, ServiceScope, ServiceState, ServiceUnit, ServiceUnitType};
-    let host = journal_host().expect("SBM_E2E_SSH_HOST_JOURNAL must be set");
-    let unit = |name: &str| ServiceUnit::new(name, ServiceUnitType::Service, ServiceScope::System, ServiceState::Running);
-    let read = |user: &str, unit: &ServiceUnit, shell: &str| {
-        let command = Systemd.recent_log_command(unit, 5).expect("systemd reads by unit");
-        let quoted = format!("{shell} -c '{}'", command.replace('\'', r"'\''"));
-        let out = run_ssh(&format!("{user}@{host}"), &quoted, None).expect("ssh");
-        let output = CommandOutput {
-            stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
-            stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
-            succeeded: out.status.success(),
-        };
-        (service::parse_recent_log(Systemd, &output), output)
-    };
-    let logger = unit("e2e-logger");
-
-    let (log, output) = read("root", &logger, "sh");
-    let log = log.unwrap_or_else(|| panic!("root reads the log: {output:?}"));
-    assert!(log.lines.iter().any(|l| l.text.ends_with("hello from e2e")), "{log:?}");
-    assert!(!log.unreadable);
-
-    let (log, output) = read("root", &unit("never-ran"), "sh");
-    let log = log.unwrap_or_else(|| panic!("a unit that never ran has a log: {output:?}"));
-    assert!(log.lines.is_empty() && !log.unreadable, "{log:?}");
-
-    // Not one journal file opened: journalctl fails, and that is the hint.
-    let (log, output) = read("nojournal", &logger, "sh");
-    assert!(!output.succeeded, "{output:?}");
-    let log = log.unwrap_or_else(|| panic!("no permission is an answer: {output:?}"));
-    assert!(log.lines.is_empty() && log.unreadable, "{log:?}");
-
-    // Its own file opened, the system's not: journalctl succeeds, same hint.
-    let (log, output) = read("ownlog", &logger, "sh");
-    assert!(output.succeeded, "{output:?}");
-    let log = log.unwrap_or_else(|| panic!("hidden entries are an answer: {output:?}"));
-    assert!(log.lines.is_empty() && log.unreadable, "{log:?}");
-
-    // A systemd machine whose journalctl is gone has no log to read by unit.
-    let (log, output) = read("root", &logger, "env PATH=/var/empty /bin/sh");
-    assert!(!output.succeeded, "{output:?}");
-    assert_eq!(log, None, "{output:?}");
 }
 
 /// The benchmark's install and poll on a real machine, as the app runs them

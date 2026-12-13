@@ -64,8 +64,6 @@ import 'package:server_box/view/page/server/custom_cmds.dart';
 import 'package:server_box/view/page/server/detail/view.dart';
 import 'package:server_box/view/page/server/edit/edit.dart';
 import 'package:server_box/view/page/server/share_status/page.dart';
-import 'package:server_box/view/page/services/detail.dart';
-import 'package:server_box/view/page/services/services.dart';
 import 'package:server_box/view/page/setting/app_page.dart';
 import 'package:server_box/view/page/setting/entries/home_tabs.dart';
 import 'package:server_box/view/page/setting/entries/keybindings.dart';
@@ -303,11 +301,6 @@ void main() {
     'ServerFuncBtnsOrderPage': (c) => ServerFuncBtnsOrderPage.route.go(c),
     'ServerListOrderPage': (c) => ServerListOrderPage.route.go(c),
     'ServerOrdersPage': (c) => ServerOrdersPage.route.go(c),
-    'ServiceDetailPage': (c) => ServiceDetailPage.route.go(
-      c,
-      ServiceDetailPageArgs(spi: stored(), unitKey: 'sshd.service'),
-    ),
-    'ServicesPage': (c) => ServicesPage.route.go(c, onServer()),
     'SettingsSectionPage': (c) =>
         SettingsSectionPage.route.go(c, SettingsSection.app),
     'SftpPage': (c) => SftpPage.route.go(c, ServerFilePageArgs(spi: stored())),

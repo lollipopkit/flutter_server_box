@@ -82,6 +82,20 @@
     return runRemote(action, {}, false, 0)
   }
 
+  /// Applies host-supplied initial/navigation state (e.g. Spotlight query) to
+  /// matching keys declared in `spec.initialState` without subscribing the
+  /// caller's `$effect` to editable store keys.
+  export function applyState(patch: Record<string, unknown>) {
+    const current = store
+    untrack(() => {
+      for (const [k, v] of Object.entries(patch)) {
+        if (k in spec.initialState && (k in current || Object.keys(current).length < MAX_STORE_KEYS)) {
+          current[k] = v
+        }
+      }
+    })
+  }
+
   function setupPoll(s: UiSpec) {
     if (pollTimer) {
       clearInterval(pollTimer)

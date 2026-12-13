@@ -553,44 +553,60 @@ final class _ReactiveNode extends StatelessWidget {
           ),
       ],
     ),
-    PluginUiRow(:final spacing, :final justify, :final children) => Row(
-      mainAxisAlignment: switch (justify) {
-        'between' => MainAxisAlignment.spaceBetween,
-        'end' => MainAxisAlignment.end,
-        _ => MainAxisAlignment.start,
-      },
-      crossAxisAlignment: CrossAxisAlignment.center,
-      spacing: spacing ?? 8,
-      children: [
-        for (final c in children)
-          if (_rowShouldExpand(c))
-            Expanded(
-              child: _ReactiveNode(
-                sessionId: sessionId,
-                node: c,
-                userBusy: userBusy,
-                dispatch: dispatch,
-              ),
+    PluginUiRow(:final spacing, :final justify, :final children) =>
+      justify == null && !children.any(_rowShouldExpand)
+          ? Wrap(
+              spacing: spacing ?? 8,
+              runSpacing: spacing ?? 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                for (final c in children)
+                  _ReactiveNode(
+                    sessionId: sessionId,
+                    node: c,
+                    userBusy: userBusy,
+                    dispatch: dispatch,
+                  ),
+              ],
             )
-          else if (children.any(_rowShouldExpand) &&
-              (c is PluginUiButton || c is PluginUiBadge))
-            _ReactiveNode(
-              sessionId: sessionId,
-              node: c,
-              userBusy: userBusy,
-              dispatch: dispatch,
-            )
-          else
-            Flexible(
-              child: _ReactiveNode(
-                sessionId: sessionId,
-                node: c,
-                userBusy: userBusy,
-                dispatch: dispatch,
-              ),
+          : Row(
+              mainAxisAlignment: switch (justify) {
+                'between' => MainAxisAlignment.spaceBetween,
+                'end' => MainAxisAlignment.end,
+                _ => MainAxisAlignment.start,
+              },
+              crossAxisAlignment: CrossAxisAlignment.center,
+              spacing: spacing ?? 8,
+              children: [
+                for (final c in children)
+                  if (_rowShouldExpand(c))
+                    Expanded(
+                      child: _ReactiveNode(
+                        sessionId: sessionId,
+                        node: c,
+                        userBusy: userBusy,
+                        dispatch: dispatch,
+                      ),
+                    )
+                  else if (children.any(_rowShouldExpand) &&
+                      (c is PluginUiButton || c is PluginUiBadge))
+                    _ReactiveNode(
+                      sessionId: sessionId,
+                      node: c,
+                      userBusy: userBusy,
+                      dispatch: dispatch,
+                    )
+                  else
+                    Flexible(
+                      child: _ReactiveNode(
+                        sessionId: sessionId,
+                        node: c,
+                        userBusy: userBusy,
+                        dispatch: dispatch,
+                      ),
+                    ),
+              ],
             ),
-      ],
-    ),
     PluginUiGrid(:final columns, :final spacing, :final children) =>
       LayoutBuilder(
         builder: (_, constraints) {
@@ -1102,22 +1118,34 @@ final class _BoundButton extends ConsumerWidget {
                 child: Text(node.label),
               );
       }
+      if (node.destructive) {
+        final style = OutlinedButton.styleFrom(
+          foregroundColor: errColor,
+          side: BorderSide(color: errColor.withValues(alpha: 0.5)),
+        );
+        return node.icon != null
+            ? OutlinedButton.icon(
+                style: style,
+                onPressed: onTap,
+                icon: Icon(resolvePluginUiIcon(node.icon!), size: 18),
+                label: Text(node.label),
+              )
+            : OutlinedButton(
+                style: style,
+                onPressed: onTap,
+                child: Text(node.label),
+              );
+      }
       if (node.icon != null) {
-        return Btn.row(
-          icon: Icon(
-            resolvePluginUiIcon(node.icon!),
-            size: 18,
-            color: node.destructive ? errColor : null,
-          ),
-          text: node.label,
-          onTap: onTap,
-          textStyle: node.destructive ? TextStyle(color: errColor) : null,
+        return FilledButton.tonalIcon(
+          onPressed: onTap,
+          icon: Icon(resolvePluginUiIcon(node.icon!), size: 18),
+          label: Text(node.label),
         );
       }
-      return Btn.text(
-        text: node.label,
-        onTap: onTap,
-        textStyle: node.destructive ? TextStyle(color: errColor) : null,
+      return FilledButton.tonal(
+        onPressed: onTap,
+        child: Text(node.label),
       );
     }
 

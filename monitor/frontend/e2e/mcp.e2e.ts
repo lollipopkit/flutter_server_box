@@ -212,14 +212,13 @@ test('Settings → MCP access mints, restricts and revokes a live MCP token', as
       })
       expect(listRes.status()).toBe(200)
       const tools = ((await listRes.json()).result.tools as Array<{ name: string }>).map((t) => t.name)
-      expect(tools.length).toBe(27)
+      expect(tools.length).toBe(25)
       expect(tools).toEqual(
         expect.arrayContaining([
           'machine_status',
           'machine_metrics',
           'machine_capabilities',
           'processes',
-          'services',
           'containers',
           'tmux',
           'firewall',
@@ -237,7 +236,6 @@ test('Settings → MCP access mints, restricts and revokes a live MCP token', as
           'fs_remove',
           'run_command',
           'kill_process',
-          'service_action',
           'container_action',
           'virt_power',
           'stack_action',
@@ -255,7 +253,7 @@ test('Settings → MCP access mints, restricts and revokes a live MCP token', as
       expect(capsRes.isError).toBeFalsy()
       expect(JSON.parse(capsRes.content[0].text).features).toContain('mcp')
 
-      for (const toolName of ['processes', 'services', 'containers', 'storage', 'stacks']) {
+      for (const toolName of ['processes', 'containers', 'storage', 'stacks']) {
         const r = await callTool(request, mintedToken, toolName)
         expect(r.isError, `${toolName}: ${r.content[0]?.text}`).toBeFalsy()
       }
@@ -365,7 +363,6 @@ test('Settings → MCP access mints, restricts and revokes a live MCP token', as
         'Write files',
         'Run commands',
         'Processes',
-        'Services',
         'Containers',
         'Virtualization',
         'Web apps',
@@ -378,7 +375,7 @@ test('Settings → MCP access mints, restricts and revokes a live MCP token', as
 
       const narrowedList = await mcpRpc(request, mintedToken, { jsonrpc: '2.0', id: 4, method: 'tools/list' })
       const narrowedTools = ((await narrowedList.json()).result.tools as Array<{ name: string }>).map((t) => t.name)
-      expect(narrowedTools.length).toBe(11)
+      expect(narrowedTools.length).toBe(10)
       expect(narrowedTools).not.toContain('run_command')
 
       const deniedExec = await mcpRpc(request, mintedToken, {

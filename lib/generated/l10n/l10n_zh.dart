@@ -1403,96 +1403,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get stopping => '停止中';
 
   @override
-  String get serviceManagerUnsupported => '不支持的服务管理器';
-
-  @override
-  String get serviceManagerUnsupportedTip =>
-      '此服务器使用的服务管理器暂未受 ServerBox 支持。目前支持 systemd、procd 和 OpenRC。';
-
-  @override
-  String serviceManagerFmt(String manager) {
-    return '由 $manager 管理';
-  }
-
-  @override
-  String get serviceListFailed => '无法列出服务';
-
-  @override
-  String get serviceDetailsUnavailable => '部分服务详情不可用';
-
-  @override
-  String get serviceDetailsUnavailableTip => '服务列表仍可使用，但服务管理器未返回完整的状态或开机启动信息。';
-
-  @override
-  String get systemdUserScopeMissing => '未列出用户 unit';
-
-  @override
-  String get systemdUserScopeMissingTip =>
-      '当前登录账户未启动 systemd 用户会话总线（user session bus），因此仅显示系统级单元。';
-
-  @override
-  String get serviceSearchHint => '单元名';
-
-  @override
-  String get serviceNeedsAttention => '需要处理';
-
-  @override
-  String serviceOtherUnits(int count) {
-    return '其余 $count 个单元';
-  }
-
-  @override
-  String get serviceUnit => '单元';
-
-  @override
-  String get serviceUnitType => '类型';
-
-  @override
-  String get serviceScope => '作用域';
-
-  @override
-  String get serviceStartup => '开机自启';
-
-  @override
-  String serviceUpFor(String duration) {
-    return '已运行 $duration';
-  }
-
-  @override
-  String serviceDownFor(String duration) {
-    return '已停止 $duration';
-  }
-
-  @override
-  String serviceNextIn(String duration) {
-    return '下次运行：$duration 后';
-  }
-
-  @override
-  String serviceStoppedAgo(String duration) {
-    return '$duration前停止';
-  }
-
-  @override
-  String serviceExitStatus(int code) {
-    return '退出状态 $code';
-  }
-
-  @override
-  String get serviceFullJournal => '完整日志';
-
-  @override
-  String get serviceUnitFile => '单元文件';
-
-  @override
-  String serviceJournalRecent(int count) {
-    return '最近 $count 行';
-  }
-
-  @override
-  String get serviceJournalUnreadable => '当前账户无法读取 journal';
-
-  @override
   String get serverUnreachable => '无法在此服务器上执行命令';
 
   @override
@@ -6905,9 +6815,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get monitorMcpScopeProcess => '进程管理';
 
   @override
-  String get monitorMcpScopeService => '服务管理';
-
-  @override
   String get monitorMcpScopeContainer => '容器管理';
 
   @override
@@ -9198,95 +9105,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get stopping => '停止中';
-
-  @override
-  String get serviceManagerUnsupported => '不支援的服務管理器';
-
-  @override
-  String get serviceManagerUnsupportedTip =>
-      '此伺服器使用的服務管理器尚未受 ServerBox 支援。目前支援 systemd、procd 和 OpenRC。';
-
-  @override
-  String serviceManagerFmt(String manager) {
-    return '由 $manager 管理';
-  }
-
-  @override
-  String get serviceListFailed => '無法列出服務';
-
-  @override
-  String get serviceDetailsUnavailable => '部分服務詳細資料無法使用';
-
-  @override
-  String get serviceDetailsUnavailableTip => '服務列表仍可使用，但服務管理器未傳回完整的狀態或開機啟動資訊。';
-
-  @override
-  String get systemdUserScopeMissing => '未列出使用者 unit';
-
-  @override
-  String get systemdUserScopeMissingTip => '該帳號在伺服器上沒有使用者工作階段匯流排，因此只顯示系統 unit。';
-
-  @override
-  String get serviceSearchHint => 'Unit 名稱';
-
-  @override
-  String get serviceNeedsAttention => '需要注意';
-
-  @override
-  String serviceOtherUnits(int count) {
-    return '其他 $count 個 unit';
-  }
-
-  @override
-  String get serviceUnit => '單元';
-
-  @override
-  String get serviceUnitType => '類型';
-
-  @override
-  String get serviceScope => '範圍';
-
-  @override
-  String get serviceStartup => '啟動方式';
-
-  @override
-  String serviceUpFor(String duration) {
-    return '已運行 $duration';
-  }
-
-  @override
-  String serviceDownFor(String duration) {
-    return '已停止 $duration';
-  }
-
-  @override
-  String serviceNextIn(String duration) {
-    return '下次運行：$duration 後';
-  }
-
-  @override
-  String serviceStoppedAgo(String duration) {
-    return '已於 $duration 前停止';
-  }
-
-  @override
-  String serviceExitStatus(int code) {
-    return '結束狀態 $code';
-  }
-
-  @override
-  String get serviceFullJournal => '完整 journal';
-
-  @override
-  String get serviceUnitFile => 'Unit 檔案';
-
-  @override
-  String serviceJournalRecent(int count) {
-    return '最近 $count 行';
-  }
-
-  @override
-  String get serviceJournalUnreadable => '此帳號無法讀取 journal';
 
   @override
   String get serverUnreachable => '無法在此伺服器上執行命令';
@@ -14704,9 +14522,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get monitorMcpScopeProcess => '行程管理';
-
-  @override
-  String get monitorMcpScopeService => '服務管理';
 
   @override
   String get monitorMcpScopeContainer => '容器管理';

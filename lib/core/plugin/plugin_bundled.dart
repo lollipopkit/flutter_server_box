@@ -43,6 +43,11 @@ const kBundledPlugins = <BundledPluginDef>[
     version: '0.1.0',
     assetPath: 'assets/plugins/lk.users.fsba',
   ),
+  BundledPluginDef(
+    id: 'lk.services',
+    version: '0.1.0',
+    assetPath: 'assets/plugins/lk.services.fsba',
+  ),
 ];
 
 /// Asset loader hook overridable in unit tests.

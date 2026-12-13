@@ -133,11 +133,6 @@ pub fn configure_api(cfg: &mut web::ServiceConfig<Agent>) {
                     .route(web::post().to(crate::api::process::kill)),
             )
             .service(
-                web::resource("/services")
-                    .route(web::get().to(crate::api::service::list))
-                    .route(web::post().to(crate::api::service::act)),
-            )
-            .service(
                 web::resource("/containers")
                     .route(web::get().to(crate::api::containers::list))
                     .route(web::post().to(crate::api::containers::act)),

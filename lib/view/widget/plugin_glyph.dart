@@ -24,6 +24,8 @@ class PluginGlyphBadge extends StatelessWidget {
     'network_check' || 'lan' => Icons.lan_outlined,
     'memory' || 'process' || 'activity' => Icons.memory_rounded,
     'people' || 'group' || 'users' => Icons.group_outlined,
+    'settings_applications' || 'services' =>
+      Icons.settings_applications_outlined,
     'notifications' => Icons.notifications_outlined,
     'sticky_note_2' || 'note' => Icons.sticky_note_2_outlined,
     _ => Icons.extension_outlined,

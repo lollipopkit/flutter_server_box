@@ -1530,110 +1530,6 @@ class AppLocalizationsPt extends AppLocalizations {
   String get stopping => 'A parar';
 
   @override
-  String get serviceManagerUnsupported => 'Gestor de serviços não suportado';
-
-  @override
-  String get serviceManagerUnsupportedTip =>
-      'Este servidor usa um gestor que o ServerBox ainda não suporta. systemd, procd e OpenRC são suportados.';
-
-  @override
-  String serviceManagerFmt(String manager) {
-    return 'Gerido por $manager';
-  }
-
-  @override
-  String get serviceListFailed => 'Não foi possível listar os serviços';
-
-  @override
-  String get serviceDetailsUnavailable =>
-      'Alguns detalhes dos serviços não estão disponíveis';
-
-  @override
-  String get serviceDetailsUnavailableTip =>
-      'A lista pode ser usada, mas o gestor não devolveu todas as informações de estado ou arranque.';
-
-  @override
-  String get systemdUserScopeMissing => 'As units de usuário não são listadas';
-
-  @override
-  String get systemdUserScopeMissingTip =>
-      'Esta conta não tem barramento de sessão de usuário no servidor, então apenas as units do sistema são exibidas.';
-
-  @override
-  String get serviceSearchHint => 'Nome da unidade';
-
-  @override
-  String get serviceNeedsAttention => 'Requer atenção';
-
-  @override
-  String serviceOtherUnits(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: '$count outras unidades',
-      one: '1 outra unidade',
-    );
-    return '$_temp0';
-  }
-
-  @override
-  String get serviceUnit => 'Unidade';
-
-  @override
-  String get serviceUnitType => 'Tipo';
-
-  @override
-  String get serviceScope => 'Escopo';
-
-  @override
-  String get serviceStartup => 'Inicialização';
-
-  @override
-  String serviceUpFor(String duration) {
-    return 'Em execução há $duration';
-  }
-
-  @override
-  String serviceDownFor(String duration) {
-    return 'Parado há $duration';
-  }
-
-  @override
-  String serviceNextIn(String duration) {
-    return 'Próxima execução em $duration';
-  }
-
-  @override
-  String serviceStoppedAgo(String duration) {
-    return 'Parado há $duration';
-  }
-
-  @override
-  String serviceExitStatus(int code) {
-    return 'status de saída $code';
-  }
-
-  @override
-  String get serviceFullJournal => 'Journal completo';
-
-  @override
-  String get serviceUnitFile => 'Arquivo da unidade';
-
-  @override
-  String serviceJournalRecent(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: 'Últimas $count linhas',
-      one: 'Última linha',
-    );
-    return '$_temp0';
-  }
-
-  @override
-  String get serviceJournalUnreadable => 'Esta conta não pode ler o journal';
-
-  @override
   String get serverUnreachable =>
       'Não foi possível executar um comando neste servidor';
 
@@ -7357,9 +7253,6 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get monitorMcpScopeProcess => 'Processos';
-
-  @override
-  String get monitorMcpScopeService => 'Serviços';
 
   @override
   String get monitorMcpScopeContainer => 'Contêineres';
