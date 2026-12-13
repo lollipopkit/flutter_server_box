@@ -173,6 +173,12 @@ final class SshNode extends Node {
   final bool legacyAlgorithms;
   final String? controlPath;
 
+  /// What `%h` expands to in this node's `IdentityFile` and `IdentityAgent`
+  /// when it goes through [hop] (its [via], resolved): [host], or nothing
+  /// behind a [TailcatNode], whose peer address is secret and [host] only a
+  /// label, as before routes.
+  String tokenHostThrough(Node? hop) => hop is TailcatNode ? '' : host;
+
   @override
   NodeKind get kind => NodeKind.ssh;
 

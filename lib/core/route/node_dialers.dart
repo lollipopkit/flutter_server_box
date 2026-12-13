@@ -34,7 +34,6 @@ import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/host_cert_authority.dart';
 import 'package:server_box/data/model/server/monitor/monitor_capabilities.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart' as legacy;
 import 'package:server_box/data/model/server/ssh_proxy.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
 import 'package:server_box/data/store/private_key.dart';
@@ -385,25 +384,15 @@ final class RouteDialContext {
             try {
               final read = await _raceCancel(
                 resolvePrivateKeysAsync(
-                  legacy.SshCredential(
-                    ip: cur.host,
-                    port: cur.port,
-                    user: cred.user,
-                    identityFiles: cred.identityFiles,
-                  ),
+                  cur,
+                  cred,
+                  via: cur.via == null ? null : nodesById[cur.via!],
                   originalHost: spiForNode(cur).name,
                 ),
                 cancel,
                 onLateComplete: (_) {},
               );
-              for (final e in read.entries) {
-                if (e.key.startsWith('path:')) {
-                  resolved[route.SshCredential.identityFileRef(
-                    e.key.substring(5),
-                    cur.id,
-                  )] = e.value;
-                }
-              }
+              resolved.addAll(read);
             } on DialCancelledException {
               rethrow;
             } catch (_) {
@@ -1467,6 +1456,7 @@ buildSshClientForNode(
     );
   }
   final nodeSpi = context.spiForNode(node);
+  final hop = node.via == null ? null : context.nodesById[node.via!];
   final (:allowHostCert, :alsoKnownAs) = _hostCertScope(node, context);
   final verifier = NodeHostKeyVerifier(
     node: node,
@@ -1497,18 +1487,6 @@ buildSshClientForNode(
         )
       : null;
 
-  final legacyShape = legacy.SshCredential(
-    ip: node.host,
-    port: node.port,
-    user: cred.user,
-    pwd: cred.pwd,
-    keyIds: cred.keyIds.isEmpty ? null : cred.keyIds,
-    identityFiles: cred.identityFiles.isEmpty ? null : cred.identityFiles,
-    identityAgent: cred.identityAgent,
-    forwardAgent: cred.forwardAgent,
-    allowLegacyAlgorithms: node.legacyAlgorithms,
-  );
-
   if (cancel.isCancelled) {
     transport.destroy();
     throw const DialCancelledException();
@@ -1519,7 +1497,9 @@ buildSshClientForNode(
   final SSHAgentClient? agent;
   try {
     agent = await openSshAgent(
-      legacyShape,
+      node,
+      cred,
+      via: hop,
       hasOtherAuth:
           (cred.pwd?.isNotEmpty == true) ||
           keyRefs.isNotEmpty ||
@@ -1623,22 +1603,14 @@ buildSshClientForNode(
       } else {
         try {
           final resolved = await resolvePrivateKeysAsync(
-            legacyShape,
+            node,
+            cred,
+            via: hop,
             originalHost: nodeSpi.name,
           );
           cancel.throwIfCancelled();
-          for (final entry in resolved.entries) {
-            if (entry.value.isNotEmpty) {
-              // Cached under the node's reference: a tokenized IdentityFile
-              // is a different file on another node.
-              final ref = entry.key.startsWith('path:')
-                  ? route.SshCredential.identityFileRef(
-                      entry.key.substring(5),
-                      node.id,
-                    )
-                  : entry.key;
-              await openKey(ref, entry.value);
-            }
+          for (final MapEntry(key: ref, :value) in resolved.entries) {
+            if (value.isNotEmpty) await openKey(ref, value);
           }
         } catch (e, s) {
           if (e is DialCancelledException ||
@@ -1715,11 +1687,11 @@ buildSshClientForNode(
   }
 
   final forwardAgent = cred.forwardAgent
-      ? sshAgentConnector(legacyShape, originalHost: nodeSpi.name)
+      ? sshAgentConnector(node, cred, via: hop, originalHost: nodeSpi.name)
       : null;
 
   final algorithms = SshAlgorithms.of(
-    legacyShape,
+    node,
     preferCertificates: hostCertificateTrust != null,
     pinnedKeyTypes: verifier.pinnedKeyTypes,
   );

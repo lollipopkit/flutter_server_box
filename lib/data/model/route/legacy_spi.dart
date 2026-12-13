@@ -1,66 +1,13 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:server_box/data/model/route/credential.dart' as route;
 import 'package:server_box/data/model/route/node.dart';
+import 'package:server_box/data/model/route/route_ids.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart' as legacy;
 import 'package:server_box/data/model/server/ssh_proxy.dart';
-import 'package:server_box/src/rust/api/digest.dart';
-
-/// Deterministic BLAKE3 id derivation for objects lifted from v52 storage,
-/// legacy backups, shares, and sync ops (#2107).
-///
-/// Fields are joined with a NUL byte (`0x00`), which ids never contain.
-abstract final class RouteIds {
-  static String _hash(List<String> parts) {
-    final bytes = <int>[];
-    for (var i = 0; i < parts.length; i++) {
-      if (i > 0) bytes.add(0);
-      bytes.addAll(utf8.encode(parts[i]));
-    }
-    return blake3Hex(data: bytes);
-  }
-
-  static String sshCredential(String serverId) =>
-      _hash([serverId, 'ssh-credential']);
-
-  static String sshCredentialAlt(String serverId) =>
-      _hash([serverId, 'ssh-credential-alt']);
-
-  static String sshNode(String serverId, {String? via}) =>
-      _hash([serverId, 'ssh-node', via ?? '']);
-
-  static String sshNodeAlt(String serverId, {String? via}) =>
-      _hash([serverId, 'ssh-node-alt', via ?? '']);
-
-  static String commandNode(String serverId) =>
-      _hash([serverId, 'command-node']);
-
-  static String tailcatNode(String serverId) =>
-      _hash([serverId, 'tailcat-node']);
-
-  static String monitorCredential(String serverId) =>
-      _hash([serverId, 'monitor-credential']);
-
-  static String monitorNode(String serverId, {String? via}) =>
-      _hash([serverId, 'monitor-node', via ?? '']);
-
-  static String monitorNodeAlt(String serverId, {String? via}) =>
-      _hash([serverId, 'monitor-node-alt', via ?? '']);
-
-  static String localNode(String serverId) => _hash([serverId, 'local-node']);
-
-  static String proxyNode(String proxyId) => proxyId;
-
-  static String proxyCredential(String proxyId) =>
-      _hash(['proxy-credential', proxyId]);
-
-  static String tailscaleNode(String accountId) =>
-      _hash(['tailscale', accountId]);
-}
 
 /// Unresolved `node.via` reference recorded during a lift when the referenced
 /// proxy or Tailscale account is not yet present locally.
@@ -685,7 +632,7 @@ abstract final class LegacySpi {
         // Per #2107: primary SshNode uses tailcatDisplayHost with via: TailcatNode;
         // alterUrl remains a direct route after it.
         addSshPair(
-          primaryHost: legacy.SshCredential.tailcatDisplayHost,
+          primaryHost: TailcatNode.displayHost,
           primaryPort: ssh.port,
           primaryVia: tcNodeId,
           altVia: null,

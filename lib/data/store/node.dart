@@ -4,8 +4,9 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:server_box/core/monitor/monitor_login_devices.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/data/model/route/credential.dart';
-import 'package:server_box/data/model/route/legacy_spi.dart' show RouteIds;
+
 import 'package:server_box/data/model/route/node.dart';
+import 'package:server_box/data/model/route/route_ids.dart';
 import 'package:server_box/data/model/server/monitor/agent_endpoint.dart';
 import 'package:server_box/data/store/credential.dart';
 import 'package:server_box/data/store/entity_store.dart';

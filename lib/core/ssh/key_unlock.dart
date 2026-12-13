@@ -88,7 +88,7 @@ abstract final class PrivateKeyUnlock {
 
   /// [pem] in a form dartssh2 can load, opening it first if it needs opening.
   ///
-  /// [cacheKey] names the key — `SshCredential.keyRef`, so a key referred to by
+  /// [cacheKey] names the key (`route.SshCredential.keyRefsAt`), so a key named by
   /// id and the same key referred to by path are not confused for one another.
   /// [keyName] is what to call it when asking.
   ///

@@ -87,7 +87,6 @@ void main() {
       expect(cred.moshPort, isNull);
       expect(cred.moshServerPath, isNull);
       expect(cred.moshPrediction, MoshPrediction.adaptive);
-      expect(cred.canUseMosh, isFalse);
 
       // Unknown enum values from newer builds fall back cleanly.
       final futureCred = SshCredential.fromJson({
@@ -99,7 +98,7 @@ void main() {
       expect(futureCred.moshPrediction, MoshPrediction.adaptive);
     });
 
-    test('roundtrip, equality, hashCode, and isSameAs', () {
+    test('roundtrip, equality and hashCode', () {
       const base = SshCredential(ip: '192.0.2.10', user: 'ops');
       final withMosh = base.copyWith(
         moshEnabled: true,
@@ -111,45 +110,10 @@ void main() {
       final roundtrip = SshCredential.fromJson(withMosh.toJson());
       expect(roundtrip, equals(withMosh));
       expect(roundtrip.hashCode, equals(withMosh.hashCode));
-      expect(roundtrip.canUseMosh, isTrue);
 
-      // Mosh settings change equality, not the underlying SSH TCP identity.
       expect(withMosh == base, isFalse);
-      expect(withMosh.isSameAs(base), isTrue);
     });
 
-    test('canUseMosh is false when jump host, proxy, or ProxyCommand is set', () {
-      const withJump = SshCredential(
-        ip: '192.0.2.10',
-        moshEnabled: true,
-        jumpIds: ['bastion'],
-      );
-      expect(withJump.canUseMosh, isFalse);
-
-      const withProxyId = SshCredential(
-        ip: '192.0.2.10',
-        moshEnabled: true,
-        proxyId: 'proxy-1',
-      );
-      expect(withProxyId.canUseMosh, isFalse);
-
-      const withBlankProxyId = SshCredential(
-        ip: '192.0.2.10',
-        moshEnabled: true,
-        proxyId: '   ',
-      );
-      expect(withBlankProxyId.canUseMosh, isTrue);
-
-      const withProxy = SshCredential(
-        ip: '192.0.2.10',
-        moshEnabled: true,
-        proxyCommand: 'nc %h %p',
-      );
-      expect(withProxy.canUseMosh, isFalse);
-
-      const direct = SshCredential(ip: '192.0.2.10', moshEnabled: true);
-      expect(direct.canUseMosh, isTrue);
-    });
   });
 
   group('Mosh helpers', () {

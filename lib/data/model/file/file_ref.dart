@@ -15,7 +15,6 @@ import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/route/route_graph.dart';
 import 'package:server_box/data/model/server/host_cert_authority.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/stores.dart';
@@ -412,7 +411,7 @@ final class MonitorFileRef extends FileRef {
       _transferState.preparedRouteGraph = graph.copyWith(
         privateKeys: {
           for (final e in graph.privateKeys.entries)
-            if (!removedRefs.contains(SshCredential.keyRefForId(e.key)))
+            if (!removedRefs.contains(route.SshCredential.keyRefForId(e.key)))
               e.key: e.value,
         },
       );
@@ -605,7 +604,7 @@ class SshTransferCreds {
         final stored = graph.privateKeys[kid];
         if (stored != null) {
           foundAny = true;
-          into.putIfAbsent(SshCredential.keyRefForId(kid), () => stored.key);
+          into.putIfAbsent(route.SshCredential.keyRefForId(kid), () => stored.key);
         }
       }
       if (!foundAny && throwOnMissingKey) {
@@ -627,22 +626,16 @@ class SshTransferCreds {
     if (missing.isEmpty) return;
     final owner = node.ownerServerId;
     try {
-      final read = resolvePrivateKeys(
-        SshCredential(
-          ip: node.host,
-          port: node.port,
-          user: cred.user,
-          identityFiles: missing,
+      into.addAll(
+        resolvePrivateKeys(
+          node,
+          cred.copyWith(identityFiles: missing),
+          via: node.via == null ? null : graph.nodes[node.via!],
+          originalHost: (owner == null ? null : serverNames[owner]) ??
+              node.name ??
+              node.host,
         ),
-        originalHost: (owner == null ? null : serverNames[owner]) ??
-            node.name ??
-            node.host,
       );
-      for (final e in read.entries) {
-        // `path:<path>` from the resolver, re-keyed for this node.
-        into[route.SshCredential.identityFileRef(e.key.substring(5), node.id)] =
-            e.value;
-      }
     } catch (e) {
       if (throwOnMissingKey) rethrow;
       Loggers.app.warning('Transfer route identity file unavailable', e);
@@ -737,7 +730,7 @@ class SshTransferCreds {
       routeGraph = g.copyWith(
         privateKeys: {
           for (final e in g.privateKeys.entries)
-            if (!removedRefs.contains(SshCredential.keyRefForId(e.key)))
+            if (!removedRefs.contains(route.SshCredential.keyRefForId(e.key)))
               e.key: e.value,
         },
       );

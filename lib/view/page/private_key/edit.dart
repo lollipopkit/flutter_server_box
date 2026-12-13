@@ -14,8 +14,8 @@ import 'package:server_box/core/ssh/key_passphrase.dart';
 import 'package:server_box/core/ssh/key_unlock.dart';
 import 'package:server_box/core/ssh/keygen.dart';
 import 'package:server_box/core/utils/app_auth.dart';
+import 'package:server_box/data/model/route/credential.dart' as route;
 import 'package:server_box/data/model/server/private_key_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/provider/private_key.dart';
 import 'package:server_box/data/provider/route/topology.dart';
 import 'package:server_box/data/provider/server/all.dart';
@@ -365,7 +365,7 @@ class _PrivateKeyEditPageState extends ConsumerState<PrivateKeyEditPage> {
       if (mounted) context.showErrSheet(e, s);
       return;
     }
-    PrivateKeyUnlock.forget(SshCredential.keyRefForId(pki.id));
+    PrivateKeyUnlock.forget(route.SshCredential.keyRefForId(pki.id));
     forgetParsedIdentities();
     if (!mounted) return;
     if (_embedded) {
@@ -385,7 +385,7 @@ class _PrivateKeyEditPageState extends ConsumerState<PrivateKeyEditPage> {
     try {
       final opened = await PrivateKeyUnlock.open(
         pki.key,
-        cacheKey: SshCredential.keyRefForId(pki.id),
+        cacheKey: route.SshCredential.keyRefForId(pki.id),
         keyName: pki.name,
       );
       line = publicKeyLine(
@@ -844,7 +844,7 @@ extension _Actions on _PrivateKeyEditPageState {
       // opened for it no longer describes what is stored — and then the
       // passphrase just verified is put back, rather than asking for it again
       // seconds later on the first connection.
-      final cacheKey = SshCredential.keyRefForId(pki.id);
+      final cacheKey = route.SshCredential.keyRefForId(pki.id);
       PrivateKeyUnlock.forget(cacheKey);
       forgetParsedIdentities();
       if (pwd.isNotEmpty && opened != key) {

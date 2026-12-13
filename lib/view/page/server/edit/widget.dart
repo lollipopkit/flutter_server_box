@@ -496,7 +496,7 @@ extension _Widgets on _ServerEditPageState {
             controller: _identityAgentCtrl,
             type: TextInputType.text,
             label: 'IdentityAgent',
-            hint: SshCredential.authSock,
+            hint: rc.SshCredential.authSock,
             icon: Icons.cable,
             suggestion: false,
           ),

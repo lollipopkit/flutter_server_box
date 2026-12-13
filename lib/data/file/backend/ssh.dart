@@ -6,7 +6,7 @@ import 'package:server_box/data/file/backend/sftp.dart';
 import 'package:server_box/data/file/backend/sftp_escalation.dart';
 import 'package:server_box/data/model/file/file_backend.dart';
 import 'package:server_box/data/model/file/file_issue.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
+import 'package:server_box/data/model/route/server_route.dart';
 
 export 'package:server_box/data/model/file/file_issue.dart' show SftpUnavailable;
 

@@ -28,15 +28,15 @@ import 'package:server_box/data/model/app/scripts/cmd_types.dart';
 import 'package:server_box/data/model/bmc/bmc_cfg.dart';
 import 'package:server_box/data/model/bmc/bmc_credential.dart';
 import 'package:server_box/data/model/route/credential.dart' as rc;
-import 'package:server_box/data/model/route/legacy_spi.dart' show RouteIds;
+
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/route/route_graph.dart';
+import 'package:server_box/data/model/route/route_ids.dart';
 import 'package:server_box/data/model/server/custom.dart';
 import 'package:server_box/data/model/server/geo.dart';
 import 'package:server_box/data/model/server/private_key_info.dart';
 import 'package:server_box/data/model/server/pve_config.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/server/ssh_proxy.dart' show SshProxy;
 import 'package:server_box/data/model/server/system.dart';
 import 'package:server_box/data/model/server/wol_cfg.dart';
@@ -268,7 +268,7 @@ class _ServerEditPageState extends ConsumerState<ServerEditPage>
           sshNodeId: SshNode(
             id: sshNodeId,
             ownerServerId: _serverId,
-            host: SshCredential.tailcatDisplayHost,
+            host: TailcatNode.displayHost,
             port: 22,
             credentialId: credId,
             via: tcNodeId,

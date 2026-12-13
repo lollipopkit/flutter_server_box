@@ -8,7 +8,6 @@ import 'package:server_box/core/local/server.dart';
 import 'package:server_box/data/model/route/credential.dart' as rc;
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart' as legacy;
 import 'package:server_box/data/model/server/ssh_proxy.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
 import 'package:server_box/data/provider/route/topology.dart';
@@ -1175,9 +1174,9 @@ class _RouteTopologyCanvasState extends ConsumerState<RouteTopologyCanvas> {
     if (node is SshNode) {
       final wasTailcat =
           allNodes[effectiveCurrentVia] is TailcatNode ||
-          node.host == legacy.SshCredential.tailcatDisplayHost;
+          node.host == TailcatNode.displayHost;
       if (isNextTailcat) {
-        nextSshHost = legacy.SshCredential.tailcatDisplayHost;
+        nextSshHost = TailcatNode.displayHost;
       } else if (wasTailcat) {
         final hostCtrl = TextEditingController();
         final enteredHost = await context.showSheet<String>(
