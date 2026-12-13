@@ -765,7 +765,8 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
     );
   }
 
-  Widget _buildAppBarTitle({
+  Widget _buildAppBarTitle(
+    BuildContext context, {
     required String title,
     required ffi.PluginInfo? plugin,
     required String? selectedLabel,
@@ -775,12 +776,35 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
     if (plugin == null || choices.length <= 1) {
       return TwoLineText(up: title, down: selectedLabel);
     }
-    return SessionSwitcherLabel(
-      name: '$title · $selectedLabel',
-      icon: _serverId == LocalDevice.id
-          ? Icons.computer_outlined
-          : Icons.dns_outlined,
+    final subColor = Theme.of(context).colorScheme.onSurfaceVariant;
+    return InkWell(
+      borderRadius: BorderRadius.circular(6),
       onTap: () => _pickServer(plugin),
+      child: Padding(
+        padding: const EdgeInsets.only(top: 2, bottom: 2, right: 4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.center,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(title, style: UIs.text15, overflow: TextOverflow.ellipsis),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Text(
+                    selectedLabel,
+                    style: UIs.text11.copyWith(color: subColor),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                const SizedBox(width: 2),
+                Icon(Icons.expand_more, size: 14, color: subColor),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -838,6 +862,7 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
               ? null
               : CustomAppBar(
                   title: _buildAppBarTitle(
+                    context,
                     title: plugin?.title ?? _pluginId,
                     plugin: plugin,
                     selectedLabel: selectedLabel,

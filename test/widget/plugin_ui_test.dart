@@ -506,10 +506,12 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Server srv-a'), findsOneWidget);
-    expect(find.byType(SessionSwitcherLabel), findsOneWidget);
+    expect(find.text('Native Demo'), findsOneWidget);
+    expect(find.text('Alpha'), findsOneWidget);
+    expect(find.byIcon(Icons.expand_more), findsOneWidget);
 
     // Switch target server to Beta via the shared server picker: Alpha's stale UI must disappear.
-    await tester.tap(find.text('Native Demo · Alpha'));
+    await tester.tap(find.text('Alpha'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
     await tester.tap(find.text('Beta'));
@@ -580,7 +582,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.byType(SessionSwitcherLabel), findsNothing);
+    expect(find.byIcon(Icons.expand_more), findsNothing);
     expect(find.byType(TwoLineText), findsOneWidget);
     expect(find.text('Alpha'), findsOneWidget);
   });
