@@ -35,6 +35,7 @@ import 'package:server_box/data/model/server/status/net_speed.dart';
 import 'package:server_box/data/model/server/status/status_history.dart';
 import 'package:server_box/data/model/server/status/temp.dart';
 import 'package:server_box/data/model/server/system.dart';
+import 'package:server_box/data/provider/plugin/plugins.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/monitor_http_source.dart';
 import 'package:server_box/data/provider/server/script_source.dart';
@@ -231,6 +232,7 @@ mixin _ServerCore on _$ServerNotifier {
   /// A refresh over [transport] succeeded. A latency taken over another
   /// transport goes: it is no reading of this one.
   void _finishRefreshOver(ServerTransport transport) {
+    final wasConnected = state.conn == ServerConn.finished;
     final same = state.activeTransport == transport;
     state = state.copyWith(
       conn: ServerConn.finished,
@@ -244,6 +246,14 @@ mixin _ServerCore on _$ServerNotifier {
           transport == ServerTransport.ssh && state.client != null
           ? state.clientViaHop
           : (same && state.activeRouteHasVia),
+    );
+    unawaited(
+      ref.read(pluginHookDispatcherProvider).onServerRefreshed(
+        container: ref.container,
+        serverId: state.spi.id,
+        justConnected: !wasConnected,
+        transport: transport.name,
+      ),
     );
   }
 

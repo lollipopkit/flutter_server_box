@@ -1,0 +1,39 @@
+[package]
+name = "sbm_app_runtime"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[features]
+default = []
+# Bytecode interpreter backend required on iOS (no JIT / W^X) and 32-bit
+# Android (`armv7-linux-androideabi`, unsupported by Cranelift native).
+pulley = ["wasmtime/pulley"]
+
+[dependencies]
+async-trait = "0.1"
+base64 = "0.22"
+blake3 = "1"
+flate2 = "1"
+hex = "0.4"
+ring = "0.17"
+sbm_plugin_sdk = { path = "../sbm_plugin_sdk" }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.11"
+tar = { version = "0.4", default-features = false }
+thiserror = "2.0"
+tokio = { version = "1", features = ["rt", "sync", "time", "macros"] }
+wasmtime = { version = "49", default-features = false, features = [
+    "runtime",
+    "cranelift",
+    "component-model",
+    "async",
+    "std",
+    "call-hook",
+] }
+wasmtime-wasi = { version = "49", default-features = false, features = ["p2"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"
+tokio = { version = "1", features = ["full", "test-util"] }

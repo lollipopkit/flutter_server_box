@@ -1,0 +1,519 @@
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use flate2::Compression;
+use flate2::write::GzEncoder;
+use serde_json::json;
+use tempfile::tempdir;
+
+use sbm_app_runtime::engine::build_engine;
+use sbm_app_runtime::manager::{InvokeFailure, ManagerError, PluginEvent, PluginManager};
+use sbm_app_runtime::runtime::{AppError, AppHost, ExecOutput, ExportKind, InvokeError};
+
+struct MockHost;
+
+#[async_trait]
+impl AppHost for MockHost {
+    async fn status(&self) -> Result<String, AppError> {
+        Ok(r#"{"server_name":"test-node","uptime":"5 days","cpu_usage":42.5}"#.into())
+    }
+
+    async fn exec(&self, script: String, _stdin: Option<Vec<u8>>) -> Result<ExecOutput, AppError> {
+        Ok(ExecOutput {
+            status: 0,
+            stdout: format!("ran:{script}").into_bytes(),
+            stderr: vec![],
+        })
+    }
+}
+
+fn make_fsba(manifest: &[u8], wasm: &[u8]) -> Vec<u8> {
+    let mut gz = GzEncoder::new(Vec::new(), Compression::fast());
+    {
+        let mut tar = tar::Builder::new(&mut gz);
+        for (path, data) in [("manifest.json", manifest), ("backend.wasm", wasm)] {
+            let mut hdr = tar::Header::new_gnu();
+            hdr.set_size(data.len() as u64);
+            hdr.set_mode(0o644);
+            hdr.set_cksum();
+            tar.append_data(&mut hdr, path, data).unwrap();
+        }
+        tar.finish().unwrap();
+    }
+    gz.finish().unwrap()
+}
+
+fn find_uptime_wasm() -> Option<Vec<u8>> {
+    if let Ok(env_path) = std::env::var("SBM_TEST_UPTIME_WASM")
+        && let Ok(bytes) = std::fs::read(env_path)
+    {
+        return Some(bytes);
+    }
+    let candidate = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../monitor/examples/desk-app-uptime/target/wasm32-wasip2/release/desk_app_uptime.wasm");
+    std::fs::read(candidate).ok()
+}
+
+#[tokio::test]
+async fn atomic_hot_reload_permission_guard_and_id_hijack_defense() {
+    let Some(wasm) = find_uptime_wasm() else {
+        return;
+    };
+    let manifest_status_only = br#"{"publisher":"example","name":"uptime","version":"1.0.0","api":2,"kind":"wasm","title":{"en":"Uptime"},"permissions":["status"]}"#;
+    let manifest_escalated = br#"{"publisher":"example","name":"uptime","version":"1.1.0","api":2,"kind":"wasm","title":{"en":"Uptime v2"},"permissions":["status","process"]}"#;
+    let manifest_hijack = br#"{"publisher":"evil","name":"other","version":"1.2.0","api":2,"kind":"wasm","title":{"en":"Hijack"},"permissions":[]}"#;
+
+    let root = tempdir().unwrap();
+    let dev = tempdir().unwrap();
+    std::fs::write(dev.path().join("manifest.json"), manifest_status_only).unwrap();
+    std::fs::write(dev.path().join("backend.wasm"), &wasm).unwrap();
+
+    #[cfg(feature = "pulley")]
+    let engine = build_engine(true).unwrap();
+    #[cfg(not(feature = "pulley"))]
+    let engine = build_engine(false).unwrap();
+    let mgr = PluginManager::with_engine(root.path().to_path_buf(), engine).unwrap();
+    let mut rx = mgr.subscribe();
+
+    let snap1 = mgr.mount_dev_dir(dev.path().to_path_buf(), "en", true).unwrap();
+    assert_eq!(snap1.id, "example.uptime");
+    assert_eq!(snap1.generation, 1);
+    assert_eq!(snap1.approved_permissions, vec!["status"]);
+    assert!(snap1.pending_permissions.is_empty());
+    assert!(matches!(rx.try_recv(), Ok(PluginEvent::Installed { generation: 1, .. })));
+
+    let host: Arc<dyn AppHost> = Arc::new(MockHost);
+    let status = mgr.invoke("example.uptime", ExportKind::Api, "status", &json!({}), host.clone()).await.unwrap();
+    assert_eq!(status["host"], "test-node");
+
+    // Corrupt wasm on disk: reload fails and keeps generation 1 alive.
+    std::fs::write(dev.path().join("backend.wasm"), b"not-a-valid-wasm").unwrap();
+    assert!(matches!(mgr.reload("example.uptime", "en"), Err(ManagerError::Compile(_))));
+    assert!(matches!(rx.try_recv(), Ok(PluginEvent::ReloadFailed { .. })));
+    assert_eq!(mgr.list("en")[0].generation, 1);
+
+    // Manifest changing id during reload must be rejected (ID hijack defense).
+    std::fs::write(dev.path().join("manifest.json"), manifest_hijack).unwrap();
+    std::fs::write(dev.path().join("backend.wasm"), &wasm).unwrap();
+    assert!(matches!(mgr.reload("example.uptime", "en"), Err(ManagerError::IdMismatch { .. })));
+    let _ = rx.try_recv();
+
+    // Reloading with newly declared `process` permission must NOT grant it silently.
+    std::fs::write(dev.path().join("manifest.json"), manifest_escalated).unwrap();
+    let snap2 = mgr.reload("example.uptime", "en").unwrap();
+    assert_eq!(snap2.generation, 2);
+    assert_eq!(snap2.approved_permissions, vec!["status"]);
+    assert_eq!(snap2.pending_permissions, vec!["process"]);
+    let denied = mgr.invoke("example.uptime", ExportKind::Api, "who", &json!({}), host.clone()).await;
+    assert!(matches!(denied, Err(InvokeFailure::Invoke(InvokeError::App(AppError::PermissionDenied(_))))));
+
+    // After explicit approval, `who` succeeds.
+    let snap_approved = mgr.approve_permissions("example.uptime", "en").unwrap();
+    assert!(snap_approved.pending_permissions.is_empty());
+    let who = mgr.invoke("example.uptime", ExportKind::Api, "who", &json!({}), host.clone()).await.unwrap();
+    assert_eq!(who, "ran:who");
+
+    // Install `.fsba` over same id advances generation to 3.
+    let fsba = make_fsba(manifest_escalated, &wasm);
+    let snap3 = mgr.install_fsba(&fsba, "en", true).unwrap();
+    assert_eq!(snap3.generation, 3);
+    assert!(!snap3.is_dev);
+
+    // Disable is idempotent and blocks invocation; remove cleans up.
+    mgr.set_enabled("example.uptime", true).unwrap();
+    mgr.set_enabled("example.uptime", false).unwrap();
+    assert!(mgr.invoke("example.uptime", ExportKind::Api, "who", &json!({}), host).await.is_err());
+    mgr.remove("example.uptime").unwrap();
+    assert!(mgr.list("en").is_empty());
+}
+
+struct KvMockHost {
+    kv: std::sync::Mutex<std::collections::BTreeMap<String, String>>,
+}
+
+#[async_trait]
+impl AppHost for KvMockHost {
+    async fn status(&self) -> Result<String, AppError> {
+        Ok(r#"{"server_name":"demo-box","uptime":"2h","cpu_usage":18.4}"#.into())
+    }
+
+    async fn kv_get(&self, key: String) -> Option<String> {
+        self.kv.lock().unwrap().get(&key).cloned()
+    }
+
+    async fn kv_set(&self, key: String, value: String) -> Result<(), AppError> {
+        self.kv.lock().unwrap().insert(key, value);
+        Ok(())
+    }
+}
+
+fn find_native_demo_wasm() -> Vec<u8> {
+    if let Ok(env_path) = std::env::var("SBM_TEST_NATIVE_DEMO_WASM")
+        && let Ok(bytes) = std::fs::read(env_path)
+    {
+        return bytes;
+    }
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../monitor/examples/plugin-native-demo");
+    let target = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/app-guests");
+    let status = std::process::Command::new(env!("CARGO"))
+        .args(["build", "--release", "--target", "wasm32-wasip2", "--manifest-path"])
+        .arg(dir.join("Cargo.toml"))
+        .arg("--target-dir")
+        .arg(&target)
+        .env_remove("RUSTFLAGS")
+        .status()
+        .expect("cargo");
+    assert!(status.success(), "building plugin-native-demo needs `rustup target add wasm32-wasip2`");
+    std::fs::read(target.join("wasm32-wasip2/release/plugin_native_demo.wasm")).unwrap()
+}
+
+#[tokio::test]
+async fn native_ui_component_render_and_event_roundtrip() {
+    let wasm = find_native_demo_wasm();
+    let manifest = include_bytes!("../../../monitor/examples/plugin-native-demo/manifest.json");
+    let fsba = make_fsba(manifest, &wasm);
+
+    let root = tempdir().unwrap();
+    #[cfg(feature = "pulley")]
+    let engine = build_engine(true).unwrap();
+    #[cfg(not(feature = "pulley"))]
+    let engine = build_engine(false).unwrap();
+    let mgr = PluginManager::with_engine(root.path().to_path_buf(), engine).unwrap();
+
+    let snap = mgr.install_fsba(&fsba, "en", true).unwrap();
+    assert_eq!(snap.id, "example.native_demo");
+    assert!(snap.has_native_ui);
+    assert!(snap.has_reactive_ui);
+    assert!(snap.has_server_card);
+    assert!(!snap.has_web_ui);
+
+    let host: Arc<dyn AppHost> = Arc::new(KvMockHost { kv: Default::default() });
+    // Reactive `ui.spec` + `ui.action` roundtrip validated against DAG & patch bounds.
+    let raw_spec = mgr.invoke("example.native_demo", ExportKind::Ui, "spec", &json!({}), host.clone()).await.unwrap();
+    let spec = sbm_app_runtime::ui::parse_ui_spec_str(raw_spec.as_str().unwrap()).unwrap();
+    assert_eq!(spec.version, 1);
+    assert!(spec.sheets.contains_key("metricDetail"));
+    assert_eq!(spec.derived.len(), 2);
+
+    let raw_action = mgr
+        .invoke(
+            "example.native_demo",
+            ExportKind::Ui,
+            "action",
+            &json!({"actionId": "save", "payload": r#"{"note":"reactive-note"}"#}),
+            host.clone(),
+        )
+        .await
+        .unwrap();
+    let action_res = sbm_app_runtime::ui::parse_ui_action_result_str(raw_action.as_str().unwrap()).unwrap();
+    assert_eq!(action_res.patch.get("note").and_then(|v| v.as_str()), Some("reactive-note"));
+    assert_eq!(action_res.effects.len(), 1);
+
+    let raw_ui = mgr.invoke("example.native_demo", ExportKind::Ui, "render", &json!({}), host.clone()).await.unwrap();
+    let ui_val: serde_json::Value = serde_json::from_str(raw_ui.as_str().unwrap()).unwrap();
+    let tree = sbm_app_runtime::ui::parse_ui_tree(&ui_val).unwrap();
+    assert!(sbm_app_runtime::ui::validate_tree(&tree).unwrap() >= 6);
+
+    // Compact server card export `ui.card` produces a valid UiNode tree.
+    let raw_card = mgr.invoke("example.native_demo", ExportKind::Ui, "card", &json!({}), host.clone()).await.unwrap();
+    let card_val: serde_json::Value = serde_json::from_str(raw_card.as_str().unwrap()).unwrap();
+    sbm_app_runtime::ui::parse_ui_tree(&card_val).unwrap();
+
+    // Lifecycle hook `hooks.on-server-connected` dispatches concurrently and
+    // ignores extra host-supplied fields for forward compatibility.
+    let fired = mgr
+        .dispatch_hook(
+            "onServerConnected",
+            &json!({"serverId": "srv-42", "extraHostField": true}),
+            |_| host.clone(),
+        )
+        .await;
+    assert_eq!(fired.len(), 1);
+    assert_eq!(fired[0].0, "example.native_demo");
+    assert!(fired[0].1.is_ok(), "{:?}", fired[0].1);
+
+    // Fire `save` event to persist note into KV and `bump` to increment counter.
+    let _ = mgr
+        .invoke(
+            "example.native_demo",
+            ExportKind::Ui,
+            "onEvent",
+            &json!({"actionId": "save", "payload": r#"{"values":{"note":"hello-native"}}"#}),
+            host.clone(),
+        )
+        .await
+        .unwrap();
+    let updated = mgr
+        .invoke(
+            "example.native_demo",
+            ExportKind::Ui,
+            "onEvent",
+            &json!({"actionId": "bump", "payload": "{}"}),
+            host.clone(),
+        )
+        .await
+        .unwrap();
+    assert!(updated.as_str().unwrap().contains("hello-native"));
+
+    // Switch tab to `metrics` and verify the table includes the hook-recorded server id.
+    let metrics = mgr
+        .invoke(
+            "example.native_demo",
+            ExportKind::Ui,
+            "onEvent",
+            &json!({"actionId": "tab", "payload": r#"{"value":"metrics"}"#}),
+            host.clone(),
+        )
+        .await
+        .unwrap();
+    let metrics_val: serde_json::Value = serde_json::from_str(metrics.as_str().unwrap()).unwrap();
+    sbm_app_runtime::ui::parse_ui_tree(&metrics_val).unwrap();
+    assert!(metrics.as_str().unwrap().contains("srv-42"));
+
+    let ping = mgr.invoke("example.native_demo", ExportKind::Api, "ping", &json!({}), host).await.unwrap();
+    assert_eq!(ping, "pong from demo-box (refreshes: 1)");
+}
+
+#[tokio::test]
+async fn checked_permissions_guard_and_unresolved_registry_preservation() {
+    let wasm = find_native_demo_wasm();
+    let manifest = include_bytes!("../../../monitor/examples/plugin-native-demo/manifest.json");
+    let fsba = make_fsba(manifest, &wasm);
+
+    let root = tempdir().unwrap();
+    #[cfg(feature = "pulley")]
+    let engine = build_engine(true).unwrap();
+    #[cfg(not(feature = "pulley"))]
+    let engine = build_engine(false).unwrap();
+    let mgr = PluginManager::with_engine(root.path().to_path_buf(), engine.clone()).unwrap();
+
+    // 1. TOCTOU guard: installing with stale reviewed permissions fails cleanly.
+    let stale_err = mgr.install_fsba_checked(&fsba, "en", true, Some(&[]));
+    assert!(matches!(stale_err, Err(ManagerError::PermissionsChanged)));
+    assert!(mgr.list("en").is_empty());
+
+    // 2. Installing without approval leaves pending permissions, and approving
+    //    with a stale expected list returns PermissionsChanged.
+    let snap = mgr.install_fsba_checked(&fsba, "en", false, None).unwrap();
+    assert!(!snap.pending_permissions.is_empty());
+    let wrong_approve = mgr.approve_permissions_checked("example.native_demo", Some(&[]), "en");
+    assert!(matches!(wrong_approve, Err(ManagerError::PermissionsChanged)));
+
+    // 3. Approving with the exact reviewed list succeeds.
+    let approved = mgr
+        .approve_permissions_checked("example.native_demo", Some(&snap.permissions), "en")
+        .unwrap();
+    assert!(approved.pending_permissions.is_empty());
+
+    // 4. Mount a dev dir with mismatched reviewed permissions -> rejected.
+    let dev = tempdir().unwrap();
+    std::fs::write(dev.path().join("manifest.json"), manifest).unwrap();
+    std::fs::write(dev.path().join("backend.wasm"), &wasm).unwrap();
+    let bad_dev = mgr.mount_dev_dir_checked(dev.path().to_path_buf(), "en", true, Some(&[]));
+    assert!(matches!(bad_dev, Err(ManagerError::PermissionsChanged)));
+
+    // 5. Unresolved record preservation: inject a temporarily missing dev dir
+    //    record into registry.json, reload manager, toggle existing plugin,
+    //    and confirm the unresolved record is still preserved on disk.
+    let reg_path = root.path().join("registry.json");
+    let mut disk: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&reg_path).unwrap()).unwrap();
+    disk["plugins"].as_array_mut().unwrap().push(json!({
+        "id": "example.offline_dev",
+        "source": { "kind": "devDir", "dir": "/nonexistent/offline-dev-plugin" },
+        "enabled": true,
+        "approved_permissions": ["status"]
+    }));
+    std::fs::write(&reg_path, serde_json::to_vec_pretty(&disk).unwrap()).unwrap();
+
+    let mgr2 = PluginManager::with_engine(root.path().to_path_buf(), engine).unwrap();
+    assert_eq!(mgr2.list("en").len(), 1);
+    mgr2.set_enabled("example.native_demo", false).unwrap();
+
+    let after_disk: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&reg_path).unwrap()).unwrap();
+    let after_plugins = after_disk["plugins"].as_array().unwrap();
+    assert!(
+        after_plugins.iter().any(|r| r["id"] == "example.offline_dev"),
+        "unresolved record should survive registry writes: {after_plugins:?}"
+    );
+}
+
+struct MockCronHost {
+    crontab: std::sync::Mutex<String>,
+    job_lines: std::sync::Mutex<Vec<String>>,
+    job_scripts: std::sync::Mutex<Vec<String>>,
+}
+
+#[async_trait::async_trait]
+impl AppHost for MockCronHost {
+    async fn exec(&self, script: String, stdin: Option<Vec<u8>>) -> Result<ExecOutput, AppError> {
+        if script.trim().starts_with("LC_ALL=C id -un") {
+            return Ok(ExecOutput {
+                status: 0,
+                stdout: b"root\n2026 12 13 16 20 0\n".to_vec(),
+                stderr: Vec::new(),
+            });
+        }
+        if script.trim().ends_with("crontab -l") {
+            let text = self.crontab.lock().unwrap().clone();
+            return Ok(ExecOutput { status: 0, stdout: text.into_bytes(), stderr: Vec::new() });
+        }
+        if script.trim() == "crontab -" {
+            let incoming = String::from_utf8(stdin.unwrap_or_default()).unwrap();
+            *self.crontab.lock().unwrap() = incoming;
+            return Ok(ExecOutput { status: 0, stdout: Vec::new(), stderr: Vec::new() });
+        }
+        Ok(ExecOutput { status: 1, stdout: Vec::new(), stderr: format!("unexpected: {script}").into_bytes() })
+    }
+
+    async fn job_line(&self, text: String) {
+        self.job_lines.lock().unwrap().push(text);
+    }
+
+    async fn job_run(&self, script: String) -> Result<i32, AppError> {
+        self.job_scripts.lock().unwrap().push(script);
+        self.job_lines.lock().unwrap().push("streamed output line".into());
+        Ok(0)
+    }
+}
+
+fn find_cron_fsba() -> Option<Vec<u8>> {
+    let base = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let bundled = base.join("assets/plugins/lk.cron.fsba");
+    if let Ok(bytes) = std::fs::read(&bundled) {
+        return Some(bytes);
+    }
+    let wasm = base.join("plugins/cron/target/wasm32-wasip2/release/sbm_plugin_cron.wasm");
+    let manifest = base.join("plugins/cron/manifest.json");
+    if let (Ok(w), Ok(m)) = (std::fs::read(&wasm), std::fs::read(&manifest)) {
+        return Some(make_fsba(&m, &w));
+    }
+    None
+}
+
+#[tokio::test]
+async fn cron_pilot_plugin_reactive_ui_crud_and_streaming_job() {
+    let Some(fsba) = find_cron_fsba() else {
+        return;
+    };
+
+    let root = tempdir().unwrap();
+    #[cfg(feature = "pulley")]
+    let engine = build_engine(true).unwrap();
+    #[cfg(not(feature = "pulley"))]
+    let engine = build_engine(false).unwrap();
+    let mgr = PluginManager::with_engine(root.path().to_path_buf(), engine).unwrap();
+
+    let snap = mgr.install_fsba(&fsba, "en", true).unwrap();
+    assert_eq!(snap.id, "lk.cron");
+    assert!(snap.has_reactive_ui);
+    assert!(snap.has_server_card);
+
+    let host = Arc::new(MockCronHost {
+        crontab: std::sync::Mutex::new("*/5 * * * * /bin/echo hi # ping\n".into()),
+        job_lines: std::sync::Mutex::new(Vec::new()),
+        job_scripts: std::sync::Mutex::new(Vec::new()),
+    });
+
+    // 1. Validate ui.spec
+    let spec_val = mgr.invoke("lk.cron", ExportKind::Ui, "spec", &json!({}), host.clone()).await.unwrap();
+    let spec = sbm_app_runtime::ui::parse_ui_spec_str(spec_val.as_str().unwrap()).unwrap();
+    assert_eq!(spec.init_action.as_deref(), Some("load"));
+    assert!(spec.fab.is_some());
+    assert_eq!(spec.header_actions.len(), 1);
+
+    // 2. Load tasks
+    let load_val = mgr
+        .invoke("lk.cron", ExportKind::Ui, "action", &json!({"actionId": "load", "payload": "{}"}), host.clone())
+        .await
+        .unwrap();
+    let load_res = sbm_app_runtime::ui::parse_ui_action_result_str(load_val.as_str().unwrap()).unwrap();
+    assert_eq!(load_res.patch["user"], json!("root"));
+    assert_eq!(load_res.patch["summaryText"], json!("1 enabled · 1 total"));
+    assert_eq!(load_res.patch["nextRunWhen"], json!("in 5m · 16:25"));
+    let tasks = load_res.patch["tasks"].as_array().unwrap();
+    assert_eq!(tasks.len(), 1);
+    let task_id = tasks[0]["id"].as_str().unwrap().to_string();
+
+    // 3. Inline Switch set_enabled -> false (updates fingerprint ID)
+    let toggle_val = mgr
+        .invoke(
+            "lk.cron",
+            ExportKind::Ui,
+            "action",
+            &json!({"actionId": "set_enabled", "payload": json!({"id": task_id, "enabled": false}).to_string()}),
+            host.clone(),
+        )
+        .await
+        .unwrap();
+    let toggle_res = sbm_app_runtime::ui::parse_ui_action_result_str(toggle_val.as_str().unwrap()).unwrap();
+    let toggled_tasks = toggle_res.patch["tasks"].as_array().unwrap();
+    assert_eq!(toggled_tasks[0]["enabled"], json!(false));
+    assert_eq!(toggled_tasks[0]["status"], json!("Paused"));
+    let toggled_id = toggled_tasks[0]["id"].as_str().unwrap().to_string();
+    assert_ne!(toggled_id, task_id);
+    assert!(host.crontab.lock().unwrap().contains("# [disabled] "));
+
+    // Stale pre-toggle ID must be rejected instead of mutating a changed entry.
+    let stale_err = mgr
+        .invoke(
+            "lk.cron",
+            ExportKind::Ui,
+            "action",
+            &json!({"actionId": "delete", "payload": json!({"id": task_id}).to_string()}),
+            host.clone(),
+        )
+        .await;
+    assert!(stale_err.is_err());
+
+    // 4. Add a new task
+    let save_payload = json!({
+        "editingId": "",
+        "draftSchedule": "@daily",
+        "draftCommand": "/usr/bin/true",
+        "draftComment": "nightly",
+        "draftEnabled": true
+    })
+    .to_string();
+    let save_val = mgr
+        .invoke("lk.cron", ExportKind::Ui, "action", &json!({"actionId": "save", "payload": save_payload}), host.clone())
+        .await
+        .unwrap();
+    let save_res = sbm_app_runtime::ui::parse_ui_action_result_str(save_val.as_str().unwrap()).unwrap();
+    assert_eq!(save_res.patch["tasks"].as_array().unwrap().len(), 2);
+
+    // 5. run_now emits UiEffect::RunJob targeting jobs.runTask
+    let run_now_val = mgr
+        .invoke(
+            "lk.cron",
+            ExportKind::Ui,
+            "action",
+            &json!({"actionId": "run_now", "payload": json!({"id": toggled_id}).to_string()}),
+            host.clone(),
+        )
+        .await
+        .unwrap();
+    let run_now_res = sbm_app_runtime::ui::parse_ui_action_result_str(run_now_val.as_str().unwrap()).unwrap();
+    assert!(run_now_res.effects.iter().any(|e| matches!(
+        e,
+        sbm_app_runtime::ui::UiEffect::RunJob { method, .. } if method == "runTask"
+    )));
+
+    // 6. Execute streaming jobs.runTask
+    let exit_code = mgr
+        .invoke("lk.cron", ExportKind::Job, "runTask", &json!({"command": "/bin/echo hi"}), host.clone())
+        .await
+        .unwrap();
+    assert_eq!(exit_code, json!(0));
+    assert_eq!(host.job_scripts.lock().unwrap().as_slice(), &["/bin/echo hi"]);
+    assert!(host.job_lines.lock().unwrap().iter().any(|l| l == "streamed output line"));
+
+    // 7. Compact card & AI api.listTasks
+    let card_val = mgr.invoke("lk.cron", ExportKind::Ui, "card", &json!({}), host.clone()).await.unwrap();
+    sbm_app_runtime::ui::parse_ui_tree_str(card_val.as_str().unwrap()).unwrap();
+    let api_val = mgr.invoke("lk.cron", ExportKind::Api, "listTasks", &json!({}), host).await.unwrap();
+    let api_tasks: serde_json::Value = serde_json::from_str(api_val.as_str().unwrap()).unwrap();
+    assert_eq!(api_tasks.as_array().unwrap().len(), 2);
+}

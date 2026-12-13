@@ -10213,5 +10213,10 @@
         "type": "int"
       }
     }
-  }
+  },
+  "plugins": "Plugins",
+  "pluginInstallPackage": "Install .fsba",
+  "pluginMountDevDir": "Mount Dev Folder",
+  "pluginReload": "Reload",
+  "pluginPermissions": "Permissions"
 }

@@ -1,0 +1,20 @@
+{
+  "publisher": "example",
+  "name": "native_demo",
+  "version": "1.0.0",
+  "api": 2,
+  "kind": "wasm",
+  "title": {
+    "en": "Native UI Demo",
+    "zh-CN": "原生界面示例"
+  },
+  "description": {
+    "en": "Cross-client declarative native UI plugin running on both Flutter App and Monitor.",
+    "zh-CN": "同时运行在 Flutter App 与 Monitor 面板上的跨端声明式原生 UI 插件。"
+  },
+  "glyph": "dashboard",
+  "tone": "berry",
+  "permissions": [
+    "status"
+  ]
+}

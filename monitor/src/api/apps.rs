@@ -327,7 +327,7 @@ pub fn read_package(bytes: &[u8]) -> Result<Package, Refusal> {
     let manifest: Manifest = serde_json::from_slice(raw).map_err(|_| refused("invalidManifest"))?;
     let signed_by = crate::apps::sign::signer(&files).map_err(refused)?;
     check_manifest(&manifest, signed_by.is_some())?;
-    if !files.contains_key("ui/index.html") {
+    if manifest.kind != "wasm" && !files.contains_key("ui/index.html") {
         return Err(refused("noEntry"));
     }
     // A backend is what `wasm` means, and only `wasm` brings one.
@@ -420,12 +420,16 @@ pub struct Installed {
     /// The first-party key that signed the package; null for an unknown
     /// publisher.
     pub signed_by: Option<String>,
+    /// True when the package renders through the declarative native UI tree
+    /// (`POST /apps/{id}/ui`) rather than an iframe bundle (`ui/index.html`).
+    #[serde(default)]
+    pub native_ui: bool,
 }
 
-type Row = (String, String, String, String, Option<String>, String, Option<String>, Option<String>);
+type Row = (String, String, String, String, Option<String>, String, Option<String>, Option<String>, bool);
 
 fn installed(row: Row) -> Option<Installed> {
-    let (id, version, sha256, manifest, approved, installed_at, approved_at, signed_by) = row;
+    let (id, version, sha256, manifest, approved, installed_at, approved_at, signed_by, native_ui) = row;
     Some(Installed {
         id,
         version,
@@ -438,13 +442,15 @@ fn installed(row: Row) -> Option<Installed> {
         installed_at,
         approved_at,
         signed_by,
+        native_ui,
     })
 }
 
 macro_rules! select {
     ($tail:literal) => {
         concat!(
-            "SELECT app_id, version, sha256, manifest, approved_permissions, installed_at, approved_at, signed_by \
+            "SELECT app_id, version, sha256, manifest, approved_permissions, installed_at, approved_at, signed_by, \
+             NOT EXISTS (SELECT 1 FROM desk_app_file f WHERE f.app_id = desk_app_package.app_id AND f.path = 'ui/index.html') \
              FROM desk_app_package ",
             $tail
         )
@@ -625,10 +631,25 @@ async fn put(state: &AppState, package: &Package, how: Install) -> Result<Option
     let before = backend_sha(&state.db, &package.manifest.id()).await;
     // Compiled now (and kept once stored): a backend that is not a component of the
     // agent's world is refused here rather than at its first call.
-    if let (Some(sha), Some(bytes)) = (backend_sha_of(package), package.files.get("backend.wasm").cloned())
-        && let Err(e) = state.apps.backend(&sha, move || Some(bytes)).await
-    {
-        return Err(PutError::InvalidBackend(e));
+    if let (Some(sha), Some(bytes)) = (backend_sha_of(package), package.files.get("backend.wasm").cloned()) {
+        match state.apps.backend(&sha, move || Some(bytes)).await {
+            Err(e) => return Err(PutError::InvalidBackend(e)),
+            Ok(backend) if !package.files.contains_key("ui/index.html") && !backend.has_native_ui() => {
+                // Only evict the newly compiled artifact if no installed app references this digest.
+                let still_used: bool = sqlx::query_scalar(
+                    "SELECT COUNT(*) > 0 FROM desk_app_file WHERE path = 'backend.wasm' AND sha256 = ?",
+                )
+                .bind(&sha)
+                .fetch_one(&state.db)
+                .await
+                .unwrap_or(true);
+                if before.as_deref() != Some(sha.as_str()) && !still_used {
+                    state.apps.forget(&sha);
+                }
+                return Err(PutError::InvalidBackend("no ui/index.html and no exported ui.render".into()));
+            }
+            Ok(_) => {}
+        }
     }
     match store(&state.db, &state.blobs, package, how).await {
         Ok(Some(app)) => {

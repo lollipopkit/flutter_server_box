@@ -8452,4 +8452,19 @@ class AppLocalizationsEn extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String get plugins => 'Plugins';
+
+  @override
+  String get pluginInstallPackage => 'Install .fsba';
+
+  @override
+  String get pluginMountDevDir => 'Mount Dev Folder';
+
+  @override
+  String get pluginReload => 'Reload';
+
+  @override
+  String get pluginPermissions => 'Permissions';
 }

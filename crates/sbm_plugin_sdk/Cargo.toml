@@ -1,0 +1,9 @@
+[package]
+name = "sbm_plugin_sdk"
+version = "0.1.0"
+edition = "2024"
+description = "Zero-host-dependency SDK and shared declarative/reactive UI schema for ServerBox Wasm plugins."
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

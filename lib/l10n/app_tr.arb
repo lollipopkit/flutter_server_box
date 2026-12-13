@@ -2354,5 +2354,10 @@
   "routeBatchApplyAppend": "Rotaları ekle",
   "routeBatchKeepEndpoints": "Her sunucunun adresini ve kimlik bilgilerini koru",
   "routeBatchAppliedCount": "{count, plural, =1{Rotalar 1 sunucuya uygulandı} other{Rotalar {count} sunucuya uygulandı}}",
-  "routeBatchSkippedCount": "{count, plural, =1{1 sunucu atlandı} other{{count} sunucu atlandı}}"
+  "routeBatchSkippedCount": "{count, plural, =1{1 sunucu atlandı} other{{count} sunucu atlandı}}",
+  "plugins": "Eklentiler",
+  "pluginInstallPackage": ".fsba yükle",
+  "pluginMountDevDir": "Geliştirme klasörünü bağla",
+  "pluginReload": "Yeniden yükle",
+  "pluginPermissions": "İzinler"
 }

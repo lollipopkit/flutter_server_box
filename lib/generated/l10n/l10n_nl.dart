@@ -8528,4 +8528,19 @@ class AppLocalizationsNl extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String get plugins => 'Plug-ins';
+
+  @override
+  String get pluginInstallPackage => '.fsba installeren';
+
+  @override
+  String get pluginMountDevDir => 'Ontwikkelmap koppelen';
+
+  @override
+  String get pluginReload => 'Herladen';
+
+  @override
+  String get pluginPermissions => 'Machtigingen';
 }

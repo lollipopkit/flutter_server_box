@@ -2789,6 +2789,8 @@ export interface InstalledApp {
   /// The first-party key that signed the package; null for an unknown
   /// publisher.
   signed_by?: string | null
+  /// True when the app renders via declarative native UI (`POST /apps/{id}/ui`).
+  native_ui?: boolean
 }
 
 /// A desk app package the agent offers (`GET /apps/catalog`).

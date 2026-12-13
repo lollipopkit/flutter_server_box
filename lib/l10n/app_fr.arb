@@ -2354,5 +2354,10 @@
   "routeBatchApplyAppend": "Ajouter les itinéraires",
   "routeBatchKeepEndpoints": "Conserver l'adresse et les identifiants de chaque serveur",
   "routeBatchAppliedCount": "{count, plural, =1{Itinéraires appliqués à 1 serveur} other{Itinéraires appliqués à {count} serveurs}}",
-  "routeBatchSkippedCount": "{count, plural, =1{1 serveur ignoré} other{{count} serveurs ignorés}}"
+  "routeBatchSkippedCount": "{count, plural, =1{1 serveur ignoré} other{{count} serveurs ignorés}}",
+  "plugins": "Extensions",
+  "pluginInstallPackage": "Installer .fsba",
+  "pluginMountDevDir": "Monter un dossier dev",
+  "pluginReload": "Recharger",
+  "pluginPermissions": "Autorisations"
 }

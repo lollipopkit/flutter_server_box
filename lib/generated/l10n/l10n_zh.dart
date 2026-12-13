@@ -8019,6 +8019,21 @@ class AppLocalizationsZh extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String get plugins => '插件';
+
+  @override
+  String get pluginInstallPackage => '安装 .fsba';
+
+  @override
+  String get pluginMountDevDir => '挂载开发目录';
+
+  @override
+  String get pluginReload => '热重载';
+
+  @override
+  String get pluginPermissions => '权限';
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -15955,4 +15970,19 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
     );
     return '$_temp0';
   }
+
+  @override
+  String get plugins => '外掛';
+
+  @override
+  String get pluginInstallPackage => '安裝 .fsba';
+
+  @override
+  String get pluginMountDevDir => '掛載開發目錄';
+
+  @override
+  String get pluginReload => '熱重載';
+
+  @override
+  String get pluginPermissions => '權限';
 }

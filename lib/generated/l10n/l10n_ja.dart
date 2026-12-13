@@ -8143,4 +8143,19 @@ class AppLocalizationsJa extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String get plugins => 'プラグイン';
+
+  @override
+  String get pluginInstallPackage => '.fsba をインストール';
+
+  @override
+  String get pluginMountDevDir => '開発フォルダをマウント';
+
+  @override
+  String get pluginReload => 'リロード';
+
+  @override
+  String get pluginPermissions => '権限';
 }

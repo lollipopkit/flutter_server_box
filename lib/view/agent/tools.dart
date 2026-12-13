@@ -12,6 +12,7 @@ import 'package:server_box/data/provider/app_container.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/res/build_data.dart';
 import 'package:server_box/view/agent/app_tools.dart';
+import 'package:server_box/view/agent/plugin_tools.dart';
 import 'package:server_box/view/agent/tool_preview.dart';
 
 part 'tools_server.dart';
@@ -36,11 +37,12 @@ abstract final class AgentTools {
     ServerBoxTool(),
   ];
 
-  static final all = <ToolFunc>[
+  static List<ToolFunc> get all => <ToolFunc>[
     ...serverTools,
     const TerminalRunTool(),
     const TerminalScreenTool(),
     ...AppDataTools.all,
+    ...PluginAgentTools.all,
   ];
 
   static bool _isConfiguredLocal(Map<String, Object?> args) {

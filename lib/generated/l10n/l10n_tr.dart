@@ -8445,4 +8445,19 @@ class AppLocalizationsTr extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String get plugins => 'Eklentiler';
+
+  @override
+  String get pluginInstallPackage => '.fsba yükle';
+
+  @override
+  String get pluginMountDevDir => 'Geliştirme klasörünü bağla';
+
+  @override
+  String get pluginReload => 'Yeniden yükle';
+
+  @override
+  String get pluginPermissions => 'İzinler';
 }

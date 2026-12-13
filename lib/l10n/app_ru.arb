@@ -2354,5 +2354,10 @@
   "routeBatchApplyAppend": "Добавить маршруты",
   "routeBatchKeepEndpoints": "Сохранять адрес и учётные данные каждого сервера",
   "routeBatchAppliedCount": "{count, plural, one{Маршруты применены к {count} серверу} other{Маршруты применены к {count} серверам}}",
-  "routeBatchSkippedCount": "{count, plural, one{Пропущен {count} сервер} other{Пропущено серверов: {count}}}"
+  "routeBatchSkippedCount": "{count, plural, one{Пропущен {count} сервер} other{Пропущено серверов: {count}}}",
+  "plugins": "Плагины",
+  "pluginInstallPackage": "Установить .fsba",
+  "pluginMountDevDir": "Подключить папку разработки",
+  "pluginReload": "Перезагрузить",
+  "pluginPermissions": "Разрешения"
 }

@@ -1,0 +1,21 @@
+//! Shared WebAssembly Component Model plugin runtime for ServerBox App and
+//! ServerBox Monitor.
+
+pub mod clock;
+pub mod engine;
+pub mod manager;
+pub mod package;
+pub mod runtime;
+pub mod sign;
+pub mod ui;
+pub mod value;
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn wit_matches_monitor_copy() {
+        let crate_wit = include_str!("../wit/app.wit");
+        let monitor_wit = include_str!("../../../monitor/wit/app.wit");
+        assert_eq!(crate_wit, monitor_wit, "crates/sbm_app_runtime/wit/app.wit drifted from monitor/wit/app.wit");
+    }
+}

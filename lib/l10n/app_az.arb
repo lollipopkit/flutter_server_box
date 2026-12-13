@@ -2354,5 +2354,10 @@
   "routeBatchApplyAppend": "Marşrutları əlavə et",
   "routeBatchKeepEndpoints": "Hər serverin ünvanını və məlumatlarını saxla",
   "routeBatchAppliedCount": "{count, plural, =1{Marşrutlar 1 serverə tətbiq edildi} other{Marşrutlar {count} serverə tətbiq edildi}}",
-  "routeBatchSkippedCount": "{count, plural, =1{1 server ötürüldü} other{{count} server ötürüldü}}"
+  "routeBatchSkippedCount": "{count, plural, =1{1 server ötürüldü} other{{count} server ötürüldü}}",
+  "plugins": "Plaginlər",
+  "pluginInstallPackage": ".fsba quraşdır",
+  "pluginMountDevDir": "İnkişaf qovluğunu qoş",
+  "pluginReload": "Yenidən yüklə",
+  "pluginPermissions": "İcazələr"
 }

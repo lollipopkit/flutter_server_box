@@ -1,0 +1,1190 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:archive/archive.dart';
+import 'package:crypto/crypto.dart' as crypto;
+import 'package:fl_pi_llm_ui/fl_pi_llm_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/plugin/plugin_bundled.dart';
+import 'package:server_box/core/plugin/plugin_catalog.dart';
+import 'package:server_box/core/plugin/plugin_dev_server.dart';
+import 'package:server_box/core/plugin/plugin_hooks.dart';
+import 'package:server_box/core/plugin/plugin_kv.dart';
+import 'package:server_box/core/plugin/plugin_service.dart';
+import 'package:server_box/core/plugin/plugin_web_preview.dart';
+import 'package:server_box/data/model/plugin/ui_node.dart';
+import 'package:server_box/data/provider/plugin/plugin_store.dart';
+import 'package:server_box/data/provider/plugin/plugins.dart';
+import 'package:server_box/src/rust/api/plugin.dart' as ffi;
+import 'package:server_box/view/agent/plugin_tools.dart';
+import 'package:server_box/view/page/plugin/error.dart';
+
+final class _FakeCancelHandle implements PluginCancelHandle {
+  final Completer<void> _cancelled = Completer<void>();
+  @override
+  bool isCancelled = false;
+  bool disposed = false;
+
+  @override
+  Future<void> get onCancel => _cancelled.future;
+
+  @override
+  void cancel() {
+    isCancelled = true;
+    if (!_cancelled.isCompleted) _cancelled.complete();
+  }
+
+  @override
+  void dispose() {
+    cancel();
+    disposed = true;
+  }
+}
+
+final class _FakeFfiAdapter implements PluginFfiAdapter {
+  int initCalls = 0;
+  String? lastInvokeResult;
+  final List<String> dispatchedHooks = [];
+  String? lastHookName;
+  String? lastHookArgsJson;
+  Future<String> Function(
+    ffi.PluginInvokeRequest req,
+    PluginCancelHandle cancel,
+    FutureOr<ffi.PluginHostReply> Function(ffi.PluginHostCall) hostCall,
+  )? onInvokeCancellable;
+
+  @override
+  Future<void> init(String rootDir) async => initCalls++;
+
+  @override
+  Future<ffi.PluginEventCursor> subscribeEvents() =>
+      throw UnimplementedError();
+
+  @override
+  Future<ffi.PluginPreview> inspectFsba(List<int> bytes, String locale) =>
+      throw UnimplementedError();
+
+  @override
+  Future<ffi.PluginPreview> inspectDevDir(String dir, String locale) =>
+      throw UnimplementedError();
+
+  @override
+  Future<ffi.PluginInfo> installFsba(
+    List<int> bytes,
+    String locale, {
+    required bool approvePermissions,
+    List<String>? reviewedPermissions,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<ffi.PluginInfo> mountDevDir(
+    String dir,
+    String locale, {
+    required bool approvePermissions,
+    List<String>? reviewedPermissions,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<ffi.PluginInfo> reload(String id, String locale) =>
+      throw UnimplementedError();
+
+  @override
+  Future<ffi.PluginInfo> approvePermissions(
+    String id,
+    String locale, {
+    List<String>? expectedPermissions,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<void> setEnabled(String id, bool enabled) async {}
+
+  @override
+  Future<void> remove(String id) async {}
+
+  @override
+  Future<List<ffi.PluginInfo>> list(String locale) async => const [];
+
+  @override
+  Future<bool> hasKnownId(String id) async => false;
+
+  @override
+  Future<String> invoke(
+    ffi.PluginInvokeRequest req,
+    FutureOr<ffi.PluginHostReply> Function(ffi.PluginHostCall) hostCall,
+  ) async {
+    await hostCall(const ffi.PluginHostCall.kvSet(key: 'k', value: '"v"'));
+    final got = await hostCall(const ffi.PluginHostCall.kvGet(key: 'k'));
+    lastInvokeResult = switch (got) {
+      ffi.PluginHostReply_OptionalText(:final value) => value,
+      _ => null,
+    };
+    return jsonEncode({'type': 'text', 'text': 'hello'});
+  }
+
+  @override
+  PluginCancelHandle createCancelHandle() => _FakeCancelHandle();
+
+  @override
+  Future<String> invokeCancellable(
+    ffi.PluginInvokeRequest req,
+    PluginCancelHandle cancel,
+    FutureOr<ffi.PluginHostReply> Function(ffi.PluginHostCall) hostCall,
+  ) {
+    final cb = onInvokeCancellable;
+    if (cb != null) return cb(req, cancel, hostCall);
+    return invoke(req, hostCall);
+  }
+
+  @override
+  Future<List<String>> dispatchHook(
+    String hookName,
+    String argsJson,
+    FutureOr<ffi.PluginHostReply> Function(String pluginId, ffi.PluginHostCall)
+    hostCall,
+  ) async {
+    dispatchedHooks.add(hookName);
+    lastHookName = hookName;
+    lastHookArgsJson = argsJson;
+    await hostCall(
+      'example.uptime',
+      const ffi.PluginHostCall.kvSet(key: 'hook_ran', value: 'true'),
+    );
+    return const ['example.uptime'];
+  }
+
+  @override
+  String validateUiJson(String jsonStr) => jsonStr;
+}
+
+void main() {
+  group('PluginKvStore', () {
+    late Directory tmp;
+    late PluginKvStore kv;
+
+    setUp(() async {
+      tmp = await Directory.systemTemp.createTemp('sbm_plugin_kv_test_');
+      kv = PluginKvStore(tmp);
+    });
+
+    tearDown(() async {
+      if (await tmp.exists()) await tmp.delete(recursive: true);
+    });
+
+    test('persists, serializes concurrent writes, and cleans up', () async {
+      // Concurrent writes on the same plugin must not clobber each other.
+      await Future.wait([
+        kv.set('example.uptime', 'a', '"1"'),
+        kv.set('example.uptime', 'b', '"2"'),
+        kv.set('example.uptime', 'c', '3'),
+      ]);
+      final reopened = PluginKvStore(tmp);
+      expect(await reopened.get('example.uptime', 'a'), '"1"');
+      expect(await reopened.get('example.uptime', 'b'), '"2"');
+      expect(await reopened.get('example.uptime', 'c'), '3');
+
+      await reopened.remove('example.uptime', 'a');
+      expect(await reopened.get('example.uptime', 'a'), isNull);
+
+      await reopened.deletePlugin('example.uptime');
+      expect(await reopened.get('example.uptime', 'b'), isNull);
+    });
+
+    test('rejects invalid ids, non-JSON values, and oversized payloads', () async {
+      await expectLater(
+        kv.set('../escape', 'k', '"v"'),
+        throwsArgumentError,
+      );
+      await expectLater(
+        kv.set('example.uptime', 'k', 'not json'),
+        throwsFormatException,
+      );
+      await kv.set('example.uptime', 'small', '"ok"');
+      await expectLater(
+        kv.set(
+          'example.uptime',
+          'huge',
+          jsonEncode('x' * (PluginKvStore.maxStoreBytes + 1)),
+        ),
+        throwsA(isA<PluginStorageFullException>()),
+      );
+      expect(await kv.get('example.uptime', 'small'), '"ok"');
+      expect(await kv.get('example.uptime', 'huge'), isNull);
+    });
+
+    test('propagates read I/O errors without caching empty state', () async {
+      // Create a directory at the KV file path to force a FileSystemException on read.
+      final kvDir = Directory('${tmp.path}/kv');
+      await kvDir.create(recursive: true);
+      final badPath = Directory('${kvDir.path}/example.broken.json');
+      await badPath.create();
+
+      await expectLater(
+        kv.get('example.broken', 'k'),
+        throwsA(isA<FileSystemException>()),
+      );
+      await expectLater(
+        kv.set('example.broken', 'k', '"v"'),
+        throwsA(isA<FileSystemException>()),
+      );
+
+      // Once the obstacle is replaced with valid stored data, reads succeed cleanly.
+      await badPath.delete();
+      await File('${kvDir.path}/example.broken.json').writeAsString('{"k":"\\"saved\\""}');
+      expect(await kv.get('example.broken', 'k'), '"saved"');
+    });
+  });
+
+  group('PluginUiNode', () {
+    test('parses nested camelCase nodes and rejects unknown types', () {
+      final raw = jsonEncode({
+        'type': 'column',
+        'spacing': 12,
+        'children': [
+          {
+            'type': 'card',
+            'title': 'Host',
+            'children': [
+              {'type': 'stat', 'label': 'CPU', 'value': '15%', 'tone': 'success'},
+              {'type': 'kvRow', 'label': 'OS', 'value': 'Linux', 'monospace': true},
+              {
+                'type': 'listTile',
+                'title': 'Restart',
+                'leadingIcon': 'refresh',
+                'trailingText': 'Now',
+                'actionId': 'restart',
+              },
+            ],
+          },
+          {'type': 'button', 'id': 'refresh', 'label': 'Refresh', 'primary': true},
+        ],
+      });
+      final root = PluginUiNode.parseJson(raw);
+      expect(root, isA<PluginUiColumn>());
+      final card = (root as PluginUiColumn).children.first as PluginUiCard;
+      final tile = card.children[2] as PluginUiListTile;
+      expect(tile.leadingIcon, 'refresh');
+      expect(tile.trailingText, 'Now');
+      expect(tile.actionId, 'restart');
+      expect(
+        () => PluginUiNode.parseJson('{"type":"bogus"}'),
+        throwsFormatException,
+      );
+    });
+
+    test('parses table, tabs, select, and divider primitives', () {
+      final raw = jsonEncode({
+        'type': 'column',
+        'children': [
+          {
+            'type': 'tabs',
+            'id': 'section',
+            'selected': 'procs',
+            'options': [
+              {'value': 'overview', 'label': 'Overview'},
+              {'value': 'procs', 'label': 'Processes'},
+            ],
+          },
+          {'type': 'divider'},
+          {
+            'type': 'table',
+            'columns': ['PID', 'CMD'],
+            'rows': [
+              ['1', 'init'],
+              ['42', 'sshd'],
+            ],
+          },
+          {
+            'type': 'select',
+            'id': 'sort',
+            'label': 'Sort by',
+            'value': 'cpu',
+            'options': [
+              {'value': 'cpu', 'label': 'CPU'},
+              {'value': 'mem', 'label': 'Memory'},
+            ],
+          },
+        ],
+      });
+      final root = PluginUiNode.parseJson(raw) as PluginUiColumn;
+      expect(root.children, hasLength(4));
+      final tabs = root.children[0] as PluginUiTabs;
+      expect(tabs.id, 'section');
+      expect(tabs.selected, 'procs');
+      expect(tabs.options.map((o) => o.value), ['overview', 'procs']);
+      expect(root.children[1], isA<PluginUiDivider>());
+      final table = root.children[2] as PluginUiTable;
+      expect(table.columns, ['PID', 'CMD']);
+      expect(table.rows, hasLength(2));
+      final select = root.children[3] as PluginUiSelect;
+      expect(select.id, 'sort');
+      expect(select.label, 'Sort by');
+      expect(select.value, 'cpu');
+      expect(select.options, hasLength(2));
+
+      final gridRaw = jsonEncode({
+        'type': 'grid',
+        'columns': 2,
+        'spacing': 8,
+        'children': [
+          {
+            'type': 'chipGroup',
+            'id': 'tags',
+            'multi': true,
+            'selected': ['prod'],
+            'options': [
+              {'value': 'prod', 'label': 'Prod'},
+              {'value': 'edge', 'label': 'Edge'},
+            ],
+          },
+        ],
+      });
+      final grid = PluginUiNode.parseJson(gridRaw) as PluginUiGrid;
+      expect(grid.columns, 2);
+      final chips = grid.children.first as PluginUiChipGroup;
+      expect(chips.multi, isTrue);
+      expect(chips.selected, ['prod']);
+    });
+  });
+
+  group('PluginService', () {
+    test('serializes concurrent init, bridges KV, and maps storageFull', () async {
+      final tmp = await Directory.systemTemp.createTemp('sbm_plugin_svc_test_');
+      addTearDown(() async {
+        if (await tmp.exists()) await tmp.delete(recursive: true);
+      });
+
+      final fake = _FakeFfiAdapter();
+      final svc = PluginService(ffiAdapter: fake);
+      await Future.wait([svc.init(rootDir: tmp), svc.init(rootDir: tmp)]);
+      expect(fake.initCalls, 1);
+
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      final ui = await svc.invokeUi(
+        container: container,
+        pluginId: 'example.uptime',
+        method: 'render',
+      );
+      expect(ui, isA<PluginUiText>());
+      expect((ui as PluginUiText).text, 'hello');
+      expect(fake.lastInvokeResult, '"v"');
+
+      final fullReply = await svc.handleHostCall(
+        container: container,
+        pluginId: 'example.uptime',
+        serverId: null,
+        call: ffi.PluginHostCall.kvSet(
+          key: 'big',
+          value: jsonEncode('x' * (PluginKvStore.maxStoreBytes + 1)),
+        ),
+      );
+      expect(fullReply, isA<ffi.PluginHostReply_Unavailable>());
+
+      final badHttp = await svc.handleHostCall(
+        container: container,
+        pluginId: 'example.uptime',
+        serverId: null,
+        call: const ffi.PluginHostCall.httpFetch(
+          method: 'GET',
+          url: 'file:///etc/passwd',
+          headers: [],
+          timeoutSecs: 5,
+        ),
+      );
+      expect(badHttp, isA<ffi.PluginHostReply_InvalidArgument>());
+
+      final fired = await svc.dispatchHook(
+        container: container,
+        hookName: 'onServerConnected',
+        args: const {'serverId': 'srv-1'},
+        serverId: 'srv-1',
+      );
+      expect(fired, ['example.uptime']);
+      expect(fake.lastHookName, 'onServerConnected');
+      expect(jsonDecode(fake.lastHookArgsJson!), {'serverId': 'srv-1'});
+      expect(await svc.kv.get('example.uptime', 'hook_ran'), 'true');
+    });
+
+    test('downloadFsba validates scheme, downloads bytes, and enforces size cap', () async {
+      final svc = PluginService(ffiAdapter: _FakeFfiAdapter());
+      await expectLater(
+        svc.downloadFsba('file:///tmp/evil.fsba'),
+        throwsFormatException,
+      );
+
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(server.close);
+      server.listen((req) async {
+        if (req.uri.path == '/redir') {
+          req.response.statusCode = 302;
+          req.response.headers.set('location', '/ok.fsba');
+          await req.response.close();
+          return;
+        }
+        if (req.uri.path == '/bad-scheme') {
+          req.response.statusCode = 302;
+          req.response.headers.set('location', 'file:///etc/passwd');
+          await req.response.close();
+          return;
+        }
+        if (req.uri.path == '/ok.fsba') {
+          req.response.statusCode = 200;
+          req.response.add([0x1f, 0x8b, 0x08, 0x00]);
+          await req.response.close();
+          return;
+        }
+        if (req.uri.path == '/huge.fsba') {
+          req.response.statusCode = 200;
+          final chunk = List<int>.filled(1024 * 1024, 0x41);
+          try {
+            for (var i = 0; i < 25; i++) {
+              req.response.add(chunk);
+              await req.response.flush();
+            }
+            await req.response.close();
+          } catch (_) {
+            // Client aborted once size cap tripped.
+          }
+          return;
+        }
+        req.response.statusCode = 404;
+        await req.response.close();
+      });
+
+      final base = 'http://127.0.0.1:${server.port}';
+      final bytes = await svc.downloadFsba('$base/ok.fsba');
+      expect(bytes, [0x1f, 0x8b, 0x08, 0x00]);
+
+      final redirected = await svc.downloadFsba('$base/redir');
+      expect(redirected, [0x1f, 0x8b, 0x08, 0x00]);
+
+      await expectLater(
+        svc.downloadFsba('$base/bad-scheme'),
+        throwsFormatException,
+      );
+      await expectLater(
+        svc.downloadFsba('$base/missing'),
+        throwsFormatException,
+      );
+      await expectLater(
+        svc.downloadFsba('$base/huge.fsba'),
+        throwsA(isA<ffi.PluginBridgeError_PackageTooLarge>()),
+      );
+    });
+
+    test('formats typed PluginBridgeError variants exhaustively', () {
+      expect(
+        formatPluginBridgeError(const ffi.PluginBridgeError.badSignature()),
+        contains('signature'),
+      );
+      expect(
+        formatPluginBridgeError(
+          const ffi.PluginBridgeError.idMismatch(
+            expected: 'a.b',
+            actual: 'c.d',
+          ),
+        ),
+        contains('c.d'),
+      );
+      expect(
+        formatPluginBridgeError(
+          const ffi.PluginBridgeError.permissionsChanged(),
+        ),
+        contains('permissions changed'),
+      );
+      expect(
+        formatPluginBridgeError(
+          const ffi.PluginBridgeError.superseded(id: 'a.b'),
+        ),
+        contains('a.b'),
+      );
+    });
+  });
+
+  group('PluginStore (Riverpod)', () {
+    test('isolates per-key updates with O(1) revision, evaluates derived DAG, and preserves state on hot reload', () {
+      const sid = 'test-session-1';
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      final rows = [
+        {'pid': 1, 'cmd': 'systemd', 'kind': 'system', 'cpu': 1.2},
+        {'pid': 42, 'cmd': 'nginx worker', 'kind': 'app', 'cpu': 18.5},
+        {'pid': 99, 'cmd': 'postgres', 'kind': 'app', 'cpu': 7.4},
+      ];
+      final spec = PluginUiSpec(
+        initialState: {
+          'rows': rows,
+          'query': '',
+          'kind': 'all',
+          'sortKey': 'cpu',
+          'sortDesc': true,
+          'unrelated': 'stay',
+        },
+        derived: const [
+          PluginUiDerived(
+            id: 'visibleRows',
+            source: 'rows',
+            ops: [
+              PluginUiDerivedFilterEq(
+                field: 'kind',
+                valueKey: 'kind',
+                ignoreValues: ['all'],
+              ),
+              PluginUiDerivedSearch(
+                queryKey: 'query',
+                fields: ['cmd', 'pid'],
+              ),
+              PluginUiDerivedSort(
+                fieldKey: 'sortKey',
+                descKey: 'sortDesc',
+                numeric: true,
+              ),
+            ],
+          ),
+          PluginUiDerived(
+            id: 'visibleCount',
+            source: 'visibleRows',
+            ops: [PluginUiDerivedCount()],
+          ),
+          PluginUiDerived(
+            id: 'totalCpu',
+            source: 'visibleRows',
+            ops: [PluginUiDerivedSum(field: 'cpu')],
+          ),
+        ],
+        root: const PluginUiDivider(),
+      );
+
+      final notifier = container.read(pluginStoreProvider(sid).notifier);
+      notifier.mountSpec(spec);
+
+      var unrelatedNotifies = 0;
+      container.listen(pluginKeyProvider((sid, 'unrelated')), (_, _) {
+        unrelatedNotifies++;
+      });
+
+      // Sorted descending by CPU: nginx (18.5), postgres (7.4), systemd (1.2).
+      final initialRows =
+          container.read(pluginValueProvider((sid, 'visibleRows'))).value
+              as List<Object?>;
+      expect(initialRows.map((r) => (r! as Map)['pid']), [42, 99, 1]);
+      expect(
+        container.read(pluginValueProvider((sid, 'visibleCount'))).value,
+        3,
+      );
+
+      // Local search + filterEq mutate without touching `unrelated` listeners.
+      notifier.setLocal('kind', 'app');
+      expect(
+        container.read(pluginValueProvider((sid, 'visibleCount'))).value,
+        2,
+      );
+      notifier.setLocal('query', 'ngi');
+      final matched =
+          container.read(pluginValueProvider((sid, 'visibleRows'))).value
+              as List<Object?>;
+      expect(matched, hasLength(1));
+      expect((matched.first! as Map)['cmd'], 'nginx worker');
+      expect(
+        container.read(pluginValueProvider((sid, 'totalCpu'))).value,
+        closeTo(18.5, 0.01),
+      );
+      expect(unrelatedNotifies, 0);
+
+      // Stateful Hot Reload preserves user's `query` and `kind` while adding new key.
+      final specV2 = PluginUiSpec(
+        initialState: {
+          ...spec.initialState,
+          'newFeatureFlag': true,
+        },
+        derived: spec.derived,
+        root: const PluginUiDivider(),
+      );
+      notifier.mountSpec(specV2, preserveState: true);
+      expect(container.read(pluginKeyProvider((sid, 'query'))).value, 'ngi');
+      expect(container.read(pluginKeyProvider((sid, 'kind'))).value, 'app');
+      expect(
+        container.read(pluginKeyProvider((sid, 'newFeatureFlag'))).value,
+        isTrue,
+      );
+
+      // sliceKeys only sends requested keys, never giant unrelated arrays.
+      expect(notifier.sliceKeys(const ['query', 'kind']), {
+        'query': 'ngi',
+        'kind': 'app',
+      });
+    });
+  });
+
+  group('PluginAgentTools', () {
+    test('builds valid tool names, filters disabled plugins, and maps effect by permissions', () {
+      ffi.PluginInfo makeInfo(
+        String id, {
+        required bool enabled,
+        required List<String> approved,
+      }) => ffi.PluginInfo(
+        id: id,
+        version: '1.0.0',
+        title: id,
+        description: null,
+        glyph: 'code',
+        tone: 'teal',
+        permissions: approved,
+        approvedPermissions: approved,
+        pendingPermissions: const [],
+        signer: null,
+        wasmDigest: 'd',
+        generation: BigInt.one,
+        enabled: enabled,
+        isDev: false,
+        hasNativeUi: false,
+        hasReactiveUi: false,
+        hasServerCard: false,
+        hasWebUi: false,
+        methods: const [
+          ffi.PluginMethodInfo(
+            kind: ffi.PluginExportKind.api,
+            name: 'status',
+            params: [],
+          ),
+          ffi.PluginMethodInfo(
+            kind: ffi.PluginExportKind.ui,
+            name: 'render',
+            params: [],
+          ),
+        ],
+        sourcePath: '/tmp/p',
+      );
+
+      final tools = PluginAgentTools.buildForPlugins([
+        makeInfo('example.readonly', enabled: true, approved: const ['status']),
+        makeInfo('example.exec', enabled: true, approved: const ['process']),
+        makeInfo('example.off', enabled: false, approved: const ['status']),
+      ]);
+
+      expect(tools, hasLength(2));
+      expect(tools[0].name, 'plugin_example__readonly__status');
+      expect(tools[0].effect(const {}), LlmEffect.change);
+      expect(tools[1].name, 'plugin_example__exec__status');
+      expect(tools[1].effect(const {}), LlmEffect.danger);
+
+      // Distinct publisher/name splits must never collide.
+      expect(
+        PluginAgentTools.makeToolName('pub_a.b', 'run'),
+        isNot(PluginAgentTools.makeToolName('pub.a_b', 'run')),
+      );
+
+      final longName = PluginAgentTools.makeToolName(
+        'very_long_publisher_name.very_long_plugin_identifier',
+        'extremely_long_exported_method_name',
+      );
+      expect(longName.length, lessThanOrEqualTo(64));
+      expect(RegExp(r'^[a-zA-Z0-9_-]{1,64}$').hasMatch(longName), isTrue);
+    });
+  });
+
+  group('PluginDevServer', () {
+    test('defaults to loopback bind address when allowNetwork is omitted', () async {
+      final server = PluginDevServer();
+      await server.start(onReload: (_) => throw UnimplementedError());
+      addTearDown(server.stop);
+
+      expect(server.isRunning, isTrue);
+      expect(server.bindHost, '127.0.0.1');
+      expect(server.endpoints.single.label, 'Local');
+      expect(server.endpoints.single.host, '127.0.0.1');
+    });
+
+    test('enforces Bearer token, rejects Origin header, and reloads valid .fsba', () async {
+      final server = PluginDevServer();
+      List<int>? receivedBytes;
+      await server.start(
+        address: InternetAddress.loopbackIPv4,
+        onReload: (bytes) async {
+          receivedBytes = bytes;
+          return ffi.PluginInfo(
+            id: 'example.demo',
+            version: '1.0.1',
+            title: 'Demo',
+            description: null,
+            glyph: 'code',
+            tone: 'teal',
+            permissions: const ['status'],
+            approvedPermissions: const [],
+            pendingPermissions: const ['status'],
+            signer: null,
+            wasmDigest: 'abc',
+            generation: BigInt.from(2),
+            enabled: true,
+            isDev: false,
+            hasNativeUi: true,
+            hasReactiveUi: false,
+            hasServerCard: false,
+            hasWebUi: false,
+            methods: const [],
+            sourcePath: '/tmp/demo.fsba',
+          );
+        },
+      );
+      addTearDown(server.stop);
+
+      final client = HttpClient();
+      addTearDown(client.close);
+      final uri = Uri.parse('http://127.0.0.1:${server.port}/reload');
+
+      // 401 without token
+      final r1 = await (await client.postUrl(uri)).close();
+      expect(r1.statusCode, 401);
+      await r1.drain<void>();
+
+      // 403 when Origin header is present
+      final req2 = await client.postUrl(uri);
+      req2.headers.set('Origin', 'https://evil.example');
+      req2.headers.set('Authorization', 'Bearer ${server.token}');
+      final r2 = await req2.close();
+      expect(r2.statusCode, 403);
+      await r2.drain<void>();
+
+      // 200 with valid Bearer token
+      final req3 = await client.postUrl(uri);
+      req3.headers.set('Authorization', 'Bearer ${server.token}');
+      req3.add([1, 2, 3, 4]);
+      final r3 = await req3.close();
+      expect(r3.statusCode, 200);
+      final body = jsonDecode(await utf8.decodeStream(r3)) as Map<String, Object?>;
+      expect(body['id'], 'example.demo');
+      expect(body['generation'], 2);
+      expect(receivedBytes, [1, 2, 3, 4]);
+    });
+
+    test('streams real-time logs over authenticated /logs WebSocket', () async {
+      final server = PluginDevServer();
+      final logCtrl = StreamController<Map<String, Object?>>.broadcast();
+      addTearDown(logCtrl.close);
+      await server.start(
+        address: InternetAddress.loopbackIPv4,
+        logStream: logCtrl.stream,
+        onReload: (_) => throw UnimplementedError(),
+      );
+      addTearDown(server.stop);
+
+      final ws = await WebSocket.connect(
+        'ws://127.0.0.1:${server.port}/logs',
+        headers: {'Authorization': 'Bearer ${server.token}'},
+      );
+      addTearDown(ws.close);
+
+      final firstMsg = ws.first;
+      logCtrl.add({'pluginId': 'example.demo', 'level': 'info', 'message': 'hi'});
+      final received = jsonDecode(await firstMsg as String) as Map<String, Object?>;
+      expect(received['pluginId'], 'example.demo');
+      expect(received['message'], 'hi');
+      expect(server.recentLogs, isNotEmpty);
+
+      // Oversized log payloads with short message + huge extra field must not
+      // throw RangeError, and stop() must clear cached recentLogs.
+      logCtrl.add({
+        'pluginId': 'p' * 200,
+        'level': 'warn',
+        'message': 'm' * 2500,
+      });
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(server.recentLogs.last['message'].toString().length, lessThan(1100));
+
+      expect(PluginDevServer.isTailscaleIpv4('100.102.186.20'), isTrue);
+      expect(PluginDevServer.isTailscaleIpv4('100.64.abc.999'), isFalse);
+      expect(PluginDevServer.isTailscaleIpv4('192.168.31.79'), isFalse);
+
+      // Unauthenticated and duplicate Authorization headers must return 401, not 500.
+      final client = HttpClient();
+      addTearDown(client.close);
+      final logsUri = Uri.parse('http://127.0.0.1:${server.port}/logs');
+      final noAuth = await (await client.getUrl(logsUri)).close();
+      expect(noAuth.statusCode, 401);
+      await noAuth.drain<void>();
+
+      final dupReq = await client.getUrl(logsUri);
+      dupReq.headers.add('Authorization', 'Bearer ${server.token}');
+      dupReq.headers.add('Authorization', 'Bearer extra');
+      final dupResp = await dupReq.close();
+      expect(dupResp.statusCode, 401);
+      await dupResp.drain<void>();
+
+      await server.stop();
+      expect(server.recentLogs, isEmpty);
+    });
+  });
+
+  group('PluginCatalog', () {
+    test('parses standalone catalog JSON, blocks invalid ids, verifies sha256, and compares SemVer 2.0', () async {
+      final base = Uri.parse('https://plugins.example.com/catalog.json');
+      final validBytes = Uint8List.fromList([1, 2, 3, 4]);
+      final validSha = crypto.sha256.convert(validBytes).toString();
+      final bytes = utf8.encode(jsonEncode({
+        'apps': [
+          {
+            'id': 'example.demo',
+            'version': '1.2.0',
+            'sha256': validSha,
+            'manifest': {
+              'title': {'en': 'Demo', 'zh': '演示'},
+              'permissions': ['status'],
+            },
+            'signed_by': 'serverbox-2026',
+          },
+          {
+            'id': '../../escape',
+            'version': '1.0.0',
+            'title': 'Escape',
+          },
+          {
+            'id': 'insecure.downgrade',
+            'version': '1.0.0',
+            'title': 'Downgraded',
+            'url': 'http://evil.example/a.fsba',
+          },
+        ],
+      }));
+      final entries = PluginCatalog.parseBytes(bytes, base, locale: 'zh-CN');
+      expect(entries, hasLength(1));
+      expect(entries.first.id, 'example.demo');
+      expect(entries.first.title, '演示');
+      expect(entries.first.sha256, validSha);
+      expect(entries.first.downloadUrl, 'https://plugins.example.com/example.demo.fsba');
+      expect(entries.first.signedBy, 'serverbox-2026');
+
+      // Verify SemVer 2.0.0 pre-release & +build metadata handling.
+      expect(PluginCatalog.isUpdateAvailable('1.2.0', '1.1.9'), isTrue);
+      expect(PluginCatalog.isUpdateAvailable('1.2.0', '1.2.0-rc.1'), isTrue);
+      expect(PluginCatalog.isUpdateAvailable('1.2.0-beta.2', '1.2.0-beta.1'), isTrue);
+      expect(PluginCatalog.isUpdateAvailable('1.2.0+20261210', '1.1.0+1'), isTrue);
+      expect(PluginCatalog.isUpdateAvailable('1.2.0', '1.2.0+build1'), isFalse);
+      expect(PluginCatalog.isUpdateAvailable('1.1.0', '1.2.0'), isFalse);
+
+      // Verify SHA-256 enforcement during downloadAndVerify.
+      final http = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(http.close);
+      http.listen((req) async {
+        req.response.statusCode = 200;
+        req.response.add(req.uri.path == '/good.fsba' ? validBytes : [9, 9, 9]);
+        await req.response.close();
+      });
+      final svc = PluginService(ffiAdapter: _FakeFfiAdapter());
+      addTearDown(svc.dispose);
+      final goodEntry = PluginCatalogEntry(
+        id: 'example.demo',
+        version: '1.2.0',
+        title: 'Demo',
+        downloadUrl: 'http://127.0.0.1:${http.port}/good.fsba',
+        sha256: validSha,
+      );
+      expect(await PluginCatalog.downloadAndVerify(svc, goodEntry), validBytes);
+
+      final badEntry = PluginCatalogEntry(
+        id: 'example.demo',
+        version: '1.2.0',
+        title: 'Demo',
+        downloadUrl: 'http://127.0.0.1:${http.port}/tampered.fsba',
+        sha256: validSha,
+      );
+      await expectLater(
+        PluginCatalog.downloadAndVerify(svc, badEntry),
+        throwsFormatException,
+      );
+    });
+  });
+
+  group('PluginWebPreviewServer', () {
+    test('normalizes ui paths, blocks symlinked ui/ & gzip bombs, and sets strict headers', () async {
+      expect(PluginWebPreviewServer.normalizeUiPath('ui/index.html'), 'index.html');
+      expect(PluginWebPreviewServer.normalizeUiPath('ui/../manifest.json'), isNull);
+      expect(PluginWebPreviewServer.normalizeUiPath('backend.wasm'), isNull);
+
+      final tmp = await Directory.systemTemp.createTemp('sbm_web_preview_test_');
+      addTearDown(() async {
+        if (await tmp.exists()) await tmp.delete(recursive: true);
+      });
+
+      // Symlinked ui/ directory pointing outside plugin root must be refused.
+      final outside = await Directory('${tmp.path}/outside').create();
+      await File('${outside.path}/index.html').writeAsString('<h1>secret</h1>');
+      final pluginDir = await Directory('${tmp.path}/plugin').create();
+      await Link('${pluginDir.path}/ui').create(outside.path);
+      await expectLater(
+        PluginWebPreviewServer.loadUiAssets(pluginDir.path),
+        throwsFormatException,
+      );
+
+      // Valid .fsba archive loads ui/index.html cleanly.
+      final arc = Archive()
+        ..addFile(ArchiveFile.bytes('ui/index.html', utf8.encode('<h1>fsba</h1>')));
+      final tarBytes = TarEncoder().encode(arc);
+      final gzBytes = gzip.encode(tarBytes);
+      final fsbaFile = File('${tmp.path}/good.fsba');
+      await fsbaFile.writeAsBytes(gzBytes);
+      final loaded = await PluginWebPreviewServer.loadUiAssets(fsbaFile.path);
+      expect(utf8.decode(loaded['index.html']!), '<h1>fsba</h1>');
+
+      final preview = PluginWebPreviewServer();
+      addTearDown(preview.stop);
+      final uri = await preview.serveAssets(loaded);
+
+      final client = HttpClient();
+      addTearDown(client.close);
+
+      // Missing/wrong token returns 404 without CORS wildcard.
+      final bad = await (await client.getUrl(uri.replace(path: '/wrong/index.html'))).close();
+      expect(bad.statusCode, 404);
+      expect(bad.headers.value('access-control-allow-origin'), isNull);
+      await bad.drain<void>();
+
+      // Valid tokenized URL returns 200 with strict sandbox CSP, no-referrer, and CORS for ES modules.
+      final ok = await (await client.getUrl(uri)).close();
+      expect(ok.statusCode, 200);
+      expect(ok.headers.value('content-type'), 'text/html; charset=utf-8');
+      expect(ok.headers.value('x-content-type-options'), 'nosniff');
+      expect(ok.headers.value('referrer-policy'), 'no-referrer');
+      expect(ok.headers.value('access-control-allow-origin'), '*');
+      expect(ok.headers.value('content-security-policy'), contains('sandbox allow-scripts'));
+      expect(await utf8.decodeStream(ok), '<h1>fsba</h1>');
+    });
+  });
+
+  group('PluginHookDispatcher', () {
+    test('skips when pluginsProvider is uninitialized and throttles status hooks', () async {
+      final dispatcher = PluginHookDispatcher();
+      final fake = _FakeFfiAdapter();
+      final svc = PluginService(ffiAdapter: fake);
+      final tmp = await Directory.systemTemp.createTemp('sbm_hook_test_');
+      addTearDown(() async {
+        if (await tmp.exists()) await tmp.delete(recursive: true);
+      });
+      await svc.init(rootDir: tmp);
+
+      // Container without pluginsProvider touched must not eagerly boot plugins.
+      final cold = ProviderContainer(
+        overrides: [pluginServiceProvider.overrideWithValue(svc)],
+      );
+      addTearDown(cold.dispose);
+      await dispatcher.onServerRefreshed(
+        container: cold,
+        serverId: 'srv-1',
+        justConnected: true,
+        transport: 'ssh',
+      );
+      expect(fake.dispatchedHooks, isEmpty);
+
+      // Warm container with an enabled plugin exporting hooks dispatches cleanly.
+      final warm = ProviderContainer(
+        overrides: [
+          pluginServiceProvider.overrideWithValue(svc),
+          pluginsProvider.overrideWith(
+            () => _FixedPluginsNotifier(
+              PluginsState(
+                plugins: [
+                  ffi.PluginInfo(
+                    id: 'example.hooked',
+                    version: '1.0.0',
+                    title: 'Hooked',
+                    description: null,
+                    glyph: 'code',
+                    tone: 'teal',
+                    permissions: const ['status'],
+                    approvedPermissions: const ['status'],
+                    pendingPermissions: const [],
+                    signer: null,
+                    wasmDigest: 'd',
+                    generation: BigInt.one,
+                    enabled: true,
+                    isDev: false,
+                    hasNativeUi: false,
+                    hasReactiveUi: false,
+                    hasServerCard: false,
+                    hasWebUi: false,
+                    methods: const [
+                      ffi.PluginMethodInfo(
+                        kind: ffi.PluginExportKind.hook,
+                        name: 'onServerConnected',
+                        params: ['serverId'],
+                      ),
+                      ffi.PluginMethodInfo(
+                        kind: ffi.PluginExportKind.hook,
+                        name: 'onServerStatus',
+                        params: ['serverId'],
+                      ),
+                    ],
+                    sourcePath: '/tmp/h',
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      );
+      addTearDown(warm.dispose);
+      await warm.read(pluginsProvider.future);
+
+      await dispatcher.onServerRefreshed(
+        container: warm,
+        serverId: 'srv-1',
+        justConnected: true,
+        transport: 'ssh',
+      );
+      // Second immediate refresh should throttle `onServerStatus` and not fire connected.
+      await dispatcher.onServerRefreshed(
+        container: warm,
+        serverId: 'srv-1',
+        justConnected: false,
+        transport: 'ssh',
+      );
+      expect(fake.dispatchedHooks, ['onServerConnected', 'onServerStatus']);
+
+      // Disposed container must be ignored without throwing unhandled StateError.
+      warm.dispose();
+      await dispatcher.onServerRefreshed(
+        container: warm,
+        serverId: 'srv-2',
+        justConnected: true,
+        transport: 'ssh',
+      );
+    });
+    test('startJob streams job.line output and propagates cancellation', () async {
+      final tmp = await Directory.systemTemp.createTemp('plugin_job_test_');
+      addTearDown(() => tmp.delete(recursive: true));
+      final fake = _FakeFfiAdapter();
+      final lines = <String>[];
+      final gate = Completer<void>();
+
+      fake.onInvokeCancellable = (req, cancel, hostCall) async {
+        expect(req.kind, ffi.PluginExportKind.job);
+        expect(req.method, 'reindex');
+        await hostCall(const ffi.PluginHostCall.jobLine(text: 'step 1'));
+        await hostCall(const ffi.PluginHostCall.jobLine(text: 'step 2'));
+        await gate.future;
+        if (cancel.isCancelled) {
+          throw const ffi.PluginBridgeError.cancelled();
+        }
+        return jsonEncode({'ok': true});
+      };
+
+      final svc = PluginService(ffiAdapter: fake);
+      await svc.init(rootDir: tmp);
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      final session = svc.startJob(
+        container: container,
+        pluginId: 'acme.demo',
+        method: 'reindex',
+        onLine: lines.add,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(lines, ['step 1', 'step 2']);
+
+      session.cancel.cancel();
+      gate.complete();
+      await expectLater(
+        session.result,
+        throwsA(isA<ffi.PluginBridgeError_Cancelled>()),
+      );
+      session.cancel.dispose();
+    });
+
+    test('BundledPluginTracker respects dismissal, supports upgrades, and excludes demos', () async {
+      // Never ship example/demo plugins in release bundled assets.
+      expect(
+        kBundledPlugins.where((d) => d.id.startsWith('example.')),
+        isEmpty,
+      );
+
+      final tmp = await Directory.systemTemp.createTemp('plugin_bundled_test_');
+      addTearDown(() => tmp.delete(recursive: true));
+      final tracker = BundledPluginTracker(tmp.path);
+      const def = BundledPluginDef(
+        id: 'lk.cron',
+        version: '0.2.0',
+        assetPath: 'assets/plugins/lk.cron.fsba',
+      );
+
+      // Fresh install -> seed bundled plugin.
+      expect(
+        BundledPluginTracker.shouldSeed(
+          def: def,
+          dismissed: const {},
+          installedVersion: null,
+          installedIsDev: false,
+        ),
+        isTrue,
+      );
+      // Older installed version (0.1.0) -> upgrade to bundled 0.2.0.
+      expect(
+        BundledPluginTracker.shouldSeed(
+          def: def,
+          dismissed: const {},
+          installedVersion: '0.1.0',
+          installedIsDev: false,
+        ),
+        isTrue,
+      );
+      // User already updated bundled plugin to a newer version (0.3.0) via
+      // catalog / .fsba -> NEVER downgrade back to bundled 0.2.0.
+      expect(
+        BundledPluginTracker.shouldSeed(
+          def: def,
+          dismissed: const {},
+          installedVersion: '0.3.0',
+          installedIsDev: false,
+        ),
+        isFalse,
+      );
+      // Same version -> no redundant reinstall.
+      expect(
+        BundledPluginTracker.shouldSeed(
+          def: def,
+          dismissed: const {},
+          installedVersion: '0.2.0',
+          installedIsDev: false,
+        ),
+        isFalse,
+      );
+      // Dev mount -> never overwrite.
+      expect(
+        BundledPluginTracker.shouldSeed(
+          def: def,
+          dismissed: const {},
+          installedVersion: '0.1.0',
+          installedIsDev: true,
+        ),
+        isFalse,
+      );
+
+      await tracker.markDismissed('lk.cron');
+      final dismissed = await tracker.loadDismissed();
+      expect(dismissed, {'lk.cron'});
+      expect(
+        BundledPluginTracker.shouldSeed(
+          def: def,
+          dismissed: dismissed,
+          installedVersion: null,
+          installedIsDev: false,
+        ),
+        isFalse,
+      );
+      await tracker.clearDismissed('lk.cron');
+      expect(await tracker.loadDismissed(), isEmpty);
+    });
+  });
+}
+
+final class _FixedPluginsNotifier extends PluginsNotifier {
+  final PluginsState _state;
+  _FixedPluginsNotifier(this._state);
+
+  @override
+  Future<PluginsState> build() async => _state;
+}

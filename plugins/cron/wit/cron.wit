@@ -1,0 +1,35 @@
+package lk:cron@0.1.0;
+
+interface api {
+    use sbm:app/types@0.1.0.{error};
+
+    /// Lists all parsed user crontab entries as JSON.
+    list-tasks: func() -> result<string, error>;
+}
+
+interface jobs {
+    use sbm:app/types@0.1.0.{error};
+
+    /// Runs a crontab command immediately and streams stdout/stderr lines.
+    run-task: func(command: string) -> result<s32, error>;
+}
+
+interface ui {
+    use sbm:app/types@0.1.0.{error};
+
+    /// Reactive declarative UI specification (`sbm_plugin_sdk::UiSpec` JSON).
+    spec: func() -> result<string, error>;
+
+    /// Async state-mutation handler returning `UiActionResult` JSON.
+    action: func(action-id: string, payload: string) -> result<string, error>;
+
+    /// Compact server-detail card (`UiNode` JSON).
+    card: func() -> result<string, error>;
+}
+
+world cron {
+    include sbm:app/imports@0.1.0;
+    export api;
+    export jobs;
+    export ui;
+}

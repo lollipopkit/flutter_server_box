@@ -20,6 +20,7 @@ import 'package:server_box/data/model/server/server_exec.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/snippet.dart';
 import 'package:server_box/data/model/uptimer/uptimer.dart';
+import 'package:server_box/data/provider/plugin/plugins.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/provider/uptimer/client.dart';
 import 'package:server_box/data/provider/uptimer/uptimer.dart';
@@ -52,6 +53,7 @@ import 'package:server_box/view/page/monitor/settings/api_tokens.dart';
 import 'package:server_box/view/page/monitor/settings/lists.dart';
 import 'package:server_box/view/page/monitor/settings/page.dart';
 import 'package:server_box/view/page/monitor/settings/push_edit.dart';
+import 'package:server_box/view/page/plugin/run.dart';
 import 'package:server_box/view/page/port_forward.dart';
 import 'package:server_box/view/page/private_key/edit.dart';
 import 'package:server_box/view/page/private_key/generate.dart';
@@ -352,6 +354,8 @@ void main() {
     'SettingsSectionPage': (c) =>
         SettingsSectionPage.route.go(c, SettingsSection.app),
     'SftpPage': (c) => SftpPage.route.go(c, ServerFilePageArgs(spi: stored())),
+    'PluginRunPage': (c) =>
+        PluginRunPage.route.go(c, args: const PluginRunArgs('example.uptime')),
     'SharesPage': (c) => SharesPage.route.go(c, onServer()),
     'SnippetEditPage': (c) => SnippetEditPage.route.go(c),
     'SnippetRunPage': (c) => SnippetRunPage.route.go(
@@ -503,6 +507,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          pluginsProvider.overrideWith(_EmptyPluginsNotifier.new),
           serverProvider(sid).overrideWith(_OfflineServer.new),
           uptimerAuthSourceProvider.overrideWithValue((
             enabled: false,
@@ -550,6 +555,11 @@ void main() {
       await tester.pump(const Duration(minutes: 5));
     });
   }
+}
+
+class _EmptyPluginsNotifier extends PluginsNotifier {
+  @override
+  Future<PluginsState> build() async => const PluginsState();
 }
 
 /// A server that never connects: a widget test runs in fake async, where a

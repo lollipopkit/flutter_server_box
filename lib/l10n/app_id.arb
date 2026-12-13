@@ -2354,5 +2354,10 @@
   "routeBatchApplyAppend": "Tambahkan rute",
   "routeBatchKeepEndpoints": "Pertahankan alamat & kredensial setiap server",
   "routeBatchAppliedCount": "{count, plural, other{Rute diterapkan ke {count} server}}",
-  "routeBatchSkippedCount": "{count, plural, other{{count} server dilewati}}"
+  "routeBatchSkippedCount": "{count, plural, other{{count} server dilewati}}",
+  "plugins": "Plugin",
+  "pluginInstallPackage": "Pasang .fsba",
+  "pluginMountDevDir": "Kaitkan folder dev",
+  "pluginReload": "Muat ulang",
+  "pluginPermissions": "Izin"
 }

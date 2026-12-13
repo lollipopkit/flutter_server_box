@@ -11,6 +11,7 @@ import 'package:server_box/core/service/in_flight_work.dart';
 import 'package:server_box/data/provider/ai/agent_scope.dart';
 import 'package:server_box/data/provider/ai/global_agent_tools.dart';
 import 'package:server_box/data/provider/app_container.dart';
+import 'package:server_box/data/provider/plugin/plugins.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/res/build_data.dart';
 import 'package:server_box/data/res/url.dart';
@@ -78,6 +79,10 @@ abstract final class LlmHost {
     // renamed or connected is in the next open chat's prompt.
     AppContainer.container.listen(
       serversProvider.select((s) => (s.serverOrder, s.servers)),
+      (_, _) => Chats.reconfigureSoon(),
+    );
+    AppContainer.container.listen(
+      pluginsProvider,
       (_, _) => Chats.reconfigureSoon(),
     );
     Stores.setting.agentLocalExec.listenable().addListener(

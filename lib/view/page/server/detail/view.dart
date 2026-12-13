@@ -31,6 +31,7 @@ import 'package:server_box/data/model/virt/virt.dart';
 import 'package:server_box/data/provider/app/session_requests.dart';
 import 'package:server_box/data/provider/bmc/bmc.dart';
 import 'package:server_box/data/provider/bmc/targets.dart';
+import 'package:server_box/data/provider/plugin/plugins.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/connections.dart';
 import 'package:server_box/data/provider/server/metric.dart';
@@ -67,6 +68,7 @@ import 'package:server_box/view/page/server/widget/server_func_btns.dart';
 import 'package:server_box/view/page/web_apps/status.dart';
 import 'package:server_box/view/widget/built_from.dart';
 import 'package:server_box/view/widget/grant_permission_sheet.dart';
+import 'package:server_box/view/widget/plugin_server_card.dart';
 import 'package:server_box/view/widget/status/element_flight.dart';
 import 'package:server_box/view/widget/status/sizes.dart';
 
@@ -495,11 +497,21 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
     });
     final serverState = ref.watch(serverProvider(serverId));
     final style = ref.watch(statusLayoutStyleProvider);
+    final cardPlugins = ref.watch(
+      pluginsProvider.select(
+        (s) => s.asData?.value.serverCards ?? const ServerCardPlugins(),
+      ),
+    );
+    final hasUiPlugins = ref.watch(
+      pluginsProvider.select(
+        (s) => s.asData?.value.runnableUi.items.isNotEmpty ?? false,
+      ),
+    );
     _layoutStyle = style;
     if (!_hasContent(serverState)) {
       return _buildNothingYet(serverState);
     }
-    return _buildMainPage(serverState, style);
+    return _buildMainPage(serverState, style, cardPlugins, hasUiPlugins);
   }
 
   /// The page around the readings, or nothing when something else is the page.
@@ -541,8 +553,14 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
     _ => CrispSubsystemTab.hardware,
   };
 
-  Widget _buildMainPage(ServerState srv, StatusLayoutStyle style) {
+  Widget _buildMainPage(
+    ServerState srv,
+    StatusLayoutStyle style,
+    ServerCardPlugins cardPlugins,
+    bool hasUiPlugins,
+  ) {
     final (entries: funcBtns, any: buildFuncs) = serverDetailFuncBtns(srv);
+    final showFuncBar = buildFuncs || hasUiPlugins;
     final logo = _buildLogo(srv);
 
     // Pair cards in balanced 2-column order matching the Bento/Crisp layout:
@@ -587,6 +605,17 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
         if (!_cardsOff.contains(key.name))
           if (_cardBuildMap[key]?.call(srv) case final card?)
             (tab: _categoryOf(key), card: RepaintBoundary(child: card)),
+      for (final plugin in cardPlugins.items)
+        (
+          tab: CrispSubsystemTab.hardware,
+          card: RepaintBoundary(
+            child: PluginServerCard(
+              key: ValueKey('plugin_card_${plugin.id}'),
+              plugin: plugin,
+              serverId: srv.spi.id,
+            ),
+          ),
+        ),
     ];
     final noAccess = buildFuncs ? null : _buildNoRemoteAccessCard(srv);
     if (noAccess != null) {
@@ -600,7 +629,8 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
 
     final showTopStrip =
         widget.hostTopFuncStrip &&
-        (serverDetailHasContent(srv) ? buildFuncs : funcBtns.isNotEmpty);
+        (hasUiPlugins ||
+            (serverDetailHasContent(srv) ? buildFuncs : funcBtns.isNotEmpty));
     final topStripH = showTopStrip ? topFuncStripHeightOf(context) : 0.0;
     final body = Stack(
       children: [
@@ -612,7 +642,7 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
               logo: logo,
               taggedCards: taggedCards,
               topInset: topStripH,
-              bottomInset: !widget.bare && buildFuncs ? _kFuncBarInset : 0,
+              bottomInset: !widget.bare && showFuncBar ? _kFuncBarInset : 0,
               wide: cons.maxWidth >= ServerCardSizes.columnsWidth,
               style: style,
             ),
@@ -628,7 +658,7 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
               backgroundColor: Colors.transparent,
             ),
           ),
-        if (buildFuncs && !widget.bare)
+        if (showFuncBar && !widget.bare)
           Positioned(
             left: 0,
             right: 0,

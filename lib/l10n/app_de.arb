@@ -2354,5 +2354,10 @@
   "routeBatchApplyAppend": "Routen anhängen",
   "routeBatchKeepEndpoints": "Adresse & Zugangsdaten jedes Servers behalten",
   "routeBatchAppliedCount": "{count, plural, =1{Routen auf 1 Server angewendet} other{Routen auf {count} Server angewendet}}",
-  "routeBatchSkippedCount": "{count, plural, =1{1 Server übersprungen} other{{count} Server übersprungen}}"
+  "routeBatchSkippedCount": "{count, plural, =1{1 Server übersprungen} other{{count} Server übersprungen}}",
+  "plugins": "Plugins",
+  "pluginInstallPackage": ".fsba installieren",
+  "pluginMountDevDir": "Entwicklungsordner einbinden",
+  "pluginReload": "Neu laden",
+  "pluginPermissions": "Berechtigungen"
 }

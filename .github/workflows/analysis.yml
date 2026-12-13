@@ -1104,6 +1104,14 @@ jobs:
         with:
           step: restore
 
+      # `test/unit/plugin/plugin_real_ffi_e2e_test.dart` builds the guest demo
+      # component for wasm32-wasip2; install that target only for the shard that
+      # actually runs it.
+      - name: Add wasm32-wasip2 target for plugin E2E shard
+        if: contains(matrix.files, 'plugin_real_ffi_e2e_test.dart')
+        shell: bash
+        run: rustup target add wasm32-wasip2
+
       # Through the environment: the paths are the pull request's.
       - name: Run tests
         shell: bash

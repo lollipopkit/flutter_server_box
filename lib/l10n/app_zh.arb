@@ -2378,5 +2378,10 @@
   "routeBatchApplyAppend": "追加路由",
   "routeBatchKeepEndpoints": "保留各服务器地址与凭据",
   "routeBatchAppliedCount": "{count, plural, other{已应用路由到 {count} 台服务器}}",
-  "routeBatchSkippedCount": "{count, plural, other{已跳过 {count} 台服务器}}"
+  "routeBatchSkippedCount": "{count, plural, other{已跳过 {count} 台服务器}}",
+  "plugins": "插件",
+  "pluginInstallPackage": "安装 .fsba",
+  "pluginMountDevDir": "挂载开发目录",
+  "pluginReload": "热重载",
+  "pluginPermissions": "权限"
 }

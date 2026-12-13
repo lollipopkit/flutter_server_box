@@ -8511,4 +8511,19 @@ class AppLocalizationsRu extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String get plugins => 'Плагины';
+
+  @override
+  String get pluginInstallPackage => 'Установить .fsba';
+
+  @override
+  String get pluginMountDevDir => 'Подключить папку разработки';
+
+  @override
+  String get pluginReload => 'Перезагрузить';
+
+  @override
+  String get pluginPermissions => 'Разрешения';
 }

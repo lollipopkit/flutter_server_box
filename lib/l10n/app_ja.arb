@@ -2354,5 +2354,10 @@
   "routeBatchApplyAppend": "ルートを追加",
   "routeBatchKeepEndpoints": "各サーバーのアドレスと認証情報を保持",
   "routeBatchAppliedCount": "{count, plural, other{{count}台のサーバーにルートを適用しました}}",
-  "routeBatchSkippedCount": "{count, plural, other{{count}台のサーバーをスキップしました}}"
+  "routeBatchSkippedCount": "{count, plural, other{{count}台のサーバーをスキップしました}}",
+  "plugins": "プラグイン",
+  "pluginInstallPackage": ".fsba をインストール",
+  "pluginMountDevDir": "開発フォルダをマウント",
+  "pluginReload": "リロード",
+  "pluginPermissions": "権限"
 }

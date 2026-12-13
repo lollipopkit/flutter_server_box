@@ -17,6 +17,7 @@ pub mod hardware;
 pub mod iperf;
 pub mod mosh;
 pub mod parser;
+pub mod plugin;
 pub mod proc;
 pub mod protocol;
 pub mod pve;

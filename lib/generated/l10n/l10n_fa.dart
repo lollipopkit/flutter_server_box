@@ -8503,4 +8503,19 @@ class AppLocalizationsFa extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String get plugins => 'افزونه‌ها';
+
+  @override
+  String get pluginInstallPackage => 'نصب .fsba';
+
+  @override
+  String get pluginMountDevDir => 'اتصال پوشه توسعه';
+
+  @override
+  String get pluginReload => 'بارگذاری مجدد';
+
+  @override
+  String get pluginPermissions => 'مجوزها';
 }

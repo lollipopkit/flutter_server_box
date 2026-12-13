@@ -2354,5 +2354,10 @@
   "routeBatchApplyAppend": "Accoda rotte",
   "routeBatchKeepEndpoints": "Mantieni indirizzo e credenziali di ciascun server",
   "routeBatchAppliedCount": "{count, plural, =1{Rotte applicate a 1 server} other{Rotte applicate a {count} server}}",
-  "routeBatchSkippedCount": "{count, plural, =1{1 server saltato} other{{count} server saltati}}"
+  "routeBatchSkippedCount": "{count, plural, =1{1 server saltato} other{{count} server saltati}}",
+  "plugins": "Plugin",
+  "pluginInstallPackage": "Installa .fsba",
+  "pluginMountDevDir": "Monta cartella dev",
+  "pluginReload": "Ricarica",
+  "pluginPermissions": "Permessi"
 }
