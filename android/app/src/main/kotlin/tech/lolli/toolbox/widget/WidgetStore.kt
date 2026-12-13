@@ -127,7 +127,7 @@ object WidgetStore {
         /** When the stored token lapses, seconds since epoch. Zero means there
          *  is none — the app could not reach the agent when it last published. */
         val tokenExpiresAt: Long,
-        /** Monitor route node ID whose endpoint-scoped token (`widget2:...`) is
+        /** Monitor route node ID whose endpoint-scoped token (`widget2:` / `widget3:`) is
          *  stored in Keystore, or null for legacy `widget:<serverId>`. */
         val nodeId: String? = null,
     ) {

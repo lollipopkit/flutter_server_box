@@ -574,13 +574,38 @@ void main() {
         isNot(WatchSync.watchClientId('abc')),
       );
       final widgetScoped = WidgetSync.widgetClientId('abc', 'mn-1');
+      final widgetInstalled = WidgetSync.widgetClientId(
+        'abc',
+        'mn-1',
+        'install-mac',
+      );
+      final widgetOtherInstall = WidgetSync.widgetClientId(
+        'abc',
+        'mn-1',
+        'install-iphone',
+      );
+      final widgetOtherNode = WidgetSync.widgetClientId(
+        'abc',
+        'mn-2',
+        'install-mac',
+      );
       final watchScoped = WatchSync.watchClientId('abc', 'mn-1');
       expect(widgetScoped, startsWith('widget2:'));
+      expect(widgetInstalled, startsWith('widget3:'));
       expect(watchScoped, startsWith('watch2:'));
       expect(widgetScoped, isNot(watchScoped));
+      expect(widgetInstalled, isNot(widgetScoped));
+      expect(widgetInstalled, isNot(widgetOtherInstall));
+      expect(widgetInstalled, isNot(widgetOtherNode));
+      expect(widgetInstalled, isNot(watchScoped));
       expect(widgetScoped.length, lessThanOrEqualTo(128));
+      expect(widgetInstalled.length, lessThanOrEqualTo(128));
       expect(watchScoped.length, lessThanOrEqualTo(128));
-      final longWidget = WidgetSync.widgetClientId('s' * 80, 'n' * 80);
+      final longWidget = WidgetSync.widgetClientId(
+        's' * 80,
+        'n' * 80,
+        'i' * 80,
+      );
       final longWatch = WatchSync.watchClientId('s' * 80, 'n' * 80);
       expect(longWidget.length, lessThanOrEqualTo(128));
       expect(longWatch.length, lessThanOrEqualTo(128));
@@ -659,7 +684,9 @@ void main() {
 
       await sync.push();
 
-      expect(issuedIds, [WidgetSync.widgetClientId('srv-w', 'mn-w1')]);
+      expect(issuedIds, [
+        WidgetSync.widgetClientId('srv-w', 'mn-w1', sync.installationId),
+      ]);
       final row = entries(published!).single;
       expect(row['addr'], 'https://10.0.0.1:3770');
       // Independent MonitorNodes must not share the primary token via legacy
@@ -930,11 +957,27 @@ void main() {
       await sync.push().timeout(const Duration(seconds: 2));
       await Future<void>.delayed(Duration.zero);
       expect(
-        issued.where((c) => c == WidgetSync.widgetClientId('srv-pa', RouteIds.monitorNode('srv-pa'))),
+        issued.where(
+          (c) =>
+              c ==
+              WidgetSync.widgetClientId(
+                'srv-pa',
+                RouteIds.monitorNode('srv-pa'),
+                sync.installationId,
+              ),
+        ),
         hasLength(1),
       );
       expect(
-        issued.where((c) => c == WidgetSync.widgetClientId('srv-pb', RouteIds.monitorNode('srv-pb'))),
+        issued.where(
+          (c) =>
+              c ==
+              WidgetSync.widgetClientId(
+                'srv-pb',
+                RouteIds.monitorNode('srv-pb'),
+                sync.installationId,
+              ),
+        ),
         hasLength(2),
       );
 
@@ -1031,6 +1074,519 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       expect(written, hasLength(1));
       expect(revoked, contains('widget:srv-px'));
+    });
+
+    test('installationId persists in local sync_state and isolates synced devices', () async {
+      await openTestDb();
+      addTearDown(() async {
+        await getIt.reset();
+        await closeTestDb();
+      });
+      monitorSpi(id: 'srv-iso', name: 'Iso');
+
+      final first = WidgetSync.forTest(
+        issueEndpointToken: (_, ep, _) async => ScopedToken(
+          token: 't1',
+          endpoint: ep.endpoint,
+          expiresAt: 1900000000,
+        ),
+        writePayload: (_) async {},
+      );
+      final second = WidgetSync.forTest(
+        issueEndpointToken: (_, ep, _) async => ScopedToken(
+          token: 't2',
+          endpoint: ep.endpoint,
+          expiresAt: 1900000000,
+        ),
+        writePayload: (_) async {},
+      );
+      addTearDown(first.dispose);
+      addTearDown(second.dispose);
+
+      expect(first.installationId, isNotEmpty);
+      expect(second.installationId, first.installationId);
+
+      // Two separate installations (e.g. Mac + iPhone) never revoke each other's
+      // tokens or touch `widget2:` when starting from empty native state.
+      final macIssued = <String>[];
+      final macRevoked = <String>[];
+      final macSync = WidgetSync.forTest(
+        installationId: 'install-mac',
+        readTokenState: () async => '[]',
+        issueEndpointToken: (_, ep, clientId) async {
+          macIssued.add(clientId);
+          return ScopedToken(
+            token: 'mac-tok',
+            endpoint: ep.endpoint,
+            expiresAt: 1900000000,
+          );
+        },
+        revokeEndpointToken: (_, _, clientId) async => macRevoked.add(clientId),
+        writePayloadAck: (_) async => true,
+      );
+      final phoneIssued = <String>[];
+      final phoneRevoked = <String>[];
+      final phoneSync = WidgetSync.forTest(
+        installationId: 'install-iphone',
+        readTokenState: () async => '[]',
+        issueEndpointToken: (_, ep, clientId) async {
+          phoneIssued.add(clientId);
+          return ScopedToken(
+            token: 'phone-tok',
+            endpoint: ep.endpoint,
+            expiresAt: 1900000000,
+          );
+        },
+        revokeEndpointToken: (_, _, clientId) async =>
+            phoneRevoked.add(clientId),
+        writePayloadAck: (_) async => true,
+      );
+      addTearDown(macSync.dispose);
+      addTearDown(phoneSync.dispose);
+
+      await macSync.push();
+      await phoneSync.push();
+      await Future<void>.delayed(Duration.zero);
+
+      final nodeId = RouteIds.monitorNode('srv-iso');
+      expect(macIssued, [
+        WidgetSync.widgetClientId('srv-iso', nodeId, 'install-mac'),
+      ]);
+      expect(phoneIssued, [
+        WidgetSync.widgetClientId('srv-iso', nodeId, 'install-iphone'),
+      ]);
+      expect(macIssued.single, isNot(phoneIssued.single));
+      expect(macRevoked, isEmpty);
+      expect(phoneRevoked, isEmpty);
+    });
+
+    test('upgrades existing widget2 slot to per-installation widget3 and revokes widget2 only after persistence', () async {
+      await openTestDb();
+      addTearDown(() async {
+        await getIt.reset();
+        await closeTestDb();
+      });
+      final spi = monitorSpi(id: 'srv-v2', name: 'V2');
+      final nodeId = RouteIds.monitorNode('srv-v2');
+      final legacyV2Id = WidgetSync.legacyScopedWidgetClientId('srv-v2', nodeId);
+      final futureExpiry =
+          DateTime.now().add(const Duration(days: 60)).millisecondsSinceEpoch ~/
+          1000;
+      final newerExpiry = futureExpiry + 3600;
+
+      var nativeExpiry = futureExpiry;
+      var allowPersist = false;
+      var failDelete = true;
+      final issued = <String>[];
+      final revoked = <String>[];
+
+      final sync = WidgetSync.forTest(
+        installationId: 'install-iphone',
+        readTokenState: () async => jsonEncode([
+          {
+            'id': 'srv-v2',
+            'nodeId': nodeId,
+            'endpoint': addr,
+            'expiresAt': nativeExpiry,
+          },
+        ]),
+        issueEndpointToken: (_, ep, clientId) async {
+          issued.add(clientId);
+          return ScopedToken(
+            token: 'v3-tok',
+            endpoint: ep.endpoint,
+            expiresAt: newerExpiry,
+          );
+        },
+        revokeEndpointToken: (_, _, clientId) async {
+          revoked.add(clientId);
+          if (clientId == legacyV2Id && failDelete) {
+            throw StateError('agent offline');
+          }
+        },
+        writePayloadAck: (_) async {
+          if (!allowPersist) return false;
+          nativeExpiry = newerExpiry;
+          return true;
+        },
+      );
+      addTearDown(sync.dispose);
+
+      // 1. Native persistence fails -> widget2 must NOT be revoked.
+      await sync.push();
+      await Future<void>.delayed(Duration.zero);
+      expect(issued, [
+        WidgetSync.widgetClientId('srv-v2', nodeId, 'install-iphone'),
+      ]);
+      expect(revoked, isEmpty);
+
+      // 2. Native persistence succeeds -> widget3 recorded, widget2 DELETE
+      //    attempted (and retained pending on failure).
+      allowPersist = true;
+      await sync.push();
+      await Future<void>.delayed(Duration.zero);
+      expect(issued, hasLength(2));
+      expect(revoked, [legacyV2Id]);
+
+      // 3. Subsequent push reuses persisted widget3 (no re-mint) and retries
+      //    pending widget2 DELETE until it succeeds.
+      failDelete = false;
+      revoked.clear();
+      await sync.push();
+      await Future<void>.delayed(Duration.zero);
+      expect(issued, hasLength(2));
+      expect(revoked, [legacyV2Id]);
+
+      // 4. Once cleared, further pushes neither re-mint nor re-revoke widget2.
+      revoked.clear();
+      await sync.push();
+      await Future<void>.delayed(Duration.zero);
+      expect(issued, hasLength(2));
+      expect(revoked, isEmpty);
+
+      // 5. Deleting the server revokes only the active widget3 slot now.
+      sync.beginServerDeletion(spi);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(revoked, [
+        WidgetSync.widgetClientId('srv-v2', nodeId, 'install-iphone'),
+      ]);
+    });
+
+    test('revokeEndpoint revokes live widget2 slot when not yet upgraded', () async {
+      await openTestDb();
+      addTearDown(() async {
+        await getIt.reset();
+        await closeTestDb();
+      });
+      final spi = monitorSpi(id: 'srv-v2-edit', name: 'V2Edit');
+      final nodeId = RouteIds.monitorNode('srv-v2-edit');
+      final legacyV2Id = WidgetSync.legacyScopedWidgetClientId(
+        'srv-v2-edit',
+        nodeId,
+      );
+      final revoked = <String>[];
+      final v2Revoked = Completer<void>();
+
+      final sync = WidgetSync.forTest(
+        installationId: 'install-iphone',
+        readTokenState: () async => jsonEncode([
+          {
+            'id': 'srv-v2-edit',
+            'nodeId': nodeId,
+            'endpoint': addr,
+            'expiresAt': 1900000000,
+          },
+        ]),
+        issueEndpointToken: (_, ep, _) async => ScopedToken(
+          token: 't',
+          endpoint: ep.endpoint,
+          expiresAt: 1900000000,
+        ),
+        revokeEndpointToken: (_, _, clientId) async {
+          revoked.add(clientId);
+          if (clientId == legacyV2Id && !v2Revoked.isCompleted) {
+            v2Revoked.complete();
+          }
+        },
+        writePayload: (_) async {},
+      );
+      addTearDown(sync.dispose);
+
+      sync.revokeEditedServer(spi);
+      await v2Revoked.future.timeout(const Duration(seconds: 2));
+      expect(
+        revoked,
+        containsAll([
+          WidgetSync.widgetClientId('srv-v2-edit', nodeId, 'install-iphone'),
+          legacyV2Id,
+        ]),
+      );
+    });
+
+    test('offline widget3 renewal preserves upgraded metadata and never revokes widget2', () async {
+      await openTestDb();
+      addTearDown(() async {
+        await getIt.reset();
+        await closeTestDb();
+      });
+      monitorSpi(id: 'srv-renew', name: 'Renew');
+      final nodeId = RouteIds.monitorNode('srv-renew');
+      final farExpiry =
+          DateTime.now().add(const Duration(days: 60)).millisecondsSinceEpoch ~/
+          1000;
+      final dueExpiry =
+          DateTime.now().add(const Duration(days: 5)).millisecondsSinceEpoch ~/
+          1000;
+
+      var nativeState = <Map<String, Object?>>[];
+      var offline = false;
+      final issued = <String>[];
+      final revoked = <String>[];
+
+      final sync = WidgetSync.forTest(
+        installationId: 'install-mac',
+        readTokenState: () async => jsonEncode(nativeState),
+        issueEndpointToken: (_, ep, clientId) async {
+          if (offline) throw StateError('agent offline');
+          issued.add(clientId);
+          return ScopedToken(
+            token: 'v3-tok-${issued.length}',
+            endpoint: ep.endpoint,
+            expiresAt: farExpiry,
+          );
+        },
+        revokeEndpointToken: (_, _, clientId) async => revoked.add(clientId),
+        writePayloadAck: (_) async {
+          if (!offline) {
+            nativeState = [
+              {
+                'id': 'srv-renew',
+                'nodeId': nodeId,
+                'endpoint': addr,
+                'expiresAt': farExpiry,
+              },
+            ];
+          }
+          return true;
+        },
+      );
+      addTearDown(sync.dispose);
+
+      // 1. Initial mint on fresh Mac -> widget3 recorded.
+      await sync.push();
+      await Future<void>.delayed(Duration.zero);
+      expect(issued, hasLength(1));
+      expect(revoked, isEmpty);
+
+      // 2. Token enters 14-day renewal window while agent is offline; native
+      //    keeps existing credential and returns persisted == true.
+      nativeState = [
+        {
+          'id': 'srv-renew',
+          'nodeId': nodeId,
+          'endpoint': addr,
+          'expiresAt': dueExpiry,
+        },
+      ];
+      offline = true;
+      await sync.push();
+      await Future<void>.delayed(Duration.zero);
+      expect(revoked, isEmpty);
+
+      // 3. Agent comes back online -> renews widget3 cleanly without ever
+      //    misclassifying the slot as widget2 or issuing DELETE widget2:.
+      offline = false;
+      await sync.push();
+      await Future<void>.delayed(Duration.zero);
+      expect(issued, hasLength(2));
+      expect(revoked, isEmpty);
+    });
+
+    test('offline upgrade of single-endpoint widget2 retains widget2 identity and revokes widget2 once online', () async {
+      await openTestDb();
+      addTearDown(() async {
+        await getIt.reset();
+        await closeTestDb();
+      });
+      monitorSpi(id: 'srv-single-v2', name: 'SingleV2');
+      final nodeId = RouteIds.monitorNode('srv-single-v2');
+      final legacyV2Id = WidgetSync.legacyScopedWidgetClientId(
+        'srv-single-v2',
+        nodeId,
+      );
+      final farExpiry =
+          DateTime.now().add(const Duration(days: 60)).millisecondsSinceEpoch ~/
+          1000;
+
+      // Seed legacy widget2 upgraded metadata (no installationId field).
+      Stores.server.db.execute(
+        'INSERT INTO sync_state (k, v) VALUES (?, ?) '
+        'ON CONFLICT (k) DO UPDATE SET v = excluded.v;',
+        [
+          'local:widget_upgraded_slots',
+          jsonEncode({
+            'srv-single-v2': {
+              'nodeId': nodeId,
+              'endpoint': addr,
+              'expiresAt': farExpiry,
+            },
+          }),
+        ],
+      );
+
+      var offline = true;
+      final revoked = <String>[];
+      final sync = WidgetSync.forTest(
+        installationId: 'install-android',
+        // Single-endpoint native build omits `nodeId`.
+        readTokenState: () async => jsonEncode([
+          {
+            'id': 'srv-single-v2',
+            'endpoint': addr,
+            'expiresAt': farExpiry,
+          },
+        ]),
+        issueEndpointToken: (_, ep, _) async {
+          if (offline) throw StateError('offline');
+          return ScopedToken(
+            token: 'v3-tok',
+            endpoint: ep.endpoint,
+            expiresAt: farExpiry + 60,
+          );
+        },
+        revokeEndpointToken: (_, _, clientId) async => revoked.add(clientId),
+        writePayloadAck: (_) async => true,
+      );
+      addTearDown(sync.dispose);
+
+      // Offline push must preserve the widget2 metadata rather than dropping
+      // it and falling back to v1 `widget:<id>`.
+      await sync.push();
+      await Future<void>.delayed(Duration.zero);
+      expect(revoked, isEmpty);
+
+      offline = false;
+      await sync.push();
+      await Future<void>.delayed(Duration.zero);
+      expect(revoked, [legacyV2Id]);
+    });
+
+    test('superseded widget3 installationId revokes prior widget3 instead of widget2', () async {
+      await openTestDb();
+      addTearDown(() async {
+        await getIt.reset();
+        await closeTestDb();
+      });
+      monitorSpi(id: 'srv-old-v3', name: 'OldV3');
+      final nodeId = RouteIds.monitorNode('srv-old-v3');
+      final oldV3Id = WidgetSync.widgetClientId(
+        'srv-old-v3',
+        nodeId,
+        'install-old',
+      );
+      final newV3Id = WidgetSync.widgetClientId(
+        'srv-old-v3',
+        nodeId,
+        'install-new',
+      );
+      final farExpiry =
+          DateTime.now().add(const Duration(days: 60)).millisecondsSinceEpoch ~/
+          1000;
+
+      Stores.server.db.execute(
+        'INSERT INTO sync_state (k, v) VALUES (?, ?) '
+        'ON CONFLICT (k) DO UPDATE SET v = excluded.v;',
+        [
+          'local:widget_upgraded_slots',
+          jsonEncode({
+            'srv-old-v3': {
+              'nodeId': nodeId,
+              'endpoint': addr,
+              'expiresAt': farExpiry,
+              'installationId': 'install-old',
+            },
+          }),
+        ],
+      );
+
+      final issued = <String>[];
+      final revoked = <String>[];
+      final sync = WidgetSync.forTest(
+        installationId: 'install-new',
+        readTokenState: () async => jsonEncode([
+          {
+            'id': 'srv-old-v3',
+            'nodeId': nodeId,
+            'endpoint': addr,
+            'expiresAt': farExpiry,
+          },
+        ]),
+        issueEndpointToken: (_, ep, clientId) async {
+          issued.add(clientId);
+          return ScopedToken(
+            token: 'new-v3-tok',
+            endpoint: ep.endpoint,
+            expiresAt: farExpiry + 60,
+          );
+        },
+        revokeEndpointToken: (_, _, clientId) async => revoked.add(clientId),
+        writePayloadAck: (_) async => true,
+      );
+      addTearDown(sync.dispose);
+
+      await sync.push();
+      await Future<void>.delayed(Duration.zero);
+      expect(issued, [newV3Id]);
+      expect(revoked, [oldV3Id]);
+    });
+
+    test('revokeEndpoint does not revoke another node\'s widget2 slot sharing the same URL', () async {
+      await openTestDb();
+      addTearDown(() async {
+        await getIt.reset();
+        await closeTestDb();
+      });
+      Stores.credential.put(
+        const route.MonitorCredential(
+          id: 'mc-same',
+          name: 'mc-same',
+          pwd: 'secret',
+        ),
+      );
+      Stores.node.put(
+        MonitorNode(
+          id: 'mn-1',
+          name: 'mn-1',
+          url: Uri.parse(addr),
+          credentialId: 'mc-same',
+        ),
+      );
+      Stores.node.put(
+        MonitorNode(
+          id: 'mn-2',
+          name: 'mn-2',
+          url: Uri.parse(addr),
+          credentialId: 'mc-same',
+        ),
+      );
+      const spi = Spi(
+        id: 'srv-same-url',
+        name: 'SameUrl',
+        routes: [ServerRoute(nodeId: 'mn-1'), ServerRoute(nodeId: 'mn-2')],
+      );
+      Stores.server.put(spi);
+      final ep2 = SpiRouteQuery.directMonitorEndpointsOf(spi)[1];
+      final revoked = <String>[];
+
+      final sync = WidgetSync.forTest(
+        installationId: 'install-mac',
+        readTokenState: () async => jsonEncode([
+          {
+            'id': 'srv-same-url',
+            'nodeId': 'mn-1',
+            'endpoint': addr,
+            'expiresAt': 1900000000,
+          },
+        ]),
+        revokeEndpointToken: (_, _, clientId) async => revoked.add(clientId),
+        writePayload: (_) async {},
+      );
+      addTearDown(sync.dispose);
+
+      sync.revokeEndpoint(spi, ep2);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(
+        revoked,
+        [WidgetSync.widgetClientId('srv-same-url', 'mn-2', 'install-mac')],
+      );
+      expect(
+        revoked,
+        isNot(
+          contains(
+            WidgetSync.legacyScopedWidgetClientId('srv-same-url', 'mn-1'),
+          ),
+        ),
+      );
     });
   });
 }

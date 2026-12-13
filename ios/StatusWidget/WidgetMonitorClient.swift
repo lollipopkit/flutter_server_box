@@ -243,7 +243,7 @@ final class WidgetMonitorClient: NSObject {
             // to ninety days. Dropping it makes the app mint a replacement on
             // its next publish.
             if http.statusCode == 401 || http.statusCode == 403 {
-                WidgetStore.setToken(nil, for: server.id)
+                WidgetStore.invalidateToken(token, for: server.id)
                 throw WidgetError.noToken
             }
             let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]

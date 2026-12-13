@@ -8,17 +8,30 @@ import 'package:server_box/data/model/server/server_private_info.dart';
 
 /// Deterministic compact `client_id` for a scoped Watch or Widget token.
 ///
-/// When [nodeId] is supplied, hashes `(serverId, nodeId)` with BLAKE3 into a
-/// fixed-width `${prefix}2:<32-hex>` identifier (39–40 bytes), staying well
-/// under the agent's 128-byte `client_id` cap while keeping namespaces
-/// distinct (`watch2:` vs `widget2:`) and never colliding with legacy
-/// `$prefix:$serverId` IDs.
+/// When [nodeId] is supplied:
+/// - Without [installationId], hashes `(serverId, nodeId)` with BLAKE3 into a
+///   fixed-width `${prefix}2:<32-hex>` identifier (39–40 bytes).
+/// - With [installationId], hashes `(installationId, serverId, nodeId)` with
+///   BLAKE3 into a fixed-width `${prefix}3:<32-hex>` identifier (39–40 bytes),
+///   giving each app installation its own credential slot while retaining one
+///   isolated slot per direct `MonitorNode`.
+///
+/// All forms stay well under the agent's 128-byte `client_id` cap, keep
+/// namespaces distinct (`watch*:` vs `widget*:`), and never collide with
+/// legacy `$prefix:$serverId` IDs.
 String scopedEndpointClientId(
   String prefix,
   String serverId, [
   String? nodeId,
+  String? installationId,
 ]) {
   if (nodeId == null || nodeId.isEmpty) return '$prefix:$serverId';
+  if (installationId != null && installationId.isNotEmpty) {
+    final digest = blake3HexDart(
+      utf8.encode('$installationId\x00$serverId\x00$nodeId'),
+    ).substring(0, 32);
+    return '${prefix}3:$digest';
+  }
   final digest = blake3HexDart(
     utf8.encode('$serverId\x00$nodeId'),
   ).substring(0, 32);

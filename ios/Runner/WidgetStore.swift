@@ -56,8 +56,8 @@ struct WidgetServer: Codable, Identifiable, Hashable {
     /// When the stored token lapses, seconds since epoch. Zero means there is
     /// no token — the app could not reach the agent when it last published.
     let tokenExpiresAt: Int
-    /// Monitor route node ID whose endpoint-scoped token (`widget2:...`) is
-    /// currently stored in Keychain, or nil for legacy `widget:<serverId>`.
+    /// Monitor route node ID whose endpoint-scoped token (`widget2:` / `widget3:`)
+    /// is currently stored in Keychain, or nil for legacy `widget:<serverId>`.
     let nodeId: String?
 
     var hasToken: Bool { tokenExpiresAt > 0 }
@@ -189,7 +189,10 @@ enum WidgetStore {
     ///
     /// A full replacement rather than a merge because the app publishes the
     /// whole set every time: a server deleted there must not keep a live
-    /// credential here, and a merge has no way to notice it is gone.
+    /// credential here, and a merge has no way to notice it is gone. The
+    /// updated server list stays persisted even if stale-credential cleanup
+    /// fails, while returning `false` so the publisher does not report a
+    /// fully clean persistence.
     @discardableResult
     static func setServers(_ servers: [WidgetServer]) -> Bool {
         guard let data = try? JSONEncoder().encode(servers) else { return false }
@@ -199,10 +202,17 @@ enum WidgetStore {
         for id in snapshots().keys where !live.contains(id) {
             removeSnapshot(id: id)
         }
-        for id in tokenAccounts() where !live.contains(id) {
-            setToken(nil, for: id)
+        var cleanupOk = true
+        if let accounts = tokenAccounts() {
+            for id in accounts where !live.contains(id) {
+                if !setToken(nil, for: id) {
+                    cleanupOk = false
+                }
+            }
+        } else {
+            cleanupOk = false
         }
-        return true
+        return cleanupOk
     }
 
     // MARK: - Snapshots
@@ -232,6 +242,52 @@ enum WidgetStore {
     }
 
     // MARK: - Tokens
+
+    private static let tokenProcessLock = NSLock()
+
+    /// Serializes Keychain credential writes and conditional invalidations
+    /// across threads and across the app and widget extension processes via a
+    /// short-lived `flock` inside the shared App Group container.
+    ///
+    /// Passes `true` to [body] when cross-process mutual exclusion is in
+    /// effect (or unneeded because this build has no shared App Group), and
+    /// `false` if acquiring the App Group lock failed.
+    private static func withTokenLock<T>(_ body: (Bool) -> T) -> T {
+        tokenProcessLock.lock()
+        defer { tokenProcessLock.unlock() }
+        guard let groupId else {
+            return body(true)
+        }
+        guard let container = FileManager.default.containerURL(
+            forSecurityApplicationGroupIdentifier: groupId
+        ) else {
+            return body(false)
+        }
+        try? FileManager.default.createDirectory(
+            at: container,
+            withIntermediateDirectories: true
+        )
+        let lockURL = container.appendingPathComponent("widget_token.lock")
+        let fd = open(lockURL.path, O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0o600)
+        guard fd >= 0 else { return body(false) }
+        defer { close(fd) }
+        var locked = false
+        while true {
+            if flock(fd, LOCK_EX) == 0 {
+                locked = true
+                break
+            }
+            if errno != EINTR { break }
+        }
+        defer {
+            if locked { flock(fd, LOCK_UN) }
+        }
+        return body(locked)
+    }
+
+    private static func tokenTag(_ token: String) -> Data {
+        Data(SHA256.hash(data: Data(token.utf8)))
+    }
 
     private static func baseQuery(_ id: String) -> [String: Any] {
         var query: [String: Any] = [
@@ -268,39 +324,110 @@ enum WidgetStore {
 
     @discardableResult
     static func setToken(_ token: String?, for id: String) -> Bool {
-        let query = baseQuery(id)
-        guard let token, !token.isEmpty else {
-            let status = SecItemDelete(query as CFDictionary)
-            return status == errSecSuccess || status == errSecItemNotFound
-        }
-        guard let data = token.data(using: .utf8) else { return false }
-        // Update in place first so a failed write preserves the previous
-        // credential rather than deleting it before adding the replacement.
-        let updateAttrs: [String: Any] = [
-            kSecValueData as String: data,
-            // A widget's timeline is refreshed while the device sits locked in a
-            // pocket, so anything stricter than this would fail exactly when the
-            // widget is meant to be updating.
-            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock,
-        ]
-        let updateStatus = SecItemUpdate(query as CFDictionary, updateAttrs as CFDictionary)
-        if updateStatus == errSecSuccess { return true }
-        if updateStatus == errSecItemNotFound {
-            var attrs = query
-            attrs[kSecValueData as String] = data
-            attrs[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
-            let addStatus = SecItemAdd(attrs as CFDictionary, nil)
-            if addStatus == errSecSuccess { return true }
-            NSLog("[WidgetStore] Could not store a widget token: OSStatus \(addStatus)")
+        withTokenLock { _ in
+            let query = baseQuery(id)
+            guard let token, !token.isEmpty else {
+                let status = SecItemDelete(query as CFDictionary)
+                if status == errSecSuccess || status == errSecItemNotFound { return true }
+                NSLog("[WidgetStore] Could not delete a widget token: OSStatus \(status)")
+                return false
+            }
+            guard let data = token.data(using: .utf8) else { return false }
+            let tag = tokenTag(token)
+            // Update in place first so a failed write preserves the previous
+            // credential rather than deleting it before adding the replacement.
+            let updateAttrs: [String: Any] = [
+                kSecValueData as String: data,
+                kSecAttrGeneric as String: tag,
+                // A widget's timeline is refreshed while the device sits locked in a
+                // pocket, so anything stricter than this would fail exactly when the
+                // widget is meant to be updating.
+                kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock,
+            ]
+            let updateStatus = SecItemUpdate(query as CFDictionary, updateAttrs as CFDictionary)
+            if updateStatus == errSecSuccess { return true }
+            if updateStatus == errSecItemNotFound {
+                var attrs = query
+                attrs[kSecValueData as String] = data
+                attrs[kSecAttrGeneric as String] = tag
+                attrs[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+                let addStatus = SecItemAdd(attrs as CFDictionary, nil)
+                if addStatus == errSecSuccess { return true }
+                if addStatus == errSecDuplicateItem {
+                    let retryStatus = SecItemUpdate(query as CFDictionary, updateAttrs as CFDictionary)
+                    if retryStatus == errSecSuccess { return true }
+                    NSLog("[WidgetStore] Could not update a widget token after race: OSStatus \(retryStatus)")
+                    return false
+                }
+                NSLog("[WidgetStore] Could not store a widget token: OSStatus \(addStatus)")
+                return false
+            }
+            // A refused write preserves the existing credential and reports failure
+            // so Dart does not revoke the old token or advance upgraded metadata.
+            NSLog("[WidgetStore] Could not update a widget token: OSStatus \(updateStatus)")
             return false
         }
-        // A refused write preserves the existing credential and reports failure
-        // so Dart does not revoke the old token or advance upgraded metadata.
-        NSLog("[WidgetStore] Could not update a widget token: OSStatus \(updateStatus)")
-        return false
     }
 
-    private static func tokenAccounts() -> [String] {
+    /// Removes the stored credential for [id] only if it still matches
+    /// [rejected].
+    ///
+    /// Prevents a delayed 401/403 from a widget fetch started with an older
+    /// token from deleting a replacement token written concurrently by the
+    /// app. Tagged items (`kSecAttrGeneric == SHA256(token)`) are deleted
+    /// atomically by `SecItemDelete`; legacy untagged items fall back to a
+    /// check-and-delete serialized under `withTokenLock` with `setToken`.
+    @discardableResult
+    static func invalidateToken(_ rejected: String, for id: String) -> Bool {
+        guard !rejected.isEmpty else { return true }
+        return withTokenLock { crossProcessLocked in
+            var taggedQuery = baseQuery(id)
+            taggedQuery[kSecAttrGeneric as String] = tokenTag(rejected)
+            let status = SecItemDelete(taggedQuery as CFDictionary)
+            if status == errSecSuccess { return true }
+            if status != errSecItemNotFound {
+                NSLog("[WidgetStore] Could not invalidate a widget token: OSStatus \(status)")
+                return false
+            }
+
+            guard crossProcessLocked else {
+                // Without the cross-process lock, a legacy untagged inspect-then-delete
+                // could race with a concurrent `setToken` replacement in the app.
+                NSLog("[WidgetStore] Skipped legacy untagged token invalidation without cross-process lock")
+                return false
+            }
+
+            var inspect = baseQuery(id)
+            inspect[kSecReturnData as String] = true
+            inspect[kSecReturnAttributes as String] = true
+            inspect[kSecMatchLimit as String] = kSecMatchLimitOne
+            var item: CFTypeRef?
+            let copyStatus = SecItemCopyMatching(inspect as CFDictionary, &item)
+            if copyStatus == errSecItemNotFound { return true }
+            guard copyStatus == errSecSuccess,
+                  let attrs = item as? [String: Any],
+                  let data = attrs[kSecValueData as String] as? Data,
+                  let stored = String(data: data, encoding: .utf8)
+            else {
+                if copyStatus != errSecSuccess {
+                    NSLog("[WidgetStore] Could not inspect a widget token before invalidation: OSStatus \(copyStatus)")
+                    return false
+                }
+                return true
+            }
+            let storedTag = attrs[kSecAttrGeneric as String] as? Data
+            guard stored == rejected, (storedTag == nil || storedTag!.isEmpty) else {
+                // A newer replacement token is already stored; keep it intact.
+                return true
+            }
+            let delStatus = SecItemDelete(baseQuery(id) as CFDictionary)
+            if delStatus == errSecSuccess || delStatus == errSecItemNotFound { return true }
+            NSLog("[WidgetStore] Could not delete legacy widget token: OSStatus \(delStatus)")
+            return false
+        }
+    }
+
+    private static func tokenAccounts() -> [String]? {
         var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: keychainService,
@@ -310,9 +437,14 @@ enum WidgetStore {
         if let accessGroup { query[kSecAttrAccessGroup as String] = accessGroup }
         useDataProtectionKeychain(&query)
         var items: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &items) == errSecSuccess,
+        let status = SecItemCopyMatching(query as CFDictionary, &items)
+        if status == errSecItemNotFound { return [] }
+        guard status == errSecSuccess,
               let entries = items as? [[String: Any]]
-        else { return [] }
+        else {
+            NSLog("[WidgetStore] Could not enumerate widget tokens: OSStatus \(status)")
+            return nil
+        }
         return entries.compactMap { $0[kSecAttrAccount as String] as? String }
     }
 }
