@@ -188,10 +188,15 @@ final class SshHostDraft {
     }
 
     if (jumpServerIds.isNotEmpty) {
-      final vias = <String>{
-        for (final id in jumpServerIds)
-          if (id != sid) ...jumpNodeIds(id),
-      };
+      final vias = <String>{};
+      for (final id in jumpServerIds) {
+        if (id == sid) continue;
+        final reached = jumpNodeIds(id);
+        if (reached.isEmpty) {
+          throw StateError('No SSH route reaches jump $id of $name');
+        }
+        vias.addAll(reached);
+      }
       if (vias.isEmpty) {
         throw StateError('No SSH route reaches a jump of $name');
       }

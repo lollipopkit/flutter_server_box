@@ -12,6 +12,7 @@ import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
 import 'package:server_box/data/store/credential.dart';
 import 'package:server_box/data/store/node.dart';
+import 'package:server_box/data/store/pending_ref.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/store/tailscale_account.dart';
 
@@ -55,12 +56,28 @@ Future<HostKeyId?> probeHostKey(
       (getIt.isRegistered<TailscaleAccountStore>()
           ? {for (final a in Stores.tailscaleAccount.fetch()) a.id: a}
           : const <String, TailscaleAccount>{});
+  // A hop whose `via` or credential is still pending in `sync_state` would
+  // be dialed around: refused, as a missing hop is.
+  if (nodesById == null && getIt.isRegistered<NodeStore>()) {
+    final pendingVias = PendingRefs.allNodeVias(Stores.node.db);
+    final pendingCreds = PendingRefs.allNodeCreds(Stores.node.db);
+    if (_chainOf(node, nodes).any(
+      (n) => pendingVias.containsKey(n.id) || pendingCreds.containsKey(n.id),
+    )) {
+      return null;
+    }
+  }
   final cred = credentials[node.credentialId];
   final context = RouteDialContext(
     spi: Spi(id: node.ownerServerId ?? node.id, name: node.name ?? node.host),
     nodesById: nodes,
     credentialsById: credentials,
     tailscaleAccountsById: accounts,
+    // A bastion on the way is trusted as it is for a dial, and never asked
+    // about: a probe has nobody to ask.
+    knownHostFingerprints: loadKnownHostFingerprints(),
+    hostCertAuthorities: loadHostCertAuthorities(),
+    onHostKeyPrompt: (_) async => false,
     timeout: effectiveTimeout,
   );
   final cancel = DialCancel();

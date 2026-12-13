@@ -479,7 +479,7 @@ planDiscoveredServers(
     return alt != null &&
         alt.host == target.host &&
         alt.port == target.port &&
-        server.tailscaleAccountId == target.tailscaleAccountId &&
+        DiscoveredSshHost.sameDraftWay(server, target) &&
         (!user || server.user == target.user);
   }
 

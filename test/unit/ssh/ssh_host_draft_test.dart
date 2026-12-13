@@ -66,6 +66,21 @@ void main() {
     );
   });
 
+  test('one jump no node reaches is refused, though another resolves', () {
+    final draft = SshHostDraft(
+      name: 'db',
+      host: '10.0.0.2',
+      jumpServerIds: const ['j', 'gone'],
+    );
+    expect(
+      () => draft.toServer(
+        jumpNodeIds: (id) => id == 'j' ? const ['j1'] : const [],
+        tailscaleAccountName: noAccount,
+      ),
+      throwsStateError,
+    );
+  });
+
   test('a Tailscale hop is the shared node of its account, for both addresses', () {
     final draft = SshHostDraft(
       name: 'nas',

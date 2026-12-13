@@ -489,6 +489,34 @@ Host target
       expect(override.port, 2200);
     });
 
+    test('a user or port override of a jump keeps that jump\'s own jumps', () async {
+      await configFile.writeAsString('''
+Host edge
+  HostName edge.example.com
+
+Host bastion
+  HostName bastion.internal
+  ProxyJump edge
+
+Host target
+  HostName target.internal
+  ProxyJump ops@bastion:2200
+''');
+
+      final servers = await SSHConfig.parseConfig(configFile.path);
+      final target = servers.firstWhere((e) => e.name == 'target');
+      final edge = servers.firstWhere((e) => e.name == 'edge');
+      final override = servers.firstWhere(
+        (e) => e.id == target.jumpServerIds.single,
+      );
+      expect((override.host, override.user, override.port), (
+        'bastion.internal',
+        'ops',
+        2200,
+      ));
+      expect(override.jumpServerIds, [edge.id]);
+    });
+
     test('imports a direct ProxyJump host specification', () async {
       await configFile.writeAsString('''
 Host target
