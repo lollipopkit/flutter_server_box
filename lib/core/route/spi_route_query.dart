@@ -83,6 +83,16 @@ final class DirectMonitorEndpoint {
     legacyPeer: legacyPeer,
   );
 
+  /// Where to reach this agent for a token minted at [url]: [url], then the
+  /// rest of the legacy pair when [url] is one of its addresses. Any other
+  /// [url] is that address alone, never another agent's.
+  List<DirectMonitorEndpoint> withLegacyPeerAt(String url) {
+    final at = this.at(url);
+    final pair = withLegacyPeer;
+    if (!pair.any((e) => e.endpoint == at.endpoint)) return [at];
+    return [at, for (final e in pair) if (e.endpoint != at.endpoint) e];
+  }
+
   DirectMonitorEndpoint _pairedWith(DirectMonitorEndpoint peer) =>
       DirectMonitorEndpoint(
         nodeId: nodeId,

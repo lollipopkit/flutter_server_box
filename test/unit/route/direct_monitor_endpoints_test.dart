@@ -51,10 +51,15 @@ void main() {
       [for (final e in eps[1].withLegacyPeer) e.url],
       ['https://wan.example.com:3770', 'https://10.0.0.1:3770'],
     );
-    // An older address of the node keeps the pair it was read with.
+    // A token minted at either address of the pair is reached at both.
     expect(
-      [for (final e in eps[0].at('https://10.0.0.9:3770').withLegacyPeer) e.url],
-      ['https://10.0.0.9:3770', 'https://wan.example.com:3770'],
+      [for (final e in eps[0].withLegacyPeerAt('https://wan.example.com:3770')) e.url],
+      ['https://wan.example.com:3770', 'https://10.0.0.1:3770'],
+    );
+    // One minted at an address the pair no longer has is reached there only.
+    expect(
+      [for (final e in eps[0].withLegacyPeerAt('https://10.0.0.9:3770')) e.url],
+      ['https://10.0.0.9:3770'],
     );
   });
 

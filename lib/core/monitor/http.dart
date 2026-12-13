@@ -1502,6 +1502,9 @@ class MonitorHttpClient {
         throw MonitorHttpErr(type: MonitorHttpErrType.net, message: '$e');
       } on MonitorHttpErr {
         rethrow;
+      } on NodeDialFailure {
+        // A hop's own failure, typed, for the route layer to act on.
+        rethrow;
       } catch (e) {
         throw _transportErr(e) ?? e;
       } finally {
@@ -1531,13 +1534,8 @@ class MonitorHttpClient {
   }
 
   /// [cause] as the link failing, when opening or keeping a connection is
-  /// what failed: a refused certificate, a hop of the route ([transportOpener])
-  /// that could not carry it, a socket, a handshake or a timeout.
+  /// what failed: a refused certificate, a socket, a handshake or a timeout.
   MonitorHttpErr? _transportErr(Object? cause) => _certErr(cause) ?? switch (cause) {
-    NodeDialFailure(:final error) => MonitorHttpErr(
-      type: MonitorHttpErrType.net,
-      message: '$error',
-    ),
     SocketException() ||
     TimeoutException() ||
     HandshakeException() ||
@@ -1553,6 +1551,11 @@ class MonitorHttpClient {
       return const MonitorHttpErr(type: MonitorHttpErrType.cancelled);
     }
     if (_transportErr(e.error) case final err?) return err;
+    // A hop of the route ([transportOpener]) that stopped carrying a
+    // connection this client already signed in over.
+    if (e.error case NodeDialFailure(:final error)) {
+      return MonitorHttpErr(type: MonitorHttpErrType.net, message: '$error');
+    }
     if (e.type == DioExceptionType.connectionError ||
         e.type == DioExceptionType.connectionTimeout ||
         e.type == DioExceptionType.sendTimeout ||

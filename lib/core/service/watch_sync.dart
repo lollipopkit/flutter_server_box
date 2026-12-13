@@ -1698,9 +1698,9 @@ final class WatchSync {
     try {
       await withDirectMonitor(
         switch (endpointOverride?.trim()) {
-          final url? when url.isNotEmpty => ep.at(url),
-          _ => ep,
-        }.withLegacyPeer,
+          final url? when url.isNotEmpty => ep.withLegacyPeerAt(url),
+          _ => ep.withLegacyPeer,
+        },
         (client) => client.revokeWatchToken(clientId),
       );
     } catch (e, s) {
