@@ -12,9 +12,9 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/monitor/http.dart';
 import 'package:server_box/data/model/app/error.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 
 import '../../helpers/fake_agent_health.dart';
+import '../../helpers/route_fixture.dart';
 import '../../helpers/rust_lib_helper.dart';
 
 const _dir = 'test/fixtures/virt_tls';
@@ -74,11 +74,8 @@ void main() {
 
   MonitorHttpClient client({String? pin}) {
     final c = MonitorHttpClient(
-      MonitorHttpCredential(
-        addr: 'https://127.0.0.1:${server.port}',
-        pwd: 'pw',
-        certSha256: pin,
-      ),
+      monitorNodeAt('https://127.0.0.1:${server.port}', certSha256: pin),
+      pwd: 'pw',
     );
     addTearDown(c.dispose);
     return c;

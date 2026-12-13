@@ -21,6 +21,7 @@ import 'package:server_box/data/model/server/monitor/monitor_http_credential.dar
 import 'package:server_box/data/store/stores.dart';
 
 import '../../helpers/fake_agent_health.dart';
+import '../../helpers/route_fixture.dart';
 import '../../helpers/rust_lib_helper.dart';
 import '../../helpers/test_db.dart';
 
@@ -68,10 +69,8 @@ void main() {
         await req.response.close();
       });
       client = MonitorHttpClient(
-        MonitorHttpCredential(
-          addr: 'http://127.0.0.1:${server.port}',
-          pwd: 'pw',
-        ),
+        monitorNodeAt('http://127.0.0.1:${server.port}'),
+        pwd: 'pw',
       );
     });
 
@@ -90,14 +89,14 @@ void main() {
       expect(body, {'password': 'pw', 'name': MonitorHttpClient.deviceName});
     });
 
-    // TODO: remove with `MonitorHttpCredential.legacyUser`.
-    test('signs in to an agent from before one account as the name it keeps', () async {
+    // TODO: remove with `MonitorHttpClient.toUpdate`.
+    test('signs in to an agent from before one account as the name it wants', () async {
       final endpoint = 'http://127.0.0.1:${server.port}';
-      final credential = MonitorHttpCredential(addr: endpoint, pwd: 'pw').withLegacyUser('admin');
-      // Kept where it always was, so a restored backup still reaches such an agent.
-      expect(credential.toJson()['user'], 'admin');
-      expect(MonitorHttpCredential.fromJson(credential.toJson()), credential);
-      final legacy = MonitorHttpClient(credential);
+      final legacy = MonitorHttpClient.toUpdate(
+        monitorNodeAt(endpoint),
+        pwd: 'pw',
+        legacyUser: 'admin',
+      );
       addTearDown(legacy.dispose);
       await legacy.changeOwnPassword(currentPassword: 'pw', newPassword: 'n3w-pass');
       final (_, path, body) = seen.first;
@@ -108,11 +107,12 @@ void main() {
     test('keeps the device token a sign-in gives and sends it next time', () async {
       await client.changeOwnPassword(currentPassword: 'pw', newPassword: 'n3w-pass');
       final endpoint = 'http://127.0.0.1:${server.port}';
-      expect(devices.saved, {endpoint: 'sbd_1'});
+      expect(devices.saved?.values, ['sbd_1']);
+      expect(await MonitorLoginDevices.of(endpoint, nodeId: client.node.id), 'sbd_1');
 
       // A new client, and a cold cache: read back from the store.
       MonitorLoginDevices.resetForTest();
-      final again = MonitorHttpClient(MonitorHttpCredential(addr: '$endpoint/', pwd: 'pw'));
+      final again = MonitorHttpClient(monitorNodeAt('$endpoint/'), pwd: 'pw');
       addTearDown(again.dispose);
       seen.clear();
       await again.changeOwnPassword(currentPassword: 'pw', newPassword: 'n3w-pass');
@@ -124,7 +124,7 @@ void main() {
     test('clients signing in together are one device', () async {
       final endpoint = 'http://127.0.0.1:${server.port}';
       final others = [
-        for (var i = 0; i < 3; i++) MonitorHttpClient(MonitorHttpCredential(addr: endpoint, pwd: 'pw')),
+        for (var i = 0; i < 3; i++) MonitorHttpClient(monitorNodeAt(endpoint), pwd: 'pw'),
       ];
       for (final c in others) {
         addTearDown(c.dispose);
@@ -179,8 +179,8 @@ void main() {
     });
     MonitorLoginDevices.store = MemoryDeviceTokenStore();
     MonitorLoginDevices.resetForTest();
-    final cred = MonitorHttpCredential(addr: 'http://127.0.0.1:${old.port}', pwd: 'pw');
-    final client = MonitorHttpClient(cred);
+    final node = monitorNodeAt('http://127.0.0.1:${old.port}');
+    final client = MonitorHttpClient(node, pwd: 'pw');
     addTearDown(client.dispose);
     // It has no `/health`: refused before signing in.
     await expectLater(
@@ -188,7 +188,7 @@ void main() {
       throwsA(isA<MonitorHttpErr>().having((e) => e.type, 'type', MonitorHttpErrType.agentTooOld)),
     );
     // Signed in to for its update, it still wants a user name.
-    final updater = MonitorHttpClient.toUpdate(cred);
+    final updater = MonitorHttpClient.toUpdate(node, pwd: 'pw');
     addTearDown(updater.dispose);
     await expectLater(
       updater.changeOwnPassword(currentPassword: 'pw', newPassword: 'n3w-pass'),
@@ -217,13 +217,13 @@ void main() {
     });
     MonitorLoginDevices.store = MemoryDeviceTokenStore();
     MonitorLoginDevices.resetForTest();
-    final cred = MonitorHttpCredential(addr: 'http://127.0.0.1:${agent.port}', pwd: 'pw');
-    final stuck = MonitorHttpClient(cred);
+    final node = monitorNodeAt('http://127.0.0.1:${agent.port}');
+    final stuck = MonitorHttpClient(node, pwd: 'pw');
     unawaited(stuck.changeOwnPassword(currentPassword: 'pw', newPassword: 'n3w-pass').then((_) {}, onError: (_) {}));
     await Future<void>.delayed(const Duration(milliseconds: 100));
     stuck.dispose();
 
-    final next = MonitorHttpClient(cred);
+    final next = MonitorHttpClient(node, pwd: 'pw');
     addTearDown(next.dispose);
     await next
         .changeOwnPassword(currentPassword: 'pw', newPassword: 'n3w-pass')

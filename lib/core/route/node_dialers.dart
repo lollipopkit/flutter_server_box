@@ -33,7 +33,6 @@ import 'package:server_box/data/model/route/credential.dart' as route;
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/host_cert_authority.dart';
 import 'package:server_box/data/model/server/monitor/monitor_capabilities.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart' as legacy;
 import 'package:server_box/data/model/server/ssh_proxy.dart';
@@ -1777,45 +1776,50 @@ buildSshClientForNode(
   );
 }
 
-/// Builds a [MonitorHttpClient] configured for [node] (using [transportOpener]
-/// whenever `node.via != null`) without authenticating yet.
+/// Builds a [MonitorHttpClient] for [node], connecting through its `via`
+/// chain when it has one, without authenticating yet.
 MonitorHttpClient buildMonitorClientForNode(
   MonitorNode node, {
   required RouteDialContext context,
-}) {
-  final cred = context.monitorCredentialOf(node);
-  final viaNode = node.via == null ? null : context.nodesById[node.via!];
-  final tailscaleAccount = viaNode is TailscaleNode
-      ? context.tailscaleAccountsById[viaNode.accountId]
-      : null;
-
-  final legacyMonitor = MonitorHttpCredential(
-    addr: node.url.toString(),
-    pwd: cred?.pwd,
-    certSha256: node.certSha256,
-    allowInsecure: node.allowInsecure,
-    tailscaleAccountId: viaNode is TailscaleNode ? viaNode.accountId : null,
-  );
-
-  // When `node.via` is a non-Tailscale hop (e.g. SSH bastion, SOCKS5/HTTP
-  // proxy, or another Monitor relay), connect through the route layer's
-  // transport opener + LoopbackSocketBridge.
-  final MonitorTransportOpener? opener =
-      (node.via != null && viaNode is! TailscaleNode)
-      ? (uri, timeout, cancel) => openTransportChainForNode(
+}) => MonitorHttpClient(
+  node,
+  pwd: context.monitorCredentialOf(node)?.pwd,
+  transportOpener: node.via == null
+      ? null
+      : (uri, timeout, cancel) => openTransportChainForNode(
           node,
           context: context.withTimeout(timeout),
           cancel: cancel ?? DialCancel(),
-        )
-      : null;
+        ),
+);
 
-  return MonitorHttpClient(
-    legacyMonitor,
-    nodeId: node.id,
-    tailscaleAccount: tailscaleAccount,
-    tailscaleStateRoot: context.tailscaleStateRoot,
-    transportOpener: opener,
-  );
+/// [run] on a one-shot client of the first of [endpoints] whose agent
+/// answers `/health`: the next is tried only when one cannot be reached,
+/// before anything is sent to sign in. For the surfaces that speak to an agent
+/// straight from outside the app (watch, widgets), which use direct endpoints
+/// only.
+Future<T> withDirectMonitor<T>(
+  List<DirectMonitorEndpoint> endpoints,
+  Future<T> Function(MonitorHttpClient client) run,
+) async {
+  for (var i = 0; ; i++) {
+    final ep = endpoints[i];
+    final client = MonitorHttpClient(ep.node, pwd: ep.pwd);
+    try {
+      try {
+        await client.probeHealth();
+      } on MonitorHttpErr catch (e) {
+        if (e.type != MonitorHttpErrType.net || i == endpoints.length - 1) {
+          rethrow;
+        }
+        Loggers.app.info('Monitor unreachable at ${ep.endpoint}, trying the next');
+        continue;
+      }
+      return await run(client);
+    } finally {
+      client.dispose();
+    }
+  }
 }
 
 /// Opens and authenticates a [MonitorHttpClient] for [node].

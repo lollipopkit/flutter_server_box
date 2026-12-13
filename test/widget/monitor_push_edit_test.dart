@@ -9,10 +9,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/monitor/http.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/monitor/monitor_push.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/monitor/settings/push_edit.dart';
+
+import '../helpers/route_fixture.dart';
 
 void main() {
   const entry = MonitorPushEntry(
@@ -28,7 +29,8 @@ void main() {
     addTearDown(tester.view.reset);
 
     final client = MonitorHttpClient(
-      MonitorHttpCredential(addr: 'http://127.0.0.1:9', pwd: 'b'),
+      monitorNodeAt('http://127.0.0.1:9'),
+      pwd: 'b',
     );
     addTearDown(client.dispose);
 

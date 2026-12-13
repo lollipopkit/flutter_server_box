@@ -8,7 +8,6 @@ import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/data/file/backend/monitor.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/file/file_backend.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 
 import '../../helpers/fake_agent_health.dart';
 import '../../helpers/local_http.dart';
@@ -79,7 +78,10 @@ void main() {
       request.response.statusCode = HttpStatus.notFound;
       await request.response.close();
     });
-    final client = MonitorHttpClient(_credential(server));
+    final client = MonitorHttpClient(
+      monitorNodeAt('http://${server.address.address}:${server.port}'),
+      pwd: 'password',
+    );
     var opens = 0;
 
     try {
@@ -508,11 +510,6 @@ MonitorFileBackend _backend(HttpServer server) {
   );
   return MonitorFileBackend.forServer(fx.spi, graph: fx.graph);
 }
-
-MonitorHttpCredential _credential(HttpServer server) => MonitorHttpCredential(
-  addr: 'http://${server.address.address}:${server.port}',
-  pwd: 'password',
-);
 
 Future<void> _json(HttpResponse response, Map<String, Object?> body) async {
   response.headers.contentType = ContentType.json;

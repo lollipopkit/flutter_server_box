@@ -2,12 +2,10 @@ import 'dart:convert';
 
 import 'package:meta/meta.dart';
 import 'package:server_box/core/utils/blake3.dart';
-import 'package:server_box/core/utils/secure_endpoint.dart';
 import 'package:server_box/data/model/route/credential.dart' as route;
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/route/route_graph.dart';
 import 'package:server_box/data/model/server/monitor/agent_endpoint.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/store/credential.dart';
 import 'package:server_box/data/store/node.dart';
@@ -43,10 +41,20 @@ final class DirectMonitorEndpoint {
   Object get issueKey =>
       (nodeId, endpoint, pwd, certSha256, allowInsecure);
 
-  /// Temporary bridge for constructing an ad-hoc `MonitorHttpClient` for a
-  /// single mint/revoke call.
-  MonitorHttpCredential toLegacyCredential() => MonitorHttpCredential(
-    addr: url,
+  /// The node a client connects to for this endpoint. Its credential is
+  /// [pwd], read here: the node names none.
+  MonitorNode get node => MonitorNode(
+    id: nodeId,
+    url: Uri.parse(url),
+    credentialId: '',
+    certSha256: certSha256,
+    allowInsecure: allowInsecure,
+  );
+
+  /// The same node at [url]: where a token was minted before an edit moved it.
+  DirectMonitorEndpoint at(String url) => DirectMonitorEndpoint(
+    nodeId: nodeId,
+    url: url,
     pwd: pwd,
     certSha256: certSha256,
     allowInsecure: allowInsecure,
@@ -296,8 +304,7 @@ abstract final class SpiRouteQuery {
     final nodes = enabledMonitorNodesOf(spi, nodesById: nodesById);
     for (var i = 0; i < nodes.length; i++) {
       final node = nodes[i];
-      if (node.allowInsecure) continue;
-      if (!isSecureRemoteEndpoint(node.url)) {
+      if (node.needsInsecureOptIn) {
         return (addr: node.url.toString(), isPrimary: i == 0);
       }
     }
@@ -386,6 +393,25 @@ abstract final class SpiRouteQuery {
     return secondary.pwd == primary.pwd &&
         secondary.certSha256 == primary.certSha256 &&
         secondary.allowInsecure == primary.allowInsecure;
+  }
+
+  /// [ep] (at [url] when given), then the other half of its legacy
+  /// primary/fallback pair when [spi] has one ([isLegacyMonitorFallbackPair]):
+  /// the addresses one agent is tried at, in order.
+  static List<DirectMonitorEndpoint> directMonitorAgentEndpoints(
+    Spi spi,
+    DirectMonitorEndpoint ep, {
+    String? url,
+  }) {
+    final override = url?.trim();
+    final target = override == null || override.isEmpty ? ep : ep.at(override);
+    final eps = directMonitorEndpointsOf(spi);
+    if (eps.length < 2) return [target];
+    final (first, second) = (eps[0], eps[1]);
+    if (!isLegacyMonitorFallbackPair(spi.id, first, second)) return [target];
+    if (target.endpoint == first.endpoint) return [target, second];
+    if (target.endpoint == second.endpoint) return [target, first];
+    return [target];
   }
 
   /// Monitor node IDs on [spi] that address the same agent as [nodeId]:

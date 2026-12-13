@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:server_box/core/utils/secure_endpoint.dart';
 import 'package:server_box/data/model/route/credential.dart';
 import 'package:server_box/data/model/server/ssh_proxy.dart' show SshProxyType;
 
@@ -296,6 +297,11 @@ final class MonitorNode extends Node {
 
   @override
   NodeKind get kind => NodeKind.monitor;
+
+  /// Whether [url] is refused for being plaintext, and turning
+  /// [allowInsecure] on is what would let it through.
+  bool get needsInsecureOptIn =>
+      !allowInsecure && !isSecureRemoteEndpoint(url);
 
   @override
   String derivedLabel({

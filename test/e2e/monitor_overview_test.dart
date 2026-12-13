@@ -14,8 +14,8 @@ library;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/monitor/http.dart';
 import 'package:server_box/data/model/app/error.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 
+import '../helpers/route_fixture.dart';
 import '../helpers/rust_lib_helper.dart';
 import '../helpers/ssh_e2e.dart';
 
@@ -27,12 +27,12 @@ Future<void> main() async {
     return;
   }
   final client = MonitorHttpClient(
-    MonitorHttpCredential(
-      addr: addr,
-      pwd: pwd,
+    monitorNodeAt(
+      addr,
       certSha256: await e2eAgentCertSha256(addr),
       allowInsecure: e2eEnv('SBM_E2E_MONITOR_WEBAPPS_INSECURE') == '1',
     ),
+    pwd: pwd,
   );
   setUpAll(initRustLibForTest);
   tearDownAll(client.dispose);
