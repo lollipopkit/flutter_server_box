@@ -652,7 +652,7 @@
   "behaviour": "Поведение",
   "optional": "Необязательное",
   "sshAdvanced": "SSH, дополнительно",
-  "sshAdvancedTip": "ProxyCommand, промежуточный сервер, передача файлов, путь на сервере",
+  "sshAdvancedTip": "Передача файлов, Mosh, путь на сервере, тип системы",
   "appearanceAndPlace": "Вид и место",
   "appearanceAndPlaceTip": "Логотип, координаты",
   "statusCollection": "Сбор статуса",
@@ -2354,5 +2354,6 @@
   "routeBatchApplyAppend": "Добавить маршруты",
   "routeBatchKeepEndpoints": "Сохранять адрес и учётные данные каждого сервера",
   "routeBatchAppliedCount": "{count, plural, one{Маршруты применены к {count} серверу} other{Маршруты применены к {count} серверам}}",
-  "routeBatchSkippedCount": "{count, plural, one{Пропущен {count} сервер} other{Пропущено серверов: {count}}}"
+  "routeBatchSkippedCount": "{count, plural, one{Пропущен {count} сервер} other{Пропущено серверов: {count}}}",
+  "resolved": "Решено"
 }

@@ -2245,7 +2245,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sshAdvanced => 'SSH 高级';
 
   @override
-  String get sshAdvancedTip => 'ProxyCommand、跳板机、文件传输、远端路径';
+  String get sshAdvancedTip => '文件传输、Mosh、远端路径、系统类型';
 
   @override
   String get sshLegacyAlgorithms => '兼容旧版算法';
@@ -8019,6 +8019,9 @@ class AppLocalizationsZh extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String get resolved => '已解决';
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -10261,7 +10264,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get sshAdvanced => 'SSH 進階';
 
   @override
-  String get sshAdvancedTip => 'ProxyCommand、跳板機、檔案傳輸、遠端路徑';
+  String get sshAdvancedTip => '檔案傳輸、Mosh、遠端路徑、系統類型';
 
   @override
   String get sshLegacyAlgorithms => '舊版演算法相容模式';
@@ -15955,4 +15958,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
     );
     return '$_temp0';
   }
+
+  @override
+  String get resolved => '已解決';
 }

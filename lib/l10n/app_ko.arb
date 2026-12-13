@@ -652,7 +652,7 @@
   "behaviour": "동작",
   "optional": "선택",
   "sshAdvanced": "SSH 고급",
-  "sshAdvancedTip": "ProxyCommand, 점프 서버, 파일 전송, 원격 경로",
+  "sshAdvancedTip": "파일 전송, Mosh, 원격 경로, 시스템 유형",
   "appearanceAndPlace": "모양과 위치",
   "appearanceAndPlaceTip": "로고, 좌표",
   "statusCollection": "상태 수집",
@@ -2354,5 +2354,6 @@
   "routeBatchApplyAppend": "경로 추가",
   "routeBatchKeepEndpoints": "각 서버의 주소 및 자격 증명 유지",
   "routeBatchAppliedCount": "{count, plural, other{{count}개 서버에 경로를 적용했습니다}}",
-  "routeBatchSkippedCount": "{count, plural, other{{count}개 서버를 건너뛰었습니다}}"
+  "routeBatchSkippedCount": "{count, plural, other{{count}개 서버를 건너뛰었습니다}}",
+  "resolved": "해결됨"
 }

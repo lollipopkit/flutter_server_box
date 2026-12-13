@@ -652,7 +652,7 @@
   "behaviour": "Verhalten",
   "optional": "Optional",
   "sshAdvanced": "SSH erweitert",
-  "sshAdvancedTip": "ProxyCommand, Sprungserver, Dateiübertragung, entfernter Pfad",
+  "sshAdvancedTip": "Dateiübertragung, Mosh, entfernter Pfad, Systemtyp",
   "appearanceAndPlace": "Darstellung & Ort",
   "appearanceAndPlaceTip": "Logo, Koordinaten",
   "statusCollection": "Statuserfassung",
@@ -2354,5 +2354,6 @@
   "routeBatchApplyAppend": "Routen anhängen",
   "routeBatchKeepEndpoints": "Adresse & Zugangsdaten jedes Servers behalten",
   "routeBatchAppliedCount": "{count, plural, =1{Routen auf 1 Server angewendet} other{Routen auf {count} Server angewendet}}",
-  "routeBatchSkippedCount": "{count, plural, =1{1 Server übersprungen} other{{count} Server übersprungen}}"
+  "routeBatchSkippedCount": "{count, plural, =1{1 Server übersprungen} other{{count} Server übersprungen}}",
+  "resolved": "Behoben"
 }

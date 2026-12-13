@@ -2423,7 +2423,7 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get sshAdvancedTip =>
-      'ProxyCommand, server lompat, transport berkas, jalur jarak jauh';
+      'Transport berkas, Mosh, jalur jarak jauh, tipe sistem';
 
   @override
   String get sshLegacyAlgorithms => 'Algoritma lama';
@@ -8451,4 +8451,7 @@ class AppLocalizationsId extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String get resolved => 'Terselesaikan';
 }

@@ -2432,8 +2432,7 @@ class AppLocalizationsFa extends AppLocalizations {
   String get sshAdvanced => 'تنظیمات پیشرفته SSH';
 
   @override
-  String get sshAdvancedTip =>
-      'ProxyCommand، سرور واسط (Jump)، انتقال فایل، مسیر راه دور';
+  String get sshAdvancedTip => 'انتقال فایل، Mosh، مسیر راه دور، نوع سیستم';
 
   @override
   String get sshLegacyAlgorithms => 'الگوریتم‌های قدیمی';
@@ -8503,4 +8502,7 @@ class AppLocalizationsFa extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String get resolved => 'برطرف شد';
 }

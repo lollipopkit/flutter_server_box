@@ -652,7 +652,7 @@
   "behaviour": "Gedrag",
   "optional": "Optioneel",
   "sshAdvanced": "SSH geavanceerd",
-  "sshAdvancedTip": "ProxyCommand, springserver, bestandstransport, extern pad",
+  "sshAdvancedTip": "Bestandstransport, Mosh, extern pad, systeemtype",
   "appearanceAndPlace": "Weergave en locatie",
   "appearanceAndPlaceTip": "Logo, coördinaten",
   "statusCollection": "Statusverzameling",
@@ -2354,5 +2354,6 @@
   "routeBatchApplyAppend": "Routes toevoegen",
   "routeBatchKeepEndpoints": "Adres en inloggegevens van elke server behouden",
   "routeBatchAppliedCount": "{count, plural, =1{Routes toegepast op 1 server} other{Routes toegepast op {count} servers}}",
-  "routeBatchSkippedCount": "{count, plural, =1{1 server overgeslagen} other{{count} servers overgeslagen}}"
+  "routeBatchSkippedCount": "{count, plural, =1{1 server overgeslagen} other{{count} servers overgeslagen}}",
+  "resolved": "Opgelost"
 }

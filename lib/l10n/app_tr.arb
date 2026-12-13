@@ -652,7 +652,7 @@
   "behaviour": "Davranış",
   "optional": "İsteğe bağlı",
   "sshAdvanced": "SSH gelişmiş",
-  "sshAdvancedTip": "ProxyCommand, atlama sunucusu, dosya aktarımı, uzak yol",
+  "sshAdvancedTip": "Dosya aktarımı, Mosh, uzak yol, sistem türü",
   "appearanceAndPlace": "Görünüm ve konum",
   "appearanceAndPlaceTip": "Logo, koordinatlar",
   "statusCollection": "Durum toplama",
@@ -2354,5 +2354,6 @@
   "routeBatchApplyAppend": "Rotaları ekle",
   "routeBatchKeepEndpoints": "Her sunucunun adresini ve kimlik bilgilerini koru",
   "routeBatchAppliedCount": "{count, plural, =1{Rotalar 1 sunucuya uygulandı} other{Rotalar {count} sunucuya uygulandı}}",
-  "routeBatchSkippedCount": "{count, plural, =1{1 sunucu atlandı} other{{count} sunucu atlandı}}"
+  "routeBatchSkippedCount": "{count, plural, =1{1 sunucu atlandı} other{{count} sunucu atlandı}}",
+  "resolved": "Çözüldü"
 }

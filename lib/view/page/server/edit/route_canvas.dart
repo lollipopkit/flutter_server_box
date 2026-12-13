@@ -38,6 +38,8 @@ class RouteTopologyCanvas extends ConsumerStatefulWidget {
     this.expanded = false,
     this.selectedVertexId,
     this.onSelectedVertexChanged,
+    this.selectedRouteIndex,
+    this.onSelectedRouteChanged,
     this.onExpand,
   });
 
@@ -52,6 +54,8 @@ class RouteTopologyCanvas extends ConsumerStatefulWidget {
   final bool expanded;
   final String? selectedVertexId;
   final ValueChanged<String?>? onSelectedVertexChanged;
+  final int? selectedRouteIndex;
+  final ValueChanged<int?>? onSelectedRouteChanged;
   final VoidCallback? onExpand;
 
   @override
@@ -63,6 +67,7 @@ class _RouteTopologyCanvasState extends ConsumerState<RouteTopologyCanvas> {
   final _transformCtrl = TransformationController();
   final _zoomPercent = ValueNotifier<int>(100);
   String? _localSelectedVertexId;
+  int? _localSelectedRouteIndex;
   Size? _lastViewportSize;
   Size? _lastLayoutSize;
   bool _hasFittedOnce = false;
@@ -72,11 +77,21 @@ class _RouteTopologyCanvasState extends ConsumerState<RouteTopologyCanvas> {
           ? widget.selectedVertexId
           : _localSelectedVertexId;
 
-  void _setSelectedVertex(String? id) {
+  int? get _selectedRouteIndex =>
+      widget.onSelectedRouteChanged != null
+          ? widget.selectedRouteIndex
+          : _localSelectedRouteIndex;
+
+  void _setSelectedVertex(String? id, {int? routeIndex}) {
     if (widget.onSelectedVertexChanged != null) {
       widget.onSelectedVertexChanged!(id);
     } else if (_localSelectedVertexId != id) {
       setState(() => _localSelectedVertexId = id);
+    }
+    if (widget.onSelectedRouteChanged != null) {
+      widget.onSelectedRouteChanged!(routeIndex);
+    } else if (_localSelectedRouteIndex != routeIndex) {
+      setState(() => _localSelectedRouteIndex = routeIndex);
     }
   }
 
@@ -186,7 +201,16 @@ class _RouteTopologyCanvasState extends ConsumerState<RouteTopologyCanvas> {
     final selectedId = _selectedVertexId;
     final selectedVertex =
         selectedId == null ? null : layout.vertexOf(selectedId);
-    final highlightedRoutes = selectedVertex == null
+    final rawSelectedRoute = _selectedRouteIndex;
+    final activeRouteIndex =
+        rawSelectedRoute != null &&
+            rawSelectedRoute >= 0 &&
+            rawSelectedRoute < workingDraft.routes.length
+        ? rawSelectedRoute
+        : null;
+    final highlightedRoutes = activeRouteIndex != null
+        ? <int>{activeRouteIndex}
+        : selectedVertex == null
         ? const <int>{}
         : selectedVertex.traversedRouteIndices.toSet();
     final useDockedInspector =
@@ -268,12 +292,27 @@ class _RouteTopologyCanvasState extends ConsumerState<RouteTopologyCanvas> {
                               layout: layout,
                               useDockedInspector: useDockedInspector,
                               highlighted:
-                                  vertex.id == selectedId ||
+                                  vertex.id == selectedVertex?.id ||
                                   (highlightedRoutes.isNotEmpty &&
                                       vertex.traversedRouteIndices.any(
                                         highlightedRoutes.contains,
                                       )),
                             ),
+                          ),
+                        for (final edge in layout.edges)
+                          ..._buildConvergedEdgeBadge(
+                            ctx,
+                            edge: edge,
+                            layout: layout,
+                            highlightedRoutes: highlightedRoutes,
+                            workingDraft: workingDraft,
+                            allNodes: merged.nodesById,
+                            allCreds: merged.credsById,
+                            tsAccounts: tsAccounts,
+                            serversById: serversById,
+                            storeNodes: storeNodes,
+                            storeCreds: storeCreds,
+                            useDockedInspector: useDockedInspector,
                           ),
                       ],
                     ),
@@ -646,9 +685,9 @@ class _RouteTopologyCanvasState extends ConsumerState<RouteTopologyCanvas> {
         ? scheme.secondaryContainer.withValues(alpha: 0.42)
         : scheme.surfaceContainerHigh;
 
-    final routeBadge = vertex.routeIndicesAtDestination.isEmpty
-        ? null
-        : vertex.routeIndicesAtDestination.map((i) => '#${i + 1}').join(',');
+    final routeBadge = RouteCanvasLayout.formatRouteBadge(
+      vertex.routeIndicesAtDestination,
+    );
 
     return Opacity(
       opacity: vertex.enabled || hasError ? 1.0 : 0.55,
@@ -662,7 +701,10 @@ class _RouteTopologyCanvasState extends ConsumerState<RouteTopologyCanvas> {
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: () {
-            _setSelectedVertex(vertex.id);
+            final singleRouteIdx = vertex.routeIndicesAtDestination.length == 1
+                ? vertex.routeIndicesAtDestination.single
+                : null;
+            _setSelectedVertex(vertex.id, routeIndex: singleRouteIdx);
             if (!useDockedInspector) {
               _showVertexActions(
                 context,
@@ -786,6 +828,106 @@ class _RouteTopologyCanvasState extends ConsumerState<RouteTopologyCanvas> {
     );
   }
 
+  List<Widget> _buildConvergedEdgeBadge(
+    BuildContext context, {
+    required RouteCanvasEdge edge,
+    required RouteCanvasLayout layout,
+    required Set<int> highlightedRoutes,
+    required RouteDraftState workingDraft,
+    required Map<String, Node> allNodes,
+    required Map<String, rc.Credential> allCreds,
+    required Map<String, TailscaleAccount> tsAccounts,
+    required Map<String, Spi> serversById,
+    required Map<String, Node> storeNodes,
+    required Map<String, rc.Credential> storeCreds,
+    required bool useDockedInspector,
+  }) {
+    if (edge.isCycle || edge.routeIndices.isEmpty) return const [];
+    final to = layout.vertexOf(edge.toId);
+    if (to == null || !to.isConverged) return const [];
+    final badgeText = RouteCanvasLayout.formatRouteBadge(edge.routeIndices);
+    if (badgeText == null) return const [];
+
+    final scheme = Theme.of(context).colorScheme;
+    final isHighlighted =
+        highlightedRoutes.isNotEmpty &&
+        edge.routeIndices.any(highlightedRoutes.contains);
+    final isError = edge.isPending || edge.isCycle;
+    final color = isError
+        ? scheme.error
+        : isHighlighted
+        ? scheme.primary
+        : edge.enabled
+        ? scheme.primary
+        : scheme.outline;
+
+    final anchor = RouteCanvasLayout.edgeBadgeAnchor(edge);
+    final gapWidth = math.max(24.0, anchor.maxX - anchor.minX);
+    const badgeBoxHeight = 22.0;
+
+    return [
+      Positioned(
+        left: anchor.minX,
+        top: anchor.center.dy - badgeBoxHeight / 2,
+        width: gapWidth,
+        height: badgeBoxHeight,
+        child: Center(
+          child: Material(
+            key: ValueKey('canvas_edge_badge_${edge.fromId}_${edge.toId}'),
+            color: Color.alphaBlend(
+              color.withValues(alpha: isHighlighted ? 0.2 : 0.12),
+              scheme.surfaceContainerLowest,
+            ),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(6),
+              side: BorderSide(
+                color: color.withValues(alpha: isHighlighted ? 0.85 : 0.45),
+              ),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: () {
+                final singleIdx = edge.routeIndices.length == 1
+                    ? edge.routeIndices.single
+                    : null;
+                _setSelectedVertex(to.id, routeIndex: singleIdx);
+                if (!useDockedInspector) {
+                  _showVertexActions(
+                    context,
+                    vertex: to,
+                    workingDraft: workingDraft,
+                    allNodes: allNodes,
+                    allCreds: allCreds,
+                    tsAccounts: tsAccounts,
+                    serversById: serversById,
+                    storeNodes: storeNodes,
+                    storeCreds: storeCreds,
+                    layout: layout,
+                    routeIndicesFilter: edge.routeIndices,
+                  );
+                }
+              },
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                child: Text(
+                  badgeText,
+                  maxLines: 1,
+                  overflow: TextOverflow.clip,
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    height: 1.1,
+                    fontWeight: FontWeight.w600,
+                    color: color,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ];
+  }
+
   String _vertexSubtitle(
     RouteCanvasVertex vertex, {
     required Map<String, Spi> serversById,
@@ -819,6 +961,7 @@ class _RouteTopologyCanvasState extends ConsumerState<RouteTopologyCanvas> {
     required Map<String, rc.Credential> storeCreds,
     required RouteCanvasLayout layout,
     required ValueChanged<_CanvasVertexAction> onAction,
+    List<int>? routeIndicesFilter,
   }) {
     final node = vertex.node;
     if (vertex.isDeviceAnchor) {
@@ -827,8 +970,64 @@ class _RouteTopologyCanvasState extends ConsumerState<RouteTopologyCanvas> {
           icon: Icons.add,
           title: l10n.routeAddRoute,
           selected: false,
-          onTap: () => onAction(_CanvasVertexAction.addRouteVia),
+          onTap: () => onAction(
+            const _CanvasVertexAction(_CanvasVertexActionKind.addRouteVia),
+          ),
         ),
+      ];
+    }
+
+    final scheme = Theme.of(context).colorScheme;
+    final errorColor = scheme.error;
+    final isEditableShared =
+        node != null &&
+        node.isShared &&
+        !workingDraft.pendingTailscaleNodes.containsKey(node.id) &&
+        node is! TailscaleNode;
+
+    final visibleRouteIndices = routeIndicesFilter ?? vertex.routeIndicesAtDestination;
+
+    // Converged (or multiply-referenced) destination card: expose per-route
+    // controls for every route arriving at this card (#2156).
+    if (vertex.routeIndicesAtDestination.length > 1) {
+      final activeRoute = _selectedRouteIndex;
+      return [
+        for (final routeIdx in visibleRouteIndices)
+          if (routeIdx >= 0 && routeIdx < workingDraft.routes.length)
+            _buildConvergedRouteTile(
+              context,
+              routeIdx: routeIdx,
+              route: workingDraft.routes[routeIdx],
+              totalRoutes: workingDraft.routes.length,
+              isPendingVertex: vertex.isPending,
+              allNodes: allNodes,
+              allCreds: allCreds,
+              tsAccounts: tsAccounts,
+              serversById: serversById,
+              storeNodes: storeNodes,
+              storeCreds: storeCreds,
+              selected: activeRoute == routeIdx,
+              scheme: scheme,
+              onAction: onAction,
+            ),
+        if (!vertex.isConverged && isEditableShared)
+          SheetChoiceTile(
+            icon: Icons.edit_outlined,
+            title: libL10n.edit,
+            selected: false,
+            onTap: () => onAction(
+              const _CanvasVertexAction(_CanvasVertexActionKind.editSharedNode),
+            ),
+          ),
+        if (!vertex.isConverged && vertex.canSpawnDownstreamRoute)
+          SheetChoiceTile(
+            icon: Icons.add_link,
+            title: l10n.routeCanvasAddRouteVia,
+            selected: false,
+            onTap: () => onAction(
+              const _CanvasVertexAction(_CanvasVertexActionKind.addRouteVia),
+            ),
+          ),
       ];
     }
 
@@ -852,41 +1051,48 @@ class _RouteTopologyCanvasState extends ConsumerState<RouteTopologyCanvas> {
           storeCreds: storeCreds,
         );
 
-    final isEditableShared =
-        node != null &&
-        node.isShared &&
-        !workingDraft.pendingTailscaleNodes.containsKey(node.id) &&
-        node is! TailscaleNode;
-    final errorColor = Theme.of(context).colorScheme.error;
-
     return [
       if (primaryIdx != null)
         SheetChoiceTile(
           icon: Icons.edit_outlined,
           title: libL10n.edit,
           selected: false,
-          onTap: () => onAction(_CanvasVertexAction.editRoute),
+          onTap: () => onAction(
+            _CanvasVertexAction(
+              _CanvasVertexActionKind.editRoute,
+              routeIndex: primaryIdx,
+            ),
+          ),
         ),
       if (isEditableShared && primaryIdx == null)
         SheetChoiceTile(
           icon: Icons.edit_outlined,
           title: libL10n.edit,
           selected: false,
-          onTap: () => onAction(_CanvasVertexAction.editSharedNode),
+          onTap: () => onAction(
+            const _CanvasVertexAction(_CanvasVertexActionKind.editSharedNode),
+          ),
         ),
       if (vertex.canRewireVia)
         SheetChoiceTile(
           icon: Icons.alt_route,
           title: l10n.routeCanvasChangeHop,
           selected: false,
-          onTap: () => onAction(_CanvasVertexAction.rewireVia),
+          onTap: () => onAction(
+            _CanvasVertexAction(
+              _CanvasVertexActionKind.rewireVia,
+              routeIndex: primaryIdx,
+            ),
+          ),
         ),
       if (vertex.canSpawnDownstreamRoute)
         SheetChoiceTile(
           icon: Icons.add_link,
           title: l10n.routeCanvasAddRouteVia,
           selected: false,
-          onTap: () => onAction(_CanvasVertexAction.addRouteVia),
+          onTap: () => onAction(
+            const _CanvasVertexAction(_CanvasVertexActionKind.addRouteVia),
+          ),
         ),
       if (primaryRoute != null)
         SheetChoiceTile(
@@ -895,36 +1101,246 @@ class _RouteTopologyCanvasState extends ConsumerState<RouteTopologyCanvas> {
               : Icons.toggle_on_outlined,
           title: primaryRoute.enabled ? l10n.disable : l10n.enable,
           selected: false,
-          onTap: () => onAction(_CanvasVertexAction.toggleEnabled),
+          onTap: () => onAction(
+            _CanvasVertexAction(
+              _CanvasVertexActionKind.toggleEnabled,
+              routeIndex: primaryIdx,
+            ),
+          ),
         ),
       if (primaryIdx != null && primaryIdx > 0)
         SheetChoiceTile(
           icon: Icons.arrow_upward,
           title: libL10n.moveUp,
           selected: false,
-          onTap: () => onAction(_CanvasVertexAction.moveUp),
+          onTap: () => onAction(
+            _CanvasVertexAction(
+              _CanvasVertexActionKind.moveUp,
+              routeIndex: primaryIdx,
+            ),
+          ),
         ),
       if (primaryIdx != null && primaryIdx < workingDraft.routes.length - 1)
         SheetChoiceTile(
           icon: Icons.arrow_downward,
           title: libL10n.moveDown,
           selected: false,
-          onTap: () => onAction(_CanvasVertexAction.moveDown),
+          onTap: () => onAction(
+            _CanvasVertexAction(
+              _CanvasVertexActionKind.moveDown,
+              routeIndex: primaryIdx,
+            ),
+          ),
         ),
       if (canPromote)
         SheetChoiceTile(
           icon: Icons.ios_share,
           title: l10n.routePromoteToShared,
           selected: false,
-          onTap: () => onAction(_CanvasVertexAction.promote),
+          onTap: () => onAction(
+            const _CanvasVertexAction(_CanvasVertexActionKind.promote),
+          ),
         ),
       if (primaryIdx != null)
         ListTile(
           leading: Icon(Icons.delete_outline, color: errorColor),
           title: Text(libL10n.delete, style: TextStyle(color: errorColor)),
-          onTap: () => onAction(_CanvasVertexAction.deleteRoute),
+          onTap: () => onAction(
+            _CanvasVertexAction(
+              _CanvasVertexActionKind.deleteRoute,
+              routeIndex: primaryIdx,
+            ),
+          ),
         ).cardx,
     ];
+  }
+
+  Widget _buildConvergedRouteTile(
+    BuildContext context, {
+    required int routeIdx,
+    required ServerRoute route,
+    required int totalRoutes,
+    required bool isPendingVertex,
+    required Map<String, Node> allNodes,
+    required Map<String, rc.Credential> allCreds,
+    required Map<String, TailscaleAccount> tsAccounts,
+    required Map<String, Spi> serversById,
+    required Map<String, Node> storeNodes,
+    required Map<String, rc.Credential> storeCreds,
+    required bool selected,
+    required ColorScheme scheme,
+    required ValueChanged<_CanvasVertexAction> onAction,
+  }) {
+    final routeNode = allNodes[route.nodeId];
+    final hopChain = routeNode == null
+        ? null
+        : RouteDraftState.hopChainSummary(
+            routeNode,
+            allNodes: allNodes,
+            allCreds: allCreds,
+            tsAccounts: tsAccounts,
+            serversById: serversById,
+          );
+    final pathLabel = routeNode == null
+        ? l10n.routeErrMissingNode
+        : hopChain == null
+        ? l10n.sshRouteDirect
+        : '→ $hopChain';
+    final canRewire =
+        !isPendingVertex &&
+        routeNode != null &&
+        !routeNode.isShared &&
+        routeNode.ownerServerId == widget.serverId &&
+        (routeNode is SshNode ||
+            routeNode is MonitorNode ||
+            routeNode is ProxyNode);
+    final canPromote =
+        routeNode != null &&
+        routeNode.isOwned &&
+        routeNode is! LocalNode &&
+        routeNode.ownerServerId == widget.serverId &&
+        _isOwnedClosureSyncedWithStore(
+          routeNode.id,
+          allNodes: allNodes,
+          allCreds: allCreds,
+          storeNodes: storeNodes,
+          storeCreds: storeCreds,
+        );
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: CardX(
+        child: Container(
+          decoration: selected
+              ? BoxDecoration(
+                  border: Border.all(
+                    color: scheme.primary.withValues(alpha: 0.7),
+                  ),
+                  borderRadius: BorderRadius.circular(13),
+                )
+              : null,
+          padding: const EdgeInsets.fromLTRB(10, 8, 6, 4),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 5,
+                      vertical: 1,
+                    ),
+                    decoration: BoxDecoration(
+                      color: (route.enabled ? scheme.primary : scheme.outline)
+                          .withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      '#${routeIdx + 1}',
+                      style: UIs.text11.copyWith(
+                        color: route.enabled ? scheme.primary : scheme.outline,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 7),
+                  Expanded(
+                    child: Text(
+                      pathLabel,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: route.enabled ? UIs.text12Bold : UIs.text12Grey,
+                    ),
+                  ),
+                  SwitchX(
+                    value: route.enabled,
+                    onChanged: (_) => onAction(
+                      _CanvasVertexAction(
+                        _CanvasVertexActionKind.toggleEnabled,
+                        routeIndex: routeIdx,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  Btn.icon(
+                    icon: const Icon(Icons.edit_outlined, size: 17),
+                    text: libL10n.edit,
+                    onTap: () => onAction(
+                      _CanvasVertexAction(
+                        _CanvasVertexActionKind.editRoute,
+                        routeIndex: routeIdx,
+                      ),
+                    ),
+                  ),
+                  if (canRewire)
+                    Btn.icon(
+                      icon: const Icon(Icons.alt_route, size: 17),
+                      text: l10n.routeCanvasChangeHop,
+                      onTap: () => onAction(
+                        _CanvasVertexAction(
+                          _CanvasVertexActionKind.rewireVia,
+                          routeIndex: routeIdx,
+                        ),
+                      ),
+                    ),
+                  if (routeIdx > 0)
+                    Btn.icon(
+                      icon: const Icon(Icons.arrow_upward, size: 17),
+                      text: libL10n.moveUp,
+                      onTap: () => onAction(
+                        _CanvasVertexAction(
+                          _CanvasVertexActionKind.moveUp,
+                          routeIndex: routeIdx,
+                        ),
+                      ),
+                    ),
+                  if (routeIdx < totalRoutes - 1)
+                    Btn.icon(
+                      icon: const Icon(Icons.arrow_downward, size: 17),
+                      text: libL10n.moveDown,
+                      onTap: () => onAction(
+                        _CanvasVertexAction(
+                          _CanvasVertexActionKind.moveDown,
+                          routeIndex: routeIdx,
+                        ),
+                      ),
+                    ),
+                  if (canPromote)
+                    Btn.icon(
+                      icon: const Icon(Icons.ios_share, size: 17),
+                      text: l10n.routePromoteToShared,
+                      onTap: () => onAction(
+                        _CanvasVertexAction(
+                          _CanvasVertexActionKind.promote,
+                          routeIndex: routeIdx,
+                        ),
+                      ),
+                    ),
+                  Btn.icon(
+                    icon: Icon(
+                      Icons.delete_outline,
+                      size: 17,
+                      color: scheme.error,
+                    ),
+                    text: libL10n.delete,
+                    onTap: () => onAction(
+                      _CanvasVertexAction(
+                        _CanvasVertexActionKind.deleteRoute,
+                        routeIndex: routeIdx,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _showVertexActions(
@@ -938,6 +1354,7 @@ class _RouteTopologyCanvasState extends ConsumerState<RouteTopologyCanvas> {
     required Map<String, Node> storeNodes,
     required Map<String, rc.Credential> storeCreds,
     required RouteCanvasLayout layout,
+    List<int>? routeIndicesFilter,
   }) async {
     final node = vertex.node;
     final title = node == null
@@ -963,6 +1380,7 @@ class _RouteTopologyCanvasState extends ConsumerState<RouteTopologyCanvas> {
         storeCreds: storeCreds,
         layout: layout,
         onAction: sheetCtx.popSheet,
+        routeIndicesFilter: routeIndicesFilter,
       ),
     );
     if (action == null || !mounted) return;
@@ -991,27 +1409,34 @@ class _RouteTopologyCanvasState extends ConsumerState<RouteTopologyCanvas> {
     required RouteCanvasLayout layout,
   }) async {
     final node = vertex.node;
-    final primaryIdx = vertex.routeIndicesAtDestination.isEmpty
-        ? null
-        : vertex.routeIndicesAtDestination.first;
-    final primaryRoute = primaryIdx == null
-        ? null
-        : workingDraft.routes[primaryIdx];
+    final targetIdx = action.routeIndex ??
+        (vertex.routeIndicesAtDestination.isEmpty
+            ? null
+            : vertex.routeIndicesAtDestination.first);
+    final targetRoute =
+        targetIdx != null &&
+            targetIdx >= 0 &&
+            targetIdx < workingDraft.routes.length
+        ? workingDraft.routes[targetIdx]
+        : null;
+    final targetNode = targetRoute != null
+        ? (allNodes[targetRoute.nodeId] ?? node)
+        : node;
 
-    switch (action) {
-      case _CanvasVertexAction.editRoute:
-        if (primaryIdx != null) await _openEditRoute(workingDraft, primaryIdx);
-      case _CanvasVertexAction.editSharedNode:
+    switch (action.kind) {
+      case _CanvasVertexActionKind.editRoute:
+        if (targetIdx != null) await _openEditRoute(workingDraft, targetIdx);
+      case _CanvasVertexActionKind.editSharedNode:
         if (node != null && node.isShared) {
           await SharedNodeEditPage.route.go(
             context,
             args: SharedNodeEditArgs(node: node),
           );
         }
-      case _CanvasVertexAction.rewireVia:
-        if (node != null) {
+      case _CanvasVertexActionKind.rewireVia:
+        if (targetNode != null) {
           await _rewireNodeVia(
-            node,
+            targetNode,
             workingDraft: workingDraft,
             allNodes: allNodes,
             allCreds: allCreds,
@@ -1021,40 +1446,52 @@ class _RouteTopologyCanvasState extends ConsumerState<RouteTopologyCanvas> {
             layout: layout,
           );
         }
-      case _CanvasVertexAction.addRouteVia:
+      case _CanvasVertexActionKind.addRouteVia:
         await _openAddRoute(
           workingDraft,
           viaNodeId: vertex.isDeviceAnchor ? null : vertex.id,
         );
-      case _CanvasVertexAction.toggleEnabled:
-        if (primaryIdx != null && primaryRoute != null) {
+      case _CanvasVertexActionKind.toggleEnabled:
+        if (targetIdx != null && targetRoute != null) {
           final next = List<ServerRoute>.from(workingDraft.routes);
-          next[primaryIdx] = ServerRoute(
-            nodeId: primaryRoute.nodeId,
-            enabled: !primaryRoute.enabled,
+          next[targetIdx] = ServerRoute(
+            nodeId: targetRoute.nodeId,
+            enabled: !targetRoute.enabled,
           );
           widget.onChanged(workingDraft.copyWith(routes: next));
         }
-      case _CanvasVertexAction.moveUp:
-        if (primaryIdx != null && primaryIdx > 0) {
+      case _CanvasVertexActionKind.moveUp:
+        if (targetIdx != null && targetIdx > 0) {
           final next = List<ServerRoute>.from(workingDraft.routes);
-          final moved = next.removeAt(primaryIdx);
-          next.insert(primaryIdx - 1, moved);
+          final moved = next.removeAt(targetIdx);
+          next.insert(targetIdx - 1, moved);
           widget.onChanged(workingDraft.copyWith(routes: next));
+          final sel = _selectedRouteIndex;
+          if (sel == targetIdx) {
+            _setSelectedVertex(vertex.id, routeIndex: targetIdx - 1);
+          } else if (sel == targetIdx - 1) {
+            _setSelectedVertex(vertex.id, routeIndex: targetIdx);
+          }
         }
-      case _CanvasVertexAction.moveDown:
-        if (primaryIdx != null && primaryIdx < workingDraft.routes.length - 1) {
+      case _CanvasVertexActionKind.moveDown:
+        if (targetIdx != null && targetIdx < workingDraft.routes.length - 1) {
           final next = List<ServerRoute>.from(workingDraft.routes);
-          final moved = next.removeAt(primaryIdx);
-          next.insert(primaryIdx + 1, moved);
+          final moved = next.removeAt(targetIdx);
+          next.insert(targetIdx + 1, moved);
           widget.onChanged(workingDraft.copyWith(routes: next));
+          final sel = _selectedRouteIndex;
+          if (sel == targetIdx) {
+            _setSelectedVertex(vertex.id, routeIndex: targetIdx + 1);
+          } else if (sel == targetIdx + 1) {
+            _setSelectedVertex(vertex.id, routeIndex: targetIdx);
+          }
         }
-      case _CanvasVertexAction.promote:
-        if (node != null) await _promoteNode(node.id);
-      case _CanvasVertexAction.deleteRoute:
-        if (primaryIdx != null) {
+      case _CanvasVertexActionKind.promote:
+        if (targetNode != null) await _promoteNode(targetNode.id);
+      case _CanvasVertexActionKind.deleteRoute:
+        if (targetIdx != null) {
           final next = List<ServerRoute>.from(workingDraft.routes)
-            ..removeAt(primaryIdx);
+            ..removeAt(targetIdx);
           widget.onChanged(
             workingDraft.copyWith(routes: next).pruned(storeNodes),
           );
@@ -1096,17 +1533,39 @@ class _RouteTopologyCanvasState extends ConsumerState<RouteTopologyCanvas> {
     final effectiveCurrentVia = node.via ?? pendingVia;
 
     final canvasHops = <Node>[];
-    for (final v in layout.vertices) {
-      final n = v.node;
-      if (n == null || n.id == node.id) continue;
-      if (!v.canSpawnDownstreamRoute) continue;
-      if (node is ProxyNode && (n is TailcatNode || n is CommandNode)) continue;
+    final seenHopIds = <String>{};
+    void tryAddHop(Node n) {
+      if (n.id == node.id || !seenHopIds.add(n.id)) return;
+      if (n is LocalNode) return;
+      if (node is ProxyNode && (n is TailcatNode || n is CommandNode)) return;
       if ((node is SshNode || node is MonitorNode) &&
           !RouteCanvasLayout.canHopCarry(n.kind, node.kind)) {
+        return;
+      }
+      if (wouldCycle(n.id)) return;
+      canvasHops.add(n);
+    }
+
+    for (final v in layout.vertices) {
+      if (v.isDeviceAnchor ||
+          v.isMissing ||
+          v.isPending ||
+          v.hasCycle ||
+          v.inCyclicChain) {
         continue;
       }
-      if (wouldCycle(n.id)) continue;
-      canvasHops.add(n);
+      if (v.isConverged) {
+        // Keep the aggregate card unavailable as a hop while exposing each
+        // eligible underlying member individually (#2156).
+        for (final memberId in v.memberNodeIds) {
+          final member = allNodes[memberId];
+          if (member != null) tryAddHop(member);
+        }
+        continue;
+      }
+      final n = v.node;
+      if (n == null || !v.canSpawnDownstreamRoute) continue;
+      tryAddHop(n);
     }
 
     final choice = await showRowsSheet<_RewireChoice>(
@@ -1129,9 +1588,19 @@ class _RouteTopologyCanvasState extends ConsumerState<RouteTopologyCanvas> {
               tsAccounts: tsAccounts,
               serversById: serversById,
             ),
-            subtitle: hop.isShared
-                ? l10n.routeSharedBadge
-                : nodeKindLabel(hop.kind),
+            subtitle: () {
+              final base = hop.isShared
+                  ? l10n.routeSharedBadge
+                  : nodeKindLabel(hop.kind);
+              final chain = RouteDraftState.hopChainSummary(
+                hop,
+                allNodes: allNodes,
+                allCreds: allCreds,
+                tsAccounts: tsAccounts,
+                serversById: serversById,
+              );
+              return chain == null ? base : '$base · → $chain';
+            }(),
             selected: effectiveCurrentVia == hop.id,
             onTap: () => sheetCtx.popSheet(_RewireToNode(hop.id)),
           ),
@@ -1374,7 +1843,21 @@ class _RouteTopologyCanvasState extends ConsumerState<RouteTopologyCanvas> {
       tailcatAvailable: widget.tailcatAvailable,
       persistedCredIdsWithPwd: widget.persistedCredIdsWithPwd,
     );
-    if (updated != null && mounted) widget.onChanged(updated);
+    if (updated != null && mounted) {
+      final previousNodeId = index < baseDraft.routes.length
+          ? baseDraft.routes[index].nodeId
+          : null;
+      final newNodeId = index < updated.routes.length
+          ? updated.routes[index].nodeId
+          : null;
+      final wasSelected =
+          _selectedRouteIndex == index ||
+          (previousNodeId != null && _selectedVertexId == previousNodeId);
+      widget.onChanged(updated);
+      if (wasSelected && newNodeId != null) {
+        _setSelectedVertex(newNodeId, routeIndex: index);
+      }
+    }
   }
 }
 
@@ -1408,6 +1891,7 @@ class RouteCanvasPage extends ConsumerStatefulWidget {
 class _RouteCanvasPageState extends ConsumerState<RouteCanvasPage> {
   late RouteDraftState _draft;
   String? _selectedVertexId;
+  int? _selectedRouteIndex;
 
   @override
   void initState() {
@@ -1489,6 +1973,9 @@ class _RouteCanvasPageState extends ConsumerState<RouteCanvasPage> {
               selectedVertexId: _selectedVertexId,
               onSelectedVertexChanged: (id) =>
                   setState(() => _selectedVertexId = id),
+              selectedRouteIndex: _selectedRouteIndex,
+              onSelectedRouteChanged: (idx) =>
+                  setState(() => _selectedRouteIndex = idx),
               onChanged: _updateDraft,
               onPromoted: (promotedNodes, promotedCreds) {
                 widget.onPromoted(promotedNodes, promotedCreds);
@@ -1531,12 +2018,21 @@ class _RouteCanvasPageState extends ConsumerState<RouteCanvasPage> {
                     final next = List<ServerRoute>.from(_draft.routes);
                     final moved = next.removeAt(oldIndex);
                     next.insert(newIndex, moved);
+                    if (_selectedRouteIndex case final sel?) {
+                      if (sel == oldIndex) {
+                        _selectedRouteIndex = newIndex;
+                      } else if (oldIndex < sel && newIndex >= sel) {
+                        _selectedRouteIndex = sel - 1;
+                      } else if (oldIndex > sel && newIndex <= sel) {
+                        _selectedRouteIndex = sel + 1;
+                      }
+                    }
                     _updateDraft(_draft.copyWith(routes: next));
                   },
                   itemBuilder: (ctx, i) {
                     final r = _draft.routes[i];
                     final n = merged.nodesById[r.nodeId];
-                    final label = n == null
+                    final baseLabel = n == null
                         ? r.nodeId
                         : RouteDraftState.describeNode(
                             n,
@@ -1544,7 +2040,19 @@ class _RouteCanvasPageState extends ConsumerState<RouteCanvasPage> {
                             tsAccounts: tsAccounts,
                             serversById: serversById,
                           );
-                    final isSelected = _selectedVertexId == r.nodeId;
+                    final hopSummary = n == null
+                        ? null
+                        : RouteDraftState.hopChainSummary(
+                            n,
+                            allNodes: merged.nodesById,
+                            allCreds: merged.credsById,
+                            tsAccounts: tsAccounts,
+                            serversById: serversById,
+                          );
+                    final label = hopSummary == null
+                        ? baseLabel
+                        : '$baseLabel · $hopSummary';
+                    final isSelected = _selectedRouteIndex == i;
                     return Padding(
                       key: ValueKey('canvas-strip-$i-${r.nodeId}'),
                       padding: const EdgeInsets.only(right: 8),
@@ -1570,7 +2078,10 @@ class _RouteCanvasPageState extends ConsumerState<RouteCanvasPage> {
                               );
                               _updateDraft(_draft.copyWith(routes: next));
                             } else {
-                              setState(() => _selectedVertexId = r.nodeId);
+                              setState(() {
+                                _selectedVertexId = r.nodeId;
+                                _selectedRouteIndex = i;
+                              });
                             }
                           },
                         ),
@@ -1627,6 +2138,7 @@ class _RouteTopologyEdgePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final byId = {for (final v in layout.vertices) v.id: v};
+
     for (final edge in layout.edges) {
       final from = byId[edge.fromId];
       final to = byId[edge.toId];
@@ -1647,21 +2159,7 @@ class _RouteTopologyEdgePainter extends CustomPainter {
       final strokeWidth = isHighlighted ? 2.4 : 1.6;
       final dashed = isError || !edge.enabled;
 
-      final start = from.rect.centerRight;
-      final end = to.rect.centerLeft;
-      final dx = math.max(24.0, (end.dx - start.dx).abs() * 0.48);
-
-      final path = Path()
-        ..moveTo(start.dx, start.dy)
-        ..cubicTo(
-          start.dx + dx,
-          start.dy,
-          end.dx - dx,
-          end.dy,
-          end.dx - 5,
-          end.dy,
-        );
-
+      final path = RouteCanvasLayout.buildEdgePath(edge);
       final paint = Paint()
         ..color = color
         ..strokeWidth = strokeWidth
@@ -1674,6 +2172,7 @@ class _RouteTopologyEdgePainter extends CustomPainter {
         canvas.drawPath(path, paint);
       }
 
+      final end = edge.end;
       final arrowPaint = Paint()
         ..color = color
         ..style = PaintingStyle.fill;
@@ -1710,7 +2209,14 @@ class _RouteTopologyEdgePainter extends CustomPainter {
       oldDelegate.errorColor != errorColor;
 }
 
-enum _CanvasVertexAction {
+final class _CanvasVertexAction {
+  const _CanvasVertexAction(this.kind, {this.routeIndex});
+
+  final _CanvasVertexActionKind kind;
+  final int? routeIndex;
+}
+
+enum _CanvasVertexActionKind {
   editRoute,
   editSharedNode,
   rewireVia,

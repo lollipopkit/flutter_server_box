@@ -114,11 +114,27 @@ class _ServerOverviewState extends ConsumerState<ServerOverview> {
       limit: _kRecentCount,
       within: _kRecentWindow,
     );
+    final unresolvedCandidateIds = {
+      for (final e in events)
+        if (e.result != ConnectionResult.success &&
+            !totals.healthyServerIds.contains(e.serverId))
+          e.serverId,
+    };
+    final latestSuccess = unresolvedCandidateIds.isEmpty
+        ? const <String, DateTime>{}
+        : Stores.connectionStats.latestSuccessTimes(unresolvedCandidateIds);
+    final eventRows = [
+      for (final e in events)
+        _saidOf(
+          e,
+          resolved: _isResolved(e, totals, latestSuccess),
+        ),
+    ];
 
     return RepaintBoundary(
       child: switch (style) {
-        StatusLayoutStyle.bento => _buildBento(context, totals, events),
-        StatusLayoutStyle.crisp => _buildCrisp(context, totals, events),
+        StatusLayoutStyle.bento => _buildBento(context, totals, eventRows),
+        StatusLayoutStyle.crisp => _buildCrisp(context, totals, eventRows),
       },
     );
   }
@@ -126,10 +142,10 @@ class _ServerOverviewState extends ConsumerState<ServerOverview> {
   Widget _buildBento(
     BuildContext context,
     _Totals totals,
-    List<ConnectionStat> events,
+    List<_Said> eventRows,
   ) {
     final scheme = Theme.of(context).colorScheme;
-    final said = _said(totals, events);
+    final said = _said(totals, eventRows);
 
     return CardX(
       clipBehavior: Clip.antiAlias,
@@ -145,7 +161,7 @@ class _ServerOverviewState extends ConsumerState<ServerOverview> {
             // The pill can cut the alert short at any width, so an active one
             // is always in the drawer too, with room of its own.
             final overInDrawer = totals.over != null;
-            final canExpand = events.isNotEmpty || overInDrawer;
+            final canExpand = eventRows.isNotEmpty || overInDrawer;
             final onlinePill = _bentoOnlinePill(
               scheme,
               totals,
@@ -221,7 +237,7 @@ class _ServerOverviewState extends ConsumerState<ServerOverview> {
                     child: _eventsList(
                       context,
                       totals: totals,
-                      events: events,
+                      eventRows: eventRows,
                       includeOverRow: overInDrawer,
                     ),
                   ),
@@ -299,12 +315,20 @@ class _ServerOverviewState extends ConsumerState<ServerOverview> {
     required bool showText,
     required double maxTextWidth,
   }) {
-    final isAlert = said.color == StatePalette.warn ||
-        said.color == StatePalette.failed;
+    final isAlert = !said.resolved &&
+        (said.color == StatePalette.warn ||
+            said.color == StatePalette.failed);
     final bg = isAlert
         ? said.color.withValues(alpha: 0.13)
         : scheme.surfaceContainer;
-    final fg = isAlert ? said.color : scheme.onSurface;
+    final fg = isAlert
+        ? said.color
+        : said.resolved
+        ? scheme.onSurfaceVariant
+        : scheme.onSurface;
+    final pillText = said.resolved
+        ? '${said.name} · ${l10n.resolved}'
+        : '${said.name} · ${said.text}';
 
     final inner = Container(
       constraints: BoxConstraints(minHeight: 28, maxWidth: maxTextWidth + 56),
@@ -316,12 +340,19 @@ class _ServerOverviewState extends ConsumerState<ServerOverview> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          _Dot(said.color),
+          if (said.resolved)
+            const Icon(
+              Icons.check_circle_outline,
+              size: 13,
+              color: StatePalette.running,
+            )
+          else
+            _Dot(said.color),
           if (showText) ...[
             const SizedBox(width: 7),
             Flexible(
               child: Text(
-                '${said.name} · ${said.text}',
+                pillText,
                 style: TextStyle(
                   fontSize: 11.5,
                   height: 1.1,
@@ -365,10 +396,10 @@ class _ServerOverviewState extends ConsumerState<ServerOverview> {
   Widget _buildCrisp(
     BuildContext context,
     _Totals totals,
-    List<ConnectionStat> events,
+    List<_Said> eventRows,
   ) {
     final scheme = Theme.of(context).colorScheme;
-    final said = _said(totals, events);
+    final said = _said(totals, eventRows);
     final allUp = totals.up == totals.count;
 
     return AnimatedSize(
@@ -380,7 +411,7 @@ class _ServerOverviewState extends ConsumerState<ServerOverview> {
           final narrow = cons.maxWidth < _kCompactOverviewWidth;
           final showEventText = cons.maxWidth >= _kShowEventTextWidth;
           final overInDrawer = totals.over != null;
-          final hasEvents = events.isNotEmpty || overInDrawer;
+          final hasEvents = eventRows.isNotEmpty || overInDrawer;
 
           final statRow = Row(
             mainAxisSize: MainAxisSize.min,
@@ -457,7 +488,14 @@ class _ServerOverviewState extends ConsumerState<ServerOverview> {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          _Dot(said.color),
+                          if (said.resolved)
+                            const Icon(
+                              Icons.check_circle_outline,
+                              size: 13,
+                              color: StatePalette.running,
+                            )
+                          else
+                            _Dot(said.color),
                           if (showEventText || narrow) ...[
                             const SizedBox(width: 6),
                             Flexible(
@@ -466,10 +504,14 @@ class _ServerOverviewState extends ConsumerState<ServerOverview> {
                                   maxWidth: narrow ? 200 : 240,
                                 ),
                                 child: Text(
-                                  '${said.name} · ${said.text}',
+                                  said.resolved
+                                      ? '${said.name} · ${l10n.resolved}'
+                                      : '${said.name} · ${said.text}',
                                   style: TextStyle(
                                     fontSize: 12,
-                                    color: said.color == StatePalette.running
+                                    color:
+                                        said.resolved ||
+                                            said.color == StatePalette.running
                                         ? scheme.onSurfaceVariant
                                         : said.color,
                                   ),
@@ -562,7 +604,7 @@ class _ServerOverviewState extends ConsumerState<ServerOverview> {
                     child: _eventsList(
                       context,
                       totals: totals,
-                      events: events,
+                      eventRows: eventRows,
                       includeOverRow: overInDrawer,
                     ),
                   ),
@@ -577,12 +619,12 @@ class _ServerOverviewState extends ConsumerState<ServerOverview> {
   Widget _eventsList(
     BuildContext context, {
     required _Totals totals,
-    required List<ConnectionStat> events,
+    required List<_Said> eventRows,
     required bool includeOverRow,
   }) {
     final rows = <_Said>[
       if (includeOverRow && totals.over != null) _saidOver(totals.over!),
-      for (final event in events) _saidOf(event),
+      ...eventRows,
     ];
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -594,12 +636,24 @@ class _ServerOverviewState extends ConsumerState<ServerOverview> {
     );
   }
 
-  _Said? _said(_Totals totals, List<ConnectionStat> events) =>
-      switch ((totals.over, events.firstOrNull)) {
-        (final over?, _) => _saidOver(over),
-        (_, final event?) => _saidOf(event),
-        _ => null,
-      };
+  bool _isResolved(
+    ConnectionStat e,
+    _Totals totals,
+    Map<String, DateTime> latestSuccess,
+  ) {
+    if (e.result == ConnectionResult.success) return false;
+    if (totals.healthyServerIds.contains(e.serverId)) return true;
+    final lastOk = latestSuccess[e.serverId];
+    return lastOk != null && lastOk.isAfter(e.timestamp);
+  }
+
+  _Said? _said(_Totals totals, List<_Said> eventRows) {
+    if (totals.over case final over?) return _saidOver(over);
+    for (final row in eventRows) {
+      if (!row.resolved && row.color == StatePalette.failed) return row;
+    }
+    return eventRows.firstOrNull;
+  }
 
   _Totals _read(WidgetRef ref) {
     var up = 0;
@@ -610,6 +664,7 @@ class _ServerOverviewState extends ConsumerState<ServerOverview> {
     var cpuSum = 0.0;
     var cpuCount = 0;
     (String, ServerAlertSummary)? over;
+    final healthyServerIds = <String>{};
 
     for (final id in widget.ids) {
       final snap = ref.watch(
@@ -620,6 +675,7 @@ class _ServerOverviewState extends ConsumerState<ServerOverview> {
               conn: conn,
               up: conn.index >= ServerConn.connected.index,
               finished: false,
+              hasErr: srv.status.err != null,
               name: srv.spi.name,
               cpu: null as double?,
               memUsed: 0.0,
@@ -635,6 +691,7 @@ class _ServerOverviewState extends ConsumerState<ServerOverview> {
             conn: conn,
             up: true,
             finished: true,
+            hasErr: ss.err != null,
             name: srv.spi.name,
             cpu: ss.cpu.usedPercent(coreIdx: 0),
             memUsed: ss.mem.total > 0 ? ss.mem.used.toDouble() : 0.0,
@@ -647,6 +704,7 @@ class _ServerOverviewState extends ConsumerState<ServerOverview> {
       );
       if (snap.up) up++;
       if (!snap.finished) continue;
+      if (!snap.hasErr) healthyServerIds.add(id);
 
       if (snap.memTotal > 0) {
         memTotal += snap.memTotal;
@@ -672,6 +730,7 @@ class _ServerOverviewState extends ConsumerState<ServerOverview> {
       mem: memTotal <= 0 ? null : memUsed / memTotal * 100,
       disk: diskTotal <= 0 ? null : diskUsed / diskTotal * 100,
       over: over,
+      healthyServerIds: healthyServerIds,
     );
   }
 }
@@ -761,24 +820,32 @@ class _BentoMeterItem extends StatelessWidget {
   }
 }
 
-typedef _Said = ({Color color, String name, String text, String? at});
+typedef _Said = ({
+  Color color,
+  String name,
+  String text,
+  String? at,
+  bool resolved,
+});
 
 _Said _saidOver((String, ServerAlertSummary) over) => (
   color: StatePalette.warn,
   name: over.$1,
   text: '${over.$2.label} ${over.$2.value}',
   at: null,
+  resolved: false,
 );
 
-_Said _saidOf(ConnectionStat e) {
+_Said _saidOf(ConnectionStat e, {required bool resolved}) {
   final ok = e.result == ConnectionResult.success;
   return (
-    color: ok ? StatePalette.running : StatePalette.failed,
+    color: ok || resolved ? StatePalette.running : StatePalette.failed,
     name: e.serverName,
     text: ok
         ? '${libL10n.conn} · ${e.durationMs} ms'
         : (e.errorMessage.isEmpty ? e.result.name : e.errorMessage),
     at: e.timestamp.toAgoStr(),
+    resolved: !ok && resolved,
   );
 }
 
@@ -792,6 +859,7 @@ class _Totals {
     required this.mem,
     required this.disk,
     required this.over,
+    required this.healthyServerIds,
   });
 
   final int count;
@@ -800,6 +868,7 @@ class _Totals {
   final double? mem;
   final double? disk;
   final (String, ServerAlertSummary)? over;
+  final Set<String> healthyServerIds;
 
   List<_Share> get shares => [
     for (final (kind, name, pct) in [
@@ -837,6 +906,8 @@ class _RecentRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final muted = said.resolved ? scheme.onSurfaceVariant : null;
     return Container(
       height: 35,
       padding: const EdgeInsets.symmetric(horizontal: 13),
@@ -847,16 +918,28 @@ class _RecentRow extends StatelessWidget {
           : null,
       child: Row(
         children: [
-          _Dot(said.color),
+          SizedBox(
+            width: 13,
+            child: Center(
+              child: said.resolved
+                  ? const Icon(
+                      Icons.check_circle_outline,
+                      size: 13,
+                      color: StatePalette.running,
+                    )
+                  : _Dot(said.color),
+            ),
+          ),
           const SizedBox(width: 9),
           SizedBox(
             width: 96,
             child: Text(
               said.name,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 12,
                 height: 1.3,
                 fontWeight: FontWeight.w500,
+                color: muted,
               ),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -866,11 +949,30 @@ class _RecentRow extends StatelessWidget {
           Expanded(
             child: Text(
               said.text,
-              style: const TextStyle(fontSize: 12, height: 1.3),
+              style: TextStyle(fontSize: 12, height: 1.3, color: muted),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
           ),
+          if (said.resolved) ...[
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+              decoration: BoxDecoration(
+                color: StatePalette.running.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(
+                l10n.resolved,
+                style: const TextStyle(
+                  fontSize: 10.5,
+                  height: 1.2,
+                  fontWeight: FontWeight.w500,
+                  color: StatePalette.running,
+                ),
+              ),
+            ),
+          ],
           if (said.at case final at?) ...[
             const SizedBox(width: 9),
             Text(
