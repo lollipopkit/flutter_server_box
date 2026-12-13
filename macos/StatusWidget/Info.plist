@@ -24,10 +24,20 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
-	<!-- The team prefix, which `WidgetStore` needs to name the App Group and
-	     the Keychain group and which is only known once Xcode has signed. -->
+	<!-- The team prefixes, which `WidgetStore` needs to name the App Group and
+	     the Keychain group and which are only known once Xcode has signed. -->
 	<key>AppIdentifierPrefix</key>
 	<string>$(AppIdentifierPrefix)</string>
+	<key>TeamIdentifierPrefix</key>
+	<string>$(TeamIdentifierPrefix)</string>
+	<!-- `WidgetMonitorClient` enforces HTTPS itself unless a server explicitly
+	     opted into plaintext HTTP (`allowInsecure`); ATS would otherwise block
+	     opted-in LAN/Tailscale hostnames. -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
+	</dict>
 	<key>NSExtension</key>
 	<dict>
 		<key>NSExtensionPointIdentifier</key>

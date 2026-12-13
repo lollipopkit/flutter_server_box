@@ -72,11 +72,17 @@ struct WidgetHistoryPoint: Decodable {
 final class WidgetMonitorClient: NSObject {
     private let server: WidgetServer
 
-    fileprivate lazy var session: URLSession = URLSession(
-        configuration: .ephemeral,
-        delegate: self,
-        delegateQueue: nil
-    )
+    fileprivate lazy var session: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        // Keep the TLS 1.2 floor ATS normally enforces even though Info.plist
+        // permits arbitrary loads for servers opted into plaintext HTTP.
+        config.tlsMinimumSupportedProtocolVersion = .TLSv12
+        return URLSession(
+            configuration: config,
+            delegate: self,
+            delegateQueue: nil
+        )
+    }()
 
     init(server: WidgetServer) {
         self.server = server
@@ -125,9 +131,12 @@ final class WidgetMonitorClient: NSObject {
     /// *process* may speak plaintext at all, not whether this server's owner
     /// agreed to send a bearer token over it.
     private func isSendable(_ url: URL) -> Bool {
-        if url.scheme?.lowercased() == "https" { return true }
+        guard let scheme = url.scheme?.lowercased(),
+              let host = url.host?.lowercased(), !host.isEmpty
+        else { return false }
+        if scheme == "https" { return true }
+        guard scheme == "http" else { return false }
         if server.allowInsecure { return true }
-        guard let host = url.host?.lowercased() else { return false }
         return host == "localhost" || host == "127.0.0.1" || host == "::1"
     }
 
@@ -199,7 +208,11 @@ final class WidgetMonitorClient: NSObject {
     }
 
     private func get<T: Decodable>(_ path: String, at base: String) async throws -> T {
-        guard let url = URL(string: base + path) else { throw WidgetError.badUrl }
+        guard let url = URL(string: base + path),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "https" || scheme == "http",
+              let host = url.host, !host.isEmpty
+        else { throw WidgetError.badUrl }
         guard isSendable(url) else { throw WidgetError.insecure }
         guard let token = WidgetStore.token(for: server.id), !token.isEmpty else {
             throw WidgetError.noToken
@@ -245,7 +258,20 @@ final class WidgetMonitorClient: NSObject {
     }
 }
 
-extension WidgetMonitorClient: URLSessionDelegate {
+extension WidgetMonitorClient: URLSessionTaskDelegate {
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        // Refuse redirects (matching the app's `followRedirects: false`) so a
+        // 3xx cannot downgrade HTTPS to HTTP or leak the bearer token to
+        // another host while ATS arbitrary loads are enabled.
+        completionHandler(nil)
+    }
+
     func urlSession(
         _ session: URLSession,
         didReceive challenge: URLAuthenticationChallenge,

@@ -573,10 +573,15 @@ verify_app_renderer() {
 # a group lands in the first entry, and `flutter_secure_storage` names none:
 # the database's encryption key is stored through it, and moving it to the
 # group the widget can read would be a change nobody asked for.
-verify_widget_extension() {
+verify_widget_extension() (
   local app="$1"
   local appex="$app/Contents/PlugIns/StatusWidgetExtension.appex"
-  local app_ents appex_ents first group="${APPLE_TEAM_ID}.${APP_BUNDLE_ID}"
+  local first group="${APPLE_TEAM_ID}.${APP_BUNDLE_ID}"
+  # Not `local`: macOS ships bash 3.2, which unsets function locals before
+  # firing the subshell EXIT trap on explicit `exit`, tripping `set -u`.
+  app_ents=''
+  appex_ents=''
+  trap 'rm -f "${app_ents:-}" "${appex_ents:-}"' EXIT
 
   if [[ ! -d "$appex" ]]; then
     echo "the widget extension is not embedded: $appex" >&2
@@ -595,38 +600,36 @@ verify_widget_extension() {
   sandbox="$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.app-sandbox' "$appex_ents" 2>/dev/null || true)"
   [[ "$sandbox" == true ]] || {
     echo "the widget extension is not sandboxed; WidgetKit will not load it" >&2
-    rm -f "$app_ents" "$appex_ents"
     exit 1
   }
   sandbox="$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.app-sandbox' "$app_ents" 2>/dev/null || true)"
   [[ "$sandbox" == false ]] || {
     echo "the app's sandbox entitlement is '$sandbox'; the terminal and its data path need it off" >&2
-    rm -f "$app_ents" "$appex_ents"
     exit 1
   }
 
   first="$(/usr/libexec/PlistBuddy -c 'Print :keychain-access-groups:0' "$app_ents" 2>/dev/null || true)"
   [[ "$first" == "$group" ]] || {
     echo "the app's first keychain group is '$first', expected $group" >&2
-    rm -f "$app_ents" "$appex_ents"
     exit 1
   }
-  local ents
-  for ents in "$app_ents" "$appex_ents"; do
-    /usr/libexec/PlistBuddy -c 'Print :keychain-access-groups' "$ents" 2>/dev/null | grep -qx "    $group.widgets" || {
-      echo "the keychain group $group.widgets is missing from the signature of ${ents##*/}" >&2
-      rm -f "$app_ents" "$appex_ents"
+  local pair target ents keychain_groups app_groups
+  for pair in "$app"$'\t'"$app_ents" "$appex"$'\t'"$appex_ents"; do
+    target="${pair%%$'\t'*}"
+    ents="${pair#*$'\t'}"
+    keychain_groups="$(/usr/libexec/PlistBuddy -c 'Print :keychain-access-groups' "$ents" 2>/dev/null || true)"
+    grep -qxF "    $group.widgets" <<<"$keychain_groups" || {
+      echo "the keychain group $group.widgets is missing from the signature of $target" >&2
       exit 1
     }
-    /usr/libexec/PlistBuddy -c 'Print :com.apple.security.application-groups' "$ents" 2>/dev/null | grep -qx "    $group" || {
-      echo "the App Group $group is missing from the signature of ${ents##*/}" >&2
-      rm -f "$app_ents" "$appex_ents"
+    app_groups="$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.application-groups' "$ents" 2>/dev/null || true)"
+    grep -qxF "    $group" <<<"$app_groups" || {
+      echo "the App Group $group is missing from the signature of $target" >&2
       exit 1
     }
   done
-  rm -f "$app_ents" "$appex_ents"
   echo "$appex: sandboxed, shares the widgets' groups, the app's own keychain group first"
-}
+)
 
 built_dmgs=()
 last_app_path=''

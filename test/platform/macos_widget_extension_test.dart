@@ -9,6 +9,9 @@ void main() {
   const release = 'macos/Runner/Release.entitlements';
   const debugProfile = 'macos/Runner/DebugProfile.entitlements';
   const extension = 'macos/StatusWidget/StatusWidget.entitlements';
+  const appPlist = 'macos/Runner/Info.plist';
+  const macExtensionPlist = 'macos/StatusWidget/Info.plist';
+  const iosExtensionPlist = 'ios/StatusWidget/Info.plist';
   const pbxproj = 'macos/Runner.xcodeproj/project.pbxproj';
 
   String read(String path) => File(path).readAsStringSync();
@@ -57,5 +60,63 @@ void main() {
 
   test('the Live Activity stays on iOS', () {
     expect(read(pbxproj), isNot(contains('TerminalLiveActivity')));
+  });
+
+  test('all StatusWidgetExtension configs enforce extension-safe APIs', () {
+    final content = read(pbxproj);
+    for (final configId in const [
+      '5A7D00000000000000000020',
+      '5A7D00000000000000000021',
+      '5A7D00000000000000000022',
+    ]) {
+      final match = RegExp(
+        '$configId /\\* [^/]+ \\*/ = \\{(.*?)\\n\\t\\t\\};',
+        dotAll: true,
+      ).firstMatch(content);
+      expect(match, isNotNull, reason: 'missing build config $configId');
+      expect(
+        match!.group(1),
+        contains('APPLICATION_EXTENSION_API_ONLY = YES;'),
+        reason: 'config $configId must set APPLICATION_EXTENSION_API_ONLY = YES',
+      );
+    }
+  });
+
+  test('macOS app and widget extension expose both signing prefixes', () {
+    for (final path in const [appPlist, macExtensionPlist]) {
+      final plist = read(path);
+      expect(
+        RegExp(
+          r'<key>AppIdentifierPrefix</key>\s*<string>\$\(AppIdentifierPrefix\)</string>',
+        ).hasMatch(plist),
+        isTrue,
+        reason: '$path must expose AppIdentifierPrefix',
+      );
+      expect(
+        RegExp(
+          r'<key>TeamIdentifierPrefix</key>\s*<string>\$\(TeamIdentifierPrefix\)</string>',
+        ).hasMatch(plist),
+        isTrue,
+        reason: '$path must expose TeamIdentifierPrefix',
+      );
+    }
+  });
+
+  test('widget extensions allow opted-in plaintext HTTP via ATS', () {
+    for (final path in const [macExtensionPlist, iosExtensionPlist]) {
+      final plist = read(path);
+      final ats = RegExp(
+        r'<key>NSAppTransportSecurity</key>\s*<dict>(.*?)</dict>',
+        dotAll: true,
+      ).firstMatch(plist);
+      expect(ats, isNotNull, reason: '$path must declare NSAppTransportSecurity');
+      expect(
+        RegExp(
+          r'<key>NSAllowsArbitraryLoads</key>\s*<true\s*/>',
+        ).hasMatch(ats!.group(1)!),
+        isTrue,
+        reason: '$path must set NSAllowsArbitraryLoads = true for allowInsecure',
+      );
+    }
   });
 }

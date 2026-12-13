@@ -15,7 +15,8 @@
 	<true/>
 	<!-- The team-prefixed form, which a Developer ID app can be signed for
 	     without a profile registering a `group.` name. `WidgetStore` derives
-	     the same string from `AppIdentifierPrefix`. -->
+	     the same string from `TeamIdentifierPrefix` (falling back to
+	     `AppIdentifierPrefix`). -->
 	<key>com.apple.security.application-groups</key>
 	<array>
 		<string>$(TeamIdentifierPrefix)com.lollipopkit.toolbox</string>

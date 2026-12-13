@@ -121,24 +121,35 @@ enum WidgetStore {
     /// (`TEAMID.com.lollipopkit.toolbox`) is the one an app can be signed for
     /// without a profile that registers the group, which a `group.` name needs;
     /// the unsandboxed app and its sandboxed extension both carry it. The
-    /// prefix is only knowable at run time, so it is read the way the Keychain
-    /// group's is (`AppIdentifierPrefix` in Info.plist).
+    /// prefix is only knowable at run time, so it is read from Info.plist
+    /// (`TeamIdentifierPrefix`, falling back to `AppIdentifierPrefix`).
     private static var groupId: String? {
 #if os(macOS)
-        guard let prefix = teamPrefix else { return nil }
+        guard let prefix = plistPrefix(forKey: "TeamIdentifierPrefix") ?? appIdentifierPrefix else {
+            return nil
+        }
         return "\(prefix)com.lollipopkit.toolbox"
 #else
         return appGroupId
 #endif
     }
 
-    /// `$(AppIdentifierPrefix)` as Xcode substituted it into this bundle's
-    /// Info.plist — "TEAMID." — or nil while it is still the unexpanded macro.
-    private static var teamPrefix: String? {
-        guard let prefix = Bundle.main.object(forInfoDictionaryKey: "AppIdentifierPrefix") as? String,
+    /// Reads a signing prefix Xcode substituted into this bundle's Info.plist
+    /// — `"TEAMID."` — or nil when it is empty (e.g. ad-hoc builds without a
+    /// team), malformed, or still an unexpanded `$(...)` macro.
+    private static func plistPrefix(forKey key: String) -> String? {
+        guard let prefix = Bundle.main.object(forInfoDictionaryKey: key) as? String,
+              prefix.count > 1,
+              prefix.hasSuffix("."),
               !prefix.hasPrefix("$(")
         else { return nil }
         return prefix
+    }
+
+    /// `$(AppIdentifierPrefix)` as Xcode substituted it into this bundle's
+    /// Info.plist — "TEAMID." — or nil when empty or unexpanded.
+    private static var appIdentifierPrefix: String? {
+        plistPrefix(forKey: "AppIdentifierPrefix")
     }
 
     private static let keychainService = "tech.lolli.toolbox.widget.monitor.token"
@@ -158,7 +169,7 @@ enum WidgetStore {
     /// but the extension's would not, which is a widget that reads nothing
     /// rather than one that reads the wrong thing.
     private static var accessGroup: String? {
-        guard let prefix = teamPrefix else { return nil }
+        guard let prefix = appIdentifierPrefix else { return nil }
         return "\(prefix)com.lollipopkit.toolbox.widgets"
     }
 
