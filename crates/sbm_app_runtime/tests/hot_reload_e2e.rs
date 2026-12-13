@@ -517,3 +517,169 @@ async fn cron_pilot_plugin_reactive_ui_crud_and_streaming_job() {
     let api_tasks: serde_json::Value = serde_json::from_str(api_val.as_str().unwrap()).unwrap();
     assert_eq!(api_tasks.as_array().unwrap().len(), 2);
 }
+
+struct MockUsersHost {
+    root_scripts: std::sync::Mutex<Vec<String>>,
+}
+
+#[async_trait]
+impl AppHost for MockUsersHost {
+    async fn exec(&self, script: String, _stdin: Option<Vec<u8>>) -> Result<ExecOutput, AppError> {
+        let stdout = if script.contains("SrvBoxUsers.Passwd") {
+            concat!(
+                "SrvBoxUsers.Current\talice\n",
+                "SrvBoxUsers.UidMin\t1000\n",
+                "SrvBoxUsers.GidMin\t1000\n",
+                "SrvBoxUsers.Passwd\n",
+                "root:x:0:0:root:/root:/bin/bash\n",
+                "alice:x:1000:1000:Alice:/home/alice:/bin/bash\n",
+                "bob:x:1001:1001:Bob:/home/bob:/usr/sbin/nologin\n",
+                "SrvBoxUsers.Group\n",
+                "root:x:0:\n",
+                "sudo:x:27:alice\n",
+                "alice:x:1000:\n",
+                "bob:x:1001:\n",
+                "SrvBoxUsers.LocalGroup\n",
+                "root:x:0:\n",
+                "sudo:x:27:alice\n",
+                "alice:x:1000:\n",
+                "bob:x:1001:\n",
+            )
+            .as_bytes()
+            .to_vec()
+        } else if script.contains("SrvBoxUserDetail.Shadow") {
+            concat!(
+                "SrvBoxUserDetail.Shadow\n",
+                "alice:$6$hash:20000:0:99999:7:::\n",
+                "SrvBoxUserDetail.Status\n",
+                "SrvBoxUserDetail.Keys\n",
+                "ssh-ed25519\n",
+                "ssh-ed25519\n",
+                "SrvBoxUserDetail.KeysRead\n",
+                "SrvBoxUserDetail.Sudo\n",
+                "    (ALL : ALL) NOPASSWD: ALL\n",
+            )
+            .as_bytes()
+            .to_vec()
+        } else {
+            Vec::new()
+        };
+        Ok(ExecOutput { status: 0, stdout, stderr: Vec::new() })
+    }
+
+    async fn exec_root(&self, script: String) -> Result<ExecOutput, AppError> {
+        self.root_scripts.lock().unwrap().push(script);
+        Ok(ExecOutput { status: 0, stdout: Vec::new(), stderr: Vec::new() })
+    }
+}
+
+#[tokio::test]
+async fn lk_users_plugin_reactive_spec_inspect_and_root_mutations_e2e() {
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../assets/plugins/lk.users.fsba");
+    let Ok(fsba) = std::fs::read(&path) else {
+        return;
+    };
+
+    let root = tempdir().unwrap();
+    #[cfg(feature = "pulley")]
+    let engine = build_engine(true).unwrap();
+    #[cfg(not(feature = "pulley"))]
+    let engine = build_engine(false).unwrap();
+    let mgr = PluginManager::with_engine(root.path().to_path_buf(), engine).unwrap();
+
+    let snap = mgr.install_fsba(&fsba, "en", true).unwrap();
+    assert_eq!(snap.id, "lk.users");
+    assert!(snap.has_reactive_ui);
+    assert!(snap.has_server_card);
+
+    let host = Arc::new(MockUsersHost { root_scripts: std::sync::Mutex::new(Vec::new()) });
+
+    // 1. Validate reactive UiSpec
+    let spec_val = mgr.invoke("lk.users", ExportKind::Ui, "spec", &json!({}), host.clone()).await.unwrap();
+    let spec = sbm_app_runtime::ui::parse_ui_spec_str(spec_val.as_str().unwrap()).unwrap();
+    assert_eq!(spec.init_action.as_deref(), Some("load"));
+    assert!(spec.pages.contains_key("user_detail"));
+    assert!(spec.pages.contains_key("group_detail"));
+    assert!(spec.sheets.contains_key("user_editor"));
+    assert!(spec.sheets.contains_key("delete_user"));
+    assert!(spec.sheets.contains_key("group_editor"));
+
+    // 2. Load catalog
+    let load_val = mgr
+        .invoke("lk.users", ExportKind::Ui, "action", &json!({"actionId": "load", "payload": "{}"}), host.clone())
+        .await
+        .unwrap();
+    let load_res = sbm_app_runtime::ui::parse_ui_action_result_str(load_val.as_str().unwrap()).unwrap();
+    assert_eq!(load_res.patch["currentUser"], json!("alice"));
+    assert_eq!(load_res.patch["users"].as_array().unwrap().len(), 3);
+    assert_eq!(load_res.patch["groups"].as_array().unwrap().len(), 4);
+
+    // 3. Inspect user detail (verifies duplicate SSH key counting & sudo rule)
+    let inspect_val = mgr
+        .invoke(
+            "lk.users",
+            ExportKind::Ui,
+            "action",
+            &json!({"actionId": "inspect_user", "payload": json!({"name": "alice"}).to_string()}),
+            host.clone(),
+        )
+        .await
+        .unwrap();
+    let inspect_res = sbm_app_runtime::ui::parse_ui_action_result_str(inspect_val.as_str().unwrap()).unwrap();
+    assert_eq!(inspect_res.patch["detailSshKeysText"], json!("2 (ed25519)"));
+    assert_eq!(inspect_res.patch["detailSudoRule"], json!("NOPASSWD: ALL"));
+    assert_eq!(inspect_res.patch["detailUserDeletable"], json!(false));
+
+    // 4. Create user via exec_root (clears password in state patch)
+    let create_payload = json!({
+        "draftUserIsEdit": false,
+        "draftUserName": "deploy",
+        "draftUserComment": "Deploy Bot",
+        "draftUserHome": "/home/deploy",
+        "draftUserShell": "/bin/bash",
+        "draftUserPrimaryGroup": "",
+        "draftUserExtraGroups": "sudo",
+        "draftUserPassword": "secret-pw",
+        "draftUserCreateHome": true,
+        "draftUserMoveHome": false,
+        "draftUserSystem": false
+    })
+    .to_string();
+    let save_val = mgr
+        .invoke(
+            "lk.users",
+            ExportKind::Ui,
+            "action",
+            &json!({"actionId": "save_user", "payload": create_payload}),
+            host.clone(),
+        )
+        .await
+        .unwrap();
+    let save_res = sbm_app_runtime::ui::parse_ui_action_result_str(save_val.as_str().unwrap()).unwrap();
+    assert_eq!(save_res.patch["draftUserPassword"], json!(""));
+    let scripts = host.root_scripts.lock().unwrap();
+    assert_eq!(scripts.len(), 1);
+    assert!(scripts[0].contains("useradd -m"));
+    assert!(scripts[0].contains("chpasswd <<'SrvBoxUserPassword'"));
+    drop(scripts);
+
+    // 5. Refuses deleting root or current user
+    let del_root = mgr
+        .invoke(
+            "lk.users",
+            ExportKind::Ui,
+            "action",
+            &json!({"actionId": "delete_user", "payload": json!({"deleteUserName": "root"}).to_string()}),
+            host.clone(),
+        )
+        .await;
+    assert!(del_root.is_err());
+
+    // 6. Card & API
+    let card_val = mgr.invoke("lk.users", ExportKind::Ui, "card", &json!({}), host.clone()).await.unwrap();
+    sbm_app_runtime::ui::parse_ui_tree_str(card_val.as_str().unwrap()).unwrap();
+    let api_val = mgr.invoke("lk.users", ExportKind::Api, "listCatalog", &json!({}), host).await.unwrap();
+    let catalog: serde_json::Value = serde_json::from_str(api_val.as_str().unwrap()).unwrap();
+    assert_eq!(catalog["current_user"], json!("alice"));
+}

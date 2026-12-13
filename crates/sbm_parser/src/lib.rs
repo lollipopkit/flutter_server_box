@@ -49,7 +49,6 @@ pub mod tmux;
 pub mod top_procs;
 pub mod types;
 pub mod ubuntu_pro;
-pub mod users;
 pub mod waf;
 pub mod windows;
 

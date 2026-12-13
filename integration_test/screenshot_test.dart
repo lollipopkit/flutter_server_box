@@ -47,7 +47,6 @@ import 'package:server_box/view/page/process/process.dart';
 import 'package:server_box/view/page/services/services.dart';
 import 'package:server_box/view/page/shares/page.dart';
 import 'package:server_box/view/page/storage/page.dart';
-import 'package:server_box/view/page/users/users.dart';
 import 'package:xterm_plus/ui.dart' hide TerminalThemes;
 
 /// Optional comma-separated subset of feature names to capture; empty = all.
@@ -1205,12 +1204,6 @@ void main() {
       );
 
       // 8. users
-      await pushAndSnap(
-        'users',
-        primary,
-        (ctx, spi) => UsersPage.route.go(ctx, SpiRequiredArgs(spi)),
-      );
-
       // 9. agent
       if (wanted.contains('agent')) {
         await goTab(AppTab.agent);

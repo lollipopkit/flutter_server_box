@@ -28,7 +28,6 @@ import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/terminal/terminal_session.dart';
 import 'package:server_box/data/terminal/terminal_source.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
-import 'package:server_box/src/rust/api/users.dart';
 import 'package:server_box/view/page/agent/permissions.dart';
 import 'package:server_box/view/page/agent/settings.dart';
 import 'package:server_box/view/page/backup.dart';
@@ -87,9 +86,6 @@ import 'package:server_box/view/page/tailscale/edit.dart';
 import 'package:server_box/view/page/uptimer/common.dart';
 import 'package:server_box/view/page/uptimer/detail.dart';
 import 'package:server_box/view/page/uptimer/edit.dart';
-import 'package:server_box/view/page/users/group_detail.dart';
-import 'package:server_box/view/page/users/user_detail.dart';
-import 'package:server_box/view/page/users/users.dart';
 import 'package:server_box/view/page/virt/backup_jobs.dart';
 import 'package:server_box/view/page/virt/create.dart';
 import 'package:server_box/view/page/virt/guest.dart';
@@ -127,32 +123,6 @@ void main() {
     addTearDown(client.dispose);
     return client;
   }
-
-  const user = SystemUser(
-    name: 'u',
-    uid: 1000,
-    gid: 1000,
-    comment: '',
-    home: '/home/u',
-    shell: '/bin/sh',
-    primaryGroup: 'u',
-    supplementaryGroups: [],
-  );
-  const group = SystemGroup(
-    name: 'u',
-    gid: 1000,
-    members: [],
-    primaryMembers: ['u'],
-    local: true,
-  );
-  const catalog = UserCatalog(
-    currentUser: 'u',
-    uidMin: 1000,
-    gidMin: 1000,
-    users: [user],
-    groups: [group],
-  );
-  Future<bool> unchanged(Object _) async => false;
 
   const pushEntry = MonitorPushEntry(
     name: 'phone',
@@ -231,16 +201,6 @@ void main() {
     ),
     'DesktopSettingsPage': (c) => DesktopSettingsPage.route.go(c),
     'FirewallPage': (c) => FirewallPage.route.go(c, onServer()),
-    'GroupDetailPage': (c) => GroupDetailPage.route.go(
-      c,
-      GroupDetailPageArgs(
-        spi: stored(),
-        group: group,
-        catalog: catalog,
-        onEdit: unchanged,
-        onDelete: unchanged,
-      ),
-    ),
     'HomeTabsConfigPage': (c) => HomeTabsConfigPage.route.go(c),
     'IPerfPage': (c) => IPerfPage.route.go(c, onServer()),
     'IosSettingsPage': (c) => IosSettingsPage.route.go(c),
@@ -377,17 +337,6 @@ void main() {
       ),
     ),
     'UptimerEditPage': (c) => UptimerEditPage.route.go(c),
-    'UserDetailPage': (c) => UserDetailPage.route.go(
-      c,
-      UserDetailPageArgs(
-        spi: stored(),
-        user: user,
-        catalog: catalog,
-        onEdit: unchanged,
-        onDelete: unchanged,
-      ),
-    ),
-    'UsersPage': (c) => UsersPage.route.go(c, onServer()),
     'VirtBackupJobPage': (c) => VirtBackupJobPage.route.go(
       c,
       VirtBackupJobArgs(serverId: stored().id),

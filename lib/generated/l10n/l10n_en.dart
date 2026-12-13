@@ -1978,93 +1978,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Some of the data could not be deleted, and this build still cannot open what is left. Reinstall the newer version to reach it.';
 
   @override
-  String get systemUsers => 'Users';
-
-  @override
-  String get userManagerLinuxOnly =>
-      'System user management currently supports Linux servers.';
-
-  @override
-  String get userRegularAccount => 'Regular';
-
-  @override
-  String get userCurrentAccount => 'Current account';
-
-  @override
-  String get userSystemAccount => 'System account';
-
-  @override
-  String get userUid => 'UID';
-
-  @override
-  String get userLoginStatus => 'Status';
-
-  @override
-  String get userLoginEnabled => 'Login enabled';
-
-  @override
-  String get userDetailAccount => 'Account';
-
-  @override
-  String get userDetailSecurity => 'Security';
-
-  @override
-  String get userSshKeys => 'SSH keys';
-
-  @override
-  String get userExpires => 'Expires';
-
-  @override
   String get userNever => 'Never';
 
   @override
-  String get userPasswordSet => 'Set';
-
-  @override
-  String get userPasswordLocked => 'Locked';
-
-  @override
-  String get userPasswordNone => 'None';
-
-  @override
-  String get userSuperuser => 'Superuser';
-
-  @override
   String get userOpenShell => 'Open shell';
-
-  @override
-  String get userRootChangesWarning =>
-      'Changes to root take effect in every session at once.';
-
-  @override
-  String get userComment => 'Comment';
-
-  @override
-  String get userPrimaryGroup => 'Primary group';
-
-  @override
-  String get userSupplementaryGroups => 'Supplementary groups';
-
-  @override
-  String get userLoginShell => 'Login shell';
-
-  @override
-  String get userCreateHome => 'Create home directory';
-
-  @override
-  String get userMoveHome =>
-      'Move the existing home directory when the path changes';
-
-  @override
-  String get userRemoveHome => 'Remove the home directory';
-
-  @override
-  String get userPasswordCreateTip =>
-      'Leave the password empty to create a password-locked account.';
-
-  @override
-  String get userPasswordEditTip =>
-      'Leave the password empty to keep the existing password.';
 
   @override
   String funcUnavailableFmt(String func) {
@@ -6978,27 +6895,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String termTextLetGo(int count) {
     return 'Earlier lines no longer kept: $count';
   }
-
-  @override
-  String get systemGroups => 'Groups';
-
-  @override
-  String get userGid => 'GID';
-
-  @override
-  String get userGroupMembers => 'Members';
-
-  @override
-  String get userPrimaryMembers => 'Primary members';
-
-  @override
-  String get userSystemGroup => 'System group';
-
-  @override
-  String get userMembersHint => 'alice,bob';
-
-  @override
-  String get userRegularGroup => 'Regular';
 
   @override
   String get termMetricsBar => 'Server readings under the terminal';

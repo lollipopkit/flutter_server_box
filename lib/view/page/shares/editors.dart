@@ -6,7 +6,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/data/admin/shares_manager.dart';
 import 'package:server_box/data/model/admin/shares.dart';
-import 'package:server_box/data/model/admin/system_user.dart';
 
 final class _SmbEditorState {
   const _SmbEditorState({
@@ -199,8 +198,7 @@ Future<SmbShare?> showSmbShareEditorSheet(
   BuildContext context, {
   SmbShare? original,
   required List<String> folders,
-  required List<SystemUser> users,
-  required int uidMin,
+  required List<String> accounts,
 }) async {
   final name = TextEditingController(text: original?.name ?? '');
   final path = TextEditingController(text: original?.path ?? '/mnt/');
@@ -274,17 +272,15 @@ Future<SmbShare?> showSmbShareEditorSheet(
                   title: Text(l10n.sharingRecycleOption),
                   onChanged: (value) => notifier.setRecycle(value ?? false),
                 ),
-                if (users.isNotEmpty) ...[
+                if (accounts.isNotEmpty) ...[
                   Text(l10n.sharingUsersHint, style: UIs.text12Grey),
-                  for (final user in users.where(
-                    (u) => !u.isSystem(uidMin) && !u.isRoot,
-                  ))
+                  for (final account in accounts)
                     CheckboxListTile(
                       dense: true,
-                      value: form.selectedUsers.contains(user.name),
-                      title: Text(user.name),
+                      value: form.selectedUsers.contains(account),
+                      title: Text(account),
                       onChanged: (value) =>
-                          notifier.toggleUser(user.name, value == true),
+                          notifier.toggleUser(account, value == true),
                     ),
                 ],
               ],

@@ -67,7 +67,6 @@ void main() {
       ServerFuncBtn.systemd.name,
       ServerFuncBtn.portForward.name,
       ServerFuncBtn.power.name,
-      ServerFuncBtn.users.name,
     ]);
   });
 
@@ -96,7 +95,6 @@ void main() {
       (1051, ServerFuncBtn.systemd),
       (1340, ServerFuncBtn.portForward),
       (1491, ServerFuncBtn.power),
-      (1579, ServerFuncBtn.users),
       (1617, ServerFuncBtn.remoteDesktop),
       (1719, ServerFuncBtn.firewall),
       (1719, ServerFuncBtn.storage),
@@ -205,7 +203,6 @@ void main() {
         ServerFuncBtn.systemd.name,
         ServerFuncBtn.portForward.name,
         ServerFuncBtn.power.name,
-        ServerFuncBtn.users.name,
         ServerFuncBtn.remoteDesktop.name,
       ]),
     );

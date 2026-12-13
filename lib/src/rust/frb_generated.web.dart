@@ -39,7 +39,6 @@ import 'api/ssh_crypto.dart';
 import 'api/storage.dart';
 import 'api/tailscale.dart';
 import 'api/tmux.dart';
-import 'api/users.dart';
 import 'api/virt.dart';
 import 'api/virt_libvirt.dart';
 import 'api/virt_model.dart';
@@ -623,9 +622,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   GpuMem dco_decode_box_autoadd_gpu_mem(dynamic raw);
 
   @protected
-  GroupDraft dco_decode_box_autoadd_group_draft(dynamic raw);
-
-  @protected
   GuestKind dco_decode_box_autoadd_guest_kind(dynamic raw);
 
   @protected
@@ -680,9 +676,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MoshPredictionOverlay dco_decode_box_autoadd_mosh_prediction_overlay(
     dynamic raw,
   );
-
-  @protected
-  PasswordState dco_decode_box_autoadd_password_state(dynamic raw);
 
   @protected
   Plan dco_decode_box_autoadd_plan(dynamic raw);
@@ -803,13 +796,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Swap dco_decode_box_autoadd_swap(dynamic raw);
 
   @protected
-  SystemGroup dco_decode_box_autoadd_system_group(dynamic raw);
-
-  @protected
   SystemType dco_decode_box_autoadd_system_type(dynamic raw);
-
-  @protected
-  SystemUser dco_decode_box_autoadd_system_user(dynamic raw);
 
   @protected
   TmuxSessionListingItem dco_decode_box_autoadd_tmux_session_listing_item(
@@ -845,12 +832,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   UfwSnapshot dco_decode_box_autoadd_ufw_snapshot(dynamic raw);
-
-  @protected
-  UserDraft dco_decode_box_autoadd_user_draft(dynamic raw);
-
-  @protected
-  UserError dco_decode_box_autoadd_user_error(dynamic raw);
 
   @protected
   VirtCiIpv4 dco_decode_box_autoadd_virt_ci_ipv_4(dynamic raw);
@@ -1133,9 +1114,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Graphics dco_decode_graphics(dynamic raw);
-
-  @protected
-  GroupDraft dco_decode_group_draft(dynamic raw);
 
   @protected
   GuestKind dco_decode_guest_kind(dynamic raw);
@@ -1511,12 +1489,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<SwapArea> dco_decode_list_swap_area(dynamic raw);
 
   @protected
-  List<SystemGroup> dco_decode_list_system_group(dynamic raw);
-
-  @protected
-  List<SystemUser> dco_decode_list_system_user(dynamic raw);
-
-  @protected
   List<TailscalePeerItem> dco_decode_list_tailscale_peer_item(dynamic raw);
 
   @protected
@@ -1782,9 +1754,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MoshConnectData? dco_decode_opt_box_autoadd_mosh_connect_data(dynamic raw);
 
   @protected
-  PasswordState? dco_decode_opt_box_autoadd_password_state(dynamic raw);
-
-  @protected
   PluginWatchEvent? dco_decode_opt_box_autoadd_plugin_watch_event(dynamic raw);
 
   @protected
@@ -1870,9 +1839,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Swap? dco_decode_opt_box_autoadd_swap(dynamic raw);
 
   @protected
-  SystemGroup? dco_decode_opt_box_autoadd_system_group(dynamic raw);
-
-  @protected
   SystemType? dco_decode_opt_box_autoadd_system_type(dynamic raw);
 
   @protected
@@ -1900,9 +1866,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   UfwLogLevel? dco_decode_opt_box_autoadd_ufw_log_level(dynamic raw);
-
-  @protected
-  UserError? dco_decode_opt_box_autoadd_user_error(dynamic raw);
 
   @protected
   VirtCiIpv4? dco_decode_opt_box_autoadd_virt_ci_ipv_4(dynamic raw);
@@ -1975,9 +1938,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Outcome dco_decode_outcome(dynamic raw);
-
-  @protected
-  PasswordState dco_decode_password_state(dynamic raw);
 
   @protected
   PendingField dco_decode_pending_field(dynamic raw);
@@ -2341,13 +2301,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SwapArea dco_decode_swap_area(dynamic raw);
 
   @protected
-  SystemGroup dco_decode_system_group(dynamic raw);
-
-  @protected
   SystemType dco_decode_system_type(dynamic raw);
-
-  @protected
-  SystemUser dco_decode_system_user(dynamic raw);
 
   @protected
   TailscalePeerItem dco_decode_tailscale_peer_item(dynamic raw);
@@ -2429,18 +2383,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   UsbNaming dco_decode_usb_naming(dynamic raw);
-
-  @protected
-  UserCatalog dco_decode_user_catalog(dynamic raw);
-
-  @protected
-  UserDetail dco_decode_user_detail(dynamic raw);
-
-  @protected
-  UserDraft dco_decode_user_draft(dynamic raw);
-
-  @protected
-  UserError dco_decode_user_error(dynamic raw);
 
   @protected
   BigInt dco_decode_usize(dynamic raw);
@@ -3146,9 +3088,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   GpuMem sse_decode_box_autoadd_gpu_mem(SseDeserializer deserializer);
 
   @protected
-  GroupDraft sse_decode_box_autoadd_group_draft(SseDeserializer deserializer);
-
-  @protected
   GuestKind sse_decode_box_autoadd_guest_kind(SseDeserializer deserializer);
 
   @protected
@@ -3207,11 +3146,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   MoshPredictionOverlay sse_decode_box_autoadd_mosh_prediction_overlay(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  PasswordState sse_decode_box_autoadd_password_state(
     SseDeserializer deserializer,
   );
 
@@ -3382,13 +3316,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Swap sse_decode_box_autoadd_swap(SseDeserializer deserializer);
 
   @protected
-  SystemGroup sse_decode_box_autoadd_system_group(SseDeserializer deserializer);
-
-  @protected
   SystemType sse_decode_box_autoadd_system_type(SseDeserializer deserializer);
-
-  @protected
-  SystemUser sse_decode_box_autoadd_system_user(SseDeserializer deserializer);
 
   @protected
   TmuxSessionListingItem sse_decode_box_autoadd_tmux_session_listing_item(
@@ -3430,12 +3358,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   UfwSnapshot sse_decode_box_autoadd_ufw_snapshot(SseDeserializer deserializer);
-
-  @protected
-  UserDraft sse_decode_box_autoadd_user_draft(SseDeserializer deserializer);
-
-  @protected
-  UserError sse_decode_box_autoadd_user_error(SseDeserializer deserializer);
 
   @protected
   VirtCiIpv4 sse_decode_box_autoadd_virt_ci_ipv_4(SseDeserializer deserializer);
@@ -3776,9 +3698,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Graphics sse_decode_graphics(SseDeserializer deserializer);
-
-  @protected
-  GroupDraft sse_decode_group_draft(SseDeserializer deserializer);
 
   @protected
   GuestKind sse_decode_guest_kind(SseDeserializer deserializer);
@@ -4224,12 +4143,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<SwapArea> sse_decode_list_swap_area(SseDeserializer deserializer);
 
   @protected
-  List<SystemGroup> sse_decode_list_system_group(SseDeserializer deserializer);
-
-  @protected
-  List<SystemUser> sse_decode_list_system_user(SseDeserializer deserializer);
-
-  @protected
   List<TailscalePeerItem> sse_decode_list_tailscale_peer_item(
     SseDeserializer deserializer,
   );
@@ -4561,11 +4474,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  PasswordState? sse_decode_opt_box_autoadd_password_state(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   PluginWatchEvent? sse_decode_opt_box_autoadd_plugin_watch_event(
     SseDeserializer deserializer,
   );
@@ -4681,11 +4589,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Swap? sse_decode_opt_box_autoadd_swap(SseDeserializer deserializer);
 
   @protected
-  SystemGroup? sse_decode_opt_box_autoadd_system_group(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   SystemType? sse_decode_opt_box_autoadd_system_type(
     SseDeserializer deserializer,
   );
@@ -4717,11 +4620,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   UfwLogLevel? sse_decode_opt_box_autoadd_ufw_log_level(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  UserError? sse_decode_opt_box_autoadd_user_error(
     SseDeserializer deserializer,
   );
 
@@ -4830,9 +4728,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Outcome sse_decode_outcome(SseDeserializer deserializer);
-
-  @protected
-  PasswordState sse_decode_password_state(SseDeserializer deserializer);
 
   @protected
   PendingField sse_decode_pending_field(SseDeserializer deserializer);
@@ -5234,13 +5129,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SwapArea sse_decode_swap_area(SseDeserializer deserializer);
 
   @protected
-  SystemGroup sse_decode_system_group(SseDeserializer deserializer);
-
-  @protected
   SystemType sse_decode_system_type(SseDeserializer deserializer);
-
-  @protected
-  SystemUser sse_decode_system_user(SseDeserializer deserializer);
 
   @protected
   TailscalePeerItem sse_decode_tailscale_peer_item(
@@ -5328,18 +5217,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   UsbNaming sse_decode_usb_naming(SseDeserializer deserializer);
-
-  @protected
-  UserCatalog sse_decode_user_catalog(SseDeserializer deserializer);
-
-  @protected
-  UserDetail sse_decode_user_detail(SseDeserializer deserializer);
-
-  @protected
-  UserDraft sse_decode_user_draft(SseDeserializer deserializer);
-
-  @protected
-  UserError sse_decode_user_error(SseDeserializer deserializer);
 
   @protected
   BigInt sse_decode_usize(SseDeserializer deserializer);
@@ -6183,12 +6060,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_box_autoadd_gpu_mem(GpuMem self, SseSerializer serializer);
 
   @protected
-  void sse_encode_box_autoadd_group_draft(
-    GroupDraft self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_box_autoadd_guest_kind(
     GuestKind self,
     SseSerializer serializer,
@@ -6272,12 +6143,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_mosh_prediction_overlay(
     MoshPredictionOverlay self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_password_state(
-    PasswordState self,
     SseSerializer serializer,
   );
 
@@ -6498,20 +6363,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_box_autoadd_swap(Swap self, SseSerializer serializer);
 
   @protected
-  void sse_encode_box_autoadd_system_group(
-    SystemGroup self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_box_autoadd_system_type(
     SystemType self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_system_user(
-    SystemUser self,
     SseSerializer serializer,
   );
 
@@ -6563,18 +6416,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_ufw_snapshot(
     UfwSnapshot self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_user_draft(
-    UserDraft self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_user_error(
-    UserError self,
     SseSerializer serializer,
   );
 
@@ -6997,9 +6838,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_graphics(Graphics self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_group_draft(GroupDraft self, SseSerializer serializer);
 
   @protected
   void sse_encode_guest_kind(GuestKind self, SseSerializer serializer);
@@ -7575,18 +7413,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_swap_area(List<SwapArea> self, SseSerializer serializer);
 
   @protected
-  void sse_encode_list_system_group(
-    List<SystemGroup> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_system_user(
-    List<SystemUser> self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_list_tailscale_peer_item(
     List<TailscalePeerItem> self,
     SseSerializer serializer,
@@ -8019,12 +7845,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_opt_box_autoadd_password_state(
-    PasswordState? self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_opt_box_autoadd_plugin_watch_event(
     PluginWatchEvent? self,
     SseSerializer serializer,
@@ -8172,12 +7992,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_opt_box_autoadd_swap(Swap? self, SseSerializer serializer);
 
   @protected
-  void sse_encode_opt_box_autoadd_system_group(
-    SystemGroup? self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_opt_box_autoadd_system_type(
     SystemType? self,
     SseSerializer serializer,
@@ -8216,12 +8030,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_ufw_log_level(
     UfwLogLevel? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_user_error(
-    UserError? self,
     SseSerializer serializer,
   );
 
@@ -8356,9 +8164,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_outcome(Outcome self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_password_state(PasswordState self, SseSerializer serializer);
 
   @protected
   void sse_encode_pending_field(PendingField self, SseSerializer serializer);
@@ -8877,13 +8682,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_swap_area(SwapArea self, SseSerializer serializer);
 
   @protected
-  void sse_encode_system_group(SystemGroup self, SseSerializer serializer);
-
-  @protected
   void sse_encode_system_type(SystemType self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_system_user(SystemUser self, SseSerializer serializer);
 
   @protected
   void sse_encode_tailscale_peer_item(
@@ -8980,18 +8779,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_usb_naming(UsbNaming self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_user_catalog(UserCatalog self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_user_detail(UserDetail self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_user_draft(UserDraft self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_user_error(UserError self, SseSerializer serializer);
 
   @protected
   void sse_encode_usize(BigInt self, SseSerializer serializer);

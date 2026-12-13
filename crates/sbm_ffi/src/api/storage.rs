@@ -285,6 +285,20 @@ pub fn storage_parse_health(raw: String) -> Vec<DiskHealth> {
     st::parse_health(&raw)
 }
 
+/// Current effective account name command.
+/// TODO: remove once storage migrates to `lk.storage` plugin.
+#[frb(sync)]
+pub fn storage_current_user_script() -> String {
+    st::CURRENT_USER_COMMAND.to_string()
+}
+
+/// Parses [`storage_current_user_script`] output.
+/// TODO: remove once storage migrates to `lk.storage` plugin.
+#[frb(sync)]
+pub fn storage_parse_current_user(raw: String) -> Option<String> {
+    st::parse_current_user(&raw)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

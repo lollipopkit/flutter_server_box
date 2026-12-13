@@ -31,7 +31,6 @@ pub mod ssh_crypto;
 pub mod ssh_asym;
 pub mod tailscale;
 pub mod tmux;
-pub mod users;
 pub mod virt;
 pub mod virt_libvirt;
 pub mod virt_model;

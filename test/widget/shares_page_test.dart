@@ -11,7 +11,6 @@ import 'package:server_box/data/res/status.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/src/rust/api/shares.dart' as shares_ffi;
 import 'package:server_box/src/rust/api/storage.dart' as storage_ffi;
-import 'package:server_box/src/rust/api/users.dart' as users_ffi;
 import 'package:server_box/view/page/shares/page.dart';
 
 import '../helpers/rust_lib_helper.dart';
@@ -32,10 +31,10 @@ final class _FakeExec implements CommandExec {
     if (script == shares_ffi.sharesReadScript()) {
       return const ExecResult(exitCode: 0, stdout: _read, stderr: '');
     }
-    if (script == users_ffi.usersListScript()) {
+    if (script == shares_ffi.sharesRegularAccountsScript()) {
       return const ExecResult(
         exitCode: 0,
-        stdout: 'SrvBoxUsers.Current\troot\nSrvBoxUsers.UidMin\t1000\nSrvBoxUsers.Passwd\nroot:x:0:0:root:/root:/bin/bash\nSrvBoxUsers.Group\n',
+        stdout: '### uid_min\n1000\n### passwd\nalice:x:1000:1000::/home/alice:/bin/bash\n',
         stderr: '',
       );
     }

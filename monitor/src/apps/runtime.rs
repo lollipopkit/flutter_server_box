@@ -443,8 +443,20 @@ impl AppHost for Ctx {
 
     async fn exec_root(&self, script: String) -> Result<ExecOutput, AppError> {
         let password = self.password.clone().ok_or_else(|| AppError::PermissionDenied("sudo".into()))?;
+        #[cfg(unix)]
+        let (_private, invocation) = {
+            // Write script to a 0600 private file (auto-removed on drop) so secrets
+            // (e.g. chpasswd heredocs) never appear in /proc/<pid>/cmdline or sudo logs.
+            let file = crate::api::machine::PrivateScript::write(&script)
+                .map_err(|e| AppError::Internal(e.to_string()))?;
+            let path = file.path().to_string_lossy();
+            let cmd = format!("sh {}", sbm_parser::script::shell_quote_unix(&path));
+            (file, cmd)
+        };
+        #[cfg(not(unix))]
+        let invocation = script;
         let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
-        let status = streamed(Some(password), &script, self.script_timeout(), self.cancel(), |stream, line| {
+        let status = streamed(Some(password), &invocation, self.script_timeout(), self.cancel(), |stream, line| {
             let buf = if stream == Stream::Out { &mut stdout } else { &mut stderr };
             if buf.len() + line.len() < MAX_OUTPUT {
                 buf.extend_from_slice(line.as_bytes());

@@ -139,6 +139,20 @@ pub fn shares_exit_refused() -> i32 {
     sh::EXIT_REFUSED
 }
 
+/// Regular non-root Linux accounts script (including NSS/LDAP via `getent`).
+/// TODO: remove once shares migrates to `lk.shares` plugin.
+#[frb(sync)]
+pub fn shares_regular_accounts_script() -> String {
+    sh::REGULAR_ACCOUNTS_COMMAND.to_string()
+}
+
+/// Parses [`shares_regular_accounts_script`] output.
+/// TODO: remove once shares migrates to `lk.shares` plugin.
+#[frb(sync)]
+pub fn shares_parse_regular_accounts(raw: String) -> Vec<String> {
+    sh::parse_regular_accounts(&raw)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

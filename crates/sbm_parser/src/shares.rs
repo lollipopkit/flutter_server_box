@@ -318,8 +318,62 @@ fn path_ok(path: &str) -> Result<(), ShareError> {
     if ok { Ok(()) } else { Err(ShareError::InvalidPath) }
 }
 
+// TODO: remove once shares migrates to `lk.shares` plugin.
+pub const REGULAR_ACCOUNTS_COMMAND: &str = concat!(
+    r#"printf '### uid_min\n'; "#,
+    r#"awk '$1 == "UID_MIN" { print $2; found=1; exit } END { if (!found) print 1000 }' /etc/login.defs 2>/dev/null || printf '1000\n'; "#,
+    r#"printf '### passwd\n'; "#,
+    r#"if command -v getent >/dev/null 2>&1; then getent passwd; elif [ -r /etc/passwd ]; then cat /etc/passwd; fi"#,
+);
+
+/// Parses regular non-root account names from [`REGULAR_ACCOUNTS_COMMAND`],
+/// including directory accounts returned by `getent passwd`.
+/// TODO: remove once shares migrates to `lk.shares` plugin.
+pub fn parse_regular_accounts(raw: &str) -> Vec<String> {
+    let mut uid_min: u32 = 1000;
+    let mut section = "";
+    let mut out = Vec::new();
+    for line in crate::common::normalize_newlines(raw).split('\n') {
+        let trimmed = line.trim();
+        if trimmed == "### uid_min" || trimmed == "### passwd" {
+            section = trimmed;
+            continue;
+        }
+        if trimmed.is_empty() {
+            continue;
+        }
+        match section {
+            "### uid_min" => {
+                if let Ok(v) = trimmed.parse::<u32>() {
+                    uid_min = v;
+                }
+            }
+            "### passwd" => {
+                let mut parts = trimmed.split(':');
+                let Some(name) = parts.next().map(str::trim) else { continue };
+                let Some(_pw) = parts.next() else { continue };
+                let Some(uid) = parts.next().and_then(|s| s.parse::<u32>().ok()) else { continue };
+                if !name.is_empty() && uid >= uid_min && uid != 0 && name != "root" && name != "nobody" {
+                    out.push(name.to_string());
+                }
+            }
+            _ => {}
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+// TODO: remove once shares migrates to `lk.shares` plugin.
 fn user_ok(user: &str) -> bool {
-    crate::users::valid_name(user) && !user.ends_with('$')
+    let Some((&first, rest)) = user.as_bytes().split_first() else {
+        return false;
+    };
+    (first.is_ascii_lowercase() || first == b'_')
+        && rest
+            .iter()
+            .all(|&b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'_' | b'.' | b'-'))
 }
 
 /// Every share in [`SMB_FILE`]'s text, checked; [shares] are ServerBox's.

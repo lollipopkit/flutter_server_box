@@ -198,7 +198,6 @@ async fn a_default_token_gets_full_control_and_runs_commands_out_of_the_box() {
         "storage",
         "virt",
         "stacks",
-        "system_users",
         "fs_roots",
         "fs_read",
         "fs_write",

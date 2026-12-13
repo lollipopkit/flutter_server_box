@@ -2519,117 +2519,13 @@
   "@schemaTooNewWipeFailed": {
     "description": "Error message shown when schema too new wipe failed."
   },
-  "systemUsers": "Users",
-  "@systemUsers": {
-    "description": "User-facing label or message for system users."
-  },
-  "userManagerLinuxOnly": "System user management currently supports Linux servers.",
-  "@userManagerLinuxOnly": {
-    "description": "User-facing label or message for user manager linux only."
-  },
-  "userRegularAccount": "Regular",
-  "@userRegularAccount": {
-    "description": "User-facing label or message for user regular account."
-  },
-  "userCurrentAccount": "Current account",
-  "@userCurrentAccount": {
-    "description": "User-facing label or message for user current account."
-  },
-  "userSystemAccount": "System account",
-  "@userSystemAccount": {
-    "description": "User-facing label or message for user system account."
-  },
-  "userUid": "UID",
-  "@userUid": {
-    "description": "User-facing label or message for user UID."
-  },
-  "userLoginStatus": "Status",
-  "@userLoginStatus": {
-    "description": "User-facing label or message for user login status."
-  },
-  "userLoginEnabled": "Login enabled",
-  "@userLoginEnabled": {
-    "description": "User-facing label or message for user login enabled."
-  },
-  "userDetailAccount": "Account",
-  "@userDetailAccount": {
-    "description": "User-facing label or message for user detail account."
-  },
-  "userDetailSecurity": "Security",
-  "@userDetailSecurity": {
-    "description": "User-facing label or message for user detail security."
-  },
-  "userSshKeys": "SSH keys",
-  "@userSshKeys": {
-    "description": "User-facing label or message for user SSH keys."
-  },
-  "userExpires": "Expires",
-  "@userExpires": {
-    "description": "User-facing label or message for user expires."
-  },
   "userNever": "Never",
   "@userNever": {
     "description": "User-facing label or message for user never."
   },
-  "userPasswordSet": "Set",
-  "@userPasswordSet": {
-    "description": "User-facing label or message for user password set."
-  },
-  "userPasswordLocked": "Locked",
-  "@userPasswordLocked": {
-    "description": "User-facing label or message for user password locked."
-  },
-  "userPasswordNone": "None",
-  "@userPasswordNone": {
-    "description": "Empty-state message for user password none."
-  },
-  "userSuperuser": "Superuser",
-  "@userSuperuser": {
-    "description": "User-facing label or message for user superuser."
-  },
   "userOpenShell": "Open shell",
   "@userOpenShell": {
     "description": "User-facing label or message for user open shell."
-  },
-  "userRootChangesWarning": "Changes to root take effect in every session at once.",
-  "@userRootChangesWarning": {
-    "description": "User-facing label or message for user root changes warning."
-  },
-  "userComment": "Comment",
-  "@userComment": {
-    "description": "User-facing label or message for user comment."
-  },
-  "userPrimaryGroup": "Primary group",
-  "@userPrimaryGroup": {
-    "description": "User-facing label or message for user primary group."
-  },
-  "userSupplementaryGroups": "Supplementary groups",
-  "@userSupplementaryGroups": {
-    "description": "User-facing label or message for user supplementary groups."
-  },
-  "userLoginShell": "Login shell",
-  "@userLoginShell": {
-    "description": "User-facing label or message for user login shell."
-  },
-  "userCreateHome": "Create home directory",
-  "@userCreateHome": {
-    "description": "User-facing label or message for user create home."
-  },
-  "userMoveHome": "Move the existing home directory when the path changes",
-  "@userMoveHome": {
-    "description": "User-facing label or message for user move home."
-  },
-  "userRemoveHome": "Remove the home directory",
-  "@userRemoveHome": {
-    "description": "User-facing label or message for user remove home."
-  },
-  "userPasswordCreateTip": "Leave the password empty to create a password-locked account.",
-  "@userPasswordCreateTip": {
-    "description": "Help text for the user password create setting or action."
-  },
-  "userPasswordEditTip": "Leave the password empty to keep the existing password.",
-  "@userPasswordEditTip": {
-    "description": "Help text for the user password edit setting or action."
   },
   "funcUnavailableFmt": "{func} is not available over this server's connection.",
   "@funcUnavailableFmt": {
@@ -9041,34 +8937,6 @@
         "type": "int"
       }
     }
-  },
-  "systemGroups": "Groups",
-  "@systemGroups": {
-    "description": "Tab label for the machine's groups, next to Users."
-  },
-  "userGid": "GID",
-  "@userGid": {
-    "description": "Column header for a group's numeric id."
-  },
-  "userGroupMembers": "Members",
-  "@userGroupMembers": {
-    "description": "Label for a group's supplementary members."
-  },
-  "userPrimaryMembers": "Primary members",
-  "@userPrimaryMembers": {
-    "description": "Accounts whose primary group is this group."
-  },
-  "userSystemGroup": "System group",
-  "@userSystemGroup": {
-    "description": "Label for a group below the machine's GID_MIN."
-  },
-  "userMembersHint": "alice,bob",
-  "@userMembersHint": {
-    "description": "Hint for the group members field."
-  },
-  "userRegularGroup": "Regular",
-  "@userRegularGroup": {
-    "description": "Section and filter label for groups at or above the machine's GID_MIN."
   },
   "termMetricsBar": "Server readings under the terminal",
   "@termMetricsBar": {

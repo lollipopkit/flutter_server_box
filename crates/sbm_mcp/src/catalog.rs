@@ -200,18 +200,6 @@ pub fn monitor(scope: Scope) -> Vec<Tool> {
             no_args("storage", "Block devices, filesystems, mounts, RAID arrays, ZFS pools and disk health."),
             no_args("virt", "Virtualization host (Proxmox VE or libvirt) and its virtual machines and containers."),
             no_args("stacks", "Catalog and deployed web app stacks managed by this Monitor."),
-            tool(
-                "system_users",
-                "System users and groups on Linux, or detailed records of one account.",
-                json!({
-                    "type": "object",
-                    "properties": {
-                        "part": { "type": "string", "enum": ["list", "detail"] },
-                        "name": { "type": "string", "description": "Account name when `part` is `detail`." }
-                    },
-                    "additionalProperties": false
-                }),
-            ),
         ],
         Scope::FsRead => vec![
             no_args("fs_roots", "Home directory and filesystem roots accessible through the Monitor."),

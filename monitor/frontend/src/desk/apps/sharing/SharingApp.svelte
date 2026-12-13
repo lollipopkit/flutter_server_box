@@ -45,12 +45,38 @@
   const folderListId = `sharing-folders-${win.id || 'detached'}`
   const canFirewall = $derived(capabilitiesStore.byServer[servers.currentId]?.features?.includes('firewall') === true)
 
-  async function load(serverId = servers.currentId) {
+  let loadGen = 0
+
+  function applyAccounts(list: string[]) {
+    accounts = list
+    // Only reconcile selection when a list of accounts is offered; preserve
+    // manually typed account names when the list is empty.
+    if (accounts.length > 0 && !accounts.includes(passwordUser)) {
+      passwordUser = accounts[0]
+    }
+  }
+
+  async function loadLegacyAccounts(gen: number) {
+    try {
+      const list = await api.getLegacyShareAccounts()
+      if (gen !== loadGen) return
+      applyAccounts(list)
+    } catch {
+      // Older agent fallback unavailable; keep manual input enabled.
+    }
+  }
+
+  async function load(serverId = servers.currentId, gen = loadGen) {
     try {
       const next = await api.getShares()
-      if (serverId !== servers.currentId) return
+      if (gen !== loadGen || serverId !== servers.currentId) return
       view = next
       error = ''
+      if (Array.isArray(next.accounts)) {
+        applyAccounts(next.accounts)
+      } else {
+        void loadLegacyAccounts(gen)
+      }
       if (next.job?.state === 'running') job = next.job
       void loadFolders(serverId)
       if (!connectionsTried && (next.tools.includes('smbd') || next.tools.includes('exportfs'))) {
@@ -58,32 +84,23 @@
         void readConnections(serverId)
       }
     } catch (e) {
-      error = errorText(e)
-    }
-  }
-
-  async function loadAccounts(serverId = servers.currentId) {
-    try {
-      const v = await api.getSystemUsers('list')
-      if (serverId !== servers.currentId) return
-      accounts = v.users.filter((u) => !u.system && !u.is_root).map((u) => u.name)
-      passwordUser = accounts[0] ?? ''
-    } catch {
-      accounts = []
+      if (gen === loadGen) error = errorText(e)
     }
   }
 
   $effect(() => {
     const serverId = servers.currentId
     untrack(() => {
+      const gen = ++loadGen
       connectionsTried = false
       connectionsLocked = false
       connections = null
       foldersTried = false
       folderOptions = []
+      accounts = []
+      passwordUser = ''
       void capabilitiesStore.ensure(serverId)
-      void load(serverId)
-      void loadAccounts(serverId)
+      void load(serverId, gen)
     })
   })
 

@@ -33,7 +33,6 @@ import 'package:server_box/view/page/services/services.dart';
 import 'package:server_box/view/page/shares/page.dart';
 import 'package:server_box/view/page/ssh/snippet_run.dart';
 import 'package:server_box/view/page/storage/page.dart';
-import 'package:server_box/view/page/users/users.dart';
 import 'package:server_box/view/widget/edge_fade_scroll.dart';
 import 'package:server_box/view/widget/plugin_glyph.dart';
 
@@ -788,12 +787,6 @@ void runServerFunc(
         // relay when it starts, and says there why it could not.
         final args = SpiRequiredArgs(spi);
         unawaited(PortForwardPage.route.go(context, args));
-        break;
-      case ServerFuncBtn.users:
-        if (!await _ensureExec(context, spi.id, ref)) return;
-        if (!context.mounted) return;
-        final args = SpiRequiredArgs(spi);
-        unawaited(UsersPage.route.go(context, args));
         break;
       case ServerFuncBtn.firewall:
         if (!await _ensureExec(context, spi.id, ref)) return;

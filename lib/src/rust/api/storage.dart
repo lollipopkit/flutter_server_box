@@ -51,6 +51,16 @@ String storageHealthScript() =>
 Future<List<DiskHealth>> storageParseHealth({required String raw}) =>
     RustLib.instance.api.crateApiStorageStorageParseHealth(raw: raw);
 
+/// Current effective account name command.
+/// TODO: remove once storage migrates to `lk.storage` plugin.
+String storageCurrentUserScript() =>
+    RustLib.instance.api.crateApiStorageStorageCurrentUserScript();
+
+/// Parses [`storage_current_user_script`] output.
+/// TODO: remove once storage migrates to `lk.storage` plugin.
+String? storageParseCurrentUser({required String raw}) =>
+    RustLib.instance.api.crateApiStorageStorageParseCurrentUser(raw: raw);
+
 class BlockDevice {
   final String name;
   final String path;

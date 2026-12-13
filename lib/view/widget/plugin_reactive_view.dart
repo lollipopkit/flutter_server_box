@@ -842,7 +842,7 @@ final class _BoundKvRow extends ConsumerWidget {
               node.value)
         : node.value;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
+      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 16),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 12,

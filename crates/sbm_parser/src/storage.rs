@@ -23,6 +23,17 @@ use crate::script::shell_quote_unix as q;
 /// them), sizes in bytes; read by [`parse_lsblk`].
 pub const LSBLK_COMMAND: &str = "lsblk -J -b -o NAME,PATH,TYPE,SIZE,MODEL,SERIAL,ROTA,TRAN,RM,RO,PARTTYPE,FSTYPE,LABEL,UUID,MOUNTPOINTS,FSSIZE,FSAVAIL,FSUSED";
 
+/// Current effective account name on the target machine.
+/// TODO: remove once storage migrates to `lk.storage` plugin.
+pub const CURRENT_USER_COMMAND: &str = "id -un";
+
+/// Parses [`CURRENT_USER_COMMAND`] output into the trimmed account name.
+/// TODO: remove once storage migrates to `lk.storage` plugin.
+pub fn parse_current_user(raw: &str) -> Option<String> {
+    let name = raw.lines().next()?.trim();
+    (!name.is_empty()).then(|| name.to_string())
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BlockDevice {
     pub name: String,

@@ -7,7 +7,6 @@ import 'package:server_box/core/route.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/utils/sudo_password.dart';
 import 'package:server_box/data/admin/storage_manager.dart';
-import 'package:server_box/data/admin/user_manager.dart';
 import 'package:server_box/data/model/admin/storage.dart';
 import 'package:server_box/data/model/admin/sudo_error.dart';
 import 'package:server_box/data/model/server/server_exec.dart';
@@ -930,7 +929,7 @@ extension on _StoragePageState {
 
   Future<void> _resolveRoot(CommandExec exec) async {
     try {
-      final currentUser = (await UserManager.list(exec)).currentUser;
+      final currentUser = await StorageManager.currentUser(exec);
       if (mounted && currentUser == 'root' && !_ui.isRoot) {
         _uiNotifier.setIsRoot(true);
       }

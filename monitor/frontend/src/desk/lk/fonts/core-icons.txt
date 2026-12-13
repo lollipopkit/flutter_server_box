@@ -45,7 +45,6 @@ cloud_off
 code
 code_blocks
 collections_bookmark
-comment
 commit
 compare_arrows
 compress
@@ -99,7 +98,6 @@ function
 gradient
 grid_view
 group
-groups
 handyman
 hard_drive
 hardware

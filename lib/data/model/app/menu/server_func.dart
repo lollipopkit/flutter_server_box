@@ -24,7 +24,6 @@ enum ServerFuncBtn {
   systemd(1051),
   portForward(1340),
   power(1491),
-  users(1579),
   remoteDesktop(1617),
   firewall(1719),
   storage(1719),
@@ -77,7 +76,6 @@ enum ServerFuncBtn {
     systemd,
     portForward,
     power,
-    users,
     remoteDesktop,
     firewall,
     storage,
@@ -116,7 +114,7 @@ enum ServerFuncBtn {
     'systemd',
     'portForward',
     'power',
-    'users',
+    null, // users (migrated to lk.users plugin)
     null, // scheduledTasks (migrated to lk.cron plugin)
     'remoteDesktop',
     'firewall',
@@ -230,7 +228,6 @@ enum ServerFuncBtn {
     systemd => MingCute.plugin_2_fill,
     portForward => Icons.compare_arrows,
     power => Icons.power_settings_new,
-    users => Icons.manage_accounts_outlined,
     remoteDesktop => Icons.desktop_windows_outlined,
     firewall => Icons.shield_outlined,
     storage => Icons.storage,
@@ -250,7 +247,6 @@ enum ServerFuncBtn {
     process ||
     systemd ||
     power ||
-    users ||
     firewall ||
     storage ||
     shares => caps.shell,
@@ -314,7 +310,6 @@ enum ServerFuncBtn {
     systemd => l10n.services,
     portForward => libL10n.portForward,
     power => l10n.power,
-    users => l10n.systemUsers,
     remoteDesktop => l10n.remoteDesktop,
     firewall => l10n.firewall,
     storage => l10n.storageTitle,

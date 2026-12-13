@@ -3480,173 +3480,17 @@ abstract class AppLocalizations {
   /// **'Some of the data could not be deleted, and this build still cannot open what is left. Reinstall the newer version to reach it.'**
   String get schemaTooNewWipeFailed;
 
-  /// User-facing label or message for system users.
-  ///
-  /// In en, this message translates to:
-  /// **'Users'**
-  String get systemUsers;
-
-  /// User-facing label or message for user manager linux only.
-  ///
-  /// In en, this message translates to:
-  /// **'System user management currently supports Linux servers.'**
-  String get userManagerLinuxOnly;
-
-  /// User-facing label or message for user regular account.
-  ///
-  /// In en, this message translates to:
-  /// **'Regular'**
-  String get userRegularAccount;
-
-  /// User-facing label or message for user current account.
-  ///
-  /// In en, this message translates to:
-  /// **'Current account'**
-  String get userCurrentAccount;
-
-  /// User-facing label or message for user system account.
-  ///
-  /// In en, this message translates to:
-  /// **'System account'**
-  String get userSystemAccount;
-
-  /// User-facing label or message for user UID.
-  ///
-  /// In en, this message translates to:
-  /// **'UID'**
-  String get userUid;
-
-  /// User-facing label or message for user login status.
-  ///
-  /// In en, this message translates to:
-  /// **'Status'**
-  String get userLoginStatus;
-
-  /// User-facing label or message for user login enabled.
-  ///
-  /// In en, this message translates to:
-  /// **'Login enabled'**
-  String get userLoginEnabled;
-
-  /// User-facing label or message for user detail account.
-  ///
-  /// In en, this message translates to:
-  /// **'Account'**
-  String get userDetailAccount;
-
-  /// User-facing label or message for user detail security.
-  ///
-  /// In en, this message translates to:
-  /// **'Security'**
-  String get userDetailSecurity;
-
-  /// User-facing label or message for user SSH keys.
-  ///
-  /// In en, this message translates to:
-  /// **'SSH keys'**
-  String get userSshKeys;
-
-  /// User-facing label or message for user expires.
-  ///
-  /// In en, this message translates to:
-  /// **'Expires'**
-  String get userExpires;
-
   /// User-facing label or message for user never.
   ///
   /// In en, this message translates to:
   /// **'Never'**
   String get userNever;
 
-  /// User-facing label or message for user password set.
-  ///
-  /// In en, this message translates to:
-  /// **'Set'**
-  String get userPasswordSet;
-
-  /// User-facing label or message for user password locked.
-  ///
-  /// In en, this message translates to:
-  /// **'Locked'**
-  String get userPasswordLocked;
-
-  /// Empty-state message for user password none.
-  ///
-  /// In en, this message translates to:
-  /// **'None'**
-  String get userPasswordNone;
-
-  /// User-facing label or message for user superuser.
-  ///
-  /// In en, this message translates to:
-  /// **'Superuser'**
-  String get userSuperuser;
-
   /// User-facing label or message for user open shell.
   ///
   /// In en, this message translates to:
   /// **'Open shell'**
   String get userOpenShell;
-
-  /// User-facing label or message for user root changes warning.
-  ///
-  /// In en, this message translates to:
-  /// **'Changes to root take effect in every session at once.'**
-  String get userRootChangesWarning;
-
-  /// User-facing label or message for user comment.
-  ///
-  /// In en, this message translates to:
-  /// **'Comment'**
-  String get userComment;
-
-  /// User-facing label or message for user primary group.
-  ///
-  /// In en, this message translates to:
-  /// **'Primary group'**
-  String get userPrimaryGroup;
-
-  /// User-facing label or message for user supplementary groups.
-  ///
-  /// In en, this message translates to:
-  /// **'Supplementary groups'**
-  String get userSupplementaryGroups;
-
-  /// User-facing label or message for user login shell.
-  ///
-  /// In en, this message translates to:
-  /// **'Login shell'**
-  String get userLoginShell;
-
-  /// User-facing label or message for user create home.
-  ///
-  /// In en, this message translates to:
-  /// **'Create home directory'**
-  String get userCreateHome;
-
-  /// User-facing label or message for user move home.
-  ///
-  /// In en, this message translates to:
-  /// **'Move the existing home directory when the path changes'**
-  String get userMoveHome;
-
-  /// User-facing label or message for user remove home.
-  ///
-  /// In en, this message translates to:
-  /// **'Remove the home directory'**
-  String get userRemoveHome;
-
-  /// Help text for the user password create setting or action.
-  ///
-  /// In en, this message translates to:
-  /// **'Leave the password empty to create a password-locked account.'**
-  String get userPasswordCreateTip;
-
-  /// Help text for the user password edit setting or action.
-  ///
-  /// In en, this message translates to:
-  /// **'Leave the password empty to keep the existing password.'**
-  String get userPasswordEditTip;
 
   /// Formatted user-facing message for func unavailable; runtime values are supplied by placeholders.
   ///
@@ -11920,48 +11764,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Earlier lines no longer kept: {count}'**
   String termTextLetGo(int count);
-
-  /// Tab label for the machine's groups, next to Users.
-  ///
-  /// In en, this message translates to:
-  /// **'Groups'**
-  String get systemGroups;
-
-  /// Column header for a group's numeric id.
-  ///
-  /// In en, this message translates to:
-  /// **'GID'**
-  String get userGid;
-
-  /// Label for a group's supplementary members.
-  ///
-  /// In en, this message translates to:
-  /// **'Members'**
-  String get userGroupMembers;
-
-  /// Accounts whose primary group is this group.
-  ///
-  /// In en, this message translates to:
-  /// **'Primary members'**
-  String get userPrimaryMembers;
-
-  /// Label for a group below the machine's GID_MIN.
-  ///
-  /// In en, this message translates to:
-  /// **'System group'**
-  String get userSystemGroup;
-
-  /// Hint for the group members field.
-  ///
-  /// In en, this message translates to:
-  /// **'alice,bob'**
-  String get userMembersHint;
-
-  /// Section and filter label for groups at or above the machine's GID_MIN.
-  ///
-  /// In en, this message translates to:
-  /// **'Regular'**
-  String get userRegularGroup;
 
   /// Setting: show a bar under the terminal with its server's CPU, memory, network and disk readings.
   ///

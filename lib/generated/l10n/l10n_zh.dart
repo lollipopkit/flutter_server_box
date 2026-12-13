@@ -1831,88 +1831,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get schemaTooNewWipeFailed => '部分数据清理失败。请安装最新版本的 ServerBox 以正常读取数据。';
 
   @override
-  String get systemUsers => '用户';
-
-  @override
-  String get userManagerLinuxOnly => '系统用户管理目前仅支持 Linux 服务器。';
-
-  @override
-  String get userRegularAccount => '普通用户';
-
-  @override
-  String get userCurrentAccount => '当前账户';
-
-  @override
-  String get userSystemAccount => '系统账户';
-
-  @override
-  String get userUid => 'UID';
-
-  @override
-  String get userLoginStatus => '状态';
-
-  @override
-  String get userLoginEnabled => '可登录';
-
-  @override
-  String get userDetailAccount => '账户';
-
-  @override
-  String get userDetailSecurity => '安全';
-
-  @override
-  String get userSshKeys => 'SSH 密钥';
-
-  @override
-  String get userExpires => '过期';
-
-  @override
   String get userNever => '永不';
 
   @override
-  String get userPasswordSet => '已设置';
-
-  @override
-  String get userPasswordLocked => '已锁定';
-
-  @override
-  String get userPasswordNone => '无';
-
-  @override
-  String get userSuperuser => '超级用户';
-
-  @override
   String get userOpenShell => '打开 Shell';
-
-  @override
-  String get userRootChangesWarning => 'root 的改动会立即作用于所有会话。';
-
-  @override
-  String get userComment => '备注';
-
-  @override
-  String get userPrimaryGroup => '主用户组';
-
-  @override
-  String get userSupplementaryGroups => '附加用户组';
-
-  @override
-  String get userLoginShell => '登录 Shell';
-
-  @override
-  String get userCreateHome => '创建主目录';
-
-  @override
-  String get userMoveHome => '路径变化时移动现有主目录';
-
-  @override
-  String get userRemoveHome => '删除主目录';
-
-  @override
-  String get userPasswordCreateTip => '密码留空将创建一个无法使用密码登录的账户。';
-
-  @override
-  String get userPasswordEditTip => '密码留空将保留现有密码。';
 
   @override
   String funcUnavailableFmt(String func) {
@@ -6588,27 +6510,6 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get systemGroups => '用户组';
-
-  @override
-  String get userGid => 'GID';
-
-  @override
-  String get userGroupMembers => '成员';
-
-  @override
-  String get userPrimaryMembers => '主组成员';
-
-  @override
-  String get userSystemGroup => '系统组';
-
-  @override
-  String get userMembersHint => 'alice,bob';
-
-  @override
-  String get userRegularGroup => '普通组';
-
-  @override
   String get termMetricsBar => '终端下方显示服务器状态';
 
   @override
@@ -9727,88 +9628,10 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
       '部分資料未能刪除，目前版本仍然無法開啟剩下的內容。請重新安裝更新的版本來讀取它。';
 
   @override
-  String get systemUsers => '使用者';
-
-  @override
-  String get userManagerLinuxOnly => '系統使用者管理目前僅支援 Linux 伺服器。';
-
-  @override
-  String get userRegularAccount => '一般使用者';
-
-  @override
-  String get userCurrentAccount => '目前帳戶';
-
-  @override
-  String get userSystemAccount => '系統帳戶';
-
-  @override
-  String get userUid => 'UID';
-
-  @override
-  String get userLoginStatus => '登入狀態';
-
-  @override
-  String get userLoginEnabled => '已允許登入';
-
-  @override
-  String get userDetailAccount => '帳號';
-
-  @override
-  String get userDetailSecurity => '安全性';
-
-  @override
-  String get userSshKeys => 'SSH 金鑰';
-
-  @override
-  String get userExpires => '到期日';
-
-  @override
   String get userNever => '永不';
 
   @override
-  String get userPasswordSet => '已設定';
-
-  @override
-  String get userPasswordLocked => '已鎖定';
-
-  @override
-  String get userPasswordNone => '無';
-
-  @override
-  String get userSuperuser => '超級使用者';
-
-  @override
   String get userOpenShell => '開啟 shell';
-
-  @override
-  String get userRootChangesWarning => '對 root 的修改會立即套用到所有工作階段。';
-
-  @override
-  String get userComment => '備註';
-
-  @override
-  String get userPrimaryGroup => '主要群組';
-
-  @override
-  String get userSupplementaryGroups => '附加群組';
-
-  @override
-  String get userLoginShell => '登入 Shell';
-
-  @override
-  String get userCreateHome => '建立家目錄';
-
-  @override
-  String get userMoveHome => '路徑變更時移動現有家目錄';
-
-  @override
-  String get userRemoveHome => '刪除家目錄';
-
-  @override
-  String get userPasswordCreateTip => '密碼留空將建立一個無法使用密碼登入的帳戶。';
-
-  @override
-  String get userPasswordEditTip => '密碼留空將保留現有密碼。';
 
   @override
   String funcUnavailableFmt(String func) {
@@ -14486,27 +14309,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String termTextLetGo(int count) {
     return '更早的輸出已不再保留：$count 行';
   }
-
-  @override
-  String get systemGroups => '群組';
-
-  @override
-  String get userGid => 'GID';
-
-  @override
-  String get userGroupMembers => '成員';
-
-  @override
-  String get userPrimaryMembers => '主要成員';
-
-  @override
-  String get userSystemGroup => '系統群組';
-
-  @override
-  String get userMembersHint => 'alice,bob';
-
-  @override
-  String get userRegularGroup => '一般群組';
 
   @override
   String get termMetricsBar => '終端下方顯示伺服器狀態';

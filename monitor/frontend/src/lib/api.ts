@@ -64,15 +64,11 @@ import type {
   ServiceView,
   WsTicketPurpose,
   WsTicketResponse,
-  UserActRequest,
   FirewallActResult,
   FirewallChange,
   FirewallKind,
   FirewallPlanResult,
   FirewallView,
-  UserActResult,
-  UserPart,
-  UserView,
   Snippet,
   SnippetPlan,
   SnippetsView,
@@ -683,24 +679,6 @@ export const api = {
     request<unknown>(
       `/benchmark?run=${encodeURIComponent(id)}`,
       { method: 'DELETE' },
-      undefined,
-      MACHINE_TIMEOUT_MS,
-    ),
-  /// The machine's accounts, or one account's own records.
-  getSystemUsers: (part: UserPart = 'list', name?: string) =>
-    request<UserView>(
-      `/system-users?${new URLSearchParams({ part, ...(name ? { name } : {}) })}`,
-      {},
-      undefined,
-      MACHINE_TIMEOUT_MS,
-    ),
-  /// Creates, changes or removes one account. The agent resolves the account
-  /// against a listing it reads for the request, and runs the change as root;
-  /// a refusal before that arrives as `ApiError.message`, holding its code.
-  actSystemUser: (payload: UserActRequest) =>
-    request<UserActResult>(
-      '/system-users',
-      { method: 'POST', body: JSON.stringify(payload) },
       undefined,
       MACHINE_TIMEOUT_MS,
     ),
@@ -1347,6 +1325,17 @@ export const api = {
   runStorageMaintenance: (task: MaintenanceKind) =>
     request<{ maintenance: MaintenanceTask[] }>(`/storage/maintenance/${task}/run`, { method: 'POST' }),
   getShares: () => request<SharesView>('/shares', {}),
+  /// Legacy fallback for older Monitor agents whose `/shares` omits `accounts`.
+  /// TODO: remove once shares migrates to `lk.shares` plugin.
+  getLegacyShareAccounts: async (): Promise<string[]> => {
+    const view = await request<{ users?: Array<{ name: string; system?: boolean; is_root?: boolean }> }>(
+      '/system-users?part=list',
+      {},
+      undefined,
+      MACHINE_TIMEOUT_MS,
+    )
+    return (view.users ?? []).filter((u) => !u.system && !u.is_root).map((u) => u.name)
+  },
   shareConnections: (sudoPassword = '') =>
     request<ShareConnections>(
       '/shares/connections',
