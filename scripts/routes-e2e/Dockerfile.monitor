@@ -1,0 +1,9 @@
+# Alpine monitor-capable node image for Tier 2 routes E2E (#2146):
+# layers the debug server_box_monitor binary built from monitor/Dockerfile's
+# shared backend-debug stage onto the serverbox-routes-helper base image.
+ARG MONITOR_BUILDER_IMAGE=serverbox-routes-monitor-builder:latest
+FROM ${MONITOR_BUILDER_IMAGE} AS monitor-builder
+
+FROM serverbox-routes-helper:latest
+
+COPY --from=monitor-builder /app/target/debug/server_box_monitor /usr/local/bin/server_box_monitor

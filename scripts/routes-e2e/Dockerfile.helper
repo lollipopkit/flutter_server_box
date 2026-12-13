@@ -1,0 +1,26 @@
+# Alpine multi-role node image for Tier 2 routes E2E (#2146):
+# provides routes-e2e-helper (derp / proxy / ts-peer / tailcat-peer) + sshd.
+FROM golang:1-alpine AS go-builder
+
+WORKDIR /src
+COPY native/tailscale/go.mod native/tailscale/go.sum ./
+RUN go mod download
+
+COPY scripts/routes-e2e/cmd/main.go ./cmd/main.go
+RUN CGO_ENABLED=0 go build -o /out/routes-e2e-helper ./cmd/main.go
+
+FROM alpine:latest
+
+RUN apk add --no-cache openssh-server openssl ca-certificates \
+ && mkdir -p /var/empty /etc/ssh /run/sshd /state \
+ && adduser -D -s /bin/sh testuser \
+ && sed -i 's/^testuser:!/testuser:*/' /etc/shadow \
+ && mkdir -p /home/testuser/.ssh \
+ && chown -R testuser:testuser /home/testuser/.ssh \
+ && chmod 700 /home/testuser/.ssh
+
+COPY --from=go-builder /out/routes-e2e-helper /usr/local/bin/routes-e2e-helper
+COPY scripts/routes-e2e/start-node.sh /usr/local/bin/start-node.sh
+RUN chmod 755 /usr/local/bin/start-node.sh
+
+ENTRYPOINT ["/usr/local/bin/start-node.sh"]

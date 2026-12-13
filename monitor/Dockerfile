@@ -20,8 +20,8 @@ COPY scripts/check-lfs.sh /app/scripts/check-lfs.sh
 COPY test/fixtures/monitor/ /app/test/fixtures/monitor/
 RUN npm run build
 
-# Rust build stage
-FROM rust:1-alpine AS backend-builder
+# Rust build stage (shared preparation for release and E2E debug targets)
+FROM rust:1-alpine AS backend-prep
 
 RUN apk add --no-cache musl-dev
 
@@ -80,11 +80,17 @@ RUN sed -i -e 's|path = "../crates/|path = "crates/|' \
            -e 's|path = "../packages/fl_lib/rust/theme"|path = "fl_theme"|' \
            -e 's|path = "../packages/fl_pi_llm/fl_pi_llm/rust"|path = "fl_pi_llm"|' Cargo.toml \
     && sed -i 's|path = "../../packages/cmd_rules"|path = "../../cmd_rules"|' crates/sbm_mcp/Cargo.toml \
-    && printf '\n[patch."https://github.com/lollipopkit/cmd_rules"]\ncmd_rules = { path = "cmd_rules" }\n' >> Cargo.toml \
-    && CARGO_PROFILE_RELEASE_STRIP=true \
-       CARGO_PROFILE_RELEASE_LTO=fat \
-       CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 \
-       cargo build --release
+    && printf '\n[patch."https://github.com/lollipopkit/cmd_rules"]\ncmd_rules = { path = "cmd_rules" }\n' >> Cargo.toml
+
+FROM backend-prep AS backend-builder
+RUN CARGO_PROFILE_RELEASE_STRIP=true \
+    CARGO_PROFILE_RELEASE_LTO=fat \
+    CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 \
+    cargo build --release
+
+# Fast debug binary target reused by Tier 2 E2E harness (no frontend needed).
+FROM backend-prep AS backend-debug
+RUN CARGO_PROFILE_DEV_DEBUG=line-tables-only cargo build
 
 # Final runtime stage(与 Dockerfile.ci 保持一致)
 FROM alpine:3.24
