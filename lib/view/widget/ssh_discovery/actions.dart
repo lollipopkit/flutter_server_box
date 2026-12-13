@@ -497,13 +497,12 @@ planDiscoveredServers(
 
   void take(SshHostDraft data, {required bool user}) {
     if (ids.containsKey(data.id)) return;
-    final jumps = [for (final id in data.jumpServerIds) ?draftsById[id]];
     for (final e in existing) {
       final matchedNodeId = DiscoveredSshHost.matchingRouteNodeId(
         data,
         e,
         user: user,
-        jumps: jumps,
+        draftOf: draftOf,
         nodesById: nodesById,
         credentialsById: credentialsById,
       );

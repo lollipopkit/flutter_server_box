@@ -670,6 +670,436 @@ void main() {
       );
     });
 
+    test('jumps at the same address with different commands or upstream hops stay distinct', () {
+      final jumpCf = SshHostDraft(
+        name: 'jump-cf',
+        host: 'bastion.internal',
+        proxyCommand: 'cloudflared access ssh --hostname %h',
+      ).withId('j-cf');
+      final jumpNc = SshHostDraft(
+        name: 'jump-nc',
+        host: 'bastion.internal',
+        proxyCommand: 'nc -X connect %h %p',
+      ).withId('j-nc');
+      final jumpDirect = _draft('j-dir', 'bastion.internal');
+      final jumpCfDup = SshHostDraft(
+        name: 'jump-cf-2',
+        host: 'bastion.internal',
+        proxyCommand: 'cloudflared access ssh --hostname %h',
+      ).withId('j-cf-2');
+
+      final viaCf = DiscoveredSshHost(
+        key: 't-cf',
+        server: _draft('t-cf', '10.0.0.9', jumps: const ['j-cf']),
+        via: [jumpCf],
+      );
+      final viaNc = DiscoveredSshHost(
+        key: 't-nc',
+        server: _draft('t-nc', '10.0.0.9', jumps: const ['j-nc']),
+        via: [jumpNc],
+      );
+      final viaDirect = DiscoveredSshHost(
+        key: 't-dir',
+        server: _draft('t-dir', '10.0.0.9', jumps: const ['j-dir']),
+        via: [jumpDirect],
+      );
+      final viaCfDup = DiscoveredSshHost(
+        key: 't-cf-2',
+        server: _draft('t-cf-2', '10.0.0.9', jumps: const ['j-cf-2']),
+        via: [jumpCfDup],
+      );
+
+      final plan = planDiscoveredServers(
+        [viaCf, viaNc, viaDirect, viaCfDup],
+        const [],
+      );
+      expect(
+        plan.add.map((e) => e.id).toSet(),
+        {'j-cf', 'j-nc', 'j-dir', 't-cf', 't-nc', 't-dir'},
+      );
+      expect(plan.ids['t-cf-2'], 't-cf');
+      expect(plan.ids['j-cf-2'], 'j-cf');
+
+      // Different upstream hops behind the same intermediate jump address.
+      final outerA = _draft('oa', 'outer-a.example.com');
+      final outerB = _draft('ob', 'outer-b.example.com');
+      final midA = _draft('ma', '10.0.0.1', jumps: const ['oa']);
+      final midB = _draft('mb', '10.0.0.1', jumps: const ['ob']);
+      final deepA = DiscoveredSshHost(
+        key: 'da',
+        server: _draft('da', '10.0.0.50', jumps: const ['ma']),
+        via: [outerA, midA],
+      );
+      final deepB = DiscoveredSshHost(
+        key: 'db',
+        server: _draft('db', '10.0.0.50', jumps: const ['mb']),
+        via: [outerB, midB],
+      );
+      final deepPlan = planDiscoveredServers([deepA, deepB], const []);
+      expect(
+        deepPlan.add.map((e) => e.id).toSet(),
+        {'oa', 'ob', 'ma', 'mb', 'da', 'db'},
+      );
+
+      // Different Tailscale accounts on the same jump address.
+      final jumpTsA = _draft(
+        'j-ts-a',
+        'bastion.internal',
+        tailscaleAccountId: 'acct-a',
+      );
+      final jumpTsB = _draft(
+        'j-ts-b',
+        'bastion.internal',
+        tailscaleAccountId: 'acct-b',
+      );
+      final tsDrafts = {jumpTsA.id: jumpTsA, jumpTsB.id: jumpTsB};
+      expect(
+        DiscoveredSshHost.sameDraftWay(
+          _draft('x1', '10.0.0.9', jumps: const ['j-ts-a']),
+          _draft('x2', '10.0.0.9', jumps: const ['j-ts-b']),
+          draftOf: (id) => tsDrafts[id],
+        ),
+        isFalse,
+      );
+
+      // Different SSH usernames on the same jump address stay distinct.
+      final jumpAlice = _draft('j-alice', 'bastion.internal').withUser('alice');
+      final jumpBob = _draft('j-bob', 'bastion.internal').withUser('bob');
+      final viaAlice = DiscoveredSshHost(
+        key: 't-alice',
+        server: _draft('t-alice', '10.0.0.9', jumps: const ['j-alice']),
+        via: [jumpAlice],
+      );
+      final viaBob = DiscoveredSshHost(
+        key: 't-bob',
+        server: _draft('t-bob', '10.0.0.9', jumps: const ['j-bob']),
+        via: [jumpBob],
+      );
+      final userPlan = planDiscoveredServers([viaAlice, viaBob], const []);
+      expect(
+        userPlan.add.map((e) => e.id).toSet(),
+        {'j-alice', 'j-bob', 't-alice', 't-bob'},
+      );
+
+      // Multi-jump order-insensitivity, subset distinction, self-jump parity,
+      // and jumpServerIds precedence over hop (matching SshHostDraft.toServer).
+      final j1 = _draft('j1', 'j1.example.com');
+      final j2 = _draft('j2', 'j2.example.com');
+      final multiDrafts = {j1.id: j1, j2.id: j2};
+      expect(
+        DiscoveredSshHost.sameDraftWay(
+          _draft('m1', '10.0.0.9', jumps: const ['j1', 'j2']),
+          _draft('m2', '10.0.0.9', jumps: const ['j2', 'j1']),
+          draftOf: (id) => multiDrafts[id],
+        ),
+        isTrue,
+      );
+      expect(
+        DiscoveredSshHost.sameDraftWay(
+          _draft('m1', '10.0.0.9', jumps: const ['j1', 'j2']),
+          _draft('m3', '10.0.0.9', jumps: const ['j1']),
+          draftOf: (id) => multiDrafts[id],
+        ),
+        isFalse,
+      );
+      final withSelf = _draft('m-self', '10.0.0.9', jumps: const ['m-self', 'j1']);
+      expect(
+        DiscoveredSshHost.sameDraftWay(
+          withSelf,
+          _draft('m-clean', '10.0.0.9', jumps: const ['j1']),
+          draftOf: (id) => id == withSelf.id ? withSelf : multiDrafts[id],
+        ),
+        isTrue,
+      );
+      expect(
+        DiscoveredSshHost.sameDraftWay(
+          SshHostDraft(
+            name: 'm-prec',
+            host: '10.0.0.9',
+            proxyCommand: 'nc %h %p',
+            jumpServerIds: const ['j1'],
+          ).withId('m-prec'),
+          _draft('m-jump', '10.0.0.9', jumps: const ['j1']),
+          draftOf: (id) => multiDrafts[id],
+        ),
+        isTrue,
+      );
+    });
+
+    test('saved route matching checks a jump hop own command, user, Tailscale, and upstream hops', () {
+      final bastionCf = sshServerFixture(
+        name: 'bastion-cf',
+        id: 'bcf',
+        host: 'bastion.internal',
+        user: 'alice',
+        proxyCommand: 'cloudflared access ssh --hostname %h',
+      );
+      final bastionCfNode = bastionCf.nodes.whereType<SshNode>().single;
+      final savedBehindCf = sshServerFixture(
+        name: 'db',
+        id: 'db',
+        host: '10.0.0.9',
+        via: bastionCfNode.id,
+      );
+      final cfNodes = {...bastionCf.nodesById, ...savedBehindCf.nodesById};
+      final cfCreds = {
+        ...bastionCf.credentialsById,
+        ...savedBehindCf.credentialsById,
+      };
+
+      bool matchesSavedCf(SshHostDraft jump) => DiscoveredSshHost(
+        key: 'db',
+        server: _draft('d', '10.0.0.9', jumps: [jump.id]),
+        via: [jump],
+      ).isServer(savedBehindCf.spi, nodesById: cfNodes, credentialsById: cfCreds);
+
+      expect(
+        matchesSavedCf(
+          SshHostDraft(
+            name: 'j',
+            host: 'bastion.internal',
+            user: 'alice',
+            proxyCommand: 'cloudflared access ssh --hostname %h',
+          ).withId('j1'),
+        ),
+        isTrue,
+      );
+      expect(
+        matchesSavedCf(
+          SshHostDraft(
+            name: 'j',
+            host: 'bastion.internal',
+            user: 'bob',
+            proxyCommand: 'cloudflared access ssh --hostname %h',
+          ).withId('j-bob'),
+        ),
+        isFalse,
+      );
+      expect(
+        matchesSavedCf(
+          SshHostDraft(
+            name: 'j',
+            host: 'bastion.internal',
+            user: 'alice',
+            proxyCommand: 'nc %h %p',
+          ).withId('j2'),
+        ),
+        isFalse,
+      );
+      expect(
+        matchesSavedCf(_draft('j3', 'bastion.internal').withUser('alice')),
+        isFalse,
+      );
+
+      // Saved bastion with two routes (direct + cloudflared): jumpNodeOverrides
+      // pins the exact route node whose hop chain matches the discovered jump.
+      final bastionCred = const route.SshCredential(
+        id: 'c-bmulti',
+        ownerServerId: 'bmulti',
+        user: 'alice',
+      );
+      final cmdNode = const CommandNode(
+        id: 'cmd-bmulti',
+        ownerServerId: 'bmulti',
+        command: 'cloudflared access ssh --hostname %h',
+      );
+      final directJumpNode = SshNode(
+        id: 'n-bmulti-dir',
+        ownerServerId: 'bmulti',
+        host: 'bastion.internal',
+        credentialId: bastionCred.id,
+      );
+      final cfJumpNode = SshNode(
+        id: 'n-bmulti-cf',
+        ownerServerId: 'bmulti',
+        host: 'bastion.internal',
+        credentialId: bastionCred.id,
+        via: cmdNode.id,
+      );
+      final multiBastionSpi = Spi(
+        id: 'bmulti',
+        name: 'bastion',
+        routes: [
+          ServerRoute(nodeId: directJumpNode.id),
+          ServerRoute(nodeId: cfJumpNode.id),
+        ],
+      );
+      final discoveredCfJump = SshHostDraft(
+        name: 'bastion',
+        host: 'bastion.internal',
+        user: 'alice',
+        proxyCommand: 'cloudflared access ssh --hostname %h',
+      ).withId('d-bcf');
+      final multiPlan = planDiscoveredServers(
+        [
+          DiscoveredSshHost(
+            key: 'app',
+            server: _draft('app', '10.0.0.20', jumps: const ['d-bcf']),
+            via: [discoveredCfJump],
+          ),
+        ],
+        [multiBastionSpi],
+        nodesById: {
+          cmdNode.id: cmdNode,
+          directJumpNode.id: directJumpNode,
+          cfJumpNode.id: cfJumpNode,
+        },
+        credentialsById: {bastionCred.id: bastionCred},
+      );
+      expect(multiPlan.add.map((e) => e.id), ['app']);
+      expect(multiPlan.jumpNodeOverrides['app'], {
+        'bmulti': [cfJumpNode.id],
+      });
+
+      // Saved jump hop reached over Tailscale: matches only the same account.
+      final tsNode = const TailscaleNode(
+        id: 'ts-acct-a',
+        name: 'tailnet-a',
+        accountId: 'acct-a',
+      );
+      final bastionTs = sshServerFixture(
+        name: 'bastion-ts',
+        id: 'bts',
+        host: 'bastion.ts.net',
+        via: tsNode.id,
+      );
+      final bastionTsNode = bastionTs.nodes.whereType<SshNode>().single;
+      final savedBehindTs = sshServerFixture(
+        name: 'db-ts',
+        id: 'db-ts',
+        host: '10.0.0.12',
+        via: bastionTsNode.id,
+      );
+      final tsNodes = {
+        tsNode.id: tsNode,
+        ...bastionTs.nodesById,
+        ...savedBehindTs.nodesById,
+      };
+      final tsCreds = {
+        ...bastionTs.credentialsById,
+        ...savedBehindTs.credentialsById,
+      };
+      expect(
+        DiscoveredSshHost(
+          key: 'db-ts',
+          server: _draft('dts', '10.0.0.12', jumps: const ['jtsa']),
+          via: [_draft('jtsa', 'bastion.ts.net', tailscaleAccountId: 'acct-a')],
+        ).isServer(savedBehindTs.spi, nodesById: tsNodes, credentialsById: tsCreds),
+        isTrue,
+      );
+      expect(
+        DiscoveredSshHost(
+          key: 'db-ts',
+          server: _draft('dts', '10.0.0.12', jumps: const ['jtsb']),
+          via: [_draft('jtsb', 'bastion.ts.net', tailscaleAccountId: 'acct-b')],
+        ).isServer(savedBehindTs.spi, nodesById: tsNodes, credentialsById: tsCreds),
+        isFalse,
+      );
+
+      // Two-hop saved chain: db -> mid -> outerA.
+      final outerA = sshServerFixture(
+        name: 'outer-a',
+        id: 'oa',
+        host: 'outer-a.example.com',
+      );
+      final outerANode = outerA.nodes.whereType<SshNode>().single;
+      final midSaved = sshServerFixture(
+        name: 'mid',
+        id: 'mid',
+        host: '10.0.0.1',
+        via: outerANode.id,
+      );
+      final midNode = midSaved.nodes.whereType<SshNode>().single;
+      final deepSaved = sshServerFixture(
+        name: 'deep',
+        id: 'deep',
+        host: '10.0.0.50',
+        via: midNode.id,
+      );
+      final deepNodes = {
+        ...outerA.nodesById,
+        ...midSaved.nodesById,
+        ...deepSaved.nodesById,
+      };
+      final deepCreds = {
+        ...outerA.credentialsById,
+        ...midSaved.credentialsById,
+        ...deepSaved.credentialsById,
+      };
+
+      final draftOuterA = _draft('doa', 'outer-a.example.com');
+      final draftOuterB = _draft('dob', 'outer-b.example.com');
+      final draftMidA = _draft('dma', '10.0.0.1', jumps: const ['doa']);
+      final draftMidB = _draft('dmb', '10.0.0.1', jumps: const ['dob']);
+      final draftMidDirect = _draft('dmd', '10.0.0.1');
+
+      expect(
+        DiscoveredSshHost(
+          key: 'deep',
+          server: _draft('dd', '10.0.0.50', jumps: const ['dma']),
+          via: [draftOuterA, draftMidA],
+        ).isServer(deepSaved.spi, nodesById: deepNodes, credentialsById: deepCreds),
+        isTrue,
+      );
+      expect(
+        DiscoveredSshHost(
+          key: 'deep',
+          server: _draft('dd', '10.0.0.50', jumps: const ['dmb']),
+          via: [draftOuterB, draftMidB],
+        ).isServer(deepSaved.spi, nodesById: deepNodes, credentialsById: deepCreds),
+        isFalse,
+      );
+      expect(
+        DiscoveredSshHost(
+          key: 'deep',
+          server: _draft('dd', '10.0.0.50', jumps: const ['dmd']),
+          via: [draftMidDirect],
+        ).isServer(deepSaved.spi, nodesById: deepNodes, credentialsById: deepCreds),
+        isFalse,
+      );
+    });
+
+    test('cyclic jump drafts terminate safely in sameDraftWay and matchingRouteNodeId', () {
+      final c1 = _draft('c1', '10.0.0.1', jumps: const ['c2']);
+      final c2 = _draft('c2', '10.0.0.2', jumps: const ['c1']);
+      final byId = {'c1': c1, 'c2': c2};
+
+      expect(
+        DiscoveredSshHost.sameDraftWay(c1, c1, draftOf: (id) => byId[id]),
+        isTrue,
+      );
+      expect(
+        DiscoveredSshHost.sameDraftWay(c1, c2, draftOf: (id) => byId[id]),
+        isFalse,
+      );
+
+      final saved = sshServerFixture(
+        name: 's1',
+        id: 's1',
+        host: '10.0.0.1',
+        via: 'n-cycle',
+      );
+      final savedNode = saved.nodes.whereType<SshNode>().single;
+      final cycleHop = SshNode(
+        id: 'n-cycle',
+        ownerServerId: 's1',
+        host: '10.0.0.2',
+        credentialId: savedNode.credentialId,
+        via: savedNode.id,
+      );
+      expect(
+        DiscoveredSshHost.matchingRouteNodeId(
+          c1,
+          saved.spi,
+          user: false,
+          draftOf: (id) => byId[id],
+          nodesById: {...saved.nodesById, cycleHop.id: cycleHop},
+          credentialsById: saved.credentialsById,
+        ),
+        isNull,
+      );
+    });
+
     test('each server after its hops, along a chain', () {
       final edge = _draft('e', '10.0.0.1', name: 'edge', jumps: const ['b']);
       final e = DiscoveredSshHost(key: 'edge', server: edge, via: [bastion]);

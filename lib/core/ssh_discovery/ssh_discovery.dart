@@ -1,5 +1,5 @@
-import 'package:fl_lib/fl_lib.dart';
-import 'package:flutter/foundation.dart' show setEquals;
+import 'dart:convert';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/ssh_discovery/ssh_host_draft.dart';
@@ -48,12 +48,6 @@ final class DiscoveredSshHost {
     userKnown: userKnown,
   );
 
-  /// The drafts [server] jumps through directly, among [via].
-  List<SshHostDraft> get jumps => [
-    for (final id in server.jumpServerIds)
-      ?via.firstWhereOrNull((v) => v.id == id),
-  ];
-
   String get host => server.host;
   int get port => server.port;
   String get address => '$host:$port';
@@ -66,25 +60,29 @@ final class DiscoveredSshHost {
     Spi spi, {
     Map<String, Node>? nodesById,
     Map<String, route.Credential>? credentialsById,
-  }) => sameHost(
-    server,
-    spi,
-    user: userKnown,
-    jumps: jumps,
-    nodesById: nodesById,
-    credentialsById: credentialsById,
-  );
+  }) {
+    final viaById = via.isEmpty ? null : {for (final v in via) v.id: v};
+    return sameHost(
+      server,
+      spi,
+      user: userKnown,
+      draftOf: viaById == null ? null : (id) => viaById[id],
+      nodesById: nodesById,
+      credentialsById: credentialsById,
+    );
+  }
 
   /// The one rule for "already a server": [existing] has an enabled SSH route
   /// targeting the same address (and SSH username when [user] is true) as
-  /// [discovered], reached the same way: directly, through the same
-  /// Tailscale account, the same command, or one of its [jumps] (the drafts
-  /// its `jumpServerIds` name).
+  /// [discovered], reached the same way from this device: directly, through
+  /// the same Tailscale account, the same command, or a jump hop resolved via
+  /// [draftOf] whose address, SSH username, and own hop chain match
+  /// recursively.
   static bool sameHost(
     SshHostDraft discovered,
     Spi existing, {
     required bool user,
-    List<SshHostDraft> jumps = const [],
+    SshHostDraft? Function(String id)? draftOf,
     bool includeDisabled = false,
     Map<String, Node>? nodesById,
     Map<String, route.Credential>? credentialsById,
@@ -93,7 +91,7 @@ final class DiscoveredSshHost {
         discovered,
         existing,
         user: user,
-        jumps: jumps,
+        draftOf: draftOf,
         includeDisabled: includeDisabled,
         nodesById: nodesById,
         credentialsById: credentialsById,
@@ -106,7 +104,7 @@ final class DiscoveredSshHost {
     SshHostDraft discovered,
     Spi existing, {
     required bool user,
-    List<SshHostDraft> jumps = const [],
+    SshHostDraft? Function(String id)? draftOf,
     bool includeDisabled = false,
     Map<String, Node>? nodesById,
     Map<String, route.Credential>? credentialsById,
@@ -130,28 +128,19 @@ final class DiscoveredSshHost {
       return Stores.credential.fetchOne(id);
     }
 
-    final discoveredTsId = x.tailscaleAccountId;
-    final discoveredDirect = discoveredTsId != null || !x.indirect;
-    // Whether [hop], what a saved node goes through, is the one [x] does:
-    // its command, or the node of one of its jumps.
-    bool sameHop(Node hop) => switch (hop) {
-      CommandNode(:final command) => x.proxyCommand == command,
-      SshNode(:final host, :final port) =>
-        x.jumpServerIds.isNotEmpty &&
-            jumps.any((j) => j.host == host && j.port == port),
-      _ => false,
-    };
     Map<String, String>? pendingTsByNodeId;
 
-    for (final r in existing.routes) {
-      if (!includeDisabled && !r.enabled) continue;
-      final node = lookupNode(r.nodeId);
-      if (node is! SshNode) continue;
-      if (node.host != x.host || node.port != x.port) continue;
-
-      final via = node.via;
+    // Whether [savedNode] is reached from this device the same way as [draft],
+    // following every jump hop's own `via` chain recursively.
+    bool matchesWay(
+      SshNode savedNode,
+      SshHostDraft draft,
+      Set<String> visitedNodeIds,
+      Set<String> visitedDraftIds,
+    ) {
+      final via = savedNode.via;
       final viaNode = via == null ? null : lookupNode(via);
-      if (viaNode is TailcatNode) continue;
+      if (viaNode is TailcatNode) return false;
 
       // The Tailscale account the node goes through, and any other hop; a
       // hop not here yet (missing, or pending another way) is no one's.
@@ -164,22 +153,65 @@ final class DiscoveredSshHost {
         existingHop = viaNode;
         unknownHop = viaNode == null;
       } else if (nodesById == null && hasNodeStore) {
-        final pendingTarget = PendingRefs.nodeViaOf(Stores.node.db, node.id);
+        final pendingTarget = PendingRefs.nodeViaOf(
+          Stores.node.db,
+          savedNode.id,
+        );
         if (pendingTarget != null) {
           pendingTsByNodeId ??= PendingRefs.pendingTailscaleAccountsByNodeId(
             Stores.node.db,
           );
-          existingTsId = pendingTsByNodeId[pendingTarget];
+          existingTsId = pendingTsByNodeId![pendingTarget];
           unknownHop = existingTsId == null;
         }
       }
+      if (unknownHop) return false;
 
-      if (unknownHop || existingTsId != discoveredTsId) continue;
-      if (discoveredDirect
-          ? existingHop != null
-          : existingHop == null || !sameHop(existingHop)) {
-        continue;
+      if (draft.jumpServerIds.isNotEmpty) {
+        if (existingTsId != null || existingHop is! SshNode) return false;
+        if (visitedNodeIds.contains(existingHop.id)) return false;
+        final hopCred = lookupCred(existingHop.credentialId);
+        if (hopCred is! route.SshCredential) return false;
+        final nextNodes = {...visitedNodeIds, existingHop.id};
+        for (final id in draft.jumpServerIds) {
+          if (visitedDraftIds.contains(id)) continue;
+          final j = draftOf?.call(id);
+          if (j == null || visitedDraftIds.contains(j.id)) continue;
+          if (j.host != existingHop.host ||
+              j.port != existingHop.port ||
+              j.user != hopCred.user) {
+            continue;
+          }
+          if (matchesWay(
+            existingHop,
+            j,
+            nextNodes,
+            {...visitedDraftIds, id, j.id},
+          )) {
+            return true;
+          }
+        }
+        return false;
       }
+
+      if (draft.tailscaleAccountId case final tsId?) {
+        return existingHop == null && existingTsId == tsId;
+      }
+      if (draft.proxyCommand case final command?) {
+        return existingTsId == null &&
+            existingHop is CommandNode &&
+            existingHop.command == command;
+      }
+      return existingTsId == null && existingHop == null;
+    }
+
+    for (final r in existing.routes) {
+      if (!includeDisabled && !r.enabled) continue;
+      final node = lookupNode(r.nodeId);
+      if (node is! SshNode) continue;
+      if (node.host != x.host || node.port != x.port) continue;
+
+      if (!matchesWay(node, x, {node.id}, {x.id})) continue;
       if (user) {
         final cred = lookupCred(node.credentialId);
         if (cred is! route.SshCredential || cred.user != x.user) continue;
@@ -202,25 +234,50 @@ final class DiscoveredSshHost {
       a.port == b.port &&
       (!user || a.user == b.user);
 
-  /// Whether [a] and [b] are reached the same way from this device: through
-  /// the same Tailscale account, the same command, and jumps to the same
-  /// addresses ([draftOf] answering the draft a jump id names; an id it does
-  /// not know is compared as itself).
+  /// Whether [a] and [b] are reached the same way from this device: directly,
+  /// through the same Tailscale account, the same command, or jumps whose
+  /// addresses, SSH usernames, and own hop chains (command, Tailscale account,
+  /// and further jumps) match recursively ([draftOf] answering the draft a jump
+  /// id names; an id it does not know is compared as itself).
   static bool sameDraftWay(
     SshHostDraft a,
     SshHostDraft b, {
     SshHostDraft? Function(String id)? draftOf,
-  }) {
-    Set<String> jumpsOf(SshHostDraft d) => {
-      for (final id in d.jumpServerIds)
-        switch (draftOf?.call(id)) {
-          final j? => '${j.host}:${j.port}',
-          null => id,
-        },
-    };
-    return a.tailscaleAccountId == b.tailscaleAccountId &&
-        a.proxyCommand == b.proxyCommand &&
-        setEquals(jumpsOf(a), jumpsOf(b));
+  }) =>
+      _draftWaySignature(a, draftOf, {a.id}) ==
+      _draftWaySignature(b, draftOf, {b.id});
+
+  static String _draftWaySignature(
+    SshHostDraft d,
+    SshHostDraft? Function(String id)? draftOf,
+    Set<String> visiting,
+  ) {
+    if (d.jumpServerIds.isNotEmpty) {
+      final jumps = <String>{
+        for (final id in d.jumpServerIds)
+          if (id != d.id)
+            switch (draftOf?.call(id)) {
+              final j? when visiting.contains(j.id) =>
+                jsonEncode(['cycle', j.host, j.port, j.user]),
+              final j? => jsonEncode([
+                'jump',
+                j.host,
+                j.port,
+                j.user,
+                _draftWaySignature(j, draftOf, {...visiting, j.id}),
+              ]),
+              null => jsonEncode(['id', id]),
+            },
+      }.toList()..sort();
+      return jsonEncode(['jumps', jumps]);
+    }
+    if (d.tailscaleAccountId case final tsId?) {
+      return jsonEncode(['tailscale', tsId]);
+    }
+    if (d.proxyCommand case final command?) {
+      return jsonEncode(['command', command]);
+    }
+    return '["direct"]';
   }
 
   @override
