@@ -13,9 +13,13 @@ import 'package:server_box/data/model/server/system.dart';
 import 'package:server_box/data/store/db.dart';
 import 'package:server_box/data/store/pending_ref.dart';
 import 'package:server_box/data/store/schema.dart';
-import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/setting.dart';
 import 'package:sqlite3/sqlite3.dart';
+
+/// v52's `sync_state` keys for a server's links still waiting on their target.
+const _pendingProxyPrefix = 'pending_link:server_proxy:';
+const _pendingSshTailscalePrefix = 'pending_link:server_ssh_tailscale:';
+const _pendingMonitorTailscalePrefix = 'pending_link:server_monitor_tailscale:';
 
 /// Schema v52 -> v53: replaces every connection column on `server` (and
 /// `server_jump`, `server_key`, `server_identity_file`, `ssh_proxy`,
@@ -29,6 +33,7 @@ import 'package:sqlite3/sqlite3.dart';
 /// - Rewrites `sshKnownHostFingerprints` from `serverId::keyType` to
 ///   `nodeId::keyType` for every owned SSH node, reading only from the setting
 ///   (never the obsolete `known_host` table).
+
 class ServerRoutesMigration extends SchemaMigration {
   const ServerRoutesMigration();
 
@@ -261,19 +266,19 @@ CREATE TABLE IF NOT EXISTS "server_route" (
     final pendingProxies = _readLegacyPending(
       db,
       existingTables,
-      ServerStore.pendingProxySyncPrefix,
+      _pendingProxyPrefix,
       'proxyId',
     );
     final pendingSshTs = _readLegacyPending(
       db,
       existingTables,
-      ServerStore.pendingSshTailscaleSyncPrefix,
+      _pendingSshTailscalePrefix,
       'accountId',
     );
     final pendingMonTs = _readLegacyPending(
       db,
       existingTables,
-      ServerStore.pendingMonitorTailscaleSyncPrefix,
+      _pendingMonitorTailscalePrefix,
       'accountId',
     );
 
@@ -533,9 +538,9 @@ CREATE TABLE IF NOT EXISTS "server_route" (
         // 4g. Drop legacy `pending_link:server_*`.
         if (existingTables.contains('sync_state')) {
           for (final prefix in const [
-            ServerStore.pendingProxySyncPrefix,
-            ServerStore.pendingSshTailscaleSyncPrefix,
-            ServerStore.pendingMonitorTailscaleSyncPrefix,
+            _pendingProxyPrefix,
+            _pendingSshTailscalePrefix,
+            _pendingMonitorTailscalePrefix,
           ]) {
             db.execute('DELETE FROM sync_state WHERE substr(k, 1, ?) = ?;', [
               prefix.length,

@@ -138,7 +138,7 @@ void main() {
         mintStarted.complete();
         return mint.future;
       },
-      revokeToken: (spi, monitor) async => revoked.add((spi.id, monitor.addr)),
+      revokeToken: (spi, ep) async => revoked.add((spi.id, ep.url)),
       writePayload: (json) async =>
           published.add(jsonDecode(json) as Map<String, dynamic>),
     );

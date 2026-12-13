@@ -59,9 +59,8 @@ abstract final class MonitorLoginDevices {
   /// Current mutation generation for [nodeId] (incremented on URL edit/delete).
   static int generationOf(String nodeId) => _nodeGenerations[nodeId] ?? 0;
 
-  static String _storageKey(String? nodeId, String addr) {
+  static String _storageKey(String nodeId, String addr) {
     final normalized = normalizeAgentEndpoint(addr);
-    if (nodeId == null || nodeId.isEmpty) return normalized;
     return '$_nodeKeyPrefix${nodeId.length}:$nodeId:$normalized';
   }
 
@@ -180,19 +179,17 @@ abstract final class MonitorLoginDevices {
   static Future<T> signingIn<T>(
     String addr,
     Future<T> Function(String? device) signIn, {
-    String? nodeId,
+    required String nodeId,
+    int? generation,
     Future<void>? abandoned,
   }) async {
-    final startGen = nodeId == null ? null : generationOf(nodeId);
-    Future<T> runSignIn(String? device) {
-      if (nodeId == null) return signIn(device);
-      return runZoned(
-        () => signIn(device),
-        zoneValues: {_signingZoneKey: (nodeId, startGen!)},
-      );
-    }
+    final startGen = generation ?? generationOf(nodeId);
+    Future<T> runSignIn(String? device) => runZoned(
+      () => signIn(device),
+      zoneValues: {_signingZoneKey: (nodeId, startGen)},
+    );
 
-    if (await of(addr, nodeId: nodeId) case final device?) {
+    if (await of(addr, nodeId: nodeId, generation: startGen) case final device?) {
       return runSignIn(device);
     }
     final key = _storageKey(nodeId, addr);
@@ -211,68 +208,63 @@ abstract final class MonitorLoginDevices {
       // forget one with nobody to dispose it longest. Past this the worst is
       // one more device listed.
       await before?.timeout(_waitForOther, onTimeout: () {});
-      return await runSignIn(await of(addr, nodeId: nodeId));
+      return await runSignIn(
+        await of(addr, nodeId: nodeId, generation: startGen),
+      );
     } finally {
       release();
     }
   }
 
   /// The token `(nodeId, addr)`'s agent gave this device, if any.
-  static Future<String?> of(String addr, {String? nodeId}) async {
-    final expectedGen =
-        (nodeId != null && nodeId.isNotEmpty) ? generationOf(nodeId) : null;
+  ///
+  /// [generation] is [nodeId]'s when its address was read (now when null):
+  /// once `dropForNode` has moved past it, there is none.
+  static Future<String?> of(
+    String addr, {
+    required String nodeId,
+    int? generation,
+  }) async {
+    final expectedGen = generation ?? generationOf(nodeId);
+    if (generationOf(nodeId) != expectedGen) return null;
     final all = await _all();
+    // `dropForNode(nodeId)` may have run while reading from storage.
+    if (generationOf(nodeId) != expectedGen) return null;
     final key = _storageKey(nodeId, addr);
     if (all[key] case final found?) return found;
-    if (nodeId != null && nodeId.isNotEmpty) {
-      // Skip legacy copy if `dropForNode(nodeId)` bumped the generation while
-      // awaiting `_all()`, consistent with `remember`'s stale-write guard.
-      if (expectedGen != null && generationOf(nodeId) != expectedGen) {
-        return null;
-      }
-      final legacyKey = normalizeAgentEndpoint(addr);
-      if (all[legacyKey] case final legacyToken?) {
-        all[key] = legacyToken;
-        unawaited(_persist(all));
-        return legacyToken;
-      }
+    // TODO: remove with the endpoint-only keys `_applyUpgrade` reads.
+    final legacyKey = normalizeAgentEndpoint(addr);
+    if (all[legacyKey] case final legacyToken?) {
+      all[key] = legacyToken;
+      unawaited(_persist(all));
+      return legacyToken;
     }
     return null;
   }
 
   /// Keeps [device], the token `(nodeId, addr)`'s agent just gave this device.
   ///
-  /// When [nodeId] is set and its generation changed since the sign-in began
-  /// (either via [expectedGeneration] or captured by [signingIn]), the stale
-  /// response is ignored and nothing is stored.
+  /// When [nodeId]'s generation changed since the sign-in began (either via
+  /// [expectedGeneration] or captured by [signingIn]), the stale response is
+  /// ignored and nothing is stored.
   static Future<void> remember(
     String addr,
     String device, {
-    String? nodeId,
+    required String nodeId,
     int? expectedGeneration,
   }) async {
-    int? expected;
-    if (nodeId != null && nodeId.isNotEmpty) {
-      expected = expectedGeneration;
-      if (expected == null) {
-        final zoneCtx = Zone.current[_signingZoneKey];
-        if (zoneCtx is (String, int) && zoneCtx.$1 == nodeId) {
-          expected = zoneCtx.$2;
-        }
-      }
-      if (expected != null && generationOf(nodeId) != expected) {
-        return;
+    var expected = expectedGeneration;
+    if (expected == null) {
+      final zoneCtx = Zone.current[_signingZoneKey];
+      if (zoneCtx is (String, int) && zoneCtx.$1 == nodeId) {
+        expected = zoneCtx.$2;
       }
     }
+    if (expected != null && generationOf(nodeId) != expected) return;
     final all = await _all();
     // Re-check after awaiting `_all()` in case `dropForNode(nodeId)` ran
     // while reading from storage.
-    if (nodeId != null &&
-        nodeId.isNotEmpty &&
-        expected != null &&
-        generationOf(nodeId) != expected) {
-      return;
-    }
+    if (expected != null && generationOf(nodeId) != expected) return;
     all[_storageKey(nodeId, addr)] = device;
     await _persist(all);
   }
@@ -289,7 +281,6 @@ abstract final class MonitorLoginDevices {
     String? keepEndpoint,
     String? oldEndpoint,
   }) async {
-    if (nodeId.isEmpty) return;
     _nodeGenerations[nodeId] = (_nodeGenerations[nodeId] ?? 0) + 1;
     final normalizedKeep = keepEndpoint == null
         ? null

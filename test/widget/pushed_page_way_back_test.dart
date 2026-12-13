@@ -14,7 +14,6 @@ import 'package:server_box/data/file/file_preview.dart';
 import 'package:server_box/data/model/bmc/bmc_target.dart';
 import 'package:server_box/data/model/server/benchmark/benchmark_run.dart';
 import 'package:server_box/data/model/server/benchmark/yabs_options.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/monitor/monitor_push.dart';
 import 'package:server_box/data/model/server/monitor/monitor_settings.dart';
 import 'package:server_box/data/model/server/server_exec.dart';
@@ -123,7 +122,8 @@ void main() {
 
   MonitorHttpClient monitor() {
     final client = MonitorHttpClient(
-      MonitorHttpCredential(addr: 'http://127.0.0.1:9', pwd: 'p'),
+      monitorNodeAt('http://127.0.0.1:9'),
+      pwd: 'p',
     );
     addTearDown(client.dispose);
     return client;

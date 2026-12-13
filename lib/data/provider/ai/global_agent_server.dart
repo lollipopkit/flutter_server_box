@@ -70,7 +70,6 @@ extension GlobalAgentServerTools on GlobalAgentToolService {
             await persistHostKeyFingerprint(storageKey, hex);
           },
           returnHostKeyMismatchDirectly: false,
-          awaitSshHandshake: true,
         );
         conn = dialed.connection as SshConnection;
         unawaited(conn.client.done.catchError((_) {}).whenComplete(conn.release));

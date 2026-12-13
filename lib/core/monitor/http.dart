@@ -14,110 +14,24 @@ import 'package:server_box/core/route/dial_cancel.dart';
 import 'package:server_box/core/route/failures.dart';
 import 'package:server_box/core/route/loopback_bridge.dart';
 import 'package:server_box/core/route/route_transport.dart';
-import 'package:server_box/core/tailscale/errors.dart';
-import 'package:server_box/core/tailscale/manager.dart';
 import 'package:server_box/core/utils/cert_fingerprint.dart';
 import 'package:server_box/core/utils/secure_endpoint.dart';
 import 'package:server_box/data/model/app/error.dart';
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/monitor/monitor_agent.dart';
 import 'package:server_box/data/model/server/monitor/monitor_api_token.dart';
 import 'package:server_box/data/model/server/monitor/monitor_capabilities.dart';
 import 'package:server_box/data/model/server/monitor/monitor_desk_app.dart';
 import 'package:server_box/data/model/server/monitor/monitor_exec_output.dart';
 import 'package:server_box/data/model/server/monitor/monitor_fs.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/monitor/monitor_metrics.dart';
 import 'package:server_box/data/model/server/monitor/monitor_overview.dart';
 import 'package:server_box/data/model/server/monitor/monitor_push.dart';
 import 'package:server_box/data/model/server/monitor/monitor_settings.dart';
 import 'package:server_box/data/model/server/monitor/monitor_stack.dart';
-import 'package:server_box/data/model/server/tailscale_account.dart';
-import 'package:server_box/data/store/stores.dart';
-import 'package:server_box/data/store/tailscale_account.dart';
 import 'package:server_box/src/rust/api/bmc.dart' show certPinAccepts;
 import 'package:server_box/src/rust/api/protocol.dart';
 
-/// A [MonitorHttpClient] shared by every holder of a lease on the same
-/// credential: one sign-in, one connection pool. The status poll, the Monitor
-/// tab, settings, web apps, terminals and file browsers each hold one; the
-/// client goes with the last [release].
-final class MonitorClientLease {
-  MonitorClientLease(
-    MonitorHttpCredential monitor, {
-    TailscaleAccount? tailscaleAccount,
-    String? tailscaleStateRoot,
-  }) : _shared = _SharedClient.acquire(
-         monitor,
-         tailscaleAccount: tailscaleAccount,
-         tailscaleStateRoot: tailscaleStateRoot,
-       );
-
-  final _SharedClient _shared;
-  var _released = false;
-
-  MonitorHttpClient get client => _shared.client;
-
-  /// Idempotent.
-  void release() {
-    if (_released) return;
-    _released = true;
-    _shared.release();
-  }
-}
-
-typedef _SharedClientKey = (
-  MonitorHttpCredential monitor,
-  TailscaleAccount? tailscaleAccount,
-  String? tailscaleStateRoot,
-);
-
-final class _SharedClient {
-  _SharedClient(this.key, {required this.client});
-
-  static final _clients = <_SharedClientKey, _SharedClient>{};
-
-  final _SharedClientKey key;
-  final MonitorHttpClient client;
-  int _references = 0;
-
-  static _SharedClient acquire(
-    MonitorHttpCredential monitor, {
-    TailscaleAccount? tailscaleAccount,
-    String? tailscaleStateRoot,
-  }) {
-    final key = (monitor, tailscaleAccount, tailscaleStateRoot);
-    final shared = _clients.putIfAbsent(
-      key,
-      () => _SharedClient(
-        key,
-        client: MonitorHttpClient(
-          monitor,
-          tailscaleAccount: tailscaleAccount,
-          tailscaleStateRoot: tailscaleStateRoot,
-        ),
-      ),
-    );
-    shared._references++;
-    return shared;
-  }
-
-  void release() {
-    if (_references == 0) return;
-    _references--;
-    if (_references != 0) return;
-    if (identical(_clients[key], this)) _clients.remove(key);
-    client.dispose();
-  }
-}
-
-/// Talks to one server's `monitor` HTTP API. Long-lived surfaces (status poll,
-/// Monitor tab, settings, terminals, web apps, file browsers, Agent tasks)
-/// share one through [MonitorClientLease]; a one-shot task (a sync, a sheet)
-/// makes its own.
-///
-/// Holds the [MonitorHttpCredential] rather than the full
-/// `ServerConnectCredentialMonitorHttp`: nothing here needs the `Spi`, and a
-/// bare credential is all a caller has to carry to reach one agent.
 /// Opens a [RouteTransport] to [uri] for [MonitorHttpClient] when reaching a
 /// Monitor through a route hop chain (SSH, proxy, Tailscale, or another
 /// Monitor relay) (#2107).
@@ -128,49 +42,65 @@ typedef MonitorTransportOpener =
       DialCancel? cancel,
     );
 
+/// Talks to one `MonitorNode`'s agent. Long-lived surfaces (status poll,
+/// Monitor tab, settings, terminals, web apps, file browsers, Agent tasks)
+/// share one through `RouteDialService.acquireMonitor`; a one-shot task (a
+/// sync, a sheet) makes its own through the route layer.
+///
+/// Connects to [node]'s URL directly, or through [transportOpener] when the
+/// route layer reaches it over hops: which address to use, and failing over
+/// between them, is the route layer's.
 class MonitorHttpClient {
+  /// [deviceGeneration] is [node]'s `MonitorLoginDevices.generationOf` when
+  /// [node] was read, for one read earlier than this client is made.
   MonitorHttpClient(
-    this.monitor, {
-    this.nodeId,
-    this.tailscaleAccount,
-    this.tailscaleStateRoot,
+    this.node, {
+    this.pwd,
     this.transportOpener,
-  }) : _initialDeviceGen =
-           nodeId == null ? null : MonitorLoginDevices.generationOf(nodeId);
+    this.connectTimeout = _defaultConnectTimeout,
+    int? deviceGeneration,
+  }) : _legacyUser = null,
+       _initialDeviceGen =
+           deviceGeneration ?? MonitorLoginDevices.generationOf(node.id);
 
   /// For updating an agent too old for this app, which refuses it otherwise:
-  /// signs in without asking its protocol. Ask it only what updating needs.
+  /// signs in without asking its protocol, as [legacyUser] when given. Ask it
+  /// only what updating needs.
   ///
-  /// TODO: remove with `MonitorHttpCredential.legacyUser`.
+  /// TODO: remove once no agent from before the one-account agent is left.
   MonitorHttpClient.toUpdate(
-    this.monitor, {
-    this.nodeId,
-    this.tailscaleAccount,
-    this.tailscaleStateRoot,
+    this.node, {
+    this.pwd,
+    this._legacyUser,
     this.transportOpener,
-  }) : _protocolChecked = true,
-       _initialDeviceGen =
-           nodeId == null ? null : MonitorLoginDevices.generationOf(nodeId);
+  }) : connectTimeout = _defaultConnectTimeout,
+       _protocolChecked = true,
+       _initialDeviceGen = MonitorLoginDevices.generationOf(node.id);
 
-  static const _connectTimeout = Duration(seconds: 10);
+  static const _defaultConnectTimeout = Duration(seconds: 10);
   static const _sendTimeout = Duration(seconds: 30);
   static const _receiveTimeout = Duration(seconds: 30);
 
-  final MonitorHttpCredential monitor;
+  final MonitorNode node;
 
-  /// Optional `MonitorNode.id` this client dials, used to scope device tokens
-  /// in [MonitorLoginDevices] per `(nodeId, endpoint)` (#2107).
-  final String? nodeId;
+  /// The password of [node]'s `MonitorCredential`.
+  final String? pwd;
 
-  /// Generation of [nodeId] captured when this client was bound to [monitor.addr],
-  /// so a URL edit occurring before or during `_checkProtocol` / `/login` stops
-  /// the stale response from storing a device token under the edited node.
-  final int? _initialDeviceGen;
-  final TailscaleAccount? tailscaleAccount;
-  final String? tailscaleStateRoot;
+  /// The account name an agent from before it had one account signs in with.
+  ///
+  /// TODO: remove with [MonitorHttpClient.toUpdate].
+  final String? _legacyUser;
 
-  /// Optional route-layer transport opener for Monitor nodes reached via hops.
+  /// Generation of [node] when it was read, so a URL edit since (before or
+  /// during `_checkProtocol` / `/login` included) stops the stale response
+  /// from storing a device token under the edited node.
+  final int _initialDeviceGen;
+
+  /// Opens the connection when [node] is reached through hops (#2107).
   final MonitorTransportOpener? transportOpener;
+
+  /// How long opening a connection may take, hops included.
+  final Duration connectTimeout;
 
   Dio? _dio;
   String? _token;
@@ -186,36 +116,22 @@ class MonitorHttpClient {
   /// holding them (`MonitorLoginDevices.signingIn`).
   final _abandoned = Completer<void>();
 
-  /// Which of [MonitorHttpCredential.addrs] requests go to now. Moved by
-  /// [_failover] when one cannot be connected to, and back to the first by
-  /// [_probePrimary] once it can be again.
-  int _route = 0;
+  /// [node]'s URL without its trailing slash, as the key device tokens are
+  /// kept under.
+  String get _addr {
+    final addr = node.url.toString().trim();
+    return addr.endsWith('/') ? addr.substring(0, addr.length - 1) : addr;
+  }
 
-  /// When [_probePrimary] last ran, and whether one is running.
-  DateTime? _probedAt;
-  bool _probing = false;
-  static const _probeEvery = Duration(minutes: 1);
-  static const _probeTimeout = Duration(seconds: 3);
-  static const _tailscaleProbeTimeout = Duration(seconds: 12);
-
-  String get _addr => _addrAt(_route);
-
-  /// [MonitorHttpCredential.addrs] at [i], without its trailing slash. Throws
-  /// for one this connection may not use in plaintext.
-  String _addrAt(int i) {
-    final addr = monitor.addrs[i].trim();
-    final normalized = addr.endsWith('/')
-        ? addr.substring(0, addr.length - 1)
-        : addr;
-    final uri = Uri.tryParse(normalized);
-    if (uri == null ||
-        !isSecureRemoteEndpoint(uri, allowInsecure: monitor.allowInsecure)) {
+  /// [_addr], refused when this connection may not use it in plaintext.
+  String _checkedAddr() {
+    if (!isSecureRemoteEndpoint(node.url, allowInsecure: node.allowInsecure)) {
       throw MonitorHttpErr(
         type: MonitorHttpErrType.net,
         message: l10n.monitorHttpsRequired,
       );
     }
-    return normalized;
+    return _addr;
   }
 
   Dio _session() {
@@ -225,9 +141,12 @@ class MonitorHttpClient {
     final dio =
         Dio(
             BaseOptions(
-              baseUrl: _addr,
-              connectTimeout: _connectTimeout,
+              baseUrl: _checkedAddr(),
+              connectTimeout: connectTimeout,
               sendTimeout: _sendTimeout,
+              // An agent answers where it is asked; a 3xx would take the
+              // request, and its token, to an address no route vouches for.
+              followRedirects: false,
               receiveTimeout: _receiveTimeout,
               headers: {MonitorProtocol.header: '${MonitorProtocol.current}'},
             ),
@@ -235,267 +154,9 @@ class MonitorHttpClient {
           ..httpClientAdapter = IOHttpClientAdapter(
             createHttpClient: _httpClient,
           );
-    dio.interceptors.add(InterceptorsWrapper(onRequest: (options, handler) {
-      _probePrimary(dio);
-      handler.next(options);
-    }, onError: (e, handler) async {
-      try {
-        final retried = await _failover(dio, e);
-        if (retried == null) return handler.next(e);
-        handler.resolve(retried);
-      } on DioException catch (again) {
-        handler.next(again);
-      }
-    }));
     _dio = dio;
     return dio;
   }
-
-  /// [e]'s request sent again to the next address, when [e] is one that
-  /// could not be connected to and another address is configured.
-  ///
-  /// Only a connection that never opened moves the route, which is what dio
-  /// reports as a connect timeout or a [SocketException] from opening it:
-  /// nothing was sent, so resending cannot run a command twice. An answer,
-  /// even an error, came from the agent; a connection closed before the
-  /// response (an [HttpException]) may have run the request; and a refused
-  /// certificate is the same certificate at every address. A request that
-  /// failed at an address another one already moved away from is resent to
-  /// where it went.
-  Future<Response<dynamic>?> _failover(Dio dio, DioException e) async {
-    final addrs = monitor.addrs;
-    if (addrs.length < 2 || _disposed) return null;
-    final neverOpened =
-        e.type == DioExceptionType.connectionTimeout ||
-        (e.type == DioExceptionType.connectionError &&
-            e.error is SocketException) ||
-        (e.error is NodeDialFailure &&
-            (e.error as NodeDialFailure).failureClass ==
-                DialFailureClass.unreachable) ||
-        (e.error is TailscaleErr && (e.error as TailscaleErr).isRetryable);
-    if (!neverOpened) return null;
-    // Every address tried once for this request: let the failure through.
-    final hops = e.requestOptions.extra[_failoverHops] as int? ?? 0;
-    if (hops >= addrs.length - 1) return null;
-    if (e.requestOptions.baseUrl == _addr) {
-      final next = (_route + 1) % addrs.length;
-      try {
-        _addrAt(next);
-      } on MonitorHttpErr {
-        return null;
-      }
-      Loggers.app.info('Monitor unreachable at $_addr, trying ${addrs[next]}');
-      _route = next;
-      dio.options.baseUrl = _addr;
-    }
-    return dio.fetch<dynamic>(
-      e.requestOptions.copyWith(
-        baseUrl: _addr,
-        extra: {...e.requestOptions.extra, _failoverHops: hops + 1},
-      ),
-    );
-  }
-
-  static const _failoverHops = 'sbm_failover_hops';
-
-  /// Moves back to [MonitorHttpCredential.addr] once a connection to it
-  /// opens again: a phone back on its LAN should not go on reaching the agent
-  /// the long way round. A TCP connect with a short timeout, at most once a
-  /// [_probeEvery] while requests are made, and never in a request's way.
-  void _probePrimary(Dio dio) {
-    if (_route == 0 || _probing || _disposed) return;
-    // Under a test's network ([MonitorDialHooks]) only [probePrimary] dials:
-    // one started by the clock would land in the record at a time of its own.
-    if (MonitorDialHooks.current != null) return;
-    final now = DateTime.now();
-    if (_probedAt case final at? when now.difference(at) < _probeEvery) return;
-    _probedAt = now;
-    unawaited(probePrimary());
-  }
-
-  /// [_probePrimary] now, whatever the interval says.
-  ///
-  /// An `https://` address counts as back only once a TLS handshake there
-  /// passes the same check requests make ([_httpClient]): a port that accepts
-  /// a connection and never completes a handshake — a captive portal, a
-  /// half-started proxy — would otherwise take every request back to an
-  /// address where each fails with a handshake error, which does not fail
-  /// over.
-  @visibleForTesting
-  Future<void> probePrimary() async {
-    final dio = _dio;
-    if (dio == null || _route == 0 || _probing || _disposed) return;
-    final uri = Uri.tryParse(_addrAt(0));
-    if (uri == null || uri.host.isEmpty) return;
-    _probing = true;
-    try {
-      final tsAccount = _resolveTailscaleAccount();
-      if (MonitorDialHooks.current case final hooks?) {
-        final port = uri.hasPort ? uri.port : (uri.isScheme('https') ? 443 : 80);
-        final socket = await hooks.connect(
-          MonitorDialAttempt(
-            uri: uri.replace(port: port),
-            tailscaleAccountId: tsAccount?.id,
-          ),
-        );
-        socket.destroy();
-      } else if (transportOpener case final opener?) {
-        final useTls = uri.isScheme('https') || uri.isScheme('wss');
-        final probeCancel = DialCancel();
-        _probeRouteCancel = probeCancel;
-        void Function()? abortBridge;
-        var timedOutOrAborted = false;
-        try {
-          final transport = await opener(uri, _probeTimeout, probeCancel)
-              .timeout(_probeTimeout);
-          if (_disposed || probeCancel.isCancelled) {
-            transport.destroy();
-            return;
-          }
-          final (:socket, :abort) = await LoopbackSocketBridge.bridge(
-            transport,
-            timeout: _probeTimeout,
-            cancel: probeCancel,
-          );
-          abortBridge = abort;
-          if (_disposed || probeCancel.isCancelled) {
-            abort();
-            socket.destroy();
-            return;
-          }
-          if (useTls) {
-            final handshake = SecureSocket.secure(
-              socket,
-              host: uri.host,
-              onBadCertificate: (cert) =>
-                  certPinAccepts(pin: monitor.certSha256, der: cert.der),
-            );
-            unawaited(
-              handshake.then<void>(
-                (lateSock) {
-                  if (timedOutOrAborted || _disposed) {
-                    lateSock.destroy();
-                  }
-                },
-                onError: (Object _) {},
-              ),
-            );
-            final secure = await handshake.timeout(
-              _probeTimeout,
-              onTimeout: () {
-                timedOutOrAborted = true;
-                probeCancel.cancel();
-                abort();
-                socket.destroy();
-                throw TimeoutException(
-                  'Routed TLS probe timed out',
-                  _probeTimeout,
-                );
-              },
-            );
-            await secure.close();
-          } else {
-            socket.destroy();
-          }
-        } finally {
-          timedOutOrAborted = true;
-          if (identical(_probeRouteCancel, probeCancel)) {
-            _probeRouteCancel = null;
-          }
-          probeCancel.cancel();
-          abortBridge?.call();
-        }
-      } else if (tsAccount != null) {
-        final useTls = uri.isScheme('https') || uri.isScheme('wss');
-        final port = uri.hasPort ? uri.port : (useTls ? 443 : 80);
-        final (:socket, :abort) = await TailscaleManager.shared
-            .connectSocketWithAbort(
-              tsAccount,
-              uri.host,
-              port,
-              timeout: _tailscaleProbeTimeout,
-              stateRoot: tailscaleStateRoot,
-            );
-        if (_disposed) {
-          abort();
-          return;
-        }
-        _probeTailscaleAbort = abort;
-        var timedOutOrAborted = false;
-        try {
-          if (useTls) {
-            final handshake = SecureSocket.secure(
-              socket,
-              host: uri.host,
-              onBadCertificate: (cert) =>
-                  certPinAccepts(pin: monitor.certSha256, der: cert.der),
-            );
-            unawaited(
-              handshake.then<void>(
-                (lateSock) {
-                  if (timedOutOrAborted || _disposed) {
-                    lateSock.destroy();
-                  }
-                },
-                onError: (Object _) {},
-              ),
-            );
-            final secure = await handshake.timeout(
-              _tailscaleProbeTimeout,
-              onTimeout: () {
-                timedOutOrAborted = true;
-                abort();
-                throw TimeoutException(
-                  'Tailscale TLS probe timed out',
-                  _tailscaleProbeTimeout,
-                );
-              },
-            );
-            await secure.close();
-          }
-        } finally {
-          timedOutOrAborted = true;
-          if (identical(_probeTailscaleAbort, abort)) {
-            _probeTailscaleAbort = null;
-          }
-          abort();
-        }
-      } else {
-        // Held as the raw socket, so a handshake that never completes can be
-        // ended here rather than left open: the secure layer is put on this
-        // same object, and closing it is what aborts the handshake.
-        final raw = await RawSocket.connect(uri.host, uri.port, timeout: _probeTimeout);
-        _probeSocket = raw;
-        try {
-          if (uri.isScheme('https')) {
-            final secure = await RawSecureSocket.secure(
-              raw,
-              host: uri.host,
-              onBadCertificate: (cert) =>
-                  certPinAccepts(pin: monitor.certSha256, der: cert.der),
-            ).timeout(_probeTimeout);
-            await secure.close();
-          }
-        } finally {
-          _probeSocket = null;
-          await raw.close();
-        }
-      }
-      if (_disposed || _route == 0) return;
-      Loggers.app.info('Monitor reachable again at ${_addrAt(0)}');
-      _route = 0;
-      dio.options.baseUrl = _addr;
-    } catch (_) {
-      // Still unreachable: stay where requests work.
-    } finally {
-      _probing = false;
-    }
-  }
-
-  /// The connection [probePrimary] has open, closed by [dispose].
-  RawSocket? _probeSocket;
-  void Function()? _probeTailscaleAbort;
-  DialCancel? _probeRouteCancel;
 
   /// The certificate a handshake refused, for [_certErr]. Kept, not taken:
   /// the pin is fixed for this client's life (a changed credential is a new
@@ -503,74 +164,42 @@ class MonitorHttpClient {
   /// and requests failing together all read it.
   X509Certificate? _refusedCert;
 
-  String? get _tailscaleAccountId {
-    final id = monitor.tailscaleAccountId?.trim();
-    return id == null || id.isEmpty ? null : id;
-  }
-
-  TailscaleAccount? _resolveTailscaleAccount() {
-    final id = _tailscaleAccountId;
-    if (id == null) return null;
-    if (tailscaleAccount case final supplied?) {
-      if (supplied.id == id) return supplied;
-      throw TailscaleErr(
-        type: TailscaleErrType.accountNotFound,
-        message: 'Tailscale account mismatch: expected $id, got ${supplied.id}',
-      );
-    }
-    final scoped = TailscaleManager.shared.scopedRouteAccount(
-      id,
-      currentTailscaleScopedRouteToken(id),
-    );
-    if (!getIt.isRegistered<TailscaleAccountStore>()) {
-      if (scoped != null) return scoped;
-      throw TailscaleErr(
-        type: TailscaleErrType.accountNotFound,
-        message: 'Tailscale account not found: $id',
-      );
-    }
-    final account = Stores.tailscaleAccount.fetchOne(id) ?? scoped;
-    if (account == null) {
-      throw TailscaleErr(
-        type: TailscaleErrType.accountNotFound,
-        message: 'Tailscale account not found: $id',
-      );
-    }
-    return account;
-  }
-
   /// Trusts what the system trusts, and otherwise only the certificate
-  /// [MonitorHttpCredential.certSha256] names — an agent's own self-signed
+  /// [MonitorNode.certSha256] names — an agent's own self-signed
   /// one, accepted by the user once (`sbm_redfish`'s `cert_pin_accepts`).
   HttpClient _httpClient() {
     final client = HttpClient()
       ..badCertificateCallback = (cert, _, _) {
-        if (certPinAccepts(pin: monitor.certSha256, der: cert.der)) return true;
+        if (certPinAccepts(pin: node.certSha256, der: cert.der)) return true;
         _refusedCert = cert;
         return false;
       };
     if (transportOpener case final opener?) {
       client.findProxy = (_) => 'DIRECT';
       client.connectionFactory = (uri, _, _) async {
-        final useTls = uri.isScheme('https') || uri.isScheme('wss');
+        // A test's network ([MonitorDialHooks]) speaks plain HTTP at every
+        // address, as it does straight to one.
+        final useTls =
+            (uri.isScheme('https') || uri.isScheme('wss')) &&
+            MonitorDialHooks.current == null;
         if (!useTls) {
           return LoopbackSocketBridge.startConnect(
-            (cancel) => opener(uri, _connectTimeout, cancel),
-            bridgeTimeout: _connectTimeout,
+            (cancel) => opener(uri, connectTimeout, cancel),
+            bridgeTimeout: connectTimeout,
           );
         }
         final cancel = DialCancel();
         void Function()? abortTransport;
         SecureSocket? secureSock;
         final secureFuture = () async {
-          final transport = await opener(uri, _connectTimeout, cancel);
+          final transport = await opener(uri, connectTimeout, cancel);
           if (cancel.isCancelled) {
             transport.destroy();
             throw const DialCancelledException();
           }
           final (:socket, :abort) = await LoopbackSocketBridge.bridge(
             transport,
-            timeout: _connectTimeout,
+            timeout: connectTimeout,
             cancel: cancel,
           );
           abortTransport = abort;
@@ -583,7 +212,7 @@ class MonitorHttpClient {
             socket,
             host: uri.host,
             onBadCertificate: (cert) {
-              if (certPinAccepts(pin: monitor.certSha256, der: cert.der)) {
+              if (certPinAccepts(pin: node.certSha256, der: cert.der)) {
                 return true;
               }
               _refusedCert = cert;
@@ -600,13 +229,13 @@ class MonitorHttpClient {
           );
           try {
             final secure = await handshake.timeout(
-              _connectTimeout,
+              connectTimeout,
               onTimeout: () {
                 cancel.cancel();
                 abort();
                 throw TimeoutException(
                   'Route TLS handshake timed out',
-                  _connectTimeout,
+                  connectTimeout,
                 );
               },
             );
@@ -637,100 +266,8 @@ class MonitorHttpClient {
     if (MonitorDialHooks.current case final hooks?) {
       client.findProxy = (_) => 'DIRECT';
       client.connectionFactory = (uri, _, _) async {
-        // Resolved as the real dial does: a missing account fails here.
-        final account = _resolveTailscaleAccount();
-        final socket = await hooks.connect(
-          MonitorDialAttempt(uri: uri, tailscaleAccountId: account?.id),
-        );
+        final socket = await hooks.connect(MonitorDialAttempt(uri: uri));
         return ConnectionTask.fromSocket(Future.value(socket), () {});
-      };
-      return client;
-    }
-    if (_tailscaleAccountId != null) {
-      client.findProxy = (_) => 'DIRECT';
-      client.connectionFactory = (uri, proxyHost, proxyPort) async {
-        final account = _resolveTailscaleAccount()!;
-        final useTls = uri.isScheme('https') || uri.isScheme('wss');
-        final port = uri.hasPort ? uri.port : (useTls ? 443 : 80);
-        if (!useTls) {
-          return TailscaleManager.shared.startConnect(
-            account,
-            uri.host,
-            port,
-            timeout: _connectTimeout,
-            stateRoot: tailscaleStateRoot,
-          );
-        }
-        var cancelled = false;
-        void Function()? abortTransport;
-        SecureSocket? secureSock;
-        final secureFuture = () async {
-          final (:socket, :abort) = await TailscaleManager.shared
-              .connectSocketWithAbort(
-                account,
-                uri.host,
-                port,
-                timeout: _connectTimeout,
-                stateRoot: tailscaleStateRoot,
-              );
-          abortTransport = abort;
-          if (cancelled) {
-            abort();
-            throw const SocketException('Connection attempt cancelled');
-          }
-          final handshake = SecureSocket.secure(
-            socket,
-            host: uri.host,
-            onBadCertificate: (cert) {
-              if (certPinAccepts(pin: monitor.certSha256, der: cert.der)) {
-                return true;
-              }
-              _refusedCert = cert;
-              return false;
-            },
-          );
-          // Destroy any SecureSocket that completes after timeout or cancel.
-          unawaited(
-            handshake.then<void>(
-              (lateSock) {
-                if (cancelled) lateSock.destroy();
-              },
-              onError: (Object _) {},
-            ),
-          );
-          try {
-            final secure = await handshake.timeout(
-              _connectTimeout,
-              onTimeout: () {
-                cancelled = true;
-                abort();
-                throw TimeoutException(
-                  'Tailscale TLS handshake timed out',
-                  _connectTimeout,
-                );
-              },
-            );
-            secureSock = secure;
-            if (cancelled) {
-              secure.destroy();
-              abort();
-              throw const SocketException('Connection attempt cancelled');
-            }
-            return secure;
-          } catch (_) {
-            abort();
-            rethrow;
-          }
-        }();
-        secureFuture.ignore();
-        return ConnectionTask.fromSocket(
-          secureFuture,
-          () {
-            cancelled = true;
-            abortTransport?.call();
-            secureSock?.destroy();
-          },
-        );
       };
     }
     return client;
@@ -741,14 +278,14 @@ class MonitorHttpClient {
     final cert = _refusedCert;
     if (cert == null || cause is! HandshakeException) return null;
     final info = certInfoOf(cert);
-    final pin = monitor.certSha256;
+    final pin = node.certSha256;
     final changed = pin != null && pin.isNotEmpty;
     return MonitorHttpErr(
       type: changed ? MonitorHttpErrType.certChanged : MonitorHttpErrType.certUnconfirmed,
       message: info.prettyFingerprint,
       cert: info,
       previousFingerprint: changed ? pin : null,
-      nodeId: nodeId,
+      nodeId: node.id,
     );
   }
 
@@ -808,25 +345,26 @@ class MonitorHttpClient {
 
   Future<void> _loginImpl() async {
     if (_disposed) return;
-    final pwd = monitor.pwd ?? '';
+    final pwd = this.pwd ?? '';
     try {
       await _checkProtocol();
       if (_disposed) return;
       final resp = await MonitorLoginDevices.signingIn(
-        monitor.addr,
-        nodeId: nodeId,
+        _addr,
+        nodeId: node.id,
+        generation: _initialDeviceGen,
         abandoned: _abandoned.future,
         (device) async {
           final resp = await _object(
             '/api/v1/login',
-            // TODO: drop `username` with `MonitorHttpCredential.legacyUser`.
-            post: {'username': ?monitor.legacyUser, 'password': pwd, 'device': ?device, 'name': deviceName},
+            // TODO: drop `username` with [MonitorHttpClient.toUpdate].
+            post: {'username': ?_legacyUser, 'password': pwd, 'device': ?device, 'name': deviceName},
           );
           if (resp['device'] case final String issued when issued.isNotEmpty) {
             await MonitorLoginDevices.remember(
-              monitor.addr,
+              _addr,
               issued,
-              nodeId: nodeId,
+              nodeId: node.id,
               expectedGeneration: _initialDeviceGen,
             );
           }
@@ -848,7 +386,7 @@ class MonitorHttpClient {
       _rethrowRouteDialError(e);
       // An agent from before it had one account wants a user name, and its
       // JSON extractor refuses a body without one before anything else.
-      // TODO: remove with `MonitorHttpCredential.legacyUser`.
+      // TODO: remove with [MonitorHttpClient.toUpdate].
       final status = e.response?.statusCode;
       if ((status == 400 || status == 422) && '${e.response?.data}'.contains('username')) {
         throw MonitorHttpErr(type: MonitorHttpErrType.agentTooOld, message: l10n.monitorAgentTooOld);
@@ -1420,7 +958,7 @@ class MonitorHttpClient {
   // Credentials and global permission ceiling for MCP clients (`/api/v1/api-tokens*`, #1681).
 
   String get mcpEndpointUrl =>
-      '${monitor.addr.trim().replaceAll(RegExp(r'/+$'), '')}/api/v1/mcp';
+      '${_addr.replaceAll(RegExp(r'/+$'), '')}/api/v1/mcp';
 
   Future<MonitorMcpPolicy> mcpPolicy() {
     return _authed(() async {
@@ -1941,7 +1479,7 @@ class MonitorHttpClient {
       var connected = false;
       try {
         socket = await WebSocket.connect(
-            _wsUrl(_addr, path).toString(),
+            _wsUrl(_checkedAddr(), path).toString(),
             // The ticket rides the subprotocol, not the query string. A URL is
             // what every access log, proxy and error message writes down, and
             // this one authorises a shell — the agent stopped reading
@@ -1960,17 +1498,15 @@ class MonitorHttpClient {
             ),
           );
         connected = true;
-      } on HandshakeException catch (e) {
-        throw _certErr(e) ??
-            MonitorHttpErr(type: MonitorHttpErrType.net, message: '$e');
-      } on TailscaleErr catch (e) {
-        throw MonitorHttpErr(type: MonitorHttpErrType.net, message: e.message);
-      } on SocketException catch (e) {
-        throw MonitorHttpErr(type: MonitorHttpErrType.net, message: '$e');
       } on WebSocketException catch (e) {
         throw MonitorHttpErr(type: MonitorHttpErrType.net, message: '$e');
-      } on HttpException catch (e) {
-        throw MonitorHttpErr(type: MonitorHttpErrType.net, message: '$e');
+      } on MonitorHttpErr {
+        rethrow;
+      } on NodeDialFailure {
+        // A hop's own failure, typed, for the route layer to act on.
+        rethrow;
+      } catch (e) {
+        throw _transportErr(e) ?? e;
       } finally {
         client.close(force: !connected);
       }
@@ -1983,27 +1519,9 @@ class MonitorHttpClient {
     if (!_abandoned.isCompleted) _abandoned.complete();
     _dio?.close(force: true);
     _dio = null;
-    unawaited(_probeSocket?.close());
-    _probeSocket = null;
-    _probeTailscaleAbort?.call();
-    _probeTailscaleAbort = null;
-    _probeRouteCancel?.cancel();
-    _probeRouteCancel = null;
     _token = null;
     _loginFuture = null;
   }
-
-  /// Whether this client was built from the same monitor connection config
-  /// as [other] — used to decide whether a cached client can be reused
-  /// across refreshes or must be rebuilt (and re-logged-in) instead.
-  bool matches(
-    MonitorHttpCredential other, {
-    TailscaleAccount? tailscaleAccount,
-    String? tailscaleStateRoot,
-  }) =>
-      monitor == other &&
-      this.tailscaleAccount == tailscaleAccount &&
-      this.tailscaleStateRoot == tailscaleStateRoot;
 
   static void _rethrowRouteDialError(DioException e) {
     final err = e.error;
@@ -2015,19 +1533,28 @@ class MonitorHttpClient {
     }
   }
 
+  /// [cause] as the link failing, when opening or keeping a connection is
+  /// what failed: a refused certificate, a socket, a handshake or a timeout.
+  MonitorHttpErr? _transportErr(Object? cause) => _certErr(cause) ?? switch (cause) {
+    SocketException() ||
+    TimeoutException() ||
+    HandshakeException() ||
+    HttpException() => MonitorHttpErr(
+      type: MonitorHttpErrType.net,
+      message: '$cause',
+    ),
+    _ => null,
+  };
+
   MonitorHttpErr _toMonitorHttpErr(DioException e) {
-    if (_certErr(e.error) case final err?) return err;
-    if (e.error case final TailscaleErr tsErr) {
-      return MonitorHttpErr(type: MonitorHttpErrType.net, message: tsErr.message);
-    }
-    // A hop of the route ([transportOpener]) that could not carry the
-    // connection; a refused credential or a bad config is not the network.
-    if (e.error case final NodeDialFailure f
-        when f.failureClass == DialFailureClass.unreachable) {
-      return MonitorHttpErr(type: MonitorHttpErrType.net, message: '${f.error}');
-    }
     if (e.type == DioExceptionType.cancel) {
       return const MonitorHttpErr(type: MonitorHttpErrType.cancelled);
+    }
+    if (_transportErr(e.error) case final err?) return err;
+    // A hop of the route ([transportOpener]) that stopped carrying a
+    // connection this client already signed in over.
+    if (e.error case NodeDialFailure(:final error)) {
+      return MonitorHttpErr(type: MonitorHttpErrType.net, message: '$error');
     }
     if (e.type == DioExceptionType.connectionError ||
         e.type == DioExceptionType.connectionTimeout ||

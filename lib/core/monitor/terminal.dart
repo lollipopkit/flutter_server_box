@@ -4,12 +4,10 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:fl_lib/fl_lib.dart';
-import 'package:server_box/core/monitor/http.dart';
 import 'package:server_box/core/monitor/ws_frames.dart';
 import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/route/route_graph.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/terminal/shell_backend.dart';
 
@@ -40,28 +38,18 @@ import 'package:server_box/data/model/terminal/shell_backend.dart';
 class MonitorShellBackend implements ShellBackend {
   /// Route-backed terminal backend sharing the server's pooled
   /// [RouteMonitorLease] via [RouteMonitorHolder], re-acquiring across Monitor
-  /// routes on reconnect (#2107 PR 4).
+  /// routes on reconnect (#2107).
   MonitorShellBackend.forServer(
     Spi spi, {
     this._preferNodeId,
     this._onlyNodeId,
     this._routeGraph,
-  }) : _spi = spi,
-       monitor = null;
+  }) : _spi = spi;
 
-  // TODO(#2107): remove legacy MonitorHttpCredential constructor once e2e tests
-  // construct MonitorShellBackend.forServer directly.
-  MonitorShellBackend(this.monitor)
-    : _spi = null,
-      _preferNodeId = null,
-      _onlyNodeId = null,
-      _routeGraph = null;
-
-  final Spi? _spi;
+  final Spi _spi;
   final String? Function()? _preferNodeId;
   final String? _onlyNodeId;
   final RouteGraph? _routeGraph;
-  final MonitorHttpCredential? monitor;
 
   MonitorShellSession? _session;
   bool _closed = false;
@@ -91,20 +79,14 @@ class MonitorShellBackend implements ShellBackend {
       );
     }
     _session?.close();
-    final session = _spi != null
-        ? MonitorShellSession._route(
-            _spi,
-            preferNodeId: _preferNodeId,
-            onlyNodeId: _onlyNodeId,
-            routeGraph: _routeGraph,
-            cols: width,
-            rows: height,
-          )
-        : MonitorShellSession._legacy(
-            MonitorClientLease(monitor!),
-            cols: width,
-            rows: height,
-          );
+    final session = MonitorShellSession._route(
+      _spi,
+      preferNodeId: _preferNodeId,
+      onlyNodeId: _onlyNodeId,
+      routeGraph: _routeGraph,
+      cols: width,
+      rows: height,
+    );
     _session = session;
     try {
       await session._start();
@@ -155,8 +137,7 @@ class MonitorShellSession implements ShellSession {
     RouteGraph? routeGraph,
     required this._cols,
     required this._rows,
-  }) : _legacyLease = null,
-       _pinnedNodeId = onlyNodeId {
+  }) : _pinnedNodeId = onlyNodeId {
     _routeGraph = routeGraph;
     _holder = RouteMonitorHolder(
       (cancel) => RouteDialService.acquireMonitor(
@@ -168,12 +149,6 @@ class MonitorShellSession implements ShellSession {
       ),
     );
   }
-
-  MonitorShellSession._legacy(
-    this._legacyLease, {
-    required this._cols,
-    required this._rows,
-  }) : _holder = null;
 
   /// Missing this much heartbeat means the link is gone. The agent sends one
   /// every 15s; three misses rather than one, so a stalled radio isn't
@@ -188,8 +163,7 @@ class MonitorShellSession implements ShellSession {
   /// screen isn't a silent mix of old and new output.
   static const _reset = [0x1b, 0x63];
 
-  late final RouteMonitorHolder? _holder;
-  final MonitorClientLease? _legacyLease;
+  late final RouteMonitorHolder _holder;
   String? _pinnedNodeId;
   RouteGraph? _routeGraph;
 
@@ -260,28 +234,25 @@ class MonitorShellSession implements ShellSession {
   Future<void> _connect() async {
     if (_finished) return;
     final WebSocket socket;
-    if (_holder case final holder?) {
-      // Once a PTY handle is established, reconnects must stay on the exact
-      // agent node that issued the handle so another agent never responds
-      // `session_gone` and terminates recovery.
-      if (_handle != null &&
-          _pinnedNodeId != null &&
-          holder.currentLease != null &&
-          holder.currentLease!.route.nodeId != _pinnedNodeId) {
-        holder.release();
-      }
-      final lease = await holder.current();
-      if (_finished) return;
-      _pinnedNodeId ??= lease.route.nodeId;
-      _routeGraph ??= lease.connection.dialedGraph;
-      try {
-        socket = await lease.client.openTerminal();
-      } catch (e) {
-        if (RouteDialService.isMonitorTransportError(e)) lease.invalidate();
-        rethrow;
-      }
-    } else {
-      socket = await _legacyLease!.client.openTerminal();
+    final holder = _holder;
+    // Once a PTY handle is established, reconnects must stay on the exact
+    // agent node that issued the handle so another agent never responds
+    // `session_gone` and terminates recovery.
+    if (_handle != null &&
+        _pinnedNodeId != null &&
+        holder.currentLease != null &&
+        holder.currentLease!.route.nodeId != _pinnedNodeId) {
+      holder.dropLease();
+    }
+    final lease = await holder.current();
+    if (_finished) return;
+    _pinnedNodeId ??= lease.route.nodeId;
+    _routeGraph ??= lease.connection.dialedGraph;
+    try {
+      socket = await lease.client.openTerminal();
+    } catch (e) {
+      if (RouteDialService.isMonitorTransportError(e)) lease.invalidate();
+      rethrow;
     }
     if (_finished) {
       unawaited(socket.close());
@@ -513,8 +484,7 @@ class MonitorShellSession implements ShellSession {
     );
     _ready = null;
     unawaited(_output.close());
-    _holder?.release();
-    _legacyLease?.release();
+    _holder.release();
     if (!_done.isCompleted) _done.complete();
   }
 }

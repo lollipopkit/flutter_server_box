@@ -5,8 +5,7 @@ import 'dart:io';
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/route/route_dial_service.dart';
-import 'package:server_box/core/ssh/client.dart';
-import 'package:server_box/core/ssh/direct_socket.dart';
+import 'package:server_box/core/route/route_transport.dart';
 import 'package:server_box/core/ssh/mosh.dart';
 import 'package:server_box/data/model/route/credential.dart' as route;
 import 'package:server_box/data/model/server/private_key_info.dart';
@@ -68,7 +67,7 @@ Future<void> _waitUntil(
 }
 
 /// Real end-to-end tests exercising the complete Mosh pipeline:
-/// `genClient` -> `DirectSshSocket` -> `SSHClient` -> `MoshShellBackend` ->
+/// `RouteDialService.dialSsh` -> `RouteTransportSshSocket` -> `SSHClient` -> `MoshShellBackend` ->
 /// real `mosh-server` -> FRB `MoshBridgeSession` (`mosh-rs`) ->
 /// `MoshShellSession` -> `TerminalSession` (echo, resize, local prediction
 /// overlay, UDP roaming after SSH TCP drop, clean exit, and SSH fallback).
@@ -179,7 +178,7 @@ Subsystem sftp internal-sftp
       await closeTestDb();
     });
 
-    Future<SSHClient> connectTestSsh(Spi spi) => genClient(
+    Future<SSHClient> connectTestSsh(Spi spi) => RouteDialService.dialSsh(
       spi,
       privateKeysByKeyId: {
         route.SshCredential.keyRefForId('e2e-key'): clientPrivateKeyPem,
@@ -189,7 +188,7 @@ Subsystem sftp internal-sftp
       onHostKeyPrompt: (_) async => true,
       onHostKeyAccepted: (_, _) {},
       timeout: const Duration(seconds: 5),
-    );
+    ).then((c) => c.client);
 
     test(
       'full pipeline: bootstrap, echo, resize, prediction overlay, roaming after TCP drop, clean exit',
@@ -210,8 +209,9 @@ Subsystem sftp internal-sftp
         );
 
         final client = await connectTestSsh(spi);
-        expect(client.socket, isA<DirectSshSocket>());
-        expect((client.socket as DirectSshSocket).remoteIp, '127.0.0.1');
+        // A direct route keeps the peer address Mosh sends its UDP to.
+        expect(client.socket, isA<RouteTransportSshSocket>());
+        expect((client.socket as RouteTransportSshSocket).remoteIp, '127.0.0.1');
 
         final termSession = TerminalSession(source: ServerSource(spi));
         try {

@@ -6,12 +6,10 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/route/dial_cancel.dart';
-import 'package:server_box/core/ssh/algorithms.dart';
 import 'package:server_box/data/file/prompt_queue.dart';
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/host_cert_authority.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/stores.dart';
 
 typedef HostKeyPersistCallback =
@@ -55,111 +53,6 @@ class HostKeyPromptInfo {
   );
 }
 
-/// What `onVerifyHostKey` decides, and what it writes down when it decides it.
-///
-/// Public because this is the whole of "the user vetted this host": the store
-/// is written here and nowhere else, and the one answer that must never be
-/// recorded is "no". Everything above it needs a socket and a server that has
-/// changed its key — so left inside [genClient] the refusal path could only be
-/// reached by hand, and never was.
-class HostKeyVerifier {
-  HostKeyVerifier({
-    required this.spi,
-    required this._cache,
-    required this.prompt,
-    this.persistCallback,
-  });
-
-  final Spi spi;
-  final Map<String, String> _cache;
-  final HostKeyPersistCallback? persistCallback;
-  final Future<bool> Function(HostKeyPromptInfo info) prompt;
-
-  /// The key types already trusted for this host, which the algorithm list
-  /// prefers — see [SshAlgorithms.of].
-  Set<String> get pinnedKeyTypes {
-    final ids = hostKeyOwnerIds(spi);
-    return {
-      for (final key in _cache.keys)
-        if (splitHostKeyStorageKey(key) case (final id, final type)
-            when ids.contains(id) && type.isNotEmpty)
-          type,
-    };
-  }
-
-  Future<bool> call(String keyType, Uint8List fingerprintBytes) async {
-    // Written under the server id; [persistHostKeyFingerprint] files it under
-    // each of the server's SSH nodes.
-    // TODO(#2107): verify per SshNode once PR 3 dials routes.
-    final storageKey = hostKeyStorageKey(spi, keyType);
-    final readKey = [
-      storageKey,
-      for (final id in hostKeyOwnerIds(spi)) '$id::$keyType',
-    ].firstWhereOrNull(_cache.containsKey);
-    final stored = readKey == null ? null : _cache[readKey];
-    final fingerprint = fingerprintToOpenSsh(fingerprintBytes);
-    final existing = stored == null ? null : normalizeStoredFingerprint(stored);
-    if (stored != null && existing != stored) {
-      // Rewritten where it was read only: the spelling changes, not the pin,
-      // and another node's pin is its own.
-      _cache[readKey!] = existing!;
-      await persistCallback?.call(readKey, existing);
-    }
-
-    if (existing == null) {
-      final accepted = await prompt(
-        HostKeyPromptInfo(
-          spi: spi,
-          keyType: keyType,
-          fingerprint: fingerprint,
-          isMismatch: false,
-        ),
-      );
-      if (!accepted) {
-        Loggers.app.warning(
-          'User rejected new SSH host key for ${spi.name} ($keyType).',
-        );
-        return false;
-      }
-      _cache[storageKey] = fingerprint;
-      await persistCallback?.call(storageKey, fingerprint);
-      Loggers.app.info('Trusted SSH host key for ${spi.name} ($keyType).');
-      return true;
-    }
-
-    if (existing == fingerprint) {
-      return true;
-    }
-
-    final accepted = await prompt(
-      HostKeyPromptInfo(
-        spi: spi,
-        keyType: keyType,
-        fingerprint: fingerprint,
-        isMismatch: true,
-        previousFingerprint: existing,
-      ),
-    );
-    if (!accepted) {
-      Loggers.app.warning(
-        'SSH host key mismatch for ${spi.name}',
-        'expected $existing but received $fingerprint ($keyType)',
-      );
-      return false;
-    }
-
-    _cache[storageKey] = fingerprint;
-    if (readKey != null && readKey != storageKey) {
-      _cache[readKey] = fingerprint;
-    }
-    await persistCallback?.call(storageKey, fingerprint);
-    Loggers.app.warning(
-      'Updated stored SSH host key for ${spi.name} ($keyType) after user confirmation.',
-    );
-    return true;
-  }
-}
-
 /// Per-`SshNode` host-key verifier returning typed [SSHHostkeyVerdict]
 /// (`accept` / `reject` / `mismatch`) for `dartssh2`'s `onCheckHostKey` (#2107).
 class NodeHostKeyVerifier {
@@ -193,13 +86,13 @@ class NodeHostKeyVerifier {
       ? '[${node.host}]:${node.port}'
       : '${node.host}:${node.port}';
 
-  /// Whether this node (or a sibling destination node of the same server, or
-  /// the legacy server id) already has at least one recorded host key.
+  /// Whether this node (or a sibling destination node of the same server)
+  /// already has at least one recorded host key.
   bool get hasRecordedKey => pinnedKeyTypes.isNotEmpty;
 
   /// Key types already recorded for this node or its sibling destination nodes.
   Set<String> get pinnedKeyTypes {
-    final ids = <String>{node.id, ...siblingNodeIds, spi.id};
+    final ids = <String>{node.id, ...siblingNodeIds};
     return {
       for (final key in cache.keys)
         if (splitHostKeyStorageKey(key) case (final id, final type)
@@ -226,8 +119,8 @@ class NodeHostKeyVerifier {
 
   /// Resolves [storageKey] against [pins], returning:
   /// - `accept` when [fingerprint] matches this node or a sibling destination,
-  /// - `mismatch` (with [previous]) when this node or legacy `spi.id` pins a
-  ///   different fingerprint,
+  /// - `mismatch` (with [previous]) when this node pins a different
+  ///   fingerprint,
   /// - `null` when no matching/conflicting pin exists yet (first contact).
   Future<({SSHHostkeyVerdict verdict, String? previous})?> _checkKnownPins(
     Map<String, String> pins,
@@ -250,27 +143,17 @@ class NodeHostKeyVerifier {
       return (verdict: SSHHostkeyVerdict.mismatch, previous: own);
     }
 
-    // 2. Check sibling destination nodes of the same server (KEX proves same
-    //    private key) and legacy serverId key.
-    String? siblingMismatch;
-    for (final otherId in <String>{...siblingNodeIds, spi.id}) {
+    // 2. A sibling destination node of the same server pinning this key: the
+    //    KEX signature proves possession of the same private key.
+    for (final otherId in siblingNodeIds) {
       if (otherId == node.id) continue;
-      final otherKey = '$otherId::$keyType';
-      final raw = pins[otherKey];
+      final raw = pins['$otherId::$keyType'];
       if (raw == null) continue;
-      final normalized = normalizeStoredFingerprint(raw);
-      if (normalized == fingerprint) {
+      if (normalizeStoredFingerprint(raw) == fingerprint) {
         cache[storageKey] = fingerprint;
         await persistCallback?.call(storageKey, fingerprint);
         return (verdict: SSHHostkeyVerdict.accept, previous: null);
       }
-      if (otherId == spi.id) {
-        siblingMismatch ??= normalized;
-      }
-    }
-
-    if (siblingMismatch != null) {
-      return (verdict: SSHHostkeyVerdict.mismatch, previous: siblingMismatch);
     }
     return null;
   }
@@ -491,28 +374,14 @@ Future<void> _enqueueHostKeyWrite(String what, void Function() body) {
   return _hostKeyPersistence;
 }
 
-/// Remembers [fingerprint] under [storageKey], or, when its id is a stored
-/// server's, under each SSH node that server owns.
-///
-/// TODO(#2107): take node ids only once PR 3 verifies per SshNode.
+/// Remembers [fingerprint] under [storageKey] (`nodeId::keyType`).
 Future<void> persistHostKeyFingerprint(String storageKey, String fingerprint) {
   _hostKeyPersistence = _hostKeyPersistence.then((_) async {
     try {
-      final (id, keyType) = splitHostKeyStorageKey(storageKey);
-      final homes = getIt.isRegistered<ServerStore>()
-          ? Stores.server.sshNodeIdsOf(id)
-          : const <String>[];
       final prop = Stores.setting.sshKnownHostFingerprints;
       final known = prop.get();
-      final updated = homes.isEmpty
-          ? {...known, storageKey: fingerprint}
-          : {
-              for (final e in known.entries)
-                if (e.key != storageKey) e.key: e.value,
-              for (final home in homes) '$home::$keyType': fingerprint,
-            };
-      if (mapEquals(updated, known)) return;
-      await prop.set(updated);
+      if (known[storageKey] == fingerprint) return;
+      await prop.set({...known, storageKey: fingerprint});
       Loggers.app.info('Stored SSH host key fingerprint for $storageKey');
     } catch (e, stack) {
       Loggers.app.warning('Persist SSH host key fingerprint failed', e, stack);
@@ -612,19 +481,16 @@ Map<String, String> remapHostKeys({
   return out;
 }
 
-/// Forgets every host key filed under one server id.
-///
-/// For an ad-hoc connection that was never kept: it accepted a key under an id
-/// nothing will ever look up again, and one entry per trial connection is a
-/// setting that only grows.
+/// Forgets every host key filed under one SSH node id: one deleted, replaced,
+/// or dialled only by an ad-hoc connection that was never kept.
 /// Queued behind any acceptance still waiting to be written — see
 /// [_hostKeyPersistence]. Awaiting the returned future is optional; joining the
 /// queue is not.
-Future<void> forgetHostKeyFingerprints(String serverId) =>
+Future<void> forgetHostKeyFingerprints(String nodeId) =>
     _enqueueHostKeyWrite('Forget SSH host key fingerprints', () {
       final prop = Stores.setting.sshKnownHostFingerprints;
       final known = Map<String, String>.from(prop.get());
-      final updated = withoutHostKeysFor(known, serverId);
+      final updated = withoutHostKeysFor(known, nodeId);
       if (updated.length == known.length) return;
       prop.put(updated);
     });
@@ -710,7 +576,7 @@ Future<bool> promptHostKeyExclusively(
   HostKeyPromptInfo info,
   Future<bool> Function() show,
 ) async {
-  final server = hostKeyServerId(info.spi);
+  final server = info.spi.id;
   // Joined on a byte neither half can contain, so no key type and fingerprint
   // can spell the same question as another pair — the ambiguity
   // [splitHostKeyStorageKey] records `::` walking into. Written as an escape:
@@ -773,46 +639,9 @@ Future<bool> promptHostKeyExclusively(
   }
 }
 
-/// Whether anything is remembered for [spi] at all.
-///
-/// Compared as a whole id, not as a prefix, for the reason
-/// [splitHostKeyStorageKey] gives: `startsWith('$id::')` also answered yes for
-/// server `a` on a key belonging to the distinct server `a::b`.
-///
-/// Any key type counts. Which one a connection ends up negotiating is not
-/// knowable without making it, so a server that offered `ssh-rsa` when this
-/// was remembered and negotiates `ssh-ed25519` now still reaches the prompt on
-/// the connection itself — the same prompt a first connection raises, in a
-/// flow that had hoped to have settled it here.
-bool hasKnownHostFingerprint(Spi spi, Map<String, String> cache) {
-  final ids = hostKeyOwnerIds(spi);
-  return cache.keys.any((key) => ids.contains(splitHostKeyStorageKey(key).$1));
-}
-
-/// The ids [spi]'s host keys are filed under: its own, and its SSH nodes'
-/// (where they are since m052) — from its routes, and from the store for a
-/// record built from the legacy fields, which carries none.
-///
-/// TODO(#2107): replace with per-`SshNode` lookup in PR 3.
-Set<String> hostKeyOwnerIds(Spi spi) {
-  final id = hostKeyServerId(spi);
-  return {
-    id,
-    for (final r in spi.routes) r.nodeId,
-    if (getIt.isRegistered<ServerStore>()) ...Stores.server.sshNodeIdsOf(id),
-  };
-}
-
-String hostKeyStorageKey(Spi spi, String keyType) {
-  final base = hostKeyServerId(spi);
-  return '$base::$keyType';
-}
-
 /// Storage key for a per-node host key fingerprint (`nodeId::keyType`).
 String hostKeyStorageKeyForNode(String nodeId, String keyType) =>
     '$nodeId::$keyType';
-
-String hostKeyServerId(Spi spi) => spi.id;
 
 String _fingerprintToHex(Uint8List fingerprint) {
   final buffer = StringBuffer();

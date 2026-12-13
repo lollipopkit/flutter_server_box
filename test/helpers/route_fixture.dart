@@ -1,6 +1,7 @@
 import 'package:fl_lib/fl_lib.dart' show ShortId;
 import 'package:server_box/data/model/route/credential.dart' as route;
 import 'package:server_box/data/model/route/node.dart';
+import 'package:server_box/data/model/route/route_graph.dart';
 import 'package:server_box/data/model/server/custom.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/system.dart';
@@ -21,6 +22,18 @@ extension RouteServerFixtureX on RouteServerFixture {
   Map<String, route.Credential> get credentialsById => {
     for (final c in credentials) c.id: c,
   };
+
+  /// A self-contained snapshot of this fixture, dialled without any store.
+  RouteGraph get graph => RouteGraph(
+    serverId: spi.id,
+    serverName: spi.name,
+    routes: spi.routes,
+    nodes: nodesById,
+    credentials: credentialsById,
+    tailscaleAccounts: const {},
+    dialMode: spi.dialMode,
+    sshUsage: spi.sshUsage,
+  );
 
   /// Persists this fixture atomically into `Stores.server`, `Stores.node`, and
   /// `Stores.credential`, returning the pure route-backed [Spi].
@@ -542,3 +555,18 @@ Spi seedDualServer({
   customSystemType: customSystemType,
   disabledCmdTypes: disabledCmdTypes,
 ).save(strict: strict);
+
+/// A direct `MonitorNode` for the agent at [url], for a test that talks to an
+/// agent through one `MonitorHttpClient`.
+MonitorNode monitorNodeAt(
+  String url, {
+  String id = 'agent',
+  String? certSha256,
+  bool allowInsecure = false,
+}) => MonitorNode(
+  id: id,
+  url: Uri.parse(url),
+  credentialId: '$id-cred',
+  certSha256: certSha256,
+  allowInsecure: allowInsecure,
+);

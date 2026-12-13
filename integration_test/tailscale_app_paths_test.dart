@@ -3,22 +3,23 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
-import 'package:server_box/core/monitor/http.dart';
 import 'package:server_box/core/monitor/monitor_login_devices.dart';
-import 'package:server_box/core/ssh/client.dart';
+import 'package:server_box/core/route/route_dial_service.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/core/tailscale/manager.dart';
 import 'package:server_box/data/file/transfer.dart';
 import 'package:server_box/data/file/transfer_worker.dart';
 import 'package:server_box/data/model/file/file_ref.dart';
 import 'package:server_box/data/model/route/legacy_spi.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/src/rust/frb_generated.dart';
 
+import '../test/helpers/route_fixture.dart';
 import '../test/helpers/test_db.dart';
 
 const _controlUrl = String.fromEnvironment('SBM_E2E_TAILSCALE_CONTROL_URL');
@@ -101,14 +102,21 @@ Future<void> _verifyAppPaths() async {
     ),
   );
   final spi = Stores.server.fetchOne('tailscale-e2e-peer')!;
-  final keyring = {hostKeyStorageKey(spi, 'ssh-ed25519'): _fingerprint};
-  final ssh = await genClient(
+  final keyring = {
+    hostKeyStorageKeyForNode(
+      SpiRouteQuery.primarySshNodeOf(spi)!.id,
+      'ssh-ed25519',
+    ): _fingerprint,
+  };
+  // Read by the transfer below, which snapshots the stored host keys.
+  Stores.setting.sshKnownHostFingerprints.putSync(keyring);
+  final ssh = (await RouteDialService.dialSsh(
     spi,
     privateKeysByKeyId: const {},
     knownHostFingerprints: keyring,
     hostCertAuthorities: const [],
     timeout: _timeout,
-  );
+  )).client;
   try {
     final output = await ssh.run('echo $_marker').timeout(_timeout);
     expect(String.fromCharCodes(output).trim(), _marker);
@@ -119,8 +127,7 @@ Future<void> _verifyAppPaths() async {
   final source = File('${temp.path}/upload.txt');
   final destination = File('${temp.path}/download.txt');
   await source.writeAsString(_marker);
-  final creds = SshTransferCreds.forServer(spi)
-    ..knownHostFingerprints = keyring;
+  final creds = SshTransferCreds.forServer(spi);
   await creds.unlockKeys();
   final runId = DateTime.now().microsecondsSinceEpoch;
   final remote = SshFileRef(
@@ -141,15 +148,22 @@ Future<void> _verifyAppPaths() async {
     MonitorLoginDevices.store = oldDeviceStore;
     MonitorLoginDevices.resetForTest();
   });
-  final monitor = MonitorHttpClient(
-    MonitorHttpCredential(
-      addr: 'http://$_monitor:3770',
-      allowInsecure: true,
-      tailscaleAccountId: account.id,
-    ),
+  const tailnet = TailscaleNode(id: 'tailscale-e2e-hop', accountId: _accountId);
+  Stores.node.write(tailnet);
+  final agent = seedMonitorServer(
+    id: 'tailscale-e2e-agent',
+    name: 'Tailnet test agent',
+    url: 'http://$_monitor:3770',
+    allowInsecure: true,
+    via: tailnet.id,
   );
-  addTearDown(monitor.dispose);
-  expect(await monitor.fsRoots().timeout(_timeout), ['/$_marker']);
+  addTearDown(RouteDialService.resetPoolsForTesting);
+  final lease = await RouteDialService.acquireMonitor(agent, timeout: _timeout);
+  try {
+    expect(await lease.client.fsRoots().timeout(_timeout), ['/$_marker']);
+  } finally {
+    lease.release();
+  }
 
   expect(await _vpnInterfaces(), unorderedEquals(vpnInterfaces));
   await manager.disconnect(account.id);

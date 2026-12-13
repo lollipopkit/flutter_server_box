@@ -488,7 +488,6 @@ class FileTransferStatus {
     final graphA = a.effectiveRouteGraph;
     final graphB = b.effectiveRouteGraph;
     if (identical(graphA, graphB)) return true;
-    if (graphA == null || graphB == null) return false;
     if (a.pinnedNodeId case final nodeId?) {
       final sigA = RouteDialService.routeChainSignatureFor(graphA, nodeId);
       final sigB = RouteDialService.routeChainSignatureFor(graphB, nodeId);

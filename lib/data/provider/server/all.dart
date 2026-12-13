@@ -9,7 +9,6 @@ import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/service/scoped_token.dart';
 import 'package:server_box/core/service/watch_sync.dart';
 import 'package:server_box/core/service/widget_sync.dart';
-import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/core/utils/sudo_password.dart';
 import 'package:server_box/data/model/bmc/bmc_cfg.dart';
 import 'package:server_box/data/model/bmc/bmc_target.dart';
@@ -240,7 +239,7 @@ class ServersNotifier extends _$ServersNotifier {
 
   /// Updates only a server's routes and owned route topology without altering
   /// its existing PVE, BMC, or sudo password settings (used by canvas batch
-  /// apply, #2107 PR 6).
+  /// apply, #2107).
   Future<void> saveRoutes(
     Spi old,
     Spi spi, {
@@ -1050,8 +1049,6 @@ class ServersNotifier extends _$ServersNotifier {
     if (ref.read(serverSelectionProvider) == id) {
       ref.read(serverSelectionProvider.notifier).select(null);
     }
-    await forgetHostKeyFingerprints(id);
-
     TermSessionManager.remove(TermSessionManager.statusSessionId(id));
   }
 

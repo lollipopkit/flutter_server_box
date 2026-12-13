@@ -32,15 +32,6 @@ import 'package:sqlite3/sqlite3.dart';
 /// Servers, as rows in `server` plus `server_route`, `server_tag`,
 /// `server_env`, and `server_disabled_cmd` (#2107).
 class ServerStore extends EntityStore<Spi> {
-  /// Legacy v52 `sync_state` prefixes, kept for m052 migration & test helpers.
-  ///
-  /// TODO(#2107): remove once v52 compatibility tests migrate.
-  static const pendingProxySyncPrefix = 'pending_link:server_proxy:';
-  static const pendingSshTailscaleSyncPrefix =
-      'pending_link:server_ssh_tailscale:';
-  static const pendingMonitorTailscaleSyncPrefix =
-      'pending_link:server_monitor_tailscale:';
-
   ServerStore({
     this._credentials,
     this._nodes,
@@ -1320,12 +1311,8 @@ class ServerStore extends EntityStore<Spi> {
     pendingNodeCreds: PendingRefs.allNodeCreds(db),
   );
 
-  /// The SSH nodes [serverId]'s routes go to, owned or shared, held or not:
-  /// where its host keys are filed.
-  List<String> sshNodeIdsOf(String serverId) =>
-      sshNodeAddressesOf(serverId).keys.toList();
-
-  /// [sshNodeIdsOf], each with the `host:port` it dials.
+  /// The SSH nodes [serverId]'s routes go to, owned or shared, held or not
+  /// (where its host keys are filed), each with the `host:port` it dials.
   Map<String, String> sshNodeAddressesOf(String serverId) => {
     for (final row in db.select(
       'SELECT DISTINCT n.id, n.host, n.port FROM server_route sr '

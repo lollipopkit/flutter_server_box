@@ -11,7 +11,6 @@ import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/route/route_graph.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/monitor/monitor_overview.dart';
 import 'package:server_box/data/model/server/server_exec.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
@@ -83,7 +82,7 @@ enum _Way {
   /// An agent from before one account starts it through `/exec`, signed in
   /// to with the account name it still wants.
   ///
-  /// TODO: remove with `MonitorHttpCredential.legacyUser`.
+  /// TODO: remove with `MonitorHttpClient.toUpdate`.
   legacy,
 
   /// A terminal over SSH.
@@ -172,11 +171,6 @@ final class _UpdateDialogNotifier extends Notifier<_UpdateDialogStateData> {
     return _UpdateDialogStateData(askPassword: _key.initialAskPassword);
   }
 
-  static MonitorHttpCredential? _legacyDirectCredential(Spi spi) =>
-      SpiRouteQuery.directMonitorEndpointsOf(
-        spi,
-      ).firstOrNull?.toLegacyCredential();
-
   Future<void> start({
     required Spi spi,
     required _Way way,
@@ -186,9 +180,9 @@ final class _UpdateDialogNotifier extends Notifier<_UpdateDialogStateData> {
     RouteGraph? agentGraph,
   }) async {
     if (!SpiRouteQuery.hasEnabledKind(spi, NodeKind.monitor)) return;
-    final MonitorHttpCredential? legacyDirect;
+    final DirectMonitorEndpoint? legacyDirect;
     if (way == _Way.legacy) {
-      legacyDirect = _legacyDirectCredential(spi);
+      legacyDirect = SpiRouteQuery.directMonitorEndpointsOf(spi).firstOrNull;
       if (legacyDirect == null) {
         state = state.copyWith(
           phase: _Phase.idle,
@@ -221,7 +215,9 @@ final class _UpdateDialogNotifier extends Notifier<_UpdateDialogStateData> {
       if (way == _Way.legacy) {
         final direct = legacyDirect!;
         final client = _legacyClient = MonitorHttpClient.toUpdate(
-          user.isNotEmpty ? direct.withLegacyUser(user) : direct,
+          direct.node,
+          pwd: direct.pwd,
+          legacyUser: user.isEmpty ? null : user,
         );
         final out = await client.exec(
           rust.monitorStartUpdateScript(),
@@ -370,11 +366,7 @@ class _UpdateDialogState extends ConsumerState<_UpdateDialog> {
   };
   late final _Way _way = _pickWay();
 
-  late final _user = TextEditingController(
-    text:
-        _UpdateDialogNotifier._legacyDirectCredential(widget.spi)?.legacyUser ??
-        'admin',
-  );
+  late final _user = TextEditingController(text: 'admin');
   final _password = TextEditingController();
   late final _stateKey = _UpdateDialogKey(initialAskPassword: _update?.needsPassword ?? false);
 
@@ -407,7 +399,7 @@ class _UpdateDialogState extends ConsumerState<_UpdateDialog> {
     }
     if (widget.reason is MonitorTooOld &&
         hasMonitor &&
-        _UpdateDialogNotifier._legacyDirectCredential(widget.spi) != null &&
+        SpiRouteQuery.directMonitorEndpointsOf(widget.spi).isNotEmpty &&
         (!hasSsh || monitorActive)) {
       return _Way.legacy;
     }

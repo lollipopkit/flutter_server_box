@@ -17,8 +17,8 @@ import 'dart:io';
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
-import 'package:server_box/core/ssh/client.dart';
 import 'package:server_box/core/ssh/identities.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
@@ -49,7 +49,7 @@ void main() {
     test('the id-only reference is the one a connection unlocks under', () {
       // The key editor invalidates and warms the unlock cache from an id it
       // holds, with no credential to ask. It spelled that `<id>` while
-      // `genClient` unlocks under `keyRef`, so editing an encrypted key left
+      // The dial unlocks under `keyRef`, so editing an encrypted key left
       // the decrypted copy a connection was holding in place and the next
       // connection authenticated with the key that had just been replaced.
       const stored = SshCredential(ip: 'a', keyId: 'work');
@@ -383,7 +383,7 @@ void main() {
     });
   });
 
-  group('genClient', () {
+  group('SSH dial', () {
     setUp(() async {
       await openTestDb();
     });
@@ -402,14 +402,12 @@ void main() {
         proxyCommand: command,
       );
 
-      final client = await genClient(
-        spi,
-        timeout: const Duration(milliseconds: 200),
-      );
-      addTearDown(client.close);
       var watchdogTimedOut = false;
       await expectLater(
-        client.authenticated.timeout(
+        RouteDialService.dialSsh(
+          spi,
+          timeout: const Duration(milliseconds: 200),
+        ).timeout(
           const Duration(seconds: 2),
           onTimeout: () {
             watchdogTimedOut = true;
@@ -437,12 +435,13 @@ void main() {
         keyPath: '/definitely/not/here/id_ed25519',
         pwd: 'secret',
       );
-      final client = await genClient(spi);
+      final client = await RouteDialService.buildSshClient(spi);
       addTearDown(client.close);
       final socket = await accepted.future;
       addTearDown(socket.destroy);
 
-      expect(client, isNotNull);
+      expect(client.identities, isNull);
+      expect(await client.onPasswordRequest?.call(), 'secret');
     });
 
     test('a key it cannot read does not leave the socket open', () async {
@@ -474,7 +473,7 @@ void main() {
         keyPath: '/definitely/not/here/id_ed25519',
       );
 
-      await expectLater(genClient(spi), throwsA(isA<SSHErr>()));
+      await expectLater(RouteDialService.dialSsh(spi), throwsA(isA<SSHErr>()));
 
       // Nothing was ever sent, so the far end learns of it by the close alone
       await expectLater(

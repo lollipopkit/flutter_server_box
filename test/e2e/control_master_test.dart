@@ -3,7 +3,6 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/route/route_dial_service.dart';
-import 'package:server_box/core/ssh/client.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 
 import '../helpers/route_fixture.dart';
@@ -58,12 +57,12 @@ void main() {
     }
 
     Future<String> hostnameOf(Spi target) async {
-      final client = await genClient(
+      final client = (await RouteDialService.dialSsh(
         target,
         knownHostFingerprints: const {},
         onHostKeyPrompt: (_) async => true,
         onHostKeyAccepted: (_, _) {},
-      );
+      )).client;
       try {
         return utf8.decode(await client.run('hostname')).trim();
       } finally {

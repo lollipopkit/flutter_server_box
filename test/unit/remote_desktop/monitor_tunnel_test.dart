@@ -18,9 +18,9 @@ import 'package:server_box/core/monitor/http.dart';
 import 'package:server_box/core/monitor/tunnel.dart';
 import 'package:server_box/core/monitor/ws_frames.dart';
 import 'package:server_box/data/model/app/error.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 
 import '../../helpers/fake_agent_health.dart';
+import '../../helpers/route_fixture.dart';
 import '../../helpers/rust_lib_helper.dart';
 
 /// A stand-in for the agent's relay endpoint.
@@ -142,7 +142,7 @@ class _FakeAgent {
 /// A client pointed at [_FakeAgent] — the login is a ticket POST, and the
 /// agent answers it.
 MonitorHttpClient _clientFor(_FakeAgent agent) =>
-    MonitorHttpClient(MonitorHttpCredential(addr: agent.url.toString()));
+    MonitorHttpClient(monitorNodeAt(agent.url.toString()));
 
 /// The default `HttpOverrides`, which is to say none at all.
 ///

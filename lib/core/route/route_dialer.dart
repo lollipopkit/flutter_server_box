@@ -62,6 +62,14 @@ typedef MonitorCandidateAuthenticator =
 ///   proxy denial exclude by node; auth failure excludes by credential; user
 ///   decision / configuration stop immediately.
 final class RouteDialer {
+  /// Every SSH destination among [candidates]: a host key one of them pins is
+  /// accepted on the others, since the KEX signature proves the same private
+  /// key (#2107 Strategy).
+  static Set<String> sshSiblingIdsOf(Iterable<RouteCandidate> candidates) => {
+    for (final c in candidates)
+      if (c.destinationOrNull case final SshNode n) n.id,
+  };
+
   const RouteDialer({
     this.raceStagger = const Duration(milliseconds: 250),
     this.verifySsh,
@@ -96,12 +104,7 @@ final class RouteDialer {
     final excludedNodes = <String>{};
     final excludedCredentials = <String>{};
 
-    // Collect all SSH destination node IDs on this server for sibling host-key
-    // acceptance (#2107 Strategy: KEX proves same private key).
-    final sshSiblingIds = <String>{
-      for (final c in candidates)
-        if (c.destinationOrNull case final SshNode n) n.id,
-    };
+    final sshSiblingIds = sshSiblingIdsOf(candidates);
 
     // Partition into consecutive same-protocol runs (#2107 Strategy).
     final runs = _partitionProtocolRuns(candidates);
@@ -341,10 +344,8 @@ final class RouteDialer {
         // NodeHostKeyVerifier before reaching the first-contact gate, whereas
         // an unrecorded node presenting a new key must wait for recorded-key
         // candidates and confirm in route order).
-        final ids = <String>{dest.id, context.spi.id};
         for (final k in context.knownHostFingerprints.keys) {
-          final (id, _) = splitHostKeyStorageKey(k);
-          if (ids.contains(id)) return true;
+          if (splitHostKeyStorageKey(k).$1 == dest.id) return true;
         }
         return false;
       case MonitorNode():
@@ -935,10 +936,6 @@ final class RouteDialer {
           beforeFirstContactPrompt: beforeFirstContactPrompt,
           // A race asks for no passphrase before it has a winner.
           interactiveUnlock: beforeFirstContactPrompt == null,
-          deferAuthentication:
-              context.awaitSshHandshake || beforeFirstContactPrompt != null,
-          awaitHostVerified:
-              context.awaitSshHandshake || beforeFirstContactPrompt != null,
         );
         return _VerifiedSsh(candidate, dest, handle);
       case MonitorNode():

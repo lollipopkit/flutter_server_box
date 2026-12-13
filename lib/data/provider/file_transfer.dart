@@ -140,20 +140,16 @@ class FileTransferNotifier extends _$FileTransferNotifier {
     TailscaleAccount? embeddedAccount(FileRef ref) => switch (ref) {
       LocalFileRef() => null,
       MonitorFileRef(:final routeGraph, :final tailscale) =>
-        routeGraph?.tailscaleAccounts[accountId] ??
-            routeGraph?.tailscaleAccounts.values
+        routeGraph.tailscaleAccounts[accountId] ??
+            routeGraph.tailscaleAccounts.values
                 .where((a) => a.id.trim() == targetId)
                 .firstOrNull ??
             (tailscale?.account.id.trim() == targetId
                 ? tailscale!.account
                 : null),
       SshFileRef(:final creds) =>
-        creds.routeGraph?.tailscaleAccounts[accountId] ??
-            creds.routeGraph?.tailscaleAccounts.values
-                .where((a) => a.id.trim() == targetId)
-                .firstOrNull ??
-            creds.tailscaleAccountsById?[accountId] ??
-            creds.tailscaleAccountsById?.values
+        creds.routeGraph.tailscaleAccounts[accountId] ??
+            creds.routeGraph.tailscaleAccounts.values
                 .where((a) => a.id.trim() == targetId)
                 .firstOrNull,
     };

@@ -13,9 +13,9 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/monitor/http.dart';
 import 'package:server_box/data/model/app/error.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 
 import '../../helpers/fake_agent_health.dart';
+import '../../helpers/route_fixture.dart';
 import '../../helpers/rust_lib_helper.dart';
 
 void main() {
@@ -55,10 +55,8 @@ void main() {
 
     MonitorHttpClient client() {
       final c = MonitorHttpClient(
-        MonitorHttpCredential(
-          addr: 'http://127.0.0.1:${server.port}',
-          pwd: 'pw',
-        ),
+        monitorNodeAt('http://127.0.0.1:${server.port}'),
+        pwd: 'pw',
       );
       addTearDown(c.dispose);
       return c;
@@ -190,7 +188,8 @@ void main() {
       });
 
       final c = MonitorHttpClient(
-        MonitorHttpCredential(addr: 'http://127.0.0.1:${server.port}', pwd: 'pw'),
+        monitorNodeAt('http://127.0.0.1:${server.port}'),
+        pwd: 'pw',
       );
       addTearDown(c.dispose);
 
@@ -232,7 +231,8 @@ void main() {
       });
 
       final c = MonitorHttpClient(
-        MonitorHttpCredential(addr: 'http://127.0.0.1:${server.port}', pwd: 'pw'),
+        monitorNodeAt('http://127.0.0.1:${server.port}'),
+        pwd: 'pw',
       );
       addTearDown(c.dispose);
 

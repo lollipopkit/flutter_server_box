@@ -1550,7 +1550,7 @@ void main() {
       // routeGraph.privateKeys so dialGraph cannot re-inject it.
       await creds.unlockKeys();
       expect(creds.privateKeysByKeyId?.containsKey(fallbackRef), isFalse);
-      expect(creds.routeGraph?.privateKeys.containsKey('k-fallback'), isFalse);
+      expect(creds.routeGraph.privateKeys.containsKey('k-fallback'), isFalse);
     });
 
     test('unpinned password bastion stays out of parallel races while pinned bastion races', () {

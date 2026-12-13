@@ -2,25 +2,23 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart' show kDebugMode, visibleForTesting;
 
-/// One connection `MonitorHttpClient` opens to [uri]'s host and port, through
-/// [tailscaleAccountId] when set.
+/// One connection `MonitorHttpClient` opens straight to [uri]'s host and port
+/// (a `MonitorNode` without `via`; one through hops is the route layer's,
+/// `SshDialHooks`).
 final class MonitorDialAttempt {
-  const MonitorDialAttempt({required this.uri, this.tailscaleAccountId});
+  const MonitorDialAttempt({required this.uri});
 
   final Uri uri;
-  final String? tailscaleAccountId;
 }
 
 /// Stands in for the network under `MonitorHttpClient`, for a test that
 /// records the order it dials in (`test/fixtures/route/`). Null outside such a
 /// test.
-///
-/// TODO: remove with `MonitorHttpClient`'s fallback address once the route
-/// layer (#2107) replaces it.
 abstract interface class MonitorDialHooks {
   static MonitorDialHooks? _current;
 
-  /// Debug builds only: a connection from here skips the certificate check.
+  /// Debug builds only. Every connection under it is plain HTTP, one through
+  /// hops included: no certificate is checked.
   static MonitorDialHooks? get current => kDebugMode ? _current : null;
 
   @visibleForTesting

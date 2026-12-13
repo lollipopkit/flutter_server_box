@@ -4,18 +4,20 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/monitor/http.dart';
+import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/data/file/backend/monitor.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/file/file_backend.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 
 import '../../helpers/fake_agent_health.dart';
 import '../../helpers/local_http.dart';
+import '../../helpers/route_fixture.dart';
 import '../../helpers/rust_lib_helper.dart';
 
 void main() {
   // `MonitorHttpClient` names its protocol from Rust.
   setUpAll(initRustLibForTest);
+  tearDown(RouteDialService.resetPoolsForTesting);
 
   test('monitor file backends share login and cache roots per backend', () async {
     var logins = 0;
@@ -34,9 +36,8 @@ void main() {
       request.response.statusCode = HttpStatus.notFound;
       await request.response.close();
     });
-    final credential = _credential(server);
-    final first = MonitorFileBackend(credential);
-    final second = MonitorFileBackend(credential);
+    final first = _backend(server);
+    final second = _backend(server);
 
     try {
       expect(await first.reachableRoots(), ['/srv']);
@@ -77,7 +78,10 @@ void main() {
       request.response.statusCode = HttpStatus.notFound;
       await request.response.close();
     });
-    final client = MonitorHttpClient(_credential(server));
+    final client = MonitorHttpClient(
+      monitorNodeAt('http://${server.address.address}:${server.port}'),
+      pwd: 'password',
+    );
     var opens = 0;
 
     try {
@@ -115,7 +119,7 @@ void main() {
       request.response.statusCode = HttpStatus.notFound;
       await request.response.close();
     });
-    final backend = MonitorFileBackend(_credential(server));
+    final backend = _backend(server);
     try {
       final write = backend.write(
         '/srv/a.txt',
@@ -153,7 +157,7 @@ void main() {
       request.response.statusCode = HttpStatus.notFound;
       await request.response.close();
     });
-    final backend = MonitorFileBackend(_credential(server));
+    final backend = _backend(server);
     try {
       final chunks = StreamIterator(backend.read('/srv/a.txt'));
       expect(await chunks.moveNext(), isTrue);
@@ -179,8 +183,13 @@ void main() {
       if (request.uri.path.endsWith('/login')) {
         return _json(request.response, {'token': 'token'});
       }
+      if (request.uri.path != '/api/v1/fs/roots') {
+        request.response.statusCode = HttpStatus.notFound;
+        return request.response.close();
+      }
+      // Not a transport failure, which the route layer would retry on its own.
       if (++probes == 1) {
-        request.response.statusCode = 503;
+        request.response.statusCode = HttpStatus.notFound;
         await request.response.close();
       } else {
         await _json(request.response, {
@@ -188,7 +197,7 @@ void main() {
         });
       }
     });
-    final backend = MonitorFileBackend(_credential(server));
+    final backend = _backend(server);
     try {
       await expectLater(
         backend.reachableRoots(),
@@ -203,7 +212,7 @@ void main() {
   });
 
   test(
-    'the last backend releases the shared HTTP client exactly once',
+    'backends of one server share one HTTP client, closed once by the pool',
     () async {
       final server = await _serve(
         (request) => _json(
@@ -218,8 +227,8 @@ void main() {
       final http = LocalHttp(server);
       try {
         await HttpOverrides.runWithHttpOverrides(() async {
-          final first = MonitorFileBackend(_credential(server));
-          final second = MonitorFileBackend(_credential(server));
+          final first = _backend(server);
+          final second = _backend(server);
           await first.reachableRoots();
           expect(http.created, 1);
           await first.close();
@@ -228,6 +237,9 @@ void main() {
           expect(await second.reachableRoots(), ['/srv']);
           await second.close();
           await second.close();
+          // Kept idle in the route layer's pool, then closed with it.
+          expect(http.closed, 0);
+          await RouteDialService.resetPoolsForTesting();
           expect(http.closed, 1);
         }, http);
       } finally {
@@ -248,7 +260,7 @@ void main() {
         await socket.flush();
         socket.destroy();
       });
-      final backend = MonitorFileBackend(_credential(server));
+      final backend = _backend(server);
       try {
         await expectLater(
           backend.read('/srv/file').drain<void>(),
@@ -292,7 +304,7 @@ void main() {
       request.response.statusCode = HttpStatus.notFound;
       await request.response.close();
     });
-    final backend = MonitorFileBackend(_credential(server));
+    final backend = _backend(server);
     try {
       final opened = await backend.versionOf('/srv/file');
       expect(opened, 'v1');
@@ -369,7 +381,7 @@ void main() {
 
     test('an agent that can refuses atomically', () async {
       final (server, writes) = await agent(noReplace: true, taken: true);
-      final backend = MonitorFileBackend(_credential(server));
+      final backend = _backend(server);
       try {
         await expectLater(
           write(backend),
@@ -384,7 +396,7 @@ void main() {
 
     test('an older agent is asked first, and nothing is sent', () async {
       final (server, writes) = await agent(noReplace: false, taken: true);
-      final backend = MonitorFileBackend(_credential(server));
+      final backend = _backend(server);
       try {
         await expectLater(
           write(backend),
@@ -399,7 +411,7 @@ void main() {
 
     test('an older agent is not sent a name it hides from listings', () async {
       final (server, writes) = await agent(noReplace: false, taken: false);
-      final backend = MonitorFileBackend(_credential(server));
+      final backend = _backend(server);
       try {
         await expectLater(
           backend.write(
@@ -442,7 +454,7 @@ void main() {
         request.response.statusCode = HttpStatus.notFound;
         await request.response.close();
       });
-      final backend = MonitorFileBackend(_credential(server));
+      final backend = _backend(server);
       try {
         await write(backend);
         noReplace = false;
@@ -457,7 +469,7 @@ void main() {
     test('a free name is written on either', () async {
       for (final noReplace in [true, false]) {
         final (server, writes) = await agent(noReplace: noReplace, taken: false);
-        final backend = MonitorFileBackend(_credential(server));
+        final backend = _backend(server);
         try {
           await write(backend);
           expect(writes, hasLength(1));
@@ -487,10 +499,17 @@ Future<HttpServer> _serve(
   return server;
 }
 
-MonitorHttpCredential _credential(HttpServer server) => MonitorHttpCredential(
-  addr: 'http://${server.address.address}:${server.port}',
-  pwd: 'password',
-);
+/// A backend on a Monitor route to [server]: backends for one server share its
+/// sign-in through the route layer's pool.
+MonitorFileBackend _backend(HttpServer server) {
+  final fx = monitorServerFixture(
+    id: 'srv-${server.port}',
+    name: 'srv',
+    url: 'http://${server.address.address}:${server.port}',
+    pwd: 'password',
+  );
+  return MonitorFileBackend.forServer(fx.spi, graph: fx.graph);
+}
 
 Future<void> _json(HttpResponse response, Map<String, Object?> body) async {
   response.headers.contentType = ContentType.json;

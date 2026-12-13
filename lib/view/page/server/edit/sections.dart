@@ -4,7 +4,6 @@ import 'package:server_box/data/model/bmc/bmc_cfg.dart';
 import 'package:server_box/data/model/bmc/bmc_target.dart';
 import 'package:server_box/data/model/route/credential.dart' as rc;
 import 'package:server_box/data/model/route/node.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/pve_config.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/wol_cfg.dart';
@@ -278,16 +277,6 @@ final class MonitorSectionState {
     _certAddr = node.url.isScheme('https') ? node.url.toString() : null;
     allowInsecure.value = node.allowInsecure;
     _certRouteNotifier.value++;
-  }
-
-  void init(MonitorHttpCredential? monitorHttp) {
-    if (monitorHttp == null) return;
-    addrCtrl.text = monitorHttp.addr;
-    pwdCtrl.text = monitorHttp.pwd ?? '';
-    cert.value = monitorHttp.certSha256;
-    _certAddr = monitorHttp.tlsAddr;
-    _certRouteNotifier.value++;
-    allowInsecure.value = monitorHttp.allowInsecure;
   }
 
   void setPinnedCert({

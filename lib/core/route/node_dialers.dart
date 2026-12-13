@@ -33,7 +33,6 @@ import 'package:server_box/data/model/route/credential.dart' as route;
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/host_cert_authority.dart';
 import 'package:server_box/data/model/server/monitor/monitor_capabilities.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart' as legacy;
 import 'package:server_box/data/model/server/ssh_proxy.dart';
@@ -124,7 +123,6 @@ final class RouteDialContext {
     this.serverNamesById = const {},
     this.hookServersById = const {},
     this.tailscaleStateRoot,
-    this.legacyMonitorUser,
     this.timeout = const Duration(seconds: 5),
     this.onStatus,
     this.onKeyboardInteractive,
@@ -136,7 +134,6 @@ final class RouteDialContext {
     HopPool<MonitorHttpClient>? monitorHopPool,
     this.dialers,
     this.returnHostKeyMismatchDirectly = true,
-    this.awaitSshHandshake = true,
   }) : knownHostFingerprints =
            knownHostFingerprints ?? <String, String>{},
        promptQueue = promptQueue ?? PromptQueue.shared,
@@ -166,8 +163,6 @@ final class RouteDialContext {
   final Map<String, String> serverNamesById;
   final Map<String, Spi> hookServersById;
   final String? tailscaleStateRoot;
-  // TODO(#2107): remove once legacy Monitor basic-auth agents are dropped.
-  final String? legacyMonitorUser;
   final Duration timeout;
   final void Function(GenSSHClientStatus)? onStatus;
   final SSHKeyboardInteractiveHandler? onKeyboardInteractive;
@@ -185,12 +180,6 @@ final class RouteDialContext {
   /// prompts the user to confirm key replacement.
   final bool returnHostKeyMismatchDirectly;
 
-  /// When true (the default for `RouteDialer` / `RouteDialService`), SSH
-  /// destinations await `client.hostVerified` and `client.authenticate()`.
-  /// When false (used by legacy sequential `genClient`), returns the constructed
-  /// `SSHClient` immediately so callers await `client.authenticated` themselves.
-  final bool awaitSshHandshake;
-
   RouteDialContext _copy({
     Duration? timeout,
     bool? returnHostKeyMismatchDirectly,
@@ -206,7 +195,6 @@ final class RouteDialContext {
     serverNamesById: serverNamesById,
     hookServersById: hookServersById,
     tailscaleStateRoot: tailscaleStateRoot,
-    legacyMonitorUser: legacyMonitorUser,
     timeout: timeout ?? this.timeout,
     onStatus: onStatus,
     onKeyboardInteractive: onKeyboardInteractive,
@@ -219,7 +207,6 @@ final class RouteDialContext {
     dialers: dialers,
     returnHostKeyMismatchDirectly:
         returnHostKeyMismatchDirectly ?? this.returnHostKeyMismatchDirectly,
-    awaitSshHandshake: awaitSshHandshake,
   );
 
   /// Returns a copy of this context with [returnHostKeyMismatchDirectly] set
@@ -300,13 +287,8 @@ final class RouteDialContext {
   }
 
   bool _hasRecordedHostKeyOrCertTrust(SshNode node) {
-    final ids = <String>{
-      node.id,
-      if (node.ownerServerId != null) node.ownerServerId!,
-    };
     for (final k in knownHostFingerprints.keys) {
-      final (id, _) = splitHostKeyStorageKey(k);
-      if (ids.contains(id)) return true;
+      if (splitHostKeyStorageKey(k).$1 == node.id) return true;
     }
     final lastHop = node.via == null ? null : nodesById[node.via!];
     if (lastHop is! TailcatNode && hostCertAuthorities.isNotEmpty) {
@@ -1206,7 +1188,6 @@ Future<SSHClient> dialAuthenticatedSshNode(
     context: context,
     siblingNodeIds: const {},
     cancel: cancel,
-    deferAuthentication: true,
     preResolvedIdentityFiles: preResolvedIdentityFiles,
   );
   try {
@@ -1334,9 +1315,26 @@ final class VerifiedSshHandle {
   final bool needsUnlock;
 }
 
+/// Whether host certificates are trusted on [node], and the other names a
+/// certificate may vouch for it under: never when the last hop is a
+/// [TailcatNode] (#2107 Other).
+({bool allowHostCert, List<String> alsoKnownAs}) _hostCertScope(
+  SshNode node,
+  RouteDialContext context,
+) {
+  final lastHop = node.via == null ? null : context.nodesById[node.via!];
+  final allowHostCert = lastHop is! TailcatNode;
+  return (
+    allowHostCert: allowHostCert,
+    alsoKnownAs: allowHostCert
+        ? context.hostCertAlsoKnownAs(node)
+        : const <String>[],
+  );
+}
+
 /// Performs TCP/transport KEX + host-key / host-certificate verification on
-/// [node] over [transport], stopping BEFORE authentication when
-/// [deferAuthentication] is true (#2107 Strategy / Race).
+/// [node] over [transport], stopping before authentication (#2107 Strategy /
+/// Race).
 Future<VerifiedSshHandle> verifySshOverTransport(
   SshNode node, {
   required RouteTransport transport,
@@ -1344,8 +1342,6 @@ Future<VerifiedSshHandle> verifySshOverTransport(
   required Set<String> siblingNodeIds,
   required DialCancel cancel,
   Future<void> Function()? beforeFirstContactPrompt,
-  bool deferAuthentication = true,
-  bool awaitHostVerified = true,
   bool interactiveUnlock = true,
   Map<String, String>? preResolvedIdentityFiles,
 }) async {
@@ -1359,40 +1355,7 @@ Future<VerifiedSshHandle> verifySshOverTransport(
   }
 
   final nodeSpi = context.spiForNode(node);
-  final lastHop = node.via == null ? null : context.nodesById[node.via!];
-  // Host certificates are trusted only when the last hop is NOT a TailcatNode (#2107 Other).
-  final allowHostCert = lastHop is! TailcatNode;
-  final alsoKnownAs = allowHostCert
-      ? context.hostCertAlsoKnownAs(node)
-      : const <String>[];
-  final hostCertificateTrust = allowHostCert && context.hostCertAuthorities.isNotEmpty
-      ? HostCertAuthority.trustFor(
-          context.hostCertAuthorities,
-          host: node.host,
-          port: node.port,
-          alsoKnownAs: alsoKnownAs,
-        )
-      : null;
-
-  final verifier = NodeHostKeyVerifier(
-    node: node,
-    spi: nodeSpi,
-    cache: context.knownHostFingerprints,
-    siblingNodeIds: siblingNodeIds,
-    persistCallback: context.onHostKeyAccepted ?? persistHostKeyFingerprint,
-    returnMismatchDirectly: context.returnHostKeyMismatchDirectly,
-    beforeFirstContactPrompt: beforeFirstContactPrompt,
-    cancel: cancel,
-    promptQueue: context.promptQueue,
-    prompt: (info) {
-      // Unattended dials never ask, a custom prompt included.
-      if (context.unattended case final gate?) {
-        gate.decline();
-        return Future.value(false);
-      }
-      return (context.onHostKeyPrompt ?? showHostKeyPrompt)(info);
-    },
-  );
+  final (:allowHostCert, :alsoKnownAs) = _hostCertScope(node, context);
 
   // When debug dial hooks are active, delegate client creation directly to the
   // hook so baseline dial tests record the exact user, host keys, and
@@ -1405,8 +1368,7 @@ Future<VerifiedSshHandle> verifySshOverTransport(
     final nodeKeys = <String, String>{
       for (final e in context.knownHostFingerprints.entries)
         if (splitHostKeyStorageKey(e.key).$1 == node.id ||
-            siblingNodeIds.contains(splitHostKeyStorageKey(e.key).$1) ||
-            splitHostKeyStorageKey(e.key).$1 == nodeSpi.id)
+            siblingNodeIds.contains(splitHostKeyStorageKey(e.key).$1))
           e.key: e.value,
     };
     final hookClient = await hooks.client(
@@ -1430,6 +1392,110 @@ Future<VerifiedSshHandle> verifySshOverTransport(
       alreadyAuthenticated: true,
     );
   }
+
+  final built = await buildSshClientForNode(
+    node,
+    transport: transport,
+    context: context,
+    siblingNodeIds: siblingNodeIds,
+    beforeFirstContactPrompt: beforeFirstContactPrompt,
+    cancel: cancel,
+    interactiveUnlock: interactiveUnlock,
+    preResolvedIdentityFiles: preResolvedIdentityFiles,
+  );
+  final client = built.client;
+  final deferredIdentity = built.deferredIdentity;
+  final needsUnlock = built.needsUnlock;
+
+  final disposeCancel = cancel.listen(() {
+    client.close();
+    transport.destroy();
+  });
+
+  try {
+    await _raceCancel(
+      client.hostVerified,
+      cancel,
+      onLateComplete: (_) {
+        client.close();
+        transport.destroy();
+      },
+    );
+    return VerifiedSshHandle(
+      client: client,
+      transport: transport,
+      deferredIdentity: deferredIdentity,
+      needsUnlock: needsUnlock,
+    );
+  } catch (e, s) {
+    client.close();
+    transport.destroy();
+    if (e is NodeDialFailure) rethrow;
+    throw NodeDialFailure(
+      nodeId: node.id,
+      failureClass: classifyDialFailure(e),
+      error: e,
+      stackTrace: s,
+      credentialId: node.credentialId,
+    );
+  } finally {
+    disposeCancel();
+  }
+}
+
+/// Builds the [SSHClient] the route layer gives [node] over [transport]:
+/// identities, agent, password and keyboard-interactive callbacks, algorithms
+/// and host certificate trust, with authentication deferred. The handshake has
+/// not run yet: [verifySshOverTransport] awaits it.
+Future<({SSHClient client, bool deferredIdentity, bool needsUnlock})>
+buildSshClientForNode(
+  SshNode node, {
+  required RouteTransport transport,
+  required RouteDialContext context,
+  required DialCancel cancel,
+  Set<String> siblingNodeIds = const {},
+  Future<void> Function()? beforeFirstContactPrompt,
+  bool interactiveUnlock = true,
+  Map<String, String>? preResolvedIdentityFiles,
+}) async {
+  final cred = context.sshCredentialOf(node);
+  if (cred == null) {
+    transport.destroy();
+    throw RouteConfigurationException(
+      'Missing SSH credential ${node.credentialId} for ${node.id}',
+      nodeId: node.id,
+    );
+  }
+  final nodeSpi = context.spiForNode(node);
+  final (:allowHostCert, :alsoKnownAs) = _hostCertScope(node, context);
+  final verifier = NodeHostKeyVerifier(
+    node: node,
+    spi: nodeSpi,
+    cache: context.knownHostFingerprints,
+    siblingNodeIds: siblingNodeIds,
+    persistCallback: context.onHostKeyAccepted ?? persistHostKeyFingerprint,
+    returnMismatchDirectly: context.returnHostKeyMismatchDirectly,
+    beforeFirstContactPrompt: beforeFirstContactPrompt,
+    cancel: cancel,
+    promptQueue: context.promptQueue,
+    prompt: (info) {
+      // Unattended dials never ask, a custom prompt included.
+      if (context.unattended case final gate?) {
+        gate.decline();
+        return Future.value(false);
+      }
+      return (context.onHostKeyPrompt ?? showHostKeyPrompt)(info);
+    },
+  );
+
+  final hostCertificateTrust = allowHostCert && context.hostCertAuthorities.isNotEmpty
+      ? HostCertAuthority.trustFor(
+          context.hostCertAuthorities,
+          host: node.host,
+          port: node.port,
+          alsoKnownAs: alsoKnownAs,
+        )
+      : null;
 
   final legacyShape = legacy.SshCredential(
     ip: node.host,
@@ -1474,8 +1540,7 @@ Future<VerifiedSshHandle> verifySshOverTransport(
     throw const DialCancelledException();
   }
 
-  // Prepare auth material (keys) ahead of client construction, matching
-  // `genClient` invariants (user cancelling passphrase unlock stops immediately;
+  // Prepare auth material (keys) ahead of client construction (user cancelling passphrase unlock stops immediately;
   // unattended locked key sets `deferredIdentity` so agent/pwd may still work;
   // interactive passphrase prompts go through `context.promptQueue`).
   final openedKeys = <String>[];
@@ -1696,7 +1761,7 @@ Future<VerifiedSshHandle> verifySshOverTransport(
               return null;
             }
           },
-    deferAuthentication: deferAuthentication,
+    deferAuthentication: true,
     handshakeTimeout: context.timeout,
     authTimeout: context.timeout,
   );
@@ -1704,120 +1769,81 @@ Future<VerifiedSshHandle> verifySshOverTransport(
     unawaited(client.authenticated.catchError((_) {}).whenComplete(agent.close));
   }
 
-  // TODO(#2107): remove legacy sequential genClient fast-return shim once all
-  // callers migrate to RouteDialService.dialSpi (PR 4).
-  if (!awaitHostVerified && !deferAuthentication) {
-    // Callers in legacy sequential `genClient` mode await `client.authenticated`
-    // and never inspect `client.hostVerified`; silence unhandled errors on it.
-    client.hostVerified.ignore();
-    if (deferredIdentity) {
-      // Unattended poll with an encrypted key: await auth now so an auth
-      // failure surfaces as SshInteractionRequired rather than silently
-      // falling over to Monitor or hiding the locked key.
-      try {
-        await _raceCancel(
-          client.authenticated,
-          cancel,
-          onLateComplete: (_) {
-            client.close();
-            transport.destroy();
-          },
-        );
-        context.unattended?.settle();
-      } on SSHAuthError {
-        client.close();
-        transport.destroy();
-        throw SshInteractionRequired();
-      } catch (_) {
-        client.close();
-        transport.destroy();
-        rethrow;
-      }
-    }
-    return VerifiedSshHandle(
-      client: client,
-      transport: transport,
-      deferredIdentity: deferredIdentity,
-      alreadyAuthenticated: true,
-    );
-  }
-
-  final disposeCancel = cancel.listen(() {
-    client.close();
-    transport.destroy();
-  });
-
-  try {
-    await _raceCancel(
-      client.hostVerified,
-      cancel,
-      onLateComplete: (_) {
-        client.close();
-        transport.destroy();
-      },
-    );
-    return VerifiedSshHandle(
-      client: client,
-      transport: transport,
-      deferredIdentity: deferredIdentity,
-      needsUnlock: needsUnlock,
-    );
-  } catch (e, s) {
-    client.close();
-    transport.destroy();
-    if (e is NodeDialFailure) rethrow;
-    throw NodeDialFailure(
-      nodeId: node.id,
-      failureClass: classifyDialFailure(e),
-      error: e,
-      stackTrace: s,
-      credentialId: node.credentialId,
-    );
-  } finally {
-    disposeCancel();
-  }
+  return (
+    client: client,
+    deferredIdentity: deferredIdentity,
+    needsUnlock: needsUnlock,
+  );
 }
 
-/// Builds a [MonitorHttpClient] configured for [node] (using [transportOpener]
-/// whenever `node.via != null`) without authenticating yet.
+/// Builds a [MonitorHttpClient] for [node], connecting through its `via`
+/// chain when it has one, without authenticating yet.
 MonitorHttpClient buildMonitorClientForNode(
   MonitorNode node, {
   required RouteDialContext context,
-}) {
-  final cred = context.monitorCredentialOf(node);
-  final viaNode = node.via == null ? null : context.nodesById[node.via!];
-  final tailscaleAccount = viaNode is TailscaleNode
-      ? context.tailscaleAccountsById[viaNode.accountId]
-      : null;
+}) => MonitorHttpClient(
+  node,
+  pwd: context.monitorCredentialOf(node)?.pwd,
+  connectTimeout: context.timeout,
+  transportOpener: node.via == null
+      ? null
+      : (uri, timeout, cancel) async {
+          // The chain reaches [node]'s own address, as [node]'s scheme says,
+          // whatever [uri] names: a request for anywhere else would arrive
+          // there instead.
+          final target = DialTarget.forNode(node, context: context);
+          bool secure(Uri u) => u.isScheme('https') || u.isScheme('wss');
+          final port = uri.hasPort ? uri.port : (secure(uri) ? 443 : 80);
+          if (uri.host != target.host ||
+              port != target.port ||
+              secure(uri) != secure(node.url)) {
+            throw RouteConfigurationException(
+              'Monitor ${node.id} is reached at ${node.url}, not $uri',
+              nodeId: node.id,
+            );
+          }
+          return openTransportChainForNode(
+            node,
+            context: context.withTimeout(timeout),
+            cancel: cancel ?? DialCancel(),
+          );
+        },
+);
 
-  final legacyMonitor = MonitorHttpCredential(
-    addr: node.url.toString(),
-    pwd: cred?.pwd,
-    legacyUser: context.legacyMonitorUser,
-    certSha256: node.certSha256,
-    allowInsecure: node.allowInsecure,
-    tailscaleAccountId: viaNode is TailscaleNode ? viaNode.accountId : null,
-  );
-
-  // When `node.via` is a non-Tailscale hop (e.g. SSH bastion, SOCKS5/HTTP
-  // proxy, or another Monitor relay), connect through the route layer's
-  // transport opener + LoopbackSocketBridge.
-  final MonitorTransportOpener? opener =
-      (node.via != null && viaNode is! TailscaleNode)
-      ? (uri, timeout, cancel) => openTransportChainForNode(
-          node,
-          context: context.withTimeout(timeout),
-          cancel: cancel ?? DialCancel(),
-        )
-      : null;
-
-  return MonitorHttpClient(
-    legacyMonitor,
-    nodeId: node.id,
-    tailscaleAccount: tailscaleAccount,
-    tailscaleStateRoot: context.tailscaleStateRoot,
-    transportOpener: opener,
-  );
+/// [run] on a one-shot client of the first of [endpoints] whose agent
+/// answers `/health`: the next is tried only when one cannot be reached,
+/// before anything is sent to sign in. For the surfaces that speak to an agent
+/// straight from outside the app (watch, widgets), which use direct endpoints
+/// only.
+Future<T> withDirectMonitor<T>(
+  List<DirectMonitorEndpoint> endpoints,
+  Future<T> Function(MonitorHttpClient client) run,
+) async {
+  if (endpoints.isEmpty) {
+    throw ArgumentError.value(endpoints, 'endpoints', 'no endpoint to reach');
+  }
+  for (var i = 0; ; i++) {
+    final ep = endpoints[i];
+    final client = MonitorHttpClient(
+      ep.node,
+      pwd: ep.pwd,
+      deviceGeneration: ep.deviceGeneration,
+    );
+    try {
+      try {
+        await client.probeHealth();
+      } on MonitorHttpErr catch (e) {
+        if (e.type != MonitorHttpErrType.net || i == endpoints.length - 1) {
+          rethrow;
+        }
+        Loggers.app.info('Monitor unreachable at ${ep.endpoint}, trying the next');
+        continue;
+      }
+      return await run(client);
+    } finally {
+      client.dispose();
+    }
+  }
 }
 
 /// Opens and authenticates a [MonitorHttpClient] for [node].

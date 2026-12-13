@@ -164,18 +164,9 @@ Future<SSHClient> _connectSsh(
   SshTransferCreds creds,
   SendPort mainSendPort,
 ) async {
-  final graph =
-      creds.routeGraph ??
-      RouteDialService.snapshotGraph(
-        creds.spi,
-        knownHostFingerprints: creds.knownHostFingerprints,
-        jumpSpisById: creds.jumpSpisById,
-        proxiesById: creds.proxiesById,
-        tailscaleAccountsById: creds.tailscaleAccountsById,
-      );
   try {
     final result = await RouteDialService.dialGraph(
-      graph,
+      creds.routeGraph,
       allowed: const {NodeKind.ssh},
       mode: creds.dialMode,
       privateKeysByKeyId: creds.privateKeysByKeyId,
@@ -1241,9 +1232,10 @@ Future<FileBackend> _openBackend(
   switch (ref) {
     case LocalFileRef():
       return const LocalFileBackend();
-    case MonitorFileRef(:final dialMode, :final monitor, :final tailscale):
+    case MonitorFileRef(:final dialMode):
       final MonitorFileBackend backend;
-      if (ref.effectiveRouteGraph case final graph?) {
+      {
+        final graph = ref.effectiveRouteGraph;
         final effectiveGraph = ref.pinnedNodeId == null
             ? graph
             : graph.copyWith(
@@ -1283,13 +1275,6 @@ Future<FileBackend> _openBackend(
         } on RouteDialException catch (e) {
           Error.throwWithStackTrace(e.primaryError, e.primaryStackTrace);
         }
-      } else {
-        // TODO(#2107): remove legacy fallback once all tests pass routeGraph.
-        backend = MonitorFileBackend(
-          monitor!,
-          tailscaleAccount: tailscale?.account,
-          tailscaleStateRoot: tailscale?.stateRoot,
-        );
       }
       closing.add(backend.close);
       return backend;

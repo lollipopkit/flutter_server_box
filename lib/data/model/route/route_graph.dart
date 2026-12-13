@@ -183,7 +183,6 @@ final class RouteGraph {
     this.pendingNodeVias = const {},
     this.pendingNodeCreds = const {},
     this.serverNames = const {},
-    this.legacyMonitorUser,
   });
 
   final String serverId;
@@ -206,10 +205,6 @@ final class RouteGraph {
   /// Names of the servers owning [nodes], by id: what `%n` expands to for a
   /// hop another server owns (ProxyCommand, IdentityFile, ControlPath).
   final Map<String, String> serverNames;
-
-  /// Legacy pre-v2 Monitor basic-auth username carried for isolate workers.
-  // TODO(#2107): remove once legacy Monitor basic-auth agents are dropped.
-  final String? legacyMonitorUser;
 
   /// Canonical value key capturing the server's route topology, endpoints,
   /// credentials, and pending hops so queued transfers with the same `Spi.id`
@@ -245,8 +240,6 @@ final class RouteGraph {
       'serverNames': {
         for (final k in serverNames.keys.toList()..sort()) k: serverNames[k],
       },
-    if (legacyMonitorUser != null && legacyMonitorUser!.isNotEmpty)
-      'legacyMonitorUser': legacyMonitorUser,
   });
 
   RouteGraph copyWith({
@@ -266,7 +259,6 @@ final class RouteGraph {
     pendingNodeVias: pendingNodeVias,
     pendingNodeCreds: pendingNodeCreds,
     serverNames: serverNames,
-    legacyMonitorUser: legacyMonitorUser,
   );
 
   Map<String, dynamic> toJson() => {
@@ -292,8 +284,6 @@ final class RouteGraph {
     if (pendingNodeVias.isNotEmpty) 'pendingNodeVias': pendingNodeVias,
     if (pendingNodeCreds.isNotEmpty) 'pendingNodeCreds': pendingNodeCreds,
     if (serverNames.isNotEmpty) 'serverNames': serverNames,
-    if (legacyMonitorUser != null && legacyMonitorUser!.isNotEmpty)
-      'legacyMonitorUser': legacyMonitorUser,
   };
 
   factory RouteGraph.fromJson(Map<String, dynamic> json) => RouteGraph(
@@ -360,7 +350,6 @@ final class RouteGraph {
           in (json['serverNames'] as Map? ?? const <String, dynamic>{}).entries)
         e.key as String: e.value as String,
     },
-    legacyMonitorUser: json['legacyMonitorUser'] as String?,
   );
 }
 

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:server_box/core/monitor/monitor_login_devices.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/core/ssh/keygen.dart';
 import 'package:server_box/data/model/route/legacy_spi.dart';
@@ -330,7 +331,10 @@ void main() {
       expect(Stores.setting.sshKnownHostFingerprints.fetch(), isEmpty);
       Stores.setting.sshKnownHostFingerprints.putSync({
         for (final target in [...targets, onlyLocked])
-          hostKeyStorageKey(target, 'ssh-ed25519'):
+          hostKeyStorageKeyForNode(
+            SpiRouteQuery.primarySshNodeOf(target)!.id,
+            'ssh-ed25519',
+          ):
               const String.fromEnvironment('MCP_SSH_HOST_FINGERPRINT'),
       });
       // A key that needs its passphrase is a question for the person, and
