@@ -206,6 +206,9 @@ final class EphemeralSshd {
   static final _authLineRe = RegExp(
     r'(Accepted|Failed)\s+\S+\s+for\s+(?:invalid user\s+)?(\S+)|Invalid user\s+(\S+)',
   );
+  static final _authEntryLineRe = RegExp(
+    r'(Postponed|Accepted|Failed)\s+\S+\s+for\s+(?:invalid user\s+)?(\S+)|Invalid user\s+(\S+)',
+  );
   static final _acceptedUserRe = RegExp(r'Accepted\s+\S+\s+for\s+(\S+)');
 
   void resetCounters() {
@@ -214,8 +217,17 @@ final class EphemeralSshd {
 
   List<String> get recentLogs => stderrLines.sublist(_logOffset);
 
+  /// Completed authentication outcomes (`Accepted`, `Failed`, `Invalid user`).
   int get authAttemptCount =>
       recentLogs.where((l) => _authLineRe.hasMatch(l)).length;
+
+  /// Any authentication entry, including `Postponed publickey` offers.
+  int get authEntryCount =>
+      recentLogs.where((l) => _authEntryLineRe.hasMatch(l)).length;
+
+  /// Successful logins only (`Accepted ...`).
+  int get acceptedLoginCount =>
+      recentLogs.where((l) => _acceptedUserRe.hasMatch(l)).length;
 
   List<String> get attemptedUsers {
     final out = <String>[];
@@ -497,6 +509,7 @@ $tlsSection
         ['password', '--password-env', 'SBM_E2E_PASS'],
         workingDirectory: dir.path,
         environment: env,
+        includeParentEnvironment: false,
       );
       if (setPwd.exitCode != 0) {
         throw StateError(
@@ -510,6 +523,7 @@ $tlsSection
         ['serve', '--addr', '127.0.0.1:$port'],
         workingDirectory: dir.path,
         environment: env,
+        includeParentEnvironment: false,
       );
       final logs = StringBuffer();
       proc.stdout.transform(utf8.decoder).listen(logs.write);
@@ -517,42 +531,51 @@ $tlsSection
       int? earlyExit;
       unawaited(proc.exitCode.then((code) => earlyExit = code));
 
-      // Wait for /api/v1/health to return 200.
-      final client = HttpClient()
-        ..connectionTimeout = const Duration(seconds: 2)
-        ..badCertificateCallback = (_, _, _) => true;
-      try {
-        final deadline = DateTime.now().add(const Duration(seconds: 12));
-        var ready = false;
-        while (DateTime.now().isBefore(deadline)) {
-          if (earlyExit != null) {
-            throw StateError(
-              'server_box_monitor exited early ($earlyExit):\n$logs',
-            );
-          }
-          try {
+      // Wait for /api/v1/health to return 200, bounding the entire probe
+      // (connect + response headers + body drain) by the remaining deadline.
+      final deadline = DateTime.now().add(const Duration(seconds: 12));
+      var ready = false;
+      while (DateTime.now().isBefore(deadline)) {
+        if (earlyExit != null) {
+          throw StateError(
+            'server_box_monitor exited early ($earlyExit):\n$logs',
+          );
+        }
+        final remaining = deadline.difference(DateTime.now());
+        if (remaining <= Duration.zero) break;
+        final attemptTimeout = remaining < const Duration(seconds: 2)
+            ? remaining
+            : const Duration(seconds: 2);
+        final client = HttpClient()
+          ..connectionTimeout = attemptTimeout
+          ..findProxy = ((_) => 'DIRECT')
+          ..badCertificateCallback = (_, _, _) => true;
+        try {
+          final statusCode = await () async {
             final req = await client.getUrl(
               Uri.parse(
                 '${useTls ? 'https' : 'http'}://127.0.0.1:$port/api/v1/health',
               ),
             );
-            final resp = await req.close().timeout(const Duration(seconds: 1));
+            final resp = await req.close();
             await resp.drain<void>();
-            if (resp.statusCode == 200) {
-              ready = true;
-              break;
-            }
-          } catch (_) {
-            await Future<void>.delayed(const Duration(milliseconds: 100));
+            return resp.statusCode;
+          }().timeout(attemptTimeout);
+          if (statusCode == 200) {
+            ready = true;
           }
+        } catch (_) {
+          // Retry until deadline.
+        } finally {
+          client.close(force: true);
         }
-        if (!ready) {
-          throw StateError(
-            'server_box_monitor not healthy on 127.0.0.1:$port:\n$logs',
-          );
-        }
-      } finally {
-        client.close(force: true);
+        if (ready) break;
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+      if (!ready) {
+        throw StateError(
+          'server_box_monitor not healthy on 127.0.0.1:$port:\n$logs',
+        );
       }
 
       return EphemeralMonitor._(
@@ -616,8 +639,14 @@ final class FaultTcpProxy {
     observedHttpRequests.clear();
   }
 
-  int countHttpPath(String pathFragment) =>
-      observedHttpRequests.where((r) => r.contains(pathFragment)).length;
+  int countHttpPath(String exactPath) => observedHttpRequests.where((r) {
+    final sp = r.indexOf(' ');
+    if (sp < 0) return false;
+    final rawTarget = r.substring(sp + 1);
+    final q = rawTarget.indexOf('?');
+    final path = q >= 0 ? rawTarget.substring(0, q) : rawTarget;
+    return path == exactPath;
+  }).length;
 
   static Future<FaultTcpProxy> start(
     int upstreamPort, {
@@ -631,22 +660,6 @@ final class FaultTcpProxy {
     );
     server.listen(proxy._handleClient, onError: (_) {});
     return proxy;
-  }
-
-  void _recordHttpChunk(List<int> chunk) {
-    if (!inspectHttp || chunk.isEmpty) return;
-    final text = latin1.decode(chunk, allowInvalid: true);
-    for (final line in text.split('\r\n')) {
-      if (line.startsWith('GET ') ||
-          line.startsWith('POST ') ||
-          line.startsWith('PUT ') ||
-          line.startsWith('DELETE ')) {
-        final parts = line.split(' ');
-        if (parts.length >= 2) {
-          observedHttpRequests.add('${parts[0]} ${parts[1]}');
-        }
-      }
-    }
   }
 
   void _handleClient(Socket client) {
@@ -717,6 +730,9 @@ final class FaultTcpProxy {
 
       var cDone = false;
       var uDone = false;
+      final httpParser = inspectHttp
+          ? _HttpRequestFramer(observedHttpRequests.add)
+          : null;
       void maybeRemove() {
         if (cDone && uDone) {
           _conns.remove(entry);
@@ -725,7 +741,7 @@ final class FaultTcpProxy {
       client.listen(
         (data) {
           if (mode == FaultProxyMode.pass && gen == _generation) {
-            _recordHttpChunk(data);
+            httpParser?.add(data);
             try {
               upstream!.add(data);
             } catch (_) {
@@ -1237,7 +1253,7 @@ final class LocalTlsReverseProxy {
             await req.response.close();
           } catch (_) {}
         }
-      }, onDone: () => client.close(force: true));
+      }, onError: (_) {}, onDone: () => client.close(force: true));
 
       return proxy;
     } catch (_) {
@@ -1346,10 +1362,9 @@ final class EphemeralControlMaster {
     // Keep path short for macOS sockaddr_un.sun_path (104 bytes max).
     final dir = await Directory('/tmp').createTemp('sbmcm-');
     final controlPath = literalSocketName ? '${dir.path}/m.sock' : '${dir.path}/m-%C';
-    var masterStarted = false;
-    int? parsedPid;
+    Process? launchProc;
     try {
-      final res = await Process.run(sshPath, [
+      launchProc = await Process.start(sshPath, [
         '-F',
         '/dev/null',
         '-o',
@@ -1372,13 +1387,25 @@ final class EphemeralControlMaster {
         '$port',
         '-fN',
         '$user@$host',
-      ]).timeout(const Duration(seconds: 10));
-      if (res.exitCode != 0) {
+      ]);
+      final stderrBuf = StringBuffer();
+      unawaited(launchProc.stdout.drain<void>().catchError((_) {}));
+      final stderrDone = launchProc.stderr
+          .transform(const Utf8Decoder(allowMalformed: true))
+          .forEach(stderrBuf.write);
+      unawaited(stderrDone.catchError((_) {}));
+      final exitCode = await launchProc.exitCode.timeout(
+        const Duration(seconds: 10),
+      );
+      await stderrDone
+          .timeout(const Duration(seconds: 2), onTimeout: () {})
+          .catchError((_) {});
+      launchProc = null;
+      if (exitCode != 0) {
         throw StateError(
-          'ssh ControlMaster start failed (${res.exitCode}): ${res.stderr}',
+          'ssh ControlMaster start failed ($exitCode): $stderrBuf',
         );
       }
-      masterStarted = true;
       final check = await Process.run(sshPath, [
         '-F',
         '/dev/null',
@@ -1395,6 +1422,7 @@ final class EphemeralControlMaster {
           'ssh ControlMaster check failed (${check.exitCode}): ${check.stderr}',
         );
       }
+      int? parsedPid;
       final pidMatch = _masterPidRe.firstMatch('${check.stderr}\n${check.stdout}');
       if (pidMatch != null) {
         parsedPid = int.tryParse(pidMatch.group(1)!);
@@ -1409,26 +1437,30 @@ final class EphemeralControlMaster {
         pid: parsedPid,
       );
     } catch (_) {
-      if (masterStarted) {
-        var exited = false;
-        try {
-          final exitRes = await Process.run(sshPath, [
-            '-F',
-            '/dev/null',
-            '-O',
-            'exit',
-            '-o',
-            'ControlPath=$controlPath',
-            '-p',
-            '$port',
-            '$user@$host',
-          ]).timeout(const Duration(seconds: 3));
-          exited = exitRes.exitCode == 0;
-        } catch (_) {}
-        if (!exited && parsedPid != null) {
-          Process.killPid(parsedPid, ProcessSignal.sigterm);
-        }
+      if (launchProc != null) {
+        launchProc.kill(ProcessSignal.sigterm);
+        await launchProc.exitCode.timeout(
+          const Duration(seconds: 3),
+          onTimeout: () {
+            launchProc!.kill(ProcessSignal.sigkill);
+            return -1;
+          },
+        );
       }
+      // Attempt -O exit even if launch timed out after daemonizing.
+      try {
+        await Process.run(sshPath, [
+          '-F',
+          '/dev/null',
+          '-O',
+          'exit',
+          '-o',
+          'ControlPath=$controlPath',
+          '-p',
+          '$port',
+          '$user@$host',
+        ]).timeout(const Duration(seconds: 3));
+      } catch (_) {}
       if (dir.existsSync()) await dir.delete(recursive: true);
       rethrow;
     }
@@ -1496,9 +1528,10 @@ final class ProxyCommandRelayScript {
       throw StateError('python3 not found');
     }
     final dir = await Directory.systemTemp.createTemp('sbox-pcmd-');
-    final scriptPath = '${dir.path}/relay.py';
-    final argsLogPath = '${dir.path}/args.jsonl';
-    await File(scriptPath).writeAsString('''#!$py
+    try {
+      final scriptPath = '${dir.path}/relay.py';
+      final argsLogPath = '${dir.path}/args.jsonl';
+      await File(scriptPath).writeAsString('''#!$py
 import json, os, selectors, socket, sys
 
 with open(${jsonEncode(argsLogPath)}, "a", encoding="utf-8") as f:
@@ -1556,15 +1589,153 @@ finally:
     except OSError:
         pass
 ''');
-    final chmod = await Process.run('chmod', ['755', scriptPath]);
-    if (chmod.exitCode != 0) {
-      await dir.delete(recursive: true);
-      throw StateError('chmod failed: ${chmod.stderr}');
+      final chmod = await Process.run('chmod', ['755', scriptPath]);
+      if (chmod.exitCode != 0) {
+        throw StateError('chmod failed: ${chmod.stderr}');
+      }
+      return ProxyCommandRelayScript._(dir, scriptPath, argsLogPath);
+    } catch (_) {
+      if (dir.existsSync()) await dir.delete(recursive: true);
+      rethrow;
     }
-    return ProxyCommandRelayScript._(dir, scriptPath, argsLogPath);
   }
 
   Future<void> dispose() async {
     if (dir.existsSync()) await dir.delete(recursive: true);
+  }
+}
+
+/// Per-connection HTTP/1.1 request framer that accurately extracts request
+/// lines across arbitrary TCP chunk boundaries without misinterpreting headers
+/// or request bodies as new requests.
+final class _HttpRequestFramer {
+  _HttpRequestFramer(this.onRequest);
+
+  final void Function(String methodAndTarget) onRequest;
+
+  final List<int> _buf = <int>[];
+  bool _upgraded = false;
+  bool _readingBody = false;
+  bool _chunked = false;
+  int _remainingBody = 0;
+  bool _readingChunkSize = true;
+  bool _readingChunkTrailers = false;
+
+  void add(List<int> bytes) {
+    if (_upgraded) return;
+    _buf.addAll(bytes);
+    _drain();
+  }
+
+  int _indexOfBytes(List<int> pattern) {
+    final limit = _buf.length - pattern.length;
+    for (var i = 0; i <= limit; i++) {
+      var matched = true;
+      for (var j = 0; j < pattern.length; j++) {
+        if (_buf[i + j] != pattern[j]) {
+          matched = false;
+          break;
+        }
+      }
+      if (matched) return i;
+    }
+    return -1;
+  }
+
+  void _drain() {
+    while (true) {
+      if (!_readingBody) {
+        final headerEnd = _indexOfBytes(const [13, 10, 13, 10]);
+        if (headerEnd < 0) return;
+        final headerBytes = _buf.sublist(0, headerEnd);
+        _buf.removeRange(0, headerEnd + 4);
+
+        final lines = latin1.decode(headerBytes, allowInvalid: true).split('\r\n');
+        if (lines.isEmpty) continue;
+        final parts = lines.first.trim().split(' ');
+        if (parts.length >= 2) {
+          onRequest('${parts[0]} ${parts[1]}');
+        }
+
+        var contentLength = 0;
+        var chunked = false;
+        var upgraded = false;
+        for (final line in lines.skip(1)) {
+          final colon = line.indexOf(':');
+          if (colon <= 0) continue;
+          final key = line.substring(0, colon).trim().toLowerCase();
+          final val = line.substring(colon + 1).trim();
+          if (key == 'upgrade' && val.isNotEmpty) {
+            upgraded = true;
+          } else if (key == 'transfer-encoding' &&
+              val.toLowerCase().contains('chunked')) {
+            chunked = true;
+          } else if (key == 'content-length') {
+            contentLength = int.tryParse(val) ?? 0;
+          }
+        }
+        if (upgraded) {
+          _upgraded = true;
+          _buf.clear();
+          return;
+        }
+        if (chunked) {
+          _readingBody = true;
+          _chunked = true;
+          _readingChunkSize = true;
+          _readingChunkTrailers = false;
+          _remainingBody = 0;
+        } else if (contentLength > 0) {
+          _readingBody = true;
+          _chunked = false;
+          _remainingBody = contentLength;
+        }
+      } else if (!_chunked) {
+        if (_buf.length < _remainingBody) {
+          _remainingBody -= _buf.length;
+          _buf.clear();
+          return;
+        }
+        _buf.removeRange(0, _remainingBody);
+        _remainingBody = 0;
+        _readingBody = false;
+      } else if (_readingChunkTrailers) {
+        final lineEnd = _indexOfBytes(const [13, 10]);
+        if (lineEnd < 0) return;
+        final isEmpty = lineEnd == 0;
+        _buf.removeRange(0, lineEnd + 2);
+        if (isEmpty) {
+          _readingChunkTrailers = false;
+          _readingBody = false;
+          _chunked = false;
+        }
+      } else if (_readingChunkSize) {
+        final lineEnd = _indexOfBytes(const [13, 10]);
+        if (lineEnd < 0) return;
+        final sizeLine = latin1
+            .decode(_buf.sublist(0, lineEnd), allowInvalid: true)
+            .split(';')
+            .first
+            .trim();
+        _buf.removeRange(0, lineEnd + 2);
+        final chunkSize = int.tryParse(sizeLine, radix: 16) ?? 0;
+        if (chunkSize <= 0) {
+          _readingChunkTrailers = true;
+        } else {
+          // Chunk payload + trailing CRLF.
+          _remainingBody = chunkSize + 2;
+          _readingChunkSize = false;
+        }
+      } else {
+        if (_buf.length < _remainingBody) {
+          _remainingBody -= _buf.length;
+          _buf.clear();
+          return;
+        }
+        _buf.removeRange(0, _remainingBody);
+        _remainingBody = 0;
+        _readingChunkSize = true;
+      }
+    }
   }
 }

@@ -47,7 +47,7 @@ publish_sshd_ready() {
     mv "/state/${NODE_NAME}.fp.tmp" "/state/${NODE_NAME}.fp"
 }
 
-start_monitor_bg() {
+start_monitor() {
     MON_DIR="/tmp/monitor-${NODE_NAME}"
     mkdir -p "$MON_DIR"
     TLS_KEY="${MON_DIR}/tls.key"
@@ -80,13 +80,18 @@ EOF
         SBM_E2E_PASS="${MONITOR_PASSWORD:-RouteContainerMonPass!2026}" \
             DATABASE_URL="sqlite://${MON_DIR}/monitor.db" \
             /usr/local/bin/server_box_monitor password --password-env SBM_E2E_PASS
-        DATABASE_URL="sqlite://${MON_DIR}/monitor.db" \
+    )
+    (
+        cd "$MON_DIR"
+        exec env DATABASE_URL="sqlite://${MON_DIR}/monitor.db" \
             RUST_LOG=warn \
-            /usr/local/bin/server_box_monitor serve --addr 0.0.0.0:3770 &
-        /usr/local/bin/routes-e2e-helper wait-https https://127.0.0.1:3770/api/v1/health
-        printf '%s\n' "$CERT_SHA" > "/state/${NODE_NAME}.cert_sha256.tmp"
-        mv "/state/${NODE_NAME}.cert_sha256.tmp" "/state/${NODE_NAME}.cert_sha256"
+            /usr/local/bin/server_box_monitor serve --addr 0.0.0.0:3770
     ) &
+    MON_PID=$!
+    /usr/local/bin/routes-e2e-helper wait-https https://127.0.0.1:3770/api/v1/health
+    kill -0 "$MON_PID"
+    printf '%s\n' "$CERT_SHA" > "/state/${NODE_NAME}.cert_sha256.tmp"
+    mv "/state/${NODE_NAME}.cert_sha256.tmp" "/state/${NODE_NAME}.cert_sha256"
 }
 
 case "$ROLE" in
@@ -105,7 +110,7 @@ case "$ROLE" in
         ;;
     private-target)
         setup_sshd
-        start_monitor_bg
+        start_monitor
         /usr/sbin/sshd -D -e &
         SSHD_PID=$!
         publish_sshd_ready
@@ -114,7 +119,7 @@ case "$ROLE" in
     ts-peer)
         setup_sshd
         if [ "${WITH_MONITOR:-0}" = "1" ]; then
-            start_monitor_bg
+            start_monitor
         fi
         /usr/sbin/sshd -e
         publish_sshd_ready

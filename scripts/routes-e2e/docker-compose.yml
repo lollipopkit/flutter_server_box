@@ -108,6 +108,7 @@ services:
       ROLE: ts-peer
       NODE_NAME: ts-peer-b
       TS_HOSTNAME: ts-peer-b
+      TS_EPHEMERAL: "0"
       TS_CONTROL_URL: "http://127.0.0.1:${HEADSCALE_PORT:-18080}"
       TS_AUTHKEY_FILE: /state/authkey-b.txt
       READY_FILE: /state/ts-peer-b.ip
@@ -151,6 +152,8 @@ networks:
   private_net:
     driver: bridge
     internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
     ipam:
       config:
         - subnet: 172.31.20.0/24

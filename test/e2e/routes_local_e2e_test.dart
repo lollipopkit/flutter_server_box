@@ -68,6 +68,7 @@ import 'package:server_box/data/model/route/route_graph.dart';
 import 'package:server_box/data/model/server/host_cert_authority.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
 import 'package:server_box/data/model/server/private_key_info.dart';
+import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/terminal/shell_backend.dart';
 import 'package:server_box/data/provider/server/all.dart';
@@ -272,7 +273,11 @@ void main() {
         cleanups.add(v.dispose);
         return v;
       });
-      final fClosedPort = pickFreeLoopbackPort();
+      final fRefuseFixture = FaultTcpProxy.start(sshdA.port).then((v) {
+        v.setMode(FaultProxyMode.refuse);
+        cleanups.add(v.close);
+        return v;
+      });
 
       await Future.wait<void>([
         fSshdB.then((v) => sshdB = v),
@@ -286,7 +291,7 @@ void main() {
         fHalfClose.then((v) => halfCloseServer = v),
         fMaster.then((v) => controlMaster = v),
         fProxyCmd.then((v) => proxyCmdScript = v),
-        fClosedPort.then((v) => closedPort = v),
+        fRefuseFixture.then((v) => closedPort = v.port),
       ]);
 
       tlsRevProxy = await LocalTlsReverseProxy.start(
@@ -922,10 +927,11 @@ void main() {
           c2.client.close();
         }
         await waitUntilCondition(
-          () => sshdB.authAttemptCount >= 1,
+          () => sshdB.acceptedLoginCount >= 1,
           timeout: const Duration(seconds: 3),
         );
         expect(entry1Proxy.accepted, 1);
+        expect(sshdB.acceptedLoginCount, 1);
         expect(sshdB.authAttemptCount, 1);
       });
     });
@@ -939,14 +945,12 @@ void main() {
           monHttpA.port,
           inspectHttp: true,
         );
+        addTearDown(slowMonProxy.close);
         final fastMonProxy = await FaultTcpProxy.start(
           monHttpB.port,
           inspectHttp: true,
         );
-        addTearDown(() async {
-          await slowMonProxy.close();
-          await fastMonProxy.close();
-        });
+        addTearDown(fastMonProxy.close);
         slowMonProxy.connectDelay = const Duration(milliseconds: 500);
         fastMonProxy.connectDelay = const Duration(milliseconds: 20);
 
@@ -1017,6 +1021,7 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 650));
         expect(fastMonProxy.countHttpPath('/api/v1/login'), 1);
         expect(slowMonProxy.countHttpPath('/api/v1/login'), 0);
+        expect(sshdA.authEntryCount, 0);
         expect(sshdA.authAttemptCount, 0);
 
         // Now fail both Monitors -> falls over to the next protocol run (SSH).
@@ -1030,10 +1035,10 @@ void main() {
         expect(res2.connection, isA<SshConnection>());
         (res2.connection as SshConnection).client.close();
         await waitUntilCondition(
-          () => sshdA.authAttemptCount >= 1,
+          () => sshdA.acceptedLoginCount >= 1,
           timeout: const Duration(seconds: 3),
         );
-        expect(sshdA.authAttemptCount, 1);
+        expect(sshdA.acceptedLoginCount, 1);
       });
 
       test('server-verified SSH race auth counting: losing destination never enters authentication', () async {
@@ -1096,10 +1101,11 @@ void main() {
 
         await Future<void>.delayed(const Duration(milliseconds: 600));
         await waitUntilCondition(
-          () => sshdA.authAttemptCount >= 1,
+          () => sshdA.acceptedLoginCount >= 1,
           timeout: const Duration(seconds: 3),
         );
-        expect(sshdA.authAttemptCount, 1);
+        expect(sshdA.acceptedLoginCount, 1);
+        expect(sshdB.authEntryCount, 0);
         expect(sshdB.authAttemptCount, 0);
       });
 
@@ -1506,6 +1512,11 @@ void main() {
         pinHostKey(winnerNode.id, sshdB);
 
         final loserGate = Completer<void>();
+        final dialCancel = DialCancel();
+        addTearDown(() {
+          dialCancel.cancel();
+          if (!loserGate.isCompleted) loserGate.complete();
+        });
         var loserDestroyed = false;
         final baseSshHop = const SshHopDialer();
         final customRegistry = NodeDialerRegistry(
@@ -1525,6 +1536,7 @@ void main() {
           mode: DialMode.race,
           dialers: customRegistry,
           dialer: const RouteDialer(raceStagger: Duration(milliseconds: 50)),
+          cancel: dialCancel,
         );
         try {
           expect(conn.destination.id, winnerNode.id);
@@ -1725,11 +1737,12 @@ void main() {
         }
         // Impostor received ZERO authentication attempts.
         await waitUntilCondition(
-          () => sshdA.authAttemptCount >= 1,
+          () => sshdA.acceptedLoginCount >= 1,
           timeout: const Duration(seconds: 3),
         );
+        expect(sshdB.authEntryCount, 0);
         expect(sshdB.authAttemptCount, 0);
-        expect(sshdA.authAttemptCount, 1);
+        expect(sshdA.acceptedLoginCount, 1);
       });
 
       test('host key mismatch on bastion excludes all routes through that bastion; interactive recovery prompts once if all fail', () async {
@@ -1806,6 +1819,13 @@ void main() {
       });
 
       test('Monitor certChanged excludes mismatched node without sending /login and fails over to valid pinned node', () async {
+        // Dedicated instrumented TLS endpoint for the mismatched pin so we can
+        // prove zero HTTP requests (/health or /login) are sent after certChanged.
+        final badPinTlsProxy = await LocalTlsReverseProxy.start(
+          upstreamPort: monHttpB.port,
+        );
+        addTearDown(badPinTlsProxy.close);
+
         final sid = 'srv-cert-change';
         final cred = route.MonitorCredential(
           id: '$sid:mc',
@@ -1815,7 +1835,7 @@ void main() {
         final badPin = MonitorNode(
           id: '$sid:bad-pin',
           ownerServerId: sid,
-          url: Uri.parse(monTls.url),
+          url: Uri.parse(badPinTlsProxy.url),
           credentialId: cred.id,
           certSha256: '0' * 64,
         );
@@ -1826,17 +1846,18 @@ void main() {
           credentialId: cred.id,
           certSha256: monTls.certSha256,
         );
-        // Single-route bad pin throws MonitorHttpErrType.certChanged explicitly.
+        // Single-route bad pin throws MonitorHttpErrType.certChanged explicitly
+        // and aborts during TLS verification before sending any HTTP request.
         const onlySid = 'srv-cert-change-only';
         final onlyCred = route.MonitorCredential(
           id: '$onlySid:mc',
           ownerServerId: onlySid,
-          pwd: monTls.password,
+          pwd: monHttpB.password,
         );
         final onlyBadPin = MonitorNode(
           id: '$onlySid:bad-pin',
           ownerServerId: onlySid,
-          url: Uri.parse(monTls.url),
+          url: Uri.parse(badPinTlsProxy.url),
           credentialId: onlyCred.id,
           certSha256: '0' * 64,
         );
@@ -1860,6 +1881,7 @@ void main() {
             ),
           ),
         );
+        expect(badPinTlsProxy.requestsForwarded, 0);
 
         final spi = Spi(
           id: sid,
@@ -1882,6 +1904,7 @@ void main() {
         } finally {
           lease.release();
         }
+        expect(badPinTlsProxy.requestsForwarded, 0);
       });
 
       test('first-contact user decline stops immediately without trying later routes', () async {
@@ -1926,6 +1949,7 @@ void main() {
           throwsA(isA<SSHHostkeyRejected>()),
         );
         expect(prompts, 1);
+        expect(sshdB.authEntryCount, 0);
         expect(sshdB.authAttemptCount, 0);
       });
 
@@ -1984,6 +2008,7 @@ void main() {
           timeout: const Duration(seconds: 3),
         );
         expect(sshdA.authAttemptCount, greaterThan(0));
+        expect(sshdB.authEntryCount, 0);
         expect(sshdB.authAttemptCount, 0);
 
         // Monitor: wrong password on route 1 excludes route 2 sharing the same MonitorCredential.
@@ -2555,6 +2580,7 @@ void main() {
           throwsA(isA<SshInteractionRequired>()),
         );
         expect(gate.needsUser, isTrue);
+        expect(sshdB.authEntryCount, 0);
         expect(sshdB.authAttemptCount, 0);
 
         // 2. Cancelling an in-flight dial via DialCancel stops immediately without trying route 2.
@@ -2597,17 +2623,13 @@ void main() {
         pinHostKey(c2.id, sshdB);
 
         final cancelToken = DialCancel();
+        var dialCompletedEarly = false;
         final dialFuture = RouteDialService.dialSpi(
           spiCancel,
           mode: DialMode.sequential,
           cancel: cancelToken,
         );
-        await waitUntilCondition(
-          () => blackholeCancelProxy.accepted > 0,
-          timeout: const Duration(seconds: 3),
-        );
-        cancelToken.cancel();
-        await expectLater(
+        final expectDialCancelled = expectLater(
           dialFuture,
           throwsA(
             isA<RouteDialException>()
@@ -2624,6 +2646,24 @@ void main() {
                 ),
           ),
         );
+        unawaited(
+          dialFuture.then(
+            (_) => dialCompletedEarly = true,
+            onError: (_) => dialCompletedEarly = true,
+          ),
+        );
+        await waitUntilCondition(
+          () => blackholeCancelProxy.accepted > 0 || dialCompletedEarly,
+          timeout: const Duration(seconds: 3),
+        );
+        expect(
+          dialCompletedEarly,
+          isFalse,
+          reason: 'dial completed unexpectedly before cancel',
+        );
+        cancelToken.cancel();
+        await expectDialCancelled;
+        expect(sshdB.authEntryCount, 0);
         expect(sshdB.authAttemptCount, 0);
       });
 
@@ -2758,6 +2798,7 @@ void main() {
         expect(loginCalls, 2);
         expect(execAuthHeaders, ['Bearer tok-1', 'Bearer tok-2']);
         expect(holder.currentLease?.isAlive, isTrue);
+        expect(sshdA.authEntryCount, 0);
         expect(sshdA.authAttemptCount, 0);
 
         // 2. 403 insecure_transport stays with the operation: lease stays alive,
@@ -2773,19 +2814,18 @@ void main() {
           ),
         );
         expect(holder.currentLease?.isAlive, isTrue);
+        expect(sshdA.authEntryCount, 0);
         expect(sshdA.authAttemptCount, 0);
       });
 
       test('concurrent server invalidation during in-flight dial throws ServerChangedConcurrently without fallback', () async {
         final blackholeSshProxy = await FaultTcpProxy.start(sshdA.port);
+        addTearDown(blackholeSshProxy.close);
         final monProxy = await FaultTcpProxy.start(
           monHttpA.port,
           inspectHttp: true,
         );
-        addTearDown(() async {
-          await blackholeSshProxy.close();
-          await monProxy.close();
-        });
+        addTearDown(monProxy.close);
         blackholeSshProxy.setMode(FaultProxyMode.blackhole);
 
         const sid = 'srv-concurrent-edit';
@@ -2833,16 +2873,32 @@ void main() {
         container.read(serversProvider);
         final notifier = container.read(serverProvider(sid).notifier);
 
+        var pendingCompletedEarly = false;
         final pending = notifier.ensureExec();
+        final expectConcurrentChange = expectLater(
+          pending,
+          throwsA(isA<ServerChangedConcurrently>()),
+        );
+        unawaited(
+          pending.then(
+            (_) => pendingCompletedEarly = true,
+            onError: (_) => pendingCompletedEarly = true,
+          ),
+        );
         await waitUntilCondition(
-          () => blackholeSshProxy.accepted > 0,
+          () => blackholeSshProxy.accepted > 0 || pendingCompletedEarly,
           timeout: const Duration(seconds: 3),
+        );
+        expect(
+          pendingCompletedEarly,
+          isFalse,
+          reason: 'ensureExec completed unexpectedly before closeConnection',
         );
         // Supersede the in-flight dial deterministically, then unblock the blackholed socket.
         notifier.closeConnection();
         blackholeSshProxy.setMode(FaultProxyMode.refuse);
 
-        await expectLater(pending, throwsA(isA<ServerChangedConcurrently>()));
+        await expectConcurrentChange;
         expect(monProxy.countHttpPath('/api/v1/login'), 0);
       });
 
@@ -2890,7 +2946,9 @@ void main() {
             isA<SSHErr>().having((e) => e.retryable, 'retryable', isFalse),
           ),
         );
+        expect(sshdA.authEntryCount, 0);
         expect(sshdA.authAttemptCount, 0);
+        expect(sshdB.authEntryCount, 0);
         expect(sshdB.authAttemptCount, 0);
       });
     });
@@ -3302,7 +3360,9 @@ void main() {
         addTearDown(container.dispose);
         final notifier = container.read(serverProvider(spi.id).notifier);
         await notifier.refresh();
-        expect(container.read(serverProvider(spi.id)).status.err, isNull);
+        final refreshed = container.read(serverProvider(spi.id));
+        expect(refreshed.status.err, isNull);
+        expect(refreshed.conn, ServerConn.finished);
 
         final exec = await notifier.ensureExec();
         final out = await exec.run('echo caller-exec-ok');
@@ -3454,11 +3514,14 @@ void main() {
         addTearDown(monDialer.close);
         final monCh = await monDialer.open('127.0.0.1', echoServer.port);
         try {
-          monCh.sink.add(utf8.encode('pf-mon-chain'));
-          final first = await monCh.stream.first.timeout(
+          const payload = 'pf-mon-chain';
+          monCh.sink.add(utf8.encode(payload));
+          final echoed = await _readExactBytes(
+            monCh.stream,
+            payload.length,
             const Duration(seconds: 5),
           );
-          expect(utf8.decode(first), 'pf-mon-chain');
+          expect(utf8.decode(echoed), payload);
         } finally {
           await monCh.close();
         }
@@ -3493,11 +3556,14 @@ void main() {
         addTearDown(sshDialer.close);
         final sshCh = await sshDialer.open('127.0.0.1', echoServer.port);
         try {
-          sshCh.sink.add(utf8.encode('pf-ssh-chain'));
-          final first = await sshCh.stream.first.timeout(
+          const payload = 'pf-ssh-chain';
+          sshCh.sink.add(utf8.encode(payload));
+          final echoed = await _readExactBytes(
+            sshCh.stream,
+            payload.length,
             const Duration(seconds: 5),
           );
-          expect(utf8.decode(first), 'pf-ssh-chain');
+          expect(utf8.decode(echoed), payload);
         } finally {
           await sshCh.close();
         }
@@ -3573,6 +3639,43 @@ final class _FixedServersNotifier extends ServersNotifier {
   @override
   ServersState build() =>
       ServersState(servers: {_spi.id: _spi}, serverOrder: [_spi.id]);
+}
+
+/// Reads at least [expectedLength] bytes from [stream] within a single
+/// [timeout] without waiting for EOF (handles fragmented TCP / WS chunks).
+Future<Uint8List> _readExactBytes(
+  Stream<List<int>> stream,
+  int expectedLength,
+  Duration timeout,
+) async {
+  final buf = BytesBuilder(copy: false);
+  final done = Completer<Uint8List>();
+  late final StreamSubscription<List<int>> sub;
+  sub = stream.listen(
+    (chunk) {
+      buf.add(chunk);
+      if (buf.length >= expectedLength && !done.isCompleted) {
+        done.complete(buf.takeBytes());
+      }
+    },
+    onError: (Object err, StackTrace st) {
+      if (!done.isCompleted) done.completeError(err, st);
+    },
+    onDone: () {
+      if (!done.isCompleted) {
+        done.completeError(
+          StateError(
+            'stream closed after ${buf.length} bytes (expected $expectedLength)',
+          ),
+        );
+      }
+    },
+  );
+  try {
+    return await done.future.timeout(timeout);
+  } finally {
+    await sub.cancel();
+  }
 }
 
 /// Top-level worker isolate entry point (captures no test-suite processes).

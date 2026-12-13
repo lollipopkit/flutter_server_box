@@ -69,6 +69,13 @@ func envOr(k, fallback string) string {
 	return fallback
 }
 
+func envOrVerbatim(k, fallback string) string {
+	if v, ok := os.LookupEnv(k); ok && v != "" {
+		return v
+	}
+	return fallback
+}
+
 func envIntOr(k string, fallback int) int {
 	if v := strings.TrimSpace(os.Getenv(k)); v != "" {
 		if n, err := strconv.Atoi(v); err == nil {
@@ -319,7 +326,7 @@ func runTsPeer() {
 		Dir:        stateDir,
 		ControlURL: controlURL,
 		AuthKey:    authKey,
-		Ephemeral:  true,
+		Ephemeral:  envOr("TS_EPHEMERAL", "1") != "0",
 		Logf:       log.Printf,
 	}
 	defer s.Close()
@@ -422,8 +429,8 @@ func runTailcatPeer() {
 func runProxy() {
 	socksPort := envIntOr("SOCKS5_PORT", 1080)
 	httpPort := envIntOr("HTTP_PROXY_PORT", 8081)
-	user := envOr("PROXY_USER", "e2eproxy")
-	pass := envOr("PROXY_PASS", "e2eproxypass")
+	user := envOrVerbatim("PROXY_USER", "e2eproxy")
+	pass := envOrVerbatim("PROXY_PASS", "e2eproxypass")
 
 	go serveSocks5(fmt.Sprintf("0.0.0.0:%d", socksPort), user, pass)
 	go serveHTTPConnect(fmt.Sprintf("0.0.0.0:%d", httpPort), user, pass)

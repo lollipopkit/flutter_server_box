@@ -22,6 +22,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 COMPOSE_FILE="$ROOT/scripts/routes-e2e/docker-compose.yml"
 PROJECT_NAME="sbox-routes-e2e"
 HELPER_IMAGE="serverbox-routes-helper:latest"
+MONITOR_BUILDER_IMAGE="serverbox-routes-monitor-builder:latest"
 MONITOR_IMAGE="serverbox-routes-monitor:latest"
 
 MODE="${1:-all}"
@@ -65,6 +66,7 @@ is_safe_state_dir() {
 }
 
 teardown() {
+    strict="${1:-0}"
     prev="$STATE_BASE"
     cur=""
     if [ -f "$CURRENT_FILE" ] && [ ! -L "$CURRENT_FILE" ]; then
@@ -75,10 +77,17 @@ teardown() {
     fi
     # Only tear down containers owned by this run (or when MODE=down / current matches).
     if [ -z "$cur" ] || [ -z "$prev" ] || [ "$cur" = "$prev" ]; then
+        down_dir="/tmp"
         if [ -n "$prev" ] && is_safe_state_dir "$prev"; then
-            WORK_DIR="$prev" compose down -v --remove-orphans >/dev/null 2>&1 || true
+            down_dir="$prev"
+        fi
+        if [ "$strict" = "1" ]; then
+            if ! WORK_DIR="$down_dir" compose down -v --remove-orphans; then
+                echo "error: docker compose down failed; preserving state dir for retry" >&2
+                return 1
+            fi
         else
-            WORK_DIR="/tmp" compose down -v --remove-orphans >/dev/null 2>&1 || true
+            WORK_DIR="$down_dir" compose down -v --remove-orphans >/dev/null 2>&1 || true
         fi
         if [ -f "$CURRENT_FILE" ] && [ ! -L "$CURRENT_FILE" ]; then
             if [ -z "$prev" ] || [ "$cur" = "$prev" ]; then
@@ -93,19 +102,23 @@ teardown() {
 }
 
 if [ "$MODE" = "down" ]; then
-    teardown
+    teardown 1
     exit 0
 fi
 
 build_images() {
-    if [ "${SBM_E2E_REBUILD:-0}" = "1" ] || ! docker image inspect "$HELPER_IMAGE" >/dev/null 2>&1; then
-        echo "== building $HELPER_IMAGE"
-        docker build -f "$ROOT/scripts/routes-e2e/Dockerfile.helper" -t "$HELPER_IMAGE" "$ROOT"
+    no_cache=""
+    if [ "${SBM_E2E_REBUILD:-0}" = "1" ]; then
+        no_cache="--no-cache"
     fi
-    if [ "${SBM_E2E_REBUILD:-0}" = "1" ] || ! docker image inspect "$MONITOR_IMAGE" >/dev/null 2>&1; then
-        echo "== building $MONITOR_IMAGE"
-        docker build -f "$ROOT/scripts/routes-e2e/Dockerfile.monitor" -t "$MONITOR_IMAGE" "$ROOT"
-    fi
+    echo "== building $HELPER_IMAGE"
+    DOCKER_BUILDKIT=1 docker build $no_cache -f "$ROOT/scripts/routes-e2e/Dockerfile.helper" -t "$HELPER_IMAGE" "$ROOT"
+    echo "== building $MONITOR_BUILDER_IMAGE (monitor/Dockerfile --target backend-debug)"
+    DOCKER_BUILDKIT=1 docker build $no_cache -f "$ROOT/monitor/Dockerfile" --target backend-debug -t "$MONITOR_BUILDER_IMAGE" "$ROOT"
+    echo "== building $MONITOR_IMAGE"
+    DOCKER_BUILDKIT=1 docker build $no_cache -f "$ROOT/scripts/routes-e2e/Dockerfile.monitor" \
+        --build-arg "MONITOR_BUILDER_IMAGE=$MONITOR_BUILDER_IMAGE" \
+        -t "$MONITOR_IMAGE" "$ROOT/scripts/routes-e2e"
 }
 
 wait_file() { # path [max_tries]
@@ -127,7 +140,7 @@ wait_http() { # url [max_tries]
     url="$1"
     max="${2:-100}"
     i=0
-    until curl -fsS --noproxy '*' "$url" >/dev/null 2>&1; do
+    until curl -fsS --max-time 2 --noproxy '*' "$url" >/dev/null 2>&1; do
         i=$((i + 1))
         if [ "$i" -ge "$max" ]; then
             echo "timed out waiting for $url" >&2
@@ -169,6 +182,18 @@ regions:
         insecurefortests: true
 EOF
 
+    cat > "$STATE_BASE/headscale/policy.hujson" <<'EOF'
+{
+  "acls": [
+    {
+      "action": "accept",
+      "src": ["autogroup:member"],
+      "dst": ["autogroup:self:*"]
+    }
+  ]
+}
+EOF
+
     cat > "$STATE_BASE/headscale/config.yaml" <<EOF
 server_url: http://127.0.0.1:${HEADSCALE_PORT}
 listen_addr: 0.0.0.0:8080
@@ -188,6 +213,9 @@ derp:
   paths:
     - /etc/headscale/derp.yaml
   auto_update_enabled: false
+policy:
+  mode: file
+  path: /etc/headscale/policy.hujson
 database:
   type: sqlite
   sqlite:
@@ -218,11 +246,11 @@ EOF
     compose up -d bastion proxy private-target ts-peer-a ts-peer-b tailcat-peer
 
     wait_file "$STATE_BASE/state/bastion.fp"
-    wait_file "$STATE_BASE/state/private-target.fp"
-    wait_file "$STATE_BASE/state/private-target.cert_sha256"
+    wait_file "$STATE_BASE/state/private-target.cert_sha256" 300
+    wait_file "$STATE_BASE/state/private-target.fp" 300
+    wait_file "$STATE_BASE/state/ts-peer-a.cert_sha256" 300
+    wait_file "$STATE_BASE/state/ts-peer-a.fp" 300
     wait_file "$STATE_BASE/state/ts-peer-a.ip" 200
-    wait_file "$STATE_BASE/state/ts-peer-a.fp"
-    wait_file "$STATE_BASE/state/ts-peer-a.cert_sha256"
     wait_file "$STATE_BASE/state/ts-peer-b.ip" 200
     wait_file "$STATE_BASE/state/ts-peer-b.fp"
     wait_file "$STATE_BASE/state/tailcat.addr" 200

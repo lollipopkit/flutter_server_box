@@ -15,6 +15,7 @@ import 'dart:io';
 
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/route/failures.dart';
 import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/route/route_dialer.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
@@ -107,7 +108,7 @@ void main() {
   group('Tier 2 containerized routes E2E (#2146)', skip: skipReason, () {
     late _ContainerEnv env;
     late String clientPrivateKeyPem;
-    late Directory tsStateRoot;
+    Directory? tsStateRoot;
     final usedAccountIds = <String>{};
 
     setUpAll(() async {
@@ -126,11 +127,12 @@ void main() {
     tearDownAll(() async {
       for (final id in usedAccountIds) {
         try {
-          await TailscaleManager.shared.disconnect(id, deleteState: true);
+          await TailscaleManager.shared.disconnect(id);
         } catch (_) {}
       }
-      if (tsStateRoot.existsSync()) {
-        await tsStateRoot.delete(recursive: true);
+      final root = tsStateRoot;
+      if (root != null && root.existsSync()) {
+        await root.delete(recursive: true);
       }
     });
 
@@ -201,7 +203,7 @@ void main() {
         spi,
         mode: mode,
         timeout: timeout,
-        tailscaleStateRoot: tsStateRoot.path,
+        tailscaleStateRoot: tsStateRoot!.path,
         hostCertAuthorities: hostCertAuthorities,
         onHostKeyPrompt: onHostKeyPrompt ?? (_) async => true,
         onHostKeyAccepted: (_, _) {},
@@ -397,7 +399,7 @@ void main() {
         final tsMonLease = await RouteDialService.acquireMonitor(
           peerAMon,
           timeout: const Duration(seconds: 25),
-          tailscaleStateRoot: tsStateRoot.path,
+          tailscaleStateRoot: tsStateRoot!.path,
         );
         try {
           expect((await tsMonLease.client.metrics()).serverName, 'ts-peer-a');
@@ -444,7 +446,7 @@ void main() {
         final monMonLease = await RouteDialService.acquireMonitor(
           privMonViaTsMon,
           timeout: const Duration(seconds: 25),
-          tailscaleStateRoot: tsStateRoot.path,
+          tailscaleStateRoot: tsStateRoot!.path,
         );
         try {
           expect((await monMonLease.client.metrics()).serverName, 'private-target');
@@ -502,7 +504,7 @@ void main() {
         final s6Conn = await RouteDialService.dialSsh(
           spiS6,
           mode: DialMode.sequential,
-          tailscaleStateRoot: tsStateRoot.path,
+          tailscaleStateRoot: tsStateRoot!.path,
           timeout: const Duration(seconds: 25),
         );
         try {
@@ -595,14 +597,35 @@ void main() {
         ]);
         expect(results, ['ts-peer-a', 'ts-peer-b']);
 
+        // Cross-user ACL isolation: net-a (accA) cannot reach net-b's peer (ts-peer-b).
+        final crossUserSsh = seedSshServer(
+          id: 'c-ts-cross-user-denied',
+          name: 'ts-cross-user-denied',
+          host: env.tsPeerBIp,
+          port: 22,
+          user: env.sshUser,
+          keyId: 'k-e2e',
+          via: tsNodeA.id,
+        );
+        pinKey(crossUserSsh.routes.first.nodeId, env.tsPeerBFp);
+        await expectLater(
+          sshHostname(crossUserSsh, timeout: const Duration(seconds: 5)),
+          throwsA(
+            predicate<Object>(
+              (e) => classifyDialFailure(e) == DialFailureClass.unreachable,
+              'unreachable dial failure due to cross-user ACL isolation',
+            ),
+          ),
+        );
+
         // Verify state directories are distinct and both materialized.
         final dirA = await TailscaleManager.shared.stateDirFor(
           accA.id,
-          stateRoot: tsStateRoot.path,
+          stateRoot: tsStateRoot!.path,
         );
         final dirB = await TailscaleManager.shared.stateDirFor(
           accB.id,
-          stateRoot: tsStateRoot.path,
+          stateRoot: tsStateRoot!.path,
         );
         expect(dirA, isNot(dirB));
         expect(Directory(dirA).existsSync(), isTrue);
@@ -665,8 +688,8 @@ void main() {
         final winConn = await RouteDialService.dialSsh(
           raceSpi,
           mode: DialMode.race,
-          tailscaleStateRoot: tsStateRoot.path,
-          dialer: const RouteDialer(raceStagger: Duration(milliseconds: 800)),
+          tailscaleStateRoot: tsStateRoot!.path,
+          dialer: const RouteDialer(raceStagger: Duration(seconds: 2)),
         );
         try {
           expect(winConn.destination.id, fastDirectRoute.id);
@@ -676,6 +699,11 @@ void main() {
           );
           // Cold account was never even started because fast direct route won in slot 0.
           expect(TailscaleManager.shared.stateOf(coldAcc.id).isRunning, isFalse);
+          final coldStateDir = await TailscaleManager.shared.stateDirFor(
+            coldAcc.id,
+            stateRoot: tsStateRoot!.path,
+          );
+          expect(Directory(coldStateDir).existsSync(), isFalse);
         } finally {
           winConn.client.close();
         }
@@ -740,12 +768,13 @@ void main() {
           'bastion-e2e',
         );
 
-        // Peer-offline failover: a running Tailscale account dialing an
-        // offline/nonexistent tailnet peer fails over cleanly to direct route.
+        // Peer-offline failover: verify a real registered peer (ts-peer-b) is
+        // reachable, stop its container so the peer actually goes offline, and
+        // confirm dialing it fails over cleanly to the direct bastion route.
         final onlineAcc = registerAccount(
           id: 'ts-acct-offline-peer',
           name: 'offline-peer-check',
-          authKey: env.tsAuthKeyA,
+          authKey: env.tsAuthKeyB,
         );
         final onlineNode = TailscaleNode(
           id: 'ts-node-offline-peer',
@@ -753,7 +782,7 @@ void main() {
           accountId: onlineAcc.id,
         );
         Stores.node.put(onlineNode);
-        // Warm up the Tailscale engine first via the reachable peer.
+        // Warm up the Tailscale engine and confirm ts-peer-b is online first.
         final sidWarm = 'c-ts-warm-offline';
         final warmCred = route.SshCredential(
           id: '$sidWarm:c',
@@ -764,7 +793,7 @@ void main() {
         final warmRoute = SshNode(
           id: '$sidWarm:ts',
           ownerServerId: sidWarm,
-          host: env.tsPeerAIp,
+          host: env.tsPeerBIp,
           port: 22,
           credentialId: warmCred.id,
           via: onlineNode.id,
@@ -779,8 +808,32 @@ void main() {
           credentials: [warmCred],
           nodes: [warmRoute],
         );
-        pinKey(warmRoute.id, env.tsPeerAFp);
-        expect(await sshHostname(warmSpi), 'ts-peer-a');
+        pinKey(warmRoute.id, env.tsPeerBFp);
+        expect(await sshHostname(warmSpi), 'ts-peer-b');
+
+        final idRes = await Process.run('docker', [
+          'ps',
+          '-aq',
+          '--filter',
+          'label=com.docker.compose.project=sbox-routes-e2e',
+          '--filter',
+          'label=com.docker.compose.service=ts-peer-b',
+        ]);
+        expect(idRes.exitCode, 0, reason: 'docker ps failed: ${idRes.stderr}');
+        final peerBContainer = (idRes.stdout as String).trim().split('\n').first;
+        expect(peerBContainer, isNotEmpty, reason: 'ts-peer-b container not found');
+        addTearDown(() async {
+          await Process.run('docker', ['start', peerBContainer]);
+        });
+        final stopRes = await Process.run(
+          'docker',
+          ['stop', '-t', '1', peerBContainer],
+        );
+        expect(
+          stopRes.exitCode,
+          0,
+          reason: 'failed to stop $peerBContainer: ${stopRes.stderr}',
+        );
 
         final sidOff = 'c-ts-peer-offline';
         final credOff = route.SshCredential(
@@ -792,7 +845,7 @@ void main() {
         final offlineTsRoute = SshNode(
           id: '$sidOff:ts-offline',
           ownerServerId: sidOff,
-          host: '100.64.250.250',
+          host: env.tsPeerBIp,
           port: 22,
           credentialId: credOff.id,
           via: onlineNode.id,
@@ -817,12 +870,13 @@ void main() {
           credentials: [credOff],
           nodes: [offlineTsRoute, offlineFallback],
         );
+        pinKey(offlineTsRoute.id, env.tsPeerBFp);
         pinKey(offlineFallback.id, env.bastionFp);
 
         final offConn = await RouteDialService.dialSsh(
           offSpi,
           mode: DialMode.sequential,
-          tailscaleStateRoot: tsStateRoot.path,
+          tailscaleStateRoot: tsStateRoot!.path,
           timeout: const Duration(seconds: 5),
         );
         try {
@@ -894,12 +948,22 @@ void main() {
         );
         expect(tcPrompts, 1);
 
-        // 2. With host key pinned, Tailcat connects cleanly over self-hosted DERP!
+        // 2. With host key pinned, Tailcat connects cleanly over self-hosted DERP
+        //    with zero host-key prompts.
+        var pinnedTcPrompts = 0;
         pinKey(tcSshNode.id, env.tailcatPeerFp);
         expect(
-          await sshHostname(tcOnlySpi, hostCertAuthorities: [ca]),
+          await sshHostname(
+            tcOnlySpi,
+            hostCertAuthorities: [ca],
+            onHostKeyPrompt: (_) async {
+              pinnedTcPrompts++;
+              return false;
+            },
+          ),
           'tailcat-peer-e2e',
         );
+        expect(pinnedTcPrompts, 0);
 
         // 3. Direct fallback route to the SAME tailcat-peer trusts the HostCertificate
         //    silently (0 prompts) and wins slot 0 in DialMode.race ahead of slow Tailcat.
