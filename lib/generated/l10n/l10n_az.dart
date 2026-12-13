@@ -1993,92 +1993,10 @@ class AppLocalizationsAz extends AppLocalizations {
       'Məlumatların bir hissəsini silmək mümkün olmadı və bu versiya qalan məlumatları hələ də aça bilmir. Onlara giriş üçün daha yeni versiyanı yenidən quraşdır.';
 
   @override
-  String get systemUsers => 'İstifadəçilər';
-
-  @override
-  String get userManagerLinuxOnly =>
-      'Sistem istifadəçilərinin idarəsi hazırda yalnız Linux serverlərini dəstəkləyir.';
-
-  @override
-  String get userRegularAccount => 'Adi hesab';
-
-  @override
-  String get userCurrentAccount => 'Cari hesab';
-
-  @override
-  String get userSystemAccount => 'Sistem hesabı';
-
-  @override
-  String get userUid => 'UID';
-
-  @override
-  String get userLoginStatus => 'Status';
-
-  @override
-  String get userLoginEnabled => 'Giriş aktivdir';
-
-  @override
-  String get userDetailAccount => 'Hesab';
-
-  @override
-  String get userDetailSecurity => 'Təhlükəsizlik';
-
-  @override
-  String get userSshKeys => 'SSH açarları';
-
-  @override
-  String get userExpires => 'Bitmə tarixi';
-
-  @override
   String get userNever => 'Heç vaxt';
 
   @override
-  String get userPasswordSet => 'Təyin edilib';
-
-  @override
-  String get userPasswordLocked => 'Kilidlənib';
-
-  @override
-  String get userPasswordNone => 'Yoxdur';
-
-  @override
-  String get userSuperuser => 'Superistifadəçi';
-
-  @override
   String get userOpenShell => 'Shell aç';
-
-  @override
-  String get userRootChangesWarning =>
-      'root hesabına dəyişikliklər bütün sessiyalarda dərhal qüvvəyə minir.';
-
-  @override
-  String get userComment => 'Şərh';
-
-  @override
-  String get userPrimaryGroup => 'Əsas qrup';
-
-  @override
-  String get userSupplementaryGroups => 'Əlavə qruplar';
-
-  @override
-  String get userLoginShell => 'Giriş shell-i';
-
-  @override
-  String get userCreateHome => 'Home qovluğu yarat';
-
-  @override
-  String get userMoveHome => 'Yol dəyişdikdə mövcud home qovluğunu köçür';
-
-  @override
-  String get userRemoveHome => 'Home qovluğunu sil';
-
-  @override
-  String get userPasswordCreateTip =>
-      'Parolla girişi bağlı hesab yaratmaq üçün parolu boş saxlayın.';
-
-  @override
-  String get userPasswordEditTip =>
-      'Mövcud parolu saxlamaq üçün parolu boş saxlayın.';
 
   @override
   String funcUnavailableFmt(String func) {
@@ -6978,27 +6896,6 @@ class AppLocalizationsAz extends AppLocalizations {
   String termTextLetGo(int count) {
     return 'Artıq saxlanmayan əvvəlki sətirlər: $count';
   }
-
-  @override
-  String get systemGroups => 'Qruplar';
-
-  @override
-  String get userGid => 'GID';
-
-  @override
-  String get userGroupMembers => 'Üzvlər';
-
-  @override
-  String get userPrimaryMembers => 'Əsas üzvlər';
-
-  @override
-  String get userSystemGroup => 'Sistem qrupu';
-
-  @override
-  String get userMembersHint => 'alice,bob';
-
-  @override
-  String get userRegularGroup => 'Adi qrup';
 
   @override
   String get termMetricsBar => 'Terminalın altında server göstəriciləri';

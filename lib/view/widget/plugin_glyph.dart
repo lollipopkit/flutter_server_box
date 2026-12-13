@@ -34,7 +34,7 @@ class PluginGlyphBadge extends StatelessWidget {
     final dark = Theme.of(context).brightness == Brightness.dark;
     return switch (tone) {
       'teal' => dark ? const Color(0xFF2DD4BF) : const Color(0xFF0F766E),
-      'blue' || 'info' => dark ? const Color(0xFF38BDF8) : const Color(0xFF0369A1),
+      'blue' || 'sky' || 'info' => dark ? const Color(0xFF38BDF8) : const Color(0xFF0369A1),
       'amber' || 'orange' || 'warn' =>
         dark ? const Color(0xFFF59E0B) : const Color(0xFFB45309),
       'green' || 'ok' => dark ? const Color(0xFF22C55E) : const Color(0xFF15803D),

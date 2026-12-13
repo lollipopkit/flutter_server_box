@@ -318,8 +318,15 @@ fn path_ok(path: &str) -> Result<(), ShareError> {
     if ok { Ok(()) } else { Err(ShareError::InvalidPath) }
 }
 
+// TODO: remove once shares migrates to `lk.shares` plugin.
 fn user_ok(user: &str) -> bool {
-    crate::users::valid_name(user) && !user.ends_with('$')
+    let Some((&first, rest)) = user.as_bytes().split_first() else {
+        return false;
+    };
+    (first.is_ascii_lowercase() || first == b'_')
+        && rest
+            .iter()
+            .all(|&b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'_' | b'.' | b'-'))
 }
 
 /// Every share in [`SMB_FILE`]'s text, checked; [shares] are ServerBox's.

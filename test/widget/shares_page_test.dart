@@ -11,7 +11,6 @@ import 'package:server_box/data/res/status.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/src/rust/api/shares.dart' as shares_ffi;
 import 'package:server_box/src/rust/api/storage.dart' as storage_ffi;
-import 'package:server_box/src/rust/api/users.dart' as users_ffi;
 import 'package:server_box/view/page/shares/page.dart';
 
 import '../helpers/rust_lib_helper.dart';
@@ -32,12 +31,8 @@ final class _FakeExec implements CommandExec {
     if (script == shares_ffi.sharesReadScript()) {
       return const ExecResult(exitCode: 0, stdout: _read, stderr: '');
     }
-    if (script == users_ffi.usersListScript()) {
-      return const ExecResult(
-        exitCode: 0,
-        stdout: 'SrvBoxUsers.Current\troot\nSrvBoxUsers.UidMin\t1000\nSrvBoxUsers.Passwd\nroot:x:0:0:root:/root:/bin/bash\nSrvBoxUsers.Group\n',
-        stderr: '',
-      );
+    if (script.contains('/etc/passwd')) {
+      return const ExecResult(exitCode: 0, stdout: 'alice\n', stderr: '');
     }
     if (script == storage_ffi.storageViewScript()) {
       return const ExecResult(

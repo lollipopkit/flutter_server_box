@@ -51,6 +51,8 @@
       if (serverId !== servers.currentId) return
       view = next
       error = ''
+      accounts = next.accounts ?? []
+      if (!accounts.includes(passwordUser)) passwordUser = accounts[0] ?? ''
       if (next.job?.state === 'running') job = next.job
       void loadFolders(serverId)
       if (!connectionsTried && (next.tools.includes('smbd') || next.tools.includes('exportfs'))) {
@@ -59,17 +61,6 @@
       }
     } catch (e) {
       error = errorText(e)
-    }
-  }
-
-  async function loadAccounts(serverId = servers.currentId) {
-    try {
-      const v = await api.getSystemUsers('list')
-      if (serverId !== servers.currentId) return
-      accounts = v.users.filter((u) => !u.system && !u.is_root).map((u) => u.name)
-      passwordUser = accounts[0] ?? ''
-    } catch {
-      accounts = []
     }
   }
 
@@ -83,7 +74,6 @@
       folderOptions = []
       void capabilitiesStore.ensure(serverId)
       void load(serverId)
-      void loadAccounts(serverId)
     })
   })
 

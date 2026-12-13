@@ -1999,93 +1999,10 @@ class AppLocalizationsNl extends AppLocalizations {
       'Sommige gegevens konden niet worden verwijderd en deze versie kan de resterende gegevens nog steeds niet openen. Installeer de nieuwere versie opnieuw om erbij te kunnen.';
 
   @override
-  String get systemUsers => 'Gebruikers';
-
-  @override
-  String get userManagerLinuxOnly =>
-      'Beheer van systeemgebruikers wordt momenteel alleen ondersteund op Linux-servers.';
-
-  @override
-  String get userRegularAccount => 'Regulier';
-
-  @override
-  String get userCurrentAccount => 'Huidig account';
-
-  @override
-  String get userSystemAccount => 'Systeemaccount';
-
-  @override
-  String get userUid => 'UID';
-
-  @override
-  String get userLoginStatus => 'Status';
-
-  @override
-  String get userLoginEnabled => 'Aanmelden ingeschakeld';
-
-  @override
-  String get userDetailAccount => 'Account';
-
-  @override
-  String get userDetailSecurity => 'Beveiliging';
-
-  @override
-  String get userSshKeys => 'SSH-sleutels';
-
-  @override
-  String get userExpires => 'Verloopt';
-
-  @override
   String get userNever => 'Nooit';
 
   @override
-  String get userPasswordSet => 'Ingesteld';
-
-  @override
-  String get userPasswordLocked => 'Vergrendeld';
-
-  @override
-  String get userPasswordNone => 'Geen';
-
-  @override
-  String get userSuperuser => 'Supergebruiker';
-
-  @override
   String get userOpenShell => 'Shell openen';
-
-  @override
-  String get userRootChangesWarning =>
-      'Wijzigingen aan root worden meteen in alle sessies van kracht.';
-
-  @override
-  String get userComment => 'Opmerking';
-
-  @override
-  String get userPrimaryGroup => 'Primaire groep';
-
-  @override
-  String get userSupplementaryGroups => 'Aanvullende groepen';
-
-  @override
-  String get userLoginShell => 'Aanmeldshell';
-
-  @override
-  String get userCreateHome => 'Persoonlijke map maken';
-
-  @override
-  String get userMoveHome =>
-      'Bestaande persoonlijke map verplaatsen wanneer het pad verandert';
-
-  @override
-  String get userRemoveHome => 'Persoonlijke map verwijderen';
-
-  @override
-  String get userPasswordCreateTip =>
-      'Laat het wachtwoord leeg om een account te maken waarop aanmelden met een wachtwoord is geblokkeerd.';
-
-  @override
-  String get userPasswordEditTip =>
-      'Laat het wachtwoord leeg om het bestaande wachtwoord te behouden.';
 
   @override
   String funcUnavailableFmt(String func) {
@@ -7039,27 +6956,6 @@ class AppLocalizationsNl extends AppLocalizations {
   String termTextLetGo(int count) {
     return 'Eerdere regels niet meer bewaard: $count';
   }
-
-  @override
-  String get systemGroups => 'Groepen';
-
-  @override
-  String get userGid => 'GID';
-
-  @override
-  String get userGroupMembers => 'Leden';
-
-  @override
-  String get userPrimaryMembers => 'Primaire leden';
-
-  @override
-  String get userSystemGroup => 'Systeemgroep';
-
-  @override
-  String get userMembersHint => 'alice,bob';
-
-  @override
-  String get userRegularGroup => 'Regulier';
 
   @override
   String get termMetricsBar => 'Servermetingen onder de terminal';

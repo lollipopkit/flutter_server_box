@@ -1988,92 +1988,10 @@ class AppLocalizationsFa extends AppLocalizations {
       'برخی از داده‌ها حذف نشدند و این نسخه همچنان نمی‌تواند موارد باقی‌مانده را باز کند. برای دسترسی به آن‌ها، نسخه جدیدتر را دوباره نصب کنید.';
 
   @override
-  String get systemUsers => 'کاربران';
-
-  @override
-  String get userManagerLinuxOnly =>
-      'مدیریت کاربران سیستم در حال حاضر از سرورهای Linux پشتیبانی می‌کند.';
-
-  @override
-  String get userRegularAccount => 'عادی';
-
-  @override
-  String get userCurrentAccount => 'حساب کاربری فعلی';
-
-  @override
-  String get userSystemAccount => 'حساب کاربری سیستم';
-
-  @override
-  String get userUid => 'شناسه UID';
-
-  @override
-  String get userLoginStatus => 'وضعیت';
-
-  @override
-  String get userLoginEnabled => 'ورود فعال';
-
-  @override
-  String get userDetailAccount => 'حساب کاربری';
-
-  @override
-  String get userDetailSecurity => 'امنیت';
-
-  @override
-  String get userSshKeys => 'کلیدهای SSH';
-
-  @override
-  String get userExpires => 'تاریخ انقضا';
-
-  @override
   String get userNever => 'هرگز';
 
   @override
-  String get userPasswordSet => 'تنظیم‌شده';
-
-  @override
-  String get userPasswordLocked => 'قفل‌شده';
-
-  @override
-  String get userPasswordNone => 'ندارد';
-
-  @override
-  String get userSuperuser => 'کاربر ارشد';
-
-  @override
   String get userOpenShell => 'باز کردن شل';
-
-  @override
-  String get userRootChangesWarning =>
-      'تغییرات اعمال‌شده بر root بلافاصله در تمام نشست‌ها تأثیر می‌گذارد.';
-
-  @override
-  String get userComment => 'توضیحات';
-
-  @override
-  String get userPrimaryGroup => 'گروه اصلی';
-
-  @override
-  String get userSupplementaryGroups => 'گروه‌های تکمیلی';
-
-  @override
-  String get userLoginShell => 'شل ورود';
-
-  @override
-  String get userCreateHome => 'ایجاد پوشه خانگی';
-
-  @override
-  String get userMoveHome => 'انتقال پوشه خانگی موجود هنگام تغییر مسیر';
-
-  @override
-  String get userRemoveHome => 'حذف پوشه خانگی';
-
-  @override
-  String get userPasswordCreateTip =>
-      'گذرواژه را خالی بگذارید تا حساب کاربری با گذرواژه قفل‌شده ایجاد شود.';
-
-  @override
-  String get userPasswordEditTip =>
-      'برای حفظ گذرواژه فعلی، آن را خالی بگذارید.';
 
   @override
   String funcUnavailableFmt(String func) {
@@ -7030,27 +6948,6 @@ class AppLocalizationsFa extends AppLocalizations {
   String termTextLetGo(int count) {
     return 'سطرهای قبلی که دیگر نگهداری نمی‌شوند: $count';
   }
-
-  @override
-  String get systemGroups => 'گروه‌ها';
-
-  @override
-  String get userGid => 'شناسه GID';
-
-  @override
-  String get userGroupMembers => 'اعضا';
-
-  @override
-  String get userPrimaryMembers => 'اعضای اصلی';
-
-  @override
-  String get userSystemGroup => 'گروه سیستم';
-
-  @override
-  String get userMembersHint => 'نمونه: alice,bob';
-
-  @override
-  String get userRegularGroup => 'عادی';
 
   @override
   String get termMetricsBar => 'اطلاعات وضعیت سرور زیر ترمینال';

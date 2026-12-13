@@ -288,12 +288,6 @@ fn forbidden_routes() -> Vec<(Method, &'static str, Option<serde_json::Value>)> 
             Some(json!({ "action": "estimate" })),
         ),
         (Method::DELETE, "/api/v1/benchmark?run=bench_scope_test", None),
-        (Method::GET, "/api/v1/system-users", None),
-        (
-            Method::POST,
-            "/api/v1/system-users",
-            Some(json!({ "action": "delete", "name": "sbm-scope-test-nonexistent" })),
-        ),
         (Method::POST, "/api/v1/firewall", Some(json!({}))),
         // A zone no machine has: refused before anything would run.
         (

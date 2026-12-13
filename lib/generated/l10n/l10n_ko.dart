@@ -1880,88 +1880,10 @@ class AppLocalizationsKo extends AppLocalizations {
       '일부 데이터를 삭제하지 못했으며, 이 버전은 남은 데이터도 열 수 없습니다. 최신 버전을 다시 설치하여 접근하세요.';
 
   @override
-  String get systemUsers => '사용자';
-
-  @override
-  String get userManagerLinuxOnly => '시스템 사용자 관리는 현재 Linux 서버만 지원합니다.';
-
-  @override
-  String get userRegularAccount => '일반 계정';
-
-  @override
-  String get userCurrentAccount => '현재 계정';
-
-  @override
-  String get userSystemAccount => '시스템 계정';
-
-  @override
-  String get userUid => 'UID';
-
-  @override
-  String get userLoginStatus => '상태';
-
-  @override
-  String get userLoginEnabled => '로그인 허용';
-
-  @override
-  String get userDetailAccount => '계정';
-
-  @override
-  String get userDetailSecurity => '보안';
-
-  @override
-  String get userSshKeys => 'SSH 키';
-
-  @override
-  String get userExpires => '만료일';
-
-  @override
   String get userNever => '만료 없음';
 
   @override
-  String get userPasswordSet => '설정됨';
-
-  @override
-  String get userPasswordLocked => '잠김';
-
-  @override
-  String get userPasswordNone => '없음';
-
-  @override
-  String get userSuperuser => '슈퍼유저';
-
-  @override
   String get userOpenShell => '셸 열기';
-
-  @override
-  String get userRootChangesWarning => 'root 변경 사항은 모든 세션에 즉시 적용됩니다.';
-
-  @override
-  String get userComment => '설명';
-
-  @override
-  String get userPrimaryGroup => '주 그룹';
-
-  @override
-  String get userSupplementaryGroups => '보조 그룹';
-
-  @override
-  String get userLoginShell => '로그인 셸';
-
-  @override
-  String get userCreateHome => '홈 디렉터리 생성';
-
-  @override
-  String get userMoveHome => '경로를 바꿀 때 기존 홈 디렉터리도 이동';
-
-  @override
-  String get userRemoveHome => '홈 디렉터리 삭제';
-
-  @override
-  String get userPasswordCreateTip => '비밀번호를 비우면 비밀번호 로그인이 잠긴 계정을 만듭니다.';
-
-  @override
-  String get userPasswordEditTip => '기존 비밀번호를 유지하려면 비워 두세요.';
 
   @override
   String funcUnavailableFmt(String func) {
@@ -6701,27 +6623,6 @@ class AppLocalizationsKo extends AppLocalizations {
   String termTextLetGo(int count) {
     return '더 이상 보관되지 않는 이전 줄: $count';
   }
-
-  @override
-  String get systemGroups => '그룹';
-
-  @override
-  String get userGid => 'GID';
-
-  @override
-  String get userGroupMembers => '구성원';
-
-  @override
-  String get userPrimaryMembers => '기본 구성원';
-
-  @override
-  String get userSystemGroup => '시스템 그룹';
-
-  @override
-  String get userMembersHint => 'alice,bob';
-
-  @override
-  String get userRegularGroup => '일반 그룹';
 
   @override
   String get termMetricsBar => '터미널 아래에 서버 상태 표시';

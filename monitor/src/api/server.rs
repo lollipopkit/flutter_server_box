@@ -153,11 +153,6 @@ pub fn configure_api(cfg: &mut web::ServiceConfig<Agent>) {
             .service(web::resource("/firewall/plan").route(web::post().to(crate::api::firewall::plan)))
             .service(web::resource("/firewall/act").route(web::post().to(crate::api::firewall::act)))
             .service(
-                web::resource("/system-users")
-                    .route(web::get().to(crate::api::system_users::list))
-                    .route(web::post().to(crate::api::system_users::act)),
-            )
-            .service(
                 // Its own payload limit (`api::json`), like `/custom-cmds`: a write is
                 // the whole library at once.
                 web::resource("/snippets")

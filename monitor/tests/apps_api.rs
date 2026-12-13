@@ -233,7 +233,7 @@ async fn a_built_in_apps_id_is_not_taken() {
     let srv = server().await;
     let mut m = manifest(&[]);
     m["publisher"] = json!("serverbox");
-    m["name"] = json!("system_users");
+    m["name"] = json!("terminal");
     let r = install(&srv, package(&[("manifest.json", m.to_string().into_bytes()), ("ui/index.html", b"x".to_vec())])).await;
     assert_eq!(r.json["error"], "invalidId");
 }

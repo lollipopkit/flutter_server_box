@@ -1988,93 +1988,10 @@ class AppLocalizationsId extends AppLocalizations {
       'Sebagian data tidak dapat dihapus, dan versi ini masih tidak dapat membuka data yang tersisa. Instal kembali versi yang lebih baru untuk mengaksesnya.';
 
   @override
-  String get systemUsers => 'Pengguna';
-
-  @override
-  String get userManagerLinuxOnly =>
-      'Pengelolaan pengguna sistem saat ini hanya mendukung server Linux.';
-
-  @override
-  String get userRegularAccount => 'Reguler';
-
-  @override
-  String get userCurrentAccount => 'Akun saat ini';
-
-  @override
-  String get userSystemAccount => 'Akun sistem';
-
-  @override
-  String get userUid => 'UID';
-
-  @override
-  String get userLoginStatus => 'Status';
-
-  @override
-  String get userLoginEnabled => 'Login diaktifkan';
-
-  @override
-  String get userDetailAccount => 'Akun';
-
-  @override
-  String get userDetailSecurity => 'Keamanan';
-
-  @override
-  String get userSshKeys => 'Kunci SSH';
-
-  @override
-  String get userExpires => 'Kedaluwarsa';
-
-  @override
   String get userNever => 'Tidak pernah';
 
   @override
-  String get userPasswordSet => 'Terisi';
-
-  @override
-  String get userPasswordLocked => 'Terkunci';
-
-  @override
-  String get userPasswordNone => 'Tidak ada';
-
-  @override
-  String get userSuperuser => 'Pengguna super';
-
-  @override
   String get userOpenShell => 'Buka shell';
-
-  @override
-  String get userRootChangesWarning =>
-      'Perubahan pada root langsung berlaku di semua sesi.';
-
-  @override
-  String get userComment => 'Komentar';
-
-  @override
-  String get userPrimaryGroup => 'Grup utama';
-
-  @override
-  String get userSupplementaryGroups => 'Grup tambahan';
-
-  @override
-  String get userLoginShell => 'Shell login';
-
-  @override
-  String get userCreateHome => 'Buat direktori home';
-
-  @override
-  String get userMoveHome =>
-      'Pindahkan direktori home yang ada saat path berubah';
-
-  @override
-  String get userRemoveHome => 'Hapus direktori home';
-
-  @override
-  String get userPasswordCreateTip =>
-      'Kosongkan kata sandi untuk membuat akun yang tidak dapat masuk dengan kata sandi.';
-
-  @override
-  String get userPasswordEditTip =>
-      'Kosongkan kata sandi untuk mempertahankan kata sandi yang ada.';
 
   @override
   String funcUnavailableFmt(String func) {
@@ -6982,27 +6899,6 @@ class AppLocalizationsId extends AppLocalizations {
   String termTextLetGo(int count) {
     return 'Baris sebelumnya tidak lagi disimpan: $count';
   }
-
-  @override
-  String get systemGroups => 'Grup';
-
-  @override
-  String get userGid => 'GID';
-
-  @override
-  String get userGroupMembers => 'Anggota';
-
-  @override
-  String get userPrimaryMembers => 'Anggota utama';
-
-  @override
-  String get userSystemGroup => 'Grup sistem';
-
-  @override
-  String get userMembersHint => 'alice,bob';
-
-  @override
-  String get userRegularGroup => 'Reguler';
 
   @override
   String get termMetricsBar => 'Pembacaan server di bawah terminal';

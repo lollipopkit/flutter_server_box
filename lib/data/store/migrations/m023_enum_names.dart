@@ -36,10 +36,10 @@ class EnumNamesMigration extends SchemaMigration {
 
     final btns = store.get<Object>(btnsKey);
     if (btns is List || btns is Map) {
-      // The first nine entries happen to match the pre-feature order, while
-      // indices 9 and 10 are users and scheduledTasks and must not be
-      // discarded. The decoder uses an explicit marker when one is present,
-      // and otherwise applies the safe legacy fallback for old integer rows.
+      // The first nine entries match the pre-m021 order; post-m021 slots
+      // (including retired indices 9 and 10 for migrated users/scheduledTasks
+      // plugins) are decoded via ServerFuncBtn's frozen index table so later
+      // buttons never shift.
       final names = ServerFuncBtn.namesFromStored(btns);
       // Only when it says something different, so a store already holding
       // names is untouched and the step stays safe to run twice.

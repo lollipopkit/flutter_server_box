@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "snake_case")]
 pub enum Scope {
     /// Readings and listings: status, metrics, capabilities, processes,
-    /// services, containers, tmux, firewall, storage, virt, stacks, users.
+    /// services, containers, tmux, firewall, storage, virt, stacks.
     Read,
     /// Reading files and directory listings (`fs_roots`, `fs_list`, `fs_stat`, `fs_read`).
     FsRead,

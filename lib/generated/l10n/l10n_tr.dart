@@ -1982,92 +1982,10 @@ class AppLocalizationsTr extends AppLocalizations {
       'Bazı veriler silinemedi ve bu sürüm geriye kalanları hâlâ açamıyor. Erişmek için daha yeni sürümü yeniden yükleyin.';
 
   @override
-  String get systemUsers => 'Kullanıcılar';
-
-  @override
-  String get userManagerLinuxOnly =>
-      'Sistem kullanıcı yönetimi şu anda yalnızca Linux sunucularını destekliyor.';
-
-  @override
-  String get userRegularAccount => 'Normal';
-
-  @override
-  String get userCurrentAccount => 'Geçerli hesap';
-
-  @override
-  String get userSystemAccount => 'Sistem hesabı';
-
-  @override
-  String get userUid => 'UID';
-
-  @override
-  String get userLoginStatus => 'Durum';
-
-  @override
-  String get userLoginEnabled => 'Oturum açma etkin';
-
-  @override
-  String get userDetailAccount => 'Hesap';
-
-  @override
-  String get userDetailSecurity => 'Güvenlik';
-
-  @override
-  String get userSshKeys => 'SSH anahtarları';
-
-  @override
-  String get userExpires => 'Süre sonu';
-
-  @override
   String get userNever => 'Asla';
 
   @override
-  String get userPasswordSet => 'Ayarlı';
-
-  @override
-  String get userPasswordLocked => 'Kilitli';
-
-  @override
-  String get userPasswordNone => 'Yok';
-
-  @override
-  String get userSuperuser => 'Süper kullanıcı';
-
-  @override
   String get userOpenShell => 'Kabuk aç';
-
-  @override
-  String get userRootChangesWarning =>
-      'root kullanıcısında yapılan değişiklikler tüm oturumlarda hemen geçerli olur.';
-
-  @override
-  String get userComment => 'Açıklama';
-
-  @override
-  String get userPrimaryGroup => 'Birincil grup';
-
-  @override
-  String get userSupplementaryGroups => 'Ek gruplar';
-
-  @override
-  String get userLoginShell => 'Oturum açma kabuğu';
-
-  @override
-  String get userCreateHome => 'Home dizini oluştur';
-
-  @override
-  String get userMoveHome => 'Yol değiştiğinde mevcut home dizinini taşı';
-
-  @override
-  String get userRemoveHome => 'Home dizinini kaldır';
-
-  @override
-  String get userPasswordCreateTip =>
-      'Parolayla girişi kilitlenmiş bir hesap oluşturmak için parola alanını boş bırakın.';
-
-  @override
-  String get userPasswordEditTip =>
-      'Mevcut parolayı korumak için alanı boş bırakın.';
 
   @override
   String funcUnavailableFmt(String func) {
@@ -6969,27 +6887,6 @@ class AppLocalizationsTr extends AppLocalizations {
   String termTextLetGo(int count) {
     return 'Artık saklanmayan önceki satırlar: $count';
   }
-
-  @override
-  String get systemGroups => 'Gruplar';
-
-  @override
-  String get userGid => 'GID';
-
-  @override
-  String get userGroupMembers => 'Üyeler';
-
-  @override
-  String get userPrimaryMembers => 'Birincil üyeler';
-
-  @override
-  String get userSystemGroup => 'Sistem grubu';
-
-  @override
-  String get userMembersHint => 'alice,bob';
-
-  @override
-  String get userRegularGroup => 'Normal';
 
   @override
   String get termMetricsBar => 'Terminalin altında sunucu değerleri';

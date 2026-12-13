@@ -1,5 +1,5 @@
 //! What the machine-management endpoints share: the panel's power, process,
-//! service, container, benchmark, system user, snippet and desktop pages (issue
+//! service, container, benchmark, snippet and desktop pages (issue
 //! #1623).
 //!
 //! Each of them runs a command on the machine the agent is installed on,
@@ -58,7 +58,6 @@ pub const FEATURES: &[&str] = &[
     // open a plain host shell.
     "tmux",
     "benchmark",
-    "system_users",
     "snippets",
     "desktop",
     "bmc",
@@ -309,8 +308,8 @@ pub(crate) async fn as_root(
     run(&entry, stdin.as_deref(), Some(&env), limits).await
 }
 
-/// [`as_root`] for text that holds a secret of its own — an account's new
-/// password, which `sbm_parser::users` writes into a `chpasswd` heredoc.
+/// [`as_root`] for text that holds a secret of its own — e.g. a `chpasswd`
+/// or `smbpasswd` heredoc.
 ///
 /// [`as_root`] puts the script on the root shell's command line, which every
 /// account on the machine can read with `ps`. Here the text goes into a file

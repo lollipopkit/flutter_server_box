@@ -47,9 +47,44 @@ async fn read(state: &AppState) -> Option<sh::Shares> {
     }
 }
 
+/// Regular non-root Linux accounts for SMB password/user selection.
+/// TODO: remove once shares migrates to `lk.shares` plugin.
+#[cfg(target_os = "linux")]
+fn local_regular_accounts() -> Vec<String> {
+    let uid_min: u32 = std::fs::read_to_string("/etc/login.defs")
+        .ok()
+        .and_then(|raw| {
+            raw.lines().find_map(|l| {
+                let mut parts = l.split_whitespace();
+                (parts.next() == Some("UID_MIN")).then(|| parts.next().and_then(|v| v.parse().ok())).flatten()
+            })
+        })
+        .unwrap_or(1000);
+    let Ok(passwd) = std::fs::read_to_string("/etc/passwd") else { return Vec::new() };
+    let mut out: Vec<String> = passwd
+        .lines()
+        .filter_map(|line| {
+            let mut parts = line.split(':');
+            let name = parts.next()?.trim();
+            let _pw = parts.next()?;
+            let uid: u32 = parts.next()?.parse().ok()?;
+            (!name.is_empty() && uid >= uid_min && uid != 0 && name != "root" && name != "nobody").then(|| name.to_string())
+        })
+        .collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+#[cfg(not(target_os = "linux"))]
+fn local_regular_accounts() -> Vec<String> {
+    Vec::new()
+}
+
 fn answer(shares: sh::Shares, job: Option<serde_json::Value>) -> HttpResponse {
     let mut body = serde_json::to_value(shares).unwrap_or_default();
     body["job"] = job.unwrap_or(serde_json::Value::Null);
+    body["accounts"] = json!(local_regular_accounts());
     HttpResponse::Ok().json(&body)
 }
 

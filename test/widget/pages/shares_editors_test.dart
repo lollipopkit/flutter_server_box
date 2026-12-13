@@ -5,7 +5,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart' as app_locale;
 import 'package:server_box/data/admin/shares_manager.dart';
 import 'package:server_box/data/model/admin/shares.dart';
-import 'package:server_box/data/model/admin/system_user.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/generated/l10n/l10n_en.dart';
 import 'package:server_box/view/page/shares/editors.dart';
@@ -175,37 +174,9 @@ void main() {
   });
 
   group('showSmbShareEditorSheet', () {
-    const users = [
-      SystemUser(
-        name: 'root',
-        uid: 0,
-        gid: 0,
-        comment: '',
-        home: '/root',
-        shell: '/bin/bash',
-        supplementaryGroups: [],
-      ),
-      SystemUser(
-        name: 'daemon',
-        uid: 100,
-        gid: 100,
-        comment: '',
-        home: '/usr/sbin',
-        shell: '/usr/sbin/nologin',
-        supplementaryGroups: [],
-      ),
-      SystemUser(
-        name: 'alice',
-        uid: 1000,
-        gid: 1000,
-        comment: '',
-        home: '/home/alice',
-        shell: '/bin/bash',
-        supplementaryGroups: [],
-      ),
-    ];
+    const accounts = ['alice'];
 
-    testWidgets('builds SmbShare draft with folder chip, flags, and non-system users', (
+    testWidgets('builds SmbShare draft with folder chip, flags, and accounts', (
       tester,
     ) async {
       final ctx = await pumpHost(tester);
@@ -213,15 +184,12 @@ void main() {
       final future = showSmbShareEditorSheet(
         ctx,
         folders: const ['/srv/media', '/srv/docs'],
-        users: users,
-        uidMin: 1000,
+        accounts: accounts,
       );
       await pumpSheet(tester);
 
       expect(find.text(app_locale.l10n.sharingAddShare), findsOneWidget);
       expect(find.text('alice'), findsOneWidget);
-      expect(find.text('root'), findsNothing);
-      expect(find.text('daemon'), findsNothing);
 
       final fields = find.byType(TextField);
       await tester.enterText(fields.at(0), ' media ');
@@ -272,8 +240,7 @@ void main() {
         ctx,
         original: original,
         folders: const [],
-        users: const [],
-        uidMin: 1000,
+        accounts: const [],
       );
       await pumpSheet(tester);
       expect(find.text(app_locale.l10n.sharingEdit), findsOneWidget);

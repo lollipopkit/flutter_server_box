@@ -1876,88 +1876,10 @@ class AppLocalizationsJa extends AppLocalizations {
       '一部のデータを削除できなかったため、このバージョンでは残りのデータも開けません。新しいバージョンを再インストールしてアクセスしてください。';
 
   @override
-  String get systemUsers => 'ユーザー';
-
-  @override
-  String get userManagerLinuxOnly => 'システムユーザー管理は現在 Linux サーバーにのみ対応しています。';
-
-  @override
-  String get userRegularAccount => '一般アカウント';
-
-  @override
-  String get userCurrentAccount => '現在のアカウント';
-
-  @override
-  String get userSystemAccount => 'システムアカウント';
-
-  @override
-  String get userUid => 'UID';
-
-  @override
-  String get userLoginStatus => 'ログイン状態';
-
-  @override
-  String get userLoginEnabled => 'ログイン可能';
-
-  @override
-  String get userDetailAccount => 'アカウント';
-
-  @override
-  String get userDetailSecurity => 'セキュリティ';
-
-  @override
-  String get userSshKeys => 'SSH 鍵';
-
-  @override
-  String get userExpires => '有効期限';
-
-  @override
   String get userNever => '無期限';
 
   @override
-  String get userPasswordSet => '設定済み';
-
-  @override
-  String get userPasswordLocked => 'ロック中';
-
-  @override
-  String get userPasswordNone => 'なし';
-
-  @override
-  String get userSuperuser => 'スーパーユーザー';
-
-  @override
   String get userOpenShell => 'shell を開く';
-
-  @override
-  String get userRootChangesWarning => 'root への変更はすべてのセッションにすぐに反映されます。';
-
-  @override
-  String get userComment => 'コメント';
-
-  @override
-  String get userPrimaryGroup => 'プライマリグループ';
-
-  @override
-  String get userSupplementaryGroups => '補助グループ';
-
-  @override
-  String get userLoginShell => 'ログイン shell';
-
-  @override
-  String get userCreateHome => 'ホームディレクトリを作成';
-
-  @override
-  String get userMoveHome => 'パスの変更時に現在のホームディレクトリも移動';
-
-  @override
-  String get userRemoveHome => 'ホームディレクトリを削除';
-
-  @override
-  String get userPasswordCreateTip => 'パスワードを空にすると、パスワードログインが無効なアカウントを作成します。';
-
-  @override
-  String get userPasswordEditTip => '現在のパスワードを保持する場合は空のままにします。';
 
   @override
   String funcUnavailableFmt(String func) {
@@ -6699,27 +6621,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String termTextLetGo(int count) {
     return '保持されなくなった以前の行: $count';
   }
-
-  @override
-  String get systemGroups => 'グループ';
-
-  @override
-  String get userGid => 'GID';
-
-  @override
-  String get userGroupMembers => 'メンバー';
-
-  @override
-  String get userPrimaryMembers => 'プライマリメンバー';
-
-  @override
-  String get userSystemGroup => 'システムグループ';
-
-  @override
-  String get userMembersHint => 'alice,bob';
-
-  @override
-  String get userRegularGroup => '一般グループ';
 
   @override
   String get termMetricsBar => 'ターミナル下部にサーバーの状態を表示';

@@ -1999,93 +1999,10 @@ class AppLocalizationsUk extends AppLocalizations {
       'Не вдалося видалити частину даних, і ця версія досі не може відкрити те, що залишилося. Перевстановіть новішу версію, щоб отримати до них доступ.';
 
   @override
-  String get systemUsers => 'Користувачі';
-
-  @override
-  String get userManagerLinuxOnly =>
-      'Керування системними користувачами зараз підтримується лише на серверах Linux.';
-
-  @override
-  String get userRegularAccount => 'Звичайні';
-
-  @override
-  String get userCurrentAccount => 'Поточний обліковий запис';
-
-  @override
-  String get userSystemAccount => 'Системний обліковий запис';
-
-  @override
-  String get userUid => 'UID';
-
-  @override
-  String get userLoginStatus => 'Стан';
-
-  @override
-  String get userLoginEnabled => 'Вхід дозволено';
-
-  @override
-  String get userDetailAccount => 'Обліковий запис';
-
-  @override
-  String get userDetailSecurity => 'Безпека';
-
-  @override
-  String get userSshKeys => 'Ключі SSH';
-
-  @override
-  String get userExpires => 'Закінчується';
-
-  @override
   String get userNever => 'Ніколи';
 
   @override
-  String get userPasswordSet => 'Задано';
-
-  @override
-  String get userPasswordLocked => 'Заблоковано';
-
-  @override
-  String get userPasswordNone => 'Немає';
-
-  @override
-  String get userSuperuser => 'Суперкористувач';
-
-  @override
   String get userOpenShell => 'Відкрити оболонку';
-
-  @override
-  String get userRootChangesWarning =>
-      'Зміни користувача root одразу застосовуються до всіх сеансів.';
-
-  @override
-  String get userComment => 'Коментар';
-
-  @override
-  String get userPrimaryGroup => 'Основна група';
-
-  @override
-  String get userSupplementaryGroups => 'Додаткові групи';
-
-  @override
-  String get userLoginShell => 'Оболонка входу';
-
-  @override
-  String get userCreateHome => 'Створити домашній каталог';
-
-  @override
-  String get userMoveHome =>
-      'Перемістити наявний домашній каталог у разі зміни шляху';
-
-  @override
-  String get userRemoveHome => 'Видалити домашній каталог';
-
-  @override
-  String get userPasswordCreateTip =>
-      'Залиште пароль порожнім, щоб створити обліковий запис із заблокованим входом за паролем.';
-
-  @override
-  String get userPasswordEditTip =>
-      'Залиште поле порожнім, щоб зберегти поточний пароль.';
 
   @override
   String funcUnavailableFmt(String func) {
@@ -7023,27 +6940,6 @@ class AppLocalizationsUk extends AppLocalizations {
   String termTextLetGo(int count) {
     return 'Ранніші рядки більше не зберігаються: $count';
   }
-
-  @override
-  String get systemGroups => 'Групи';
-
-  @override
-  String get userGid => 'GID';
-
-  @override
-  String get userGroupMembers => 'Учасники';
-
-  @override
-  String get userPrimaryMembers => 'Основні учасники';
-
-  @override
-  String get userSystemGroup => 'Системна група';
-
-  @override
-  String get userMembersHint => 'alice,bob';
-
-  @override
-  String get userRegularGroup => 'Звичайні';
 
   @override
   String get termMetricsBar => 'Показники сервера під терміналом';

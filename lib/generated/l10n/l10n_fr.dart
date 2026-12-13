@@ -2012,93 +2012,10 @@ class AppLocalizationsFr extends AppLocalizations {
       'Certaines données n’ont pas pu être supprimées et cette version ne peut toujours pas ouvrir ce qui reste. Réinstallez la version plus récente pour y accéder.';
 
   @override
-  String get systemUsers => 'Utilisateurs';
-
-  @override
-  String get userManagerLinuxOnly =>
-      'La gestion des utilisateurs système ne prend actuellement en charge que les serveurs Linux.';
-
-  @override
-  String get userRegularAccount => 'Standard';
-
-  @override
-  String get userCurrentAccount => 'Compte actuel';
-
-  @override
-  String get userSystemAccount => 'Compte système';
-
-  @override
-  String get userUid => 'UID';
-
-  @override
-  String get userLoginStatus => 'État';
-
-  @override
-  String get userLoginEnabled => 'Connexion activée';
-
-  @override
-  String get userDetailAccount => 'Compte';
-
-  @override
-  String get userDetailSecurity => 'Sécurité';
-
-  @override
-  String get userSshKeys => 'Clés SSH';
-
-  @override
-  String get userExpires => 'Expiration';
-
-  @override
   String get userNever => 'Jamais';
 
   @override
-  String get userPasswordSet => 'Défini';
-
-  @override
-  String get userPasswordLocked => 'Verrouillé';
-
-  @override
-  String get userPasswordNone => 'Aucun';
-
-  @override
-  String get userSuperuser => 'Superutilisateur';
-
-  @override
   String get userOpenShell => 'Ouvrir un shell';
-
-  @override
-  String get userRootChangesWarning =>
-      'Les modifications de root s’appliquent immédiatement à toutes les sessions.';
-
-  @override
-  String get userComment => 'Commentaire';
-
-  @override
-  String get userPrimaryGroup => 'Groupe principal';
-
-  @override
-  String get userSupplementaryGroups => 'Groupes supplémentaires';
-
-  @override
-  String get userLoginShell => 'Shell de connexion';
-
-  @override
-  String get userCreateHome => 'Créer le dossier personnel';
-
-  @override
-  String get userMoveHome =>
-      'Déplacer le dossier personnel existant lorsque le chemin change';
-
-  @override
-  String get userRemoveHome => 'Supprimer le dossier personnel';
-
-  @override
-  String get userPasswordCreateTip =>
-      'Laissez le mot de passe vide pour créer un compte dont la connexion par mot de passe est verrouillée.';
-
-  @override
-  String get userPasswordEditTip =>
-      'Laissez le mot de passe vide pour conserver le mot de passe actuel.';
 
   @override
   String funcUnavailableFmt(String func) {
@@ -7075,27 +6992,6 @@ class AppLocalizationsFr extends AppLocalizations {
   String termTextLetGo(int count) {
     return 'Lignes antérieures non conservées : $count';
   }
-
-  @override
-  String get systemGroups => 'Groupes';
-
-  @override
-  String get userGid => 'GID';
-
-  @override
-  String get userGroupMembers => 'Membres';
-
-  @override
-  String get userPrimaryMembers => 'Membres principaux';
-
-  @override
-  String get userSystemGroup => 'Groupe système';
-
-  @override
-  String get userMembersHint => 'alice,bob';
-
-  @override
-  String get userRegularGroup => 'Standard';
 
   @override
   String get termMetricsBar => 'Mesures du serveur sous le terminal';

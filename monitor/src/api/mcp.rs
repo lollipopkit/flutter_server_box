@@ -32,7 +32,6 @@ use super::process;
 use super::server::{self, AppState};
 use super::stacks;
 use super::storage;
-use super::system_users::{self, UserPart};
 use super::virt;
 use super::ws::audit::{Action, Event, Kind, Outcome};
 use super::ws::origin_allowed;
@@ -129,17 +128,6 @@ impl Host for TokenHost {
                 Ok(body) => structured(body),
                 Err(e) => tool_error(format!("stacks unavailable: {e}")),
             },
-            "system_users" => {
-                let part: UserPart = match arguments.get("part") {
-                    None => UserPart::default(),
-                    Some(v) => match serde_json::from_value(v.clone()) {
-                        Ok(p) => p,
-                        Err(e) => return tool_error(format!("invalid part: {e}")),
-                    },
-                };
-                let name = arguments.get("name").and_then(Value::as_str);
-                structured(system_users::listing(state, part, name).await)
-            }
             "fs_roots" => structured(fs::mcp_ops::roots(state, self.remote_ip.clone()).await),
             "fs_list" => {
                 let Some(path) = arguments.get("path").and_then(Value::as_str) else {

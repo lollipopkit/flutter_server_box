@@ -12,7 +12,7 @@ import 'package:server_box/src/rust/api/bmc.dart' show CertInfo;
 // - Otherwise a typed `Exception` beside the service that throws it — a sealed
 //   family where there are several reasons (`SharesFailure`, `StorageFailure`),
 //   its `toString` already the user's words. A refusal from `sbm_parser` is its
-//   own FRB enum (`ShareError`, `UserError`), matched by case, never a string
+//   own FRB enum (`ShareError`, `StorageError`), matched by case, never a string
 //   code. Sudo refusing the password is `SudoRejected`.
 // - `StateError` and `ArgumentError` only for a programming error: never shown
 //   as a message, never caught to decide anything. A bare `Exception('...')`

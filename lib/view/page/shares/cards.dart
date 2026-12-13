@@ -2,7 +2,6 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/data/model/admin/shares.dart';
-import 'package:server_box/data/model/admin/system_user.dart';
 
 class SharesNoticeCard extends StatelessWidget {
   final String text;
@@ -78,8 +77,7 @@ class SharesServiceBadge extends StatelessWidget {
 class SmbServiceCard extends StatelessWidget {
   final bool active;
   final bool hasSmbPasswd;
-  final List<SystemUser> users;
-  final int uidMin;
+  final List<String> accounts;
   final String? selectedUser;
   final bool busy;
   final ValueChanged<String?> onUserChanged;
@@ -88,8 +86,7 @@ class SmbServiceCard extends StatelessWidget {
   const SmbServiceCard({
     required this.active,
     required this.hasSmbPasswd,
-    required this.users,
-    required this.uidMin,
+    required this.accounts,
     required this.selectedUser,
     required this.busy,
     required this.onUserChanged,
@@ -115,8 +112,7 @@ class SmbServiceCard extends StatelessWidget {
             )
           else
             SmbPasswordRow(
-              users: users,
-              uidMin: uidMin,
+              accounts: accounts,
               selectedUser: selectedUser,
               busy: busy,
               canSetPassword: hasSmbPasswd,
@@ -287,8 +283,7 @@ class NfsExportCard extends StatelessWidget {
 }
 
 class SmbPasswordRow extends StatelessWidget {
-  final List<SystemUser> users;
-  final int uidMin;
+  final List<String> accounts;
   final String? selectedUser;
   final bool busy;
   final bool canSetPassword;
@@ -296,8 +291,7 @@ class SmbPasswordRow extends StatelessWidget {
   final ValueChanged<String> onSetPassword;
 
   const SmbPasswordRow({
-    required this.users,
-    required this.uidMin,
+    required this.accounts,
     required this.selectedUser,
     required this.busy,
     required this.canSetPassword,
@@ -308,10 +302,6 @@ class SmbPasswordRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final accounts = users
-        .where((user) => !user.isSystem(uidMin) && !user.isRoot)
-        .map((user) => user.name)
-        .toList();
     final user = accounts.contains(selectedUser)
         ? selectedUser!
         : (accounts.firstOrNull ?? '');

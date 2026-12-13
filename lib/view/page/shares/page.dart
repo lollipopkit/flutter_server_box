@@ -9,11 +9,9 @@ import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/utils/sudo_password.dart';
 import 'package:server_box/data/admin/shares_manager.dart';
 import 'package:server_box/data/admin/storage_manager.dart';
-import 'package:server_box/data/admin/user_manager.dart';
 import 'package:server_box/data/model/admin/shares.dart';
 import 'package:server_box/data/model/admin/storage.dart';
 import 'package:server_box/data/model/admin/sudo_error.dart';
-import 'package:server_box/data/model/admin/system_user.dart';
 import 'package:server_box/data/model/server/server_exec.dart';
 import 'package:server_box/data/model/server/system.dart';
 import 'package:server_box/data/provider/server/single.dart';
@@ -29,8 +27,7 @@ final class _SharesState {
   const _SharesState({
     this.view,
     this.connections,
-    this.users = const [],
-    this.uidMin = 1000,
+    this.accounts = const [],
     this.folders = const [],
     this.tab = _SharesTab.smb,
     this.busy = false,
@@ -43,8 +40,7 @@ final class _SharesState {
 
   final Shares? view;
   final Connections? connections;
-  final List<SystemUser> users;
-  final int uidMin;
+  final List<String> accounts;
   final List<String> folders;
   final _SharesTab tab;
   final bool busy;
@@ -57,8 +53,7 @@ final class _SharesState {
   _SharesState copyWith({
     Object? view = _unset,
     Object? connections = _unset,
-    List<SystemUser>? users,
-    int? uidMin,
+    List<String>? accounts,
     List<String>? folders,
     _SharesTab? tab,
     bool? busy,
@@ -73,8 +68,7 @@ final class _SharesState {
       connections: identical(connections, _unset)
           ? this.connections
           : connections as Connections?,
-      users: users ?? this.users,
-      uidMin: uidMin ?? this.uidMin,
+      accounts: accounts ?? this.accounts,
       folders: folders ?? this.folders,
       tab: tab ?? this.tab,
       busy: busy ?? this.busy,
@@ -160,11 +154,21 @@ final class _SharesPageNotifier extends Notifier<_SharesState> {
     }
   }
 
+  // TODO: remove once shares migrates to `lk.shares` plugin.
   Future<void> _loadUsers() async {
     try {
-      final users = await UserManager.list(await _exec());
-      if (!ref.mounted) return;
-      state = state.copyWith(users: users.users, uidMin: users.uidMin);
+      const cmd =
+          r'''uid_min=$(awk '$1 == "UID_MIN" { print $2; found=1; exit } END { if (!found) print 1000 }' /etc/login.defs 2>/dev/null || echo 1000); '''
+          r'''(command -v getent >/dev/null 2>&1 && getent passwd || cat /etc/passwd) | '''
+          r'''awk -F: -v m="$uid_min" 'NF>=3 && ($3+0)>=m && ($3+0)!=0 && $1!="root" && $1!="nobody" { print $1 }' | sort -u''';
+      final res = await (await _exec()).run(cmd, entry: 'sh');
+      if (!ref.mounted || res.exitCode != 0) return;
+      final accounts = res.stdout
+          .split('\n')
+          .map((l) => l.trim())
+          .where((l) => l.isNotEmpty)
+          .toList();
+      state = state.copyWith(accounts: accounts);
     } catch (e, s) {
       Loggers.app.warning('Read users for shares on $_serverId', e, s);
     }
@@ -350,8 +354,7 @@ extension on SharesPage {
       SmbServiceCard(
         active: view.smbActive,
         hasSmbPasswd: view.tools.contains('smbpasswd'),
-        users: ui.users,
-        uidMin: ui.uidMin,
+        accounts: ui.accounts,
         selectedUser: ui.passwordUser,
         busy: ui.busy,
         onUserChanged: notifier.setPasswordUser,
@@ -609,8 +612,7 @@ extension on SharesPage {
       context,
       original: original,
       folders: ui.folders,
-      users: ui.users,
-      uidMin: ui.uidMin,
+      accounts: ui.accounts,
     );
     if (draft == null || !context.mounted) return;
     final confirmed = await confirmShareAction(

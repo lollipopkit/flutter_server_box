@@ -3,7 +3,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart' as app_locale;
 import 'package:server_box/data/model/admin/shares.dart';
-import 'package:server_box/data/model/admin/system_user.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/shares/cards.dart';
 
@@ -83,25 +82,14 @@ void main() {
   testWidgets('SmbServiceCard switches between info tile and password row', (
     tester,
   ) async {
-    const users = [
-      SystemUser(
-        name: 'alice',
-        uid: 1000,
-        gid: 1000,
-        comment: '',
-        home: '/home/alice',
-        shell: '/bin/bash',
-        supplementaryGroups: [],
-      ),
-    ];
+    const accounts = ['alice'];
 
     await pumpApp(
       tester,
       SmbServiceCard(
         active: false,
         hasSmbPasswd: false,
-        users: users,
-        uidMin: 1000,
+        accounts: accounts,
         selectedUser: null,
         busy: false,
         onUserChanged: (_) {},
@@ -119,8 +107,7 @@ void main() {
       SmbServiceCard(
         active: true,
         hasSmbPasswd: true,
-        users: users,
-        uidMin: 1000,
+        accounts: accounts,
         selectedUser: 'alice',
         busy: false,
         onUserChanged: (_) {},
@@ -305,47 +292,10 @@ void main() {
     expect(edited, 1);
   });
 
-  testWidgets('SmbPasswordRow filters system/root users and fires callbacks', (
+  testWidgets('SmbPasswordRow lists accounts and fires callbacks', (
     tester,
   ) async {
-    const users = [
-      SystemUser(
-        name: 'root',
-        uid: 0,
-        gid: 0,
-        comment: '',
-        home: '/root',
-        shell: '/bin/bash',
-        supplementaryGroups: [],
-      ),
-      SystemUser(
-        name: 'daemon',
-        uid: 200,
-        gid: 200,
-        comment: '',
-        home: '/usr/sbin',
-        shell: '/usr/sbin/nologin',
-        supplementaryGroups: [],
-      ),
-      SystemUser(
-        name: 'alice',
-        uid: 1000,
-        gid: 1000,
-        comment: '',
-        home: '/home/alice',
-        shell: '/bin/bash',
-        supplementaryGroups: [],
-      ),
-      SystemUser(
-        name: 'bob',
-        uid: 1001,
-        gid: 1001,
-        comment: '',
-        home: '/home/bob',
-        shell: '/bin/bash',
-        supplementaryGroups: [],
-      ),
-    ];
+    const accounts = ['alice', 'bob'];
 
     String? changedTo;
     String? passwordFor;
@@ -353,8 +303,7 @@ void main() {
     await pumpApp(
       tester,
       SmbPasswordRow(
-        users: users,
-        uidMin: 1000,
+        accounts: accounts,
         selectedUser: 'alice',
         busy: false,
         canSetPassword: true,
@@ -363,8 +312,6 @@ void main() {
       ),
     );
 
-    expect(find.text('root'), findsNothing);
-    expect(find.text('daemon'), findsNothing);
     expect(find.text('alice'), findsOneWidget);
 
     await tester.tap(find.byIcon(Icons.password));
@@ -378,25 +325,14 @@ void main() {
     expect(changedTo, 'bob');
   });
 
-  testWidgets('SmbPasswordRow disables action when no non-system users exist', (
+  testWidgets('SmbPasswordRow disables action when no accounts exist', (
     tester,
   ) async {
     var called = false;
     await pumpApp(
       tester,
       SmbPasswordRow(
-        users: const [
-          SystemUser(
-            name: 'root',
-            uid: 0,
-            gid: 0,
-            comment: '',
-            home: '/root',
-            shell: '/bin/bash',
-            supplementaryGroups: [],
-          ),
-        ],
-        uidMin: 1000,
+        accounts: const [],
         selectedUser: null,
         busy: false,
         canSetPassword: true,

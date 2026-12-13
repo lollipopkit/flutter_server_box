@@ -2004,93 +2004,10 @@ class AppLocalizationsRu extends AppLocalizations {
       'Не удалось удалить часть данных, и эта версия по-прежнему не может открыть оставшиеся данные. Переустановите более новую версию, чтобы получить к ним доступ.';
 
   @override
-  String get systemUsers => 'Пользователи';
-
-  @override
-  String get userManagerLinuxOnly =>
-      'Управление системными пользователями сейчас поддерживается только на серверах Linux.';
-
-  @override
-  String get userRegularAccount => 'Обычные';
-
-  @override
-  String get userCurrentAccount => 'Текущая учётная запись';
-
-  @override
-  String get userSystemAccount => 'Системная учётная запись';
-
-  @override
-  String get userUid => 'UID';
-
-  @override
-  String get userLoginStatus => 'Состояние';
-
-  @override
-  String get userLoginEnabled => 'Вход разрешён';
-
-  @override
-  String get userDetailAccount => 'Учётная запись';
-
-  @override
-  String get userDetailSecurity => 'Безопасность';
-
-  @override
-  String get userSshKeys => 'Ключи SSH';
-
-  @override
-  String get userExpires => 'Истекает';
-
-  @override
   String get userNever => 'Никогда';
 
   @override
-  String get userPasswordSet => 'Задано';
-
-  @override
-  String get userPasswordLocked => 'Заблокировано';
-
-  @override
-  String get userPasswordNone => 'Нет';
-
-  @override
-  String get userSuperuser => 'Суперпользователь';
-
-  @override
   String get userOpenShell => 'Открыть оболочку';
-
-  @override
-  String get userRootChangesWarning =>
-      'Изменения пользователя root сразу применяются ко всем сеансам.';
-
-  @override
-  String get userComment => 'Комментарий';
-
-  @override
-  String get userPrimaryGroup => 'Основная группа';
-
-  @override
-  String get userSupplementaryGroups => 'Дополнительные группы';
-
-  @override
-  String get userLoginShell => 'Оболочка входа';
-
-  @override
-  String get userCreateHome => 'Создать домашний каталог';
-
-  @override
-  String get userMoveHome =>
-      'Переместить существующий домашний каталог при изменении пути';
-
-  @override
-  String get userRemoveHome => 'Удалить домашний каталог';
-
-  @override
-  String get userPasswordCreateTip =>
-      'Оставьте пароль пустым, чтобы создать учётную запись с заблокированным входом по паролю.';
-
-  @override
-  String get userPasswordEditTip =>
-      'Оставьте поле пустым, чтобы сохранить текущий пароль.';
 
   @override
   String funcUnavailableFmt(String func) {
@@ -7026,27 +6943,6 @@ class AppLocalizationsRu extends AppLocalizations {
   String termTextLetGo(int count) {
     return 'Более ранние строки больше не хранятся: $count';
   }
-
-  @override
-  String get systemGroups => 'Группы';
-
-  @override
-  String get userGid => 'GID';
-
-  @override
-  String get userGroupMembers => 'Участники';
-
-  @override
-  String get userPrimaryMembers => 'Основные участники';
-
-  @override
-  String get userSystemGroup => 'Системная группа';
-
-  @override
-  String get userMembersHint => 'alice,bob';
-
-  @override
-  String get userRegularGroup => 'Обычные';
 
   @override
   String get termMetricsBar => 'Показатели сервера под терминалом';

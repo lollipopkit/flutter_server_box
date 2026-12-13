@@ -2007,93 +2007,10 @@ class AppLocalizationsDe extends AppLocalizations {
       'Ein Teil der Daten konnte nicht gelöscht werden, und diese Version kann die verbleibenden Daten weiterhin nicht öffnen. Installiere die neuere Version erneut, um darauf zuzugreifen.';
 
   @override
-  String get systemUsers => 'Benutzer';
-
-  @override
-  String get userManagerLinuxOnly =>
-      'Die Systembenutzerverwaltung unterstützt derzeit nur Linux-Server.';
-
-  @override
-  String get userRegularAccount => 'Regulär';
-
-  @override
-  String get userCurrentAccount => 'Aktuelles Konto';
-
-  @override
-  String get userSystemAccount => 'Systemkonto';
-
-  @override
-  String get userUid => 'UID';
-
-  @override
-  String get userLoginStatus => 'Status';
-
-  @override
-  String get userLoginEnabled => 'Anmeldung aktiviert';
-
-  @override
-  String get userDetailAccount => 'Konto';
-
-  @override
-  String get userDetailSecurity => 'Sicherheit';
-
-  @override
-  String get userSshKeys => 'SSH-Schlüssel';
-
-  @override
-  String get userExpires => 'Läuft ab';
-
-  @override
   String get userNever => 'Nie';
 
   @override
-  String get userPasswordSet => 'Gesetzt';
-
-  @override
-  String get userPasswordLocked => 'Gesperrt';
-
-  @override
-  String get userPasswordNone => 'Keines';
-
-  @override
-  String get userSuperuser => 'Superbenutzer';
-
-  @override
   String get userOpenShell => 'Shell öffnen';
-
-  @override
-  String get userRootChangesWarning =>
-      'Änderungen an root gelten sofort für alle Sitzungen.';
-
-  @override
-  String get userComment => 'Kommentar';
-
-  @override
-  String get userPrimaryGroup => 'Primäre Gruppe';
-
-  @override
-  String get userSupplementaryGroups => 'Zusätzliche Gruppen';
-
-  @override
-  String get userLoginShell => 'Anmelde-Shell';
-
-  @override
-  String get userCreateHome => 'Home-Verzeichnis erstellen';
-
-  @override
-  String get userMoveHome =>
-      'Vorhandenes Home-Verzeichnis beim Ändern des Pfads verschieben';
-
-  @override
-  String get userRemoveHome => 'Home-Verzeichnis entfernen';
-
-  @override
-  String get userPasswordCreateTip =>
-      'Lass das Passwort leer, um ein Konto mit gesperrter Passwortanmeldung zu erstellen.';
-
-  @override
-  String get userPasswordEditTip =>
-      'Lass das Passwort leer, um das vorhandene Passwort beizubehalten.';
 
   @override
   String funcUnavailableFmt(String func) {
@@ -7063,27 +6980,6 @@ class AppLocalizationsDe extends AppLocalizations {
   String termTextLetGo(int count) {
     return 'Ältere Zeilen nicht mehr gespeichert: $count';
   }
-
-  @override
-  String get systemGroups => 'Gruppen';
-
-  @override
-  String get userGid => 'GID';
-
-  @override
-  String get userGroupMembers => 'Mitglieder';
-
-  @override
-  String get userPrimaryMembers => 'Primäre Mitglieder';
-
-  @override
-  String get userSystemGroup => 'Systemgruppe';
-
-  @override
-  String get userMembersHint => 'alice,bob';
-
-  @override
-  String get userRegularGroup => 'Regulär';
 
   @override
   String get termMetricsBar => 'Serverwerte unter dem Terminal';
