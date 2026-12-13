@@ -49,16 +49,12 @@ void main() {
       'pubKeyId': 'k1',
     });
     expect(legacy.resolvedKeyIds, ['k1']);
-    expect(legacy.firstKeyId, 'k1');
-    expect(legacy.keyRefs, ['id:k1']);
 
     const multi = SshCredential(
       ip: '10.0.0.1',
       keyIds: ['k2', 'k1', 'k2', ''],
     );
     expect(multi.resolvedKeyIds, ['k2', 'k1']);
-    expect(multi.firstKeyId, 'k2');
-    expect(multi.keyRefs, ['id:k2', 'id:k1']);
 
     final json = multi.toJson();
     expect(json['pubKeyId'], 'k2');
@@ -69,9 +65,9 @@ void main() {
     expect(decoded, multi);
     expect(decoded.hashCode, multi.hashCode);
 
-    // Order matters for equality & reconnect check.
+    // Order matters: the keys are tried in it.
     const reordered = SshCredential(ip: '10.0.0.1', keyIds: ['k1', 'k2']);
-    expect(multi.isSameAs(reordered), isFalse);
+    expect(multi, isNot(reordered));
 
     // Legacy copyWith(keyId: ...) and copyWith(keyIds: ...) normalize cleanly.
     final singleReplaced = multi.copyWith(keyId: () => 'k3');

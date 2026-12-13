@@ -1,8 +1,5 @@
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:json_annotation/json_annotation.dart';
-import 'package:server_box/data/model/app/error.dart';
-import 'package:server_box/data/model/route/credential.dart' as route;
-import 'package:server_box/data/model/route/node.dart' show TailcatNode;
 import 'package:server_box/data/model/route/server_route.dart'
     show MoshPrediction, SshFileTransport;
 
@@ -11,13 +8,12 @@ export 'package:server_box/data/model/route/server_route.dart'
 
 part 'ssh_credential.g.dart';
 
-/// Everything needed to reach a server over SSH.
+/// How a server reached SSH before routes (#2107): read from old records,
+/// backups, shares, bulk imports and pre-v53 sync ops (`LegacySpiData`), which
+/// `LegacySpi.liftData` turns into `SshNode`s and route credentials. Nothing
+/// connects with it.
 ///
-/// A peer of [MonitorHttpCredential], not the default: a server may carry
-/// either, both, or (briefly, while being edited) neither. These fields used
-/// to sit flat on [Spi] with `ip`/`port`/`user` non-nullable, which forced a
-/// monitor-only server to invent an address and a user named `monitor` just to
-/// satisfy them, and made "is SSH configured" impossible to express.
+/// TODO: remove with `LegacySpiData`.
 @JsonSerializable(includeIfNull: false)
 final class SshCredential {
   final String ip;
@@ -48,9 +44,6 @@ final class SshCredential {
   /// path (`~` and `${VAR}` expanded). Null offers no agent. Read on this
   /// machine when connecting; the keys never reach the app.
   final String? identityAgent;
-
-  /// The [identityAgent] that is whatever `$SSH_AUTH_SOCK` points at.
-  static const authSock = route.SshCredential.authSock;
 
   /// Whether [identityAgent] is offered to the server's sessions too, as
   /// OpenSSH's `ForwardAgent`: whoever is root there can sign with its keys
@@ -90,11 +83,6 @@ final class SshCredential {
   /// Optional custom DERP relay map URL override for [tailcatAddress].
   /// Null uses Tailcat's default relay map (`https://tailcat.dev/derpmap.json`).
   final String? tailcatDerpMapUrl;
-
-  /// Non-secret host label used strictly in display strings when a server
-  /// connects via [tailcatAddress] (stored [ip] is kept empty so old code
-  /// paths can never dial a resolvable hostname).
-  static const tailcatDisplayHost = TailcatNode.displayHost;
 
   /// Which protocol carries file contents to and from this host.
   ///
@@ -229,11 +217,6 @@ final class SshCredential {
     return ids;
   }
 
-  String? get firstKeyId {
-    final ids = resolvedKeyIds;
-    return ids.isEmpty ? null : ids.first;
-  }
-
   List<String> get resolvedJumpIds {
     final ids = <String>[];
     for (final id in jumpIds ?? const <String>[]) {
@@ -253,90 +236,9 @@ final class SshCredential {
     return paths;
   }
 
-  String? get firstJumpId {
-    final ids = resolvedJumpIds;
-    return ids.isEmpty ? null : ids.first;
-  }
-
-  /// One name for whichever key this credential uses, or null when it uses
-  /// none.
-  ///
-  /// The transfer isolate is handed key material in a map it looks up by
-  /// string, resolved for it on the main isolate (`SshTransferCreds`). That map
-  /// was keyed by [keyId] alone, which cannot name a key that came from
-  /// [keyPath] — so the two share one namespace here.
-  ///
-  /// Both sides are prefixed, not just the path. A key's id is whatever the
-  /// user typed for its name, so it can be `path:/home/me/id_ed25519` as
-  /// easily as anything else; leaving ids bare would let such a key and the
-  /// file of that name collide in a bundle that carries both.
-  ///
-  /// Never stored — the bundle is built when a transfer is queued and lives
-  /// only as long as it does — so the shape of these strings is free to change.
-  String? get keyRef {
-    final refs = keyRefs;
-    return refs.isEmpty ? null : refs.first;
-  }
-
-  List<String> get keyRefs {
-    final ids = resolvedKeyIds;
-    if (ids.isNotEmpty) return [for (final id in ids) keyRefForId(id)];
-    return [for (final path in resolvedIdentityFiles) 'path:$path'];
-  }
-
-  /// The same reference for a stored key named by its id alone.
-  ///
-  /// A function because two places have to arrive at the same string and never
-  /// did: a connection unlocks under [keyRef], while the key editor invalidated
-  /// and warmed the cache under the bare id. Editing an encrypted key therefore
-  /// left the decrypted copy a connection was holding untouched, so the next
-  /// connection authenticated with the key that had just been replaced — and
-  /// the passphrase verified on save warmed an entry nothing ever read.
-  static String keyRefForId(String id) => 'id:$id';
-
-  /// Parses [alterUrl] into its (ip, user, port) parts. Throws [SSHErr] on any
-  /// malformed input rather than guessing — the value is user-entered and a
-  /// silent fallback would connect somewhere unintended.
-  (String ip, String usr, int port) parseAlterUrl() {
-    final url = alterUrl;
-    if (url == null) {
-      throw SSHErr(type: SSHErrType.connect, message: 'alterUrl is null');
-    }
-    final splited = url.split('@');
-    if (splited.length != 2) {
-      throw SSHErr(type: SSHErrType.connect, message: 'alterUrl no @');
-    }
-    final usr = splited[0];
-    final idx = splited[1].lastIndexOf(':');
-    if (idx == -1) {
-      throw SSHErr(type: SSHErrType.connect, message: 'alterUrl no :');
-    }
-    final ip_ = splited[1].substring(0, idx);
-    final port_ = int.tryParse(splited[1].substring(idx + 1));
-    if (port_ == null || port_ <= 0 || port_ > 65535) {
-      throw SSHErr(type: SSHErrType.connect, message: 'alterUrl port error');
-    }
-    return (ip_, usr, port_);
-  }
-
-  bool get isRoot => user == 'root';
-
   /// Whether this credential connects through a Tailcat peer address.
   bool get hasTailcat =>
       tailcatAddress != null && tailcatAddress!.trim().isNotEmpty;
-
-  /// Whether Mosh can be used for this host's interactive terminal.
-  ///
-  /// Mosh requires direct UDP connectivity to the server and therefore cannot
-  /// traverse SSH jump hosts, proxies, Tailcat tunnels, or custom ProxyCommand
-  /// streams.
-  bool get canUseMosh =>
-      moshEnabled &&
-      !hasTailcat &&
-      resolvedJumpIds.isEmpty &&
-      (proxyId == null || proxyId!.trim().isEmpty) &&
-      (tailscaleAccountId == null || tailscaleAccountId!.trim().isEmpty) &&
-      (proxyCommand == null || proxyCommand!.trim().isEmpty);
 
   SshCredential copyWith({
     String? ip,
@@ -411,8 +313,8 @@ final class SshCredential {
     );
   }
 
-  /// Whether reconnecting is required to move from [other] to this.
-  bool isSameAs(SshCredential? other) {
+  /// Whether [other] connects the same way: the fields a session is made with.
+  bool _sameConnection(SshCredential? other) {
     return other != null &&
         ip == other.ip &&
         port == other.port &&
@@ -440,13 +342,13 @@ final class SshCredential {
   @override
   bool operator ==(Object other) {
     return other is SshCredential &&
-        isSameAs(other) &&
+        _sameConnection(other) &&
         alterUrl == other.alterUrl &&
-        // Not in [isSameAs], which answers "must this reconnect": the same
+        // Not in [_sameConnection], which answers "must this reconnect": the same
         // session carries either protocol, so switching costs a new channel
         // and nothing more. It is still a change, which is what this answers.
         fileTransport == other.fileTransport &&
-        // Not in [isSameAs] either: this server's own connection never uses
+        // Not in [_sameConnection] either: this server's own connection never uses
         // its master, only one made through it as a jump.
         controlPath == other.controlPath &&
         moshEnabled == other.moshEnabled &&
@@ -467,7 +369,7 @@ final class SshCredential {
     forwardAgent,
     controlPath,
     alterUrl,
-    // [resolvedJumpIds], as [isSameAs] compares them, and not the two raw
+    // [resolvedJumpIds], as [_sameConnection] compares them, and not the two raw
     // fields it is derived from. Old storage and an import write [jumpId]
     // while everything since writes [jumpIds], so the same single jump server
     // has two spellings — which `==` calls equal and this used to hash

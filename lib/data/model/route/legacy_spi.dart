@@ -632,7 +632,7 @@ abstract final class LegacySpi {
         // Per #2107: primary SshNode uses tailcatDisplayHost with via: TailcatNode;
         // alterUrl remains a direct route after it.
         addSshPair(
-          primaryHost: legacy.SshCredential.tailcatDisplayHost,
+          primaryHost: TailcatNode.displayHost,
           primaryPort: ssh.port,
           primaryVia: tcNodeId,
           altVia: null,

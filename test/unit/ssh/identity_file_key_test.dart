@@ -51,25 +51,26 @@ void main() {
     test('the id-only reference is the one a connection unlocks under', () {
       // The key editor invalidates and warms the unlock cache from an id it
       // holds, with no credential to ask. It spelled that `<id>` while
-      // The dial unlocks under `keyRef`, so editing an encrypted key left
-      // the decrypted copy a connection was holding in place and the next
-      // connection authenticated with the key that had just been replaced.
-      const stored = SshCredential(ip: 'a', keyId: 'work');
+      // the dial unlocked under the credential's reference, so editing an
+      // encrypted key left the decrypted copy a connection was holding in
+      // place and the next connection authenticated with the replaced key.
+      const stored = route.SshCredential(id: 'c', user: 'u', keyIds: ['work']);
 
-      expect(SshCredential.keyRefForId('work'), stored.keyRef);
+      expect(stored.keyRefsAt('n'), [route.SshCredential.keyRefForId('work')]);
     });
 
-    test('keyRef names whichever key is set, and tells them apart', () {
-      const stored = SshCredential(ip: 'a', keyId: 'work');
-      const onDisk = SshCredential(
-        ip: 'a',
+    test('the reference names whichever key is set, and tells them apart', () {
+      const stored = route.SshCredential(id: 'c', user: 'u', keyIds: ['work']);
+      const onDisk = route.SshCredential(
+        id: 'c',
+        user: 'u',
         identityFiles: ['~/.ssh/id_ed25519'],
       );
-      const neither = SshCredential(ip: 'a');
+      const neither = route.SshCredential(id: 'c', user: 'u');
 
-      expect(stored.keyRef, 'id:work');
-      expect(onDisk.keyRef, 'path:~/.ssh/id_ed25519');
-      expect(neither.keyRef, isNull);
+      expect(stored.keyRefsAt('n'), ['id:work']);
+      expect(onDisk.keyRefsAt('n'), ['path:~/.ssh/id_ed25519']);
+      expect(neither.keyRefsAt('n'), isEmpty);
     });
 
     test('identityFiles survive a round trip and lift legacy keyPath JSON', () {
@@ -122,18 +123,23 @@ void main() {
     test('a key id shaped like a path reference cannot collide with one', () {
       // A key's id is its user-typed name, so somebody can call one exactly
       // what a path reference looks like. Both sides are prefixed for this.
-      const named = SshCredential(ip: 'a', keyId: 'path:/home/me/id_ed25519');
-      const file = SshCredential(
-        ip: 'a',
+      const named = route.SshCredential(
+        id: 'c',
+        user: 'u',
+        keyIds: ['path:/home/me/id_ed25519'],
+      );
+      const file = route.SshCredential(
+        id: 'c',
+        user: 'u',
         identityFiles: ['/home/me/id_ed25519'],
       );
-      expect(named.keyRef, isNot(file.keyRef));
+      expect(named.keyRefsAt('n'), isNot(file.keyRefsAt('n')));
     });
 
-    test('changing the key file needs a reconnect', () {
+    test('a record with another key file is another record', () {
       const a = SshCredential(ip: 'a', identityFiles: ['/k/one']);
       const b = SshCredential(ip: 'a', identityFiles: ['/k/two']);
-      expect(a.isSameAs(b), isFalse);
+      expect(a, isNot(b));
     });
   });
 
