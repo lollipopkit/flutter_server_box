@@ -10,7 +10,6 @@
 
 pub mod containers;
 pub mod processes;
-pub mod services;
 pub mod tmux;
 mod tools;
 

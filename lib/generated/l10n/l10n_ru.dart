@@ -1537,111 +1537,6 @@ class AppLocalizationsRu extends AppLocalizations {
   String get stopping => 'Останавливается';
 
   @override
-  String get serviceManagerUnsupported => 'Неподдерживаемый менеджер служб';
-
-  @override
-  String get serviceManagerUnsupportedTip =>
-      'Этот сервер использует менеджер служб, который ServerBox пока не поддерживает. Поддерживаются systemd, procd и OpenRC.';
-
-  @override
-  String serviceManagerFmt(String manager) {
-    return 'Управляется через $manager';
-  }
-
-  @override
-  String get serviceListFailed => 'Не удалось получить список служб';
-
-  @override
-  String get serviceDetailsUnavailable =>
-      'Некоторые сведения о службах недоступны';
-
-  @override
-  String get serviceDetailsUnavailableTip =>
-      'Список доступен, но менеджер не вернул все сведения о состоянии или автозапуске.';
-
-  @override
-  String get systemdUserScopeMissing => 'Пользовательские юниты не показаны';
-
-  @override
-  String get systemdUserScopeMissingTip =>
-      'У этой учётной записи нет пользовательской шины сеанса на сервере, поэтому показаны только системные юниты.';
-
-  @override
-  String get serviceSearchHint => 'Имя юнита';
-
-  @override
-  String get serviceNeedsAttention => 'Требует внимания';
-
-  @override
-  String serviceOtherUnits(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: 'Другие units: $count',
-      one: 'Ещё $count unit',
-    );
-    return '$_temp0';
-  }
-
-  @override
-  String get serviceUnit => 'Юнит';
-
-  @override
-  String get serviceUnitType => 'Тип';
-
-  @override
-  String get serviceScope => 'Область';
-
-  @override
-  String get serviceStartup => 'Запуск';
-
-  @override
-  String serviceUpFor(String duration) {
-    return 'Работает: $duration';
-  }
-
-  @override
-  String serviceDownFor(String duration) {
-    return 'Остановлен: $duration';
-  }
-
-  @override
-  String serviceNextIn(String duration) {
-    return 'Следующий запуск через $duration';
-  }
-
-  @override
-  String serviceStoppedAgo(String duration) {
-    return 'Остановлена $duration назад';
-  }
-
-  @override
-  String serviceExitStatus(int code) {
-    return 'код завершения $code';
-  }
-
-  @override
-  String get serviceFullJournal => 'Полный журнал';
-
-  @override
-  String get serviceUnitFile => 'Файл юнита';
-
-  @override
-  String serviceJournalRecent(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: 'Последние строки: $count',
-      one: 'Последняя строка',
-    );
-    return '$_temp0';
-  }
-
-  @override
-  String get serviceJournalUnreadable =>
-      'Эта учётная запись не может читать journal';
-
-  @override
   String get serverUnreachable =>
       'Не удалось выполнить команду на этом сервере';
 
@@ -7354,9 +7249,6 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get monitorMcpScopeProcess => 'Процессы';
-
-  @override
-  String get monitorMcpScopeService => 'Службы';
 
   @override
   String get monitorMcpScopeContainer => 'Контейнеры';

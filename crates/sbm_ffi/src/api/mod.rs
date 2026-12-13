@@ -21,7 +21,6 @@ pub mod proc;
 pub mod protocol;
 pub mod pve;
 pub mod resource;
-pub mod service;
 pub mod shares;
 pub mod remote_desktop;
 pub mod script;

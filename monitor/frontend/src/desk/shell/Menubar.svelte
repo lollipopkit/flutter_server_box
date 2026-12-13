@@ -90,7 +90,7 @@
   /// The server menu: its main apps, its settings, the session.
   function serverItems(): MenuItem[] {
     const items: MenuItem[] = []
-    for (const id of ['serverbox.status', 'serverbox.process', 'serverbox.services']) {
+    for (const id of ['serverbox.status', 'serverbox.process', 'lk.services']) {
       const spec = app(id)
       if (spec && openable(id)) items.push({ label: spec.title($LL), icon: spec.glyph, action: () => desk.open(id) })
     }

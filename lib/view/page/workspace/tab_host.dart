@@ -19,9 +19,9 @@ import 'package:server_box/view/agent/screen.dart';
 import 'package:server_box/view/page/agent/view.dart';
 import 'package:server_box/view/page/container/container.dart';
 import 'package:server_box/view/page/file/server_file.dart';
+import 'package:server_box/view/page/plugin/run.dart';
 import 'package:server_box/view/page/process/process.dart';
 import 'package:server_box/view/page/server/detail/view.dart';
-import 'package:server_box/view/page/services/services.dart';
 import 'package:server_box/view/page/ssh/page/page.dart';
 import 'package:server_box/view/page/ssh/snippet_run.dart';
 import 'package:server_box/view/page/workspace/view_meta.dart';
@@ -212,8 +212,8 @@ class WsTabHost extends ConsumerWidget {
         args: args,
         actionsSink: runtime.actions,
       ),
-      WorkspaceView.systemd => ServicesPage(
-        args: args,
+      WorkspaceView.systemd => PluginRunPage(
+        args: PluginRunArgs('lk.services', initialServerId: spi.id),
         actionsSink: runtime.actions,
       ),
       WorkspaceView.snippet => _SnippetView(spi: spi, paneId: paneId),

@@ -1523,110 +1523,6 @@ class AppLocalizationsFa extends AppLocalizations {
   String get stopping => 'در حال توقف';
 
   @override
-  String get serviceManagerUnsupported => 'مدیر سرویس پشتیبانی‌نشده';
-
-  @override
-  String get serviceManagerUnsupportedTip =>
-      'این سرور از یک مدیر سرویس استفاده می‌کند که ServerBox هنوز از آن پشتیبانی نمی‌کند. مدیرهای پشتیبانی‌شده: systemd، procd و OpenRC.';
-
-  @override
-  String serviceManagerFmt(String manager) {
-    return 'مدیریت‌شده توسط $manager';
-  }
-
-  @override
-  String get serviceListFailed => 'فهرست کردن سرویس‌ها امکان‌پذیر نبود';
-
-  @override
-  String get serviceDetailsUnavailable => 'برخی از جزئیات سرویس در دسترس نیست';
-
-  @override
-  String get serviceDetailsUnavailableTip =>
-      'فهرست سرویس‌ها قابل استفاده است، اما مدیر سرویس همه اطلاعات وضعیت یا راه‌اندازی را بازنگردانده است.';
-
-  @override
-  String get systemdUserScopeMissing => 'واحدهای کاربری فهرست نشده‌اند';
-
-  @override
-  String get systemdUserScopeMissingTip =>
-      'این حساب کاربری فاقد گذرگاه نشست کاربری (Session bus) روی سرور است، بنابراین فقط واحدهای سیستمی نمایش داده می‌شوند.';
-
-  @override
-  String get serviceSearchHint => 'نام واحد (Unit)';
-
-  @override
-  String get serviceNeedsAttention => 'نیازمند توجه';
-
-  @override
-  String serviceOtherUnits(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: '$count واحد دیگر',
-      one: '1 واحد دیگر',
-    );
-    return '$_temp0';
-  }
-
-  @override
-  String get serviceUnit => 'واحد (Unit)';
-
-  @override
-  String get serviceUnitType => 'نوع';
-
-  @override
-  String get serviceScope => 'محدوده';
-
-  @override
-  String get serviceStartup => 'راه‌اندازی';
-
-  @override
-  String serviceUpFor(String duration) {
-    return 'به‌مدت $duration فعال بوده است';
-  }
-
-  @override
-  String serviceDownFor(String duration) {
-    return 'به‌مدت $duration متوقف بوده است';
-  }
-
-  @override
-  String serviceNextIn(String duration) {
-    return 'اجرای بعدی تا $duration دیگر';
-  }
-
-  @override
-  String serviceStoppedAgo(String duration) {
-    return 'متوقف‌شده از $duration پیش';
-  }
-
-  @override
-  String serviceExitStatus(int code) {
-    return 'وضعیت خروج $code';
-  }
-
-  @override
-  String get serviceFullJournal => 'گزارش کامل (Journal)';
-
-  @override
-  String get serviceUnitFile => 'فایل واحد (Unit)';
-
-  @override
-  String serviceJournalRecent(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: '$count سطر آخر',
-      one: 'آخرین سطر',
-    );
-    return '$_temp0';
-  }
-
-  @override
-  String get serviceJournalUnreadable =>
-      'این حساب کاربری نمی‌تواند ژورنال (Journal) را بخواند';
-
-  @override
   String get serverUnreachable => 'اجرای دستور روی این سرور امکان‌پذیر نبود';
 
   @override
@@ -7357,9 +7253,6 @@ class AppLocalizationsFa extends AppLocalizations {
 
   @override
   String get monitorMcpScopeProcess => 'پردازش‌ها';
-
-  @override
-  String get monitorMcpScopeService => 'سرویس‌ها';
 
   @override
   String get monitorMcpScopeContainer => 'کانتینرها';

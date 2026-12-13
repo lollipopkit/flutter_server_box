@@ -25,7 +25,6 @@
     "features": [
         "power",
         "process",
-        "services",
         "containers",
         "container_exec",
         "container_backups",

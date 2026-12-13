@@ -1437,97 +1437,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get stopping => '停止中';
 
   @override
-  String get serviceManagerUnsupported => '未対応のサービスマネージャー';
-
-  @override
-  String get serviceManagerUnsupportedTip =>
-      'このサーバーのサービスマネージャーにはまだ対応していません。systemd、procd、OpenRC に対応しています。';
-
-  @override
-  String serviceManagerFmt(String manager) {
-    return '$manager で管理';
-  }
-
-  @override
-  String get serviceListFailed => 'サービスを一覧表示できませんでした';
-
-  @override
-  String get serviceDetailsUnavailable => '一部のサービス情報を取得できません';
-
-  @override
-  String get serviceDetailsUnavailableTip =>
-      '一覧は利用できますが、状態または自動起動の情報がすべて返されませんでした。';
-
-  @override
-  String get systemdUserScopeMissing => 'ユーザー unit は表示されていません';
-
-  @override
-  String get systemdUserScopeMissingTip =>
-      'このアカウントにはサーバー上のユーザーセッションバスがないため、システム unit のみ表示しています。';
-
-  @override
-  String get serviceSearchHint => 'ユニット名';
-
-  @override
-  String get serviceNeedsAttention => '要確認';
-
-  @override
-  String serviceOtherUnits(int count) {
-    return '他 $count 件の unit';
-  }
-
-  @override
-  String get serviceUnit => 'ユニット';
-
-  @override
-  String get serviceUnitType => '種類';
-
-  @override
-  String get serviceScope => 'スコープ';
-
-  @override
-  String get serviceStartup => '自動起動';
-
-  @override
-  String serviceUpFor(String duration) {
-    return '稼働時間: $duration';
-  }
-
-  @override
-  String serviceDownFor(String duration) {
-    return '停止時間: $duration';
-  }
-
-  @override
-  String serviceNextIn(String duration) {
-    return '次回実行まで $duration';
-  }
-
-  @override
-  String serviceStoppedAgo(String duration) {
-    return '$duration 前に停止';
-  }
-
-  @override
-  String serviceExitStatus(int code) {
-    return '終了ステータス $code';
-  }
-
-  @override
-  String get serviceFullJournal => 'すべてのログ';
-
-  @override
-  String get serviceUnitFile => 'ユニットファイル';
-
-  @override
-  String serviceJournalRecent(int count) {
-    return '最近の $count 行';
-  }
-
-  @override
-  String get serviceJournalUnreadable => 'このアカウントでは journal を読めません';
-
-  @override
   String get serverUnreachable => 'このサーバーでコマンドを実行できませんでした';
 
   @override
@@ -7020,9 +6929,6 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get monitorMcpScopeProcess => 'プロセス';
-
-  @override
-  String get monitorMcpScopeService => 'サービス';
 
   @override
   String get monitorMcpScopeContainer => 'コンテナ';

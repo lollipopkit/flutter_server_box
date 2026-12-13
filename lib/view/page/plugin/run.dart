@@ -14,6 +14,7 @@ import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/src/rust/api/plugin.dart' as ffi;
 import 'package:server_box/view/page/plugin/error.dart';
+import 'package:server_box/view/widget/actions_sink.dart';
 import 'package:server_box/view/widget/plugin_glyph.dart';
 import 'package:server_box/view/widget/plugin_job_sheet.dart';
 import 'package:server_box/view/widget/plugin_permission_sheet.dart';
@@ -31,7 +32,11 @@ final class PluginRunArgs {
 class PluginRunPage extends ConsumerStatefulWidget {
   final PluginRunArgs? args;
 
-  const PluginRunPage({super.key, this.args});
+  /// Where the bar's buttons go when a host draws the bar (e.g. a workspace
+  /// pane). Null draws the page's own [CustomAppBar].
+  final ActionsSink? actionsSink;
+
+  const PluginRunPage({super.key, this.args, this.actionsSink});
 
   static const route = AppRoute<void, PluginRunArgs>(
     page: PluginRunPage.new,
@@ -43,12 +48,12 @@ class PluginRunPage extends ConsumerStatefulWidget {
 }
 
 class _PluginRunPageState extends ConsumerState<PluginRunPage> {
-  late final String _pluginId;
+  late String _pluginId;
   String? _serverId;
 
   // Declarative / reactive native UI state
   static int _sessionSeq = 0;
-  late final String _reactiveSessionBase;
+  late String _reactiveSessionBase;
   final PluginReactiveController _reactiveController =
       PluginReactiveController();
   (BigInt, String?, String)? _attemptedRenderKey;
@@ -58,6 +63,11 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
   String? _uiTreeServerId;
   String? _uiError;
   bool _loadingUi = false;
+
+  // Latest embedded-bar action inputs so busyListenable updates republish to actionsSink.
+  List<PluginUiHeaderAction> _sinkHeaderActions = const [];
+  bool _sinkHasRefresh = false;
+  PluginUiFabSpec? _sinkWideFab;
 
   // API console state notified directly to an open developer sheet.
   final ValueNotifier<int> _apiRevision = ValueNotifier<int>(0);
@@ -72,6 +82,66 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
     _pluginId = widget.args?.pluginId ?? '';
     _serverId = widget.args?.initialServerId;
     _reactiveSessionBase = 'plugin_run_${++_sessionSeq}_$_pluginId';
+    _reactiveController.busyListenable.addListener(_onReactiveBusyChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant PluginRunPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final nextPluginId = widget.args?.pluginId ?? '';
+    final nextServerId = widget.args?.initialServerId;
+    if (oldWidget.actionsSink != widget.actionsSink) {
+      oldWidget.actionsSink?.publish(this, const []);
+    }
+    if (nextPluginId != _pluginId ||
+        (widget.actionsSink != null && nextServerId != _serverId) ||
+        (oldWidget.args?.initialServerId != nextServerId &&
+            nextServerId != null)) {
+      _pluginId = nextPluginId;
+      _serverId = nextServerId;
+      _reactiveSessionBase = 'plugin_run_${++_sessionSeq}_$_pluginId';
+      _attemptedRenderKey = null;
+      _uiTree = null;
+      _uiSpec = null;
+      _uiTreeServerId = null;
+      _uiError = null;
+      _loadingUi = false;
+      _sinkHeaderActions = const [];
+      _sinkHasRefresh = false;
+      _sinkWideFab = null;
+    }
+  }
+
+  void _onReactiveBusyChanged() {
+    if (!mounted || widget.actionsSink == null) return;
+    _publishActionsSink();
+  }
+
+  void _publishActionsSink() {
+    final sink = widget.actionsSink;
+    if (sink == null) return;
+    final busy = _reactiveController.busyListenable.value;
+    sink.publish(this, [
+      for (final ha in _sinkHeaderActions)
+        BarAction(
+          icon: resolvePluginUiIcon(ha.icon),
+          label: ha.label,
+          onTap: busy ? null : () => _reactiveController.dispatch(ha.action),
+        ),
+      if (_sinkWideFab case final fab?)
+        BarAction(
+          icon: resolvePluginUiIcon(fab.icon),
+          label: fab.label,
+          onTap: busy ? null : () => _reactiveController.dispatch(fab.action),
+        ),
+      if (_sinkHasRefresh)
+        BarAction(
+          icon: Icons.refresh,
+          label: libL10n.refresh,
+          loading: busy,
+          onTap: busy ? null : _reactiveController.refresh,
+        ),
+    ]);
   }
 
   Future<String?> _sudoPrompt(String serverId, String? label) {
@@ -81,6 +151,7 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
 
   @override
   void dispose() {
+    _reactiveController.busyListenable.removeListener(_onReactiveBusyChanged);
     _reactiveController.dispose();
     _apiRevision.dispose();
     super.dispose();
@@ -98,6 +169,12 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
   }
 
   void _ensureTargetSelected(List<(String id, String label)> choices) {
+    // Embedded panes (workspace tabs) stay pinned to their tab's server and
+    // must never silently redirect to a different host.
+    if (widget.actionsSink != null && widget.args?.initialServerId != null) {
+      _serverId = widget.args!.initialServerId;
+      return;
+    }
     if (choices.isEmpty) {
       _serverId = null;
       return;
@@ -701,9 +778,18 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
         final overflowHeaderActions = wide
             ? const <PluginUiHeaderAction>[]
             : allHeaderActions.skip(1).toList(growable: false);
+        final sink = widget.actionsSink;
+        if (sink != null) {
+          _sinkHeaderActions = allHeaderActions;
+          _sinkHasRefresh = currentSpec?.refreshAction != null;
+          _sinkWideFab = wide ? fabSpec : null;
+          _publishActionsSink();
+        }
         return Scaffold(
-          appBar: CustomAppBar(
-            title: Text(plugin?.title ?? _pluginId),
+          appBar: sink != null
+              ? null
+              : CustomAppBar(
+                  title: Text(plugin?.title ?? _pluginId),
             actions: [
               if (currentSpec != null)
                 ValueListenableBuilder<bool>(

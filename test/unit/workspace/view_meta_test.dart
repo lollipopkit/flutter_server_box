@@ -26,7 +26,7 @@ void main() {
       expect(WorkspaceView.files.func, ServerFuncBtn.files);
       expect(WorkspaceView.docker.func, ServerFuncBtn.container);
       expect(WorkspaceView.proc.func, ServerFuncBtn.process);
-      expect(WorkspaceView.systemd.func, ServerFuncBtn.systemd);
+      expect(WorkspaceView.systemd.func, isNull);
       expect(WorkspaceView.snippet.func, ServerFuncBtn.snippet);
       expect(WorkspaceView.status.func, isNull);
       expect(WorkspaceView.agent.func, isNull);
@@ -39,6 +39,7 @@ void main() {
 
       expect(WorkspaceView.status.label, l10n.status);
       expect(WorkspaceView.agent.label, 'Agent');
+      expect(WorkspaceView.systemd.label, l10n.services);
       expect(WorkspaceView.term.label, ServerFuncBtn.terminal.toStr);
     });
 
@@ -60,6 +61,7 @@ void main() {
 
       expect(WorkspaceView.status.unavailableOn(monSpi, restricted), isNull);
       expect(WorkspaceView.agent.unavailableOn(monSpi, restricted), isNull);
+      expect(WorkspaceView.systemd.unavailableOn(monSpi, restricted), isNotNull);
       expect(WorkspaceView.term.unavailableOn(monSpi, restricted), isNotNull);
     });
   });

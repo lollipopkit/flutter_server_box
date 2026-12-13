@@ -64,35 +64,33 @@ void main() {
     expect(row(), [
       ServerFuncBtn.terminal.name,
       ServerFuncBtn.files.name,
-      ServerFuncBtn.systemd.name,
       ServerFuncBtn.portForward.name,
       ServerFuncBtn.power.name,
     ]);
   });
 
   test(
-    'uses release tags as the Systemd and port-forward boundaries',
+    'uses release tags as the port-forward and power boundaries',
     () async {
       setting.serverFuncBtns.put([ServerFuncBtn.terminal.name]);
-
-      addNewServerFuncs(1051, 1070);
-      expect(row(), [
-        ServerFuncBtn.terminal.name,
-        ServerFuncBtn.systemd.name,
-      ]);
 
       addNewServerFuncs(1340, 1351);
       expect(row(), [
         ServerFuncBtn.terminal.name,
-        ServerFuncBtn.systemd.name,
         ServerFuncBtn.portForward.name,
+      ]);
+
+      addNewServerFuncs(1491, 1500);
+      expect(row(), [
+        ServerFuncBtn.terminal.name,
+        ServerFuncBtn.portForward.name,
+        ServerFuncBtn.power.name,
       ]);
     },
   );
 
   test('adds no entry when the target is the release boundary', () {
     const boundaries = [
-      (1051, ServerFuncBtn.systemd),
       (1340, ServerFuncBtn.portForward),
       (1491, ServerFuncBtn.power),
       (1617, ServerFuncBtn.remoteDesktop),
@@ -152,12 +150,12 @@ void main() {
     // `to` alone.
     setting.serverFuncBtns.put([
       ServerFuncBtn.terminal.name,
-      ServerFuncBtn.systemd.name,
+      ServerFuncBtn.portForward.name,
     ]);
 
     addNewServerFuncs(1580, 1600);
 
-    expect(row(), [ServerFuncBtn.terminal.name, ServerFuncBtn.systemd.name]);
+    expect(row(), [ServerFuncBtn.terminal.name, ServerFuncBtn.portForward.name]);
   });
 
   test('an entry already in the row is not added twice', () async {
@@ -200,7 +198,6 @@ void main() {
     expect(
       ServerFuncBtn.defaultNames,
       containsAll([
-        ServerFuncBtn.systemd.name,
         ServerFuncBtn.portForward.name,
         ServerFuncBtn.power.name,
         ServerFuncBtn.remoteDesktop.name,

@@ -553,44 +553,60 @@ final class _ReactiveNode extends StatelessWidget {
           ),
       ],
     ),
-    PluginUiRow(:final spacing, :final justify, :final children) => Row(
-      mainAxisAlignment: switch (justify) {
-        'between' => MainAxisAlignment.spaceBetween,
-        'end' => MainAxisAlignment.end,
-        _ => MainAxisAlignment.start,
-      },
-      crossAxisAlignment: CrossAxisAlignment.center,
-      spacing: spacing ?? 8,
-      children: [
-        for (final c in children)
-          if (_rowShouldExpand(c))
-            Expanded(
-              child: _ReactiveNode(
-                sessionId: sessionId,
-                node: c,
-                userBusy: userBusy,
-                dispatch: dispatch,
-              ),
+    PluginUiRow(:final spacing, :final justify, :final children) =>
+      justify == null && !children.any(_rowShouldExpand)
+          ? Wrap(
+              spacing: spacing ?? 8,
+              runSpacing: spacing ?? 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                for (final c in children)
+                  _ReactiveNode(
+                    sessionId: sessionId,
+                    node: c,
+                    userBusy: userBusy,
+                    dispatch: dispatch,
+                  ),
+              ],
             )
-          else if (children.any(_rowShouldExpand) &&
-              (c is PluginUiButton || c is PluginUiBadge))
-            _ReactiveNode(
-              sessionId: sessionId,
-              node: c,
-              userBusy: userBusy,
-              dispatch: dispatch,
-            )
-          else
-            Flexible(
-              child: _ReactiveNode(
-                sessionId: sessionId,
-                node: c,
-                userBusy: userBusy,
-                dispatch: dispatch,
-              ),
+          : Row(
+              mainAxisAlignment: switch (justify) {
+                'between' => MainAxisAlignment.spaceBetween,
+                'end' => MainAxisAlignment.end,
+                _ => MainAxisAlignment.start,
+              },
+              crossAxisAlignment: CrossAxisAlignment.center,
+              spacing: spacing ?? 8,
+              children: [
+                for (final c in children)
+                  if (_rowShouldExpand(c))
+                    Expanded(
+                      child: _ReactiveNode(
+                        sessionId: sessionId,
+                        node: c,
+                        userBusy: userBusy,
+                        dispatch: dispatch,
+                      ),
+                    )
+                  else if (children.any(_rowShouldExpand) &&
+                      (c is PluginUiButton || c is PluginUiBadge))
+                    _ReactiveNode(
+                      sessionId: sessionId,
+                      node: c,
+                      userBusy: userBusy,
+                      dispatch: dispatch,
+                    )
+                  else
+                    Flexible(
+                      child: _ReactiveNode(
+                        sessionId: sessionId,
+                        node: c,
+                        userBusy: userBusy,
+                        dispatch: dispatch,
+                      ),
+                    ),
+              ],
             ),
-      ],
-    ),
     PluginUiGrid(:final columns, :final spacing, :final children) =>
       LayoutBuilder(
         builder: (_, constraints) {

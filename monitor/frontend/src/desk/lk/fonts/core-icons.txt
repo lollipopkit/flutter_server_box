@@ -25,7 +25,6 @@ bookmarks
 box
 bug_report
 build
-cable
 call
 cancel
 cards
@@ -204,7 +203,6 @@ rule
 save
 scale
 scan
-schedule
 schema
 script
 search
@@ -215,6 +213,7 @@ select_window
 send
 sensors
 settings
+settings_applications
 settings_backup_restore
 settings_suggest
 shadow
@@ -255,11 +254,9 @@ task
 task_alt
 terminal
 thermostat
-timer
 title
 toast
 today
-toggle_off
 toggle_on
 token
 toolbar

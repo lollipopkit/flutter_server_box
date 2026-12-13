@@ -21,7 +21,6 @@ enum ServerFuncBtn {
   process(),
   snippet(),
   iperf(),
-  systemd(1051),
   portForward(1340),
   power(1491),
   remoteDesktop(1617),
@@ -73,7 +72,6 @@ enum ServerFuncBtn {
     container,
     process,
     snippet,
-    systemd,
     portForward,
     power,
     remoteDesktop,
@@ -111,7 +109,7 @@ enum ServerFuncBtn {
     'process',
     'snippet',
     'iperf',
-    'systemd',
+    null, // systemd (migrated to lk.services plugin)
     'portForward',
     'power',
     null, // users (migrated to lk.users plugin)
@@ -225,7 +223,6 @@ enum ServerFuncBtn {
     process => Icons.list_alt_outlined,
     terminal => Icons.terminal,
     iperf => Icons.speed,
-    systemd => MingCute.plugin_2_fill,
     portForward => Icons.compare_arrows,
     power => Icons.power_settings_new,
     remoteDesktop => Icons.desktop_windows_outlined,
@@ -245,7 +242,6 @@ enum ServerFuncBtn {
     terminal || snippet || iperf => caps.terminal,
     container ||
     process ||
-    systemd ||
     power ||
     firewall ||
     storage ||
@@ -307,7 +303,6 @@ enum ServerFuncBtn {
     process => libL10n.process,
     terminal => libL10n.terminal,
     iperf => 'iperf',
-    systemd => l10n.services,
     portForward => libL10n.portForward,
     power => l10n.power,
     remoteDesktop => l10n.remoteDesktop,

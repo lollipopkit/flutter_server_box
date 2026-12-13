@@ -82,6 +82,16 @@
     return runRemote(action, {}, false, 0)
   }
 
+  /// Applies host-supplied initial/navigation state (e.g. Spotlight query) to
+  /// matching keys declared in `spec.initialState` without allocating new keys.
+  export function applyState(patch: Record<string, unknown>) {
+    for (const [k, v] of Object.entries(patch)) {
+      if (k in spec.initialState && (k in store || Object.keys(store).length < MAX_STORE_KEYS)) {
+        store[k] = v
+      }
+    }
+  }
+
   function setupPoll(s: UiSpec) {
     if (pollTimer) {
       clearInterval(pollTimer)

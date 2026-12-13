@@ -183,7 +183,6 @@ String _mcpScopeName(String scope) => switch (scope) {
   MonitorApiToken.scopeRead => l10n.monitorMcpScopeRead,
   MonitorApiToken.scopeExec => l10n.monitorMcpScopeExec,
   MonitorApiToken.scopeProcess => l10n.monitorMcpScopeProcess,
-  MonitorApiToken.scopeService => l10n.monitorMcpScopeService,
   MonitorApiToken.scopeContainer => l10n.monitorMcpScopeContainer,
   appMcpScopeSettings => libL10n.setting,
   _ => scope,

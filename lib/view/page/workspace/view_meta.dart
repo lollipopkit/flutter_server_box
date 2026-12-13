@@ -1,7 +1,10 @@
 import 'package:fl_lib/fl_lib.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/data/model/app/menu/server_func.dart';
+import 'package:server_box/data/model/route/node.dart';
+import 'package:server_box/data/model/server/capabilities.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/workspace/workspace.dart';
@@ -17,9 +20,8 @@ extension WorkspaceViewX on WorkspaceView {
     WorkspaceView.files => ServerFuncBtn.files,
     WorkspaceView.docker => ServerFuncBtn.container,
     WorkspaceView.proc => ServerFuncBtn.process,
-    WorkspaceView.systemd => ServerFuncBtn.systemd,
     WorkspaceView.snippet => ServerFuncBtn.snippet,
-    WorkspaceView.status || WorkspaceView.agent => null,
+    WorkspaceView.status || WorkspaceView.agent || WorkspaceView.systemd => null,
   };
 
   IconData get icon => switch (this) {
@@ -35,11 +37,22 @@ extension WorkspaceViewX on WorkspaceView {
   String get label => switch (this) {
     WorkspaceView.status => l10n.status,
     WorkspaceView.agent => 'Agent',
+    WorkspaceView.systemd => l10n.services,
     _ => func!.toStr,
   };
 
   /// Null when [spi] can show this; otherwise why not.
   String? unavailableOn(Spi spi, MonitorAccess? granted) {
+    if (this == WorkspaceView.systemd) {
+      if (ServerCapabilities.ofSpi(spi, granted: granted).shell) return null;
+      final agentOnly = !SpiRouteQuery.hasEnabledKind(spi, NodeKind.ssh);
+      if (agentOnly &&
+          SpiRouteQuery.hasEnabledKind(spi, NodeKind.monitor) &&
+          granted?.why == MonitorAccessWhy.insecureTransport) {
+        return l10n.funcNeedsAgentHttps(label);
+      }
+      return l10n.funcUnavailableFmt(label);
+    }
     final f = func;
     if (f == null) return null;
     if (f.availableOn(spi, granted)) return null;

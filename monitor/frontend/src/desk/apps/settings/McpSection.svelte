@@ -55,8 +55,6 @@
         return ll.mcpScopeExec()
       case 'process':
         return ll.mcpScopeProcess()
-      case 'service':
-        return ll.mcpScopeService()
       case 'container':
         return ll.mcpScopeContainer()
       case 'virt':

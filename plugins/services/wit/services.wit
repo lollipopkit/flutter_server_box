@@ -1,0 +1,35 @@
+package lk:services@0.1.0;
+
+interface api {
+    use sbm:app/types@0.1.0.{error};
+
+    /// Lists detected service manager metadata and parsed units as JSON.
+    list-services: func() -> result<string, error>;
+}
+
+interface jobs {
+    use sbm:app/types@0.1.0.{error};
+
+    /// Streams live log output (`journalctl -f` or `logread -f`) for a verified unit key.
+    tail-logs: func(unit: string) -> result<s32, error>;
+}
+
+interface ui {
+    use sbm:app/types@0.1.0.{error};
+
+    /// Reactive declarative UI specification (`sbm_plugin_sdk::UiSpec` JSON).
+    spec: func() -> result<string, error>;
+
+    /// Async state-mutation handler returning `UiActionResult` JSON.
+    action: func(action-id: string, payload: string) -> result<string, error>;
+
+    /// Compact server-detail card (`UiNode` JSON).
+    card: func() -> result<string, error>;
+}
+
+world services {
+    include sbm:app/imports@0.1.0;
+    export api;
+    export jobs;
+    export ui;
+}

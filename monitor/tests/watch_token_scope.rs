@@ -268,12 +268,6 @@ fn forbidden_routes() -> Vec<(Method, &'static str, Option<serde_json::Value>)> 
             "/api/v1/process",
             Some(json!({ "pid": 4_000_000_000i64, "start_id": "1", "signal": "kill" })),
         ),
-        (Method::GET, "/api/v1/services", None),
-        (
-            Method::POST,
-            "/api/v1/services",
-            Some(json!({ "key": "system:definitely-not-a-unit.service", "action": "start" })),
-        ),
         (Method::GET, "/api/v1/containers", None),
         (
             Method::POST,

@@ -36,7 +36,6 @@ pub mod proc;
 pub mod proxy;
 pub mod protocol;
 pub mod script;
-pub mod service;
 pub mod shares;
 pub mod smart;
 pub mod snippet;

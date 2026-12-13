@@ -184,7 +184,7 @@
   $effect(() => () => abort?.abort())
 
   const ITEM: Record<SearchItem['kind'], { app: string; glyph: string; tone: IconTone }> = {
-    service: { app: 'serverbox.services', glyph: 'settings_suggest', tone: 'bright' },
+    service: { app: 'lk.services', glyph: 'settings_applications', tone: 'bright' },
     process: { app: 'serverbox.process', glyph: 'memory', tone: 'ink' },
     file: { app: 'serverbox.files', glyph: 'description', tone: 'soft' },
     container: { app: 'serverbox.containers', glyph: 'deployed_code', tone: 'pale' },
@@ -192,6 +192,7 @@
   const kindLabel = (k: SearchItem['kind']) => app(ITEM[k].app)?.title($LL) ?? k
 
   function openItem(i: SearchItem) {
+    if (i.kind === 'service' && !app('lk.services')) return
     desk.spotlight = false
     switch (i.kind) {
       case 'file': {
@@ -200,7 +201,7 @@
         break
       }
       case 'service':
-        desk.open('serverbox.services', { appState: { query: i.ref } })
+        desk.open('lk.services', { appState: { query: i.ref } })
         break
       case 'process':
         desk.open('serverbox.process', { appState: { query: i.title } })

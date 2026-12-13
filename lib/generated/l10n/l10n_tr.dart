@@ -1518,111 +1518,6 @@ class AppLocalizationsTr extends AppLocalizations {
   String get stopping => 'Durduruluyor';
 
   @override
-  String get serviceManagerUnsupported => 'Desteklenmeyen hizmet yöneticisi';
-
-  @override
-  String get serviceManagerUnsupportedTip =>
-      'Bu sunucu ServerBox\'ın henüz desteklemediği bir hizmet yöneticisi kullanıyor. systemd, procd ve OpenRC desteklenir.';
-
-  @override
-  String serviceManagerFmt(String manager) {
-    return '$manager tarafından yönetiliyor';
-  }
-
-  @override
-  String get serviceListFailed => 'Hizmetler listelenemedi';
-
-  @override
-  String get serviceDetailsUnavailable =>
-      'Bazı hizmet ayrıntıları kullanılamıyor';
-
-  @override
-  String get serviceDetailsUnavailableTip =>
-      'Liste kullanılabilir, ancak yönetici tüm durum veya otomatik başlatma bilgilerini döndürmedi.';
-
-  @override
-  String get systemdUserScopeMissing => 'Kullanıcı unit\'leri listelenmiyor';
-
-  @override
-  String get systemdUserScopeMissingTip =>
-      'Bu hesabın sunucuda kullanıcı oturum veri yolu yok, bu yüzden yalnızca sistem unit\'leri gösteriliyor.';
-
-  @override
-  String get serviceSearchHint => 'Birim adı';
-
-  @override
-  String get serviceNeedsAttention => 'Dikkat gerektirir';
-
-  @override
-  String serviceOtherUnits(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: '$count diğer unit',
-      one: '1 diğer unit',
-    );
-    return '$_temp0';
-  }
-
-  @override
-  String get serviceUnit => 'Birim';
-
-  @override
-  String get serviceUnitType => 'Tür';
-
-  @override
-  String get serviceScope => 'Kapsam';
-
-  @override
-  String get serviceStartup => 'Başlangıç';
-
-  @override
-  String serviceUpFor(String duration) {
-    return '$duration süredir çalışıyor';
-  }
-
-  @override
-  String serviceDownFor(String duration) {
-    return '$duration süredir durmuş';
-  }
-
-  @override
-  String serviceNextIn(String duration) {
-    return 'Sonraki çalışma: $duration sonra';
-  }
-
-  @override
-  String serviceStoppedAgo(String duration) {
-    return '$duration önce durduruldu';
-  }
-
-  @override
-  String serviceExitStatus(int code) {
-    return 'çıkış durumu $code';
-  }
-
-  @override
-  String get serviceFullJournal => 'Tam günlük';
-
-  @override
-  String get serviceUnitFile => 'Birim dosyası';
-
-  @override
-  String serviceJournalRecent(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: 'Son $count satır',
-      one: 'Son satır',
-    );
-    return '$_temp0';
-  }
-
-  @override
-  String get serviceJournalUnreadable =>
-      'Bu hesap journal kayıtlarını okuyamıyor';
-
-  @override
   String get serverUnreachable => 'Bu sunucuda komut çalıştırılamadı';
 
   @override
@@ -7288,9 +7183,6 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get monitorMcpScopeProcess => 'Süreçler';
-
-  @override
-  String get monitorMcpScopeService => 'Hizmetler';
 
   @override
   String get monitorMcpScopeContainer => 'Konteynerler';

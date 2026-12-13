@@ -29,7 +29,6 @@ import 'package:server_box/view/page/plugin/run.dart';
 import 'package:server_box/view/page/port_forward.dart';
 import 'package:server_box/view/page/process/process.dart';
 import 'package:server_box/view/page/server/widget/server_power.dart';
-import 'package:server_box/view/page/services/services.dart';
 import 'package:server_box/view/page/shares/page.dart';
 import 'package:server_box/view/page/ssh/snippet_run.dart';
 import 'package:server_box/view/page/storage/page.dart';
@@ -768,12 +767,6 @@ void runServerFunc(
         // terminal — so nothing to connect here either.
         final args = SpiRequiredArgs(spi);
         unawaited(IPerfPage.route.go(context, args));
-        break;
-      case ServerFuncBtn.systemd:
-        if (!await _ensureExec(context, spi.id, ref)) return;
-        if (!context.mounted) return;
-        final args = SpiRequiredArgs(spi);
-        unawaited(ServicesPage.route.go(context, args));
         break;
       case ServerFuncBtn.power:
         if (!await _ensureExec(context, spi.id, ref)) return;

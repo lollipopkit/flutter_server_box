@@ -1441,97 +1441,6 @@ class AppLocalizationsKo extends AppLocalizations {
   String get stopping => '중지 중';
 
   @override
-  String get serviceManagerUnsupported => '지원되지 않는 서비스 관리자';
-
-  @override
-  String get serviceManagerUnsupportedTip =>
-      '이 서버의 서비스 관리자는 아직 ServerBox에서 지원되지 않습니다. systemd, procd 및 OpenRC를 지원합니다.';
-
-  @override
-  String serviceManagerFmt(String manager) {
-    return '$manager에서 관리';
-  }
-
-  @override
-  String get serviceListFailed => '서비스 목록을 가져올 수 없습니다';
-
-  @override
-  String get serviceDetailsUnavailable => '일부 서비스 세부 정보를 사용할 수 없습니다';
-
-  @override
-  String get serviceDetailsUnavailableTip =>
-      '서비스 목록은 사용할 수 있지만 상태 또는 자동 시작 정보가 모두 반환되지 않았습니다.';
-
-  @override
-  String get systemdUserScopeMissing => '사용자 unit이 나열되지 않았습니다';
-
-  @override
-  String get systemdUserScopeMissingTip =>
-      '이 계정에는 서버에 사용자 세션 버스가 없어 시스템 unit만 표시됩니다.';
-
-  @override
-  String get serviceSearchHint => '유닛 이름';
-
-  @override
-  String get serviceNeedsAttention => '확인 필요';
-
-  @override
-  String serviceOtherUnits(int count) {
-    return '다른 unit $count개';
-  }
-
-  @override
-  String get serviceUnit => '유닛';
-
-  @override
-  String get serviceUnitType => '유형';
-
-  @override
-  String get serviceScope => '범위';
-
-  @override
-  String get serviceStartup => '시작 설정';
-
-  @override
-  String serviceUpFor(String duration) {
-    return '$duration 동안 실행 중';
-  }
-
-  @override
-  String serviceDownFor(String duration) {
-    return '$duration 동안 중지됨';
-  }
-
-  @override
-  String serviceNextIn(String duration) {
-    return '다음 실행까지 $duration';
-  }
-
-  @override
-  String serviceStoppedAgo(String duration) {
-    return '$duration 전에 중지됨';
-  }
-
-  @override
-  String serviceExitStatus(int code) {
-    return '종료 상태 $code';
-  }
-
-  @override
-  String get serviceFullJournal => '전체 로그';
-
-  @override
-  String get serviceUnitFile => '유닛 파일';
-
-  @override
-  String serviceJournalRecent(int count) {
-    return '최근 $count행';
-  }
-
-  @override
-  String get serviceJournalUnreadable => '이 계정은 journal을 읽을 수 없습니다';
-
-  @override
   String get serverUnreachable => '이 서버에서 명령을 실행할 수 없습니다';
 
   @override
@@ -7021,9 +6930,6 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get monitorMcpScopeProcess => '프로세스';
-
-  @override
-  String get monitorMcpScopeService => '서비스';
 
   @override
   String get monitorMcpScopeContainer => '컨테이너';

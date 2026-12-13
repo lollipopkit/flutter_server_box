@@ -5,7 +5,6 @@ use serde_json::{Value, json};
 
 use super::containers::{self, ContainerPart};
 use super::processes::{self, KillRequest, StopRefused};
-use super::services::{self, ServiceActRequest, ServicePart, ServiceRefused};
 use super::{Audit, Machine, Run, Stage, tmux};
 use crate::access::{CommandPolicy, evaluate_layers};
 use crate::{CallToolResult, structured, tool_error};
@@ -28,14 +27,6 @@ pub async fn call(m: &dyn Machine, name: &str, arguments: &Value) -> Option<Call
                 },
             };
             to_result(&processes::table(m, sort, ascending).await)
-        }
-        "services" => {
-            let part: ServicePart = match optional(arguments, "part") {
-                Ok(part) => part.unwrap_or_default(),
-                Err(e) => return Some(tool_error(format!("invalid part: {e}"))),
-            };
-            let key = arguments.get("key").and_then(Value::as_str);
-            to_result(&services::listing(m, part, key).await)
         }
         "containers" => {
             let part: ContainerPart = match optional(arguments, "part") {
@@ -74,19 +65,6 @@ pub async fn call(m: &dyn Machine, name: &str, arguments: &Value) -> Option<Call
                 Err(StopRefused::Unsafe) => tool_error(
                     "this PID cannot be signalled safely: the listing reported no start identity to check it against",
                 ),
-            }
-        }
-        "service_action" => {
-            let mut request: ServiceActRequest = match parse(arguments) {
-                Ok(r) => r,
-                Err(e) => return Some(tool_error(e)),
-            };
-            request.password = None;
-            match services::perform(m, request).await {
-                Ok(response) => to_result(&response),
-                Err(ServiceRefused::Unsupported) => tool_error("this machine has no service manager that is talked to"),
-                Err(ServiceRefused::NoSuchUnit) => tool_error("no such unit in the current listing"),
-                Err(ServiceRefused::Unreadable) => tool_error("the unit listing could not be read; nothing was run"),
             }
         }
         "container_action" => {

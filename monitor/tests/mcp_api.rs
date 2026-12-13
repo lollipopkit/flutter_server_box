@@ -203,7 +203,6 @@ async fn a_default_token_gets_full_control_and_runs_commands_out_of_the_box() {
         "fs_write",
         "run_command",
         "kill_process",
-        "service_action",
         "container_action",
         "virt_power",
         "stack_action",
@@ -424,7 +423,7 @@ async fn filesystem_tools_manage_files_and_protect_agent_state() {
 #[ntex::test]
 async fn a_machine_tool_refuses_before_it_acts() {
     let (srv, _) = server().await;
-    let (_, token) = mint(&srv, "t", &["read", "process", "service", "container"]).await;
+    let (_, token) = mint(&srv, "t", &["read", "process", "container"]).await;
     let mcp = Mcp::new(&srv, Some(token));
     for bad in [
         json!({ "part": "logs" }),
@@ -445,14 +444,6 @@ async fn a_machine_tool_refuses_before_it_acts() {
             .await;
         assert_eq!(body["result"]["isError"], true, "{arguments}: {body}");
     }
-    let (_, body) = mcp
-        .post(rpc(
-            2,
-            "tools/call",
-            json!({ "name": "service_action", "arguments": { "key": "system:nothing.service", "action": "restart" } }),
-        ))
-        .await;
-    assert_eq!(body["result"]["isError"], true, "{body}");
     let (_, body) = mcp
         .post(rpc(
             3,

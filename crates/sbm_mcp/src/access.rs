@@ -29,8 +29,6 @@ pub enum Scope {
     Exec,
     /// Signalling processes (`kill_process`).
     Process,
-    /// Starting, stopping, restarting, enabling or disabling services (`service_action`).
-    Service,
     /// Managing containers and images (`container_action`).
     Container,
     /// Controlling virtual machines and LXC containers (`virt_power`).
@@ -51,7 +49,6 @@ impl Scope {
         Scope::FsWrite,
         Scope::Exec,
         Scope::Process,
-        Scope::Service,
         Scope::Container,
         Scope::Virt,
         Scope::Stacks,
@@ -64,7 +61,6 @@ impl Scope {
         Scope::Read,
         Scope::Exec,
         Scope::Process,
-        Scope::Service,
         Scope::Container,
         Scope::Settings,
     ];
@@ -76,7 +72,6 @@ impl Scope {
             Scope::FsWrite => "fs_write",
             Scope::Exec => "exec",
             Scope::Process => "process",
-            Scope::Service => "service",
             Scope::Container => "container",
             Scope::Virt => "virt",
             Scope::Stacks => "stacks",
@@ -88,7 +83,7 @@ impl Scope {
     /// Retired scope names ignored on read/validation so existing configs and
     /// older clients keep working after a feature migrates to a plugin.
     /// TODO: remove once all clients have migrated past these scopes.
-    pub const RETIRED: &'static [&'static str] = &["cron"];
+    pub const RETIRED: &'static [&'static str] = &["cron", "service"];
 
     pub fn is_retired(s: &str) -> bool {
         Self::RETIRED.contains(&s)
