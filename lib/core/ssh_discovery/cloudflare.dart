@@ -4,9 +4,7 @@ import 'package:fl_tty/fl_tty.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/ssh_discovery/ssh_discovery.dart';
-import 'package:server_box/data/model/route/legacy_spi.dart';
-import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
+import 'package:server_box/core/ssh_discovery/ssh_host_draft.dart';
 
 /// The `ssh://` hostnames of the Cloudflare Tunnels an API token can read,
 /// added with `cloudflared access ssh` as their ProxyCommand.
@@ -167,9 +165,10 @@ final class CloudflareDiscovery implements SshDiscovery {
       hosts.add(
         DiscoveredSshHost(
           key: hostname,
-          server: LegacySpiData(
-            base: Spi(name: hostname, id: ShortId.generate()),
-            ssh: SshCredential(ip: hostname, proxyCommand: proxyCommand),
+          server: SshHostDraft(
+            name: hostname,
+            host: hostname,
+            proxyCommand: proxyCommand,
           ),
           detail: [?tunnel['name'] as String?, service].join(' · '),
           online: online,
