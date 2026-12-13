@@ -21,8 +21,28 @@ pub const DETAIL_KEYS_MARKER: &str = "SrvBoxUserDetail.Keys";
 pub const DETAIL_SUDO_MARKER: &str = "SrvBoxUserDetail.Sudo";
 pub const DETAIL_KEYS_READ_MARKER: &str = "SrvBoxUserDetail.KeysRead";
 
-const KEY_TYPE_FILTER: &str =
-    r"awk '!/^[[:space:]]*#/ { for (i = 1; i <= NF; i++) if ($i ~ /^(ssh-|ecdsa-|sk-)/) { print $i; break } }'";
+/// Quote-aware extraction of the SSH key-type token from each `authorized_keys`
+/// line, skipping `#` comments and any leading options field (including quoted
+/// spaces such as `command="echo ssh-rsa"`).
+const KEY_TYPE_FILTER: &str = concat!(
+    r#"awk '!/^[[:space:]]*(#|$)/ { "#,
+    r#"s = $0; sub(/^[[:space:]]+/, "", s); "#,
+    r#"split(s, f, /[[:space:]]+/); "#,
+    r#"if (f[1] ~ /^(ssh-|ecdsa-|sk-)/) { print f[1]; next } "#,
+    r#"inq = 0; esc = 0; pos = 0; len = length(s); "#,
+    r#"for (i = 1; i <= len; i++) { "#,
+    r#"c = substr(s, i, 1); "#,
+    r#"if (esc) { esc = 0; continue } "#,
+    r#"if (inq && c == "\\") { esc = 1; continue } "#,
+    r#"if (c == "\"") { inq = !inq; continue } "#,
+    r#"if (!inq && (c == " " || c == "\t")) { pos = i; break } "#,
+    r#"} "#,
+    r#"if (pos > 0) { "#,
+    r#"rest = substr(s, pos + 1); sub(/^[[:space:]]+/, "", rest); "#,
+    r#"split(rest, g, /[[:space:]]+/); "#,
+    r#"if (g[1] ~ /^(ssh-|ecdsa-|sk-)/) print g[1]; "#,
+    r#"} }'"#,
+);
 
 const ADMIN_GROUPS: &[&str] = &["sudo", "wheel", "admin"];
 
@@ -449,8 +469,7 @@ pub fn detail_script(user: &SystemUser) -> Result<String, UserError> {
         format!("passwd -S {name} 2>/dev/null || true"),
         format!("printf '{DETAIL_KEYS_MARKER}\\n'"),
         format!("if [ -r {keys} ]; then"),
-        format!("printf '{DETAIL_KEYS_READ_MARKER}\\n'"),
-        format!("{KEY_TYPE_FILTER} < {keys} 2>/dev/null"),
+        format!("{KEY_TYPE_FILTER} < {keys} 2>/dev/null && printf '{DETAIL_KEYS_READ_MARKER}\\n'"),
         "fi".to_string(),
         format!("printf '{DETAIL_SUDO_MARKER}\\n'"),
         // Avoid invoking `sudo -nlU` as non-root without NOPASSWD (Debian/OMV `mail_badpass`).
@@ -535,11 +554,11 @@ pub fn parse_detail(output: &str, name: &str) -> UserDetail {
     }
 
     if let Some(lines) = sections.get(DETAIL_KEYS_MARKER)
-        && lines.first().is_some_and(|line| line.trim() == DETAIL_KEYS_READ_MARKER)
+        && lines.last().is_some_and(|line| line.trim() == DETAIL_KEYS_READ_MARKER)
     {
         let mut count = 0usize;
         let mut types: Vec<String> = Vec::new();
-        for line in &lines[1..] {
+        for line in &lines[..lines.len() - 1] {
             if let Some(key_type) = ssh_key_type(line) {
                 count += 1;
                 if !types.contains(&key_type) {
@@ -762,6 +781,124 @@ pub fn delete_command(user: &SystemUser, remove_home: bool) -> Result<String, Us
     Ok(args.join(" "))
 }
 
+/// Baseline snapshot of editable account fields captured when the editor was
+/// opened, used to merge edits against concurrent changes on the host.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UserEditBaseline {
+    pub comment: String,
+    pub home: String,
+    pub shell: String,
+    pub primary_group: String,
+    pub supplementary_groups: Vec<String>,
+}
+
+/// Applies only the fields the operator changed relative to [`baseline`] onto
+/// the freshly read [`current`] account, preserving concurrent edits (such as
+/// supplementary groups added by another administrator while the sheet was open).
+pub fn merge_user_edit(
+    current: &SystemUser,
+    baseline: &UserEditBaseline,
+    draft: &UserDraft,
+) -> UserDraft {
+    let base_groups = sorted_members(&baseline.supplementary_groups);
+    let draft_groups = sorted_members(&draft.supplementary_groups);
+    let mut merged_groups: Vec<String> = current
+        .supplementary_groups
+        .iter()
+        .filter(|g| !(base_groups.contains(g) && !draft_groups.contains(g)))
+        .cloned()
+        .collect();
+    for g in &draft_groups {
+        if !base_groups.contains(g) && !merged_groups.contains(g) {
+            merged_groups.push(g.clone());
+        }
+    }
+    merged_groups.sort();
+    merged_groups.dedup();
+
+    UserDraft {
+        name: draft.name.clone(),
+        comment: if draft.comment != baseline.comment {
+            draft.comment.clone()
+        } else {
+            current.comment.clone()
+        },
+        home: if draft.home != baseline.home {
+            draft.home.clone()
+        } else {
+            current.home.clone()
+        },
+        shell: if draft.shell != baseline.shell {
+            draft.shell.clone()
+        } else {
+            current.shell.clone()
+        },
+        primary_group: if draft.primary_group != baseline.primary_group {
+            draft.primary_group.clone()
+        } else {
+            current.primary_group.clone().unwrap_or_default()
+        },
+        supplementary_groups: merged_groups,
+        create_home: draft.create_home,
+        move_home: draft.move_home,
+        system: draft.system,
+        password: draft.password.clone(),
+    }
+}
+
+/// Applies membership additions/removals relative to [`baseline_members`] onto
+/// the freshly read [`current`] group, preserving concurrent membership changes.
+pub fn merge_group_edit(
+    current: &SystemGroup,
+    baseline_members: &[String],
+    draft: &GroupDraft,
+) -> GroupDraft {
+    let base = sorted_members(baseline_members);
+    let wanted = sorted_members(&draft.members);
+    let mut merged: Vec<String> = current
+        .members
+        .iter()
+        .filter(|m| !(base.contains(m) && !wanted.contains(m)))
+        .cloned()
+        .collect();
+    for m in &wanted {
+        if !base.contains(m) && !merged.contains(m) {
+            merged.push(m.clone());
+        }
+    }
+    merged.sort();
+    merged.dedup();
+
+    GroupDraft { name: draft.name.clone(), members: merged, system: draft.system }
+}
+
+pub fn group_add_command(draft: &GroupDraft, accounts: &[String]) -> Result<String, UserError> {
+    if let Some(error) = validate_group_draft(draft, None, accounts) {
+        return Err(error);
+    }
+    let mut command = String::from("groupadd ");
+    if draft.system {
+        command.push_str("-r ");
+    }
+    command.push_str(&single_quote(&draft.name));
+    if draft.members.is_empty() {
+        return Ok(command);
+    }
+    Ok(format!(
+        "set -e\ncommand -v gpasswd >/dev/null || {{ echo 'gpasswd: not found' >&2; exit 127; }}\n{command}"
+    ))
+}
+
+pub fn group_set_members_command(
+    group: &str,
+    members: &[String],
+) -> Result<String, UserError> {
+    if !valid_name(group) {
+        return Err(UserError::InvalidName);
+    }
+    Ok(gpasswd_members(group, members))
+}
+
 pub fn group_create_command(draft: &GroupDraft, accounts: &[String]) -> Result<String, UserError> {
     if let Some(error) = validate_group_draft(draft, None, accounts) {
         return Err(error);
@@ -962,12 +1099,12 @@ alice:$6$hash:20000:0:99999:7:::
 SrvBoxUserDetail.Status
 alice P 10/04/2024 0 99999 7 -1
 SrvBoxUserDetail.Keys
-SrvBoxUserDetail.KeysRead
 # ssh-rsa commented-out-key
 ssh-ed25519
 ssh-ed25519
 sk-ssh-ed25519@openssh.com
 ecdsa-sha2-nistp256
+SrvBoxUserDetail.KeysRead
 SrvBoxUserDetail.Sudo
 User alice may run the following commands on host:
     (ALL : ALL) NOPASSWD: ALL
@@ -986,12 +1123,64 @@ User alice may run the following commands on host:
     }
 
     #[test]
-    fn detail_script_redirects_authorized_keys_and_skips_comments() {
+    fn detail_script_redirects_authorized_keys_and_emits_marker_only_on_success() {
         let cat = parse_list(SAMPLE_LIST).unwrap();
         let alice = cat.find("alice").unwrap();
         let script = detail_script(alice).unwrap();
-        assert!(script.contains("!/^[[:space:]]*#/"));
-        assert!(script.contains("< '/home/alice/.ssh/authorized_keys'"));
+        assert!(script.contains("!/^[[:space:]]*(#|$)/"));
+        assert!(script.contains("< '/home/alice/.ssh/authorized_keys' 2>/dev/null && printf 'SrvBoxUserDetail.KeysRead\\n'"));
+    }
+
+    #[test]
+    fn merge_user_and_group_edits_preserve_concurrent_membership_changes() {
+        let current_user = SystemUser {
+            name: "alice".into(),
+            uid: 1000,
+            gid: 1000,
+            comment: "Alice".into(),
+            home: "/home/alice".into(),
+            shell: "/bin/bash".into(),
+            primary_group: Some("alice".into()),
+            supplementary_groups: vec!["deploy".into(), "developers".into()],
+        };
+        let baseline = UserEditBaseline {
+            comment: "Alice".into(),
+            home: "/home/alice".into(),
+            shell: "/bin/bash".into(),
+            primary_group: "alice".into(),
+            supplementary_groups: vec!["developers".into()],
+        };
+        let draft = UserDraft {
+            name: "alice".into(),
+            comment: "Alice Smith".into(),
+            home: "/home/alice".into(),
+            shell: "/bin/bash".into(),
+            primary_group: "alice".into(),
+            supplementary_groups: vec!["developers".into()],
+            create_home: true,
+            move_home: false,
+            system: false,
+            password: None,
+        };
+        let merged = merge_user_edit(&current_user, &baseline, &draft);
+        assert_eq!(merged.supplementary_groups, vec!["deploy", "developers"]);
+        let cmd = edit_command(&current_user, &merged).unwrap();
+        assert_eq!(cmd, "usermod -c 'Alice Smith' 'alice'");
+
+        let current_group = SystemGroup {
+            name: "devs".into(),
+            gid: 1200,
+            members: vec!["alice".into(), "bob".into()],
+            primary_members: vec![],
+            local: true,
+        };
+        let g_draft = GroupDraft {
+            name: "devs".into(),
+            members: vec!["alice".into(), "carol".into()],
+            system: false,
+        };
+        let merged_group = merge_group_edit(&current_group, &["alice".into()], &g_draft);
+        assert_eq!(merged_group.members, vec!["alice", "bob", "carol"]);
     }
 
     #[test]

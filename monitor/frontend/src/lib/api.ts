@@ -1325,6 +1325,17 @@ export const api = {
   runStorageMaintenance: (task: MaintenanceKind) =>
     request<{ maintenance: MaintenanceTask[] }>(`/storage/maintenance/${task}/run`, { method: 'POST' }),
   getShares: () => request<SharesView>('/shares', {}),
+  /// Legacy fallback for older Monitor agents whose `/shares` omits `accounts`.
+  /// TODO: remove once shares migrates to `lk.shares` plugin.
+  getLegacyShareAccounts: async (): Promise<string[]> => {
+    const view = await request<{ users?: Array<{ name: string; system?: boolean; is_root?: boolean }> }>(
+      '/system-users?part=list',
+      {},
+      undefined,
+      MACHINE_TIMEOUT_MS,
+    )
+    return (view.users ?? []).filter((u) => !u.system && !u.is_root).map((u) => u.name)
+  },
   shareConnections: (sudoPassword = '') =>
     request<ShareConnections>(
       '/shares/connections',

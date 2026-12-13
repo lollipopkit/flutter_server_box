@@ -47,44 +47,24 @@ async fn read(state: &AppState) -> Option<sh::Shares> {
     }
 }
 
-/// Regular non-root Linux accounts for SMB password/user selection.
+/// Regular non-root Linux accounts (including directory accounts via `getent`)
+/// for SMB password/user selection.
 /// TODO: remove once shares migrates to `lk.shares` plugin.
-#[cfg(target_os = "linux")]
-fn local_regular_accounts() -> Vec<String> {
-    let uid_min: u32 = std::fs::read_to_string("/etc/login.defs")
-        .ok()
-        .and_then(|raw| {
-            raw.lines().find_map(|l| {
-                let mut parts = l.split_whitespace();
-                (parts.next() == Some("UID_MIN")).then(|| parts.next().and_then(|v| v.parse().ok())).flatten()
-            })
-        })
-        .unwrap_or(1000);
-    let Ok(passwd) = std::fs::read_to_string("/etc/passwd") else { return Vec::new() };
-    let mut out: Vec<String> = passwd
-        .lines()
-        .filter_map(|line| {
-            let mut parts = line.split(':');
-            let name = parts.next()?.trim();
-            let _pw = parts.next()?;
-            let uid: u32 = parts.next()?.parse().ok()?;
-            (!name.is_empty() && uid >= uid_min && uid != 0 && name != "root" && name != "nobody").then(|| name.to_string())
-        })
-        .collect();
-    out.sort();
-    out.dedup();
-    out
+async fn read_regular_accounts(state: &AppState) -> Vec<String> {
+    if !cfg!(target_os = "linux") {
+        return Vec::new();
+    }
+    let limits = super::machine::at_least(&state.remote_access.exec, 1 << 20);
+    match super::exec::run(sh::REGULAR_ACCOUNTS_COMMAND, None, None, &limits).await {
+        Ok(out) if !out.timed_out && out.exit_code == Some(0) => sh::parse_regular_accounts(&out.stdout),
+        _ => Vec::new(),
+    }
 }
 
-#[cfg(not(target_os = "linux"))]
-fn local_regular_accounts() -> Vec<String> {
-    Vec::new()
-}
-
-fn answer(shares: sh::Shares, job: Option<serde_json::Value>) -> HttpResponse {
+async fn answer(state: &AppState, shares: sh::Shares, job: Option<serde_json::Value>) -> HttpResponse {
     let mut body = serde_json::to_value(shares).unwrap_or_default();
     body["job"] = job.unwrap_or(serde_json::Value::Null);
-    body["accounts"] = json!(local_regular_accounts());
+    body["accounts"] = json!(read_regular_accounts(state).await);
     HttpResponse::Ok().json(&body)
 }
 
@@ -95,7 +75,7 @@ pub async fn view(req: HttpRequest, state: Arc<AppState>) -> Result<HttpResponse
     }
     let Some(shares) = read(&state).await else { return Ok(super::respond::error_u16(502, "unreadable")) };
     let job = state.shares.current().map(|j| serde_json::to_value(j.view(0)).unwrap_or_default());
-    Ok(answer(shares, job))
+    Ok(answer(&state, shares, job).await)
 }
 
 /// Runs [script] as root and says how it went the way the endpoints answer
@@ -151,7 +131,7 @@ pub async fn set_smb(req: HttpRequest, body: web::types::Json<SmbBody>, state: A
     let names: Vec<&str> = shares.iter().map(|s| s.name.as_str()).collect();
     record(&req, &state, format!("shares smb {}", names.join(","))).await;
     let Some(now) = read(&state).await else { return Ok(super::respond::error_u16(502, "unreadable")) };
-    Ok(answer(now, None))
+    Ok(answer(&state, now, None).await)
 }
 
 #[derive(Deserialize)]
@@ -175,7 +155,7 @@ pub async fn set_nfs(req: HttpRequest, body: web::types::Json<NfsBody>, state: A
     let paths: Vec<&str> = exports.iter().map(|e| e.path.as_str()).collect();
     record(&req, &state, format!("shares nfs {}", paths.join(","))).await;
     let Some(now) = read(&state).await else { return Ok(super::respond::error_u16(502, "unreadable")) };
-    Ok(answer(now, None))
+    Ok(answer(&state, now, None).await)
 }
 
 #[derive(Deserialize)]

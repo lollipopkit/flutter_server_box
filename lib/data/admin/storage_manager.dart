@@ -74,6 +74,14 @@ abstract final class StorageManager {
     return ffi.storageParseHealth(raw: result.stdout);
   }
 
+  /// Current effective account name on the target machine.
+  /// TODO: remove once storage migrates to `lk.storage` plugin.
+  static Future<String?> currentUser(CommandExec exec) async {
+    final result = await exec.run(ffi.storageCurrentUserScript());
+    if (!result.succeeded) return null;
+    return ffi.storageParseCurrentUser(raw: result.stdout);
+  }
+
   static Future<void> act(
     CommandExec exec,
     StorageAction action, {

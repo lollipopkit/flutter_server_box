@@ -55,6 +55,16 @@ int sharesExitNotAFolder() =>
 int sharesExitRefused() =>
     RustLib.instance.api.crateApiSharesSharesExitRefused();
 
+/// Regular non-root Linux accounts script (including NSS/LDAP via `getent`).
+/// TODO: remove once shares migrates to `lk.shares` plugin.
+String sharesRegularAccountsScript() =>
+    RustLib.instance.api.crateApiSharesSharesRegularAccountsScript();
+
+/// Parses [`shares_regular_accounts_script`] output.
+/// TODO: remove once shares migrates to `lk.shares` plugin.
+List<String> sharesParseRegularAccounts({required String raw}) =>
+    RustLib.instance.api.crateApiSharesSharesParseRegularAccounts(raw: raw);
+
 class Connections {
   final List<SmbConnection> smb;
   final List<String> nfs;

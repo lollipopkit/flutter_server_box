@@ -26,6 +26,11 @@ fn open_user_editor_from_row() -> UiActionSpec {
         .with_from_row("draftUserShell", "shell")
         .with_from_row("draftUserPrimaryGroup", "primaryGroup")
         .with_from_row("draftUserExtraGroups", "extraGroupsCsv")
+        .with_from_row("origUserComment", "comment")
+        .with_from_row("origUserHome", "home")
+        .with_from_row("origUserShell", "shell")
+        .with_from_row("origUserPrimaryGroup", "primaryGroup")
+        .with_from_row("origUserExtraGroups", "extraGroupsCsv")
 }
 
 fn open_user_delete_from_row() -> UiActionSpec {
@@ -84,6 +89,7 @@ fn open_group_editor_from_row() -> UiActionSpec {
         .with_set("draftGroupSystem", false)
         .with_from_row("draftGroupName", "name")
         .with_from_row("draftGroupMembers", "membersCsv")
+        .with_from_row("origGroupMembers", "membersCsv")
 }
 
 fn group_menu_actions() -> Vec<UiItemMenuAction> {
@@ -773,6 +779,11 @@ pub fn build_spec() -> UiSpec {
             "draftUserCreateHome",
             "draftUserMoveHome",
             "draftUserSystem",
+            "origUserComment",
+            "origUserHome",
+            "origUserShell",
+            "origUserPrimaryGroup",
+            "origUserExtraGroups",
         ])),
         destructive: false,
     };
@@ -857,6 +868,7 @@ pub fn build_spec() -> UiSpec {
             "draftGroupName",
             "draftGroupMembers",
             "draftGroupSystem",
+            "origGroupMembers",
         ])),
         destructive: false,
     };
@@ -911,12 +923,18 @@ pub fn build_spec() -> UiSpec {
         .state("draftUserCreateHome", true)
         .state("draftUserMoveHome", false)
         .state("draftUserSystem", false)
+        .state("origUserComment", "")
+        .state("origUserHome", "")
+        .state("origUserShell", "")
+        .state("origUserPrimaryGroup", "")
+        .state("origUserExtraGroups", "")
         .state("deleteUserName", "")
         .state("deleteUserRemoveHome", false)
         .state("draftGroupIsEdit", false)
         .state("draftGroupName", "")
         .state("draftGroupMembers", "")
         .state("draftGroupSystem", false)
+        .state("origGroupMembers", "")
         // Derived reactive pipelines (evaluated locally at 0ms in Riverpod / Svelte 5)
         .derived(UiDerived {
             id: "searchedUsers".into(),
@@ -1103,8 +1121,9 @@ mod guest {
     use crate::build_spec;
     use crate::model::{
         GroupDraft, LIST_SCRIPT, PasswordState, SystemGroup, SystemUser, UserCatalog, UserDraft,
-        UserError, create_command, delete_command, detail_script, edit_command, format_days_ymd,
-        group_create_command, group_delete_command, group_edit_command, parse_csv_names,
+        UserEditBaseline, UserError, create_command, delete_command, detail_script, edit_command,
+        format_days_ymd, group_add_command, group_delete_command, group_edit_command,
+        group_set_members_command, merge_group_edit, merge_user_edit, parse_csv_names,
         parse_detail, parse_list,
     };
     use exports::lk::users::api::Guest as ApiGuest;
@@ -1131,10 +1150,6 @@ mod guest {
 
     fn read_catalog() -> Result<CatalogRead, Error> {
         let out = host::exec(LIST_SCRIPT, None)?;
-        let stdout = String::from_utf8_lossy(&out.stdout);
-        if stdout.contains(crate::model::UNSUPPORTED_OS_MARKER) {
-            return Ok(CatalogRead::UnsupportedOs);
-        }
         if out.status != 0 {
             let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
             return Err(Error::Internal(if stderr.is_empty() {
@@ -1143,11 +1158,38 @@ mod guest {
                 stderr
             }));
         }
+        let stdout = String::from_utf8_lossy(&out.stdout);
         match parse_list(&stdout) {
             Ok(cat) => Ok(CatalogRead::Ok(cat)),
             Err(UserError::UnsupportedOs) => Ok(CatalogRead::UnsupportedOs),
             Err(e) => Err(map_user_err(e)),
         }
+    }
+
+    fn finish_after_mutation(
+        success_msg: String,
+        close_sheet: bool,
+        pop_page: bool,
+        clear_password: bool,
+    ) -> UiActionResult {
+        let (mut out, toast_tone, toast_msg) = match load_snapshot() {
+            Ok(snap) => (snap, UiTone::Success, success_msg),
+            Err(err) => (
+                UiActionResult::new(),
+                UiTone::Warning,
+                format!("{success_msg}, but refresh failed ({err:?}). Tap Refresh to reload."),
+            ),
+        };
+        if clear_password {
+            out = out.set("draftUserPassword", "");
+        }
+        if close_sheet {
+            out = out.close_sheet();
+        }
+        if pop_page {
+            out = out.effect(UiEffect::PopPage);
+        }
+        out.toast(toast_tone, toast_msg)
     }
 
     fn require_catalog() -> Result<UserCatalog, Error> {
@@ -1420,14 +1462,21 @@ mod guest {
                     let user = cat
                         .find(name)
                         .ok_or_else(|| Error::NotFound(format!("user '{name}' not found")))?;
+                    let pg = user.primary_group.clone().unwrap_or_default();
+                    let extra = user.supplementary_groups.join(", ");
                     UiActionResult::new()
                         .set("draftUserIsEdit", true)
                         .set("draftUserName", user.name.clone())
                         .set("draftUserComment", user.comment.clone())
                         .set("draftUserHome", user.home.clone())
                         .set("draftUserShell", user.shell.clone())
-                        .set("draftUserPrimaryGroup", user.primary_group.clone().unwrap_or_default())
-                        .set("draftUserExtraGroups", user.supplementary_groups.join(", "))
+                        .set("draftUserPrimaryGroup", pg.clone())
+                        .set("draftUserExtraGroups", extra.clone())
+                        .set("origUserComment", user.comment.clone())
+                        .set("origUserHome", user.home.clone())
+                        .set("origUserShell", user.shell.clone())
+                        .set("origUserPrimaryGroup", pg)
+                        .set("origUserExtraGroups", extra)
                         .set("draftUserPassword", "")
                         .set("draftUserMoveHome", false)
                         .set("draftUserCreateHome", true)
@@ -1443,10 +1492,12 @@ mod guest {
                     if !group.local {
                         return Err(map_user_err(UserError::GroupNotLocal));
                     }
+                    let members = group.members.join(", ");
                     UiActionResult::new()
                         .set("draftGroupIsEdit", true)
                         .set("draftGroupName", group.name.clone())
-                        .set("draftGroupMembers", group.members.join(", "))
+                        .set("draftGroupMembers", members.clone())
+                        .set("origGroupMembers", members)
                         .set("draftGroupSystem", false)
                         .effect(UiEffect::OpenSheet { sheet: "group_editor".into() })
                 }
@@ -1476,26 +1527,35 @@ mod guest {
                         let orig = cat.find(&draft.name).ok_or_else(|| {
                             Error::NotFound(format!("user '{}' not found", draft.name))
                         })?;
-                        edit_command(orig, &draft).map_err(map_user_err)?
+                        let baseline = UserEditBaseline {
+                            comment: args["origUserComment"].as_str().unwrap_or_default().into(),
+                            home: args["origUserHome"].as_str().unwrap_or_default().trim().into(),
+                            shell: args["origUserShell"].as_str().unwrap_or_default().trim().into(),
+                            primary_group: args["origUserPrimaryGroup"]
+                                .as_str()
+                                .unwrap_or_default()
+                                .trim()
+                                .into(),
+                            supplementary_groups: parse_csv_names(
+                                args["origUserExtraGroups"].as_str().unwrap_or_default(),
+                            ),
+                        };
+                        let merged = merge_user_edit(orig, &baseline, &draft);
+                        edit_command(orig, &merged).map_err(map_user_err)?
                     } else {
                         create_command(&draft).map_err(map_user_err)?
                     };
                     run_root_script(&cmd)?;
-                    let mut out = load_snapshot()?
-                        .set("draftUserPassword", "")
-                        .close_sheet()
-                        .toast(
-                            UiTone::Success,
-                            if is_edit {
-                                format!("Updated account '{}'", draft.name)
-                            } else {
-                                format!("Created account '{}'", draft.name)
-                            },
-                        );
-                    if is_edit {
-                        out = out.effect(UiEffect::PopPage);
-                    }
-                    out
+                    finish_after_mutation(
+                        if is_edit {
+                            format!("Updated account '{}'", draft.name)
+                        } else {
+                            format!("Created account '{}'", draft.name)
+                        },
+                        true,
+                        is_edit,
+                        true,
+                    )
                 }
                 "delete_user" => {
                     let name = args["deleteUserName"]
@@ -1513,10 +1573,7 @@ mod guest {
                     }
                     let cmd = delete_command(user, remove_home).map_err(map_user_err)?;
                     run_root_script(&cmd)?;
-                    load_snapshot()?
-                        .close_sheet()
-                        .effect(UiEffect::PopPage)
-                        .toast(UiTone::Success, format!("Deleted account '{name}'"))
+                    finish_after_mutation(format!("Deleted account '{name}'"), true, true, false)
                 }
                 "save_group" => {
                     let is_edit = args["draftGroupIsEdit"].as_bool().unwrap_or(false);
@@ -1529,29 +1586,56 @@ mod guest {
                     };
                     let cat = require_catalog()?;
                     let accounts = cat.account_names();
-                    let cmd = if is_edit {
+                    if is_edit {
                         let orig = cat.find_group(&draft.name).ok_or_else(|| {
                             Error::NotFound(format!("group '{}' not found", draft.name))
                         })?;
-                        group_edit_command(orig, &draft, &accounts).map_err(map_user_err)?
-                    } else {
-                        group_create_command(&draft, &accounts).map_err(map_user_err)?
-                    };
-                    run_root_script(&cmd)?;
-                    let mut out = load_snapshot()?
-                        .close_sheet()
-                        .toast(
-                            UiTone::Success,
-                            if is_edit {
-                                format!("Updated group '{}'", draft.name)
-                            } else {
-                                format!("Created group '{}'", draft.name)
-                            },
+                        let baseline_members = parse_csv_names(
+                            args["origGroupMembers"].as_str().unwrap_or_default(),
                         );
-                    if is_edit {
-                        out = out.effect(UiEffect::PopPage);
+                        let merged = merge_group_edit(orig, &baseline_members, &draft);
+                        let cmd =
+                            group_edit_command(orig, &merged, &accounts).map_err(map_user_err)?;
+                        run_root_script(&cmd)?;
+                        finish_after_mutation(
+                            format!("Updated group '{}'", draft.name),
+                            true,
+                            true,
+                            false,
+                        )
+                    } else {
+                        let add_cmd =
+                            group_add_command(&draft, &accounts).map_err(map_user_err)?;
+                        run_root_script(&add_cmd)?;
+                        if !draft.members.is_empty() {
+                            let members_cmd =
+                                group_set_members_command(&draft.name, &draft.members)
+                                    .map_err(map_user_err)?;
+                            if let Err(err) = run_root_script(&members_cmd) {
+                                // Group was already created; switch sheet into edit mode so
+                                // retrying Save applies members without failing on groupadd.
+                                let base = load_snapshot().unwrap_or_default();
+                                return base
+                                    .set("draftGroupIsEdit", true)
+                                    .set("origGroupMembers", "")
+                                    .toast(
+                                        UiTone::Warning,
+                                        format!(
+                                            "Created group '{}', but setting members failed ({err:?}). Retry Save to apply members.",
+                                            draft.name
+                                        ),
+                                    )
+                                    .to_json()
+                                    .map_err(|e| Error::Internal(e.to_string()));
+                            }
+                        }
+                        finish_after_mutation(
+                            format!("Created group '{}'", draft.name),
+                            true,
+                            false,
+                            false,
+                        )
                     }
-                    out
                 }
                 "delete_group" => {
                     let name = args["name"]
@@ -1565,9 +1649,7 @@ mod guest {
                         .ok_or_else(|| Error::NotFound(format!("group '{name}' not found")))?;
                     let cmd = group_delete_command(group).map_err(map_user_err)?;
                     run_root_script(&cmd)?;
-                    load_snapshot()?
-                        .effect(UiEffect::PopPage)
-                        .toast(UiTone::Success, format!("Deleted group '{name}'"))
+                    finish_after_mutation(format!("Deleted group '{name}'"), false, true, false)
                 }
                 other => return Err(Error::InvalidArgument(format!("unknown action: {other}"))),
             };

@@ -157,17 +157,8 @@ final class _SharesPageNotifier extends Notifier<_SharesState> {
   // TODO: remove once shares migrates to `lk.shares` plugin.
   Future<void> _loadUsers() async {
     try {
-      const cmd =
-          r'''uid_min=$(awk '$1 == "UID_MIN" { print $2; found=1; exit } END { if (!found) print 1000 }' /etc/login.defs 2>/dev/null || echo 1000); '''
-          r'''(command -v getent >/dev/null 2>&1 && getent passwd || cat /etc/passwd) | '''
-          r'''awk -F: -v m="$uid_min" 'NF>=3 && ($3+0)>=m && ($3+0)!=0 && $1!="root" && $1!="nobody" { print $1 }' | sort -u''';
-      final res = await (await _exec()).run(cmd, entry: 'sh');
-      if (!ref.mounted || res.exitCode != 0) return;
-      final accounts = res.stdout
-          .split('\n')
-          .map((l) => l.trim())
-          .where((l) => l.isNotEmpty)
-          .toList();
+      final accounts = await SharesManager.regularAccounts(await _exec());
+      if (!ref.mounted) return;
       state = state.copyWith(accounts: accounts);
     } catch (e, s) {
       Loggers.app.warning('Read users for shares on $_serverId', e, s);

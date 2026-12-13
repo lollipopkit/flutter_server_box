@@ -61,6 +61,14 @@ abstract final class SharesManager {
     return ffi.sharesParse(raw: result.stdout);
   }
 
+  /// Regular non-root Linux accounts (including directory accounts via `getent`).
+  /// TODO: remove once shares migrates to `lk.shares` plugin.
+  static Future<List<String>> regularAccounts(CommandExec exec) async {
+    final result = await exec.run(ffi.sharesRegularAccountsScript(), entry: 'sh');
+    if (!result.succeeded) return const [];
+    return ffi.sharesParseRegularAccounts(raw: result.stdout);
+  }
+
   /// Writes only ServerBox-managed entries, keeping shares configured elsewhere.
   static Future<Shares> setSmb(
     CommandExec exec,

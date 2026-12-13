@@ -929,9 +929,8 @@ extension on _StoragePageState {
 
   Future<void> _resolveRoot(CommandExec exec) async {
     try {
-      final result = await exec.run('id -un');
-      final currentUser = result.stdout.trim();
-      if (mounted && result.exitCode == 0 && currentUser == 'root' && !_ui.isRoot) {
+      final currentUser = await StorageManager.currentUser(exec);
+      if (mounted && currentUser == 'root' && !_ui.isRoot) {
         _uiNotifier.setIsRoot(true);
       }
     } catch (_) {

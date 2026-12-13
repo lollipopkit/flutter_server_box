@@ -45,14 +45,36 @@
   const folderListId = `sharing-folders-${win.id || 'detached'}`
   const canFirewall = $derived(capabilitiesStore.byServer[servers.currentId]?.features?.includes('firewall') === true)
 
+  function applyAccounts(list: string[]) {
+    accounts = list
+    // Only reconcile selection when a list of accounts is offered; preserve
+    // manually typed account names when the list is empty.
+    if (accounts.length > 0 && !accounts.includes(passwordUser)) {
+      passwordUser = accounts[0]
+    }
+  }
+
+  async function loadLegacyAccounts(serverId = servers.currentId) {
+    try {
+      const list = await api.getLegacyShareAccounts()
+      if (serverId !== servers.currentId) return
+      applyAccounts(list)
+    } catch {
+      // Older agent fallback unavailable; keep manual input enabled.
+    }
+  }
+
   async function load(serverId = servers.currentId) {
     try {
       const next = await api.getShares()
       if (serverId !== servers.currentId) return
       view = next
       error = ''
-      accounts = next.accounts ?? []
-      if (!accounts.includes(passwordUser)) passwordUser = accounts[0] ?? ''
+      if (Array.isArray(next.accounts)) {
+        applyAccounts(next.accounts)
+      } else {
+        void loadLegacyAccounts(serverId)
+      }
       if (next.job?.state === 'running') job = next.job
       void loadFolders(serverId)
       if (!connectionsTried && (next.tools.includes('smbd') || next.tools.includes('exportfs'))) {
@@ -72,6 +94,8 @@
       connections = null
       foldersTried = false
       folderOptions = []
+      accounts = []
+      passwordUser = ''
       void capabilitiesStore.ensure(serverId)
       void load(serverId)
     })

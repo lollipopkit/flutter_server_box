@@ -553,9 +553,9 @@ impl AppHost for MockUsersHost {
                 "alice:$6$hash:20000:0:99999:7:::\n",
                 "SrvBoxUserDetail.Status\n",
                 "SrvBoxUserDetail.Keys\n",
+                "ssh-ed25519\n",
+                "ssh-ed25519\n",
                 "SrvBoxUserDetail.KeysRead\n",
-                "ssh-ed25519\n",
-                "ssh-ed25519\n",
                 "SrvBoxUserDetail.Sudo\n",
                 "    (ALL : ALL) NOPASSWD: ALL\n",
             )

@@ -31,8 +31,12 @@ final class _FakeExec implements CommandExec {
     if (script == shares_ffi.sharesReadScript()) {
       return const ExecResult(exitCode: 0, stdout: _read, stderr: '');
     }
-    if (script.contains('/etc/passwd')) {
-      return const ExecResult(exitCode: 0, stdout: 'alice\n', stderr: '');
+    if (script == shares_ffi.sharesRegularAccountsScript()) {
+      return const ExecResult(
+        exitCode: 0,
+        stdout: '### uid_min\n1000\n### passwd\nalice:x:1000:1000::/home/alice:/bin/bash\n',
+        stderr: '',
+      );
     }
     if (script == storage_ffi.storageViewScript()) {
       return const ExecResult(

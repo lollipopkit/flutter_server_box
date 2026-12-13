@@ -14,6 +14,7 @@ vi.mock('../lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../lib/api')>()),
   api: {
     getShares: vi.fn(),
+    getLegacyShareAccounts: vi.fn(),
     setSmbShares: vi.fn(),
     setNfsExports: vi.fn(),
     setSmbPassword: vi.fn(),
