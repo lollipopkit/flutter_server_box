@@ -591,7 +591,7 @@ void _startBackgroundServices({bool enableCloudSync = true}) {
   // configuration screen is whatever this last published, and the container
   // holding it goes away with the app — so a reinstall has to re-publish
   // before a widget can be configured at all.
-  if (isIOS || isAndroid) {
+  if (isIOS || isMacOS || isAndroid) {
     unawaited(
       (() async {
         try {

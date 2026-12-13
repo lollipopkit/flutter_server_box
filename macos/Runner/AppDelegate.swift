@@ -149,6 +149,19 @@ class AppDelegate: FlutterAppDelegate {
           } else {
             result(nil)
           }
+        // The home widgets (`macos/StatusWidget`). The same two calls as iOS's,
+        // answered by the same code (`ios/Runner/WidgetPublisher.swift`).
+        } else if call.method == "publishWidgetServers" {
+          guard let payload = call.arguments as? String else {
+            result(false)
+            return
+          }
+          result(WidgetPublisher.publish(payload))
+        } else if call.method == "widgetTokenState" {
+          result(WidgetPublisher.tokenState())
+        } else if call.method == "updateHomeWidget" {
+          WidgetPublisher.reloadTimelines()
+          result(nil)
         } else if call.method == "takeOpenedShare" {
           result(IncomingShare.take())
         } else if call.method == "takeOpenedLink" {

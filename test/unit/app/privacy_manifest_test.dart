@@ -114,6 +114,7 @@ void main() {
         'ios/StatusWidget/PrivacyInfo.xcprivacy',
         'ios/WatchApp/PrivacyInfo.xcprivacy',
         'macos/Runner/PrivacyInfo.xcprivacy',
+        'macos/StatusWidget/PrivacyInfo.xcprivacy',
       ]),
     );
   });

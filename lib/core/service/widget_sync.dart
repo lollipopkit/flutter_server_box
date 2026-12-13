@@ -105,7 +105,11 @@ final class WidgetSync {
   final _invalidatedServers = <String>{};
 
   bool get _supported =>
-      _issueToken != null || _issueEndpointToken != null || isIOS || isAndroid;
+      _issueToken != null ||
+      _issueEndpointToken != null ||
+      isIOS ||
+      isMacOS ||
+      isAndroid;
 
   /// Direct Monitor endpoints consumed by native widget stores.
   ///

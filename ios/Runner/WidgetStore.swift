@@ -112,7 +112,33 @@ enum WidgetStore {
     /// missing still works within one process — the app keeps its list, only
     /// the extension goes blank. Losing the list entirely would be worse.
     private static var defaults: UserDefaults {
-        UserDefaults(suiteName: appGroupId) ?? .standard
+        UserDefaults(suiteName: groupId) ?? .standard
+    }
+
+    /// The App Group both processes share.
+    ///
+    /// iOS names it outright (`appGroupId`). On macOS the team-prefixed form
+    /// (`TEAMID.com.lollipopkit.toolbox`) is the one an app can be signed for
+    /// without a profile that registers the group, which a `group.` name needs;
+    /// the unsandboxed app and its sandboxed extension both carry it. The
+    /// prefix is only knowable at run time, so it is read the way the Keychain
+    /// group's is (`AppIdentifierPrefix` in Info.plist).
+    private static var groupId: String? {
+#if os(macOS)
+        guard let prefix = teamPrefix else { return nil }
+        return "\(prefix)com.lollipopkit.toolbox"
+#else
+        return appGroupId
+#endif
+    }
+
+    /// `$(AppIdentifierPrefix)` as Xcode substituted it into this bundle's
+    /// Info.plist — "TEAMID." — or nil while it is still the unexpanded macro.
+    private static var teamPrefix: String? {
+        guard let prefix = Bundle.main.object(forInfoDictionaryKey: "AppIdentifierPrefix") as? String,
+              !prefix.hasPrefix("$(")
+        else { return nil }
+        return prefix
     }
 
     private static let keychainService = "tech.lolli.toolbox.widget.monitor.token"
@@ -132,9 +158,7 @@ enum WidgetStore {
     /// but the extension's would not, which is a widget that reads nothing
     /// rather than one that reads the wrong thing.
     private static var accessGroup: String? {
-        guard let prefix = Bundle.main.object(forInfoDictionaryKey: "AppIdentifierPrefix") as? String,
-              !prefix.hasPrefix("$(")
-        else { return nil }
+        guard let prefix = teamPrefix else { return nil }
         return "\(prefix)com.lollipopkit.toolbox.widgets"
     }
 
@@ -205,7 +229,19 @@ enum WidgetStore {
             kSecAttrAccount as String: id,
         ]
         if let accessGroup { query[kSecAttrAccessGroup as String] = accessGroup }
+        useDataProtectionKeychain(&query)
         return query
+    }
+
+    /// macOS keeps two keychains. The file-based one ignores
+    /// `kSecAttrAccessGroup` and is not shared with a sandboxed extension; only
+    /// the data protection keychain — the one `flutter_secure_storage` already
+    /// writes the database key to — honours `keychain-access-groups`. iOS has
+    /// only the latter, so there is nothing to ask for.
+    private static func useDataProtectionKeychain(_ query: inout [String: Any]) {
+#if os(macOS)
+        query[kSecUseDataProtectionKeychain as String] = true
+#endif
     }
 
     static func token(for id: String) -> String? {
@@ -261,6 +297,7 @@ enum WidgetStore {
             kSecMatchLimit as String: kSecMatchLimitAll,
         ]
         if let accessGroup { query[kSecAttrAccessGroup as String] = accessGroup }
+        useDataProtectionKeychain(&query)
         var items: CFTypeRef?
         guard SecItemCopyMatching(query as CFDictionary, &items) == errSecSuccess,
               let entries = items as? [[String: Any]]

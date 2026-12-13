@@ -237,7 +237,7 @@ verify_app_arch() {
         [[ "$archs" == "$expected" ]] || bad+=("${binary#"$app_path/"}: $archs")
         ;;
     esac
-  done < <(find "$app_path/Contents/MacOS" "$app_path/Contents/Frameworks" -type f -print0)
+  done < <(find "$app_path/Contents/MacOS" "$app_path/Contents/Frameworks" "$app_path/Contents/PlugIns" -type f -print0)
 
   if (( checked == 0 )); then
     echo "no Mach-O binary found in $app_path" >&2
@@ -442,6 +442,12 @@ APP_BUNDLE_ID="${APP_BUNDLE_ID:-com.lollipopkit.toolbox}"
 VOLUME_NAME="${VOLUME_NAME:-ServerBox}"
 SIGNING_IDENTITY="${SIGNING_IDENTITY:-Developer ID Application}"
 APP_PROFILE_NAME="${APP_PROFILE_NAME:-ServerBox DMG Profile}"
+# The home-widget extension (`macos/StatusWidget`) is signed on its own, with
+# its own App ID and so its own Developer ID profile: a profile that lists the
+# Keychain and App Group entitlements the extension asks for. Without it the
+# archive exports an app whose widgets the system refuses to load.
+WIDGET_BUNDLE_ID="${WIDGET_BUNDLE_ID:-${APP_BUNDLE_ID}.StatusWidget}"
+WIDGET_PROFILE_NAME="${WIDGET_PROFILE_NAME:-ServerBox DMG Widget Profile}"
 BUILD_ROOT="${BUILD_ROOT:-$REPO_ROOT/build/release}"
 ARTIFACTS_PATH="${ARTIFACTS_PATH:-$REPO_ROOT/build/artifacts}"
 EXPORT_OPTIONS_PATH="${EXPORT_OPTIONS_PATH:-$BUILD_ROOT/ExportOptions-${APP_ASSET_NAME}.plist}"
@@ -530,6 +536,7 @@ EOF
 /usr/libexec/PlistBuddy -c "Add :signingCertificate string $SIGNING_IDENTITY" "$EXPORT_OPTIONS_PATH"
 /usr/libexec/PlistBuddy -c 'Add :provisioningProfiles dict' "$EXPORT_OPTIONS_PATH"
 /usr/libexec/PlistBuddy -c "Add :provisioningProfiles:$APP_BUNDLE_ID string $APP_PROFILE_NAME" "$EXPORT_OPTIONS_PATH"
+/usr/libexec/PlistBuddy -c "Add :provisioningProfiles:$WIDGET_BUNDLE_ID string $WIDGET_PROFILE_NAME" "$EXPORT_OPTIONS_PATH"
 
 # Skia on Intel: Impeller's MetalSDF renders glyphs and transitions as noise on
 # an Intel/AMD Mac (#1798). Apple silicon keeps Impeller.
@@ -558,6 +565,69 @@ verify_app_renderer() {
   echo "$plist: FLTEnableImpeller $got"
 }
 
+# The widgets are an extension the app embeds, signed on its own. An export that
+# lost it still passes `codesign --verify` and still notarizes — the app simply
+# has no widgets — so look for it, and for what it has to be signed with.
+#
+# The app's own Keychain group has to stay first. An item added without naming
+# a group lands in the first entry, and `flutter_secure_storage` names none:
+# the database's encryption key is stored through it, and moving it to the
+# group the widget can read would be a change nobody asked for.
+verify_widget_extension() {
+  local app="$1"
+  local appex="$app/Contents/PlugIns/StatusWidgetExtension.appex"
+  local app_ents appex_ents first group="${APPLE_TEAM_ID}.${APP_BUNDLE_ID}"
+
+  if [[ ! -d "$appex" ]]; then
+    echo "the widget extension is not embedded: $appex" >&2
+    exit 1
+  fi
+  codesign --verify --strict --verbose=2 "$appex"
+
+  # PlistBuddy, not `plutil -extract`: its key paths split on dots, and these
+  # keys are reverse-DNS names.
+  app_ents="$(mktemp)"
+  appex_ents="$(mktemp)"
+  codesign -d --entitlements :- "$app" >"$app_ents" 2>/dev/null
+  codesign -d --entitlements :- "$appex" >"$appex_ents" 2>/dev/null
+
+  local sandbox
+  sandbox="$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.app-sandbox' "$appex_ents" 2>/dev/null || true)"
+  [[ "$sandbox" == true ]] || {
+    echo "the widget extension is not sandboxed; WidgetKit will not load it" >&2
+    rm -f "$app_ents" "$appex_ents"
+    exit 1
+  }
+  sandbox="$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.app-sandbox' "$app_ents" 2>/dev/null || true)"
+  [[ "$sandbox" == false ]] || {
+    echo "the app's sandbox entitlement is '$sandbox'; the terminal and its data path need it off" >&2
+    rm -f "$app_ents" "$appex_ents"
+    exit 1
+  }
+
+  first="$(/usr/libexec/PlistBuddy -c 'Print :keychain-access-groups:0' "$app_ents" 2>/dev/null || true)"
+  [[ "$first" == "$group" ]] || {
+    echo "the app's first keychain group is '$first', expected $group" >&2
+    rm -f "$app_ents" "$appex_ents"
+    exit 1
+  }
+  local ents
+  for ents in "$app_ents" "$appex_ents"; do
+    /usr/libexec/PlistBuddy -c 'Print :keychain-access-groups' "$ents" 2>/dev/null | grep -qx "    $group.widgets" || {
+      echo "the keychain group $group.widgets is missing from the signature of ${ents##*/}" >&2
+      rm -f "$app_ents" "$appex_ents"
+      exit 1
+    }
+    /usr/libexec/PlistBuddy -c 'Print :com.apple.security.application-groups' "$ents" 2>/dev/null | grep -qx "    $group" || {
+      echo "the App Group $group is missing from the signature of ${ents##*/}" >&2
+      rm -f "$app_ents" "$appex_ents"
+      exit 1
+    }
+  done
+  rm -f "$app_ents" "$appex_ents"
+  echo "$appex: sandboxed, shares the widgets' groups, the app's own keychain group first"
+}
+
 built_dmgs=()
 last_app_path=''
 
@@ -577,13 +647,21 @@ for arch in $RELEASE_ARCHS; do
 
   echo "==> $arch"
 
-  # The provisioning profile is a project edit, re-applied per architecture
+  # The provisioning profiles are project edits, re-applied per architecture
   # because the archive below is followed by a restore: the checkout is left as
-  # it was found even when a build fails.
-  APP_PROFILE_NAME="$APP_PROFILE_NAME" perl -0pi -e '
-    my $profile = $ENV{"APP_PROFILE_NAME"};
-    s/"PROVISIONING_PROFILE_SPECIFIER\[sdk=macosx\*\]" = "[^"]*";/"PROVISIONING_PROFILE_SPECIFIER[sdk=macosx*]" = "$profile";/
-      or die "macOS Runner Release provisioning profile setting not found\n";
+  # it was found even when a build fails. One per target, each found by the
+  # name the project ships with — the two settings read alike, and replacing
+  # "the first one" would hand the app the extension's profile or the reverse.
+  APP_PROFILE_NAME="$APP_PROFILE_NAME" WIDGET_PROFILE_NAME="$WIDGET_PROFILE_NAME" perl -0pi -e '
+    my %profiles = (
+      "ServerBox AppStore Profile"        => $ENV{"APP_PROFILE_NAME"},
+      "ServerBox Widget AppStore Profile" => $ENV{"WIDGET_PROFILE_NAME"},
+    );
+    for my $shipped (sort keys %profiles) {
+      my $profile = $profiles{$shipped};
+      s/("PROVISIONING_PROFILE_SPECIFIER\[sdk=macosx\*\]" = )"\Q$shipped\E";/$1"$profile";/g == 1
+        or die "macOS provisioning profile setting for \"$shipped\" not found exactly once\n";
+    }
   ' "$RUNNER_PROJECT_FILE"
 
   # Command-line ARCHS takes precedence over both `ARCHS = arm64` in
@@ -618,6 +696,7 @@ for arch in $RELEASE_ARCHS; do
 
   verify_app_arch "$app_path" "$arch"
   verify_app_renderer "$app_path" "$(impeller_for "$arch")"
+  verify_widget_extension "$app_path"
   codesign --verify --deep --strict --verbose=2 "$app_path"
   warn_pre_notary_spctl_rejection "$app_path"
 

@@ -329,6 +329,20 @@ jobs:
           </dict>
           </plist>
           EOF
+          # The widget extension is sandboxed whatever the app is; ad-hoc, it
+          # keeps the two entitlements that need no provisioning profile.
+          cat > macos/StatusWidget/StatusWidget.entitlements <<'EOF'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>com.apple.security.app-sandbox</key>
+            <true/>
+            <key>com.apple.security.network.client</key>
+            <true/>
+          </dict>
+          </plist>
+          EOF
       - name: Build release
         # `flutter build macos` has no `--target-platform`, but it forwards
         # `FLUTTER_XCODE_*` variables to xcodebuild as command-line build
@@ -384,7 +398,7 @@ jobs:
                   bad+=("${binary#"$app/"}: $archs")
                 ;;
             esac
-          done < <(find "$app/Contents/MacOS" "$app/Contents/Frameworks" -type f -print0)
+          done < <(find "$app/Contents/MacOS" "$app/Contents/Frameworks" "$app/Contents/PlugIns" -type f -print0)
 
           if (( checked == 0 )); then
             echo "::error::no Mach-O binary found in $app"
