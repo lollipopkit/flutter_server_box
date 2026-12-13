@@ -105,6 +105,35 @@ final class RouteCanvasLayout {
     return path;
   }
 
+  /// Computes the anchor center and horizontal gap bounds for a route priority
+  /// badge rendered on the final inter-column segment of [edge] (#2156).
+  static ({Offset center, double minX, double maxX}) edgeBadgeAnchor(
+    RouteCanvasEdge edge,
+  ) {
+    final segStart = edge.waypoints.isNotEmpty
+        ? edge.waypoints.last
+        : edge.start;
+    final endTip = Offset(edge.end.dx - arrowTipInset, edge.end.dy);
+    final segDx = math.max(16.0, (endTip.dx - segStart.dx).abs() * 0.48);
+    const t = 0.45;
+    const u = 1 - t;
+    const tt = t * t;
+    const uu = u * u;
+    const uuu = uu * u;
+    const ttt = tt * t;
+    final p1 = Offset(segStart.dx + segDx, segStart.dy);
+    final p2 = Offset(endTip.dx - segDx, endTip.dy);
+    final center = Offset(
+      uuu * segStart.dx + 3 * uu * t * p1.dx + 3 * u * tt * p2.dx + ttt * endTip.dx,
+      uuu * segStart.dy + 3 * uu * t * p1.dy + 3 * u * tt * p2.dy + ttt * endTip.dy,
+    );
+    return (
+      center: center,
+      minX: segStart.dx + 4,
+      maxX: endTip.dx - 11,
+    );
+  }
+
   /// Whether [node] is a device-local transport that may only attach directly
   /// to "This device" (never downstream of another server or hop) (#2107 UI).
   static bool isDeviceOnlyNode(Node? node) =>

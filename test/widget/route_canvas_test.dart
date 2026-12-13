@@ -709,5 +709,112 @@ void main() {
     await tester.tap(chip1);
     await tester.pumpAndSettle();
     expect(latestDraft.routes[0].enabled, isFalse);
+
+    // Tapping an incoming-edge priority badge selects that specific route
+    // instead of clearing selection via the canvas background.
+    final edgeBadge2 = find.byKey(
+      const ValueKey('canvas_edge_badge_hop-bastion_n-direct'),
+    );
+    expect(edgeBadge2, findsOneWidget);
+    await tester.tap(edgeBadge2);
+    await tester.pumpAndSettle();
+    // Inspector remains open on the converged card and #2 chip is selected.
+    expect(
+      find.descendant(of: inspector, matching: find.text('→ Bastion')),
+      findsOneWidget,
+    );
+    final chip2Widget = tester.widget<InputChip>(
+      find.descendant(
+        of: find.byKey(const ValueKey('canvas-strip-1-n-via-bastion')),
+        matching: find.byType(InputChip),
+      ),
+    );
+    expect(chip2Widget.selected, isTrue);
+  });
+
+  testWidgets('Change hop picker lists eligible converged destination members individually', (
+    tester,
+  ) async {
+    const bastionCred = rc.SshCredential(
+      id: 'c-bastion-2',
+      name: 'Bastion Cred 2',
+      user: 'ops',
+    );
+    Stores.credential.put(bastionCred);
+    const bastion = SshNode(
+      id: 'hop-bastion-2',
+      name: 'Bastion2',
+      host: '198.51.100.20',
+      port: 22,
+      credentialId: 'c-bastion-2',
+    );
+    Stores.node.put(bastion);
+
+    const cred = rc.SshCredential(
+      id: 'c-1',
+      ownerServerId: 'srv-1',
+      user: 'root',
+    );
+    // Two routes converge on 10.0.0.1:22 (direct and via Bastion2).
+    const memberA = SshNode(
+      id: 'n-a',
+      ownerServerId: 'srv-1',
+      host: '10.0.0.1',
+      port: 22,
+      credentialId: 'c-1',
+    );
+    const memberB = SshNode(
+      id: 'n-b',
+      ownerServerId: 'srv-1',
+      host: '10.0.0.1',
+      port: 22,
+      credentialId: 'c-1',
+      via: 'hop-bastion-2',
+    );
+    // Separate third route C on 10.0.0.9:22.
+    const routeC = SshNode(
+      id: 'n-c',
+      ownerServerId: 'srv-1',
+      host: '10.0.0.9',
+      port: 22,
+      credentialId: 'c-1',
+    );
+
+    var latestDraft = const RouteDraftState(
+      routes: [
+        ServerRoute(nodeId: 'n-a'),
+        ServerRoute(nodeId: 'n-b'),
+        ServerRoute(nodeId: 'n-c'),
+      ],
+      ownedNodes: {'n-a': memberA, 'n-b': memberB, 'n-c': routeC},
+      ownedCredentials: {'c-1': cred},
+    );
+
+    await pumpWidget(
+      tester,
+      RouteCanvasPage(
+        serverId: 'srv-1',
+        initialDraft: latestDraft,
+        otherIsLocal: false,
+        tailcatAvailable: false,
+        persistedCredIdsWithPwd: const {},
+        onPromoted: (_, _) {},
+        onDraftChanged: (next) => latestDraft = next,
+      ),
+      size: const Size(1100, 760),
+    );
+
+    // Select C and open Change hop picker.
+    await tester.tap(find.byKey(const ValueKey('canvas_node_n-c')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(app_locale.l10n.routeCanvasChangeHop));
+    await tester.pumpAndSettle();
+
+    // Both converged members (A direct and B via Bastion2) appear as separate
+    // hop choices in the picker, and picking B rewires C.via = 'n-b'.
+    expect(find.text('SSH · → Bastion2'), findsOneWidget);
+    await tester.tap(find.text('SSH · → Bastion2'));
+    await tester.pumpAndSettle();
+    expect((latestDraft.ownedNodes['n-c'] as SshNode).via, 'n-b');
   });
 }

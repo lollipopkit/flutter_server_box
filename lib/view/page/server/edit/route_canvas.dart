@@ -273,7 +273,6 @@ class _RouteTopologyCanvasState extends ConsumerState<RouteTopologyCanvas> {
                               primaryColor: colorScheme.primary,
                               outlineColor: colorScheme.outline,
                               errorColor: colorScheme.error,
-                              surfaceColor: colorScheme.surfaceContainerLowest,
                             ),
                           ),
                         ),
@@ -299,6 +298,21 @@ class _RouteTopologyCanvasState extends ConsumerState<RouteTopologyCanvas> {
                                         highlightedRoutes.contains,
                                       )),
                             ),
+                          ),
+                        for (final edge in layout.edges)
+                          ..._buildConvergedEdgeBadge(
+                            ctx,
+                            edge: edge,
+                            layout: layout,
+                            highlightedRoutes: highlightedRoutes,
+                            workingDraft: workingDraft,
+                            allNodes: merged.nodesById,
+                            allCreds: merged.credsById,
+                            tsAccounts: tsAccounts,
+                            serversById: serversById,
+                            storeNodes: storeNodes,
+                            storeCreds: storeCreds,
+                            useDockedInspector: useDockedInspector,
                           ),
                       ],
                     ),
@@ -814,6 +828,106 @@ class _RouteTopologyCanvasState extends ConsumerState<RouteTopologyCanvas> {
     );
   }
 
+  List<Widget> _buildConvergedEdgeBadge(
+    BuildContext context, {
+    required RouteCanvasEdge edge,
+    required RouteCanvasLayout layout,
+    required Set<int> highlightedRoutes,
+    required RouteDraftState workingDraft,
+    required Map<String, Node> allNodes,
+    required Map<String, rc.Credential> allCreds,
+    required Map<String, TailscaleAccount> tsAccounts,
+    required Map<String, Spi> serversById,
+    required Map<String, Node> storeNodes,
+    required Map<String, rc.Credential> storeCreds,
+    required bool useDockedInspector,
+  }) {
+    if (edge.isCycle || edge.routeIndices.isEmpty) return const [];
+    final to = layout.vertexOf(edge.toId);
+    if (to == null || !to.isConverged) return const [];
+    final badgeText = RouteCanvasLayout.formatRouteBadge(edge.routeIndices);
+    if (badgeText == null) return const [];
+
+    final scheme = Theme.of(context).colorScheme;
+    final isHighlighted =
+        highlightedRoutes.isNotEmpty &&
+        edge.routeIndices.any(highlightedRoutes.contains);
+    final isError = edge.isPending || edge.isCycle;
+    final color = isError
+        ? scheme.error
+        : isHighlighted
+        ? scheme.primary
+        : edge.enabled
+        ? scheme.primary
+        : scheme.outline;
+
+    final anchor = RouteCanvasLayout.edgeBadgeAnchor(edge);
+    final gapWidth = math.max(24.0, anchor.maxX - anchor.minX);
+    const badgeBoxHeight = 22.0;
+
+    return [
+      Positioned(
+        left: anchor.minX,
+        top: anchor.center.dy - badgeBoxHeight / 2,
+        width: gapWidth,
+        height: badgeBoxHeight,
+        child: Center(
+          child: Material(
+            key: ValueKey('canvas_edge_badge_${edge.fromId}_${edge.toId}'),
+            color: Color.alphaBlend(
+              color.withValues(alpha: isHighlighted ? 0.2 : 0.12),
+              scheme.surfaceContainerLowest,
+            ),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(6),
+              side: BorderSide(
+                color: color.withValues(alpha: isHighlighted ? 0.85 : 0.45),
+              ),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: () {
+                final singleIdx = edge.routeIndices.length == 1
+                    ? edge.routeIndices.single
+                    : null;
+                _setSelectedVertex(to.id, routeIndex: singleIdx);
+                if (!useDockedInspector) {
+                  _showVertexActions(
+                    context,
+                    vertex: to,
+                    workingDraft: workingDraft,
+                    allNodes: allNodes,
+                    allCreds: allCreds,
+                    tsAccounts: tsAccounts,
+                    serversById: serversById,
+                    storeNodes: storeNodes,
+                    storeCreds: storeCreds,
+                    layout: layout,
+                    routeIndicesFilter: edge.routeIndices,
+                  );
+                }
+              },
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                child: Text(
+                  badgeText,
+                  maxLines: 1,
+                  overflow: TextOverflow.clip,
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    height: 1.1,
+                    fontWeight: FontWeight.w600,
+                    color: color,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ];
+  }
+
   String _vertexSubtitle(
     RouteCanvasVertex vertex, {
     required Map<String, Spi> serversById,
@@ -847,6 +961,7 @@ class _RouteTopologyCanvasState extends ConsumerState<RouteTopologyCanvas> {
     required Map<String, rc.Credential> storeCreds,
     required RouteCanvasLayout layout,
     required ValueChanged<_CanvasVertexAction> onAction,
+    List<int>? routeIndicesFilter,
   }) {
     final node = vertex.node;
     if (vertex.isDeviceAnchor) {
@@ -870,12 +985,14 @@ class _RouteTopologyCanvasState extends ConsumerState<RouteTopologyCanvas> {
         !workingDraft.pendingTailscaleNodes.containsKey(node.id) &&
         node is! TailscaleNode;
 
+    final visibleRouteIndices = routeIndicesFilter ?? vertex.routeIndicesAtDestination;
+
     // Converged (or multiply-referenced) destination card: expose per-route
     // controls for every route arriving at this card (#2156).
     if (vertex.routeIndicesAtDestination.length > 1) {
       final activeRoute = _selectedRouteIndex;
       return [
-        for (final routeIdx in vertex.routeIndicesAtDestination)
+        for (final routeIdx in visibleRouteIndices)
           if (routeIdx >= 0 && routeIdx < workingDraft.routes.length)
             _buildConvergedRouteTile(
               context,
@@ -1237,6 +1354,7 @@ class _RouteTopologyCanvasState extends ConsumerState<RouteTopologyCanvas> {
     required Map<String, Node> storeNodes,
     required Map<String, rc.Credential> storeCreds,
     required RouteCanvasLayout layout,
+    List<int>? routeIndicesFilter,
   }) async {
     final node = vertex.node;
     final title = node == null
@@ -1262,6 +1380,7 @@ class _RouteTopologyCanvasState extends ConsumerState<RouteTopologyCanvas> {
         storeCreds: storeCreds,
         layout: layout,
         onAction: sheetCtx.popSheet,
+        routeIndicesFilter: routeIndicesFilter,
       ),
     );
     if (action == null || !mounted) return;
@@ -1414,17 +1533,39 @@ class _RouteTopologyCanvasState extends ConsumerState<RouteTopologyCanvas> {
     final effectiveCurrentVia = node.via ?? pendingVia;
 
     final canvasHops = <Node>[];
-    for (final v in layout.vertices) {
-      final n = v.node;
-      if (n == null || n.id == node.id) continue;
-      if (!v.canSpawnDownstreamRoute) continue;
-      if (node is ProxyNode && (n is TailcatNode || n is CommandNode)) continue;
+    final seenHopIds = <String>{};
+    void tryAddHop(Node n) {
+      if (n.id == node.id || !seenHopIds.add(n.id)) return;
+      if (n is LocalNode) return;
+      if (node is ProxyNode && (n is TailcatNode || n is CommandNode)) return;
       if ((node is SshNode || node is MonitorNode) &&
           !RouteCanvasLayout.canHopCarry(n.kind, node.kind)) {
+        return;
+      }
+      if (wouldCycle(n.id)) return;
+      canvasHops.add(n);
+    }
+
+    for (final v in layout.vertices) {
+      if (v.isDeviceAnchor ||
+          v.isMissing ||
+          v.isPending ||
+          v.hasCycle ||
+          v.inCyclicChain) {
         continue;
       }
-      if (wouldCycle(n.id)) continue;
-      canvasHops.add(n);
+      if (v.isConverged) {
+        // Keep the aggregate card unavailable as a hop while exposing each
+        // eligible underlying member individually (#2156).
+        for (final memberId in v.memberNodeIds) {
+          final member = allNodes[memberId];
+          if (member != null) tryAddHop(member);
+        }
+        continue;
+      }
+      final n = v.node;
+      if (n == null || !v.canSpawnDownstreamRoute) continue;
+      tryAddHop(n);
     }
 
     final choice = await showRowsSheet<_RewireChoice>(
@@ -1447,9 +1588,19 @@ class _RouteTopologyCanvasState extends ConsumerState<RouteTopologyCanvas> {
               tsAccounts: tsAccounts,
               serversById: serversById,
             ),
-            subtitle: hop.isShared
-                ? l10n.routeSharedBadge
-                : nodeKindLabel(hop.kind),
+            subtitle: () {
+              final base = hop.isShared
+                  ? l10n.routeSharedBadge
+                  : nodeKindLabel(hop.kind);
+              final chain = RouteDraftState.hopChainSummary(
+                hop,
+                allNodes: allNodes,
+                allCreds: allCreds,
+                tsAccounts: tsAccounts,
+                serversById: serversById,
+              );
+              return chain == null ? base : '$base · → $chain';
+            }(),
             selected: effectiveCurrentVia == hop.id,
             onTap: () => sheetCtx.popSheet(_RewireToNode(hop.id)),
           ),
@@ -1692,7 +1843,21 @@ class _RouteTopologyCanvasState extends ConsumerState<RouteTopologyCanvas> {
       tailcatAvailable: widget.tailcatAvailable,
       persistedCredIdsWithPwd: widget.persistedCredIdsWithPwd,
     );
-    if (updated != null && mounted) widget.onChanged(updated);
+    if (updated != null && mounted) {
+      final previousNodeId = index < baseDraft.routes.length
+          ? baseDraft.routes[index].nodeId
+          : null;
+      final newNodeId = index < updated.routes.length
+          ? updated.routes[index].nodeId
+          : null;
+      final wasSelected =
+          _selectedRouteIndex == index ||
+          (previousNodeId != null && _selectedVertexId == previousNodeId);
+      widget.onChanged(updated);
+      if (wasSelected && newNodeId != null) {
+        _setSelectedVertex(newNodeId, routeIndex: index);
+      }
+    }
   }
 }
 
@@ -1962,7 +2127,6 @@ class _RouteTopologyEdgePainter extends CustomPainter {
     required this.primaryColor,
     required this.outlineColor,
     required this.errorColor,
-    required this.surfaceColor,
   });
 
   final RouteCanvasLayout layout;
@@ -1970,22 +2134,10 @@ class _RouteTopologyEdgePainter extends CustomPainter {
   final Color primaryColor;
   final Color outlineColor;
   final Color errorColor;
-  final Color surfaceColor;
 
   @override
   void paint(Canvas canvas, Size size) {
     final byId = {for (final v in layout.vertices) v.id: v};
-    final badgesToDraw =
-        <
-          ({
-            Offset center,
-            double minX,
-            double maxX,
-            String text,
-            Color color,
-            bool highlighted,
-          })
-        >[];
 
     for (final edge in layout.edges) {
       final from = byId[edge.fromId];
@@ -2032,118 +2184,7 @@ class _RouteTopologyEdgePainter extends CustomPainter {
         ..lineTo(end.dx - arrowLen, end.dy + arrowHalf)
         ..close();
       canvas.drawPath(arrow, arrowPaint);
-
-      // On converged destinations, stamp each incoming route's priority badge
-      // (#1, #2, ...) on the final gap segment so route order & enabled state
-      // remain immediately readable on the canvas (#2156).
-      if (to.isConverged && edge.routeIndices.isNotEmpty && !edge.isCycle) {
-        final segStart = edge.waypoints.isNotEmpty
-            ? edge.waypoints.last
-            : edge.start;
-        final endTip = Offset(end.dx - RouteCanvasLayout.arrowTipInset, end.dy);
-        final segDx = math.max(16.0, (endTip.dx - segStart.dx).abs() * 0.48);
-        final center = _cubicAt(
-          segStart,
-          Offset(segStart.dx + segDx, segStart.dy),
-          Offset(endTip.dx - segDx, endTip.dy),
-          endTip,
-          0.45,
-        );
-        final badgeText = RouteCanvasLayout.formatRouteBadge(edge.routeIndices);
-        if (badgeText != null) {
-          badgesToDraw.add((
-            center: center,
-            minX: segStart.dx + 4,
-            maxX: endTip.dx - arrowLen - 4,
-            text: badgeText,
-            color: isError
-                ? errorColor
-                : isHighlighted
-                ? primaryColor
-                : edge.enabled
-                ? primaryColor
-                : outlineColor,
-            highlighted: isHighlighted,
-          ));
-        }
-      }
     }
-
-    for (final badge in badgesToDraw) {
-      _drawEdgeBadge(canvas, badge);
-    }
-  }
-
-  static Offset _cubicAt(
-    Offset p0,
-    Offset p1,
-    Offset p2,
-    Offset p3,
-    double t,
-  ) {
-    final u = 1 - t;
-    final tt = t * t;
-    final uu = u * u;
-    final uuu = uu * u;
-    final ttt = tt * t;
-    return Offset(
-      uuu * p0.dx + 3 * uu * t * p1.dx + 3 * u * tt * p2.dx + ttt * p3.dx,
-      uuu * p0.dy + 3 * uu * t * p1.dy + 3 * u * tt * p2.dy + ttt * p3.dy,
-    );
-  }
-
-  void _drawEdgeBadge(
-    Canvas canvas,
-    ({
-      Offset center,
-      double minX,
-      double maxX,
-      String text,
-      Color color,
-      bool highlighted,
-    }) badge,
-  ) {
-    final tp = TextPainter(
-      text: TextSpan(
-        text: badge.text,
-        style: TextStyle(
-          fontSize: 10.5,
-          height: 1.1,
-          fontWeight: FontWeight.w600,
-          color: badge.color,
-        ),
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    const hPad = 5.0;
-    const vPad = 2.0;
-    final w = tp.width + hPad * 2;
-    final h = tp.height + vPad * 2;
-    final minCx = badge.minX + w / 2;
-    final maxCx = badge.maxX - w / 2;
-    final cx = minCx <= maxCx
-        ? badge.center.dx.clamp(minCx, maxCx).toDouble()
-        : (badge.minX + badge.maxX) / 2;
-    final rect = Rect.fromCenter(
-      center: Offset(cx, badge.center.dy),
-      width: w,
-      height: h,
-    );
-    final rrect = RRect.fromRectAndRadius(rect, const Radius.circular(6));
-    canvas.drawRRect(rrect, Paint()..color = surfaceColor);
-    canvas.drawRRect(
-      rrect,
-      Paint()
-        ..color = badge.color.withValues(alpha: badge.highlighted ? 0.2 : 0.12),
-    );
-    canvas.drawRRect(
-      rrect,
-      Paint()
-        ..color = badge.color.withValues(alpha: badge.highlighted ? 0.85 : 0.45)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.0,
-    );
-    tp.paint(canvas, Offset(rect.left + hPad, rect.top + vPad));
   }
 
   void _drawDashedPath(Canvas canvas, Path path, Paint paint) {
@@ -2165,8 +2206,7 @@ class _RouteTopologyEdgePainter extends CustomPainter {
       oldDelegate.highlightedRoutes != highlightedRoutes ||
       oldDelegate.primaryColor != primaryColor ||
       oldDelegate.outlineColor != outlineColor ||
-      oldDelegate.errorColor != errorColor ||
-      oldDelegate.surfaceColor != surfaceColor;
+      oldDelegate.errorColor != errorColor;
 }
 
 final class _CanvasVertexAction {
