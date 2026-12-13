@@ -492,14 +492,20 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
       null => null,
     };
     if (picked == null || picked == _serverId || !mounted) return;
-    final latest = ref.read(pluginsProvider).asData?.value.byId(_pluginId) ??
-        plugin;
+    final pluginsData = ref.read(pluginsProvider).asData?.value;
+    final latest = pluginsData != null ? pluginsData.byId(_pluginId) : plugin;
+    if (latest == null) return;
+    final choices = _targetChoices(ref.read(serversProvider));
+    if (!choices.any((c) => c.$1 == picked)) return;
     setState(() {
       _serverId = picked;
+      _uiRequestSeq++;
+      _attemptedRenderKey = null;
       _uiTree = null;
       _uiSpec = null;
       _uiTreeServerId = null;
       _uiError = null;
+      _loadingUi = false;
     });
     if (latest.hasNativeUi && latest.enabled) await _renderUi(latest);
   }
