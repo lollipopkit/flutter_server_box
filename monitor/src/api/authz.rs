@@ -5,8 +5,9 @@
 //! agent narrows that (`docs/src/content/docs/development/monitor-agent.md`). What is left to
 //! decide per request is the credential — a panel JWT issued after the
 //! password was last set, or a watch token that only reads — and the
-//! transport: anything beyond reading the numbers needs TLS or a loopback
-//! peer unless `[remote_access] allow_insecure` says otherwise.
+//! transport: anything beyond reading the numbers needs TLS, a loopback peer,
+//! or a `[server] trusted_proxies` peer forwarding HTTPS unless
+//! `[remote_access] allow_insecure` says otherwise.
 
 use std::sync::Arc;
 
@@ -113,7 +114,10 @@ pub async fn acting_caller(req: &HttpRequest, state: &AppState) -> Result<Caller
     let caller = jwt_caller(req, state).await?;
     match caller.check(state, is_secure(req, state)) {
         Ok(()) => Ok(caller),
-        Err(why) => Err(error(StatusCode::FORBIDDEN, "forbidden", why.as_str())),
+        Err(why) => {
+            log_insecure_transport(req, state);
+            Err(error(StatusCode::FORBIDDEN, "forbidden", why.as_str()))
+        }
     }
 }
 
@@ -162,7 +166,7 @@ pub async fn token_caller(req: &HttpRequest, state: &AppState) -> Result<TokenCa
     match crate::db::api_tokens::find_with_owner(&state.db, &hash).await {
         Ok(Some((found, owner_id, owner_since))) => {
             let caller = Caller { id: owner_id, since: owner_since };
-            let remote_ip = req.peer_addr().map(|a| a.ip().to_string());
+            let remote_ip = req.peer_addr().map(|a| a.ip().to_canonical().to_string());
             Ok(TokenCaller {
                 caller,
                 token: found,
@@ -203,7 +207,49 @@ pub async fn read_caller(req: &HttpRequest, state: &AppState) -> Result<Reader, 
 
 /// Whether the request came over a link that cannot be read off the network.
 pub fn is_secure(req: &HttpRequest, state: &AppState) -> bool {
-    ws::is_secure_transport(req, state.tls_active)
+    ws::is_secure_transport(req, state)
+}
+
+/// Logs an actionable hint containing the observed canonical peer IP when
+/// remote access is refused as `insecure_transport`, at most once per distinct
+/// peer IP (bounded) so polling never spams logs.
+pub fn log_insecure_transport(req: &HttpRequest, state: &AppState) {
+    const MAX_LOGGED_PEERS: usize = 64;
+    let peer_ip = req.peer_addr().map(|a| a.ip().to_canonical());
+    if let Ok(mut seen) = state.insecure_hint_peers.lock() {
+        if seen.contains(&peer_ip) || seen.len() >= MAX_LOGGED_PEERS {
+            return;
+        }
+        seen.insert(peer_ip);
+    }
+
+    let forwarded_https = crate::core::trusted_proxies::forwarded_https(req.headers());
+    match peer_ip {
+        Some(ip) if state.trusted_proxies.contains(ip) => {
+            tracing::warn!(
+                peer = %ip,
+                forwarded_https,
+                "Remote access refused for trusted proxy {ip}: request did not carry \
+                 X-Forwarded-Proto: https or Forwarded: proto=https"
+            );
+        }
+        Some(ip) => {
+            tracing::warn!(
+                peer = %ip,
+                forwarded_https,
+                "Remote access refused over plaintext peer {ip} (forwarded_https={forwarded_https}): \
+                 if behind a reverse proxy, add \"{ip}\" (or its CIDR) to [server] trusted_proxies, \
+                 proxy over 127.0.0.1, enable [server.tls], or set [remote_access] allow_insecure = true"
+            );
+        }
+        None => {
+            tracing::warn!(
+                forwarded_https,
+                "Remote access refused over plaintext connection with unknown peer address: \
+                 enable [server.tls] or set [remote_access] allow_insecure = true"
+            );
+        }
+    }
 }
 
 /// `/capabilities`' `access`: whether [caller] may act on the machine over

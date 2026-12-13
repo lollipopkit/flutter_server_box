@@ -63,11 +63,14 @@ Keep these details in mind:
 - There are no permissions to turn on. Whoever signs in to the Monitor may do
   what the system account it runs as may do. Do not move it to root to make
   something work; tell me what that account lacks instead.
-- Everything beyond reading the numbers needs TLS or a loopback caller, and
-  a reverse proxy on the same host counts. If the Monitor binds 127.0.0.1, or
-  a same-host proxy terminates TLS, nothing more is needed. Only consider
-  `[remote_access] allow_insecure = true` if the Monitor is reached directly
-  over plaintext from another machine, and say so before you do.
+- Everything beyond reading the numbers needs TLS, a loopback caller (a
+  same-host proxy forwarding to 127.0.0.1 / [::1]), or a proxy listed in
+  `[server] trusted_proxies` forwarding `X-Forwarded-Proto: https` or
+  `Forwarded: proto=https`. If the Monitor binds 127.0.0.1, or a same-host
+  proxy terminates TLS over loopback, nothing more is needed; for a Docker
+  bridge or gateway proxy, add its IP/CIDR to `[server] trusted_proxies`. Only
+  consider `[remote_access] allow_insecure = true` if the Monitor is reached
+  directly over plaintext from another machine, and say so before you do.
 
 Restart the Monitor after changing config.toml. Then tell me what you changed.
 ```
@@ -121,7 +124,8 @@ changing anything.
 
 - The App offers what the Monitor reports. `GET /api/v1/capabilities` with a
   login shows `access`: `ok`, and when it is false, `why`.
-  `insecure_transport` means it needs TLS or a loopback caller, or
+  `insecure_transport` means it needs TLS, a loopback caller, a
+  `[server] trusted_proxies` peer forwarding HTTPS, or
   `[remote_access] allow_insecure`. The machine pages it serves are listed
   under `features`.
 - Signing in allows what the system account the Monitor runs as may do. A
@@ -464,11 +468,17 @@ The `config.toml` keys of that model — `full_access`, `listen_public`,
 
 ### Plaintext HTTP
 
-Everything beyond reading the numbers needs HTTPS or a caller on the same
-host, which includes a reverse proxy there. On a private network that already
-encrypts traffic, such as Tailscale, set `[remote_access] allow_insecure =
-true` and enable **Allow insecure HTTP** for this server in the App; both are
-required. Legacy `[remote_access.terminal] allow_insecure` and
+Everything beyond reading the numbers needs HTTPS, a loopback caller (a
+same-host reverse proxy forwarding to `127.0.0.1` / `[::1]`), or a reverse
+proxy listed in `[server] trusted_proxies` (env `SBM_TRUSTED_PROXIES`, e.g.
+`["172.17.0.0/16"]` when the reverse proxy or Monitor runs on a Docker bridge
+network) sending `X-Forwarded-Proto: https` or `Forwarded: proto=https`.
+`X-Forwarded-Proto` and `Forwarded` from peers outside `trusted_proxies` are ignored.
+
+On a private network that already encrypts traffic, such as Tailscale, set
+`[remote_access] allow_insecure = true` and enable **Allow insecure HTTP** for
+this server in the App; both are required. Legacy
+`[remote_access.terminal] allow_insecure` and
 `[remote_access.fs] allow_insecure` keys are also accepted as aliases for
 `[remote_access] allow_insecure`.
 

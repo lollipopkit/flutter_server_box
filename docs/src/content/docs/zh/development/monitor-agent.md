@@ -19,7 +19,7 @@ App 和 Monitor 使用同一个协议版本号（`sbm_parser::protocol`）。只
 
 App 通过 `GET /api/v1/capabilities` 查询 Monitor 支持的功能，以及当前调用者能否使用它们。返回内容包括：
 
-- `access`：`ok`，为 false 时还带有 `why`。`insecure_transport` 表示请求需要 TLS、loopback 调用方或 `[remote_access] allow_insecure`。watch token 的 `access` 是 `{"ok": false}`。
+- `access`：`ok`，为 false 时还带有 `why`。`insecure_transport` 表示请求需要 TLS、loopback 调用方、来自 `[server] trusted_proxies` 且转发 HTTPS 的反向代理，或 `[remote_access] allow_insecure`。watch token 的 `access` 是 `{"ok": false}`。
 - `features`：Monitor 提供的机器管理 endpoint，例如 `power`。名称在列表中且 `access.ok` 时，客户端才提供对应页面。`container_exec`、`iperf` 和 `tmux` 是终端的 target，不是页面；各自只在列出时提供。`alerts`、`audit` 和 `live` 对应 Monitor 标签页的各部分（`GET /alerts`、`GET /audit`、`/live*`），`desk` 对应其中的通知。`update` 对应 `GET /update`：Monitor 的版本、读到的最新 release（`?check=1` 重新读取）、`outdated`、安装方式（`install`：`script`、`container`、`nix`、`other`），`script` 时还有用于更新的 `command`、启动更新是否需要 sudo 密码，以及上一次更新的 `run`（状态和输出）。`POST /update/run` 在 Monitor 之外启动更新，更新不受 Monitor 重启影响。
 
 不要仅根据 Monitor 版本或默认配置推断功能是否可用；应读取运行中 Monitor
@@ -80,7 +80,7 @@ Monitor 只有一个账号，只用密码登录；它可以做 Monitor 运行所
 
 ### 传输安全
 
-除只读查询外的所有操作均要求使用 TLS 加密或本机回环（loopback）调用（包括同机部署的反向代理），除非显式配置了 `[remote_access] allow_insecure = true`（为兼容旧版配置，`[remote_access.terminal] allow_insecure` 与 `[remote_access.fs] allow_insecure` 同样等效）。此外，当客户端通过明文 HTTP 连接时，还需在应用内为该服务器开启 **允许不安全 HTTP**。若未满足上述条件，`/capabilities` 接口返回的 `access` 会标记 `why: insecure_transport`，且相关写操作接口均会返回 `403 forbidden`。
+除只读查询外的所有操作均要求使用 TLS 加密、本机回环（loopback，含双栈监听下的 IPv4-mapped IPv6 `::ffff:127.0.0.0/104`）调用，或来自 `[server] trusted_proxies` 白名单且携带 `X-Forwarded-Proto: https` / `Forwarded: proto=https` 的反向代理，除非显式配置了 `[remote_access] allow_insecure = true`（为兼容旧版配置，`[remote_access.terminal] allow_insecure` 与 `[remote_access.fs] allow_insecure` 同样等效）。此外，当客户端通过明文 HTTP 连接时，还需在应用内为该服务器开启 **允许不安全 HTTP**。若未满足上述条件，`/capabilities` 接口返回的 `access` 会标记 `why: insecure_transport`，且相关写操作接口均会返回 `403 forbidden`。
 
 ### Monitor 标签页 endpoint
 

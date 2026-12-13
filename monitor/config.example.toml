@@ -19,6 +19,10 @@ port = 3770
 # Origins allowed to call the API cross-origin, e.g. a panel hosted on
 # Cloudflare Pages. Empty (default) = same-origin only.
 # cors_allowed_origins = ["https://panel.example.pages.dev"]
+# Reverse proxy IPs or CIDRs whose X-Forwarded-Proto: https (or Forwarded: proto=https)
+# header is trusted to mark requests as secure, e.g. a Docker bridge proxy on the same
+# host or a trusted gateway. Env override: SBM_TRUSTED_PROXIES (comma-separated).
+# trusted_proxies = ["172.17.0.0/16"]
 
 # Optional TLS configuration
 # [server.tls]

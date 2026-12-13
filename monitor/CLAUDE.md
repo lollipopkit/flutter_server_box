@@ -63,7 +63,7 @@ cargo sqlx migrate run / cargo sqlx prepare # migrations; offline query cache in
 
 - **Upgrades go through `api/ws/upgrade.rs`, not `ntex::web::ws::start`**: ntex caps frames at 64 KiB with no setting (TODO back when configurable). A relay whose readiness is room in a queue uses `QueueGate`: ntex-service 5 keeps a ready answer until notified.
 - **Upgrade auth is a single-use ticket** (`api/ws/ticket.rs`): purpose-bound, ~30 s, burned even on a wrong secret.
-- **`is_secure_transport` treats loopback as secure** and never reads `X-Forwarded-Proto`.
+- **`is_secure_transport` treats canonical loopback (`127.0.0.0/8`, `::1`, `::ffff:127.0.0.0/104`) as secure** and honours `X-Forwarded-Proto: https` / `Forwarded: proto=https` only from peers listed in `[server] trusted_proxies`; forwarded headers from any other peer are ignored.
 - **Terminal sessions outlive the socket**: the handle is a 256-bit bearer capability, memory-only; replay is incremental (`ready.since`). Terminal tests answer fish's DA and ConPTY's `ESC[6n` queries.
 - **The terminal deliberately bypasses sshd**, so `install.sh` runs the agent as an ordinary account: that account is the reach.
 
@@ -71,7 +71,7 @@ cargo sqlx migrate run / cargo sqlx prepare # migrations; offline query cache in
 
 - `.env` (DB URL, JWT secret, host/port, TLS) and `config.toml`. Sections are grouped by what they act on; the flat pre-Aug-2026 layout is not read (deliberate).
 - Capacities derive from physical memory unless set. `core/config_file.rs` writes atomically with backups; callers hold `AppState.config_write` across read-modify-write. API reads go to the file on disk, not `AppState.config`.
-- Env: `SBM_HOST`, `SBM_PORT`, `SBM_TLS_CERT`, `SBM_TLS_KEY`, `SBM_CORS_ORIGINS`, `DATABASE_URL`, `JWT_SECRET`, `RUST_LOG`.
+- Env: `SBM_HOST`, `SBM_PORT`, `SBM_TLS_CERT`, `SBM_TLS_KEY`, `SBM_CORS_ORIGINS`, `SBM_TRUSTED_PROXIES`, `DATABASE_URL`, `JWT_SECRET`, `RUST_LOG`.
 - LK Cloud (`lkc`) is off until it ships in ServerBox, as the app's `Lkc.enabled`: only `SBM_LKC=1` turns it on, at start, never through `config.toml` (TODO: remove `Config::lkc` then).
 
 ## Release

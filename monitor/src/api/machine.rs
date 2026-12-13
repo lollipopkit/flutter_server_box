@@ -144,6 +144,7 @@ pub async fn gate_as(kind: Kind, req: &HttpRequest, state: &AppState, what: &str
     let caller = authz::jwt_caller(req, state).await?;
     let remote_ip = peer_ip(req);
     if let Err(why) = caller.check(state, authz::is_secure(req, state)) {
+        authz::log_insecure_transport(req, state);
         Event::new(kind, Action::Denied, Outcome::Denied)
             .remote_ip(remote_ip)
             .detail(format!("{what}: {}", why.as_str()))

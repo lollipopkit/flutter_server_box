@@ -1,4 +1,5 @@
 use crate::core::remote_access::RemoteAccessConfig;
+use crate::core::trusted_proxies::TrustedProxies;
 use crate::core::config_file;
 use crate::db::api_tokens::{CommandPolicy, Scope};
 use anyhow::{Context, Result};
@@ -116,6 +117,11 @@ pub struct ServerConfig {
     /// Cloudflare Pages). Empty = same-origin only (no CORS headers).
     #[serde(default)]
     pub cors_allowed_origins: Vec<String>,
+    /// Reverse proxy IPs or CIDRs whose `X-Forwarded-Proto: https` (or
+    /// `Forwarded: proto=https`) header is trusted to mark a request as secure
+    /// (e.g. `["172.17.0.0/16"]` for a Docker bridge proxy on the same host).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub trusted_proxies: Vec<String>,
     /// Home-grid card display order (StatCard keys, e.g. "cpu"/"memory"/...),
     /// persisted server-side (not per-browser localStorage) so every client
     /// viewing this agent sees the same arrangement. Empty = default order;
@@ -175,6 +181,7 @@ struct EnvOverrides {
     tls_key: Option<String>,
     jwt_secret: Option<String>,
     cors_origins: Option<String>,
+    trusted_proxies: Option<String>,
     lkc: Option<String>,
 }
 
@@ -189,6 +196,7 @@ impl EnvOverrides {
             tls_key: value("SBM_TLS_KEY"),
             jwt_secret: value("JWT_SECRET"),
             cors_origins: value("SBM_CORS_ORIGINS"),
+            trusted_proxies: value("SBM_TRUSTED_PROXIES"),
             lkc: value("SBM_LKC"),
         }
     }
@@ -214,6 +222,7 @@ impl Default for ServerConfig {
                 }),
             name: None,
             cors_allowed_origins: Vec::new(),
+            trusted_proxies: Vec::new(),
             card_order: Vec::new(),
         }
     }
@@ -499,6 +508,12 @@ impl Config {
     /// Validates values that would otherwise be accepted by serde but make a
     /// runtime task unsafe or unusable.
     pub fn validate(&self) -> Result<()> {
+        if let Some(server) = self.server.as_ref()
+            && !server.trusted_proxies.is_empty()
+        {
+            TrustedProxies::parse(&server.trusted_proxies)
+                .map_err(|e| anyhow::anyhow!("server.trusted_proxies: {e}"))?;
+        }
         if let Some(monitoring) = self.monitoring.as_ref() {
             if monitoring.interval_seconds == 0 {
                 anyhow::bail!("monitoring.interval_seconds must be >= 1");
@@ -540,6 +555,7 @@ impl Config {
                     }),
                 name: self.legacy.name.clone(),
                 cors_allowed_origins: Vec::new(),
+                trusted_proxies: Vec::new(),
                 card_order: Vec::new(),
             };
 
@@ -684,6 +700,14 @@ impl Config {
                 .split(',')
                 .map(|o| o.trim().trim_end_matches('/').to_string())
                 .filter(|o| !o.is_empty())
+                .collect();
+            server_changed = true;
+        }
+        if let Some(proxies) = overrides.trusted_proxies {
+            server.trusted_proxies = proxies
+                .split(',')
+                .map(|p| p.trim().to_string())
+                .filter(|p| !p.is_empty())
                 .collect();
             server_changed = true;
         }
@@ -1081,6 +1105,7 @@ mod tests {
                 tls: None,
                 name: None,
                 cors_allowed_origins: Vec::new(),
+                trusted_proxies: Vec::new(),
                 card_order: Vec::new(),
             }),
             ..Default::default()
@@ -1093,6 +1118,7 @@ mod tests {
                 port: Some("4770".to_string()),
                 tls_cert: Some("cert.pem".to_string()),
                 tls_key: Some("key.pem".to_string()),
+                trusted_proxies: Some(" 172.17.0.0/16 , 10.0.0.2 ".to_string()),
                 ..Default::default()
             })
             .unwrap();
@@ -1101,9 +1127,25 @@ mod tests {
         let server = config.get_server();
         assert_eq!(server.host, "127.0.0.1");
         assert_eq!(server.port, 4770);
+        assert_eq!(server.trusted_proxies, vec!["172.17.0.0/16", "10.0.0.2"]);
+        config.validate().unwrap();
         let tls = server.tls.unwrap();
         assert_eq!(tls.cert_path, "cert.pem");
         assert_eq!(tls.key_path, "key.pem");
+    }
+
+    #[test]
+    fn validate_rejects_invalid_or_wildcard_trusted_proxies() {
+        let bad: Config = toml::from_str(
+            r#"
+[server]
+host = "0.0.0.0"
+port = 3770
+trusted_proxies = ["0.0.0.0/0"]
+"#,
+        )
+        .unwrap();
+        assert!(bad.validate().is_err());
     }
 
     #[test]

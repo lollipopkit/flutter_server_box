@@ -109,7 +109,7 @@ pub(crate) async fn admit_ws(
         Err(status)
     };
 
-    let secure = is_secure_transport(req, app_state.tls_active);
+    let secure = is_secure_transport(req, app_state);
     if !origin_allowed(req, &app_state.config.get_server().cors_allowed_origins) {
         return deny("origin", HttpResponse::Unauthorized().build()).await;
     }
@@ -129,6 +129,9 @@ pub(crate) async fn admit_ws(
         .await
         .filter(|caller| caller.check(app_state, secure).is_ok());
     let Some(admitted) = admitted else {
+        if !app_state.remote_access.transport_ok(secure) {
+            authz::log_insecure_transport(req, app_state);
+        }
         app_state.tickets.rollback(reservation);
         return deny("not admitted", HttpResponse::Forbidden().build()).await;
     };
@@ -167,32 +170,47 @@ where
 
 /// Whether this request reached us over a link that can't be passively read.
 ///
-/// Two ways that holds:
+/// Three ways that holds:
 ///
-/// - the listener itself terminates TLS, or
-/// - the peer is on loopback, which is how every same-host reverse proxy shows
-///   up (nginx, Caddy, `cloudflared`). Those deployments
-///   are genuinely encrypted end to end even though monitor's own socket is
-///   plaintext, and refusing them would push people to `allow_insecure`,
-///   which would then also switch the check off for setups that really are
-///   in the clear.
+/// - the listener itself terminates TLS (`state.tls_active`),
+/// - the peer is on loopback (`127.0.0.0/8`, `::1`, or IPv4-mapped
+///   `::ffff:127.0.0.0/104` on dual-stack listeners), which is how same-host
+///   reverse proxies on host networking show up, or
+/// - the peer matches `[server] trusted_proxies` (e.g. a Docker bridge or
+///   gateway reverse proxy) **and** the proxy reported HTTPS via
+///   `X-Forwarded-Proto: https` (or RFC 7239 `Forwarded: proto=https`).
 ///
-/// Deliberately does **not** consult `X-Forwarded-Proto`: that header is set
-/// by whoever is talking to us, so trusting it turns the check into a
-/// formality. Loopback can't be spoofed from off-host.
-///
-/// A proxy on a *different* host counts as insecure, because the leg between
-/// it and this agent really does cross a network in the clear.
-pub fn is_secure_transport(req: &HttpRequest, tls_active: bool) -> bool {
-    secure_transport(tls_active, req.peer_addr().map(|addr| addr.ip()))
+/// `X-Forwarded-Proto` / `Forwarded` from any peer outside `trusted_proxies`
+/// is ignored so off-host clients cannot assert their own security.
+pub fn is_secure_transport(req: &HttpRequest, state: &AppState) -> bool {
+    secure_transport(
+        state.tls_active,
+        req.peer_addr().map(|addr| addr.ip()),
+        &state.trusted_proxies,
+        crate::core::trusted_proxies::forwarded_https(req.headers()),
+    )
 }
 
 /// The rule itself, separated from pulling the peer address out of the
 /// request: ntex's `TestRequest` accepts a `peer_addr` but never applies it
-/// (its own tests assert `peer_addr()` stays `None`), so the loopback branch
-/// is only reachable in a test through the pure form.
-fn secure_transport(tls_active: bool, peer: Option<IpAddr>) -> bool {
-    tls_active || peer.is_some_and(|ip| ip.is_loopback())
+/// (its own tests assert `peer_addr()` stays `None`), so the peer-based
+/// branches are tested directly through the pure form.
+pub(crate) fn secure_transport(
+    tls_active: bool,
+    peer: Option<IpAddr>,
+    trusted_proxies: &crate::core::trusted_proxies::TrustedProxies,
+    forwarded_https: bool,
+) -> bool {
+    if tls_active {
+        return true;
+    }
+    let Some(ip) = peer else {
+        return false;
+    };
+    if crate::core::trusted_proxies::is_loopback_ip(ip) {
+        return true;
+    }
+    forwarded_https && trusted_proxies.contains(ip)
 }
 
 /// Whether a browser-originated upgrade may proceed.
@@ -245,41 +263,58 @@ mod tests {
         Some(s.parse().unwrap())
     }
 
+    use crate::core::trusted_proxies::TrustedProxies;
+
+    fn no_proxies() -> TrustedProxies {
+        TrustedProxies::default()
+    }
+
     #[test]
     fn tls_listener_is_always_secure() {
-        assert!(secure_transport(true, None));
-        assert!(secure_transport(true, ip("203.0.113.7")));
+        assert!(secure_transport(true, None, &no_proxies(), false));
+        assert!(secure_transport(true, ip("203.0.113.7"), &no_proxies(), false));
     }
 
     #[test]
     fn a_plaintext_listener_without_a_peer_address_is_not_trusted() {
         // No peer address means we can't tell where it came from; the safe
         // reading is "not loopback".
-        assert!(!secure_transport(false, None));
+        assert!(!secure_transport(false, None, &no_proxies(), false));
+        assert!(!secure_transport(false, None, &no_proxies(), true));
     }
 
     #[test]
     fn a_loopback_peer_counts_as_secure_on_a_plaintext_listener() {
-        assert!(secure_transport(false, ip("127.0.0.1")));
-        assert!(secure_transport(false, ip("127.0.0.53")));
-        assert!(secure_transport(false, ip("::1")));
+        assert!(secure_transport(false, ip("127.0.0.1"), &no_proxies(), false));
+        assert!(secure_transport(false, ip("127.0.0.53"), &no_proxies(), false));
+        assert!(secure_transport(false, ip("::1"), &no_proxies(), false));
+        // Dual-stack (`::`) listeners deliver local IPv4 peers as IPv4-mapped IPv6.
+        assert!(secure_transport(false, ip("::ffff:127.0.0.1"), &no_proxies(), false));
     }
 
     #[test]
     fn a_remote_peer_on_a_plaintext_listener_is_insecure() {
-        assert!(!secure_transport(false, ip("192.168.1.20")));
-        assert!(!secure_transport(false, ip("203.0.113.7")));
-        assert!(!secure_transport(false, ip("fd00::1")));
+        assert!(!secure_transport(false, ip("192.168.1.20"), &no_proxies(), false));
+        assert!(!secure_transport(false, ip("203.0.113.7"), &no_proxies(), false));
+        assert!(!secure_transport(false, ip("fd00::1"), &no_proxies(), false));
+        assert!(!secure_transport(false, ip("::ffff:192.168.1.20"), &no_proxies(), false));
     }
 
     #[test]
-    fn forwarded_proto_is_never_consulted() {
-        // The rule takes no headers at all, by construction: a client-supplied
-        // header must not be able to assert its own security.
-        let req = TestRequest::default()
-            .header("X-Forwarded-Proto", "https")
-            .to_http_request();
-        assert!(!is_secure_transport(&req, false));
+    fn forwarded_proto_is_ignored_from_untrusted_peers() {
+        assert!(!secure_transport(false, ip("203.0.113.7"), &no_proxies(), true));
+        assert!(!secure_transport(false, ip("172.17.0.1"), &no_proxies(), true));
+        let proxies = TrustedProxies::parse(&["172.17.0.0/16".to_string()]).unwrap();
+        assert!(!secure_transport(false, ip("172.18.0.1"), &proxies, true));
+    }
+
+    #[test]
+    fn trusted_proxy_is_secure_only_when_forwarding_https() {
+        let proxies = TrustedProxies::parse(&["172.17.0.0/16".to_string()]).unwrap();
+        assert!(secure_transport(false, ip("172.17.0.1"), &proxies, true));
+        assert!(secure_transport(false, ip("::ffff:172.17.0.1"), &proxies, true));
+        // Plain HTTP arriving via a trusted proxy is still rejected.
+        assert!(!secure_transport(false, ip("172.17.0.1"), &proxies, false));
     }
 
     #[test]
