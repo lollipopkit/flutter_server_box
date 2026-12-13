@@ -10,9 +10,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/monitor/http.dart';
 import 'package:server_box/data/model/app/error.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/src/rust/api/protocol.dart';
 
+import '../../helpers/route_fixture.dart';
 import '../../helpers/rust_lib_helper.dart';
 
 void main() {
@@ -47,10 +47,8 @@ void main() {
       await req.response.close();
     });
     client = MonitorHttpClient(
-      MonitorHttpCredential(
-        addr: 'http://127.0.0.1:${server.port}',
-        pwd: 'pw',
-      ),
+      monitorNodeAt('http://127.0.0.1:${server.port}'),
+      pwd: 'pw',
     );
   }
 
@@ -98,7 +96,7 @@ void main() {
 
   test('a client for updating still reaches an agent too old for the app', () async {
     await agent({'protocol': 1, 'min_client_protocol': 1});
-    final updater = MonitorHttpClient.toUpdate(client.monitor);
+    final updater = MonitorHttpClient.toUpdate(client.node, pwd: client.pwd);
     addTearDown(updater.dispose);
     await updater.capabilities();
     expect(paths, ['/api/v1/login', '/api/v1/capabilities']);

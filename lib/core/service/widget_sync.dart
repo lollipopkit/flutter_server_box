@@ -4,14 +4,13 @@ import 'dart:convert';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/foundation.dart';
 import 'package:server_box/core/chan.dart';
-import 'package:server_box/core/monitor/http.dart';
+import 'package:server_box/core/route/node_dialers.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/service/scoped_token.dart';
 import 'package:server_box/core/utils/coalesced.dart';
 import 'package:server_box/data/model/route/credential.dart' as route;
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/monitor/agent_endpoint.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/store/credential.dart';
 import 'package:server_box/data/store/node.dart';
@@ -76,7 +75,7 @@ final class WidgetSync {
   late final _pushes = Coalesced(_pushOnce);
 
   final Future<ScopedToken> Function(Spi, String)? _issueToken;
-  final Future<void> Function(Spi, MonitorHttpCredential)? _revokeToken;
+  final Future<void> Function(Spi, DirectMonitorEndpoint)? _revokeToken;
   final Future<ScopedToken> Function(
     Spi,
     DirectMonitorEndpoint,
@@ -722,54 +721,21 @@ final class WidgetSync {
     return latest == null || latest.endpoint != endpoint;
   }
 
-  /// Builds a [MonitorHttpCredential] for [ep], attaching `fallbackAddr` only
-  /// when [spi] carries a recognized legacy primary/fallback pair of the same
-  /// agent so fresh widget minting and revocation still succeed away from LAN
-  /// without ever sharing credentials across independent Monitor nodes.
-  static MonitorHttpCredential _credentialFor(
-    Spi spi,
-    DirectMonitorEndpoint ep,
-  ) {
-    final eps = SpiRouteQuery.directMonitorEndpointsOf(spi);
-    final first = eps.isNotEmpty ? eps.first : null;
-    final second = eps.length > 1 ? eps[1] : null;
-    final fallbackAddr =
-        first != null &&
-            second != null &&
-            first.nodeId == ep.nodeId &&
-            first.endpoint == ep.endpoint &&
-            SpiRouteQuery.isLegacyMonitorFallbackPair(spi.id, ep, second)
-        ? second.endpoint
-        : null;
-    return MonitorHttpCredential(
-      addr: ep.endpoint,
-      fallbackAddr: fallbackAddr,
-      pwd: ep.pwd,
-      certSha256: ep.certSha256,
-      allowInsecure: ep.allowInsecure,
-    );
-  }
-
   Future<ScopedToken> _issueAt(Spi spi, DirectMonitorEndpoint ep) async {
     final clientId = widgetClientId(spi.id, ep.nodeId);
     if (_issueEndpointToken case final issue?) {
       return issue(spi, ep, clientId);
     }
     if (_issueToken case final issue?) return issue(spi, ep.endpoint);
-    final client = MonitorHttpClient(
-      _credentialFor(spi, ep),
-      nodeId: ep.nodeId,
+    final issued = await withDirectMonitor(
+      ep.withLegacyPeer,
+      (client) => client.issueWatchToken(clientId),
     );
-    try {
-      final issued = await client.issueWatchToken(clientId);
-      return ScopedToken(
-        token: issued.token,
-        endpoint: ep.endpoint,
-        expiresAt: issued.expiresAt,
-      );
-    } finally {
-      client.dispose();
-    }
+    return ScopedToken(
+      token: issued.token,
+      endpoint: ep.endpoint,
+      expiresAt: issued.expiresAt,
+    );
   }
 
   /// The agent-side `client_id` a widget token is scoped to (#2107).
@@ -1247,15 +1213,11 @@ final class WidgetSync {
           rawFirstToken != null && rawFirstToken.endpoint == firstEp.endpoint
           ? rawFirstToken
           : null;
-      final secondEp = directEndpoints.length > 1 ? directEndpoints[1] : null;
-      final canShareLegacyFallback =
-          secondEp != null &&
-          SpiRouteQuery.isLegacyMonitorFallbackPair(spi.id, firstEp, secondEp);
       entries.add({
         'id': spi.id,
         'name': spi.name,
         'addr': firstEp.endpoint,
-        if (canShareLegacyFallback) 'fallbackAddr': secondEp.endpoint,
+        'fallbackAddr': ?firstEp.legacyPeer?.endpoint,
         if (firstToken != null && !firstToken.isEmpty && !firstToken.opaque)
           'token': firstToken.token,
         'expiresAt': firstToken?.expiresAt ?? 0,
@@ -1377,18 +1339,19 @@ final class WidgetSync {
     DirectMonitorEndpoint ep, {
     required String clientId,
   }) async {
-    MonitorHttpClient? client;
     try {
       if (_revokeEndpointToken case final revoke?) {
         await revoke(spi, ep, clientId);
         return true;
       }
       if (_revokeToken case final revoke?) {
-        await revoke(spi, ep.toLegacyCredential());
+        await revoke(spi, ep);
         return true;
       }
-      client = MonitorHttpClient(_credentialFor(spi, ep), nodeId: ep.nodeId);
-      await client.revokeWatchToken(clientId);
+      await withDirectMonitor(
+        ep.withLegacyPeer,
+        (client) => client.revokeWatchToken(clientId),
+      );
       return true;
     } catch (e, s) {
       Loggers.app.warning(
@@ -1397,8 +1360,6 @@ final class WidgetSync {
         s,
       );
       return false;
-    } finally {
-      client?.dispose();
     }
   }
 

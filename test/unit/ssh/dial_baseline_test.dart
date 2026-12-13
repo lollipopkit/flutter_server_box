@@ -24,7 +24,6 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/monitor/dial_hooks.dart';
-import 'package:server_box/core/monitor/http.dart';
 import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/ssh/dial_hooks.dart';
@@ -34,7 +33,6 @@ import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/route/credential.dart' as route;
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/route/route_graph.dart';
-import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/store/migrations/all.dart';
 import 'package:server_box/data/store/schema.dart';
@@ -42,6 +40,7 @@ import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/store/tables.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../helpers/fake_agent_health.dart';
 import '../../helpers/rust_lib_helper.dart';
 
 const _db = 'test/fixtures/schema/v52_store.db';
@@ -145,14 +144,17 @@ void main() {
   });
 
   test('every case is dialled as recorded', () async {
-    // What answers a connection the Monitor network lets through: any answer
-    // from the agent ends a request's failover, which is all that is asked.
+    // What answers a connection the Monitor network lets through: an agent
+    // that signs in, which is what ends a dial.
     final agent = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(() => agent.close(force: true));
-    agent.listen((req) {
+    agent.listen((req) async {
+      if (await answerAgentHealth(req)) return;
+      await req.drain<void>();
       req.response
-        ..statusCode = 500
-        ..close();
+        ..headers.contentType = ContentType.json
+        ..write(jsonEncode({'token': 't'}));
+      await req.response.close();
     });
 
     final recorded = <String, Object?>{};
@@ -209,7 +211,24 @@ void main() {
       final expCase = expected[id]! as Map<String, Object?>;
       final actCase = recorded[id]! as Map<String, Object?>;
       expect(actCase['transports'], expCase['transports'], reason: id);
-      expect(actCase['monitor'], expCase['monitor'], reason: '$id monitor');
+      // Recorded through the client's own fallback address, which the routes
+      // replaced: up to its probe back to the first one.
+      final expMonitor = expCase['monitor']! as Map<String, Object?>;
+      final actMonitor = actCase['monitor']! as Map<String, Object?>;
+      for (final scenario in _Scenario.values) {
+        final actual = [
+          for (final e in (actMonitor[scenario.name]! as List).cast<String>())
+            _comparable(e),
+        ];
+        final expected = _expected(expMonitor[scenario.name]! as List);
+        if (!listEquals(actual, expected)) {
+          problems.add(
+            '$id monitor ${scenario.name}:\n'
+            '  expected: $expected\n'
+            '  actual:   $actual',
+          );
+        }
+      }
       final expSsh = expCase['ssh']! as Map<String, Object?>;
       final actSsh = actCase['ssh']! as Map<String, Object?>;
       for (final scenario in _Scenario.values) {
@@ -516,99 +535,88 @@ Future<List<String>> _dial(Spi spi, _Scenario scenario) async {
   return network.events;
 }
 
-/// [spi]'s agent asked for its capabilities under [scenario]: the connections
+/// [spi]'s agent dialled through its routes under [scenario]: the connections
 /// opened, then how it ended. A connection let through reaches [agentPort].
 Future<List<String>> _dialMonitor(Spi spi, _Scenario scenario, int agentPort) async {
-  final monitors = SpiRouteQuery.enabledMonitorNodesOf(spi);
-  if (monitors.isEmpty) return const ['not dialled over the Monitor'];
-  final primary = monitors.first;
-  final fallback = monitors.length > 1 ? monitors[1] : null;
-  final cred = Stores.credential.fetchOne(primary.credentialId);
-  final monCred = cred is route.MonitorCredential ? cred : null;
-  final viaNode = primary.via == null ? null : Stores.node.fetchOne(primary.via!);
-  final accountId = viaNode is TailscaleNode
-      ? viaNode.accountId
-      : Stores.server.pendingMonitorTailscaleIdOf(spi.id);
-  final monitor = MonitorHttpCredential(
-    addr: primary.url.toString(),
-    fallbackAddr: fallback?.url.toString(),
-    pwd: monCred?.pwd,
-    certSha256: primary.certSha256,
-    allowInsecure: primary.allowInsecure,
-    tailscaleAccountId: accountId,
-  );
-  final events = <String>[];
-  MonitorDialHooks.current = _MonitorNetwork(monitor, scenario, agentPort, events);
-  final client = MonitorHttpClient(
-    monitor,
-    tailscaleAccount: accountId == null
-        ? null
-        : Stores.tailscaleAccount.fetchOne(accountId),
-  );
-  final network = MonitorDialHooks.current! as _MonitorNetwork;
-  Future<void> ask() async {
-    try {
-      await client.capabilities();
-      events.add('= answered');
-    } on MonitorHttpErr catch (e) {
-      events.add('= ${e.type.name}');
-    } catch (e) {
-      events.add('= failed: ${e.runtimeType}');
-    }
+  if (SpiRouteQuery.enabledMonitorNodesOf(spi).isEmpty) {
+    return const ['not dialled over the Monitor'];
   }
-
+  final events = <String>[];
+  final network = _MonitorNetwork(spi, scenario, agentPort, events);
+  MonitorDialHooks.current = network;
+  SshDialHooks.current = network;
   try {
-    await ask();
-    if (scenario == _Scenario.primaryDown) {
-      // The primary answers again: the next probe takes requests back to it.
-      network.primaryBack = true;
-      events.add('-- primary back');
-      await client.probePrimary();
-      await ask();
-    }
+    final lease = await RouteDialService.acquireMonitor(
+      spi,
+      mode: DialMode.sequential,
+    );
+    lease.release();
+    events.add('= answered');
+  } on MonitorHttpErr catch (e) {
+    events.add('= ${e.type.name}');
+  } on Exception catch (e) {
+    events.add('= failed: ${e.runtimeType}');
   } finally {
-    client.dispose();
     MonitorDialHooks.current = null;
+    SshDialHooks.current = null;
+    await RouteDialService.resetPoolsForTesting();
   }
   return events;
 }
 
-/// The network a scenario describes for an agent's addresses.
-final class _MonitorNetwork implements MonitorDialHooks {
-  _MonitorNetwork(this.monitor, this.scenario, this.agentPort, this.events);
+/// The network a scenario describes for an agent's addresses: straight to
+/// one, or through a Tailscale hop.
+final class _MonitorNetwork implements MonitorDialHooks, SshDialHooks {
+  _MonitorNetwork(this.spi, this.scenario, this.agentPort, this.events);
 
-  final MonitorHttpCredential monitor;
+  final Spi spi;
   final _Scenario scenario;
   final int agentPort;
   final List<String> events;
-  var primaryBack = false;
+
+  bool _answers(String host) {
+    final primary =
+        SpiRouteQuery.enabledMonitorNodesOf(spi).first.url.host == host;
+    // Every address here is the case's own.
+    return switch (scenario) {
+      _Scenario.none || _Scenario.denied || _Scenario.hops => false,
+      _Scenario.all || _Scenario.hopsPrimaryDown => true,
+      _Scenario.primaryDown => !primary,
+    };
+  }
 
   @override
   Future<Socket> connect(MonitorDialAttempt a) async {
-    final through = a.tailscaleAccountId == null
-        ? ''
-        : ' through ${a.tailscaleAccountId}';
-    events.add('connect ${a.uri.host}:${a.uri.port}$through');
-    final primary = Uri.parse(monitor.addr).host == a.uri.host;
-    // Every address here is the case's own.
-    final answers = switch (scenario) {
-      _Scenario.none || _Scenario.denied || _Scenario.hops => false,
-      _Scenario.all || _Scenario.hopsPrimaryDown => true,
-      _Scenario.primaryDown => !primary || primaryBack,
-    };
-    if (answers) {
+    events.add('connect ${a.uri.host}:${a.uri.port}');
+    if (_answers(a.uri.host)) {
       return Socket.connect(InternetAddress.loopbackIPv4, agentPort);
-    }
-    if (a.tailscaleAccountId != null) {
-      throw TailscaleErr(
-        type: scenario == _Scenario.denied
-            ? TailscaleErrType.authRequired
-            : TailscaleErrType.dialFailed,
-        message: 'unreachable',
-      );
     }
     throw const SocketException('unreachable');
   }
+
+  @override
+  Future<SSHSocket> open(SshDialAttempt a) async {
+    if (a.via != SshDialVia.tailscale) {
+      throw StateError('an agent reached ${a.via.name}');
+    }
+    events.add('connect ${a.host}:${a.port} through ${a.through}');
+    if (_answers(a.host)) {
+      return SSHSocket.connect(InternetAddress.loopbackIPv4.address, agentPort);
+    }
+    throw TailscaleErr(
+      type: scenario == _Scenario.denied
+          ? TailscaleErrType.authRequired
+          : TailscaleErrType.dialFailed,
+      message: 'unreachable',
+    );
+  }
+
+  @override
+  Future<SSHSocket?> master(SshDialAttempt a) async => null;
+
+  @override
+  Future<SSHClient> client(SshClientAttempt a) =>
+      throw StateError('an agent dialled as SSH');
 }
 
 /// The network a scenario describes, recording what is asked of it.

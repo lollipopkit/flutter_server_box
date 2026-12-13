@@ -730,7 +730,6 @@ extension _Actions on _ServerEditPageState {
       _identityAgentCtrl.clear();
     }
     if (!sawMonitor) {
-      _monitor.init(null);
       _storedSecrets.remove(_monitor.pwdCtrl);
     }
 

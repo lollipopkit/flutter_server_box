@@ -819,7 +819,19 @@ abstract final class RouteDialService {
           conn.dialedGraph = dialSnapshot;
           _monitorRefused.remove(conn.route.nodeId);
         } on RouteDialException catch (e) {
-          Error.throwWithStackTrace(e.primaryError, e.primaryStackTrace);
+          final err = e.primaryError;
+          // Nothing but the link failing, whichever hop (SSH, Tailscale, a
+          // proxy) said so: what a Monitor caller knows as a network error.
+          if (err is! MonitorHttpErr &&
+              e.failures.every(
+                (f) => f.failureClass == DialFailureClass.unreachable,
+              )) {
+            Error.throwWithStackTrace(
+              MonitorHttpErr(type: MonitorHttpErrType.net, message: '$err'),
+              e.primaryStackTrace,
+            );
+          }
+          Error.throwWithStackTrace(err, e.primaryStackTrace);
         }
 
         // Aborts promptly if every waiter cancels mid-request.

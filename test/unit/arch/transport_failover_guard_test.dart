@@ -118,8 +118,6 @@ void main() {
       const allowed = <String>{
         'lib/core/monitor/http.dart',
         'lib/core/route/node_dialers.dart',
-        'lib/core/service/watch_sync.dart',
-        'lib/core/service/widget_sync.dart',
       };
       final pattern = RegExp(r'\bMonitorHttpClient\s*\(');
       final matched = <String>{};

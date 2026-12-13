@@ -266,7 +266,7 @@ ${err.message ?? 'null'}
     try {
       final insecure = [
         for (final n in routeNodes)
-          if (!n.allowInsecure && !isSecureRemoteEndpoint(n.url)) n,
+          if (n.needsInsecureOptIn) n,
       ];
       final targets = insecure.isNotEmpty ? insecure : routeNodes;
       for (final node in targets) {

@@ -555,3 +555,18 @@ Spi seedDualServer({
   customSystemType: customSystemType,
   disabledCmdTypes: disabledCmdTypes,
 ).save(strict: strict);
+
+/// A direct `MonitorNode` for the agent at [url], for a test that talks to an
+/// agent through one `MonitorHttpClient`.
+MonitorNode monitorNodeAt(
+  String url, {
+  String id = 'agent',
+  String? certSha256,
+  bool allowInsecure = false,
+}) => MonitorNode(
+  id: id,
+  url: Uri.parse(url),
+  credentialId: '$id-cred',
+  certSha256: certSha256,
+  allowInsecure: allowInsecure,
+);
