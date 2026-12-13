@@ -28,6 +28,7 @@ class ServerCardFocus extends StatelessWidget {
     required this.name,
     required this.openness,
     required this.stale,
+    this.staleAt,
     required this.twoColumns,
     required this.onTap,
     required this.onPromote,
@@ -42,6 +43,7 @@ class ServerCardFocus extends StatelessWidget {
   final String name;
   final double openness;
   final bool stale;
+  final DateTime? staleAt;
   final bool twoColumns;
   final bool? selected;
   final VoidCallback onTap;
@@ -209,6 +211,7 @@ class ServerCardFocus extends StatelessWidget {
   static MetricChartSpec chartSpec(
     ServerMetric m, {
     required bool stale,
+    DateTime? staleAt,
     required double height,
     double axis = 0,
     bool areaFill = true,
@@ -220,15 +223,16 @@ class ServerCardFocus extends StatelessWidget {
         ? StatePalette.warn
         : ChartPalette.accent;
     final series = [HistorySeries(m.label, lineColor, m.samples)];
+    final until = stale
+        ? (staleAt != null && m.times.isNotEmpty
+              ? serverStaleChartUntil(m.times.last, staleAt)
+              : DateTime.now().millisecondsSinceEpoch)
+        : null;
     return MetricChartSpec(
       series: series,
       format: m.format,
       times: m.times,
-      window: watchedWindow(
-        m.times,
-        series,
-        until: stale ? DateTime.now().millisecondsSinceEpoch : null,
-      ),
+      window: watchedWindow(m.times, series, until: until),
       binaryScale: m.binary,
       height: height,
       fill: true,
@@ -261,7 +265,13 @@ class ServerCardFocus extends StatelessWidget {
               child: Held(
                 hold: t > 0 && axis <= 0,
                 child: MetricChart(
-                  chartSpec(m, stale: stale, height: height, axis: axis),
+                  chartSpec(
+                    m,
+                    stale: stale,
+                    staleAt: staleAt,
+                    height: height,
+                    axis: axis,
+                  ),
                 ),
               ),
             ),

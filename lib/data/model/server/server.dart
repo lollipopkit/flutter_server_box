@@ -130,6 +130,14 @@ class ServerStatus {
     osIdLike: osIdLike,
   );
 
+  /// Local receipt time of the most recent live status sample.
+  ///
+  /// Kept apart from [history] because the Monitor path defers appending its
+  /// baseline poll to [history] until counter deltas exist while
+  /// [StatusHistory.seed] fills older agent buckets, and because a remote
+  /// agent's clock may differ from this device's.
+  DateTime? lastSampleAt;
+
   /// Trend data for the chart cards, appended to after every successful
   /// refresh. Lives here rather than in the UI so it survives navigation, and
   /// so both the SSH and the monitor HTTP path feed one buffer.
@@ -151,6 +159,7 @@ class ServerStatus {
     required this.diskIO,
     this.diskSmart = const [],
     this.diskSmartAt,
+    this.lastSampleAt,
     this.err,
     this.gpus = const [],
     StatusHistory? history,

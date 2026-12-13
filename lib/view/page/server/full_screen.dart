@@ -69,10 +69,10 @@ class ServerFullScreenOne extends StatelessWidget {
   Widget build(BuildContext context) {
     final all = serverCardReadings(srv).all;
     final focus = all.firstWhereOrNull((m) => m.kind == promoted) ?? all.first;
-    final stale = serverCardStaleSince(srv) != null;
+    final staleAt = serverCardStaleSince(srv);
     return LayoutBuilder(
       builder: (context, cons) {
-        final focusCard = _focus(context, focus, stale: stale);
+        final focusCard = _focus(context, focus, staleAt: staleAt);
         final rows = _rows(context, all, focus.kind);
         if (cons.maxWidth > cons.maxHeight) {
           return Row(
@@ -94,15 +94,19 @@ class ServerFullScreenOne extends StatelessWidget {
     );
   }
 
-  Widget _focus(BuildContext context, ServerMetric m, {required bool stale}) {
+  Widget _focus(
+    BuildContext context,
+    ServerMetric m, {
+    required DateTime? staleAt,
+  }) {
+    final stale = staleAt != null;
     final series = [
       HistorySeries(m.label, stale ? Colors.grey : ChartPalette.accent, m.samples),
     ];
-    final window = watchedWindow(
-      m.times,
-      series,
-      until: stale ? DateTime.now().millisecondsSinceEpoch : null,
-    );
+    final until = m.times.isNotEmpty
+        ? serverStaleChartUntil(m.times.last, staleAt)
+        : null;
+    final window = watchedWindow(m.times, series, until: until);
     final span = window == null || window.to <= window.from
         ? null
         : Duration(milliseconds: window.to - window.from).toAgoStr;

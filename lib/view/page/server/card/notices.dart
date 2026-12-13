@@ -555,7 +555,7 @@ class ServerCardStale extends StatelessWidget {
           Opacity(
             opacity: 1 - _gone.transform(t),
             child: Text(
-              l10n.lastSampleFmt(at.toAgoStr()),
+              l10n.lastSampleFmt(serverStaleAgo(at)),
               style: style,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -566,7 +566,7 @@ class ServerCardStale extends StatelessWidget {
             opacity: _arrived.transform(t),
             child: Text(
               l10n.staleSinceFmt(
-                at.toAgoStr(),
+                serverStaleAgo(at),
                 ReadingFmt.clock(at.millisecondsSinceEpoch),
               ),
               style: style,

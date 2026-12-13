@@ -585,6 +585,7 @@ class ServerNotifier extends _$ServerNotifier
       diskIO: DiskIO.copy(source.diskIO),
       diskSmart: source.diskSmart.toList(),
       diskSmartAt: source.diskSmartAt,
+      lastSampleAt: source.lastSampleAt,
       err: setErr ? err : source.err,
       gpus: source.gpus.toList(),
       // Shared, unlike the rolling values above. It is append-only, so a
