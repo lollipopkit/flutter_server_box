@@ -1178,6 +1178,30 @@ void main() {
       await tracker.clearDismissed('lk.cron');
       expect(await tracker.loadDismissed(), isEmpty);
     });
+
+    test('PluginStore ignores cyclic derived definitions without infinite recursion', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final spec = PluginUiSpec(
+        initialState: const {'raw': 42},
+        derived: const [
+          PluginUiDerived(id: 'a', source: 'b', ops: [PluginUiDerivedCount()]),
+          PluginUiDerived(id: 'b', source: 'a', ops: [PluginUiDerivedCount()]),
+        ],
+        root: const PluginUiText(text: 'ok'),
+      );
+      container
+          .read(pluginStoreProvider('cycle-session').notifier)
+          .mountSpec(spec);
+      expect(
+        container.read(pluginValueProvider(('cycle-session', 'a'))).value,
+        isNull,
+      );
+      expect(
+        container.read(pluginValueProvider(('cycle-session', 'raw'))).value,
+        42,
+      );
+    });
   });
 }
 

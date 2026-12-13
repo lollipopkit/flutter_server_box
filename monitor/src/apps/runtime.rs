@@ -534,10 +534,20 @@ impl AppHost for Ctx {
         }
         let (apps, app) = (self.grant.state.apps.clone(), self.grant.app.clone());
         let path = tokio::task::spawn_blocking(move || -> std::io::Result<std::path::PathBuf> {
+            use std::sync::atomic::{AtomicU64, Ordering};
+            static DOWNLOAD_SEQ: AtomicU64 = AtomicU64::new(1);
             let dir = apps.data_dir(&app)?;
-            let (part, path) = (dir.join(format!(".{name}.part")), dir.join(&name));
-            std::fs::write(&part, &bytes)?;
-            std::fs::rename(&part, &path)?;
+            let seq = DOWNLOAD_SEQ.fetch_add(1, Ordering::Relaxed);
+            let part = dir.join(format!(".{name}.part.{}.{seq}", std::process::id()));
+            let path = dir.join(&name);
+            if let Err(e) = std::fs::write(&part, &bytes) {
+                let _ = std::fs::remove_file(&part);
+                return Err(e);
+            }
+            if let Err(e) = std::fs::rename(&part, &path) {
+                let _ = std::fs::remove_file(&part);
+                return Err(e);
+            }
             Ok(path)
         })
         .await
