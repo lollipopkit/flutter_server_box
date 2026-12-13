@@ -145,16 +145,18 @@ and moves the other accounts' Agent mode tasks, memory and desk themes to it.
 
 Notes:
 
-- Everything beyond reading the numbers needs TLS or a loopback caller — a
-  reverse proxy on the same host counts, since loopback traffic can't be read
-  off the network. On a trusted private network with transport encryption
-  outside HTTP (for example Tailscale), an operator may set
-  `[remote_access] allow_insecure = true` (the older `terminal.allow_insecure`
-  and `fs.allow_insecure` count as it). The App must separately enable **Allow
-  insecure HTTP** for that individual Monitor connection; both opt-ins are
-  required. Credentials, terminal traffic and file contents are otherwise sent
-  in plaintext, so do not use this for an ordinary LAN or a network you do not
-  control.
+- Everything beyond reading the numbers needs TLS, a loopback caller (a
+  same-host reverse proxy forwarding to `127.0.0.1` / `[::1]`), or a reverse
+  proxy listed in `[server] trusted_proxies` (or `SBM_TRUSTED_PROXIES`, e.g.
+  `["172.17.0.0/16"]` for a Docker bridge proxy) forwarding
+  `X-Forwarded-Proto: https` (or `Forwarded: proto=https`). On a trusted
+  private network with transport encryption outside HTTP (for example
+  Tailscale), an operator may set `[remote_access] allow_insecure = true` (the
+  older `terminal.allow_insecure` and `fs.allow_insecure` count as it). The App
+  must separately enable **Allow insecure HTTP** for that individual Monitor
+  connection; both opt-ins are required. Credentials, terminal traffic and file
+  contents are otherwise sent in plaintext, so do not use this for an ordinary
+  LAN or a network you do not control.
 - The file API never serves the Monitor's own state: its database, `jwt.secret`,
   `config.toml`, `.env`, TLS key and the like.
 - `access_log` records what was opened, from where, and whether it worked. It

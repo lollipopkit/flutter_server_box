@@ -377,12 +377,15 @@ fn accesses(
     state: &AppState,
 ) -> (Vec<FirewallAccess>, bool) {
     let mut out = Vec::new();
-    let proxied = peer.is_some_and(|p| p.ip().is_loopback());
+    // Only loopback traffic is inherently immune to host firewall rules; a
+    // non-loopback trusted proxy (e.g. Docker bridge or gateway) still needs
+    // the Monitor port protected in firewall plans.
+    let proxied = peer.is_some_and(|p| crate::core::trusted_proxies::is_loopback_ip(p.ip()));
     if !proxied {
         out.push(FirewallAccess {
             via: FirewallAccessVia::Monitor,
             port: state.config.get_server().port,
-            client: peer.map(|p| p.ip().to_string()),
+            client: peer.map(|p| p.ip().to_canonical().to_string()),
             server: None,
             iface: None,
         });

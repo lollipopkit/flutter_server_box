@@ -99,7 +99,9 @@ pub fn folder_url(url: &str, allow_insecure: bool) -> Result<Url, DavError> {
     let loopback = match parsed.host() {
         Some(url::Host::Domain(d)) => d.eq_ignore_ascii_case("localhost"),
         Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
-        Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+        Some(url::Host::Ipv6(ip)) => {
+            crate::core::trusted_proxies::is_loopback_ip(std::net::IpAddr::V6(ip))
+        }
         None => return Err(DavError::InvalidUrl),
     };
     let scheme_ok = match parsed.scheme() {

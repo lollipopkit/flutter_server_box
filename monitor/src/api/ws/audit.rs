@@ -259,5 +259,5 @@ impl Event {
 /// The port is dropped: it identifies one connection, not a client, and
 /// keeping it would only make the column harder to group by.
 pub fn peer_ip(req: &HttpRequest) -> Option<String> {
-    req.peer_addr().map(|addr| addr.ip().to_string())
+    req.peer_addr().map(|addr| addr.ip().to_canonical().to_string())
 }

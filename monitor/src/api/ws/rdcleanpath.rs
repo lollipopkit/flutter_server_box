@@ -121,7 +121,7 @@ pub async fn rdp_ws(
         return Ok(HttpResponse::Unauthorized().build());
     }
     let ctx = Rc::new(ConnCtx {
-        secure: super::is_secure_transport(&req, app_state.tls_active),
+        secure: super::is_secure_transport(&req, &app_state),
         state: app_state,
         remote_ip,
         account: RefCell::new(None),

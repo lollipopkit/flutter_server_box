@@ -121,12 +121,15 @@ monitor 服务器不提供 SFTP：Monitor 的文件 API 传输的是文件内容
 
 补充：
 
-- 读取监控数据以外的所有功能都需要 TLS 或 loopback 调用方；同机反向代理同样可以，
-  因为 loopback 流量无法在网络上被读取。在 HTTP 之外已具备传输加密的可信私有网络中
-  （例如 Tailscale），运维人员可设置 `[remote_access] allow_insecure = true`（旧的
-  `terminal.allow_insecure` 和 `fs.allow_insecure` 与之等效）。App 还必须对该
-  Monitor 连接单独开启「允许不安全 HTTP」；两端开关缺一不可。否则凭据、终端流量和
-  文件内容会以明文传输，不应在普通局域网或不受控制的网络中使用。
+- 读取监控数据以外的所有功能都需要 TLS、loopback 调用方（同机反向代理转发到
+  `127.0.0.1` / `[::1]`），或来源地址匹配 `[server] trusted_proxies`（环境变量
+  `SBM_TRUSTED_PROXIES`，如 Docker 网桥反代配 `["172.17.0.0/16"]`）且携带
+  `X-Forwarded-Proto: https`（或 `Forwarded: proto=https`）。在 HTTP 之外已具备
+  传输加密的可信私有网络中（例如 Tailscale），运维人员可设置
+  `[remote_access] allow_insecure = true`（旧的 `terminal.allow_insecure` 和
+  `fs.allow_insecure` 与之等效）。App 还必须对该 Monitor 连接单独开启「允许不安全 HTTP」；
+  两端开关缺一不可。否则凭据、终端流量和文件内容会以明文传输，不应在普通局域网或不受控制
+  的网络中使用。
 - 文件 API 从不提供 Monitor 自身的状态：数据库、`jwt.secret`、`config.toml`、`.env`、
   TLS 私钥等。
 - `access_log` 记录打开了什么、从何处、结果如何，不记录任何凭据。

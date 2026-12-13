@@ -50,6 +50,7 @@ struct TokenHost {
     caller: Caller,
     token_name: String,
     peer: Option<SocketAddr>,
+    secure: bool,
     remote_ip: Option<String>,
     scopes: Vec<Scope>,
     config_commands: CommandPolicy,
@@ -88,8 +89,7 @@ impl Host for TokenHost {
                 }
             }
             "machine_capabilities" => {
-                let secure = state.tls_active || self.peer.is_some_and(|p| p.ip().is_loopback());
-                structured(server::capabilities_view(state, Some(&self.caller), secure).await)
+                structured(server::capabilities_view(state, Some(&self.caller), self.secure).await)
             }
             "processes" => {
                 let sort = match arguments.get("sort") {
@@ -414,7 +414,9 @@ async fn post_authed(
     state: Arc<AppState>,
     caller: TokenCaller,
 ) -> HttpResponse {
-    if let Err(why) = caller.caller.check(&state, authz::is_secure(&req, &state)) {
+    let secure = authz::is_secure(&req, &state);
+    if let Err(why) = caller.caller.check(&state, secure) {
+        authz::log_insecure_transport(&req, &state);
         Event::new(Kind::Mcp, Action::Denied, Outcome::Denied)
             .subject(format!("api token '{}'", caller.token.name))
             .remote_ip(caller.remote_ip.clone())
@@ -497,6 +499,7 @@ async fn post_authed(
         caller: caller.caller.clone(),
         token_name: token.name.clone(),
         peer: req.peer_addr(),
+        secure,
         remote_ip: caller.remote_ip.clone(),
         scopes: effective_scopes,
         config_commands: config_mcp.commands,
