@@ -1340,18 +1340,9 @@ final class WatchSync {
       final eps = SpiRouteQuery.directMonitorEndpointsOf(spi);
       final repEp = eps.where((e) => e.nodeId == repNodeId).firstOrNull;
       if (repEp == null) continue;
-      final hasLegacyPair =
-          eps.length > 1 &&
-          SpiRouteQuery.isLegacyMonitorFallbackPair(spi.id, eps[0], eps[1]);
-      final pairMatchesLegacy =
-          hasLegacyPair &&
-          (eps[0].endpoint == record.endpoint ||
-              eps[1].endpoint == record.endpoint);
-      final sameAgent =
-          repEp.endpoint == record.endpoint ||
-          (pairMatchesLegacy &&
-              (repEp.nodeId == eps[0].nodeId ||
-                  repEp.nodeId == eps[1].nodeId));
+      final sameAgent = repEp.withLegacyPeer.any(
+        (e) => e.endpoint == record.endpoint,
+      );
       if (!sameAgent) continue;
       final credEp = _verifiedLegacyCredentialFor(spi, eps, record.endpoint);
       if (credEp == null) continue;
@@ -1507,7 +1498,7 @@ final class WatchSync {
         return await issueToken(spi, ep.endpoint);
       }
       final issued = await withDirectMonitor(
-        SpiRouteQuery.directMonitorAgentEndpoints(spi, ep),
+        ep.withLegacyPeer,
         (client) => client.issueWatchToken(clientId),
       );
       return ScopedToken(
@@ -1706,11 +1697,10 @@ final class WatchSync {
     }
     try {
       await withDirectMonitor(
-        SpiRouteQuery.directMonitorAgentEndpoints(
-          spi,
-          ep,
-          url: endpointOverride,
-        ),
+        switch (endpointOverride?.trim()) {
+          final url? when url.isNotEmpty => ep.at(url),
+          _ => ep,
+        }.withLegacyPeer,
         (client) => client.revokeWatchToken(clientId),
       );
     } catch (e, s) {
@@ -1756,26 +1746,9 @@ final class WatchSync {
       if (ready.isEmpty) continue;
 
       final (firstEp, firstTok) = ready.first;
-      // Identify a recognized legacy primary/fallback pair from the configured
-      // direct routes so publishing either ready member preserves the other
-      // address of that same agent (never pairing independent MonitorNodes).
-      final hasLegacyPair =
-          directEndpoints.length > 1 &&
-          SpiRouteQuery.isLegacyMonitorFallbackPair(
-            spi.id,
-            directEndpoints[0],
-            directEndpoints[1],
-          );
-      final String? legacyFallbackUrl;
-      if (!hasLegacyPair) {
-        legacyFallbackUrl = null;
-      } else if (firstEp.nodeId == directEndpoints[0].nodeId) {
-        legacyFallbackUrl = directEndpoints[1].url;
-      } else if (firstEp.nodeId == directEndpoints[1].nodeId) {
-        legacyFallbackUrl = directEndpoints[0].url;
-      } else {
-        legacyFallbackUrl = null;
-      }
+      // Publishing either member of a legacy primary/fallback pair keeps the
+      // other address of that same agent.
+      final legacyFallbackUrl = firstEp.legacyPeer?.url;
       servers.add({
         'id': spi.id,
         'name': spi.name,

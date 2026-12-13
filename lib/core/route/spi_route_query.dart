@@ -26,6 +26,7 @@ final class DirectMonitorEndpoint {
     this.certSha256,
     this.allowInsecure = false,
     int? deviceGeneration,
+    this.legacyPeer,
   }) : url = url.trim(),
        endpoint = normalizeAgentEndpoint(url),
        deviceGeneration =
@@ -44,6 +45,17 @@ final class DirectMonitorEndpoint {
   /// client made from it later stores no device token once the node has
   /// been edited since. Not part of equality.
   final int deviceGeneration;
+
+  /// The other half of the legacy primary/fallback pair this is one of
+  /// (two `MonitorNode`s one legacy credential became), read with it: the same
+  /// agent at another address. Not part of equality.
+  final DirectMonitorEndpoint? legacyPeer;
+
+  /// The addresses this agent is tried at, in order: this, then [legacyPeer].
+  List<DirectMonitorEndpoint> get withLegacyPeer => [
+    this,
+    if (legacyPeer case final peer? when peer.endpoint != endpoint) peer,
+  ];
 
   /// Key capturing every property that requires re-minting a scoped token when
   /// changed.
@@ -68,7 +80,19 @@ final class DirectMonitorEndpoint {
     certSha256: certSha256,
     allowInsecure: allowInsecure,
     deviceGeneration: deviceGeneration,
+    legacyPeer: legacyPeer,
   );
+
+  DirectMonitorEndpoint _pairedWith(DirectMonitorEndpoint peer) =>
+      DirectMonitorEndpoint(
+        nodeId: nodeId,
+        url: url,
+        pwd: pwd,
+        certSha256: certSha256,
+        allowInsecure: allowInsecure,
+        deviceGeneration: deviceGeneration,
+        legacyPeer: peer,
+      );
 
   @override
   bool operator ==(Object other) =>
@@ -371,6 +395,18 @@ abstract final class SpiRouteQuery {
         ),
       );
     }
+    // At most one pair: its node ids are derived from [spi]'s.
+    for (var i = 0; i < out.length; i++) {
+      for (var j = 0; j < out.length; j++) {
+        if (i == j || !_isLegacyMonitorFallbackPair(spi.id, out[i], out[j])) {
+          continue;
+        }
+        final (primary, fallback) = (out[i], out[j]);
+        out[i] = primary._pairedWith(fallback);
+        out[j] = fallback._pairedWith(primary);
+        return out;
+      }
+    }
     return out;
   }
 
@@ -387,7 +423,7 @@ abstract final class SpiRouteQuery {
   /// of one legacy `MonitorHttpCredential` (same Monitor agent at two URLs,
   /// sharing one token store). Independent `MonitorNode`s return false so one
   /// agent's scoped token is never sent to a different agent as `fallbackAddr`.
-  static bool isLegacyMonitorFallbackPair(
+  static bool _isLegacyMonitorFallbackPair(
     String serverId,
     DirectMonitorEndpoint primary,
     DirectMonitorEndpoint secondary,
@@ -405,28 +441,9 @@ abstract final class SpiRouteQuery {
         secondary.allowInsecure == primary.allowInsecure;
   }
 
-  /// [ep] (at [url] when given), then the other half of its legacy
-  /// primary/fallback pair when [spi] has one ([isLegacyMonitorFallbackPair]):
-  /// the addresses one agent is tried at, in order.
-  static List<DirectMonitorEndpoint> directMonitorAgentEndpoints(
-    Spi spi,
-    DirectMonitorEndpoint ep, {
-    String? url,
-  }) {
-    final override = url?.trim();
-    final target = override == null || override.isEmpty ? ep : ep.at(override);
-    final eps = directMonitorEndpointsOf(spi);
-    if (eps.length < 2) return [target];
-    final (first, second) = (eps[0], eps[1]);
-    if (!isLegacyMonitorFallbackPair(spi.id, first, second)) return [target];
-    if (target.endpoint == first.endpoint) return [target, second];
-    if (target.endpoint == second.endpoint) return [target, first];
-    return [target];
-  }
-
   /// Monitor node IDs on [spi] that address the same agent as [nodeId]:
   /// always includes [nodeId], plus its derived legacy fallback peer when
-  /// [isLegacyMonitorFallbackPair] holds. Independent Monitor nodes are never
+  /// [_isLegacyMonitorFallbackPair] holds. Independent Monitor nodes are never
   /// grouped together.
   ///
   /// When [graph] is supplied, equivalence is computed strictly from [graph]'s
@@ -446,26 +463,12 @@ abstract final class SpiRouteQuery {
             dialMode: graph.dialMode,
             sshUsage: graph.sshUsage,
           );
-    final eps = directMonitorEndpointsOf(
+    final anchor = directMonitorEndpointsOf(
       effectiveSpi,
       nodesById: graph?.nodes,
       credentialsById: graph?.credentials,
-    );
-    DirectMonitorEndpoint? anchor;
-    for (final ep in eps) {
-      if (ep.nodeId == nodeId) {
-        anchor = ep;
-        break;
-      }
-    }
-    if (anchor == null) return ids;
-    for (final other in eps) {
-      if (other.nodeId == nodeId) continue;
-      if (isLegacyMonitorFallbackPair(effectiveSpi.id, anchor, other) ||
-          isLegacyMonitorFallbackPair(effectiveSpi.id, other, anchor)) {
-        ids.add(other.nodeId);
-      }
-    }
+    ).where((ep) => ep.nodeId == nodeId).firstOrNull;
+    if (anchor?.legacyPeer case final peer?) ids.add(peer.nodeId);
     return ids;
   }
 

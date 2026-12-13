@@ -21,6 +21,12 @@ void main() {
       }
     });
 
+    test('an address no opt-in lets through is not offered one', () {
+      for (final url in ['ftp://10.0.0.1:3770', 'http:///api', 'file:///tmp/x']) {
+        expect(monitorNodeAt(url).needsInsecureOptIn, isFalse, reason: url);
+      }
+    });
+
     test('allowing it changes that and nothing else', () {
       final before = monitorNodeAt(
         'http://10.0.0.1:3770',

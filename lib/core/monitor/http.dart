@@ -15,6 +15,7 @@ import 'package:server_box/core/route/failures.dart';
 import 'package:server_box/core/route/loopback_bridge.dart';
 import 'package:server_box/core/route/route_transport.dart';
 import 'package:server_box/core/utils/cert_fingerprint.dart';
+import 'package:server_box/core/utils/secure_endpoint.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/monitor/monitor_agent.dart';
@@ -56,6 +57,7 @@ class MonitorHttpClient {
     this.node, {
     this.pwd,
     this.transportOpener,
+    this.connectTimeout = _defaultConnectTimeout,
     int? deviceGeneration,
   }) : _legacyUser = null,
        _initialDeviceGen =
@@ -71,10 +73,11 @@ class MonitorHttpClient {
     this.pwd,
     this._legacyUser,
     this.transportOpener,
-  }) : _protocolChecked = true,
+  }) : connectTimeout = _defaultConnectTimeout,
+       _protocolChecked = true,
        _initialDeviceGen = MonitorLoginDevices.generationOf(node.id);
 
-  static const _connectTimeout = Duration(seconds: 10);
+  static const _defaultConnectTimeout = Duration(seconds: 10);
   static const _sendTimeout = Duration(seconds: 30);
   static const _receiveTimeout = Duration(seconds: 30);
 
@@ -95,6 +98,9 @@ class MonitorHttpClient {
 
   /// Opens the connection when [node] is reached through hops (#2107).
   final MonitorTransportOpener? transportOpener;
+
+  /// How long opening a connection may take, hops included.
+  final Duration connectTimeout;
 
   Dio? _dio;
   String? _token;
@@ -119,7 +125,7 @@ class MonitorHttpClient {
 
   /// [_addr], refused when this connection may not use it in plaintext.
   String _checkedAddr() {
-    if (node.needsInsecureOptIn) {
+    if (!isSecureRemoteEndpoint(node.url, allowInsecure: node.allowInsecure)) {
       throw MonitorHttpErr(
         type: MonitorHttpErrType.net,
         message: l10n.monitorHttpsRequired,
@@ -136,8 +142,11 @@ class MonitorHttpClient {
         Dio(
             BaseOptions(
               baseUrl: _checkedAddr(),
-              connectTimeout: _connectTimeout,
+              connectTimeout: connectTimeout,
               sendTimeout: _sendTimeout,
+              // An agent answers where it is asked; a 3xx would take the
+              // request, and its token, to an address no route vouches for.
+              followRedirects: false,
               receiveTimeout: _receiveTimeout,
               headers: {MonitorProtocol.header: '${MonitorProtocol.current}'},
             ),
@@ -175,22 +184,22 @@ class MonitorHttpClient {
             MonitorDialHooks.current == null;
         if (!useTls) {
           return LoopbackSocketBridge.startConnect(
-            (cancel) => opener(uri, _connectTimeout, cancel),
-            bridgeTimeout: _connectTimeout,
+            (cancel) => opener(uri, connectTimeout, cancel),
+            bridgeTimeout: connectTimeout,
           );
         }
         final cancel = DialCancel();
         void Function()? abortTransport;
         SecureSocket? secureSock;
         final secureFuture = () async {
-          final transport = await opener(uri, _connectTimeout, cancel);
+          final transport = await opener(uri, connectTimeout, cancel);
           if (cancel.isCancelled) {
             transport.destroy();
             throw const DialCancelledException();
           }
           final (:socket, :abort) = await LoopbackSocketBridge.bridge(
             transport,
-            timeout: _connectTimeout,
+            timeout: connectTimeout,
             cancel: cancel,
           );
           abortTransport = abort;
@@ -220,13 +229,13 @@ class MonitorHttpClient {
           );
           try {
             final secure = await handshake.timeout(
-              _connectTimeout,
+              connectTimeout,
               onTimeout: () {
                 cancel.cancel();
                 abort();
                 throw TimeoutException(
                   'Route TLS handshake timed out',
-                  _connectTimeout,
+                  connectTimeout,
                 );
               },
             );
@@ -343,6 +352,7 @@ class MonitorHttpClient {
       final resp = await MonitorLoginDevices.signingIn(
         _addr,
         nodeId: node.id,
+        generation: _initialDeviceGen,
         abandoned: _abandoned.future,
         (device) async {
           final resp = await _object(
@@ -1488,15 +1498,12 @@ class MonitorHttpClient {
             ),
           );
         connected = true;
-      } on HandshakeException catch (e) {
-        throw _certErr(e) ??
-            MonitorHttpErr(type: MonitorHttpErrType.net, message: '$e');
-      } on SocketException catch (e) {
-        throw MonitorHttpErr(type: MonitorHttpErrType.net, message: '$e');
       } on WebSocketException catch (e) {
         throw MonitorHttpErr(type: MonitorHttpErrType.net, message: '$e');
-      } on HttpException catch (e) {
-        throw MonitorHttpErr(type: MonitorHttpErrType.net, message: '$e');
+      } on MonitorHttpErr {
+        rethrow;
+      } catch (e) {
+        throw _transportErr(e) ?? e;
       } finally {
         client.close(force: !connected);
       }
@@ -1523,17 +1530,29 @@ class MonitorHttpClient {
     }
   }
 
+  /// [cause] as the link failing, when opening or keeping a connection is
+  /// what failed: a refused certificate, a hop of the route ([transportOpener])
+  /// that could not carry it, a socket, a handshake or a timeout.
+  MonitorHttpErr? _transportErr(Object? cause) => _certErr(cause) ?? switch (cause) {
+    NodeDialFailure(:final error) => MonitorHttpErr(
+      type: MonitorHttpErrType.net,
+      message: '$error',
+    ),
+    SocketException() ||
+    TimeoutException() ||
+    HandshakeException() ||
+    HttpException() => MonitorHttpErr(
+      type: MonitorHttpErrType.net,
+      message: '$cause',
+    ),
+    _ => null,
+  };
+
   MonitorHttpErr _toMonitorHttpErr(DioException e) {
-    if (_certErr(e.error) case final err?) return err;
-    // A hop of the route ([transportOpener]) that could not carry the
-    // connection; a refused credential or a bad config is not the network.
-    if (e.error case final NodeDialFailure f
-        when f.failureClass == DialFailureClass.unreachable) {
-      return MonitorHttpErr(type: MonitorHttpErrType.net, message: '${f.error}');
-    }
     if (e.type == DioExceptionType.cancel) {
       return const MonitorHttpErr(type: MonitorHttpErrType.cancelled);
     }
+    if (_transportErr(e.error) case final err?) return err;
     if (e.type == DioExceptionType.connectionError ||
         e.type == DioExceptionType.connectionTimeout ||
         e.type == DioExceptionType.sendTimeout ||

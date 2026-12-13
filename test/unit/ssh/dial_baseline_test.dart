@@ -554,7 +554,7 @@ Future<List<String>> _dialMonitor(Spi spi, _Scenario scenario, int agentPort) as
     events.add('= answered');
   } on MonitorHttpErr catch (e) {
     events.add('= ${e.type.name}');
-  } catch (e) {
+  } on Exception catch (e) {
     events.add('= failed: ${e.runtimeType}');
   } finally {
     MonitorDialHooks.current = null;

@@ -157,9 +157,13 @@ Future<void> _verifyAppPaths() async {
     allowInsecure: true,
     via: tailnet.id,
   );
+  addTearDown(RouteDialService.resetPoolsForTesting);
   final lease = await RouteDialService.acquireMonitor(agent, timeout: _timeout);
-  addTearDown(lease.release);
-  expect(await lease.client.fsRoots().timeout(_timeout), ['/$_marker']);
+  try {
+    expect(await lease.client.fsRoots().timeout(_timeout), ['/$_marker']);
+  } finally {
+    lease.release();
+  }
 
   expect(await _vpnInterfaces(), unorderedEquals(vpnInterfaces));
   await manager.disconnect(account.id);

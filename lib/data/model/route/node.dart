@@ -301,7 +301,9 @@ final class MonitorNode extends Node {
   /// Whether [url] is refused for being plaintext, and turning
   /// [allowInsecure] on is what would let it through.
   bool get needsInsecureOptIn =>
-      !allowInsecure && !isSecureRemoteEndpoint(url);
+      !allowInsecure &&
+      !isSecureRemoteEndpoint(url) &&
+      isSecureRemoteEndpoint(url, allowInsecure: true);
 
   @override
   String derivedLabel({

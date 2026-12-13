@@ -728,7 +728,7 @@ final class WidgetSync {
     }
     if (_issueToken case final issue?) return issue(spi, ep.endpoint);
     final issued = await withDirectMonitor(
-      SpiRouteQuery.directMonitorAgentEndpoints(spi, ep),
+      ep.withLegacyPeer,
       (client) => client.issueWatchToken(clientId),
     );
     return ScopedToken(
@@ -1213,15 +1213,11 @@ final class WidgetSync {
           rawFirstToken != null && rawFirstToken.endpoint == firstEp.endpoint
           ? rawFirstToken
           : null;
-      final secondEp = directEndpoints.length > 1 ? directEndpoints[1] : null;
-      final canShareLegacyFallback =
-          secondEp != null &&
-          SpiRouteQuery.isLegacyMonitorFallbackPair(spi.id, firstEp, secondEp);
       entries.add({
         'id': spi.id,
         'name': spi.name,
         'addr': firstEp.endpoint,
-        if (canShareLegacyFallback) 'fallbackAddr': secondEp.endpoint,
+        'fallbackAddr': ?firstEp.legacyPeer?.endpoint,
         if (firstToken != null && !firstToken.isEmpty && !firstToken.opaque)
           'token': firstToken.token,
         'expiresAt': firstToken?.expiresAt ?? 0,
@@ -1353,7 +1349,7 @@ final class WidgetSync {
         return true;
       }
       await withDirectMonitor(
-        SpiRouteQuery.directMonitorAgentEndpoints(spi, ep),
+        ep.withLegacyPeer,
         (client) => client.revokeWatchToken(clientId),
       );
       return true;

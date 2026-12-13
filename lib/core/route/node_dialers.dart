@@ -1784,18 +1784,21 @@ MonitorHttpClient buildMonitorClientForNode(
 }) => MonitorHttpClient(
   node,
   pwd: context.monitorCredentialOf(node)?.pwd,
+  connectTimeout: context.timeout,
   transportOpener: node.via == null
       ? null
       : (uri, timeout, cancel) async {
-          // The chain reaches [node]'s own address, whatever [uri] names: a
-          // request sent anywhere else (a redirect) would arrive there instead.
+          // The chain reaches [node]'s own address, as [node]'s scheme says,
+          // whatever [uri] names: a request for anywhere else would arrive
+          // there instead.
           final target = DialTarget.forNode(node, context: context);
-          final secure = uri.isScheme('https') || uri.isScheme('wss');
-          final port = uri.hasPort ? uri.port : (secure ? 443 : 80);
-          if (uri.host != target.host || port != target.port) {
+          bool secure(Uri u) => u.isScheme('https') || u.isScheme('wss');
+          final port = uri.hasPort ? uri.port : (secure(uri) ? 443 : 80);
+          if (uri.host != target.host ||
+              port != target.port ||
+              secure(uri) != secure(node.url)) {
             throw RouteConfigurationException(
-              'Monitor ${node.id} is reached at ${target.host}:${target.port}, '
-              'not ${uri.host}:$port',
+              'Monitor ${node.id} is reached at ${node.url}, not $uri',
               nodeId: node.id,
             );
           }
@@ -1816,6 +1819,9 @@ Future<T> withDirectMonitor<T>(
   List<DirectMonitorEndpoint> endpoints,
   Future<T> Function(MonitorHttpClient client) run,
 ) async {
+  if (endpoints.isEmpty) {
+    throw ArgumentError.value(endpoints, 'endpoints', 'no endpoint to reach');
+  }
   for (var i = 0; ; i++) {
     final ep = endpoints[i];
     final client = MonitorHttpClient(

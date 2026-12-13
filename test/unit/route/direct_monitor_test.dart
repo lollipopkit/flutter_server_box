@@ -59,10 +59,17 @@ void main() {
     return 'http://127.0.0.1:$port';
   }
 
-  List<DirectMonitorEndpoint> pair(String primary, String fallback) => [
-    DirectMonitorEndpoint(nodeId: 'mon', url: primary, pwd: 'pw'),
-    DirectMonitorEndpoint(nodeId: 'mon-alt', url: fallback, pwd: 'pw'),
-  ];
+  List<DirectMonitorEndpoint> pair(String primary, String fallback) =>
+      DirectMonitorEndpoint(
+        nodeId: 'mon',
+        url: primary,
+        pwd: 'pw',
+        legacyPeer: DirectMonitorEndpoint(
+          nodeId: 'mon-alt',
+          url: fallback,
+          pwd: 'pw',
+        ),
+      ).withLegacyPeer;
 
   Future<void> capabilities(List<DirectMonitorEndpoint> eps) =>
       withDirectMonitor(eps, (c) => c.capabilities());
@@ -91,7 +98,7 @@ void main() {
 
   // The agent answered `/health`, so it may have run what came after: sending
   // that again elsewhere could run it twice.
-  test('a connection closed after sign-in is not resent elsewhere', () async {
+  test('a connection closed after `/health` answered is not resent elsewhere', () async {
     final dropping = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     servers.add(dropping);
     dropping.listen((req) async {
@@ -135,10 +142,13 @@ void main() {
         ..write(jsonEncode(body));
       await req.response.close();
     });
-    final devices = MemoryDeviceTokenStore();
-    MonitorLoginDevices.store = devices;
+    final previous = MonitorLoginDevices.store;
+    MonitorLoginDevices.store = MemoryDeviceTokenStore();
     MonitorLoginDevices.resetForTest();
-    addTearDown(MonitorLoginDevices.resetForTest);
+    addTearDown(() {
+      MonitorLoginDevices.store = previous;
+      MonitorLoginDevices.resetForTest();
+    });
 
     final url = 'http://127.0.0.1:${server.port}';
     final ep = DirectMonitorEndpoint(nodeId: 'mon', url: url, pwd: 'pw');
@@ -168,6 +178,61 @@ void main() {
     await expectLater(
       opener(Uri.parse('https://100.64.0.1/api/v1/health'), const Duration(seconds: 1), null),
       throwsA(isA<RouteConfigurationException>()),
+    );
+  });
+
+  test('a redirect is the agent\'s answer, not followed', () async {
+    final (target, targetPaths) = await agent();
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    servers.add(server);
+    server.listen((req) async {
+      await req.drain<void>();
+      if (req.uri.path == '/api/v1/health' || req.uri.path == '/api/v1/login') {
+        req.response
+          ..headers.contentType = ContentType.json
+          ..write(jsonEncode(req.uri.path == '/api/v1/login'
+              ? {'token': 't'}
+              : {'protocol': monitorProtocol(), 'min_client_protocol': 1}));
+        await req.response.close();
+        return;
+      }
+      await req.response.redirect(Uri.parse('$target${req.uri.path}'));
+    });
+    await expectLater(
+      withDirectMonitor(
+        [DirectMonitorEndpoint(nodeId: 'mon', url: 'http://127.0.0.1:${server.port}', pwd: 'pw')],
+        (c) => c.capabilities(),
+      ),
+      throwsA(isA<MonitorHttpErr>()),
+    );
+    expect(targetPaths, isEmpty);
+  });
+
+  test('through hops, a request on another scheme is refused', () async {
+    final node = MonitorNode(
+      id: 'mon',
+      url: Uri.parse('https://100.64.0.1:3770'),
+      credentialId: 'cred',
+      via: 'hop',
+    );
+    final opener = buildMonitorClientForNode(
+      node,
+      context: RouteDialContext(
+        spi: const Spi(id: 's', name: 's'),
+        nodesById: const {},
+        credentialsById: const {},
+      ),
+    ).transportOpener!;
+    await expectLater(
+      opener(Uri.parse('http://100.64.0.1:3770/api/v1/health'), const Duration(seconds: 1), null),
+      throwsA(isA<RouteConfigurationException>()),
+    );
+  });
+
+  test('no endpoint is an argument error', () {
+    expect(
+      () => withDirectMonitor(const [], (c) async {}),
+      throwsArgumentError,
     );
   });
 }
