@@ -6164,8 +6164,6 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "url",
- "wasmtime",
- "wasmtime-wasi",
  "wat",
  "windows-sys 0.61.2",
  "zeroize",

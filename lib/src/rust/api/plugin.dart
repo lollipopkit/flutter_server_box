@@ -9,9 +9,13 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 part 'plugin.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `get_manager`, `reply_err`, `slot_lock`
+// These functions are ignored because they are not marked as `pub`: `get_manager`, `invoke_inner`, `reply_err`, `slot_lock`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `DartHostBridge`, `RuntimeSlot`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `exec_root`, `exec`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `http_fetch`, `kv_get`, `kv_remove`, `kv_set`, `log`, `status`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `exec_root`, `exec`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `http_fetch`, `job_line`, `job_private_file`, `job_run_root`, `job_run`, `kv_get`, `kv_remove`, `kv_set`, `log`, `status`
+
+/// Allocates a fresh cancellation token for [`plugin_invoke_cancellable`].
+PluginCancelToken pluginCancelToken() =>
+    RustLib.instance.api.crateApiPluginPluginCancelToken();
 
 /// Initializes the global plugin manager rooted at [root_dir] and starts the
 /// local dev-directory hot-reload watcher. Safe to call repeatedly.
@@ -96,6 +100,12 @@ Future<void> pluginRemove({required String id}) =>
 Future<List<PluginInfo>> pluginList({required String locale}) =>
     RustLib.instance.api.crateApiPluginPluginList(locale: locale);
 
+/// Returns true if [id] is loaded OR tracked as an unresolved registry record
+/// (e.g. a temporarily unmounted dev directory), preventing bundled seeders
+/// from clobbering user dev mounts.
+Future<bool> pluginHasKnownId({required String id}) =>
+    RustLib.instance.api.crateApiPluginPluginHasKnownId(id: id);
+
 /// Invokes a plugin's exported `api`, `jobs`, or `ui` method and returns the
 /// JSON-encoded answer.
 Future<String> pluginInvoke({
@@ -103,6 +113,17 @@ Future<String> pluginInvoke({
   required FutureOr<PluginHostReply> Function(PluginHostCall) hostCall,
 }) => RustLib.instance.api.crateApiPluginPluginInvoke(
   req: req,
+  hostCall: hostCall,
+);
+
+/// Invokes a plugin's exported method with cooperative cancellation via [cancel].
+Future<String> pluginInvokeCancellable({
+  required PluginInvokeRequest req,
+  required PluginCancelToken cancel,
+  required FutureOr<PluginHostReply> Function(PluginHostCall) hostCall,
+}) => RustLib.instance.api.crateApiPluginPluginInvokeCancellable(
+  req: req,
+  cancel: cancel,
   hostCall: hostCall,
 );
 
@@ -122,6 +143,14 @@ Future<List<String>> pluginDispatchHook({
 /// depth, node-count, and payload-size bounds, returning canonical JSON.
 String pluginValidateUiJson({required String jsonStr}) =>
     RustLib.instance.api.crateApiPluginPluginValidateUiJson(jsonStr: jsonStr);
+
+// Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<PluginCancelToken>>
+abstract class PluginCancelToken implements RustOpaqueInterface {
+  /// Signals any in-flight invocation bound to this token to cancel immediately.
+  void cancel();
+
+  bool isCancelled();
+}
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<PluginEventCursor>>
 abstract class PluginEventCursor implements RustOpaqueInterface {
@@ -214,6 +243,12 @@ sealed class PluginHostCall with _$PluginHostCall {
   }) = PluginHostCall_Exec;
   const factory PluginHostCall.execRoot({required String script}) =
       PluginHostCall_ExecRoot;
+  const factory PluginHostCall.jobLine({required String text}) =
+      PluginHostCall_JobLine;
+  const factory PluginHostCall.jobRun({required String script}) =
+      PluginHostCall_JobRun;
+  const factory PluginHostCall.jobRunRoot({required String script}) =
+      PluginHostCall_JobRunRoot;
   const factory PluginHostCall.status() = PluginHostCall_Status;
   const factory PluginHostCall.kvGet({required String key}) =
       PluginHostCall_KvGet;
@@ -242,6 +277,8 @@ sealed class PluginHostReply with _$PluginHostReply {
     required Uint8List stdout,
     required Uint8List stderr,
   }) = PluginHostReply_Exec;
+  const factory PluginHostReply.exitCode({required int status}) =
+      PluginHostReply_ExitCode;
   const factory PluginHostReply.text({required String value}) =
       PluginHostReply_Text;
   const factory PluginHostReply.optionalText({String? value}) =

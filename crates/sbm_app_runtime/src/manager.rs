@@ -949,6 +949,13 @@ impl PluginManager {
             .collect()
     }
 
+    /// Whether [id] is currently installed OR tracked as an unresolved record
+    /// (such as a temporarily unmounted dev directory) in the registry.
+    pub fn has_known_id(&self, id: &str) -> bool {
+        let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        st.plugins.contains_key(id) || st.unresolved.contains_key(id)
+    }
+
     pub async fn invoke(
         &self,
         id: &str,
@@ -957,7 +964,21 @@ impl PluginManager {
         args: &Value,
         host: Arc<dyn AppHost>,
     ) -> Result<Value, InvokeFailure> {
-        let (backend, permissions, cancel_rx) = {
+        self.invoke_cancellable(id, kind, method, args, host, None).await
+    }
+
+    /// Invokes an exported method while cancelling immediately when either the
+    /// plugin scope reloads/removes OR [caller_cancel] fires.
+    pub async fn invoke_cancellable(
+        &self,
+        id: &str,
+        kind: ExportKind,
+        method: &str,
+        args: &Value,
+        host: Arc<dyn AppHost>,
+        caller_cancel: Option<watch::Receiver<bool>>,
+    ) -> Result<Value, InvokeFailure> {
+        let (backend, permissions, scope_rx) = {
             let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
             let entry = st
                 .plugins
@@ -972,6 +993,36 @@ impl PluginManager {
                 entry.scope_cancel.subscribe(),
             )
         };
+
+        struct AbortOnDrop(Option<tokio::task::JoinHandle<()>>);
+        impl Drop for AbortOnDrop {
+            fn drop(&mut self) {
+                if let Some(h) = self.0.take() {
+                    h.abort();
+                }
+            }
+        }
+
+        let mut _merge_guard = AbortOnDrop(None);
+        let cancel_rx = match caller_cancel {
+            None => scope_rx,
+            Some(mut ext_rx) => {
+                let mut scope_rx = scope_rx;
+                let initially_cancelled = *scope_rx.borrow() || *ext_rx.borrow();
+                let (tx, rx) = watch::channel(initially_cancelled);
+                if !initially_cancelled {
+                    let handle = tokio::spawn(async move {
+                        tokio::select! {
+                            () = crate::runtime::wait_cancelled(&mut scope_rx) => { let _ = tx.send(true); }
+                            () = crate::runtime::wait_cancelled(&mut ext_rx) => { let _ = tx.send(true); }
+                        }
+                    });
+                    _merge_guard = AbortOnDrop(Some(handle));
+                }
+                rx
+            }
+        };
+
         backend
             .invoke(kind, method, args, permissions, host, Some(cancel_rx))
             .await

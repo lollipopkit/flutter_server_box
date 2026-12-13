@@ -20,6 +20,24 @@ import 'package:server_box/view/widget/plugin_reactive_view.dart';
 import 'package:server_box/view/widget/plugin_server_card.dart';
 import 'package:server_box/view/widget/plugin_ui.dart';
 
+final class _NoopCancelHandle implements PluginCancelHandle {
+  final Completer<void> _cancelled = Completer<void>();
+  @override
+  bool isCancelled = false;
+
+  @override
+  Future<void> get onCancel => _cancelled.future;
+
+  @override
+  void cancel() {
+    isCancelled = true;
+    if (!_cancelled.isCompleted) _cancelled.complete();
+  }
+
+  @override
+  void dispose() => cancel();
+}
+
 final class _CardFfiAdapter implements PluginFfiAdapter {
   int cardCalls = 0;
   final Set<String> failServerIds;
@@ -78,6 +96,9 @@ final class _CardFfiAdapter implements PluginFfiAdapter {
   Future<List<ffi.PluginInfo>> list(String locale) async => const [];
 
   @override
+  Future<bool> hasKnownId(String id) async => false;
+
+  @override
   Future<String> invoke(
     ffi.PluginInvokeRequest req,
     FutureOr<ffi.PluginHostReply> Function(ffi.PluginHostCall) hostCall,
@@ -96,6 +117,16 @@ final class _CardFfiAdapter implements PluginFfiAdapter {
       'tone': 'success',
     });
   }
+
+  @override
+  PluginCancelHandle createCancelHandle() => _NoopCancelHandle();
+
+  @override
+  Future<String> invokeCancellable(
+    ffi.PluginInvokeRequest req,
+    PluginCancelHandle cancel,
+    FutureOr<ffi.PluginHostReply> Function(ffi.PluginHostCall) hostCall,
+  ) => invoke(req, hostCall);
 
   @override
   Future<List<String>> dispatchHook(
@@ -886,6 +917,175 @@ void main() {
       // Sparse patch removed nginx; since query is still 'ngi', table is now empty!
       expect(find.text('nginx'), findsNothing);
       expect(find.text('0'), findsOneWidget);
+    },
+  );
+
+  testWidgets('PluginReactiveView expands SearchBar beside Button in Row', (
+    tester,
+  ) async {
+    final spec = PluginUiSpec(
+      initialState: const {'query': ''},
+      root: const PluginUiRow(
+        spacing: 8,
+        children: [
+          PluginUiSearchBar(
+            id: 'q',
+            bind: 'query',
+            placeholder: 'Filter items',
+          ),
+          PluginUiButton(id: 'add', label: 'New', icon: 'add', primary: true),
+        ],
+      ),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: SizedBox(
+              width: 390,
+              child: PluginReactiveView(
+                sessionId: 'row-search-expand-test',
+                spec: spec,
+                onRemoteAction: (_, _, {required isPoll}) async =>
+                    const PluginUiActionResult(),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final searchRect = tester.getRect(find.byType(TextField));
+    final buttonRect = tester.getRect(find.text('New'));
+    expect(searchRect.width, greaterThan(250));
+    expect(buttonRect.right, greaterThan(340));
+  });
+
+  testWidgets(
+    'PluginReactiveView renders SectionHeader, Banner, Expand, and ItemList with inline switch and menu',
+    (tester) async {
+      final remoteCalls = <(String, Map<String, Object?>)>[];
+      final spec = PluginUiSpec(
+        initialState: const {
+          'user': 'root',
+          'nextTitle': '0 * * * * · /usr/bin/uptime',
+          'nextWhen': 'in 30m · 17:00',
+          'preserved': ['MAILTO=ops@example.com'],
+          'tasks': [
+            {
+              'id': 'line-0-abc',
+              'summary': 'Every hour',
+              'schedule': '0 * * * *',
+              'command': '/usr/bin/uptime',
+              'nextRun': 'in 30m · 17:00',
+              'enabled': true,
+              'disabledTag': '',
+            },
+          ],
+        },
+        derived: const [
+          PluginUiDerived(
+            id: 'taskCount',
+            source: 'tasks',
+            ops: [PluginUiDerivedCount()],
+          ),
+        ],
+        root: const PluginUiColumn(
+          children: [
+            PluginUiRow(
+              justify: 'between',
+              children: [
+                PluginUiBadge(text: '', textKey: 'user', icon: 'person'),
+                PluginUiText(text: '1 enabled · 1 total', style: 'caption'),
+              ],
+            ),
+            PluginUiBanner(
+              icon: 'alarm',
+              label: 'Next run',
+              title: '',
+              titleKey: 'nextTitle',
+              trailingKey: 'nextWhen',
+              monospace: true,
+              tone: PluginUiTone.primary,
+            ),
+            PluginUiSectionHeader(label: 'Enabled', countKey: 'taskCount'),
+            PluginUiItemList(
+              id: 'list',
+              itemsKey: 'tasks',
+              itemKey: 'id',
+              titleField: 'summary',
+              subtitleField: 'command',
+              subtitlePrefix: r'$',
+              subtitleMonospace: true,
+              badgeField: 'schedule',
+              metaField: 'nextRun',
+              enabledField: 'enabled',
+              toggleAction: PluginUiActionRemote(
+                action: 'set_enabled',
+                fromRow: {'id': 'id', 'enabled': '__value'},
+              ),
+              menuActions: [
+                PluginUiItemMenuAction(
+                  label: 'Run now',
+                  icon: 'play_arrow',
+                  action: PluginUiActionRemote(
+                    action: 'run_now',
+                    fromRow: {'id': 'id'},
+                  ),
+                ),
+              ],
+            ),
+            PluginUiExpand(
+              title: 'Preserved lines',
+              subtitle: '1 preserved',
+              icon: 'notes',
+              children: [PluginUiLogView(lines: [], linesKey: 'preserved')],
+            ),
+          ],
+        ),
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            localizationsDelegates: appLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: SingleChildScrollView(
+                padding: const EdgeInsets.all(12),
+                child: PluginReactiveView(
+                  sessionId: 'native-cron-primitives-test',
+                  spec: spec,
+                  onRemoteAction: (action, payload, {required isPoll}) async {
+                    remoteCalls.add((action, payload));
+                    return const PluginUiActionResult();
+                  },
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('root'), findsOneWidget);
+      expect(find.text('ENABLED · 1'), findsOneWidget);
+      expect(find.text('Next run'), findsOneWidget);
+      expect(find.text('Every hour'), findsOneWidget);
+      expect(find.text('/usr/bin/uptime'), findsOneWidget);
+      expect(find.text('0 * * * *'), findsOneWidget);
+      expect(find.text('Preserved lines'), findsOneWidget);
+
+      // Flipping the inline SwitchX dispatches `set_enabled` with `id` and `enabled: false`.
+      await tester.tap(find.byType(SwitchX));
+      await tester.pumpAndSettle();
+      expect(remoteCalls, hasLength(1));
+      expect(remoteCalls.first.$1, 'set_enabled');
+      expect(remoteCalls.first.$2, {'id': 'line-0-abc', 'enabled': false});
     },
   );
 }

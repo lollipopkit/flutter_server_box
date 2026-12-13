@@ -16,13 +16,14 @@ class PluginGlyphBadge extends StatelessWidget {
 
   static IconData resolveGlyph(String glyph) => switch (glyph) {
     'dashboard' => Icons.dashboard_outlined,
-    'timer' || 'schedule' => Icons.timer_outlined,
+    'timer' || 'schedule' || 'cron' || 'clock' => Icons.schedule_rounded,
     'terminal' || 'code' => Icons.terminal_rounded,
     'shield' || 'security' => Icons.shield_outlined,
     'storage' || 'dns' => Icons.dns_outlined,
     'cleaning_services' || 'delete_sweep' => Icons.cleaning_services_outlined,
     'network_check' || 'lan' => Icons.lan_outlined,
-    'memory' => Icons.memory_rounded,
+    'memory' || 'process' || 'activity' => Icons.memory_rounded,
+    'people' || 'group' || 'users' => Icons.group_outlined,
     'notifications' => Icons.notifications_outlined,
     'sticky_note_2' || 'note' => Icons.sticky_note_2_outlined,
     _ => Icons.extension_outlined,

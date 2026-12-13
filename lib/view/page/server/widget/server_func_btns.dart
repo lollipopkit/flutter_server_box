@@ -16,13 +16,16 @@ import 'package:server_box/data/model/server/monitor/monitor_access.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/snippet.dart';
 import 'package:server_box/data/provider/app/session_requests.dart';
+import 'package:server_box/data/provider/plugin/plugins.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/provider/snippet.dart';
 import 'package:server_box/data/provider/tag_registry.dart';
 import 'package:server_box/data/store/stores.dart';
+import 'package:server_box/src/rust/api/plugin.dart' as ffi;
 import 'package:server_box/view/page/container/container.dart';
 import 'package:server_box/view/page/firewall/firewall.dart';
 import 'package:server_box/view/page/iperf.dart';
+import 'package:server_box/view/page/plugin/run.dart';
 import 'package:server_box/view/page/port_forward.dart';
 import 'package:server_box/view/page/process/process.dart';
 import 'package:server_box/view/page/scheduled_tasks/scheduled_tasks.dart';
@@ -33,6 +36,7 @@ import 'package:server_box/view/page/ssh/snippet_run.dart';
 import 'package:server_box/view/page/storage/page.dart';
 import 'package:server_box/view/page/users/users.dart';
 import 'package:server_box/view/widget/edge_fade_scroll.dart';
+import 'package:server_box/view/widget/plugin_glyph.dart';
 
 /// One entry of the function row, and whether this connection can serve it.
 /// [reason] says why it is not [available], in the words a tap and a hover
@@ -341,8 +345,6 @@ class _ServerFuncBtnsState extends State<ServerFuncBtns>
 
   @override
   Widget build(BuildContext context) {
-    if (_slots.isEmpty) return UIs.placeholder;
-
     // It has to say how wide it is. A shrink-wrapping viewport
     // takes the width of what is in it and no more — and, once whatever holds
     // it runs out of room to give, scrolls instead of overflowing. One line
@@ -358,48 +360,64 @@ class _ServerFuncBtnsState extends State<ServerFuncBtns>
         : null;
     final gap = widget.topStrip ? 7.0 : _kGap;
 
-    return EdgeFadeScroll(
-      builder: (context, controller) => ListView(
-        controller: controller,
-        scrollDirection: Axis.horizontal,
-        shrinkWrap: !widget.topStrip,
-        // Each slot carries the gap after it, so the gap closes with the slot
-        // rather than being left behind as a hole. That is one gap too many at
-        // the end, taken back off the right inset.
-        padding: widget.topStrip
-            ? const EdgeInsets.symmetric(vertical: 7)
-            : const EdgeInsets.fromLTRB(
-                _kPad,
-                _kVPadTop,
-                _kPad - _kGap,
-                _kVPadBottom,
-              ),
-        children: [
-          for (final slot in _slots)
-            SizeTransition(
-              key: ValueKey(slot.btn),
-              axis: Axis.horizontal,
-              // From its leading edge: a place opening from its middle pushes
-              // the row both ways at once.
-              alignment: Alignment.centerLeft,
-              sizeFactor: slot.curve,
-              child: FadeTransition(
-                opacity: slot.curve,
-                child: Padding(
-                  padding: EdgeInsets.only(right: gap),
-                  child: Consumer(
-                    builder: (_, ref, _) => widget._buildItem(
-                      context,
-                      slot.entry,
-                      ref,
-                      emphasized: slot.btn == primaryBtn,
+    return Consumer(
+      builder: (context, ref, _) {
+        final uiPlugins = ref.watch(
+          pluginsProvider.select(
+            (s) => s.asData?.value.runnableUi ?? const RunnableUiPlugins(),
+          ),
+        );
+        if (_slots.isEmpty && uiPlugins.items.isEmpty) {
+          return UIs.placeholder;
+        }
+        return EdgeFadeScroll(
+          builder: (context, controller) => ListView(
+            controller: controller,
+            scrollDirection: Axis.horizontal,
+            shrinkWrap: !widget.topStrip,
+            // Each slot carries the gap after it, so the gap closes with the slot
+            // rather than being left behind as a hole. That is one gap too many at
+            // the end, taken back off the right inset.
+            padding: widget.topStrip
+                ? const EdgeInsets.symmetric(vertical: 7)
+                : const EdgeInsets.fromLTRB(
+                    _kPad,
+                    _kVPadTop,
+                    _kPad - _kGap,
+                    _kVPadBottom,
+                  ),
+            children: [
+              for (final slot in _slots)
+                SizeTransition(
+                  key: ValueKey(slot.btn),
+                  axis: Axis.horizontal,
+                  // From its leading edge: a place opening from its middle pushes
+                  // the row both ways at once.
+                  alignment: Alignment.centerLeft,
+                  sizeFactor: slot.curve,
+                  child: FadeTransition(
+                    opacity: slot.curve,
+                    child: Padding(
+                      padding: EdgeInsets.only(right: gap),
+                      child: widget._buildItem(
+                        context,
+                        slot.entry,
+                        ref,
+                        emphasized: slot.btn == primaryBtn,
+                      ),
                     ),
                   ),
                 ),
-              ),
-            ),
-        ],
-      ),
+              for (final plugin in uiPlugins.items)
+                Padding(
+                  key: ValueKey('plugin_func_${plugin.id}'),
+                  padding: EdgeInsets.only(right: gap),
+                  child: widget._buildPluginItem(context, plugin),
+                ),
+            ],
+          ),
+        );
+      },
     );
   }
 }
@@ -543,6 +561,83 @@ extension ServerFuncBtnsBuild on ServerFuncBtns {
       ),
     );
     return reason == null ? item : Tooltip(message: reason, child: item);
+  }
+
+  Widget _buildPluginItem(BuildContext context, ffi.PluginInfo plugin) {
+    final icon = PluginGlyphBadge.resolveGlyph(plugin.glyph);
+    void openPlugin() => PluginRunPage.route.go(
+      context,
+      args: PluginRunArgs(plugin.id, initialServerId: spi.id),
+    );
+    if (topStrip) {
+      final scheme = Theme.of(context).colorScheme;
+      final radius = BorderRadius.circular(8);
+      final bg = context.isDark
+          ? scheme.onSurface.withValues(alpha: 0.04)
+          : scheme.surface;
+      final border = scheme.outlineVariant.withValues(alpha: 0.45);
+      final fg = scheme.onSurface;
+      return Center(
+        child: Material(
+          color: bg,
+          shape: RoundedRectangleBorder(
+            borderRadius: radius,
+            side: BorderSide(color: border, width: 0.9),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            borderRadius: radius,
+            onTap: openPlugin,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 9.5,
+                vertical: 4.5,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(icon, size: 14, color: fg),
+                  const SizedBox(width: 5.5),
+                  Text(
+                    plugin.title,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w500,
+                      color: fg,
+                    ),
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.fade,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return InkWell(
+      onTap: openPlugin,
+      borderRadius: BorderRadius.circular(10),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 17),
+            const SizedBox(height: 4),
+            Text(
+              plugin.title,
+              style: UIs.text11Grey,
+              maxLines: 1,
+              softWrap: false,
+              overflow: TextOverflow.fade,
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 

@@ -502,11 +502,16 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
         (s) => s.asData?.value.serverCards ?? const ServerCardPlugins(),
       ),
     );
+    final hasUiPlugins = ref.watch(
+      pluginsProvider.select(
+        (s) => s.asData?.value.runnableUi.items.isNotEmpty ?? false,
+      ),
+    );
     _layoutStyle = style;
     if (!_hasContent(serverState)) {
       return _buildNothingYet(serverState);
     }
-    return _buildMainPage(serverState, style, cardPlugins);
+    return _buildMainPage(serverState, style, cardPlugins, hasUiPlugins);
   }
 
   /// The page around the readings, or nothing when something else is the page.
@@ -552,8 +557,10 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
     ServerState srv,
     StatusLayoutStyle style,
     ServerCardPlugins cardPlugins,
+    bool hasUiPlugins,
   ) {
     final (entries: funcBtns, any: buildFuncs) = serverDetailFuncBtns(srv);
+    final showFuncBar = buildFuncs || hasUiPlugins;
     final logo = _buildLogo(srv);
 
     // Pair cards in balanced 2-column order matching the Bento/Crisp layout:
@@ -622,7 +629,8 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
 
     final showTopStrip =
         widget.hostTopFuncStrip &&
-        (serverDetailHasContent(srv) ? buildFuncs : funcBtns.isNotEmpty);
+        (hasUiPlugins ||
+            (serverDetailHasContent(srv) ? buildFuncs : funcBtns.isNotEmpty));
     final topStripH = showTopStrip ? topFuncStripHeightOf(context) : 0.0;
     final body = Stack(
       children: [
@@ -634,7 +642,7 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
               logo: logo,
               taggedCards: taggedCards,
               topInset: topStripH,
-              bottomInset: !widget.bare && buildFuncs ? _kFuncBarInset : 0,
+              bottomInset: !widget.bare && showFuncBar ? _kFuncBarInset : 0,
               wide: cons.maxWidth >= ServerCardSizes.columnsWidth,
               style: style,
             ),
@@ -650,7 +658,7 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
               backgroundColor: Colors.transparent,
             ),
           ),
-        if (buildFuncs && !widget.bare)
+        if (showFuncBar && !widget.bare)
           Positioned(
             left: 0,
             right: 0,

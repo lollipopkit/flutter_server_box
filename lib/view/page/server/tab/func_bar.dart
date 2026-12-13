@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/service/self_addr.dart';
 import 'package:server_box/data/model/route/node.dart';
+import 'package:server_box/data/provider/plugin/plugins.dart';
 import 'package:server_box/data/provider/server/metric.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/store/node.dart';
@@ -51,12 +52,18 @@ class ServerOpenFuncBar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final si = ref.watch(serverProvider(id));
     final (entries: btns, any: any) = serverDetailFuncBtns(si);
+    final hasUiPlugins = ref.watch(
+      pluginsProvider.select(
+        (s) => s.asData?.value.runnableUi.items.isNotEmpty ?? false,
+      ),
+    );
     // A machine with nothing to show yet keeps the row, greyed: the
     // entries have not gone away, there is simply no connection to do any
     // of them through, and the positions are worth keeping. A machine that
     // is reachable and can serve none of them has no row — what belongs in
     // its place is the page's own explanation.
-    final show = serverDetailHasContent(si) ? any : btns.isNotEmpty;
+    final show =
+        hasUiPlugins || (serverDetailHasContent(si) ? any : btns.isNotEmpty);
     if (!show) return const SizedBox.shrink();
     final displayIp = topStrip ? _pickDisplayIp(si) : null;
     // Rises/drops with the card rather than arriving on its own once the

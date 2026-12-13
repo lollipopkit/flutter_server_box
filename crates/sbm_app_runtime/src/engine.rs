@@ -46,6 +46,13 @@ pub fn build_engine(force_pulley: bool) -> wasmtime::Result<Engine> {
                 "pulley target requested on a build without `sbm_app_runtime/pulley` feature"
             ));
         }
+    } else if cfg!(target_os = "android") {
+        // Avoid colliding with Android ART's SIGSEGV signal chain and conserve
+        // virtual address space on mobile while keeping Cranelift native speed.
+        cfg.signals_based_traps(false);
+        cfg.memory_guard_size(0);
+        cfg.memory_reservation(0);
+        cfg.memory_reservation_for_growth(0);
     }
     let engine = Engine::new(&cfg)?;
     let ticker = engine.weak();

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -32,8 +33,45 @@ typedef _ActionDispatcher =
 /// nesting a second vertical `SingleChildScrollView`.
 final class PluginReactiveController {
   Future<void> Function()? _onRefresh;
+  Future<void> Function(PluginUiActionSpec action)? _onDispatch;
+  final ValueNotifier<bool> _busy = ValueNotifier<bool>(false);
+  bool _disposed = false;
+  bool _desiredBusy = false;
+
+  ValueListenable<bool> get busyListenable => _busy;
 
   Future<void> refresh() => _onRefresh?.call() ?? Future<void>.value();
+
+  Future<void> dispatch(PluginUiActionSpec action) =>
+      _onDispatch?.call(action) ?? Future<void>.value();
+
+  void _setBusy(bool value, {bool defer = false}) {
+    if (_disposed) return;
+    _desiredBusy = value;
+    final phase = SchedulerBinding.instance.schedulerPhase;
+    final mustDefer =
+        defer ||
+        phase == SchedulerPhase.persistentCallbacks ||
+        phase == SchedulerPhase.transientCallbacks ||
+        phase == SchedulerPhase.midFrameMicrotasks;
+    if (mustDefer) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!_disposed && _busy.value != _desiredBusy) {
+          _busy.value = _desiredBusy;
+        }
+      });
+      return;
+    }
+    if (_busy.value != value) _busy.value = value;
+  }
+
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    _onRefresh = null;
+    _onDispatch = null;
+    _busy.dispose();
+  }
 }
 
 /// High-performance Riverpod-backed reactive renderer for [PluginUiSpec].
@@ -47,10 +85,18 @@ final class PluginReactiveController {
 /// - Remote actions slice only `sendKeys`, track in-flight counts accurately,
 ///   discard stale or cross-session responses, and apply sparse patches +
 ///   non-blocking host effects (`Toast`, `Sheet`, `Page`, `Copy`, `Trigger`).
+typedef PluginRunJobExecutor =
+    Future<void> Function(
+      String method,
+      Map<String, Object?> args,
+      String? title,
+    );
+
 class PluginReactiveView extends ConsumerStatefulWidget {
   final String sessionId;
   final PluginUiSpec spec;
   final PluginRemoteActionExecutor onRemoteAction;
+  final PluginRunJobExecutor? onRunJob;
   final PluginReactiveController? controller;
   final bool preserveStateOnSpecUpdate;
 
@@ -59,6 +105,7 @@ class PluginReactiveView extends ConsumerStatefulWidget {
     required this.sessionId,
     required this.spec,
     required this.onRemoteAction,
+    this.onRunJob,
     this.controller,
     this.preserveStateOnSpecUpdate = true,
   });
@@ -82,19 +129,37 @@ class _PluginReactiveViewState extends ConsumerState<PluginReactiveView> {
   @override
   void initState() {
     super.initState();
-    widget.controller?._onRefresh = _handleManualRefresh;
+    _attachController(widget.controller);
     _mountSpec(preserve: false, runInit: true);
+  }
+
+  void _attachController(PluginReactiveController? ctrl) {
+    if (ctrl == null) return;
+    ctrl._onRefresh = _handleManualRefresh;
+    ctrl._onDispatch = (action) => _dispatch(action);
+    ctrl._setBusy(_userBusy.value, defer: true);
+  }
+
+  void _detachController(PluginReactiveController? ctrl) {
+    if (ctrl == null) return;
+    ctrl._onRefresh = null;
+    ctrl._onDispatch = null;
+    ctrl._setBusy(false, defer: true);
   }
 
   @override
   void didUpdateWidget(covariant PluginReactiveView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.controller, widget.controller)) {
-      oldWidget.controller?._onRefresh = null;
-      widget.controller?._onRefresh = _handleManualRefresh;
+      _detachController(oldWidget.controller);
+      _attachController(widget.controller);
     }
     if (oldWidget.sessionId != widget.sessionId) {
       _actionSeq++;
+      _inFlightUser = 0;
+      _pollInFlight = false;
+      if (_userBusy.value) _userBusy.value = false;
+      widget.controller?._setBusy(false, defer: true);
       _mountSpec(preserve: false, runInit: true);
     } else if (!identical(oldWidget.spec, widget.spec)) {
       _mountSpec(
@@ -106,7 +171,7 @@ class _PluginReactiveViewState extends ConsumerState<PluginReactiveView> {
 
   @override
   void dispose() {
-    widget.controller?._onRefresh = null;
+    _detachController(widget.controller);
     _pollTimer?.cancel();
     _pollTimer = null;
     _sheetStack.clear();
@@ -190,6 +255,7 @@ class _PluginReactiveViewState extends ConsumerState<PluginReactiveView> {
         :final action,
         :final sendKeys,
         :final args,
+        :final fromRow,
         :final confirm,
       ):
         if (confirm != null) {
@@ -228,6 +294,8 @@ class _PluginReactiveViewState extends ConsumerState<PluginReactiveView> {
         final payload = <String, Object?>{
           ...notifier.sliceKeys(sendKeys),
           ...args,
+          if (row != null)
+            for (final entry in fromRow.entries) entry.key: row[entry.value],
         };
         await _runRemote(action, payload, isPoll: false, depth: depth);
     }
@@ -238,14 +306,18 @@ class _PluginReactiveViewState extends ConsumerState<PluginReactiveView> {
     Map<String, Object?> payload, {
     required bool isPoll,
     required int depth,
+    int? ownerSeq,
   }) async {
     final targetSession = widget.sessionId;
-    final seq = ++_actionSeq;
+    final seq = ownerSeq ?? ++_actionSeq;
     if (isPoll) {
       _pollInFlight = true;
     } else {
       _inFlightUser++;
-      if (!_userBusy.value) _userBusy.value = true;
+      if (!_userBusy.value) {
+        _userBusy.value = true;
+        widget.controller?._setBusy(true);
+      }
     }
     try {
       final result = await widget.onRemoteAction(
@@ -259,26 +331,49 @@ class _PluginReactiveViewState extends ConsumerState<PluginReactiveView> {
       final notifier = ref.read(pluginStoreProvider(targetSession).notifier);
       notifier.applyPatch(result.patch);
       for (final eff in result.effects) {
-        if (!mounted || widget.sessionId != targetSession) break;
-        await _applyEffect(eff, depth: depth);
+        if (!mounted ||
+            widget.sessionId != targetSession ||
+            seq != _actionSeq) {
+          break;
+        }
+        await _applyEffect(
+          eff,
+          depth: depth,
+          ownerSeq: seq,
+          targetSession: targetSession,
+        );
       }
     } catch (e) {
-      if (mounted && !isPoll && widget.sessionId == targetSession) {
+      if (mounted &&
+          !isPoll &&
+          widget.sessionId == targetSession &&
+          seq == _actionSeq) {
         Toast.error(e.toString());
       }
     } finally {
-      if (isPoll) {
-        _pollInFlight = false;
-      } else {
-        _inFlightUser = math.max(0, _inFlightUser - 1);
-        if (_inFlightUser == 0 && _userBusy.value) {
-          _userBusy.value = false;
+      if (widget.sessionId == targetSession) {
+        if (isPoll) {
+          _pollInFlight = false;
+        } else {
+          _inFlightUser = math.max(0, _inFlightUser - 1);
+          if (mounted && _inFlightUser == 0 && _userBusy.value) {
+            _userBusy.value = false;
+            widget.controller?._setBusy(false);
+          }
         }
       }
     }
   }
 
-  Future<void> _applyEffect(PluginUiEffect effect, {required int depth}) async {
+  Future<void> _applyEffect(
+    PluginUiEffect effect, {
+    required int depth,
+    required int ownerSeq,
+    required String targetSession,
+  }) async {
+    if (!mounted || widget.sessionId != targetSession || ownerSeq != _actionSeq) {
+      return;
+    }
     final sid = widget.sessionId;
     switch (effect) {
       case PluginUiEffectToast(:final message, :final tone):
@@ -306,7 +401,26 @@ class _PluginReactiveViewState extends ConsumerState<PluginReactiveView> {
         Toast.show(libL10n.copy);
       case PluginUiEffectTrigger(:final action):
         if (depth < _maxTriggerDepth) {
-          await _runRemote(action, const {}, isPoll: false, depth: depth + 1);
+          await _runRemote(
+            action,
+            const {},
+            isPoll: false,
+            depth: depth + 1,
+            ownerSeq: ownerSeq,
+          );
+        }
+      case PluginUiEffectRunJob(:final method, :final args, :final title):
+        if (!mounted ||
+            widget.sessionId != targetSession ||
+            ownerSeq != _actionSeq) {
+          return;
+        }
+        final runner = widget.onRunJob;
+        if (runner != null) {
+          final resolvedTitle = title != null
+              ? interpolatePluginTemplate(ref, sid, title)
+              : null;
+          unawaited(runner(method, args, resolvedTitle));
         }
     }
   }
@@ -439,12 +553,17 @@ final class _ReactiveNode extends StatelessWidget {
           ),
       ],
     ),
-    PluginUiRow(:final spacing, :final children) => Row(
+    PluginUiRow(:final spacing, :final justify, :final children) => Row(
+      mainAxisAlignment: switch (justify) {
+        'between' => MainAxisAlignment.spaceBetween,
+        'end' => MainAxisAlignment.end,
+        _ => MainAxisAlignment.start,
+      },
       crossAxisAlignment: CrossAxisAlignment.center,
       spacing: spacing ?? 8,
       children: [
         for (final c in children)
-          if (c is PluginUiStat || c is PluginUiInput || c is PluginUiProgress)
+          if (_rowShouldExpand(c))
             Expanded(
               child: _ReactiveNode(
                 sessionId: sessionId,
@@ -452,6 +571,14 @@ final class _ReactiveNode extends StatelessWidget {
                 userBusy: userBusy,
                 dispatch: dispatch,
               ),
+            )
+          else if (children.any(_rowShouldExpand) &&
+              (c is PluginUiButton || c is PluginUiBadge))
+            _ReactiveNode(
+              sessionId: sessionId,
+              node: c,
+              userBusy: userBusy,
+              dispatch: dispatch,
             )
           else
             Flexible(
@@ -629,6 +756,27 @@ final class _ReactiveNode extends StatelessWidget {
       userBusy: userBusy,
       dispatch: dispatch,
     ),
+    final PluginUiSectionHeader n => _BoundSectionHeader(
+      sessionId: sessionId,
+      node: n,
+    ),
+    final PluginUiBanner n => _BoundBanner(
+      sessionId: sessionId,
+      node: n,
+      dispatch: dispatch,
+    ),
+    final PluginUiExpand n => _BoundExpand(
+      sessionId: sessionId,
+      node: n,
+      userBusy: userBusy,
+      dispatch: dispatch,
+    ),
+    final PluginUiItemList n => _BoundItemList(
+      sessionId: sessionId,
+      node: n,
+      userBusy: userBusy,
+      dispatch: dispatch,
+    ),
     PluginUiDivider() => Divider(
       height: Hairline.thickness,
       thickness: Hairline.thickness,
@@ -651,6 +799,13 @@ final class _ReactiveNode extends StatelessWidget {
     ),
   };
 }
+
+bool _rowShouldExpand(PluginUiNode node) =>
+    node is PluginUiStat ||
+    node is PluginUiInput ||
+    node is PluginUiSearchBar ||
+    node is PluginUiSelect ||
+    node is PluginUiProgress;
 
 bool _isTruthyValue(Object? v) => switch (v) {
   null => false,
@@ -766,22 +921,42 @@ final class _BoundBadge extends ConsumerWidget {
                   ?.toString() ??
               node.text)
         : node.text;
-    final color = resolvePluginUiTone(context, node.tone);
+    final scheme = Theme.of(context).colorScheme;
+    final hasTone = node.tone != null;
+    final color = hasTone ? resolvePluginUiTone(context, node.tone) : scheme.onSurface;
     return Align(
       alignment: Alignment.centerLeft,
+      widthFactor: 1.0,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        padding: EdgeInsets.fromLTRB(node.icon != null ? 9 : 8, 4, 11, 4),
         decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.14),
+          color: hasTone ? color.withValues(alpha: 0.14) : scheme.surfaceContainer,
           borderRadius: BorderRadius.circular(999),
         ),
-        child: Text(
-          text,
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.w600,
-            color: color,
-          ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (node.icon != null) ...[
+              Icon(
+                resolvePluginUiIcon(node.icon!),
+                size: 15,
+                color: hasTone ? color : scheme.onSurfaceVariant,
+              ),
+              const SizedBox(width: 6),
+            ],
+            Flexible(
+              child: Text(
+                text,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: hasTone ? 11.5 : 13,
+                  fontWeight: hasTone ? FontWeight.w600 : FontWeight.normal,
+                  color: color,
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -1646,6 +1821,657 @@ final class _BoundDataTable extends ConsumerWidget {
       style: TextStyle(
         fontSize: 12.5,
         fontFamily: col.monospace ? 'monospace' : null,
+      ),
+    );
+  }
+}
+
+final class _BoundSectionHeader extends ConsumerWidget {
+  final String sessionId;
+  final PluginUiSectionHeader node;
+
+  const _BoundSectionHeader({required this.sessionId, required this.node});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final count = node.countKey != null
+        ? ref.watch(pluginValueProvider((sessionId, node.countKey!))).value
+        : null;
+    final text = count == null
+        ? node.label.toUpperCase()
+        : '${node.label.toUpperCase()} · $count';
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 10, 4, 2),
+      child: LayoutBuilder(
+        builder: (ctx, cons) {
+          final maxLabelW = cons.maxWidth.isFinite
+              ? math.max(80.0, cons.maxWidth * 0.72)
+              : 240.0;
+          return Row(
+            children: [
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: maxLabelW),
+                child: Text(
+                  text,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.88,
+                    color: UIs.textGrey.color,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 9),
+              Expanded(child: Divider(height: 1, color: Hairline.color(ctx))),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+final class _BoundBanner extends ConsumerWidget {
+  final String sessionId;
+  final PluginUiBanner node;
+  final _ActionDispatcher dispatch;
+
+  const _BoundBanner({
+    required this.sessionId,
+    required this.node,
+    required this.dispatch,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final title = node.titleKey != null
+        ? (ref.watch(pluginValueProvider((sessionId, node.titleKey!))).value
+                  ?.toString() ??
+              node.title)
+        : node.title;
+    final trailing = node.trailingKey != null
+        ? (ref.watch(pluginValueProvider((sessionId, node.trailingKey!))).value
+                  ?.toString() ??
+              node.trailing)
+        : node.trailing;
+    final scheme = Theme.of(context).colorScheme;
+    final accent = resolvePluginUiTone(
+      context,
+      node.tone ?? PluginUiTone.primary,
+    );
+    final trailingWidget = trailing != null && trailing.isNotEmpty
+        ? Flexible(
+            flex: 2,
+            child: Text(
+              trailing,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.right,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+                color: accent,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          )
+        : null;
+
+    return CardX(
+      color: scheme.surfaceContainer,
+      child: InkWell(
+        onTap: node.action == null ? null : () => unawaited(dispatch(node.action!)),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
+          child: LayoutBuilder(
+            builder: (_, cons) {
+              final wide = cons.maxWidth >= 660;
+              if (wide) {
+                return Row(
+                  children: [
+                    if (node.icon != null) ...[
+                      Icon(resolvePluginUiIcon(node.icon!), size: 20, color: accent),
+                      const SizedBox(width: 11),
+                    ],
+                    Flexible(
+                      child: Text(
+                        node.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 13),
+                      ),
+                    ),
+                    const SizedBox(width: 11),
+                    Container(
+                      width: 1,
+                      height: 15,
+                      color: Hairline.color(context),
+                    ),
+                    const SizedBox(width: 11),
+                    Expanded(
+                      flex: 3,
+                      child: Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontFamily: node.monospace ? 'monospace' : null,
+                          fontSize: 13,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                    if (trailingWidget != null) ...[
+                      const SizedBox(width: 9),
+                      trailingWidget,
+                    ],
+                  ],
+                );
+              }
+              return Row(
+                children: [
+                  if (node.icon != null) ...[
+                    Icon(resolvePluginUiIcon(node.icon!), size: 20, color: accent),
+                    const SizedBox(width: 11),
+                  ],
+                  Expanded(
+                    flex: 3,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          node.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: UIs.text12Grey,
+                        ),
+                        if (title.isNotEmpty)
+                          Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontFamily: node.monospace ? 'monospace' : null,
+                              fontSize: 13,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  if (trailingWidget != null) ...[
+                    const SizedBox(width: 9),
+                    trailingWidget,
+                  ],
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+final class _BoundExpand extends ConsumerWidget {
+  final String sessionId;
+  final PluginUiExpand node;
+  final ValueListenable<bool> userBusy;
+  final _ActionDispatcher dispatch;
+
+  const _BoundExpand({
+    required this.sessionId,
+    required this.node,
+    required this.userBusy,
+    required this.dispatch,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final subtitle = node.subtitleKey != null
+        ? (ref.watch(pluginValueProvider((sessionId, node.subtitleKey!))).value
+                  ?.toString() ??
+              node.subtitle)
+        : node.subtitle;
+    return CardX(
+      child: ExpandTile(
+        leading: node.icon != null
+            ? Icon(resolvePluginUiIcon(node.icon!), size: 18, color: UIs.textGrey.color)
+            : null,
+        title: Text(node.title, style: const TextStyle(fontSize: 14)),
+        subtitle: subtitle != null && subtitle.isNotEmpty
+            ? Text(
+                subtitle,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: UIs.text12Grey,
+              )
+            : null,
+        childrenPadding: const EdgeInsets.fromLTRB(17, 0, 17, 13),
+        children: [
+          for (final c in node.children)
+            _ReactiveNode(
+              sessionId: sessionId,
+              node: c,
+              userBusy: userBusy,
+              dispatch: dispatch,
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+final class _BoundItemList extends ConsumerWidget {
+  final String sessionId;
+  final PluginUiItemList node;
+  final ValueListenable<bool> userBusy;
+  final _ActionDispatcher dispatch;
+
+  const _BoundItemList({
+    required this.sessionId,
+    required this.node,
+    required this.userBusy,
+    required this.dispatch,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final raw = ref.watch(pluginValueProvider((sessionId, node.itemsKey))).value;
+    final rows = raw is List<Object?>
+        ? raw.whereType<Map<String, Object?>>().toList(growable: false)
+        : const <Map<String, Object?>>[];
+    if (rows.isEmpty) {
+      if (node.emptyText == null || node.emptyText!.isEmpty) {
+        return const SizedBox.shrink();
+      }
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 40, horizontal: 16),
+        child: EmptyMark(
+          icon: resolvePluginUiIcon(node.emptyIcon ?? 'alarm_off'),
+          label: node.emptyText!,
+        ),
+      );
+    }
+
+    final rowKeys = _uniqueRowKeys(rows, node.itemKey);
+    return LayoutBuilder(
+      builder: (ctx, cons) {
+        final wide = cons.maxWidth >= 680;
+        return ValueListenableBuilder<bool>(
+          valueListenable: userBusy,
+          builder: (_, busy, _) {
+            // Virtualize large lists so `MAX_DATA_ROWS = 2000` never builds all
+            // cards synchronously, while short lists flow naturally in the page.
+            if (rows.length > 50) {
+              return ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 560),
+                child: ListView.separated(
+                  itemCount: rows.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 7),
+                  itemBuilder: (_, i) => _buildCard(
+                    ctx,
+                    rows[i],
+                    rowKey: rowKeys[i],
+                    wide: wide,
+                    busy: busy,
+                  ),
+                ),
+              );
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              spacing: 7,
+              children: [
+                for (var i = 0; i < rows.length; i++)
+                  _buildCard(
+                    ctx,
+                    rows[i],
+                    rowKey: rowKeys[i],
+                    wide: wide,
+                    busy: busy,
+                  ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  static List<String> _uniqueRowKeys(
+    List<Map<String, Object?>> rows,
+    String itemKey,
+  ) {
+    final counts = <String, int>{};
+    return [
+      for (var i = 0; i < rows.length; i++)
+        () {
+          final base = rows[i][itemKey]?.toString() ?? '$i';
+          final n = counts[base] ?? 0;
+          counts[base] = n + 1;
+          return n == 0 ? base : '$base#$n';
+        }(),
+    ];
+  }
+
+  Widget _buildCard(
+    BuildContext context,
+    Map<String, Object?> row, {
+    required String rowKey,
+    required bool wide,
+    required bool busy,
+  }) {
+    return KeyedSubtree(
+      key: ValueKey<String>(rowKey),
+      child: CardX(
+        child: InkWell(
+          onTap: busy || node.rowAction == null
+              ? null
+              : () => unawaited(dispatch(node.rowAction!, row: row)),
+          child: wide
+              ? _buildWideRow(context, row, busy: busy)
+              : _buildNarrowRow(context, row, busy: busy),
+        ),
+      ),
+    );
+  }
+
+  bool _isEnabled(Map<String, Object?> row) {
+    if (node.enabledField == null) return true;
+    final v = row[node.enabledField!];
+    return v is bool ? v : _isTruthyValue(v);
+  }
+
+  String _str(Map<String, Object?> row, String? field) {
+    if (field == null) return '';
+    return row[field]?.toString() ?? '';
+  }
+
+  Widget _buildWideRow(
+    BuildContext context,
+    Map<String, Object?> row, {
+    required bool busy,
+  }) {
+    final enabled = _isEnabled(row);
+    final title = _str(row, node.titleField);
+    final subtitle = _str(row, node.subtitleField);
+    final badge = _str(row, node.badgeField);
+    final tag = _str(row, node.tagField);
+    final meta = _str(row, node.metaField);
+    final showBadge = badge.isNotEmpty && badge != title;
+    final hasSwitch = node.enabledField != null && node.toggleAction != null;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(9, 7, 9, 7),
+      child: Row(
+        children: [
+          if (hasSwitch) ...[
+            _buildSwitch(row, enabled: enabled, busy: busy),
+            const SizedBox(width: 11),
+          ],
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w500,
+                          color: enabled ? null : UIs.textGrey.color,
+                        ),
+                      ),
+                    ),
+                    if (showBadge) ...[
+                      const SizedBox(width: 9),
+                      Flexible(child: _buildExprChip(context, badge, enabled)),
+                    ],
+                    if (tag.isNotEmpty) ...[
+                      const SizedBox(width: 7),
+                      Flexible(child: _buildTag(context, tag)),
+                    ],
+                  ],
+                ),
+                if (subtitle.isNotEmpty) ...[
+                  const SizedBox(height: 3),
+                  _buildSubtitle(context, subtitle, enabled),
+                ],
+              ],
+            ),
+          ),
+          if (meta.isNotEmpty) ...[
+            const SizedBox(width: 11),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 156),
+              child: Text(
+                meta,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.right,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+          ],
+          if (node.menuActions.isNotEmpty) ...[
+            const SizedBox(width: 11),
+            _buildMenu(row, busy: busy),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildNarrowRow(
+    BuildContext context,
+    Map<String, Object?> row, {
+    required bool busy,
+  }) {
+    final enabled = _isEnabled(row);
+    final title = _str(row, node.titleField);
+    final subtitle = _str(row, node.subtitleField);
+    final badge = _str(row, node.badgeField);
+    final tag = _str(row, node.tagField);
+    final meta = _str(row, node.metaField);
+    final showBadge = badge.isNotEmpty && badge != title;
+    final hasSwitch = node.enabledField != null && node.toggleAction != null;
+    final hasFooter = showBadge || tag.isNotEmpty || meta.isNotEmpty;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(13, 6, 9, 11),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w500,
+                    color: enabled ? null : UIs.textGrey.color,
+                  ),
+                ),
+              ),
+              if (hasSwitch) ...[
+                const SizedBox(width: 9),
+                _buildSwitch(row, enabled: enabled, busy: busy),
+              ],
+              if (node.menuActions.isNotEmpty) ...[
+                const SizedBox(width: 4),
+                _buildMenu(row, busy: busy),
+              ],
+            ],
+          ),
+          if (subtitle.isNotEmpty) _buildSubtitle(context, subtitle, enabled),
+          if (hasFooter) ...[
+            const SizedBox(height: 7),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Flexible(
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (showBadge)
+                        Flexible(child: _buildExprChip(context, badge, enabled)),
+                      if (tag.isNotEmpty) ...[
+                        if (showBadge) const SizedBox(width: 7),
+                        Flexible(child: _buildTag(context, tag)),
+                      ],
+                    ],
+                  ),
+                ),
+                if (meta.isNotEmpty)
+                  Flexible(
+                    child: Padding(
+                      padding: const EdgeInsets.only(left: 9),
+                      child: Text(
+                        meta,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.right,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSwitch(
+    Map<String, Object?> row, {
+    required bool enabled,
+    required bool busy,
+  }) {
+    return SwitchX(
+      value: enabled,
+      onChanged: busy
+          ? null
+          : (next) {
+              final act = node.toggleAction;
+              if (act == null) return;
+              unawaited(dispatch(act, row: {...row, '__value': next}));
+            },
+    );
+  }
+
+  Widget _buildMenu(Map<String, Object?> row, {required bool busy}) {
+    return ContextMenuButton(
+      enabled: !busy,
+      tooltip: libL10n.more,
+      actions: () => [
+        for (final item in node.menuActions)
+          ContextMenuAction(
+            text: item.label,
+            icon: item.icon != null ? resolvePluginUiIcon(item.icon!) : null,
+            destructive: item.destructive,
+            onTap: () => unawaited(dispatch(item.action, row: row)),
+          ),
+      ],
+      child: const Padding(
+        padding: EdgeInsets.all(7),
+        child: Icon(Icons.more_horiz, size: 18),
+      ),
+    );
+  }
+
+  Widget _buildSubtitle(BuildContext context, String text, bool enabled) {
+    final scheme = Theme.of(context).colorScheme;
+    final color = enabled ? scheme.onSurfaceVariant : UIs.textGrey.color;
+    return Row(
+      children: [
+        if (node.subtitlePrefix case final prefix? when prefix.isNotEmpty) ...[
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 40),
+            child: Text(
+              prefix,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontFamily: node.subtitleMonospace ? 'monospace' : null,
+                fontSize: 13,
+                color: UIs.textGrey.color,
+              ),
+            ),
+          ),
+          const SizedBox(width: 7),
+        ],
+        Expanded(
+          child: Text(
+            text,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontFamily: node.subtitleMonospace ? 'monospace' : null,
+              fontSize: 13,
+              color: color,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildExprChip(BuildContext context, String text, bool enabled) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      decoration: BoxDecoration(
+        color: enabled
+            ? scheme.surfaceContainerHighest
+            : scheme.surfaceContainer,
+        borderRadius: BorderRadius.circular(7),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      child: Text(
+        text,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontFamily: 'monospace',
+          fontSize: 12,
+          color: enabled ? scheme.onSurfaceVariant : UIs.textGrey.color,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTag(BuildContext context, String text) {
+    return Container(
+      decoration: BoxDecoration(
+        border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
+        borderRadius: BorderRadius.circular(7),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+      child: Text(
+        text,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: UIs.text11Grey,
       ),
     );
   }

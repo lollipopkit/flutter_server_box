@@ -120,7 +120,9 @@ impl From<InvokeFailure> for PluginBridgeError {
                     Self::AppError { code: code.to_string(), message }
                 }
                 InvokeError::Trap(detail) => Self::Trap { detail },
-                InvokeError::DeadlineExceeded => Self::DeadlineExceeded,
+                InvokeError::CpuLimitExceeded | InvokeError::DeadlineExceeded => {
+                    Self::DeadlineExceeded
+                }
                 InvokeError::Cancelled => Self::Cancelled,
             },
         }
@@ -327,12 +329,42 @@ impl From<wit::sbm::app::host::Level> for PluginLogLevel {
     }
 }
 
+/// Cooperative cancellation handle passed into [`plugin_invoke_cancellable`].
+#[frb(opaque)]
+pub struct PluginCancelToken {
+    tx: watch::Sender<bool>,
+}
+
+impl PluginCancelToken {
+    /// Signals any in-flight or future invocation bound to this token to cancel
+    /// immediately, retaining `true` even before any receiver subscribes.
+    #[frb(sync)]
+    pub fn cancel(&self) {
+        self.tx.send_replace(true);
+    }
+
+    #[frb(sync)]
+    pub fn is_cancelled(&self) -> bool {
+        *self.tx.borrow()
+    }
+}
+
+/// Allocates a fresh cancellation token for [`plugin_invoke_cancellable`].
+#[frb(sync)]
+pub fn plugin_cancel_token() -> PluginCancelToken {
+    let (tx, _) = watch::channel(false);
+    PluginCancelToken { tx }
+}
+
 /// Host call forwarded from a Wasm plugin to the Flutter host layer.
 #[derive(Debug, Clone)]
 pub enum PluginHostCall {
     Log { level: PluginLogLevel, message: String },
     Exec { script: String, stdin: Option<Vec<u8>> },
     ExecRoot { script: String },
+    JobLine { text: String },
+    JobRun { script: String },
+    JobRunRoot { script: String },
     Status,
     KvGet { key: String },
     KvSet { key: String, value: String },
@@ -351,6 +383,7 @@ pub enum PluginHostCall {
 pub enum PluginHostReply {
     Unit,
     Exec { status: i32, stdout: Vec<u8>, stderr: Vec<u8> },
+    ExitCode { status: i32 },
     Text { value: String },
     OptionalText { value: Option<String> },
     HttpResponse { status: u16, body: Vec<u8> },
@@ -448,6 +481,28 @@ impl AppHost for DartHostBridge {
             }
             other => Err(reply_err(other)),
         }
+    }
+
+    async fn job_line(&self, text: String) {
+        let _ = (self.callback)(PluginHostCall::JobLine { text }).await;
+    }
+
+    async fn job_run(&self, script: String) -> Result<i32, AppError> {
+        match (self.callback)(PluginHostCall::JobRun { script }).await {
+            PluginHostReply::ExitCode { status } => Ok(status),
+            other => Err(reply_err(other)),
+        }
+    }
+
+    async fn job_run_root(&self, script: String) -> Result<i32, AppError> {
+        match (self.callback)(PluginHostCall::JobRunRoot { script }).await {
+            PluginHostReply::ExitCode { status } => Ok(status),
+            other => Err(reply_err(other)),
+        }
+    }
+
+    async fn job_private_file(&self, _contents: Vec<u8>) -> Result<String, AppError> {
+        Err(AppError::Unavailable("privateFileNotSupportedOnApp".into()))
     }
 }
 
@@ -581,10 +636,17 @@ pub async fn plugin_list(locale: String) -> Result<Vec<PluginInfo>, PluginBridge
     Ok(mgr.list(&locale).into_iter().map(Into::into).collect())
 }
 
-/// Invokes a plugin's exported `api`, `jobs`, or `ui` method and returns the
-/// JSON-encoded answer.
-pub async fn plugin_invoke(
+/// Returns true if [id] is loaded OR tracked as an unresolved registry record
+/// (e.g. a temporarily unmounted dev directory), preventing bundled seeders
+/// from clobbering user dev mounts.
+pub async fn plugin_has_known_id(id: String) -> Result<bool, PluginBridgeError> {
+    let mgr = get_manager().await?;
+    Ok(mgr.has_known_id(&id))
+}
+
+async fn invoke_inner(
     req: PluginInvokeRequest,
+    cancel: Option<watch::Receiver<bool>>,
     host_call: impl Fn(PluginHostCall) -> DartFnFuture<PluginHostReply> + Send + Sync + 'static,
 ) -> Result<String, PluginBridgeError> {
     let mgr = get_manager().await?;
@@ -596,7 +658,7 @@ pub async fn plugin_invoke(
     };
     let host: Arc<dyn AppHost> = Arc::new(DartHostBridge { callback: Arc::new(host_call) });
     let val = mgr
-        .invoke(&req.plugin_id, req.kind.into(), &req.method, &args, host)
+        .invoke_cancellable(&req.plugin_id, req.kind.into(), &req.method, &args, host, cancel)
         .await
         .map_err(|err| match err {
             InvokeFailure::Invoke(InvokeError::UnknownMethod) => {
@@ -637,6 +699,24 @@ pub async fn plugin_invoke(
         return Ok(canonical);
     }
     Ok(val.to_string())
+}
+
+/// Invokes a plugin's exported `api`, `jobs`, or `ui` method and returns the
+/// JSON-encoded answer.
+pub async fn plugin_invoke(
+    req: PluginInvokeRequest,
+    host_call: impl Fn(PluginHostCall) -> DartFnFuture<PluginHostReply> + Send + Sync + 'static,
+) -> Result<String, PluginBridgeError> {
+    invoke_inner(req, None, host_call).await
+}
+
+/// Invokes a plugin's exported method with cooperative cancellation via [cancel].
+pub async fn plugin_invoke_cancellable(
+    req: PluginInvokeRequest,
+    cancel: &PluginCancelToken,
+    host_call: impl Fn(PluginHostCall) -> DartFnFuture<PluginHostReply> + Send + Sync + 'static,
+) -> Result<String, PluginBridgeError> {
+    invoke_inner(req, Some(cancel.tx.subscribe()), host_call).await
 }
 
 /// Dispatches a lifecycle hook to every enabled plugin exporting `hooks.<hook_name>`.

@@ -67,7 +67,11 @@
     {/each}
   </div>
 {:else if node.type === 'row'}
-  <div class="pui-row" style:gap="{clampSpacing(node.spacing, 8)}px">
+  <div
+    class="pui-row"
+    style:gap="{clampSpacing(node.spacing, 8)}px"
+    style:justify-content={node.justify === 'between' ? 'space-between' : node.justify === 'end' ? 'flex-end' : 'flex-start'}
+  >
     {#each node.children ?? [] as child}
       <PluginUiView node={child} {values} {busy} {revision} {onaction} {oninput} />
     {/each}
@@ -125,7 +129,12 @@
     color={toneColor(node.tone)}
   />
 {:else if node.type === 'badge'}
-  <Badge tone={badgeToneOf(node.tone)}>{node.text}</Badge>
+  <Badge tone={badgeToneOf(node.tone)}>
+    <span class="pui-badge-inner">
+      {#if node.icon}<Icon name={node.icon} size={13} />{/if}
+      <span>{node.text}</span>
+    </span>
+  </Badge>
 {:else if node.type === 'text'}
   <p
     class="pui-text"
@@ -271,6 +280,45 @@
       {/each}
     </div>
   {/if}
+{:else if node.type === 'sectionHeader'}
+  <div class="pui-sec-hdr">
+    <span class="pui-sec-label">{node.label.toUpperCase()}</span>
+    <span class="pui-sec-line"></span>
+  </div>
+{:else if node.type === 'banner'}
+  <Card>
+    <div class="pui-banner">
+      {#if node.icon}<Icon name={node.icon} size={18} />{/if}
+      <div class="pui-banner-main">
+        <span class="pui-sub">{node.label}</span>
+        {#if node.title}
+          <span class:lk-mono={node.monospace} class="pui-banner-title">{node.title}</span>
+        {/if}
+      </div>
+      {#if node.trailing}
+        <span class="pui-banner-trailing" style:color={toneColor(node.tone ?? 'primary')}>
+          {node.trailing}
+        </span>
+      {/if}
+    </div>
+  </Card>
+{:else if node.type === 'expand'}
+  <Card>
+    <details class="pui-expand">
+      <summary class="pui-expand-summary">
+        {#if node.icon}<Icon name={node.icon} size={16} />{/if}
+        <div class="pui-expand-titles">
+          <span class="pui-text">{node.title}</span>
+          {#if node.subtitle}<span class="pui-sub">{node.subtitle}</span>{/if}
+        </div>
+      </summary>
+      <div class="pui-expand-body">
+        {#each node.children ?? [] as child}
+          <PluginUiView node={child} {values} {busy} {revision} {onaction} {oninput} />
+        {/each}
+      </div>
+    </details>
+  </Card>
 {:else if node.type === 'divider'}
   <hr class="pui-divider" />
 {:else if node.type === 'empty'}
@@ -292,6 +340,17 @@
     flex-wrap: wrap;
     align-items: center;
   }
+  .pui-badge-inner { display: inline-flex; align-items: center; gap: 5px; }
+  .pui-sec-hdr { display: flex; align-items: center; gap: 9px; padding: 8px 4px 2px; }
+  .pui-sec-label { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; color: var(--text-secondary); white-space: nowrap; }
+  .pui-sec-line { flex: 1; height: 1px; background: var(--border-subtle, rgba(255, 255, 255, 0.08)); }
+  .pui-banner { display: flex; align-items: center; gap: 10px; }
+  .pui-banner-main { display: flex; flex-direction: column; flex: 1; min-width: 0; gap: 2px; }
+  .pui-banner-title { font-size: 13px; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pui-banner-trailing { font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .pui-expand-summary { display: flex; align-items: center; gap: 10px; cursor: pointer; list-style: none; }
+  .pui-expand-titles { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .pui-expand-body { padding-top: 10px; }
 
   .pui-grid-wrap {
     container-type: inline-size;

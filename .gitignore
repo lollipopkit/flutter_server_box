@@ -116,3 +116,8 @@ website/public/store.tar.gz
 
 # Local-only script configs and seed files (e.g. capture-screenshots.py).
 scripts/.local/
+
+# Standalone Wasm plugin build outputs and packaged bundles.
+*.fsba
+/plugins/*/target/
+/plugins/*/backend.wasm

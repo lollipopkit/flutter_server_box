@@ -20,6 +20,11 @@ Color resolvePluginUiTone(BuildContext context, PluginUiTone? tone) {
 /// Resolves a plugin semantic icon name to a Material [IconData].
 IconData resolvePluginUiIcon(String name) => switch (name) {
   'timer' || 'schedule' => Icons.timer_outlined,
+  'alarm' => Icons.alarm,
+  'add_alarm' || 'alarm_add' => Icons.add_alarm,
+  'alarm_off' => Icons.alarm_off,
+  'notes' => Icons.notes,
+  'more' || 'more_horiz' => Icons.more_horiz,
   'terminal' => Icons.terminal,
   'dns' || 'server' => Icons.dns_outlined,
   'memory' => Icons.memory,
@@ -27,7 +32,9 @@ IconData resolvePluginUiIcon(String name) => switch (name) {
   'folder' => Icons.folder_outlined,
   'refresh' => Icons.refresh,
   'play' || 'play_arrow' => Icons.play_arrow_rounded,
+  'pause' => Icons.pause_rounded,
   'stop' => Icons.stop_rounded,
+  'power' || 'power_settings_new' => Icons.power_settings_new,
   'settings' => Icons.settings_outlined,
   'warning' => Icons.warning_amber_rounded,
   'error' => Icons.error_outline,
@@ -36,11 +43,15 @@ IconData resolvePluginUiIcon(String name) => switch (name) {
   'code' => Icons.code,
   'search' => Icons.search,
   'add' => Icons.add,
+  'close' => Icons.close,
   'delete' => Icons.delete_outline,
   'edit' => Icons.edit_outlined,
   'copy' => Icons.copy_outlined,
   'person' || 'user' => Icons.person_outline,
   'group' => Icons.group_outlined,
+  'shield' => Icons.shield_outlined,
+  'key' => Icons.key_outlined,
+  'network' || 'wifi' => Icons.wifi,
   _ => Icons.extension_outlined,
 };
 
@@ -117,7 +128,8 @@ class _PluginUiViewState extends State<PluginUiView> {
           PluginUiRow(:final children) ||
           PluginUiGrid(:final children) ||
           PluginUiCard(:final children) ||
-          PluginUiSettingsGroup(:final children):
+          PluginUiSettingsGroup(:final children) ||
+          PluginUiExpand(:final children):
         for (final c in children) {
           _collectInputs(c, out);
         }
@@ -339,19 +351,42 @@ class _PluginUiViewState extends State<PluginUiView> {
           ),
         ),
       ),
-    PluginUiBadge(:final text, :final tone) => Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+    PluginUiBadge(:final text, :final icon, :final tone) => Container(
+      padding: EdgeInsets.fromLTRB(icon != null ? 9 : 8, 4, 11, 4),
       decoration: BoxDecoration(
-        color: _toneColor(context, tone).withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(8),
+        color: tone == null
+            ? Theme.of(context).colorScheme.surfaceContainer
+            : _toneColor(context, tone).withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(999),
       ),
-      child: Text(
-        text,
-        style: TextStyle(
-          fontSize: 12,
-          fontWeight: FontWeight.w500,
-          color: _toneColor(context, tone),
-        ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[
+            Icon(
+              _resolveIcon(icon),
+              size: 14,
+              color: tone == null
+                  ? Theme.of(context).colorScheme.onSurfaceVariant
+                  : _toneColor(context, tone),
+            ),
+            const SizedBox(width: 5),
+          ],
+          Flexible(
+            child: Text(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: tone == null ? FontWeight.normal : FontWeight.w500,
+                color: tone == null
+                    ? Theme.of(context).colorScheme.onSurface
+                    : _toneColor(context, tone),
+              ),
+            ),
+          ),
+        ],
       ),
     ),
     PluginUiText(:final text, :final style, :final monospace, :final tone) =>
@@ -557,6 +592,124 @@ class _PluginUiViewState extends State<PluginUiView> {
           ],
         );
       }(),
+    PluginUiSectionHeader(:final label) => Padding(
+      padding: const EdgeInsets.fromLTRB(4, 12, 4, 4),
+      child: LayoutBuilder(
+        builder: (ctx, cons) {
+          final maxLabelW = cons.maxWidth.isFinite
+              ? (cons.maxWidth * 0.72).clamp(80.0, 600.0)
+              : 240.0;
+          return Row(
+            children: [
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: maxLabelW),
+                child: Text(
+                  label.toUpperCase(),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.88,
+                    color: UIs.textGrey.color,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 9),
+              Expanded(child: Divider(height: 1, color: Hairline.color(ctx))),
+            ],
+          );
+        },
+      ),
+    ),
+    PluginUiBanner(
+      :final icon,
+      :final label,
+      :final title,
+      :final trailing,
+      :final monospace,
+      :final tone,
+    ) =>
+      CardX(
+        color: Theme.of(context).colorScheme.surfaceContainer,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
+          child: Row(
+            children: [
+              if (icon != null) ...[
+                Icon(
+                  _resolveIcon(icon),
+                  size: 20,
+                  color: _toneColor(context, tone ?? PluginUiTone.primary),
+                ),
+                const SizedBox(width: 11),
+              ],
+              Expanded(
+                flex: 3,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: UIs.text12Grey,
+                    ),
+                    if (title.isNotEmpty)
+                      Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontFamily: monospace ? 'monospace' : null,
+                          fontSize: 13,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              if (trailing != null && trailing.isNotEmpty) ...[
+                const SizedBox(width: 9),
+                Flexible(
+                  flex: 2,
+                  child: Text(
+                    trailing,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.right,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                      color: _toneColor(context, tone ?? PluginUiTone.primary),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    PluginUiExpand(:final title, :final subtitle, :final icon, :final children) =>
+      CardX(
+        child: ExpandTile(
+          leading: icon != null
+              ? Icon(_resolveIcon(icon), size: 18, color: UIs.textGrey.color)
+              : null,
+          title: Text(title, style: const TextStyle(fontSize: 14)),
+          subtitle: subtitle != null
+              ? Text(
+                  subtitle,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: UIs.text12Grey,
+                )
+              : null,
+          childrenPadding: const EdgeInsets.fromLTRB(17, 0, 17, 13),
+          children: [for (final c in children) _buildNode(context, c)],
+        ),
+      ),
+    PluginUiItemList() => const SizedBox.shrink(),
     PluginUiDivider() => Divider(
       height: Hairline.thickness,
       thickness: Hairline.thickness,

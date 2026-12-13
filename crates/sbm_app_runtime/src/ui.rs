@@ -30,6 +30,8 @@ pub const MAX_DERIVED_NODES: usize = 32;
 pub const MAX_DERIVED_OPS: usize = 8;
 pub const MAX_SHEETS: usize = 16;
 pub const MAX_PAGES: usize = 16;
+pub const MAX_HEADER_ACTIONS: usize = 6;
+pub const MAX_MENU_ACTIONS: usize = 12;
 pub const MAX_EFFECTS: usize = 8;
 pub const MIN_POLL_MS: u32 = 1_000;
 pub const MAX_POLL_MS: u32 = 3_600_000;
@@ -272,7 +274,7 @@ fn validate_action<'a>(action: &'a UiActionSpec, state: &mut ValidationState<'a>
             }
         }
         UiActionSpec::Copy { text } => state.account_text(text)?,
-        UiActionSpec::Remote { action, send_keys, args, confirm } => {
+        UiActionSpec::Remote { action, send_keys, args, from_row, confirm } => {
             if !valid_ident(action) {
                 return Err(format!("invalid remote action name: {action}"));
             }
@@ -282,6 +284,9 @@ fn validate_action<'a>(action: &'a UiActionSpec, state: &mut ValidationState<'a>
             }
             if args.len() > MAX_STORE_KEYS {
                 return Err(format!("remote args exceeds max {MAX_STORE_KEYS}"));
+            }
+            if from_row.len() > MAX_STORE_KEYS {
+                return Err(format!("remote fromRow exceeds max {MAX_STORE_KEYS}"));
             }
             for k in send_keys {
                 if !valid_ident(k) {
@@ -295,6 +300,13 @@ fn validate_action<'a>(action: &'a UiActionSpec, state: &mut ValidationState<'a>
                 }
                 state.account_text(k)?;
                 validate_json_value(v, 0, MAX_UI_TEXT_BYTES, MAX_OPTIONS, &mut state.text_bytes)?;
+            }
+            for (k, f) in from_row {
+                if !valid_ident(k) || !valid_ident(f) {
+                    return Err(format!("invalid remote fromRow mapping: {k} <- {f}"));
+                }
+                state.account_text(k)?;
+                state.account_text(f)?;
             }
             if let Some(c) = confirm {
                 state.account_text(&c.title)?;
@@ -315,8 +327,20 @@ fn validate_node<'a>(node: &'a UiNode, depth: usize, state: &mut ValidationState
         return Err(format!("UI tree exceeds max node count {MAX_UI_NODES}"));
     }
     match node {
-        UiNode::Column { spacing, children } | UiNode::Row { spacing, children } => {
+        UiNode::Column { spacing, children } => {
             check_spacing(*spacing)?;
+            for child in children {
+                validate_node(child, depth + 1, state)?;
+            }
+        }
+        UiNode::Row { spacing, justify, children } => {
+            check_spacing(*spacing)?;
+            if let Some(j) = justify
+                && !matches!(j.as_str(), "start" | "between" | "end")
+            {
+                return Err(format!("invalid row justify: {j}"));
+            }
+            state.account_opt(justify)?;
             for child in children {
                 validate_node(child, depth + 1, state)?;
             }
@@ -365,9 +389,10 @@ fn validate_node<'a>(node: &'a UiNode, depth: usize, state: &mut ValidationState
             state.account_opt(delta)?;
             state.account_opt_ident("stat.deltaKey", delta_key)?;
         }
-        UiNode::Badge { text, text_key, .. } => {
+        UiNode::Badge { text, text_key, icon, .. } => {
             state.account_text(text)?;
             state.account_opt_ident("badge.textKey", text_key)?;
+            state.account_opt(icon)?;
         }
         UiNode::Text { text, text_key, style, .. } => {
             state.account_text(text)?;
@@ -557,6 +582,89 @@ fn validate_node<'a>(node: &'a UiNode, depth: usize, state: &mut ValidationState
                 validate_node(child, depth + 1, state)?;
             }
         }
+        UiNode::SectionHeader { label, count_key } => {
+            state.account_text(label)?;
+            state.account_opt_ident("sectionHeader.countKey", count_key)?;
+        }
+        UiNode::Banner {
+            icon,
+            label,
+            title,
+            title_key,
+            trailing,
+            trailing_key,
+            action,
+            ..
+        } => {
+            state.account_opt(icon)?;
+            state.account_text(label)?;
+            state.account_text(title)?;
+            state.account_opt_ident("banner.titleKey", title_key)?;
+            state.account_opt(trailing)?;
+            state.account_opt_ident("banner.trailingKey", trailing_key)?;
+            if let Some(a) = action {
+                validate_action(a, state)?;
+            }
+        }
+        UiNode::Expand { title, subtitle, subtitle_key, icon, children } => {
+            state.account_text(title)?;
+            state.account_opt(subtitle)?;
+            state.account_opt_ident("expand.subtitleKey", subtitle_key)?;
+            state.account_opt(icon)?;
+            for child in children {
+                validate_node(child, depth + 1, state)?;
+            }
+        }
+        UiNode::ItemList {
+            id,
+            items_key,
+            item_key,
+            title_field,
+            subtitle_field,
+            subtitle_prefix,
+            badge_field,
+            tag_field,
+            meta_field,
+            enabled_field,
+            toggle_action,
+            row_action,
+            menu_actions,
+            empty_text,
+            empty_icon,
+            ..
+        } => {
+            if !valid_ident(items_key) || !valid_ident(item_key) || !valid_ident(title_field) {
+                return Err(format!(
+                    "invalid itemList keys: {items_key} / {item_key} / {title_field}"
+                ));
+            }
+            if menu_actions.len() > MAX_MENU_ACTIONS {
+                return Err(format!("itemList menuActions exceeds max {MAX_MENU_ACTIONS}"));
+            }
+            state.account_text(id)?;
+            state.account_text(items_key)?;
+            state.account_text(item_key)?;
+            state.account_text(title_field)?;
+            state.account_opt_ident("itemList.subtitleField", subtitle_field)?;
+            state.account_opt(subtitle_prefix)?;
+            state.account_opt_ident("itemList.badgeField", badge_field)?;
+            state.account_opt_ident("itemList.tagField", tag_field)?;
+            state.account_opt_ident("itemList.metaField", meta_field)?;
+            state.account_opt_ident("itemList.enabledField", enabled_field)?;
+            state.account_opt(empty_text)?;
+            state.account_opt(empty_icon)?;
+            if let Some(a) = toggle_action {
+                validate_action(a, state)?;
+            }
+            if let Some(a) = row_action {
+                validate_action(a, state)?;
+            }
+            for item in menu_actions {
+                state.account_text(&item.label)?;
+                state.account_opt(&item.icon)?;
+                validate_action(&item.action, state)?;
+            }
+        }
         UiNode::Divider => {}
         UiNode::Empty { title, icon } => {
             state.account_text(title)?;
@@ -607,6 +715,9 @@ pub fn validate_spec(spec: &UiSpec) -> Result<(), String> {
     if spec.pages.len() > MAX_PAGES {
         return Err(format!("pages exceeds max count {MAX_PAGES}"));
     }
+    if spec.header_actions.len() > MAX_HEADER_ACTIONS {
+        return Err(format!("headerActions exceeds max count {MAX_HEADER_ACTIONS}"));
+    }
     if let Some(poll) = &spec.poll {
         if !(MIN_POLL_MS..=MAX_POLL_MS).contains(&poll.interval_ms) {
             return Err(format!("poll.intervalMs must be within {MIN_POLL_MS}..={MAX_POLL_MS}"));
@@ -636,6 +747,24 @@ pub fn validate_spec(spec: &UiSpec) -> Result<(), String> {
         pages: Some(&spec.pages),
     };
     validate_node(&spec.root, 0, &mut state)?;
+    let mut seen_header = HashSet::with_capacity(spec.header_actions.len());
+    for ha in &spec.header_actions {
+        if !valid_ident(&ha.id) {
+            return Err(format!("invalid headerAction id: {}", ha.id));
+        }
+        if !seen_header.insert(ha.id.as_str()) {
+            return Err(format!("duplicate headerAction id: {}", ha.id));
+        }
+        state.account_text(&ha.id)?;
+        state.account_text(&ha.label)?;
+        state.account_text(&ha.icon)?;
+        validate_action(&ha.action, &mut state)?;
+    }
+    if let Some(fab) = &spec.fab {
+        state.account_text(&fab.label)?;
+        state.account_text(&fab.icon)?;
+        validate_action(&fab.action, &mut state)?;
+    }
     for (id, sheet) in &spec.sheets {
         if !valid_ident(id) {
             return Err(format!("invalid sheet id: {id}"));
@@ -842,6 +971,23 @@ pub fn validate_action_result(res: &UiActionResult) -> Result<(), String> {
             UiEffect::Trigger { action } => {
                 if !valid_ident(action) {
                     return Err(format!("invalid trigger action: {action}"));
+                }
+            }
+            UiEffect::RunJob { method, args, title } => {
+                if !valid_ident(method) {
+                    return Err(format!("invalid runJob method: {method}"));
+                }
+                if let Some(t) = title
+                    && t.len() > 256
+                {
+                    return Err("runJob title exceeds 256 bytes".into());
+                }
+                if let Some(a) = args {
+                    if !a.is_object() {
+                        return Err("runJob args must be a JSON object".into());
+                    }
+                    let mut acc = 0usize;
+                    validate_json_value(a, 0, MAX_UI_TEXT_BYTES, MAX_DATA_ROWS, &mut acc)?;
                 }
             }
             UiEffect::CloseSheet | UiEffect::PopPage => {}

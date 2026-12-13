@@ -21,6 +21,7 @@ import base64
 import hashlib
 import io
 import json
+import re
 import secrets
 import socket
 import ssl
@@ -344,6 +345,21 @@ def main() -> int:
     p_pack.add_argument("-o", "--output", type=Path, required=True)
     p_pack.add_argument("--build", action="store_true", help="Run cargo build first")
 
+    p_bundled = sub.add_parser(
+        "build-bundled",
+        help="Build and pack all first-party plugins under plugins/ into assets/plugins/*.fsba",
+    )
+    p_bundled.add_argument(
+        "--plugins-dir",
+        type=Path,
+        default=Path(__file__).resolve().parent.parent / "plugins",
+    )
+    p_bundled.add_argument(
+        "--out-dir",
+        type=Path,
+        default=Path(__file__).resolve().parent.parent / "assets" / "plugins",
+    )
+
     for name in ("push", "watch"):
         sp = sub.add_parser(name, help=f"{name.title()} plugin hot reload")
         sp.add_argument("dir", type=Path)
@@ -354,6 +370,53 @@ def main() -> int:
             sp.add_argument("--no-logs", action="store_true", help="Do not stream WebSocket logs")
 
     args = parser.parse_args()
+
+    if args.cmd == "build-bundled":
+        plugins_dir: Path = args.plugins_dir.resolve()
+        out_dir: Path = args.out_dir.resolve()
+        out_dir.mkdir(parents=True, exist_ok=True)
+        bundled_dart = (
+            Path(__file__).resolve().parent.parent
+            / "lib"
+            / "core"
+            / "plugin"
+            / "plugin_bundled.dart"
+        )
+        bundled_src = bundled_dart.read_text(encoding="utf-8") if bundled_dart.is_file() else ""
+        built = 0
+        for child in sorted(plugins_dir.iterdir()):
+            manifest_path = child / "manifest.json"
+            if not child.is_dir() or not manifest_path.is_file():
+                continue
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            publisher = str(manifest["publisher"])
+            if publisher == "example":
+                raise RuntimeError(f"refused to bundle example/demo plugin from {child}")
+            plugin_id = f"{publisher}.{manifest['name']}"
+            version = str(manifest["version"])
+            m = re.search(
+                rf"id:\s*'{re.escape(plugin_id)}'\s*,\s*version:\s*'([^']+)'",
+                bundled_src,
+            )
+            if m and m.group(1) != version:
+                raise RuntimeError(
+                    f"version mismatch for {plugin_id}: manifest.json has {version} "
+                    f"but {bundled_dart.name} has {m.group(1)}"
+                )
+            wasm_tmp = build_wasm(child)
+            try:
+                data = pack_fsba(child)
+            finally:
+                wasm_tmp.unlink(missing_ok=True)
+            out_path = out_dir / f"{plugin_id}.fsba"
+            out_path.write_bytes(data)
+            print(f"wrote {out_path} ({len(data)} bytes)")
+            built += 1
+        if built == 0:
+            print(f"no plugins found in {plugins_dir}", file=sys.stderr)
+            return 1
+        return 0
+
     plugin_dir: Path = args.dir.resolve()
 
     if args.cmd == "pack":

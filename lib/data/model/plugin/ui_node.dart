@@ -89,6 +89,7 @@ sealed class PluginUiActionSpec {
         action: map['action'] as String? ?? '',
         sendKeys: _stringList(map['sendKeys']),
         args: _objectMap(map['args']),
+        fromRow: _stringMap(map['fromRow']),
         confirm: map['confirm'] is Map<String, Object?>
             ? PluginUiConfirmSpec.fromMap(map['confirm']! as Map<String, Object?>)
             : null,
@@ -148,13 +149,86 @@ final class PluginUiActionRemote extends PluginUiActionSpec {
   final String action;
   final List<String> sendKeys;
   final Map<String, Object?> args;
+  final Map<String, String> fromRow;
   final PluginUiConfirmSpec? confirm;
   const PluginUiActionRemote({
     required this.action,
     this.sendKeys = const [],
     this.args = const {},
+    this.fromRow = const {},
     this.confirm,
   });
+}
+
+/// Overflow menu action inside [PluginUiItemList].
+final class PluginUiItemMenuAction {
+  final String label;
+  final String? icon;
+  final bool destructive;
+  final PluginUiActionSpec action;
+
+  const PluginUiItemMenuAction({
+    required this.label,
+    this.icon,
+    this.destructive = false,
+    required this.action,
+  });
+
+  static PluginUiItemMenuAction fromMap(Map<String, Object?> map) =>
+      PluginUiItemMenuAction(
+        label: map['label'] as String? ?? '',
+        icon: map['icon'] as String?,
+        destructive: map['destructive'] as bool? ?? false,
+        action: PluginUiActionSpec.fromMap(
+          map['action'] as Map<String, Object?>? ?? const {},
+        ),
+      );
+}
+
+/// AppBar action button declared on [PluginUiSpec].
+final class PluginUiHeaderAction {
+  final String id;
+  final String label;
+  final String icon;
+  final PluginUiActionSpec action;
+
+  const PluginUiHeaderAction({
+    required this.id,
+    required this.label,
+    required this.icon,
+    required this.action,
+  });
+
+  static PluginUiHeaderAction fromMap(Map<String, Object?> map) =>
+      PluginUiHeaderAction(
+        id: map['id'] as String? ?? '',
+        label: map['label'] as String? ?? '',
+        icon: map['icon'] as String? ?? '',
+        action: PluginUiActionSpec.fromMap(
+          map['action'] as Map<String, Object?>? ?? const {},
+        ),
+      );
+}
+
+/// Floating action button (narrow) / primary toolbar button (wide) on [PluginUiSpec].
+final class PluginUiFabSpec {
+  final String label;
+  final String icon;
+  final PluginUiActionSpec action;
+
+  const PluginUiFabSpec({
+    required this.label,
+    required this.icon,
+    required this.action,
+  });
+
+  static PluginUiFabSpec fromMap(Map<String, Object?> map) => PluginUiFabSpec(
+    label: map['label'] as String? ?? '',
+    icon: map['icon'] as String? ?? '',
+    action: PluginUiActionSpec.fromMap(
+      map['action'] as Map<String, Object?>? ?? const {},
+    ),
+  );
 }
 
 /// Column definition for a virtualized, sortable, responsive [PluginUiDataTable].
@@ -216,6 +290,7 @@ sealed class PluginUiNode {
       ),
       'row' => PluginUiRow(
         spacing: (map['spacing'] as num?)?.toDouble(),
+        justify: map['justify'] as String?,
         children: _children(map['children']),
       ),
       'grid' => PluginUiGrid(
@@ -259,6 +334,7 @@ sealed class PluginUiNode {
       'badge' => PluginUiBadge(
         text: map['text'] as String? ?? '',
         textKey: map['textKey'] as String?,
+        icon: map['icon'] as String?,
         tone: PluginUiTone.tryParse(map['tone']),
       ),
       'text' => PluginUiText(
@@ -363,6 +439,49 @@ sealed class PluginUiNode {
         then: _children(map['then']),
         otherwise: _children(map['otherwise']),
       ),
+      'sectionHeader' => PluginUiSectionHeader(
+        label: map['label'] as String? ?? '',
+        countKey: map['countKey'] as String?,
+      ),
+      'banner' => PluginUiBanner(
+        icon: map['icon'] as String?,
+        label: map['label'] as String? ?? '',
+        title: map['title'] as String? ?? '',
+        titleKey: map['titleKey'] as String?,
+        trailing: map['trailing'] as String?,
+        trailingKey: map['trailingKey'] as String?,
+        monospace: map['monospace'] as bool? ?? false,
+        tone: PluginUiTone.tryParse(map['tone']),
+        action: PluginUiActionSpec.tryParse(map['action']),
+      ),
+      'expand' => PluginUiExpand(
+        title: map['title'] as String? ?? '',
+        subtitle: map['subtitle'] as String?,
+        subtitleKey: map['subtitleKey'] as String?,
+        icon: map['icon'] as String?,
+        children: _children(map['children']),
+      ),
+      'itemList' => PluginUiItemList(
+        id: map['id'] as String? ?? '',
+        itemsKey: map['itemsKey'] as String? ?? '',
+        itemKey: map['itemKey'] as String? ?? 'id',
+        titleField: map['titleField'] as String? ?? 'title',
+        subtitleField: map['subtitleField'] as String?,
+        subtitlePrefix: map['subtitlePrefix'] as String?,
+        subtitleMonospace: map['subtitleMonospace'] as bool? ?? false,
+        badgeField: map['badgeField'] as String?,
+        tagField: map['tagField'] as String?,
+        metaField: map['metaField'] as String?,
+        enabledField: map['enabledField'] as String?,
+        toggleAction: PluginUiActionSpec.tryParse(map['toggleAction']),
+        rowAction: PluginUiActionSpec.tryParse(map['rowAction']),
+        menuActions: [
+          for (final a in map['menuActions'] as List<Object?>? ?? const [])
+            if (a is Map<String, Object?>) PluginUiItemMenuAction.fromMap(a),
+        ],
+        emptyText: map['emptyText'] as String?,
+        emptyIcon: map['emptyIcon'] as String?,
+      ),
       'divider' => const PluginUiDivider(),
       'empty' => PluginUiEmpty(
         title: map['title'] as String? ?? '',
@@ -397,8 +516,9 @@ final class PluginUiColumn extends PluginUiNode {
 
 final class PluginUiRow extends PluginUiNode {
   final double? spacing;
+  final String? justify;
   final List<PluginUiNode> children;
-  const PluginUiRow({this.spacing, required this.children});
+  const PluginUiRow({this.spacing, this.justify, required this.children});
 }
 
 final class PluginUiGrid extends PluginUiNode {
@@ -475,8 +595,14 @@ final class PluginUiStat extends PluginUiNode {
 final class PluginUiBadge extends PluginUiNode {
   final String text;
   final String? textKey;
+  final String? icon;
   final PluginUiTone? tone;
-  const PluginUiBadge({required this.text, this.textKey, this.tone});
+  const PluginUiBadge({
+    required this.text,
+    this.textKey,
+    this.icon,
+    this.tone,
+  });
 }
 
 final class PluginUiText extends PluginUiNode {
@@ -674,6 +800,90 @@ final class PluginUiCond extends PluginUiNode {
   });
 }
 
+final class PluginUiSectionHeader extends PluginUiNode {
+  final String label;
+  final String? countKey;
+  const PluginUiSectionHeader({required this.label, this.countKey});
+}
+
+final class PluginUiBanner extends PluginUiNode {
+  final String? icon;
+  final String label;
+  final String title;
+  final String? titleKey;
+  final String? trailing;
+  final String? trailingKey;
+  final bool monospace;
+  final PluginUiTone? tone;
+  final PluginUiActionSpec? action;
+
+  const PluginUiBanner({
+    this.icon,
+    required this.label,
+    required this.title,
+    this.titleKey,
+    this.trailing,
+    this.trailingKey,
+    this.monospace = false,
+    this.tone,
+    this.action,
+  });
+}
+
+final class PluginUiExpand extends PluginUiNode {
+  final String title;
+  final String? subtitle;
+  final String? subtitleKey;
+  final String? icon;
+  final List<PluginUiNode> children;
+
+  const PluginUiExpand({
+    required this.title,
+    this.subtitle,
+    this.subtitleKey,
+    this.icon,
+    required this.children,
+  });
+}
+
+final class PluginUiItemList extends PluginUiNode {
+  final String id;
+  final String itemsKey;
+  final String itemKey;
+  final String titleField;
+  final String? subtitleField;
+  final String? subtitlePrefix;
+  final bool subtitleMonospace;
+  final String? badgeField;
+  final String? tagField;
+  final String? metaField;
+  final String? enabledField;
+  final PluginUiActionSpec? toggleAction;
+  final PluginUiActionSpec? rowAction;
+  final List<PluginUiItemMenuAction> menuActions;
+  final String? emptyText;
+  final String? emptyIcon;
+
+  const PluginUiItemList({
+    required this.id,
+    required this.itemsKey,
+    required this.itemKey,
+    required this.titleField,
+    this.subtitleField,
+    this.subtitlePrefix,
+    this.subtitleMonospace = false,
+    this.badgeField,
+    this.tagField,
+    this.metaField,
+    this.enabledField,
+    this.toggleAction,
+    this.rowAction,
+    this.menuActions = const [],
+    this.emptyText,
+    this.emptyIcon,
+  });
+}
+
 final class PluginUiDivider extends PluginUiNode {
   const PluginUiDivider();
 }
@@ -853,6 +1063,8 @@ final class PluginUiSpec {
   final String? initAction;
   final PluginUiPollSpec? poll;
   final String? refreshAction;
+  final List<PluginUiHeaderAction> headerActions;
+  final PluginUiFabSpec? fab;
 
   PluginUiSpec({
     this.version = 1,
@@ -864,6 +1076,8 @@ final class PluginUiSpec {
     this.initAction,
     this.poll,
     this.refreshAction,
+    this.headerActions = const [],
+    this.fab,
   }) : derivedById = {for (final d in derived) d.id: d};
 
   static PluginUiSpec parseJson(String raw) {
@@ -914,6 +1128,13 @@ final class PluginUiSpec {
           ? PluginUiPollSpec.fromMap(map['poll']! as Map<String, Object?>)
           : null,
       refreshAction: map['refreshAction'] as String?,
+      headerActions: [
+        for (final a in map['headerActions'] as List<Object?>? ?? const [])
+          if (a is Map<String, Object?>) PluginUiHeaderAction.fromMap(a),
+      ],
+      fab: map['fab'] is Map<String, Object?>
+          ? PluginUiFabSpec.fromMap(map['fab']! as Map<String, Object?>)
+          : null,
     );
   }
 }
@@ -939,6 +1160,11 @@ sealed class PluginUiEffect {
         'copy' => PluginUiEffectCopy(text: map['text'] as String? ?? ''),
         'trigger' => PluginUiEffectTrigger(
           action: map['action'] as String? ?? '',
+        ),
+        'runJob' => PluginUiEffectRunJob(
+          method: map['method'] as String? ?? '',
+          args: _objectMap(map['args']),
+          title: map['title'] as String?,
         ),
         final type => throw FormatException('Unsupported UI effect: $type'),
       };
@@ -976,6 +1202,17 @@ final class PluginUiEffectCopy extends PluginUiEffect {
 final class PluginUiEffectTrigger extends PluginUiEffect {
   final String action;
   const PluginUiEffectTrigger({required this.action});
+}
+
+final class PluginUiEffectRunJob extends PluginUiEffect {
+  final String method;
+  final Map<String, Object?> args;
+  final String? title;
+  const PluginUiEffectRunJob({
+    required this.method,
+    this.args = const {},
+    this.title,
+  });
 }
 
 /// Sparse state patch + host side effects returned by `ui.action`.

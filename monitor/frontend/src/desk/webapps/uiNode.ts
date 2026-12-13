@@ -40,8 +40,29 @@ export type UiActionSpec =
       action: string
       sendKeys?: string[]
       args?: Record<string, unknown>
+      fromRow?: Record<string, string>
       confirm?: UiConfirmSpec | null
     }
+
+export interface UiItemMenuAction {
+  label: string
+  icon?: string | null
+  destructive?: boolean
+  action: UiActionSpec
+}
+
+export interface UiHeaderAction {
+  id: string
+  label: string
+  icon: string
+  action: UiActionSpec
+}
+
+export interface UiFabSpec {
+  label: string
+  icon: string
+  action: UiActionSpec
+}
 
 export interface UiDataColumn {
   key: string
@@ -57,7 +78,7 @@ export interface UiDataColumn {
 
 export type UiNode =
   | { type: 'column'; spacing?: number | null; children?: UiNode[] }
-  | { type: 'row'; spacing?: number | null; children?: UiNode[] }
+  | { type: 'row'; spacing?: number | null; justify?: 'start' | 'between' | 'end' | null; children?: UiNode[] }
   | { type: 'grid'; columns: number; spacing?: number | null; children?: UiNode[] }
   | { type: 'card'; title?: string | null; subtitle?: string | null; children?: UiNode[] }
   | { type: 'settingsGroup'; title?: string | null; children?: UiNode[] }
@@ -80,7 +101,7 @@ export type UiNode =
       deltaKey?: string | null
       tone?: UiTone | null
     }
-  | { type: 'badge'; text?: string; textKey?: string | null; tone?: UiTone | null }
+  | { type: 'badge'; text?: string; textKey?: string | null; icon?: string | null; tone?: UiTone | null }
   | {
       type: 'text'
       text?: string
@@ -169,6 +190,46 @@ export type UiNode =
       then?: UiNode[]
       otherwise?: UiNode[]
     }
+  | { type: 'sectionHeader'; label: string; countKey?: string | null }
+  | {
+      type: 'banner'
+      icon?: string | null
+      label: string
+      title?: string
+      titleKey?: string | null
+      trailing?: string | null
+      trailingKey?: string | null
+      monospace?: boolean
+      tone?: UiTone | null
+      action?: UiActionSpec | null
+    }
+  | {
+      type: 'expand'
+      title: string
+      subtitle?: string | null
+      subtitleKey?: string | null
+      icon?: string | null
+      children?: UiNode[]
+    }
+  | {
+      type: 'itemList'
+      id: string
+      itemsKey: string
+      itemKey: string
+      titleField: string
+      subtitleField?: string | null
+      subtitlePrefix?: string | null
+      subtitleMonospace?: boolean
+      badgeField?: string | null
+      tagField?: string | null
+      metaField?: string | null
+      enabledField?: string | null
+      toggleAction?: UiActionSpec | null
+      rowAction?: UiActionSpec | null
+      menuActions?: UiItemMenuAction[]
+      emptyText?: string | null
+      emptyIcon?: string | null
+    }
   | { type: 'divider' }
   | { type: 'empty'; title: string; icon?: string | null }
 
@@ -214,6 +275,8 @@ export interface UiSpec {
   initAction?: string | null
   poll?: UiPollSpec | null
   refreshAction?: string | null
+  headerActions?: UiHeaderAction[]
+  fab?: UiFabSpec | null
 }
 
 export type UiEffect =
@@ -224,6 +287,7 @@ export type UiEffect =
   | { type: 'popPage' }
   | { type: 'copy'; text: string }
   | { type: 'trigger'; action: string }
+  | { type: 'runJob'; method: string; args?: Record<string, unknown>; title?: string }
 
 export interface UiActionResult {
   patch: Record<string, unknown>
@@ -240,7 +304,8 @@ export function collectInputDefaults(node: UiNode, out: Record<string, string> =
     node.type === 'row' ||
     node.type === 'grid' ||
     node.type === 'card' ||
-    node.type === 'settingsGroup'
+    node.type === 'settingsGroup' ||
+    node.type === 'expand'
   ) {
     for (const child of node.children ?? []) {
       collectInputDefaults(child, out)

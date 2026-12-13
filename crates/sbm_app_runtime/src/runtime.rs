@@ -39,7 +39,7 @@ pub const CALL_WALL: Duration = Duration::from_secs(60);
 pub const HOOK_WALL: Duration = Duration::from_secs(10);
 pub const MAX_LOG: usize = 1024;
 const MAX_CORE_INSTANCES: usize = 16;
-const MAX_HTTP_LINES: usize = 4;
+const MAX_HTTP_LINES: usize = 16;
 
 /// Store-wide Wasmtime resource limiter enforcing a *combined* linear memory
 /// budget across all memories in an invocation, plus a total table-element cap.
@@ -109,14 +109,35 @@ impl ResourceLimiter for StoreBudgetLimiter {
     }
 }
 
-/// Opaque streaming line reader backing `sbm:app/http.lines`.
-pub struct HttpLines {
+/// Streaming line reader trait backing `sbm:app/http.lines`.
+#[async_trait]
+pub trait HttpLineStream: Send + 'static {
+    async fn next_line(&mut self) -> Result<Option<String>, AppError>;
+}
+
+struct VecHttpLineStream {
     lines: std::vec::IntoIter<String>,
 }
 
+#[async_trait]
+impl HttpLineStream for VecHttpLineStream {
+    async fn next_line(&mut self) -> Result<Option<String>, AppError> {
+        Ok(self.lines.next())
+    }
+}
+
+/// Opaque streaming line reader backing `sbm:app/http.lines`.
+pub struct HttpLines {
+    stream: Box<dyn HttpLineStream>,
+}
+
 impl HttpLines {
+    pub fn new(stream: impl HttpLineStream) -> Self {
+        Self { stream: Box::new(stream) }
+    }
+
     pub fn from_vec(lines: Vec<String>) -> Self {
-        Self { lines: lines.into_iter() }
+        Self::new(VecHttpLineStream { lines: lines.into_iter() })
     }
 }
 
@@ -144,6 +165,9 @@ pub enum InvokeError {
     InvalidArguments(String),
     App(AppError),
     Trap(String),
+    /// Guest exhausted its per-invocation CPU budget (`MAX_GUEST_TIME`).
+    CpuLimitExceeded,
+    /// Wall-clock deadline elapsed.
     DeadlineExceeded,
     Cancelled,
 }
@@ -167,6 +191,12 @@ impl InvokeError {
 /// Host capabilities delegated by the embedding client (App or Monitor).
 #[async_trait]
 pub trait AppHost: Send + Sync + 'static {
+    /// Additional host-side authorization check layered on top of manifest
+    /// permissions (e.g. Monitor's transport/caller reach check).
+    fn check_permission(&self, _perm: &str) -> Result<(), AppError> {
+        Ok(())
+    }
+
     async fn log(&self, _level: wit::sbm::app::host::Level, _message: String) {}
 
     async fn exec(&self, _script: String, _stdin: Option<Vec<u8>>) -> Result<ExecOutput, AppError> {
@@ -205,11 +235,77 @@ pub trait AppHost: Send + Sync + 'static {
     ) -> Result<wit::sbm::app::http::Response, AppError> {
         Err(AppError::PermissionDenied("network".into()))
     }
+
+    /// Streaming line-oriented HTTP fetch; defaults to buffering `http_fetch`.
+    async fn http_fetch_lines(
+        &self,
+        req: wit::sbm::app::http::Request,
+    ) -> Result<(u16, HttpLines), AppError> {
+        let resp = self.http_fetch(req).await?;
+        let text = String::from_utf8_lossy(&resp.body);
+        let lines: Vec<String> = text.lines().map(str::to_string).collect();
+        Ok((resp.status, HttpLines::from_vec(lines)))
+    }
+
+    async fn http_download(&self, _url: String, _sha256: String, _name: String) -> Result<String, AppError> {
+        Err(AppError::Unavailable("download not supported on this host".into()))
+    }
+
+    // --- `sbm:app/agent` (Monitor host overrides; safe defaults for App) ---
+
+    async fn agent_holds_state(&self, _path: String) -> bool {
+        false
+    }
+
+    async fn agent_stack_leftovers(&self) -> Vec<(String, String)> {
+        Vec::new()
+    }
+
+    async fn agent_web_apps(&self) -> Vec<wit::sbm::app::agent::WebApp> {
+        Vec::new()
+    }
+
+    async fn agent_shared_dir(&self) -> String {
+        String::new()
+    }
+
+    async fn agent_stacks(&self) -> Vec<wit::sbm::app::agent::StackState> {
+        Vec::new()
+    }
+
+    async fn agent_models_changed(&self) {}
+
+    async fn agent_providers(&self) -> Result<Vec<wit::sbm::app::agent::Provider>, AppError> {
+        Err(AppError::PermissionDenied("providers".into()))
+    }
+
+    async fn agent_endpoint(&self, _id: String) -> Result<Option<wit::sbm::app::agent::Address>, AppError> {
+        Err(AppError::PermissionDenied("providers".into()))
+    }
+
+    // --- `sbm:app/job` (streaming job operations; only invoked when `ExportKind::Job`) ---
+
+    async fn job_line(&self, text: String) {
+        self.log(wit::sbm::app::host::Level::Info, text).await;
+    }
+
+    async fn job_run(&self, _script: String) -> Result<i32, AppError> {
+        Err(AppError::FailedPrecondition("notAJob".into()))
+    }
+
+    async fn job_run_root(&self, _script: String) -> Result<i32, AppError> {
+        Err(AppError::FailedPrecondition("notAJob".into()))
+    }
+
+    async fn job_private_file(&self, _contents: Vec<u8>) -> Result<String, AppError> {
+        Err(AppError::FailedPrecondition("notAJob".into()))
+    }
 }
 
 struct StoreState {
     host: Arc<dyn AppHost>,
     permissions: Vec<String>,
+    is_job: bool,
     wasi: WasiCtx,
     table: ResourceTable,
     limits: StoreBudgetLimiter,
@@ -220,10 +316,17 @@ struct StoreState {
 
 impl StoreState {
     fn require(&self, perm: &str) -> Result<(), AppError> {
-        if self.permissions.iter().any(|p| p == perm) {
+        if !self.permissions.iter().any(|p| p == perm) {
+            return Err(AppError::PermissionDenied(perm.into()));
+        }
+        self.host.check_permission(perm)
+    }
+
+    fn require_job(&self) -> Result<(), AppError> {
+        if self.is_job {
             Ok(())
         } else {
-            Err(AppError::PermissionDenied(perm.into()))
+            Err(AppError::FailedPrecondition("notAJob".into()))
         }
     }
 }
@@ -282,27 +385,31 @@ impl wit::sbm::app::host::Host for StoreState {
 }
 
 impl wit::sbm::app::agent::Host for StoreState {
-    async fn holds_state(&mut self, _path: String) -> bool {
-        false
+    async fn holds_state(&mut self, path: String) -> bool {
+        self.host.agent_holds_state(path).await
     }
     async fn stack_leftovers(&mut self) -> Vec<(String, String)> {
-        vec![]
+        self.host.agent_stack_leftovers().await
     }
     async fn web_apps(&mut self) -> Vec<wit::sbm::app::agent::WebApp> {
-        vec![]
+        self.host.agent_web_apps().await
     }
     async fn shared_dir(&mut self) -> String {
-        String::new()
+        self.host.agent_shared_dir().await
     }
     async fn stacks(&mut self) -> Vec<wit::sbm::app::agent::StackState> {
-        vec![]
+        self.host.agent_stacks().await
     }
-    async fn models_changed(&mut self) {}
+    async fn models_changed(&mut self) {
+        self.host.agent_models_changed().await;
+    }
     async fn providers(&mut self) -> Result<Vec<wit::sbm::app::agent::Provider>, AppError> {
-        Err(AppError::PermissionDenied("providers".into()))
+        self.require("providers")?;
+        self.host.agent_providers().await
     }
-    async fn endpoint(&mut self, _id: String) -> Result<Option<wit::sbm::app::agent::Address>, AppError> {
-        Err(AppError::PermissionDenied("providers".into()))
+    async fn endpoint(&mut self, id: String) -> Result<Option<wit::sbm::app::agent::Address>, AppError> {
+        self.require("providers")?;
+        self.host.agent_endpoint(id).await
     }
 }
 
@@ -323,26 +430,25 @@ impl wit::sbm::app::http::Host for StoreState {
         if self.open_http_lines >= MAX_HTTP_LINES {
             return Err(AppError::Unavailable("tooManyStreams".into()));
         }
-        let resp = self.host.http_fetch(request).await?;
-        let text = String::from_utf8_lossy(&resp.body);
-        let lines: Vec<String> = text.lines().map(str::to_string).collect();
+        let (status, lines) = self.host.http_fetch_lines(request).await?;
         let res = self
             .table
-            .push(HttpLines::from_vec(lines))
+            .push(lines)
             .map_err(|e| AppError::Internal(e.to_string()))?;
         self.open_http_lines += 1;
-        Ok((resp.status, res))
+        Ok((status, res))
     }
 
-    async fn download(&mut self, _url: String, _sha256: String, _name: String) -> Result<String, AppError> {
-        Err(AppError::Unavailable("download not supported on this host".into()))
+    async fn download(&mut self, url: String, sha256: String, name: String) -> Result<String, AppError> {
+        self.require("network")?;
+        self.host.http_download(url, sha256, name).await
     }
 }
 
 impl wit::sbm::app::http::HostLines for StoreState {
     async fn next(&mut self, lines: Resource<HttpLines>) -> Result<Option<String>, AppError> {
         let reader = self.table.get_mut(&lines).map_err(|e| AppError::Internal(e.to_string()))?;
-        Ok(reader.lines.next())
+        reader.stream.next_line().await
     }
 
     async fn drop(&mut self, lines: Resource<HttpLines>) -> wasmtime::Result<()> {
@@ -354,20 +460,31 @@ impl wit::sbm::app::http::HostLines for StoreState {
 
 impl wit::sbm::app::job::Host for StoreState {
     async fn line(&mut self, text: String) {
+        if !self.is_job {
+            return;
+        }
         let trimmed: String = text.chars().take(4 * MAX_LOG).collect();
-        self.host.log(wit::sbm::app::host::Level::Info, trimmed).await;
+        self.host.job_line(trimmed).await;
     }
 
-    async fn run_root(&mut self, _script: String) -> Result<i32, AppError> {
-        Err(AppError::FailedPrecondition("notAJob".into()))
+    async fn run_root(&mut self, script: String) -> Result<i32, AppError> {
+        self.require_job()?;
+        self.require("root")?;
+        self.host.job_run_root(script).await
     }
 
-    async fn run(&mut self, _script: String) -> Result<i32, AppError> {
-        Err(AppError::FailedPrecondition("notAJob".into()))
+    async fn run(&mut self, script: String) -> Result<i32, AppError> {
+        self.require_job()?;
+        self.require("process")?;
+        self.host.job_run(script).await
     }
 
-    async fn private_file(&mut self, _contents: Vec<u8>) -> Result<String, AppError> {
-        Err(AppError::FailedPrecondition("notAJob".into()))
+    async fn private_file(&mut self, contents: Vec<u8>) -> Result<String, AppError> {
+        self.require_job()?;
+        if self.require("process").is_err() {
+            self.require("root")?;
+        }
+        self.host.job_private_file(contents).await
     }
 }
 
@@ -493,6 +610,14 @@ impl ComponentBackend {
             .collect()
     }
 
+    pub fn names(&self, kind: ExportKind) -> Vec<&str> {
+        self.methods
+            .keys()
+            .filter(|(k, _)| *k == kind)
+            .map(|(_, n)| n.as_str())
+            .collect()
+    }
+
     pub fn has_reactive_ui(&self) -> bool {
         self.methods.contains_key(&(ExportKind::Ui, "spec".into()))
     }
@@ -512,6 +637,10 @@ impl ComponentBackend {
 
     /// Invokes an exported method in a fresh sandboxed instance with memory,
     /// guest-CPU, wall-clock, and optional scope-cancellation bounds.
+    ///
+    /// `ExportKind::Job` runs without a fixed wall-clock cap (bounded by guest
+    /// CPU time and [cancel]); `ExportKind::Hook` uses [`HOOK_WALL`]; all other
+    /// kinds use [`CALL_WALL`].
     pub async fn invoke(
         &self,
         kind: ExportKind,
@@ -521,8 +650,12 @@ impl ComponentBackend {
         host: Arc<dyn AppHost>,
         cancel: Option<watch::Receiver<bool>>,
     ) -> Result<Value, InvokeError> {
-        let wall = if kind == ExportKind::Hook { HOOK_WALL } else { CALL_WALL };
-        self.invoke_with_wall(kind, name, args, permissions, host, cancel, wall).await
+        let wall = match kind {
+            ExportKind::Job => None,
+            ExportKind::Hook => Some(HOOK_WALL),
+            ExportKind::Api | ExportKind::Ui => Some(CALL_WALL),
+        };
+        self.invoke_with_timeout(kind, name, args, permissions, host, cancel, wall).await
     }
 
     pub async fn invoke_with_wall(
@@ -532,8 +665,21 @@ impl ComponentBackend {
         args: &Value,
         permissions: Vec<String>,
         host: Arc<dyn AppHost>,
-        mut cancel: Option<watch::Receiver<bool>>,
+        cancel: Option<watch::Receiver<bool>>,
         wall: Duration,
+    ) -> Result<Value, InvokeError> {
+        self.invoke_with_timeout(kind, name, args, permissions, host, cancel, Some(wall)).await
+    }
+
+    pub async fn invoke_with_timeout(
+        &self,
+        kind: ExportKind,
+        name: &str,
+        args: &Value,
+        permissions: Vec<String>,
+        host: Arc<dyn AppHost>,
+        mut cancel: Option<watch::Receiver<bool>>,
+        wall: Option<Duration>,
     ) -> Result<Value, InvokeError> {
         let method = self
             .methods
@@ -568,6 +714,7 @@ impl ComponentBackend {
         let state = StoreState {
             host,
             permissions,
+            is_job: kind == ExportKind::Job,
             wasi: WasiCtx::builder().build(),
             table: ResourceTable::new(),
             limits: StoreBudgetLimiter::default(),
@@ -604,7 +751,7 @@ impl ComponentBackend {
             });
             let map_trap = |e: wasmtime::Error| {
                 if cpu_flag.load(std::sync::atomic::Ordering::Acquire) {
-                    InvokeError::DeadlineExceeded
+                    InvokeError::CpuLimitExceeded
                 } else {
                     InvokeError::Trap(format!("{e:#}"))
                 }
@@ -622,24 +769,50 @@ impl ComponentBackend {
         };
 
         let timed = Timed { inner: Box::pin(run), clock };
-        let answer = if let Some(ref mut rx) = cancel {
-            if *rx.borrow() {
-                return Err(InvokeError::Cancelled);
+        let answer = match (wall, cancel.as_mut()) {
+            (Some(limit), Some(rx)) => {
+                if *rx.borrow() {
+                    return Err(InvokeError::Cancelled);
+                }
+                tokio::select! {
+                    res = tokio::time::timeout(limit, timed) => res.map_err(|_| InvokeError::DeadlineExceeded)??,
+                    () = wait_cancelled(rx) => return Err(InvokeError::Cancelled),
+                }
             }
-            tokio::select! {
-                res = tokio::time::timeout(wall, timed) => res.map_err(|_| InvokeError::DeadlineExceeded)??,
-                _ = rx.changed() => return Err(InvokeError::Cancelled),
-            }
-        } else {
-            tokio::time::timeout(wall, timed)
+            (Some(limit), None) => tokio::time::timeout(limit, timed)
                 .await
-                .map_err(|_| InvokeError::DeadlineExceeded)??
+                .map_err(|_| InvokeError::DeadlineExceeded)??,
+            (None, Some(rx)) => {
+                if *rx.borrow() {
+                    return Err(InvokeError::Cancelled);
+                }
+                tokio::select! {
+                    res = timed => res?,
+                    () = wait_cancelled(rx) => return Err(InvokeError::Cancelled),
+                }
+            }
+            (None, None) => timed.await?,
         };
 
         match answer {
             Val::Result(Ok(v)) => Ok(v.as_deref().map_or(Value::Null, value::to_json)),
             Val::Result(Err(Some(e))) => Err(InvokeError::App(decode_app_error(&e))),
             _ => Err(InvokeError::Trap("not a result".into())),
+        }
+    }
+}
+
+/// Resolves only when [rx] explicitly transitions to `true`.
+///
+/// If the sender is dropped (`Err(RecvError)`), this pends forever instead of
+/// misclassifying a dropped handle as an explicit cancellation.
+pub async fn wait_cancelled(rx: &mut watch::Receiver<bool>) {
+    loop {
+        if *rx.borrow() {
+            return;
+        }
+        if rx.changed().await.is_err() {
+            std::future::pending::<()>().await;
         }
     }
 }

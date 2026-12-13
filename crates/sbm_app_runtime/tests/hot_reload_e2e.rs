@@ -339,3 +339,181 @@ async fn checked_permissions_guard_and_unresolved_registry_preservation() {
         "unresolved record should survive registry writes: {after_plugins:?}"
     );
 }
+
+struct MockCronHost {
+    crontab: std::sync::Mutex<String>,
+    job_lines: std::sync::Mutex<Vec<String>>,
+    job_scripts: std::sync::Mutex<Vec<String>>,
+}
+
+#[async_trait::async_trait]
+impl AppHost for MockCronHost {
+    async fn exec(&self, script: String, stdin: Option<Vec<u8>>) -> Result<ExecOutput, AppError> {
+        if script.trim().starts_with("LC_ALL=C id -un") {
+            return Ok(ExecOutput {
+                status: 0,
+                stdout: b"root\n2026 12 13 16 20 0\n".to_vec(),
+                stderr: Vec::new(),
+            });
+        }
+        if script.trim().ends_with("crontab -l") {
+            let text = self.crontab.lock().unwrap().clone();
+            return Ok(ExecOutput { status: 0, stdout: text.into_bytes(), stderr: Vec::new() });
+        }
+        if script.trim() == "crontab -" {
+            let incoming = String::from_utf8(stdin.unwrap_or_default()).unwrap();
+            *self.crontab.lock().unwrap() = incoming;
+            return Ok(ExecOutput { status: 0, stdout: Vec::new(), stderr: Vec::new() });
+        }
+        Ok(ExecOutput { status: 1, stdout: Vec::new(), stderr: format!("unexpected: {script}").into_bytes() })
+    }
+
+    async fn job_line(&self, text: String) {
+        self.job_lines.lock().unwrap().push(text);
+    }
+
+    async fn job_run(&self, script: String) -> Result<i32, AppError> {
+        self.job_scripts.lock().unwrap().push(script);
+        self.job_lines.lock().unwrap().push("streamed output line".into());
+        Ok(0)
+    }
+}
+
+fn find_cron_fsba() -> Option<Vec<u8>> {
+    let base = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let bundled = base.join("assets/plugins/lk.cron.fsba");
+    if let Ok(bytes) = std::fs::read(&bundled) {
+        return Some(bytes);
+    }
+    let wasm = base.join("plugins/cron/target/wasm32-wasip2/release/sbm_plugin_cron.wasm");
+    let manifest = base.join("plugins/cron/manifest.json");
+    if let (Ok(w), Ok(m)) = (std::fs::read(&wasm), std::fs::read(&manifest)) {
+        return Some(make_fsba(&m, &w));
+    }
+    None
+}
+
+#[tokio::test]
+async fn cron_pilot_plugin_reactive_ui_crud_and_streaming_job() {
+    let Some(fsba) = find_cron_fsba() else {
+        return;
+    };
+
+    let root = tempdir().unwrap();
+    #[cfg(feature = "pulley")]
+    let engine = build_engine(true).unwrap();
+    #[cfg(not(feature = "pulley"))]
+    let engine = build_engine(false).unwrap();
+    let mgr = PluginManager::with_engine(root.path().to_path_buf(), engine).unwrap();
+
+    let snap = mgr.install_fsba(&fsba, "en", true).unwrap();
+    assert_eq!(snap.id, "lk.cron");
+    assert!(snap.has_reactive_ui);
+    assert!(snap.has_server_card);
+
+    let host = Arc::new(MockCronHost {
+        crontab: std::sync::Mutex::new("*/5 * * * * /bin/echo hi # ping\n".into()),
+        job_lines: std::sync::Mutex::new(Vec::new()),
+        job_scripts: std::sync::Mutex::new(Vec::new()),
+    });
+
+    // 1. Validate ui.spec
+    let spec_val = mgr.invoke("lk.cron", ExportKind::Ui, "spec", &json!({}), host.clone()).await.unwrap();
+    let spec = sbm_app_runtime::ui::parse_ui_spec_str(spec_val.as_str().unwrap()).unwrap();
+    assert_eq!(spec.init_action.as_deref(), Some("load"));
+    assert!(spec.fab.is_some());
+    assert_eq!(spec.header_actions.len(), 1);
+
+    // 2. Load tasks
+    let load_val = mgr
+        .invoke("lk.cron", ExportKind::Ui, "action", &json!({"actionId": "load", "payload": "{}"}), host.clone())
+        .await
+        .unwrap();
+    let load_res = sbm_app_runtime::ui::parse_ui_action_result_str(load_val.as_str().unwrap()).unwrap();
+    assert_eq!(load_res.patch["user"], json!("root"));
+    assert_eq!(load_res.patch["summaryText"], json!("1 enabled · 1 total"));
+    assert_eq!(load_res.patch["nextRunWhen"], json!("in 5m · 16:25"));
+    let tasks = load_res.patch["tasks"].as_array().unwrap();
+    assert_eq!(tasks.len(), 1);
+    let task_id = tasks[0]["id"].as_str().unwrap().to_string();
+
+    // 3. Inline Switch set_enabled -> false (updates fingerprint ID)
+    let toggle_val = mgr
+        .invoke(
+            "lk.cron",
+            ExportKind::Ui,
+            "action",
+            &json!({"actionId": "set_enabled", "payload": json!({"id": task_id, "enabled": false}).to_string()}),
+            host.clone(),
+        )
+        .await
+        .unwrap();
+    let toggle_res = sbm_app_runtime::ui::parse_ui_action_result_str(toggle_val.as_str().unwrap()).unwrap();
+    let toggled_tasks = toggle_res.patch["tasks"].as_array().unwrap();
+    assert_eq!(toggled_tasks[0]["enabled"], json!(false));
+    assert_eq!(toggled_tasks[0]["status"], json!("Paused"));
+    let toggled_id = toggled_tasks[0]["id"].as_str().unwrap().to_string();
+    assert_ne!(toggled_id, task_id);
+    assert!(host.crontab.lock().unwrap().contains("# [disabled] "));
+
+    // Stale pre-toggle ID must be rejected instead of mutating a changed entry.
+    let stale_err = mgr
+        .invoke(
+            "lk.cron",
+            ExportKind::Ui,
+            "action",
+            &json!({"actionId": "delete", "payload": json!({"id": task_id}).to_string()}),
+            host.clone(),
+        )
+        .await;
+    assert!(stale_err.is_err());
+
+    // 4. Add a new task
+    let save_payload = json!({
+        "editingId": "",
+        "draftSchedule": "@daily",
+        "draftCommand": "/usr/bin/true",
+        "draftComment": "nightly",
+        "draftEnabled": true
+    })
+    .to_string();
+    let save_val = mgr
+        .invoke("lk.cron", ExportKind::Ui, "action", &json!({"actionId": "save", "payload": save_payload}), host.clone())
+        .await
+        .unwrap();
+    let save_res = sbm_app_runtime::ui::parse_ui_action_result_str(save_val.as_str().unwrap()).unwrap();
+    assert_eq!(save_res.patch["tasks"].as_array().unwrap().len(), 2);
+
+    // 5. run_now emits UiEffect::RunJob targeting jobs.runTask
+    let run_now_val = mgr
+        .invoke(
+            "lk.cron",
+            ExportKind::Ui,
+            "action",
+            &json!({"actionId": "run_now", "payload": json!({"id": toggled_id}).to_string()}),
+            host.clone(),
+        )
+        .await
+        .unwrap();
+    let run_now_res = sbm_app_runtime::ui::parse_ui_action_result_str(run_now_val.as_str().unwrap()).unwrap();
+    assert!(run_now_res.effects.iter().any(|e| matches!(
+        e,
+        sbm_app_runtime::ui::UiEffect::RunJob { method, .. } if method == "runTask"
+    )));
+
+    // 6. Execute streaming jobs.runTask
+    let exit_code = mgr
+        .invoke("lk.cron", ExportKind::Job, "runTask", &json!({"command": "/bin/echo hi"}), host.clone())
+        .await
+        .unwrap();
+    assert_eq!(exit_code, json!(0));
+    assert_eq!(host.job_scripts.lock().unwrap().as_slice(), &["/bin/echo hi"]);
+    assert!(host.job_lines.lock().unwrap().iter().any(|l| l == "streamed output line"));
+
+    // 7. Compact card & AI api.listTasks
+    let card_val = mgr.invoke("lk.cron", ExportKind::Ui, "card", &json!({}), host.clone()).await.unwrap();
+    sbm_app_runtime::ui::parse_ui_tree_str(card_val.as_str().unwrap()).unwrap();
+    let api_val = mgr.invoke("lk.cron", ExportKind::Api, "listTasks", &json!({}), host).await.unwrap();
+    let api_tasks: serde_json::Value = serde_json::from_str(api_val.as_str().unwrap()).unwrap();
+    assert_eq!(api_tasks.as_array().unwrap().len(), 2);
+}

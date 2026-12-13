@@ -70,6 +70,7 @@ extension ServerExecSudo on CommandExec {
     String? entry,
     OnExecOutput? onStdout,
     OnExecOutput? onStderr,
+    Future<void>? cancel,
   }) async {
     final result = await run(
       script,
@@ -79,6 +80,7 @@ extension ServerExecSudo on CommandExec {
       stdin: password == null ? null : '$password\n',
       onStdout: onStdout,
       onStderr: onStderr,
+      cancel: cancel,
     );
     // `sudo` says so on stderr and then exits non-zero like everything else,
     // so without reading what it said a wrong password is indistinguishable

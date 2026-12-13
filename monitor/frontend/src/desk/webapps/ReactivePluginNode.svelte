@@ -30,10 +30,11 @@
     computed: Record<string, unknown>
     userBusy?: boolean
     onset: (key: string, value: unknown) => void
-    ondispatch: (action: UiActionSpec, row?: Record<string, unknown>) => void
+    ondispatch: (action: UiActionSpec, row?: Record<string, unknown>) => void | Promise<void>
   }
 
   let { node, store, computed, userBusy = false, onset, ondispatch }: Props = $props()
+  let switchRev = $state<Record<string, number>>({})
 
   function readVal(key: string | null | undefined): unknown {
     if (!key) return undefined
@@ -86,9 +87,13 @@
     {/each}
   </div>
 {:else if node.type === 'row'}
-  <div class="r-row" style:gap="{node.spacing ?? 8}px">
+  <div
+    class="r-row"
+    style:gap="{node.spacing ?? 8}px"
+    style:justify-content={node.justify === 'between' ? 'space-between' : node.justify === 'end' ? 'flex-end' : 'flex-start'}
+  >
     {#each node.children ?? [] as child}
-      <div class:r-grow={child.type === 'stat' || child.type === 'input' || child.type === 'progress'}>
+      <div class:r-grow={child.type === 'stat' || child.type === 'input' || child.type === 'searchBar' || child.type === 'select' || child.type === 'progress'}>
         <ReactivePluginNode node={child} {store} {computed} {userBusy} {onset} {ondispatch} />
       </div>
     {/each}
@@ -145,7 +150,12 @@
   />
 {:else if node.type === 'badge'}
   {@const text = node.textKey ? String(readVal(node.textKey) ?? node.text ?? '') : (node.text ?? '')}
-  <Badge tone={badgeToneOf(node.tone)}>{text}</Badge>
+  <Badge tone={badgeToneOf(node.tone)}>
+    <span class="r-badge-inner">
+      {#if node.icon}<Icon name={node.icon} size={13} />{/if}
+      <span>{text}</span>
+    </span>
+  </Badge>
 {:else if node.type === 'text'}
   {@const text = node.textKey ? String(readVal(node.textKey) ?? node.text ?? '') : (node.text ?? '')}
   <p
@@ -358,6 +368,139 @@
       {/each}
     </div>
   {/if}
+{:else if node.type === 'sectionHeader'}
+  {@const cnt = node.countKey ? readVal(node.countKey) : null}
+  <div class="r-sec-hdr">
+    <span class="r-sec-label">{node.label.toUpperCase()}{cnt != null ? ` · ${cnt}` : ''}</span>
+    <span class="r-sec-line"></span>
+  </div>
+{:else if node.type === 'banner'}
+  {@const title = node.titleKey ? String(readVal(node.titleKey) ?? node.title ?? '') : (node.title ?? '')}
+  {@const trailing = node.trailingKey ? String(readVal(node.trailingKey) ?? node.trailing ?? '') : (node.trailing ?? '')}
+  <Card>
+    {#if node.action}
+      <button type="button" class="r-banner r-banner-btn" onclick={() => ondispatch(node.action!)}>
+        {#if node.icon}<Icon name={node.icon} size={18} />{/if}
+        <div class="r-banner-main">
+          <span class="r-muted">{node.label}</span>
+          {#if title}<span class:r-mono={node.monospace} class="r-banner-title">{title}</span>{/if}
+        </div>
+        {#if trailing}
+          <span class="r-banner-trailing" style:color={toneColor(node.tone ?? 'primary')}>{trailing}</span>
+        {/if}
+      </button>
+    {:else}
+      <div class="r-banner">
+        {#if node.icon}<Icon name={node.icon} size={18} />{/if}
+        <div class="r-banner-main">
+          <span class="r-muted">{node.label}</span>
+          {#if title}<span class:r-mono={node.monospace} class="r-banner-title">{title}</span>{/if}
+        </div>
+        {#if trailing}
+          <span class="r-banner-trailing" style:color={toneColor(node.tone ?? 'primary')}>{trailing}</span>
+        {/if}
+      </div>
+    {/if}
+  </Card>
+{:else if node.type === 'expand'}
+  {@const sub = node.subtitleKey ? String(readVal(node.subtitleKey) ?? node.subtitle ?? '') : (node.subtitle ?? '')}
+  <Card>
+    <details class="r-expand">
+      <summary class="r-expand-summary">
+        {#if node.icon}<Icon name={node.icon} size={16} />{/if}
+        <div class="r-expand-titles">
+          <span class="r-card-title">{node.title}</span>
+          {#if sub}<span class="r-muted">{sub}</span>{/if}
+        </div>
+      </summary>
+      <div class="r-expand-body">
+        {#each node.children ?? [] as child}
+          <ReactivePluginNode node={child} {store} {computed} {userBusy} {onset} {ondispatch} />
+        {/each}
+      </div>
+    </details>
+  </Card>
+{:else if node.type === 'itemList'}
+  {@const rawItems = readVal(node.itemsKey)}
+  {@const rows = Array.isArray(rawItems) ? rawItems : []}
+  {@const rowKeys = computeUniqueRowKeys(rows, node.itemKey)}
+  {#if rows.length === 0}
+    {#if node.emptyText}
+      <div class="r-empty-box">
+        {#if node.emptyIcon}<Icon name={node.emptyIcon} size={28} />{/if}
+        <span>{node.emptyText}</span>
+      </div>
+    {/if}
+  {:else}
+    <div class="r-col" style:gap="8px">
+      {#each rows as rawRow, idx (rowKeys[idx])}
+        {@const rec = asRecord(rawRow)}
+        {@const enabled = node.enabledField ? Boolean(rec[node.enabledField]) : true}
+        {@const title = String(rec[node.titleField] ?? '')}
+        {@const subtitle = node.subtitleField ? String(rec[node.subtitleField] ?? '') : ''}
+        {@const badge = node.badgeField ? String(rec[node.badgeField] ?? '') : ''}
+        {@const tag = node.tagField ? String(rec[node.tagField] ?? '') : ''}
+        {@const meta = node.metaField ? String(rec[node.metaField] ?? '') : ''}
+        <Card>
+          <div class="r-item-card" class:r-item-disabled={!enabled}>
+            <div class="r-item-top">
+              {#if node.enabledField && node.toggleAction}
+                {@const rowKey = rowKeys[idx]}
+                {#key `${rowKey}:${enabled}:${switchRev[rowKey] ?? 0}`}
+                  <Switch
+                    checked={enabled}
+                    disabled={userBusy}
+                    label={title}
+                    onchange={async (checked) => {
+                      await ondispatch(node.toggleAction!, { ...rec, __value: checked })
+                      switchRev = { ...switchRev, [rowKey]: (switchRev[rowKey] ?? 0) + 1 }
+                    }}
+                  />
+                {/key}
+              {/if}
+              <button
+                type="button"
+                class="r-item-main"
+                disabled={userBusy || !node.rowAction}
+                onclick={() => { if (node.rowAction) ondispatch(node.rowAction, rec) }}
+              >
+                <div class="r-item-title-row">
+                  <span class="r-item-title">{title}</span>
+                  {#if badge && badge !== title}
+                    <span class="r-expr-chip r-mono">{badge}</span>
+                  {/if}
+                  {#if tag}
+                    <span class="r-tag-chip">{tag}</span>
+                  {/if}
+                </div>
+                {#if subtitle}
+                  <div class="r-item-sub" class:r-mono={node.subtitleMonospace}>
+                    {#if node.subtitlePrefix}<span class="r-muted">{node.subtitlePrefix}</span>{/if}
+                    <span>{subtitle}</span>
+                  </div>
+                {/if}
+              </button>
+              {#if meta}
+                <span class="r-item-meta">{meta}</span>
+              {/if}
+              {#if (node.menuActions?.length ?? 0) > 0}
+                <div class="r-item-actions">
+                  {#each node.menuActions ?? [] as act}
+                    <Button
+                      variant={act.destructive ? 'destructive' : 'ghost'}
+                      icon={act.icon ?? undefined}
+                      disabled={userBusy}
+                      onclick={() => ondispatch(act.action, rec)}
+                    >{act.label}</Button>
+                  {/each}
+                </div>
+              {/if}
+            </div>
+          </div>
+        </Card>
+      {/each}
+    </div>
+  {/if}
 {:else if node.type === 'divider'}
   <hr class="r-div" />
 {:else if node.type === 'empty'}
@@ -421,6 +564,30 @@
   .r-row-click:hover { background: var(--surface-hover, rgba(255, 255, 255, 0.04)); }
   .r-empty-cell { text-align: center !important; color: var(--text-secondary); padding: 20px !important; }
   .r-prog-cell { display: flex; align-items: center; gap: 6px; min-width: 90px; }
+  .r-badge-inner { display: inline-flex; align-items: center; gap: 5px; }
+  .r-sec-hdr { display: flex; align-items: center; gap: 9px; padding: 8px 4px 2px; }
+  .r-sec-label { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; color: var(--text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .r-sec-line { flex: 1; height: 1px; background: var(--border-subtle, rgba(255, 255, 255, 0.08)); }
+  .r-banner { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; }
+  .r-banner-btn { background: none; border: 0; padding: 0; color: inherit; cursor: pointer; }
+  .r-banner-main { display: flex; flex-direction: column; flex: 1; min-width: 0; gap: 2px; }
+  .r-banner-title { font-size: 13px; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .r-banner-trailing { font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .r-expand-summary { display: flex; align-items: center; gap: 10px; cursor: pointer; list-style: none; }
+  .r-expand-titles { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .r-expand-body { padding-top: 10px; }
+  .r-item-card { display: flex; flex-direction: column; gap: 6px; }
+  .r-item-disabled .r-item-title, .r-item-disabled .r-item-sub { color: var(--text-secondary); }
+  .r-item-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .r-item-main { flex: 1; min-width: 180px; background: none; border: 0; padding: 0; text-align: left; color: inherit; cursor: pointer; display: flex; flex-direction: column; gap: 3px; }
+  .r-item-main:disabled { cursor: default; }
+  .r-item-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .r-item-title { font-size: 14px; font-weight: 500; color: var(--text-primary); }
+  .r-item-sub { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .r-expr-chip { font-size: 11.5px; padding: 1px 7px; border-radius: 6px; background: var(--surface-sunken, rgba(255, 255, 255, 0.08)); color: var(--text-secondary); }
+  .r-tag-chip { font-size: 11px; padding: 1px 6px; border-radius: 6px; border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.14)); color: var(--text-secondary); }
+  .r-item-meta { font-size: 12px; color: var(--text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .r-item-actions { display: flex; align-items: center; gap: 4px; }
   @media (max-width: 600px) {
     .r-hide-narrow { display: none; }
   }

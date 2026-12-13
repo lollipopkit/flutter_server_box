@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
 import 'package:server_box/core/local/device.dart';
 import 'package:server_box/core/local/server.dart';
+import 'package:server_box/core/plugin/plugin_bundled.dart';
 import 'package:server_box/core/plugin/plugin_kv.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/ssh/noninteractive.dart';
@@ -29,6 +30,145 @@ import 'package:server_box/src/rust/api/plugin.dart' as ffi;
 /// Optional interactive sudo prompt supplied by an active UI page so
 /// `host.exec_root` can ask the user for a password without exposing it to the plugin.
 typedef PluginSudoPrompt = Future<String?> Function(String serverId, String? label);
+
+/// Real-time log line callback emitted by `sbm:app/job` (`job.line`, `job.run`, `job.run_root`).
+typedef PluginJobLineCallback = void Function(String line);
+
+/// Cooperative cancellation handle for a running plugin invocation or job.
+abstract interface class PluginCancelHandle {
+  bool get isCancelled;
+
+  /// Completes as soon as [cancel] or [dispose] is invoked, allowing host
+  /// commands (`CommandExec.run`) to abort promptly alongside Wasmtime.
+  Future<void> get onCancel;
+
+  void cancel();
+  void dispose();
+}
+
+final class _FfiPluginCancelHandle implements PluginCancelHandle {
+  final ffi.PluginCancelToken token;
+  final Completer<void> _cancelled = Completer<void>();
+  bool _disposed = false;
+  bool _inFlight = false;
+  bool _tokenDisposed = false;
+
+  _FfiPluginCancelHandle(this.token);
+
+  @override
+  bool get isCancelled => _disposed || _cancelled.isCompleted || token.isCancelled();
+
+  @override
+  Future<void> get onCancel => _cancelled.future;
+
+  /// Marks the underlying FRB opaque token as borrowed by an active FFI call so
+  /// concurrent [dispose] cancels immediately but defers `token.dispose()`
+  /// until the FFI call returns (preventing use-after-dispose).
+  bool acquireForFfi() {
+    if (_disposed || _tokenDisposed || isCancelled) return false;
+    _inFlight = true;
+    return true;
+  }
+
+  void releaseFromFfi() {
+    _inFlight = false;
+    if (_disposed && !_tokenDisposed) {
+      _tokenDisposed = true;
+      token.dispose();
+    }
+  }
+
+  @override
+  void cancel() {
+    if (!_cancelled.isCompleted) _cancelled.complete();
+    if (!_tokenDisposed) {
+      token.cancel();
+    }
+  }
+
+  @override
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    cancel();
+    if (!_inFlight && !_tokenDisposed) {
+      _tokenDisposed = true;
+      token.dispose();
+    }
+  }
+}
+
+/// Buffers streaming stdout/stderr chunks and emits bounded lines (<= 8 KiB)
+/// in O(N) time without unbounded concatenation on `\r`-only progress output.
+final class _StreamLineEmitter {
+  static const _maxLineChars = 8 * 1024;
+
+  final PluginJobLineCallback _onLine;
+  final StringBuffer _buf = StringBuffer();
+
+  _StreamLineEmitter(this._onLine);
+
+  void add(String chunk) {
+    if (chunk.isEmpty) return;
+    var start = 0;
+    for (var i = 0; i < chunk.length; i++) {
+      final code = chunk.codeUnitAt(i);
+      if (code == 0x0A || code == 0x0D) {
+        if (i > start) {
+          _appendBounded(chunk.substring(start, i));
+        }
+        if (code == 0x0A || _buf.isNotEmpty) {
+          _emitBuffered();
+        }
+        if (code == 0x0D &&
+            i + 1 < chunk.length &&
+            chunk.codeUnitAt(i + 1) == 0x0A) {
+          i++;
+        }
+        start = i + 1;
+      }
+    }
+    if (start < chunk.length) {
+      _appendBounded(chunk.substring(start));
+    }
+  }
+
+  void _appendBounded(String segment) {
+    final remaining = _maxLineChars - _buf.length;
+    if (remaining <= 0) {
+      _emitBuffered();
+      _appendBounded(segment);
+      return;
+    }
+    if (segment.length <= remaining) {
+      _buf.write(segment);
+      return;
+    }
+    _buf.write(segment.substring(0, remaining));
+    _emitBuffered();
+    var offset = remaining;
+    while (offset < segment.length) {
+      final end = (offset + _maxLineChars).clamp(0, segment.length);
+      if (end - offset == _maxLineChars) {
+        _onLine(segment.substring(offset, end));
+      } else {
+        _buf.write(segment.substring(offset, end));
+      }
+      offset = end;
+    }
+  }
+
+  void _emitBuffered() {
+    final line = _buf.toString();
+    _buf.clear();
+    _onLine(line);
+  }
+
+  void flush() {
+    if (_buf.isEmpty) return;
+    _emitBuffered();
+  }
+}
 
 final _log = Logger('Plugin');
 
@@ -60,8 +200,15 @@ abstract interface class PluginFfiAdapter {
   Future<void> setEnabled(String id, bool enabled);
   Future<void> remove(String id);
   Future<List<ffi.PluginInfo>> list(String locale);
+  Future<bool> hasKnownId(String id);
   Future<String> invoke(
     ffi.PluginInvokeRequest req,
+    FutureOr<ffi.PluginHostReply> Function(ffi.PluginHostCall) hostCall,
+  );
+  PluginCancelHandle createCancelHandle();
+  Future<String> invokeCancellable(
+    ffi.PluginInvokeRequest req,
+    PluginCancelHandle cancel,
     FutureOr<ffi.PluginHostReply> Function(ffi.PluginHostCall) hostCall,
   );
   Future<List<String>> dispatchHook(
@@ -143,10 +290,38 @@ final class _RealPluginFfiAdapter implements PluginFfiAdapter {
       ffi.pluginList(locale: locale);
 
   @override
+  Future<bool> hasKnownId(String id) => ffi.pluginHasKnownId(id: id);
+
+  @override
   Future<String> invoke(
     ffi.PluginInvokeRequest req,
     FutureOr<ffi.PluginHostReply> Function(ffi.PluginHostCall) hostCall,
   ) => ffi.pluginInvoke(req: req, hostCall: hostCall);
+
+  @override
+  PluginCancelHandle createCancelHandle() =>
+      _FfiPluginCancelHandle(ffi.pluginCancelToken());
+
+  @override
+  Future<String> invokeCancellable(
+    ffi.PluginInvokeRequest req,
+    PluginCancelHandle cancel,
+    FutureOr<ffi.PluginHostReply> Function(ffi.PluginHostCall) hostCall,
+  ) async {
+    final ffiCancel = cancel as _FfiPluginCancelHandle;
+    if (!ffiCancel.acquireForFfi()) {
+      throw const ffi.PluginBridgeError.cancelled();
+    }
+    try {
+      return await ffi.pluginInvokeCancellable(
+        req: req,
+        cancel: ffiCancel.token,
+        hostCall: hostCall,
+      );
+    } finally {
+      ffiCancel.releaseFromFfi();
+    }
+  }
 
   @override
   Future<List<String>> dispatchHook(
@@ -199,16 +374,26 @@ final class PluginService {
   final PluginFfiAdapter _ffi;
   final Dio _dio;
   final bool _ownsDio;
+  final BundledAssetLoader _bundledLoader;
+  final List<BundledPluginDef> _bundledDefs;
   final StreamController<PluginDevLogEntry> _devLogs =
       StreamController<PluginDevLogEntry>.broadcast();
   Directory? _rootDir;
   PluginKvStore? _kv;
+  BundledPluginTracker? _bundledTracker;
+  Future<void>? _bundledSeedFuture;
   Future<void>? _initFuture;
 
-  PluginService({PluginFfiAdapter? ffiAdapter, Dio? dio})
-    : _ffi = ffiAdapter ?? const _RealPluginFfiAdapter(),
-      _dio = dio ?? Dio(),
-      _ownsDio = dio == null;
+  PluginService({
+    PluginFfiAdapter? ffiAdapter,
+    Dio? dio,
+    BundledAssetLoader? bundledLoader,
+    List<BundledPluginDef>? bundledDefs,
+  }) : _ffi = ffiAdapter ?? const _RealPluginFfiAdapter(),
+       _dio = dio ?? Dio(),
+       _ownsDio = dio == null,
+       _bundledLoader = bundledLoader ?? defaultBundledAssetLoader,
+       _bundledDefs = bundledDefs ?? kBundledPlugins;
 
   /// Releases the dev log broadcast stream and internally owned HTTP client.
   void dispose() {
@@ -268,6 +453,7 @@ final class PluginService {
     await dir.create(recursive: true);
     _rootDir = dir;
     _kv = PluginKvStore(dir);
+    _bundledTracker = BundledPluginTracker(dir.path);
     await _ffi.init(dir.path);
   }
 
@@ -291,12 +477,94 @@ final class PluginService {
     String locale = 'en',
     required bool approvePermissions,
     List<String>? reviewedPermissions,
-  }) => _ffi.installFsba(
-    bytes,
-    locale,
-    approvePermissions: approvePermissions,
-    reviewedPermissions: reviewedPermissions,
-  );
+  }) async {
+    final info = await _ffi.installFsba(
+      bytes,
+      locale,
+      approvePermissions: approvePermissions,
+      reviewedPermissions: reviewedPermissions,
+    );
+    await _bundledTracker?.clearDismissed(info.id);
+    return info;
+  }
+
+  /// Idempotently seeds bundled first-party `.fsba` plugins on first launch
+  /// (or upgrades them when a newer bundled version ships), respecting explicit
+  /// user removals and never overwriting locally mounted or temporarily
+  /// unresolved dev plugins.
+  Future<void> ensureBundledPlugins({String locale = 'en'}) {
+    if (_bundledDefs.isEmpty) return Future<void>.value();
+    final existing = _bundledSeedFuture;
+    if (existing != null) return existing;
+    final future = _doEnsureBundledPlugins(locale: locale);
+    _bundledSeedFuture = future;
+    future.catchError((_) {
+      if (identical(_bundledSeedFuture, future)) _bundledSeedFuture = null;
+    });
+    return future;
+  }
+
+  Future<void> _doEnsureBundledPlugins({required String locale}) async {
+    await init();
+    final tracker = _bundledTracker;
+    if (tracker == null) return;
+
+    var hadTransientFailure = false;
+    final dismissed = await tracker.loadDismissed();
+    final existing = await _ffi.list(locale);
+    final byId = {for (final p in existing) p.id: p};
+
+    for (final def in _bundledDefs) {
+      final cur = byId[def.id];
+      // Guard against clobbering an unresolved dev mount (e.g. unmounted volume)
+      // that does not appear in `list()`.
+      if (cur == null && await _ffi.hasKnownId(def.id)) {
+        continue;
+      }
+      if (!BundledPluginTracker.shouldSeed(
+        def: def,
+        dismissed: dismissed,
+        installedVersion: cur?.version,
+        installedIsDev: cur?.isDev ?? false,
+      )) {
+        continue;
+      }
+      final bytes = await _bundledLoader(def.assetPath);
+      if (bytes == null || bytes.isEmpty) {
+        hadTransientFailure = true;
+        continue;
+      }
+      // Re-check after async asset load to prevent TOCTOU clobbering a concurrent
+      // user removal or dev mount.
+      final latestDismissed = await tracker.loadDismissed();
+      final latestList = await _ffi.list(locale);
+      final latestCur = {for (final p in latestList) p.id: p}[def.id];
+      if (latestCur == null && await _ffi.hasKnownId(def.id)) {
+        continue;
+      }
+      if (!BundledPluginTracker.shouldSeed(
+        def: def,
+        dismissed: latestDismissed,
+        installedVersion: latestCur?.version,
+        installedIsDev: latestCur?.isDev ?? false,
+      )) {
+        continue;
+      }
+      try {
+        await _ffi.installFsba(
+          bytes,
+          locale,
+          approvePermissions: false,
+        );
+      } catch (e) {
+        hadTransientFailure = true;
+        _log.warning('Failed to seed bundled plugin ${def.id}: $e');
+      }
+    }
+    if (hadTransientFailure) {
+      _bundledSeedFuture = null;
+    }
+  }
 
   Future<ffi.PluginInfo> mountDevDir(
     String dir, {
@@ -327,7 +595,21 @@ final class PluginService {
       _ffi.setEnabled(id, enabled);
 
   Future<void> remove(String id) async {
-    await _ffi.remove(id);
+    await init();
+    final isBundled = _bundledDefs.any((d) => d.id == id);
+    if (isBundled) {
+      // Mark dismissed before FFI removal so a concurrent bundled-plugin seed
+      // cannot observe the plugin missing and immediately reinstall it.
+      await _bundledTracker?.markDismissed(id);
+    }
+    try {
+      await _ffi.remove(id);
+    } catch (_) {
+      if (isBundled) {
+        await _bundledTracker?.clearDismissed(id);
+      }
+      rethrow;
+    }
     await _kv?.deletePlugin(id);
   }
 
@@ -607,6 +889,56 @@ final class PluginService {
     return PluginUiActionResult.fromMap(await _decodeJsonObject(raw));
   }
 
+  /// Starts a streaming `jobs.<method>` execution with cooperative cancellation
+  /// and real-time line output from `job.line`, `job.run`, and `job.run_root`.
+  ///
+  /// The caller must call `cancel.dispose()` (or rely on the returned future
+  /// completing, which does not auto-dispose until the handle is no longer needed).
+  ({PluginCancelHandle cancel, Future<String> result}) startJob({
+    required ProviderContainer container,
+    required String pluginId,
+    required String method,
+    Map<String, Object?> args = const {},
+    String? serverId,
+    PluginSudoPrompt? sudoPrompt,
+    PluginJobLineCallback? onLine,
+  }) {
+    final cancel = _ffi.createCancelHandle();
+    final future = () async {
+      if (cancel.isCancelled) {
+        throw const ffi.PluginBridgeError.cancelled();
+      }
+      await init();
+      if (cancel.isCancelled) {
+        throw const ffi.PluginBridgeError.cancelled();
+      }
+      try {
+        return await _ffi.invokeCancellable(
+          ffi.PluginInvokeRequest(
+            pluginId: pluginId,
+            kind: ffi.PluginExportKind.job,
+            method: method,
+            argsJson: jsonEncode(args),
+          ),
+          cancel,
+          (call) => handleHostCall(
+            container: container,
+            pluginId: pluginId,
+            serverId: serverId,
+            call: call,
+            sudoPrompt: sudoPrompt,
+            onJobLine: onLine,
+            cancel: cancel,
+          ),
+        );
+      } on ffi.PluginBridgeError catch (e) {
+        _emitDevLog(pluginId, 'error', 'job.$method: $e');
+        rethrow;
+      }
+    }();
+    return (cancel: cancel, result: future);
+  }
+
   /// Services a single host capability call from a running Wasm plugin.
   Future<ffi.PluginHostReply> handleHostCall({
     required ProviderContainer container,
@@ -614,6 +946,8 @@ final class PluginService {
     required String? serverId,
     required ffi.PluginHostCall call,
     PluginSudoPrompt? sudoPrompt,
+    PluginJobLineCallback? onJobLine,
+    PluginCancelHandle? cancel,
   }) async {
     switch (call) {
       case ffi.PluginHostCall_Log(:final level, :final message):
@@ -664,7 +998,7 @@ final class PluginService {
         return _handleStatus(container, serverId);
 
       case ffi.PluginHostCall_Exec(:final script, :final stdin):
-        return _handleExec(container, serverId, script, stdin);
+        return _handleExec(container, serverId, script, stdin, cancel: cancel);
 
       case ffi.PluginHostCall_ExecRoot(:final script):
         return _handleExecRoot(
@@ -672,6 +1006,32 @@ final class PluginService {
           serverId,
           script,
           sudoPrompt: sudoPrompt,
+          cancel: cancel,
+        );
+
+      case ffi.PluginHostCall_JobLine(:final text):
+        onJobLine?.call(text);
+        _emitDevLog(pluginId, 'info', text);
+        return const ffi.PluginHostReply.unit();
+
+      case ffi.PluginHostCall_JobRun(:final script):
+        return _handleJobRun(
+          container,
+          serverId,
+          script,
+          onJobLine: onJobLine,
+          cancel: cancel,
+        );
+
+      case ffi.PluginHostCall_JobRunRoot(:final script):
+        return _handleExecRoot(
+          container,
+          serverId,
+          script,
+          sudoPrompt: sudoPrompt,
+          exitCodeOnly: true,
+          onJobLine: onJobLine,
+          cancel: cancel,
         );
 
       case ffi.PluginHostCall_HttpFetch(
@@ -750,21 +1110,44 @@ final class PluginService {
 
   /// Runs [script] inside POSIX `sh` across any remote login shell (including
   /// `fish`, where backslashes inside single quotes are escape characters):
-  /// - No stdin: streams [script] into `sh` via `entry: 'sh'` (no ARG_MAX cap).
-  /// - With stdin: passes base64-encoded [script] as `$1` so the outer shell
-  ///   sees zero quotes or backslashes, while inner `sh` preserves stdin intact.
+  /// - On iOS local `IulExec` (which forbids `entry != null`): invokes `exec.run` directly.
+  /// - Explicit [stdinText] (including empty `""` from `Some(b"")`): passes
+  ///   base64-encoded [script] as `$1` so inner `sh` preserves stdin verbatim
+  ///   without feeding script lines into commands that read stdin.
+  /// - No stdin (`stdinText == null`): streams [script] via `entry: 'sh'`.
   static Future<ExecResult> _runPosixSh(
     CommandExec exec,
     String script, {
     String? stdinText,
+    OnExecOutput? onStdout,
+    OnExecOutput? onStderr,
+    Future<void>? cancel,
   }) {
-    if (stdinText == null || stdinText.isEmpty) {
-      return exec.run(script, entry: 'sh');
+    if (Platform.isIOS && exec is LocalExec) {
+      return exec.run(
+        script,
+        stdin: stdinText,
+        onStdout: onStdout,
+        onStderr: onStderr,
+        cancel: cancel,
+      );
+    }
+    if (stdinText == null) {
+      return exec.run(
+        script,
+        entry: 'sh',
+        onStdout: onStdout,
+        onStderr: onStderr,
+        cancel: cancel,
+      );
     }
     final b64 = base64Encode(utf8.encode(script));
     return exec.run(
       'sh -c \'eval "\$(printf %s "\$1" | base64 -d)"\' _ $b64',
       stdin: stdinText,
+      onStdout: onStdout,
+      onStderr: onStderr,
+      cancel: cancel,
     );
   }
 
@@ -772,17 +1155,21 @@ final class PluginService {
     ProviderContainer container,
     String? serverId,
     String script,
-    Uint8List? stdin,
-  ) async {
+    Uint8List? stdin, {
+    PluginCancelHandle? cancel,
+  }) async {
+    if (cancel?.isCancelled ?? false) {
+      return const ffi.PluginHostReply.unavailable(detail: 'cancelled');
+    }
     if (serverId == null || serverId.isEmpty) {
       return const ffi.PluginHostReply.unavailable(
         detail: 'No target server selected',
       );
     }
     String? stdinText;
-    if (stdin != null && stdin.isNotEmpty) {
+    if (stdin != null) {
       try {
-        // Match Monitor's contract: stdin must be valid UTF-8.
+        // Match Monitor's contract: stdin must be valid UTF-8, preserving empty `Some(b"")`.
         stdinText = utf8.decode(stdin, allowMalformed: false);
       } on FormatException {
         return const ffi.PluginHostReply.invalidArgument(
@@ -798,7 +1185,12 @@ final class PluginService {
             detail: 'Local device shell unavailable',
           );
         }
-        final res = await _runPosixSh(exec, script, stdinText: stdinText);
+        final res = await _runPosixSh(
+          exec,
+          script,
+          stdinText: stdinText,
+          cancel: cancel?.onCancel,
+        );
         return ffi.PluginHostReply.exec(
           status: res.exitCode ?? -1,
           stdout: _boundedUtf8(res.stdout),
@@ -820,17 +1212,115 @@ final class PluginService {
       }
       final notifier = container.read(serverProvider(spi.id).notifier);
       final exec = await notifier.ensureUnattendedExec();
+      if (cancel?.isCancelled ?? false) {
+        return const ffi.PluginHostReply.unavailable(detail: 'cancelled');
+      }
       if (!notifier.isExecCurrent(exec, spi)) {
         return const ffi.PluginHostReply.unavailable(
           detail: 'Server configuration changed while connecting',
         );
       }
-      final res = await _runPosixSh(exec, script, stdinText: stdinText);
+      final res = await _runPosixSh(
+        exec,
+        script,
+        stdinText: stdinText,
+        cancel: cancel?.onCancel,
+      );
       return ffi.PluginHostReply.exec(
         status: res.exitCode ?? -1,
         stdout: _boundedUtf8(res.stdout),
         stderr: _boundedUtf8(res.stderr),
       );
+    } on SshInteractionRequired {
+      return const ffi.PluginHostReply.permissionDenied(
+        detail: 'Interactive SSH confirmation required; connect to server first',
+      );
+    } on ServerChangedConcurrently {
+      return const ffi.PluginHostReply.unavailable(
+        detail: 'Server changed concurrently',
+      );
+    } on MonitorHttpErr catch (e) {
+      return ffi.PluginHostReply.unavailable(detail: e.type.name);
+    } catch (e) {
+      return ffi.PluginHostReply.internal(detail: e.toString());
+    }
+  }
+
+  Future<ffi.PluginHostReply> _handleJobRun(
+    ProviderContainer container,
+    String? serverId,
+    String script, {
+    PluginJobLineCallback? onJobLine,
+    PluginCancelHandle? cancel,
+  }) async {
+    if (cancel?.isCancelled ?? false) {
+      return const ffi.PluginHostReply.unavailable(detail: 'cancelled');
+    }
+    if (serverId == null || serverId.isEmpty) {
+      return const ffi.PluginHostReply.unavailable(
+        detail: 'No target server selected',
+      );
+    }
+    try {
+      CommandExec exec;
+      if (serverId == LocalDevice.id) {
+        final local = LocalExec.forThisDevice();
+        if (local == null || !LocalDevice.isOffered) {
+          return const ffi.PluginHostReply.unavailable(
+            detail: 'Local device shell unavailable',
+          );
+        }
+        exec = local;
+      } else {
+        final servers = container.read(serversProvider).servers;
+        final spi = servers[serverId];
+        if (spi == null) {
+          return ffi.PluginHostReply.unavailable(
+            detail: 'Server not found: $serverId',
+          );
+        }
+        if (SpiRouteQuery.isLocalServer(spi) && !LocalDevice.isOffered) {
+          return const ffi.PluginHostReply.unavailable(
+            detail: 'Local server execution disabled',
+          );
+        }
+        final notifier = container.read(serverProvider(spi.id).notifier);
+        exec = await notifier.ensureUnattendedExec();
+        if (cancel?.isCancelled ?? false) {
+          return const ffi.PluginHostReply.unavailable(detail: 'cancelled');
+        }
+        if (!notifier.isExecCurrent(exec, spi)) {
+          return const ffi.PluginHostReply.unavailable(
+            detail: 'Server configuration changed while connecting',
+          );
+        }
+      }
+      onJobLine?.call('# $script');
+      final outEmitter = onJobLine != null ? _StreamLineEmitter(onJobLine) : null;
+      final errEmitter = onJobLine != null ? _StreamLineEmitter(onJobLine) : null;
+      final int? exitCode;
+      if (exec is CommandByteExec && !(Platform.isIOS && exec is LocalExec)) {
+        exitCode = await PrivilegedExec.streamSession(
+          exec,
+          'sh',
+          stdin: '$script\n',
+          onStdout: outEmitter?.add,
+          onStderr: errEmitter?.add,
+          cancel: cancel?.onCancel,
+        );
+      } else {
+        final res = await _runPosixSh(
+          exec,
+          script,
+          onStdout: outEmitter?.add,
+          onStderr: errEmitter?.add,
+          cancel: cancel?.onCancel,
+        );
+        exitCode = res.exitCode;
+      }
+      outEmitter?.flush();
+      errEmitter?.flush();
+      return ffi.PluginHostReply.exitCode(status: exitCode ?? -1);
     } on SshInteractionRequired {
       return const ffi.PluginHostReply.permissionDenied(
         detail: 'Interactive SSH confirmation required; connect to server first',
@@ -858,7 +1348,13 @@ final class PluginService {
     String? serverId,
     String script, {
     PluginSudoPrompt? sudoPrompt,
+    bool exitCodeOnly = false,
+    PluginJobLineCallback? onJobLine,
+    PluginCancelHandle? cancel,
   }) async {
+    if (cancel?.isCancelled ?? false) {
+      return const ffi.PluginHostReply.unavailable(detail: 'cancelled');
+    }
     if (serverId == null || serverId.isEmpty) {
       return const ffi.PluginHostReply.unavailable(
         detail: 'No target server selected',
@@ -871,6 +1367,11 @@ final class PluginService {
       var isRoot = false;
       String? label;
       if (serverId == LocalDevice.id) {
+        if (Platform.isIOS) {
+          return const ffi.PluginHostReply.unavailable(
+            detail: 'Root execution is not available on iOS local device',
+          );
+        }
         final local = LocalExec.forThisDevice();
         if (local == null || !LocalDevice.isOffered) {
           return const ffi.PluginHostReply.unavailable(
@@ -897,6 +1398,9 @@ final class PluginService {
         final notifier = container.read(serverProvider(spi.id).notifier);
         serverNotifier = notifier;
         exec = await notifier.ensureUnattendedExec();
+        if (cancel?.isCancelled ?? false) {
+          return const ffi.PluginHostReply.unavailable(detail: 'cancelled');
+        }
         if (!notifier.isExecCurrent(exec, spi)) {
           return const ffi.PluginHostReply.unavailable(
             detail: 'Server configuration changed while connecting',
@@ -904,8 +1408,15 @@ final class PluginService {
         }
       }
 
-      if (isRoot) {
-        final res = await PrivilegedExec.run(exec, script, isRoot: true);
+      final outEmitter = onJobLine != null ? _StreamLineEmitter(onJobLine) : null;
+      final errEmitter = onJobLine != null ? _StreamLineEmitter(onJobLine) : null;
+
+      ffi.PluginHostReply buildReply(ExecResult res) {
+        outEmitter?.flush();
+        errEmitter?.flush();
+        if (exitCodeOnly) {
+          return ffi.PluginHostReply.exitCode(status: res.exitCode ?? -1);
+        }
         return ffi.PluginHostReply.exec(
           status: res.exitCode ?? -1,
           stdout: _boundedUtf8(res.stdout),
@@ -913,11 +1424,45 @@ final class PluginService {
         );
       }
 
-      // 1. Verify passwordless or cached sudo with a side-effect-free `true` probe.
+      if (isRoot) {
+        if (exitCodeOnly) {
+          onJobLine?.call('# $script');
+          final code = await PrivilegedExec.streamVerified(
+            exec,
+            script,
+            isRoot: true,
+            onStdout: outEmitter?.add,
+            onStderr: errEmitter?.add,
+            cancel: cancel?.onCancel,
+          );
+          outEmitter?.flush();
+          errEmitter?.flush();
+          return ffi.PluginHostReply.exitCode(status: code ?? -1);
+        }
+        final res = await PrivilegedExec.runVerified(
+          exec,
+          script,
+          isRoot: true,
+          onStdout: outEmitter?.add,
+          onStderr: errEmitter?.add,
+          cancel: cancel?.onCancel,
+        );
+        return buildReply(res);
+      }
+
+      // 1. Verify passwordless or cached sudo with a single side-effect-free `true` probe.
       String? verifiedPassword;
       var authed = false;
-      final probeNoPwd = await PrivilegedExec.run(exec, 'true', isRoot: false);
-      if (!probeNoPwd.sudoRejected) {
+      final probeNoPwd = await PrivilegedExec.runVerified(
+        exec,
+        'true',
+        isRoot: false,
+        cancel: cancel?.onCancel,
+      );
+      if (cancel?.isCancelled ?? false) {
+        return const ffi.PluginHostReply.unavailable(detail: 'cancelled');
+      }
+      if (probeNoPwd.succeeded) {
         authed = true;
       }
 
@@ -928,23 +1473,36 @@ final class PluginService {
             ? SudoPassword.known(serverId)
             : SudoPassword.typed(serverId);
         if (candidate != null) {
-          final probeKnown = await PrivilegedExec.run(
+          final probeKnown = await PrivilegedExec.runVerified(
             exec,
             'true',
             isRoot: false,
             password: candidate,
+            cancel: cancel?.onCancel,
           );
-          if (!probeKnown.sudoRejected) {
+          if (cancel?.isCancelled ?? false) {
+            return const ffi.PluginHostReply.unavailable(detail: 'cancelled');
+          }
+          if (probeKnown.succeeded) {
             verifiedPassword = candidate;
             authed = true;
           } else {
             SudoPassword.forget(serverId);
+            if (!probeKnown.sudoRejected) {
+              final detail = probeKnown.stderr.trim();
+              return ffi.PluginHostReply.permissionDenied(
+                detail: detail.isEmpty ? 'Sudo unavailable' : detail,
+              );
+            }
           }
         }
       }
 
       if (!authed && sudoPrompt != null) {
         final typed = await sudoPrompt(serverId, label);
+        if (cancel?.isCancelled ?? false) {
+          return const ffi.PluginHostReply.unavailable(detail: 'cancelled');
+        }
         if (typed == null || typed.isEmpty) {
           return const ffi.PluginHostReply.permissionDenied(
             detail: 'Sudo password cancelled',
@@ -958,17 +1516,27 @@ final class PluginService {
             detail: 'Server configuration changed while prompting for sudo',
           );
         }
-        final probeTyped = await PrivilegedExec.run(
+        final probeTyped = await PrivilegedExec.runVerified(
           exec,
           'true',
           isRoot: false,
           password: typed,
+          cancel: cancel?.onCancel,
         );
-        if (!probeTyped.sudoRejected) {
+        if (cancel?.isCancelled ?? false) {
+          return const ffi.PluginHostReply.unavailable(detail: 'cancelled');
+        }
+        if (probeTyped.succeeded) {
           verifiedPassword = typed;
           authed = true;
         } else {
           SudoPassword.forget(serverId);
+          if (!probeTyped.sudoRejected) {
+            final detail = probeTyped.stderr.trim();
+            return ffi.PluginHostReply.permissionDenied(
+              detail: detail.isEmpty ? 'Sudo unavailable' : detail,
+            );
+          }
         }
       }
 
@@ -979,17 +1547,31 @@ final class PluginService {
       }
 
       // 2. Run the actual plugin script exactly once with the verified auth.
-      final res = await PrivilegedExec.run(
+      if (exitCodeOnly) {
+        onJobLine?.call('# $script');
+        final code = await PrivilegedExec.streamVerified(
+          exec,
+          script,
+          isRoot: false,
+          password: verifiedPassword,
+          onStdout: outEmitter?.add,
+          onStderr: errEmitter?.add,
+          cancel: cancel?.onCancel,
+        );
+        outEmitter?.flush();
+        errEmitter?.flush();
+        return ffi.PluginHostReply.exitCode(status: code ?? -1);
+      }
+      final res = await PrivilegedExec.runVerified(
         exec,
         script,
         isRoot: false,
         password: verifiedPassword,
+        onStdout: outEmitter?.add,
+        onStderr: errEmitter?.add,
+        cancel: cancel?.onCancel,
       );
-      return ffi.PluginHostReply.exec(
-        status: res.exitCode ?? -1,
-        stdout: _boundedUtf8(res.stdout),
-        stderr: _boundedUtf8(res.stderr),
-      );
+      return buildReply(res);
     } on SshInteractionRequired {
       return const ffi.PluginHostReply.permissionDenied(
         detail: 'Interactive SSH confirmation required; connect to server first',

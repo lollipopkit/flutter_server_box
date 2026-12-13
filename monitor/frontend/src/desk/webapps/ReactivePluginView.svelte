@@ -25,9 +25,10 @@
       payload: Record<string, unknown>,
       isPoll: boolean,
     ) => Promise<UiActionResult>
+    onrunjob?: (method: string, args: Record<string, unknown>, title?: string) => Promise<void>
   }
 
-  let { spec, onaction }: Props = $props()
+  let { spec, onaction, onrunjob }: Props = $props()
 
   let store = $state<Record<string, unknown>>({})
   let computed = $derived.by(() => evalDerivedMap(spec.derived, store))
@@ -183,12 +184,17 @@
           })
           if (!ok || destroyed) return
         }
-        // Match Flutter precedence: `args` overrides `sendKeys`.
+        // Match Flutter precedence: `args` overrides `sendKeys`, `fromRow` overrides both.
         const payload: Record<string, unknown> = {}
         for (const k of action.sendKeys ?? []) {
           payload[k] = store[k]
         }
         Object.assign(payload, action.args ?? {})
+        if (row && action.fromRow) {
+          for (const [dest, src] of Object.entries(action.fromRow)) {
+            payload[dest] = row[src]
+          }
+        }
         await runRemote(action.action, payload, false, depth)
         break
       }
@@ -200,8 +206,9 @@
     payload: Record<string, unknown>,
     isPoll: boolean,
     depth: number,
+    ownerSeq?: number,
   ) {
-    const seq = ++actionSeq
+    const seq = ownerSeq ?? ++actionSeq
     if (isPoll) {
       pollInFlight = true
     } else {
@@ -214,11 +221,13 @@
         applyPatch(res.patch)
       }
       for (const eff of res.effects ?? []) {
-        if (destroyed) break
-        await applyEffect(eff, depth)
+        if (destroyed || seq !== actionSeq) break
+        await applyEffect(eff, depth, seq)
       }
     } catch (e) {
-      if (!destroyed && !isPoll) showToast(e instanceof Error ? e.message : String(e), 'danger')
+      if (!destroyed && !isPoll && seq === actionSeq) {
+        showToast(e instanceof Error ? e.message : String(e), 'danger')
+      }
     } finally {
       if (isPoll) {
         pollInFlight = false
@@ -228,7 +237,8 @@
     }
   }
 
-  async function applyEffect(eff: UiEffect, depth: number) {
+  async function applyEffect(eff: UiEffect, depth: number, ownerSeq: number) {
+    if (destroyed || ownerSeq !== actionSeq) return
     switch (eff.type) {
       case 'toast':
         showToast(interpolateTemplate(eff.message, store, computed), eff.tone ?? 'neutral')
@@ -248,11 +258,17 @@
       case 'copy':
         try {
           await navigator.clipboard.writeText(interpolateTemplate(eff.text, store, computed))
-          showToast('Copied', 'info')
+          if (!destroyed && ownerSeq === actionSeq) showToast('Copied', 'info')
         } catch {}
         break
       case 'trigger':
-        if (depth < 3) await runRemote(eff.action, {}, false, depth + 1)
+        if (depth < 3) await runRemote(eff.action, {}, false, depth + 1, ownerSeq)
+        break
+      case 'runJob':
+        if (onrunjob && !destroyed && ownerSeq === actionSeq) {
+          const title = eff.title ? interpolateTemplate(eff.title, store, computed) : undefined
+          void onrunjob(eff.method, eff.args ?? {}, title)
+        }
         break
     }
   }
@@ -287,6 +303,26 @@
   </div>
   <ReactivePluginNode node={currentPage.body} {store} {computed} {userBusy} onset={setKey} ondispatch={dispatch} />
 {:else}
+  {#if (spec.headerActions && spec.headerActions.length > 0) || spec.fab}
+    <div class="r-top-actions">
+      {#each spec.headerActions ?? [] as ha (ha.id)}
+        <Button
+          variant="ghost"
+          icon={ha.icon}
+          disabled={userBusy}
+          onclick={() => void dispatch(ha.action)}
+        >{ha.label}</Button>
+      {/each}
+      {#if spec.fab}
+        <Button
+          variant="primary"
+          icon={spec.fab.icon}
+          disabled={userBusy}
+          onclick={() => void dispatch(spec.fab!.action)}
+        >{spec.fab.label}</Button>
+      {/if}
+    </div>
+  {/if}
   <ReactivePluginNode node={spec.root} {store} {computed} {userBusy} onset={setKey} ondispatch={dispatch} />
 {/if}
 
@@ -346,16 +382,24 @@
 
 <style>
   .r-toast {
-    padding: 8px 12px;
+    position: fixed;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 70;
+    max-width: min(440px, calc(100vw - 32px));
+    padding: 8px 14px;
     border-radius: 8px;
     font-size: 12.5px;
-    background: var(--surface-card, rgba(255, 255, 255, 0.08));
+    background: var(--surface-card, #1f1f23);
     color: var(--text-primary);
     border-left: 3px solid var(--color-accent);
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.42);
   }
   .r-toast-success { border-left-color: var(--color-success); }
   .r-toast-danger, .r-toast-warning { border-left-color: var(--color-danger); }
   .r-subpage-bar { display: flex; align-items: center; gap: 8px; }
+  .r-top-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
   .r-subpage-title { font-size: 14px; font-weight: 600; color: var(--text-primary); }
   .r-backdrop {
     position: fixed; inset: 0; background: rgba(0, 0, 0, 0.52);

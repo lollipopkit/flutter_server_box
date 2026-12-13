@@ -93,6 +93,9 @@ pub enum UiActionSpec {
         send_keys: Vec<String>,
         #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
         args: BTreeMap<String, Value>,
+        /// Copies `row[src_field]` -> `payload[dest_key]` when triggered from a list/table row.
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        from_row: BTreeMap<String, String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         confirm: Option<UiConfirmSpec>,
     },
@@ -132,6 +135,7 @@ impl UiActionSpec {
             action: action.into(),
             send_keys: Vec::new(),
             args: BTreeMap::new(),
+            from_row: BTreeMap::new(),
             confirm: None,
         }
     }
@@ -163,7 +167,9 @@ impl UiActionSpec {
 
     pub fn with_from_row(mut self, dest_key: impl Into<String>, row_field: impl Into<String>) -> Self {
         match &mut self {
-            Self::OpenSheet { from_row, .. } | Self::PushPage { from_row, .. } => {
+            Self::OpenSheet { from_row, .. }
+            | Self::PushPage { from_row, .. }
+            | Self::Remote { from_row, .. } => {
                 from_row.insert(dest_key.into(), row_field.into());
             }
             _ => {}
@@ -255,6 +261,37 @@ impl UiDataColumn {
     }
 }
 
+/// Menu action rendered inside an `ItemList` row's native overflow menu.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UiItemMenuAction {
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    #[serde(default)]
+    pub destructive: bool,
+    pub action: UiActionSpec,
+}
+
+/// Top-bar icon action registered by a plugin on the native page AppBar.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UiHeaderAction {
+    pub id: String,
+    pub label: String,
+    pub icon: String,
+    pub action: UiActionSpec,
+}
+
+/// Primary floating action button (narrow) / toolbar button (wide) for a plugin page.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UiFabSpec {
+    pub label: String,
+    pub icon: String,
+    pub action: UiActionSpec,
+}
+
 /// Declarative UI node produced by a plugin's `ui.spec`, `ui.render`, `ui.card`,
 /// or `ui.onEvent` call.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -274,6 +311,8 @@ pub enum UiNode {
     Row {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         spacing: Option<f32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        justify: Option<String>,
         #[serde(default)]
         children: Vec<UiNode>,
     },
@@ -338,6 +377,8 @@ pub enum UiNode {
         text: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         text_key: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        icon: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tone: Option<UiTone>,
     },
@@ -486,6 +527,76 @@ pub enum UiNode {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         otherwise: Vec<UiNode>,
     },
+    /// Uppercase section header with optional live item count and hairline divider.
+    SectionHeader {
+        label: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        count_key: Option<String>,
+    },
+    /// Compact highlight summary card (e.g. next scheduled run or active status).
+    Banner {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        icon: Option<String>,
+        label: String,
+        #[serde(default)]
+        title: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title_key: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        trailing: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        trailing_key: Option<String>,
+        #[serde(default)]
+        monospace: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tone: Option<UiTone>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        action: Option<UiActionSpec>,
+    },
+    /// Collapsible native card section (`ExpandTile`).
+    Expand {
+        title: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        subtitle: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        subtitle_key: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        icon: Option<String>,
+        #[serde(default)]
+        children: Vec<UiNode>,
+    },
+    /// Data-driven native card list with responsive narrow/wide layout, inline
+    /// switch, and overflow context menu.
+    ItemList {
+        id: String,
+        items_key: String,
+        item_key: String,
+        title_field: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        subtitle_field: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        subtitle_prefix: Option<String>,
+        #[serde(default)]
+        subtitle_monospace: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        badge_field: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tag_field: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        meta_field: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled_field: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        toggle_action: Option<UiActionSpec>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        row_action: Option<UiActionSpec>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        menu_actions: Vec<UiItemMenuAction>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        empty_text: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        empty_icon: Option<String>,
+    },
     Divider,
     Empty {
         title: String,
@@ -597,6 +708,10 @@ pub struct UiSpec {
     pub poll: Option<UiPollSpec>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refresh_action: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub header_actions: Vec<UiHeaderAction>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fab: Option<UiFabSpec>,
 }
 
 fn default_spec_version() -> u8 {
@@ -623,6 +738,14 @@ pub enum UiEffect {
     PopPage,
     Copy { text: String },
     Trigger { action: String },
+    /// Launches a streaming `jobs.<method>` execution with live log viewer and cancel support.
+    RunJob {
+        method: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        args: Option<Value>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+    },
 }
 
 /// Response envelope returned by `ui.action`: sparse state patch + UI side effects.
@@ -647,6 +770,8 @@ impl UiSpec {
             init_action: None,
             poll: None,
             refresh_action: None,
+            header_actions: Vec::new(),
+            fab: None,
         }
     }
 
@@ -685,6 +810,16 @@ impl UiSpec {
         self
     }
 
+    pub fn header_action(mut self, action: UiHeaderAction) -> Self {
+        self.header_actions.push(action);
+        self
+    }
+
+    pub fn fab(mut self, fab: UiFabSpec) -> Self {
+        self.fab = Some(fab);
+        self
+    }
+
     pub fn to_json(&self) -> Result<String, serde_json::Error> {
         serde_json::to_string(self)
     }
@@ -713,6 +848,19 @@ impl UiActionResult {
         self.effect(UiEffect::CloseSheet)
     }
 
+    pub fn run_job(
+        self,
+        method: impl Into<String>,
+        args: Option<Value>,
+        title: Option<String>,
+    ) -> Self {
+        self.effect(UiEffect::RunJob {
+            method: method.into(),
+            args,
+            title,
+        })
+    }
+
     pub fn to_json(&self) -> Result<String, serde_json::Error> {
         serde_json::to_string(self)
     }
@@ -724,7 +872,11 @@ impl UiNode {
     }
 
     pub fn row(spacing: f32, children: Vec<UiNode>) -> Self {
-        Self::Row { spacing: Some(spacing), children }
+        Self::Row { spacing: Some(spacing), justify: None, children }
+    }
+
+    pub fn row_between(spacing: f32, children: Vec<UiNode>) -> Self {
+        Self::Row { spacing: Some(spacing), justify: Some("between".into()), children }
     }
 
     pub fn grid(columns: u8, spacing: f32, children: Vec<UiNode>) -> Self {

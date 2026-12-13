@@ -8,6 +8,7 @@ import 'package:crypto/crypto.dart' as crypto;
 import 'package:fl_pi_llm_ui/fl_pi_llm_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/plugin/plugin_bundled.dart';
 import 'package:server_box/core/plugin/plugin_catalog.dart';
 import 'package:server_box/core/plugin/plugin_dev_server.dart';
 import 'package:server_box/core/plugin/plugin_hooks.dart';
@@ -21,12 +22,39 @@ import 'package:server_box/src/rust/api/plugin.dart' as ffi;
 import 'package:server_box/view/agent/plugin_tools.dart';
 import 'package:server_box/view/page/plugin/error.dart';
 
+final class _FakeCancelHandle implements PluginCancelHandle {
+  final Completer<void> _cancelled = Completer<void>();
+  @override
+  bool isCancelled = false;
+  bool disposed = false;
+
+  @override
+  Future<void> get onCancel => _cancelled.future;
+
+  @override
+  void cancel() {
+    isCancelled = true;
+    if (!_cancelled.isCompleted) _cancelled.complete();
+  }
+
+  @override
+  void dispose() {
+    cancel();
+    disposed = true;
+  }
+}
+
 final class _FakeFfiAdapter implements PluginFfiAdapter {
   int initCalls = 0;
   String? lastInvokeResult;
   final List<String> dispatchedHooks = [];
   String? lastHookName;
   String? lastHookArgsJson;
+  Future<String> Function(
+    ffi.PluginInvokeRequest req,
+    PluginCancelHandle cancel,
+    FutureOr<ffi.PluginHostReply> Function(ffi.PluginHostCall) hostCall,
+  )? onInvokeCancellable;
 
   @override
   Future<void> init(String rootDir) async => initCalls++;
@@ -80,6 +108,9 @@ final class _FakeFfiAdapter implements PluginFfiAdapter {
   Future<List<ffi.PluginInfo>> list(String locale) async => const [];
 
   @override
+  Future<bool> hasKnownId(String id) async => false;
+
+  @override
   Future<String> invoke(
     ffi.PluginInvokeRequest req,
     FutureOr<ffi.PluginHostReply> Function(ffi.PluginHostCall) hostCall,
@@ -91,6 +122,20 @@ final class _FakeFfiAdapter implements PluginFfiAdapter {
       _ => null,
     };
     return jsonEncode({'type': 'text', 'text': 'hello'});
+  }
+
+  @override
+  PluginCancelHandle createCancelHandle() => _FakeCancelHandle();
+
+  @override
+  Future<String> invokeCancellable(
+    ffi.PluginInvokeRequest req,
+    PluginCancelHandle cancel,
+    FutureOr<ffi.PluginHostReply> Function(ffi.PluginHostCall) hostCall,
+  ) {
+    final cb = onInvokeCancellable;
+    if (cb != null) return cb(req, cancel, hostCall);
+    return invoke(req, hostCall);
   }
 
   @override
@@ -1007,6 +1052,131 @@ void main() {
         justConnected: true,
         transport: 'ssh',
       );
+    });
+    test('startJob streams job.line output and propagates cancellation', () async {
+      final tmp = await Directory.systemTemp.createTemp('plugin_job_test_');
+      addTearDown(() => tmp.delete(recursive: true));
+      final fake = _FakeFfiAdapter();
+      final lines = <String>[];
+      final gate = Completer<void>();
+
+      fake.onInvokeCancellable = (req, cancel, hostCall) async {
+        expect(req.kind, ffi.PluginExportKind.job);
+        expect(req.method, 'reindex');
+        await hostCall(const ffi.PluginHostCall.jobLine(text: 'step 1'));
+        await hostCall(const ffi.PluginHostCall.jobLine(text: 'step 2'));
+        await gate.future;
+        if (cancel.isCancelled) {
+          throw const ffi.PluginBridgeError.cancelled();
+        }
+        return jsonEncode({'ok': true});
+      };
+
+      final svc = PluginService(ffiAdapter: fake);
+      await svc.init(rootDir: tmp);
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      final session = svc.startJob(
+        container: container,
+        pluginId: 'acme.demo',
+        method: 'reindex',
+        onLine: lines.add,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(lines, ['step 1', 'step 2']);
+
+      session.cancel.cancel();
+      gate.complete();
+      await expectLater(
+        session.result,
+        throwsA(isA<ffi.PluginBridgeError_Cancelled>()),
+      );
+      session.cancel.dispose();
+    });
+
+    test('BundledPluginTracker respects dismissal, supports upgrades, and excludes demos', () async {
+      // Never ship example/demo plugins in release bundled assets.
+      expect(
+        kBundledPlugins.where((d) => d.id.startsWith('example.')),
+        isEmpty,
+      );
+
+      final tmp = await Directory.systemTemp.createTemp('plugin_bundled_test_');
+      addTearDown(() => tmp.delete(recursive: true));
+      final tracker = BundledPluginTracker(tmp.path);
+      const def = BundledPluginDef(
+        id: 'lk.cron',
+        version: '0.2.0',
+        assetPath: 'assets/plugins/lk.cron.fsba',
+      );
+
+      // Fresh install -> seed bundled plugin.
+      expect(
+        BundledPluginTracker.shouldSeed(
+          def: def,
+          dismissed: const {},
+          installedVersion: null,
+          installedIsDev: false,
+        ),
+        isTrue,
+      );
+      // Older installed version (0.1.0) -> upgrade to bundled 0.2.0.
+      expect(
+        BundledPluginTracker.shouldSeed(
+          def: def,
+          dismissed: const {},
+          installedVersion: '0.1.0',
+          installedIsDev: false,
+        ),
+        isTrue,
+      );
+      // User already updated bundled plugin to a newer version (0.3.0) via
+      // catalog / .fsba -> NEVER downgrade back to bundled 0.2.0.
+      expect(
+        BundledPluginTracker.shouldSeed(
+          def: def,
+          dismissed: const {},
+          installedVersion: '0.3.0',
+          installedIsDev: false,
+        ),
+        isFalse,
+      );
+      // Same version -> no redundant reinstall.
+      expect(
+        BundledPluginTracker.shouldSeed(
+          def: def,
+          dismissed: const {},
+          installedVersion: '0.2.0',
+          installedIsDev: false,
+        ),
+        isFalse,
+      );
+      // Dev mount -> never overwrite.
+      expect(
+        BundledPluginTracker.shouldSeed(
+          def: def,
+          dismissed: const {},
+          installedVersion: '0.1.0',
+          installedIsDev: true,
+        ),
+        isFalse,
+      );
+
+      await tracker.markDismissed('lk.cron');
+      final dismissed = await tracker.loadDismissed();
+      expect(dismissed, {'lk.cron'});
+      expect(
+        BundledPluginTracker.shouldSeed(
+          def: def,
+          dismissed: dismissed,
+          installedVersion: null,
+          installedIsDev: false,
+        ),
+        isFalse,
+      );
+      await tracker.clearDismissed('lk.cron');
+      expect(await tracker.loadDismissed(), isEmpty);
     });
   });
 }

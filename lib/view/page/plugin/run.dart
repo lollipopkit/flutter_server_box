@@ -15,6 +15,7 @@ import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/src/rust/api/plugin.dart' as ffi;
 import 'package:server_box/view/page/plugin/error.dart';
 import 'package:server_box/view/widget/plugin_glyph.dart';
+import 'package:server_box/view/widget/plugin_job_sheet.dart';
 import 'package:server_box/view/widget/plugin_permission_sheet.dart';
 import 'package:server_box/view/widget/plugin_reactive_view.dart';
 import 'package:server_box/view/widget/plugin_ui.dart';
@@ -80,6 +81,7 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
 
   @override
   void dispose() {
+    _reactiveController.dispose();
     _apiRevision.dispose();
     super.dispose();
   }
@@ -465,10 +467,16 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
     );
   }
 
-  Future<void> _showPluginActionsSheet(ffi.PluginInfo plugin) async {
+  Future<void> _showPluginActionsSheet(
+    ffi.PluginInfo plugin, {
+    List<PluginUiHeaderAction> overflowHeaderActions = const [],
+  }) async {
     final apiCount = plugin.methods
         .where((m) => m.kind == ffi.PluginExportKind.api)
         .length;
+    final jobMethods = plugin.methods
+        .where((m) => m.kind == ffi.PluginExportKind.job)
+        .toList();
     final action = await context.showSheet<String>(
       title: plugin.title,
       child: Builder(
@@ -476,6 +484,15 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              for (var i = 0; i < overflowHeaderActions.length; i++)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(
+                    resolvePluginUiIcon(overflowHeaderActions[i].icon),
+                  ),
+                  title: Text(overflowHeaderActions[i].label),
+                  onTap: () => sheetCtx.popSheet('hdr:$i'),
+                ),
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.shield_outlined),
@@ -504,6 +521,14 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
                   trailing: Text('$apiCount', style: UIs.text12Grey),
                   onTap: () => sheetCtx.popSheet('api'),
                 ),
+              if (jobMethods.isNotEmpty)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.play_circle_outline_rounded),
+                  title: const Text('Jobs'),
+                  trailing: Text('${jobMethods.length}', style: UIs.text12Grey),
+                  onTap: () => sheetCtx.popSheet('jobs'),
+                ),
               if (plugin.hasWebUi)
                 ListTile(
                   contentPadding: EdgeInsets.zero,
@@ -530,6 +555,13 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
       actions: [Btn.cancel()],
     );
     if (!mounted || action == null) return;
+    if (action.startsWith('hdr:')) {
+      final idx = int.tryParse(action.substring(4));
+      if (idx != null && idx >= 0 && idx < overflowHeaderActions.length) {
+        await _reactiveController.dispatch(overflowHeaderActions[idx].action);
+      }
+      return;
+    }
     switch (action) {
       case 'perms':
         await _approvePendingPermissions(plugin);
@@ -547,6 +579,8 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
         }
       case 'api':
         await _showApiConsoleSheet(plugin);
+      case 'jobs':
+        await _showJobsSheet(plugin, jobMethods);
       case 'web':
         await _openWebUi(plugin);
       case 'delete':
@@ -564,6 +598,64 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
           }
         }
     }
+  }
+
+  Future<void> _showJobsSheet(
+    ffi.PluginInfo plugin,
+    List<ffi.PluginMethodInfo> jobs,
+  ) async {
+    if (!plugin.enabled || jobs.isEmpty || !mounted) return;
+    // Capture the active server before opening sheets so concurrent server-list
+    // updates can never silently redirect the job to a different host.
+    final targetServerId = _serverId;
+    final chosen = jobs.length == 1
+        ? jobs.first
+        : await context.showSheet<ffi.PluginMethodInfo>(
+            title: 'Jobs',
+            child: Builder(
+              builder: (sheetCtx) => SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (final m in jobs)
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(Icons.play_arrow_rounded),
+                        title: Text(m.name),
+                        onTap: () => sheetCtx.popSheet(m),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [Btn.cancel()],
+          );
+    if (chosen == null || !mounted) return;
+    final args = <String, Object?>{};
+    for (final param in chosen.params) {
+      final value = await context.showInputSheet(
+        title: '${chosen.name} · $param',
+        hint: param,
+      );
+      if (value == null || !mounted) return;
+      args[param] = value;
+    }
+    if (targetServerId != null) {
+      final choices = _targetChoices(ref.read(serversProvider));
+      if (!choices.any((c) => c.$1 == targetServerId)) {
+        Toast.error('Target server is no longer available');
+        return;
+      }
+    }
+    await showPluginJobSheet(
+      context,
+      pluginId: plugin.id,
+      method: chosen.name,
+      args: args,
+      title: chosen.name,
+      serverId: targetServerId,
+      sudoPrompt: _sudoPrompt,
+    );
   }
 
   @override
@@ -592,51 +684,130 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
     final okColor = PluginGlyphBadge.resolveTone(context, 'ok');
     final warnColor = PluginGlyphBadge.resolveTone(context, 'warn');
 
-    return Scaffold(
-      appBar: CustomAppBar(
-        title: Text(plugin?.title ?? _pluginId),
-        actions: [
-          if (plugin != null && selectedLabel != null)
-            Padding(
-              padding: const EdgeInsets.only(right: 4),
-              child: ActionChip(
-                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-                labelPadding: const EdgeInsets.only(right: 4),
-                avatar: Icon(Icons.circle, size: 8, color: okColor),
-                label: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 92),
-                  child: Text(
-                    selectedLabel,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 12),
+    final hasCurrentUi = _uiTreeServerId == _serverId;
+    final currentSpec = hasCurrentUi && (plugin?.enabled ?? false)
+        ? _uiSpec
+        : null;
+
+    return LayoutBuilder(
+      builder: (context, cons) {
+        final wide = cons.maxWidth >= 720;
+        final fabSpec = currentSpec?.fab;
+        final allHeaderActions =
+            currentSpec?.headerActions ?? const <PluginUiHeaderAction>[];
+        final inlineHeaderActions = wide
+            ? allHeaderActions
+            : allHeaderActions.take(1).toList(growable: false);
+        final overflowHeaderActions = wide
+            ? const <PluginUiHeaderAction>[]
+            : allHeaderActions.skip(1).toList(growable: false);
+        return Scaffold(
+          appBar: CustomAppBar(
+            title: Text(plugin?.title ?? _pluginId),
+            actions: [
+              if (currentSpec != null)
+                ValueListenableBuilder<bool>(
+                  valueListenable: _reactiveController.busyListenable,
+                  builder: (_, busy, _) => Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (final ha in inlineHeaderActions)
+                        Btn.icon(
+                          icon: Icon(resolvePluginUiIcon(ha.icon), size: 18),
+                          text: ha.label,
+                          onTap: busy
+                              ? null
+                              : () => _reactiveController.dispatch(ha.action),
+                        ),
+                      if (currentSpec.refreshAction != null)
+                        if (busy)
+                          const Padding(
+                            padding: EdgeInsets.symmetric(horizontal: 11),
+                            child: SizedBox.square(
+                              dimension: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                          )
+                        else
+                          Btn.icon(
+                            icon: const Icon(Icons.refresh, size: 18),
+                            text: libL10n.refresh,
+                            onTap: _reactiveController.refresh,
+                          ),
+                      if (wide && fabSpec != null)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: FilledButton.tonalIcon(
+                            onPressed: busy
+                                ? null
+                                : () =>
+                                      _reactiveController.dispatch(fabSpec.action),
+                            icon: Icon(resolvePluginUiIcon(fabSpec.icon), size: 18),
+                            label: Text(fabSpec.label),
+                          ),
+                        ),
+                    ],
                   ),
                 ),
-                visualDensity: VisualDensity.compact,
-                onPressed: () => _pickServer(plugin, choices),
-              ),
-            ),
-          if (plugin != null)
-            Btn.icon(
-              icon: const Icon(Icons.more_vert),
-              text: MaterialLocalizations.of(context).showMenuTooltip,
-              onTap: () => _showPluginActionsSheet(plugin),
-            ),
-        ],
-      ),
-      body: asyncState.isLoading && plugin == null
-          ? const Center(child: SizedLoading.medium)
-          : plugin == null
-          ? Center(child: Text(libL10n.empty, style: UIs.text13Grey))
-          : _buildScrollBody(context, plugin, warnColor),
+              if (plugin != null && selectedLabel != null)
+                Padding(
+                  padding: const EdgeInsets.only(right: 4),
+                  child: ActionChip(
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    labelPadding: const EdgeInsets.only(right: 4),
+                    avatar: Icon(Icons.circle, size: 8, color: okColor),
+                    label: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 92),
+                      child: Text(
+                        selectedLabel,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => _pickServer(plugin, choices),
+                  ),
+                ),
+              if (plugin != null)
+                Btn.icon(
+                  icon: const Icon(Icons.more_vert),
+                  text: MaterialLocalizations.of(context).showMenuTooltip,
+                  onTap: () => _showPluginActionsSheet(
+                    plugin,
+                    overflowHeaderActions: overflowHeaderActions,
+                  ),
+                ),
+            ],
+          ),
+          floatingActionButton: !wide && fabSpec != null
+              ? ValueListenableBuilder<bool>(
+                  valueListenable: _reactiveController.busyListenable,
+                  builder: (_, busy, _) => FloatingActionButton(
+                    tooltip: fabSpec.label,
+                    onPressed: busy
+                        ? null
+                        : () => _reactiveController.dispatch(fabSpec.action),
+                    child: Icon(resolvePluginUiIcon(fabSpec.icon)),
+                  ),
+                )
+              : null,
+          body: asyncState.isLoading && plugin == null
+              ? const Center(child: SizedLoading.medium)
+              : plugin == null
+              ? Center(child: Text(libL10n.empty, style: UIs.text13Grey))
+              : _buildScrollBody(context, plugin, warnColor, hasFab: !wide && fabSpec != null),
+        );
+      },
     );
   }
 
   Widget _buildScrollBody(
     BuildContext context,
     ffi.PluginInfo plugin,
-    Color warnColor,
-  ) {
+    Color warnColor, {
+    required bool hasFab,
+  }) {
     final hasCurrentUi = _uiTreeServerId == _serverId;
     final currentSpec = hasCurrentUi ? _uiSpec : null;
     final currentTree = hasCurrentUi ? _uiTree : null;
@@ -644,7 +815,7 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
       physics: currentSpec?.refreshAction != null
           ? const AlwaysScrollableScrollPhysics()
           : null,
-      padding: const EdgeInsets.all(13),
+      padding: EdgeInsets.fromLTRB(13, 13, 13, hasFab ? 88 : 13),
       children: [
         if (plugin.pendingPermissions.isNotEmpty) ...[
           CardX(
@@ -707,6 +878,15 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
               sessionId: '${_reactiveSessionBase}_${_serverId ?? ''}',
               spec: currentSpec,
               controller: _reactiveController,
+              onRunJob: (method, args, title) => showPluginJobSheet(
+                context,
+                pluginId: plugin.id,
+                method: method,
+                args: args,
+                title: title,
+                serverId: _serverId,
+                sudoPrompt: _sudoPrompt,
+              ),
               onRemoteAction: (actionId, payload, {required isPoll}) =>
                   _onReactiveAction(
                     plugin,

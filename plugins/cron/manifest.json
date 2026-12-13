@@ -1,0 +1,20 @@
+{
+  "publisher": "lk",
+  "name": "cron",
+  "version": "0.2.0",
+  "api": 2,
+  "kind": "wasm",
+  "title": {
+    "en": "Cron Tasks",
+    "zh": "定时任务"
+  },
+  "description": {
+    "en": "Inspect, edit, toggle, and run user crontab schedules with live log streaming.",
+    "zh": "查看、编辑、启停并实时运行用户 crontab 定时任务。"
+  },
+  "glyph": "cron",
+  "tone": "teal",
+  "permissions": ["process"],
+  "keywords": ["cron", "crontab", "schedule", "timer"],
+  "os": ["linux", "macos"]
+}
