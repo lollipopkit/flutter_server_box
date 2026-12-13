@@ -83,13 +83,17 @@
   }
 
   /// Applies host-supplied initial/navigation state (e.g. Spotlight query) to
-  /// matching keys declared in `spec.initialState` without allocating new keys.
+  /// matching keys declared in `spec.initialState` without subscribing the
+  /// caller's `$effect` to editable store keys.
   export function applyState(patch: Record<string, unknown>) {
-    for (const [k, v] of Object.entries(patch)) {
-      if (k in spec.initialState && (k in store || Object.keys(store).length < MAX_STORE_KEYS)) {
-        store[k] = v
+    const current = store
+    untrack(() => {
+      for (const [k, v] of Object.entries(patch)) {
+        if (k in spec.initialState && (k in current || Object.keys(current).length < MAX_STORE_KEYS)) {
+          current[k] = v
+        }
       }
-    }
+    })
   }
 
   function setupPoll(s: UiSpec) {

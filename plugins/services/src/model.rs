@@ -488,6 +488,7 @@ const SYSTEMD_TYPES: &str = "service,socket,mount,timer";
 
 const SYSTEMD_DETAIL_PROPERTIES: &[&str] = &[
     "Id",
+    "ActiveState",
     "UnitFileState",
     "SubState",
     "Result",
@@ -499,6 +500,20 @@ const SYSTEMD_DETAIL_PROPERTIES: &[&str] = &[
     "InactiveExitTimestamp",
     "NextElapseUSecRealtime",
 ];
+
+fn escape_posix_ere(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for ch in value.chars() {
+        if matches!(
+            ch,
+            '\\' | '.' | '^' | '$' | '*' | '+' | '?' | '(' | ')' | '[' | ']' | '{' | '}' | '|'
+        ) {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+    out
+}
 
 impl ServiceManagerType {
     fn systemctl(scope: ServiceScope) -> &'static str {
@@ -541,7 +556,7 @@ impl ServiceManagerType {
                 .collect::<Vec<_>>()
                 .join(" ");
             format!(
-                "date +%s; env TZ=UTC LC_ALL=C {} show --no-pager --property={} -- {patterns}",
+                "env TZ=UTC LC_ALL=C {} show --no-pager --property={} -- {patterns}; rc=$?; printf '\\n__SBM_NOW__=%s\\n' \"$(date +%s)\"; exit $rc",
                 Self::systemctl(scope),
                 SYSTEMD_DETAIL_PROPERTIES.join(","),
             )
@@ -588,10 +603,13 @@ impl ServiceManagerType {
                 Self::journalctl(unit.scope),
                 shell_quote_unix(&unit.full_name)
             )),
-            Self::Procd => Some(format!(
-                "out=$(logread -e {}) || exit $?; [ -n \"$out\" ] && printf '%s\\n' \"$out\" | tail -n {lines} || true",
-                shell_quote_unix(&unit.name)
-            )),
+            Self::Procd => {
+                let pat = format!("(^|[[:space:]]){}(\\[[0-9]+\\])?:", escape_posix_ere(&unit.name));
+                Some(format!(
+                    "out=$(logread -e {}) || exit $?; [ -n \"$out\" ] && printf '%s\\n' \"$out\" | tail -n {lines} || true",
+                    shell_quote_unix(&pat)
+                ))
+            }
             Self::Openrc => None,
         }
     }
@@ -603,10 +621,10 @@ impl ServiceManagerType {
                 Self::journalctl(unit.scope),
                 shell_quote_unix(&unit.full_name)
             )),
-            Self::Procd => Some(format!(
-                "logread -e {} -f",
-                shell_quote_unix(&unit.name)
-            )),
+            Self::Procd => {
+                let pat = format!("(^|[[:space:]]){}(\\[[0-9]+\\])?:", escape_posix_ere(&unit.name));
+                Some(format!("logread -e {} -f", shell_quote_unix(&pat)))
+            }
             Self::Openrc => None,
         }
     }
@@ -662,10 +680,25 @@ fn merge_scope_units(
     loaded: Vec<ServiceUnit>,
     installed_files: Vec<ServiceUnit>,
 ) -> Vec<ServiceUnit> {
-    let mut seen: BTreeSet<String> = loaded.iter().map(ServiceUnit::key).collect();
+    let mut index_by_key: HashMap<String, usize> = loaded
+        .iter()
+        .enumerate()
+        .map(|(i, u)| (u.key(), i))
+        .collect();
     let mut merged = loaded;
     for unit in installed_files {
-        if seen.insert(unit.key()) {
+        if let Some(&idx) = index_by_key.get(&unit.key()) {
+            // Preserve startup metadata from `list-unit-files` on loaded units in
+            // case `systemctl show` fails or omits `UnitFileState`.
+            let target = &mut merged[idx];
+            if target.unit_file_state.is_none() {
+                target.unit_file_state = unit.unit_file_state;
+            }
+            if target.enabled.is_none() && unit.enabled.is_some() {
+                target.set_enabled(unit.enabled);
+            }
+        } else {
+            index_by_key.insert(unit.key(), merged.len());
             merged.push(unit);
         }
     }
@@ -681,27 +714,29 @@ pub fn parse_systemd_listing(
         });
     }
     let system_loaded = parse_list_units(&outputs.system_list.stdout, ServiceScope::System);
-    let system_files = if outputs.system_unit_files.succeeded() {
-        parse_unit_files(&outputs.system_unit_files.stdout, ServiceScope::System)
-    } else {
+    let sys_files_failed = !outputs.system_unit_files.succeeded();
+    let system_files = if sys_files_failed {
         Vec::new()
+    } else {
+        parse_unit_files(&outputs.system_unit_files.stdout, ServiceScope::System)
     };
     let system_units = merge_scope_units(system_loaded, system_files);
 
     let user_failed = !outputs.user_list.succeeded();
+    let user_files_failed = !user_failed && !outputs.user_unit_files.succeeded();
     let user_units = if user_failed {
         Vec::new()
     } else {
         let user_loaded = parse_list_units(&outputs.user_list.stdout, ServiceScope::User);
-        let user_files = if outputs.user_unit_files.succeeded() {
-            parse_unit_files(&outputs.user_unit_files.stdout, ServiceScope::User)
-        } else {
+        let user_files = if user_files_failed {
             Vec::new()
+        } else {
+            parse_unit_files(&outputs.user_unit_files.stdout, ServiceScope::User)
         };
         merge_scope_units(user_loaded, user_files)
     };
 
-    let mut details_failed = false;
+    let mut details_failed = sys_files_failed || user_files_failed;
     let mut system_sampled_at_millis = None;
     let mut user_sampled_at_millis = None;
     let mut by_key: HashMap<String, SystemdUnitDetails> = HashMap::new();
@@ -748,7 +783,12 @@ pub fn parse_systemd_listing(
         detail: if user_failed {
             outputs.user_list.detail()
         } else if details_failed {
-            outputs.system_details.detail().or_else(|| outputs.user_details.detail())
+            outputs
+                .system_details
+                .detail()
+                .or_else(|| outputs.user_details.detail())
+                .or_else(|| sys_files_failed.then(|| outputs.system_unit_files.detail()).flatten())
+                .or_else(|| user_files_failed.then(|| outputs.user_unit_files.detail()).flatten())
         } else {
             None
         },
@@ -830,6 +870,7 @@ pub fn parse_list_units(output: &str, scope: ServiceScope) -> Vec<ServiceUnit> {
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct SystemdUnitDetails {
+    pub active_state: Option<ServiceState>,
     pub unit_file_state: Option<String>,
     pub sub_state: Option<String>,
     pub result: Option<String>,
@@ -850,7 +891,7 @@ pub struct SystemdDetails {
 
 pub fn parse_details(output: &str) -> SystemdDetails {
     let lines: Vec<&str> = output.split('\n').collect();
-    let (sampled_at_millis, start) = match lines.first() {
+    let (mut sampled_at_millis, start) = match lines.first() {
         Some(first) => match first.trim().parse::<i64>() {
             Ok(seconds) => (Some(seconds * 1000), 1),
             Err(_) => (None, 0),
@@ -858,7 +899,7 @@ pub fn parse_details(output: &str) -> SystemdDetails {
         None => (None, 0),
     };
 
-    let mut details = SystemdDetails { sampled_at_millis, units: HashMap::new() };
+    let mut details = SystemdDetails { sampled_at_millis: None, units: HashMap::new() };
     let mut block: HashMap<&str, &str> = HashMap::new();
     let mut flush = |block: &mut HashMap<&str, &str>| {
         let id = block.get("Id").filter(|id| !id.is_empty()).map(|id| (*id).to_string());
@@ -869,8 +910,15 @@ pub fn parse_details(output: &str) -> SystemdDetails {
     };
 
     for line in lines.into_iter().skip(start) {
-        if line.trim().is_empty() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
             flush(&mut block);
+            continue;
+        }
+        if let Some(ts_str) = trimmed.strip_prefix("__SBM_NOW__=") {
+            if let Ok(seconds) = ts_str.trim().parse::<i64>() {
+                sampled_at_millis = Some(seconds * 1000);
+            }
             continue;
         }
         if let Some(eq) = line.find('=').filter(|index| *index > 0) {
@@ -878,6 +926,7 @@ pub fn parse_details(output: &str) -> SystemdDetails {
         }
     }
     flush(&mut block);
+    details.sampled_at_millis = sampled_at_millis;
     details
 }
 
@@ -888,7 +937,10 @@ fn details_from_block(block: &HashMap<&str, &str>) -> SystemdUnitDetails {
     let time = |key: &str| -> Option<i64> { block.get(key).and_then(|v| parse_timestamp(v)) };
 
     let result = text("Result");
+    let active_state = text("ActiveState")
+        .and_then(|s| ServiceState::from_systemd_active(&s.to_ascii_lowercase()));
     SystemdUnitDetails {
+        active_state,
         unit_file_state: text("UnitFileState"),
         sub_state: text("SubState"),
         result: result.filter(|value| value != "success"),
@@ -963,29 +1015,36 @@ pub fn with_details(unit: &ServiceUnit, details: Option<&SystemdUnitDetails>) ->
     let Some(details) = details else {
         return unit.clone();
     };
-    let enabled = match details.unit_file_state.as_deref() {
+    let mut merged = unit.clone();
+    if let Some(state) = details.active_state {
+        merged.state = state;
+        merged.needs_attention = state.needs_attention();
+        merged.sub_state = details.sub_state.clone().or_else(|| unit.sub_state.clone());
+        merged.since_millis = match state {
+            ServiceState::Running => details.active_enter_millis,
+            ServiceState::Stopped | ServiceState::Failed => details.inactive_enter_millis,
+            ServiceState::Starting => details.inactive_exit_millis,
+            ServiceState::Stopping => details.active_exit_millis,
+            ServiceState::Unknown => None,
+        };
+    }
+    if let Some(ref ufs) = details.unit_file_state {
+        merged.unit_file_state = Some(ufs.clone());
+    }
+    let effective_enabled = match merged.unit_file_state.as_deref() {
         Some("enabled" | "enabled-runtime") => Some(true),
         Some("disabled") => Some(false),
-        _ => None,
+        Some(_) => None,
+        None => merged.enabled,
     };
-    let failed = unit.state == ServiceState::Failed;
-    let mut merged = unit.clone();
-    merged.sub_state = details.sub_state.clone().or_else(|| unit.sub_state.clone());
-    merged.unit_file_state = details.unit_file_state.clone();
-    merged.set_enabled(enabled);
+    merged.set_enabled(effective_enabled);
+    let failed = merged.state == ServiceState::Failed;
     merged.result = failed.then(|| details.result.clone()).flatten();
     merged.exit_status = (failed && details.result.as_deref() == Some("exit-code"))
         .then_some(details.exit_status)
         .flatten();
     merged.memory_bytes = details.memory_bytes;
-    merged.since_millis = match unit.state {
-        ServiceState::Running => details.active_enter_millis,
-        ServiceState::Stopped | ServiceState::Failed => details.inactive_enter_millis,
-        ServiceState::Starting => details.inactive_exit_millis,
-        ServiceState::Stopping => details.active_exit_millis,
-        ServiceState::Unknown => None,
-    };
-    merged.next_elapse_millis = (unit.unit_type == ServiceUnitType::Timer)
+    merged.next_elapse_millis = (merged.unit_type == ServiceUnitType::Timer)
         .then_some(details.next_elapse_millis)
         .flatten();
     merged
@@ -1093,14 +1152,19 @@ pub fn parse_procd_listing(outputs: &ProcdOutputs<'_>) -> Result<ServiceListing,
     }
     let enabled_by_name = parse_procd_catalog(&outputs.catalog.stdout);
 
+    let mut status_failed = false;
     let mut detail = None;
     let mut states = HashMap::new();
     if outputs.status.succeeded() {
         match parse_procd_states(&outputs.status.stdout) {
             Ok(parsed) => states = parsed,
-            Err(error) => detail = Some(error.to_string()),
+            Err(error) => {
+                status_failed = true;
+                detail = Some(error.to_string());
+            }
         }
     } else {
+        status_failed = true;
         detail = outputs.status.detail();
     }
 
@@ -1117,7 +1181,7 @@ pub fn parse_procd_listing(outputs: &ProcdOutputs<'_>) -> Result<ServiceListing,
 
     Ok(ServiceListing {
         units,
-        notice: detail.as_ref().map(|_| ServiceListingNotice::DetailsUnavailable),
+        notice: status_failed.then_some(ServiceListingNotice::DetailsUnavailable),
         detail,
         sampled_at_millis: None,
         system_sampled_at_millis: None,
@@ -1461,8 +1525,8 @@ ignored.target loaded active active Multi-User System
         assert_eq!(units[2].unit_type, ServiceUnitType::Timer);
 
         let details_raw = "\
-1770000000
 Id=sshd.service
+ActiveState=active
 UnitFileState=enabled
 SubState=running
 Result=success
@@ -1471,12 +1535,15 @@ MemoryCurrent=12582912
 ActiveEnterTimestamp=Mon 2026-02-02 00:00:00 UTC
 
 Id=broken.service
+ActiveState=failed
 UnitFileState=disabled
 SubState=failed
 Result=exit-code
 ExecMainStatus=127
 MemoryCurrent=[not set]
 InactiveEnterTimestamp=Mon 2026-02-02 01:00:00 UTC
+
+__SBM_NOW__=1770000000
 ";
         let parsed = parse_details(details_raw);
         assert_eq!(parsed.sampled_at_millis, Some(1_770_000_000_000));

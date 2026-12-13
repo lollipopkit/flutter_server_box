@@ -192,7 +192,7 @@
   const kindLabel = (k: SearchItem['kind']) => app(ITEM[k].app)?.title($LL) ?? k
 
   function openItem(i: SearchItem) {
-    if (i.kind === 'service' && !app('lk.services')) return
+    if (i.kind === 'service' && !app('lk.services')?.available(desk.caps)) return
     desk.spotlight = false
     switch (i.kind) {
       case 'file': {

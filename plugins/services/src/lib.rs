@@ -793,7 +793,7 @@ pub fn build_listing_patch(
         .set("hasUserScope", show_scope)
         .set("units", Value::Array(rows));
 
-    if !show_scope {
+    if !show_scope || listing.notice == Some(ServiceListingNotice::UserScopeUnavailable) {
         res = res.set("scopeFilter", "all");
     }
     res
@@ -1201,44 +1201,17 @@ mod guest {
                         return Err(Error::Internal(msg));
                     }
 
-                    // Mutation succeeded: decouple post-mutation refresh failures so a
-                    // completed action is never misreported as failed.
+                    // Mutation succeeded: return immediately and schedule the refresh in a
+                    // separate host request via `UiEffect::Trigger` so a slow refresh cannot
+                    // cause the completed action to expire the host wall-clock deadline.
                     let ok_msg = format!("{} {}", op.past_tense(), unit.full_name);
-                    match load_supported() {
-                        Ok((probe, Some((mgr, refreshed)))) => {
-                            let mut patch = build_listing_patch(&probe, mgr, &refreshed);
-                            if from_detail {
-                                if let Some(updated) = refreshed.units.iter().find(|u| u.key() == key) {
-                                    let (log, log_err) = match fetch_recent_log(mgr, updated) {
-                                        Ok(pair) => pair,
-                                        Err(err) => (None, Some(error_message(&err))),
-                                    };
-                                    patch = apply_detail_patch(
-                                        patch,
-                                        mgr,
-                                        updated,
-                                        refreshed.sampled_at_for(updated.scope),
-                                        log.as_ref(),
-                                        log_err.as_deref(),
-                                    );
-                                } else {
-                                    patch = patch.effect(UiEffect::PopPage);
-                                }
-                            }
-                            patch.toast(UiTone::Success, truncate_utf8(&ok_msg, 512))
-                        }
-                        Ok(_) => UiActionResult::new().toast(
-                            UiTone::Warning,
-                            truncate_utf8(&format!("{ok_msg}, but manager probe changed"), 512),
-                        ),
-                        Err(err) => UiActionResult::new().toast(
-                            UiTone::Warning,
-                            truncate_utf8(
-                                &format!("{ok_msg}, but refresh failed: {}", error_message(&err)),
-                                512,
-                            ),
-                        ),
+                    let mut res = UiActionResult::new()
+                        .toast(UiTone::Success, truncate_utf8(&ok_msg, 512))
+                        .effect(UiEffect::Trigger { action: "load".into() });
+                    if from_detail {
+                        res = res.effect(UiEffect::PopPage);
                     }
+                    res
                 }
                 "view_status" | "view_definition" => {
                     let key = arg_key(&args);
@@ -1253,9 +1226,17 @@ mod guest {
                     } else {
                         manager.unit_status_command(unit)
                     };
+                    let out = exec_cmd(&cmd)?;
+                    if is_def && !out.succeeded() {
+                        let msg = out.combined();
+                        return Err(Error::Internal(if msg.is_empty() {
+                            format!("reading unit file for {} exited with {}", unit.full_name, out.status)
+                        } else {
+                            msg
+                        }));
+                    }
                     // `systemctl status` and `rc-service status` legitimately exit non-zero for
                     // stopped/failed units; combine stdout + stderr verbatim.
-                    let out = exec_cmd(&cmd)?;
                     let text = out.combined();
                     let lines = lines_from_output(
                         &text,

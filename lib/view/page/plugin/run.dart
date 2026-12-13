@@ -100,6 +100,7 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
       _pluginId = nextPluginId;
       _serverId = nextServerId;
       _reactiveSessionBase = 'plugin_run_${++_sessionSeq}_$_pluginId';
+      _uiRequestSeq++;
       _attemptedRenderKey = null;
       _uiTree = null;
       _uiSpec = null;
