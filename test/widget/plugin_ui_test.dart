@@ -500,7 +500,7 @@ void main() {
     expect(find.text('Server srv-a'), findsOneWidget);
 
     // Switch target server to Beta (whose render fails): Alpha's stale UI must disappear.
-    await tester.tap(find.byType(ActionChip));
+    await tester.tap(find.text('Alpha'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Beta'));
     await tester.pumpAndSettle();
