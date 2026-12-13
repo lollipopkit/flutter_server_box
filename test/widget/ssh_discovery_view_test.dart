@@ -11,13 +11,12 @@ import 'package:server_box/core/extension/context/locale.dart' as app_locale;
 import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/core/ssh_discovery/ssh_discovery.dart';
+import 'package:server_box/core/ssh_discovery/ssh_host_draft.dart';
 import 'package:server_box/data/model/bmc/bmc_cfg.dart';
 import 'package:server_box/data/model/route/credential.dart' as route;
-import 'package:server_box/data/model/route/legacy_spi.dart';
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/pve_config.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
@@ -32,21 +31,37 @@ final _l10n = AppLocalizationsEn();
 
 Future<HostKeyId?> _noKey(SshNode _, {String? prefer}) async => null;
 
+/// A draft with a fixed [id], for asserting where it goes.
+SshHostDraft _draft(
+  String id,
+  String host, {
+  String? name,
+  int port = 22,
+  String? tailscaleAccountId,
+  List<String> jumps = const [],
+  ({String host, int port})? alternate,
+}) => SshHostDraft(
+  name: name ?? host,
+  host: host,
+  port: port,
+  tailscaleAccountId: tailscaleAccountId,
+  jumpServerIds: jumps,
+).withId(id).withAlternate(alternate);
+
 DiscoveredSshHost _host(
   String ip, {
   int port = 22,
   String? name,
   String? detail,
-  List<LegacySpiData> via = const [],
+  List<SshHostDraft> via = const [],
 }) => DiscoveredSshHost(
   key: '$ip:$port',
-  server: LegacySpiData(
-    base: Spi(name: name ?? ip, id: 'id-$ip'),
-    ssh: SshCredential(
-      ip: ip,
-      port: port,
-      jumpIds: [for (final v in via) v.base.id],
-    ),
+  server: _draft(
+    'id-$ip',
+    ip,
+    name: name,
+    port: port,
+    jumps: [for (final v in via) v.id],
   ),
   detail: detail,
   via: via,
@@ -255,10 +270,7 @@ void main() {
         (type: 'ssh-ed25519', fingerprint: 'SHA256:same');
     final ts = DiscoveredSshHost(
       key: 'nas-ts',
-      server: const LegacySpiData(
-        base: Spi(name: 'nas', id: 'ts-nas'),
-        ssh: SshCredential(ip: 'nas.example.ts.net'),
-      ),
+      server: _draft('ts-nas', 'nas.example.ts.net', name: 'nas'),
     );
     await pump(
       tester,
@@ -418,16 +430,13 @@ void main() {
   });
 
   group('planDiscoveredServers', () {
-    const bastion = LegacySpiData(
-      base: Spi(name: 'bastion', id: 'b'),
-      ssh: SshCredential(ip: 'bastion.example.com'),
-    );
+    final bastion = _draft('b', 'bastion.example.com', name: 'bastion');
 
     test('a host brings its hops first, once', () {
       final a = _host('10.0.0.1', via: [bastion]);
       final b = _host('10.0.0.2', via: [bastion]);
       final plan = planDiscoveredServers([a, b], const []);
-      expect(plan.add.map((e) => e.base.id), ['b', 'id-10.0.0.1', 'id-10.0.0.2']);
+      expect(plan.add.map((e) => e.id), ['b', 'id-10.0.0.1', 'id-10.0.0.2']);
     });
 
     test('a hop that is a server already is pointed at, not added', () {
@@ -442,70 +451,63 @@ void main() {
         nodesById: kept.nodesById,
         credentialsById: kept.credentialsById,
       );
-      expect(plan.add.map((e) => e.base.id), ['id-10.0.0.1']);
-      expect(plan.add.single.ssh!.resolvedJumpIds, ['kept']);
+      expect(plan.add.map((e) => e.id), ['id-10.0.0.1']);
+      expect(plan.add.single.jumpServerIds, ['kept']);
       expect(plan.ids['b'], 'kept');
     });
 
     test('one machine picked from two sources is added once', () {
       final lan = _host('192.168.1.5');
-      const cfg = DiscoveredSshHost(
+      final cfg = DiscoveredSshHost(
         key: 'nas',
-        server: LegacySpiData(
-          base: Spi(name: 'nas', id: 'cfg-nas'),
-          ssh: SshCredential(ip: '192.168.1.5'),
-        ),
+        server: _draft('cfg-nas', '192.168.1.5', name: 'nas'),
         userKnown: true,
       );
       final plan = planDiscoveredServers([lan, cfg], const []);
-      expect(plan.add.map((e) => e.base.id), ['id-192.168.1.5']);
+      expect(plan.add.map((e) => e.id), ['id-192.168.1.5']);
       expect(plan.ids['cfg-nas'], 'id-192.168.1.5');
     });
 
     test('a hop at a merged-away address is the server it went into', () {
-      const merged = DiscoveredSshHost(
+      final merged = DiscoveredSshHost(
         key: 'bastion',
-        server: LegacySpiData(
-          base: Spi(name: 'bastion', id: 'ts-b'),
-          ssh: SshCredential(
-            ip: 'bastion.example.ts.net',
-            alterUrl: 'root@bastion.example.com:22',
-          ),
+        server: _draft(
+          'ts-b',
+          'bastion.example.ts.net',
+          name: 'bastion',
+          alternate: (host: 'bastion.example.com', port: 22),
         ),
       );
       final plan = planDiscoveredServers([
         merged,
         _host('10.0.0.1', via: [bastion]),
       ], const []);
-      expect(plan.add.map((e) => e.base.id), ['ts-b', 'id-10.0.0.1']);
-      expect(plan.add.last.ssh!.resolvedJumpIds, ['ts-b']);
+      expect(plan.add.map((e) => e.id), ['ts-b', 'id-10.0.0.1']);
+      expect(plan.add.last.jumpServerIds, ['ts-b']);
     });
 
     test('alternate-address matching scopes by tailscaleAccountId', () {
-      const tsMerged = DiscoveredSshHost(
+      final tsMerged = DiscoveredSshHost(
         key: 'bastion-ts',
-        server: LegacySpiData(
-          base: Spi(name: 'bastion', id: 'ts-b'),
-          ssh: SshCredential(
-            ip: 'bastion.example.ts.net',
-            alterUrl: 'root@bastion.example.com:22',
-            tailscaleAccountId: 'acct-a',
-          ),
-        ),
-      );
-      const sameAcctHop = LegacySpiData(
-        base: Spi(name: 'bastion-a', id: 'hop-a'),
-        ssh: SshCredential(
-          ip: 'bastion.example.com',
+        server: _draft(
+          'ts-b',
+          'bastion.example.ts.net',
+          name: 'bastion',
           tailscaleAccountId: 'acct-a',
+          alternate: (host: 'bastion.example.com', port: 22),
         ),
       );
-      const otherAcctHop = LegacySpiData(
-        base: Spi(name: 'bastion-b', id: 'hop-b'),
-        ssh: SshCredential(
-          ip: 'bastion.example.com',
-          tailscaleAccountId: 'acct-b',
-        ),
+      final sameAcctHop = _draft(
+        'hop-a',
+        'bastion.example.com',
+        name: 'bastion-a',
+        tailscaleAccountId: 'acct-a',
+      );
+      final otherAcctHop = _draft(
+        'hop-b',
+        'bastion.example.com',
+        name: 'bastion-b',
+        tailscaleAccountId: 'acct-b',
       );
 
       final mismatched = planDiscoveredServers([
@@ -514,7 +516,7 @@ void main() {
         _host('10.0.0.2', via: [otherAcctHop]),
       ], const []);
       expect(
-        mismatched.add.map((e) => e.base.id),
+        mismatched.add.map((e) => e.id),
         containsAll(['ts-b', 'b', 'hop-b']),
       );
       expect(mismatched.ids['b'], 'b');
@@ -524,26 +526,20 @@ void main() {
         tsMerged,
         _host('10.0.0.3', via: [sameAcctHop]),
       ], const []);
-      expect(matched.add.map((e) => e.base.id), ['ts-b', 'id-10.0.0.3']);
+      expect(matched.add.map((e) => e.id), ['ts-b', 'id-10.0.0.3']);
       expect(matched.ids['hop-a'], 'ts-b');
     });
 
     test('each server after its hops, along a chain', () {
-      const edge = LegacySpiData(
-        base: Spi(name: 'edge', id: 'e'),
-        ssh: SshCredential(ip: '10.0.0.1', jumpIds: ['b']),
-      );
-      const e = DiscoveredSshHost(key: 'edge', server: edge, via: [bastion]);
-      const d = DiscoveredSshHost(
+      final edge = _draft('e', '10.0.0.1', name: 'edge', jumps: const ['b']);
+      final e = DiscoveredSshHost(key: 'edge', server: edge, via: [bastion]);
+      final d = DiscoveredSshHost(
         key: 'db',
-        server: LegacySpiData(
-          base: Spi(name: 'db', id: 'd'),
-          ssh: SshCredential(ip: '10.0.0.2', jumpIds: ['e']),
-        ),
+        server: _draft('d', '10.0.0.2', name: 'db', jumps: const ['e']),
         via: [bastion, edge],
       );
       final plan = planDiscoveredServers([e, d], const []);
-      expect(plan.add.map((s) => s.base.id), ['b', 'e', 'd']);
+      expect(plan.add.map((s) => s.id), ['b', 'e', 'd']);
     });
 
     test('names already taken get a suffix', () {
@@ -554,15 +550,12 @@ void main() {
         nodesById: nas.nodesById,
         credentialsById: nas.credentialsById,
       );
-      expect(plan.add.single.base.name, isNot('pi'));
+      expect(plan.add.single.name, isNot('pi'));
     });
   });
 
   testWidgets('a host whose hop fails to add is not added', (tester) async {
-    const bastion = LegacySpiData(
-      base: Spi(name: 'bastion', id: 'b'),
-      ssh: SshCredential(ip: 'bastion.example.com'),
-    );
+    final bastion = _draft('b', 'bastion.example.com', name: 'bastion');
     await pump(
       tester,
       SshDiscoveryView.batch(

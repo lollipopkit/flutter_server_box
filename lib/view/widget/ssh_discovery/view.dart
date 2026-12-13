@@ -11,10 +11,11 @@ import 'package:server_box/core/ssh/host_key_probe.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/core/ssh_discovery/sources.dart';
 import 'package:server_box/core/ssh_discovery/ssh_discovery.dart';
+import 'package:server_box/core/ssh_discovery/ssh_host_draft.dart';
 import 'package:server_box/core/utils/server_dedup.dart';
 import 'package:server_box/data/model/route/credential.dart' as route;
-import 'package:server_box/data/model/route/legacy_spi.dart';
 import 'package:server_box/data/model/route/node.dart';
+import 'package:server_box/data/model/route/route_ids.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/store/credential.dart';
@@ -606,7 +607,7 @@ final class _SshDiscoveryViewState extends ConsumerState<SshDiscoveryView> {
         ? st.hosts
         : st.hosts.where(
             (h) => [
-              h.server.base.name,
+              h.server.name,
               h.address,
               ?h.detail,
             ].any((e) => e.toLowerCase().contains(query)),
@@ -682,9 +683,9 @@ final class _SshDiscoveryViewState extends ConsumerState<SshDiscoveryView> {
     _SshDiscoveryState ui,
   ) {
     final key = _keyOf(source, h);
-    final user = h.server.ssh?.user;
+    final user = h.server.user;
     final address = [
-      if (!h.unnamed) '${user == null || user == 'root' ? '' : '$user@'}${h.host}',
+      if (!h.unnamed) '${user == 'root' ? '' : '$user@'}${h.host}',
       if (h.port != 22) '${h.port}',
     ].join(':');
     final subtitle = [
@@ -703,7 +704,7 @@ final class _SshDiscoveryViewState extends ConsumerState<SshDiscoveryView> {
         offline ? Opacity(opacity: .5, child: child) : child;
     return ListTile(
       leading: dim(const Icon(Icons.dns_outlined)),
-      title: dim(Text(h.server.base.name, style: h.unnamed ? _mono : null)),
+      title: dim(Text(h.server.name, style: h.unnamed ? _mono : null)),
       subtitle: subtitle.isEmpty
           ? null
           : dim(

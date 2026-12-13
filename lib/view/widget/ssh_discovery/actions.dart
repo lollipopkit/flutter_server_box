@@ -81,17 +81,7 @@ extension _Actions on _SshDiscoveryViewState {
             .values
             .any(SpiRouteQuery.isLocalServer);
         var selfWasAdded = false;
-        if (!hasLocal &&
-            await _add(
-              notifier,
-              LegacySpiData(
-                base: Spi(
-                  name: Platform.localHostname,
-                  id: ShortId.generate(),
-                ),
-                local: true,
-              ),
-            )) {
+        if (!hasLocal && await _addThisDevice(notifier)) {
           selfWasAdded = true;
           added++;
         }
@@ -111,22 +101,22 @@ extension _Actions on _SshDiscoveryViewState {
       final failed = <String>{};
       for (final data in plan.add) {
         final ok =
-            !data.resolvedJumpIds.any(failed.contains) &&
+            !data.jumpServerIds.any(failed.contains) &&
             await _add(
               notifier,
               data,
-              resolvedJumpNodes: plan.jumpNodeOverrides[data.base.id],
+              resolvedJumpNodes: plan.jumpNodeOverrides[data.id],
             );
         if (ok) {
           added++;
         } else {
-          failed.add(data.base.id);
+          failed.add(data.id);
         }
       }
       if (!mounted) return;
       final addedKeys = <String>[];
       for (final MapEntry(:key, value: h) in merged.hosts.entries) {
-        if (failed.contains(plan.ids[h.server.base.id])) continue;
+        if (failed.contains(plan.ids[h.server.id])) continue;
         // Its other addresses went into it, and are done with it.
         addedKeys.add(key);
         addedKeys.addAll(merged.into[key] ?? const []);
@@ -152,28 +142,11 @@ extension _Actions on _SshDiscoveryViewState {
     };
     // Only what is reached directly: a hop or a ProxyCommand stands between
     // this device and the key.
-    final direct = <String, ({SshNode node, String user})>{};
-    for (final MapEntry(:key, value: h) in selected.entries) {
-      final ssh = h.server.ssh;
-      if (h.via.isNotEmpty || ssh == null) continue;
-      if (ssh.proxyCommand != null ||
-          ssh.resolvedJumpIds.isNotEmpty ||
-          ssh.proxyId != null ||
-          ssh.tailscaleAccountId != null ||
-          ssh.hasTailcat) {
-        continue;
-      }
-      direct[key] = (
-        node: SshNode(
-          id: key,
-          host: ssh.ip,
-          port: ssh.port,
-          credentialId: '',
-          legacyAlgorithms: ssh.allowLegacyAlgorithms,
-        ),
-        user: ssh.user,
-      );
-    }
+    final direct = <String, SshHostDraft>{
+      for (final MapEntry(:key, value: h) in selected.entries)
+        if (h.via.isEmpty && h.server.hop == null && !h.server.indirect)
+          key: h.server,
+    };
     final known = loadKnownHostFingerprints();
     final keyOwners = <String>{
       ...servers.keys,
@@ -188,14 +161,15 @@ extension _Actions on _SshDiscoveryViewState {
     }
 
     final probe = widget.probe ?? probeHostKey;
-    final keys = await _pool(direct, (d) async {
-      final id = await probe(d.node);
+    final keys = await _pool(direct, (SshHostDraft d) async {
+      final node = d.node.copyWith(id: d.id);
+      final id = await probe(node);
       if (id == null) return null;
       return [
         id,
         // The type a server here was trusted with, when it is not this one.
         for (final type in storedTypes)
-          if (type != id.type) await probe(d.node, prefer: type),
+          if (type != id.type) await probe(node, prefer: type),
       ].nonNulls.toList();
     });
     if (keys == null || !mounted) return null;
@@ -256,14 +230,11 @@ extension _Actions on _SshDiscoveryViewState {
       final named = group
           .map((k) => selected[k] ?? currentSelected[k]!)
           .firstWhereOrNull((h) => h.userKnown);
-      final user = (named ?? main).server.ssh!.user;
+      final user = (named ?? main).server.user;
       selected[group[primary]] = main.withServer(
-        main.server.copyWith(
-          ssh: () => main.server.ssh!.copyWith(
-            user: user,
-            alterUrl: () => alt == null ? null : '$user@${alt.host}:${alt.port}',
-          ),
-        ),
+        main.server
+            .withUser(user)
+            .withAlternate(alt == null ? null : (host: alt.host, port: alt.port)),
       );
     }
     return (hosts: selected, into: into);
@@ -297,28 +268,21 @@ extension _Actions on _SshDiscoveryViewState {
 
   Future<bool> _add(
     ServersNotifier notifier,
-    LegacySpiData data, {
+    SshHostDraft data, {
     Map<String, List<String>>? resolvedJumpNodes,
   }) async {
     try {
-      final lifted = liftDiscoveredServer(
+      final server = discoveredServer(
         data,
         resolvedJumpNodes: resolvedJumpNodes,
       );
-      final hasStores =
-          getIt.isRegistered<ServerStore>() ||
-          getIt.isRegistered<NodeStore>() ||
-          getIt.isRegistered<TailscaleAccountStore>();
-      if (hasStores && lifted.pendingViaRefs.isNotEmpty) {
-        throw StateError('Unresolved route hop(s) for ${data.base.name}');
-      }
       await notifier.save(
         null,
-        lifted.spi,
-        ownedCredentials: lifted.credentials,
-        ownedNodes: lifted.nodes,
+        server.spi,
+        ownedCredentials: server.credentials,
+        ownedNodes: server.nodes,
         pendingTailscaleNodes: {
-          for (final n in lifted.sharedTailscaleNodes) n.id: n,
+          for (final n in server.sharedTailscaleNodes) n.id: n,
         },
       );
       return true;
@@ -328,27 +292,49 @@ extension _Actions on _SshDiscoveryViewState {
       return false;
     }
   }
+
+  /// Adds the device running the app as a server.
+  Future<bool> _addThisDevice(ServersNotifier notifier) async {
+    try {
+      final id = ShortId.generate();
+      final local = LocalNode(id: RouteIds.localNode(id), ownerServerId: id);
+      await notifier.save(
+        null,
+        Spi(
+          id: id,
+          name: Platform.localHostname,
+          routes: [ServerRoute(nodeId: local.id)],
+        ),
+        ownedNodes: [local],
+      );
+      return true;
+    } catch (e, s) {
+      Loggers.app.warning('Add this device', e, s);
+      Toast.error(libL10n.fail, body: '$e');
+      return false;
+    }
+  }
 }
 
-/// Lifts a discovered [LegacySpiData] into its route-native [LiftedServer]
-/// using the live stores when registered.
-LiftedServer liftDiscoveredServer(
-  LegacySpiData data, {
+/// [data] as the server saving it writes, its jumps reached at the nodes
+/// [resolvedJumpNodes] pins, else every enabled SSH node of the jump server.
+({
+  Spi spi,
+  List<Node> nodes,
+  List<route.Credential> credentials,
+  List<TailscaleNode> sharedTailscaleNodes,
+})
+discoveredServer(
+  SshHostDraft data, {
   Map<String, List<String>>? resolvedJumpNodes,
-}) => LegacySpi.liftData(
-  data,
-  resolveJumpNodes: (jumpId) {
-    if (resolvedJumpNodes?[jumpId] case final pinned?) return pinned;
-    if (getIt.isRegistered<ServerStore>()) {
-      return Stores.server.dialableSshNodeIdsOf(jumpId);
-    }
-    return const [];
-  },
-  proxyExists: getIt.isRegistered<NodeStore>()
-      ? (id) => Stores.node.fetchOne(id) is ProxyNode
-      : null,
-  tailscaleAccountName: getIt.isRegistered<TailscaleAccountStore>()
-      ? (id) => Stores.tailscaleAccount.fetchOne(id)?.name
+}) => data.toServer(
+  jumpNodeIds: (jumpId) =>
+      resolvedJumpNodes?[jumpId] ??
+      (getIt.isRegistered<ServerStore>()
+          ? Stores.server.dialableSshNodeIdsOf(jumpId)
+          : const []),
+  tailscaleAccountName: (id) => getIt.isRegistered<TailscaleAccountStore>()
+      ? Stores.tailscaleAccount.fetchOne(id)?.name
       : null,
 );
 
@@ -465,7 +451,7 @@ LiftedServer liftDiscoveredServer(
 /// "Already there" is an address a server connects to, its alternate
 /// included: a hop at the address merged into another server is that server.
 ({
-  List<LegacySpiData> add,
+  List<SshHostDraft> add,
   Map<String, String> ids,
   Map<String, String> matchedNodeIds,
   Map<String, Map<String, List<String>>> jumpNodeOverrides,
@@ -478,40 +464,27 @@ planDiscoveredServers(
 }) {
   final ids = <String, String>{};
   final matchedNodeIds = <String, String>{};
-  final fresh = <LegacySpiData>[];
+  final fresh = <SshHostDraft>[];
 
-  bool reachesLegacy(
-    LegacySpiData server,
-    LegacySpiData target, {
+  /// Whether [server] reaches [target]'s address, its alternate included.
+  bool reaches(
+    SshHostDraft server,
+    SshHostDraft target, {
     required bool user,
   }) {
-    if (DiscoveredSshHost.sameLegacyHost(target, server, user: user)) {
+    if (DiscoveredSshHost.sameDraftHost(target, server, user: user)) {
       return true;
     }
-    final ssh = server.ssh, other = target.ssh;
-    if (server.local ||
-        target.local ||
-        ssh == null ||
-        other == null ||
-        ssh.hasTailcat ||
-        other.hasTailcat) {
-      return false;
-    }
-    if (ssh.alterUrl == null) return false;
-    try {
-      final (ip, usr, port) = ssh.parseAlterUrl();
-      return ip == other.ip &&
-          port == other.port &&
-          ssh.tailscaleAccountId?.trim().selfNotEmptyOrNull ==
-              other.tailscaleAccountId?.trim().selfNotEmptyOrNull &&
-          (!user || usr == other.user);
-    } catch (_) {
-      return false;
-    }
+    final alt = server.alternate;
+    return alt != null &&
+        alt.host == target.host &&
+        alt.port == target.port &&
+        server.tailscaleAccountId == target.tailscaleAccountId &&
+        (!user || server.user == target.user);
   }
 
-  void take(LegacySpiData data, {required bool user}) {
-    if (ids.containsKey(data.base.id)) return;
+  void take(SshHostDraft data, {required bool user}) {
+    if (ids.containsKey(data.id)) return;
     for (final e in existing) {
       final matchedNodeId = DiscoveredSshHost.matchingRouteNodeId(
         data,
@@ -521,19 +494,19 @@ planDiscoveredServers(
         credentialsById: credentialsById,
       );
       if (matchedNodeId != null) {
-        ids[data.base.id] = e.id;
-        matchedNodeIds[data.base.id] = matchedNodeId;
+        ids[data.id] = e.id;
+        matchedNodeIds[data.id] = matchedNodeId;
         return;
       }
     }
     final freshMatch = fresh.firstWhereOrNull(
-      (e) => reachesLegacy(e, data, user: user),
+      (e) => reaches(e, data, user: user),
     );
     if (freshMatch != null) {
-      ids[data.base.id] = freshMatch.base.id;
+      ids[data.id] = freshMatch.id;
       return;
     }
-    ids[data.base.id] = data.base.id;
+    ids[data.id] = data.id;
     fresh.add(data);
   }
 
@@ -550,15 +523,15 @@ planDiscoveredServers(
   }
   // Each server after the hops it jumps through: a jump must name a server
   // that exists by the time it is added.
-  final byId = {for (final data in fresh) data.base.id: data};
-  final ordered = <LegacySpiData>[];
+  final byId = {for (final data in fresh) data.id: data};
+  final ordered = <SshHostDraft>[];
   final placed = <String>{};
-  void place(LegacySpiData data, Set<String> visiting) {
-    if (placed.contains(data.base.id) || !visiting.add(data.base.id)) return;
-    for (final id in data.resolvedJumpIds) {
+  void place(SshHostDraft data, Set<String> visiting) {
+    if (placed.contains(data.id) || !visiting.add(data.id)) return;
+    for (final id in data.jumpServerIds) {
       if (byId[ids[id] ?? id] case final hop?) place(hop, visiting);
     }
-    placed.add(data.base.id);
+    placed.add(data.id);
     ordered.add(data);
   }
 
@@ -566,13 +539,12 @@ planDiscoveredServers(
     place(data, {});
   }
   final jumpNodeOverrides = <String, Map<String, List<String>>>{};
-  final pointed = <LegacySpiData>[];
+  final pointed = <SshHostDraft>[];
   for (final data in ordered) {
-    final ssh = data.ssh;
-    if (ssh != null && ssh.resolvedJumpIds.isNotEmpty) {
+    if (data.jumpServerIds.isNotEmpty) {
       final overrides = <String, List<String>>{};
       final mappedJumpIds = <String>[];
-      for (final origId in ssh.resolvedJumpIds) {
+      for (final origId in data.jumpServerIds) {
         final resolvedId = ids[origId] ?? origId;
         mappedJumpIds.add(resolvedId);
         if (matchedNodeIds[origId] case final matchedNodeId?) {
@@ -581,23 +553,21 @@ planDiscoveredServers(
         }
       }
       if (overrides.isNotEmpty) {
-        jumpNodeOverrides[data.base.id] = overrides;
+        jumpNodeOverrides[data.id] = overrides;
       }
-      pointed.add(
-        data.copyWith(ssh: () => ssh.copyWith(jumpIds: () => mappedJumpIds)),
-      );
+      pointed.add(data.withJumps(mappedJumpIds));
     } else {
       pointed.add(data);
     }
   }
   final resolvedBases = ServerDeduplication.resolveNameConflicts(
-    [for (final data in pointed) data.base],
+    [for (final data in pointed) data.spi],
     existingServers: existing,
   );
   return (
     add: [
       for (var i = 0; i < pointed.length; i++)
-        pointed[i].copyWith(base: resolvedBases[i]),
+        pointed[i].withSpi(resolvedBases[i]),
     ],
     ids: ids,
     matchedNodeIds: matchedNodeIds,

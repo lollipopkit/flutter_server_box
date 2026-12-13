@@ -43,17 +43,18 @@ extension _Discovery on _ServerEditPageState {
   Future<void> _onTapDiscover() async {
     final found = await pickDiscoveredHost(context);
     if (!mounted || found == null) return;
-    final ssh = found.server.ssh;
-    if (ssh == null) return;
+    final ssh = found.server;
+    final cred = ssh.credential;
+    final controlPath = ssh.node.controlPath?.trim().selfNotEmptyOrNull;
 
     final hasJump = found.via.isNotEmpty;
-    final hasCmd = ssh.proxyCommand != null && ssh.proxyCommand!.trim().isNotEmpty;
-    final hasTs =
-        ssh.tailscaleAccountId != null && ssh.tailscaleAccountId!.trim().isNotEmpty;
-    final hasControlPath =
-        ssh.controlPath != null && ssh.controlPath!.trim().isNotEmpty;
+    final proxyCommand = ssh.proxyCommand;
+    final tailscaleAccountId = ssh.tailscaleAccountId;
 
-    if (!hasJump && !hasCmd && !hasTs && !hasControlPath) {
+    if (!hasJump &&
+        proxyCommand == null &&
+        tailscaleAccountId == null &&
+        controlPath == null) {
       if (_advancedMode.value) {
         final cur = _routeDraft.value;
         final credId = RouteDraftState.newId();
@@ -64,15 +65,15 @@ extension _Discovery on _ServerEditPageState {
           id: credId,
           ownerServerId: _serverId,
           user: found.userKnown ? ssh.user : 'root',
-          identityFiles: ssh.resolvedIdentityFiles,
-          identityAgent: ssh.identityAgent,
-          forwardAgent: ssh.forwardAgent,
+          identityFiles: cred.identityFiles,
+          identityAgent: cred.identityAgent,
+          forwardAgent: cred.forwardAgent,
         );
         final ownedNodes = Map<String, Node>.from(cur.ownedNodes)
           ..[nodeId] = SshNode(
             id: nodeId,
             ownerServerId: _serverId,
-            host: ssh.ip,
+            host: ssh.host,
             port: ssh.port,
             credentialId: credId,
           );
@@ -82,24 +83,24 @@ extension _Discovery on _ServerEditPageState {
           ownedCredentials: ownedCreds,
         );
       } else {
-        _ipController.text = ssh.ip;
+        _ipController.text = ssh.host;
         _portController.text = '${ssh.port}';
         if (found.userKnown) _usernameController.text = ssh.user;
-        final files = ssh.resolvedIdentityFiles;
+        final files = cred.identityFiles;
         if (files.isNotEmpty) {
           _simpleIdentityFiles = List<String>.from(files);
           _keyPath.value = files.first;
           _useKeyAuth.value = true;
         }
-        if (ssh.identityAgent case final agent?) {
+        if (cred.identityAgent case final agent?) {
           _simpleHiddenIdentityAgent = agent;
           _useAgent.value = true;
           _identityAgentCtrl.text = agent == rc.SshCredential.authSock ? '' : agent;
         }
-        if (ssh.forwardAgent) _forwardAgent.value = true;
+        if (cred.forwardAgent) _forwardAgent.value = true;
       }
       if (_nameController.text.isEmpty) {
-        _nameController.text = found.server.base.name;
+        _nameController.text = found.server.name;
       }
       return;
     }
@@ -122,7 +123,7 @@ extension _Discovery on _ServerEditPageState {
         found,
       ], ref.read(serversProvider).servers.values.toList());
       final resolvedJumpPairs = [
-        for (final origId in ssh.resolvedJumpIds)
+        for (final origId in ssh.jumpServerIds)
           (
             origId: origId,
             serverId: plan.ids[origId] ?? origId,
@@ -131,14 +132,14 @@ extension _Discovery on _ServerEditPageState {
       ];
       final plannedAddById = {
         for (final hop in plan.add)
-          if (hop.base.id != found.server.base.id) hop.base.id: hop,
+          if (hop.id != found.server.id) hop.id: hop,
       };
       // Verify every referenced jump hop can produce an enabled SSH node
       // before persisting any newly planned jump servers.
       for (final jump in resolvedJumpPairs) {
         final planned = plannedAddById[jump.serverId];
         if (planned != null) {
-          if (planned.ssh?.ip.trim().isEmpty ?? true) {
+          if (planned.host.trim().isEmpty) {
             if (mounted) {
               Toast.error(libL10n.fail, body: l10n.routeErrMissingNode);
             }
@@ -170,12 +171,19 @@ extension _Discovery on _ServerEditPageState {
       }
       try {
         for (final hop in plan.add) {
-          if (hop.base.id == found.server.base.id) continue;
-          final lifted = liftDiscoveredServer(
-            hop,
-            resolvedJumpNodes: plan.jumpNodeOverrides[hop.base.id],
-          );
-          if (lifted.pendingViaRefs.isNotEmpty) {
+          if (hop.id == found.server.id) continue;
+          final ({
+            Spi spi,
+            List<Node> nodes,
+            List<rc.Credential> credentials,
+            List<TailscaleNode> sharedTailscaleNodes,
+          }) server;
+          try {
+            server = discoveredServer(
+              hop,
+              resolvedJumpNodes: plan.jumpNodeOverrides[hop.id],
+            );
+          } on StateError {
             if (mounted) {
               Toast.error(libL10n.fail, body: l10n.routeErrMissingNode);
             }
@@ -183,11 +191,11 @@ extension _Discovery on _ServerEditPageState {
           }
           await notifier.save(
             null,
-            lifted.spi,
-            ownedCredentials: lifted.credentials,
-            ownedNodes: lifted.nodes,
+            server.spi,
+            ownedCredentials: server.credentials,
+            ownedNodes: server.nodes,
             pendingTailscaleNodes: {
-              for (final n in lifted.sharedTailscaleNodes) n.id: n,
+              for (final n in server.sharedTailscaleNodes) n.id: n,
             },
           );
         }
@@ -244,8 +252,7 @@ extension _Discovery on _ServerEditPageState {
         }
       }
       viaNodeId = prevVia;
-    } else if (hasTs) {
-      final tsId = ssh.tailscaleAccountId!.trim();
+    } else if (tailscaleAccountId case final tsId?) {
       final tsAcc = Stores.tailscaleAccount.fetchOne(tsId);
       if (tsAcc != null) {
         viaNodeId = _stageTailscaleHop(
@@ -259,12 +266,12 @@ extension _Discovery on _ServerEditPageState {
         viaNodeId = RouteIds.tailscaleNode(tsId);
         Toast.warn(l10n.routeErrMissingTailscale);
       }
-    } else if (hasCmd) {
+    } else if (proxyCommand != null) {
       final cmdId = RouteDraftState.newId();
       ownedNodes[cmdId] = CommandNode(
         id: cmdId,
         ownerServerId: _serverId,
-        command: ssh.proxyCommand!.trim(),
+        command: proxyCommand,
       );
       viaNodeId = cmdId;
     }
@@ -275,20 +282,18 @@ extension _Discovery on _ServerEditPageState {
       id: credId,
       ownerServerId: _serverId,
       user: found.userKnown ? ssh.user : 'root',
-      identityFiles: ssh.resolvedIdentityFiles,
-      identityAgent: ssh.identityAgent,
-      forwardAgent: ssh.forwardAgent,
+      identityFiles: cred.identityFiles,
+      identityAgent: cred.identityAgent,
+      forwardAgent: cred.forwardAgent,
     );
     ownedNodes[nodeId] = SshNode(
       id: nodeId,
       ownerServerId: _serverId,
-      host: ssh.ip,
+      host: ssh.host,
       port: ssh.port,
       credentialId: credId,
       via: viaNodeId,
-      controlPath: viaNodeId == null && hasControlPath
-          ? ssh.controlPath!.trim()
-          : null,
+      controlPath: viaNodeId == null ? controlPath : null,
     );
     _routeDraft.value = baseDraft.copyWith(
       routes: [...baseDraft.routes, ServerRoute(nodeId: nodeId)],
@@ -298,7 +303,7 @@ extension _Discovery on _ServerEditPageState {
     );
     _advancedMode.value = true;
     if (_nameController.text.isEmpty) {
-      _nameController.text = found.server.base.name;
+      _nameController.text = found.server.name;
     }
   }
 

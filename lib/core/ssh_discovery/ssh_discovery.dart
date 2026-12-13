@@ -1,8 +1,7 @@
-import 'package:fl_lib/fl_lib.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
+import 'package:server_box/core/ssh_discovery/ssh_host_draft.dart';
 import 'package:server_box/data/model/route/credential.dart' as route;
-import 'package:server_box/data/model/route/legacy_spi.dart';
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/store/credential.dart';
@@ -24,7 +23,7 @@ final class DiscoveredSshHost {
 
   /// Stable across runs of one source, for the selection.
   final String key;
-  final LegacySpiData server;
+  final SshHostDraft server;
 
   /// What tells two results apart, such as the SSH banner.
   final String? detail;
@@ -33,12 +32,12 @@ final class DiscoveredSshHost {
   final bool? online;
 
   /// The servers [server] jumps through, which are added with it.
-  final List<LegacySpiData> via;
+  final List<SshHostDraft> via;
 
   /// The source names the account, rather than [server] carrying the default.
   final bool userKnown;
 
-  DiscoveredSshHost withServer(LegacySpiData server) => DiscoveredSshHost(
+  DiscoveredSshHost withServer(SshHostDraft server) => DiscoveredSshHost(
     key: key,
     server: server,
     detail: detail,
@@ -47,12 +46,12 @@ final class DiscoveredSshHost {
     userKnown: userKnown,
   );
 
-  String get host => server.ssh?.ip ?? '';
-  int get port => server.ssh?.port ?? 22;
+  String get host => server.host;
+  int get port => server.port;
   String get address => '$host:$port';
 
   /// The name is the address itself, as for a LAN scan.
-  bool get unnamed => server.base.name == host;
+  bool get unnamed => server.name == host;
 
   /// Whether [spi] is already this host.
   bool isServer(
@@ -71,7 +70,7 @@ final class DiscoveredSshHost {
   /// targeting the same address (and Tailscale account, and SSH username when
   /// [user] is true) as [discovered].
   static bool sameHost(
-    LegacySpiData discovered,
+    SshHostDraft discovered,
     Spi existing, {
     required bool user,
     bool includeDisabled = false,
@@ -91,15 +90,14 @@ final class DiscoveredSshHost {
   /// Returns the ID of the first SSH route node on [existing] that matches
   /// [discovered], or null when none matches.
   static String? matchingRouteNodeId(
-    LegacySpiData discovered,
+    SshHostDraft discovered,
     Spi existing, {
     required bool user,
     bool includeDisabled = false,
     Map<String, Node>? nodesById,
     Map<String, route.Credential>? credentialsById,
   }) {
-    final x = discovered.ssh;
-    if (discovered.local || x == null || x.hasTailcat) return null;
+    final x = discovered;
     if (existing.routes.isEmpty) return null;
 
     final hasNodeStore = nodesById == null && getIt.isRegistered<NodeStore>();
@@ -118,12 +116,8 @@ final class DiscoveredSshHost {
       return Stores.credential.fetchOne(id);
     }
 
-    final discoveredTsId = x.tailscaleAccountId?.trim().selfNotEmptyOrNull;
-    final discoveredIndirect =
-        discoveredTsId == null &&
-        (x.resolvedJumpIds.isNotEmpty ||
-            (x.proxyId?.trim().isNotEmpty ?? false) ||
-            (x.proxyCommand?.trim().isNotEmpty ?? false));
+    final discoveredTsId = x.tailscaleAccountId;
+    final discoveredIndirect = discoveredTsId == null && x.indirect;
     Map<String, String>? pendingTsByNodeId;
 
     for (final r in existing.routes) {
@@ -153,7 +147,7 @@ final class DiscoveredSshHost {
       }
 
       if (discoveredIndirect != existingNonTsVia) continue;
-      if (node.host != x.ip ||
+      if (node.host != x.host ||
           node.port != x.port ||
           existingTsId != discoveredTsId) {
         continue;
@@ -167,34 +161,19 @@ final class DiscoveredSshHost {
     return null;
   }
 
-  /// Whether two unpersisted [LegacySpiData] entries target the same SSH
-  /// address (and account when [user] is true).
-  static bool sameLegacyHost(
-    LegacySpiData a,
-    LegacySpiData b, {
+  /// Whether two unsaved drafts target the same SSH address (and account
+  /// when [user] is true).
+  static bool sameDraftHost(
+    SshHostDraft a,
+    SshHostDraft b, {
     required bool user,
-  }) {
-    final x = a.ssh, y = b.ssh;
-    if (a.local || b.local || x == null || y == null) return false;
-    if (x.hasTailcat || y.hasTailcat) return false;
-    final xTs = x.tailscaleAccountId?.trim().selfNotEmptyOrNull;
-    final yTs = y.tailscaleAccountId?.trim().selfNotEmptyOrNull;
-    final xIndirect =
-        xTs == null &&
-        (x.resolvedJumpIds.isNotEmpty ||
-            (x.proxyId?.trim().isNotEmpty ?? false) ||
-            (x.proxyCommand?.trim().isNotEmpty ?? false));
-    final yIndirect =
-        yTs == null &&
-        (y.resolvedJumpIds.isNotEmpty ||
-            (y.proxyId?.trim().isNotEmpty ?? false) ||
-            (y.proxyCommand?.trim().isNotEmpty ?? false));
-    return xIndirect == yIndirect &&
-        x.ip == y.ip &&
-        x.port == y.port &&
-        xTs == yTs &&
-        (!user || x.user == y.user);
-  }
+  }) =>
+      (a.tailscaleAccountId == null && a.indirect) ==
+          (b.tailscaleAccountId == null && b.indirect) &&
+      a.host == b.host &&
+      a.port == b.port &&
+      a.tailscaleAccountId == b.tailscaleAccountId &&
+      (!user || a.user == b.user);
 
   @override
   bool operator ==(Object other) =>
