@@ -48,15 +48,20 @@ async fn read(state: &AppState) -> Option<sh::Shares> {
 }
 
 /// Regular non-root Linux accounts (including directory accounts via `getent`)
-/// for SMB password/user selection.
+/// for SMB password/user selection. Bounded to a short deadline so slow
+/// directory lookups never delay completed `set_smb`/`set_nfs` writes, and
+/// truncated output falls back to an empty list so manual input stays available.
 /// TODO: remove once shares migrates to `lk.shares` plugin.
 async fn read_regular_accounts(state: &AppState) -> Vec<String> {
     if !cfg!(target_os = "linux") {
         return Vec::new();
     }
-    let limits = super::machine::at_least(&state.remote_access.exec, 1 << 20);
+    let mut limits = super::machine::at_least(&state.remote_access.exec, 1 << 20);
+    limits.timeout = limits.timeout.min(std::time::Duration::from_secs(2));
     match super::exec::run(sh::REGULAR_ACCOUNTS_COMMAND, None, None, &limits).await {
-        Ok(out) if !out.timed_out && out.exit_code == Some(0) => sh::parse_regular_accounts(&out.stdout),
+        Ok(out) if !out.timed_out && !out.truncated && out.exit_code == Some(0) => {
+            sh::parse_regular_accounts(&out.stdout)
+        }
         _ => Vec::new(),
     }
 }

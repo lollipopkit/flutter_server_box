@@ -45,6 +45,8 @@
   const folderListId = `sharing-folders-${win.id || 'detached'}`
   const canFirewall = $derived(capabilitiesStore.byServer[servers.currentId]?.features?.includes('firewall') === true)
 
+  let loadGen = 0
+
   function applyAccounts(list: string[]) {
     accounts = list
     // Only reconcile selection when a list of accounts is offered; preserve
@@ -54,26 +56,26 @@
     }
   }
 
-  async function loadLegacyAccounts(serverId = servers.currentId) {
+  async function loadLegacyAccounts(gen: number) {
     try {
       const list = await api.getLegacyShareAccounts()
-      if (serverId !== servers.currentId) return
+      if (gen !== loadGen) return
       applyAccounts(list)
     } catch {
       // Older agent fallback unavailable; keep manual input enabled.
     }
   }
 
-  async function load(serverId = servers.currentId) {
+  async function load(serverId = servers.currentId, gen = loadGen) {
     try {
       const next = await api.getShares()
-      if (serverId !== servers.currentId) return
+      if (gen !== loadGen || serverId !== servers.currentId) return
       view = next
       error = ''
       if (Array.isArray(next.accounts)) {
         applyAccounts(next.accounts)
       } else {
-        void loadLegacyAccounts(serverId)
+        void loadLegacyAccounts(gen)
       }
       if (next.job?.state === 'running') job = next.job
       void loadFolders(serverId)
@@ -82,13 +84,14 @@
         void readConnections(serverId)
       }
     } catch (e) {
-      error = errorText(e)
+      if (gen === loadGen) error = errorText(e)
     }
   }
 
   $effect(() => {
     const serverId = servers.currentId
     untrack(() => {
+      const gen = ++loadGen
       connectionsTried = false
       connectionsLocked = false
       connections = null
@@ -97,7 +100,7 @@
       accounts = []
       passwordUser = ''
       void capabilitiesStore.ensure(serverId)
-      void load(serverId)
+      void load(serverId, gen)
     })
   })
 
