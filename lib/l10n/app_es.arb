@@ -1325,7 +1325,6 @@
   "monitorPasswordMismatch": "Las contraseñas no coinciden",
   "monitorErrReauth": "Tu contraseña era incorrecta.",
   "monitorPasswordNotSaved": "La contraseña se cambió en el Monitor, pero la app no pudo guardarla. Actualiza la contraseña del Monitor en los ajustes de este servidor.",
-  "firewall": "Cortafuegos",
   "virtCreateVmidInvalid": "Un VMID entre 100 y 999999999.",
   "virtCreateNodeOffline": "Ese nodo no está en línea.",
   "virtCreateMediaMissing": "Ese medio de instalación no está en este host.",

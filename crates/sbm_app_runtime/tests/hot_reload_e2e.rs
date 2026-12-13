@@ -927,6 +927,7 @@ async fn bundled_lk_firewall_plugin_runs_end_to_end_in_wasmtime() {
     }
 
     struct MockFirewallHost {
+        root_calls: std::sync::atomic::AtomicUsize,
         root_scripts: std::sync::Mutex<Vec<String>>,
         deny_root: std::sync::atomic::AtomicBool,
     }
@@ -945,6 +946,7 @@ async fn bundled_lk_firewall_plugin_runs_end_to_end_in_wasmtime() {
         }
 
         async fn exec_root(&self, script: String) -> Result<ExecOutput, AppError> {
+            self.root_calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             if self.deny_root.load(std::sync::atomic::Ordering::SeqCst) {
                 return Err(AppError::PermissionDenied("Sudo password cancelled".into()));
             }
@@ -989,6 +991,7 @@ async fn bundled_lk_firewall_plugin_runs_end_to_end_in_wasmtime() {
     assert!(snap.has_reactive_ui);
 
     let host = Arc::new(MockFirewallHost {
+        root_calls: std::sync::atomic::AtomicUsize::new(0),
         root_scripts: std::sync::Mutex::new(Vec::new()),
         deny_root: std::sync::atomic::AtomicBool::new(false),
     });
@@ -998,10 +1001,10 @@ async fn bundled_lk_firewall_plugin_runs_end_to_end_in_wasmtime() {
     let spec = sbm_app_runtime::ui::parse_ui_spec_str(spec_val.as_str().unwrap()).unwrap();
     assert_eq!(spec.init_action.as_deref(), Some("load"));
 
-    // 2. Card must use non-root probe only (zero root_scripts calls)
+    // 2. Card must use non-root probe only (zero exec_root calls)
     let card_val = mgr.invoke("lk.firewall", ExportKind::Ui, "card", &json!({}), host.clone()).await.unwrap();
     sbm_app_runtime::ui::parse_ui_tree_str(card_val.as_str().unwrap()).unwrap();
-    assert!(host.root_scripts.lock().unwrap().is_empty());
+    assert_eq!(host.root_calls.load(std::sync::atomic::Ordering::SeqCst), 0);
 
     // 3. Load UFW rules
     let load_val = mgr
@@ -1066,7 +1069,7 @@ async fn bundled_lk_firewall_plugin_runs_end_to_end_in_wasmtime() {
         assert!(allow_pos < del_pos, "keep-open rule must precede delete");
     }
 
-    // 7. Safe add rule executes immediately without confirmation sheet
+    // 7. Safe add rule executes immediately and reloads inline without confirmation sheet
     let add_val = mgr
         .invoke(
             "lk.firewall",
@@ -1078,10 +1081,7 @@ async fn bundled_lk_firewall_plugin_runs_end_to_end_in_wasmtime() {
         .await
         .unwrap();
     let add_res = sbm_app_runtime::ui::parse_ui_action_result_str(add_val.as_str().unwrap()).unwrap();
-    assert!(add_res.effects.iter().any(|e| matches!(
-        e,
-        sbm_app_runtime::ui::UiEffect::Trigger { action } if action == "load_ufw"
-    )));
+    assert_eq!(add_res.patch["kind"], json!("ufw"));
     assert_eq!(host.root_scripts.lock().unwrap().len(), 2);
     assert!(host.root_scripts.lock().unwrap()[1].contains("ufw allow in proto tcp from any to any port 8443"));
 

@@ -1361,7 +1361,6 @@
   "monitorPasswordMismatch": "两次输入的密码不一致",
   "monitorErrReauth": "密码错误。",
   "monitorPasswordNotSaved": "Monitor 上的密码已修改，但 App 未能保存新密码。请在这台服务器的设置中更新 Monitor 密码。",
-  "firewall": "防火墙",
   "virtCreateVmidInvalid": "VMID 须在 100 到 999999999 之间。",
   "virtCreateNodeOffline": "该节点不在线。",
   "virtCreateMediaMissing": "该安装介质不在此主机上。",

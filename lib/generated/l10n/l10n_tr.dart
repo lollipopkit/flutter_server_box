@@ -4804,9 +4804,6 @@ class AppLocalizationsTr extends AppLocalizations {
       'Parola Monitor’de değiştirildi, ancak uygulama kaydedemedi. Bu sunucunun ayarlarında Monitor parolasını güncelleyin.';
 
   @override
-  String get firewall => 'Güvenlik duvarı';
-
-  @override
   String get virtCreateVmidInvalid => '100 ile 999999999 arasında bir VMID.';
 
   @override

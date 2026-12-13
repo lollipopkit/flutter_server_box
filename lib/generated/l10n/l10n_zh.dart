@@ -4513,9 +4513,6 @@ class AppLocalizationsZh extends AppLocalizations {
       'Monitor 上的密码已修改，但 App 未能保存新密码。请在这台服务器的设置中更新 Monitor 密码。';
 
   @override
-  String get firewall => '防火墙';
-
-  @override
   String get virtCreateVmidInvalid => 'VMID 须在 100 到 999999999 之间。';
 
   @override
@@ -12009,9 +12006,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   @override
   String get monitorPasswordNotSaved =>
       'Monitor 上的密碼已修改，但 App 未能儲存新密碼。請在這台伺服器的設定中更新 Monitor 密碼。';
-
-  @override
-  String get firewall => '防火牆';
 
   @override
   String get virtCreateVmidInvalid => 'VMID 須介於 100 到 999999999。';

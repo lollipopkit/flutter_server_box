@@ -1325,7 +1325,6 @@
   "monitorPasswordMismatch": "Kata sandi tidak cocok",
   "monitorErrReauth": "Kata sandi Anda salah.",
   "monitorPasswordNotSaved": "Kata sandi sudah diubah di Monitor, tetapi aplikasi gagal menyimpannya. Perbarui kata sandi Monitor di pengaturan server ini.",
-  "firewall": "Firewall",
   "virtCreateVmidInvalid": "VMID dari 100 sampai 999999999.",
   "virtCreateNodeOffline": "Node itu tidak online.",
   "virtCreateMediaMissing": "Media instalasi itu tidak ada di host ini.",

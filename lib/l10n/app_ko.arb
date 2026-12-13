@@ -1325,7 +1325,6 @@
   "monitorPasswordMismatch": "비밀번호가 일치하지 않습니다",
   "monitorErrReauth": "비밀번호가 틀렸습니다.",
   "monitorPasswordNotSaved": "Monitor의 비밀번호는 변경되었지만 앱에 저장하지 못했습니다. 이 서버 설정에서 Monitor 비밀번호를 업데이트하세요.",
-  "firewall": "방화벽",
   "virtCreateVmidInvalid": "VMID는 100부터 999999999까지입니다.",
   "virtCreateNodeOffline": "해당 노드가 온라인이 아닙니다.",
   "virtCreateMediaMissing": "해당 설치 미디어가 이 호스트에 없습니다.",

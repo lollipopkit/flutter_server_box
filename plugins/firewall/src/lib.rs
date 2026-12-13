@@ -460,7 +460,8 @@ pub fn build_spec() -> UiSpec {
                     monospace: false,
                     tone: Some(UiTone::Warning),
                     action: Some(
-                        UiActionSpec::remote("load").with_send_keys(["kind", "fwdZone"]),
+                        UiActionSpec::remote("load")
+                            .with_send_keys(["requestedKind", "fwdZone"]),
                     ),
                 }],
                 otherwise: vec![],
@@ -622,6 +623,7 @@ pub fn build_spec() -> UiSpec {
         submit_action: Some(
             UiActionSpec::remote("propose")
                 .with_arg("op", "ufw_add")
+                .with_arg("fromSheet", true)
                 .with_send_keys([
                     "ufwAddAction",
                     "ufwAddFlow",
@@ -659,6 +661,7 @@ pub fn build_spec() -> UiSpec {
                         UiActionSpec::remote("propose")
                             .with_arg("op", "ufw_policy")
                             .with_arg("chain", "incoming")
+                            .with_arg("fromSheet", true)
                             .with_send_keys(["ufwIncoming"]),
                     ),
                 },
@@ -676,6 +679,7 @@ pub fn build_spec() -> UiSpec {
                         UiActionSpec::remote("propose")
                             .with_arg("op", "ufw_policy")
                             .with_arg("chain", "outgoing")
+                            .with_arg("fromSheet", true)
                             .with_send_keys(["ufwOutgoing"]),
                     ),
                 },
@@ -693,6 +697,7 @@ pub fn build_spec() -> UiSpec {
                         UiActionSpec::remote("propose")
                             .with_arg("op", "ufw_policy")
                             .with_arg("chain", "routed")
+                            .with_arg("fromSheet", true)
                             .with_send_keys(["ufwRouted"]),
                     ),
                 },
@@ -711,6 +716,7 @@ pub fn build_spec() -> UiSpec {
                     action: Some(
                         UiActionSpec::remote("propose")
                             .with_arg("op", "ufw_logging")
+                            .with_arg("keepSheet", true)
                             .with_send_keys(["ufwLogging"]),
                     ),
                 },
@@ -737,7 +743,12 @@ pub fn build_spec() -> UiSpec {
             enabled_field: None,
             toggle_action: None,
             row_action: Some(
-                UiActionSpec::remote("select_zone").with_from_row("zone", "name"),
+                UiActionSpec::remote("select_zone")
+                    .with_from_row("zone", "name")
+                    .with_from_row("banner", "banner")
+                    .with_from_row("targetKey", "targetKey")
+                    .with_from_row("masquerade", "masquerade")
+                    .with_from_row("needsReload", "needsReload"),
             ),
             menu_actions: vec![],
             empty_text: Some("No zones".into()),
@@ -776,6 +787,7 @@ pub fn build_spec() -> UiSpec {
                     action: Some(
                         UiActionSpec::remote("propose")
                             .with_arg("op", "fwd_default_zone")
+                            .with_arg("fromSheet", true)
                             .with_send_keys(["fwdZone"]),
                     ),
                 },
@@ -793,6 +805,7 @@ pub fn build_spec() -> UiSpec {
                     action: Some(
                         UiActionSpec::remote("propose")
                             .with_arg("op", "fwd_target")
+                            .with_arg("fromSheet", true)
                             .with_send_keys(["fwdZone", "fwdZoneTarget"]),
                     ),
                 },
@@ -805,6 +818,7 @@ pub fn build_spec() -> UiSpec {
                     action: Some(
                         UiActionSpec::remote("propose")
                             .with_arg("op", "fwd_masquerade")
+                            .with_arg("keepSheet", true)
                             .with_send_keys(["fwdZone", "fwdZoneMasquerade"]),
                     ),
                 },
@@ -868,6 +882,7 @@ pub fn build_spec() -> UiSpec {
         submit_action: Some(
             UiActionSpec::remote("propose")
                 .with_arg("op", "fwd_add")
+                .with_arg("fromSheet", true)
                 .with_send_keys(["fwdZone", "fwdAddKind", "fwdAddValue"]),
         ),
         destructive: false,
@@ -889,17 +904,26 @@ pub fn build_spec() -> UiSpec {
                     key: "planWarningTitle".into(),
                     equals: None,
                     truthy: Some(true),
-                    then: vec![UiNode::Banner {
-                        icon: Some("warning".into()),
-                        label: "LOCKOUT RISK".into(),
-                        title: String::new(),
-                        title_key: Some("planWarningTitle".into()),
-                        trailing: None,
-                        trailing_key: Some("planWarningDetail".into()),
-                        monospace: false,
-                        tone: Some(UiTone::Danger),
-                        action: None,
-                    }],
+                    then: vec![
+                        UiNode::Banner {
+                            icon: Some("warning".into()),
+                            label: "LOCKOUT RISK".into(),
+                            title: String::new(),
+                            title_key: Some("planWarningTitle".into()),
+                            trailing: None,
+                            trailing_key: None,
+                            monospace: false,
+                            tone: Some(UiTone::Danger),
+                            action: None,
+                        },
+                        UiNode::Text {
+                            text: String::new(),
+                            text_key: Some("planWarningDetail".into()),
+                            style: Some("caption".into()),
+                            monospace: true,
+                            tone: Some(UiTone::Danger),
+                        },
+                    ],
                     otherwise: vec![],
                 },
                 UiNode::Cond {
@@ -937,12 +961,24 @@ pub fn build_spec() -> UiSpec {
                     label: "Commands".into(),
                     count_key: None,
                 },
-                UiNode::Text {
-                    text: String::new(),
-                    text_key: Some("planCommands".into()),
-                    style: Some("body".into()),
-                    monospace: true,
-                    tone: None,
+                UiNode::Cond {
+                    key: "planKeepOpen".into(),
+                    equals: None,
+                    truthy: Some(true),
+                    then: vec![UiNode::Text {
+                        text: String::new(),
+                        text_key: Some("planCommandsWithKeepOpen".into()),
+                        style: Some("body".into()),
+                        monospace: true,
+                        tone: None,
+                    }],
+                    otherwise: vec![UiNode::Text {
+                        text: String::new(),
+                        text_key: Some("planCommandsWithoutKeepOpen".into()),
+                        style: Some("body".into()),
+                        monospace: true,
+                        tone: None,
+                    }],
                 },
             ],
         ),
@@ -952,6 +988,7 @@ pub fn build_spec() -> UiSpec {
                 "planChangeJson",
                 "planFingerprint",
                 "planKeepOpen",
+                "fwdZone",
             ]),
         ),
         destructive: true,
@@ -985,6 +1022,7 @@ pub fn build_spec() -> UiSpec {
 
     UiSpec::new(root)
         .state("kind", "")
+        .state("requestedKind", "")
         .state("hasBoth", false)
         .state("statusBadge", "Loading...")
         .state("summaryText", "")
@@ -1032,7 +1070,8 @@ pub fn build_spec() -> UiSpec {
         .state("planNote", "")
         .state("planHasKeepOpen", false)
         .state("planKeepOpen", false)
-        .state("planCommands", "")
+        .state("planCommandsWithKeepOpen", "")
+        .state("planCommandsWithoutKeepOpen", "")
         .state("planChangeJson", "")
         .state("planFingerprint", "")
         .state("detailTitle", "")
@@ -1107,7 +1146,7 @@ pub fn build_spec() -> UiSpec {
             id: "fw_header_add".into(),
             label: "Add".into(),
             icon: "add".into(),
-            action: UiActionSpec::remote("open_add").with_send_keys(["kind"]),
+            action: UiActionSpec::remote("open_add").with_send_keys(["kind", "needsRoot"]),
         })
         .init_action("load")
         .refresh_action("load")
@@ -1458,26 +1497,64 @@ pub fn build_firewalld_patch(
         .map(|z| z.target.key())
         .unwrap_or("default_target");
     let zone_masq = selected_zone.is_some_and(|z| z.masquerade);
-    let zone_banner = match selected_zone {
-        Some(z) => {
-            let mut tags = Vec::new();
-            if snap.default_zone.as_deref() == Some(z.name.as_str()) {
-                tags.push("default");
-            }
-            if z.active {
-                tags.push("active");
-            }
-            if access_zones.contains(&z.name) {
-                tags.push("this connection");
-            }
-            if tags.is_empty() {
-                format!("{} · target {}", z.name, z.target.token())
-            } else {
-                format!("{} ({}) · target {}", z.name, tags.join(", "), z.target.token())
-            }
+    let zone_banner_for = |z: &FirewalldZone| -> String {
+        let mut tags = Vec::new();
+        if snap.default_zone.as_deref() == Some(z.name.as_str()) {
+            tags.push("default");
         }
-        None => selected_zone_name.clone(),
+        if z.active {
+            tags.push("active");
+        }
+        if access_zones.contains(&z.name) {
+            tags.push("this connection");
+        }
+        if tags.is_empty() {
+            format!("{} · target {}", z.name, z.target.token())
+        } else {
+            format!("{} ({}) · target {}", z.name, tags.join(", "), z.target.token())
+        }
     };
+
+    let zone_banner = selected_zone
+        .map(zone_banner_for)
+        .unwrap_or_else(|| selected_zone_name.clone());
+
+    // Put selected zone first so its entries are never crowded out by other zones.
+    let mut all_zone_names: Vec<String> = Vec::new();
+    if !selected_zone_name.is_empty() {
+        all_zone_names.push(selected_zone_name.clone());
+    }
+    for z in zones {
+        if !all_zone_names.contains(&z.name) {
+            all_zone_names.push(z.name.clone());
+        }
+    }
+    for pz in &snap.permanent {
+        if !all_zone_names.contains(&pz.name) {
+            all_zone_names.push(pz.name.clone());
+        }
+    }
+    let mut entries = Vec::new();
+    let mut loaded_zones = std::collections::HashSet::new();
+    let mut selected_truncated = false;
+    for zname in &all_zone_names {
+        let rt = snap
+            .runtime
+            .as_deref()
+            .and_then(|zs| zs.iter().find(|z| z.name == *zname));
+        let perm = snap.permanent.iter().find(|z| z.name == *zname);
+        let z_entries = zone_entries_for(zname, rt, perm, &snap.services);
+        if *zname == selected_zone_name {
+            if z_entries.len() > MAX_ITEMS_IN_UI {
+                selected_truncated = true;
+            }
+            entries.extend(z_entries.into_iter().take(MAX_ITEMS_IN_UI));
+            loaded_zones.insert(zname.clone());
+        } else if entries.len() + z_entries.len() <= MAX_ITEMS_IN_UI {
+            entries.extend(z_entries);
+            loaded_zones.insert(zname.clone());
+        }
+    }
 
     let zone_rows: Vec<Value> = zones
         .iter()
@@ -1510,30 +1587,13 @@ pub fn build_firewalld_patch(
                 "badge": badge,
                 "tag": tag,
                 "meta": meta,
+                "banner": zone_banner_for(z),
+                "targetKey": z.target.key(),
+                "masquerade": z.masquerade,
+                "needsReload": !loaded_zones.contains(&z.name),
             })
         })
         .collect();
-
-    // Collect entries for all zones so zone switching is instant and consistent.
-    let mut all_zone_names: Vec<String> = zones.iter().map(|z| z.name.clone()).collect();
-    for pz in &snap.permanent {
-        if !all_zone_names.contains(&pz.name) {
-            all_zone_names.push(pz.name.clone());
-        }
-    }
-    let mut entries = Vec::new();
-    for zname in &all_zone_names {
-        let rt = snap
-            .runtime
-            .as_deref()
-            .and_then(|zs| zs.iter().find(|z| z.name == *zname));
-        let perm = snap.permanent.iter().find(|z| z.name == *zname);
-        entries.extend(zone_entries_for(zname, rt, perm, &snap.services));
-        if entries.len() >= MAX_ITEMS_IN_UI {
-            entries.truncate(MAX_ITEMS_IN_UI);
-            break;
-        }
-    }
 
     let services_hint = if snap.service_names.is_empty() {
         String::new()
@@ -1562,6 +1622,11 @@ pub fn build_firewalld_patch(
             "Reload would block current access".to_string(),
             "Save runtime to permanent before reloading.".to_string(),
         )
+    } else if selected_truncated {
+        (
+            format!("Showing first {MAX_ITEMS_IN_UI} entries in {selected_zone_name}"),
+            String::new(),
+        )
     } else {
         (String::new(), String::new())
     };
@@ -1589,7 +1654,12 @@ pub fn build_firewalld_patch(
         .set("fwdServicesHint", services_hint)
 }
 
-pub fn build_plan_sheet_patch(change: &FirewallChange, plan: &Plan) -> UiActionResult {
+pub fn build_plan_sheet_patch(
+    change: &FirewallChange,
+    plan: &Plan,
+    close_existing: bool,
+    open_sheet: bool,
+) -> UiActionResult {
     let warnings: Vec<String> = plan
         .warnings()
         .map(|e| {
@@ -1621,22 +1691,30 @@ pub fn build_plan_sheet_patch(change: &FirewallChange, plan: &Plan) -> UiActionR
         String::new()
     };
     let has_keep_open = !plan.keep_open.is_empty();
-    let preview_cmds = plan.script_commands(plan.keep_open_default).join("\n");
+    let cmds_with_keep = plan.script_commands(true).join("\n");
+    let cmds_without_keep = plan.script_commands(false).join("\n");
     let change_json = serde_json::to_string(change).unwrap_or_default();
 
-    UiActionResult::new()
+    let mut res = UiActionResult::new()
         .set("planTitle", change.summary_title())
         .set("planWarningTitle", warn_title)
         .set("planWarningDetail", warn_detail)
         .set("planNote", note)
         .set("planHasKeepOpen", has_keep_open)
         .set("planKeepOpen", plan.keep_open_default)
-        .set("planCommands", preview_cmds)
+        .set("planCommandsWithKeepOpen", cmds_with_keep)
+        .set("planCommandsWithoutKeepOpen", cmds_without_keep)
         .set("planChangeJson", change_json)
-        .set("planFingerprint", plan.fingerprint())
-        .effect(UiEffect::OpenSheet {
+        .set("planFingerprint", plan.fingerprint());
+    if close_existing {
+        res = res.close_sheet();
+    }
+    if open_sheet {
+        res = res.effect(UiEffect::OpenSheet {
             sheet: "confirm_plan".into(),
-        })
+        });
+    }
+    res
 }
 
 pub fn parse_propose_change(payload: &Value) -> Result<FirewallChange, String> {
@@ -1944,17 +2022,58 @@ mod guest {
         }
     }
 
+    fn target_zone_of(change: &FirewallChange, fallback: Option<&str>) -> Option<String> {
+        match change {
+            FirewallChange::Firewalld(
+                FirewalldChange::DefaultZone { zone }
+                | FirewalldChange::Target { zone, .. }
+                | FirewalldChange::Masquerade { zone, .. }
+                | FirewalldChange::Add { zone, .. }
+                | FirewalldChange::Remove { zone, .. }
+                | FirewalldChange::ChangeInterface { zone, .. }
+                | FirewalldChange::RemoveInterface { zone, .. },
+            ) => Some(zone.clone()),
+            _ => fallback.filter(|z| !z.is_empty()).map(str::to_owned),
+        }
+    }
+
+    fn reload_inline(
+        probe: &FirewallProbeResult,
+        kind: FirewallKind,
+        preferred_zone: Option<&str>,
+    ) -> Option<UiActionResult> {
+        let accesses = probe.accesses();
+        let (_, snap) = read_snapshot(probe, Some(kind)).ok()?;
+        Some(match snap {
+            LoadedSnapshot::Ufw(s) => build_ufw_patch(probe, &s, &accesses),
+            LoadedSnapshot::Firewalld(s) => {
+                build_firewalld_patch(probe, &s, &accesses, preferred_zone)
+            }
+        })
+    }
+
     fn execute_plan(
         probe: &FirewallProbeResult,
         change: &FirewallChange,
         plan: &Plan,
         keep_open: bool,
+        close_sheet: bool,
+        preferred_zone: Option<&str>,
     ) -> Result<UiActionResult, Error> {
+        let kind = match change {
+            FirewallChange::Ufw(_) => FirewallKind::Ufw,
+            FirewallChange::Firewalld(_) => FirewallKind::Firewalld,
+        };
+        let reload_zone = target_zone_of(change, preferred_zone);
         let cmd = script(&plan.script_commands(keep_open));
         let out = exec_privileged(&cmd, probe.root)?;
         if !out.ok() {
             let msg = out.combined();
-            return Ok(UiActionResult::new().toast(
+            // Even when a multi-step script fails partway (e.g. firewalld runtime succeeded
+            // before --permanent failed), refresh state so the UI reflects live kernel state.
+            let mut res = reload_inline(probe, kind, reload_zone.as_deref())
+                .unwrap_or_else(UiActionResult::new);
+            res = res.toast(
                 UiTone::Danger,
                 truncate_utf8(
                     &if msg.is_empty() {
@@ -1964,21 +2083,30 @@ mod guest {
                     },
                     800,
                 ),
-            ));
+            );
+            return Ok(res);
         }
-        let reload_action = match change {
-            FirewallChange::Ufw(_) => "load_ufw",
-            FirewallChange::Firewalld(_) => "load_firewalld",
+        // Reload inline within the same request so Monitor never prompts for sudo twice
+        // and the selected firewalld zone is preserved seamlessly.
+        let mut res = match reload_inline(probe, kind, reload_zone.as_deref()) {
+            Some(r) => r,
+            None => {
+                let reload_action = match kind {
+                    FirewallKind::Ufw => "load_ufw",
+                    FirewallKind::Firewalld => "load_firewalld",
+                };
+                UiActionResult::new().effect(UiEffect::Trigger {
+                    action: reload_action.into(),
+                })
+            }
         };
-        let mut res = UiActionResult::new()
-            .close_sheet()
-            .toast(
-                UiTone::Success,
-                truncate_utf8(&format!("Applied: {}", change.summary_title()), 240),
-            )
-            .effect(UiEffect::Trigger {
-                action: reload_action.into(),
-            });
+        if close_sheet {
+            res = res.close_sheet();
+        }
+        res = res.toast(
+            UiTone::Success,
+            truncate_utf8(&format!("Applied: {}", change.summary_title()), 240),
+        );
         // Reset add-form inputs after a successful add.
         if matches!(change, FirewallChange::Ufw(UfwChange::AddRule { .. })) {
             res = res
@@ -2006,6 +2134,7 @@ mod guest {
         if !probe.is_linux() {
             return Ok(UiActionResult::new()
                 .set("kind", "")
+                .set("requestedKind", "")
                 .set("hasBoth", false)
                 .set("statusBadge", "Unsupported")
                 .set("summaryText", "")
@@ -2018,6 +2147,7 @@ mod guest {
         let Some(preferred) = probe.preferred() else {
             return Ok(UiActionResult::new()
                 .set("kind", "")
+                .set("requestedKind", "")
                 .set("hasBoth", false)
                 .set("statusBadge", "Not installed")
                 .set("summaryText", "")
@@ -2033,6 +2163,13 @@ mod guest {
         let requested = payload
             .get("kind")
             .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .or_else(|| {
+                payload
+                    .get("requestedKind")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+            })
             .and_then(FirewallKind::from_str_opt);
         let chosen = match requested {
             Some(FirewallKind::Ufw) if probe.ufw.is_some() => FirewallKind::Ufw,
@@ -2043,6 +2180,13 @@ mod guest {
         let accesses = probe.accesses();
         let snap = match read_snapshot(&probe, Some(chosen)) {
             Ok((_, snap)) => snap,
+            // Monitor's NativeAppView relies on HTTP 403 PermissionDenied("sudo"|"root")
+            // to open AppSudoDialog and retry; never swallow that sentinel!
+            Err(Error::PermissionDenied(m))
+                if m.eq_ignore_ascii_case("sudo") || m.eq_ignore_ascii_case("root") =>
+            {
+                return Err(Error::PermissionDenied(m));
+            }
             Err(Error::PermissionDenied(_)) => {
                 let active = match chosen {
                     FirewallKind::Ufw => probe.ufw == Some(true),
@@ -2056,6 +2200,7 @@ mod guest {
                 };
                 return Ok(UiActionResult::new()
                     .set("kind", "")
+                    .set("requestedKind", chosen.as_str())
                     .set("hasBoth", false)
                     .set("statusBadge", format!("{} · {state_word}", chosen.as_str()))
                     .set("summaryText", "")
@@ -2076,6 +2221,15 @@ mod guest {
     }
 
     fn handle_propose(payload: &Value) -> Result<UiActionResult, Error> {
+        let from_sheet = payload
+            .get("fromSheet")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let keep_sheet = payload
+            .get("keepSheet")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let preferred_zone = payload.get("fwdZone").and_then(Value::as_str);
         let change = match parse_propose_change(payload) {
             Ok(c) => c,
             Err(msg) => {
@@ -2091,9 +2245,16 @@ mod guest {
             Err(Err(err)) => return Err(err),
         };
         if !plan.confirm {
-            return execute_plan(&probe, &change, &plan, false);
+            return execute_plan(
+                &probe,
+                &change,
+                &plan,
+                false,
+                from_sheet && !keep_sheet,
+                preferred_zone,
+            );
         }
-        Ok(build_plan_sheet_patch(&change, &plan))
+        Ok(build_plan_sheet_patch(&change, &plan, from_sheet, true))
     }
 
     fn handle_apply_plan(payload: &Value) -> Result<UiActionResult, Error> {
@@ -2109,6 +2270,7 @@ mod guest {
             .get("planKeepOpen")
             .and_then(Value::as_bool)
             .unwrap_or(false);
+        let preferred_zone = payload.get("fwdZone").and_then(Value::as_str);
         let change: FirewallChange = serde_json::from_str(change_json)
             .map_err(|e| Error::InvalidArgument(format!("invalid plan payload: {e}")))?;
 
@@ -2122,14 +2284,15 @@ mod guest {
             }
             Err(Err(err)) => return Err(err),
         };
-        // Re-verify plan fingerprint against fresh state before running commands.
-        if fresh.confirm && fresh.fingerprint() != expected_fp {
-            return Ok(build_plan_sheet_patch(&change, &fresh).toast(
+        // Always compare fingerprints against fresh state before running commands;
+        // update the already-open confirmation sheet in place without stacking another sheet.
+        if fresh.fingerprint() != expected_fp {
+            return Ok(build_plan_sheet_patch(&change, &fresh, false, false).toast(
                 UiTone::Warning,
                 "Firewall state changed — review updated plan before applying.",
             ));
         }
-        execute_plan(&probe, &change, &fresh, keep_open)
+        execute_plan(&probe, &change, &fresh, keep_open, true, preferred_zone)
     }
 
     impl ApiGuest for FirewallPlugin {
@@ -2196,21 +2359,56 @@ mod guest {
                 "load_firewalld" => handle_load(&json!({ "kind": "firewalld" }))?,
                 "select_zone" => {
                     let zone = body.get("zone").and_then(Value::as_str).unwrap_or("");
-                    let mut next = handle_load(&json!({ "kind": "firewalld", "fwdZone": zone }))?;
-                    next = next.close_sheet();
-                    next
+                    let needs_reload = body
+                        .get("needsReload")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
+                    if needs_reload {
+                        let mut next =
+                            handle_load(&json!({ "kind": "firewalld", "fwdZone": zone }))?;
+                        next = next.close_sheet();
+                        next
+                    } else {
+                        let banner = body
+                            .get("banner")
+                            .and_then(Value::as_str)
+                            .unwrap_or(zone);
+                        let target_key = body
+                            .get("targetKey")
+                            .and_then(Value::as_str)
+                            .unwrap_or("default_target");
+                        let masquerade = body
+                            .get("masquerade")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false);
+                        UiActionResult::new()
+                            .set("fwdZone", zone)
+                            .set("fwdZoneBanner", banner)
+                            .set("fwdZoneTarget", target_key)
+                            .set("fwdZoneMasquerade", masquerade)
+                            .close_sheet()
+                    }
                 }
                 "open_add" => {
                     let kind = body.get("kind").and_then(Value::as_str).unwrap_or("");
-                    match kind {
-                        "ufw" => UiActionResult::new().effect(UiEffect::OpenSheet {
-                            sheet: "ufw_add".into(),
-                        }),
-                        "firewalld" => UiActionResult::new().effect(UiEffect::OpenSheet {
-                            sheet: "fwd_add".into(),
-                        }),
-                        _ => UiActionResult::new()
-                            .toast(UiTone::Warning, "No supported firewall active."),
+                    let needs_root = body
+                        .get("needsRoot")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
+                    if needs_root {
+                        UiActionResult::new()
+                            .toast(UiTone::Warning, "Authenticate as root first.")
+                    } else {
+                        match kind {
+                            "ufw" => UiActionResult::new().effect(UiEffect::OpenSheet {
+                                sheet: "ufw_add".into(),
+                            }),
+                            "firewalld" => UiActionResult::new().effect(UiEffect::OpenSheet {
+                                sheet: "fwd_add".into(),
+                            }),
+                            _ => UiActionResult::new()
+                                .toast(UiTone::Warning, "No supported firewall active."),
+                        }
                     }
                 }
                 "propose" => handle_propose(&body)?,
@@ -2351,9 +2549,21 @@ mod tests {
             &accesses,
         )
         .expect("plan");
-        let sheet_patch = build_plan_sheet_patch(&change, &plan);
+        let sheet_patch = build_plan_sheet_patch(&change, &plan, false, true);
         assert_eq!(sheet_patch.patch["planHasKeepOpen"], json!(true));
         assert_eq!(sheet_patch.patch["planKeepOpen"], json!(true));
+        assert!(
+            sheet_patch.patch["planCommandsWithKeepOpen"]
+                .as_str()
+                .unwrap()
+                .contains("ufw prepend allow")
+        );
+        assert!(
+            !sheet_patch.patch["planCommandsWithoutKeepOpen"]
+                .as_str()
+                .unwrap()
+                .contains("ufw prepend allow")
+        );
         assert!(
             sheet_patch.patch["planWarningDetail"]
                 .as_str()

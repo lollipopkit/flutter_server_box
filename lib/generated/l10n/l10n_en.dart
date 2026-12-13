@@ -4817,9 +4817,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'The password was changed on the Monitor, but the app could not save it. Update this server\'s Monitor password in its settings.';
 
   @override
-  String get firewall => 'Firewall';
-
-  @override
   String get virtCreateVmidInvalid => 'A VMID from 100 to 999999999.';
 
   @override

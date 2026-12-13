@@ -3,7 +3,7 @@
 /// from shared code outside `desk/`; never from the shell.
 
 export { defineApp, feature, access, type AppManifest, type AppSpec, type Localized, type Opens } from './manifest'
-export { registerApp } from './register'
+export { registerApp, hasApp } from './register'
 export {
   useWindow,
   OPEN,

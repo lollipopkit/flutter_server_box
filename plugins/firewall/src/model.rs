@@ -177,14 +177,6 @@ impl FirewallReach {
     }
 }
 
-pub fn worst_change(reaches: &[(FirewallReach, FirewallReach)]) -> Option<FirewallReach> {
-    reaches
-        .iter()
-        .filter(|(before, after)| after.worse_than(*before))
-        .map(|(_, after)| *after)
-        .max()
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Judged {
     verdict: FirewallReach,
@@ -287,6 +279,8 @@ pub struct FirewallProbeResult {
     pub ssh: Option<FirewallAccess>,
     /// Fallback SSH listening port discovered from `sshd_config` when `SSH_CONNECTION` is absent.
     pub ssh_config_port: Option<u16>,
+    /// Listening port of `server-box-monitor` when observable (protects Monitor-managed hosts).
+    pub monitor_port: Option<u16>,
 }
 
 impl FirewallProbeResult {
@@ -312,20 +306,31 @@ impl FirewallProbeResult {
         self.ufw == Some(true) && self.firewalld == Some(true)
     }
 
-    /// Accesses used for lockout checking: exact `SSH_CONNECTION` if present,
-    /// otherwise configured SSH port (default 22).
+    /// Accesses used for lockout checking: exact `SSH_CONNECTION` (or configured SSH port)
+    /// plus detected `server-box-monitor` listening port if present.
     pub fn accesses(&self) -> Vec<FirewallAccess> {
+        let mut out = Vec::new();
         if let Some(ssh) = &self.ssh {
-            vec![ssh.clone()]
+            out.push(ssh.clone());
         } else {
-            vec![FirewallAccess {
+            out.push(FirewallAccess {
                 via: FirewallAccessVia::Ssh,
                 port: self.ssh_config_port.unwrap_or(22),
                 client: None,
                 server: None,
                 iface: None,
-            }]
+            });
         }
+        if let Some(mp) = self.monitor_port {
+            out.push(FirewallAccess {
+                via: FirewallAccessVia::Monitor,
+                port: mp,
+                client: None,
+                server: None,
+                iface: None,
+            });
+        }
+        out
     }
 }
 
@@ -336,8 +341,9 @@ pub const PROBE_UID: &str = "SrvBoxFw.Uid\t";
 pub const PROBE_SSH: &str = "SrvBoxFw.Ssh\t";
 pub const PROBE_IFACE: &str = "SrvBoxFw.Iface\t";
 pub const PROBE_SSH_PORT: &str = "SrvBoxFw.SshPort\t";
+pub const PROBE_MONITOR_PORT: &str = "SrvBoxFw.MonitorPort\t";
 
-/// Non-root probe script: detects OS, ufw, firewalld, uid, and SSH access.
+/// Non-root probe script: detects OS, ufw, firewalld, uid, SSH, and Monitor access.
 pub const PROBE_SCRIPT: &str = concat!(
     r#"export LC_ALL=C PATH="$PATH:/usr/sbin:/sbin""#,
     "\n",
@@ -356,9 +362,14 @@ if [ -n "$SSH_CONNECTION" ]; then
   set -- $SSH_CONNECTION
   printf 'SrvBoxFw.Iface\t%s\n' "$(ip -o addr show to "${3%%\%*}" 2>/dev/null | awk '{ print $2; exit }')"
 else
-  sp=$(grep -ihE '^[[:space:]]*Port[[:space:]]+[0-9]+' /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*.conf 2>/dev/null | head -n 1 | awk '{ print $2 }')
+  sp=$(grep -ihE '^[[:space:]]*Port[[:space:]]+[0-9]+' /etc/ssh/sshd_config.d/*.conf /etc/ssh/sshd_config 2>/dev/null | head -n 1 | awk '{ print $2 }')
   [ -n "$sp" ] && printf 'SrvBoxFw.SshPort\t%s\n' "$sp"
 fi
+mp="${SBM_LISTEN_PORT:-}"
+if [ -z "$mp" ] && command -v ss >/dev/null 2>&1; then
+  mp=$(ss -tlnp 2>/dev/null | awk '/server-box-mon/ { n=split($4,a,":"); if (a[n] ~ /^[0-9]+$/) { print a[n]; exit } }')
+fi
+[ -n "$mp" ] && printf 'SrvBoxFw.MonitorPort\t%s\n' "$mp"
 "#
 );
 
@@ -366,7 +377,8 @@ pub fn parse_probe(output: &str) -> FirewallProbeResult {
     let mut result = FirewallProbeResult::default();
     let mut iface = None;
     for raw in normalize_newlines(output).split('\n') {
-        let line = raw.trim_end();
+        // Keep trailing tabs so markers with an empty value (`SrvBoxFw.Ufw\t`) still match.
+        let line = raw.trim_end_matches('\r');
         let value = |marker: &str| line.strip_prefix(marker).map(str::trim);
         if let Some(v) = value(PROBE_OS).filter(|v| !v.is_empty()) {
             result.os = Some(v.to_owned());
@@ -382,6 +394,8 @@ pub fn parse_probe(output: &str) -> FirewallProbeResult {
             iface = Some(v.to_owned());
         } else if let Some(v) = value(PROBE_SSH_PORT) {
             result.ssh_config_port = v.parse::<u16>().ok().filter(|p| *p >= 1);
+        } else if let Some(v) = value(PROBE_MONITOR_PORT) {
+            result.monitor_port = v.parse::<u16>().ok().filter(|p| *p >= 1);
         }
     }
     if let Some(ssh) = &mut result.ssh {
@@ -690,6 +704,10 @@ pub mod ufw {
         pub ipv6: bool,
         pub policies: HashMap<UfwChain, UfwPolicy>,
         pub rules: Vec<UfwRule>,
+        /// Native `user6.rules` order preserved separately so IPv6 reachability checks
+        /// never evaluate in IPv4 merged order.
+        #[serde(default)]
+        pub v6_rules: Vec<UfwRule>,
         pub apps: Vec<UfwApp>,
     }
 
@@ -704,10 +722,15 @@ pub mod ufw {
             if active.or(self.active) == Some(false) {
                 return FirewallReach::Open;
             }
-            if !self.ipv6 && access.client_ip().is_some_and(|c| c.is_ipv6()) {
+            let is_v6 = access.client_ip().is_some_and(|c| c.is_ipv6());
+            if !self.ipv6 && is_v6 {
                 return FirewallReach::Open;
             }
-            let rules = rules.unwrap_or(&self.rules);
+            let rules = match rules {
+                Some(r) => r,
+                None if is_v6 && !self.v6_rules.is_empty() => &self.v6_rules,
+                None => &self.rules,
+            };
             let fallback = match incoming.or_else(|| self.policies.get(&UfwChain::Incoming).copied()) {
                 Some(UfwPolicy::Allow) => FirewallReach::Open,
                 Some(UfwPolicy::Deny | UfwPolicy::Reject) => FirewallReach::Blocked,
@@ -716,11 +739,20 @@ pub mod ufw {
             decide(rules.iter().filter_map(|r| r.judge(access)), fallback)
         }
 
-        pub fn with_rules(&self, added: &[UfwRule], prepend: bool) -> Vec<UfwRule> {
-            if prepend {
-                added.iter().chain(&self.rules).cloned().collect()
+        pub fn rules_for(&self, access: &FirewallAccess) -> &[UfwRule] {
+            if access.client_ip().is_some_and(|c| c.is_ipv6()) && !self.v6_rules.is_empty() {
+                &self.v6_rules
             } else {
-                self.rules.iter().chain(added).cloned().collect()
+                &self.rules
+            }
+        }
+
+        pub fn with_rules_for(&self, access: &FirewallAccess, added: &[UfwRule], prepend: bool) -> Vec<UfwRule> {
+            let base = self.rules_for(access);
+            if prepend {
+                added.iter().chain(base).cloned().collect()
+            } else {
+                base.iter().chain(added).cloned().collect()
             }
         }
     }
@@ -839,6 +871,7 @@ pub mod ufw {
         InvalidInterface,
         InvalidComment,
         InvalidProtocol,
+        InvalidApp,
     }
 
     impl UfwDraftIssue {
@@ -853,6 +886,7 @@ pub mod ufw {
                 Self::InvalidInterface => "Invalid network interface name.",
                 Self::InvalidComment => "Comment cannot contain single quotes or control characters.",
                 Self::InvalidProtocol => "Unsupported protocol.",
+                Self::InvalidApp => "Invalid application profile name.",
             }
         }
     }
@@ -969,6 +1003,16 @@ pub mod ufw {
                     &empty
                 },
             ),
+            v6_rules: if ipv6 {
+                sections
+                    .get(V6_MARKER)
+                    .unwrap_or(&empty)
+                    .iter()
+                    .filter_map(|t| parse_tuple(&[t.as_str()], UfwIpVersion::V6))
+                    .collect()
+            } else {
+                Vec::new()
+            },
             apps: parse_apps(sections.get(APPS_MARKER).unwrap_or(&empty)),
         })
     }
@@ -1067,9 +1111,13 @@ pub mod ufw {
             comment = decode_comment(hex);
             fields.pop();
         }
-        if fields.len() != 7 && fields.len() != 9 {
-            return None;
-        }
+        // UFW accepts both current 7/9-field tuples (with direction token) and legacy
+        // 6/8-field tuples (which default direction to incoming).
+        let has_direction = match fields.len() {
+            6 | 8 => false,
+            7 | 9 => true,
+            _ => return None,
+        };
 
         let (routed, head) = match fields[0].strip_prefix("route:") {
             Some(head) => (true, head),
@@ -1085,23 +1133,29 @@ pub mod ufw {
             None => None,
         };
 
-        let mut direction = None;
+        let mut direction = if has_direction {
+            None
+        } else {
+            Some(UfwDirection::Incoming)
+        };
         let mut interface_in = None;
         let mut interface_out = None;
-        for part in fields[fields.len() - 1].split('!') {
-            let (dir, interface) = match part.split_once('_') {
-                Some((dir, interface)) => (dir, Some(interface.to_owned())),
-                None => (part, None),
-            };
-            let dir = UfwDirection::from_token(dir)?;
-            direction.get_or_insert(dir);
-            match dir {
-                UfwDirection::Incoming => interface_in = interface,
-                UfwDirection::Outgoing => interface_out = interface,
+        if has_direction {
+            for part in fields[fields.len() - 1].split('!') {
+                let (dir, interface) = match part.split_once('_') {
+                    Some((dir, interface)) => (dir, Some(interface.to_owned())),
+                    None => (part, None),
+                };
+                let dir = UfwDirection::from_token(dir)?;
+                direction.get_or_insert(dir);
+                match dir {
+                    UfwDirection::Incoming => interface_in = interface,
+                    UfwDirection::Outgoing => interface_out = interface,
+                }
             }
         }
 
-        let apps = fields.len() == 9;
+        let apps = fields.len() == 8 || fields.len() == 9;
         let or_none = |v: &str| (v != "any").then(|| v.to_owned());
         let addr = |v: &str| (v != ANY4 && v != ANY6).then(|| v.to_owned());
         let app = |v: &str| (v != "-").then(|| v.replace("%20", " "));
@@ -1173,6 +1227,15 @@ pub mod ufw {
     }
 
     pub fn add_command(draft: &UfwRuleDraft) -> Result<String, UfwDraftIssue> {
+        add_command_at(draft, None)
+    }
+
+    /// Builds a `ufw` add command; when `insert_pos` is `Some(pos)`, uses
+    /// `ufw insert <pos>` instead of `prepend` so rescue rules stay ahead of it.
+    pub fn add_command_at(
+        draft: &UfwRuleDraft,
+        insert_pos: Option<usize>,
+    ) -> Result<String, UfwDraftIssue> {
         if let Some(issue) = validate_draft(draft) {
             return Err(issue);
         }
@@ -1192,7 +1255,9 @@ pub mod ufw {
         if draft.routed {
             words.push("route".into());
         }
-        if draft.prepend {
+        if let Some(pos) = insert_pos {
+            words.extend(["insert".into(), pos.to_string()]);
+        } else if draft.prepend {
             words.push("prepend".into());
         }
         words.push(draft.action.name().into());
@@ -1281,6 +1346,12 @@ pub mod ufw {
         for name in [draft.effective_interface_in(), draft.effective_interface_out()] {
             if !name.is_empty() && !valid_interface(name) {
                 return Some(UfwDraftIssue::InvalidInterface);
+            }
+        }
+        if let Some(app) = &draft.app {
+            let trimmed = app.trim();
+            if trimmed.is_empty() || has_control(trimmed) {
+                return Some(UfwDraftIssue::InvalidApp);
             }
         }
         if draft.comment.contains('\'') || has_control(&draft.comment) {
@@ -1557,10 +1628,9 @@ pub mod firewalld {
                             (Some("source"), "ipset" | "mac") => rule.source_other = true,
                             (Some("destination"), "address") => rule.destination = Some(value),
                             (Some("service"), "name") => rule.service = Some(value),
-                            (Some("port"), "port") => rule.port = Some(value),
-                            (Some("port"), "protocol") | (Some("protocol"), "value") => {
-                                rule.protocol = Some(value)
-                            }
+                            (Some("port" | "forward-port"), "port") => rule.port = Some(value),
+                            (Some("port" | "forward-port"), "protocol")
+                            | (Some("protocol"), "value") => rule.protocol = Some(value),
                             _ => {}
                         }
                     }
@@ -1569,18 +1639,28 @@ pub mod firewalld {
             rule
         }
 
+        pub fn blocks_tcp(&self, access: &FirewallAccess, services: &HashMap<String, Vec<FirewalldPort>>) -> bool {
+            self.judge(access, services)
+                .is_some_and(|j| j.verdict == FirewallReach::Blocked)
+        }
+
         fn judge(
             &self,
             access: &FirewallAccess,
             services: &HashMap<String, Vec<FirewalldPort>>,
         ) -> Option<Judged> {
-            let verdict = match self.action.as_deref() {
-                Some("accept") if self.limited => FirewallReach::Limited,
-                Some("accept") => FirewallReach::Open,
-                Some("reject" | "drop") => FirewallReach::Blocked,
-                _ => return None,
+            let is_forward_port = self.element.as_deref() == Some("forward-port");
+            let verdict = if is_forward_port {
+                FirewallReach::Blocked
+            } else {
+                match self.action.as_deref() {
+                    Some("accept") if self.limited => FirewallReach::Limited,
+                    Some("accept") => FirewallReach::Open,
+                    Some("reject" | "drop") => FirewallReach::Blocked,
+                    _ => return None,
+                }
             };
-            let mut sure = true;
+            let mut sure = !is_forward_port;
             let client = access.client_ip();
             match (client, &self.family) {
                 (Some(client), Some(family)) => {
@@ -1614,7 +1694,7 @@ pub mod firewalld {
                     }
                     Some(_) => {}
                 },
-                Some("port") => {
+                Some("port" | "forward-port") => {
                     if self.protocol.as_deref() != Some("tcp")
                         || !port_spec_covers(self.port.as_deref(), access.port)
                     {
@@ -1722,12 +1802,14 @@ pub mod firewalld {
                 v.join(" ")
             };
             let ports: Vec<String> = self.ports.iter().map(|p| p.to_string()).collect();
+            let source_ports: Vec<String> = self.source_ports.iter().map(|p| p.to_string()).collect();
             let rules: Vec<String> = self.rich_rules.iter().map(|r| r.raw.clone()).collect();
             [
                 self.target.token().to_owned(),
                 sorted(&self.sources),
                 sorted(&self.services),
                 sorted(&ports),
+                sorted(&source_ports),
                 sorted(&self.protocols),
                 sorted(&self.forward_ports),
                 sorted(&rules),
@@ -1756,6 +1838,8 @@ pub mod firewalld {
         pub services: HashMap<String, Vec<FirewalldPort>>,
         pub service_names: Vec<String>,
         pub policies: Vec<FirewalldPolicy>,
+        #[serde(default)]
+        pub permanent_policies: Vec<FirewalldPolicy>,
     }
 
     impl FirewalldSnapshot {
@@ -1795,7 +1879,14 @@ pub mod firewalld {
             self.drifted()
                 && self.reach(access, None, None, None, None).admits()
                 && !self
-                    .reach(access, Some(true), None, Some(&self.permanent), None)
+                    .reach_with_policies(
+                        access,
+                        Some(true),
+                        None,
+                        Some(&self.permanent),
+                        None,
+                        &self.permanent_policies,
+                    )
                     .admits()
         }
 
@@ -1864,6 +1955,18 @@ pub mod firewalld {
             zones: Option<&[FirewalldZone]>,
             default_zone: Option<&str>,
         ) -> FirewallReach {
+            self.reach_with_policies(access, running, panic, zones, default_zone, &self.policies)
+        }
+
+        pub fn reach_with_policies(
+            &self,
+            access: &FirewallAccess,
+            running: Option<bool>,
+            panic: Option<bool>,
+            zones: Option<&[FirewalldZone]>,
+            default_zone: Option<&str>,
+            policies: &[FirewalldPolicy],
+        ) -> FirewallReach {
             if !running.unwrap_or(self.running) {
                 return FirewallReach::Open;
             }
@@ -1885,7 +1988,7 @@ pub mod firewalld {
             } else {
                 FirewallReach::Unknown
             };
-            if reach.admits() && self.policies.iter().any(|p| p.egress_host && p.decides) {
+            if reach.admits() && policies.iter().any(|p| p.egress_host && p.decides) {
                 return FirewallReach::Unknown;
             }
             reach
@@ -1900,6 +2003,7 @@ pub mod firewalld {
         InvalidInterface,
         InvalidRichRule,
         InvalidForwardPort,
+        InvalidService,
     }
 
     impl FirewalldInputIssue {
@@ -1910,6 +2014,7 @@ pub mod firewalld {
                 Self::InvalidInterface => "Invalid network interface name.",
                 Self::InvalidRichRule => "Rich rule must start with `rule` and contain no control characters.",
                 Self::InvalidForwardPort => "Invalid forward port (e.g. port=80:proto=tcp:toport=8080).",
+                Self::InvalidService => "Invalid service name.",
             }
         }
     }
@@ -1921,6 +2026,7 @@ pub mod firewalld {
     const RUNTIME_MARKER: &str = "SrvBoxFwd.Runtime";
     const PERMANENT_MARKER: &str = "SrvBoxFwd.Permanent";
     const POLICIES_MARKER: &str = "SrvBoxFwd.Policies";
+    const POLICIES_PERM_MARKER: &str = "SrvBoxFwd.PoliciesPerm";
     const SERVICES_MARKER: &str = "SrvBoxFwd.Services";
     const SERVICE_NAMES_MARKER: &str = "SrvBoxFwd.ServiceNames";
     const INCOMPLETE_MARKER: &str = "SrvBoxFwd.Incomplete";
@@ -1940,14 +2046,24 @@ pub mod firewalld {
              \x20 firewall-cmd --permanent --list-all-zones 2>/dev/null || echo {INCOMPLETE_MARKER}\n\
              \x20 echo {POLICIES_MARKER}\n\
              \x20 firewall-cmd --list-all-policies 2>/dev/null || echo {INCOMPLETE_MARKER}\n\
+             \x20 echo {POLICIES_PERM_MARKER}\n\
+             \x20 firewall-cmd --permanent --list-all-policies 2>/dev/null || true\n\
              else\n\
              \x20 printf '{VERSION_MARKER}%s\\n' \"$(firewall-offline-cmd --version 2>/dev/null)\"\n\
              \x20 printf '{DEFAULT_MARKER}%s\\n' \"$(firewall-offline-cmd --get-default-zone 2>/dev/null)\"\n\
              \x20 echo {PERMANENT_MARKER}\n\
              \x20 firewall-offline-cmd --list-all-zones 2>/dev/null || echo {INCOMPLETE_MARKER}\n\
+             \x20 echo {POLICIES_PERM_MARKER}\n\
+             \x20 firewall-offline-cmd --list-all-policies 2>/dev/null || true\n\
              fi\n\
              echo {SERVICES_MARKER}\n\
-             grep -H -o -E '<(port|include) [^>]*>' $(for d in {SERVICE_DIRS}; do ls -d \"$d\"/*.xml 2>/dev/null; done) 2>/dev/null\n\
+             for d in {SERVICE_DIRS}; do\n\
+             \x20 for f in \"$d\"/*.xml; do\n\
+             \x20\x20\x20 [ -f \"$f\" ] || continue\n\
+             \x20\x20\x20 printf '%s:<service/>\\n' \"$f\"\n\
+             \x20\x20\x20 grep -H -o -E '<(port|include) [^>]*>' \"$f\" </dev/null 2>/dev/null || true\n\
+             \x20 done\n\
+             done\n\
              echo {SERVICE_NAMES_MARKER}\n\
              for d in {SERVICE_DIRS}; do ls \"$d\" 2>/dev/null; done\n\
              exit 0\n"
@@ -1959,6 +2075,7 @@ pub mod firewalld {
             RUNTIME_MARKER,
             PERMANENT_MARKER,
             POLICIES_MARKER,
+            POLICIES_PERM_MARKER,
             SERVICES_MARKER,
             SERVICE_NAMES_MARKER,
         ];
@@ -2015,6 +2132,10 @@ pub mod firewalld {
             runtime,
             permanent,
             policies: parse_policies(sections.get(POLICIES_MARKER).unwrap_or(&empty)),
+            permanent_policies: match sections.get(POLICIES_PERM_MARKER) {
+                Some(lines) => parse_policies(lines),
+                None => parse_policies(sections.get(POLICIES_MARKER).unwrap_or(&empty)),
+            },
             services: parse_services(sections.get(SERVICES_MARKER).unwrap_or(&empty)),
             service_names: names,
         })
@@ -2162,14 +2283,19 @@ pub mod firewalld {
 
     fn extract_xml_attr<'a>(element: &'a str, attr: &str) -> Option<&'a str> {
         let needle = format!(r#"{attr}=""#);
-        let idx = element.find(&needle)?;
-        // Ensure attribute name is preceded by whitespace (not suffix of another attribute).
-        if idx > 0 && !element.as_bytes()[idx - 1].is_ascii_whitespace() {
-            return None;
+        let mut offset = 0;
+        while let Some(rel) = element[offset..].find(&needle) {
+            let idx = offset + rel;
+            let preceded_by_ws = idx == 0 || element.as_bytes()[idx - 1].is_ascii_whitespace();
+            let val_start = idx + needle.len();
+            if preceded_by_ws {
+                let rest = &element[val_start..];
+                let end = rest.find('"')?;
+                return Some(&rest[..end]);
+            }
+            offset = val_start;
         }
-        let rest = &element[idx + needle.len()..];
-        let end = rest.find('"')?;
-        Some(&rest[..end])
+        None
     }
 
     pub fn parse_services<S: AsRef<str>>(lines: &[S]) -> HashMap<String, Vec<FirewalldPort>> {
@@ -2189,6 +2315,9 @@ pub mod firewalld {
             }
             let entry = by_file.entry(path.to_owned()).or_default();
             let element = &line[tag + 1..];
+            if element.starts_with("<service") {
+                continue;
+            }
             if element.starts_with("<include") {
                 if let Some(svc) = extract_xml_attr(element, "service") {
                     entry.includes.push(svc.to_owned());
@@ -2447,51 +2576,59 @@ pub mod firewalld {
 
     pub fn check_forward_port(value: &str) -> Option<FirewalldInputIssue> {
         let v = value.trim();
-        let parts: Vec<&str> = v.split(':').collect();
-        if parts.len() < 3 || parts.len() > 4 {
+        let Some(rest) = v.strip_prefix("port=") else {
             return Some(FirewalldInputIssue::InvalidForwardPort);
-        }
-        let Some(port_val) = parts[0].strip_prefix("port=") else {
+        };
+        let Some((port_val, rest)) = rest.split_once(":proto=") else {
             return Some(FirewalldInputIssue::InvalidForwardPort);
         };
         if parse_port_range(port_val).is_none() {
             return Some(FirewalldInputIssue::InvalidForwardPort);
         }
-        let Some(proto_val) = parts[1].strip_prefix("proto=") else {
-            return Some(FirewalldInputIssue::InvalidForwardPort);
+        let (proto_val, mut rest) = match rest.split_once(':') {
+            Some((p, r)) => (p, Some(r)),
+            None => (rest, None),
         };
         if !matches!(proto_val, "tcp" | "udp" | "sctp" | "dccp") {
             return Some(FirewalldInputIssue::InvalidForwardPort);
         }
-        let mut idx = 2;
         let mut has_target = false;
-        if idx < parts.len()
-            && let Some(toport) = parts[idx].strip_prefix("toport=")
+        if let Some(after_proto) = rest
+            && let Some(after_toport) = after_proto.strip_prefix("toport=")
         {
-            if !toport.is_empty() && parse_port_range(toport).is_none() {
-                return Some(FirewalldInputIssue::InvalidForwardPort);
-            }
+            let (toport, next) = match after_toport.split_once(":toaddr=") {
+                Some((tp, addr_rest)) => (tp, Some(addr_rest)),
+                None => (after_toport, None),
+            };
             if !toport.is_empty() {
+                if parse_port_range(toport).is_none() {
+                    return Some(FirewalldInputIssue::InvalidForwardPort);
+                }
                 has_target = true;
             }
-            idx += 1;
-        }
-        if idx < parts.len()
-            && let Some(toaddr) = parts[idx].strip_prefix("toaddr=")
+            if let Some(toaddr) = next {
+                if !toaddr.is_empty() {
+                    if super::address(toaddr).is_none() {
+                        return Some(FirewalldInputIssue::InvalidForwardPort);
+                    }
+                    has_target = true;
+                }
+                rest = None;
+            } else {
+                rest = None;
+            }
+        } else if let Some(after_proto) = rest
+            && let Some(toaddr) = after_proto.strip_prefix("toaddr=")
         {
-            if !toaddr.is_empty()
-                && !toaddr
-                    .bytes()
-                    .all(|b| b.is_ascii_hexdigit() || b == b'.' || b == b':')
-            {
-                return Some(FirewalldInputIssue::InvalidForwardPort);
-            }
             if !toaddr.is_empty() {
+                if super::address(toaddr).is_none() {
+                    return Some(FirewalldInputIssue::InvalidForwardPort);
+                }
                 has_target = true;
             }
-            idx += 1;
+            rest = None;
         }
-        if idx != parts.len() || !has_target {
+        if rest.is_some() || !has_target {
             return Some(FirewalldInputIssue::InvalidForwardPort);
         }
         None
@@ -2616,6 +2753,10 @@ pub mod change {
     #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
     pub struct Plan {
         pub commands: Vec<String>,
+        /// Optional replacement commands when `keep_open` is enabled (e.g. `ufw insert <N>`
+        /// so a prepended deny rule lands behind the keep-open allow rule).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub commands_with_keep_open: Option<Vec<String>>,
         pub effects: Vec<Effect>,
         pub notes: Vec<PlanNote>,
         pub destructive: bool,
@@ -2631,13 +2772,17 @@ pub mod change {
         }
 
         pub fn script_commands(&self, keep_open: bool) -> Vec<String> {
-            let mut commands = if keep_open {
-                self.keep_open.clone()
+            if keep_open && !self.keep_open.is_empty() {
+                let mut commands = self.keep_open.clone();
+                let tail = self
+                    .commands_with_keep_open
+                    .as_deref()
+                    .unwrap_or(&self.commands);
+                commands.extend(tail.iter().cloned());
+                commands
             } else {
-                Vec::new()
-            };
-            commands.extend(self.commands.iter().cloned());
-            commands
+                self.commands.clone()
+            }
         }
 
         pub fn fingerprint(&self) -> String {
@@ -2717,6 +2862,7 @@ pub mod change {
             confirm,
             destructive: destructive || (!always_confirm && !worse.is_empty()),
             commands,
+            commands_with_keep_open: None,
             effects,
             notes,
         }
@@ -2803,15 +2949,43 @@ pub mod change {
                     .iter()
                     .find(|r| &r.tuples == tuples)
                     .ok_or(ChangeError::NoSuchRule)?;
-                let rest: Vec<UfwRule> = s.rules.iter().filter(|r| *r != rule).cloned().collect();
-                let e = effects(accesses, now, |a| s.reach(a, None, Some(&rest), None), false);
+                let e = effects(
+                    accesses,
+                    now,
+                    |a| {
+                        let rest: Vec<UfwRule> = s
+                            .rules_for(a)
+                            .iter()
+                            .filter(|r| !r.tuples.iter().any(|t| rule.tuples.contains(t)))
+                            .cloned()
+                            .collect();
+                        s.reach(a, None, Some(&rest), None)
+                    },
+                    false,
+                );
                 plan(ufw::delete_commands(rule), e, vec![], true, true, ufw_keep_open)
             }
             UfwChange::AddRule { draft } => {
                 let command = ufw::add_command(draft).map_err(ChangeError::Draft)?;
-                let rules = s.with_rules(&draft.as_rules(&s.apps), draft.prepend);
-                let e = effects(accesses, now, |a| s.reach(a, None, Some(&rules), None), false);
-                plan(vec![command], e, vec![], false, false, ufw_keep_open)
+                let added = draft.as_rules(&s.apps);
+                let e = effects(
+                    accesses,
+                    now,
+                    |a| {
+                        let rules = s.with_rules_for(a, &added, draft.prepend);
+                        s.reach(a, None, Some(&rules), None)
+                    },
+                    false,
+                );
+                let mut p = plan(vec![command], e, vec![], false, false, ufw_keep_open);
+                if draft.prepend && !p.keep_open.is_empty() {
+                    // Place the requested rule immediately after the prepended keep-open rules.
+                    let pos = p.keep_open.len() + 1;
+                    if let Ok(insert_cmd) = ufw::add_command_at(draft, Some(pos)) {
+                        p.commands_with_keep_open = Some(vec![insert_cmd]);
+                    }
+                }
+                p
             }
         })
     }
@@ -2838,12 +3012,13 @@ pub mod change {
             zones: Option<&[FirewalldZone]>,
             default_zone: Option<&str>,
         ) -> FirewallReach {
-            self.s.reach(
+            self.s.reach_with_policies(
                 a,
                 Some(true),
                 None,
                 Some(zones.unwrap_or(&self.s.permanent)),
                 default_zone,
+                &self.s.permanent_policies,
             )
         }
 
@@ -2972,7 +3147,7 @@ pub mod change {
                 let e = effects(
                     accesses,
                     |_| FirewallReach::Open,
-                    |a| f.now(a, Some(&s.permanent), None, Some(true)),
+                    |a| f.saved(a, None, None),
                     false,
                 );
                 plan(
@@ -3064,7 +3239,7 @@ pub mod change {
                 match item {
                     FirewalldItem::Service => {
                         if value.is_empty() || super::has_control(value) {
-                            return Err(ChangeError::Input(FirewalldInputIssue::InvalidSource));
+                            return Err(ChangeError::Input(FirewalldInputIssue::InvalidService));
                         }
                         quiet(firewalld::item_commands(running, zone, *item, value, true))
                     }
@@ -3091,11 +3266,20 @@ pub mod change {
                     FirewalldItem::RichRule => {
                         check(firewalld::check_rich_rule(value))?;
                         let rule = firewalld::FirewalldRichRule::parse(value);
-                        f.zone_change(
+                        let mut p = f.zone_change(
                             firewalld::item_commands(running, zone, *item, value, true),
                             |zs| Fwd::applied(zs, zone, |z| z.rich_rules.push(rule.clone())),
                             false,
-                        )
+                        );
+                        // At priority -32768 firewalld does not guarantee order among equal-priority
+                        // rules, so a -32768 keep-open rule cannot reliably override this drop/reject.
+                        if rule.priority == -32768
+                            && accesses.iter().any(|a| rule.blocks_tcp(a, &s.services))
+                        {
+                            p.keep_open.clear();
+                            p.keep_open_default = false;
+                        }
+                        p
                     }
                     FirewalldItem::ForwardPort => {
                         check(firewalld::check_forward_port(value))?;
@@ -3385,8 +3569,31 @@ http.xml
             None
         );
         assert_eq!(
+            check_forward_port("port=80:proto=tcp:toaddr=fd00::1"),
+            None
+        );
+        assert_eq!(
+            check_forward_port("port=80:proto=tcp:toport=8080:toaddr=2001:db8::1"),
+            None
+        );
+        assert_eq!(
             check_forward_port("port=80:proto=tcp"),
             Some(FirewalldInputIssue::InvalidForwardPort)
+        );
+        assert_eq!(
+            check_forward_port("port=80:proto=tcp:toaddr=not-an-ip"),
+            Some(FirewalldInputIssue::InvalidForwardPort)
+        );
+
+        let svcs = parse_services(&[
+            r#"/usr/lib/firewalld/services/custom.xml:<port source-port="1024" protocol="tcp" port="8443"/>"#,
+        ]);
+        assert_eq!(
+            svcs.get("custom"),
+            Some(&vec![FirewalldPort {
+                port: "8443".into(),
+                protocol: "tcp".into()
+            }])
         );
     }
 }

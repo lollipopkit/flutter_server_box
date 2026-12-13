@@ -4595,9 +4595,6 @@ class AppLocalizationsJa extends AppLocalizations {
       'Monitor 上のパスワードは変更されましたが、App に保存できませんでした。このサーバーの設定で Monitor のパスワードを更新してください。';
 
   @override
-  String get firewall => 'ファイアウォール';
-
-  @override
   String get virtCreateVmidInvalid => 'VMID は 100 から 999999999 までです。';
 
   @override

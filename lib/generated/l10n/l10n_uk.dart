@@ -4849,9 +4849,6 @@ class AppLocalizationsUk extends AppLocalizations {
       'Пароль на Monitor змінено, але застосунку не вдалося його зберегти. Оновіть пароль Monitor у налаштуваннях цього сервера.';
 
   @override
-  String get firewall => 'Брандмауер';
-
-  @override
   String get virtCreateVmidInvalid => 'VMID від 100 до 999999999.';
 
   @override

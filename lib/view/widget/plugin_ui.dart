@@ -56,6 +56,9 @@ IconData resolvePluginUiIcon(String name) => switch (name) {
   'visibility' => Icons.visibility_outlined,
   'shield' => Icons.shield_outlined,
   'key' => Icons.key_outlined,
+  'lock' => Icons.lock_outline,
+  'tune' => Icons.tune,
+  'layers' => Icons.layers_outlined,
   'network' || 'wifi' => Icons.wifi,
   _ => Icons.extension_outlined,
 };

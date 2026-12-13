@@ -9,8 +9,8 @@
     "zh": "防火墙"
   },
   "description": {
-    "en": "Inspect and manage ufw and firewalld rules, zones, policies, and lockout-safe changes.",
-    "zh": "查看和管理 ufw 与 firewalld 规则、区域、策略及防失联安全变更。"
+    "en": "Inspect and manage ufw rules and policies, firewalld zones and entries, and lockout-safe changes.",
+    "zh": "查看和管理 ufw 规则与策略、firewalld 区域与条目，以及防失联安全变更。"
   },
   "glyph": "shield",
   "tone": "amber",

@@ -1335,7 +1335,6 @@
   "monitorPasswordMismatch": "گذرواژه‌ها مطابقت ندارند",
   "monitorErrReauth": "گذرواژه شما اشتباه بود.",
   "monitorPasswordNotSaved": "گذرواژه در Monitor تغییر کرد، اما برنامه نتوانست آن را ذخیره کند. گذرواژه Monitor این سرور را در تنظیمات آن به‌روزرسانی کنید.",
-  "firewall": "فایروال",
   "virtCreateVmidInvalid": "شناسه VMID بین ۱۰۰ تا ۹۹۹۹۹۹۹۹۹.",
   "virtCreateNodeOffline": "آن گره آنلاین نیست.",
   "virtCreateMediaMissing": "آن رسانه نصب روی این میزبان وجود ندارد.",

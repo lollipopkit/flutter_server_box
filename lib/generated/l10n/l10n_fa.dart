@@ -4853,9 +4853,6 @@ class AppLocalizationsFa extends AppLocalizations {
       'گذرواژه در Monitor تغییر کرد، اما برنامه نتوانست آن را ذخیره کند. گذرواژه Monitor این سرور را در تنظیمات آن به‌روزرسانی کنید.';
 
   @override
-  String get firewall => 'فایروال';
-
-  @override
   String get virtCreateVmidInvalid => 'شناسه VMID بین ۱۰۰ تا ۹۹۹۹۹۹۹۹۹.';
 
   @override

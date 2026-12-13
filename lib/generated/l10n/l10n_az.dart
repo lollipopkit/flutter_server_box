@@ -4812,9 +4812,6 @@ class AppLocalizationsAz extends AppLocalizations {
       'Parol Monitor-da dəyişdirildi, lakin tətbiq onu saxlaya bilmədi. Bu serverin ayarlarında Monitor parolunu yeniləyin.';
 
   @override
-  String get firewall => 'Firewall';
-
-  @override
   String get virtCreateVmidInvalid => '100 ilə 999999999 arasında VMID.';
 
   @override

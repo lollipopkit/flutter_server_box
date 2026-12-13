@@ -4874,9 +4874,6 @@ class AppLocalizationsEs extends AppLocalizations {
       'La contraseña se cambió en el Monitor, pero la app no pudo guardarla. Actualiza la contraseña del Monitor en los ajustes de este servidor.';
 
   @override
-  String get firewall => 'Cortafuegos';
-
-  @override
   String get virtCreateVmidInvalid => 'Un VMID entre 100 y 999999999.';
 
   @override

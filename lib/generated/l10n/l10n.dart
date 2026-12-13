@@ -8303,12 +8303,6 @@ abstract class AppLocalizations {
   /// **'The password was changed on the Monitor, but the app could not save it. Update this server\'s Monitor password in its settings.'**
   String get monitorPasswordNotSaved;
 
-  /// Server function that manages the server's firewall (ufw).
-  ///
-  /// In en, this message translates to:
-  /// **'Firewall'**
-  String get firewall;
-
   /// Create form: the VMID is outside the range PVE accepts.
   ///
   /// In en, this message translates to:

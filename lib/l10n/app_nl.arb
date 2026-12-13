@@ -1325,7 +1325,6 @@
   "monitorPasswordMismatch": "De wachtwoorden komen niet overeen",
   "monitorErrReauth": "Je wachtwoord was onjuist.",
   "monitorPasswordNotSaved": "Het wachtwoord is op Monitor gewijzigd, maar de app kon het niet opslaan. Werk het Monitor-wachtwoord bij in de instellingen van deze server.",
-  "firewall": "Firewall",
   "virtCreateVmidInvalid": "Een VMID van 100 tot 999999999.",
   "virtCreateNodeOffline": "Die node is niet online.",
   "virtCreateMediaMissing": "Dat installatiemedium staat niet op deze host.",

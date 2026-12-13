@@ -558,9 +558,8 @@ pub fn build_system_prune_cmd(all_unused_images: bool, include_volumes: bool) ->
 /// A value reaches a runtime as an argument, so what is refused is what could
 /// stop being one: a control character that ends the line, a leading `-` the
 /// runtime reads as an option, an unbounded length, a reference with a
-/// character no reference contains. Serialized as a snake_case code, the shape
-/// `firewall::UfwDraftIssue` has, so the agent can hand it to the panel and the
-/// panel phrases it.
+/// character no reference contains. Serialized as a snake_case code so the
+/// agent can hand it to the panel and the panel phrases it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ContainerActionError {

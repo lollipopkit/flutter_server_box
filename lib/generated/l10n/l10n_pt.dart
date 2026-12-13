@@ -4846,9 +4846,6 @@ class AppLocalizationsPt extends AppLocalizations {
       'A senha foi alterada no Monitor, mas o app não conseguiu salvá-la. Atualize a senha do Monitor nas configurações deste servidor.';
 
   @override
-  String get firewall => 'Firewall';
-
-  @override
   String get virtCreateVmidInvalid => 'Um VMID de 100 a 999999999.';
 
   @override

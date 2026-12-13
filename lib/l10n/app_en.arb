@@ -6214,10 +6214,6 @@
   "@monitorPasswordNotSaved": {
     "description": "Shown when the Monitor accepted a new password but the app failed to update the credential it stores for the server."
   },
-  "firewall": "Firewall",
-  "@firewall": {
-    "description": "Server function that manages the server's firewall (ufw)."
-  },
   "virtCreateVmidInvalid": "A VMID from 100 to 999999999.",
   "@virtCreateVmidInvalid": {
     "description": "Create form: the VMID is outside the range PVE accepts."

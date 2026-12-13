@@ -1325,7 +1325,6 @@
   "monitorPasswordMismatch": "Пароли не совпадают",
   "monitorErrReauth": "Неверный пароль.",
   "monitorPasswordNotSaved": "Пароль на Monitor изменён, но приложению не удалось его сохранить. Обновите пароль Monitor в настройках этого сервера.",
-  "firewall": "Брандмауэр",
   "virtCreateVmidInvalid": "VMID от 100 до 999999999.",
   "virtCreateNodeOffline": "Этот узел не в сети.",
   "virtCreateMediaMissing": "Этого установочного образа нет на хосте.",

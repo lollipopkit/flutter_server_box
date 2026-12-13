@@ -4,7 +4,7 @@
   /// shown as they are. Every change is root's, asked about with sudo's
   /// password (`SudoConfirm`); installing Samba or the NFS server is a job.
 
-  import { AppToolbar, SplitView, useWindow } from '../../sys'
+  import { AppToolbar, SplitView, hasApp, useWindow } from '../../sys'
   import { errorText } from '../../../lib/errorText'
   import { Badge, Button, Card, Checkbox, Dialog, Group, Icon, IconButton, Input, Row, Select, SidebarItem, SidebarSection, Spinner } from '../../lk'
   import StackProgress from '../../../components/stack/StackProgress.svelte'
@@ -15,7 +15,6 @@
   import { servers } from '../../../lib/servers.svelte'
   import type { NfsClient, NfsExport, ShareConnections, SharesView, SmbShare, StackJob } from '../../../types'
   import SudoConfirm from '../../../components/SudoConfirm.svelte'
-  import { app } from '../../registry.svelte'
   import { firewallAppState, mountedFolders, shareNameOk, withExport, withShare, withoutExport, withoutShare } from './model'
   import { untrack } from 'svelte'
 
@@ -44,7 +43,7 @@
   let foldersTried = false
   const win = useWindow()
   const folderListId = `sharing-folders-${win.id || 'detached'}`
-  const canFirewall = $derived(app('lk.firewall')?.available(capabilitiesStore.byServer[servers.currentId]) === true)
+  const canFirewall = $derived(hasApp('lk.firewall', capabilitiesStore.byServer[servers.currentId]))
 
   let loadGen = 0
 

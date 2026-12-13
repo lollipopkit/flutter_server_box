@@ -4808,9 +4808,6 @@ class AppLocalizationsId extends AppLocalizations {
       'Kata sandi sudah diubah di Monitor, tetapi aplikasi gagal menyimpannya. Perbarui kata sandi Monitor di pengaturan server ini.';
 
   @override
-  String get firewall => 'Firewall';
-
-  @override
   String get virtCreateVmidInvalid => 'VMID dari 100 sampai 999999999.';
 
   @override

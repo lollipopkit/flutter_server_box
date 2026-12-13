@@ -1325,7 +1325,6 @@
   "monitorPasswordMismatch": "パスワードが一致しません",
   "monitorErrReauth": "パスワードが正しくありません。",
   "monitorPasswordNotSaved": "Monitor 上のパスワードは変更されましたが、App に保存できませんでした。このサーバーの設定で Monitor のパスワードを更新してください。",
-  "firewall": "ファイアウォール",
   "virtCreateVmidInvalid": "VMID は 100 から 999999999 までです。",
   "virtCreateNodeOffline": "そのノードはオンラインではありません。",
   "virtCreateMediaMissing": "そのインストールメディアはこのホストにありません。",

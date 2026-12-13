@@ -4854,9 +4854,6 @@ class AppLocalizationsNl extends AppLocalizations {
       'Het wachtwoord is op Monitor gewijzigd, maar de app kon het niet opslaan. Werk het Monitor-wachtwoord bij in de instellingen van deze server.';
 
   @override
-  String get firewall => 'Firewall';
-
-  @override
   String get virtCreateVmidInvalid => 'Een VMID van 100 tot 999999999.';
 
   @override

@@ -4603,9 +4603,6 @@ class AppLocalizationsKo extends AppLocalizations {
       'Monitor의 비밀번호는 변경되었지만 앱에 저장하지 못했습니다. 이 서버 설정에서 Monitor 비밀번호를 업데이트하세요.';
 
   @override
-  String get firewall => '방화벽';
-
-  @override
   String get virtCreateVmidInvalid => 'VMID는 100부터 999999999까지입니다.';
 
   @override

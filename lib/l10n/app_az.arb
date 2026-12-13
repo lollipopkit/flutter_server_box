@@ -1357,7 +1357,6 @@
   "monitorPasswordMismatch": "Şifrələr uyğun gəlmir",
   "monitorErrReauth": "Şifrəniz yanlış idi.",
   "monitorPasswordNotSaved": "Parol Monitor-da dəyişdirildi, lakin tətbiq onu saxlaya bilmədi. Bu serverin ayarlarında Monitor parolunu yeniləyin.",
-  "firewall": "Firewall",
   "virtCreateVmidInvalid": "100 ilə 999999999 arasında VMID.",
   "virtCreateNodeOffline": "Bu node onlayn deyil.",
   "virtCreateMediaMissing": "Bu quraşdırma mediası bu hostda yoxdur.",

@@ -1325,7 +1325,6 @@
   "monitorPasswordMismatch": "Die Passwörter stimmen nicht überein",
   "monitorErrReauth": "Dein Passwort war falsch.",
   "monitorPasswordNotSaved": "Das Passwort wurde auf dem Monitor geändert, aber die App konnte es nicht speichern. Aktualisieren Sie das Monitor-Passwort in den Einstellungen dieses Servers.",
-  "firewall": "Firewall",
   "virtCreateVmidInvalid": "Eine VMID von 100 bis 999999999.",
   "virtCreateNodeOffline": "Dieser Knoten ist nicht online.",
   "virtCreateMediaMissing": "Dieses Installationsmedium ist nicht auf diesem Host.",

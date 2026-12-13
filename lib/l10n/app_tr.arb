@@ -1325,7 +1325,6 @@
   "monitorPasswordMismatch": "Parolalar eşleşmiyor",
   "monitorErrReauth": "Parolanız yanlıştı.",
   "monitorPasswordNotSaved": "Parola Monitor’de değiştirildi, ancak uygulama kaydedemedi. Bu sunucunun ayarlarında Monitor parolasını güncelleyin.",
-  "firewall": "Güvenlik duvarı",
   "virtCreateVmidInvalid": "100 ile 999999999 arasında bir VMID.",
   "virtCreateNodeOffline": "Bu düğüm çevrimiçi değil.",
   "virtCreateMediaMissing": "Bu kurulum ortamı bu ana makinede yok.",

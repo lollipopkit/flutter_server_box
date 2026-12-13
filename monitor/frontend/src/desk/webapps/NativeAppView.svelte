@@ -374,11 +374,20 @@
   $effect(() => {
     const view = reactiveView
     const currentSpec = spec
-    const st = win.appState as { query?: unknown; search?: unknown } | null
+    const st = win.appState as Record<string, unknown> | null
     if (!view || !currentSpec || !st) return
+    const patch: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(st)) {
+      if (k in currentSpec.initialState) {
+        patch[k] = v
+      }
+    }
     const q = typeof st.search === 'string' ? st.search : typeof st.query === 'string' ? st.query : null
-    if (q !== null && 'search' in currentSpec.initialState) {
-      view.applyState({ search: q })
+    if (q !== null && 'search' in currentSpec.initialState && !('search' in patch)) {
+      patch.search = q
+    }
+    if (Object.keys(patch).length > 0) {
+      view.applyState(patch)
     }
   })
 

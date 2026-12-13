@@ -4881,9 +4881,6 @@ class AppLocalizationsFr extends AppLocalizations {
       'Le mot de passe a été modifié sur le Monitor, mais l\'application n\'a pas pu l\'enregistrer. Mettez à jour le mot de passe Monitor dans les réglages de ce serveur.';
 
   @override
-  String get firewall => 'Pare-feu';
-
-  @override
   String get virtCreateVmidInvalid => 'Un VMID de 100 à 999999999.';
 
   @override
