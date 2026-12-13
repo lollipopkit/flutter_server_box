@@ -2038,16 +2038,17 @@ mod guest {
     }
 
     fn reload_inline(
-        probe: &FirewallProbeResult,
+        fallback_probe: &FirewallProbeResult,
         kind: FirewallKind,
         preferred_zone: Option<&str>,
     ) -> Option<UiActionResult> {
+        let probe = probe_firewall().unwrap_or_else(|_| fallback_probe.clone());
         let accesses = probe.accesses();
-        let (_, snap) = read_snapshot(probe, Some(kind)).ok()?;
+        let (_, snap) = read_snapshot(&probe, Some(kind)).ok()?;
         Some(match snap {
-            LoadedSnapshot::Ufw(s) => build_ufw_patch(probe, &s, &accesses),
+            LoadedSnapshot::Ufw(s) => build_ufw_patch(&probe, &s, &accesses),
             LoadedSnapshot::Firewalld(s) => {
-                build_firewalld_patch(probe, &s, &accesses, preferred_zone)
+                build_firewalld_patch(&probe, &s, &accesses, preferred_zone)
             }
         })
     }

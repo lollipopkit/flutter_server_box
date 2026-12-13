@@ -2133,7 +2133,7 @@ pub mod firewalld {
             permanent,
             policies: parse_policies(sections.get(POLICIES_MARKER).unwrap_or(&empty)),
             permanent_policies: match sections.get(POLICIES_PERM_MARKER) {
-                Some(lines) => parse_policies(lines),
+                Some(lines) => parse_permanent_policies(lines),
                 None => parse_policies(sections.get(POLICIES_MARKER).unwrap_or(&empty)),
             },
             services: parse_services(sections.get(SERVICES_MARKER).unwrap_or(&empty)),
@@ -2255,9 +2255,19 @@ pub mod firewalld {
     }
 
     pub fn parse_policies<S: AsRef<str>>(lines: &[S]) -> Vec<FirewalldPolicy> {
+        parse_policies_impl(lines, true)
+    }
+
+    /// Permanent policy listings omit the runtime `(active)` flag, so retain all
+    /// parsed saved policies for post-reload / Start lockout checks.
+    pub fn parse_permanent_policies<S: AsRef<str>>(lines: &[S]) -> Vec<FirewalldPolicy> {
+        parse_policies_impl(lines, false)
+    }
+
+    fn parse_policies_impl<S: AsRef<str>>(lines: &[S], require_active: bool) -> Vec<FirewalldPolicy> {
         blocks(lines)
             .into_iter()
-            .filter(|block| block.flags().contains("active"))
+            .filter(|block| !require_active || block.flags().contains("active"))
             .map(|block| {
                 let target = block.first("target").unwrap_or("CONTINUE").to_owned();
                 let decides = target != "CONTINUE"
@@ -2980,7 +2990,20 @@ pub mod change {
                 let mut p = plan(vec![command], e, vec![], false, false, ufw_keep_open);
                 if draft.prepend && !p.keep_open.is_empty() {
                     // Place the requested rule immediately after the prepended keep-open rules.
-                    let pos = p.keep_open.len() + 1;
+                    // In UFW's combined numbered list, IPv4 rules precede IPv6 rules and each
+                    // dual-stack keep-open rule inserts one entry into each family.
+                    let k = p.keep_open.len();
+                    let is_v6_only = [&draft.from, &draft.to].iter().any(|a| a.contains(':'));
+                    let pos = if is_v6_only {
+                        let v4_count = s
+                            .rules
+                            .iter()
+                            .filter(|r| r.ip_version != ufw::UfwIpVersion::V6)
+                            .count();
+                        v4_count + 2 * k + 1
+                    } else {
+                        k + 1
+                    };
                     if let Ok(insert_cmd) = ufw::add_command_at(draft, Some(pos)) {
                         p.commands_with_keep_open = Some(vec![insert_cmd]);
                     }
@@ -3422,7 +3445,7 @@ Ports:
             &UfwChange::DeleteRule {
                 tuples: snap.rules[0].tuples.clone(),
             },
-            &[ssh],
+            &[ssh.clone()],
         )
         .expect("plan delete");
         assert!(plan.confirm);
@@ -3431,6 +3454,42 @@ Ports:
         assert_eq!(
             plan.keep_open,
             vec!["ufw prepend allow in proto tcp from any to any port 22"]
+        );
+
+        // Prepending an IPv4 deny vs IPv6 deny with keep-open enabled computes family-aware insert positions.
+        let mut deny_v4 = UfwRuleDraft::new(UfwAction::Deny, UfwDirection::Incoming);
+        deny_v4.protocol = Some("tcp".into());
+        deny_v4.port = "22".into();
+        deny_v4.prepend = true;
+        let p_v4 = ufw_plan(&snap, &UfwChange::AddRule { draft: deny_v4 }, &[ssh]).expect("v4");
+        assert_eq!(
+            p_v4.script_commands(true),
+            vec![
+                "ufw prepend allow in proto tcp from any to any port 22",
+                "ufw insert 2 deny in proto tcp from any to any port 22",
+            ]
+        );
+
+        let ssh_v6 = FirewallAccess {
+            via: FirewallAccessVia::Ssh,
+            port: 22,
+            client: Some("2001:db8::5".into()),
+            server: Some("2001:db8::1".into()),
+            iface: None,
+        };
+        let mut deny_v6 = UfwRuleDraft::new(UfwAction::Deny, UfwDirection::Incoming);
+        deny_v6.protocol = Some("tcp".into());
+        deny_v6.port = "22".into();
+        deny_v6.from = "2001:db8::/32".into();
+        deny_v6.prepend = true;
+        let p_v6 = ufw_plan(&snap, &UfwChange::AddRule { draft: deny_v6 }, &[ssh_v6]).expect("v6");
+        // snap has 2 IPv4 rules + 1 v4 keep-open + 1 v6 keep-open => v6 deny lands at position 5.
+        assert_eq!(
+            p_v6.script_commands(true),
+            vec![
+                "ufw prepend allow in proto tcp from any to any port 22",
+                "ufw insert 5 deny in proto tcp from '2001:db8::/32' to any port 22",
+            ]
         );
     }
 

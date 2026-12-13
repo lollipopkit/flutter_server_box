@@ -383,7 +383,7 @@
       }
     }
     const q = typeof st.search === 'string' ? st.search : typeof st.query === 'string' ? st.query : null
-    if (q !== null && 'search' in currentSpec.initialState && !('search' in patch)) {
+    if (q !== null && 'search' in currentSpec.initialState && typeof patch.search !== 'string') {
       patch.search = q
     }
     if (Object.keys(patch).length > 0) {
