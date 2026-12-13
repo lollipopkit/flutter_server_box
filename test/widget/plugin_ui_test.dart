@@ -8,9 +8,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/plugin/plugin_service.dart';
 import 'package:server_box/data/model/plugin/ui_node.dart';
-import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/plugin/plugins.dart';
 import 'package:server_box/data/provider/server/all.dart';
+import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/generated/l10n/l10n_en.dart';
 import 'package:server_box/src/rust/api/plugin.dart' as ffi;
@@ -19,6 +19,9 @@ import 'package:server_box/view/page/plugin/run.dart';
 import 'package:server_box/view/widget/plugin_reactive_view.dart';
 import 'package:server_box/view/widget/plugin_server_card.dart';
 import 'package:server_box/view/widget/plugin_ui.dart';
+
+import '../helpers/route_fixture.dart';
+import '../helpers/test_db.dart';
 
 final class _NoopCancelHandle implements PluginCancelHandle {
   final Completer<void> _cancelled = Completer<void>();
@@ -443,6 +446,12 @@ void main() {
   testWidgets('PluginRunPage clears stale UI tree when switching to a failing server', (
     tester,
   ) async {
+    addTearDown(closeTestDb);
+    await openTestDb();
+    Stores.setting.serverStatusUpdateInterval.put(0);
+    final spiA = seedSshServer(id: 'srv-a', name: 'Alpha', host: '10.0.0.1');
+    final spiB = seedSshServer(id: 'srv-b', name: 'Beta', host: '10.0.0.2');
+
     final adapter = _CardFfiAdapter(failServerIds: const {'srv-b'});
     final svc = PluginService(ffiAdapter: adapter);
     final plugin = ffi.PluginInfo(
@@ -474,10 +483,9 @@ void main() {
       sourcePath: '/tmp/native_demo.fsba',
     );
     final notifier = _StaticPluginsNotifier(PluginsState(plugins: [plugin]));
-    final spiA = Spi(id: 'srv-a', name: 'Alpha');
-    final spiB = Spi(id: 'srv-b', name: 'Beta');
     final servers = ServersState(
       servers: {'srv-a': spiA, 'srv-b': spiB},
+      serverOrder: const ['srv-a', 'srv-b'],
     );
 
     await tester.pumpWidget(
@@ -498,15 +506,83 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Server srv-a'), findsOneWidget);
+    expect(find.byType(SessionSwitcherLabel), findsOneWidget);
 
-    // Switch target server to Beta (whose render fails): Alpha's stale UI must disappear.
-    await tester.tap(find.text('Alpha'));
-    await tester.pumpAndSettle();
+    // Switch target server to Beta via the shared server picker: Alpha's stale UI must disappear.
+    await tester.tap(find.text('Native Demo · Alpha'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
     await tester.tap(find.text('Beta'));
     await tester.pumpAndSettle();
 
     expect(find.text('Server srv-a'), findsNothing);
     expect(find.textContaining('server unreachable'), findsOneWidget);
+  });
+
+  testWidgets('PluginRunPage uses TwoLineText instead of switcher when only one target exists', (
+    tester,
+  ) async {
+    addTearDown(closeTestDb);
+    await openTestDb();
+    Stores.setting.serverStatusUpdateInterval.put(0);
+    final spiA = seedSshServer(id: 'srv-a', name: 'Alpha', host: '10.0.0.1');
+
+    final adapter = _CardFfiAdapter();
+    final svc = PluginService(ffiAdapter: adapter);
+    final plugin = ffi.PluginInfo(
+      id: 'example.native_demo',
+      version: '1.0.0',
+      title: 'Native Demo',
+      description: null,
+      glyph: 'dashboard',
+      tone: 'teal',
+      permissions: const ['status'],
+      approvedPermissions: const ['status'],
+      pendingPermissions: const [],
+      signer: null,
+      wasmDigest: 'digest',
+      generation: BigInt.one,
+      enabled: true,
+      isDev: false,
+      hasNativeUi: true,
+      hasReactiveUi: false,
+      hasServerCard: false,
+      hasWebUi: false,
+      methods: const [
+        ffi.PluginMethodInfo(
+          kind: ffi.PluginExportKind.ui,
+          name: 'render',
+          params: ['serverId'],
+        ),
+      ],
+      sourcePath: '/tmp/native_demo.fsba',
+    );
+    final notifier = _StaticPluginsNotifier(PluginsState(plugins: [plugin]));
+    final servers = ServersState(
+      servers: {'srv-a': spiA},
+      serverOrder: const ['srv-a'],
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          pluginServiceProvider.overrideWithValue(svc),
+          pluginsProvider.overrideWith(() => notifier),
+          serversProvider.overrideWith(() => _EmptyServersNotifier(servers)),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const PluginRunPage(
+            args: PluginRunArgs('example.native_demo', initialServerId: 'srv-a'),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(SessionSwitcherLabel), findsNothing);
+    expect(find.byType(TwoLineText), findsOneWidget);
+    expect(find.text('Alpha'), findsOneWidget);
   });
 
   testWidgets('PluginUiView renders table, tabs, select, and divider primitives', (
