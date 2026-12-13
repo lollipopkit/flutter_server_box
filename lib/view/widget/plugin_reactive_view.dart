@@ -1118,22 +1118,34 @@ final class _BoundButton extends ConsumerWidget {
                 child: Text(node.label),
               );
       }
+      if (node.destructive) {
+        final style = OutlinedButton.styleFrom(
+          foregroundColor: errColor,
+          side: BorderSide(color: errColor.withValues(alpha: 0.5)),
+        );
+        return node.icon != null
+            ? OutlinedButton.icon(
+                style: style,
+                onPressed: onTap,
+                icon: Icon(resolvePluginUiIcon(node.icon!), size: 18),
+                label: Text(node.label),
+              )
+            : OutlinedButton(
+                style: style,
+                onPressed: onTap,
+                child: Text(node.label),
+              );
+      }
       if (node.icon != null) {
-        return Btn.row(
-          icon: Icon(
-            resolvePluginUiIcon(node.icon!),
-            size: 18,
-            color: node.destructive ? errColor : null,
-          ),
-          text: node.label,
-          onTap: onTap,
-          textStyle: node.destructive ? TextStyle(color: errColor) : null,
+        return FilledButton.tonalIcon(
+          onPressed: onTap,
+          icon: Icon(resolvePluginUiIcon(node.icon!), size: 18),
+          label: Text(node.label),
         );
       }
-      return Btn.text(
-        text: node.label,
-        onTap: onTap,
-        textStyle: node.destructive ? TextStyle(color: errColor) : null,
+      return FilledButton.tonal(
+        onPressed: onTap,
+        child: Text(node.label),
       );
     }
 
