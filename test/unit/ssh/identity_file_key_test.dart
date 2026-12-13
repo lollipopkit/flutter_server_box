@@ -291,7 +291,7 @@ void main() {
 
     Map<String, String> resolve(List<String> files) {
       final k = at(files);
-      return resolvePrivateKeys(k.node, k.cred);
+      return resolvePrivateKeys(k.node, k.cred, via: null);
     }
 
     test('reads the file an identityFiles entry names', () {
@@ -310,7 +310,7 @@ void main() {
         ..writeAsStringSync('SECOND');
       final k = at([first.path, second.path]);
 
-      final read = resolvePrivateKeys(k.node, k.cred);
+      final read = resolvePrivateKeys(k.node, k.cred, via: null);
       expect(read.values, ['FIRST', 'SECOND']);
       expect(read.keys, k.cred.keyRefsAt(k.node.id));
     });
@@ -361,7 +361,7 @@ void main() {
 
       final k = at([file.path]);
       await expectLater(
-        resolvePrivateKeysAsync(k.node, k.cred),
+        resolvePrivateKeysAsync(k.node, k.cred, via: null),
         throwsA(
           predicate(
             (e) => e.toString().contains('${tempDir.path}/huge'),
@@ -373,8 +373,18 @@ void main() {
 
     test('behind Tailcat, %h is empty, as it was before routes', () {
       File('${tempDir.path}/k-').writeAsStringSync('KEY');
+      File('${tempDir.path}/k-tailcat').writeAsStringSync('DIRECT');
       final k = at(['${tempDir.path}/k-%h'], host: TailcatNode.displayHost);
-      expect(resolvePrivateKeys(k.node, k.cred).values.single, 'KEY');
+      const tailcat = TailcatNode(id: 'tc', address: 'tcsecret');
+      expect(
+        resolvePrivateKeys(k.node, k.cred, via: tailcat).values.single,
+        'KEY',
+      );
+      // A host named so, dialed directly, is that host.
+      expect(
+        resolvePrivateKeys(k.node, k.cred, via: null).values.single,
+        'DIRECT',
+      );
     });
 
     test('the async loader expands the original host and port', () async {
@@ -388,6 +398,7 @@ void main() {
       final read = await resolvePrivateKeysAsync(
         k.node,
         k.cred,
+        via: null,
         originalHost: 'alias',
       );
       expect(read.values.single, 'KEY');

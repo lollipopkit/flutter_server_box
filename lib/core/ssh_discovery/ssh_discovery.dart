@@ -1,3 +1,5 @@
+import 'package:fl_lib/fl_lib.dart';
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/ssh_discovery/ssh_host_draft.dart';
@@ -46,6 +48,12 @@ final class DiscoveredSshHost {
     userKnown: userKnown,
   );
 
+  /// The drafts [server] jumps through directly, among [via].
+  List<SshHostDraft> get jumps => [
+    for (final id in server.jumpServerIds)
+      ?via.firstWhereOrNull((v) => v.id == id),
+  ];
+
   String get host => server.host;
   int get port => server.port;
   String get address => '$host:$port';
@@ -62,7 +70,7 @@ final class DiscoveredSshHost {
     server,
     spi,
     user: userKnown,
-    jumps: via,
+    jumps: jumps,
     nodesById: nodesById,
     credentialsById: credentialsById,
   );
@@ -182,24 +190,38 @@ final class DiscoveredSshHost {
   }
 
   /// Whether two unsaved drafts target the same SSH address (and account
-  /// when [user] is true).
+  /// when [user] is true), reached the same way ([sameDraftWay]).
   static bool sameDraftHost(
     SshHostDraft a,
     SshHostDraft b, {
     required bool user,
+    SshHostDraft? Function(String id)? draftOf,
   }) =>
-      sameDraftWay(a, b) &&
+      sameDraftWay(a, b, draftOf: draftOf) &&
       a.host == b.host &&
       a.port == b.port &&
       (!user || a.user == b.user);
 
   /// Whether [a] and [b] are reached the same way from this device: through
-  /// the same Tailscale account, or both through something else (a jump, a
-  /// command), or both directly.
-  static bool sameDraftWay(SshHostDraft a, SshHostDraft b) =>
-      (a.tailscaleAccountId == null && a.indirect) ==
-          (b.tailscaleAccountId == null && b.indirect) &&
-      a.tailscaleAccountId == b.tailscaleAccountId;
+  /// the same Tailscale account, the same command, and jumps to the same
+  /// addresses ([draftOf] answering the draft a jump id names; an id it does
+  /// not know is compared as itself).
+  static bool sameDraftWay(
+    SshHostDraft a,
+    SshHostDraft b, {
+    SshHostDraft? Function(String id)? draftOf,
+  }) {
+    Set<String> jumpsOf(SshHostDraft d) => {
+      for (final id in d.jumpServerIds)
+        switch (draftOf?.call(id)) {
+          final j? => '${j.host}:${j.port}',
+          null => id,
+        },
+    };
+    return a.tailscaleAccountId == b.tailscaleAccountId &&
+        a.proxyCommand == b.proxyCommand &&
+        setEquals(jumpsOf(a), jumpsOf(b));
+  }
 
   @override
   bool operator ==(Object other) =>

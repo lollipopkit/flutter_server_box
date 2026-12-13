@@ -100,11 +100,11 @@ void main() {
       keyIds: ['k2', 'missing', 'k1'],
     );
 
-    final syncResolved = resolvePrivateKeys(node, cred);
+    final syncResolved = resolvePrivateKeys(node, cred, via: null);
     expect(syncResolved.keys.toList(), ['id:k2', 'id:k1']);
     expect(syncResolved.values.toList(), ['PEM-2', 'PEM-1']);
 
-    final asyncResolved = await resolvePrivateKeysAsync(node, cred);
+    final asyncResolved = await resolvePrivateKeysAsync(node, cred, via: null);
     expect(asyncResolved.keys.toList(), ['id:k2', 'id:k1']);
     expect(asyncResolved.values.toList(), ['PEM-2', 'PEM-1']);
   });

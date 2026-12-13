@@ -23,8 +23,8 @@ const windowsAgentPipe = r'\\.\pipe\openssh-ssh-agent';
 bool isNamedPipe(String path) =>
     RegExp(r'^[\\/]{2}[.?][\\/]pipe[\\/]', caseSensitive: false).hasMatch(path);
 
-/// [cred]'s agent, connected, for an [SSHClient] on [node] to bind and ask
-/// for keys; null when it names none.
+/// [cred]'s agent, connected, for an [SSHClient] on [node] (through [via],
+/// its hop) to bind and ask for keys; null when it names none.
 ///
 /// An agent that cannot be reached, or one this build cannot reach at all (a
 /// server set up on a desktop, synced to a phone), is an error only when it
@@ -33,6 +33,7 @@ bool isNamedPipe(String path) =>
 Future<SSHAgentClient?> openSshAgent(
   SshNode node,
   route.SshCredential cred, {
+  required Node? via,
   required bool hasOtherAuth,
   String? originalHost,
 }) async {
@@ -44,7 +45,7 @@ Future<SSHAgentClient?> openSshAgent(
     if (hasOtherAuth) return null;
     throw SSHErr(type: SSHErrType.agent, message: l10n.sshAgentUnsupported);
   }
-  final at = _resolve(node, cred, name, originalHost);
+  final at = _resolve(node, cred, via, name, originalHost);
   final path = at.path;
   if (path == null) return _unavailable(at.problem!, null, hasOtherAuth);
   try {
@@ -60,11 +61,12 @@ Future<SSHAgentClient?> openSshAgent(
 Future<SSHAgentClient> Function()? sshAgentConnector(
   SshNode node,
   route.SshCredential cred, {
+  required Node? via,
   String? originalHost,
 }) {
   final name = cred.identityAgent;
   if (name == null || !sshAgentSupported) return null;
-  final path = _resolve(node, cred, name, originalHost).path;
+  final path = _resolve(node, cred, via, name, originalHost).path;
   if (path == null) return null;
   return () => _connect(path);
 }
@@ -73,13 +75,14 @@ Future<SSHAgentClient> Function()? sshAgentConnector(
 ({String? path, String? problem}) _resolve(
   SshNode node,
   route.SshCredential cred,
+  Node? via,
   String name,
   String? originalHost,
 ) {
   final path =
       SSHConfig.expandIdentityAgent(
         name,
-        hostname: node.tokenHost,
+        hostname: node.tokenHostThrough(via),
         remoteUser: cred.user,
         originalHost: originalHost,
         port: node.port,

@@ -13,6 +13,7 @@ import 'package:server_box/data/model/server/tailscale_account.dart';
 import 'package:server_box/data/store/credential.dart';
 import 'package:server_box/data/store/node.dart';
 import 'package:server_box/data/store/pending_ref.dart';
+import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/store/tailscale_account.dart';
 
@@ -68,8 +69,17 @@ Future<HostKeyId?> probeHostKey(
     }
   }
   final cred = credentials[node.credentialId];
+  // What `%n` expands to on each node, as a dial has it: its server's name.
+  final serverNames = getIt.isRegistered<ServerStore>()
+      ? {for (final s in Stores.server.fetch()) s.id: s.name}
+      : const <String, String>{};
+  final owner = node.ownerServerId;
   final context = RouteDialContext(
-    spi: Spi(id: node.ownerServerId ?? node.id, name: node.name ?? node.host),
+    spi: Spi(
+      id: owner ?? node.id,
+      name: (owner == null ? null : serverNames[owner]) ?? node.name ?? node.host,
+    ),
+    serverNamesById: serverNames,
     nodesById: nodes,
     credentialsById: credentials,
     tailscaleAccountsById: accounts,

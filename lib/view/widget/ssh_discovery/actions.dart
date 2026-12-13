@@ -465,6 +465,13 @@ planDiscoveredServers(
   final ids = <String, String>{};
   final matchedNodeIds = <String, String>{};
   final fresh = <SshHostDraft>[];
+  final draftsById = {
+    for (final h in hosts) ...{
+      h.server.id: h.server,
+      for (final v in h.via) v.id: v,
+    },
+  };
+  SshHostDraft? draftOf(String id) => draftsById[id];
 
   /// Whether [server] reaches [target]'s address, its alternate included.
   bool reaches(
@@ -472,23 +479,21 @@ planDiscoveredServers(
     SshHostDraft target, {
     required bool user,
   }) {
-    if (DiscoveredSshHost.sameDraftHost(target, server, user: user)) {
+    if (DiscoveredSshHost.sameDraftHost(
+      target,
+      server,
+      user: user,
+      draftOf: draftOf,
+    )) {
       return true;
     }
     final alt = server.alternate;
     return alt != null &&
         alt.host == target.host &&
         alt.port == target.port &&
-        DiscoveredSshHost.sameDraftWay(server, target) &&
+        DiscoveredSshHost.sameDraftWay(server, target, draftOf: draftOf) &&
         (!user || server.user == target.user);
   }
-
-  final draftsById = {
-    for (final h in hosts) ...{
-      h.server.id: h.server,
-      for (final v in h.via) v.id: v,
-    },
-  };
 
   void take(SshHostDraft data, {required bool user}) {
     if (ids.containsKey(data.id)) return;

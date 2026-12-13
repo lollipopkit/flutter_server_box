@@ -277,6 +277,7 @@ Map<String, String> _resolveStoredPrivateKeys(List<String> keyIds) {
 List<({String ref, String path})> _identityFilesAt(
   SshNode node,
   route.SshCredential cred,
+  Node? via,
   String? originalHost,
 ) => [
   for (final path in <String>{
@@ -286,7 +287,7 @@ List<({String ref, String path})> _identityFilesAt(
       ref: route.SshCredential.identityFileRef(path, node.id),
       path: SSHConfig.expandIdentityFile(
         path,
-        hostname: node.tokenHost,
+        hostname: node.tokenHostThrough(via),
         remoteUser: cred.user,
         originalHost: originalHost,
         port: node.port,
@@ -303,18 +304,19 @@ SSHErr _unreadable(String path, Object e) => e is SSHErr
         cause: e,
       );
 
-/// The keys a dial on [node] with [cred] offers, by
-/// [route.SshCredential.keyRefsAt]: its stored keys, else its `IdentityFile`s
-/// read off this machine. One that cannot be read is skipped while another
-/// can; none readable throws the last failure.
+/// The keys a dial on [node] (through [via], its hop) with [cred] offers,
+/// by [route.SshCredential.keyRefsAt]: its stored keys, else its
+/// `IdentityFile`s read off this machine. One that cannot be read is skipped
+/// while another can; none readable throws the last failure.
 Map<String, String> resolvePrivateKeys(
   SshNode node,
   route.SshCredential cred, {
+  required Node? via,
   String? originalHost,
 }) {
   final keyIds = cred.keyIds.where((id) => id.isNotEmpty).toSet().toList();
   if (keyIds.isNotEmpty) return _resolveStoredPrivateKeys(keyIds);
-  final files = _identityFilesAt(node, cred, originalHost);
+  final files = _identityFilesAt(node, cred, via, originalHost);
   final keys = <String, String>{};
   Object? lastError;
   for (final (:ref, :path) in files) {
@@ -339,11 +341,12 @@ Map<String, String> resolvePrivateKeys(
 Future<Map<String, String>> resolvePrivateKeysAsync(
   SshNode node,
   route.SshCredential cred, {
+  required Node? via,
   String? originalHost,
 }) async {
   final keyIds = cred.keyIds.where((id) => id.isNotEmpty).toSet().toList();
   if (keyIds.isNotEmpty) return _resolveStoredPrivateKeys(keyIds);
-  final files = _identityFilesAt(node, cred, originalHost);
+  final files = _identityFilesAt(node, cred, via, originalHost);
   final keys = <String, String>{};
   Object? lastError;
   for (final (:ref, :path) in files) {

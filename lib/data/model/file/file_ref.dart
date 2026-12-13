@@ -630,6 +630,7 @@ class SshTransferCreds {
         resolvePrivateKeys(
           node,
           cred.copyWith(identityFiles: missing),
+          via: node.via == null ? null : graph.nodes[node.via!],
           originalHost: (owner == null ? null : serverNames[owner]) ??
               node.name ??
               node.host,

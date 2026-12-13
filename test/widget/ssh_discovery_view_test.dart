@@ -577,6 +577,39 @@ void main() {
       expect(isServer(_draft('a', 'a.example.com')), isTrue);
     });
 
+    test('only the hop it jumps through directly counts, not one further out', () {
+      final bastionA = sshServerFixture(
+        name: 'bastion-a',
+        id: 'ba',
+        host: 'a.example.com',
+      );
+      final aNode = bastionA.nodes.whereType<SshNode>().single;
+      final behindA = sshServerFixture(
+        name: 'db',
+        id: 'db',
+        host: '10.0.0.2',
+        via: aNode.id,
+      );
+      final a = _draft('a', 'a.example.com');
+      final b = _draft('b', 'b.example.com', jumps: const ['a']);
+      final found = DiscoveredSshHost(
+        key: 'db',
+        server: _draft('d', '10.0.0.2', jumps: const ['b']),
+        via: [a, b],
+      );
+      expect(
+        found.isServer(
+          behindA.spi,
+          nodesById: {...bastionA.nodesById, ...behindA.nodesById},
+          credentialsById: {
+            ...bastionA.credentialsById,
+            ...behindA.credentialsById,
+          },
+        ),
+        isFalse,
+      );
+    });
+
     test('a saved route through a command is only that command', () {
       final saved = sshServerFixture(
         name: 'edge',
@@ -599,6 +632,42 @@ void main() {
 
       expect(isServer('cloudflared access ssh --hostname %h'), isTrue);
       expect(isServer('nc %h %p'), isFalse);
+    });
+
+    test('the same address through another command or jump is another server', () {
+      final viaNc = DiscoveredSshHost(
+        key: 'nc',
+        server: SshHostDraft(
+          name: 'nc',
+          host: '10.0.0.5',
+          proxyCommand: 'nc %h %p',
+        ).withId('nc'),
+      );
+      final viaCf = DiscoveredSshHost(
+        key: 'cf',
+        server: SshHostDraft(
+          name: 'cf',
+          host: '10.0.0.5',
+          proxyCommand: 'cloudflared access ssh --hostname %h',
+        ).withId('cf'),
+      );
+      final jumpA = _draft('ja', 'a.example.com');
+      final jumpB = _draft('jb', 'b.example.com');
+      final viaA = DiscoveredSshHost(
+        key: 'va',
+        server: _draft('va', '10.0.0.6', jumps: const ['ja']),
+        via: [jumpA],
+      );
+      final viaB = DiscoveredSshHost(
+        key: 'vb',
+        server: _draft('vb', '10.0.0.6', jumps: const ['jb']),
+        via: [jumpB],
+      );
+      final plan = planDiscoveredServers([viaNc, viaCf, viaA, viaB], const []);
+      expect(
+        plan.add.map((e) => e.id).toSet(),
+        {'nc', 'cf', 'ja', 'jb', 'va', 'vb'},
+      );
     });
 
     test('each server after its hops, along a chain', () {

@@ -386,6 +386,7 @@ final class RouteDialContext {
                 resolvePrivateKeysAsync(
                   cur,
                   cred,
+                  via: cur.via == null ? null : nodesById[cur.via!],
                   originalHost: spiForNode(cur).name,
                 ),
                 cancel,
@@ -1455,6 +1456,7 @@ buildSshClientForNode(
     );
   }
   final nodeSpi = context.spiForNode(node);
+  final hop = node.via == null ? null : context.nodesById[node.via!];
   final (:allowHostCert, :alsoKnownAs) = _hostCertScope(node, context);
   final verifier = NodeHostKeyVerifier(
     node: node,
@@ -1497,6 +1499,7 @@ buildSshClientForNode(
     agent = await openSshAgent(
       node,
       cred,
+      via: hop,
       hasOtherAuth:
           (cred.pwd?.isNotEmpty == true) ||
           keyRefs.isNotEmpty ||
@@ -1602,6 +1605,7 @@ buildSshClientForNode(
           final resolved = await resolvePrivateKeysAsync(
             node,
             cred,
+            via: hop,
             originalHost: nodeSpi.name,
           );
           cancel.throwIfCancelled();
@@ -1683,7 +1687,7 @@ buildSshClientForNode(
   }
 
   final forwardAgent = cred.forwardAgent
-      ? sshAgentConnector(node, cred, originalHost: nodeSpi.name)
+      ? sshAgentConnector(node, cred, via: hop, originalHost: nodeSpi.name)
       : null;
 
   final algorithms = SshAlgorithms.of(
