@@ -798,35 +798,38 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
             ),
             child: Padding(
               padding: const EdgeInsetsDirectional.only(end: 4),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.center,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    title,
-                    style: UIs.text15,
-                    maxLines: 1,
-                    softWrap: false,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Flexible(
-                        child: Text(
-                          selectedLabel,
-                          style: UIs.text11.copyWith(color: subColor),
-                          maxLines: 1,
-                          softWrap: false,
-                          overflow: TextOverflow.ellipsis,
+              child: MediaQuery.withClampedTextScaling(
+                maxScaleFactor: 1.3,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      title,
+                      style: UIs.text15,
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            selectedLabel,
+                            style: UIs.text11.copyWith(color: subColor),
+                            maxLines: 1,
+                            softWrap: false,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 2),
-                      Icon(Icons.expand_more, size: 14, color: subColor),
-                    ],
-                  ),
-                ],
+                        const SizedBox(width: 2),
+                        Icon(Icons.expand_more, size: 14, color: subColor),
+                      ],
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
