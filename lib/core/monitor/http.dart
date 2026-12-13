@@ -50,9 +50,16 @@ typedef MonitorTransportOpener =
 /// route layer reaches it over hops: which address to use, and failing over
 /// between them, is the route layer's.
 class MonitorHttpClient {
-  MonitorHttpClient(this.node, {this.pwd, this.transportOpener})
-    : _legacyUser = null,
-      _initialDeviceGen = MonitorLoginDevices.generationOf(node.id);
+  /// [deviceGeneration] is [node]'s `MonitorLoginDevices.generationOf` when
+  /// [node] was read, for one read earlier than this client is made.
+  MonitorHttpClient(
+    this.node, {
+    this.pwd,
+    this.transportOpener,
+    int? deviceGeneration,
+  }) : _legacyUser = null,
+       _initialDeviceGen =
+           deviceGeneration ?? MonitorLoginDevices.generationOf(node.id);
 
   /// For updating an agent too old for this app, which refuses it otherwise:
   /// signs in without asking its protocol, as [legacyUser] when given. Ask it
@@ -81,9 +88,9 @@ class MonitorHttpClient {
   /// TODO: remove with [MonitorHttpClient.toUpdate].
   final String? _legacyUser;
 
-  /// Generation of [node] captured when this client was made, so a URL edit
-  /// occurring before or during `_checkProtocol` / `/login` stops the stale
-  /// response from storing a device token under the edited node.
+  /// Generation of [node] when it was read, so a URL edit since (before or
+  /// during `_checkProtocol` / `/login` included) stops the stale response
+  /// from storing a device token under the edited node.
   final int _initialDeviceGen;
 
   /// Opens the connection when [node] is reached through hops (#2107).

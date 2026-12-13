@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:meta/meta.dart';
+import 'package:server_box/core/monitor/monitor_login_devices.dart';
 import 'package:server_box/core/utils/blake3.dart';
 import 'package:server_box/data/model/route/credential.dart' as route;
 import 'package:server_box/data/model/route/node.dart';
@@ -24,8 +25,11 @@ final class DirectMonitorEndpoint {
     this.pwd,
     this.certSha256,
     this.allowInsecure = false,
+    int? deviceGeneration,
   }) : url = url.trim(),
-       endpoint = normalizeAgentEndpoint(url);
+       endpoint = normalizeAgentEndpoint(url),
+       deviceGeneration =
+           deviceGeneration ?? MonitorLoginDevices.generationOf(nodeId);
 
   final String nodeId;
   final String url;
@@ -35,6 +39,11 @@ final class DirectMonitorEndpoint {
   final String? pwd;
   final String? certSha256;
   final bool allowInsecure;
+
+  /// [nodeId]'s `MonitorLoginDevices.generationOf` when this was read: a
+  /// client made from it later stores no device token once the node has
+  /// been edited since. Not part of equality.
+  final int deviceGeneration;
 
   /// Key capturing every property that requires re-minting a scoped token when
   /// changed.
@@ -58,6 +67,7 @@ final class DirectMonitorEndpoint {
     pwd: pwd,
     certSha256: certSha256,
     allowInsecure: allowInsecure,
+    deviceGeneration: deviceGeneration,
   );
 
   @override

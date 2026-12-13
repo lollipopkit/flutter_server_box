@@ -1786,11 +1786,25 @@ MonitorHttpClient buildMonitorClientForNode(
   pwd: context.monitorCredentialOf(node)?.pwd,
   transportOpener: node.via == null
       ? null
-      : (uri, timeout, cancel) => openTransportChainForNode(
-          node,
-          context: context.withTimeout(timeout),
-          cancel: cancel ?? DialCancel(),
-        ),
+      : (uri, timeout, cancel) async {
+          // The chain reaches [node]'s own address, whatever [uri] names: a
+          // request sent anywhere else (a redirect) would arrive there instead.
+          final target = DialTarget.forNode(node, context: context);
+          final secure = uri.isScheme('https') || uri.isScheme('wss');
+          final port = uri.hasPort ? uri.port : (secure ? 443 : 80);
+          if (uri.host != target.host || port != target.port) {
+            throw RouteConfigurationException(
+              'Monitor ${node.id} is reached at ${target.host}:${target.port}, '
+              'not ${uri.host}:$port',
+              nodeId: node.id,
+            );
+          }
+          return openTransportChainForNode(
+            node,
+            context: context.withTimeout(timeout),
+            cancel: cancel ?? DialCancel(),
+          );
+        },
 );
 
 /// [run] on a one-shot client of the first of [endpoints] whose agent
@@ -1804,7 +1818,11 @@ Future<T> withDirectMonitor<T>(
 ) async {
   for (var i = 0; ; i++) {
     final ep = endpoints[i];
-    final client = MonitorHttpClient(ep.node, pwd: ep.pwd);
+    final client = MonitorHttpClient(
+      ep.node,
+      pwd: ep.pwd,
+      deviceGeneration: ep.deviceGeneration,
+    );
     try {
       try {
         await client.probeHealth();

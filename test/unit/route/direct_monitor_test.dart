@@ -6,9 +6,13 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/monitor/monitor_login_devices.dart';
+import 'package:server_box/core/route/failures.dart';
 import 'package:server_box/core/route/node_dialers.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/data/model/app/error.dart';
+import 'package:server_box/data/model/route/node.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/src/rust/api/protocol.dart';
 
 import '../../helpers/rust_lib_helper.dart';
@@ -113,6 +117,57 @@ void main() {
     await expectLater(
       capabilities(pair(await closed(), await closed())),
       throwsA(isA<MonitorHttpErr>().having((e) => e.type, 'type', MonitorHttpErrType.net)),
+    );
+  });
+
+  test('a node edited since its endpoint was read keeps no device token', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    servers.add(server);
+    server.listen((req) async {
+      await req.drain<void>();
+      final body = switch (req.uri.path) {
+        '/api/v1/health' => {'protocol': monitorProtocol(), 'min_client_protocol': 1},
+        '/api/v1/login' => {'token': 't', 'device': 'sbd_1'},
+        _ => <String, Object?>{},
+      };
+      req.response
+        ..headers.contentType = ContentType.json
+        ..write(jsonEncode(body));
+      await req.response.close();
+    });
+    final devices = MemoryDeviceTokenStore();
+    MonitorLoginDevices.store = devices;
+    MonitorLoginDevices.resetForTest();
+    addTearDown(MonitorLoginDevices.resetForTest);
+
+    final url = 'http://127.0.0.1:${server.port}';
+    final ep = DirectMonitorEndpoint(nodeId: 'mon', url: url, pwd: 'pw');
+    await MonitorLoginDevices.dropForNode('mon');
+    await capabilities([ep]);
+    expect(await MonitorLoginDevices.of(url, nodeId: 'mon'), isNull);
+
+    await capabilities([DirectMonitorEndpoint(nodeId: 'mon', url: url, pwd: 'pw')]);
+    expect(await MonitorLoginDevices.of(url, nodeId: 'mon'), 'sbd_1');
+  });
+
+  test('through hops, a request for another address is refused', () async {
+    final node = MonitorNode(
+      id: 'mon',
+      url: Uri.parse('http://100.64.0.1:3770'),
+      credentialId: 'cred',
+      via: 'hop',
+    );
+    final opener = buildMonitorClientForNode(
+      node,
+      context: RouteDialContext(
+        spi: const Spi(id: 's', name: 's'),
+        nodesById: const {},
+        credentialsById: const {},
+      ),
+    ).transportOpener!;
+    await expectLater(
+      opener(Uri.parse('https://100.64.0.1/api/v1/health'), const Duration(seconds: 1), null),
+      throwsA(isA<RouteConfigurationException>()),
     );
   });
 }
