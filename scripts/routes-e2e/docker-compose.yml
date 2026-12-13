@@ -1,0 +1,156 @@
+services:
+  derp:
+    image: serverbox-routes-helper:latest
+    environment:
+      ROLE: derp
+      DERP_TLS_PORT: "18443"
+      DERP_PUBLIC_PORT: "${DERP_TLS_PORT:-18443}"
+      DERP_MAP_PORT: "18088"
+      DERP_REGION_ID: "900"
+    ports:
+      - "127.0.0.1:${DERP_TLS_PORT:-18443}:18443"
+      - "127.0.0.1:${DERP_MAP_PORT:-18088}:18088"
+    networks:
+      edge_net:
+      private_net:
+
+  headscale:
+    image: docker.io/headscale/headscale:latest
+    command: ["serve"]
+    volumes:
+      - "${WORK_DIR}/headscale:/etc/headscale:ro"
+    tmpfs:
+      - "/var/lib/headscale:mode=1777"
+    ports:
+      - "127.0.0.1:${HEADSCALE_PORT:-18080}:8080"
+    depends_on:
+      - derp
+    networks:
+      edge_net:
+      private_net:
+
+  bastion:
+    image: serverbox-routes-helper:latest
+    hostname: bastion-e2e
+    environment:
+      ROLE: bastion
+      NODE_NAME: bastion
+    volumes:
+      - "${WORK_DIR}/keys:/keys:ro"
+      - "${WORK_DIR}/state:/state"
+    ports:
+      - "127.0.0.1:${BASTION_PORT:-12222}:22"
+    networks:
+      edge_net:
+      private_net:
+
+  proxy:
+    image: serverbox-routes-helper:latest
+    environment:
+      ROLE: proxy
+      SOCKS5_PORT: "1080"
+      HTTP_PROXY_PORT: "8081"
+      PROXY_USER: "${PROXY_USER:-e2eproxy}"
+      PROXY_PASS: "${PROXY_PASS:-e2eproxypass}"
+    ports:
+      - "127.0.0.1:${SOCKS5_PORT:-11080}:1080"
+      - "127.0.0.1:${HTTP_PROXY_PORT:-18081}:8081"
+    networks:
+      edge_net:
+      private_net:
+
+  # Strictly on private_net (internal: true, no host port mappings):
+  # physically unreachable from the host without traversing bastion/proxy/tailnet.
+  private-target:
+    image: serverbox-routes-monitor:latest
+    hostname: private-target-e2e
+    environment:
+      ROLE: private-target
+      NODE_NAME: private-target
+      MONITOR_PASSWORD: "${MONITOR_PASSWORD:-RouteContainerMonPass!2026}"
+      MONITOR_SAN_IP: "172.31.20.10"
+    volumes:
+      - "${WORK_DIR}/keys:/keys:ro"
+      - "${WORK_DIR}/state:/state"
+    networks:
+      private_net:
+        ipv4_address: 172.31.20.10
+
+  ts-peer-a:
+    image: serverbox-routes-monitor:latest
+    hostname: ts-peer-a
+    environment:
+      ROLE: ts-peer
+      NODE_NAME: ts-peer-a
+      WITH_MONITOR: "1"
+      MONITOR_PORT: "3770"
+      MONITOR_PASSWORD: "${MONITOR_PASSWORD:-RouteContainerMonPass!2026}"
+      MONITOR_SAN_IP: "127.0.0.1"
+      TS_HOSTNAME: ts-peer-a
+      TS_CONTROL_URL: "http://127.0.0.1:${HEADSCALE_PORT:-18080}"
+      TS_AUTHKEY_FILE: /state/authkey-a.txt
+      READY_FILE: /state/ts-peer-a.ip
+      DERP_TLS_PORT: "${DERP_TLS_PORT:-18443}"
+      HEADSCALE_LOCAL_PORT: "${HEADSCALE_PORT:-18080}"
+    volumes:
+      - "${WORK_DIR}/keys:/keys:ro"
+      - "${WORK_DIR}/state:/state"
+    depends_on:
+      - derp
+      - headscale
+    networks:
+      private_net:
+
+  ts-peer-b:
+    image: serverbox-routes-helper:latest
+    hostname: ts-peer-b
+    environment:
+      ROLE: ts-peer
+      NODE_NAME: ts-peer-b
+      TS_HOSTNAME: ts-peer-b
+      TS_CONTROL_URL: "http://127.0.0.1:${HEADSCALE_PORT:-18080}"
+      TS_AUTHKEY_FILE: /state/authkey-b.txt
+      READY_FILE: /state/ts-peer-b.ip
+      DERP_TLS_PORT: "${DERP_TLS_PORT:-18443}"
+      HEADSCALE_LOCAL_PORT: "${HEADSCALE_PORT:-18080}"
+    volumes:
+      - "${WORK_DIR}/keys:/keys:ro"
+      - "${WORK_DIR}/state:/state"
+    depends_on:
+      - derp
+      - headscale
+    networks:
+      private_net:
+
+  tailcat-peer:
+    image: serverbox-routes-helper:latest
+    hostname: tailcat-peer-e2e
+    environment:
+      ROLE: tailcat-peer
+      NODE_NAME: tailcat-peer
+      SIGN_HOST_CERT: "1"
+      HOST_CERT_PRINCIPALS: "127.0.0.1,localhost,tailcat-peer-e2e"
+      DERP_TLS_PORT: "${DERP_TLS_PORT:-18443}"
+      DERP_MAP_URL: "http://derp:18088/derpmap.json"
+      DERP_REGION_ID: "900"
+      READY_FILE: /state/tailcat.addr
+    volumes:
+      - "${WORK_DIR}/keys:/keys:ro"
+      - "${WORK_DIR}/state:/state"
+    ports:
+      - "127.0.0.1:${TAILCAT_DIRECT_PORT:-12223}:22"
+    depends_on:
+      - derp
+    networks:
+      edge_net:
+      private_net:
+
+networks:
+  edge_net:
+    driver: bridge
+  private_net:
+    driver: bridge
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.31.20.0/24
