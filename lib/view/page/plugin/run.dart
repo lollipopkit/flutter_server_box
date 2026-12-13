@@ -20,6 +20,7 @@ import 'package:server_box/view/widget/plugin_job_sheet.dart';
 import 'package:server_box/view/widget/plugin_permission_sheet.dart';
 import 'package:server_box/view/widget/plugin_reactive_view.dart';
 import 'package:server_box/view/widget/plugin_ui.dart';
+import 'package:server_box/view/widget/server_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 final class PluginRunArgs {
@@ -158,13 +159,25 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
     super.dispose();
   }
 
+  bool get _offersLocalDevice =>
+      GetIt.I.isRegistered<SettingStore>() && LocalDevice.isOffered;
+
   List<(String id, String label)> _targetChoices(ServersState servers) {
     final list = <(String, String)>[];
-    if (GetIt.I.isRegistered<SettingStore>() && LocalDevice.isOffered) {
+    if (_offersLocalDevice) {
       list.add((LocalDevice.id, libL10n.local));
     }
+    final seen = <String>{};
+    for (final id in servers.serverOrder) {
+      final spi = servers.servers[id];
+      if (spi != null && seen.add(id)) {
+        list.add((spi.id, spi.name));
+      }
+    }
     for (final spi in servers.servers.values) {
-      list.add((spi.id, spi.name));
+      if (seen.add(spi.id)) {
+        list.add((spi.id, spi.name));
+      }
     }
     return list;
   }
@@ -458,19 +471,29 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
     }
   }
 
-  Future<void> _pickServer(
-    ffi.PluginInfo plugin,
-    List<(String id, String label)> choices,
-  ) async {
-    final picked = await context.showPickSingleSheet<String>(
+  Future<void> _pickServer(ffi.PluginInfo plugin) async {
+    final pick = await pickServerOr<String>(
+      context,
       title: libL10n.server,
-      items: [for (final (id, _) in choices) id],
-      initial: _serverId,
-      display: (id) => choices
-          .firstWhere((e) => e.$1 == id, orElse: () => (id, id))
-          .$2,
+      selectedId: _serverId == LocalDevice.id ? null : _serverId,
+      extras: [
+        if (_offersLocalDevice)
+          ServerPickerExtra(
+            icon: Icons.computer_outlined,
+            title: libL10n.local,
+            value: LocalDevice.id,
+            selected: _serverId == LocalDevice.id,
+          ),
+      ],
     );
+    final picked = switch (pick) {
+      PickedServer(:final spi) => spi.id,
+      PickedExtra(:final value) => value,
+      null => null,
+    };
     if (picked == null || picked == _serverId || !mounted) return;
+    final latest = ref.read(pluginsProvider).asData?.value.byId(_pluginId) ??
+        plugin;
     setState(() {
       _serverId = picked;
       _uiTree = null;
@@ -478,7 +501,7 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
       _uiTreeServerId = null;
       _uiError = null;
     });
-    if (plugin.hasNativeUi && plugin.enabled) await _renderUi(plugin);
+    if (latest.hasNativeUi && latest.enabled) await _renderUi(latest);
   }
 
   Future<void> _showApiConsoleSheet(ffi.PluginInfo plugin) async {
@@ -736,8 +759,7 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
     );
   }
 
-  Widget _buildAppBarTitle(
-    BuildContext context, {
+  Widget _buildAppBarTitle({
     required String title,
     required ffi.PluginInfo? plugin,
     required String? selectedLabel,
@@ -747,39 +769,12 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
     if (plugin == null || choices.length <= 1) {
       return TwoLineText(up: title, down: selectedLabel);
     }
-    final subColor = Theme.of(context).colorScheme.onSurfaceVariant;
-    return InkWell(
-      borderRadius: BorderRadius.circular(8),
-      onTap: () => _pickServer(plugin, choices),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.center,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(title, style: UIs.text15, overflow: TextOverflow.ellipsis),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Flexible(
-                  child: Text(
-                    selectedLabel,
-                    style: UIs.text11.copyWith(color: subColor),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                const SizedBox(width: 2),
-                Icon(
-                  Icons.keyboard_arrow_down_rounded,
-                  size: 14,
-                  color: subColor,
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
+    return SessionSwitcherLabel(
+      name: '$title · $selectedLabel',
+      icon: _serverId == LocalDevice.id
+          ? Icons.computer_outlined
+          : Icons.dns_outlined,
+      onTap: () => _pickServer(plugin),
     );
   }
 
@@ -837,7 +832,6 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
               ? null
               : CustomAppBar(
                   title: _buildAppBarTitle(
-                    context,
                     title: plugin?.title ?? _pluginId,
                     plugin: plugin,
                     selectedLabel: selectedLabel,
