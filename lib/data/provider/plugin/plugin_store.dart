@@ -34,11 +34,13 @@ final class PluginKeySlot {
 /// Immutable per-page reactive store backing a mounted [PluginUiSpec].
 final class PluginStoreState {
   final PluginUiSpec? spec;
+  final Map<String, PluginUiDerived> safeDerivedById;
   final Map<String, PluginKeySlot> slots;
   final int specRev;
 
   const PluginStoreState({
     this.spec,
+    this.safeDerivedById = const {},
     this.slots = const {},
     this.specRev = 0,
   });
@@ -46,6 +48,59 @@ final class PluginStoreState {
   PluginKeySlot slotOf(String key) => slots[key] ?? PluginKeySlot.empty;
 
   Object? valueOf(String key) => slots[key]?.value;
+}
+
+/// Drops any derived node that participates in (or depends on) a cycle so
+/// [_pluginValueProvider] can never infinitely recurse even if a caller
+/// bypasses the Rust `validate_derived_dag` check.
+Map<String, PluginUiDerived> _acyclicDerivedMap(
+  Map<String, PluginUiDerived> raw,
+) {
+  if (raw.isEmpty) return const {};
+  // 0 = unvisited, 1 = visiting, 2 = safe acyclic, 3 = cyclic/unsafe.
+  final color = <String, int>{};
+
+  Iterable<String> depsOf(PluginUiDerived d) sync* {
+    yield d.source;
+    for (final op in d.ops) {
+      switch (op) {
+        case PluginUiDerivedSearch(:final queryKey):
+          yield queryKey;
+        case PluginUiDerivedFilterEq(:final valueKey):
+          if (valueKey != null) yield valueKey;
+        case PluginUiDerivedSort(:final fieldKey, :final descKey):
+          if (fieldKey != null) yield fieldKey;
+          if (descKey != null) yield descKey;
+        case PluginUiDerivedFindBy(:final valueKey):
+          yield valueKey;
+        case PluginUiDerivedCount() || PluginUiDerivedSum():
+          break;
+      }
+    }
+  }
+
+  bool isSafe(String id) {
+    final c = color[id] ?? 0;
+    if (c == 2) return true;
+    if (c == 1 || c == 3) return false;
+    final d = raw[id];
+    if (d == null) return true;
+    color[id] = 1;
+    for (final dep in depsOf(d)) {
+      if (raw.containsKey(dep) && !isSafe(dep)) {
+        color[id] = 3;
+        return false;
+      }
+    }
+    color[id] = 2;
+    return true;
+  }
+
+  final safe = <String, PluginUiDerived>{};
+  for (final e in raw.entries) {
+    if (isSafe(e.key)) safe[e.key] = e.value;
+  }
+  return Map.unmodifiable(safe);
 }
 
 /// Riverpod-native fine-grained reactive store scoped per plugin page session.
@@ -87,8 +142,10 @@ class PluginStoreNotifier extends Notifier<PluginStoreState> {
         next[e.key] = PluginKeySlot(e.value, 1);
       }
     }
+    final safeDerived = _acyclicDerivedMap(spec.derivedById);
     state = PluginStoreState(
       spec: spec,
+      safeDerivedById: safeDerived,
       slots: Map.unmodifiable(next),
       specRev: state.specRev + 1,
     );
@@ -104,6 +161,7 @@ class PluginStoreNotifier extends Notifier<PluginStoreState> {
     next[key] = PluginKeySlot(value, nextRev);
     state = PluginStoreState(
       spec: state.spec,
+      safeDerivedById: state.safeDerivedById,
       slots: Map.unmodifiable(next),
       specRev: state.specRev,
     );
@@ -131,6 +189,7 @@ class PluginStoreNotifier extends Notifier<PluginStoreState> {
     if (!changed) return;
     state = PluginStoreState(
       spec: state.spec,
+      safeDerivedById: state.safeDerivedById,
       slots: Map.unmodifiable(next),
       specRev: state.specRev,
     );
@@ -227,7 +286,7 @@ final _pluginValueProvider = Provider.autoDispose
     .family<PluginKeySlot, (String sessionId, String key)>((ref, args) {
       final (sessionId, key) = args;
       final def = ref.watch(
-        pluginStoreProvider(sessionId).select((s) => s.spec?.derivedById[key]),
+        pluginStoreProvider(sessionId).select((s) => s.safeDerivedById[key]),
       );
       if (def == null) {
         return ref.watch(pluginKeyProvider((sessionId, key)));
