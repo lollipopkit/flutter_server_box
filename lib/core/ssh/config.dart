@@ -452,6 +452,9 @@ abstract final class SSHConfig {
         if (server.host.isNotEmpty) server.host: server,
     };
     final derived = <String, SshHostDraft>{};
+    // A copy of a server for another user or port goes through the jumps
+    // that server ends up with, known only once every server's are resolved.
+    final overrideBases = <String, String>{};
     final invalidJumpOwners = <String>{};
     for (var i = 0; i < servers.length; i++) {
       final specs = jumpSpecs[servers[i].id];
@@ -511,6 +514,7 @@ abstract final class SSHConfig {
               .withUser(user)
               .withPort(port);
         });
+        overrideBases[override.id] = resolvedBase.id;
         jumpIds.add(override.id);
       }
       if (jumpIds.isNotEmpty) {
@@ -520,7 +524,14 @@ abstract final class SSHConfig {
       }
     }
     servers.removeWhere((server) => invalidJumpOwners.contains(server.id));
-    servers.addAll(derived.values);
+    final jumpsOf = {for (final server in servers) server.id: server.jumpServerIds};
+    servers.addAll([
+      for (final d in derived.values)
+        switch (overrideBases[d.id]) {
+          final baseId? => d.withJumps(jumpsOf[baseId] ?? const []),
+          null => d,
+        },
+    ]);
     final validIds = servers.map((server) => server.id).toSet();
     for (var i = 0; i < servers.length; i++) {
       final jumps = servers[i].jumpServerIds;

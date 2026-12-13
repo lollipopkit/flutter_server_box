@@ -530,6 +530,28 @@ void main() {
       expect(matched.ids['hop-a'], 'ts-b');
     });
 
+    test('a ProxyCommand host is not the alternate of a direct one', () {
+      final direct = DiscoveredSshHost(
+        key: 'a',
+        server: _draft(
+          'a',
+          '10.0.0.1',
+          alternate: (host: '10.0.0.2', port: 22),
+        ),
+      );
+      final command = DiscoveredSshHost(
+        key: 'b',
+        server: SshHostDraft(
+          name: 'b',
+          host: '10.0.0.2',
+          proxyCommand: 'nc %h %p',
+        ).withId('b'),
+      );
+      final plan = planDiscoveredServers([direct, command], const []);
+      expect(plan.add.map((e) => e.id), ['a', 'b']);
+      expect(plan.ids['b'], 'b');
+    });
+
     test('each server after its hops, along a chain', () {
       final edge = _draft('e', '10.0.0.1', name: 'edge', jumps: const ['b']);
       final e = DiscoveredSshHost(key: 'edge', server: edge, via: [bastion]);

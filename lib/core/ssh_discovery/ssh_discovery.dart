@@ -168,12 +168,18 @@ final class DiscoveredSshHost {
     SshHostDraft b, {
     required bool user,
   }) =>
-      (a.tailscaleAccountId == null && a.indirect) ==
-          (b.tailscaleAccountId == null && b.indirect) &&
+      sameDraftWay(a, b) &&
       a.host == b.host &&
       a.port == b.port &&
-      a.tailscaleAccountId == b.tailscaleAccountId &&
       (!user || a.user == b.user);
+
+  /// Whether [a] and [b] are reached the same way from this device: through
+  /// the same Tailscale account, or both through something else (a jump, a
+  /// command), or both directly.
+  static bool sameDraftWay(SshHostDraft a, SshHostDraft b) =>
+      (a.tailscaleAccountId == null && a.indirect) ==
+          (b.tailscaleAccountId == null && b.indirect) &&
+      a.tailscaleAccountId == b.tailscaleAccountId;
 
   @override
   bool operator ==(Object other) =>
