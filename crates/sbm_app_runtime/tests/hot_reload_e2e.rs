@@ -917,3 +917,188 @@ async fn lk_services_plugin_reactive_spec_inspect_actions_and_jobs_e2e() {
     assert_eq!(api_json["available"], json!(true));
     assert_eq!(api_json["units"].as_array().unwrap().len(), 4);
 }
+
+#[tokio::test]
+async fn bundled_lk_firewall_plugin_runs_end_to_end_in_wasmtime() {
+    let fsba_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../assets/plugins/lk.firewall.fsba");
+    if !fsba_path.is_file() {
+        panic!("missing bundled plugin artifact at {} — run `python3 scripts/plugin-dev.py build-bundled`", fsba_path.display());
+    }
+
+    struct MockFirewallHost {
+        root_calls: std::sync::atomic::AtomicUsize,
+        root_scripts: std::sync::Mutex<Vec<String>>,
+        deny_root: std::sync::atomic::AtomicBool,
+    }
+
+    #[async_trait]
+    impl AppHost for MockFirewallHost {
+        async fn exec(&self, script: String, _stdin: Option<Vec<u8>>) -> Result<ExecOutput, AppError> {
+            if script.contains("SrvBoxFw.Ufw") {
+                return Ok(ExecOutput {
+                    status: 0,
+                    stdout: b"SrvBoxFw.Os\tLinux\nSrvBoxFw.Ufw\tyes\nSrvBoxFw.Uid\t1000\nSrvBoxFw.Ssh\t10.0.0.5 54321 10.0.0.1 22\nSrvBoxFw.Iface\teth0\n".to_vec(),
+                    stderr: Vec::new(),
+                });
+            }
+            Ok(ExecOutput { status: 0, stdout: Vec::new(), stderr: Vec::new() })
+        }
+
+        async fn exec_root(&self, script: String) -> Result<ExecOutput, AppError> {
+            self.root_calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if self.deny_root.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err(AppError::PermissionDenied("Sudo password cancelled".into()));
+            }
+            if script.contains("SrvBoxUfw.Defaults") {
+                return Ok(ExecOutput {
+                    status: 0,
+                    stdout: concat!(
+                        "SrvBoxUfw.Version\tufw 0.36.2\n",
+                        "SrvBoxUfw.Status\tStatus: active\n",
+                        "SrvBoxUfw.Defaults\n",
+                        "IPV6=yes\n",
+                        "DEFAULT_INPUT_POLICY=DROP\n",
+                        "DEFAULT_OUTPUT_POLICY=ACCEPT\n",
+                        "DEFAULT_FORWARD_POLICY=DROP\n",
+                        "SrvBoxUfw.Conf\n",
+                        "LOGLEVEL=low\n",
+                        "SrvBoxUfw.V4\n",
+                        "### tuple ### allow tcp 22 0.0.0.0/0 any 0.0.0.0/0 in comment=535348\n",
+                        "### tuple ### allow tcp 443 0.0.0.0/0 any 0.0.0.0/0 in\n",
+                        "SrvBoxUfw.V6\n",
+                        "### tuple ### allow tcp 22 ::/0 any ::/0 in comment=535348\n",
+                        "SrvBoxUfw.Apps\n",
+                        "Profile: OpenSSH\n",
+                        "Ports:\n",
+                        " 22/tcp\n",
+                    )
+                    .as_bytes()
+                    .to_vec(),
+                    stderr: Vec::new(),
+                });
+            }
+            self.root_scripts.lock().unwrap().push(script);
+            Ok(ExecOutput { status: 0, stdout: Vec::new(), stderr: Vec::new() })
+        }
+    }
+
+    let td = tempfile::tempdir().unwrap();
+    let mgr = PluginManager::new(td.path().to_path_buf()).unwrap();
+    let bytes = std::fs::read(&fsba_path).unwrap();
+    let snap = mgr.install_fsba(&bytes, "en", true).unwrap();
+    assert_eq!(snap.id, "lk.firewall");
+    assert!(snap.has_reactive_ui);
+
+    let host = Arc::new(MockFirewallHost {
+        root_calls: std::sync::atomic::AtomicUsize::new(0),
+        root_scripts: std::sync::Mutex::new(Vec::new()),
+        deny_root: std::sync::atomic::AtomicBool::new(false),
+    });
+
+    // 1. Validate reactive UI spec
+    let spec_val = mgr.invoke("lk.firewall", ExportKind::Ui, "spec", &json!({}), host.clone()).await.unwrap();
+    let spec = sbm_app_runtime::ui::parse_ui_spec_str(spec_val.as_str().unwrap()).unwrap();
+    assert_eq!(spec.init_action.as_deref(), Some("load"));
+
+    // 2. Card must use non-root probe only (zero exec_root calls)
+    let card_val = mgr.invoke("lk.firewall", ExportKind::Ui, "card", &json!({}), host.clone()).await.unwrap();
+    sbm_app_runtime::ui::parse_ui_tree_str(card_val.as_str().unwrap()).unwrap();
+    assert_eq!(host.root_calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+
+    // 3. Load UFW rules
+    let load_val = mgr
+        .invoke("lk.firewall", ExportKind::Ui, "action", &json!({"actionId": "load", "payload": "{}"}), host.clone())
+        .await
+        .unwrap();
+    let load_res = sbm_app_runtime::ui::parse_ui_action_result_str(load_val.as_str().unwrap()).unwrap();
+    assert_eq!(load_res.patch["kind"], json!("ufw"));
+    assert_eq!(load_res.patch["statusBadge"], json!("ufw 0.36.2 · Active"));
+    let rules = load_res.patch["ufwRules"].as_array().unwrap();
+    assert_eq!(rules.len(), 2);
+
+    // 4. Propose deleting SSH rule -> opens confirm_plan sheet with lockout warning & keep-open default
+    let tuples_json = rules[0]["tuplesJson"].as_str().unwrap();
+    let propose_val = mgr
+        .invoke(
+            "lk.firewall",
+            ExportKind::Ui,
+            "action",
+            &json!({"actionId": "propose", "payload": json!({"op": "ufw_delete", "tuplesJson": tuples_json}).to_string()}),
+            host.clone(),
+        )
+        .await
+        .unwrap();
+    let propose_res = sbm_app_runtime::ui::parse_ui_action_result_str(propose_val.as_str().unwrap()).unwrap();
+    assert_eq!(propose_res.patch["planHasKeepOpen"], json!(true));
+    assert_eq!(propose_res.patch["planKeepOpen"], json!(true));
+    assert!(propose_res.effects.iter().any(|e| matches!(
+        e,
+        sbm_app_runtime::ui::UiEffect::OpenSheet { sheet } if sheet == "confirm_plan"
+    )));
+
+    // 5. Stale fingerprint must NOT execute
+    let change_json = propose_res.patch["planChangeJson"].as_str().unwrap();
+    let fp = propose_res.patch["planFingerprint"].as_str().unwrap();
+    mgr.invoke(
+        "lk.firewall",
+        ExportKind::Ui,
+        "action",
+        &json!({"actionId": "apply_plan", "payload": json!({"planChangeJson": change_json, "planFingerprint": "stale", "planKeepOpen": true}).to_string()}),
+        host.clone(),
+    )
+    .await
+    .unwrap();
+    assert!(host.root_scripts.lock().unwrap().is_empty());
+
+    // 6. Matching fingerprint with keep-open prepends TCP:22 allow BEFORE delete
+    mgr.invoke(
+        "lk.firewall",
+        ExportKind::Ui,
+        "action",
+        &json!({"actionId": "apply_plan", "payload": json!({"planChangeJson": change_json, "planFingerprint": fp, "planKeepOpen": true}).to_string()}),
+        host.clone(),
+    )
+    .await
+    .unwrap();
+    {
+        let scripts = host.root_scripts.lock().unwrap();
+        assert_eq!(scripts.len(), 1);
+        let allow_pos = scripts[0].find("ufw prepend allow in proto tcp from any to any port 22").expect("keep-open allow");
+        let del_pos = scripts[0].find("ufw --force delete").expect("delete");
+        assert!(allow_pos < del_pos, "keep-open rule must precede delete");
+    }
+
+    // 7. Safe add rule executes immediately and reloads inline without confirmation sheet
+    let add_val = mgr
+        .invoke(
+            "lk.firewall",
+            ExportKind::Ui,
+            "action",
+            &json!({"actionId": "propose", "payload": json!({"op": "ufw_add", "ufwAddAction": "allow", "ufwAddFlow": "incoming", "ufwAddProto": "tcp", "ufwAddPort": "8443"}).to_string()}),
+            host.clone(),
+        )
+        .await
+        .unwrap();
+    let add_res = sbm_app_runtime::ui::parse_ui_action_result_str(add_val.as_str().unwrap()).unwrap();
+    assert_eq!(add_res.patch["kind"], json!("ufw"));
+    assert_eq!(host.root_scripts.lock().unwrap().len(), 2);
+    assert!(host.root_scripts.lock().unwrap()[1].contains("ufw allow in proto tcp from any to any port 8443"));
+
+    // 8. API export
+    let api_val = mgr.invoke("lk.firewall", ExportKind::Api, "getStatus", &json!({"kind": null}), host.clone()).await.unwrap();
+    let api_json: serde_json::Value = serde_json::from_str(api_val.as_str().unwrap()).unwrap();
+    assert_eq!(api_json["available"], json!(true));
+    assert_eq!(api_json["kind"], json!("ufw"));
+
+    // 9. Graceful needsRoot banner when sudo is cancelled instead of stuck loading
+    host.deny_root.store(true, std::sync::atomic::Ordering::SeqCst);
+    let locked_val = mgr
+        .invoke("lk.firewall", ExportKind::Ui, "action", &json!({"actionId": "load", "payload": "{}"}), host)
+        .await
+        .unwrap();
+    let locked_res = sbm_app_runtime::ui::parse_ui_action_result_str(locked_val.as_str().unwrap()).unwrap();
+    assert_eq!(locked_res.patch["needsRoot"], json!(true));
+    assert_eq!(locked_res.patch["statusBadge"], json!("ufw · Active"));
+    assert_eq!(locked_res.patch["hasBoth"], json!(false));
+}

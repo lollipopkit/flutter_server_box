@@ -16,7 +16,6 @@ import 'api/digest.dart';
 import 'api/exec_session.dart';
 import 'api/file.dart';
 import 'api/files.dart';
-import 'api/firewall.dart';
 import 'api/hardware.dart';
 import 'api/iperf.dart';
 import 'api/mosh.dart';
@@ -104,7 +103,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -14754690;
+  int get rustContentHash => 785268622;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -1149,53 +1148,6 @@ abstract class RustLibApi extends BaseApi {
     required String path,
   });
 
-  FirewallProbeResult crateApiFirewallFirewallParseProbe({
-    required String output,
-  });
-
-  List<String> crateApiFirewallFirewallPlanCommands({
-    required Plan plan,
-    required bool keepOpen,
-  });
-
-  FirewallKind? crateApiFirewallFirewallPreferred({
-    required FirewallProbeResult probe,
-  });
-
-  String crateApiFirewallFirewallProbeScript();
-
-  String crateApiFirewallFirewallScript({required List<String> commands});
-
-  bool crateApiFirewallFirewalldDrifted({required FirewalldSnapshot snapshot});
-
-  FirewalldSnapshot crateApiFirewallFirewalldParse({required String output});
-
-  Plan crateApiFirewallFirewalldPlan({
-    required FirewalldSnapshot snapshot,
-    required FirewalldChange change,
-    required List<FirewallAccess> accesses,
-  });
-
-  String crateApiFirewallFirewalldPortSpec({required FirewalldPort port});
-
-  String crateApiFirewallFirewalldReadScript();
-
-  bool crateApiFirewallFirewalldShutByReload({
-    required FirewalldSnapshot snapshot,
-    required FirewallAccess access,
-  });
-
-  String crateApiFirewallFirewalldTargetToken({
-    required FirewalldTarget target,
-  });
-
-  List<FirewalldZone> crateApiFirewallFirewalldZonesFor({
-    required FirewalldSnapshot snapshot,
-    required FirewallAccess access,
-    List<FirewalldZone>? zones,
-    String? defaultZone,
-  });
-
   double? crateApiParserGpuPowerDrawWatts({required String power});
 
   GrantPermissionCommands crateApiParserGrantGroupCommands({
@@ -1617,24 +1569,6 @@ abstract class RustLibApi extends BaseApi {
     required ProcSample prev,
     required ProcSample cur,
     Memory? mem,
-  });
-
-  String crateApiFirewallUfwDirectionToken({required UfwDirection direction});
-
-  String crateApiFirewallUfwLogToken({required UfwLog log});
-
-  UfwSnapshot crateApiFirewallUfwParse({required String output});
-
-  Plan crateApiFirewallUfwPlan({
-    required UfwSnapshot snapshot,
-    required UfwChange change,
-    required List<FirewallAccess> accesses,
-  });
-
-  String crateApiFirewallUfwReadScript();
-
-  UfwDraftIssue? crateApiFirewallUfwValidateDraft({
-    required UfwRuleDraft draft,
   });
 
   BigInt? crateApiParserUptimeSeconds({required String formatted});
@@ -10379,404 +10313,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  FirewallProbeResult crateApiFirewallFirewallParseProbe({
-    required String output,
-  }) {
-    return handler.executeSync(
-      SyncTask(
-        callFfi: () {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_String(output, serializer);
-          return pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 238,
-          )!;
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_firewall_probe_result,
-          decodeErrorData: null,
-        ),
-        constMeta: kCrateApiFirewallFirewallParseProbeConstMeta,
-        argValues: [output],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateApiFirewallFirewallParseProbeConstMeta =>
-      const TaskConstMeta(
-        debugName: "firewall_parse_probe",
-        argNames: ["output"],
-      );
-
-  @override
-  List<String> crateApiFirewallFirewallPlanCommands({
-    required Plan plan,
-    required bool keepOpen,
-  }) {
-    return handler.executeSync(
-      SyncTask(
-        callFfi: () {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_box_autoadd_plan(plan, serializer);
-          sse_encode_bool(keepOpen, serializer);
-          return pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 239,
-          )!;
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_list_String,
-          decodeErrorData: null,
-        ),
-        constMeta: kCrateApiFirewallFirewallPlanCommandsConstMeta,
-        argValues: [plan, keepOpen],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateApiFirewallFirewallPlanCommandsConstMeta =>
-      const TaskConstMeta(
-        debugName: "firewall_plan_commands",
-        argNames: ["plan", "keepOpen"],
-      );
-
-  @override
-  FirewallKind? crateApiFirewallFirewallPreferred({
-    required FirewallProbeResult probe,
-  }) {
-    return handler.executeSync(
-      SyncTask(
-        callFfi: () {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_box_autoadd_firewall_probe_result(probe, serializer);
-          return pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 240,
-          )!;
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_opt_box_autoadd_firewall_kind,
-          decodeErrorData: null,
-        ),
-        constMeta: kCrateApiFirewallFirewallPreferredConstMeta,
-        argValues: [probe],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateApiFirewallFirewallPreferredConstMeta =>
-      const TaskConstMeta(debugName: "firewall_preferred", argNames: ["probe"]);
-
-  @override
-  String crateApiFirewallFirewallProbeScript() {
-    return handler.executeSync(
-      SyncTask(
-        callFfi: () {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          return pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 241,
-          )!;
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_String,
-          decodeErrorData: null,
-        ),
-        constMeta: kCrateApiFirewallFirewallProbeScriptConstMeta,
-        argValues: [],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateApiFirewallFirewallProbeScriptConstMeta =>
-      const TaskConstMeta(debugName: "firewall_probe_script", argNames: []);
-
-  @override
-  String crateApiFirewallFirewallScript({required List<String> commands}) {
-    return handler.executeSync(
-      SyncTask(
-        callFfi: () {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_list_String(commands, serializer);
-          return pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 242,
-          )!;
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_String,
-          decodeErrorData: null,
-        ),
-        constMeta: kCrateApiFirewallFirewallScriptConstMeta,
-        argValues: [commands],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateApiFirewallFirewallScriptConstMeta =>
-      const TaskConstMeta(debugName: "firewall_script", argNames: ["commands"]);
-
-  @override
-  bool crateApiFirewallFirewalldDrifted({required FirewalldSnapshot snapshot}) {
-    return handler.executeSync(
-      SyncTask(
-        callFfi: () {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_box_autoadd_firewalld_snapshot(snapshot, serializer);
-          return pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 243,
-          )!;
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_bool,
-          decodeErrorData: null,
-        ),
-        constMeta: kCrateApiFirewallFirewalldDriftedConstMeta,
-        argValues: [snapshot],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateApiFirewallFirewalldDriftedConstMeta =>
-      const TaskConstMeta(
-        debugName: "firewalld_drifted",
-        argNames: ["snapshot"],
-      );
-
-  @override
-  FirewalldSnapshot crateApiFirewallFirewalldParse({required String output}) {
-    return handler.executeSync(
-      SyncTask(
-        callFfi: () {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_String(output, serializer);
-          return pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 244,
-          )!;
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_firewalld_snapshot,
-          decodeErrorData: sse_decode_String,
-        ),
-        constMeta: kCrateApiFirewallFirewalldParseConstMeta,
-        argValues: [output],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateApiFirewallFirewalldParseConstMeta =>
-      const TaskConstMeta(debugName: "firewalld_parse", argNames: ["output"]);
-
-  @override
-  Plan crateApiFirewallFirewalldPlan({
-    required FirewalldSnapshot snapshot,
-    required FirewalldChange change,
-    required List<FirewallAccess> accesses,
-  }) {
-    return handler.executeSync(
-      SyncTask(
-        callFfi: () {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_box_autoadd_firewalld_snapshot(snapshot, serializer);
-          sse_encode_box_autoadd_firewalld_change(change, serializer);
-          sse_encode_list_firewall_access(accesses, serializer);
-          return pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 245,
-          )!;
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_plan,
-          decodeErrorData: sse_decode_change_error,
-        ),
-        constMeta: kCrateApiFirewallFirewalldPlanConstMeta,
-        argValues: [snapshot, change, accesses],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateApiFirewallFirewalldPlanConstMeta =>
-      const TaskConstMeta(
-        debugName: "firewalld_plan",
-        argNames: ["snapshot", "change", "accesses"],
-      );
-
-  @override
-  String crateApiFirewallFirewalldPortSpec({required FirewalldPort port}) {
-    return handler.executeSync(
-      SyncTask(
-        callFfi: () {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_box_autoadd_firewalld_port(port, serializer);
-          return pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 246,
-          )!;
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_String,
-          decodeErrorData: null,
-        ),
-        constMeta: kCrateApiFirewallFirewalldPortSpecConstMeta,
-        argValues: [port],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateApiFirewallFirewalldPortSpecConstMeta =>
-      const TaskConstMeta(debugName: "firewalld_port_spec", argNames: ["port"]);
-
-  @override
-  String crateApiFirewallFirewalldReadScript() {
-    return handler.executeSync(
-      SyncTask(
-        callFfi: () {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          return pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 247,
-          )!;
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_String,
-          decodeErrorData: null,
-        ),
-        constMeta: kCrateApiFirewallFirewalldReadScriptConstMeta,
-        argValues: [],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateApiFirewallFirewalldReadScriptConstMeta =>
-      const TaskConstMeta(debugName: "firewalld_read_script", argNames: []);
-
-  @override
-  bool crateApiFirewallFirewalldShutByReload({
-    required FirewalldSnapshot snapshot,
-    required FirewallAccess access,
-  }) {
-    return handler.executeSync(
-      SyncTask(
-        callFfi: () {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_box_autoadd_firewalld_snapshot(snapshot, serializer);
-          sse_encode_box_autoadd_firewall_access(access, serializer);
-          return pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 248,
-          )!;
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_bool,
-          decodeErrorData: null,
-        ),
-        constMeta: kCrateApiFirewallFirewalldShutByReloadConstMeta,
-        argValues: [snapshot, access],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateApiFirewallFirewalldShutByReloadConstMeta =>
-      const TaskConstMeta(
-        debugName: "firewalld_shut_by_reload",
-        argNames: ["snapshot", "access"],
-      );
-
-  @override
-  String crateApiFirewallFirewalldTargetToken({
-    required FirewalldTarget target,
-  }) {
-    return handler.executeSync(
-      SyncTask(
-        callFfi: () {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_firewalld_target(target, serializer);
-          return pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 249,
-          )!;
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_String,
-          decodeErrorData: null,
-        ),
-        constMeta: kCrateApiFirewallFirewalldTargetTokenConstMeta,
-        argValues: [target],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateApiFirewallFirewalldTargetTokenConstMeta =>
-      const TaskConstMeta(
-        debugName: "firewalld_target_token",
-        argNames: ["target"],
-      );
-
-  @override
-  List<FirewalldZone> crateApiFirewallFirewalldZonesFor({
-    required FirewalldSnapshot snapshot,
-    required FirewallAccess access,
-    List<FirewalldZone>? zones,
-    String? defaultZone,
-  }) {
-    return handler.executeSync(
-      SyncTask(
-        callFfi: () {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_box_autoadd_firewalld_snapshot(snapshot, serializer);
-          sse_encode_box_autoadd_firewall_access(access, serializer);
-          sse_encode_opt_list_firewalld_zone(zones, serializer);
-          sse_encode_opt_String(defaultZone, serializer);
-          return pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 250,
-          )!;
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_list_firewalld_zone,
-          decodeErrorData: null,
-        ),
-        constMeta: kCrateApiFirewallFirewalldZonesForConstMeta,
-        argValues: [snapshot, access, zones, defaultZone],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateApiFirewallFirewalldZonesForConstMeta =>
-      const TaskConstMeta(
-        debugName: "firewalld_zones_for",
-        argNames: ["snapshot", "access", "zones", "defaultZone"],
-      );
-
-  @override
   double? crateApiParserGpuPowerDrawWatts({required String power}) {
     return handler.executeSync(
       SyncTask(
@@ -10786,7 +10322,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 251,
+            funcId: 238,
           )!;
         },
         codec: SseCodec(
@@ -10820,7 +10356,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 252,
+            funcId: 239,
           )!;
         },
         codec: SseCodec(
@@ -10852,7 +10388,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 253,
+            funcId: 240,
           )!;
         },
         codec: SseCodec(
@@ -10881,7 +10417,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 254,
+            funcId: 241,
             port: port_,
           );
         },
@@ -10915,7 +10451,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 255,
+            funcId: 242,
           )!;
         },
         codec: SseCodec(
@@ -10949,7 +10485,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 256,
+            funcId: 243,
           )!;
         },
         codec: SseCodec(
@@ -10983,7 +10519,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 257,
+            funcId: 244,
           )!;
         },
         codec: SseCodec(
@@ -11017,7 +10553,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 258,
+            funcId: 245,
           )!;
         },
         codec: SseCodec(
@@ -11047,7 +10583,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 259,
+            funcId: 246,
           )!;
         },
         codec: SseCodec(
@@ -11074,7 +10610,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 260,
+            funcId: 247,
           )!;
         },
         codec: SseCodec(
@@ -11101,7 +10637,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 261,
+            funcId: 248,
           )!;
         },
         codec: SseCodec(
@@ -11137,7 +10673,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 262,
+            funcId: 249,
           )!;
         },
         codec: SseCodec(
@@ -11174,7 +10710,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 263,
+            funcId: 250,
           )!;
         },
         codec: SseCodec(
@@ -11208,7 +10744,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 264,
+            funcId: 251,
           )!;
         },
         codec: SseCodec(
@@ -11240,7 +10776,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 265,
+            funcId: 252,
           )!;
         },
         codec: SseCodec(
@@ -11269,7 +10805,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 266,
+            funcId: 253,
           )!;
         },
         codec: SseCodec(
@@ -11300,7 +10836,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 267,
+            funcId: 254,
           )!;
         },
         codec: SseCodec(
@@ -11332,7 +10868,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 268,
+            funcId: 255,
           )!;
         },
         codec: SseCodec(
@@ -11361,7 +10897,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 269,
+            funcId: 256,
           )!;
         },
         codec: SseCodec(
@@ -11392,7 +10928,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 270,
+            funcId: 257,
           )!;
         },
         codec: SseCodec(
@@ -11421,7 +10957,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 271,
+            funcId: 258,
           )!;
         },
         codec: SseCodec(
@@ -11452,7 +10988,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 272,
+            funcId: 259,
           )!;
         },
         codec: SseCodec(
@@ -11481,7 +11017,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 273,
+            funcId: 260,
           )!;
         },
         codec: SseCodec(
@@ -11507,7 +11043,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 274,
+            funcId: 261,
           )!;
         },
         codec: SseCodec(
@@ -11536,7 +11072,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 275,
+            funcId: 262,
           )!;
         },
         codec: SseCodec(
@@ -11566,7 +11102,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 276,
+            funcId: 263,
           )!;
         },
         codec: SseCodec(
@@ -11595,7 +11131,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 277,
+            funcId: 264,
           )!;
         },
         codec: SseCodec(
@@ -11624,7 +11160,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 278,
+            funcId: 265,
           )!;
         },
         codec: SseCodec(
@@ -11653,7 +11189,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 279,
+            funcId: 266,
           )!;
         },
         codec: SseCodec(
@@ -11690,7 +11226,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 280,
+            funcId: 267,
           )!;
         },
         codec: SseCodec(
@@ -11720,7 +11256,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 281,
+            funcId: 268,
           )!;
         },
         codec: SseCodec(
@@ -11754,7 +11290,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 282,
+            funcId: 269,
           )!;
         },
         codec: SseCodec(
@@ -11784,7 +11320,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 283,
+            funcId: 270,
           )!;
         },
         codec: SseCodec(
@@ -11816,7 +11352,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 284,
+            funcId: 271,
             port: port_,
           );
         },
@@ -11855,7 +11391,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 285,
+            funcId: 272,
             port: port_,
           );
         },
@@ -11885,7 +11421,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 286,
+            funcId: 273,
           )!;
         },
         codec: SseCodec(
@@ -11914,7 +11450,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 287,
+            funcId: 274,
             port: port_,
           );
         },
@@ -11945,7 +11481,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 288,
+            funcId: 275,
             port: port_,
           );
         },
@@ -11976,7 +11512,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 289,
+            funcId: 276,
           )!;
         },
         codec: SseCodec(
@@ -12006,7 +11542,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 290,
+            funcId: 277,
           )!;
         },
         codec: SseCodec(
@@ -12033,7 +11569,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 291,
+            funcId: 278,
           )!;
         },
         codec: SseCodec(
@@ -12065,7 +11601,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 292,
+            funcId: 279,
             port: port_,
           );
         },
@@ -12098,7 +11634,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 293,
+            funcId: 280,
             port: port_,
           );
         },
@@ -12131,7 +11667,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 294,
+            funcId: 281,
             port: port_,
           );
         },
@@ -12162,7 +11698,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 295,
+            funcId: 282,
             port: port_,
           );
         },
@@ -12193,7 +11729,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 296,
+            funcId: 283,
           )!;
         },
         codec: SseCodec(
@@ -12220,7 +11756,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 297,
+            funcId: 284,
           )!;
         },
         codec: SseCodec(
@@ -12256,7 +11792,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 298,
+            funcId: 285,
             port: port_,
           );
         },
@@ -12286,7 +11822,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 299,
+            funcId: 286,
           )!;
         },
         codec: SseCodec(
@@ -12324,7 +11860,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 300,
+            funcId: 287,
             port: port_,
           );
         },
@@ -12355,7 +11891,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 301,
+            funcId: 288,
             port: port_,
           );
         },
@@ -12383,7 +11919,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 302,
+            funcId: 289,
             port: port_,
           );
         },
@@ -12415,7 +11951,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 303,
+            funcId: 290,
             port: port_,
           );
         },
@@ -12450,7 +11986,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 304,
+            funcId: 291,
             port: port_,
           );
         },
@@ -12489,7 +12025,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 305,
+            funcId: 292,
             port: port_,
           );
         },
@@ -12532,7 +12068,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 306,
+            funcId: 293,
             port: port_,
           );
         },
@@ -12574,7 +12110,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 307,
+            funcId: 294,
             port: port_,
           );
         },
@@ -12605,7 +12141,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 308,
+            funcId: 295,
             port: port_,
           );
         },
@@ -12641,7 +12177,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 309,
+            funcId: 296,
             port: port_,
           );
         },
@@ -12681,7 +12217,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 310,
+            funcId: 297,
             port: port_,
           );
         },
@@ -12711,7 +12247,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 311,
+            funcId: 298,
             port: port_,
           );
         },
@@ -12743,7 +12279,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 312,
+            funcId: 299,
             port: port_,
           );
         },
@@ -12773,7 +12309,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 313,
+            funcId: 300,
             port: port_,
           );
         },
@@ -12802,7 +12338,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 314,
+            funcId: 301,
           )!;
         },
         codec: SseCodec(
@@ -12840,7 +12376,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 315,
+            funcId: 302,
           )!;
         },
         codec: SseCodec(
@@ -12870,7 +12406,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 316,
+            funcId: 303,
           )!;
         },
         codec: SseCodec(
@@ -12905,7 +12441,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 317,
+            funcId: 304,
             port: port_,
           );
         },
@@ -12947,7 +12483,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 318,
+            funcId: 305,
             port: port_,
           );
         },
@@ -12984,7 +12520,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 319,
+            funcId: 306,
           )!;
         },
         codec: SseCodec(
@@ -13018,7 +12554,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 320,
+            funcId: 307,
             port: port_,
           );
         },
@@ -13051,7 +12587,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 321,
+            funcId: 308,
           )!;
         },
         codec: SseCodec(
@@ -13081,7 +12617,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 322,
+            funcId: 309,
           )!;
         },
         codec: SseCodec(
@@ -13112,7 +12648,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 323,
+            funcId: 310,
           )!;
         },
         codec: SseCodec(
@@ -13145,7 +12681,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 324,
+            funcId: 311,
           )!;
         },
         codec: SseCodec(
@@ -13174,7 +12710,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 325,
+            funcId: 312,
           )!;
         },
         codec: SseCodec(
@@ -13200,7 +12736,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 326,
+            funcId: 313,
           )!;
         },
         codec: SseCodec(
@@ -13226,7 +12762,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 327,
+            funcId: 314,
           )!;
         },
         codec: SseCodec(
@@ -13252,7 +12788,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 328,
+            funcId: 315,
           )!;
         },
         codec: SseCodec(
@@ -13279,7 +12815,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 329,
+            funcId: 316,
           )!;
         },
         codec: SseCodec(
@@ -13309,7 +12845,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 330,
+            funcId: 317,
           )!;
         },
         codec: SseCodec(
@@ -13339,7 +12875,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 331,
+            funcId: 318,
             port: port_,
           );
         },
@@ -13369,7 +12905,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 332,
+            funcId: 319,
             port: port_,
           );
         },
@@ -13400,7 +12936,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 333,
+            funcId: 320,
           )!;
         },
         codec: SseCodec(
@@ -13429,7 +12965,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 334,
+            funcId: 321,
           )!;
         },
         codec: SseCodec(
@@ -13455,7 +12991,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 335,
+            funcId: 322,
           )!;
         },
         codec: SseCodec(
@@ -13489,7 +13025,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 336,
+            funcId: 323,
           )!;
         },
         codec: SseCodec(
@@ -13519,7 +13055,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 337,
+            funcId: 324,
           )!;
         },
         codec: SseCodec(
@@ -13546,7 +13082,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 338,
+            funcId: 325,
           )!;
         },
         codec: SseCodec(
@@ -13577,7 +13113,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 339,
+            funcId: 326,
           )!;
         },
         codec: SseCodec(
@@ -13611,7 +13147,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 340,
+            funcId: 327,
           )!;
         },
         codec: SseCodec(
@@ -13639,7 +13175,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 341,
+            funcId: 328,
           )!;
         },
         codec: SseCodec(
@@ -13666,7 +13202,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 342,
+            funcId: 329,
           )!;
         },
         codec: SseCodec(
@@ -13700,7 +13236,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 343,
+            funcId: 330,
           )!;
         },
         codec: SseCodec(
@@ -13732,7 +13268,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 344,
+            funcId: 331,
           )!;
         },
         codec: SseCodec(
@@ -13761,7 +13297,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 345,
+            funcId: 332,
           )!;
         },
         codec: SseCodec(
@@ -13788,7 +13324,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 346,
+            funcId: 333,
           )!;
         },
         codec: SseCodec(
@@ -13822,7 +13358,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 347,
+            funcId: 334,
           )!;
         },
         codec: SseCodec(
@@ -13856,7 +13392,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 348,
+            funcId: 335,
           )!;
         },
         codec: SseCodec(
@@ -13885,7 +13421,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 349,
+            funcId: 336,
           )!;
         },
         codec: SseCodec(
@@ -13914,7 +13450,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 350,
+            funcId: 337,
           )!;
         },
         codec: SseCodec(
@@ -13941,7 +13477,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 351,
+            funcId: 338,
           )!;
         },
         codec: SseCodec(
@@ -13973,7 +13509,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 352,
+            funcId: 339,
             port: port_,
           );
         },
@@ -14001,7 +13537,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 353,
+            funcId: 340,
             port: port_,
           );
         },
@@ -14028,7 +13564,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 354,
+            funcId: 341,
           )!;
         },
         codec: SseCodec(
@@ -14059,7 +13595,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 355,
+            funcId: 342,
           )!;
         },
         codec: SseCodec(
@@ -14086,7 +13622,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 356,
+            funcId: 343,
           )!;
         },
         codec: SseCodec(
@@ -14116,7 +13652,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 357,
+            funcId: 344,
           )!;
         },
         codec: SseCodec(
@@ -14143,7 +13679,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 358,
+            funcId: 345,
           )!;
         },
         codec: SseCodec(
@@ -14169,7 +13705,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 359,
+            funcId: 346,
           )!;
         },
         codec: SseCodec(
@@ -14195,7 +13731,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 360,
+            funcId: 347,
           )!;
         },
         codec: SseCodec(
@@ -14224,7 +13760,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 361,
+            funcId: 348,
           )!;
         },
         codec: SseCodec(
@@ -14258,7 +13794,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 362,
+            funcId: 349,
           )!;
         },
         codec: SseCodec(
@@ -14294,7 +13830,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 363,
+            funcId: 350,
           )!;
         },
         codec: SseCodec(
@@ -14323,7 +13859,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 364,
+            funcId: 351,
           )!;
         },
         codec: SseCodec(
@@ -14350,7 +13886,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 365,
+            funcId: 352,
           )!;
         },
         codec: SseCodec(
@@ -14384,7 +13920,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 366,
+            funcId: 353,
           )!;
         },
         codec: SseCodec(
@@ -14418,7 +13954,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 367,
+            funcId: 354,
           )!;
         },
         codec: SseCodec(
@@ -14452,7 +13988,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 368,
+            funcId: 355,
           )!;
         },
         codec: SseCodec(
@@ -14481,7 +14017,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 369,
+            funcId: 356,
           )!;
         },
         codec: SseCodec(
@@ -14515,7 +14051,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 370,
+            funcId: 357,
           )!;
         },
         codec: SseCodec(
@@ -14552,7 +14088,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 371,
+            funcId: 358,
           )!;
         },
         codec: SseCodec(
@@ -14573,180 +14109,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  String crateApiFirewallUfwDirectionToken({required UfwDirection direction}) {
-    return handler.executeSync(
-      SyncTask(
-        callFfi: () {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_ufw_direction(direction, serializer);
-          return pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 372,
-          )!;
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_String,
-          decodeErrorData: null,
-        ),
-        constMeta: kCrateApiFirewallUfwDirectionTokenConstMeta,
-        argValues: [direction],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateApiFirewallUfwDirectionTokenConstMeta =>
-      const TaskConstMeta(
-        debugName: "ufw_direction_token",
-        argNames: ["direction"],
-      );
-
-  @override
-  String crateApiFirewallUfwLogToken({required UfwLog log}) {
-    return handler.executeSync(
-      SyncTask(
-        callFfi: () {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_ufw_log(log, serializer);
-          return pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 373,
-          )!;
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_String,
-          decodeErrorData: null,
-        ),
-        constMeta: kCrateApiFirewallUfwLogTokenConstMeta,
-        argValues: [log],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateApiFirewallUfwLogTokenConstMeta =>
-      const TaskConstMeta(debugName: "ufw_log_token", argNames: ["log"]);
-
-  @override
-  UfwSnapshot crateApiFirewallUfwParse({required String output}) {
-    return handler.executeSync(
-      SyncTask(
-        callFfi: () {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_String(output, serializer);
-          return pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 374,
-          )!;
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_ufw_snapshot,
-          decodeErrorData: sse_decode_String,
-        ),
-        constMeta: kCrateApiFirewallUfwParseConstMeta,
-        argValues: [output],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateApiFirewallUfwParseConstMeta =>
-      const TaskConstMeta(debugName: "ufw_parse", argNames: ["output"]);
-
-  @override
-  Plan crateApiFirewallUfwPlan({
-    required UfwSnapshot snapshot,
-    required UfwChange change,
-    required List<FirewallAccess> accesses,
-  }) {
-    return handler.executeSync(
-      SyncTask(
-        callFfi: () {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_box_autoadd_ufw_snapshot(snapshot, serializer);
-          sse_encode_box_autoadd_ufw_change(change, serializer);
-          sse_encode_list_firewall_access(accesses, serializer);
-          return pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 375,
-          )!;
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_plan,
-          decodeErrorData: sse_decode_change_error,
-        ),
-        constMeta: kCrateApiFirewallUfwPlanConstMeta,
-        argValues: [snapshot, change, accesses],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateApiFirewallUfwPlanConstMeta => const TaskConstMeta(
-    debugName: "ufw_plan",
-    argNames: ["snapshot", "change", "accesses"],
-  );
-
-  @override
-  String crateApiFirewallUfwReadScript() {
-    return handler.executeSync(
-      SyncTask(
-        callFfi: () {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          return pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 376,
-          )!;
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_String,
-          decodeErrorData: null,
-        ),
-        constMeta: kCrateApiFirewallUfwReadScriptConstMeta,
-        argValues: [],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateApiFirewallUfwReadScriptConstMeta =>
-      const TaskConstMeta(debugName: "ufw_read_script", argNames: []);
-
-  @override
-  UfwDraftIssue? crateApiFirewallUfwValidateDraft({
-    required UfwRuleDraft draft,
-  }) {
-    return handler.executeSync(
-      SyncTask(
-        callFfi: () {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_box_autoadd_ufw_rule_draft(draft, serializer);
-          return pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 377,
-          )!;
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_opt_box_autoadd_ufw_draft_issue,
-          decodeErrorData: null,
-        ),
-        constMeta: kCrateApiFirewallUfwValidateDraftConstMeta,
-        argValues: [draft],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateApiFirewallUfwValidateDraftConstMeta =>
-      const TaskConstMeta(debugName: "ufw_validate_draft", argNames: ["draft"]);
-
-  @override
   BigInt? crateApiParserUptimeSeconds({required String formatted}) {
     return handler.executeSync(
       SyncTask(
@@ -14756,7 +14118,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 378,
+            funcId: 359,
           )!;
         },
         codec: SseCodec(
@@ -14787,7 +14149,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 379,
+            funcId: 360,
           )!;
         },
         codec: SseCodec(
@@ -14821,7 +14183,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 380,
+            funcId: 361,
           )!;
         },
         codec: SseCodec(
@@ -14857,7 +14219,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 381,
+            funcId: 362,
           )!;
         },
         codec: SseCodec(
@@ -14893,7 +14255,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 382,
+            funcId: 363,
           )!;
         },
         codec: SseCodec(
@@ -14933,7 +14295,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 383,
+            funcId: 364,
           )!;
         },
         codec: SseCodec(
@@ -14963,7 +14325,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 384,
+            funcId: 365,
           )!;
         },
         codec: SseCodec(
@@ -14999,7 +14361,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 385,
+            funcId: 366,
           )!;
         },
         codec: SseCodec(
@@ -15029,7 +14391,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 386,
+            funcId: 367,
           )!;
         },
         codec: SseCodec(
@@ -15058,7 +14420,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 387,
+            funcId: 368,
           )!;
         },
         codec: SseCodec(
@@ -15103,7 +14465,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 388,
+            funcId: 369,
           )!;
         },
         codec: SseCodec(
@@ -15159,7 +14521,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 389,
+            funcId: 370,
           )!;
         },
         codec: SseCodec(
@@ -15189,7 +14551,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 390,
+            funcId: 371,
           )!;
         },
         codec: SseCodec(
@@ -15219,7 +14581,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 391,
+            funcId: 372,
           )!;
         },
         codec: SseCodec(
@@ -15249,7 +14611,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 392,
+            funcId: 373,
           )!;
         },
         codec: SseCodec(
@@ -15284,7 +14646,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 393,
+            funcId: 374,
           )!;
         },
         codec: SseCodec(
@@ -15314,7 +14676,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 394,
+            funcId: 375,
           )!;
         },
         codec: SseCodec(
@@ -15343,7 +14705,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 395,
+            funcId: 376,
           )!;
         },
         codec: SseCodec(
@@ -15374,7 +14736,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 396,
+            funcId: 377,
           )!;
         },
         codec: SseCodec(
@@ -15412,7 +14774,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 397,
+            funcId: 378,
           )!;
         },
         codec: SseCodec(
@@ -15442,7 +14804,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 398,
+            funcId: 379,
           )!;
         },
         codec: SseCodec(
@@ -15476,7 +14838,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 399,
+            funcId: 380,
           )!;
         },
         codec: SseCodec(
@@ -15505,7 +14867,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 400,
+            funcId: 381,
           )!;
         },
         codec: SseCodec(
@@ -15532,7 +14894,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 401,
+            funcId: 382,
           )!;
         },
         codec: SseCodec(
@@ -15574,7 +14936,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 402,
+            funcId: 383,
           )!;
         },
         codec: SseCodec(
@@ -15610,7 +14972,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 403,
+            funcId: 384,
           )!;
         },
         codec: SseCodec(
@@ -15644,7 +15006,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 404,
+            funcId: 385,
           )!;
         },
         codec: SseCodec(
@@ -15675,7 +15037,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 405,
+            funcId: 386,
           )!;
         },
         codec: SseCodec(
@@ -15704,7 +15066,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 406,
+            funcId: 387,
           )!;
         },
         codec: SseCodec(
@@ -15737,7 +15099,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 407,
+            funcId: 388,
           )!;
         },
         codec: SseCodec(
@@ -15771,7 +15133,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 408,
+            funcId: 389,
           )!;
         },
         codec: SseCodec(
@@ -15811,7 +15173,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 409,
+            funcId: 390,
           )!;
         },
         codec: SseCodec(
@@ -15853,7 +15215,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 410,
+            funcId: 391,
           )!;
         },
         codec: SseCodec(
@@ -15894,7 +15256,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 411,
+            funcId: 392,
           )!;
         },
         codec: SseCodec(
@@ -15932,7 +15294,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 412,
+            funcId: 393,
           )!;
         },
         codec: SseCodec(
@@ -15964,7 +15326,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 413,
+            funcId: 394,
             port: port_,
           );
         },
@@ -15999,7 +15361,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 414,
+            funcId: 395,
           )!;
         },
         codec: SseCodec(
@@ -16047,7 +15409,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 415,
+            funcId: 396,
           )!;
         },
         codec: SseCodec(
@@ -16099,7 +15461,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 416,
+            funcId: 397,
             port: port_,
           );
         },
@@ -16136,7 +15498,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 417,
+            funcId: 398,
           )!;
         },
         codec: SseCodec(
@@ -16168,7 +15530,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 418,
+            funcId: 399,
             port: port_,
           );
         },
@@ -16201,7 +15563,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 419,
+            funcId: 400,
           )!;
         },
         codec: SseCodec(
@@ -16245,7 +15607,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 420,
+            funcId: 401,
           )!;
         },
         codec: SseCodec(
@@ -16283,7 +15645,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 421,
+            funcId: 402,
           )!;
         },
         codec: SseCodec(
@@ -16315,7 +15677,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 422,
+            funcId: 403,
             port: port_,
           );
         },
@@ -16352,7 +15714,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 423,
+            funcId: 404,
           )!;
         },
         codec: SseCodec(
@@ -16384,7 +15746,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 424,
+            funcId: 405,
             port: port_,
           );
         },
@@ -16417,7 +15779,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 425,
+            funcId: 406,
           )!;
         },
         codec: SseCodec(
@@ -16451,7 +15813,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 426,
+            funcId: 407,
           )!;
         },
         codec: SseCodec(
@@ -16483,7 +15845,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 427,
+            funcId: 408,
             port: port_,
           );
         },
@@ -16516,7 +15878,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 428,
+            funcId: 409,
             port: port_,
           );
         },
@@ -16549,7 +15911,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 429,
+            funcId: 410,
           )!;
         },
         codec: SseCodec(
@@ -16581,7 +15943,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 430,
+            funcId: 411,
             port: port_,
           );
         },
@@ -16626,7 +15988,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 431,
+            funcId: 412,
           )!;
         },
         codec: SseCodec(
@@ -16668,7 +16030,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 432,
+            funcId: 413,
           )!;
         },
         codec: SseCodec(
@@ -16698,7 +16060,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 433,
+            funcId: 414,
           )!;
         },
         codec: SseCodec(
@@ -16728,7 +16090,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 434,
+            funcId: 415,
           )!;
         },
         codec: SseCodec(
@@ -16762,7 +16124,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 435,
+            funcId: 416,
           )!;
         },
         codec: SseCodec(
@@ -16794,7 +16156,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 436,
+            funcId: 417,
           )!;
         },
         codec: SseCodec(
@@ -16830,7 +16192,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 437,
+            funcId: 418,
           )!;
         },
         codec: SseCodec(
@@ -16860,7 +16222,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 438,
+            funcId: 419,
             port: port_,
           );
         },
@@ -16896,7 +16258,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 439,
+            funcId: 420,
           )!;
         },
         codec: SseCodec(
@@ -16926,7 +16288,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 440,
+            funcId: 421,
             port: port_,
           );
         },
@@ -16957,7 +16319,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 441,
+            funcId: 422,
             port: port_,
           );
         },
@@ -16988,7 +16350,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 442,
+            funcId: 423,
           )!;
         },
         codec: SseCodec(
@@ -17018,7 +16380,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 443,
+            funcId: 424,
             port: port_,
           );
         },
@@ -17048,7 +16410,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 444,
+            funcId: 425,
             port: port_,
           );
         },
@@ -17085,7 +16447,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 445,
+            funcId: 426,
           )!;
         },
         codec: SseCodec(
@@ -17119,7 +16481,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 446,
+            funcId: 427,
           )!;
         },
         codec: SseCodec(
@@ -17153,7 +16515,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 447,
+            funcId: 428,
           )!;
         },
         codec: SseCodec(
@@ -17191,7 +16553,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 448,
+            funcId: 429,
           )!;
         },
         codec: SseCodec(
@@ -17221,7 +16583,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 449,
+            funcId: 430,
           )!;
         },
         codec: SseCodec(
@@ -17247,7 +16609,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 450,
+            funcId: 431,
           )!;
         },
         codec: SseCodec(
@@ -17273,7 +16635,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 451,
+            funcId: 432,
           )!;
         },
         codec: SseCodec(
@@ -17300,7 +16662,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 452,
+            funcId: 433,
             port: port_,
           );
         },
@@ -17327,7 +16689,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 453,
+            funcId: 434,
           )!;
         },
         codec: SseCodec(
@@ -17354,7 +16716,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 454,
+            funcId: 435,
           )!;
         },
         codec: SseCodec(
@@ -17383,7 +16745,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 455,
+            funcId: 436,
           )!;
         },
         codec: SseCodec(
@@ -17409,7 +16771,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 456,
+            funcId: 437,
           )!;
         },
         codec: SseCodec(
@@ -17435,7 +16797,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 457,
+            funcId: 438,
           )!;
         },
         codec: SseCodec(
@@ -17462,7 +16824,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 458,
+            funcId: 439,
           )!;
         },
         codec: SseCodec(
@@ -17502,7 +16864,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 459,
+            funcId: 440,
           )!;
         },
         codec: SseCodec(
@@ -17532,7 +16894,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 460,
+            funcId: 441,
           )!;
         },
         codec: SseCodec(
@@ -17559,7 +16921,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 461,
+            funcId: 442,
           )!;
         },
         codec: SseCodec(
@@ -17589,7 +16951,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 462,
+            funcId: 443,
           )!;
         },
         codec: SseCodec(
@@ -17627,7 +16989,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 463,
+            funcId: 444,
           )!;
         },
         codec: SseCodec(
@@ -17657,7 +17019,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 464,
+            funcId: 445,
             port: port_,
           );
         },
@@ -17688,7 +17050,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 465,
+            funcId: 446,
           )!;
         },
         codec: SseCodec(
@@ -17722,7 +17084,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 466,
+            funcId: 447,
           )!;
         },
         codec: SseCodec(
@@ -17756,7 +17118,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 467,
+            funcId: 448,
           )!;
         },
         codec: SseCodec(
@@ -17792,7 +17154,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 468,
+            funcId: 449,
           )!;
         },
         codec: SseCodec(
@@ -17830,7 +17192,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 469,
+            funcId: 450,
           )!;
         },
         codec: SseCodec(
@@ -17868,7 +17230,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 470,
+            funcId: 451,
           )!;
         },
         codec: SseCodec(
@@ -17904,7 +17266,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 471,
+            funcId: 452,
           )!;
         },
         codec: SseCodec(
@@ -17938,7 +17300,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 472,
+            funcId: 453,
           )!;
         },
         codec: SseCodec(
@@ -17974,7 +17336,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 473,
+            funcId: 454,
           )!;
         },
         codec: SseCodec(
@@ -18004,7 +17366,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 474,
+            funcId: 455,
           )!;
         },
         codec: SseCodec(
@@ -18033,7 +17395,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 475,
+            funcId: 456,
           )!;
         },
         codec: SseCodec(
@@ -18070,7 +17432,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 476,
+            funcId: 457,
           )!;
         },
         codec: SseCodec(
@@ -18099,7 +17461,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 477,
+            funcId: 458,
           )!;
         },
         codec: SseCodec(
@@ -18134,7 +17496,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 478,
+            funcId: 459,
           )!;
         },
         codec: SseCodec(
@@ -18163,7 +17525,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 479,
+            funcId: 460,
           )!;
         },
         codec: SseCodec(
@@ -18194,7 +17556,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 480,
+            funcId: 461,
           )!;
         },
         codec: SseCodec(
@@ -18224,7 +17586,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 481,
+            funcId: 462,
           )!;
         },
         codec: SseCodec(
@@ -18260,7 +17622,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 482,
+            funcId: 463,
           )!;
         },
         codec: SseCodec(
@@ -18296,7 +17658,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 483,
+            funcId: 464,
           )!;
         },
         codec: SseCodec(
@@ -18326,7 +17688,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 484,
+            funcId: 465,
           )!;
         },
         codec: SseCodec(
@@ -18357,7 +17719,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 485,
+            funcId: 466,
           )!;
         },
         codec: SseCodec(
@@ -18391,7 +17753,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 486,
+            funcId: 467,
           )!;
         },
         codec: SseCodec(
@@ -18420,7 +17782,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 487,
+            funcId: 468,
           )!;
         },
         codec: SseCodec(
@@ -18451,7 +17813,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 488,
+            funcId: 469,
           )!;
         },
         codec: SseCodec(
@@ -19060,27 +18422,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return Map.fromEntries(
       dco_decode_list_record_string_list_string(raw)
-          .map((e) => MapEntry(e.$1, e.$2)),
-    );
-  }
-
-  @protected
-  Map<String, List<FirewalldPort>>
-  dco_decode_Map_String_list_firewalld_port_None(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return Map.fromEntries(
-      dco_decode_list_record_string_list_firewalld_port(raw)
-          .map((e) => MapEntry(e.$1, e.$2)),
-    );
-  }
-
-  @protected
-  Map<UfwChain, UfwPolicy> dco_decode_Map_ufw_chain_ufw_policy_None(
-    dynamic raw,
-  ) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return Map.fromEntries(
-      dco_decode_list_record_ufw_chain_ufw_policy(raw)
           .map((e) => MapEntry(e.$1, e.$2)),
     );
   }
@@ -19833,44 +19174,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  FirewallAccess dco_decode_box_autoadd_firewall_access(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return dco_decode_firewall_access(raw);
-  }
-
-  @protected
-  FirewallKind dco_decode_box_autoadd_firewall_kind(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return dco_decode_firewall_kind(raw);
-  }
-
-  @protected
-  FirewallProbeResult dco_decode_box_autoadd_firewall_probe_result(
-    dynamic raw,
-  ) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return dco_decode_firewall_probe_result(raw);
-  }
-
-  @protected
-  FirewalldChange dco_decode_box_autoadd_firewalld_change(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return dco_decode_firewalld_change(raw);
-  }
-
-  @protected
-  FirewalldPort dco_decode_box_autoadd_firewalld_port(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return dco_decode_firewalld_port(raw);
-  }
-
-  @protected
-  FirewalldSnapshot dco_decode_box_autoadd_firewalld_snapshot(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return dco_decode_firewalld_snapshot(raw);
-  }
-
-  @protected
   Firmware dco_decode_box_autoadd_firmware(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_firmware(raw);
@@ -19990,12 +19293,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_mosh_prediction_overlay(raw);
-  }
-
-  @protected
-  Plan dco_decode_box_autoadd_plan(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return dco_decode_plan(raw);
   }
 
   @protected
@@ -20236,42 +19533,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   int dco_decode_box_autoadd_u_8(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as int;
-  }
-
-  @protected
-  UfwChange dco_decode_box_autoadd_ufw_change(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return dco_decode_ufw_change(raw);
-  }
-
-  @protected
-  UfwDraftIssue dco_decode_box_autoadd_ufw_draft_issue(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return dco_decode_ufw_draft_issue(raw);
-  }
-
-  @protected
-  UfwLog dco_decode_box_autoadd_ufw_log(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return dco_decode_ufw_log(raw);
-  }
-
-  @protected
-  UfwLogLevel dco_decode_box_autoadd_ufw_log_level(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return dco_decode_ufw_log_level(raw);
-  }
-
-  @protected
-  UfwRuleDraft dco_decode_box_autoadd_ufw_rule_draft(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return dco_decode_ufw_rule_draft(raw);
-  }
-
-  @protected
-  UfwSnapshot dco_decode_box_autoadd_ufw_snapshot(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return dco_decode_ufw_snapshot(raw);
   }
 
   @protected
@@ -20570,25 +19831,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       snap: dco_decode_opt_String(arr[4]),
       active: dco_decode_bool(arr[5]),
     );
-  }
-
-  @protected
-  ChangeError dco_decode_change_error(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    switch (raw[0]) {
-      case 0:
-        return ChangeError_Unchanged();
-      case 1:
-        return ChangeError_Draft(dco_decode_ufw_draft_issue(raw[1]));
-      case 2:
-        return ChangeError_Input(dco_decode_firewalld_input_issue(raw[1]));
-      case 3:
-        return ChangeError_NoSuchRule();
-      case 4:
-        return ChangeError_NoSuchZone();
-      default:
-        throw Exception("unreachable");
-    }
   }
 
   @protected
@@ -21114,21 +20356,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  Effect dco_decode_effect(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    final arr = raw as List<dynamic>;
-    if (arr.length != 5)
-      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
-    return Effect(
-      access: dco_decode_firewall_access(arr[0]),
-      before: dco_decode_firewall_reach(arr[1]),
-      after: dco_decode_firewall_reach(arr[2]),
-      later: dco_decode_bool(arr[3]),
-      worse: dco_decode_bool(arr[4]),
-    );
-  }
-
-  @protected
   double dco_decode_f_64(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as double;
@@ -21145,215 +20372,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       absentExit: dco_decode_i_32(arr[1]),
       deniedMark: dco_decode_String(arr[2]),
       deniedExit: dco_decode_i_32(arr[3]),
-    );
-  }
-
-  @protected
-  FirewallAccess dco_decode_firewall_access(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    final arr = raw as List<dynamic>;
-    if (arr.length != 5)
-      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
-    return FirewallAccess(
-      via: dco_decode_firewall_access_via(arr[0]),
-      port: dco_decode_u_16(arr[1]),
-      client: dco_decode_opt_String(arr[2]),
-      server: dco_decode_opt_String(arr[3]),
-      iface: dco_decode_opt_String(arr[4]),
-    );
-  }
-
-  @protected
-  FirewallAccessVia dco_decode_firewall_access_via(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return FirewallAccessVia.values[raw as int];
-  }
-
-  @protected
-  FirewallKind dco_decode_firewall_kind(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return FirewallKind.values[raw as int];
-  }
-
-  @protected
-  FirewallProbeResult dco_decode_firewall_probe_result(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    final arr = raw as List<dynamic>;
-    if (arr.length != 4)
-      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
-    return FirewallProbeResult(
-      ufw: dco_decode_opt_box_autoadd_bool(arr[0]),
-      firewalld: dco_decode_opt_box_autoadd_bool(arr[1]),
-      root: dco_decode_bool(arr[2]),
-      ssh: dco_decode_opt_box_autoadd_firewall_access(arr[3]),
-    );
-  }
-
-  @protected
-  FirewallReach dco_decode_firewall_reach(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return FirewallReach.values[raw as int];
-  }
-
-  @protected
-  FirewalldChange dco_decode_firewalld_change(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    switch (raw[0]) {
-      case 0:
-        return FirewalldChange_Start();
-      case 1:
-        return FirewalldChange_Stop();
-      case 2:
-        return FirewalldChange_Reload();
-      case 3:
-        return FirewalldChange_RuntimeToPermanent();
-      case 4:
-        return FirewalldChange_PanicOff();
-      case 5:
-        return FirewalldChange_DefaultZone(zone: dco_decode_String(raw[1]));
-      case 6:
-        return FirewalldChange_Target(
-          zone: dco_decode_String(raw[1]),
-          target: dco_decode_firewalld_target(raw[2]),
-        );
-      case 7:
-        return FirewalldChange_Masquerade(
-          zone: dco_decode_String(raw[1]),
-          enabled: dco_decode_bool(raw[2]),
-        );
-      case 8:
-        return FirewalldChange_Add(
-          zone: dco_decode_String(raw[1]),
-          item: dco_decode_firewalld_item(raw[2]),
-          value: dco_decode_String(raw[3]),
-        );
-      case 9:
-        return FirewalldChange_Remove(
-          zone: dco_decode_String(raw[1]),
-          item: dco_decode_firewalld_item(raw[2]),
-          value: dco_decode_String(raw[3]),
-        );
-      case 10:
-        return FirewalldChange_ChangeInterface(
-          zone: dco_decode_String(raw[1]),
-          iface: dco_decode_String(raw[2]),
-        );
-      case 11:
-        return FirewalldChange_RemoveInterface(
-          zone: dco_decode_String(raw[1]),
-          iface: dco_decode_String(raw[2]),
-        );
-      default:
-        throw Exception("unreachable");
-    }
-  }
-
-  @protected
-  FirewalldInputIssue dco_decode_firewalld_input_issue(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return FirewalldInputIssue.values[raw as int];
-  }
-
-  @protected
-  FirewalldItem dco_decode_firewalld_item(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return FirewalldItem.values[raw as int];
-  }
-
-  @protected
-  FirewalldPolicy dco_decode_firewalld_policy(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    final arr = raw as List<dynamic>;
-    if (arr.length != 4)
-      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
-    return FirewalldPolicy(
-      name: dco_decode_String(arr[0]),
-      target: dco_decode_String(arr[1]),
-      egressHost: dco_decode_bool(arr[2]),
-      decides: dco_decode_bool(arr[3]),
-    );
-  }
-
-  @protected
-  FirewalldPort dco_decode_firewalld_port(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    final arr = raw as List<dynamic>;
-    if (arr.length != 2)
-      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
-    return FirewalldPort(
-      port: dco_decode_String(arr[0]),
-      protocol: dco_decode_String(arr[1]),
-    );
-  }
-
-  @protected
-  FirewalldRichRule dco_decode_firewalld_rich_rule(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    final arr = raw as List<dynamic>;
-    if (arr.length != 14)
-      throw Exception('unexpected arr length: expect 14 but see ${arr.length}');
-    return FirewalldRichRule(
-      raw: dco_decode_String(arr[0]),
-      priority: dco_decode_i_32(arr[1]),
-      family: dco_decode_opt_String(arr[2]),
-      source: dco_decode_opt_String(arr[3]),
-      sourceNot: dco_decode_bool(arr[4]),
-      sourceOther: dco_decode_bool(arr[5]),
-      destination: dco_decode_opt_String(arr[6]),
-      destinationNot: dco_decode_bool(arr[7]),
-      element: dco_decode_opt_String(arr[8]),
-      service: dco_decode_opt_String(arr[9]),
-      port: dco_decode_opt_String(arr[10]),
-      protocol: dco_decode_opt_String(arr[11]),
-      action: dco_decode_opt_String(arr[12]),
-      limited: dco_decode_bool(arr[13]),
-    );
-  }
-
-  @protected
-  FirewalldSnapshot dco_decode_firewalld_snapshot(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    final arr = raw as List<dynamic>;
-    if (arr.length != 9)
-      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
-    return FirewalldSnapshot(
-      running: dco_decode_bool(arr[0]),
-      version: dco_decode_opt_String(arr[1]),
-      defaultZone: dco_decode_opt_String(arr[2]),
-      panic: dco_decode_bool(arr[3]),
-      runtime: dco_decode_opt_list_firewalld_zone(arr[4]),
-      permanent: dco_decode_list_firewalld_zone(arr[5]),
-      services: dco_decode_Map_String_list_firewalld_port_None(arr[6]),
-      serviceNames: dco_decode_list_String(arr[7]),
-      policies: dco_decode_list_firewalld_policy(arr[8]),
-    );
-  }
-
-  @protected
-  FirewalldTarget dco_decode_firewalld_target(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return FirewalldTarget.values[raw as int];
-  }
-
-  @protected
-  FirewalldZone dco_decode_firewalld_zone(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    final arr = raw as List<dynamic>;
-    if (arr.length != 12)
-      throw Exception('unexpected arr length: expect 12 but see ${arr.length}');
-    return FirewalldZone(
-      name: dco_decode_String(arr[0]),
-      target: dco_decode_firewalld_target(arr[1]),
-      active: dco_decode_bool(arr[2]),
-      interfaces: dco_decode_list_String(arr[3]),
-      sources: dco_decode_list_String(arr[4]),
-      services: dco_decode_list_String(arr[5]),
-      ports: dco_decode_list_firewalld_port(arr[6]),
-      protocols: dco_decode_list_String(arr[7]),
-      sourcePorts: dco_decode_list_firewalld_port(arr[8]),
-      forwardPorts: dco_decode_list_String(arr[9]),
-      richRules: dco_decode_list_firewalld_rich_rule(arr[10]),
-      masquerade: dco_decode_bool(arr[11]),
     );
   }
 
@@ -21962,42 +20980,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  List<Effect> dco_decode_list_effect(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return (raw as List<dynamic>).map(dco_decode_effect).toList();
-  }
-
-  @protected
-  List<FirewallAccess> dco_decode_list_firewall_access(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return (raw as List<dynamic>).map(dco_decode_firewall_access).toList();
-  }
-
-  @protected
-  List<FirewalldPolicy> dco_decode_list_firewalld_policy(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return (raw as List<dynamic>).map(dco_decode_firewalld_policy).toList();
-  }
-
-  @protected
-  List<FirewalldPort> dco_decode_list_firewalld_port(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return (raw as List<dynamic>).map(dco_decode_firewalld_port).toList();
-  }
-
-  @protected
-  List<FirewalldRichRule> dco_decode_list_firewalld_rich_rule(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return (raw as List<dynamic>).map(dco_decode_firewalld_rich_rule).toList();
-  }
-
-  @protected
-  List<FirewalldZone> dco_decode_list_firewalld_zone(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return (raw as List<dynamic>).map(dco_decode_firewalld_zone).toList();
-  }
-
-  @protected
   List<FirmwareDescriptor> dco_decode_list_firmware_descriptor(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_firmware_descriptor).toList();
@@ -22148,12 +21130,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  List<PlanNote> dco_decode_list_plan_note(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return (raw as List<dynamic>).map(dco_decode_plan_note).toList();
-  }
-
-  @protected
   List<PluginInfo> dco_decode_list_plugin_info(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_plugin_info).toList();
@@ -22262,15 +21238,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  List<(String, List<FirewalldPort>)>
-  dco_decode_list_record_string_list_firewalld_port(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return (raw as List<dynamic>)
-        .map(dco_decode_record_string_list_firewalld_port)
-        .toList();
-  }
-
-  @protected
   List<(String, List<String>)> dco_decode_list_record_string_list_string(
     dynamic raw,
   ) {
@@ -22302,16 +21269,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   List<(String, BigInt)> dco_decode_list_record_string_u_64(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_record_string_u_64).toList();
-  }
-
-  @protected
-  List<(UfwChain, UfwPolicy)> dco_decode_list_record_ufw_chain_ufw_policy(
-    dynamic raw,
-  ) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return (raw as List<dynamic>)
-        .map(dco_decode_record_ufw_chain_ufw_policy)
-        .toList();
   }
 
   @protected
@@ -22432,24 +21389,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   List<TopProcess> dco_decode_list_top_process(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_top_process).toList();
-  }
-
-  @protected
-  List<UfwApp> dco_decode_list_ufw_app(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return (raw as List<dynamic>).map(dco_decode_ufw_app).toList();
-  }
-
-  @protected
-  List<UfwAppPort> dco_decode_list_ufw_app_port(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return (raw as List<dynamic>).map(dco_decode_ufw_app_port).toList();
-  }
-
-  @protected
-  List<UfwRule> dco_decode_list_ufw_rule(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return (raw as List<dynamic>).map(dco_decode_ufw_rule).toList();
   }
 
   @protected
@@ -23116,18 +22055,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  FirewallAccess? dco_decode_opt_box_autoadd_firewall_access(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return raw == null ? null : dco_decode_box_autoadd_firewall_access(raw);
-  }
-
-  @protected
-  FirewallKind? dco_decode_opt_box_autoadd_firewall_kind(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return raw == null ? null : dco_decode_box_autoadd_firewall_kind(raw);
-  }
-
-  @protected
   Firmware? dco_decode_opt_box_autoadd_firmware(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_firmware(raw);
@@ -23388,24 +22315,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  UfwDraftIssue? dco_decode_opt_box_autoadd_ufw_draft_issue(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return raw == null ? null : dco_decode_box_autoadd_ufw_draft_issue(raw);
-  }
-
-  @protected
-  UfwLog? dco_decode_opt_box_autoadd_ufw_log(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return raw == null ? null : dco_decode_box_autoadd_ufw_log(raw);
-  }
-
-  @protected
-  UfwLogLevel? dco_decode_opt_box_autoadd_ufw_log_level(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return raw == null ? null : dco_decode_box_autoadd_ufw_log_level(raw);
-  }
-
-  @protected
   VirtCiIpv4? dco_decode_opt_box_autoadd_virt_ci_ipv_4(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_virt_ci_ipv_4(raw);
@@ -23508,12 +22417,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  List<FirewalldZone>? dco_decode_opt_list_firewalld_zone(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return raw == null ? null : dco_decode_list_firewalld_zone(raw);
-  }
-
-  @protected
   Float64List? dco_decode_opt_list_prim_f_64_strict(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_list_prim_f_64_strict(raw);
@@ -23570,24 +22473,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  Plan dco_decode_plan(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    final arr = raw as List<dynamic>;
-    if (arr.length != 8)
-      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
-    return Plan(
-      commands: dco_decode_list_String(arr[0]),
-      effects: dco_decode_list_effect(arr[1]),
-      notes: dco_decode_list_plan_note(arr[2]),
-      destructive: dco_decode_bool(arr[3]),
-      confirm: dco_decode_bool(arr[4]),
-      keepOpen: dco_decode_list_String(arr[5]),
-      keepOpenDefault: dco_decode_bool(arr[6]),
-      countdown: dco_decode_bool(arr[7]),
-    );
-  }
-
-  @protected
   PlanError dco_decode_plan_error(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     switch (raw[0]) {
@@ -23596,12 +22481,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       default:
         throw Exception("unreachable");
     }
-  }
-
-  @protected
-  PlanNote dco_decode_plan_note(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return PlanNote.values[raw as int];
   }
 
   @protected
@@ -24288,18 +23167,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  (String, List<FirewalldPort>) dco_decode_record_string_list_firewalld_port(
-    dynamic raw,
-  ) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    final arr = raw as List<dynamic>;
-    if (arr.length != 2) {
-      throw Exception('Expected 2 elements, got ${arr.length}');
-    }
-    return (dco_decode_String(arr[0]), dco_decode_list_firewalld_port(arr[1]));
-  }
-
-  @protected
   (String, List<String>) dco_decode_record_string_list_string(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -24347,16 +23214,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       throw Exception('Expected 2 elements, got ${arr.length}');
     }
     return (dco_decode_String(arr[0]), dco_decode_u_64(arr[1]));
-  }
-
-  @protected
-  (UfwChain, UfwPolicy) dco_decode_record_ufw_chain_ufw_policy(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    final arr = raw as List<dynamic>;
-    if (arr.length != 2) {
-      throw Exception('Expected 2 elements, got ${arr.length}');
-    }
-    return (dco_decode_ufw_chain(arr[0]), dco_decode_ufw_policy(arr[1]));
   }
 
   @protected
@@ -25494,183 +24351,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   int dco_decode_u_8(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as int;
-  }
-
-  @protected
-  UfwAction dco_decode_ufw_action(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return UfwAction.values[raw as int];
-  }
-
-  @protected
-  UfwApp dco_decode_ufw_app(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    final arr = raw as List<dynamic>;
-    if (arr.length != 2)
-      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
-    return UfwApp(
-      name: dco_decode_String(arr[0]),
-      ports: dco_decode_list_ufw_app_port(arr[1]),
-    );
-  }
-
-  @protected
-  UfwAppPort dco_decode_ufw_app_port(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    final arr = raw as List<dynamic>;
-    if (arr.length != 2)
-      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
-    return UfwAppPort(
-      port: dco_decode_String(arr[0]),
-      protocol: dco_decode_opt_String(arr[1]),
-    );
-  }
-
-  @protected
-  UfwChain dco_decode_ufw_chain(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return UfwChain.values[raw as int];
-  }
-
-  @protected
-  UfwChange dco_decode_ufw_change(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    switch (raw[0]) {
-      case 0:
-        return UfwChange_Enable();
-      case 1:
-        return UfwChange_Disable();
-      case 2:
-        return UfwChange_Reload();
-      case 3:
-        return UfwChange_Policy(
-          chain: dco_decode_ufw_chain(raw[1]),
-          policy: dco_decode_ufw_policy(raw[2]),
-        );
-      case 4:
-        return UfwChange_Logging(level: dco_decode_ufw_log_level(raw[1]));
-      case 5:
-        return UfwChange_AddRule(
-          draft: dco_decode_box_autoadd_ufw_rule_draft(raw[1]),
-        );
-      case 6:
-        return UfwChange_DeleteRule(tuples: dco_decode_list_String(raw[1]));
-      default:
-        throw Exception("unreachable");
-    }
-  }
-
-  @protected
-  UfwDirection dco_decode_ufw_direction(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return UfwDirection.values[raw as int];
-  }
-
-  @protected
-  UfwDraftIssue dco_decode_ufw_draft_issue(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return UfwDraftIssue.values[raw as int];
-  }
-
-  @protected
-  UfwEndpoint dco_decode_ufw_endpoint(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    final arr = raw as List<dynamic>;
-    if (arr.length != 3)
-      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
-    return UfwEndpoint(
-      address: dco_decode_opt_String(arr[0]),
-      port: dco_decode_opt_String(arr[1]),
-      app: dco_decode_opt_String(arr[2]),
-    );
-  }
-
-  @protected
-  UfwIpVersion dco_decode_ufw_ip_version(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return UfwIpVersion.values[raw as int];
-  }
-
-  @protected
-  UfwLog dco_decode_ufw_log(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return UfwLog.values[raw as int];
-  }
-
-  @protected
-  UfwLogLevel dco_decode_ufw_log_level(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return UfwLogLevel.values[raw as int];
-  }
-
-  @protected
-  UfwPolicy dco_decode_ufw_policy(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return UfwPolicy.values[raw as int];
-  }
-
-  @protected
-  UfwRule dco_decode_ufw_rule(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    final arr = raw as List<dynamic>;
-    if (arr.length != 12)
-      throw Exception('unexpected arr length: expect 12 but see ${arr.length}');
-    return UfwRule(
-      action: dco_decode_ufw_action(arr[0]),
-      direction: dco_decode_ufw_direction(arr[1]),
-      routed: dco_decode_bool(arr[2]),
-      log: dco_decode_opt_box_autoadd_ufw_log(arr[3]),
-      protocol: dco_decode_opt_String(arr[4]),
-      to: dco_decode_ufw_endpoint(arr[5]),
-      from: dco_decode_ufw_endpoint(arr[6]),
-      interfaceIn: dco_decode_opt_String(arr[7]),
-      interfaceOut: dco_decode_opt_String(arr[8]),
-      comment: dco_decode_opt_String(arr[9]),
-      ipVersion: dco_decode_ufw_ip_version(arr[10]),
-      tuples: dco_decode_list_String(arr[11]),
-    );
-  }
-
-  @protected
-  UfwRuleDraft dco_decode_ufw_rule_draft(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    final arr = raw as List<dynamic>;
-    if (arr.length != 14)
-      throw Exception('unexpected arr length: expect 14 but see ${arr.length}');
-    return UfwRuleDraft(
-      action: dco_decode_ufw_action(arr[0]),
-      direction: dco_decode_ufw_direction(arr[1]),
-      routed: dco_decode_bool(arr[2]),
-      protocol: dco_decode_opt_String(arr[3]),
-      port: dco_decode_String(arr[4]),
-      sourcePort: dco_decode_String(arr[5]),
-      app: dco_decode_opt_String(arr[6]),
-      from: dco_decode_String(arr[7]),
-      to: dco_decode_String(arr[8]),
-      interfaceIn: dco_decode_String(arr[9]),
-      interfaceOut: dco_decode_String(arr[10]),
-      log: dco_decode_opt_box_autoadd_ufw_log(arr[11]),
-      comment: dco_decode_String(arr[12]),
-      prepend: dco_decode_bool(arr[13]),
-    );
-  }
-
-  @protected
-  UfwSnapshot dco_decode_ufw_snapshot(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    final arr = raw as List<dynamic>;
-    if (arr.length != 8)
-      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
-    return UfwSnapshot(
-      active: dco_decode_opt_box_autoadd_bool(arr[0]),
-      statusLine: dco_decode_opt_String(arr[1]),
-      version: dco_decode_opt_String(arr[2]),
-      logLevel: dco_decode_opt_box_autoadd_ufw_log_level(arr[3]),
-      ipv6: dco_decode_bool(arr[4]),
-      policies: dco_decode_Map_ufw_chain_ufw_policy_None(arr[5]),
-      rules: dco_decode_list_ufw_rule(arr[6]),
-      apps: dco_decode_list_ufw_app(arr[7]),
-    );
   }
 
   @protected
@@ -27153,23 +25833,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  Map<String, List<FirewalldPort>>
-  sse_decode_Map_String_list_firewalld_port_None(SseDeserializer deserializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var inner = sse_decode_list_record_string_list_firewalld_port(deserializer);
-    return Map.fromEntries(inner.map((e) => MapEntry(e.$1, e.$2)));
-  }
-
-  @protected
-  Map<UfwChain, UfwPolicy> sse_decode_Map_ufw_chain_ufw_policy_None(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var inner = sse_decode_list_record_ufw_chain_ufw_policy(deserializer);
-    return Map.fromEntries(inner.map((e) => MapEntry(e.$1, e.$2)));
-  }
-
-  @protected
   AgentPipe
   sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAgentPipe(
     SseDeserializer deserializer,
@@ -28048,54 +26711,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  FirewallAccess sse_decode_box_autoadd_firewall_access(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    return (sse_decode_firewall_access(deserializer));
-  }
-
-  @protected
-  FirewallKind sse_decode_box_autoadd_firewall_kind(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    return (sse_decode_firewall_kind(deserializer));
-  }
-
-  @protected
-  FirewallProbeResult sse_decode_box_autoadd_firewall_probe_result(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    return (sse_decode_firewall_probe_result(deserializer));
-  }
-
-  @protected
-  FirewalldChange sse_decode_box_autoadd_firewalld_change(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    return (sse_decode_firewalld_change(deserializer));
-  }
-
-  @protected
-  FirewalldPort sse_decode_box_autoadd_firewalld_port(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    return (sse_decode_firewalld_port(deserializer));
-  }
-
-  @protected
-  FirewalldSnapshot sse_decode_box_autoadd_firewalld_snapshot(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    return (sse_decode_firewalld_snapshot(deserializer));
-  }
-
-  @protected
   Firmware sse_decode_box_autoadd_firmware(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_firmware(deserializer));
@@ -28221,12 +26836,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_mosh_prediction_overlay(deserializer));
-  }
-
-  @protected
-  Plan sse_decode_box_autoadd_plan(SseDeserializer deserializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    return (sse_decode_plan(deserializer));
   }
 
   @protected
@@ -28513,50 +27122,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   int sse_decode_box_autoadd_u_8(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_u_8(deserializer));
-  }
-
-  @protected
-  UfwChange sse_decode_box_autoadd_ufw_change(SseDeserializer deserializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    return (sse_decode_ufw_change(deserializer));
-  }
-
-  @protected
-  UfwDraftIssue sse_decode_box_autoadd_ufw_draft_issue(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    return (sse_decode_ufw_draft_issue(deserializer));
-  }
-
-  @protected
-  UfwLog sse_decode_box_autoadd_ufw_log(SseDeserializer deserializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    return (sse_decode_ufw_log(deserializer));
-  }
-
-  @protected
-  UfwLogLevel sse_decode_box_autoadd_ufw_log_level(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    return (sse_decode_ufw_log_level(deserializer));
-  }
-
-  @protected
-  UfwRuleDraft sse_decode_box_autoadd_ufw_rule_draft(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    return (sse_decode_ufw_rule_draft(deserializer));
-  }
-
-  @protected
-  UfwSnapshot sse_decode_box_autoadd_ufw_snapshot(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    return (sse_decode_ufw_snapshot(deserializer));
   }
 
   @protected
@@ -28940,29 +27505,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       snap: var_snap,
       active: var_active,
     );
-  }
-
-  @protected
-  ChangeError sse_decode_change_error(SseDeserializer deserializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-
-    var tag_ = sse_decode_i_32(deserializer);
-    switch (tag_) {
-      case 0:
-        return ChangeError_Unchanged();
-      case 1:
-        var var_field0 = sse_decode_ufw_draft_issue(deserializer);
-        return ChangeError_Draft(var_field0);
-      case 2:
-        var var_field0 = sse_decode_firewalld_input_issue(deserializer);
-        return ChangeError_Input(var_field0);
-      case 3:
-        return ChangeError_NoSuchRule();
-      case 4:
-        return ChangeError_NoSuchZone();
-      default:
-        throw UnimplementedError('');
-    }
   }
 
   @protected
@@ -29598,23 +28140,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  Effect sse_decode_effect(SseDeserializer deserializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var var_access = sse_decode_firewall_access(deserializer);
-    var var_before = sse_decode_firewall_reach(deserializer);
-    var var_after = sse_decode_firewall_reach(deserializer);
-    var var_later = sse_decode_bool(deserializer);
-    var var_worse = sse_decode_bool(deserializer);
-    return Effect(
-      access: var_access,
-      before: var_before,
-      after: var_after,
-      later: var_later,
-      worse: var_worse,
-    );
-  }
-
-  @protected
   double sse_decode_f_64(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return deserializer.buffer.getFloat64();
@@ -29632,270 +28157,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       absentExit: var_absentExit,
       deniedMark: var_deniedMark,
       deniedExit: var_deniedExit,
-    );
-  }
-
-  @protected
-  FirewallAccess sse_decode_firewall_access(SseDeserializer deserializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var var_via = sse_decode_firewall_access_via(deserializer);
-    var var_port = sse_decode_u_16(deserializer);
-    var var_client = sse_decode_opt_String(deserializer);
-    var var_server = sse_decode_opt_String(deserializer);
-    var var_iface = sse_decode_opt_String(deserializer);
-    return FirewallAccess(
-      via: var_via,
-      port: var_port,
-      client: var_client,
-      server: var_server,
-      iface: var_iface,
-    );
-  }
-
-  @protected
-  FirewallAccessVia sse_decode_firewall_access_via(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var inner = sse_decode_i_32(deserializer);
-    return FirewallAccessVia.values[inner];
-  }
-
-  @protected
-  FirewallKind sse_decode_firewall_kind(SseDeserializer deserializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var inner = sse_decode_i_32(deserializer);
-    return FirewallKind.values[inner];
-  }
-
-  @protected
-  FirewallProbeResult sse_decode_firewall_probe_result(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var var_ufw = sse_decode_opt_box_autoadd_bool(deserializer);
-    var var_firewalld = sse_decode_opt_box_autoadd_bool(deserializer);
-    var var_root = sse_decode_bool(deserializer);
-    var var_ssh = sse_decode_opt_box_autoadd_firewall_access(deserializer);
-    return FirewallProbeResult(
-      ufw: var_ufw,
-      firewalld: var_firewalld,
-      root: var_root,
-      ssh: var_ssh,
-    );
-  }
-
-  @protected
-  FirewallReach sse_decode_firewall_reach(SseDeserializer deserializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var inner = sse_decode_i_32(deserializer);
-    return FirewallReach.values[inner];
-  }
-
-  @protected
-  FirewalldChange sse_decode_firewalld_change(SseDeserializer deserializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-
-    var tag_ = sse_decode_i_32(deserializer);
-    switch (tag_) {
-      case 0:
-        return FirewalldChange_Start();
-      case 1:
-        return FirewalldChange_Stop();
-      case 2:
-        return FirewalldChange_Reload();
-      case 3:
-        return FirewalldChange_RuntimeToPermanent();
-      case 4:
-        return FirewalldChange_PanicOff();
-      case 5:
-        var var_zone = sse_decode_String(deserializer);
-        return FirewalldChange_DefaultZone(zone: var_zone);
-      case 6:
-        var var_zone = sse_decode_String(deserializer);
-        var var_target = sse_decode_firewalld_target(deserializer);
-        return FirewalldChange_Target(zone: var_zone, target: var_target);
-      case 7:
-        var var_zone = sse_decode_String(deserializer);
-        var var_enabled = sse_decode_bool(deserializer);
-        return FirewalldChange_Masquerade(zone: var_zone, enabled: var_enabled);
-      case 8:
-        var var_zone = sse_decode_String(deserializer);
-        var var_item = sse_decode_firewalld_item(deserializer);
-        var var_value = sse_decode_String(deserializer);
-        return FirewalldChange_Add(
-          zone: var_zone,
-          item: var_item,
-          value: var_value,
-        );
-      case 9:
-        var var_zone = sse_decode_String(deserializer);
-        var var_item = sse_decode_firewalld_item(deserializer);
-        var var_value = sse_decode_String(deserializer);
-        return FirewalldChange_Remove(
-          zone: var_zone,
-          item: var_item,
-          value: var_value,
-        );
-      case 10:
-        var var_zone = sse_decode_String(deserializer);
-        var var_iface = sse_decode_String(deserializer);
-        return FirewalldChange_ChangeInterface(
-          zone: var_zone,
-          iface: var_iface,
-        );
-      case 11:
-        var var_zone = sse_decode_String(deserializer);
-        var var_iface = sse_decode_String(deserializer);
-        return FirewalldChange_RemoveInterface(
-          zone: var_zone,
-          iface: var_iface,
-        );
-      default:
-        throw UnimplementedError('');
-    }
-  }
-
-  @protected
-  FirewalldInputIssue sse_decode_firewalld_input_issue(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var inner = sse_decode_i_32(deserializer);
-    return FirewalldInputIssue.values[inner];
-  }
-
-  @protected
-  FirewalldItem sse_decode_firewalld_item(SseDeserializer deserializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var inner = sse_decode_i_32(deserializer);
-    return FirewalldItem.values[inner];
-  }
-
-  @protected
-  FirewalldPolicy sse_decode_firewalld_policy(SseDeserializer deserializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var var_name = sse_decode_String(deserializer);
-    var var_target = sse_decode_String(deserializer);
-    var var_egressHost = sse_decode_bool(deserializer);
-    var var_decides = sse_decode_bool(deserializer);
-    return FirewalldPolicy(
-      name: var_name,
-      target: var_target,
-      egressHost: var_egressHost,
-      decides: var_decides,
-    );
-  }
-
-  @protected
-  FirewalldPort sse_decode_firewalld_port(SseDeserializer deserializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var var_port = sse_decode_String(deserializer);
-    var var_protocol = sse_decode_String(deserializer);
-    return FirewalldPort(port: var_port, protocol: var_protocol);
-  }
-
-  @protected
-  FirewalldRichRule sse_decode_firewalld_rich_rule(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var var_raw = sse_decode_String(deserializer);
-    var var_priority = sse_decode_i_32(deserializer);
-    var var_family = sse_decode_opt_String(deserializer);
-    var var_source = sse_decode_opt_String(deserializer);
-    var var_sourceNot = sse_decode_bool(deserializer);
-    var var_sourceOther = sse_decode_bool(deserializer);
-    var var_destination = sse_decode_opt_String(deserializer);
-    var var_destinationNot = sse_decode_bool(deserializer);
-    var var_element = sse_decode_opt_String(deserializer);
-    var var_service = sse_decode_opt_String(deserializer);
-    var var_port = sse_decode_opt_String(deserializer);
-    var var_protocol = sse_decode_opt_String(deserializer);
-    var var_action = sse_decode_opt_String(deserializer);
-    var var_limited = sse_decode_bool(deserializer);
-    return FirewalldRichRule(
-      raw: var_raw,
-      priority: var_priority,
-      family: var_family,
-      source: var_source,
-      sourceNot: var_sourceNot,
-      sourceOther: var_sourceOther,
-      destination: var_destination,
-      destinationNot: var_destinationNot,
-      element: var_element,
-      service: var_service,
-      port: var_port,
-      protocol: var_protocol,
-      action: var_action,
-      limited: var_limited,
-    );
-  }
-
-  @protected
-  FirewalldSnapshot sse_decode_firewalld_snapshot(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var var_running = sse_decode_bool(deserializer);
-    var var_version = sse_decode_opt_String(deserializer);
-    var var_defaultZone = sse_decode_opt_String(deserializer);
-    var var_panic = sse_decode_bool(deserializer);
-    var var_runtime = sse_decode_opt_list_firewalld_zone(deserializer);
-    var var_permanent = sse_decode_list_firewalld_zone(deserializer);
-    var var_services = sse_decode_Map_String_list_firewalld_port_None(
-      deserializer,
-    );
-    var var_serviceNames = sse_decode_list_String(deserializer);
-    var var_policies = sse_decode_list_firewalld_policy(deserializer);
-    return FirewalldSnapshot(
-      running: var_running,
-      version: var_version,
-      defaultZone: var_defaultZone,
-      panic: var_panic,
-      runtime: var_runtime,
-      permanent: var_permanent,
-      services: var_services,
-      serviceNames: var_serviceNames,
-      policies: var_policies,
-    );
-  }
-
-  @protected
-  FirewalldTarget sse_decode_firewalld_target(SseDeserializer deserializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var inner = sse_decode_i_32(deserializer);
-    return FirewalldTarget.values[inner];
-  }
-
-  @protected
-  FirewalldZone sse_decode_firewalld_zone(SseDeserializer deserializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var var_name = sse_decode_String(deserializer);
-    var var_target = sse_decode_firewalld_target(deserializer);
-    var var_active = sse_decode_bool(deserializer);
-    var var_interfaces = sse_decode_list_String(deserializer);
-    var var_sources = sse_decode_list_String(deserializer);
-    var var_services = sse_decode_list_String(deserializer);
-    var var_ports = sse_decode_list_firewalld_port(deserializer);
-    var var_protocols = sse_decode_list_String(deserializer);
-    var var_sourcePorts = sse_decode_list_firewalld_port(deserializer);
-    var var_forwardPorts = sse_decode_list_String(deserializer);
-    var var_richRules = sse_decode_list_firewalld_rich_rule(deserializer);
-    var var_masquerade = sse_decode_bool(deserializer);
-    return FirewalldZone(
-      name: var_name,
-      target: var_target,
-      active: var_active,
-      interfaces: var_interfaces,
-      sources: var_sources,
-      services: var_services,
-      ports: var_ports,
-      protocols: var_protocols,
-      sourcePorts: var_sourcePorts,
-      forwardPorts: var_forwardPorts,
-      richRules: var_richRules,
-      masquerade: var_masquerade,
     );
   }
 
@@ -30740,88 +29001,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  List<Effect> sse_decode_list_effect(SseDeserializer deserializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-
-    var len_ = sse_decode_i_32(deserializer);
-    var ans_ = <Effect>[];
-    for (var idx_ = 0; idx_ < len_; ++idx_) {
-      ans_.add(sse_decode_effect(deserializer));
-    }
-    return ans_;
-  }
-
-  @protected
-  List<FirewallAccess> sse_decode_list_firewall_access(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-
-    var len_ = sse_decode_i_32(deserializer);
-    var ans_ = <FirewallAccess>[];
-    for (var idx_ = 0; idx_ < len_; ++idx_) {
-      ans_.add(sse_decode_firewall_access(deserializer));
-    }
-    return ans_;
-  }
-
-  @protected
-  List<FirewalldPolicy> sse_decode_list_firewalld_policy(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-
-    var len_ = sse_decode_i_32(deserializer);
-    var ans_ = <FirewalldPolicy>[];
-    for (var idx_ = 0; idx_ < len_; ++idx_) {
-      ans_.add(sse_decode_firewalld_policy(deserializer));
-    }
-    return ans_;
-  }
-
-  @protected
-  List<FirewalldPort> sse_decode_list_firewalld_port(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-
-    var len_ = sse_decode_i_32(deserializer);
-    var ans_ = <FirewalldPort>[];
-    for (var idx_ = 0; idx_ < len_; ++idx_) {
-      ans_.add(sse_decode_firewalld_port(deserializer));
-    }
-    return ans_;
-  }
-
-  @protected
-  List<FirewalldRichRule> sse_decode_list_firewalld_rich_rule(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-
-    var len_ = sse_decode_i_32(deserializer);
-    var ans_ = <FirewalldRichRule>[];
-    for (var idx_ = 0; idx_ < len_; ++idx_) {
-      ans_.add(sse_decode_firewalld_rich_rule(deserializer));
-    }
-    return ans_;
-  }
-
-  @protected
-  List<FirewalldZone> sse_decode_list_firewalld_zone(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-
-    var len_ = sse_decode_i_32(deserializer);
-    var ans_ = <FirewalldZone>[];
-    for (var idx_ = 0; idx_ < len_; ++idx_) {
-      ans_.add(sse_decode_firewalld_zone(deserializer));
-    }
-    return ans_;
-  }
-
-  @protected
   List<FirmwareDescriptor> sse_decode_list_firmware_descriptor(
     SseDeserializer deserializer,
   ) {
@@ -31134,18 +29313,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  List<PlanNote> sse_decode_list_plan_note(SseDeserializer deserializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-
-    var len_ = sse_decode_i_32(deserializer);
-    var ans_ = <PlanNote>[];
-    for (var idx_ = 0; idx_ < len_; ++idx_) {
-      ans_.add(sse_decode_plan_note(deserializer));
-    }
-    return ans_;
-  }
-
-  @protected
   List<PluginInfo> sse_decode_list_plugin_info(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -31342,21 +29509,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  List<(String, List<FirewalldPort>)>
-  sse_decode_list_record_string_list_firewalld_port(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-
-    var len_ = sse_decode_i_32(deserializer);
-    var ans_ = <(String, List<FirewalldPort>)>[];
-    for (var idx_ = 0; idx_ < len_; ++idx_) {
-      ans_.add(sse_decode_record_string_list_firewalld_port(deserializer));
-    }
-    return ans_;
-  }
-
-  @protected
   List<(String, List<String>)> sse_decode_list_record_string_list_string(
     SseDeserializer deserializer,
   ) {
@@ -31422,20 +29574,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var ans_ = <(String, BigInt)>[];
     for (var idx_ = 0; idx_ < len_; ++idx_) {
       ans_.add(sse_decode_record_string_u_64(deserializer));
-    }
-    return ans_;
-  }
-
-  @protected
-  List<(UfwChain, UfwPolicy)> sse_decode_list_record_ufw_chain_ufw_policy(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-
-    var len_ = sse_decode_i_32(deserializer);
-    var ans_ = <(UfwChain, UfwPolicy)>[];
-    for (var idx_ = 0; idx_ < len_; ++idx_) {
-      ans_.add(sse_decode_record_ufw_chain_ufw_policy(deserializer));
     }
     return ans_;
   }
@@ -31698,42 +29836,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var ans_ = <TopProcess>[];
     for (var idx_ = 0; idx_ < len_; ++idx_) {
       ans_.add(sse_decode_top_process(deserializer));
-    }
-    return ans_;
-  }
-
-  @protected
-  List<UfwApp> sse_decode_list_ufw_app(SseDeserializer deserializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-
-    var len_ = sse_decode_i_32(deserializer);
-    var ans_ = <UfwApp>[];
-    for (var idx_ = 0; idx_ < len_; ++idx_) {
-      ans_.add(sse_decode_ufw_app(deserializer));
-    }
-    return ans_;
-  }
-
-  @protected
-  List<UfwAppPort> sse_decode_list_ufw_app_port(SseDeserializer deserializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-
-    var len_ = sse_decode_i_32(deserializer);
-    var ans_ = <UfwAppPort>[];
-    for (var idx_ = 0; idx_ < len_; ++idx_) {
-      ans_.add(sse_decode_ufw_app_port(deserializer));
-    }
-    return ans_;
-  }
-
-  @protected
-  List<UfwRule> sse_decode_list_ufw_rule(SseDeserializer deserializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-
-    var len_ = sse_decode_i_32(deserializer);
-    var ans_ = <UfwRule>[];
-    for (var idx_ = 0; idx_ < len_; ++idx_) {
-      ans_.add(sse_decode_ufw_rule(deserializer));
     }
     return ans_;
   }
@@ -32663,32 +30765,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  FirewallAccess? sse_decode_opt_box_autoadd_firewall_access(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-
-    if (sse_decode_bool(deserializer)) {
-      return (sse_decode_box_autoadd_firewall_access(deserializer));
-    } else {
-      return null;
-    }
-  }
-
-  @protected
-  FirewallKind? sse_decode_opt_box_autoadd_firewall_kind(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-
-    if (sse_decode_bool(deserializer)) {
-      return (sse_decode_box_autoadd_firewall_kind(deserializer));
-    } else {
-      return null;
-    }
-  }
-
-  @protected
   Firmware? sse_decode_opt_box_autoadd_firmware(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -33188,43 +31264,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  UfwDraftIssue? sse_decode_opt_box_autoadd_ufw_draft_issue(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-
-    if (sse_decode_bool(deserializer)) {
-      return (sse_decode_box_autoadd_ufw_draft_issue(deserializer));
-    } else {
-      return null;
-    }
-  }
-
-  @protected
-  UfwLog? sse_decode_opt_box_autoadd_ufw_log(SseDeserializer deserializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-
-    if (sse_decode_bool(deserializer)) {
-      return (sse_decode_box_autoadd_ufw_log(deserializer));
-    } else {
-      return null;
-    }
-  }
-
-  @protected
-  UfwLogLevel? sse_decode_opt_box_autoadd_ufw_log_level(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-
-    if (sse_decode_bool(deserializer)) {
-      return (sse_decode_box_autoadd_ufw_log_level(deserializer));
-    } else {
-      return null;
-    }
-  }
-
-  @protected
   VirtCiIpv4? sse_decode_opt_box_autoadd_virt_ci_ipv_4(
     SseDeserializer deserializer,
   ) {
@@ -33438,19 +31477,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  List<FirewalldZone>? sse_decode_opt_list_firewalld_zone(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-
-    if (sse_decode_bool(deserializer)) {
-      return (sse_decode_list_firewalld_zone(deserializer));
-    } else {
-      return null;
-    }
-  }
-
-  @protected
   Float64List? sse_decode_opt_list_prim_f_64_strict(
     SseDeserializer deserializer,
   ) {
@@ -33537,29 +31563,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  Plan sse_decode_plan(SseDeserializer deserializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var var_commands = sse_decode_list_String(deserializer);
-    var var_effects = sse_decode_list_effect(deserializer);
-    var var_notes = sse_decode_list_plan_note(deserializer);
-    var var_destructive = sse_decode_bool(deserializer);
-    var var_confirm = sse_decode_bool(deserializer);
-    var var_keepOpen = sse_decode_list_String(deserializer);
-    var var_keepOpenDefault = sse_decode_bool(deserializer);
-    var var_countdown = sse_decode_bool(deserializer);
-    return Plan(
-      commands: var_commands,
-      effects: var_effects,
-      notes: var_notes,
-      destructive: var_destructive,
-      confirm: var_confirm,
-      keepOpen: var_keepOpen,
-      keepOpenDefault: var_keepOpenDefault,
-      countdown: var_countdown,
-    );
-  }
-
-  @protected
   PlanError sse_decode_plan_error(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -33571,13 +31574,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       default:
         throw UnimplementedError('');
     }
-  }
-
-  @protected
-  PlanNote sse_decode_plan_note(SseDeserializer deserializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var inner = sse_decode_i_32(deserializer);
-    return PlanNote.values[inner];
   }
 
   @protected
@@ -34364,16 +32360,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  (String, List<FirewalldPort>) sse_decode_record_string_list_firewalld_port(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var var_field0 = sse_decode_String(deserializer);
-    var var_field1 = sse_decode_list_firewalld_port(deserializer);
-    return (var_field0, var_field1);
-  }
-
-  @protected
   (String, List<String>) sse_decode_record_string_list_string(
     SseDeserializer deserializer,
   ) {
@@ -34414,16 +32400,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_field0 = sse_decode_String(deserializer);
     var var_field1 = sse_decode_u_64(deserializer);
-    return (var_field0, var_field1);
-  }
-
-  @protected
-  (UfwChain, UfwPolicy) sse_decode_record_ufw_chain_ufw_policy(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var var_field0 = sse_decode_ufw_chain(deserializer);
-    var var_field1 = sse_decode_ufw_policy(deserializer);
     return (var_field0, var_field1);
   }
 
@@ -35843,206 +33819,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   int sse_decode_u_8(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return deserializer.buffer.getUint8();
-  }
-
-  @protected
-  UfwAction sse_decode_ufw_action(SseDeserializer deserializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var inner = sse_decode_i_32(deserializer);
-    return UfwAction.values[inner];
-  }
-
-  @protected
-  UfwApp sse_decode_ufw_app(SseDeserializer deserializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var var_name = sse_decode_String(deserializer);
-    var var_ports = sse_decode_list_ufw_app_port(deserializer);
-    return UfwApp(name: var_name, ports: var_ports);
-  }
-
-  @protected
-  UfwAppPort sse_decode_ufw_app_port(SseDeserializer deserializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var var_port = sse_decode_String(deserializer);
-    var var_protocol = sse_decode_opt_String(deserializer);
-    return UfwAppPort(port: var_port, protocol: var_protocol);
-  }
-
-  @protected
-  UfwChain sse_decode_ufw_chain(SseDeserializer deserializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var inner = sse_decode_i_32(deserializer);
-    return UfwChain.values[inner];
-  }
-
-  @protected
-  UfwChange sse_decode_ufw_change(SseDeserializer deserializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-
-    var tag_ = sse_decode_i_32(deserializer);
-    switch (tag_) {
-      case 0:
-        return UfwChange_Enable();
-      case 1:
-        return UfwChange_Disable();
-      case 2:
-        return UfwChange_Reload();
-      case 3:
-        var var_chain = sse_decode_ufw_chain(deserializer);
-        var var_policy = sse_decode_ufw_policy(deserializer);
-        return UfwChange_Policy(chain: var_chain, policy: var_policy);
-      case 4:
-        var var_level = sse_decode_ufw_log_level(deserializer);
-        return UfwChange_Logging(level: var_level);
-      case 5:
-        var var_draft = sse_decode_box_autoadd_ufw_rule_draft(deserializer);
-        return UfwChange_AddRule(draft: var_draft);
-      case 6:
-        var var_tuples = sse_decode_list_String(deserializer);
-        return UfwChange_DeleteRule(tuples: var_tuples);
-      default:
-        throw UnimplementedError('');
-    }
-  }
-
-  @protected
-  UfwDirection sse_decode_ufw_direction(SseDeserializer deserializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var inner = sse_decode_i_32(deserializer);
-    return UfwDirection.values[inner];
-  }
-
-  @protected
-  UfwDraftIssue sse_decode_ufw_draft_issue(SseDeserializer deserializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var inner = sse_decode_i_32(deserializer);
-    return UfwDraftIssue.values[inner];
-  }
-
-  @protected
-  UfwEndpoint sse_decode_ufw_endpoint(SseDeserializer deserializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var var_address = sse_decode_opt_String(deserializer);
-    var var_port = sse_decode_opt_String(deserializer);
-    var var_app = sse_decode_opt_String(deserializer);
-    return UfwEndpoint(address: var_address, port: var_port, app: var_app);
-  }
-
-  @protected
-  UfwIpVersion sse_decode_ufw_ip_version(SseDeserializer deserializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var inner = sse_decode_i_32(deserializer);
-    return UfwIpVersion.values[inner];
-  }
-
-  @protected
-  UfwLog sse_decode_ufw_log(SseDeserializer deserializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var inner = sse_decode_i_32(deserializer);
-    return UfwLog.values[inner];
-  }
-
-  @protected
-  UfwLogLevel sse_decode_ufw_log_level(SseDeserializer deserializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var inner = sse_decode_i_32(deserializer);
-    return UfwLogLevel.values[inner];
-  }
-
-  @protected
-  UfwPolicy sse_decode_ufw_policy(SseDeserializer deserializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var inner = sse_decode_i_32(deserializer);
-    return UfwPolicy.values[inner];
-  }
-
-  @protected
-  UfwRule sse_decode_ufw_rule(SseDeserializer deserializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var var_action = sse_decode_ufw_action(deserializer);
-    var var_direction = sse_decode_ufw_direction(deserializer);
-    var var_routed = sse_decode_bool(deserializer);
-    var var_log = sse_decode_opt_box_autoadd_ufw_log(deserializer);
-    var var_protocol = sse_decode_opt_String(deserializer);
-    var var_to = sse_decode_ufw_endpoint(deserializer);
-    var var_from = sse_decode_ufw_endpoint(deserializer);
-    var var_interfaceIn = sse_decode_opt_String(deserializer);
-    var var_interfaceOut = sse_decode_opt_String(deserializer);
-    var var_comment = sse_decode_opt_String(deserializer);
-    var var_ipVersion = sse_decode_ufw_ip_version(deserializer);
-    var var_tuples = sse_decode_list_String(deserializer);
-    return UfwRule(
-      action: var_action,
-      direction: var_direction,
-      routed: var_routed,
-      log: var_log,
-      protocol: var_protocol,
-      to: var_to,
-      from: var_from,
-      interfaceIn: var_interfaceIn,
-      interfaceOut: var_interfaceOut,
-      comment: var_comment,
-      ipVersion: var_ipVersion,
-      tuples: var_tuples,
-    );
-  }
-
-  @protected
-  UfwRuleDraft sse_decode_ufw_rule_draft(SseDeserializer deserializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var var_action = sse_decode_ufw_action(deserializer);
-    var var_direction = sse_decode_ufw_direction(deserializer);
-    var var_routed = sse_decode_bool(deserializer);
-    var var_protocol = sse_decode_opt_String(deserializer);
-    var var_port = sse_decode_String(deserializer);
-    var var_sourcePort = sse_decode_String(deserializer);
-    var var_app = sse_decode_opt_String(deserializer);
-    var var_from = sse_decode_String(deserializer);
-    var var_to = sse_decode_String(deserializer);
-    var var_interfaceIn = sse_decode_String(deserializer);
-    var var_interfaceOut = sse_decode_String(deserializer);
-    var var_log = sse_decode_opt_box_autoadd_ufw_log(deserializer);
-    var var_comment = sse_decode_String(deserializer);
-    var var_prepend = sse_decode_bool(deserializer);
-    return UfwRuleDraft(
-      action: var_action,
-      direction: var_direction,
-      routed: var_routed,
-      protocol: var_protocol,
-      port: var_port,
-      sourcePort: var_sourcePort,
-      app: var_app,
-      from: var_from,
-      to: var_to,
-      interfaceIn: var_interfaceIn,
-      interfaceOut: var_interfaceOut,
-      log: var_log,
-      comment: var_comment,
-      prepend: var_prepend,
-    );
-  }
-
-  @protected
-  UfwSnapshot sse_decode_ufw_snapshot(SseDeserializer deserializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var var_active = sse_decode_opt_box_autoadd_bool(deserializer);
-    var var_statusLine = sse_decode_opt_String(deserializer);
-    var var_version = sse_decode_opt_String(deserializer);
-    var var_logLevel = sse_decode_opt_box_autoadd_ufw_log_level(deserializer);
-    var var_ipv6 = sse_decode_bool(deserializer);
-    var var_policies = sse_decode_Map_ufw_chain_ufw_policy_None(deserializer);
-    var var_rules = sse_decode_list_ufw_rule(deserializer);
-    var var_apps = sse_decode_list_ufw_app(deserializer);
-    return UfwSnapshot(
-      active: var_active,
-      statusLine: var_statusLine,
-      version: var_version,
-      logLevel: var_logLevel,
-      ipv6: var_ipv6,
-      policies: var_policies,
-      rules: var_rules,
-      apps: var_apps,
-    );
   }
 
   @protected
@@ -37834,30 +35610,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  void sse_encode_Map_String_list_firewalld_port_None(
-    Map<String, List<FirewalldPort>> self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_list_record_string_list_firewalld_port(
-      self.entries.map((e) => (e.key, e.value)).toList(),
-      serializer,
-    );
-  }
-
-  @protected
-  void sse_encode_Map_ufw_chain_ufw_policy_None(
-    Map<UfwChain, UfwPolicy> self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_list_record_ufw_chain_ufw_policy(
-      self.entries.map((e) => (e.key, e.value)).toList(),
-      serializer,
-    );
-  }
-
-  @protected
   void
   sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAgentPipe(
     AgentPipe self,
@@ -38618,60 +36370,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  void sse_encode_box_autoadd_firewall_access(
-    FirewallAccess self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_firewall_access(self, serializer);
-  }
-
-  @protected
-  void sse_encode_box_autoadd_firewall_kind(
-    FirewallKind self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_firewall_kind(self, serializer);
-  }
-
-  @protected
-  void sse_encode_box_autoadd_firewall_probe_result(
-    FirewallProbeResult self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_firewall_probe_result(self, serializer);
-  }
-
-  @protected
-  void sse_encode_box_autoadd_firewalld_change(
-    FirewalldChange self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_firewalld_change(self, serializer);
-  }
-
-  @protected
-  void sse_encode_box_autoadd_firewalld_port(
-    FirewalldPort self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_firewalld_port(self, serializer);
-  }
-
-  @protected
-  void sse_encode_box_autoadd_firewalld_snapshot(
-    FirewalldSnapshot self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_firewalld_snapshot(self, serializer);
-  }
-
-  @protected
   void sse_encode_box_autoadd_firmware(
     Firmware self,
     SseSerializer serializer,
@@ -38828,12 +36526,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_mosh_prediction_overlay(self, serializer);
-  }
-
-  @protected
-  void sse_encode_box_autoadd_plan(Plan self, SseSerializer serializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_plan(self, serializer);
   }
 
   @protected
@@ -39164,57 +36856,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   void sse_encode_box_autoadd_u_8(int self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_u_8(self, serializer);
-  }
-
-  @protected
-  void sse_encode_box_autoadd_ufw_change(
-    UfwChange self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_ufw_change(self, serializer);
-  }
-
-  @protected
-  void sse_encode_box_autoadd_ufw_draft_issue(
-    UfwDraftIssue self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_ufw_draft_issue(self, serializer);
-  }
-
-  @protected
-  void sse_encode_box_autoadd_ufw_log(UfwLog self, SseSerializer serializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_ufw_log(self, serializer);
-  }
-
-  @protected
-  void sse_encode_box_autoadd_ufw_log_level(
-    UfwLogLevel self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_ufw_log_level(self, serializer);
-  }
-
-  @protected
-  void sse_encode_box_autoadd_ufw_rule_draft(
-    UfwRuleDraft self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_ufw_rule_draft(self, serializer);
-  }
-
-  @protected
-  void sse_encode_box_autoadd_ufw_snapshot(
-    UfwSnapshot self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_ufw_snapshot(self, serializer);
   }
 
   @protected
@@ -39564,25 +37205,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_String(self.backing, serializer);
     sse_encode_opt_String(self.snap, serializer);
     sse_encode_bool(self.active, serializer);
-  }
-
-  @protected
-  void sse_encode_change_error(ChangeError self, SseSerializer serializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    switch (self) {
-      case ChangeError_Unchanged():
-        sse_encode_i_32(0, serializer);
-      case ChangeError_Draft(field0: final field0):
-        sse_encode_i_32(1, serializer);
-        sse_encode_ufw_draft_issue(field0, serializer);
-      case ChangeError_Input(field0: final field0):
-        sse_encode_i_32(2, serializer);
-        sse_encode_firewalld_input_issue(field0, serializer);
-      case ChangeError_NoSuchRule():
-        sse_encode_i_32(3, serializer);
-      case ChangeError_NoSuchZone():
-        sse_encode_i_32(4, serializer);
-    }
   }
 
   @protected
@@ -40015,16 +37637,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  void sse_encode_effect(Effect self, SseSerializer serializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_firewall_access(self.access, serializer);
-    sse_encode_firewall_reach(self.before, serializer);
-    sse_encode_firewall_reach(self.after, serializer);
-    sse_encode_bool(self.later, serializer);
-    sse_encode_bool(self.worse, serializer);
-  }
-
-  @protected
   void sse_encode_f_64(double self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     serializer.buffer.putFloat64(self);
@@ -40040,214 +37652,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_i_32(self.absentExit, serializer);
     sse_encode_String(self.deniedMark, serializer);
     sse_encode_i_32(self.deniedExit, serializer);
-  }
-
-  @protected
-  void sse_encode_firewall_access(
-    FirewallAccess self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_firewall_access_via(self.via, serializer);
-    sse_encode_u_16(self.port, serializer);
-    sse_encode_opt_String(self.client, serializer);
-    sse_encode_opt_String(self.server, serializer);
-    sse_encode_opt_String(self.iface, serializer);
-  }
-
-  @protected
-  void sse_encode_firewall_access_via(
-    FirewallAccessVia self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_i_32(self.index, serializer);
-  }
-
-  @protected
-  void sse_encode_firewall_kind(FirewallKind self, SseSerializer serializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_i_32(self.index, serializer);
-  }
-
-  @protected
-  void sse_encode_firewall_probe_result(
-    FirewallProbeResult self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_opt_box_autoadd_bool(self.ufw, serializer);
-    sse_encode_opt_box_autoadd_bool(self.firewalld, serializer);
-    sse_encode_bool(self.root, serializer);
-    sse_encode_opt_box_autoadd_firewall_access(self.ssh, serializer);
-  }
-
-  @protected
-  void sse_encode_firewall_reach(FirewallReach self, SseSerializer serializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_i_32(self.index, serializer);
-  }
-
-  @protected
-  void sse_encode_firewalld_change(
-    FirewalldChange self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    switch (self) {
-      case FirewalldChange_Start():
-        sse_encode_i_32(0, serializer);
-      case FirewalldChange_Stop():
-        sse_encode_i_32(1, serializer);
-      case FirewalldChange_Reload():
-        sse_encode_i_32(2, serializer);
-      case FirewalldChange_RuntimeToPermanent():
-        sse_encode_i_32(3, serializer);
-      case FirewalldChange_PanicOff():
-        sse_encode_i_32(4, serializer);
-      case FirewalldChange_DefaultZone(zone: final zone):
-        sse_encode_i_32(5, serializer);
-        sse_encode_String(zone, serializer);
-      case FirewalldChange_Target(zone: final zone, target: final target):
-        sse_encode_i_32(6, serializer);
-        sse_encode_String(zone, serializer);
-        sse_encode_firewalld_target(target, serializer);
-      case FirewalldChange_Masquerade(zone: final zone, enabled: final enabled):
-        sse_encode_i_32(7, serializer);
-        sse_encode_String(zone, serializer);
-        sse_encode_bool(enabled, serializer);
-      case FirewalldChange_Add(
-        zone: final zone,
-        item: final item,
-        value: final value,
-      ):
-        sse_encode_i_32(8, serializer);
-        sse_encode_String(zone, serializer);
-        sse_encode_firewalld_item(item, serializer);
-        sse_encode_String(value, serializer);
-      case FirewalldChange_Remove(
-        zone: final zone,
-        item: final item,
-        value: final value,
-      ):
-        sse_encode_i_32(9, serializer);
-        sse_encode_String(zone, serializer);
-        sse_encode_firewalld_item(item, serializer);
-        sse_encode_String(value, serializer);
-      case FirewalldChange_ChangeInterface(
-        zone: final zone,
-        iface: final iface,
-      ):
-        sse_encode_i_32(10, serializer);
-        sse_encode_String(zone, serializer);
-        sse_encode_String(iface, serializer);
-      case FirewalldChange_RemoveInterface(
-        zone: final zone,
-        iface: final iface,
-      ):
-        sse_encode_i_32(11, serializer);
-        sse_encode_String(zone, serializer);
-        sse_encode_String(iface, serializer);
-    }
-  }
-
-  @protected
-  void sse_encode_firewalld_input_issue(
-    FirewalldInputIssue self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_i_32(self.index, serializer);
-  }
-
-  @protected
-  void sse_encode_firewalld_item(FirewalldItem self, SseSerializer serializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_i_32(self.index, serializer);
-  }
-
-  @protected
-  void sse_encode_firewalld_policy(
-    FirewalldPolicy self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_String(self.name, serializer);
-    sse_encode_String(self.target, serializer);
-    sse_encode_bool(self.egressHost, serializer);
-    sse_encode_bool(self.decides, serializer);
-  }
-
-  @protected
-  void sse_encode_firewalld_port(FirewalldPort self, SseSerializer serializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_String(self.port, serializer);
-    sse_encode_String(self.protocol, serializer);
-  }
-
-  @protected
-  void sse_encode_firewalld_rich_rule(
-    FirewalldRichRule self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_String(self.raw, serializer);
-    sse_encode_i_32(self.priority, serializer);
-    sse_encode_opt_String(self.family, serializer);
-    sse_encode_opt_String(self.source, serializer);
-    sse_encode_bool(self.sourceNot, serializer);
-    sse_encode_bool(self.sourceOther, serializer);
-    sse_encode_opt_String(self.destination, serializer);
-    sse_encode_bool(self.destinationNot, serializer);
-    sse_encode_opt_String(self.element, serializer);
-    sse_encode_opt_String(self.service, serializer);
-    sse_encode_opt_String(self.port, serializer);
-    sse_encode_opt_String(self.protocol, serializer);
-    sse_encode_opt_String(self.action, serializer);
-    sse_encode_bool(self.limited, serializer);
-  }
-
-  @protected
-  void sse_encode_firewalld_snapshot(
-    FirewalldSnapshot self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_bool(self.running, serializer);
-    sse_encode_opt_String(self.version, serializer);
-    sse_encode_opt_String(self.defaultZone, serializer);
-    sse_encode_bool(self.panic, serializer);
-    sse_encode_opt_list_firewalld_zone(self.runtime, serializer);
-    sse_encode_list_firewalld_zone(self.permanent, serializer);
-    sse_encode_Map_String_list_firewalld_port_None(self.services, serializer);
-    sse_encode_list_String(self.serviceNames, serializer);
-    sse_encode_list_firewalld_policy(self.policies, serializer);
-  }
-
-  @protected
-  void sse_encode_firewalld_target(
-    FirewalldTarget self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_i_32(self.index, serializer);
-  }
-
-  @protected
-  void sse_encode_firewalld_zone(FirewalldZone self, SseSerializer serializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_String(self.name, serializer);
-    sse_encode_firewalld_target(self.target, serializer);
-    sse_encode_bool(self.active, serializer);
-    sse_encode_list_String(self.interfaces, serializer);
-    sse_encode_list_String(self.sources, serializer);
-    sse_encode_list_String(self.services, serializer);
-    sse_encode_list_firewalld_port(self.ports, serializer);
-    sse_encode_list_String(self.protocols, serializer);
-    sse_encode_list_firewalld_port(self.sourcePorts, serializer);
-    sse_encode_list_String(self.forwardPorts, serializer);
-    sse_encode_list_firewalld_rich_rule(self.richRules, serializer);
-    sse_encode_bool(self.masquerade, serializer);
   }
 
   @protected
@@ -40922,75 +38326,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  void sse_encode_list_effect(List<Effect> self, SseSerializer serializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_i_32(self.length, serializer);
-    for (final item in self) {
-      sse_encode_effect(item, serializer);
-    }
-  }
-
-  @protected
-  void sse_encode_list_firewall_access(
-    List<FirewallAccess> self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_i_32(self.length, serializer);
-    for (final item in self) {
-      sse_encode_firewall_access(item, serializer);
-    }
-  }
-
-  @protected
-  void sse_encode_list_firewalld_policy(
-    List<FirewalldPolicy> self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_i_32(self.length, serializer);
-    for (final item in self) {
-      sse_encode_firewalld_policy(item, serializer);
-    }
-  }
-
-  @protected
-  void sse_encode_list_firewalld_port(
-    List<FirewalldPort> self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_i_32(self.length, serializer);
-    for (final item in self) {
-      sse_encode_firewalld_port(item, serializer);
-    }
-  }
-
-  @protected
-  void sse_encode_list_firewalld_rich_rule(
-    List<FirewalldRichRule> self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_i_32(self.length, serializer);
-    for (final item in self) {
-      sse_encode_firewalld_rich_rule(item, serializer);
-    }
-  }
-
-  @protected
-  void sse_encode_list_firewalld_zone(
-    List<FirewalldZone> self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_i_32(self.length, serializer);
-    for (final item in self) {
-      sse_encode_firewalld_zone(item, serializer);
-    }
-  }
-
-  @protected
   void sse_encode_list_firmware_descriptor(
     List<FirmwareDescriptor> self,
     SseSerializer serializer,
@@ -41264,18 +38599,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  void sse_encode_list_plan_note(
-    List<PlanNote> self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_i_32(self.length, serializer);
-    for (final item in self) {
-      sse_encode_plan_note(item, serializer);
-    }
-  }
-
-  @protected
   void sse_encode_list_plugin_info(
     List<PluginInfo> self,
     SseSerializer serializer,
@@ -41476,18 +38799,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  void sse_encode_list_record_string_list_firewalld_port(
-    List<(String, List<FirewalldPort>)> self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_i_32(self.length, serializer);
-    for (final item in self) {
-      sse_encode_record_string_list_firewalld_port(item, serializer);
-    }
-  }
-
-  @protected
   void sse_encode_list_record_string_list_string(
     List<(String, List<String>)> self,
     SseSerializer serializer,
@@ -41544,18 +38855,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_i_32(self.length, serializer);
     for (final item in self) {
       sse_encode_record_string_u_64(item, serializer);
-    }
-  }
-
-  @protected
-  void sse_encode_list_record_ufw_chain_ufw_policy(
-    List<(UfwChain, UfwPolicy)> self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_i_32(self.length, serializer);
-    for (final item in self) {
-      sse_encode_record_ufw_chain_ufw_policy(item, serializer);
     }
   }
 
@@ -41787,36 +39086,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_i_32(self.length, serializer);
     for (final item in self) {
       sse_encode_top_process(item, serializer);
-    }
-  }
-
-  @protected
-  void sse_encode_list_ufw_app(List<UfwApp> self, SseSerializer serializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_i_32(self.length, serializer);
-    for (final item in self) {
-      sse_encode_ufw_app(item, serializer);
-    }
-  }
-
-  @protected
-  void sse_encode_list_ufw_app_port(
-    List<UfwAppPort> self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_i_32(self.length, serializer);
-    for (final item in self) {
-      sse_encode_ufw_app_port(item, serializer);
-    }
-  }
-
-  @protected
-  void sse_encode_list_ufw_rule(List<UfwRule> self, SseSerializer serializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_i_32(self.length, serializer);
-    for (final item in self) {
-      sse_encode_ufw_rule(item, serializer);
     }
   }
 
@@ -42582,32 +39851,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  void sse_encode_opt_box_autoadd_firewall_access(
-    FirewallAccess? self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-
-    sse_encode_bool(self != null, serializer);
-    if (self != null) {
-      sse_encode_box_autoadd_firewall_access(self, serializer);
-    }
-  }
-
-  @protected
-  void sse_encode_opt_box_autoadd_firewall_kind(
-    FirewallKind? self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-
-    sse_encode_bool(self != null, serializer);
-    if (self != null) {
-      sse_encode_box_autoadd_firewall_kind(self, serializer);
-    }
-  }
-
-  @protected
   void sse_encode_opt_box_autoadd_firmware(
     Firmware? self,
     SseSerializer serializer,
@@ -43123,45 +40366,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  void sse_encode_opt_box_autoadd_ufw_draft_issue(
-    UfwDraftIssue? self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-
-    sse_encode_bool(self != null, serializer);
-    if (self != null) {
-      sse_encode_box_autoadd_ufw_draft_issue(self, serializer);
-    }
-  }
-
-  @protected
-  void sse_encode_opt_box_autoadd_ufw_log(
-    UfwLog? self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-
-    sse_encode_bool(self != null, serializer);
-    if (self != null) {
-      sse_encode_box_autoadd_ufw_log(self, serializer);
-    }
-  }
-
-  @protected
-  void sse_encode_opt_box_autoadd_ufw_log_level(
-    UfwLogLevel? self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-
-    sse_encode_bool(self != null, serializer);
-    if (self != null) {
-      sse_encode_box_autoadd_ufw_log_level(self, serializer);
-    }
-  }
-
-  @protected
   void sse_encode_opt_box_autoadd_virt_ci_ipv_4(
     VirtCiIpv4? self,
     SseSerializer serializer,
@@ -43377,19 +40581,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  void sse_encode_opt_list_firewalld_zone(
-    List<FirewalldZone>? self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-
-    sse_encode_bool(self != null, serializer);
-    if (self != null) {
-      sse_encode_list_firewalld_zone(self, serializer);
-    }
-  }
-
-  @protected
   void sse_encode_opt_list_prim_f_64_strict(
     Float64List? self,
     SseSerializer serializer,
@@ -43471,19 +40662,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  void sse_encode_plan(Plan self, SseSerializer serializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_list_String(self.commands, serializer);
-    sse_encode_list_effect(self.effects, serializer);
-    sse_encode_list_plan_note(self.notes, serializer);
-    sse_encode_bool(self.destructive, serializer);
-    sse_encode_bool(self.confirm, serializer);
-    sse_encode_list_String(self.keepOpen, serializer);
-    sse_encode_bool(self.keepOpenDefault, serializer);
-    sse_encode_bool(self.countdown, serializer);
-  }
-
-  @protected
   void sse_encode_plan_error(PlanError self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     switch (self) {
@@ -43491,12 +40669,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_i_32(0, serializer);
         sse_encode_String(key, serializer);
     }
-  }
-
-  @protected
-  void sse_encode_plan_note(PlanNote self, SseSerializer serializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_i_32(self.index, serializer);
   }
 
   @protected
@@ -44125,16 +41297,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  void sse_encode_record_string_list_firewalld_port(
-    (String, List<FirewalldPort>) self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_String(self.$1, serializer);
-    sse_encode_list_firewalld_port(self.$2, serializer);
-  }
-
-  @protected
   void sse_encode_record_string_list_string(
     (String, List<String>) self,
     SseSerializer serializer,
@@ -44182,16 +41344,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(self.$1, serializer);
     sse_encode_u_64(self.$2, serializer);
-  }
-
-  @protected
-  void sse_encode_record_ufw_chain_ufw_policy(
-    (UfwChain, UfwPolicy) self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_ufw_chain(self.$1, serializer);
-    sse_encode_ufw_policy(self.$2, serializer);
   }
 
   @protected
@@ -45291,154 +42443,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   void sse_encode_u_8(int self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     serializer.buffer.putUint8(self);
-  }
-
-  @protected
-  void sse_encode_ufw_action(UfwAction self, SseSerializer serializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_i_32(self.index, serializer);
-  }
-
-  @protected
-  void sse_encode_ufw_app(UfwApp self, SseSerializer serializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_String(self.name, serializer);
-    sse_encode_list_ufw_app_port(self.ports, serializer);
-  }
-
-  @protected
-  void sse_encode_ufw_app_port(UfwAppPort self, SseSerializer serializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_String(self.port, serializer);
-    sse_encode_opt_String(self.protocol, serializer);
-  }
-
-  @protected
-  void sse_encode_ufw_chain(UfwChain self, SseSerializer serializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_i_32(self.index, serializer);
-  }
-
-  @protected
-  void sse_encode_ufw_change(UfwChange self, SseSerializer serializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    switch (self) {
-      case UfwChange_Enable():
-        sse_encode_i_32(0, serializer);
-      case UfwChange_Disable():
-        sse_encode_i_32(1, serializer);
-      case UfwChange_Reload():
-        sse_encode_i_32(2, serializer);
-      case UfwChange_Policy(chain: final chain, policy: final policy):
-        sse_encode_i_32(3, serializer);
-        sse_encode_ufw_chain(chain, serializer);
-        sse_encode_ufw_policy(policy, serializer);
-      case UfwChange_Logging(level: final level):
-        sse_encode_i_32(4, serializer);
-        sse_encode_ufw_log_level(level, serializer);
-      case UfwChange_AddRule(draft: final draft):
-        sse_encode_i_32(5, serializer);
-        sse_encode_box_autoadd_ufw_rule_draft(draft, serializer);
-      case UfwChange_DeleteRule(tuples: final tuples):
-        sse_encode_i_32(6, serializer);
-        sse_encode_list_String(tuples, serializer);
-    }
-  }
-
-  @protected
-  void sse_encode_ufw_direction(UfwDirection self, SseSerializer serializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_i_32(self.index, serializer);
-  }
-
-  @protected
-  void sse_encode_ufw_draft_issue(
-    UfwDraftIssue self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_i_32(self.index, serializer);
-  }
-
-  @protected
-  void sse_encode_ufw_endpoint(UfwEndpoint self, SseSerializer serializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_opt_String(self.address, serializer);
-    sse_encode_opt_String(self.port, serializer);
-    sse_encode_opt_String(self.app, serializer);
-  }
-
-  @protected
-  void sse_encode_ufw_ip_version(UfwIpVersion self, SseSerializer serializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_i_32(self.index, serializer);
-  }
-
-  @protected
-  void sse_encode_ufw_log(UfwLog self, SseSerializer serializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_i_32(self.index, serializer);
-  }
-
-  @protected
-  void sse_encode_ufw_log_level(UfwLogLevel self, SseSerializer serializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_i_32(self.index, serializer);
-  }
-
-  @protected
-  void sse_encode_ufw_policy(UfwPolicy self, SseSerializer serializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_i_32(self.index, serializer);
-  }
-
-  @protected
-  void sse_encode_ufw_rule(UfwRule self, SseSerializer serializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_ufw_action(self.action, serializer);
-    sse_encode_ufw_direction(self.direction, serializer);
-    sse_encode_bool(self.routed, serializer);
-    sse_encode_opt_box_autoadd_ufw_log(self.log, serializer);
-    sse_encode_opt_String(self.protocol, serializer);
-    sse_encode_ufw_endpoint(self.to, serializer);
-    sse_encode_ufw_endpoint(self.from, serializer);
-    sse_encode_opt_String(self.interfaceIn, serializer);
-    sse_encode_opt_String(self.interfaceOut, serializer);
-    sse_encode_opt_String(self.comment, serializer);
-    sse_encode_ufw_ip_version(self.ipVersion, serializer);
-    sse_encode_list_String(self.tuples, serializer);
-  }
-
-  @protected
-  void sse_encode_ufw_rule_draft(UfwRuleDraft self, SseSerializer serializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_ufw_action(self.action, serializer);
-    sse_encode_ufw_direction(self.direction, serializer);
-    sse_encode_bool(self.routed, serializer);
-    sse_encode_opt_String(self.protocol, serializer);
-    sse_encode_String(self.port, serializer);
-    sse_encode_String(self.sourcePort, serializer);
-    sse_encode_opt_String(self.app, serializer);
-    sse_encode_String(self.from, serializer);
-    sse_encode_String(self.to, serializer);
-    sse_encode_String(self.interfaceIn, serializer);
-    sse_encode_String(self.interfaceOut, serializer);
-    sse_encode_opt_box_autoadd_ufw_log(self.log, serializer);
-    sse_encode_String(self.comment, serializer);
-    sse_encode_bool(self.prepend, serializer);
-  }
-
-  @protected
-  void sse_encode_ufw_snapshot(UfwSnapshot self, SseSerializer serializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_opt_box_autoadd_bool(self.active, serializer);
-    sse_encode_opt_String(self.statusLine, serializer);
-    sse_encode_opt_String(self.version, serializer);
-    sse_encode_opt_box_autoadd_ufw_log_level(self.logLevel, serializer);
-    sse_encode_bool(self.ipv6, serializer);
-    sse_encode_Map_ufw_chain_ufw_policy_None(self.policies, serializer);
-    sse_encode_list_ufw_rule(self.rules, serializer);
-    sse_encode_list_ufw_app(self.apps, serializer);
   }
 
   @protected

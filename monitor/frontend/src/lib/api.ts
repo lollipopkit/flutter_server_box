@@ -60,11 +60,6 @@ import type {
   ProcessView,
   WsTicketPurpose,
   WsTicketResponse,
-  FirewallActResult,
-  FirewallChange,
-  FirewallKind,
-  FirewallPlanResult,
-  FirewallView,
   Snippet,
   SnippetPlan,
   SnippetsView,
@@ -656,46 +651,6 @@ export const api = {
     request<unknown>(
       `/benchmark?run=${encodeURIComponent(id)}`,
       { method: 'DELETE' },
-      undefined,
-      MACHINE_TIMEOUT_MS,
-    ),
-  /// The machine's firewall, the one `kind` names or the one the agent
-  /// prefers. A POST: the `sudo` password a read may need
-  /// travels in the body.
-  getFirewall: (kind?: FirewallKind, password?: string) =>
-    request<FirewallView>(
-      '/firewall',
-      { method: 'POST', body: JSON.stringify({ ...(kind ? { kind } : {}), ...(password ? { password } : {}) }) },
-      undefined,
-      MACHINE_TIMEOUT_MS,
-    ),
-  /// What a change would run and do. Runs nothing; a change that cannot be
-  /// made arrives as `ApiError.message` holding its code, a draft's or an
-  /// input's issue as `body.issue`.
-  planFirewall: (change: FirewallChange, password?: string) =>
-    request<FirewallPlanResult>(
-      '/firewall/plan',
-      { method: 'POST', body: JSON.stringify({ ...change, ...(password ? { password } : {}) }) },
-      undefined,
-      MACHINE_TIMEOUT_MS,
-    ),
-  /// Makes a change. The agent reads the firewall again and plans it anew, so
-  /// what runs is never the client's copy; `keep_open` runs the plan's
-  /// keep-open rules first. A plan that asks runs only under the `planId` the
-  /// user confirmed; otherwise the answer is `confirm_required` with the new
-  /// plan, and nothing has run.
-  actFirewall: (change: FirewallChange, keepOpen: boolean, password?: string, planId?: string) =>
-    request<FirewallActResult>(
-      '/firewall/act',
-      {
-        method: 'POST',
-        body: JSON.stringify({
-          ...change,
-          keep_open: keepOpen,
-          ...(password ? { password } : {}),
-          ...(planId ? { plan_id: planId } : {}),
-        }),
-      },
       undefined,
       MACHINE_TIMEOUT_MS,
     ),

@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/svelte'
 import '@testing-library/jest-dom/vitest'
 import SharingApp from '../desk/apps/sharing/SharingApp.svelte'
-import { firewallIntent, mountedFolders, shareNameOk, withExport, withShare, withoutExport, withoutShare } from '../desk/apps/sharing/model'
+import { firewallAppState, mountedFolders, shareNameOk, withExport, withShare, withoutExport, withoutShare } from '../desk/apps/sharing/model'
 import { LL } from '../i18n/i18n-svelte'
 import { api, ApiError } from '../lib/api'
 import { servers } from '../lib/servers.svelte'
@@ -95,8 +95,8 @@ describe('the sharing model', () => {
       tools: [],
       job: null,
     }
-    expect(firewallIntent('smb')).toEqual({ action: 'allowPorts', data: { label: 'SMB', ports: [{ port: '445', protocol: 'tcp' }] } })
-    expect(firewallIntent('nfs')).toEqual({ action: 'allowPorts', data: { label: 'NFS', ports: [{ port: '2049', protocol: 'tcp' }] } })
+    expect(firewallAppState('smb')).toMatchObject({ ufwAddPort: '445', ufwAddProto: 'tcp', ufwAddComment: 'SMB', fwdAddValue: '445/tcp' })
+    expect(firewallAppState('nfs')).toMatchObject({ ufwAddPort: '2049', ufwAddProto: 'tcp', ufwAddComment: 'NFS', fwdAddValue: '2049/tcp' })
     expect(mountedFolders(storage)).toEqual(['/srv/data', '/mnt/backup'])
   })
 

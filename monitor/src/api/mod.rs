@@ -26,7 +26,6 @@ pub mod desk_themes;
 pub mod desktops;
 pub mod custom_cmds;
 pub mod exec;
-pub mod firewall;
 pub mod fs;
 pub mod machine;
 pub mod power;

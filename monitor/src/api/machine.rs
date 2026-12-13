@@ -17,7 +17,6 @@ use sqlx::SqlitePool;
 
 use sbm_mcp::machine::{Audit, Machine, Ran, Run, Stage};
 use sbm_parser::SystemType;
-use sbm_parser::output::CommandOutput;
 use sbm_parser::sudo::SudoEntry;
 
 use super::exec::{ExecResponse, Limits, run};
@@ -61,7 +60,6 @@ pub const FEATURES: &[&str] = &[
     "desktop",
     "bmc",
     "virt",
-    "firewall",
     // Whether a newer agent is out and how this one is updated
     // (`api::update`).
     "update",
@@ -255,23 +253,6 @@ pub(crate) fn at_least(exec: &Limits, min_bytes: usize) -> Limits {
     Limits {
         max_output_bytes: exec.max_output_bytes.max(min_bytes),
         ..exec.clone()
-    }
-}
-
-/// What a command printed, in the shape `sbm_parser`'s parsers read.
-///
-/// One that did not finish — killed at the timeout, cut at the output cap, or
-/// never started — is a failure carrying why, rather than a run that printed
-/// nothing: a parser reading an empty `stderr` would report the machine as
-/// having said nothing rather than as not having been heard.
-pub(crate) fn command_output(out: std::io::Result<ExecResponse>) -> CommandOutput {
-    match out {
-        Ok(out) if out.timed_out => CommandOutput::failed("the command did not finish in time"),
-        Ok(out) if out.truncated => {
-            CommandOutput::failed("the command printed more than this agent reads")
-        }
-        Ok(out) => CommandOutput::new(out.stdout, out.stderr, out.exit_code == Some(0)),
-        Err(e) => CommandOutput::failed(format!("the command could not be run: {e}")),
     }
 }
 

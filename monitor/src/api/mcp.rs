@@ -24,7 +24,6 @@ use serde_json::{Value, json};
 
 use sbm_mcp::{Answer, CallToolResult, Host, Tool, catalog, structured, tool_error};
 
-use super::firewall;
 use super::fs;
 use super::json;
 use super::machine::{Here, McpCommand};
@@ -105,16 +104,6 @@ impl Host for TokenHost {
                     },
                 };
                 structured(serde_json::to_value(process::table(state, sort, ascending).await).unwrap_or(Value::Null))
-            }
-            "firewall" => {
-                let kind = match arguments.get("kind") {
-                    None => None,
-                    Some(v) => match serde_json::from_value(v.clone()) {
-                        Ok(k) => Some(k),
-                        Err(e) => return tool_error(format!("invalid firewall kind: {e}")),
-                    },
-                };
-                structured(serde_json::to_value(firewall::read_view(state, self.peer, kind, None).await).unwrap_or(Value::Null))
             }
             "storage" => match storage::view_body(state).await {
                 Ok(body) => structured(body),

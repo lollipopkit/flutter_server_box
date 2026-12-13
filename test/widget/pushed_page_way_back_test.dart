@@ -46,7 +46,6 @@ import 'package:server_box/view/page/file/preview/large_file_viewer.dart';
 import 'package:server_box/view/page/file/server_file.dart';
 import 'package:server_box/view/page/file/sftp.dart';
 import 'package:server_box/view/page/file/transfer_list.dart';
-import 'package:server_box/view/page/firewall/firewall.dart';
 import 'package:server_box/view/page/iperf.dart';
 import 'package:server_box/view/page/monitor/settings/api_tokens.dart';
 import 'package:server_box/view/page/monitor/settings/lists.dart';
@@ -198,7 +197,6 @@ void main() {
       ),
     ),
     'DesktopSettingsPage': (c) => DesktopSettingsPage.route.go(c),
-    'FirewallPage': (c) => FirewallPage.route.go(c, onServer()),
     'HomeTabsConfigPage': (c) => HomeTabsConfigPage.route.go(c),
     'IPerfPage': (c) => IPerfPage.route.go(c, onServer()),
     'IosSettingsPage': (c) => IosSettingsPage.route.go(c),

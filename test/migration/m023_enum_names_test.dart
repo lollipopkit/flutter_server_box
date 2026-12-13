@@ -119,14 +119,14 @@ void main() {
 
     test('writes a current layout marker for synchronized rows', () {
       store.serverFuncBtns.put([
-        ServerFuncBtn.firewall.name,
+        ServerFuncBtn.storage.name,
         ServerFuncBtn.remoteDesktop.name,
       ]);
 
       expect(store.get<Object>(EnumNamesMigration.btnsKey), {
         'layout': 'current',
         'values': [
-          ServerFuncBtn.firewall.name,
+          ServerFuncBtn.storage.name,
           ServerFuncBtn.remoteDesktop.name,
         ],
       });

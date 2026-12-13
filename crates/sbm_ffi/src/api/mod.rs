@@ -11,7 +11,6 @@ pub mod digest;
 pub mod exec_session;
 pub mod file;
 pub mod files;
-pub mod firewall;
 pub mod hardware;
 pub mod iperf;
 pub mod mosh;

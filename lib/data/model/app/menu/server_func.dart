@@ -24,7 +24,6 @@ enum ServerFuncBtn {
   portForward(1340),
   power(1491),
   remoteDesktop(1617),
-  firewall(1719),
   storage(1719),
   shares(1719);
 
@@ -75,7 +74,6 @@ enum ServerFuncBtn {
     portForward,
     power,
     remoteDesktop,
-    firewall,
     storage,
     shares,
   ].map((e) => e.name).toList();
@@ -115,7 +113,7 @@ enum ServerFuncBtn {
     null, // users (migrated to lk.users plugin)
     null, // scheduledTasks (migrated to lk.cron plugin)
     'remoteDesktop',
-    'firewall',
+    null, // firewall (migrated to lk.firewall plugin)
     'storage',
     'shares',
   ];
@@ -226,7 +224,6 @@ enum ServerFuncBtn {
     portForward => Icons.compare_arrows,
     power => Icons.power_settings_new,
     remoteDesktop => Icons.desktop_windows_outlined,
-    firewall => Icons.shield_outlined,
     storage => Icons.storage,
     shares => Icons.folder_shared,
   };
@@ -243,7 +240,6 @@ enum ServerFuncBtn {
     container ||
     process ||
     power ||
-    firewall ||
     storage ||
     shares => caps.shell,
     // Browsing files is its own question: a transport could grow a file API
@@ -306,7 +302,6 @@ enum ServerFuncBtn {
     portForward => libL10n.portForward,
     power => l10n.power,
     remoteDesktop => l10n.remoteDesktop,
-    firewall => l10n.firewall,
     storage => l10n.storageTitle,
     shares => l10n.sharingTitle,
   };

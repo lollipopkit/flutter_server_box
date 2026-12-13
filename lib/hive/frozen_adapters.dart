@@ -45,7 +45,6 @@ void registerHiveFrozenAdapters({bool override = false}) {
     9: ServerFuncBtn.portForward,
     10: ServerFuncBtn.power,
     14: ServerFuncBtn.remoteDesktop,
-    15: ServerFuncBtn.firewall,
     16: ServerFuncBtn.storage,
     17: ServerFuncBtn.shares,
   }));
