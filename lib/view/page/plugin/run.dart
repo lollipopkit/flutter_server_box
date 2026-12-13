@@ -765,22 +765,76 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
     );
   }
 
-  Widget _buildAppBarTitle({
+  Widget _buildAppBarTitle(
+    BuildContext context, {
     required String title,
     required ffi.PluginInfo? plugin,
     required String? selectedLabel,
     required List<(String id, String label)> choices,
   }) {
-    if (selectedLabel == null) return Text(title);
+    if (selectedLabel == null) {
+      return Text(
+        title,
+        maxLines: 1,
+        softWrap: false,
+        overflow: TextOverflow.ellipsis,
+      );
+    }
     if (plugin == null || choices.length <= 1) {
       return TwoLineText(up: title, down: selectedLabel);
     }
-    return SessionSwitcherLabel(
-      name: '$title · $selectedLabel',
-      icon: _serverId == LocalDevice.id
-          ? Icons.computer_outlined
-          : Icons.dns_outlined,
-      onTap: () => _pickServer(plugin),
+    final subColor = Theme.of(context).colorScheme.onSurfaceVariant;
+    return Tooltip(
+      message: libL10n.server,
+      child: Semantics(
+        button: true,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(6),
+          onTap: () => _pickServer(plugin),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              minHeight: CustomAppBar.appBarHeight,
+              minWidth: 44,
+            ),
+            child: Padding(
+              padding: const EdgeInsetsDirectional.only(end: 4),
+              child: MediaQuery.withClampedTextScaling(
+                maxScaleFactor: 1.3,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      title,
+                      style: UIs.text15,
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            selectedLabel,
+                            style: UIs.text11.copyWith(color: subColor),
+                            maxLines: 1,
+                            softWrap: false,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        const SizedBox(width: 2),
+                        Icon(Icons.expand_more, size: 14, color: subColor),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -838,6 +892,7 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
               ? null
               : CustomAppBar(
                   title: _buildAppBarTitle(
+                    context,
                     title: plugin?.title ?? _pluginId,
                     plugin: plugin,
                     selectedLabel: selectedLabel,
