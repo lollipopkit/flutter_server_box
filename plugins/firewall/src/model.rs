@@ -1227,20 +1227,6 @@ pub mod ufw {
     }
 
     pub fn add_command(draft: &UfwRuleDraft) -> Result<String, UfwDraftIssue> {
-        add_command_mode(draft, AddMode::FromDraft)
-    }
-
-    #[derive(Clone, Copy)]
-    enum AddMode<'a> {
-        FromDraft,
-        Append,
-        InsertExpr(&'a str),
-    }
-
-    fn add_command_mode(
-        draft: &UfwRuleDraft,
-        mode: AddMode<'_>,
-    ) -> Result<String, UfwDraftIssue> {
         if let Some(issue) = validate_draft(draft) {
             return Err(issue);
         }
@@ -1260,16 +1246,8 @@ pub mod ufw {
         if draft.routed {
             words.push("route".into());
         }
-        match mode {
-            AddMode::FromDraft => {
-                if draft.prepend {
-                    words.push("prepend".into());
-                }
-            }
-            AddMode::Append => {}
-            AddMode::InsertExpr(expr) => {
-                words.extend(["insert".into(), expr.to_owned()]);
-            }
+        if draft.prepend {
+            words.push("prepend".into());
         }
         words.push(draft.action.name().into());
         if draft.routed {
@@ -1307,44 +1285,6 @@ pub mod ufw {
             words.extend(["comment".into(), quote(comment)]);
         }
         Ok(words.join(" "))
-    }
-
-    /// Places a prepended rule immediately after the live positions of the keep-open
-    /// allow rules in the target address family, accounting for any duplicate rescue
-    /// rules UFW skipped and falling back to append when the rescue is the last rule.
-    pub fn insert_after_keep_open_commands(
-        draft: &UfwRuleDraft,
-        ports: &[u16],
-    ) -> Result<Vec<String>, UfwDraftIssue> {
-        let append_cmd = add_command_mode(draft, AddMode::Append)?;
-        let insert_cmd = add_command_mode(draft, AddMode::InsertExpr("\"$pos\""))?;
-        let is_v6 = [&draft.from, &draft.to].iter().any(|a| a.contains(':'));
-        let tuple_file = if is_v6 { RULES6 } else { RULES4 };
-        let any_addr = if is_v6 { ANY6 } else { ANY4 };
-        let mut cmds = vec!["r=0".to_owned()];
-        for port in ports {
-            let prefix = format!("{TUPLE_PREFIX}allow tcp {port} {any_addr} any {any_addr} in");
-            cmds.push(format!(
-                "l=$(grep '^{TUPLE_PREFIX}' {tuple_file} 2>/dev/null | awk -v p={} 'index($0,p)==1 && (length($0)==length(p) || substr($0,length(p)+1,1)==\" \") {{ print NR; exit }}')",
-                quote(&prefix)
-            ));
-            cmds.push(r#"if [ -n "$l" ] && [ "$l" -gt "$r" ]; then r="$l"; fi"#.to_owned());
-        }
-        cmds.push(format!(
-            "v4=$(grep -c '^{TUPLE_PREFIX}' {RULES4} 2>/dev/null || true); [ -n \"$v4\" ] || v4=0"
-        ));
-        cmds.push(format!(
-            "fam=$(grep -c '^{TUPLE_PREFIX}' {tuple_file} 2>/dev/null || true); [ -n \"$fam\" ] || fam=0"
-        ));
-        let pos_expr = if is_v6 {
-            "pos=$((v4 + r + 1))"
-        } else {
-            "pos=$((r + 1))"
-        };
-        cmds.push(format!(
-            "if [ \"$r\" -gt 0 ] && [ \"$r\" -lt \"$fam\" ]; then {pos_expr}; {insert_cmd}; else {append_cmd}; fi"
-        ));
-        Ok(cmds)
     }
 
     pub fn validate_draft(draft: &UfwRuleDraft) -> Option<UfwDraftIssue> {
@@ -2812,10 +2752,6 @@ pub mod change {
     #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
     pub struct Plan {
         pub commands: Vec<String>,
-        /// Optional replacement commands when `keep_open` is enabled (e.g. `ufw insert <N>`
-        /// so a prepended deny rule lands behind the keep-open allow rule).
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub commands_with_keep_open: Option<Vec<String>>,
         pub effects: Vec<Effect>,
         pub notes: Vec<PlanNote>,
         pub destructive: bool,
@@ -2831,17 +2767,13 @@ pub mod change {
         }
 
         pub fn script_commands(&self, keep_open: bool) -> Vec<String> {
-            if keep_open && !self.keep_open.is_empty() {
-                let mut commands = self.keep_open.clone();
-                let tail = self
-                    .commands_with_keep_open
-                    .as_deref()
-                    .unwrap_or(&self.commands);
-                commands.extend(tail.iter().cloned());
-                commands
+            let mut commands = if keep_open {
+                self.keep_open.clone()
             } else {
-                self.commands.clone()
-            }
+                Vec::new()
+            };
+            commands.extend(self.commands.iter().cloned());
+            commands
         }
 
         pub fn fingerprint(&self) -> String {
@@ -2921,7 +2853,6 @@ pub mod change {
             confirm,
             destructive: destructive || (!always_confirm && !worse.is_empty()),
             commands,
-            commands_with_keep_open: None,
             effects,
             notes,
         }
@@ -3037,16 +2968,12 @@ pub mod change {
                     false,
                 );
                 let mut p = plan(vec![command], e, vec![], false, false, ufw_keep_open);
+                // A prepended rule runs after keep-open and lands ahead of it (and UFW
+                // replaces an identical allow rule when only the action differs), so a
+                // keep-open rescue cannot reliably prevent lockout here.
                 if draft.prepend && !p.keep_open.is_empty() {
-                    let mut ports: Vec<u16> = Vec::new();
-                    for ef in p.effects.iter().filter(|e| e.worse && !e.after.admits()) {
-                        if !ports.contains(&ef.access.port) {
-                            ports.push(ef.access.port);
-                        }
-                    }
-                    if let Ok(cmds) = ufw::insert_after_keep_open_commands(draft, &ports) {
-                        p.commands_with_keep_open = Some(cmds);
-                    }
+                    p.keep_open.clear();
+                    p.keep_open_default = false;
                 }
                 p
             }
@@ -3496,41 +3423,42 @@ Ports:
             vec!["ufw prepend allow in proto tcp from any to any port 22"]
         );
 
-        // Prepending an IPv4 deny vs IPv6 deny with keep-open enabled resolves live rescue positions
-        // in the target family (falling back to append when the rescue is the last rule).
+        // Prepending a rule that blocks SSH requires confirmation and does NOT offer an
+        // ineffective keep-open rescue toggle (since prepend runs after rescue and would
+        // override or replace it in UFW).
         let mut deny_v4 = UfwRuleDraft::new(UfwAction::Deny, UfwDirection::Incoming);
         deny_v4.protocol = Some("tcp".into());
         deny_v4.port = "22".into();
         deny_v4.prepend = true;
         let p_v4 = ufw_plan(&snap, &UfwChange::AddRule { draft: deny_v4 }, &[ssh]).expect("v4");
-        let v4_cmds = p_v4.script_commands(true);
-        assert_eq!(
-            v4_cmds[0],
-            "ufw prepend allow in proto tcp from any to any port 22"
-        );
-        assert!(v4_cmds.last().unwrap().contains("pos=$((r + 1)); ufw insert \"$pos\" deny in proto tcp"));
-        assert!(v4_cmds.last().unwrap().contains("else ufw deny in proto tcp"));
+        assert!(p_v4.confirm);
+        assert!(p_v4.countdown);
+        assert!(p_v4.keep_open.is_empty());
+        assert!(!p_v4.keep_open_default);
 
-        let ssh_v6 = FirewallAccess {
+        // Same check with empty rules + incoming allow policy: prepend deny TCP/22 warns
+        // without offering a rescue that UFW would replace.
+        let mut empty_allow = snap.clone();
+        empty_allow.rules.clear();
+        empty_allow.v6_rules.clear();
+        empty_allow.policies.insert(UfwChain::Incoming, UfwPolicy::Allow);
+        let mut deny_22 = UfwRuleDraft::new(UfwAction::Deny, UfwDirection::Incoming);
+        deny_22.protocol = Some("tcp".into());
+        deny_22.port = "22".into();
+        deny_22.prepend = true;
+        let ssh_any = FirewallAccess {
             via: FirewallAccessVia::Ssh,
             port: 22,
-            client: Some("2001:db8::5".into()),
-            server: Some("2001:db8::1".into()),
+            client: Some("10.0.0.5".into()),
+            server: Some("10.0.0.1".into()),
             iface: None,
         };
-        let mut deny_v6 = UfwRuleDraft::new(UfwAction::Deny, UfwDirection::Incoming);
-        deny_v6.protocol = Some("tcp".into());
-        deny_v6.port = "22".into();
-        deny_v6.from = "2001:db8::/32".into();
-        deny_v6.prepend = true;
-        let p_v6 = ufw_plan(&snap, &UfwChange::AddRule { draft: deny_v6 }, &[ssh_v6]).expect("v6");
-        let v6_cmds = p_v6.script_commands(true);
-        assert_eq!(
-            v6_cmds[0],
-            "ufw prepend allow in proto tcp from any to any port 22"
-        );
-        assert!(v6_cmds.iter().any(|c| c.contains("/etc/ufw/user6.rules")));
-        assert!(v6_cmds.last().unwrap().contains("pos=$((v4 + r + 1)); ufw insert \"$pos\" deny in proto tcp"));
+        let p_empty =
+            ufw_plan(&empty_allow, &UfwChange::AddRule { draft: deny_22 }, &[ssh_any]).expect("empty");
+        assert!(p_empty.confirm);
+        assert!(p_empty.countdown);
+        assert!(p_empty.keep_open.is_empty());
+        assert!(!p_empty.keep_open_default);
     }
 
     #[test]
