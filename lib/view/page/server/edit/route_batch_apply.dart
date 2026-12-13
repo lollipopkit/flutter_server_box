@@ -7,7 +7,6 @@ import 'package:server_box/data/model/route/credential.dart' as rc;
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/route/route_graph.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart' as legacy;
 import 'package:server_box/data/provider/route/topology.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/tailscale_account.dart';
@@ -92,7 +91,7 @@ List<RouteBatchTargetPlan> buildRouteBatchPlans({
       if (sourcePrimarySsh == null &&
           n is SshNode &&
           n.ownerServerId == sourceServerId &&
-          n.host != legacy.SshCredential.tailcatDisplayHost &&
+          n.host != TailcatNode.displayHost &&
           sourceMerged.nodesById[n.via] is! TailcatNode) {
         sourcePrimarySsh = n;
       }
@@ -157,7 +156,7 @@ RouteBatchTargetPlan _planOneTarget({
       final n = storeNodes[r.nodeId];
       if (targetPrimarySsh == null &&
           n is SshNode &&
-          n.host != legacy.SshCredential.tailcatDisplayHost &&
+          n.host != TailcatNode.displayHost &&
           storeNodes[n.via] is! TailcatNode) {
         targetPrimarySsh = n;
       }

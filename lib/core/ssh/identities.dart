@@ -9,7 +9,8 @@ import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/ssh/config.dart';
 import 'package:server_box/core/ssh/key_unlock.dart';
 import 'package:server_box/data/model/app/error.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
+import 'package:server_box/data/model/route/credential.dart' as route;
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/store/stores.dart';
 
 /// What each of [keys] decoded to, in order: its key pairs, or why it failed.
@@ -259,7 +260,7 @@ Map<String, String> _resolveStoredPrivateKeys(List<String> keyIds) {
   Object? lastError;
   for (final keyId in keyIds) {
     try {
-      keys[SshCredential.keyRefForId(keyId)] = getPrivateKey(keyId);
+      keys[route.SshCredential.keyRefForId(keyId)] = getPrivateKey(keyId);
     } catch (e) {
       if (keyIds.length == 1) rethrow;
       lastError = e;
@@ -270,100 +271,93 @@ Map<String, String> _resolveStoredPrivateKeys(List<String> keyIds) {
   return keys;
 }
 
+/// [cred]'s `IdentityFile`s as a dial on [node] reads them: its key reference
+/// ([route.SshCredential.identityFileRef]) and the path, `%` tokens expanded
+/// for [node].
+List<({String ref, String path})> _identityFilesAt(
+  SshNode node,
+  route.SshCredential cred,
+  String? originalHost,
+) => [
+  for (final path in <String>{
+    for (final p in cred.identityFiles) if (p.isNotEmpty) p,
+  })
+    (
+      ref: route.SshCredential.identityFileRef(path, node.id),
+      path: SSHConfig.expandIdentityFile(
+        path,
+        hostname: node.host,
+        remoteUser: cred.user,
+        originalHost: originalHost,
+        port: node.port,
+      ),
+    ),
+];
+
+/// [path] failing to read, as the error a dial shows.
+SSHErr _unreadable(String path, Object e) => e is SSHErr
+    ? e
+    : SSHErr(
+        type: SSHErrType.noPrivateKey,
+        message: l10n.privateKeyFileUnreadable(path, '$e'),
+        cause: e,
+      );
+
+/// The keys a dial on [node] with [cred] offers, by
+/// [route.SshCredential.keyRefsAt]: its stored keys, else its `IdentityFile`s
+/// read off this machine. One that cannot be read is skipped while another
+/// can; none readable throws the last failure.
 Map<String, String> resolvePrivateKeys(
-  SshCredential ssh, {
+  SshNode node,
+  route.SshCredential cred, {
   String? originalHost,
 }) {
-  final keyIds = ssh.resolvedKeyIds;
-  if (keyIds.isNotEmpty) {
-    return _resolveStoredPrivateKeys(keyIds);
-  }
-  final keyPaths = ssh.resolvedIdentityFiles;
-  if (keyPaths.isEmpty) return const {};
-
+  final keyIds = cred.keyIds.where((id) => id.isNotEmpty).toSet().toList();
+  if (keyIds.isNotEmpty) return _resolveStoredPrivateKeys(keyIds);
+  final files = _identityFilesAt(node, cred, originalHost);
   final keys = <String, String>{};
   Object? lastError;
-  for (final keyPath in keyPaths) {
-    final expanded = SSHConfig.expandIdentityFile(
-      keyPath,
-      hostname: ssh.hasTailcat ? '' : ssh.ip,
-      remoteUser: ssh.user,
-      originalHost: originalHost,
-      port: ssh.port,
-    );
+  for (final (:ref, :path) in files) {
     try {
-      final handle = File(expanded).openSync();
+      final handle = File(path).openSync();
       try {
-        keys['path:$keyPath'] = _decodeCapped(
-          expanded,
-          handle.readSync(_keyFileMaxSize + 1),
-        );
+        keys[ref] = _decodeCapped(path, handle.readSync(_keyFileMaxSize + 1));
       } finally {
         handle.closeSync();
       }
     } catch (e) {
-      final error = e is SSHErr
-          ? e
-          : SSHErr(
-              type: SSHErrType.noPrivateKey,
-              message: l10n.privateKeyFileUnreadable(expanded, '$e'),
-              cause: e,
-            );
-      if (keyPaths.length == 1) {
-        throw error;
-      }
-      lastError = error;
-      Loggers.app.warning('Skipping unreadable IdentityFile $expanded', e);
+      if (files.length == 1) throw _unreadable(path, e);
+      lastError = _unreadable(path, e);
+      Loggers.app.warning('Skipping unreadable IdentityFile $path', e);
     }
   }
   if (keys.isEmpty && lastError != null) throw lastError;
   return keys;
 }
 
+/// [resolvePrivateKeys], reading files without blocking the isolate.
 Future<Map<String, String>> resolvePrivateKeysAsync(
-  SshCredential ssh, {
+  SshNode node,
+  route.SshCredential cred, {
   String? originalHost,
 }) async {
-  final keyIds = ssh.resolvedKeyIds;
-  if (keyIds.isNotEmpty) {
-    return _resolveStoredPrivateKeys(keyIds);
-  }
-  final keyPaths = ssh.resolvedIdentityFiles;
-  if (keyPaths.isEmpty) return const {};
-
+  final keyIds = cred.keyIds.where((id) => id.isNotEmpty).toSet().toList();
+  if (keyIds.isNotEmpty) return _resolveStoredPrivateKeys(keyIds);
+  final files = _identityFilesAt(node, cred, originalHost);
   final keys = <String, String>{};
   Object? lastError;
-  for (final keyPath in keyPaths) {
-    final expanded = SSHConfig.expandIdentityFile(
-      keyPath,
-      hostname: ssh.hasTailcat ? '' : ssh.ip,
-      remoteUser: ssh.user,
-      originalHost: originalHost,
-      port: ssh.port,
-    );
+  for (final (:ref, :path) in files) {
     try {
-      final handle = await File(expanded).open();
+      final handle = await File(path).open();
       try {
-        keys['path:$keyPath'] = _decodeCapped(
-          expanded,
-          await handle.read(_keyFileMaxSize + 1),
-        );
+        keys[ref] = _decodeCapped(path, await handle.read(_keyFileMaxSize + 1));
       } finally {
         await handle.close();
       }
     } catch (e) {
-      final error = e is SSHErr
-          ? e
-          : SSHErr(
-              type: SSHErrType.noPrivateKey,
-              message: l10n.privateKeyFileUnreadable(expanded, '$e'),
-              cause: e,
-            );
-      if (keyPaths.length == 1) {
-        throw error;
-      }
-      lastError = error;
-      Loggers.app.warning('Skipping unreadable IdentityFile $expanded', e);
+      if (files.length == 1) throw _unreadable(path, e);
+      lastError = _unreadable(path, e);
+      Loggers.app.warning('Skipping unreadable IdentityFile $path', e);
     }
   }
   if (keys.isEmpty && lastError != null) throw lastError;

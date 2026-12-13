@@ -7,7 +7,8 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/ssh/config.dart';
 import 'package:server_box/data/model/app/error.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
+import 'package:server_box/data/model/route/credential.dart' as route;
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/src/rust/api/agent_pipe.dart';
 
 /// Whether this platform can reach an ssh-agent: a Unix socket, or on Windows
@@ -22,19 +23,20 @@ const windowsAgentPipe = r'\\.\pipe\openssh-ssh-agent';
 bool isNamedPipe(String path) =>
     RegExp(r'^[\\/]{2}[.?][\\/]pipe[\\/]', caseSensitive: false).hasMatch(path);
 
-/// [ssh]'s agent, connected, for an [SSHClient] to bind and ask for keys;
-/// null when it names none.
+/// [cred]'s agent, connected, for an [SSHClient] on [node] to bind and ask
+/// for keys; null when it names none.
 ///
 /// An agent that cannot be reached, or one this build cannot reach at all (a
 /// server set up on a desktop, synced to a phone), is an error only when it
 /// was the one way in: with [hasOtherAuth] (a password, a key) the connection
 /// goes on without it, as OpenSSH's does.
 Future<SSHAgentClient?> openSshAgent(
-  SshCredential ssh, {
+  SshNode node,
+  route.SshCredential cred, {
   required bool hasOtherAuth,
   String? originalHost,
 }) async {
-  final name = ssh.identityAgent;
+  final name = cred.identityAgent;
   if (name == null) return null;
   if (!sshAgentSupported) {
     // Nothing to warn about every connection: the server says which agent it
@@ -42,7 +44,7 @@ Future<SSHAgentClient?> openSshAgent(
     if (hasOtherAuth) return null;
     throw SSHErr(type: SSHErrType.agent, message: l10n.sshAgentUnsupported);
   }
-  final at = _resolve(ssh, name, originalHost);
+  final at = _resolve(node, cred, name, originalHost);
   final path = at.path;
   if (path == null) return _unavailable(at.problem!, null, hasOtherAuth);
   try {
@@ -52,35 +54,39 @@ Future<SSHAgentClient?> openSshAgent(
   }
 }
 
-/// A new connection to [ssh]'s agent at each call, for each channel a server
+/// A new connection to [cred]'s agent at each call, for each channel a server
 /// forwards it on; null when it names none this build can reach. Whether it
 /// answered at sign-in is not asked: one started since is still forwarded.
 Future<SSHAgentClient> Function()? sshAgentConnector(
-  SshCredential ssh, {
+  SshNode node,
+  route.SshCredential cred, {
   String? originalHost,
 }) {
-  final name = ssh.identityAgent;
+  final name = cred.identityAgent;
   if (name == null || !sshAgentSupported) return null;
-  final path = _resolve(ssh, name, originalHost).path;
+  final path = _resolve(node, cred, name, originalHost).path;
   if (path == null) return null;
   return () => _connect(path);
 }
 
-/// The socket or pipe [name] names for [ssh], or why there is none.
+/// The socket or pipe [name] names for [cred] on [node], or why there is none.
 ({String? path, String? problem}) _resolve(
-  SshCredential ssh,
+  SshNode node,
+  route.SshCredential cred,
   String name,
   String? originalHost,
 ) {
   final path =
       SSHConfig.expandIdentityAgent(
         name,
-        hostname: ssh.hasTailcat ? '' : ssh.ip,
-        remoteUser: ssh.user,
+        hostname: node.host,
+        remoteUser: cred.user,
         originalHost: originalHost,
-        port: ssh.port,
+        port: node.port,
       ) ??
-      (isWindows && name == SshCredential.authSock ? windowsAgentPipe : null);
+      (isWindows && name == route.SshCredential.authSock
+          ? windowsAgentPipe
+          : null);
   if (path == null) return (path: null, problem: l10n.sshAgentUnset(name));
   // dart:io has no Unix sockets on Windows, and Windows' agents listen on
   // pipes: a socket path there is one from another environment (MSYS, WSL).

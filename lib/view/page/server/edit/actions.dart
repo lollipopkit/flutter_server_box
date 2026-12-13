@@ -94,7 +94,7 @@ extension _Discovery on _ServerEditPageState {
         if (ssh.identityAgent case final agent?) {
           _simpleHiddenIdentityAgent = agent;
           _useAgent.value = true;
-          _identityAgentCtrl.text = agent == SshCredential.authSock ? '' : agent;
+          _identityAgentCtrl.text = agent == rc.SshCredential.authSock ? '' : agent;
         }
         if (ssh.forwardAgent) _forwardAgent.value = true;
       }
@@ -397,7 +397,7 @@ extension _Actions on _ServerEditPageState {
     if (!sshAgentSupported) return _simpleHiddenIdentityAgent;
     if (!_useAgent.value) return null;
     return _identityAgentCtrl.text.trim().selfNotEmptyOrNull ??
-        SshCredential.authSock;
+        rc.SshCredential.authSock;
   }
 
   Iterable<ShellCmdType> get _diskInfoCmdTypes => const [
@@ -686,7 +686,7 @@ extension _Actions on _ServerEditPageState {
             _useAgent.value = cred.identityAgent != null;
             _forwardAgent.value = cred.forwardAgent;
             _identityAgentCtrl.text = switch (cred.identityAgent) {
-              null || SshCredential.authSock => '',
+              null || rc.SshCredential.authSock => '',
               final agent => agent,
             };
           }

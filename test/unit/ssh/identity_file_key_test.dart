@@ -21,6 +21,8 @@ import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/ssh/identities.dart';
 import 'package:server_box/data/model/app/error.dart';
+import 'package:server_box/data/model/route/credential.dart' as route;
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/store/migrations/m004_kv_to_tables.dart';
@@ -272,51 +274,51 @@ void main() {
       await tempDir.delete(recursive: true);
     });
 
+    ({SshNode node, route.SshCredential cred}) at(
+      List<String> files, {
+      String host = 'a',
+      int port = 22,
+    }) => (
+      node: SshNode(id: 'n', host: host, port: port, credentialId: 'c'),
+      cred: route.SshCredential(id: 'c', user: 'root', identityFiles: files),
+    );
+
+    Map<String, String> resolve(List<String> files) {
+      final k = at(files);
+      return resolvePrivateKeys(k.node, k.cred);
+    }
+
     test('reads the file an identityFiles entry names', () {
       final file = File('${tempDir.path}/id_ed25519')
         ..writeAsStringSync('-----BEGIN OPENSSH PRIVATE KEY-----\n');
 
-      final ssh = SshCredential(ip: 'a', identityFiles: [file.path]);
       expect(
-        resolvePrivateKeys(ssh).values.single,
+        resolve([file.path]).values.single,
         startsWith('-----BEGIN OPENSSH PRIVATE KEY-----'),
       );
     });
 
-    test('reads every configured IdentityFile in order', () {
+    test('reads every configured IdentityFile in order, under its reference', () {
       final first = File('${tempDir.path}/first')..writeAsStringSync('FIRST');
       final second = File('${tempDir.path}/second')
         ..writeAsStringSync('SECOND');
-      final ssh = SshCredential(
-        ip: 'a',
-        identityFiles: [first.path, second.path],
-      );
+      final k = at([first.path, second.path]);
 
-      expect(resolvePrivateKeys(ssh).values, ['FIRST', 'SECOND']);
-      expect(ssh.keyRefs, ['path:${first.path}', 'path:${second.path}']);
+      final read = resolvePrivateKeys(k.node, k.cred);
+      expect(read.values, ['FIRST', 'SECOND']);
+      expect(read.keys, k.cred.keyRefsAt(k.node.id));
     });
 
     test('an unreadable IdentityFile does not hide a later usable key', () {
       final usable = File('${tempDir.path}/usable')..writeAsStringSync('KEY');
-      final missing = '${tempDir.path}/missing';
-      final ssh = SshCredential(
-        ip: 'a',
-        identityFiles: [missing, usable.path],
-      );
-
-      expect(resolvePrivateKeys(ssh).values, ['KEY']);
+      expect(resolve(['${tempDir.path}/missing', usable.path]).values, ['KEY']);
     });
 
     test('a missing file fails naming it, not as a missing key id', () {
-      final ssh = SshCredential(
-        ip: 'a',
-        identityFiles: ['${tempDir.path}/absent'],
-      );
-
       // The old failure was `privateKeyNotFoundFmt` with a path in it, which
       // reads as "no such key" and sends the user looking in the wrong place
       expect(
-        () => resolvePrivateKeys(ssh),
+        () => resolve(['${tempDir.path}/absent']),
         throwsA(
           predicate(
             (e) => e.toString().contains('${tempDir.path}/absent'),
@@ -327,7 +329,7 @@ void main() {
     });
 
     test('no key configured is not an error', () {
-      expect(resolvePrivateKeys(const SshCredential(ip: 'a')), isEmpty);
+      expect(resolve(const []), isEmpty);
     });
 
     // The size check threw inside a `catch (_)` meant for a failed stat, so
@@ -336,9 +338,8 @@ void main() {
       final file = File('${tempDir.path}/huge')
         ..writeAsStringSync('x' * (1024 * 1024 + 1));
 
-      final ssh = SshCredential(ip: 'a', identityFiles: [file.path]);
       expect(
-        () => resolvePrivateKeys(ssh),
+        () => resolve([file.path]),
         throwsA(
           predicate(
             (e) => e.toString().contains('${tempDir.path}/huge'),
@@ -352,9 +353,9 @@ void main() {
       final file = File('${tempDir.path}/huge')
         ..writeAsStringSync('x' * (1024 * 1024 + 1));
 
-      final ssh = SshCredential(ip: 'a', identityFiles: [file.path]);
+      final k = at([file.path]);
       await expectLater(
-        resolvePrivateKeysAsync(ssh),
+        resolvePrivateKeysAsync(k.node, k.cred),
         throwsA(
           predicate(
             (e) => e.toString().contains('${tempDir.path}/huge'),
@@ -366,19 +367,20 @@ void main() {
 
     test('the async loader expands the original host and port', () async {
       final file = File('${tempDir.path}/alias-2200')..writeAsStringSync('KEY');
-      final ssh = SshCredential(
-        ip: 'resolved.example.com',
+      final k = at(
+        ['${tempDir.path}/%n-%p'],
+        host: 'resolved.example.com',
         port: 2200,
-        identityFiles: ['${tempDir.path}/%n-%p'],
       );
 
-      expect(
-        (await resolvePrivateKeysAsync(
-          ssh,
-          originalHost: 'alias',
-        )).values.single,
-        'KEY',
+      final read = await resolvePrivateKeysAsync(
+        k.node,
+        k.cred,
+        originalHost: 'alias',
       );
+      expect(read.values.single, 'KEY');
+      // A tokenized path is the node's own file.
+      expect(read.keys.single, k.cred.keyRefsAt(k.node.id).single);
       expect(file.existsSync(), isTrue);
     });
   });
