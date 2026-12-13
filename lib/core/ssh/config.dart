@@ -528,17 +528,30 @@ abstract final class SSHConfig {
     servers.addAll([
       for (final d in derived.values)
         switch (overrideBases[d.id]) {
-          final baseId? => d.withJumps(jumpsOf[baseId] ?? const []),
+          // A copy of a host that was dropped goes with it.
+          final baseId? when !jumpsOf.containsKey(baseId) => null,
+          final baseId? => d.withJumps(jumpsOf[baseId]!),
           null => d,
         },
-    ]);
-    final validIds = servers.map((server) => server.id).toSet();
-    for (var i = 0; i < servers.length; i++) {
-      final jumps = servers[i].jumpServerIds;
-      if (jumps.isEmpty) continue;
-      final filtered = jumps.where(validIds.contains).toList();
-      if (filtered.length == jumps.length) continue;
-      servers[i] = servers[i].withJumps(filtered);
+    ].nonNulls);
+    // A host left with none of the jumps it named is dropped, not dialed
+    // directly, and so is one going only through it, until none is.
+    while (true) {
+      final validIds = servers.map((server) => server.id).toSet();
+      var dropped = false;
+      for (var i = servers.length - 1; i >= 0; i--) {
+        final jumps = servers[i].jumpServerIds;
+        if (jumps.isEmpty) continue;
+        final filtered = jumps.where(validIds.contains).toList();
+        if (filtered.length == jumps.length) continue;
+        if (filtered.isEmpty) {
+          servers.removeAt(i);
+          dropped = true;
+        } else {
+          servers[i] = servers[i].withJumps(filtered);
+        }
+      }
+      if (!dropped) break;
     }
     return servers;
   }

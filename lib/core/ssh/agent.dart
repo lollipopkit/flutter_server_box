@@ -79,7 +79,7 @@ Future<SSHAgentClient> Function()? sshAgentConnector(
   final path =
       SSHConfig.expandIdentityAgent(
         name,
-        hostname: node.host,
+        hostname: node.tokenHost,
         remoteUser: cred.user,
         originalHost: originalHost,
         port: node.port,

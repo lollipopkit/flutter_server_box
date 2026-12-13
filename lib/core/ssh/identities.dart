@@ -286,7 +286,7 @@ List<({String ref, String path})> _identityFilesAt(
       ref: route.SshCredential.identityFileRef(path, node.id),
       path: SSHConfig.expandIdentityFile(
         path,
-        hostname: node.host,
+        hostname: node.tokenHost,
         remoteUser: cred.user,
         originalHost: originalHost,
         port: node.port,

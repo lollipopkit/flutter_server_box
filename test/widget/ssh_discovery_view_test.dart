@@ -552,6 +552,55 @@ void main() {
       expect(plan.ids['b'], 'b');
     });
 
+    test('a saved route through another bastion is not this host', () {
+      final bastionA = sshServerFixture(
+        name: 'bastion-a',
+        id: 'ba',
+        host: 'a.example.com',
+      );
+      final aNode = bastionA.nodes.whereType<SshNode>().single;
+      final behindA = sshServerFixture(
+        name: 'db',
+        id: 'db',
+        host: '10.0.0.2',
+        via: aNode.id,
+      );
+      final nodes = {...bastionA.nodesById, ...behindA.nodesById};
+      final creds = {...bastionA.credentialsById, ...behindA.credentialsById};
+      bool isServer(SshHostDraft hop) => DiscoveredSshHost(
+        key: 'db',
+        server: _draft('d', '10.0.0.2', jumps: [hop.id]),
+        via: [hop],
+      ).isServer(behindA.spi, nodesById: nodes, credentialsById: creds);
+
+      expect(isServer(_draft('b', 'b.example.com')), isFalse);
+      expect(isServer(_draft('a', 'a.example.com')), isTrue);
+    });
+
+    test('a saved route through a command is only that command', () {
+      final saved = sshServerFixture(
+        name: 'edge',
+        id: 'edge',
+        host: 'edge.example.com',
+        proxyCommand: 'cloudflared access ssh --hostname %h',
+      );
+      bool isServer(String command) => DiscoveredSshHost(
+        key: 'edge',
+        server: SshHostDraft(
+          name: 'edge',
+          host: 'edge.example.com',
+          proxyCommand: command,
+        ),
+      ).isServer(
+        saved.spi,
+        nodesById: saved.nodesById,
+        credentialsById: saved.credentialsById,
+      );
+
+      expect(isServer('cloudflared access ssh --hostname %h'), isTrue);
+      expect(isServer('nc %h %p'), isFalse);
+    });
+
     test('each server after its hops, along a chain', () {
       final edge = _draft('e', '10.0.0.1', name: 'edge', jumps: const ['b']);
       final e = DiscoveredSshHost(key: 'edge', server: edge, via: [bastion]);

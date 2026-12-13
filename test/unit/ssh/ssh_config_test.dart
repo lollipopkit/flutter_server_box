@@ -517,6 +517,25 @@ Host target
       expect(override.jumpServerIds, [edge.id]);
     });
 
+    test('a host whose only jump is dropped is dropped, not dialed directly', () async {
+      await configFile.writeAsString('''
+Host bad
+  HostName bad.internal
+  ProxyJump bad
+
+Host leaf
+  HostName leaf.internal
+  ProxyJump admin@bad:2200
+
+Host beyond
+  HostName beyond.internal
+  ProxyJump leaf
+''');
+
+      final servers = await SSHConfig.parseConfig(configFile.path);
+      expect(servers, isEmpty);
+    });
+
     test('imports a direct ProxyJump host specification', () async {
       await configFile.writeAsString('''
 Host target

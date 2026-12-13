@@ -62,17 +62,21 @@ final class DiscoveredSshHost {
     server,
     spi,
     user: userKnown,
+    jumps: via,
     nodesById: nodesById,
     credentialsById: credentialsById,
   );
 
   /// The one rule for "already a server": [existing] has an enabled SSH route
-  /// targeting the same address (and Tailscale account, and SSH username when
-  /// [user] is true) as [discovered].
+  /// targeting the same address (and SSH username when [user] is true) as
+  /// [discovered], reached the same way: directly, through the same
+  /// Tailscale account, the same command, or one of its [jumps] (the drafts
+  /// its `jumpServerIds` name).
   static bool sameHost(
     SshHostDraft discovered,
     Spi existing, {
     required bool user,
+    List<SshHostDraft> jumps = const [],
     bool includeDisabled = false,
     Map<String, Node>? nodesById,
     Map<String, route.Credential>? credentialsById,
@@ -81,6 +85,7 @@ final class DiscoveredSshHost {
         discovered,
         existing,
         user: user,
+        jumps: jumps,
         includeDisabled: includeDisabled,
         nodesById: nodesById,
         credentialsById: credentialsById,
@@ -93,6 +98,7 @@ final class DiscoveredSshHost {
     SshHostDraft discovered,
     Spi existing, {
     required bool user,
+    List<SshHostDraft> jumps = const [],
     bool includeDisabled = false,
     Map<String, Node>? nodesById,
     Map<String, route.Credential>? credentialsById,
@@ -117,24 +123,38 @@ final class DiscoveredSshHost {
     }
 
     final discoveredTsId = x.tailscaleAccountId;
-    final discoveredIndirect = discoveredTsId == null && x.indirect;
+    final discoveredDirect = discoveredTsId != null || !x.indirect;
+    // Whether [hop], what a saved node goes through, is the one [x] does:
+    // its command, or the node of one of its jumps.
+    bool sameHop(Node hop) => switch (hop) {
+      CommandNode(:final command) => x.proxyCommand == command,
+      SshNode(:final host, :final port) =>
+        x.jumpServerIds.isNotEmpty &&
+            jumps.any((j) => j.host == host && j.port == port),
+      _ => false,
+    };
     Map<String, String>? pendingTsByNodeId;
 
     for (final r in existing.routes) {
       if (!includeDisabled && !r.enabled) continue;
       final node = lookupNode(r.nodeId);
       if (node is! SshNode) continue;
+      if (node.host != x.host || node.port != x.port) continue;
 
       final via = node.via;
       final viaNode = via == null ? null : lookupNode(via);
       if (viaNode is TailcatNode) continue;
 
+      // The Tailscale account the node goes through, and any other hop; a
+      // hop not here yet (missing, or pending another way) is no one's.
       String? existingTsId;
-      var existingNonTsVia = false;
+      Node? existingHop;
+      var unknownHop = false;
       if (viaNode is TailscaleNode) {
         existingTsId = viaNode.accountId;
       } else if (via != null) {
-        existingNonTsVia = true;
+        existingHop = viaNode;
+        unknownHop = viaNode == null;
       } else if (nodesById == null && hasNodeStore) {
         final pendingTarget = PendingRefs.nodeViaOf(Stores.node.db, node.id);
         if (pendingTarget != null) {
@@ -142,14 +162,14 @@ final class DiscoveredSshHost {
             Stores.node.db,
           );
           existingTsId = pendingTsByNodeId[pendingTarget];
-          if (existingTsId == null) existingNonTsVia = true;
+          unknownHop = existingTsId == null;
         }
       }
 
-      if (discoveredIndirect != existingNonTsVia) continue;
-      if (node.host != x.host ||
-          node.port != x.port ||
-          existingTsId != discoveredTsId) {
+      if (unknownHop || existingTsId != discoveredTsId) continue;
+      if (discoveredDirect
+          ? existingHop != null
+          : existingHop == null || !sameHop(existingHop)) {
         continue;
       }
       if (user) {

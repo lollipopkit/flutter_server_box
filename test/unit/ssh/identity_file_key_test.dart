@@ -371,6 +371,12 @@ void main() {
       );
     });
 
+    test('behind Tailcat, %h is empty, as it was before routes', () {
+      File('${tempDir.path}/k-').writeAsStringSync('KEY');
+      final k = at(['${tempDir.path}/k-%h'], host: TailcatNode.displayHost);
+      expect(resolvePrivateKeys(k.node, k.cred).values.single, 'KEY');
+    });
+
     test('the async loader expands the original host and port', () async {
       final file = File('${tempDir.path}/alias-2200')..writeAsStringSync('KEY');
       final k = at(
