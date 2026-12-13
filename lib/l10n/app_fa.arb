@@ -665,7 +665,7 @@
   "behaviour": "رفتار",
   "optional": "اختیاری",
   "sshAdvanced": "تنظیمات پیشرفته SSH",
-  "sshAdvancedTip": "ProxyCommand، سرور واسط (Jump)، انتقال فایل، مسیر راه دور",
+  "sshAdvancedTip": "انتقال فایل، Mosh، مسیر راه دور، نوع سیستم",
   "sshLegacyAlgorithms": "الگوریتم‌های قدیمی",
   "appearanceAndPlace": "ظاهر و موقعیت مکانی",
   "appearanceAndPlaceTip": "لوگو، مختصات",
@@ -2365,5 +2365,6 @@
   "routeBatchApplyAppend": "افزودن مسیرها",
   "routeBatchKeepEndpoints": "حفظ نشانی و اطلاعات ورود هر سرور",
   "routeBatchAppliedCount": "{count, plural, =1{مسیرها روی ۱ سرور اعمال شد} other{مسیرها روی {count} سرور اعمال شد}}",
-  "routeBatchSkippedCount": "{count, plural, =1{۱ سرور رد شد} other{{count} سرور رد شد}}"
+  "routeBatchSkippedCount": "{count, plural, =1{۱ سرور رد شد} other{{count} سرور رد شد}}",
+  "resolved": "برطرف شد"
 }

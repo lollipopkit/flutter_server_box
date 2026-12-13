@@ -2298,7 +2298,7 @@ class AppLocalizationsKo extends AppLocalizations {
   String get sshAdvanced => 'SSH 고급';
 
   @override
-  String get sshAdvancedTip => 'ProxyCommand, 점프 서버, 파일 전송, 원격 경로';
+  String get sshAdvancedTip => '파일 전송, Mosh, 원격 경로, 시스템 유형';
 
   @override
   String get sshLegacyAlgorithms => '레거시 알고리즘';
@@ -8143,4 +8143,7 @@ class AppLocalizationsKo extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String get resolved => '해결됨';
 }

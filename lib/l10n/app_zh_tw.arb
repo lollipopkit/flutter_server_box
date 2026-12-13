@@ -645,7 +645,7 @@
   "behaviour": "行為",
   "optional": "選用",
   "sshAdvanced": "SSH 進階",
-  "sshAdvancedTip": "ProxyCommand、跳板機、檔案傳輸、遠端路徑",
+  "sshAdvancedTip": "檔案傳輸、Mosh、遠端路徑、系統類型",
   "appearanceAndPlace": "外觀與位置",
   "appearanceAndPlaceTip": "Logo、座標",
   "statusCollection": "狀態收集",
@@ -2354,5 +2354,6 @@
   "routeBatchApplyAppend": "附加路由",
   "routeBatchKeepEndpoints": "保留各伺服器位址與憑證",
   "routeBatchAppliedCount": "{count, plural, other{已套用路由到 {count} 台伺服器}}",
-  "routeBatchSkippedCount": "{count, plural, other{已略過 {count} 台伺服器}}"
+  "routeBatchSkippedCount": "{count, plural, other{已略過 {count} 台伺服器}}",
+  "resolved": "已解決"
 }

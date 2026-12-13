@@ -2413,8 +2413,7 @@ class AppLocalizationsTr extends AppLocalizations {
   String get sshAdvanced => 'SSH gelişmiş';
 
   @override
-  String get sshAdvancedTip =>
-      'ProxyCommand, atlama sunucusu, dosya aktarımı, uzak yol';
+  String get sshAdvancedTip => 'Dosya aktarımı, Mosh, uzak yol, sistem türü';
 
   @override
   String get sshLegacyAlgorithms => 'Eski algoritmalar';
@@ -8445,4 +8444,7 @@ class AppLocalizationsTr extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String get resolved => 'Çözüldü';
 }

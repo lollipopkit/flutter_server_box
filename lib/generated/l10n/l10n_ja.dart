@@ -2295,7 +2295,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get sshAdvanced => 'SSH 詳細';
 
   @override
-  String get sshAdvancedTip => 'ProxyCommand、踏み台、ファイル転送、リモートのパス';
+  String get sshAdvancedTip => 'ファイル転送、Mosh、リモートのパス、システム種別';
 
   @override
   String get sshLegacyAlgorithms => '古いアルゴリズム';
@@ -8143,4 +8143,7 @@ class AppLocalizationsJa extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String get resolved => '解決済み';
 }

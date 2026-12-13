@@ -2439,7 +2439,7 @@ class AppLocalizationsNl extends AppLocalizations {
 
   @override
   String get sshAdvancedTip =>
-      'ProxyCommand, springserver, bestandstransport, extern pad';
+      'Bestandstransport, Mosh, extern pad, systeemtype';
 
   @override
   String get sshLegacyAlgorithms => 'Verouderde algoritmen';
@@ -8528,4 +8528,7 @@ class AppLocalizationsNl extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String get resolved => 'Opgelost';
 }

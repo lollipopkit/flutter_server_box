@@ -3141,7 +3141,7 @@
   "@sshAdvanced": {
     "description": "User-facing label or message for SSH advanced."
   },
-  "sshAdvancedTip": "ProxyCommand, jump server, file transport, remote path",
+  "sshAdvancedTip": "File transport, Mosh, remote path, system type",
   "@sshAdvancedTip": {
     "description": "Help text for the SSH advanced setting or action."
   },
@@ -10213,5 +10213,9 @@
         "type": "int"
       }
     }
+  },
+  "resolved": "Resolved",
+  "@resolved": {
+    "description": "Status badge indicating a past connection error has been resolved."
   }
 }

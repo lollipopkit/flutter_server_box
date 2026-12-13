@@ -2426,8 +2426,7 @@ class AppLocalizationsAz extends AppLocalizations {
   String get sshAdvanced => 'SSH əlavə';
 
   @override
-  String get sshAdvancedTip =>
-      'ProxyCommand, keçid serveri, fayl nəqli, uzaq yol';
+  String get sshAdvancedTip => 'Fayl nəqli, Mosh, uzaq yol, sistem növü';
 
   @override
   String get sshLegacyAlgorithms => 'Köhnə alqoritmlər';
@@ -8446,4 +8445,7 @@ class AppLocalizationsAz extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String get resolved => 'Həll edildi';
 }

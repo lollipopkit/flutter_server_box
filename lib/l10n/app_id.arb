@@ -652,7 +652,7 @@
   "behaviour": "Perilaku",
   "optional": "Opsional",
   "sshAdvanced": "SSH lanjutan",
-  "sshAdvancedTip": "ProxyCommand, server lompat, transport berkas, jalur jarak jauh",
+  "sshAdvancedTip": "Transport berkas, Mosh, jalur jarak jauh, tipe sistem",
   "appearanceAndPlace": "Tampilan & lokasi",
   "appearanceAndPlaceTip": "Logo, koordinat",
   "statusCollection": "Pengumpulan status",
@@ -2354,5 +2354,6 @@
   "routeBatchApplyAppend": "Tambahkan rute",
   "routeBatchKeepEndpoints": "Pertahankan alamat & kredensial setiap server",
   "routeBatchAppliedCount": "{count, plural, other{Rute diterapkan ke {count} server}}",
-  "routeBatchSkippedCount": "{count, plural, other{{count} server dilewati}}"
+  "routeBatchSkippedCount": "{count, plural, other{{count} server dilewati}}",
+  "resolved": "Terselesaikan"
 }

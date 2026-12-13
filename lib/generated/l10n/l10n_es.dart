@@ -2453,7 +2453,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get sshAdvancedTip =>
-      'ProxyCommand, servidor de salto, transporte de archivos, ruta remota';
+      'Transporte de archivos, Mosh, ruta remota, tipo de sistema';
 
   @override
   String get sshLegacyAlgorithms => 'Algoritmos obsoletos';
@@ -8568,4 +8568,7 @@ class AppLocalizationsEs extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String get resolved => 'Resuelto';
 }

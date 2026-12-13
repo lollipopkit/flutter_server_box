@@ -652,7 +652,7 @@
   "behaviour": "動作",
   "optional": "任意",
   "sshAdvanced": "SSH 詳細",
-  "sshAdvancedTip": "ProxyCommand、踏み台、ファイル転送、リモートのパス",
+  "sshAdvancedTip": "ファイル転送、Mosh、リモートのパス、システム種別",
   "appearanceAndPlace": "外観と場所",
   "appearanceAndPlaceTip": "ロゴ、座標",
   "statusCollection": "ステータス収集",
@@ -2354,5 +2354,6 @@
   "routeBatchApplyAppend": "ルートを追加",
   "routeBatchKeepEndpoints": "各サーバーのアドレスと認証情報を保持",
   "routeBatchAppliedCount": "{count, plural, other{{count}台のサーバーにルートを適用しました}}",
-  "routeBatchSkippedCount": "{count, plural, other{{count}台のサーバーをスキップしました}}"
+  "routeBatchSkippedCount": "{count, plural, other{{count}台のサーバーをスキップしました}}",
+  "resolved": "解決済み"
 }

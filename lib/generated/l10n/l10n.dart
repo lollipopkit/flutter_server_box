@@ -4215,7 +4215,7 @@ abstract class AppLocalizations {
   /// Help text for the SSH advanced setting or action.
   ///
   /// In en, this message translates to:
-  /// **'ProxyCommand, jump server, file transport, remote path'**
+  /// **'File transport, Mosh, remote path, system type'**
   String get sshAdvancedTip;
 
   /// User-facing label or message for SSH legacy algorithms.
@@ -14410,6 +14410,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{count, plural, =1{Skipped 1 server} other{Skipped {count} servers}}'**
   String routeBatchSkippedCount(int count);
+
+  /// Status badge indicating a past connection error has been resolved.
+  ///
+  /// In en, this message translates to:
+  /// **'Resolved'**
+  String get resolved;
 }
 
 class _AppLocalizationsDelegate

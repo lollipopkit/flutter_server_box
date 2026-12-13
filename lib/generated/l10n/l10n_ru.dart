@@ -2436,7 +2436,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get sshAdvancedTip =>
-      'ProxyCommand, промежуточный сервер, передача файлов, путь на сервере';
+      'Передача файлов, Mosh, путь на сервере, тип системы';
 
   @override
   String get sshLegacyAlgorithms => 'Устаревшие алгоритмы';
@@ -8511,4 +8511,7 @@ class AppLocalizationsRu extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String get resolved => 'Решено';
 }

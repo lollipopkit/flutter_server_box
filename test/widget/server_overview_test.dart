@@ -77,12 +77,12 @@ void main() {
     return status;
   }
 
-  void record({required bool ok}) =>
+  void record({required bool ok, DateTime? timestamp}) =>
       Stores.connectionStats.recordConnection(
         ConnectionStat(
           serverId: id,
           serverName: 'web',
-          timestamp: DateTime.now(),
+          timestamp: timestamp ?? DateTime.now(),
           result: ok ? ConnectionResult.success : ConnectionResult.timeout,
           errorMessage: ok ? '' : 'Connection timed out',
           durationMs: 120,
@@ -94,6 +94,7 @@ void main() {
     required double width,
     ServerStatus? status,
     StatusLayoutStyle? style,
+    ServerConn conn = ServerConn.finished,
   }) async {
     tester.view.physicalSize = Size(width, 600);
     tester.view.devicePixelRatio = 1;
@@ -118,7 +119,7 @@ void main() {
     );
     final notifier = container.read(serverProvider(id).notifier);
     notifier.updateStatus(status ?? sampled());
-    notifier.updateConnection(ServerConn.finished);
+    notifier.updateConnection(conn);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
   }
@@ -196,11 +197,47 @@ void main() {
     expect(find.textContaining('120 ms'), findsWidgets);
   });
 
-  testWidgets('failed event tints the indicator red', (tester) async {
+  testWidgets('active failed event tints the indicator red', (tester) async {
     record(ok: false);
-    await pump(tester, width: 390);
+    await pump(tester, width: 390, conn: ServerConn.failed);
 
     expect(eventDot(tester), StatePalette.failed);
+  });
+
+  testWidgets('resolved failure is marked resolved when server is healthy', (
+    tester,
+  ) async {
+    record(ok: false);
+    await pump(tester, width: 900, conn: ServerConn.finished);
+
+    // Pill is no longer tinted red and shows resolved indicator.
+    expect(eventDot(tester), isNull);
+    expect(find.byIcon(Icons.check_circle_outline), findsOneWidget);
+    expect(find.textContaining(l10n.resolved), findsOneWidget);
+
+    // Expanding drawer shows the historical error with a resolved badge.
+    await tester.tap(find.byIcon(Icons.expand_more));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.textContaining('Connection timed out'), findsOneWidget);
+    expect(find.text(l10n.resolved), findsOneWidget);
+  });
+
+  testWidgets('failure followed by newer success is marked resolved even when disconnected', (
+    tester,
+  ) async {
+    final t1 = DateTime.now().subtract(const Duration(minutes: 5));
+    final t2 = DateTime.now().subtract(const Duration(minutes: 1));
+    record(ok: false, timestamp: t1);
+    record(ok: true, timestamp: t2);
+    await pump(tester, width: 900, conn: ServerConn.disconnected);
+
+    // Pill shows latest successful connection (green), not active red failure.
+    expect(eventDot(tester), StatePalette.running);
+    await tester.tap(find.byIcon(Icons.expand_more));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text(l10n.resolved), findsOneWidget);
   });
 
   testWidgets('an alert reading outranks a normal connection and marks its meter', (
