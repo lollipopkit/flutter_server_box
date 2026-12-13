@@ -736,6 +736,53 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
     );
   }
 
+  Widget _buildAppBarTitle(
+    BuildContext context, {
+    required String title,
+    required ffi.PluginInfo? plugin,
+    required String? selectedLabel,
+    required List<(String id, String label)> choices,
+  }) {
+    if (selectedLabel == null) return Text(title);
+    if (plugin == null || choices.length <= 1) {
+      return TwoLineText(up: title, down: selectedLabel);
+    }
+    final subColor = Theme.of(context).colorScheme.onSurfaceVariant;
+    return InkWell(
+      borderRadius: BorderRadius.circular(8),
+      onTap: () => _pickServer(plugin, choices),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.center,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(title, style: UIs.text15, overflow: TextOverflow.ellipsis),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Text(
+                    selectedLabel,
+                    style: UIs.text11.copyWith(color: subColor),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                const SizedBox(width: 2),
+                Icon(
+                  Icons.keyboard_arrow_down_rounded,
+                  size: 14,
+                  color: subColor,
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final asyncState = ref.watch(pluginsProvider);
@@ -759,7 +806,6 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
         : choices
               .firstWhere((e) => e.$1 == _serverId, orElse: () => choices.first)
               .$2;
-    final okColor = PluginGlyphBadge.resolveTone(context, 'ok');
     final warnColor = PluginGlyphBadge.resolveTone(context, 'warn');
 
     final hasCurrentUi = _uiTreeServerId == _serverId;
@@ -790,8 +836,14 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
           appBar: sink != null
               ? null
               : CustomAppBar(
-                  title: Text(plugin?.title ?? _pluginId),
-            actions: [
+                  title: _buildAppBarTitle(
+                    context,
+                    title: plugin?.title ?? _pluginId,
+                    plugin: plugin,
+                    selectedLabel: selectedLabel,
+                    choices: choices,
+                  ),
+                  actions: [
               if (currentSpec != null)
                 ValueListenableBuilder<bool>(
                   valueListenable: _reactiveController.busyListenable,
@@ -834,26 +886,6 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
                           ),
                         ),
                     ],
-                  ),
-                ),
-              if (plugin != null && selectedLabel != null)
-                Padding(
-                  padding: const EdgeInsets.only(right: 4),
-                  child: ActionChip(
-                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
-                    labelPadding: const EdgeInsets.only(right: 4),
-                    avatar: Icon(Icons.circle, size: 8, color: okColor),
-                    label: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 92),
-                      child: Text(
-                        selectedLabel,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 12),
-                      ),
-                    ),
-                    visualDensity: VisualDensity.compact,
-                    onPressed: () => _pickServer(plugin, choices),
                   ),
                 ),
               if (plugin != null)
