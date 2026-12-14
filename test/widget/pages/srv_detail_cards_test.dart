@@ -80,14 +80,17 @@ void main() {
 
     final gpuTileFinder = find.ancestor(
       of: find.text(ServerDetailCards.gpu.toStr),
-      matching: find.byType(SwitchListTile),
+      matching: find.byType(ListTile),
     );
-    expect(tester.widget<SwitchListTile>(gpuTileFinder).value, isFalse);
+    bool on(Finder tile) => tester
+        .widget<SwitchX>(find.descendant(of: tile, matching: find.byType(SwitchX)))
+        .value;
+    expect(on(gpuTileFinder), isFalse);
 
     // Re-enable GPU
     await tester.tap(gpuTileFinder);
     await tester.pump();
-    expect(tester.widget<SwitchListTile>(gpuTileFinder).value, isTrue);
+    expect(on(gpuTileFinder), isTrue);
     expect(
       Stores.setting.detailCardDisabled.fetch(),
       isNot(contains(ServerDetailCards.gpu.name)),
@@ -96,12 +99,12 @@ void main() {
     // Disable About
     final aboutTileFinder = find.ancestor(
       of: find.text(ServerDetailCards.about.toStr),
-      matching: find.byType(SwitchListTile),
+      matching: find.byType(ListTile),
     );
-    expect(tester.widget<SwitchListTile>(aboutTileFinder).value, isTrue);
+    expect(on(aboutTileFinder), isTrue);
     await tester.tap(aboutTileFinder);
     await tester.pump();
-    expect(tester.widget<SwitchListTile>(aboutTileFinder).value, isFalse);
+    expect(on(aboutTileFinder), isFalse);
     expect(
       Stores.setting.detailCardDisabled.fetch(),
       contains(ServerDetailCards.about.name),

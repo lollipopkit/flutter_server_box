@@ -91,7 +91,8 @@ pub struct Apps {
     cache: PathBuf,
     /// `<database dir>/apps/data/<app id>`: each app's own folder.
     data: PathBuf,
-    backends: Mutex<HashMap<String, Arc<Backend>>>,
+    /// One cell per component, so concurrent first calls compile it once.
+    backends: Mutex<HashMap<String, Arc<tokio::sync::OnceCell<Arc<Backend>>>>>,
     jobs: Mutex<HashMap<String, Slot>>,
     pub calls: Arc<tokio::sync::Semaphore>,
     pub job_slots: Arc<tokio::sync::Semaphore>,
@@ -115,19 +116,31 @@ impl Apps {
     /// The backend whose component's digest is [sha256], compiled from
     /// [bytes] (read only when it is not loaded yet) off the executor.
     pub async fn backend(&self, sha256: &str, bytes: impl FnOnce() -> Option<Vec<u8>> + Send + 'static) -> Result<Arc<Backend>, String> {
-        if let Some(b) = self.backends.locked().get(sha256) {
-            return Ok(b.clone());
-        }
+        let cell = self.backends.locked().entry(sha256.to_string()).or_default().clone();
         let (sha, cache) = (sha256.to_string(), self.cache.clone());
-        let backend = tokio::task::spawn_blocking(move || {
-            let bytes = bytes().ok_or("missing")?;
-            Backend::load(&bytes, &sha, &cache)
-        })
-        .await
-        .map_err(|e| e.to_string())??;
-        let backend = Arc::new(backend);
-        self.backends.locked().insert(sha256.to_string(), backend.clone());
-        Ok(backend)
+        let result = cell
+            .get_or_try_init(|| async move {
+                let backend = tokio::task::spawn_blocking(move || {
+                    let bytes = bytes().ok_or("missing")?;
+                    Backend::load(&bytes, &sha, &cache)
+                })
+                .await
+                .map_err(|e| e.to_string())??;
+                Ok(Arc::new(backend))
+            })
+            .await
+            .cloned();
+        if result.is_err() {
+            // Avoid leaking an empty OnceCell entry after a failed load when no
+            // other caller holds the same cell.
+            let mut backends = self.backends.locked();
+            if backends.get(sha256).is_some_and(|cur| {
+                Arc::ptr_eq(cur, &cell) && !cell.initialized() && Arc::strong_count(&cell) == 2
+            }) {
+                backends.remove(sha256);
+            }
+        }
+        result
     }
 
     /// A package went (removed or replaced): its compiled component too.

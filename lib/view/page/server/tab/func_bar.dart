@@ -49,16 +49,30 @@ class ServerOpenFuncBar extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final si = ref.watch(serverProvider(id));
-    final (entries: btns, any: any) = serverDetailFuncBtns(si);
+    // What the row draws, not the whole state: the status poll replaces that
+    // every few seconds.
+    final (:spi, :access, :hasContent, :displayIp) = ref.watch(
+      serverProvider(id).select(
+        (s) => (
+          spi: s.spi,
+          access: s.agentAccess,
+          hasContent: serverDetailHasContent(s),
+          displayIp: topStrip ? _pickDisplayIp(s) : null,
+        ),
+      ),
+    );
+    final (entries: btns, any: any) = serverDetailFuncBtnsOf(
+      spi,
+      access,
+      hasContent: hasContent,
+    );
     // A machine with nothing to show yet keeps the row, greyed: the
     // entries have not gone away, there is simply no connection to do any
     // of them through, and the positions are worth keeping. A machine that
     // is reachable and can serve none of them has no row — what belongs in
     // its place is the page's own explanation.
-    final show = serverDetailHasContent(si) ? any : btns.isNotEmpty;
+    final show = hasContent ? any : btns.isNotEmpty;
     if (!show) return const SizedBox.shrink();
-    final displayIp = topStrip ? _pickDisplayIp(si) : null;
     // Rises/drops with the card rather than arriving on its own once the
     // movement is over. With less motion asked for it fades where it is.
     final rise = context.reduceMotion
@@ -72,7 +86,7 @@ class ServerOpenFuncBar extends ConsumerWidget {
           enterDelay: Duration.zero,
           enterDuration: Duration.zero,
           child: ServerFuncBar(
-            spi: si.spi,
+            spi: spi,
             btns: btns,
             topStrip: topStrip,
             trailing: displayIp == null

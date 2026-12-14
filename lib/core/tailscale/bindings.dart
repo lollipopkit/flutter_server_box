@@ -405,52 +405,43 @@ final class TailscaleNativeBindings {
     }
   }
 
-  (int code, Uint8List bytes) connRead(
-    int connId,
-    int maxBytes,
-    int timeoutMs,
-  ) {
-    final buf = calloc<ffi.Uint8>(maxBytes);
-    final outRead = calloc<ffi.Int32>();
-    try {
-      final code = _connRead(
-        connId,
-        buf.cast<ffi.Void>(),
-        maxBytes,
-        timeoutMs,
-        outRead,
-      );
-      final n = outRead.value;
-      if (n <= 0) return (code, Uint8List(0));
-      return (code, Uint8List.fromList(buf.asTypedList(n)));
-    } finally {
-      calloc.free(buf);
-      calloc.free(outRead);
-    }
+  /// Reads at most [buf]'s capacity into it. The bytes are a view of [buf],
+  /// valid until its next use: copy them before reading again.
+  (int code, Uint8List bytes) connRead(int connId, ConnBuffer buf, int timeoutMs) {
+    buf._len.value = 0;
+    final code = _connRead(
+      connId,
+      buf._data.cast<ffi.Void>(),
+      buf.capacity,
+      timeoutMs,
+      buf._len,
+    );
+    final n = buf._len.value;
+    if (n <= 0) return (code, Uint8List(0));
+    final clamped = n > buf.capacity ? buf.capacity : n;
+    return (code, buf._data.asTypedList(clamped));
   }
 
+  /// Writes the start of [data], at most [buf]'s capacity, through [buf];
+  /// answers how much went.
   (int code, int written) connWrite(
     int connId,
+    ConnBuffer buf,
     Uint8List data,
     int timeoutMs,
   ) {
     if (data.isEmpty) return (0, 0);
-    final buf = calloc<ffi.Uint8>(data.length);
-    final outWritten = calloc<ffi.Int32>();
-    try {
-      buf.asTypedList(data.length).setAll(0, data);
-      final code = _connWrite(
-        connId,
-        buf.cast<ffi.Void>(),
-        data.length,
-        timeoutMs,
-        outWritten,
-      );
-      return (code, outWritten.value);
-    } finally {
-      calloc.free(buf);
-      calloc.free(outWritten);
-    }
+    final n = data.length < buf.capacity ? data.length : buf.capacity;
+    buf._data.asTypedList(n).setRange(0, n, data);
+    buf._len.value = 0;
+    final code = _connWrite(
+      connId,
+      buf._data.cast<ffi.Void>(),
+      n,
+      timeoutMs,
+      buf._len,
+    );
+    return (code, buf._len.value);
   }
 
   int connCloseWrite(int connId) => _connCloseWrite(connId);
@@ -545,5 +536,35 @@ final class TailscaleNativeBindings {
       calloc.free(outConn);
       calloc.free(outErr);
     }
+  }
+}
+
+/// Native memory a connection's reader or writer keeps for its whole life:
+/// one allocation, rather than one (zeroed) per read or write.
+final class ConnBuffer {
+  factory ConnBuffer(int capacity) {
+    RangeError.checkValueInInterval(capacity, 1, 0x7fffffff, 'capacity');
+    final data = malloc<ffi.Uint8>(capacity);
+    try {
+      final len = calloc<ffi.Int32>();
+      return ConnBuffer._(capacity, data, len);
+    } catch (_) {
+      malloc.free(data);
+      rethrow;
+    }
+  }
+
+  ConnBuffer._(this.capacity, this._data, this._len);
+
+  final int capacity;
+  final ffi.Pointer<ffi.Uint8> _data;
+  final ffi.Pointer<ffi.Int32> _len;
+  var _freed = false;
+
+  void free() {
+    if (_freed) return;
+    _freed = true;
+    malloc.free(_data);
+    calloc.free(_len);
   }
 }

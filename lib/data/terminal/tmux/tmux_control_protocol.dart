@@ -249,12 +249,12 @@ final class TmuxControlProtocolParser {
         ? line.substring(1)
         : line.substring(1, firstSpace);
     if (name == 'output') {
-      final output = _parseOutputLine(bytes, extended: false);
+      final output = _parseOutputLine(bytes, line, extended: false);
       if (output != null) events.add(output);
       return;
     }
     if (name == 'extended-output') {
-      final output = _parseOutputLine(bytes, extended: true);
+      final output = _parseOutputLine(bytes, line, extended: true);
       if (output != null) events.add(output);
       return;
     }
@@ -279,11 +279,13 @@ final class TmuxControlProtocolParser {
         guard[2] == block.flags;
   }
 
+  /// [line] is [bytes] decoded as Latin-1, a code unit per byte: an index
+  /// into one is the same index into the other.
   TmuxControlProtocolOutput? _parseOutputLine(
-    Uint8List bytes, {
+    Uint8List bytes,
+    String line, {
     required bool extended,
   }) {
-    final line = latin1.decode(bytes);
     final firstSpace = line.indexOf(' ');
     if (firstSpace < 0) return null;
     final secondSpace = line.indexOf(' ', firstSpace + 1);
@@ -300,7 +302,7 @@ final class TmuxControlProtocolParser {
         ? line.indexOf(' : ', secondSpace + 1) + 3
         : secondSpace + 1;
     if (valueStart < 3) return null;
-    final value = decodeOutputValue(bytes.sublist(valueStart));
+    final value = decodeOutputValue(Uint8List.sublistView(bytes, valueStart));
     return TmuxControlProtocolOutput(paneId, value);
   }
 
@@ -309,12 +311,16 @@ final class TmuxControlProtocolParser {
   /// A backslash followed by three octal digits is one byte. Every other
   /// backslash is passed through unchanged; malformed input is pane data, not
   /// a reason to drop it.
-  static Uint8List decodeOutputValue(List<int> bytes) {
-    final out = BytesBuilder(copy: true);
+  static Uint8List decodeOutputValue(Uint8List bytes) {
+    // Most output escapes nothing (a backslash itself is escaped): one copy.
+    if (!bytes.contains(0x5c)) return Uint8List.fromList(bytes);
+    // Never longer than the input: an escape is four bytes for one.
+    final out = Uint8List(bytes.length);
+    var n = 0;
     for (var i = 0; i < bytes.length; i++) {
       final byte = bytes[i];
       if (byte != 0x5c || i + 3 >= bytes.length) {
-        out.addByte(byte);
+        out[n++] = byte;
         continue;
       }
       var value = 0;
@@ -328,12 +334,12 @@ final class TmuxControlProtocolParser {
         value = value * 8 + digit;
       }
       if (value < 0 || value > 0xff) {
-        out.addByte(byte);
+        out[n++] = byte;
         continue;
       }
-      out.addByte(value);
+      out[n++] = value;
       i += 3;
     }
-    return out.takeBytes();
+    return Uint8List.sublistView(out, 0, n);
   }
 }

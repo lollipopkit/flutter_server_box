@@ -1638,22 +1638,31 @@ final class _UserEditorState extends ConsumerState<_UserEditor> {
               ),
             ),
             if (user == null)
-              SwitchListTile(
-                value: editor.systemAccount,
+              ListTile(
                 title: Text(l10n.userSystemAccount),
-                onChanged: notifier.setSystemAccount,
+                trailing: SwitchX(
+                  value: editor.systemAccount,
+                  onChanged: notifier.setSystemAccount,
+                ),
+                onTap: () => notifier.setSystemAccount(!editor.systemAccount),
               ),
             if (user == null)
-              SwitchListTile(
-                value: editor.createHome,
+              ListTile(
                 title: Text(l10n.userCreateHome),
-                onChanged: notifier.setCreateHome,
+                trailing: SwitchX(
+                  value: editor.createHome,
+                  onChanged: notifier.setCreateHome,
+                ),
+                onTap: () => notifier.setCreateHome(!editor.createHome),
               ),
             if (user != null)
-              SwitchListTile(
-                value: editor.moveHome,
+              ListTile(
                 title: Text(l10n.userMoveHome),
-                onChanged: notifier.setMoveHome,
+                trailing: SwitchX(
+                  value: editor.moveHome,
+                  onChanged: notifier.setMoveHome,
+                ),
+                onTap: () => notifier.setMoveHome(!editor.moveHome),
               ),
           ],
         ),
@@ -1723,6 +1732,8 @@ final class _GroupEditorState extends ConsumerState<_GroupEditor> {
   Widget build(BuildContext context) {
     final group = widget.group;
     final systemGroup = ref.watch(_usersBoolFlagProvider(_stateKey));
+    void setSystemGroup(bool value) =>
+        ref.read(_usersBoolFlagProvider(_stateKey).notifier).set(value);
     return SheetScaffold(
       title: Text(group == null ? libL10n.add : libL10n.edit),
       actions: [
@@ -1749,12 +1760,13 @@ final class _GroupEditorState extends ConsumerState<_GroupEditor> {
               suggestion: false,
             ),
             if (group == null)
-              SwitchListTile(
-                value: systemGroup,
+              ListTile(
                 title: Text(l10n.userSystemGroup),
-                onChanged: (value) => ref
-                    .read(_usersBoolFlagProvider(_stateKey).notifier)
-                    .set(value),
+                trailing: SwitchX(
+                  value: systemGroup,
+                  onChanged: setSystemGroup,
+                ),
+                onTap: () => setSystemGroup(!systemGroup),
               ),
           ],
         ),

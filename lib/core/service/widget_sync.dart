@@ -140,6 +140,15 @@ final class WidgetSync {
   final _deletions = <String, Future<void>>{};
   final _edits = <ScopedEndpointSlotKey, Future<void>>{};
 
+  /// The revokes in flight, settled: for a test that must not tear its
+  /// stores down under one. Loops until no newly queued slot revokes remain.
+  @visibleForTesting
+  Future<void> get editsSettledForTest async {
+    while (_edits.isNotEmpty) {
+      await Future.wait(_edits.values.toList());
+    }
+  }
+
   /// The endpoint an edit's revoke covered, so the backstop leaves it alone.
   final _editedFrom = <ScopedEndpointSlotKey, String>{};
 

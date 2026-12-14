@@ -160,6 +160,44 @@ fn answers_app_result(ty: &Type) -> bool {
         ]
 }
 
+/// Writes [bytes] to [cached] whole or not at all: a file of its own, then
+/// renamed, so no reader ever maps a part of one (`deserialize_file` trusts
+/// what it reads). Best effort: without it the component compiles again.
+fn store_compiled(cache: &Path, cached: &Path, bytes: &[u8]) {
+    use std::io::Write;
+
+    if std::fs::create_dir_all(cache).is_err() {
+        return;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(cache, std::fs::Permissions::from_mode(0o700));
+    }
+    let Ok(suffix) = crate::utils::secrets::random_hex(8) else { return };
+    let tmp = cached.with_extension(format!("part-{suffix}"));
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let persisted = opts
+        .open(&tmp)
+        .and_then(|mut f| {
+            f.write_all(bytes)?;
+            // Flush compiled bytes before renaming into `<sha256>.cwasm`,
+            // which `Component::deserialize_file` trusts without re-validating.
+            f.sync_all()
+        })
+        .is_ok();
+    if persisted && std::fs::rename(&tmp, cached).is_ok() {
+        return;
+    }
+    let _ = std::fs::remove_file(&tmp);
+}
+
 impl Backend {
     /// From the component's bytes ([sha256] their digest), through [cache]:
     /// a directory only this agent writes, `<sha256>.cwasm` made on first
@@ -176,11 +214,7 @@ impl Backend {
             Err(_) => {
                 let c = Component::from_binary(engine, bytes).map_err(|e| format!("not a component: {e}"))?;
                 if let Ok(serialized) = c.serialize() {
-                    let _ = std::fs::create_dir_all(cache);
-                    let tmp = cached.with_extension("part");
-                    if std::fs::write(&tmp, serialized).is_ok() {
-                        let _ = std::fs::rename(&tmp, &cached);
-                    }
+                    store_compiled(cache, &cached, &serialized);
                 }
                 c
             }

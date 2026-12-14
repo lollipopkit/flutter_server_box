@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:dartssh2/dartssh2.dart';
 import 'package:fl_lib/fl_lib.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:server_box/core/diag.dart';
 import 'package:server_box/core/extension/context/locale.dart';
@@ -94,9 +95,10 @@ class PortForwardNotifier extends _$PortForwardNotifier {
     });
     final storeSub = Stores.portForward.watch().listen((_) {
       if (_disposed || _clearing || !ref.mounted) return;
-      state = state.copyWith(
-        configs: Stores.portForward.forServer(serverId),
-      );
+      // Every server's forwards share the store: another's edit leaves these.
+      final configs = Stores.portForward.forServer(serverId);
+      if (listEquals(configs, state.configs)) return;
+      state = state.copyWith(configs: configs);
     });
     ref.onDispose(() {
       unawaited(storeSub.cancel());

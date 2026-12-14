@@ -807,56 +807,6 @@ final class TailscaleManager {
     }
   }
 
-  /// Dials a `dart:io` [Socket] bridged to [account]'s tailnet, suitable for
-  /// `HttpClient.connectionFactory` (Monitor HTTP over Tailscale).
-  Future<Socket> connectSocket(
-    TailscaleAccount account,
-    String host,
-    int port, {
-    Duration timeout = const Duration(seconds: 15),
-    String? stateRoot,
-  }) async {
-    final (:socket, abort: _) = await connectSocketWithAbort(
-      account,
-      host,
-      port,
-      timeout: timeout,
-      stateRoot: stateRoot,
-    );
-    return socket;
-  }
-
-  /// `HttpClient.connectionFactory` helper for dialing through [account].
-  ConnectionTask<Socket> startConnect(
-    TailscaleAccount account,
-    String host,
-    int port, {
-    Duration timeout = const Duration(seconds: 15),
-    String? stateRoot,
-  }) {
-    var cancelled = false;
-    void Function()? abortConn;
-    final future = connectSocketWithAbort(
-      account,
-      host,
-      port,
-      timeout: timeout,
-      stateRoot: stateRoot,
-    ).then((res) {
-      if (cancelled) {
-        res.abort();
-        throw const SocketException('Connection attempt cancelled');
-      }
-      abortConn = res.abort;
-      return res.socket;
-    });
-    future.ignore();
-    return ConnectionTask.fromSocket(future, () {
-      cancelled = true;
-      abortConn?.call();
-    });
-  }
-
   Future<void> _runTrackedClose(
     String accountId,
     Future<void> Function() action,

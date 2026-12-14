@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/ssh/proxy_command_socket.dart';
 
@@ -69,5 +71,43 @@ void main() {
         );
       }
     });
+  });
+
+  group('ProxyCommandSocket teardown', () {
+    test(
+      'destroy completes done even when stream was never listened',
+      () async {
+        final socket = await ProxyCommandSocket.connect(
+          command: 'sleep 30',
+          host: 'localhost',
+          port: 22,
+          user: 'fixture',
+          originalHost: 'localhost',
+          jump: '',
+        );
+        socket.destroy();
+        await socket.done.timeout(const Duration(seconds: 2));
+      },
+      skip: Platform.isWindows,
+    );
+
+    test(
+      'destroy completes done even when a grandchild holds stdout open',
+      () async {
+        final socket = await ProxyCommandSocket.connect(
+          command: '(sleep 30) & sleep 30',
+          host: 'localhost',
+          port: 22,
+          user: 'fixture',
+          originalHost: 'localhost',
+          jump: '',
+        );
+        final sub = socket.stream.listen((_) {});
+        addTearDown(sub.cancel);
+        socket.destroy();
+        await socket.done.timeout(const Duration(seconds: 2));
+      },
+      skip: Platform.isWindows,
+    );
   });
 }

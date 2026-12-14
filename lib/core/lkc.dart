@@ -53,7 +53,11 @@ abstract final class Lkc {
     }
     // A token says nothing of it: the plugin registers at launch either way.
     // iOS asks once; later it answers with what the user chose.
-    ApnsToken().requestPermission();
+    unawaited(
+      ApnsToken().requestPermission().catchError(
+        (Object e, StackTrace s) => Loggers.app.warning('APNs permission', e, s),
+      ),
+    );
     if (_apnsToken != null) {
       unawaited(_registerPush());
       return;

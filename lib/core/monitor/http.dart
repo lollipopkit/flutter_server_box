@@ -15,6 +15,7 @@ import 'package:server_box/core/route/failures.dart';
 import 'package:server_box/core/route/loopback_bridge.dart';
 import 'package:server_box/core/route/route_transport.dart';
 import 'package:server_box/core/utils/cert_fingerprint.dart';
+import 'package:server_box/core/utils/late_value.dart';
 import 'package:server_box/core/utils/secure_endpoint.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/route/node.dart';
@@ -329,6 +330,12 @@ class MonitorHttpClient {
   bool get supportsStreamHalfClose => _supportsStreamHalfClose;
   bool _supportsStreamHalfClose = false;
 
+  /// [supportsStreamHalfClose] once [capabilities] has answered on this
+  /// client, null before: an agent's features do not change under one client.
+  bool? get knownStreamHalfClose =>
+      _capabilitiesRead ? _supportsStreamHalfClose : null;
+  var _capabilitiesRead = false;
+
   Future<void> _login() {
     final existing = _loginFuture;
     if (existing != null) return existing;
@@ -380,6 +387,9 @@ class MonitorHttpClient {
         );
       }
       _token = token;
+      // Re-authentication may follow an agent restart or version change.
+      _capabilitiesRead = false;
+      _supportsStreamHalfClose = false;
       _session().options.headers['Authorization'] = 'Bearer $token';
     } on DioException catch (e) {
       if (_disposed) return;
@@ -1389,6 +1399,7 @@ class MonitorHttpClient {
       );
       _supportsStreamHalfClose =
           caps.features.contains(MonitorFeature.streamHalfClose);
+      _capabilitiesRead = true;
       return caps;
     });
   }
@@ -1490,8 +1501,11 @@ class MonitorHttpClient {
             // The same endpoint the status poll uses, so it trusts the same
             // certificate.
             customClient: client,
-          ).timeout(
+          ).timeoutDisposing(
             timeout ?? const Duration(seconds: 15),
+            // Upgraded just past the limit: closed, or it holds a session the
+            // agent keeps for it.
+            dispose: (stale) => stale.close(),
             onTimeout: () => throw MonitorHttpErr(
               type: MonitorHttpErrType.net,
               message: 'Timed out opening the monitor $purpose',

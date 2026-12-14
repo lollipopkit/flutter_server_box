@@ -620,22 +620,17 @@ extension on _MonitorPushEditPageState {
         ? _templates.keys
         : widget.args.pushTypes;
     final types = {...offered, s.type}.toList();
-    return ListTile(
-      leading: const Icon(MingCute.send_plane_line),
-      title: Text(l10n.pushType),
-      trailing: DropdownButton<String>(
-        value: s.type,
-        underline: const SizedBox.shrink(),
-        items: [
-          for (final type in types)
-            DropdownMenuItem(value: type, child: Text(type)),
-        ],
-        onChanged: (type) {
-          if (type == null || type == s.type) return;
-          _notifier.setType(type);
-        },
-      ),
-    ).cardx;
+    return InputDropdown<String>(
+      value: s.type,
+      items: types,
+      itemText: (type) => type,
+      label: l10n.pushType,
+      icon: MingCute.send_plane_line,
+      onChanged: (type) {
+        if (type == s.type) return;
+        _notifier.setType(type);
+      },
+    );
   }
 
   Widget _buildField(_Field field) {

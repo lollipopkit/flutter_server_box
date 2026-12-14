@@ -122,18 +122,23 @@ final class BakSyncer extends SyncIface<MergeableBackup, Object?> {
     int milliDelay = 0,
   }) async {
     if (SchemaVersion.readsAhead) return;
-    final target = rs ?? remoteStorage;
-    // Only with somewhere to sync to: without a remote the base returns at
-    // once, and there is no password question to ask.
-    if (target == null) return super.sync(throttleMilli: throttleMilli, rs: rs, milliDelay: milliDelay);
-    final pwd = await SecureStoreProps.bakPwd.read();
+    return super.sync(throttleMilli: throttleMilli, rs: rs, milliDelay: milliDelay);
+  }
+
+  /// Here rather than in [sync]: past the pause, the delay and the throttle,
+  /// so a reset ([runPaused]) is not raced by an edit's sync making the key
+  /// again, and a burst of edits asks the keychain once.
+  @override
+  Future<bool> prepare(RemoteStorage<Object?> rs) async {
+    final pwd = await SecureStoreProps.bakPwd.read(limited: false);
     if (pwd == null || pwd.isEmpty) {
       Diag.crumb(SbDiag.sync, 'skipped', data: {'why': 'no password'});
-      return;
+      return false;
     }
     try {
       // Nothing is read or written while the password does not open it.
-      await keyOf(target);
+      await keyOf(rs);
+      return true;
     } catch (e, s) {
       // Said as the sync's failure, as one the base runs into is.
       lastFailure.value = e;
@@ -144,9 +149,8 @@ final class BakSyncer extends SyncIface<MergeableBackup, Object?> {
       } else {
         Loggers.app.warning('Sync key', e, s);
       }
-      return;
+      return false;
     }
-    return super.sync(throttleMilli: throttleMilli, rs: rs, milliDelay: milliDelay);
   }
 
   @override
@@ -154,7 +158,7 @@ final class BakSyncer extends SyncIface<MergeableBackup, Object?> {
     remoteTooNew.value = null;
     _remote = null;
     final content = await File(path).readAsBytes();
-    final pwd = await SecureStoreProps.bakPwd.read();
+    final pwd = await SecureStoreProps.bakPwd.read(limited: false);
     try {
       // Only decrypting (in rage's isolate) and decoding leave this isolate:
       // they read nothing but their arguments. Prefs, secure storage and
@@ -167,10 +171,9 @@ final class BakSyncer extends SyncIface<MergeableBackup, Object?> {
       // mandatory) is inherited once ([inheritLegacyRemote]).
       final Uint8List plain;
       if (SyncKeyring.sealedToKey(content)) {
-        // With the keys of the syncs on here: the remote of the cycle that
-        // downloaded it is one of them, whichever that was. The one it is
-        // set to now is opened first, so a password it refuses stops here.
-        if (remoteStorage case final rs?) await keyOf(rs);
+        // With the keys of the syncs on here, the cycle's own opened first,
+        // so a password it refuses stops here.
+        if (cycleRemote case final rs?) await keyOf(rs);
         plain = await SyncKeyring.openAny(content);
       } else {
         plain = await BackupV2.unlock(content, pwd);
@@ -284,7 +287,7 @@ final class BakSyncer extends SyncIface<MergeableBackup, Object?> {
     // anyway.
     // Again if the last one could not open the remote's key: the password
     // may be the right one by now.
-    await inheritLegacyRemote().timeout(const Duration(seconds: 30), onTimeout: () {});
+    await inheritLegacyRemote(rs ?? cycleRemote).timeout(const Duration(seconds: 30), onTimeout: () {});
 
     final tooNew = remoteTooNew.value;
     if (tooNew != null) {
@@ -297,7 +300,7 @@ final class BakSyncer extends SyncIface<MergeableBackup, Object?> {
       return;
     }
     Diag.crumb(SbDiag.sync, 'upload');
-    final target = rs ?? remoteStorage;
+    final target = rs ?? cycleRemote ?? remoteStorage;
     if (target == null) return super.backup(target);
     // The cycle's own remote: a password that does not open its key stops
     // the upload here.
@@ -320,13 +323,13 @@ final class BakSyncer extends SyncIface<MergeableBackup, Object?> {
     await blobs.sweep();
   }
 
-  /// The inherit in flight, awaited by [backup] so an upload cannot overtake
-  /// it.
-  Future<void>? _inheriting;
+  /// The inherit in flight per remote ([RemoteStorage.identity]), awaited by
+  /// [backup] so an upload cannot overtake it.
+  final _inheriting = <String, Future<void>>{};
 
   /// A new launch, as far as [inheritLegacyRemote] is concerned.
   @visibleForTesting
-  void forgetInheritForTest() => _inheriting = null;
+  void forgetInheritForTest() => _inheriting.clear();
 
   /// Reads the newest remote file an older build synced to, once, so
   /// upgrading doesn't look like a fresh start.
@@ -348,14 +351,34 @@ final class BakSyncer extends SyncIface<MergeableBackup, Object?> {
   /// "not yet" into "never" for the rest of the launch.
   ///
   /// TODO: remove with the rest of the v2/v3 compatibility shims.
-  Future<void> inheritLegacyRemote() {
+  ///
+  /// [rs]: the remote to inherit on, the configured one when null.
+  Future<void> inheritLegacyRemote([RemoteStorage<Object?>? rs]) {
     if (SchemaVersion.readsAhead) return Future.value();
-    final rs = remoteStorage;
+    rs ??= remoteStorage;
     if (rs == null) return Future.value();
-    return _inheriting ??= _inheritLegacyRemote(rs);
+    final id = '${rs.runtimeType}:${rs.identity}';
+    final existing = _inheriting[id];
+    if (existing != null) return existing;
+    late final Future<void> run;
+    run = _inheritLegacyRemote(rs, id, () => _forgetInherit(id, run));
+    return _inheriting[id] = run;
   }
 
-  Future<void> _inheritLegacyRemote(RemoteStorage<Object?> rs) async {
+  void _forgetInherit(String id, Future<void> run) {
+    if (identical(_inheriting[id], run)) {
+      _inheriting.remove(id);
+    }
+  }
+
+  Future<void> _inheritLegacyRemote(
+    RemoteStorage<Object?> rs,
+    String id,
+    VoidCallback forget,
+  ) async {
+    // A legacy file may be plaintext (from before encryption was mandatory):
+    // kept outside the documents, and gone once read.
+    Directory? tmp;
     try {
       if (await rs.exists(Paths.bakName)) return;
       // Only with the password the remote's key opens with: one that does
@@ -363,7 +386,8 @@ final class BakSyncer extends SyncIface<MergeableBackup, Object?> {
       await keyOf(rs);
       for (final name in Miscs.legacyBakFileNames) {
         if (!await rs.exists(name)) continue;
-        final localPath = Paths.doc.joinPath(name);
+        tmp ??= await Directory.systemTemp.createTemp('sb-legacy-bak-');
+        final localPath = tmp.path.joinPath(name);
         await rs.download(relativePath: name, localPath: localPath);
         final mergeable = await fromFile(localPath);
         await mergeable.merge();
@@ -373,18 +397,24 @@ final class BakSyncer extends SyncIface<MergeableBackup, Object?> {
     } on SyncPasswordMismatch {
       // Not an attempt: tried again once the password opens the key, before
       // the first upload makes the versioned file.
-      _inheriting = null;
+      forget();
     } on SyncKeyNotHere {
-      _inheriting = null;
+      forget();
     } on RemoteBackupPasswordMissing {
-      _inheriting = null;
+      forget();
     } on SyncPasswordMissing {
-      _inheriting = null;
+      forget();
     } catch (e, s) {
       // Best-effort: failing to inherit leaves the user with an empty remote
       // they can populate by syncing, which is recoverable. Failing loudly
       // here would block startup over a file that may not even be theirs.
       Loggers.app.warning('Inherit legacy sync file', e, s);
+    } finally {
+      try {
+        await tmp?.delete(recursive: true);
+      } catch (e, s) {
+        Loggers.app.warning('Remove the inherited sync file', e, s);
+      }
     }
   }
 
@@ -427,7 +457,7 @@ final class BakSyncer extends SyncIface<MergeableBackup, Object?> {
   static Future<void> forgetCheckpoint() async {
     await beforeForgetCheckpointForTest?.call();
     bakSync._remote = null;
-    bakSync._inheriting = null;
+    bakSync._inheriting.clear();
     remoteTooNew.value = null;
     await _checkpoint.remove();
   }

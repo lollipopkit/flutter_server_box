@@ -23,17 +23,57 @@ class ProxyCommandSocket implements HalfClosableSshSocket {
   ProxyCommandSocket._({
     required this._process,
     required this._processGroupId,
-    required this._stream,
+    required this._stdoutController,
     required this._sink,
-    required this._done,
+    required this._stderrSub,
     this._release,
   }) {
+    unawaited(
+      _stdoutController.done.whenComplete(_completeDone).catchError((_) {}),
+    );
+    _stdoutController
+      ..onListen = () {
+        if (_ending || _stdoutController.isClosed) {
+          unawaited(_stdoutController.close());
+          _completeDone();
+          return;
+        }
+        _stdoutSub = _process.stdout.listen(
+          (data) {
+            if (_ending || _stdoutController.isClosed) return;
+            _stdoutController.add(
+              data is Uint8List ? data : Uint8List.fromList(data),
+            );
+          },
+          onError: (Object error, StackTrace stackTrace) {
+            if (_stdoutController.isClosed) return;
+            _stdoutController.addError(error, stackTrace);
+          },
+          onDone: () {
+            if (!_stdoutController.isClosed) {
+              unawaited(_stdoutController.close());
+            }
+          },
+        );
+      }
+      ..onPause = (() => _stdoutSub?.pause())
+      ..onResume = (() => _stdoutSub?.resume())
+      ..onCancel = (() {
+        final sub = _stdoutSub;
+        _stdoutSub = null;
+        if (!_stdoutController.isClosed) {
+          unawaited(_stdoutController.close());
+        }
+        _completeDone();
+        return sub?.cancel();
+      });
+
     // The guest stays "in use" — and so cannot be deleted — for exactly as
     // long as the proxy runs.
     // A command that ends by itself frees its guest; one being ended here is
     // freed once its tree is gone (close, destroy).
     unawaited(
-      _done.whenComplete(() {
+      _doneCompleter.future.whenComplete(() {
         if (!_ending) _releaseOnce();
       }).catchError((_) {}),
     );
@@ -41,12 +81,33 @@ class ProxyCommandSocket implements HalfClosableSshSocket {
 
   final Process _process;
   final int? _processGroupId;
-  final Stream<Uint8List> _stream;
+  final StreamController<Uint8List> _stdoutController;
   final IOSink _sink;
-  final Future<void> _done;
+  final Completer<void> _doneCompleter = Completer<void>();
+  final StreamSubscription<List<int>> _stderrSub;
   final void Function()? _release;
+  StreamSubscription<List<int>>? _stdoutSub;
   var _released = false;
   var _ending = false;
+
+  void _completeDone() {
+    if (!_doneCompleter.isCompleted) _doneCompleter.complete();
+  }
+
+  void _closeStreams() {
+    final stdoutSub = _stdoutSub;
+    _stdoutSub = null;
+    if (stdoutSub != null) {
+      unawaited(stdoutSub.cancel().catchError((Object _) {}));
+    }
+    unawaited(_stderrSub.cancel().catchError((Object _) {}));
+    if (!_stdoutController.isClosed) {
+      unawaited(_stdoutController.close().catchError((Object _) {}));
+    }
+    // Single-subscription StreamController.done stays pending if nobody ever
+    // listened, so complete `done` explicitly on teardown.
+    _completeDone();
+  }
 
   void _releaseOnce() {
     if (_released) return;
@@ -149,21 +210,10 @@ class ProxyCommandSocket implements HalfClosableSshSocket {
       rethrow;
     }
     final processGroupId = await ProcessTree.groupId(process);
+    // Read only while the SSH side reads: a pause reaches the pipe, so a slow
+    // consumer slows the proxy instead of buffering its output here.
     final stdoutController = StreamController<Uint8List>();
-
-    process.stdout.listen(
-      (data) {
-        final chunk = Uint8List.fromList(data);
-        stdoutController.add(chunk);
-      },
-      onError: (Object error, StackTrace stackTrace) {
-        stdoutController.addError(error, stackTrace);
-      },
-      onDone: () {
-        stdoutController.close();
-      },
-    );
-    process.stderr.listen(
+    final stderrSub = process.stderr.listen(
       (data) {
         const maxLoggedBytes = 4096;
         final capped = data.length <= maxLoggedBytes
@@ -188,14 +238,12 @@ class ProxyCommandSocket implements HalfClosableSshSocket {
     // otherwise leave SSHSocket.done pending forever, while a shell that
     // exits non-zero after forwarding ended would incorrectly report a
     // transport failure.
-    final done = stdoutController.done;
-
     return ProxyCommandSocket._(
       process: process,
       processGroupId: processGroupId,
-      stream: stdoutController.stream,
+      stdoutController: stdoutController,
       sink: process.stdin,
-      done: done,
+      stderrSub: stderrSub,
       release: guest?.release,
     );
   }
@@ -256,24 +304,25 @@ class ProxyCommandSocket implements HalfClosableSshSocket {
   }
 
   @override
-  Stream<Uint8List> get stream => _stream;
+  Stream<Uint8List> get stream => _stdoutController.stream;
 
   @override
   StreamSink<List<int>> get sink => _sink;
 
   @override
-  Future<void> get done => _done;
+  Future<void> get done => _doneCompleter.future;
 
   @override
   Future<void> close() async {
     // Kill first so a child that ignores stdin EOF does not block close().
     _ending = true;
     final ended = ProcessTree.terminate(_process, _processGroupId);
+    _closeStreams();
     try {
       await _sink.close().timeout(const Duration(seconds: 2));
     } catch (_) {}
     try {
-      await _done.timeout(const Duration(seconds: 2)).catchError((_) {});
+      await done.timeout(const Duration(seconds: 2)).catchError((_) {});
     } catch (_) {}
     // Ensure the process is gone even if the above timed out.
     try {
@@ -303,6 +352,10 @@ class ProxyCommandSocket implements HalfClosableSshSocket {
     // The guest is free once the tree is gone, not when it is asked to go.
     _ending = true;
     unawaited(ProcessTree.terminate(_process, _processGroupId).whenComplete(_releaseOnce));
+    // Nothing is read or written from here: a grandchild holding the pipes
+    // open must not keep them, or [done], waiting.
+    _closeStreams();
+    unawaited(_sink.close().then<void>((_) {}, onError: (Object _) {}));
   }
 
   @override

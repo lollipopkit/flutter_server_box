@@ -227,9 +227,16 @@ final class _PortForwardPageState extends ConsumerState<PortForwardPage> {
       }
     }
 
-    final server = ref.watch(serverProvider(widget.args.spi.id));
-    final kinds = portForwardKinds(server);
-    final listenUnavailable = portForwardUnavailable(server, listen: true);
+    // What forwards it can make, not the whole state: the status poll
+    // replaces that every few seconds.
+    final (:kinds, :listenUnavailable) = ref.watch(
+      serverProvider(widget.args.spi.id).select(
+        (s) => (
+          kinds: portForwardKinds(s),
+          listenUnavailable: portForwardUnavailable(s, listen: true),
+        ),
+      ),
+    );
 
     return LayoutBuilder(
       builder: (context, cons) {

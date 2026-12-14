@@ -79,7 +79,7 @@ final class MonitorClient: NSObject {
         let allowInsecure: Bool
     }
 
-    private final class PinnedSessionDelegate: NSObject, URLSessionDelegate {
+    private final class PinnedSessionDelegate: NSObject, URLSessionTaskDelegate {
         let pin: String?
 
         init(pin: String?) {
@@ -103,6 +103,18 @@ final class MonitorClient: NSObject {
             } else {
                 completionHandler(.cancelAuthenticationChallenge, nil)
             }
+        }
+
+        func urlSession(
+            _ session: URLSession,
+            task: URLSessionTask,
+            willPerformHTTPRedirection response: HTTPURLResponse,
+            newRequest request: URLRequest,
+            completionHandler: @escaping (URLRequest?) -> Void
+        ) {
+            // Refused, as the app and the widget refuse them: a 3xx would
+            // otherwise take the bearer token to plaintext HTTP or another host.
+            completionHandler(nil)
         }
     }
 
@@ -132,8 +144,12 @@ final class MonitorClient: NSObject {
             return existing
         }
         let delegate = PinnedSessionDelegate(pin: pin)
+        // Nothing kept on disk (responses, cookies), and the TLS 1.2 floor ATS
+        // normally enforces, which plaintext servers' arbitrary loads lift.
+        let config = URLSessionConfiguration.ephemeral
+        config.tlsMinimumSupportedProtocolVersion = .TLSv12
         let created = URLSession(
-            configuration: .default,
+            configuration: config,
             delegate: delegate,
             delegateQueue: nil
         )
@@ -148,9 +164,12 @@ final class MonitorClient: NSObject {
     /// reverse proxy on the same host, which really is encrypted — and
     /// everything else in plaintext needs the endpoint's own opt-in.
     private static func isSendable(_ url: URL, allowInsecure: Bool) -> Bool {
-        if url.scheme?.lowercased() == "https" { return true }
+        guard let scheme = url.scheme?.lowercased(),
+              let host = url.host?.lowercased(), !host.isEmpty
+        else { return false }
+        if scheme == "https" { return true }
+        guard scheme == "http" else { return false }
         if allowInsecure { return true }
-        guard let host = url.host?.lowercased() else { return false }
         return host == "localhost" || host == "127.0.0.1" || host == "::1"
     }
 

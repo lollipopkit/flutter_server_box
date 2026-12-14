@@ -5,7 +5,8 @@ edition = "2021"
 
 [lib]
 name = "sbm_ffi"
-crate-type = ["cdylib", "staticlib"]
+# Loaded as a bundled dynamic library on every platform (`hook/build.dart`).
+crate-type = ["cdylib"]
 
 [dependencies]
 aes = "0.9"

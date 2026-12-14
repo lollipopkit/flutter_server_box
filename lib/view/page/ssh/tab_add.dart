@@ -203,10 +203,13 @@ class _Launchpad extends StatelessWidget {
               _GroupedCardList(
                 children: [
                   for (var i = 0; i < running.length; i++)
-                    _RunningLaunchTile(
-                      tab: running[i],
-                      onTap: () => onSelectSession(i + 1),
-                      onClose: () => onCloseSessionId(running[i].id),
+                    _listenTab(
+                      running[i],
+                      () => _RunningLaunchTile(
+                        tab: running[i],
+                        onTap: () => onSelectSession(i + 1),
+                        onClose: () => onCloseSessionId(running[i].id),
+                      ),
                     ),
                 ],
               ),
@@ -613,12 +616,16 @@ class _SideBar extends StatelessWidget {
                     padding: const EdgeInsets.fromLTRB(8, 2, 8, 6),
                   ),
                   for (var i = 0; i < tabs.length; i++)
-                    _buildRunningRow(
-                      context,
-                      tab: tabs[i],
-                      index: i + 1,
-                      selected: sessions.index == i + 1,
-                      ok: ok,
+                    _listenTab(
+                      tabs[i],
+                      key: ValueKey('run-${tabs[i].id}'),
+                      () => _buildRunningRow(
+                        context,
+                        tab: tabs[i],
+                        index: i + 1,
+                        selected: sessions.index == i + 1,
+                        ok: ok,
+                      ),
                     ),
                 ],
                 if (showDevice) ...[

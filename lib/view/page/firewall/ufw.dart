@@ -685,11 +685,9 @@ final class _UfwRuleEditorState extends ConsumerState<_UfwRuleEditor> {
               icon: Icons.logout,
               suggestion: false,
             ),
-            ExpansionTile(
+            ExpandTile(
               title: Text(l10n.firewallMoreOptions),
               tilePadding: const EdgeInsets.symmetric(horizontal: 12),
-              shape: const Border(),
-              collapsedShape: const Border(),
               children: [
                 Input(
                   controller: _sourcePortCtrl,
@@ -737,10 +735,13 @@ final class _UfwRuleEditorState extends ConsumerState<_UfwRuleEditor> {
               label: l10n.firewallComment,
               icon: Icons.notes,
             ),
-            SwitchListTile(
-              value: s.prepend,
+            ListTile(
               title: Text(l10n.firewallPrepend),
-              onChanged: notifier.setPrepend,
+              trailing: SwitchX(
+                value: s.prepend,
+                onChanged: notifier.setPrepend,
+              ),
+              onTap: () => notifier.setPrepend(!s.prepend),
             ),
           ],
         ),

@@ -125,13 +125,11 @@ class _PrivateKeyGeneratePageState
         // answer here for almost everyone and it is the default; opening this
         // is for the case where a server refuses it, not something to read on
         // the way past.
-        ExpansionTile(
+        ExpandTile(
           controller: _algorithmTile,
           leading: const Icon(Icons.key),
           title: Text(l10n.sshKeyAlgorithm),
           subtitle: Text(_algorithmLabel(ui.algorithm), style: UIs.textGrey),
-          shape: const RoundedRectangleBorder(),
-          collapsedShape: const RoundedRectangleBorder(),
           children: [
             RadioGroup<SshKeyAlgorithm>(
               groupValue: ui.algorithm,

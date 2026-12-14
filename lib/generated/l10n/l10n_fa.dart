@@ -2292,19 +2292,10 @@ class AppLocalizationsFa extends AppLocalizations {
   String get unitDevices => 'دستگاه';
 
   @override
-  String get unitSensors => 'حسگر';
-
-  @override
   String get unitBatteries => 'باتری';
 
   @override
   String get unitCommands => 'دستور';
-
-  @override
-  String get unitReadings => 'خوانش';
-
-  @override
-  String get unitGpus => 'واحد GPU';
 
   @override
   String get hottest => 'داغ‌ترین';
@@ -2451,41 +2442,12 @@ class AppLocalizationsFa extends AppLocalizations {
       'دستورهای در حال اجرا، دستورهای سفارشی، دستگاه موردنظر برای خواندن';
 
   @override
-  String get tagAllTags => 'همه برچسب‌ها';
-
-  @override
-  String get tagMatching => 'منطبق';
-
-  @override
   String get tagNewHint => 'برچسب جدید';
 
   @override
   String tagCreateFmt(String tag) {
     return 'ایجاد #$tag';
   }
-
-  @override
-  String get tagOnThisServer => 'روی این سرور';
-
-  @override
-  String tagServersFmt(int count) {
-    return '$count سرور';
-  }
-
-  @override
-  String tagOnThisServerFmt(int count) {
-    return '$count مورد در این سرور';
-  }
-
-  @override
-  String get tagMatchesTyped => 'منطبق با عبارت تایپ‌شده';
-
-  @override
-  String get tagEditorTip =>
-      'تایپ کردن، فهرست را فیلتر می‌کند؛ این دکمه برچسب را ایجاد کرده و در یک مرحله به این سرور اضافه می‌کند. تغییر نام از طریق آیکون مداد، نام آن را در هر سروری که دارای آن است تغییر می‌دهد. برچسبی که روی هیچ سروری نباشد هنگام ذخیره ناپدید می‌شود.';
-
-  @override
-  String get tagRenamesOnSave => 'تغییر نام هنگام ذخیره اعمال می‌شود';
 
   @override
   String get scheduledTasks => 'وظایف زمان‌بندی‌شده';
@@ -2797,10 +2759,6 @@ class AppLocalizationsFa extends AppLocalizations {
   String get groupByTag => 'گروه‌بندی بر اساس برچسب';
 
   @override
-  String get groupByTagTip =>
-      'برچسب‌ها در ویرایشگر اختصاصی سرور تنظیم می‌شوند.';
-
-  @override
   String get connecting => 'در حال اتصال…';
 
   @override
@@ -2883,10 +2841,6 @@ class AppLocalizationsFa extends AppLocalizations {
       'Ctrl+Alt+Delete، اتصال مجدد و کنترل‌هایی که در نوار ابزار جا نمی‌شوند اینجا هستند. وقتی جا باشد، تمام‌صفحه دکمه جداگانه‌ای روی نوار ابزار است.';
 
   @override
-  String get remoteDesktopGuidePointerTip =>
-      'همچنین اشاره‌گر مستقیم که در آن لمس انگشت روی هر قسمت باعث کلیک می‌شود.';
-
-  @override
   String get remoteDesktopVncClipboardLatin1Only =>
       'کلیپ‌بورد VNC فقط از متن با کدگذاری Latin-1 پشتیبانی می‌کند.';
 
@@ -2901,10 +2855,6 @@ class AppLocalizationsFa extends AppLocalizations {
 
   @override
   String get remoteDesktopEdit => 'ویرایش ریموت دسکتاپ';
-
-  @override
-  String get remoteDesktopTargetTip =>
-      'مقصد از طریق سرور SSH یا Monitor شناسایی می‌شود. کلمه Localhost به همان دستگاه اشاره دارد.';
 
   @override
   String get remoteDesktopDomain => 'دامنه (اختیاری)';
@@ -6188,9 +6138,6 @@ class AppLocalizationsFa extends AppLocalizations {
   }
 
   @override
-  String get storageBusy => 'تغییر دیگری روی دیسک‌ها در حال اجراست.';
-
-  @override
   String get storageHealthRead => 'خواندن سلامت دیسک';
 
   @override
@@ -7693,12 +7640,6 @@ class AppLocalizationsFa extends AppLocalizations {
   String get uptimerOngoing => 'در جریان';
 
   @override
-  String get uptimerIncidents => 'رخدادها';
-
-  @override
-  String get uptimerMaintenance => 'نگهداری';
-
-  @override
   String get uptimerUpcoming => 'پیشِ رو';
 
   @override
@@ -8024,9 +7965,6 @@ class AppLocalizationsFa extends AppLocalizations {
   String get tailscaleEphemeral => 'گره موقت';
 
   @override
-  String get tailscaleSession => 'نشست';
-
-  @override
   String get tailscaleSignIn => 'ورود';
 
   @override
@@ -8164,89 +8102,82 @@ class AppLocalizationsFa extends AppLocalizations {
   String get settingsGroupConnections => 'اتصال‌ها';
 
   @override
-  String get smartNoPerm => 'Permission required';
+  String get smartNoPerm => 'نیاز به مجوز';
 
   @override
-  String get smartNoPermTip =>
-      'This account cannot read block devices for smartctl. Add it to the disk group, or configure NOPASSWD: /usr/sbin/smartctl in sudoers before enabling passwordless sudo.';
+  String get smartStopSudo => 'غیرفعال‌کردن sudo بدون گذرواژه';
 
   @override
-  String get smartTrySudo => 'Use passwordless sudo';
+  String get smartConfigure => 'پیکربندی';
 
   @override
-  String get smartStopSudo => 'Disable passwordless sudo';
-
-  @override
-  String get smartConfigure => 'Configure';
-
-  @override
-  String get smartPermSheetTitle => 'Configure S.M.A.R.T. access';
+  String get smartPermSheetTitle => 'پیکربندی دسترسی S.M.A.R.T.';
 
   @override
   String get smartPermSheetSub =>
-      'smartctl needs read access to block devices. Choose how to grant permission without triggering sudo alert emails:';
+      'smartctl باید بتواند دستگاه‌های بلوکی را بخواند. روش اعطای دسترسی را بدون ایجاد ایمیل‌های هشدار sudo انتخاب کنید:';
 
   @override
-  String get smartPermTabDisk => 'disk group';
+  String get smartPermTabDisk => 'گروه disk';
 
   @override
   String get smartPermTabSudo => 'NOPASSWD';
 
   @override
   String get smartPermDiskNote =>
-      'Adds the account to the disk group and reconnects SSH so the new group takes effect immediately.';
+      'حساب را به گروه disk اضافه می‌کند و SSH را دوباره وصل می‌کند تا گروه جدید فوراً اعمال شود.';
 
   @override
   String get smartPermMonitorDiskNote =>
-      'Add the Monitor service account to the disk group (SATA/SCSI only) and restart the Monitor service so the new group takes effect.';
+      'حساب سرویس Monitor را به گروه disk اضافه کنید (فقط SATA/SCSI) و سرویس Monitor را دوباره راه‌اندازی کنید تا گروه جدید اعمال شود.';
 
   @override
   String get smartPermSudoNote =>
-      'Writes a scoped sudoers file (/etc/sudoers.d/zz-serverbox-smartctl, 0440) and enables passwordless sudo for smartctl.';
+      'یک فایل sudoers جداگانه (/etc/sudoers.d/zz-serverbox-smartctl، 0440) می‌نویسد و sudo بدون گذرواژه را برای smartctl فعال می‌کند.';
 
   @override
   String get smartPermMonitorSudoNote =>
-      'After writing sudoers, set SBM_SMARTCTL_SUDO=1 on the Monitor service and restart it.';
+      'پس از نوشتن sudoers، مقدار SBM_SMARTCTL_SUDO=1 را برای سرویس Monitor تنظیم و آن را دوباره راه‌اندازی کنید.';
 
   @override
-  String get smartPermApply => 'Configure now';
+  String get smartPermApply => 'اکنون پیکربندی کن';
 
   @override
-  String get smartPermApplying => 'Configuring…';
+  String get smartPermApplying => 'در حال پیکربندی…';
 
   @override
-  String get smartPermApplied => 'S.M.A.R.T. access configured';
+  String get smartPermApplied => 'دسترسی S.M.A.R.T. پیکربندی شد';
 
   @override
-  String get smartPermFailed => 'Configuration failed';
+  String get smartPermFailed => 'پیکربندی ناموفق بود';
 
   @override
-  String get smartPermEnableRecheck => 'Enable & Recheck';
+  String get smartPermEnableRecheck => 'فعال‌سازی و بررسی دوباره';
 
   @override
-  String get smartPermRecheck => 'Recheck';
+  String get smartPermRecheck => 'بررسی دوباره';
 
   @override
-  String get smartOpenTerminal => 'Open SSH Terminal';
+  String get smartOpenTerminal => 'باز کردن ترمینال SSH';
 
   @override
   String permGrantGroupTitle(String group) {
-    return 'Grant $group group access';
+    return 'اعطای دسترسی گروه $group';
   }
 
   @override
   String permGrantGroupSub(String group) {
-    return 'Add this account to the $group group and reconnect SSH so access works without prompting for sudo every time.';
+    return 'این حساب را به گروه $group اضافه کنید و SSH را دوباره وصل کنید تا دسترسی بدون درخواست sudo در هر بار کار کند.';
   }
 
   @override
   String permGrantGroupNote(String group) {
-    return 'Adds the account to the $group group and reconnects SSH so the new group takes effect immediately.';
+    return 'حساب را به گروه $group اضافه می‌کند و SSH را دوباره وصل می‌کند تا گروه جدید فوراً اعمال شود.';
   }
 
   @override
   String permGrantGroupApplied(String group) {
-    return 'Added to $group group';
+    return 'به گروه $group اضافه شد';
   }
 
   @override

@@ -758,12 +758,14 @@ final class _NativeTailscaleConn implements TailscaleConn {
     owner.addOnExitListener(ctrlPort.sendPort, response: -2);
     final ctrlIter = StreamIterator<Object?>(ctrlPort);
     var ownerExited = false;
+    ConnBuffer? native;
     try {
       final bindings = TailscaleNativeBindings.tryLoad();
       if (bindings == null) {
         sendPort.send(-11);
         return;
       }
+      final buf = native = ConnBuffer(chunkSize);
       sendPort.send(ctrlPort.sendPort);
       var credits = initialCredits;
 
@@ -790,9 +792,10 @@ final class _NativeTailscaleConn implements TailscaleConn {
           sendPort.send(0);
           return;
         }
-        final (code, bytes) = bindings.connRead(connId, chunkSize, 0);
+        final (code, bytes) = bindings.connRead(connId, buf, 0);
         if (bytes.isNotEmpty) {
           credits--;
+          // The one copy: out of the native buffer, which the next read uses.
           sendPort.send(TransferableTypedData.fromList([bytes]));
         }
         if (code != 0) {
@@ -803,11 +806,15 @@ final class _NativeTailscaleConn implements TailscaleConn {
     } catch (e, s) {
       sendPort.send(('err', '$e', '$s'));
     } finally {
+      native?.free();
       owner.removeOnExitListener(ctrlPort.sendPort);
       await ctrlIter.cancel();
       ctrlPort.close();
     }
   }
+
+  /// The most one native write takes; a larger payload goes in several.
+  static const _writeChunkSize = 64 * 1024;
 
   static Future<void> _nativeWriteLoop(
     (int, SendPort, int, Isolate) args,
@@ -815,12 +822,14 @@ final class _NativeTailscaleConn implements TailscaleConn {
     final (connId, initPort, writeTimeoutMs, owner) = args;
     final cmdPort = ReceivePort();
     owner.addOnExitListener(cmdPort.sendPort, response: _ownerExitedSentinel);
+    ConnBuffer? native;
     try {
       final bindings = TailscaleNativeBindings.tryLoad();
       if (bindings == null) {
         initPort.send(-11);
         return;
       }
+      final buf = native = ConnBuffer(_writeChunkSize);
       initPort.send(cmdPort.sendPort);
       await for (final msg in cmdPort) {
         if (msg == null) break;
@@ -840,6 +849,7 @@ final class _NativeTailscaleConn implements TailscaleConn {
             final chunk = Uint8List.sublistView(bytes, offset);
             final (code, written) = bindings.connWrite(
               connId,
+              buf,
               chunk,
               writeTimeoutMs,
             );
@@ -857,6 +867,7 @@ final class _NativeTailscaleConn implements TailscaleConn {
         }
       }
     } finally {
+      native?.free();
       owner.removeOnExitListener(cmdPort.sendPort);
       cmdPort.close();
     }
