@@ -27,10 +27,8 @@ use sbm_mcp::{Answer, CallToolResult, Host, Tool, catalog, structured, tool_erro
 use super::fs;
 use super::json;
 use super::machine::{Here, McpCommand};
-use super::process;
 use super::server::{self, AppState};
 use super::stacks;
-use super::storage;
 use super::virt;
 use super::ws::audit::{Action, Event, Kind, Outcome};
 use super::ws::origin_allowed;
@@ -88,27 +86,6 @@ impl Host for TokenHost {
                 let secure = state.tls_active || self.peer.is_some_and(|p| p.ip().is_loopback());
                 structured(server::capabilities_view(state, Some(&self.caller), secure).await)
             }
-            "processes" => {
-                let sort = match arguments.get("sort") {
-                    None => None,
-                    Some(v) => match serde_json::from_value(v.clone()) {
-                        Ok(s) => Some(s),
-                        Err(e) => return tool_error(format!("invalid sort: {e}")),
-                    },
-                };
-                let ascending = match arguments.get("ascending") {
-                    None => None,
-                    Some(v) => match v.as_bool() {
-                        Some(b) => Some(b),
-                        None => return tool_error("ascending must be a boolean"),
-                    },
-                };
-                structured(serde_json::to_value(process::table(state, sort, ascending).await).unwrap_or(Value::Null))
-            }
-            "storage" => match storage::view_body(state).await {
-                Ok(body) => structured(body),
-                Err(code) => tool_error(format!("storage unavailable: {code}")),
-            },
             "virt" => match virt::load_view(state, None).await {
                 Ok(body) => structured(body),
                 Err(e) => tool_error(format!("virtualization load failed: {e}")),

@@ -13,12 +13,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/service/theme_host.dart';
 import 'package:server_box/core/sync/category.dart';
 import 'package:server_box/data/model/container/type.dart';
-import 'package:server_box/data/model/server/benchmark/benchmark_run.dart';
-import 'package:server_box/data/model/server/benchmark/yabs_options.dart';
 import 'package:server_box/data/model/server/pve_config.dart';
 import 'package:server_box/data/model/server/snippet.dart';
 import 'package:server_box/data/res/url.dart';
-import 'package:server_box/data/store/benchmark.dart';
 import 'package:server_box/data/store/entity_store.dart';
 import 'package:server_box/data/store/picked_files.dart';
 import 'package:server_box/data/store/stores.dart';
@@ -282,65 +279,6 @@ void main() {
     expect(log.batches, hasLength(before + 1));
     await sync.sync();
     expect(log.batches, hasLength(before + 1), reason: 'the same key is taken once, and nothing sent twice');
-  });
-
-  test('a finished benchmark reaches the next device, one running does not', () async {
-    final log = _Log();
-    await _device();
-    final spi = seedSshServer(name: 'web', id: 'srv1', host: '10.0.0.2');
-    BenchmarkRun run(String id, BenchmarkStatus status) => BenchmarkRun(
-      id: id,
-      serverId: spi.id,
-      startedAt: DateTime.fromMillisecondsSinceEpoch(1000),
-      finishedAt: status == BenchmarkStatus.running ? null : DateTime.fromMillisecondsSinceEpoch(2000),
-      status: status,
-      options: const YabsOptions(),
-      runDir: '/tmp/b',
-      resultJson: '{}',
-    );
-    Stores.benchmark.put(run('done', BenchmarkStatus.completed));
-    Stores.benchmark.put(run('going', BenchmarkStatus.running));
-    await _sync(log).sync();
-
-    await _device();
-    await _sync(log).sync();
-    expect(Stores.benchmark.get('done')?.resultJson, '{}');
-    expect(Stores.benchmark.get('going'), isNull);
-    Stores.benchmark.remove('done');
-    await _sync(log).sync();
-
-    await _device();
-    await _sync(log).sync();
-    expect(Stores.benchmark.get('done'), isNull);
-  });
-
-  test('a benchmark whose server has not come yet is kept, and written once it has', () async {
-    final log = _Log();
-    await _device();
-    final spi = seedSshServer(name: 'web', id: 'srv2', host: '10.0.0.3');
-    Stores.benchmark.put(BenchmarkRun(
-      id: 'early',
-      serverId: spi.id,
-      startedAt: DateTime.fromMillisecondsSinceEpoch(1000),
-      finishedAt: DateTime.fromMillisecondsSinceEpoch(2000),
-      status: BenchmarkStatus.completed,
-      options: const YabsOptions(),
-      runDir: '/tmp/b',
-      resultJson: '{}',
-    ));
-    final run = Stores.benchmark.read('early')!;
-    final h = SyncRecorder.stampsOf([(BenchmarkStore.c, 'early')])[(BenchmarkStore.c, 'early')]!;
-    final server = EntityRecords.read(Stores.server.table, spi.id);
-    final serverH = SyncRecorder.stampsOf([(Stores.server.table, spi.id)])[(Stores.server.table, spi.id)]!;
-
-    // Another device, reading the run before its server.
-    await _device();
-    await SyncRecords.apply([(c: BenchmarkStore.c, id: 'early', h: h, d: run)]);
-    expect(Stores.benchmark.get('early'), isNull);
-    await SyncRecords.apply([(c: Stores.server.table, id: spi.id, h: serverH, d: server)]);
-    await _sync(log).sync();
-    expect(Stores.benchmark.get('early')?.resultJson, '{}');
-    expect(SqliteDb.instance.select('SELECT k FROM sync_state WHERE k LIKE ?;', ['retry:%']), isEmpty);
   });
 
   test('a server carries its container host and PVE settings', () async {

@@ -42,9 +42,6 @@ import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/main.dart' as app_main;
 import 'package:server_box/view/page/container/container.dart';
 import 'package:server_box/view/page/port_forward.dart';
-import 'package:server_box/view/page/process/process.dart';
-import 'package:server_box/view/page/shares/page.dart';
-import 'package:server_box/view/page/storage/page.dart';
 import 'package:xterm_plus/ui.dart' hide TerminalThemes;
 
 /// Optional comma-separated subset of feature names to capture; empty = all.
@@ -1185,14 +1182,7 @@ void main() {
         (ctx, spi) => ContainerPage.route.go(ctx, SpiRequiredArgs(spi)),
       );
 
-      // 6. process
-      await pushAndSnap(
-        'process',
-        secondary,
-        (ctx, spi) => ProcessPage.route.go(ctx, SpiRequiredArgs(spi)),
-      );
-
-      // 7. services & 8. users migrated to plugins (lk.services, lk.users)
+      // 6. process, 7. services & 8. users migrated to plugins (lk.process, lk.services, lk.users)
       // 9. agent
       if (wanted.contains('agent')) {
         await goTab(AppTab.agent);
@@ -1208,20 +1198,7 @@ void main() {
         await snap('agent');
       }
 
-      // 10. bench
-      if (wanted.contains('bench')) {
-        await goTab(AppTab.benchmark);
-        await _pumpFor(tester, const Duration(seconds: 1));
-        if (isWide() && primary != null) {
-          final savedBench = find.text(primary.name);
-          if (savedBench.evaluate().isNotEmpty) {
-            await tester.tap(savedBench.first);
-            await _pumpFor(tester, const Duration(seconds: 1));
-          }
-        }
-        await snap('bench');
-      }
-
+      // 10. bench migrated to plugin (lk.benchmark)
       // 11. virt (PVE node)
       if (wanted.contains('virt')) {
         await goTab(AppTab.virt);
@@ -1465,20 +1442,7 @@ void main() {
         await snap('remote-desktop');
       }
 
-      // 17. storage
-      await pushAndSnap(
-        'storage',
-        primary,
-        (ctx, spi) => StoragePage.route.go(ctx, SpiRequiredArgs(spi)),
-      );
-
-      // 19. shares
-      await pushAndSnap(
-        'shares',
-        primary,
-        (ctx, spi) => SharesPage.route.go(ctx, SpiRequiredArgs(spi)),
-      );
-
+      // 17. storage & 19. shares migrated to plugins (lk.storage, lk.shares)
       // 21. snippets
       if (wanted.contains('snippets')) {
         await goTab(AppTab.snippet);

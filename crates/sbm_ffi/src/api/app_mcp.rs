@@ -600,7 +600,6 @@ impl From<sbm_parser::script::ShellFunc> for ShellFuncKind {
         match func {
             F::Status => Self::Status,
             F::StatusExt => Self::StatusExt,
-            F::Process => Self::Process,
             F::Shutdown => Self::Shutdown,
             F::Reboot => Self::Reboot,
             F::Suspend => Self::Suspend,
@@ -872,21 +871,36 @@ mod tests {
         let mut req = request(&minted.registry, &minted.token, json!({}));
         req.hosts[0].system = Some(SystemType::Linux);
         req.hosts[0].script = false;
-        let params = json!({ "name": "processes", "arguments": { "host": host_key("spi-1") } });
-        req.body = rpc("tools/call", params).to_string().into_bytes();
-        app_mcp_serve(
-            req,
-            |r| {
-                Box::pin(async move {
-                    match r {
-                        AppMcpRun::Command { entry: Some(entry), .. } => assert_eq!(entry, "sh -s -- -p"),
-                        _ => panic!("no kept script to call"),
+
+        let expected_script = sbm_parser::script::build_script(SystemType::Linux, &Default::default());
+        let observed = std::sync::Arc::new(Mutex::new(None::<(String, Option<String>)>));
+        let observed_cb = observed.clone();
+        let run_fn: &RunFn = &move |r| {
+            let observed_cb = observed_cb.clone();
+            Box::pin(async move {
+                match r {
+                    AppMcpRun::Command { script, entry, .. } => {
+                        *observed_cb.lock().unwrap() = Some((script, entry));
                     }
-                    ran("")
-                })
-            },
-            no_settings,
-        )
-        .await;
+                    AppMcpRun::Script { .. } => panic!("expected stdin script command, got AppMcpRun::Script"),
+                }
+                ran("")
+            })
+        };
+        let machine = AppMachine {
+            host: &req.hosts[0],
+            system: SystemType::Linux,
+            run: run_fn,
+            failure: Mutex::new(None),
+            started: AtomicBool::new(false),
+            acted: AtomicBool::new(false),
+        };
+        machine
+            .run(Run::Script(sbm_parser::script::ShellFunc::Status), 0)
+            .await
+            .unwrap();
+        let (script, entry) = observed.lock().unwrap().take().expect("command invoked");
+        assert_eq!(entry.as_deref(), Some("sh -s -- -s"));
+        assert_eq!(script, expected_script);
     }
 }

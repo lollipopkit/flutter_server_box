@@ -344,10 +344,10 @@ void main() {
     test('are offered to the app-wide Agent, not to a terminal', () async {
       final id = Chats.create();
       await Chats.send(id, 'hello');
-      expect(_tools(seen.last), containsAll(['snippet', 'virt_read', 'benchmark', 'remote_desktop']));
+      expect(_tools(seen.last), containsAll(['snippet', 'virt_read', 'remote_desktop']));
       final t = Chats.create(scope: AgentScope.terminal('srv-1'));
       await Chats.send(t, 'hello');
-      expect(_tools(seen.last).intersection({'snippet', 'virt_read', 'benchmark', 'remote_desktop'}), isEmpty);
+      expect(_tools(seen.last).intersection({'snippet', 'virt_read', 'remote_desktop'}), isEmpty);
     });
 
     test('snippets: read freely, changed with a yes, never set to run by themselves', () async {
@@ -400,14 +400,6 @@ void main() {
       expect(rd.effect({'action': 'connect', 'profile_id': 'rd-1'}), LlmEffect.change);
       await expectLater(rd.run({'action': 'connect', 'profile_id': 'rd-1'}, ctx), throwsA(isA<LlmException>()));
       await expectLater(rd.run({'action': 'connect', 'profile_id': 'nope'}, ctx), throwsA(isA<LlmException>()));
-    });
-
-    test('benchmark: read freely, a run never allowed for good', () async {
-      final bench = tool('benchmark');
-      expect(bench.allowAlways, isFalse);
-      expect(bench.effect({'action': 'run'}), LlmEffect.change);
-      expect(bench.effect({'action': 'read'}), LlmEffect.read);
-      await expectLater(bench.run({'action': 'list', 'server_id': 'nope'}, ctx), throwsA(isA<LlmException>()));
     });
   });
 

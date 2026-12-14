@@ -9,7 +9,6 @@
 //! through a monitor, or on this device.
 
 pub mod containers;
-pub mod processes;
 pub mod tmux;
 mod tools;
 
@@ -120,16 +119,6 @@ pub trait Machine: Send + Sync {
 
 pub(crate) async fn change(m: &dyn Machine, stage: Stage, what: &str, detail: Option<&str>) {
     m.record(Audit::Change { stage, what, detail }).await;
-}
-
-/// Runs POSIX shell [text] as the account itself — or, on Windows, which has
-/// no `sh`, as a command line: what is run there is one PowerShell line.
-pub(crate) async fn shell(m: &dyn Machine, text: &str, room: usize) -> Result<Ran, String> {
-    if m.system() == SystemType::Windows {
-        m.run(Run::Line(text), room).await
-    } else {
-        m.run(Run::Sh(text), room).await
-    }
 }
 
 pub(crate) fn now_millis() -> i64 {

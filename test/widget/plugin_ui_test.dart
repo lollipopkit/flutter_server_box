@@ -17,9 +17,13 @@ import 'package:server_box/generated/l10n/l10n_en.dart';
 import 'package:server_box/src/rust/api/plugin.dart' as ffi;
 import 'package:server_box/view/page/plugin/list.dart';
 import 'package:server_box/view/page/plugin/run.dart';
+import 'package:server_box/view/page/server/card/style.dart';
+import 'package:server_box/view/widget/group_title.dart';
 import 'package:server_box/view/widget/plugin_reactive_view.dart';
 import 'package:server_box/view/widget/plugin_server_card.dart';
 import 'package:server_box/view/widget/plugin_ui.dart';
+import 'package:server_box/view/widget/progress_line.dart';
+import 'package:server_box/view/widget/search_pill.dart';
 
 import '../helpers/route_fixture.dart';
 import '../helpers/test_db.dart';
@@ -358,7 +362,7 @@ void main() {
     expect(find.text('Uptime'), findsOneWidget);
     expect(find.textContaining('DEV · gen 1'), findsOneWidget);
     expect(
-      find.text('${AppLocalizationsEn().pluginPermissions} (1)'),
+      find.text(AppLocalizationsEn().pluginPermissionsPending),
       findsOneWidget,
     );
 
@@ -366,13 +370,13 @@ void main() {
     // then confirm approval on a 390px narrow screen with zero overflow.
     await tester.tap(find.byType(FilledButton).first);
     await tester.pumpAndSettle();
-    expect(find.text('process'), findsOneWidget);
-    await tester.tap(find.text(libL10n.ok).last);
+    expect(find.text('process'), findsWidgets);
+    await tester.tap(find.text(AppLocalizationsEn().pluginGrant).last);
     await tester.pumpAndSettle();
 
     expect(notifier.approveCalls, 1);
     expect(
-      find.text('${AppLocalizationsEn().pluginPermissions} (1)'),
+      find.text(AppLocalizationsEn().pluginPermissionsPending),
       findsNothing,
     );
   });
@@ -438,7 +442,7 @@ void main() {
 
     await tester.tap(find.byType(FilledButton).first);
     await tester.pumpAndSettle();
-    await tester.tap(find.text(libL10n.ok).last);
+    await tester.tap(find.text(AppLocalizationsEn().pluginGrant).last);
     await tester.pumpAndSettle();
     expect(notifier.approveCalls, 1);
     expect(adapter.cardCalls, greaterThanOrEqualTo(2));
@@ -990,6 +994,54 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('#4'), findsOneWidget);
     expect(adapter.cardCalls, 4);
+
+    // Crisp style renders uppercase title without nested CardX.
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [pluginServiceProvider.overrideWithValue(svc)],
+        child: MaterialApp(
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: PluginServerCard(
+              plugin: makePlugin(2),
+              serverId: 'srv-2',
+              style: StatusLayoutStyle.crisp,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('NATIVE DEMO'), findsOneWidget);
+    expect(find.byType(CardX), findsNothing);
+  });
+
+  testWidgets('PluginUiView compact mode avoids nested CardX and SelectableText', (
+    tester,
+  ) async {
+    const root = PluginUiColumn(
+      children: [
+        PluginUiStat(label: 'Running', value: '12', delta: 'ok'),
+        PluginUiKvRow(label: 'Uptime', value: '3d'),
+        PluginUiMarkdown(data: '**Summary**'),
+        PluginUiEmpty(title: 'Nothing running', icon: 'info'),
+      ],
+    );
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: PluginUiView(root: root, compact: true),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Running'), findsOneWidget);
+    expect(find.text('12'), findsOneWidget);
+    expect(find.text('Nothing running'), findsOneWidget);
+    expect(find.byType(CardX), findsNothing);
+    expect(find.byType(EmptyMark), findsNothing);
+    expect(find.byType(SelectableText), findsNothing);
   });
 
   testWidgets(
@@ -1204,10 +1256,172 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final searchRect = tester.getRect(find.byType(TextField));
+    final searchRect = tester.getRect(find.byType(SearchPill));
     final buttonRect = tester.getRect(find.text('New'));
     expect(searchRect.width, greaterThan(250));
     expect(buttonRect.right, greaterThan(340));
+  });
+
+  testWidgets('PluginReactiveView reuses fl_lib widgets for Markdown, Select, ChipGroup, Switch, Progress, and SectionHeader', (
+    tester,
+  ) async {
+    final remoteCalls = <(String, Map<String, Object?>)>[];
+    final spec = PluginUiSpec(
+      initialState: const {
+        'q': 'hello',
+        'mode': 'fast',
+        'filter': 'all',
+        'tags': ['a'],
+        'enabled': false,
+        'progress': 0.5,
+      },
+      root: const PluginUiColumn(
+        children: [
+          PluginUiSectionHeader(
+            label: 'Very Long Section Title For Narrow Viewport',
+            countKey: 'mode',
+          ),
+          PluginUiSearchBar(id: 'sb', bind: 'q'),
+          PluginUiMarkdown(data: '![remote](https://example.com/a.png)'),
+          PluginUiSelect(
+            id: 'mode_sel',
+            label: 'Mode',
+            value: 'fast',
+            bind: 'mode',
+            options: [
+              PluginUiOption(value: 'fast', label: 'Fast'),
+              PluginUiOption(value: 'safe', label: 'Safe'),
+              PluginUiOption(value: 'safe', label: 'Safe Duplicate'),
+            ],
+            action: PluginUiActionRemote(action: 'mode_changed', sendKeys: ['mode']),
+          ),
+          PluginUiChipGroup(
+            id: 'filter_chips',
+            selected: ['all'],
+            bind: 'filter',
+            multi: false,
+            options: [
+              PluginUiOption(value: 'all', label: 'All'),
+              PluginUiOption(value: 'all', label: 'All Duplicate'),
+              PluginUiOption(value: 'err', label: 'Errors'),
+            ],
+            action: PluginUiActionRemote(action: 'filter_changed', sendKeys: ['filter']),
+          ),
+          PluginUiChipGroup(
+            id: 'tag_chips',
+            selected: ['a'],
+            bind: 'tags',
+            multi: true,
+            options: [
+              PluginUiOption(value: 'a', label: 'Alpha'),
+              PluginUiOption(value: 'b', label: 'Beta'),
+            ],
+          ),
+          PluginUiSwitch(
+            id: 'en_sw',
+            label: 'Enable feature',
+            value: false,
+            bind: 'enabled',
+          ),
+          PluginUiProgress(label: 'Sync', valueKey: 'progress'),
+          PluginUiEmpty(title: 'Nothing here'),
+        ],
+      ),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: PluginReactiveView(
+                sessionId: 'fllib-reuse-test',
+                spec: spec,
+                onRemoteAction: (action, payload, {required isPoll}) async {
+                  remoteCalls.add((action, payload));
+                  return const PluginUiActionResult();
+                },
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(GroupTitle), findsOneWidget);
+    expect(find.byType(PluginSafeMarkdown), findsOneWidget);
+    expect(find.byType(InputDropdown<String>), findsOneWidget);
+    expect(find.byType(ChoiceWidget<String>), findsNWidgets(2));
+    expect(find.byType(ProgressLine), findsOneWidget);
+    expect(find.byType(EmptyMark), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    // SearchPill clear button resets the bound store key to empty string.
+    await tester.tap(find.byIcon(Icons.close));
+    await tester.pumpAndSettle();
+    expect(find.text('hello'), findsNothing);
+
+    // Re-tapping active single-select chip must not dispatch a spurious remote action.
+    await tester.tap(find.text('All'));
+    await tester.pumpAndSettle();
+    expect(remoteCalls, isEmpty);
+
+    // Selecting a different single-select chip dispatches once with the new value.
+    await tester.tap(find.text('Errors'));
+    await tester.pumpAndSettle();
+    expect(remoteCalls, hasLength(1));
+    expect(remoteCalls.last.$1, 'filter_changed');
+    expect(remoteCalls.last.$2, {'filter': 'err'});
+
+    // InputDropdown opens menu and updates bound key + dispatches action.
+    await tester.tap(find.byType(InputDropdown<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Safe'));
+    await tester.pumpAndSettle();
+    expect(remoteCalls, hasLength(2));
+    expect(remoteCalls.last.$1, 'mode_changed');
+    expect(remoteCalls.last.$2, {'mode': 'safe'});
+
+    // Tapping the switch's ListTile label toggles SwitchX via row tap.
+    expect(tester.widget<SwitchX>(find.byType(SwitchX)).value, isFalse);
+    await tester.tap(find.text('Enable feature'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<SwitchX>(find.byType(SwitchX)).value, isTrue);
+  });
+
+  testWidgets('ProgressLine handles NaN, out-of-range values, and percentage semantics', (tester) async {
+    final handle = tester.ensureSemantics();
+    try {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: [
+                ProgressLine(value: 0.5),
+                ProgressLine(value: double.nan),
+                ProgressLine(value: 2.5),
+                ProgressLine(value: -0.5),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(
+        tester.getSemantics(find.byType(ProgressLine).first).getSemanticsData().value,
+        '50%',
+      );
+      expect(
+        tester.getSemantics(find.byType(ProgressLine).at(1)).getSemanticsData().value,
+        isEmpty,
+      );
+    } finally {
+      handle.dispose();
+    }
   });
 
   testWidgets(

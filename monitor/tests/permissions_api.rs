@@ -391,6 +391,7 @@ async fn a_plaintext_link_only_reads() {
         let req = TestRequest::with_uri(path)
             .method(method)
             .peer_addr(remote)
+            .header(sbm_parser::protocol::HEADER, sbm_parser::protocol::PROTOCOL.to_string())
             .header("Authorization", format!("Bearer {token}"));
         match body {
             Some(body) => req.json(&body).to_request(),
@@ -409,8 +410,6 @@ async fn a_plaintext_link_only_reads() {
         (Method::GET, "/api/v1/live", None),
         (Method::DELETE, "/api/v1/live/devices/1", None),
         (Method::GET, "/api/v1/push", None),
-        (Method::GET, "/api/v1/storage", None),
-        (Method::GET, "/api/v1/shares", None),
         (Method::POST, "/api/v1/stacks/refresh", None),
         (Method::PUT, "/api/v1/bmc", Some(json!({ "targets": [] }))),
         (Method::DELETE, "/api/v1/virt/pve", None),

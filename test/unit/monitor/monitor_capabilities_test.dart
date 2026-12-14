@@ -206,8 +206,8 @@ void main() {
 
     test('a refusal with no reason gets the plain answer', () {
       expect(
-        ServerFuncBtn.process.unavailableReason(agentOnly, MonitorAccess.none),
-        l10n.funcUnavailableFmt(ServerFuncBtn.process.toStr),
+        ServerFuncBtn.container.unavailableReason(agentOnly, MonitorAccess.none),
+        l10n.funcUnavailableFmt(ServerFuncBtn.container.toStr),
       );
     });
 

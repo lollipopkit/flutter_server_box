@@ -205,15 +205,6 @@ flutter:
     - assets/catalog/
     # Bundled first-party Wasmtime Component Model plugins (`.fsba`).
     - assets/plugins/
-    # Yet Another Bench Script, vendored verbatim under WTFPL and pinned by
-    # `YabsScript.upstreamCommit`. Shipped rather than piped from the network
-    # on the server: `curl | bash` fixes no version and verifies nothing, and
-    # raw.githubusercontent.com is unreachable from a good share of the hosts
-    # people run this against. Refresh with `scripts/update-yabs.sh`.
-    #
-    # base64, because App Store validation rejects a bundled `.sh` — see
-    # `YabsScript.assetPath`. A shell script cannot be added to this list.
-    - assets/yabs.b64
     # The Agent's built-in skill, the very files Claude Code reads in this
     # repository — one copy, see `LlmHost.builtinSkills`.
     - .claude/skills/serverbox-help/

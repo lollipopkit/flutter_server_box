@@ -75,7 +75,6 @@ abstract final class Tables {
     'remote_desktop_profile',
     'conn_stat',
     'server_dist',
-    'benchmark_run',
     'tombstone',
     'sync_state',
     'sync_record',

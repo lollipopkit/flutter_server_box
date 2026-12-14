@@ -3,6 +3,60 @@ import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/data/model/plugin/ui_node.dart';
 import 'package:server_box/view/widget/group_title.dart';
+import 'package:server_box/view/widget/progress_line.dart';
+
+/// Deduplicates plugin-provided option lists by value (first wins) so widgets
+/// keyed by option value (`ChoiceWidget`, `SegmentedTabs`, `InputDropdown`)
+/// never hit duplicate-key or duplicate-checked-item errors on untrusted input.
+List<PluginUiOption> dedupePluginUiOptions(List<PluginUiOption> options) {
+  final seen = <String>{};
+  return [
+    for (final o in options)
+      if (seen.add(o.value)) o,
+  ];
+}
+
+/// Safe Markdown renderer for untrusted plugin output: blocks remote image
+/// loading and restricts link taps to `http`/`https` schemes only.
+final class PluginSafeMarkdown extends StatelessWidget {
+  final String data;
+  final bool selectable;
+
+  const PluginSafeMarkdown({
+    super.key,
+    required this.data,
+    this.selectable = true,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final primaryColor = Theme.of(context).colorScheme.primary;
+    return MarkdownBody(
+      data: data,
+      selectable: selectable,
+      extensionSet: MarkdownUtils.extensionSet,
+      styleSheet: MarkdownStyleSheet(a: TextStyle(color: primaryColor)),
+      onTapLink: (_, href, _) async {
+        if (href == null || href.isEmpty) return;
+        final uri = Uri.tryParse(href);
+        if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) {
+          return;
+        }
+        await href.launchUrl();
+      },
+      imageBuilder: (uri, _, alt) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.image_outlined, size: 17),
+          UIs.width7,
+          Flexible(
+            child: Text(alt?.isNotEmpty == true ? alt! : uri.toString()),
+          ),
+        ],
+      ),
+    );
+  }
+}
 
 /// Resolves a semantic [PluginUiTone] to the active Material color scheme.
 Color resolvePluginUiTone(BuildContext context, PluginUiTone? tone) {
@@ -60,6 +114,8 @@ IconData resolvePluginUiIcon(String name) => switch (name) {
   'tune' => Icons.tune,
   'layers' => Icons.layers_outlined,
   'network' || 'wifi' => Icons.wifi,
+  'speed' => Icons.speed_rounded,
+  'compare' || 'compare_arrows' => Icons.compare_arrows_rounded,
   _ => Icons.extension_outlined,
 };
 
@@ -91,11 +147,17 @@ class PluginUiView extends StatefulWidget {
   final PluginUiActionCallback? onAction;
   final bool busy;
 
+  /// Compact mode for embedding inside server detail cards: avoids nested
+  /// [CardX] shells, uses tabular numeric typography matching native detail
+  /// cards, and keeps text non-selectable so parent card taps pass through.
+  final bool compact;
+
   const PluginUiView({
     super.key,
     required this.root,
     this.onAction,
     this.busy = false,
+    this.compact = false,
   });
 
   @override
@@ -184,14 +246,6 @@ class _PluginUiViewState extends State<PluginUiView> {
     widget.onAction?.call(id, {'values': _formSnapshot(), ...extra});
   }
 
-  static List<PluginUiOption> _dedupeOptions(List<PluginUiOption> options) {
-    final seen = <String>{};
-    return [
-      for (final opt in options)
-        if (seen.add(opt.value)) opt,
-    ];
-  }
-
   static double _clampSpacing(double? spacing, double fallback) {
     if (spacing == null || !spacing.isFinite) return fallback;
     return spacing.clamp(0.0, 64.0);
@@ -257,47 +311,79 @@ class _PluginUiViewState extends State<PluginUiView> {
         );
       },
     ),
-    PluginUiCard(:final title, :final subtitle, :final children) => CardX(
-      child: Padding(
-        padding: const EdgeInsets.all(14),
+    PluginUiCard(:final title, :final subtitle, :final children) => () {
+      final body = Padding(
+        padding: EdgeInsets.all(widget.compact ? 10 : 14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           spacing: 8,
           children: [
             if (title != null && title.isNotEmpty)
-              Text(title, style: Theme.of(context).textTheme.titleMedium),
+              Text(
+                title,
+                style: widget.compact
+                    ? const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      )
+                    : Theme.of(context).textTheme.titleMedium,
+              ),
             if (subtitle != null && subtitle.isNotEmpty)
               Text(subtitle, style: UIs.text12Grey),
             for (final c in children) _buildNode(context, c),
           ],
         ),
-      ),
-    ),
-    PluginUiSettingsGroup(:final title, :final children) => Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (title != null && title.isNotEmpty) GroupTitle(title),
-        CardX(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (var i = 0; i < children.length; i++) ...[
-                if (i > 0)
-                  Divider(
-                    height: Hairline.thickness,
-                    thickness: Hairline.thickness,
-                    color: Hairline.color(context),
-                  ),
-                _buildNode(context, children[i]),
-              ],
-            ],
+      );
+      if (widget.compact) {
+        return Container(
+          decoration: BoxDecoration(
+            color: Theme.of(
+              context,
+            ).colorScheme.surfaceContainerHighest.withValues(alpha: 0.35),
+            borderRadius: BorderRadius.circular(10),
           ),
-        ),
-      ],
-    ),
+          child: body,
+        );
+      }
+      return CardX(child: body);
+    }(),
+    PluginUiSettingsGroup(:final title, :final children) => () {
+      final list = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var i = 0; i < children.length; i++) ...[
+            if (i > 0)
+              Divider(
+                height: Hairline.thickness,
+                thickness: Hairline.thickness,
+                color: Hairline.color(context),
+              ),
+            _buildNode(context, children[i]),
+          ],
+        ],
+      );
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (title != null && title.isNotEmpty) GroupTitle(title),
+          if (widget.compact)
+            Container(
+              decoration: BoxDecoration(
+                color: Theme.of(
+                  context,
+                ).colorScheme.surfaceContainerHighest.withValues(alpha: 0.35),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: list,
+            )
+          else
+            CardX(child: list),
+        ],
+      );
+    }(),
     PluginUiListTile(
       :final title,
       :final subtitle,
@@ -315,57 +401,126 @@ class _PluginUiViewState extends State<PluginUiView> {
         onTap: actionId == null ? null : () => _emit(actionId),
       ),
     PluginUiKvRow(:final label, :final value, :final monospace) => Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
+      padding: EdgeInsets.symmetric(
+        vertical: 4,
+        horizontal: widget.compact ? 0 : 2,
+      ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(
             flex: 2,
-            child: Text(label, style: UIs.text13Grey),
+            child: Text(
+              label,
+              maxLines: widget.compact ? 1 : null,
+              overflow: widget.compact ? TextOverflow.ellipsis : null,
+              style: widget.compact ? UIs.text12Grey : UIs.text13Grey,
+            ),
           ),
           const SizedBox(width: 12),
           Expanded(
             flex: 3,
-            child: SelectableText(
-              value,
-              textAlign: TextAlign.end,
-              style: monospace
-                  ? const TextStyle(fontFamily: 'monospace', fontSize: 13)
-                  : Theme.of(context).textTheme.bodyMedium,
-            ),
+            child: widget.compact
+                ? Text(
+                    value,
+                    textAlign: TextAlign.end,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontFamily: monospace ? 'monospace' : null,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  )
+                : SelectableText(
+                    value,
+                    textAlign: TextAlign.end,
+                    style: monospace
+                        ? const TextStyle(fontFamily: 'monospace', fontSize: 13)
+                        : Theme.of(context).textTheme.bodyMedium,
+                  ),
           ),
         ],
       ),
     ),
     PluginUiStat(:final label, :final value, :final delta, :final tone) =>
-      CardX(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            spacing: 2,
-            children: [
-              Text(label, style: UIs.text12Grey),
-              Text(
-                value,
-                style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                  color: _toneColor(context, tone),
+      widget.compact
+          ? Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: Theme.of(
+                  context,
+                ).colorScheme.surfaceContainerHighest.withValues(alpha: 0.35),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                spacing: 2,
+                children: [
+                  Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: UIs.text11Grey,
+                  ),
+                  Text(
+                    value,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: _toneColor(context, tone),
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                  if (delta != null && delta.isNotEmpty)
+                    Text(
+                      delta,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: UIs.text11Grey,
+                    ),
+                ],
+              ),
+            )
+          : CardX(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 2,
+                  children: [
+                    Text(label, style: UIs.text12Grey),
+                    Text(
+                      value,
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                        color: _toneColor(context, tone),
+                      ),
+                    ),
+                    if (delta != null && delta.isNotEmpty)
+                      Text(delta, style: UIs.text12Grey),
+                  ],
                 ),
               ),
-              if (delta != null && delta.isNotEmpty)
-                Text(delta, style: UIs.text12Grey),
-            ],
-          ),
-        ),
-      ),
+            ),
     PluginUiBadge(:final text, :final icon, :final tone) => Container(
-      padding: EdgeInsets.fromLTRB(icon != null ? 9 : 8, 4, 11, 4),
+      padding: widget.compact
+          ? EdgeInsets.fromLTRB(icon != null ? 7 : 8, 3, 9, 3)
+          : EdgeInsets.fromLTRB(icon != null ? 9 : 8, 4, 11, 4),
       decoration: BoxDecoration(
         color: tone == null
-            ? Theme.of(context).colorScheme.surfaceContainer
+            ? Theme.of(context).colorScheme.surfaceContainerHighest.withValues(
+                alpha: widget.compact ? 0.45 : 1.0,
+              )
             : _toneColor(context, tone).withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: BorderRadius.circular(widget.compact ? 7 : 999),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -373,7 +528,7 @@ class _PluginUiViewState extends State<PluginUiView> {
           if (icon != null) ...[
             Icon(
               _resolveIcon(icon),
-              size: 14,
+              size: widget.compact ? 13 : 14,
               color: tone == null
                   ? Theme.of(context).colorScheme.onSurfaceVariant
                   : _toneColor(context, tone),
@@ -386,11 +541,14 @@ class _PluginUiViewState extends State<PluginUiView> {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: 12,
-                fontWeight: tone == null ? FontWeight.normal : FontWeight.w500,
+                fontSize: widget.compact ? 11.5 : 12,
+                fontWeight: widget.compact || tone != null
+                    ? FontWeight.w600
+                    : FontWeight.normal,
                 color: tone == null
                     ? Theme.of(context).colorScheme.onSurface
                     : _toneColor(context, tone),
+                fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
           ),
@@ -398,11 +556,21 @@ class _PluginUiViewState extends State<PluginUiView> {
       ),
     ),
     PluginUiText(:final text, :final style, :final monospace, :final tone) =>
-      SelectableText(
-        text,
-        style: _textStyle(context, style, monospace, tone),
-      ),
-    PluginUiMarkdown(:final data) => MarkdownBody(data: data, selectable: true),
+      widget.compact
+          ? Text(
+              text,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: _textStyle(context, style, monospace, tone),
+            )
+          : SelectableText(
+              text,
+              style: _textStyle(context, style, monospace, tone),
+            ),
+    PluginUiMarkdown(:final data) => PluginSafeMarkdown(
+      data: data,
+      selectable: !widget.compact,
+    ),
     PluginUiLogView(:final lines) => Container(
       width: double.infinity,
       padding: const EdgeInsets.all(10),
@@ -410,10 +578,17 @@ class _PluginUiViewState extends State<PluginUiView> {
         color: Theme.of(context).colorScheme.surfaceContainerHighest,
         borderRadius: BorderRadius.circular(10),
       ),
-      child: SelectableText(
-        lines.join('\n'),
-        style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
-      ),
+      child: widget.compact
+          ? Text(
+              lines.join('\n'),
+              maxLines: 6,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+            )
+          : SelectableText(
+              lines.join('\n'),
+              style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+            ),
     ),
     PluginUiProgress(:final value, :final label) => Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -422,7 +597,7 @@ class _PluginUiViewState extends State<PluginUiView> {
       children: [
         if (label != null && label.isNotEmpty)
           Text(label, style: UIs.text12Grey),
-        LinearProgressIndicator(value: value?.clamp(0.0, 1.0)),
+        ProgressLine(value: value),
       ],
     ),
     PluginUiButton(
@@ -482,10 +657,21 @@ class _PluginUiViewState extends State<PluginUiView> {
                       cells: [
                         for (var i = 0; i < columns.length; i++)
                           DataCell(
-                            SelectableText(
-                              i < row.length ? row[i] : '',
-                              style: Theme.of(context).textTheme.bodySmall,
-                            ),
+                            widget.compact
+                                ? Text(
+                                    i < row.length ? row[i] : '',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Theme.of(
+                                      context,
+                                    ).textTheme.bodySmall,
+                                  )
+                                : SelectableText(
+                                    i < row.length ? row[i] : '',
+                                    style: Theme.of(
+                                      context,
+                                    ).textTheme.bodySmall,
+                                  ),
                           ),
                       ],
                     ),
@@ -493,7 +679,7 @@ class _PluginUiViewState extends State<PluginUiView> {
               ),
             ),
     PluginUiTabs(:final id, :final selected, :final options) => () {
-      final unique = _dedupeOptions(options);
+      final unique = dedupePluginUiOptions(options);
       if (unique.isEmpty) return const SizedBox.shrink();
       final effective = unique.any((o) => o.value == selected)
           ? selected
@@ -516,119 +702,69 @@ class _PluginUiViewState extends State<PluginUiView> {
       );
     }(),
     PluginUiSelect(:final id, :final label, :final value, :final options) => () {
-      final unique = _dedupeOptions(options);
-      return CardX(
-        child: ListTile(
-          title: Text(label ?? id),
-          trailing: Text(
-            unique
-                .firstWhere(
-                  (o) => o.value == value,
-                  orElse: () => PluginUiOption(value: value, label: value),
-                )
-                .label,
-            style: UIs.text13Grey,
-          ),
-          onTap: (unique.isEmpty || widget.busy)
-              ? null
-              : () async {
-                  final picked = await context.showPickSingleSheet<String>(
-                    title: label ?? id,
-                    items: [for (final o in unique) o.value],
-                    initial: value,
-                    display: (v) => unique
-                        .firstWhere(
-                          (o) => o.value == v,
-                          orElse: () => PluginUiOption(value: v, label: v),
-                        )
-                        .label,
-                  );
-                  if (!mounted) return;
-                  if (picked != null && picked != value) {
-                    _emit(id, {'value': picked});
-                  }
-                },
-        ),
+      final unique = dedupePluginUiOptions(options);
+      if (unique.isEmpty) return const SizedBox.shrink();
+      final labelByValue = {for (final o in unique) o.value: o.label};
+      final effective = labelByValue.containsKey(value)
+          ? value
+          : unique.first.value;
+      return InputDropdown<String>(
+        label: label ?? id,
+        value: effective,
+        items: [for (final o in unique) o.value],
+        itemText: (v) => labelByValue[v] ?? v,
+        onChanged: widget.busy
+            ? null
+            : (picked) {
+                if (!mounted) return;
+                if (picked != value) _emit(id, {'value': picked});
+              },
       );
     }(),
     PluginUiChipGroup(:final id, :final selected, :final multi, :final options) =>
       () {
-        final unique = _dedupeOptions(options);
+        final unique = dedupePluginUiOptions(options);
         if (unique.isEmpty) return const SizedBox.shrink();
-        final validValues = {for (final o in unique) o.value};
+        final labelByValue = {for (final o in unique) o.value: o.label};
+        final validValues = labelByValue.keys.toSet();
         final filtered = [
           for (final s in selected)
             if (validValues.contains(s)) s,
         ];
-        final selectedSet = multi
-            ? filtered.toSet()
-            : {if (filtered.isNotEmpty) filtered.first};
-        return Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: [
-            for (final opt in unique)
-              if (multi)
-                FilterChip(
-                  label: Text(opt.label),
-                  selected: selectedSet.contains(opt.value),
-                  onSelected: widget.busy
-                      ? null
-                      : (checked) {
-                          final next = [
-                            for (final o in unique)
-                              if (o.value == opt.value
-                                  ? checked
-                                  : selectedSet.contains(o.value))
-                                o.value,
-                          ];
-                          _emit(id, {'selected': next});
-                        },
-                )
-              else
-                ChoiceChip(
-                  label: Text(opt.label),
-                  selected: selectedSet.contains(opt.value),
-                  onSelected: widget.busy
-                      ? null
-                      : (checked) {
-                          if (checked && !selectedSet.contains(opt.value)) {
-                            _emit(id, {'value': opt.value});
-                          }
-                        },
-                ),
-          ],
+        final current = multi
+            ? filtered
+            : (filtered.isNotEmpty ? [filtered.first] : const <String>[]);
+        final choice = ChoiceWidget<String>(
+          multi: multi,
+          clearable: multi,
+          items: [for (final o in unique) o.value],
+          selected: current,
+          display: (v) => labelByValue[v] ?? v,
+          onChanged: (next) {
+            if (widget.busy || !mounted) return;
+            if (multi) {
+              _emit(id, {'selected': next});
+            } else if (next.isNotEmpty &&
+                (current.isEmpty || next.first != current.first)) {
+              _emit(id, {'value': next.first});
+            }
+          },
         );
-      }(),
-    PluginUiSectionHeader(:final label) => Padding(
-      padding: const EdgeInsets.fromLTRB(4, 12, 4, 4),
-      child: LayoutBuilder(
-        builder: (ctx, cons) {
-          final maxLabelW = cons.maxWidth.isFinite
-              ? (cons.maxWidth * 0.72).clamp(80.0, 600.0)
-              : 240.0;
-          return Row(
-            children: [
-              ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: maxLabelW),
-                child: Text(
-                  label.toUpperCase(),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.88,
-                    color: UIs.textGrey.color,
+        return widget.busy
+            ? ExcludeSemantics(
+                child: Focus(
+                  canRequestFocus: false,
+                  descendantsAreFocusable: false,
+                  child: IgnorePointer(
+                    child: Opacity(opacity: 0.5, child: choice),
                   ),
                 ),
-              ),
-              const SizedBox(width: 9),
-              Expanded(child: Divider(height: 1, color: Hairline.color(ctx))),
-            ],
-          );
-        },
-      ),
+              )
+            : choice;
+      }(),
+    PluginUiSectionHeader(:final label) => GroupTitle(
+      label,
+      padding: const EdgeInsets.fromLTRB(4, 12, 4, 4),
     ),
     PluginUiBanner(
       :final icon,
@@ -638,19 +774,20 @@ class _PluginUiViewState extends State<PluginUiView> {
       :final monospace,
       :final tone,
     ) =>
-      CardX(
-        color: Theme.of(context).colorScheme.surfaceContainer,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
+      () {
+        final content = Padding(
+          padding: widget.compact
+              ? const EdgeInsets.symmetric(horizontal: 10, vertical: 8)
+              : const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
           child: Row(
             children: [
               if (icon != null) ...[
                 Icon(
                   _resolveIcon(icon),
-                  size: 20,
+                  size: widget.compact ? 16 : 20,
                   color: _toneColor(context, tone ?? PluginUiTone.primary),
                 ),
-                const SizedBox(width: 11),
+                SizedBox(width: widget.compact ? 8 : 11),
               ],
               Expanded(
                 flex: 3,
@@ -662,7 +799,7 @@ class _PluginUiViewState extends State<PluginUiView> {
                       label,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: UIs.text12Grey,
+                      style: widget.compact ? UIs.text11Grey : UIs.text12Grey,
                     ),
                     if (title.isNotEmpty)
                       Text(
@@ -671,7 +808,7 @@ class _PluginUiViewState extends State<PluginUiView> {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontFamily: monospace ? 'monospace' : null,
-                          fontSize: 13,
+                          fontSize: widget.compact ? 12 : 13,
                         ),
                       ),
                   ],
@@ -687,20 +824,36 @@ class _PluginUiViewState extends State<PluginUiView> {
                     overflow: TextOverflow.ellipsis,
                     textAlign: TextAlign.right,
                     style: TextStyle(
-                      fontSize: 13,
+                      fontSize: widget.compact ? 12 : 13,
                       fontWeight: FontWeight.w500,
                       color: _toneColor(context, tone ?? PluginUiTone.primary),
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
                 ),
               ],
             ],
           ),
-        ),
-      ),
+        );
+        if (widget.compact) {
+          return Container(
+            decoration: BoxDecoration(
+              color: Theme.of(
+                context,
+              ).colorScheme.surfaceContainerHighest.withValues(alpha: 0.35),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: content,
+          );
+        }
+        return CardX(
+          color: Theme.of(context).colorScheme.surfaceContainer,
+          child: content,
+        );
+      }(),
     PluginUiExpand(:final title, :final subtitle, :final icon, :final children) =>
-      CardX(
-        child: ExpandTile(
+      () {
+        final tile = ExpandTile(
           leading: icon != null
               ? Icon(_resolveIcon(icon), size: 18, color: UIs.textGrey.color)
               : null,
@@ -715,8 +868,20 @@ class _PluginUiViewState extends State<PluginUiView> {
               : null,
           childrenPadding: const EdgeInsets.fromLTRB(17, 0, 17, 13),
           children: [for (final c in children) _buildNode(context, c)],
-        ),
-      ),
+        );
+        if (widget.compact) {
+          return Container(
+            decoration: BoxDecoration(
+              color: Theme.of(
+                context,
+              ).colorScheme.surfaceContainerHighest.withValues(alpha: 0.35),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: tile,
+          );
+        }
+        return CardX(child: tile);
+      }(),
     PluginUiItemList() => const SizedBox.shrink(),
     PluginUiDivider() => Divider(
       height: Hairline.thickness,
@@ -725,21 +890,36 @@ class _PluginUiViewState extends State<PluginUiView> {
     ),
     PluginUiSearchBar() || PluginUiDataTable() || PluginUiCond() =>
       const SizedBox.shrink(),
-    PluginUiEmpty(:final title, :final icon) => Padding(
-      padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 16),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        spacing: 8,
-        children: [
-          Icon(
-            _resolveIcon(icon ?? 'extension'),
-            size: 36,
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
-          ),
-          Text(title, style: UIs.text13Grey, textAlign: TextAlign.center),
-        ],
-      ),
-    ),
+    PluginUiEmpty(:final title, :final icon) =>
+      widget.compact
+          ? Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(
+                spacing: 6,
+                children: [
+                  Icon(
+                    _resolveIcon(icon ?? 'extension'),
+                    size: 15,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                  Expanded(
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: UIs.text12Grey,
+                    ),
+                  ),
+                ],
+              ),
+            )
+          : Padding(
+              padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 16),
+              child: EmptyMark(
+                icon: _resolveIcon(icon ?? 'extension'),
+                label: title,
+              ),
+            ),
   };
 
   Widget _buildButton(
@@ -774,6 +954,7 @@ class _PluginUiViewState extends State<PluginUiView> {
         icon: Icon(_resolveIcon(icon), size: 18, color: destructive ? errColor : null),
         text: label,
         onTap: onTap,
+        mainAxisSize: MainAxisSize.min,
         textStyle: destructive ? TextStyle(color: errColor) : null,
       );
     }

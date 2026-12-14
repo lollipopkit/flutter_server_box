@@ -150,14 +150,9 @@ fn upstream(e: &sbm_redfish::Error) -> HttpResponse {
 }
 
 /// The targets, as `GET` and `PUT /bmc` answer them.
-fn list_answer(req: &HttpRequest, sealer: &Sealer, rows: Vec<Row>) -> HttpResponse {
+fn list_answer(_req: &HttpRequest, sealer: &Sealer, rows: Vec<Row>) -> HttpResponse {
     let view = ListResponse { targets: rows.into_iter().map(|row| row.view(sealer)).collect() };
-    let mut body = serde_json::to_value(&view).unwrap_or_default();
-    // TODO: remove when MIN_CLIENT_PROTOCOL reaches 2.
-    if super::compat_v1::applies(req) {
-        super::compat_v1::bmc_list(&mut body);
-    }
-    HttpResponse::Ok().json(&body)
+    HttpResponse::Ok().json(&view)
 }
 
 pub async fn list(

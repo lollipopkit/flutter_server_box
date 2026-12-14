@@ -23,14 +23,10 @@ import 'package:server_box/data/provider/tag_registry.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/src/rust/api/plugin.dart' as ffi;
 import 'package:server_box/view/page/container/container.dart';
-import 'package:server_box/view/page/iperf.dart';
 import 'package:server_box/view/page/plugin/run.dart';
 import 'package:server_box/view/page/port_forward.dart';
-import 'package:server_box/view/page/process/process.dart';
 import 'package:server_box/view/page/server/widget/server_power.dart';
-import 'package:server_box/view/page/shares/page.dart';
 import 'package:server_box/view/page/ssh/snippet_run.dart';
-import 'package:server_box/view/page/storage/page.dart';
 import 'package:server_box/view/widget/edge_fade_scroll.dart';
 import 'package:server_box/view/widget/plugin_glyph.dart';
 
@@ -752,20 +748,8 @@ void runServerFunc(
         final args = SpiRequiredArgs(spi);
         unawaited(ContainerPage.route.go(context, args));
         break;
-      case ServerFuncBtn.process:
-        if (!await _ensureExec(context, spi.id, ref)) return;
-        if (!context.mounted) return;
-        final args = SpiRequiredArgs(spi);
-        unawaited(ProcessPage.route.go(context, args));
-        break;
       case ServerFuncBtn.terminal:
         _gotoSSH(spi, ref);
-        break;
-      case ServerFuncBtn.iperf:
-        // Only a form until it is submitted, and what it opens then is a
-        // terminal — so nothing to connect here either.
-        final args = SpiRequiredArgs(spi);
-        unawaited(IPerfPage.route.go(context, args));
         break;
       case ServerFuncBtn.power:
         if (!await _ensureExec(context, spi.id, ref)) return;
@@ -779,16 +763,6 @@ void runServerFunc(
         // relay when it starts, and says there why it could not.
         final args = SpiRequiredArgs(spi);
         unawaited(PortForwardPage.route.go(context, args));
-        break;
-      case ServerFuncBtn.storage:
-        if (!await _ensureExec(context, spi.id, ref)) return;
-        if (!context.mounted) return;
-        unawaited(StoragePage.route.go(context, SpiRequiredArgs(spi)));
-        break;
-      case ServerFuncBtn.shares:
-        if (!await _ensureExec(context, spi.id, ref)) return;
-        if (!context.mounted) return;
-        unawaited(SharesPage.route.go(context, SpiRequiredArgs(spi)));
         break;
       case ServerFuncBtn.remoteDesktop:
         // A monitor-backed server has nothing to connect here: the agent dials

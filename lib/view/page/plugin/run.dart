@@ -516,57 +516,58 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
         .toList(growable: false);
     await context.showSheet<void>(
       title: '${plugin.title} · API',
-      child: ValueListenableBuilder<int>(
-        valueListenable: _apiRevision,
-        builder: (ctx, _, _) => SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 10,
-            children: [
-              if (apiMethods.isEmpty)
-                Text(libL10n.empty, style: UIs.text13Grey)
-              else
-                for (final m in apiMethods)
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.play_arrow_rounded),
-                    title: Text(
-                      m.name,
-                      style: const TextStyle(fontFamily: 'monospace'),
+      child: _apiRevision.listenVal(
+        (_) => Builder(
+          builder: (ctx) => SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 10,
+              children: [
+                if (apiMethods.isEmpty)
+                  Text(libL10n.empty, style: UIs.text13Grey)
+                else
+                  for (final m in apiMethods)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.play_arrow_rounded),
+                      title: Text(
+                        m.name,
+                        style: const TextStyle(fontFamily: 'monospace'),
+                      ),
+                      subtitle: m.params.isEmpty
+                          ? null
+                          : Text(m.params.join(', '), style: UIs.text12Grey),
+                      enabled: plugin.enabled && !_calling,
+                      onTap: () => _callApiMethod(plugin, m),
                     ),
-                    subtitle: m.params.isEmpty
-                        ? null
-                        : Text(m.params.join(', '), style: UIs.text12Grey),
-                    enabled: plugin.enabled && !_calling,
-                    onTap: () => _callApiMethod(plugin, m),
+                if (_calling)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 8),
+                    child: SizedLoading.small,
                   ),
-              if (_calling)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 8),
-                  child: SizedLoading.small,
-                ),
-              if (_lastCallError case final err?)
-                Text(
-                  err,
-                  style: TextStyle(color: Theme.of(ctx).colorScheme.error),
-                ),
-              if (_lastCallOutput case final out?)
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: Theme.of(ctx).colorScheme.surfaceContainerHigh,
-                    borderRadius: BorderRadius.circular(10),
+                if (_lastCallError case final err?)
+                  Text(
+                    err,
+                    style: TextStyle(color: Theme.of(ctx).colorScheme.error),
                   ),
-                  child: SelectableText(
-                    out,
-                    style: const TextStyle(
-                      fontFamily: 'monospace',
-                      fontSize: 12,
+                if (_lastCallOutput case final out?)
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Theme.of(ctx).colorScheme.surfaceContainerHigh,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: SelectableText(
+                      out,
+                      style: const TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 12,
+                      ),
                     ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -584,82 +585,67 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
     final jobMethods = plugin.methods
         .where((m) => m.kind == ffi.PluginExportKind.job)
         .toList();
-    final action = await context.showSheet<String>(
+    final action = await showRowsSheet<String>(
+      context,
       title: plugin.title,
-      child: Builder(
-        builder: (sheetCtx) => SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (var i = 0; i < overflowHeaderActions.length; i++)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(
-                    resolvePluginUiIcon(overflowHeaderActions[i].icon),
-                  ),
-                  title: Text(overflowHeaderActions[i].label),
-                  onTap: () => sheetCtx.popSheet('hdr:$i'),
-                ),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.shield_outlined),
-                title: Text(l10n.pluginPermissions),
-                trailing: Text(
-                  '${plugin.approvedPermissions.length}/${plugin.permissions.length}',
-                  style: UIs.text12Grey,
-                ),
-                onTap: () => sheetCtx.popSheet('perms'),
-              ),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.refresh),
-                title: Text(l10n.pluginReload),
-                trailing: Text(
-                  'gen ${plugin.generation}',
-                  style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
-                ),
-                onTap: () => sheetCtx.popSheet('reload'),
-              ),
-              if (apiCount > 0)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.terminal_rounded),
-                  title: const Text('API'),
-                  trailing: Text('$apiCount', style: UIs.text12Grey),
-                  onTap: () => sheetCtx.popSheet('api'),
-                ),
-              if (jobMethods.isNotEmpty)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.play_circle_outline_rounded),
-                  title: const Text('Jobs'),
-                  trailing: Text('${jobMethods.length}', style: UIs.text12Grey),
-                  onTap: () => sheetCtx.popSheet('jobs'),
-                ),
-              if (plugin.hasWebUi)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.public),
-                  title: Text('${libL10n.open} Web UI'),
-                  onTap: () => sheetCtx.popSheet('web'),
-                ),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: Icon(
-                  Icons.delete_outline,
-                  color: Theme.of(sheetCtx).colorScheme.error,
-                ),
-                title: Text(
-                  libL10n.delete,
-                  style: TextStyle(color: Theme.of(sheetCtx).colorScheme.error),
-                ),
-                onTap: () => sheetCtx.popSheet('delete'),
-              ),
-            ],
+      rows: (sheetCtx) => [
+        for (var i = 0; i < overflowHeaderActions.length; i++)
+          ListTile(
+            leading: Icon(resolvePluginUiIcon(overflowHeaderActions[i].icon)),
+            title: Text(overflowHeaderActions[i].label),
+            onTap: () => sheetCtx.popSheet('hdr:$i'),
           ),
+        ListTile(
+          leading: const Icon(Icons.shield_outlined),
+          title: Text(l10n.pluginPermissions),
+          trailing: Text(
+            '${plugin.approvedPermissions.length}/${plugin.permissions.length}',
+            style: UIs.text12Grey,
+          ),
+          onTap: () => sheetCtx.popSheet('perms'),
         ),
-      ),
-      actions: [Btn.cancel()],
+        ListTile(
+          leading: const Icon(Icons.refresh),
+          title: Text(l10n.pluginReload),
+          trailing: Text(
+            'gen ${plugin.generation}',
+            style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+          ),
+          onTap: () => sheetCtx.popSheet('reload'),
+        ),
+        if (apiCount > 0)
+          ListTile(
+            leading: const Icon(Icons.terminal_rounded),
+            title: const Text('API'),
+            trailing: Text('$apiCount', style: UIs.text12Grey),
+            onTap: () => sheetCtx.popSheet('api'),
+          ),
+        if (jobMethods.isNotEmpty)
+          ListTile(
+            leading: const Icon(Icons.play_circle_outline_rounded),
+            title: const Text('Jobs'),
+            trailing: Text('${jobMethods.length}', style: UIs.text12Grey),
+            onTap: () => sheetCtx.popSheet('jobs'),
+          ),
+        if (plugin.hasWebUi)
+          ListTile(
+            leading: const Icon(Icons.public),
+            title: Text('${libL10n.open} Web UI'),
+            onTap: () => sheetCtx.popSheet('web'),
+          ),
+        ListTile(
+          leading: Icon(
+            Icons.delete_outline,
+            color: Theme.of(sheetCtx).colorScheme.error,
+          ),
+          title: Text(
+            libL10n.delete,
+            style: TextStyle(color: Theme.of(sheetCtx).colorScheme.error),
+          ),
+          onTap: () => sheetCtx.popSheet('delete'),
+        ),
+      ],
+      actions: (_) => [Btn.cancel()],
     );
     if (!mounted || action == null) return;
     if (action.startsWith('hdr:')) {
@@ -717,25 +703,18 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
     final targetServerId = _serverId;
     final chosen = jobs.length == 1
         ? jobs.first
-        : await context.showSheet<ffi.PluginMethodInfo>(
+        : await showRowsSheet<ffi.PluginMethodInfo>(
+            context,
             title: 'Jobs',
-            child: Builder(
-              builder: (sheetCtx) => SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    for (final m in jobs)
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: const Icon(Icons.play_arrow_rounded),
-                        title: Text(m.name),
-                        onTap: () => sheetCtx.popSheet(m),
-                      ),
-                  ],
+            rows: (sheetCtx) => [
+              for (final m in jobs)
+                ListTile(
+                  leading: const Icon(Icons.play_arrow_rounded),
+                  title: Text(m.name),
+                  onTap: () => sheetCtx.popSheet(m),
                 ),
-              ),
-            ),
-            actions: [Btn.cancel()],
+            ],
+            actions: (_) => [Btn.cancel()],
           );
     if (chosen == null || !mounted) return;
     final args = <String, Object?>{};
@@ -872,8 +851,12 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
       builder: (context, cons) {
         final wide = cons.maxWidth >= 720;
         final fabSpec = currentSpec?.fab;
-        final allHeaderActions =
-            currentSpec?.headerActions ?? const <PluginUiHeaderAction>[];
+        final refreshAction = currentSpec?.refreshAction;
+        final allHeaderActions = [
+          for (final ha
+              in currentSpec?.headerActions ?? const <PluginUiHeaderAction>[])
+            if (!_isDuplicateRefreshHeaderAction(ha, refreshAction)) ha,
+        ];
         final inlineHeaderActions = wide
             ? allHeaderActions
             : allHeaderActions.take(1).toList(growable: false);
@@ -900,9 +883,8 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
                   ),
                   actions: [
               if (currentSpec != null)
-                ValueListenableBuilder<bool>(
-                  valueListenable: _reactiveController.busyListenable,
-                  builder: (_, busy, _) => Row(
+                _reactiveController.busyListenable.listenVal(
+                  (busy) => Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       for (final ha in inlineHeaderActions)
@@ -917,9 +899,10 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
                         if (busy)
                           const Padding(
                             padding: EdgeInsets.symmetric(horizontal: 11),
-                            child: SizedBox.square(
-                              dimension: 16,
-                              child: CircularProgressIndicator(strokeWidth: 2),
+                            child: SizedLoading(
+                              16,
+                              padding: 0,
+                              builder: SizedLoading.circularBuilder,
                             ),
                           )
                         else
@@ -955,9 +938,8 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
             ],
           ),
           floatingActionButton: !wide && fabSpec != null
-              ? ValueListenableBuilder<bool>(
-                  valueListenable: _reactiveController.busyListenable,
-                  builder: (_, busy, _) => FloatingActionButton(
+              ? _reactiveController.busyListenable.listenVal(
+                  (busy) => FloatingActionButton(
                     tooltip: fabSpec.label,
                     onPressed: busy
                         ? null
@@ -995,12 +977,16 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
           CardX(
             child: ListTile(
               leading: Icon(Icons.gpp_maybe_outlined, color: warnColor),
-              title: Text(
-                '${l10n.pluginPermissions} (${plugin.pendingPermissions.length})',
+              title: Text(l10n.pluginPermissionsPending),
+              subtitle: Text(
+                plugin.pendingPermissions.join(', '),
+                style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
               ),
               trailing: FilledButton.tonal(
                 onPressed: () => _approvePendingPermissions(plugin),
-                child: Text(libL10n.ok),
+                child: Text(l10n.pluginGrant),
               ),
             ),
           ),
@@ -1020,7 +1006,7 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
                     Toast.error(formatPluginBridgeError(e));
                   }
                 },
-                child: Text(libL10n.ok),
+                child: Text(l10n.enable),
               ),
             ),
           )
@@ -1105,4 +1091,26 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
       child: list,
     );
   }
+}
+
+bool _isDuplicateRefreshHeaderAction(
+  PluginUiHeaderAction ha,
+  String? refreshAction,
+) {
+  if (refreshAction == null) return false;
+  return switch (ha.action) {
+    PluginUiActionRemote(
+      :final action,
+      :final args,
+      :final sendKeys,
+      :final fromRow,
+      :final confirm,
+    ) =>
+      action == refreshAction &&
+          args.isEmpty &&
+          sendKeys.isEmpty &&
+          fromRow.isEmpty &&
+          confirm == null,
+    _ => false,
+  };
 }

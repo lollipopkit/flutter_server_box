@@ -10,21 +10,25 @@ import 'package:server_box/data/provider/plugin/plugins.dart';
 import 'package:server_box/src/rust/api/plugin.dart' as ffi;
 import 'package:server_box/view/page/plugin/error.dart';
 import 'package:server_box/view/page/plugin/run.dart';
-import 'package:server_box/view/widget/plugin_glyph.dart';
+import 'package:server_box/view/page/server/card/style.dart';
 import 'package:server_box/view/widget/plugin_ui.dart';
 
 /// Native server-detail card slot rendered for any enabled plugin exporting `ui.card`.
 ///
-/// Automatically refreshes in place when the plugin hot-reloads or gains
-/// newly approved permissions, and resets immediately when switching servers.
+/// Mirrors the visual chrome of native detail cards ([ServerDetailInfoCard],
+/// `DetailTopProcsTable`) across Bento and Crisp styles, automatically refreshes
+/// in place when the plugin hot-reloads or gains newly approved permissions, and
+/// resets immediately when switching servers.
 class PluginServerCard extends ConsumerStatefulWidget {
   final ffi.PluginInfo plugin;
   final String serverId;
+  final StatusLayoutStyle style;
 
   const PluginServerCard({
     super.key,
     required this.plugin,
     required this.serverId,
+    this.style = StatusLayoutStyle.bento,
   });
 
   @override
@@ -62,6 +66,7 @@ class _PluginServerCardState extends ConsumerState<PluginServerCard> {
       _loading = true;
       unawaited(_loadCard(notifyStart: false));
     } else if (versionOrGrantChanged) {
+      _error = null;
       _loading = true;
       unawaited(_loadCard(notifyStart: false));
     }
@@ -104,7 +109,10 @@ class _PluginServerCardState extends ConsumerState<PluginServerCard> {
         serverId: widget.serverId,
       );
       if (!mounted || reqSeq != _seq) return;
-      setState(() => _node = node);
+      setState(() {
+        _node = node;
+        _error = null;
+      });
     } on ffi.PluginBridgeError catch (e) {
       if (!mounted || reqSeq != _seq) return;
       setState(() => _error = formatPluginBridgeError(e));
@@ -157,92 +165,135 @@ class _PluginServerCardState extends ConsumerState<PluginServerCard> {
     }
   }
 
+  void _openPlugin() => PluginRunPage.route.go(
+    context,
+    args: PluginRunArgs(widget.plugin.id, initialServerId: widget.serverId),
+  );
+
   @override
   Widget build(BuildContext context) {
-    return CardX(
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          spacing: 8,
+    final scheme = Theme.of(context).colorScheme;
+    final isCrisp = widget.style == StatusLayoutStyle.crisp;
+    final hairline = scheme.outlineVariant.withValues(
+      alpha: isCrisp ? 0.48 : 0.28,
+    );
+
+    final inner = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      spacing: 8,
+      children: [
+        Row(
           children: [
-            Row(
-              children: [
-                PluginGlyphBadge(
-                  glyph: widget.plugin.glyph,
-                  tone: widget.plugin.tone,
-                  size: 26,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    widget.plugin.title,
-                    style: Theme.of(context).textTheme.titleSmall,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                if (widget.plugin.isDev) ...[
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 2,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Theme.of(context)
-                          .colorScheme
-                          .surfaceContainerHighest,
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(
-                      'gen ${widget.plugin.generation}',
-                      style: TextStyle(
-                        fontFamily: 'monospace',
-                        fontSize: 10.5,
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+            Expanded(
+              child: Text(
+                isCrisp ? widget.plugin.title.toUpperCase() : widget.plugin.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: isCrisp
+                    ? TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.7,
+                        color: scheme.onSurface,
+                      )
+                    : const TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
                       ),
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                ],
-                Btn.icon(
-                  icon: const Icon(Icons.refresh, size: 16),
-                  text: libL10n.refresh,
-                  onTap: _loading ? null : _loadCard,
-                ),
-                Btn.icon(
-                  icon: const Icon(Icons.open_in_new, size: 16),
-                  text: libL10n.open,
-                  onTap: () => PluginRunPage.route.go(
-                    context,
-                    args: PluginRunArgs(
-                      widget.plugin.id,
-                      initialServerId: widget.serverId,
-                    ),
-                  ),
-                ),
-              ],
+              ),
             ),
-            if (_loading && _node == null)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 12),
-                child: SizedLoading.small,
-              ),
-            if (_error case final err?)
-              Text(
-                err,
-                style: TextStyle(
-                  fontSize: 12,
-                  color: Theme.of(context).colorScheme.error,
+            if (widget.plugin.isDev) ...[
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: scheme.surfaceContainerHighest,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  'gen ${widget.plugin.generation}',
+                  style: TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 10.5,
+                    color: scheme.onSurfaceVariant,
+                  ),
                 ),
               ),
-            if (_node case final node?)
-              PluginUiView(
-                root: node,
-                busy: _loading,
-                onAction: _onAction,
+              const SizedBox(width: 6),
+            ],
+            if (_loading && _node != null)
+              const Padding(
+                padding: EdgeInsets.only(right: 4),
+                child: SizedLoading(
+                  14,
+                  padding: 0,
+                  builder: SizedLoading.circularBuilder,
+                ),
               ),
+            Icon(
+              Icons.chevron_right_rounded,
+              size: 18,
+              color: scheme.onSurfaceVariant,
+            ),
           ],
+        ),
+        if (_loading && _node == null)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 8),
+            child: SizedLoading.small,
+          ),
+        if (_error case final err?)
+          Text(
+            err,
+            style: TextStyle(fontSize: 12, color: scheme.error),
+          ),
+        if (_node case final node?)
+          PluginUiView(
+            root: node,
+            busy: _loading,
+            compact: true,
+            onAction: _onAction,
+          ),
+      ],
+    );
+
+    if (isCrisp) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 14),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            border: Border(top: BorderSide(color: hairline, width: 1)),
+          ),
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              onTap: _openPlugin,
+              borderRadius: BorderRadius.circular(8),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(4, 11, 4, 4),
+                child: inner,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return CardX(
+      radius: BorderRadius.circular(14),
+      child: DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: hairline, width: 0.9),
+        ),
+        child: InkWell(
+          onTap: _openPlugin,
+          borderRadius: BorderRadius.circular(14),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+            child: inner,
+          ),
         ),
       ),
     );

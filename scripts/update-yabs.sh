@@ -15,7 +15,7 @@ set -euo pipefail
 
 repo="masonr/yet-another-bench-script"
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-dest="$root/assets/yabs.b64"
+dest="$root/plugins/benchmark/assets/yabs.b64"
 
 commit="${1:-}"
 if [ -z "$commit" ]; then
@@ -61,11 +61,10 @@ cat <<EOF
 
 Wrote $dest
 
-Update crates/sbm_parser/src/bench.rs:
+Update plugins/benchmark/src/model.rs:
 
 pub const UPSTREAM_COMMIT: &str = "$commit";
 pub const UPSTREAM_VERSION: &str = "$version";
-pub const SHA256_HEX: &str = "$digest";
 
-Then run: cargo test -p server_box_monitor --test benchmark_asset && flutter test test/unit/benchmark/yabs_asset_test.dart
+Then run: (cd plugins/benchmark && cargo test)
 EOF

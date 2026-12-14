@@ -18,8 +18,7 @@
 //! SCP runs it in the account's login shell, and fish refuses `path=...` and
 //! `if ...; then ...; fi` outright.
 
-use crate::bench::posix;
-use crate::script::shell_quote_unix as quote;
+use crate::script::{posix, shell_quote_unix as quote};
 use crate::sudo::SudoEntry;
 
 /// What a shell command run for the file browser is wrapped in when its

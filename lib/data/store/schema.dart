@@ -142,7 +142,8 @@ abstract final class SchemaVersion {
   ///      and `server_route` replace `server`'s connection columns,
   ///      `server_jump`, `server_key`, `server_identity_file`, `ssh_proxy`,
   ///      and `known_host` (#2107)
-  static const current = 53;
+  /// v54: `benchmark_run` dropped (benchmarks migrated to `lk.benchmark` plugin)
+  static const current = 54;
 
   /// Internal key names in the `'setting'` SQLite KV store.
   static const versionKey = '${StoreDefaults.prefixKey}schemaVersion';

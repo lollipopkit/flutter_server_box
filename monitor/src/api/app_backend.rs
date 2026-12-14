@@ -28,10 +28,40 @@ use zeroize::Zeroizing;
 
 use super::authz;
 use super::server::AppState;
-use super::shares::{as_root, record};
+use super::ws::audit::{Action, Event, Kind as AuditKind, Outcome as AuditOutcome, peer_ip};
 use crate::apps::runtime::{Ctx, Failure, Grant, Kind, error_code};
 use crate::apps::{Outcome, Refusal};
 use crate::stacks::job::JobState;
+
+async fn as_root(state: &AppState, script: &str, password: Option<&str>, private: bool) -> Result<(), HttpResponse> {
+    let exec = &state.remote_access.exec;
+    let out = if private {
+        super::machine::as_root_private(script, password, exec).await
+    } else {
+        super::machine::as_root(script, password, exec).await
+    };
+    match out {
+        Ok(out) if out.exit_code == Some(0) => Ok(()),
+        Ok(out) if sbm_parser::script::sudo_password_rejected(&out.stderr) => Err(super::respond::error_u16(403, "sudo_rejected")),
+        Ok(out) => {
+            let detail: String = out.stderr.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("").trim().chars().take(300).collect();
+            tracing::warn!(exit = ?out.exit_code, %detail, "a change as root failed");
+            Err(HttpResponse::Conflict().json(&json!({ "error": "failed", "detail": detail })))
+        }
+        Err(e) => {
+            tracing::warn!("a change as root did not run: {e}");
+            Err(super::respond::error_u16(403, "sudo_unavailable"))
+        }
+    }
+}
+
+fn record(req: &HttpRequest, state: &AppState, detail: String) -> impl std::future::Future<Output = ()> {
+    let event = Event::new(AuditKind::Machine, Action::Write, AuditOutcome::Ok).remote_ip(peer_ip(req)).detail(detail);
+    let db = state.db.clone();
+    async move {
+        event.record(&db).await;
+    }
+}
 
 /// A request's body: the parameters are the function's, bounded with it.
 pub const MAX_REQUEST: usize = 1 << 20;

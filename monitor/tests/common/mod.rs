@@ -116,11 +116,17 @@ pub mod machine {
         // Past the endpoints' own bound on the commands they run, which a
         // Windows runner starting PowerShell for several tests at once can
         // take half a minute just to begin.
-        let mut req = srv.request(method, srv.url(path)).timeout(
-            std::time::Duration::from_secs(
-                server_box_monitor::core::remote_access::DEFAULT_EXEC_TIMEOUT_SECS + 30,
-            ),
-        );
+        let mut req = srv
+            .request(method, srv.url(path))
+            .header(
+                sbm_parser::protocol::HEADER,
+                sbm_parser::protocol::PROTOCOL.to_string(),
+            )
+            .timeout(
+                std::time::Duration::from_secs(
+                    server_box_monitor::core::remote_access::DEFAULT_EXEC_TIMEOUT_SECS + 30,
+                ),
+            );
         if signed {
             req = req.header(
                 "Authorization",
@@ -145,6 +151,10 @@ pub mod machine {
     pub async fn post_bytes(srv: &TestServer, path: &str, content_type: &str, bytes: Vec<u8>) -> (u16, Value) {
         let resp = srv
             .request(Method::POST, srv.url(path))
+            .header(
+                sbm_parser::protocol::HEADER,
+                sbm_parser::protocol::PROTOCOL.to_string(),
+            )
             .timeout(std::time::Duration::from_secs(60))
             .header("Authorization", format!("Bearer {}", generate_token(SECRET).unwrap()))
             .header("Content-Type", content_type)
@@ -159,6 +169,10 @@ pub mod machine {
     pub async fn post_text(srv: &TestServer, path: &str, body: Value) -> (u16, String) {
         let resp = srv
             .request(Method::POST, srv.url(path))
+            .header(
+                sbm_parser::protocol::HEADER,
+                sbm_parser::protocol::PROTOCOL.to_string(),
+            )
             .timeout(std::time::Duration::from_secs(60))
             .header("Authorization", format!("Bearer {}", generate_token(SECRET).unwrap()))
             .send_json(&body)

@@ -130,6 +130,7 @@ async fn an_unreadable_config_is_not_quoted_back() {
     for path in ["/api/v1/push", "/api/v1/settings"] {
         let resp = srv
             .get(path)
+            .header(sbm_parser::protocol::HEADER, sbm_parser::protocol::PROTOCOL.to_string())
             .header("Authorization", format!("Bearer {}", jwt()))
             .send()
             .await
@@ -149,6 +150,7 @@ async fn a_credential_is_withheld_and_survives_an_edit_that_never_saw_it() {
 
     let resp = srv
         .get("/api/v1/push")
+        .header(sbm_parser::protocol::HEADER, sbm_parser::protocol::PROTOCOL.to_string())
         .header("Authorization", format!("Bearer {}", jwt()))
         .send()
         .await
@@ -190,6 +192,7 @@ async fn a_credential_is_withheld_and_survives_an_edit_that_never_saw_it() {
     // it second, and send back the `null` it was given.
     let resp = srv
         .put("/api/v1/push")
+        .header(sbm_parser::protocol::HEADER, sbm_parser::protocol::PROTOCOL.to_string())
         .header("Authorization", format!("Bearer {}", jwt()))
         .send_json(&json!({
             "push_rate": "3/5m",
@@ -248,6 +251,7 @@ async fn a_value_the_editor_does_supply_replaces_the_stored_one() {
 
     let resp = srv
         .put("/api/v1/push")
+        .header(sbm_parser::protocol::HEADER, sbm_parser::protocol::PROTOCOL.to_string())
         .header("Authorization", format!("Bearer {}", jwt()))
         .send_json(&json!({
             "pushes": [{
@@ -275,6 +279,7 @@ async fn a_withheld_credential_with_nothing_behind_it_is_refused_whole() {
 
     let resp = srv
         .put("/api/v1/push")
+        .header(sbm_parser::protocol::HEADER, sbm_parser::protocol::PROTOCOL.to_string())
         .header("Authorization", format!("Bearer {}", jwt()))
         .send_json(&json!({
             "pushes": [{
@@ -303,6 +308,7 @@ async fn a_rate_the_loader_would_ignore_is_refused() {
 
     let resp = srv
         .put("/api/v1/push")
+        .header(sbm_parser::protocol::HEADER, sbm_parser::protocol::PROTOCOL.to_string())
         .header("Authorization", format!("Bearer {}", jwt()))
         .send_json(&json!({ "pushes": [], "push_rate": "every minute" }))
         .await
@@ -324,7 +330,10 @@ async fn only_the_file_names_an_environment_variable() {
             "pushes": [{ "from_index": from_index, "name": "phone", "push_type": "bark",
                          "config": { "server": "https://api.day.app", "key": key } }],
         });
-        let request = srv.put("/api/v1/push").header("Authorization", format!("Bearer {}", jwt()));
+        let request = srv
+            .put("/api/v1/push")
+            .header(sbm_parser::protocol::HEADER, sbm_parser::protocol::PROTOCOL.to_string())
+            .header("Authorization", format!("Bearer {}", jwt()));
         async move { request.send_json(&body).await }
     };
 

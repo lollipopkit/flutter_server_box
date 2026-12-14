@@ -192,6 +192,25 @@ void main() {
       expect(await reopened.get('example.uptime', 'b'), isNull);
     });
 
+    test('isolates scoped KV stores per server and deletes all scopes with plugin', () async {
+      await kv.set('lk.benchmark', 'runs_v1', '"server-a"', scope: 'srv-a');
+      await kv.set('lk.benchmark', 'runs_v1', '"server-b"', scope: 'srv-b');
+      await kv.set('lk.benchmark', 'runs_v1', '"global"');
+
+      final reopened = PluginKvStore(tmp);
+      expect(await reopened.get('lk.benchmark', 'runs_v1', scope: 'srv-a'), '"server-a"');
+      expect(await reopened.get('lk.benchmark', 'runs_v1', scope: 'srv-b'), '"server-b"');
+      expect(await reopened.get('lk.benchmark', 'runs_v1'), '"global"');
+
+      await reopened.remove('lk.benchmark', 'runs_v1', scope: 'srv-a');
+      expect(await reopened.get('lk.benchmark', 'runs_v1', scope: 'srv-a'), isNull);
+      expect(await reopened.get('lk.benchmark', 'runs_v1', scope: 'srv-b'), '"server-b"');
+
+      await reopened.deletePlugin('lk.benchmark');
+      expect(await reopened.get('lk.benchmark', 'runs_v1', scope: 'srv-b'), isNull);
+      expect(await reopened.get('lk.benchmark', 'runs_v1'), isNull);
+    });
+
     test('rejects invalid ids, non-JSON values, and oversized payloads', () async {
       await expectLater(
         kv.set('../escape', 'k', '"v"'),
@@ -406,7 +425,14 @@ void main() {
       expect(fired, ['example.uptime']);
       expect(fake.lastHookName, 'onServerConnected');
       expect(jsonDecode(fake.lastHookArgsJson!), {'serverId': 'srv-1'});
-      expect(await svc.kv.get('example.uptime', 'hook_ran'), 'true');
+      expect(
+        await svc.kv.get('example.uptime', 'hook_ran', scope: 'srv-1'),
+        'true',
+      );
+      expect(
+        await svc.kv.get('example.uptime', 'hook_ran', scope: 'srv-2'),
+        isNull,
+      );
     });
 
     test('downloadFsba validates scheme, downloads bytes, and enforces size cap', () async {
@@ -1177,6 +1203,91 @@ void main() {
       );
       await tracker.clearDismissed('lk.cron');
       expect(await tracker.loadDismissed(), isEmpty);
+
+      expect(await tracker.loadAutoGranted(), isEmpty);
+      await tracker.markAutoGranted('lk.benchmark');
+      expect(await tracker.loadAutoGranted(), {'lk.benchmark'});
+    });
+
+    test('ensureBundledPlugins auto-grants only fresh bundled installs, preserving existing installs', () async {
+      final tmp = await Directory.systemTemp.createTemp('plugin_seed_autogrant_');
+      addTearDown(() => tmp.delete(recursive: true));
+
+      const defFresh = BundledPluginDef(
+        id: 'lk.benchmark',
+        version: '0.2.0',
+        assetPath: 'assets/plugins/lk.benchmark.fsba',
+      );
+      const defExistingSame = BundledPluginDef(
+        id: 'lk.cron',
+        version: '0.2.0',
+        assetPath: 'assets/plugins/lk.cron.fsba',
+      );
+      const defExistingUpgrade = BundledPluginDef(
+        id: 'lk.users',
+        version: '0.2.0',
+        assetPath: 'assets/plugins/lk.users.fsba',
+      );
+
+      final installed = <String, ffi.PluginInfo>{
+        // Pre-existing equal-version install with pending permission (could be
+        // a prior user revocation or an unrecorded non-bundled sideload).
+        'lk.cron': _stubPluginInfo(
+          id: 'lk.cron',
+          version: '0.2.0',
+          permissions: const ['process'],
+          pendingPermissions: const ['process'],
+        ),
+        // Pre-existing older-version install without an auto-grant ledger entry.
+        'lk.users': _stubPluginInfo(
+          id: 'lk.users',
+          version: '0.1.0',
+          permissions: const ['process'],
+          pendingPermissions: const ['process'],
+        ),
+      };
+      final installApprovals = <String, bool>{};
+      var approveCalls = 0;
+
+      final fake = _SeedFfiAdapter(
+        onList: (_) async => installed.values.toList(),
+        onInstallFsba: (bytes, locale, approvePermissions) async {
+          final id = utf8.decode(bytes);
+          installApprovals[id] = approvePermissions;
+          final info = _stubPluginInfo(
+            id: id,
+            version: '0.2.0',
+            permissions: const ['process'],
+            approvedPermissions: approvePermissions ? const ['process'] : const [],
+            pendingPermissions: approvePermissions ? const [] : const ['process'],
+          );
+          installed[id] = info;
+          return info;
+        },
+        onApprovePermissions: (id) async {
+          approveCalls++;
+          return installed[id]!;
+        },
+      );
+
+      final svc = PluginService(
+        ffiAdapter: fake,
+        bundledDefs: const [defFresh, defExistingSame, defExistingUpgrade],
+        bundledLoader: (path) async {
+          final id = path.split('/').last.replaceAll('.fsba', '');
+          return Uint8List.fromList(utf8.encode(id));
+        },
+      );
+      await svc.init(rootDir: tmp);
+      await svc.ensureBundledPlugins(locale: 'en');
+
+      expect(installApprovals['lk.benchmark'], isTrue);
+      expect(installApprovals.containsKey('lk.cron'), isFalse);
+      expect(installApprovals['lk.users'], isFalse);
+      expect(approveCalls, 0);
+      expect(installed['lk.benchmark']!.pendingPermissions, isEmpty);
+      expect(installed['lk.cron']!.pendingPermissions, ['process']);
+      expect(installed['lk.users']!.pendingPermissions, ['process']);
     });
 
     test('PluginStore ignores cyclic derived definitions without infinite recursion', () {
@@ -1211,4 +1322,66 @@ final class _FixedPluginsNotifier extends PluginsNotifier {
 
   @override
   Future<PluginsState> build() async => _state;
+}
+
+ffi.PluginInfo _stubPluginInfo({
+  required String id,
+  required String version,
+  List<String> permissions = const [],
+  List<String> approvedPermissions = const [],
+  List<String> pendingPermissions = const [],
+}) => ffi.PluginInfo(
+  id: id,
+  version: version,
+  title: id,
+  glyph: 'extension',
+  tone: 'neutral',
+  permissions: permissions,
+  approvedPermissions: approvedPermissions,
+  pendingPermissions: pendingPermissions,
+  wasmDigest: 'digest-$id-$version',
+  generation: BigInt.one,
+  enabled: true,
+  isDev: false,
+  hasNativeUi: true,
+  hasReactiveUi: true,
+  hasServerCard: true,
+  hasWebUi: false,
+  methods: const [],
+  sourcePath: '/tmp/$id.fsba',
+);
+
+final class _SeedFfiAdapter extends _FakeFfiAdapter {
+  final Future<List<ffi.PluginInfo>> Function(String locale) onList;
+  final Future<ffi.PluginInfo> Function(
+    List<int> bytes,
+    String locale,
+    bool approvePermissions,
+  )
+  onInstallFsba;
+  final Future<ffi.PluginInfo> Function(String id) onApprovePermissions;
+
+  _SeedFfiAdapter({
+    required this.onList,
+    required this.onInstallFsba,
+    required this.onApprovePermissions,
+  });
+
+  @override
+  Future<List<ffi.PluginInfo>> list(String locale) => onList(locale);
+
+  @override
+  Future<ffi.PluginInfo> installFsba(
+    List<int> bytes,
+    String locale, {
+    required bool approvePermissions,
+    List<String>? reviewedPermissions,
+  }) => onInstallFsba(bytes, locale, approvePermissions);
+
+  @override
+  Future<ffi.PluginInfo> approvePermissions(
+    String id,
+    String locale, {
+    List<String>? expectedPermissions,
+  }) => onApprovePermissions(id);
 }

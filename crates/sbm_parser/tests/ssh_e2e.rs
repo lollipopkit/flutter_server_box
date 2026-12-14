@@ -21,8 +21,7 @@
 //! against real hosts — they are covered by text assertions in script_compat.
 
 use sbm_parser::commands;
-use sbm_parser::output::CommandOutput;
-use sbm_parser::{bench, container, files, tmux};
+use sbm_parser::{container, files, tmux};
 use sbm_parser::script::{self, ScriptOptions, ShellFunc};
 use sbm_parser::SystemType;
 use std::io::{Read, Write};
@@ -599,86 +598,6 @@ fn ssh_e2e_unix_custom_and_disabled() {
         segments.contains_key(commands::MEM),
         "non-disabled segments still present"
     );
-}
-
-/// The process function (`-p`) on a real remote — the most complex generated
-/// body (busybox detection, /proc/<pid>/io loop). Read-only, safe to execute.
-#[test]
-#[ignore = "requires SBM_E2E_SSH_HOST and a reachable SSH server"]
-fn ssh_e2e_unix_process_function() {
-    let host =
-        ssh_host().expect("SBM_E2E_SSH_HOST must be set in the environment or workspace-root .env");
-
-    const DIR: &str = "/tmp/server_box_e2e_proc";
-    let content = script::build_script(
-        SystemType::Linux,
-        &ScriptOptions {
-            build_number: "e2e".into(),
-            ..Default::default()
-        },
-    );
-    let path = format!("{DIR}/status.sh");
-    let payload = script::install_payload(SystemType::Linux, &content);
-    ssh(
-        &host,
-        &script::install_command(SystemType::Linux, DIR, &path),
-        Some(&payload),
-    )
-    .expect("install script");
-    let raw = ssh(
-        &host,
-        &script::exec_command(SystemType::Linux, &path, ShellFunc::Process),
-        None,
-    )
-    .expect("run process function");
-    let _ = ssh(&host, &format!("rm -rf {DIR}"), None);
-
-    // The load average comes first where the machine has one; the table's
-    // header is the first line after it.
-    let lines: Vec<&str> = raw
-        .lines()
-        .skip_while(|l| l.starts_with(script::PROCESS_LOAD_MARKER))
-        .collect();
-    assert!(
-        lines.len() > 3,
-        "expected a process list, got {} lines",
-        lines.len()
-    );
-    assert!(
-        lines[0].contains("PID") && lines[0].contains("START_ID"),
-        "first line should be the process table's header, got: {:?}",
-        lines[0]
-    );
-}
-
-/// The benchmark's install and poll on a real machine, as the app runs them
-/// (each command is its own `sh -c`, handed to the login shell), under a
-/// throwaway `HOME` so the account's own copy is not touched. Nothing is
-/// benchmarked.
-#[test]
-#[ignore = "requires SBM_E2E_SSH_HOST and a reachable SSH server"]
-fn ssh_e2e_unix_bench_install_and_poll() {
-    let host =
-        ssh_host().expect("SBM_E2E_SSH_HOST must be set in the environment or workspace-root .env");
-    const HOME: &str = "/tmp/server_box_e2e_bench";
-    let at_home = |command: &str| format!("env HOME={HOME} {command}");
-    let run = |command: &str, stdin: Option<&str>| {
-        let out = run_ssh(&host, &at_home(command), stdin).expect("ssh");
-        String::from_utf8_lossy(&out.stdout).into_owned()
-    };
-    let _ = ssh(&host, &format!("rm -rf {HOME} && mkdir -p {HOME}"), None);
-
-    assert!(run(&bench::probe_command(), None).contains(bench::SCRIPT_MISSING));
-    let installed = run(&bench::install_entry(), Some("#!/bin/sh\nexit 0\n"));
-    assert!(installed.contains(bench::SCRIPT_INSTALLED), "{installed}");
-    assert!(run(&bench::probe_command(), None).contains(bench::SCRIPT_PRESENT));
-
-    // No run there: answered, and absent.
-    let poll = bench::BenchPollState::parse(&run(&bench::poll_command(&bench::run_dir("")), None));
-    assert!(poll.answered, "{poll:?}");
-    assert!(!poll.dir_exists, "{poll:?}");
-
-    let _ = ssh(&host, &format!("rm -rf {HOME}"), None);
 }
 
 /// Docker and Podman, each the host has, listed the way the app refreshes

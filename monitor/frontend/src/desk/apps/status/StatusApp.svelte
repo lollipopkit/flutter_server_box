@@ -1,8 +1,7 @@
 <script lang="ts">
   import { Badge, Button, Card, Dialog, Icon, IconButton, LegendChip, SegmentedControl, Spinner, StatTile, ToolbarGroup } from '../../lk'
-  import { AppToolbar, PageStack, systemPrefs, useLifecycle, useMenus, useWindow, type MenuEntry } from '../../sys'
+  import { AppToolbar, PageStack, hasApp, systemPrefs, useLifecycle, useMenus, useWindow, type MenuEntry } from '../../sys'
   import DetailPanel, { type DetailKind } from './DetailPanel.svelte'
-  import IperfModal from './IperfModal.svelte'
   import PowerModal from '../../../components/PowerModal.svelte'
   import UsageChart from './UsageChart.svelte'
   import { dashboardAccess, machineAccess, whyText } from '../../../lib/access'
@@ -15,7 +14,7 @@
   import { Poller } from '../../../lib/poller.svelte'
   import { moveAmongVisible } from '../../../lib/cardOrder'
   import { tick } from 'svelte'
-  import type { CustomCmdOutput, HistoryPoint, ProcessView } from '../../../types'
+  import type { CustomCmdOutput, HistoryPoint } from '../../../types'
 
   const metrics = new Poller(api.getMetrics, systemPrefs.refreshMs)
   const win = useWindow()
@@ -25,7 +24,6 @@
   let paused = $state(!systemPrefs.value.autoRefresh)
   $effect(() => {
     metrics.interval = systemPrefs.refreshMs
-    topPoller.interval = Math.max(5000, systemPrefs.refreshMs * 2)
   })
   /// Read while drawn and not paused; hidden (minimised), nothing is drawn.
   const shown = $derived(life.state !== 'background' && !paused)
@@ -43,11 +41,7 @@
   /// see `dashboardAccess`.
   const access = $derived(dashboardAccess(capabilities))
   const canPower = $derived(machineAccess(capabilities, 'power'))
-  /// An iperf run opens a terminal on the machine, so it needs the agent to
-  /// understand the `iperf` target.
-  const canIperf = $derived(machineAccess(capabilities, 'iperf'))
   let powerOpen = $state(false)
-  let iperfOpen = $state(false)
   /// The custom command whose full output is open in the dialog, if any.
   let cmdDetail = $state<CustomCmdOutput | null>(null)
   /// Whether the cards can be rearranged: the order is the agent's, so
@@ -219,17 +213,8 @@
     return [fmt(historyLabels[0]), fmt(historyLabels[Math.floor(historyLabels.length / 2)]), fmt(historyLabels.at(-1))]
   })
 
-  /// The busiest processes, when this account may read them: read along with
-  /// the figures, less often.
-  const canProcesses = $derived(machineAccess(capabilities, 'process'))
-  const topPoller = new Poller(() => api.getProcess('cpu'), Math.max(5000, systemPrefs.refreshMs * 2))
-  $effect(() => {
-    if (canProcesses && servers.authenticated && shown) topPoller.start()
-    return () => topPoller.stop()
-  })
-  const topProcs = $derived(
-    ((topPoller.data as ProcessView | null)?.procs ?? []).filter((p) => !p.is_kernel_thread).slice(0, 4),
-  )
+  /// Whether the `lk.process` plugin app is installed on this server.
+  const canProcesses = $derived(hasApp('lk.process', capabilities))
 
   const error = $derived(metrics.error)
   // Agent reachability (unauthenticated /health ping, always running via
@@ -257,6 +242,7 @@
   // Cards derive from numeric metrics (uniform layout: one big figure plus a
   // detail line) instead of parsing the preformatted /status strings
   const m = $derived(metrics.data)
+  const topProcs = $derived((m?.top_procs ?? []).slice(0, 4))
   const latest = $derived(history.at(-1))
 
   // A card only shows once there's data AND the platform isn't documented as
@@ -335,7 +321,7 @@
   /// One reading's tile. CPU and memory lead to the processes in that order;
   /// the rest to their detail.
   function tile(id: CardId) {
-    const procs = (sort: 'cpu' | 'mem') => (canProcesses ? () => win.open('serverbox.process', { appState: { sort } }) : () => (detail = id))
+    const procs = (sort: 'cpu' | 'mem') => (canProcesses ? () => win.open('lk.process', { appState: { sortField: sort } }) : () => (detail = id))
     switch (id) {
       case 'cpu':
         return {
@@ -438,8 +424,7 @@
     const go: MenuEntry[] = []
     if (access.terminal) go.push({ label: $LL.terminal(), icon: 'terminal', action: () => win.open('serverbox.terminal') })
     if (access.files) go.push({ label: $LL.files(), icon: 'folder_open', action: () => win.open('serverbox.files') })
-    if (canProcesses) go.push({ label: $LL.processes(), icon: 'list_alt', action: () => win.open('serverbox.process', { appState: { sort: 'cpu' } }) })
-    if (canIperf) go.push({ label: `${$LL.iperf()}…`, icon: 'speed', action: () => (iperfOpen = true) })
+    if (canProcesses) go.push({ label: $LL.processes(), icon: 'list_alt', action: () => win.open('lk.process', { appState: { sort: 'cpu' } }) })
     if (canPower) go.push({ label: `${$LL.powerControl()}…`, icon: 'power_settings_new', action: () => (powerOpen = true) })
     go.push({ separator: true }, { label: $LL.serverSettings(), icon: 'settings', action: () => win.open('serverbox.settings', { appState: { section: 'server' } }) })
     const view: MenuEntry[] = [
@@ -471,7 +456,7 @@
             icon: paused ? 'play_arrow' : 'pause',
             onclick: () => (paused = !paused),
           },
-          ...(canProcesses ? [{ label: $LL.processes(), icon: 'list_alt', onclick: () => win.open('serverbox.process', { appState: { sort: 'cpu' } }) }] : []),
+          ...(canProcesses ? [{ label: $LL.processes(), icon: 'list_alt', onclick: () => win.open('lk.process', { appState: { sort: 'cpu' } }) }] : []),
         ]}
       />
     {/snippet}
@@ -627,28 +612,29 @@
           <UsageChart label={$LL.network()} series={networkSeries} times={historyLabels} format={fmtBytesPerSec} height={55} />
         </section>
 
-        {#if canProcesses}
-          <!-- The busiest processes; the whole table is one click away. -->
+        {#if !access.viewOnly && topProcs.length > 0}
+          <!-- The busiest processes from metrics; full process table lives in lk.process. -->
           <section class="flex min-w-0 flex-col rounded-[13px] bg-(--surface-card) px-[13px] pt-[13px] pb-[7px]">
             <div class="mb-[5px] flex items-baseline gap-[9px]">
               <h2 class="text-[15px] font-bold">{$LL.statusTopProcesses()}</h2>
               <span class="flex-1"></span>
-              <button type="button" class="text-[12px] font-semibold text-(--color-accent-text) hover:underline" onclick={() => win.open('serverbox.process', { appState: { sort: 'cpu' } })}
-                >{$LL.statusAllProcesses()}</button
-              >
+              {#if canProcesses}
+                <button type="button" class="text-[12px] font-semibold text-(--color-accent-text) hover:underline" onclick={() => win.open('lk.process', { appState: { sort: 'cpu' } })}
+                  >{$LL.statusAllProcesses()}</button
+                >
+              {/if}
             </div>
             {#each topProcs as p (p.pid)}
               <button
                 type="button"
-                class="-mx-[5px] grid h-[30px] grid-cols-[minmax(0,1fr)_54px_54px] items-center gap-[9px] rounded-[7px] px-[5px] text-left hover:bg-(--fill-hover)"
-                onclick={() => win.open('serverbox.process', { appState: { sort: 'cpu' } })}
+                class="-mx-[5px] grid h-[30px] grid-cols-[minmax(0,1fr)_54px_54px] items-center gap-[9px] rounded-[7px] px-[5px] text-left {canProcesses ? 'hover:bg-(--fill-hover)' : ''}"
+                disabled={!canProcesses}
+                onclick={() => win.open('lk.process', { appState: { sort: 'cpu' } })}
               >
-                <span class="truncate font-semibold">{p.name}</span>
-                <span class="lk-num text-right text-(--text-secondary)">{p.cpu === null ? '—' : fmtPercent(p.cpu)}</span>
-                <span class="lk-num text-right text-(--text-secondary)">{p.mem === null ? '—' : fmtPercent(p.mem)}</span>
+                <span class="truncate font-semibold">{p.command}</span>
+                <span class="lk-num text-right text-(--text-secondary)">{fmtPercent(p.cpu_percent)}</span>
+                <span class="lk-num text-right text-(--text-secondary)">{fmtPercent(p.mem_percent)}</span>
               </button>
-            {:else}
-              <div class="grid flex-1 place-items-center py-[13px]"><Spinner size="sm" /></div>
             {/each}
           </section>
         {/if}
@@ -704,10 +690,6 @@
 
 
 <PowerModal open={powerOpen} onclose={() => (powerOpen = false)} />
-
-{#if iperfOpen}
-  <IperfModal onclose={() => (iperfOpen = false)} />
-{/if}
 
 <!-- A custom command's full output. It is the machine's own text, so it is
      drawn as text in a `pre` — never as HTML or Markdown. -->

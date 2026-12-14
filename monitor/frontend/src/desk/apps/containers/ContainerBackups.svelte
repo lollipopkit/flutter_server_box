@@ -13,7 +13,6 @@
   import { DATE_TIME, fmtBytes, fmtDate } from '../../../lib/format'
   import { servers } from '../../../lib/servers.svelte'
   import { useScope } from '../../../lib/scope.svelte'
-  import { capabilitiesStore } from '../../../lib/capabilities.svelte'
   import type { ContainerBackup, ContainerBackupSchedule, ContainerBackupSettings, ContainerMount, StackJob } from '../../../types'
   import { untrack } from 'svelte'
 
@@ -80,22 +79,20 @@
   }
 
   const { stale } = useScope()
-
-  const storage = $derived(capabilitiesStore.byServer[servers.currentId]?.features?.includes('storage') === true)
+  let dialogOpenSeq = 0
 
   async function openSettings() {
     draftDestination = settings?.destination ?? ''
     draftKeep = String(settings?.keep ?? 7)
     settingsError = ''
     editing = true
-    if (storage) {
-      const serverId = servers.currentId
-      try {
-        const found = await api.containerBackupDestinations()
-        if (!stale(serverId)) mounts = found
-      } catch {
-        mounts = []
-      }
+    const seq = ++dialogOpenSeq
+    const serverId = servers.currentId
+    try {
+      const found = await api.containerBackupDestinations()
+      if (!stale(serverId) && seq === dialogOpenSeq && editing) mounts = found
+    } catch {
+      if (!stale(serverId) && seq === dialogOpenSeq && editing) mounts = []
     }
   }
 

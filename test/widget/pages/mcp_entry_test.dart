@@ -162,7 +162,6 @@ void main() {
         scopes: [
           MonitorApiToken.scopeRead,
           MonitorApiToken.scopeExec,
-          MonitorApiToken.scopeProcess,
           MonitorApiToken.scopeContainer,
           appMcpScopeSettings,
         ],
@@ -179,7 +178,6 @@ void main() {
         [
           app_locale.l10n.monitorMcpScopeRead,
           app_locale.l10n.monitorMcpScopeExec,
-          app_locale.l10n.monitorMcpScopeProcess,
           app_locale.l10n.monitorMcpScopeContainer,
           libL10n.setting,
         ].join(' · '),

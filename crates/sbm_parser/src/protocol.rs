@@ -15,16 +15,18 @@
 ///
 /// 2: one account. `/capabilities` reports `access` instead of
 /// `remote_access`, `grants` and `me`; `/bmc` no longer says `editable`;
-/// accounts, roles and the SSH terminal are gone. A client at 1 is answered
-/// in its shape by the agent's `api::compat_v1`.
-pub const PROTOCOL: u32 = 2;
+/// accounts, roles and the SSH terminal are gone.
+/// 3: non-core management routes (`/process`, `/cron`, `/users`, `/services`,
+/// `/firewall`, `/storage`, `/shares`, `/iperf`, `/benchmark`) are served by
+/// standalone Wasm apps instead of dedicated HTTP endpoints.
+pub const PROTOCOL: u32 = 3;
 
 /// The oldest client the agent still answers; older ones get `426`.
-pub const MIN_CLIENT_PROTOCOL: u32 = 1;
+pub const MIN_CLIENT_PROTOCOL: u32 = 3;
 
 /// The oldest agent the app still reads. An agent at 1 granted files,
 /// relays and listeners apart from the shell, which this client no longer
-/// asks about.
+/// asks about. Protocol 2 agents remain readable while migrating to plugins.
 pub const MIN_AGENT_PROTOCOL: u32 = 2;
 
 /// The request header a client names its protocol in.

@@ -18,7 +18,6 @@ pub struct CustomCmd {
 pub enum ShellFuncKind {
     Status,
     StatusExt,
-    Process,
     Shutdown,
     Reboot,
     Suspend,
@@ -30,7 +29,6 @@ impl From<ShellFuncKind> for sbm_parser::script::ShellFunc {
         match kind {
             ShellFuncKind::Status => F::Status,
             ShellFuncKind::StatusExt => F::StatusExt,
-            ShellFuncKind::Process => F::Process,
             ShellFuncKind::Shutdown => F::Shutdown,
             ShellFuncKind::Reboot => F::Reboot,
             ShellFuncKind::Suspend => F::Suspend,

@@ -138,6 +138,7 @@ async fn history(srv: &TestServer, query: &str) -> Vec<serde_json::Value> {
     let token = generate_token(SECRET).unwrap();
     let resp = srv
         .get(format!("/api/v1/metrics/history?{query}"))
+        .header(sbm_parser::protocol::HEADER, sbm_parser::protocol::PROTOCOL.to_string())
         .header("Authorization", format!("Bearer {token}"))
         .send()
         .await
@@ -609,6 +610,7 @@ async fn an_inverted_window_is_refused() {
             now.timestamp(),
             (now - Duration::hours(1)).timestamp()
         ))
+        .header(sbm_parser::protocol::HEADER, sbm_parser::protocol::PROTOCOL.to_string())
         .header("Authorization", format!("Bearer {token}"))
         .send()
         .await
@@ -666,6 +668,7 @@ async fn a_malformed_bound_is_refused() {
     ] {
         let resp = srv
             .get(format!("/api/v1/metrics/history?{query}"))
+            .header(sbm_parser::protocol::HEADER, sbm_parser::protocol::PROTOCOL.to_string())
             .header("Authorization", format!("Bearer {token}"))
             .send()
             .await

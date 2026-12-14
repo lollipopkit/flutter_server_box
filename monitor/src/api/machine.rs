@@ -31,7 +31,6 @@ use super::ws::audit::{Action, Event, Kind, Outcome, peer_ip};
 /// how it tells an agent without the endpoint from one that refused.
 pub const FEATURES: &[&str] = &[
     "power",
-    "process",
     "containers",
     // A shell inside a container, opened through the terminal's `target`. Not
     // a page: a panel offers the action only where an agent lists it, since an
@@ -42,20 +41,9 @@ pub const FEATURES: &[&str] = &[
     "container_backups",
     // Backups of the monitor's own settings to WebDAV (`api::monitor_backup`).
     "monitor_backup",
-    // Disks, RAID arrays and ZFS pools (`api::storage`). Linux only; the page
-    // says so on another platform.
-    "storage",
-    // SMB and NFS shares (`api::shares`). Linux only, like `storage`.
-    "shares",
-    // An iperf client, opened through the terminal's `target` the same way and
-    // listed for the same reason.
-    "iperf",
     // A tmux session and the sessions themselves: the terminal's `target` and
-    // the `/tmux` listing the page draws. Listed for the same reason as
-    // `iperf` — an older agent ignores the unknown `target` field and would
-    // open a plain host shell.
+    // the `/tmux` listing the page draws.
     "tmux",
-    "benchmark",
     "snippets",
     "desktop",
     "bmc",

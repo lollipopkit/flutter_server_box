@@ -18,8 +18,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Scope {
-    /// Readings and listings: status, metrics, capabilities, processes,
-    /// containers, tmux, storage, virt, stacks.
+    /// Readings and listings: status, metrics, capabilities,
+    /// containers, tmux, virt, stacks.
     Read,
     /// Reading files and directory listings (`fs_roots`, `fs_list`, `fs_stat`, `fs_read`).
     FsRead,
@@ -27,8 +27,6 @@ pub enum Scope {
     FsWrite,
     /// Running shell commands (`run_command`), subject to [`CommandPolicy`].
     Exec,
-    /// Signalling processes (`kill_process`).
-    Process,
     /// Managing containers and images (`container_action`).
     Container,
     /// Controlling virtual machines and LXC containers (`virt_power`).
@@ -48,7 +46,6 @@ impl Scope {
         Scope::FsRead,
         Scope::FsWrite,
         Scope::Exec,
-        Scope::Process,
         Scope::Container,
         Scope::Virt,
         Scope::Stacks,
@@ -60,7 +57,6 @@ impl Scope {
     pub const APP: &'static [Scope] = &[
         Scope::Read,
         Scope::Exec,
-        Scope::Process,
         Scope::Container,
         Scope::Settings,
     ];
@@ -71,7 +67,6 @@ impl Scope {
             Scope::FsRead => "fs_read",
             Scope::FsWrite => "fs_write",
             Scope::Exec => "exec",
-            Scope::Process => "process",
             Scope::Container => "container",
             Scope::Virt => "virt",
             Scope::Stacks => "stacks",
@@ -83,7 +78,7 @@ impl Scope {
     /// Retired scope names ignored on read/validation so existing configs and
     /// older clients keep working after a feature migrates to a plugin.
     /// TODO: remove once all clients have migrated past these scopes.
-    pub const RETIRED: &'static [&'static str] = &["cron", "service"];
+    pub const RETIRED: &'static [&'static str] = &["cron", "service", "process"];
 
     pub fn is_retired(s: &str) -> bool {
         Self::RETIRED.contains(&s)

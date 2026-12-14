@@ -604,8 +604,13 @@ extension on _ServerDetailPageState {
       DetailTopProcsTable(
         procs: srv.status.topProcs,
         standalone: standalone,
-        onOpen: ServerFuncBtn.process.availableOn(srv.spi, srv.agentAccess)
-            ? () => runServerFunc(ServerFuncBtn.process, srv.spi, context, ref)
+        onOpen: ServerCapabilities.ofSpi(srv.spi, granted: srv.agentAccess).shell
+            ? () => unawaited(
+                PluginRunPage.route.go(
+                  context,
+                  args: PluginRunArgs('lk.process', initialServerId: srv.spi.id),
+                ),
+              )
             : null,
       );
 

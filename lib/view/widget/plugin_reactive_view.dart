@@ -4,13 +4,14 @@ import 'dart:math' as math;
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
-import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/data/model/plugin/ui_node.dart';
 import 'package:server_box/data/provider/plugin/plugin_store.dart';
 import 'package:server_box/view/widget/group_title.dart';
 import 'package:server_box/view/widget/plugin_ui.dart';
+import 'package:server_box/view/widget/progress_line.dart';
+import 'package:server_box/view/widget/search_pill.dart';
 
 /// Invokes a plugin's remote `ui.action` handler and returns a validated
 /// sparse state patch + host side effects. [isPoll] lets the host suppress
@@ -466,14 +467,15 @@ class _PluginReactiveViewState extends ConsumerState<PluginReactiveView> {
       actions: [
         Btn.cancel(),
         if (sheet.submitAction case final submit?)
-          ValueListenableBuilder<bool>(
-            valueListenable: _userBusy,
-            builder: (ctx, busy, _) => Btn.text(
-              text: sheet.submitLabel ?? libL10n.ok,
-              textStyle: sheet.destructive
-                  ? TextStyle(color: Theme.of(ctx).colorScheme.error)
-                  : null,
-              onTap: busy ? null : () => unawaited(_dispatch(submit)),
+          _userBusy.listenVal(
+            (busy) => Builder(
+              builder: (ctx) => Btn.text(
+                text: sheet.submitLabel ?? libL10n.ok,
+                textStyle: sheet.destructive
+                    ? TextStyle(color: Theme.of(ctx).colorScheme.error)
+                    : null,
+                onTap: busy ? null : () => unawaited(_dispatch(submit)),
+              ),
             ),
           ),
       ],
@@ -710,7 +712,7 @@ final class _ReactiveNode extends StatelessWidget {
     final PluginUiStat n => _BoundStat(sessionId: sessionId, node: n),
     final PluginUiBadge n => _BoundBadge(sessionId: sessionId, node: n),
     final PluginUiText n => _BoundText(sessionId: sessionId, node: n),
-    PluginUiMarkdown(:final data) => MarkdownBody(data: data, selectable: true),
+    PluginUiMarkdown(:final data) => PluginSafeMarkdown(data: data),
     final PluginUiLogView n => _BoundLogView(sessionId: sessionId, node: n),
     final PluginUiProgress n => _BoundProgress(sessionId: sessionId, node: n),
     final PluginUiButton n => _BoundButton(
@@ -800,17 +802,9 @@ final class _ReactiveNode extends StatelessWidget {
     ),
     PluginUiEmpty(:final title, :final icon) => Padding(
       padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 16),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        spacing: 8,
-        children: [
-          Icon(
-            resolvePluginUiIcon(icon ?? 'extension'),
-            size: 36,
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
-          ),
-          Text(title, style: UIs.text13Grey, textAlign: TextAlign.center),
-        ],
+      child: EmptyMark(
+        icon: resolvePluginUiIcon(icon ?? 'extension'),
+        label: title,
       ),
     ),
   };
@@ -1062,7 +1056,7 @@ final class _BoundProgress extends ConsumerWidget {
       spacing: 4,
       children: [
         if (node.label != null) Text(node.label!, style: UIs.text12Grey),
-        LinearProgressIndicator(value: value),
+        ProgressLine(value: value),
       ],
     );
   }
@@ -1150,10 +1144,7 @@ final class _BoundButton extends ConsumerWidget {
     }
 
     if (!isRemote) return buildBtn(false);
-    return ValueListenableBuilder<bool>(
-      valueListenable: userBusy,
-      builder: (_, busy, _) => buildBtn(busy),
-    );
+    return userBusy.listenVal(buildBtn);
   }
 }
 
@@ -1299,43 +1290,10 @@ class _BoundSearchBarState extends ConsumerState<_BoundSearchBar> {
         }
       },
     );
-    final hasText =
-        (ref
-                    .watch(
-                      pluginKeyProvider((widget.sessionId, widget.node.bind)),
-                    )
-                    .value
-                    ?.toString() ??
-                '')
-            .isNotEmpty;
-    return TextField(
+    return SearchPill(
       controller: _ctrl,
       focusNode: _focus,
-      decoration: InputDecoration(
-        isDense: true,
-        prefixIcon: const Icon(Icons.search, size: 18),
-        suffixIcon: !hasText
-            ? null
-            : IconButton(
-                icon: const Icon(Icons.close, size: 16),
-                onPressed: () {
-                  _ctrl.clear();
-                  ref
-                      .read(pluginStoreProvider(widget.sessionId).notifier)
-                      .setLocal(widget.node.bind, '');
-                },
-              ),
-        hintText: widget.node.placeholder ?? libL10n.search,
-        filled: true,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(999),
-          borderSide: BorderSide.none,
-        ),
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 14,
-          vertical: 10,
-        ),
-      ),
+      hint: widget.node.placeholder ?? libL10n.search,
       onChanged: (v) => ref
           .read(pluginStoreProvider(widget.sessionId).notifier)
           .setLocal(widget.node.bind, v),
@@ -1359,18 +1317,18 @@ final class _BoundSwitch extends ConsumerWidget {
     final key = node.bind ?? node.id;
     final raw = ref.watch(pluginKeyProvider((sessionId, key))).value;
     final value = raw is bool ? raw : node.value;
+    void toggle(bool next) {
+      ref.read(pluginStoreProvider(sessionId).notifier).setLocal(key, next);
+      if (node.action case final act?) {
+        unawaited(dispatch(act));
+      }
+    }
+
     return ListTile(
       title: Text(node.label),
       subtitle: node.subtitle != null ? Text(node.subtitle!) : null,
-      trailing: SwitchX(
-        value: value,
-        onChanged: (v) {
-          ref.read(pluginStoreProvider(sessionId).notifier).setLocal(key, v);
-          if (node.action case final act?) {
-            unawaited(dispatch(act));
-          }
-        },
-      ),
+      trailing: SwitchX(value: value, onChanged: toggle),
+      onTap: () => toggle(!value),
     );
   }
 }
@@ -1426,47 +1384,29 @@ final class _BoundSelect extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    if (node.options.isEmpty) return const SizedBox.shrink();
+    final unique = dedupePluginUiOptions(node.options);
+    if (unique.isEmpty) return const SizedBox.shrink();
     final key = node.bind ?? node.id;
     final raw = ref.watch(pluginKeyProvider((sessionId, key))).value?.toString();
-    final current = node.options.firstWhere(
+    final current = unique.firstWhere(
       (o) => o.value == (raw ?? node.value),
-      orElse: () => node.options.first,
+      orElse: () => unique.first,
     );
-    return CardX(
-      child: ListTile(
-        title: Text(node.label ?? node.id),
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          spacing: 4,
-          children: [
-            Text(current.label, style: UIs.text13Grey),
-            const Icon(Icons.unfold_more, size: 18),
-          ],
-        ),
-        onTap: () async {
-          final picked = await context.showPickSingleSheet<String>(
-            title: node.label ?? node.id,
-            items: [for (final o in node.options) o.value],
-            initial: current.value,
-            display: (v) => node.options
-                .firstWhere(
-                  (o) => o.value == v,
-                  orElse: () => PluginUiOption(value: v, label: v),
-                )
-                .label,
-          );
-          if (!context.mounted) return;
-          if (picked != null && picked != current.value) {
-            ref
-                .read(pluginStoreProvider(sessionId).notifier)
-                .setLocal(key, picked);
-            if (node.action case final act?) {
-              unawaited(dispatch(act));
-            }
-          }
-        },
-      ),
+    final labelByValue = {for (final o in unique) o.value: o.label};
+    return InputDropdown<String>(
+      label: node.label ?? node.id,
+      value: current.value,
+      items: [for (final o in unique) o.value],
+      itemText: (v) => labelByValue[v] ?? v,
+      onChanged: (picked) {
+        if (!context.mounted || picked == current.value) return;
+        ref
+            .read(pluginStoreProvider(sessionId).notifier)
+            .setLocal(key, picked);
+        if (node.action case final act?) {
+          unawaited(dispatch(act));
+        }
+      },
     );
   }
 }
@@ -1484,7 +1424,8 @@ final class _BoundChipGroup extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    if (node.options.isEmpty) return const SizedBox.shrink();
+    final unique = dedupePluginUiOptions(node.options);
+    if (unique.isEmpty) return const SizedBox.shrink();
     final key = node.bind ?? node.id;
     final raw = ref.watch(pluginKeyProvider((sessionId, key))).value;
     final selectedSet = <String>{
@@ -1495,35 +1436,34 @@ final class _BoundChipGroup extends ConsumerWidget {
       else
         ...node.selected,
     };
-    return Wrap(
-      spacing: 6,
-      runSpacing: 6,
-      children: [
-        for (final opt in node.options)
-          FilterChip(
-            label: Text(opt.label),
-            selected: selectedSet.contains(opt.value),
-            onSelected: (checked) {
-              final notifier = ref.read(
-                pluginStoreProvider(sessionId).notifier,
-              );
-              if (node.multi) {
-                final next = Set<String>.of(selectedSet);
-                if (checked) {
-                  next.add(opt.value);
-                } else {
-                  next.remove(opt.value);
-                }
-                notifier.setLocal(key, next.toList(growable: false));
-              } else {
-                notifier.setLocal(key, opt.value);
-              }
-              if (node.action case final act?) {
-                unawaited(dispatch(act));
-              }
-            },
-          ),
-      ],
+    final labelByValue = {for (final o in unique) o.value: o.label};
+    final items = [for (final o in unique) o.value];
+    final validSet = labelByValue.keys.toSet();
+    final selected = [
+      for (final s in selectedSet)
+        if (validSet.contains(s)) s,
+    ];
+    final currentSingle = selected.isNotEmpty ? selected.first : null;
+    return ChoiceWidget<String>(
+      multi: node.multi,
+      clearable: node.multi,
+      items: items,
+      selected: node.multi
+          ? selected
+          : (currentSingle != null ? [currentSingle] : const []),
+      display: (v) => labelByValue[v] ?? v,
+      onChanged: (next) {
+        final notifier = ref.read(pluginStoreProvider(sessionId).notifier);
+        if (node.multi) {
+          notifier.setLocal(key, next);
+        } else {
+          if (next.isEmpty || next.first == currentSingle) return;
+          notifier.setLocal(key, next.first);
+        }
+        if (node.action case final act?) {
+          unawaited(dispatch(act));
+        }
+      },
     );
   }
 }
@@ -1806,12 +1746,7 @@ final class _BoundDataTable extends ConsumerWidget {
       return Row(
         spacing: 6,
         children: [
-          Expanded(
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(999),
-              child: LinearProgressIndicator(value: ratio, minHeight: 6),
-            ),
-          ),
+          Expanded(child: ProgressLine(value: ratio, height: 6)),
           Text(
             '${(ratio * 100).round()}%',
             style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
@@ -1865,40 +1800,8 @@ final class _BoundSectionHeader extends ConsumerWidget {
     final count = node.countKey != null
         ? ref.watch(pluginValueProvider((sessionId, node.countKey!))).value
         : null;
-    final text = count == null
-        ? node.label.toUpperCase()
-        : '${node.label.toUpperCase()} · $count';
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 10, 4, 2),
-      child: LayoutBuilder(
-        builder: (ctx, cons) {
-          final maxLabelW = cons.maxWidth.isFinite
-              ? math.max(80.0, cons.maxWidth * 0.72)
-              : 240.0;
-          return Row(
-            children: [
-              ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: maxLabelW),
-                child: Text(
-                  text,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.88,
-                    color: UIs.textGrey.color,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ),
-              const SizedBox(width: 9),
-              Expanded(child: Divider(height: 1, color: Hairline.color(ctx))),
-            ],
-          );
-        },
-      ),
-    );
+    final text = count == null ? node.label : '${node.label} · $count';
+    return GroupTitle(text, padding: const EdgeInsets.fromLTRB(4, 10, 4, 2));
   }
 }
 
@@ -2129,44 +2032,41 @@ final class _BoundItemList extends ConsumerWidget {
     return LayoutBuilder(
       builder: (ctx, cons) {
         final wide = cons.maxWidth >= 680;
-        return ValueListenableBuilder<bool>(
-          valueListenable: userBusy,
-          builder: (_, busy, _) {
-            // Virtualize large lists so `MAX_DATA_ROWS = 2000` never builds all
-            // cards synchronously, while short lists flow naturally in the page.
-            if (rows.length > 50) {
-              return ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 560),
-                child: ListView.separated(
-                  itemCount: rows.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 7),
-                  itemBuilder: (_, i) => _buildCard(
-                    ctx,
-                    rows[i],
-                    rowKey: rowKeys[i],
-                    wide: wide,
-                    busy: busy,
-                  ),
+        return userBusy.listenVal((busy) {
+          // Virtualize large lists so `MAX_DATA_ROWS = 2000` never builds all
+          // cards synchronously, while short lists flow naturally in the page.
+          if (rows.length > 50) {
+            return ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 560),
+              child: ListView.separated(
+                itemCount: rows.length,
+                separatorBuilder: (_, _) => const SizedBox(height: 7),
+                itemBuilder: (_, i) => _buildCard(
+                  ctx,
+                  rows[i],
+                  rowKey: rowKeys[i],
+                  wide: wide,
+                  busy: busy,
                 ),
-              );
-            }
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              spacing: 7,
-              children: [
-                for (var i = 0; i < rows.length; i++)
-                  _buildCard(
-                    ctx,
-                    rows[i],
-                    rowKey: rowKeys[i],
-                    wide: wide,
-                    busy: busy,
-                  ),
-              ],
+              ),
             );
-          },
-        );
+          }
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            spacing: 7,
+            children: [
+              for (var i = 0; i < rows.length; i++)
+                _buildCard(
+                  ctx,
+                  rows[i],
+                  rowKey: rowKeys[i],
+                  wide: wide,
+                  busy: busy,
+                ),
+            ],
+          );
+        });
       },
     );
   }

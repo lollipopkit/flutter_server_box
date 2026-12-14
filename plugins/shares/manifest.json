@@ -1,0 +1,20 @@
+{
+  "publisher": "lk",
+  "name": "shares",
+  "version": "0.1.0",
+  "api": 2,
+  "kind": "wasm",
+  "title": {
+    "en": "File Shares",
+    "zh": "文件共享"
+  },
+  "description": {
+    "en": "Manage Samba (SMB) shares, NFS exports, Samba account passwords, and active client connections on Linux.",
+    "zh": "管理 Linux 上的 Samba (SMB) 共享、NFS 导出、Samba 账号密码与活跃客户端连接。"
+  },
+  "glyph": "folder",
+  "tone": "green",
+  "permissions": ["process", "root"],
+  "keywords": ["shares", "sharing", "smb", "samba", "nfs", "exports", "nas", "timemachine"],
+  "os": ["linux"]
+}

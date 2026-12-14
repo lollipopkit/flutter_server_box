@@ -1,0 +1,20 @@
+{
+  "publisher": "lk",
+  "name": "storage",
+  "version": "0.1.0",
+  "api": 2,
+  "kind": "wasm",
+  "title": {
+    "en": "Storage",
+    "zh": "存储"
+  },
+  "description": {
+    "en": "Inspect and manage Linux disks, partitions, LUKS volumes, mounts, SMART health, software RAID arrays, and ZFS pools.",
+    "zh": "查看和管理 Linux 磁盘、分区、LUKS 加密卷、挂载、SMART 健康、软件 RAID 与 ZFS 存储池。"
+  },
+  "glyph": "storage",
+  "tone": "blue",
+  "permissions": ["process", "root"],
+  "keywords": ["storage", "disk", "disks", "partition", "mount", "fstab", "smart", "raid", "mdadm", "zfs", "zpool", "luks"],
+  "os": ["linux"]
+}

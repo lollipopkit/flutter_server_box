@@ -9,10 +9,12 @@ class SearchPill extends StatelessWidget {
     required this.controller,
     required this.hint,
     required this.onChanged,
+    this.focusNode,
     this.compact = false,
   });
 
   final TextEditingController controller;
+  final FocusNode? focusNode;
   final String hint;
 
   /// Also called with `''` when the field is cleared.
@@ -49,6 +51,7 @@ class SearchPill extends StatelessWidget {
           Expanded(
             child: TextField(
               controller: controller,
+              focusNode: focusNode,
               onChanged: onChanged,
               textInputAction: TextInputAction.search,
               style: text,

@@ -12,8 +12,6 @@ import 'package:server_box/core/route.dart';
 import 'package:server_box/data/file/chunked_file_reader.dart';
 import 'package:server_box/data/file/file_preview.dart';
 import 'package:server_box/data/model/bmc/bmc_target.dart';
-import 'package:server_box/data/model/server/benchmark/benchmark_run.dart';
-import 'package:server_box/data/model/server/benchmark/yabs_options.dart';
 import 'package:server_box/data/model/server/monitor/monitor_push.dart';
 import 'package:server_box/data/model/server/monitor/monitor_settings.dart';
 import 'package:server_box/data/model/server/server_exec.dart';
@@ -31,8 +29,6 @@ import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/agent/permissions.dart';
 import 'package:server_box/view/page/agent/settings.dart';
 import 'package:server_box/view/page/backup.dart';
-import 'package:server_box/view/page/benchmark/compare.dart';
-import 'package:server_box/view/page/benchmark/result.dart';
 import 'package:server_box/view/page/bmc/common.dart';
 import 'package:server_box/view/page/bmc/credential/edit.dart';
 import 'package:server_box/view/page/bmc/detail.dart';
@@ -46,7 +42,6 @@ import 'package:server_box/view/page/file/preview/large_file_viewer.dart';
 import 'package:server_box/view/page/file/server_file.dart';
 import 'package:server_box/view/page/file/sftp.dart';
 import 'package:server_box/view/page/file/transfer_list.dart';
-import 'package:server_box/view/page/iperf.dart';
 import 'package:server_box/view/page/monitor/settings/api_tokens.dart';
 import 'package:server_box/view/page/monitor/settings/lists.dart';
 import 'package:server_box/view/page/monitor/settings/page.dart';
@@ -55,7 +50,6 @@ import 'package:server_box/view/page/plugin/run.dart';
 import 'package:server_box/view/page/port_forward.dart';
 import 'package:server_box/view/page/private_key/edit.dart';
 import 'package:server_box/view/page/private_key/generate.dart';
-import 'package:server_box/view/page/process/process.dart';
 import 'package:server_box/view/page/route/credentials_page.dart';
 import 'package:server_box/view/page/route/nodes_page.dart';
 import 'package:server_box/view/page/server/connection_stats.dart';
@@ -73,12 +67,10 @@ import 'package:server_box/view/page/setting/seq/srv_func_seq.dart';
 import 'package:server_box/view/page/setting/seq/srv_orders.dart';
 import 'package:server_box/view/page/setting/seq/srv_seq.dart';
 import 'package:server_box/view/page/setting/seq/virtual_key.dart';
-import 'package:server_box/view/page/shares/page.dart';
 import 'package:server_box/view/page/snippet/edit.dart';
 import 'package:server_box/view/page/ssh/page/page.dart';
 import 'package:server_box/view/page/ssh/snippet_run.dart';
 import 'package:server_box/view/page/ssh/text_view.dart';
-import 'package:server_box/view/page/storage/page.dart';
 import 'package:server_box/view/page/tailscale/edit.dart';
 import 'package:server_box/view/page/uptimer/common.dart';
 import 'package:server_box/view/page/uptimer/detail.dart';
@@ -134,44 +126,6 @@ void main() {
     'AgentSkillsPage': (c) => AgentSkillsPage.route.go(c),
     'AgentToolsPage': (c) => AgentToolsPage.route.go(c),
     'BackupPage': (c) => BackupPage.route.go(c),
-    'BenchmarkComparePage': (c) => BenchmarkComparePage.route.go(
-      c,
-      BenchmarkCompareArgs(
-        initialA: BenchmarkRun(
-          id: 'b1',
-          serverId: stored().id,
-          startedAt: DateTime(2026),
-          finishedAt: DateTime(2026),
-          status: BenchmarkStatus.completed,
-          options: const YabsOptions(),
-          runDir: '/tmp/b1',
-          exitCode: 0,
-        ),
-        initialB: BenchmarkRun(
-          id: 'b2',
-          serverId: stored().id,
-          startedAt: DateTime(2026),
-          finishedAt: DateTime(2026),
-          status: BenchmarkStatus.completed,
-          options: const YabsOptions(),
-          runDir: '/tmp/b2',
-          exitCode: 0,
-        ),
-      ),
-    ),
-    'BenchmarkResultPage': (c) => BenchmarkResultPage.route.go(
-      c,
-      BenchmarkRun(
-        id: 'b',
-        serverId: stored().id,
-        startedAt: DateTime(2026),
-        finishedAt: DateTime(2026),
-        status: BenchmarkStatus.completed,
-        options: const YabsOptions(),
-        runDir: '/tmp/b',
-        exitCode: 0,
-      ),
-    ),
     'BmcCredentialEditPage': (c) => BmcCredentialEditPage.route.go(c),
     'BmcTargetEditPage': (c) => BmcTargetEditPage.route.go(c),
     'BmcDetailPage': (c) => BmcDetailPage.route.go(
@@ -198,7 +152,6 @@ void main() {
     ),
     'DesktopSettingsPage': (c) => DesktopSettingsPage.route.go(c),
     'HomeTabsConfigPage': (c) => HomeTabsConfigPage.route.go(c),
-    'IPerfPage': (c) => IPerfPage.route.go(c, onServer()),
     'IosSettingsPage': (c) => IosSettingsPage.route.go(c),
     'KeybindingsPage': (c) => KeybindingsPage.route.go(c),
     'KnownHostsPage': (c) => KnownHostsPage.route.go(c),
@@ -278,7 +231,6 @@ void main() {
     },
     'PrivateKeyEditPage': (c) => PrivateKeyEditPage.route.go(c),
     'PrivateKeyGeneratePage': (c) => PrivateKeyGeneratePage.route.go(c),
-    'ProcessPage': (c) => ProcessPage.route.go(c, onServer()),
     'SSHPage': (c) {
       Stores.setting.sshTermHelpShown.put(true);
       final session = TerminalSession(
@@ -304,7 +256,6 @@ void main() {
     'SftpPage': (c) => SftpPage.route.go(c, ServerFilePageArgs(spi: stored())),
     'PluginRunPage': (c) =>
         PluginRunPage.route.go(c, args: const PluginRunArgs('example.uptime')),
-    'SharesPage': (c) => SharesPage.route.go(c, onServer()),
     'SnippetEditPage': (c) => SnippetEditPage.route.go(c),
     'SnippetRunPage': (c) => SnippetRunPage.route.go(
       c,
@@ -313,7 +264,6 @@ void main() {
         snippet: const Snippet(id: 'n', name: 'n', script: 'true'),
       ),
     ),
-    'StoragePage': (c) => StoragePage.route.go(c, onServer()),
     'TerminalTextPage': (c) =>
         TerminalTextPage.route.go(c, Terminal()..write('text')),
     'TransferListPage': (c) => TransferListPage.route.go(c),

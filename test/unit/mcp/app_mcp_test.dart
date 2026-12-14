@@ -365,10 +365,8 @@ void main() {
       await names(token),
       containsAll([
         'list',
-        'processes',
         'containers',
         'run_command',
-        'kill_process',
         'container_action',
         'app_setting_set',
       ]),

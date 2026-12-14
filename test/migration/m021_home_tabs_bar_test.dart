@@ -80,7 +80,7 @@ void main() {
       AppTab.ssh.name,
       AppTab.file.name,
       AppTab.agent.name,
-      AppTab.benchmark.name,
+      AppTab.remoteDesktop.name,
     ];
     store.set('homeTabs', newer);
     await migration.apply();

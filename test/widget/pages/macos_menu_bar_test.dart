@@ -136,21 +136,19 @@ void main() {
   testWidgets('Navigate menu omits shortcut for tab indices >= 9', (
     tester,
   ) async {
-    // Repeat tabs to exceed 9 entries
+    // Repeat tabs to exceed 9 entries (AppTab.values has 9 distinct entries,
+    // which homeTabs deduplicates; test buildNavigateMenuItems directly).
     final tabs = List<AppTab>.generate(
       10,
       (i) => AppTab.values[i % AppTab.values.length],
     );
-    Stores.setting.homeTabs.put(tabs);
-    final ctx = await pumpContext(tester);
+    await pumpContext(tester);
 
-    final menus = MacOSMenuBarManager.buildMenuBar(
-      ctx,
+    final navItems = MacOSMenuBarManager.buildNavigateMenuItems(
+      app_locale.l10n,
+      tabs,
       (_) {},
-      onSettings: () {},
     );
-
-    final navItems = menus[1].menus.cast<PlatformMenuItem>();
     expect(navItems.length, 10);
     expect(
       (navItems[8].shortcut! as SingleActivator).trigger,

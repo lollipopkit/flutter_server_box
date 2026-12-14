@@ -65,7 +65,7 @@ void main() {
   const all = [
     ServerFuncBtn.terminal,
     ServerFuncBtn.files,
-    ServerFuncBtn.process,
+    ServerFuncBtn.container,
   ];
 
   testWidgets('the row does not deal itself out when it first appears', (
@@ -88,12 +88,12 @@ void main() {
     await settle(tester);
 
     final full = slot(tester, ServerFuncBtn.files);
-    final before = tester.getRect(find.byIcon(ServerFuncBtn.process.icon)).left;
+    final before = tester.getRect(find.byIcon(ServerFuncBtn.container.icon)).left;
 
     // The middle one is taken out.
     await pump(tester, entries(const [
       ServerFuncBtn.terminal,
-      ServerFuncBtn.process,
+      ServerFuncBtn.container,
     ]));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
@@ -103,13 +103,13 @@ void main() {
     expect(closing.width, greaterThan(0));
     expect(closing.width, lessThan(full.width));
     // And what was after it has started moving into the room it is giving up.
-    final moving = tester.getRect(find.byIcon(ServerFuncBtn.process.icon)).left;
+    final moving = tester.getRect(find.byIcon(ServerFuncBtn.container.icon)).left;
     expect(moving, lessThan(before));
 
     await settle(tester);
     expect(find.byIcon(ServerFuncBtn.files.icon), findsNothing);
     expect(
-      tester.getRect(find.byIcon(ServerFuncBtn.process.icon)).left,
+      tester.getRect(find.byIcon(ServerFuncBtn.container.icon)).left,
       lessThan(moving),
     );
   });
@@ -126,7 +126,7 @@ void main() {
     expect(opening.width, greaterThan(0));
     await settle(tester);
     expect(slot(tester, ServerFuncBtn.files).width, greaterThan(opening.width));
-    expect(find.byIcon(ServerFuncBtn.process.icon), findsOneWidget);
+    expect(find.byIcon(ServerFuncBtn.container.icon), findsOneWidget);
   });
 
   testWidgets('an entry asked for again while it is going turns around', (
@@ -137,7 +137,7 @@ void main() {
 
     await pump(tester, entries(const [
       ServerFuncBtn.terminal,
-      ServerFuncBtn.process,
+      ServerFuncBtn.container,
     ]));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
@@ -150,7 +150,7 @@ void main() {
     expect(find.byIcon(ServerFuncBtn.files.icon), findsOneWidget);
     expect(
       tester.getRect(find.byIcon(ServerFuncBtn.files.icon)).left,
-      lessThan(tester.getRect(find.byIcon(ServerFuncBtn.process.icon)).left),
+      lessThan(tester.getRect(find.byIcon(ServerFuncBtn.container.icon)).left),
     );
   });
 

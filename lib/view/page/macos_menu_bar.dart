@@ -44,7 +44,7 @@ class MacOSMenuBarManager {
       ),
       PlatformMenu(
         label: libL10n.menuNavigate,
-        menus: _buildNavigateMenuItems(l10n, homeTabs, onTabChanged),
+        menus: buildNavigateMenuItems(l10n, homeTabs, onTabChanged),
       ),
       PlatformMenu(
         label: libL10n.menuInfo,
@@ -62,7 +62,8 @@ class MacOSMenuBarManager {
     ];
   }
 
-  static List<PlatformMenuItem> _buildNavigateMenuItems(
+  @visibleForTesting
+  static List<PlatformMenuItem> buildNavigateMenuItems(
     AppLocalizations l10n,
     List<AppTab> homeTabs,
     void Function(int) onTabChanged,
