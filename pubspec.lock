@@ -832,9 +832,9 @@ packages:
     dependency: "direct dev"
     description:
       path: "packages/freezed"
-      ref: "5966201b3a41c1bbdab4b6efd87de3417adb2103"
+      ref: "freezed-v4.0.3-fix1376"
       resolved-ref: "5966201b3a41c1bbdab4b6efd87de3417adb2103"
-      url: "https://github.com/uveshm003/freezed"
+      url: "https://github.com/lollipopkit/freezed"
     source: git
     version: "4.0.3"
   freezed_annotation:
