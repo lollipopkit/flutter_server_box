@@ -59,6 +59,7 @@ import 'package:server_box/view/page/ssh/page/virt_key_intro.dart';
 import 'package:server_box/view/page/ssh/present_server.dart';
 import 'package:server_box/view/page/ssh/text_view.dart';
 import 'package:server_box/view/page/ssh/widget/mosh_status_banner.dart';
+import 'package:server_box/view/page/ssh/widget/session_dock_scope.dart';
 import 'package:server_box/view/page/ssh/widget/terminal_connection_progress.dart';
 import 'package:server_box/view/page/ssh/widget/terminal_header.dart';
 import 'package:server_box/view/page/ssh/widget/terminal_status_dot.dart';
@@ -223,7 +224,8 @@ final class _SshPageUiNotifier extends Notifier<_SshPageUiState> {
     );
   }
 
-  void bumpTmux() => state = state.copyWith(tmuxRevision: state.tmuxRevision + 1);
+  void bumpTmux() =>
+      state = state.copyWith(tmuxRevision: state.tmuxRevision + 1);
 
   void bumpVirtKeys() =>
       state = state.copyWith(virtKeysRevision: state.virtKeysRevision + 1);
@@ -245,6 +247,7 @@ class SSHPageState extends ConsumerState<SSHPage>
 
   _SshPageUiNotifier get _uiNotifier =>
       ref.read(_sshPageUiProvider(_uiKey).notifier);
+
   /// The terminal and the shell behind it. Handed in when this page is
   /// continuing a session that started elsewhere, and made here otherwise.
   late final TerminalSession _sess =
@@ -269,26 +272,24 @@ class SSHPageState extends ConsumerState<SSHPage>
     showErrorToast: Toast.error,
   );
 
-  late final TerminalReconnectCoordinator _reconnectCoordinator =
-      TerminalReconnectCoordinator(
-        session: _sess,
-        isAdopted: _adopted,
-        connectBackend: _connectBackend,
-        connectBackendExcluding: (excluded) => _connectBackend(
-          excludeTransports: excluded,
-          allowAdoptMonitor: false,
-        ),
-        reattachTmux: (name, {required isCurrent}) =>
-            _tmuxPageController.reattach(sessionName: name, isCurrent: isCurrent),
-        canReconnect: () => widget.args.canReconnect,
-        isOpeningTerminal: () => _openingTerminal,
-        isInitialConnectionReady: () =>
-            mounted &&
-            (_adopted || _connectionStep == TerminalConnectionStep.ready),
-        isMoshFallbackAvailable: () => mounted && _moshFallbackAvailable,
-        confirmUserReconnect: _confirmUserReconnect,
-        onEvent: _handleReconnectEvent,
-      );
+  late final TerminalReconnectCoordinator
+  _reconnectCoordinator = TerminalReconnectCoordinator(
+    session: _sess,
+    isAdopted: _adopted,
+    connectBackend: _connectBackend,
+    connectBackendExcluding: (excluded) =>
+        _connectBackend(excludeTransports: excluded, allowAdoptMonitor: false),
+    reattachTmux: (name, {required isCurrent}) =>
+        _tmuxPageController.reattach(sessionName: name, isCurrent: isCurrent),
+    canReconnect: () => widget.args.canReconnect,
+    isOpeningTerminal: () => _openingTerminal,
+    isInitialConnectionReady: () =>
+        mounted &&
+        (_adopted || _connectionStep == TerminalConnectionStep.ready),
+    isMoshFallbackAvailable: () => mounted && _moshFallbackAvailable,
+    confirmUserReconnect: _confirmUserReconnect,
+    onEvent: _handleReconnectEvent,
+  );
 
   /// Whether the session arrived already running, and so must not be started
   /// a second time. Fixed at creation: a rebuild handing in the session this
@@ -432,6 +433,7 @@ class SSHPageState extends ConsumerState<SSHPage>
     if (!mounted) return;
     _uiNotifier.setMoshFallback(value);
   }
+
   bool _openingTerminal = false;
   bool _retryInitialConnectionOnResume = false;
   bool _keyboardHandlerReady = false;
@@ -813,7 +815,9 @@ class SSHPageState extends ConsumerState<SSHPage>
                   )
                 : null,
             body: _buildBody(look),
-            bottomNavigationBar: isDesktop ? null : _buildBottom(look),
+            bottomNavigationBar: !isDesktop && _virtKeysHeight > 0
+                ? _buildBottom(look)
+                : null,
           ),
         );
 
@@ -862,6 +866,9 @@ class SSHPageState extends ConsumerState<SSHPage>
   /// difference between a terminal that moved and one that broke.
   Widget _buildFloatedAway() {
     final scheme = Theme.of(context).colorScheme;
+    final dockBuilder = widget.args.notFromTab
+        ? null
+        : TerminalSessionDockScope.maybeOf(context);
     return Scaffold(
       // Nothing floats a terminal opened as a route — the button is on the tab
       // strip — so this branch is not reached today. Kept because the cost of
@@ -893,6 +900,9 @@ class SSHPageState extends ConsumerState<SSHPage>
           ],
         ),
       ),
+      bottomNavigationBar: dockBuilder == null
+          ? null
+          : _buildScopedDock(dockBuilder, safeBottom: true),
     );
   }
 
@@ -1071,9 +1081,10 @@ class SSHPageState extends ConsumerState<SSHPage>
           // workspace — is the app's, and the rest still reach the shell.
           shortcuts: {
             ...defaultTerminalShortcuts,
-            ...ref
-                .watch(keybindingsProvider)
-                .shortcutsFor(const [KbScope.global, KbScope.workspace]),
+            ...ref.watch(keybindingsProvider).shortcutsFor(const [
+              KbScope.global,
+              KbScope.workspace,
+            ]),
           },
           toolbarBuilder: _buildTerminalToolbar,
           onCopied: _onTerminalCopied,
@@ -1142,6 +1153,11 @@ class SSHPageState extends ConsumerState<SSHPage>
       );
     }
 
+    final dockBuilder = widget.args.notFromTab
+        ? null
+        : TerminalSessionDockScope.maybeOf(context);
+    final hasVirtKeys = !isDesktop && _virtKeysHeight > 0;
+
     return Column(
       children: [
         TmuxWindowBar(
@@ -1159,15 +1175,39 @@ class SSHPageState extends ConsumerState<SSHPage>
           onToggleZoom: _tmuxPageController.toggleZoom,
         ),
         Expanded(child: terminalContent),
-        // Under the terminal and above the keys, which are the `Scaffold`'s
-        // bottom bar. With no keys under it — a desktop, or a phone with the
-        // lot hidden — it keeps clear of the home indicator itself.
+        // Under the terminal and above the session dock / virtual keys. With
+        // neither underneath it, it keeps clear of the home indicator itself.
         if (widget.args.spi case final spi?)
           TerminalMetricsBar(
             serverId: spi.id,
-            bottomInset: _virtKeysHeight == 0 ? _media.padding.bottom : 0,
+            bottomInset: (!hasVirtKeys && dockBuilder == null)
+                ? _media.padding.bottom
+                : 0,
+          ),
+        if (dockBuilder != null)
+          IgnorePointer(
+            ignoring: _introStep != null,
+            child: Opacity(
+              opacity: _introStep != null ? 0.35 : 1.0,
+              child: _buildScopedDock(dockBuilder, safeBottom: !hasVirtKeys),
+            ),
           ),
       ],
+    );
+  }
+
+  Widget _buildScopedDock(
+    TerminalSessionDockBuilder dockBuilder, {
+    required bool safeBottom,
+  }) {
+    final visibleListenable = widget.args.visibleListenable;
+    if (visibleListenable == null) {
+      return dockBuilder(context, safeBottom: safeBottom, active: true);
+    }
+    return ValueListenableBuilder<bool>(
+      valueListenable: visibleListenable,
+      builder: (context, visible, _) =>
+          dockBuilder(context, safeBottom: safeBottom, active: visible),
     );
   }
 
@@ -1481,10 +1521,7 @@ class SSHPageState extends ConsumerState<SSHPage>
                 ? (isDark ? Colors.white : Colors.black).withValues(alpha: 0.38)
                 : (isDark ? Colors.white : Colors.black),
           )
-        : Text(
-            item.text,
-            style: TextStyle(color: fgColor, fontSize: 15),
-          );
+        : Text(item.text, style: TextStyle(color: fgColor, fontSize: 15));
 
     Widget content = SizedBox(
       width: virtKeyWidth,
