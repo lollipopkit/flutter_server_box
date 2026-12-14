@@ -563,6 +563,7 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
   late NodeKind _destKind;
   String? _sharedNodeId;
   String? _ownedNodeId;
+  String? _ownedSshAlias;
 
   // SSH destination fields
   final _hostCtrl = TextEditingController();
@@ -663,11 +664,13 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
               :final credentialId,
               :final legacyAlgorithms,
               :final controlPath,
+              :final alias,
             ):
               _hostCtrl.text = host;
               _portCtrl.text = '$port';
               _legacyAlgorithms = legacyAlgorithms;
               _controlPathCtrl.text = controlPath ?? '';
+              _ownedSshAlias = alias;
               _hydrateCred(merged.credsById[credentialId]);
             case MonitorNode(
               :final url,
@@ -1795,6 +1798,7 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
             via: effectiveVia,
             legacyAlgorithms: _legacyAlgorithms,
             controlPath: effectiveVia == null && cp.isNotEmpty ? cp : null,
+            alias: _ownedSshAlias,
           );
         case NodeKind.monitor:
           final rawUrl = _urlCtrl.text.trim();

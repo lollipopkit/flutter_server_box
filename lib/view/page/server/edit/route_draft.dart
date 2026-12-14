@@ -249,37 +249,9 @@ final class RouteDraftState {
     final mapped = remap[via];
     if (mapped == null) return node;
     return switch (node) {
-      SshNode n => SshNode(
-        id: n.id,
-        name: n.name,
-        ownerServerId: n.ownerServerId,
-        host: n.host,
-        port: n.port,
-        credentialId: n.credentialId,
-        via: mapped,
-        legacyAlgorithms: n.legacyAlgorithms,
-        controlPath: n.controlPath,
-      ),
-      MonitorNode n => MonitorNode(
-        id: n.id,
-        name: n.name,
-        ownerServerId: n.ownerServerId,
-        url: n.url,
-        credentialId: n.credentialId,
-        certSha256: n.certSha256,
-        allowInsecure: n.allowInsecure,
-        via: mapped,
-      ),
-      ProxyNode n => ProxyNode(
-        id: n.id,
-        name: n.name,
-        ownerServerId: n.ownerServerId,
-        type: n.type,
-        host: n.host,
-        port: n.port,
-        credentialId: n.credentialId,
-        via: mapped,
-      ),
+      SshNode n => n.copyWith(via: () => mapped),
+      MonitorNode n => n.copyWith(via: () => mapped),
+      ProxyNode n => n.copyWith(via: () => mapped),
       TailscaleNode() || TailcatNode() || CommandNode() || LocalNode() => node,
     };
   }

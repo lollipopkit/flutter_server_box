@@ -21,6 +21,8 @@ abstract final class SSHConfig {
     return homePath;
   }
 
+  static final _identityFileToken = RegExp(r'%([%duhnpr])');
+
   static String expandIdentityFile(
     String path, {
     required String hostname,
@@ -31,16 +33,19 @@ abstract final class SSHConfig {
     final home = _homePath ?? '';
     final localUser =
         Platform.environment['USER'] ?? Platform.environment['USERNAME'] ?? '';
-    const escapedPercent = '\u0000SSH_PERCENT\u0000';
-    final expanded = path
-        .replaceAll('%%', escapedPercent)
-        .replaceAll('%d', home)
-        .replaceAll('%u', localUser)
-        .replaceAll('%h', hostname)
-        .replaceAll('%n', originalHost ?? hostname)
-        .replaceAll('%p', '$port')
-        .replaceAll('%r', remoteUser)
-        .replaceAll(escapedPercent, '%');
+    final tokens = {
+      '%': '%',
+      'd': home,
+      'u': localUser,
+      'h': hostname,
+      'n': originalHost ?? hostname,
+      'p': '$port',
+      'r': remoteUser,
+    };
+    final expanded = path.replaceAllMapped(
+      _identityFileToken,
+      (m) => tokens[m[1]!]!,
+    );
     return _expandTilde(expanded);
   }
 
@@ -414,6 +419,7 @@ abstract final class SSHConfig {
       host: hostname,
       port: port ?? 22,
       user: user ?? 'root',
+      alias: alias,
       identityFiles: identityFiles,
       // OpenSSH asks `$SSH_AUTH_SOCK`'s agent unless told otherwise.
       identityAgent: switch (identityAgent) {
@@ -484,6 +490,7 @@ abstract final class SSHConfig {
               host: spec.host,
               user: spec.user ?? 'root',
               port: spec.port ?? 22,
+              alias: spec.host,
             ),
           );
           createdDirect = true;

@@ -69,7 +69,8 @@ Future<HostKeyId?> probeHostKey(
     }
   }
   final cred = credentials[node.credentialId];
-  // What `%n` expands to on each node, as a dial has it: its server's name.
+  // Fallback for `%n` on nodes without an explicit `SshNode.alias`: their
+  // owning server's name.
   final serverNames = getIt.isRegistered<ServerStore>()
       ? {for (final s in Stores.server.fetch()) s.id: s.name}
       : const <String, String>{};

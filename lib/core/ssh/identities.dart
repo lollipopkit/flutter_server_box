@@ -289,7 +289,7 @@ List<({String ref, String path})> _identityFilesAt(
         path,
         hostname: node.tokenHostThrough(via),
         remoteUser: cred.user,
-        originalHost: originalHost,
+        originalHost: node.normalizedAlias ?? originalHost,
         port: node.port,
       ),
     ),

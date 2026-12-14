@@ -21,6 +21,7 @@ import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/ssh/identities.dart';
 import 'package:server_box/data/model/app/error.dart';
+import 'package:server_box/data/model/file/file_ref.dart';
 import 'package:server_box/data/model/route/credential.dart' as route;
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
@@ -506,5 +507,47 @@ void main() {
         completes,
       );
     });
+
+    test(
+      'SshTransferCreds.forServer expands %n IdentityFile using SshNode.alias (#2145)',
+      () async {
+        final dir = await Directory.systemTemp.createTemp('sftp_alias_test_');
+        addTearDown(() async {
+          if (await dir.exists()) await dir.delete(recursive: true);
+        });
+        await File('${dir.path}/bastion-ops-2200').writeAsString('ALIAS-KEY');
+
+        const cred = route.SshCredential(
+          id: 'c-alias',
+          ownerServerId: 's-alias',
+          user: 'ops',
+          identityFiles: [],
+        );
+        final credWithPath = cred.copyWith(
+          identityFiles: ['${dir.path}/%n-%r-%p'],
+        );
+        const node = SshNode(
+          id: 'n-alias',
+          ownerServerId: 's-alias',
+          host: '10.0.0.9',
+          port: 2200,
+          credentialId: 'c-alias',
+          alias: 'bastion',
+        );
+        const spi = Spi(
+          id: 's-alias',
+          name: 'bastion (ops@2200)',
+          routes: [ServerRoute(nodeId: 'n-alias')],
+        );
+        ServerStore().saveWithOwned(
+          spi,
+          credentials: [credWithPath],
+          nodes: const [node],
+        );
+
+        final transfer = SshTransferCreds.forServer(spi);
+        expect(transfer.privateKeysByKeyId?.values, contains('ALIAS-KEY'));
+      },
+    );
   });
 }
