@@ -823,6 +823,88 @@ void main() {
     );
 
     testWidgets(
+      'session dock reveals selected pill on viewport shrink and preserves offset when it still fits',
+      (tester) async {
+        Stores.setting.sshTermHelpShown.put(true);
+        final servers = [
+          for (var i = 1; i <= 5; i++)
+            seedSshServer(
+              id: 'srv-vresize-$i',
+              name: 'cluster-node-0$i',
+              host: '10.9.0.$i',
+              user: 'ops',
+            ),
+        ];
+
+        // Start in narrow mode wide enough that tabs 1..3 fit at offset 0.
+        await pump(tester, size: const Size(600, 800));
+        final container = ProviderScope.containerOf(
+          tester.element(find.byType(SSHTabPage)),
+        );
+        for (final srv in servers) {
+          container.read(terminalRequestsProvider.notifier).add(srv);
+          await settleFrames(tester, 8);
+        }
+
+        final dockFinder = find.byKey(const ValueKey('bottom-session-dock'));
+        final scrollFinder = find.descendant(
+          of: dockFinder,
+          matching: find.byType(SingleChildScrollView),
+        );
+        final closeFinder = find.byWidgetPredicate(
+          (w) =>
+              w is InkWell &&
+              w.key is ValueKey<String> &&
+              (w.key! as ValueKey<String>).value.startsWith('strip-close-'),
+        );
+
+        // Switch to the 2nd session so it fits comfortably within 600px and
+        // 500px at offset 40, then gets clipped when shrunk to 280px.
+        await tester.tap(
+          find.byKey(const ValueKey('terminal-header-title-tap')),
+        );
+        await settleFrames(tester, 8);
+        await tester.tap(
+          find.descendant(
+            of: find.byType(SheetChoiceTile).at(1),
+            matching: find.text('cluster-node-02'),
+          ),
+        );
+        await settleFrames(tester, 12);
+
+        final ctrl = tester
+            .widget<SingleChildScrollView>(scrollFinder)
+            .controller!;
+        // Set a modest offset where tab #2 still fits in the viewport.
+        ctrl.jumpTo(40);
+        await settleFrames(tester, 4);
+        expect(ctrl.offset, closeTo(40.0, 0.5));
+
+        // Resizing while tab #2 still fits in the viewport must preserve the
+        // current scroll offset untouched.
+        tester.view.physicalSize = const Size(500, 800);
+        await settleFrames(tester, 8);
+        final midViewport = tester.getRect(scrollFinder);
+        final midCloseRect = tester.getRect(closeFinder);
+        expect(midCloseRect.left, greaterThanOrEqualTo(midViewport.left));
+        expect(midCloseRect.right, lessThanOrEqualTo(midViewport.right));
+        expect(ctrl.offset, closeTo(40.0, 0.5));
+
+        // Shrinking to 280px pushes tab #2 past the right edge at offset 40,
+        // so the dock must scroll to reveal tab #2 and its close button.
+        tester.view.physicalSize = const Size(280, 800);
+        await settleFrames(tester, 8);
+        final shrunkViewport = tester.getRect(scrollFinder);
+        final closeRect = tester.getRect(closeFinder);
+        expect(closeRect.left, greaterThanOrEqualTo(shrunkViewport.left));
+        expect(closeRect.right, lessThanOrEqualTo(shrunkViewport.right));
+        expect(ctrl.offset, greaterThan(40.0));
+
+        await closeAll(tester);
+      },
+    );
+
+    testWidgets(
       'tag rename while viewing a narrow terminal updates the active filter',
       (tester) async {
         Stores.setting.sshTermHelpShown.put(true);

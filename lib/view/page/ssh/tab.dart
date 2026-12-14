@@ -778,6 +778,10 @@ final class _BottomSessionDockState extends State<_BottomSessionDock> {
   ScrollController? _scrollCtrl;
   final _pillKeys = <String, GlobalKey>{};
   String? _lastRevealedId;
+  bool _revealScheduled = false;
+  bool _revealAnimate = false;
+  double? _lastViewportWidth;
+  double? _lastTextScale;
 
   @override
   void initState() {
@@ -831,6 +835,8 @@ final class _BottomSessionDockState extends State<_BottomSessionDock> {
       ..dispose();
     _scrollCtrl = null;
     _lastRevealedId = null;
+    _lastViewportWidth = null;
+    _lastTextScale = null;
   }
 
   void _onScroll() {
@@ -851,9 +857,17 @@ final class _BottomSessionDockState extends State<_BottomSessionDock> {
   }
 
   void _scheduleReveal({required bool animate}) {
+    if (_revealScheduled) {
+      if (!animate) _revealAnimate = false;
+      return;
+    }
+    _revealScheduled = true;
+    _revealAnimate = animate;
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      _revealScheduled = false;
+      final shouldAnimate = _revealAnimate;
       if (!mounted || !widget.active) return;
-      _revealSelected(animate: animate);
+      _revealSelected(animate: shouldAnimate);
     });
   }
 
@@ -873,12 +887,12 @@ final class _BottomSessionDockState extends State<_BottomSessionDock> {
     final leading = viewport.getOffsetToReveal(renderObject, 0.0).offset;
     final trailing = viewport.getOffsetToReveal(renderObject, 1.0).offset;
     final double? target;
-    if (pos.pixels < trailing + _listPadH) {
+    if (pos.pixels < trailing) {
       target = (trailing + _listPadH).clamp(
         pos.minScrollExtent,
         pos.maxScrollExtent,
       );
-    } else if (pos.pixels > leading - _listPadH) {
+    } else if (trailing <= leading && pos.pixels > leading) {
       target = (leading - _listPadH).clamp(
         pos.minScrollExtent,
         pos.maxScrollExtent,
@@ -945,167 +959,190 @@ final class _BottomSessionDockState extends State<_BottomSessionDock> {
             child: Row(
               children: [
                 Expanded(
-                  child: SingleChildScrollView(
-                    controller: _scrollCtrl,
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: _listPadH,
-                      vertical: _listPadV,
-                    ),
-                    child: Row(
-                      children: [
-                        for (var i = 0; i < tabs.length; i++) ...[
-                          if (i > 0) const SizedBox(width: 6),
-                          () {
-                            final tab = tabs[i];
-                            final selected = widget.sessions.index == i + 1;
-                            final pillKey = _pillKeys.putIfAbsent(
-                              tab.id,
-                              () => GlobalKey(debugLabel: 'dock-${tab.id}'),
-                            );
-                            final labelRow = Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                ValueListenableBuilder<TermSessionLifecycle>(
-                                  valueListenable: tab.data.lifecycle,
-                                  builder: (_, lifecycle, _) {
-                                    final live =
-                                        lifecycle.status !=
-                                        TermSessionStatus.disconnected;
-                                    final liveColor = live
-                                        ? (dark
-                                              ? const Color(0xFF34D399)
-                                              : const Color(0xFF15803D))
-                                        : scheme.error;
-                                    return TerminalStatusDot(
-                                      tab.data.session,
-                                      idle: SideMarkDot(
-                                        color: liveColor,
-                                        ringed: false,
-                                      ),
-                                    );
-                                  },
-                                ),
-                                const SizedBox(width: 6),
-                                ConstrainedBox(
-                                  constraints: const BoxConstraints(
-                                    maxWidth: 132,
-                                  ),
-                                  child: Text(
-                                    tab.name,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: UIs.text12.copyWith(
-                                      color: selected
-                                          ? scheme.onPrimaryContainer
-                                          : scheme.onSurfaceVariant,
-                                      fontWeight: selected
-                                          ? FontWeight.w600
-                                          : FontWeight.w500,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            );
-                            final pill = SizedBox(
-                              key: pillKey,
-                              height: pillHeight,
-                              child: Material(
-                                key: ValueKey('strip-${tab.id}'),
-                                color: selected
-                                    ? scheme.primaryContainer
-                                    : Theme.of(context).cardColor,
-                                shape: StadiumBorder(
-                                  side: selected
-                                      ? BorderSide.none
-                                      : BorderSide(
-                                          color: hairline,
-                                          width: Hairline.thickness,
-                                        ),
-                                ),
-                                clipBehavior: Clip.antiAlias,
-                                child: selected
-                                    ? Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.stretch,
-                                        children: [
-                                          Semantics(
-                                            selected: true,
-                                            container: true,
-                                            child: Padding(
-                                              padding: const EdgeInsets.only(
-                                                left: 10,
-                                                right: 4,
-                                              ),
-                                              child: Center(child: labelRow),
-                                            ),
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final width = constraints.maxWidth;
+                      final scale = clampedScaler.scale(1.0);
+                      final viewportChanged =
+                          _lastViewportWidth != null &&
+                          (_lastViewportWidth! - width).abs() >= 0.5;
+                      final scaleChanged =
+                          _lastTextScale != null &&
+                          (_lastTextScale! - scale).abs() >= 0.01;
+                      _lastViewportWidth = width;
+                      _lastTextScale = scale;
+                      if (viewportChanged || scaleChanged) {
+                        _scheduleReveal(animate: false);
+                      }
+                      return SingleChildScrollView(
+                        controller: _scrollCtrl,
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: _listPadH,
+                          vertical: _listPadV,
+                        ),
+                        child: Row(
+                          children: [
+                            for (var i = 0; i < tabs.length; i++) ...[
+                              if (i > 0) const SizedBox(width: 6),
+                              () {
+                                final tab = tabs[i];
+                                final selected = widget.sessions.index == i + 1;
+                                final pillKey = _pillKeys.putIfAbsent(
+                                  tab.id,
+                                  () => GlobalKey(debugLabel: 'dock-${tab.id}'),
+                                );
+                                final labelRow = Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    ValueListenableBuilder<
+                                      TermSessionLifecycle
+                                    >(
+                                      valueListenable: tab.data.lifecycle,
+                                      builder: (_, lifecycle, _) {
+                                        final live =
+                                            lifecycle.status !=
+                                            TermSessionStatus.disconnected;
+                                        final liveColor = live
+                                            ? (dark
+                                                  ? const Color(0xFF34D399)
+                                                  : const Color(0xFF15803D))
+                                            : scheme.error;
+                                        return TerminalStatusDot(
+                                          tab.data.session,
+                                          idle: SideMarkDot(
+                                            color: liveColor,
+                                            ringed: false,
                                           ),
-                                          Tooltip(
-                                            message:
-                                                '${libL10n.close} ${tab.name}',
-                                            child: Semantics(
-                                              button: true,
-                                              container: true,
-                                              child: InkWell(
-                                                key: ValueKey(
-                                                  'strip-close-${tab.id}',
-                                                ),
-                                                onTap: () =>
-                                                    widget.onCloseId(tab.id),
-                                                child: ConstrainedBox(
-                                                  constraints:
-                                                      const BoxConstraints(
-                                                        minWidth: 28,
+                                        );
+                                      },
+                                    ),
+                                    const SizedBox(width: 6),
+                                    ConstrainedBox(
+                                      constraints: const BoxConstraints(
+                                        maxWidth: 132,
+                                      ),
+                                      child: Text(
+                                        tab.name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: UIs.text12.copyWith(
+                                          color: selected
+                                              ? scheme.onPrimaryContainer
+                                              : scheme.onSurfaceVariant,
+                                          fontWeight: selected
+                                              ? FontWeight.w600
+                                              : FontWeight.w500,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                );
+                                final pill = SizedBox(
+                                  key: pillKey,
+                                  height: pillHeight,
+                                  child: Material(
+                                    key: ValueKey('strip-${tab.id}'),
+                                    color: selected
+                                        ? scheme.primaryContainer
+                                        : Theme.of(context).cardColor,
+                                    shape: StadiumBorder(
+                                      side: selected
+                                          ? BorderSide.none
+                                          : BorderSide(
+                                              color: hairline,
+                                              width: Hairline.thickness,
+                                            ),
+                                    ),
+                                    clipBehavior: Clip.antiAlias,
+                                    child: selected
+                                        ? Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.stretch,
+                                            children: [
+                                              Semantics(
+                                                selected: true,
+                                                container: true,
+                                                child: Padding(
+                                                  padding:
+                                                      const EdgeInsets.only(
+                                                        left: 10,
+                                                        right: 4,
                                                       ),
                                                   child: Center(
-                                                    child: Padding(
-                                                      padding:
-                                                          const EdgeInsets.fromLTRB(
-                                                            4,
-                                                            0,
-                                                            8,
-                                                            0,
+                                                    child: labelRow,
+                                                  ),
+                                                ),
+                                              ),
+                                              Tooltip(
+                                                message:
+                                                    '${libL10n.close} ${tab.name}',
+                                                child: Semantics(
+                                                  button: true,
+                                                  container: true,
+                                                  child: InkWell(
+                                                    key: ValueKey(
+                                                      'strip-close-${tab.id}',
+                                                    ),
+                                                    onTap: () => widget
+                                                        .onCloseId(tab.id),
+                                                    child: ConstrainedBox(
+                                                      constraints:
+                                                          const BoxConstraints(
+                                                            minWidth: 28,
                                                           ),
-                                                      child: Icon(
-                                                        Icons.close,
-                                                        size: 14,
-                                                        color: scheme
-                                                            .onPrimaryContainer
-                                                            .withValues(
-                                                              alpha: 0.78,
-                                                            ),
+                                                      child: Center(
+                                                        child: Padding(
+                                                          padding:
+                                                              const EdgeInsets.fromLTRB(
+                                                                4,
+                                                                0,
+                                                                8,
+                                                                0,
+                                                              ),
+                                                          child: Icon(
+                                                            Icons.close,
+                                                            size: 14,
+                                                            color: scheme
+                                                                .onPrimaryContainer
+                                                                .withValues(
+                                                                  alpha: 0.78,
+                                                                ),
+                                                          ),
+                                                        ),
                                                       ),
                                                     ),
                                                   ),
                                                 ),
                                               ),
+                                            ],
+                                          )
+                                        : InkWell(
+                                            onTap: () => widget.onSelect(i + 1),
+                                            child: Padding(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 10,
+                                                  ),
+                                              child: labelRow,
                                             ),
                                           ),
-                                        ],
-                                      )
-                                    : InkWell(
-                                        onTap: () => widget.onSelect(i + 1),
-                                        child: Padding(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 10,
-                                          ),
-                                          child: labelRow,
-                                        ),
-                                      ),
-                              ),
-                            );
-                            return selected
-                                ? pill
-                                : Semantics(
-                                    button: true,
-                                    selected: false,
-                                    child: pill,
-                                  );
-                          }(),
-                        ],
-                      ],
-                    ),
+                                  ),
+                                );
+                                return selected
+                                    ? pill
+                                    : Semantics(
+                                        button: true,
+                                        selected: false,
+                                        child: pill,
+                                      );
+                              }(),
+                            ],
+                          ],
+                        ),
+                      );
+                    },
                   ),
                 ),
                 VerticalDivider(
