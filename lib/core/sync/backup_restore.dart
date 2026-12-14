@@ -2249,17 +2249,32 @@ bool _covers(Set<SyncCategory> categories, String name) =>
 
 bool _lacks(Map<String, Object?> local, Map<String, Object?> remote) {
   const tsKey = StoreDefaults.defaultLastUpdateTsKey;
-  Map<String, int> stamps(Map<String, Object?> rows) => _kvTimestamps(
-    rows[tsKey],
-    rows.keys.where((key) => key != tsKey),
-  );
+  Map<String, int> stamps(Map<String, Object?> rows) =>
+      _kvTimestamps(rows[tsKey], rows.keys.where((key) => key != tsKey));
+  final localStamps = stamps(local);
   final remoteStamps = stamps(remote);
-  for (final MapEntry(:key, value: at) in stamps(local).entries) {
-    if (at > (remoteStamps[key] ?? 0)) return true;
+
+  for (final key in local.keys) {
+    if (_isInternalStoreKey(key)) continue;
+    final localAt = localStamps[key] ?? 0;
+    final remoteAt = remoteStamps[key];
+    if (remote.containsKey(key)) {
+      if (localAt > (remoteAt ?? 0)) return true;
+    } else if (remoteAt == null || localAt > remoteAt) {
+      return true;
+    }
   }
-  return local.keys.any(
-    (key) => !_isInternalStoreKey(key) && !remote.containsKey(key),
-  );
+
+  // A local tombstone only means `remote` lacks the delete when `remote` still
+  // holds the live record with an older stamp; lone tombstones absent on both
+  // sides are not adopted by peers and must not trigger ping-pong uploads.
+  for (final MapEntry(:key, value: localAt) in localStamps.entries) {
+    if (_isInternalStoreKey(key) || local.containsKey(key)) continue;
+    if (!remote.containsKey(key)) continue;
+    if (localAt > (remoteStamps[key] ?? 0)) return true;
+  }
+
+  return false;
 }
 
 Future<Map<String, Object?>> _themes(ThemeBlobStore? blobs) async {
@@ -2273,7 +2288,18 @@ Future<Map<String, Object?>> _themes(ThemeBlobStore? blobs) async {
 Map<String, Object?> _backupStore(SqliteStore store) {
   final rows = store.getAllMap(includeInternalKeys: true);
   rows.removeWhere((key, _) => _isLocalOnly(store, key));
-  if (store.lastUpdateTs case final stamps?) rows[store.lastUpdateTsKey] = stamps;
+  if (store.lastUpdateTs case final stamps?) {
+    final filtered = {
+      for (final MapEntry(:key, :value) in stamps.entries)
+        if (!store.isInternalKey(key) && !store.isDeviceLocalKey(key))
+          key: value,
+    };
+    if (filtered.isNotEmpty) {
+      rows[store.lastUpdateTsKey] = filtered;
+    } else {
+      rows.remove(store.lastUpdateTsKey);
+    }
+  }
   return rows;
 }
 
