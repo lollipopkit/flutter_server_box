@@ -20,6 +20,7 @@ import 'package:server_box/core/utils/sudo_password.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/app/scripts/cmd_types.dart';
 import 'package:server_box/data/model/plugin/ui_node.dart';
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/server_exec.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
@@ -217,6 +218,7 @@ abstract interface class PluginFfiAdapter {
     FutureOr<ffi.PluginHostReply> Function(String pluginId, ffi.PluginHostCall)
     hostCall,
   );
+  Future<int> trimIdleInstances(Duration maxAge);
   String validateUiJson(String jsonStr);
 }
 
@@ -334,6 +336,17 @@ final class _RealPluginFfiAdapter implements PluginFfiAdapter {
     argsJson: argsJson,
     hostCall: hostCall,
   );
+
+  @override
+  Future<int> trimIdleInstances(Duration maxAge) async {
+    final secs = maxAge <= Duration.zero
+        ? 0
+        : (maxAge.inMilliseconds + 999) ~/ 1000;
+    final removed = await ffi.pluginTrimIdleInstances(
+      maxAgeSecs: BigInt.from(secs),
+    );
+    return removed.toInt();
+  }
 
   @override
   String validateUiJson(String jsonStr) =>
@@ -647,6 +660,7 @@ final class PluginService {
       kind: kind,
       method: method,
       argsJson: jsonEncode(args),
+      scope: _residentScopeFor(container, serverId),
     );
     try {
       return await _ffi.invoke(
@@ -663,6 +677,50 @@ final class PluginService {
       _emitDevLog(pluginId, 'error', '${kind.name}.$method failed: $e');
       rethrow;
     }
+  }
+
+  /// Computes a target-bound resident isolation scope for [serverId].
+  ///
+  /// Binding the scope to the server's active destination endpoints ensures
+  /// editing a saved server to point at a different host/port/user/Monitor URL
+  /// immediately misses stale resident Stores from the previous target.
+  static String? _residentScopeFor(
+    ProviderContainer container,
+    String? serverId,
+  ) {
+    if (serverId == null || serverId.isEmpty) return null;
+    if (serverId == LocalDevice.id) return LocalDevice.id;
+    final Spi? spi;
+    try {
+      spi = container.read(serversProvider).servers[serverId];
+    } catch (_) {
+      return null;
+    }
+    if (spi == null) return null;
+    final endpoints = <String>[];
+    for (final node in SpiRouteQuery.enabledDestinationsOf(spi)) {
+      switch (node) {
+        case SshNode(:final host, :final port, :final credentialId, :final via):
+          final user = SpiRouteQuery.primarySshUserOf(spi) ?? '';
+          endpoints.add('ssh:$host:$port:$user:$credentialId:${via ?? ''}');
+        case MonitorNode(:final url, :final credentialId, :final via):
+          endpoints.add('mon:$url:$credentialId:${via ?? ''}');
+        case LocalNode():
+          endpoints.add('local');
+        default:
+          endpoints.add('${node.kind.name}:${node.id}');
+      }
+    }
+    if (endpoints.isEmpty) return null;
+    return '$serverId|${endpoints.join(',')}';
+  }
+
+  /// Releases idle resident Wasmtime Stores older than [maxAge] (or all idle
+  /// Stores when `maxAge == Duration.zero`) to reclaim memory on backgrounding
+  /// or memory pressure.
+  Future<int> trimIdleInstances([Duration maxAge = Duration.zero]) async {
+    if (_rootDir == null) return 0;
+    return _ffi.trimIdleInstances(maxAge);
   }
 
   /// Dispatches a lifecycle hook (e.g. `onServerConnected`, `onServerStatus`)

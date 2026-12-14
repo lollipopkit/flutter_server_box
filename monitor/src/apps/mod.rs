@@ -131,8 +131,18 @@ impl Apps {
 
     /// A package went (removed or replaced): its compiled component too.
     pub fn forget(&self, sha256: &str) {
-        self.backends.locked().remove(sha256);
+        let removed = self.backends.locked().remove(sha256);
+        if let Some(backend) = removed {
+            backend.trim_idle(std::time::Duration::ZERO);
+        }
         sbm_app_runtime::engine::remove_cached_component(sha256, &self.cache);
+    }
+
+    /// Evicts idle resident Wasmtime Stores older than [max_age] across all
+    /// loaded app backends.
+    pub fn trim_idle_instances(&self, max_age: std::time::Duration) -> usize {
+        let backends: Vec<Arc<Backend>> = self.backends.locked().values().cloned().collect();
+        backends.iter().map(|b| b.trim_idle(max_age)).sum()
     }
 
     /// [app]'s own folder, made (0700) when it is not there.

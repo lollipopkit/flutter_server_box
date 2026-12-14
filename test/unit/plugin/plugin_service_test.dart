@@ -156,6 +156,9 @@ final class _FakeFfiAdapter implements PluginFfiAdapter {
   }
 
   @override
+  Future<int> trimIdleInstances(Duration maxAge) async => 0;
+
+  @override
   String validateUiJson(String jsonStr) => jsonStr;
 }
 

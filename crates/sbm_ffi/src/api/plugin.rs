@@ -399,6 +399,9 @@ pub struct PluginInvokeRequest {
     pub kind: PluginExportKind,
     pub method: String,
     pub args_json: String,
+    /// Optional isolation scope (e.g. server ID) enabling resident Wasmtime
+    /// instance reuse across calls targeting the same server.
+    pub scope: Option<String>,
 }
 
 type HostCallback = dyn Fn(PluginHostCall) -> DartFnFuture<PluginHostReply> + Send + Sync;
@@ -406,6 +409,7 @@ type HostCallback = dyn Fn(PluginHostCall) -> DartFnFuture<PluginHostReply> + Se
 #[frb(ignore)]
 struct DartHostBridge {
     callback: Arc<HostCallback>,
+    scope: Option<String>,
 }
 
 fn reply_err(r: PluginHostReply) -> AppError {
@@ -420,6 +424,10 @@ fn reply_err(r: PluginHostReply) -> AppError {
 
 #[async_trait]
 impl AppHost for DartHostBridge {
+    fn resident_key(&self) -> Option<String> {
+        self.scope.clone()
+    }
+
     async fn log(&self, level: wit::sbm::app::host::Level, message: String) {
         let _ = (self.callback)(PluginHostCall::Log { level: level.into(), message }).await;
     }
@@ -656,7 +664,10 @@ async fn invoke_inner(
         serde_json::from_str(&req.args_json)
             .map_err(|e| PluginBridgeError::InvalidArguments { detail: e.to_string() })?
     };
-    let host: Arc<dyn AppHost> = Arc::new(DartHostBridge { callback: Arc::new(host_call) });
+    let host: Arc<dyn AppHost> = Arc::new(DartHostBridge {
+        callback: Arc::new(host_call),
+        scope: req.scope.clone(),
+    });
     let val = mgr
         .invoke_cancellable(&req.plugin_id, req.kind.into(), &req.method, &args, host, cancel)
         .await
@@ -740,6 +751,7 @@ pub async fn plugin_dispatch_hook(
             let cb = shared_cb.clone();
             Arc::new(DartHostBridge {
                 callback: Arc::new(move |call| cb(pid.clone(), call)),
+                scope: None,
             })
         })
         .await;
@@ -753,6 +765,13 @@ pub async fn plugin_dispatch_hook(
             }
         })
         .collect())
+}
+
+/// Evicts idle resident Wasmtime Stores older than [max_age_secs] (or all idle
+/// Stores when `0`), returning the number of Stores released.
+pub async fn plugin_trim_idle_instances(max_age_secs: u64) -> Result<u64, PluginBridgeError> {
+    let mgr = get_manager().await?;
+    Ok(mgr.trim_idle_instances(std::time::Duration::from_secs(max_age_secs)) as u64)
 }
 
 /// Validates a declarative native UI JSON tree against `sbm_app_runtime::ui`
