@@ -27,4 +27,5 @@ world storage {
     include sbm:app/imports@0.1.0;
     export api;
     export ui;
+    export sbm:app/probes@0.1.0;
 }

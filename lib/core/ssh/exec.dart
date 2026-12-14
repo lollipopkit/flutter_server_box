@@ -519,6 +519,91 @@ class SshExec implements CommandByteExec {
   @override
   Future<ExecSession> start(String command) async =>
       _SshExecSession(await client.execute(command));
+
+  /// Runs [script] over a single SSH channel fed into [entry] (default `sh`),
+  /// returning raw stdout bytes without UTF-8 decoding so binary payloads
+  /// (e.g. `/proc/<pid>/cmdline` or arbitrary probe output) are preserved
+  /// verbatim. Cancelling via [cancel] terminates and closes the remote
+  /// channel before returning so hung batches never leak SSH sessions.
+  Future<Uint8List> runRawBytes(
+    String script, {
+    String entry = 'sh',
+    required Future<void> cancel,
+    int maxBytes = 8 * 1024 * 1024,
+  }) async {
+    final session = await client.execute(entry);
+    final builder = BytesBuilder(copy: false);
+    var total = 0;
+
+    final outSub = session.stdout.listen(
+      (chunk) {
+        final remaining = maxBytes - total;
+        if (remaining <= 0) return;
+        if (chunk.length <= remaining) {
+          builder.add(chunk);
+          total += chunk.length;
+        } else {
+          builder.add(Uint8List.sublistView(chunk, 0, remaining));
+          total += remaining;
+        }
+      },
+      onError: (_) {},
+    );
+    // Drain stderr so remote writes cannot stall the SSH channel window.
+    final errSub = session.stderr.listen((_) {}, onError: (_) {});
+
+    final outDone = outSub.asFuture<void>().catchError((_) {});
+    final errDone = errSub.asFuture<void>().catchError((_) {});
+
+    var cancelled = false;
+    unawaited(
+      cancel.then((_) async {
+        cancelled = true;
+        try {
+          session.kill(SSHSignal.TERM);
+        } catch (_) {}
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+        try {
+          session.kill(SSHSignal.KILL);
+        } catch (_) {}
+        try {
+          session.close();
+        } catch (_) {}
+      }),
+    );
+
+    try {
+      session.stdin.add(Uint8List.fromList(utf8.encode(script)));
+      await session.stdin.close();
+    } catch (_) {
+      // Channel may already have closed on error or cancellation.
+    }
+
+    try {
+      if (cancelled) {
+        await session.done.timeout(signalGrace, onTimeout: () {});
+      } else {
+        await Future.any<void>([
+          session.done,
+          cancel.then(
+            (_) => session.done.timeout(signalGrace, onTimeout: () {}),
+          ),
+        ]);
+      }
+      await Future.wait([outDone, errDone]).timeout(
+        cancelled ? signalGrace : drainTimeout,
+        onTimeout: () => const <void>[],
+      );
+    } finally {
+      await outSub.cancel();
+      await errSub.cancel();
+      try {
+        session.close();
+      } catch (_) {}
+    }
+
+    return builder.takeBytes();
+  }
 }
 
 typedef _Run = ({ExecResult result, bool refused});

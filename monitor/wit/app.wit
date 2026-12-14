@@ -246,6 +246,80 @@ interface metrics {
   ) -> result<list<series-point>, error>;
 }
 
+/// Declarative telemetry probes scheduled and batched by the host.
+///
+/// Plugins that opt into host-orchestrated collection export this interface
+/// (`export sbm:app/probes@0.1.0;`). The host caches `spec()` per plugin
+/// generation, batches due probes (single-RTT SSH script or 0-fork Monitor
+/// `read-files`), and delivers raw payloads back to `parse()` using the
+/// resident instance pool.
+interface probes {
+  use types.{error, output};
+
+  enum probe-tier {
+    /// 1..3s on focused server; throttled in background.
+    fast,
+    /// ~15s cadence.
+    medium,
+    /// ~60s cadence.
+    slow,
+    /// Triggered only on explicit user/UI demand.
+    on-demand,
+  }
+
+  variant probe-source {
+    /// Read one or more kernel/system files. Monitor reads via 0-fork
+    /// `std::fs::read` against a two-tier allowlist; SSH batches into one call.
+    read-files(list<string>),
+    /// Execute a read-only shell snippet in an isolated subshell with timeout.
+    exec-cmd(string),
+  }
+
+  record probe-def {
+    /// Stable probe identifier within this plugin (e.g. `proc-load`, `mdstat`).
+    id: string,
+    /// Target OS list (e.g. `["linux"]`, `["linux", "darwin"]`); empty = all.
+    os: list<string>,
+    /// Data acquisition source.
+    source: probe-source,
+    /// Scheduling frequency bucket.
+    tier: probe-tier,
+    /// Priority `0..=255` (higher runs first and survives backpressure).
+    priority: u8,
+    /// Optional cross-plugin deduplication key (e.g. `linux:proc-loadavg`).
+    /// When multiple plugins declare the same `dedup-key` and identical
+    /// `source`, the host collects once per tick and fans out the payload.
+    dedup-key: option<string>,
+    /// When true, never scheduled in background batches.
+    requires-root: bool,
+    /// Optional per-probe timeout in milliseconds (`0` = host default).
+    timeout-ms: u32,
+  }
+
+  record file-blob {
+    path: string,
+    content: option<list<u8>>,
+    error: option<string>,
+  }
+
+  variant probe-payload {
+    files(list<file-blob>),
+    cmd-output(output),
+    failed(string),
+  }
+
+  record probe-result {
+    probe-id: string,
+    payload: probe-payload,
+  }
+
+  /// Returns the plugin's declared probe definitions (cached per generation).
+  spec: func() -> result<list<probe-def>, error>;
+
+  /// Parses host-collected payloads and publishes metrics via `sbm:app/metrics`.
+  parse: func(results: list<probe-result>) -> result<_, error>;
+}
+
 /// What every app imports; an app's world includes it and exports `api`
 /// and, when it has jobs, `jobs`.
 world imports {

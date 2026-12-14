@@ -55,6 +55,7 @@ bool _pluginInfoListEquals(List<ffi.PluginInfo> a, List<ffi.PluginInfo> b) {
         x.hasNativeUi != y.hasNativeUi ||
         x.hasReactiveUi != y.hasReactiveUi ||
         x.hasServerCard != y.hasServerCard ||
+        x.hasProbes != y.hasProbes ||
         x.hasWebUi != y.hasWebUi ||
         !listEquals(x.approvedPermissions, y.approvedPermissions) ||
         !listEquals(x.pendingPermissions, y.pendingPermissions)) {
@@ -78,6 +79,7 @@ int _pluginInfoListHash(List<ffi.PluginInfo> list) => Object.hashAll(
       p.hasNativeUi,
       p.hasReactiveUi,
       p.hasServerCard,
+      p.hasProbes,
       p.hasWebUi,
       Object.hashAll(p.approvedPermissions),
       Object.hashAll(p.pendingPermissions),

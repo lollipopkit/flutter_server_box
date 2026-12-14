@@ -20,6 +20,7 @@ import 'package:server_box/data/model/server/pve_config.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/ai/agent_scope.dart';
 import 'package:server_box/data/provider/bmc/targets.dart';
+import 'package:server_box/data/provider/plugin/plugins.dart';
 import 'package:server_box/data/provider/route/topology.dart';
 import 'package:server_box/data/provider/server/lifecycle.dart';
 import 'package:server_box/data/provider/server/selection.dart';
@@ -800,6 +801,11 @@ class ServersNotifier extends _$ServersNotifier {
         ref
             .read(pluginMetricsRevisionsProvider.notifier)
             .removeTarget(old.id);
+        unawaited(
+          ref
+              .read(pluginServiceProvider)
+              .removeProbeTarget(old.id, clearFocus: old.id != newSpi.id),
+        );
       } catch (e, s) {
         Loggers.app.warning('Clear plugin metrics for server ${old.id}', e, s);
       }
@@ -992,6 +998,11 @@ class ServersNotifier extends _$ServersNotifier {
       }
       try {
         ref.read(pluginMetricsRevisionsProvider.notifier).removeTarget(id);
+        unawaited(
+          ref
+              .read(pluginServiceProvider)
+              .removeProbeTarget(id, clearFocus: true),
+        );
       } catch (e, s) {
         Loggers.app.warning('Clear plugin metrics for server $id', e, s);
       }

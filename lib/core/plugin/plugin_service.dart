@@ -15,6 +15,7 @@ import 'package:server_box/core/plugin/plugin_bundled.dart';
 import 'package:server_box/core/plugin/plugin_kv.dart';
 import 'package:server_box/core/plugin/plugin_metrics.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
+import 'package:server_box/core/ssh/exec.dart';
 import 'package:server_box/core/ssh/noninteractive.dart';
 import 'package:server_box/core/utils/privileged_exec.dart';
 import 'package:server_box/core/utils/sudo_password.dart';
@@ -221,6 +222,33 @@ abstract interface class PluginFfiAdapter {
     String? targetId,
   });
   Future<int> trimIdleInstances(Duration maxAge);
+  Future<bool> hasProbePlugins();
+  Future<ffi.PluginProbeBatch?> planSshProbes({
+    required String targetId,
+    required String targetOs,
+    required bool focused,
+  });
+  Future<ffi.PluginProbeRunSummary> completeSshProbes({
+    required ffi.PluginProbeBatch batch,
+    required Uint8List stdout,
+    required String targetId,
+    required FutureOr<ffi.PluginHostReply> Function(
+      String pluginId,
+      ffi.PluginHostCall,
+    )
+    hostCall,
+  });
+  Future<ffi.PluginProbeRunSummary> runLocalProbes({
+    required String targetId,
+    required String targetOs,
+    required bool focused,
+    required FutureOr<ffi.PluginHostReply> Function(
+      String pluginId,
+      ffi.PluginHostCall,
+    )
+    hostCall,
+  });
+  Future<void> removeProbeTarget(String targetId);
   String validateUiJson(String jsonStr);
 }
 
@@ -353,6 +381,58 @@ final class _RealPluginFfiAdapter implements PluginFfiAdapter {
   }
 
   @override
+  Future<bool> hasProbePlugins() => ffi.pluginHasProbePlugins();
+
+  @override
+  Future<ffi.PluginProbeBatch?> planSshProbes({
+    required String targetId,
+    required String targetOs,
+    required bool focused,
+  }) => ffi.pluginPlanSshProbes(
+    targetId: targetId,
+    targetOs: targetOs,
+    focused: focused,
+  );
+
+  @override
+  Future<ffi.PluginProbeRunSummary> completeSshProbes({
+    required ffi.PluginProbeBatch batch,
+    required Uint8List stdout,
+    required String targetId,
+    required FutureOr<ffi.PluginHostReply> Function(
+      String pluginId,
+      ffi.PluginHostCall,
+    )
+    hostCall,
+  }) => ffi.pluginCompleteSshProbes(
+    batch: batch,
+    stdout: stdout,
+    targetId: targetId,
+    hostCall: hostCall,
+  );
+
+  @override
+  Future<ffi.PluginProbeRunSummary> runLocalProbes({
+    required String targetId,
+    required String targetOs,
+    required bool focused,
+    required FutureOr<ffi.PluginHostReply> Function(
+      String pluginId,
+      ffi.PluginHostCall,
+    )
+    hostCall,
+  }) => ffi.pluginRunLocalProbes(
+    targetId: targetId,
+    targetOs: targetOs,
+    focused: focused,
+    hostCall: hostCall,
+  );
+
+  @override
+  Future<void> removeProbeTarget(String targetId) =>
+      ffi.pluginProbesRemoveTarget(targetId: targetId);
+
+  @override
   String validateUiJson(String jsonStr) =>
       ffi.pluginValidateUiJson(jsonStr: jsonStr);
 }
@@ -387,6 +467,7 @@ final class PluginService {
   static const _maxExecOutputBytes = 8 * 1024 * 1024;
   static const _defaultHttpTimeoutSecs = 30;
   static const _maxHttpTimeoutSecs = 60;
+  static const _probeBatchTimeout = Duration(seconds: 20);
 
   final PluginFfiAdapter _ffi;
   final Dio _dio;
@@ -395,6 +476,9 @@ final class PluginService {
   final List<BundledPluginDef> _bundledDefs;
   final StreamController<PluginDevLogEntry> _devLogs =
       StreamController<PluginDevLogEntry>.broadcast();
+  final Map<String, int> _focusedProbeTargets = <String, int>{};
+  final Map<String, int> _probeTargetEpochs = <String, int>{};
+  final Set<String> _probesInFlight = <String>{};
   Directory? _rootDir;
   PluginKvStore? _kv;
   BundledPluginTracker? _bundledTracker;
@@ -767,6 +851,151 @@ final class PluginService {
     } finally {
       _syncMetricRevision(container, serverId);
     }
+  }
+
+  /// Marks [serverId] as actively viewed (detail page open) so the probe
+  /// scheduler uses focused cadence (`fast` = 3s) instead of background
+  /// throttled cadence (`fast` = 10s). Ref-counted to handle overlapping page
+  /// transitions safely.
+  void acquireProbeFocus(String serverId) {
+    if (serverId.isEmpty) return;
+    _focusedProbeTargets[serverId] =
+        (_focusedProbeTargets[serverId] ?? 0) + 1;
+  }
+
+  /// Releases one active detail-page focus reference for [serverId].
+  void releaseProbeFocus(String serverId) {
+    final cur = _focusedProbeTargets[serverId];
+    if (cur == null || cur <= 1) {
+      _focusedProbeTargets.remove(serverId);
+    } else {
+      _focusedProbeTargets[serverId] = cur - 1;
+    }
+  }
+
+  bool isProbeFocused(String serverId) =>
+      (_focusedProbeTargets[serverId] ?? 0) > 0;
+
+  /// Plans and runs due declarative plugin probes over an already-connected
+  /// SSH server using a single batched shell execution (one SSH channel RTT).
+  ///
+  /// Non-reentrant per [serverId] so a slow tick never queues overlapping
+  /// batches, cancels and closes the remote SSH channel on timeout before
+  /// releasing [_probesInFlight], and drops stale results if the server was
+  /// removed or reconfigured while the batch was in flight.
+  Future<void> runScheduledSshProbes({
+    required ProviderContainer container,
+    required String serverId,
+    required String targetOs,
+    required CommandExec exec,
+  }) async {
+    if (_rootDir == null || _probesInFlight.contains(serverId)) return;
+    _probesInFlight.add(serverId);
+    final startEpoch = _probeTargetEpochs[serverId] ?? 0;
+    ffi.PluginProbeBatch? batch;
+    final cancel = Completer<void>();
+    Timer? timer;
+    try {
+      if (!await _ffi.hasProbePlugins()) return;
+      batch = await _ffi.planSshProbes(
+        targetId: serverId,
+        targetOs: targetOs,
+        focused: isProbeFocused(serverId),
+      );
+      if (batch == null) return;
+      timer = Timer(_probeBatchTimeout, () {
+        if (!cancel.isCompleted) cancel.complete();
+      });
+      final Uint8List rawStdout;
+      if (exec is SshExec) {
+        rawStdout = await exec.runRawBytes(
+          batch.script(),
+          entry: 'sh',
+          cancel: cancel.future,
+          maxBytes: _maxExecOutputBytes,
+        );
+      } else {
+        final res = await _runPosixSh(
+          exec,
+          batch.script(),
+          cancel: cancel.future,
+        );
+        rawStdout = _boundedUtf8(res.stdout);
+      }
+      if ((_probeTargetEpochs[serverId] ?? 0) != startEpoch) return;
+      final summary = await _ffi.completeSshProbes(
+        batch: batch,
+        stdout: rawStdout,
+        targetId: serverId,
+        hostCall: (pluginId, call) => handleHostCall(
+          container: container,
+          pluginId: pluginId,
+          serverId: serverId,
+          call: call,
+        ),
+      );
+      if ((_probeTargetEpochs[serverId] ?? 0) != startEpoch) return;
+      container
+          .read(pluginMetricsRevisionsProvider.notifier)
+          .setRevision(serverId, summary.metricsRevision.toInt());
+    } catch (e, s) {
+      _log.fine('Scheduled SSH probes failed for $serverId', e, s);
+    } finally {
+      timer?.cancel();
+      if (!cancel.isCompleted) cancel.complete();
+      batch?.dispose();
+      _probesInFlight.remove(serverId);
+    }
+  }
+
+  /// Plans and runs due declarative plugin probes for the local host:
+  /// `read-files` executes via 0-fork `std::fs::read` in Rust while `exec-cmd`
+  /// runs with a strict per-probe timeout and `kill_on_drop`.
+  Future<void> runScheduledLocalProbes({
+    required ProviderContainer container,
+    required String serverId,
+    required String targetOs,
+  }) async {
+    if (_rootDir == null || _probesInFlight.contains(serverId)) return;
+    _probesInFlight.add(serverId);
+    final startEpoch = _probeTargetEpochs[serverId] ?? 0;
+    try {
+      if (!await _ffi.hasProbePlugins()) return;
+      final summary = await _ffi.runLocalProbes(
+        targetId: serverId,
+        targetOs: targetOs,
+        focused: isProbeFocused(serverId),
+        hostCall: (pluginId, call) => handleHostCall(
+          container: container,
+          pluginId: pluginId,
+          serverId: serverId,
+          call: call,
+        ),
+      );
+      if ((_probeTargetEpochs[serverId] ?? 0) != startEpoch) return;
+      container
+          .read(pluginMetricsRevisionsProvider.notifier)
+          .setRevision(serverId, summary.metricsRevision.toInt());
+    } catch (e, s) {
+      _log.fine('Scheduled local probes failed for $serverId', e, s);
+    } finally {
+      _probesInFlight.remove(serverId);
+    }
+  }
+
+  /// Releases probe scheduling state when a server is removed or reconfigured.
+  /// Pass [clearFocus] = `true` only when the server ID itself is removed or
+  /// replaced, preserving focus for an open detail page during same-ID edits.
+  Future<void> removeProbeTarget(
+    String serverId, {
+    bool clearFocus = false,
+  }) async {
+    _probeTargetEpochs[serverId] = (_probeTargetEpochs[serverId] ?? 0) + 1;
+    if (clearFocus) {
+      _focusedProbeTargets.remove(serverId);
+    }
+    if (_rootDir == null) return;
+    await _ffi.removeProbeTarget(serverId);
   }
 
   /// Downloads a `.fsba` archive from an HTTP(S) URL using bounded streaming

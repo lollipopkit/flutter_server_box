@@ -56,7 +56,7 @@ const kBundledPlugins = <BundledPluginDef>[
   ),
   BundledPluginDef(
     id: 'lk.storage',
-    version: '0.1.0',
+    version: '0.2.0',
     assetPath: 'assets/plugins/lk.storage.fsba',
   ),
   BundledPluginDef(
@@ -71,7 +71,7 @@ const kBundledPlugins = <BundledPluginDef>[
   ),
   BundledPluginDef(
     id: 'lk.process',
-    version: '0.1.0',
+    version: '0.2.0',
     assetPath: 'assets/plugins/lk.process.fsba',
   ),
   BundledPluginDef(

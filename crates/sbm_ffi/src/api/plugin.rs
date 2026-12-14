@@ -13,6 +13,11 @@ use sbm_app_runtime::manager::{
 };
 use sbm_app_runtime::metrics::{MetricSample, MetricStore, MetricValue, SeriesPoint};
 use sbm_app_runtime::package::PackageError;
+use sbm_app_runtime::probes::{
+    CompiledSshBatch, MAX_CMD_OUTPUT_BYTES, MIN_PROBE_TIMEOUT_MS, ProbeCmdOutput, ProbePayload,
+    ProbePlan, ProbeSource, compile_ssh_batch, monotonic_ms, parse_ssh_batch_output,
+    read_files_local,
+};
 use sbm_app_runtime::runtime::{
     wit, AppError, AppHost, ExecOutput, ExportKind, ExportedMethod, InvokeError,
 };
@@ -147,6 +152,7 @@ pub enum PluginExportKind {
     Job,
     Ui,
     Hook,
+    Probe,
 }
 
 impl From<ExportKind> for PluginExportKind {
@@ -156,6 +162,7 @@ impl From<ExportKind> for PluginExportKind {
             ExportKind::Job => Self::Job,
             ExportKind::Ui => Self::Ui,
             ExportKind::Hook => Self::Hook,
+            ExportKind::Probe => Self::Probe,
         }
     }
 }
@@ -167,6 +174,7 @@ impl From<PluginExportKind> for ExportKind {
             PluginExportKind::Job => Self::Job,
             PluginExportKind::Ui => Self::Ui,
             PluginExportKind::Hook => Self::Hook,
+            PluginExportKind::Probe => Self::Probe,
         }
     }
 }
@@ -232,6 +240,7 @@ pub struct PluginInfo {
     pub has_native_ui: bool,
     pub has_reactive_ui: bool,
     pub has_server_card: bool,
+    pub has_probes: bool,
     pub has_web_ui: bool,
     pub methods: Vec<PluginMethodInfo>,
     pub source_path: String,
@@ -257,6 +266,7 @@ impl From<PluginSnapshot> for PluginInfo {
             has_native_ui: s.has_native_ui,
             has_reactive_ui: s.has_reactive_ui,
             has_server_card: s.has_server_card,
+            has_probes: s.has_probes,
             has_web_ui: s.has_web_ui,
             methods: s.methods.into_iter().map(Into::into).collect(),
             source_path: s.source_path,
@@ -960,6 +970,333 @@ pub fn plugin_metrics_revision(target_id: String) -> u64 {
 #[frb(sync)]
 pub fn plugin_metrics_remove_target(target_id: String) {
     shared_metrics().remove_target(&target_id);
+}
+
+/// Opaque compiled SSH probe batch holding framing metadata and subscribers
+/// until the single-RTT SSH stdout returns to [`plugin_complete_ssh_probes`].
+#[frb(opaque)]
+pub struct PluginProbeBatch {
+    plan: ProbePlan,
+    compiled: CompiledSshBatch,
+}
+
+impl PluginProbeBatch {
+    #[frb(sync)]
+    pub fn script(&self) -> String {
+        self.compiled.script.clone()
+    }
+
+    #[frb(sync)]
+    pub fn probe_count(&self) -> u32 {
+        self.plan.items.len() as u32
+    }
+
+    #[frb(sync)]
+    pub fn plugin_ids(&self) -> Vec<String> {
+        self.plan.plugin_ids()
+    }
+}
+
+/// Summary returned after delivering probe payloads to subscribing plugins.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PluginProbeRunSummary {
+    pub parsed_plugins: Vec<String>,
+    pub failed_plugins: Vec<String>,
+    pub metrics_revision: u64,
+}
+
+#[frb(ignore)]
+struct ProbeParseHost {
+    callback: Arc<HostCallback>,
+    plugin_id: String,
+    target_id: String,
+    metrics: Arc<MetricStore>,
+}
+
+#[async_trait]
+impl AppHost for ProbeParseHost {
+    fn resident_key(&self) -> Option<String> {
+        Some(format!("probe:{}", self.target_id))
+    }
+
+    fn plugin_id(&self) -> Option<&str> {
+        Some(self.plugin_id.as_str())
+    }
+
+    fn metric_target(&self) -> Option<String> {
+        Some(self.target_id.clone())
+    }
+
+    fn metric_store(&self) -> Option<Arc<MetricStore>> {
+        Some(self.metrics.clone())
+    }
+
+    async fn log(&self, level: wit::sbm::app::host::Level, message: String) {
+        let _ = (self.callback)(PluginHostCall::Log { level: level.into(), message }).await;
+    }
+
+    async fn exec(&self, _script: String, _stdin: Option<Vec<u8>>) -> Result<ExecOutput, AppError> {
+        Err(AppError::PermissionDenied("probeParseNoExec".into()))
+    }
+
+    async fn exec_root(&self, _script: String) -> Result<ExecOutput, AppError> {
+        Err(AppError::PermissionDenied("probeParseNoExec".into()))
+    }
+
+    async fn kv_get(&self, key: String) -> Option<String> {
+        match (self.callback)(PluginHostCall::KvGet { key }).await {
+            PluginHostReply::OptionalText { value } => value,
+            _ => None,
+        }
+    }
+
+    async fn kv_set(&self, key: String, value: String) -> Result<(), AppError> {
+        match (self.callback)(PluginHostCall::KvSet { key, value }).await {
+            PluginHostReply::Unit => Ok(()),
+            other => Err(reply_err(other)),
+        }
+    }
+
+    async fn kv_remove(&self, key: String) {
+        let _ = (self.callback)(PluginHostCall::KvRemove { key }).await;
+    }
+
+    async fn status(&self) -> Result<String, AppError> {
+        match (self.callback)(PluginHostCall::Status).await {
+            PluginHostReply::Text { value } => Ok(value),
+            other => Err(reply_err(other)),
+        }
+    }
+
+    async fn http_fetch(
+        &self,
+        _req: wit::sbm::app::http::Request,
+    ) -> Result<wit::sbm::app::http::Response, AppError> {
+        Err(AppError::PermissionDenied("probeParseNoNetwork".into()))
+    }
+}
+
+async fn run_local_probe_cmd(cmd: &str, timeout: Duration) -> ProbePayload {
+    #[cfg(not(unix))]
+    {
+        let _ = (cmd, timeout);
+        return ProbePayload::Failed("unsupportedOs".into());
+    }
+    #[cfg(unix)]
+    {
+        use std::process::Stdio;
+        use tokio::io::AsyncReadExt;
+
+        let mut child = match tokio::process::Command::new("sh")
+            .arg("-c")
+            .arg(cmd)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+        {
+            Ok(c) => c,
+            Err(e) => return ProbePayload::Failed(e.to_string()),
+        };
+
+        let mut out_pipe = child.stdout.take();
+        let mut err_pipe = child.stderr.take();
+        let read_bounded = |pipe: Option<tokio::process::ChildStdout>| async move {
+            let mut buf = Vec::new();
+            if let Some(p) = pipe {
+                let _ = p.take(MAX_CMD_OUTPUT_BYTES as u64).read_to_end(&mut buf).await;
+            }
+            buf
+        };
+        let read_err = |pipe: Option<tokio::process::ChildStderr>| async move {
+            let mut buf = Vec::new();
+            if let Some(p) = pipe {
+                let _ = p.take(MAX_CMD_OUTPUT_BYTES as u64).read_to_end(&mut buf).await;
+            }
+            buf
+        };
+
+        let fut = async {
+            let (stdout, stderr, status) = tokio::join!(
+                read_bounded(out_pipe.take()),
+                read_err(err_pipe.take()),
+                child.wait(),
+            );
+            match status {
+                Ok(st) => ProbePayload::CmdOutput(ProbeCmdOutput {
+                    status: st.code().unwrap_or(-1),
+                    stdout,
+                    stderr,
+                }),
+                Err(e) => ProbePayload::Failed(e.to_string()),
+            }
+        };
+
+        match tokio::time::timeout(timeout, fut).await {
+            Ok(payload) => payload,
+            Err(_) => {
+                // Dropping `child` with `kill_on_drop(true)` terminates the child promptly.
+                let _ = child.start_kill();
+                ProbePayload::Failed("deadlineExceeded".into())
+            }
+        }
+    }
+}
+
+async fn fan_out_and_parse(
+    mgr: Arc<PluginManager>,
+    plan: &ProbePlan,
+    slot_payloads: &std::collections::HashMap<String, ProbePayload>,
+    target_id: &str,
+    host_call: Arc<dyn Fn(String, PluginHostCall) -> DartFnFuture<PluginHostReply> + Send + Sync>,
+) -> PluginProbeRunSummary {
+    let grouped = plan.fan_out(slot_payloads);
+    let metrics = shared_metrics();
+    let mut join_set = tokio::task::JoinSet::new();
+
+    for ((plugin_id, reg_id, generation), results) in grouped {
+        let mgr_c = mgr.clone();
+        let cb = host_call.clone();
+        let pid_cb = plugin_id.clone();
+        let host: Arc<dyn AppHost> = Arc::new(ProbeParseHost {
+            callback: Arc::new(move |call| (cb)(pid_cb.clone(), call)),
+            plugin_id: plugin_id.clone(),
+            target_id: target_id.to_string(),
+            metrics: metrics.clone(),
+        });
+        join_set.spawn(async move {
+            let res = mgr_c
+                .invoke_probe_parse(&plugin_id, Some((reg_id, generation)), &results, host, None)
+                .await;
+            (plugin_id, res)
+        });
+    }
+
+    let mut parsed_plugins = Vec::new();
+    let mut failed_plugins = Vec::new();
+    while let Some(joined) = join_set.join_next().await {
+        if let Ok((plugin_id, res)) = joined {
+            match res {
+                Ok(()) => parsed_plugins.push(plugin_id),
+                Err(err) => {
+                    log::warn!("probe parse failed for {plugin_id}: {err:?}");
+                    failed_plugins.push(plugin_id);
+                }
+            }
+        }
+    }
+    parsed_plugins.sort();
+    failed_plugins.sort();
+
+    PluginProbeRunSummary {
+        parsed_plugins,
+        failed_plugins,
+        metrics_revision: metrics.revision(target_id),
+    }
+}
+
+/// Fast check returning whether at least one enabled plugin declares probes.
+pub async fn plugin_has_probe_plugins() -> bool {
+    match get_manager().await {
+        Ok(mgr) => mgr.has_any_probe_plugins(),
+        Err(_) => false,
+    }
+}
+
+/// Plans due probes for an SSH server and compiles them into one single-RTT
+/// POSIX shell script. Returns `None` when no probes are due.
+pub async fn plugin_plan_ssh_probes(
+    target_id: String,
+    target_os: String,
+    focused: bool,
+) -> Result<Option<PluginProbeBatch>, PluginBridgeError> {
+    let mgr = get_manager().await?;
+    if !mgr.has_any_probe_plugins() {
+        return Ok(None);
+    }
+    let plan = mgr
+        .plan_probes(&target_id, &target_os, focused, monotonic_ms())
+        .await;
+    if plan.is_empty() {
+        return Ok(None);
+    }
+    let compiled = compile_ssh_batch(&plan).map_err(|detail| PluginBridgeError::Io { detail })?;
+    Ok(Some(PluginProbeBatch { plan, compiled }))
+}
+
+/// Parses raw stdout from a [`PluginProbeBatch`] SSH execution and dispatches
+/// each plugin's `probes.parse()` concurrently via the resident instance pool.
+pub async fn plugin_complete_ssh_probes(
+    batch: &PluginProbeBatch,
+    stdout: Vec<u8>,
+    target_id: String,
+    host_call: impl Fn(String, PluginHostCall) -> DartFnFuture<PluginHostReply> + Send + Sync + 'static,
+) -> Result<PluginProbeRunSummary, PluginBridgeError> {
+    let mgr = get_manager().await?;
+    let slot_payloads = parse_ssh_batch_output(&batch.compiled, &stdout);
+    Ok(fan_out_and_parse(mgr, &batch.plan, &slot_payloads, &target_id, Arc::new(host_call)).await)
+}
+
+/// Plans and runs due probes for the local host (`ServerTransport.local`):
+/// `read-files` executes via 0-fork `std::fs::read` while `exec-cmd` delegates
+/// to the host callback.
+pub async fn plugin_run_local_probes(
+    target_id: String,
+    target_os: String,
+    focused: bool,
+    host_call: impl Fn(String, PluginHostCall) -> DartFnFuture<PluginHostReply> + Send + Sync + 'static,
+) -> Result<PluginProbeRunSummary, PluginBridgeError> {
+    let mgr = get_manager().await?;
+    let metrics = shared_metrics();
+    if !mgr.has_any_probe_plugins() {
+        return Ok(PluginProbeRunSummary {
+            parsed_plugins: Vec::new(),
+            failed_plugins: Vec::new(),
+            metrics_revision: metrics.revision(&target_id),
+        });
+    }
+    let plan = mgr
+        .plan_probes(&target_id, &target_os, focused, monotonic_ms())
+        .await;
+    if plan.is_empty() {
+        return Ok(PluginProbeRunSummary {
+            parsed_plugins: Vec::new(),
+            failed_plugins: Vec::new(),
+            metrics_revision: metrics.revision(&target_id),
+        });
+    }
+
+    let host_cb = Arc::new(host_call);
+    let mut slot_payloads = std::collections::HashMap::with_capacity(plan.items.len());
+    for item in &plan.items {
+        let payload = match &item.source {
+            ProbeSource::ReadFiles(paths) => {
+                let p = paths.clone();
+                let perms = item.required_permissions.clone();
+                match tokio::task::spawn_blocking(move || read_files_local(&p, &perms)).await {
+                    Ok(blobs) => ProbePayload::Files(blobs),
+                    Err(e) => ProbePayload::Failed(e.to_string()),
+                }
+            }
+            ProbeSource::ExecCmd(cmd) => {
+                let timeout = Duration::from_millis(u64::from(
+                    item.timeout_ms.max(MIN_PROBE_TIMEOUT_MS),
+                ));
+                run_local_probe_cmd(cmd, timeout).await
+            }
+        };
+        slot_payloads.insert(item.slot_id.clone(), payload);
+    }
+
+    Ok(fan_out_and_parse(mgr, &plan, &slot_payloads, &target_id, host_cb).await)
+}
+
+/// Drops probe scheduler timing state for a removed or reconfigured target.
+pub async fn plugin_probes_remove_target(target_id: String) {
+    if let Ok(mgr) = get_manager().await {
+        mgr.remove_probe_target(&target_id);
+    }
 }
 
 /// Validates a declarative native UI JSON tree against `sbm_app_runtime::ui`

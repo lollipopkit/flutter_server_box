@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/semantics.dart';
@@ -151,6 +152,51 @@ final class _CardFfiAdapter implements PluginFfiAdapter {
   Future<int> trimIdleInstances(Duration maxAge) async => 0;
 
   @override
+  Future<bool> hasProbePlugins() async => false;
+
+  @override
+  Future<ffi.PluginProbeBatch?> planSshProbes({
+    required String targetId,
+    required String targetOs,
+    required bool focused,
+  }) async => null;
+
+  @override
+  Future<ffi.PluginProbeRunSummary> completeSshProbes({
+    required ffi.PluginProbeBatch batch,
+    required Uint8List stdout,
+    required String targetId,
+    required FutureOr<ffi.PluginHostReply> Function(
+      String pluginId,
+      ffi.PluginHostCall,
+    )
+    hostCall,
+  }) async => ffi.PluginProbeRunSummary(
+    parsedPlugins: const [],
+    failedPlugins: const [],
+    metricsRevision: BigInt.zero,
+  );
+
+  @override
+  Future<ffi.PluginProbeRunSummary> runLocalProbes({
+    required String targetId,
+    required String targetOs,
+    required bool focused,
+    required FutureOr<ffi.PluginHostReply> Function(
+      String pluginId,
+      ffi.PluginHostCall,
+    )
+    hostCall,
+  }) async => ffi.PluginProbeRunSummary(
+    parsedPlugins: const [],
+    failedPlugins: const [],
+    metricsRevision: BigInt.zero,
+  );
+
+  @override
+  Future<void> removeProbeTarget(String targetId) async {}
+
+  @override
   String validateUiJson(String jsonStr) => jsonStr;
 }
 
@@ -198,6 +244,7 @@ final class _StaticPluginsNotifier extends PluginsNotifier {
       hasNativeUi: prev.hasNativeUi,
       hasReactiveUi: prev.hasReactiveUi,
       hasServerCard: prev.hasServerCard,
+      hasProbes: prev.hasProbes,
       hasWebUi: prev.hasWebUi,
       methods: prev.methods,
       sourcePath: prev.sourcePath,
@@ -233,6 +280,7 @@ final class _StaticPluginsNotifier extends PluginsNotifier {
       hasNativeUi: prev.hasNativeUi,
       hasReactiveUi: prev.hasReactiveUi,
       hasServerCard: prev.hasServerCard,
+      hasProbes: prev.hasProbes,
       hasWebUi: prev.hasWebUi,
       methods: prev.methods,
       sourcePath: prev.sourcePath,
@@ -342,6 +390,7 @@ void main() {
       hasNativeUi: false,
       hasReactiveUi: false,
       hasServerCard: false,
+      hasProbes: false,
       hasWebUi: false,
       methods: const [],
       sourcePath: '/tmp/uptime',
@@ -410,6 +459,7 @@ void main() {
       hasNativeUi: true,
       hasReactiveUi: false,
       hasServerCard: true,
+      hasProbes: false,
       hasWebUi: false,
       methods: const [
         ffi.PluginMethodInfo(
@@ -483,6 +533,7 @@ void main() {
       hasNativeUi: true,
       hasReactiveUi: false,
       hasServerCard: false,
+      hasProbes: false,
       hasWebUi: false,
       methods: const [
         ffi.PluginMethodInfo(
@@ -577,6 +628,7 @@ void main() {
       hasNativeUi: true,
       hasReactiveUi: false,
       hasServerCard: false,
+      hasProbes: false,
       hasWebUi: false,
       methods: const [
         ffi.PluginMethodInfo(
@@ -662,6 +714,7 @@ void main() {
       hasNativeUi: true,
       hasReactiveUi: false,
       hasServerCard: false,
+      hasProbes: false,
       hasWebUi: false,
       methods: const [
         ffi.PluginMethodInfo(
@@ -726,6 +779,7 @@ void main() {
       hasNativeUi: true,
       hasReactiveUi: false,
       hasServerCard: false,
+      hasProbes: false,
       hasWebUi: false,
       methods: const [
         ffi.PluginMethodInfo(
@@ -946,6 +1000,7 @@ void main() {
       hasNativeUi: true,
       hasReactiveUi: false,
       hasServerCard: true,
+      hasProbes: false,
       hasWebUi: false,
       methods: const [
         ffi.PluginMethodInfo(

@@ -131,8 +131,12 @@ pub async fn run_monitoring_loop(app_state: Arc<AppState>) -> Result<()> {
                     Err(e) => error!("Failed to check enhanced rules: {}", e),
                 }
 
-                // Update current metrics in app state
+                // Update current metrics in app state before spawning probes so
+                // `host.status()` sees the latest sample on every cycle (including
+                // cycle 0) and probes never delay the core monitoring loop.
                 *app_state.current_metrics.write().await = Some(metrics);
+
+                crate::apps::probes::spawn_scheduled_probes(app_state.clone(), idle_secs < 30);
             }
             Err(e) => {
                 error!("Failed to collect metrics: {}", e);

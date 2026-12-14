@@ -1,7 +1,7 @@
 {
   "publisher": "lk",
   "name": "storage",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "api": 2,
   "kind": "wasm",
   "title": {
@@ -14,7 +14,7 @@
   },
   "glyph": "storage",
   "tone": "blue",
-  "permissions": ["process", "root"],
+  "permissions": ["process", "root", "status", "metrics"],
   "keywords": ["storage", "disk", "disks", "partition", "mount", "fstab", "smart", "raid", "mdadm", "zfs", "zpool", "luks"],
   "os": ["linux"]
 }

@@ -2,11 +2,13 @@
 //! compiled components by package, and each app's job.
 
 pub mod catalog;
+pub mod probes;
 pub mod runtime;
 pub use sbm_app_runtime::{sign, value};
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
@@ -96,6 +98,17 @@ pub struct Apps {
     pub job_slots: Arc<tokio::sync::Semaphore>,
     /// Shared per-host metric data plane (`sbm:app/metrics`).
     pub metrics: Arc<sbm_app_runtime::metrics::MetricStore>,
+    /// Unified probe scheduler for approved wasm apps.
+    pub probe_scheduler: Mutex<sbm_app_runtime::probes::ProbeScheduler>,
+    /// Validated `probes.spec()` cache keyed by component `sha256`.
+    pub probe_specs: Mutex<HashMap<String, Vec<sbm_app_runtime::probes::ProbeDef>>>,
+    /// Per-app monotonic epoch bumped on install/upgrade/remove/approval so
+    /// in-flight probe collection never delivers payloads to a changed or
+    /// uninstalled app.
+    pub probe_app_epochs: Mutex<HashMap<String, u64>>,
+    /// Guards the background probe worker so monitoring ticks never overlap
+    /// or block core telemetry collection.
+    pub probe_running: Arc<AtomicBool>,
     /// One pass over the shipped apps at a time (`api::apps::keep_first_party`).
     pub first_party: tokio::sync::Mutex<()>,
 }
@@ -118,6 +131,10 @@ impl Apps {
             calls: Arc::new(tokio::sync::Semaphore::new(MAX_CALLS)),
             job_slots: Arc::new(tokio::sync::Semaphore::new(MAX_JOBS)),
             metrics: Arc::new(sbm_app_runtime::metrics::MetricStore::new()),
+            probe_scheduler: Mutex::new(sbm_app_runtime::probes::ProbeScheduler::new()),
+            probe_specs: Mutex::default(),
+            probe_app_epochs: Mutex::default(),
+            probe_running: Arc::new(AtomicBool::new(false)),
             first_party: tokio::sync::Mutex::const_new(()),
         }
     }
@@ -143,6 +160,7 @@ impl Apps {
     /// A package went (removed or replaced): its compiled component too.
     pub fn forget(&self, sha256: &str) {
         let removed = self.backends.locked().remove(sha256);
+        self.probe_specs.locked().remove(sha256);
         if let Some(backend) = removed {
             backend.trim_idle(std::time::Duration::ZERO);
         }
@@ -159,6 +177,20 @@ impl Apps {
     /// Removes all metric series published by [app_id].
     pub fn remove_plugin_metrics(&self, app_id: &str) {
         self.metrics.remove_plugin(app_id);
+    }
+
+    /// Drops cached probe scheduling timestamps for [app_id] and bumps its
+    /// epoch so any in-flight background probe run is rejected before parsing.
+    pub fn remove_plugin_probes(&self, app_id: &str) {
+        self.probe_scheduler.locked().remove_plugin(app_id);
+        let mut epochs = self.probe_app_epochs.locked();
+        let entry = epochs.entry(app_id.to_string()).or_insert(0);
+        *entry = entry.wrapping_add(1);
+    }
+
+    /// Returns the current lifecycle epoch for [app_id]'s probes.
+    pub fn probe_app_epoch(&self, app_id: &str) -> u64 {
+        self.probe_app_epochs.locked().get(app_id).copied().unwrap_or(0)
     }
 
     /// [app]'s own folder, made (0700) when it is not there.

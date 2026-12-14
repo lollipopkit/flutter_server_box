@@ -1,0 +1,305 @@
+//! End-to-end Wasmtime tests for `sbm:app/probes@0.1.0` using the real
+//! `lk.process` and `lk.storage` pilot plugins, verifying:
+//! - `probes.spec()` discovery & per-generation caching
+//! - Single-RTT SSH batch compilation & parsing into per-plugin payloads
+//! - Frequency bucketing (focused vs background) and priority ordering
+//! - Resident instance pool reuse across repeated `probes.parse()` calls
+//! - Metric publication into `MetricStore` (`plugin.lk.process.*` / `plugin.lk.storage.*`)
+//! - Stale generation rejection & permission enforcement.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use tempfile::tempdir;
+
+use sbm_app_runtime::engine::build_engine;
+use sbm_app_runtime::manager::{InvokeFailure, ManagerError, PluginManager};
+use sbm_app_runtime::metrics::{MetricStore, MetricValue};
+use sbm_app_runtime::probes::{
+    FileBlob, ProbePayload, ProbeResult, compile_ssh_batch, parse_ssh_batch_output,
+};
+use sbm_app_runtime::runtime::{AppError, AppHost, ExecOutput};
+
+fn build_plugin_wasm(plugin_dir: &Path) -> Vec<u8> {
+    let output = Command::new("cargo")
+        .args([
+            "build",
+            "--release",
+            "--target",
+            "wasm32-wasip2",
+            "--message-format=json",
+        ])
+        .current_dir(plugin_dir)
+        .output()
+        .expect("cargo build wasm32-wasip2");
+    assert!(
+        output.status.success(),
+        "failed to build {} for wasm32-wasip2: {}",
+        plugin_dir.display(),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let wasm_path: PathBuf = stdout
+        .lines()
+        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+        .filter(|v| v["reason"] == "compiler-artifact")
+        .flat_map(|v| {
+            v["filenames"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default()
+                .into_iter()
+                .filter_map(|f| f.as_str().map(PathBuf::from))
+        })
+        .find(|p| p.extension().and_then(|e| e.to_str()) == Some("wasm"))
+        .unwrap_or_else(|| panic!("no .wasm artifact emitted for {}", plugin_dir.display()));
+    std::fs::read(&wasm_path)
+        .unwrap_or_else(|e| panic!("read {}: {e}", wasm_path.display()))
+}
+
+struct ProbeTestHost {
+    plugin_id: String,
+    target_id: String,
+    metrics: Arc<MetricStore>,
+}
+
+#[async_trait]
+impl AppHost for ProbeTestHost {
+    fn resident_key(&self) -> Option<String> {
+        Some(format!("probe:{}", self.target_id))
+    }
+
+    fn plugin_id(&self) -> Option<&str> {
+        Some(&self.plugin_id)
+    }
+
+    fn metric_target(&self) -> Option<String> {
+        Some(self.target_id.clone())
+    }
+
+    fn metric_store(&self) -> Option<Arc<MetricStore>> {
+        Some(self.metrics.clone())
+    }
+
+    async fn exec(&self, _script: String, _stdin: Option<Vec<u8>>) -> Result<ExecOutput, AppError> {
+        Err(AppError::PermissionDenied("probeParseNoExec".into()))
+    }
+}
+
+#[tokio::test]
+async fn pilot_plugins_probes_schedule_batch_and_publish_metrics_e2e() {
+    let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap();
+    let proc_dir = repo_root.join("plugins/process");
+    let stor_dir = repo_root.join("plugins/storage");
+
+    let proc_wasm = build_plugin_wasm(&proc_dir);
+    let stor_wasm = build_plugin_wasm(&stor_dir);
+
+    let root = tempdir().unwrap();
+    let proc_dev = tempdir().unwrap();
+    let stor_dev = tempdir().unwrap();
+
+    std::fs::copy(proc_dir.join("manifest.json"), proc_dev.path().join("manifest.json")).unwrap();
+    std::fs::write(proc_dev.path().join("backend.wasm"), &proc_wasm).unwrap();
+    std::fs::copy(stor_dir.join("manifest.json"), stor_dev.path().join("manifest.json")).unwrap();
+    std::fs::write(stor_dev.path().join("backend.wasm"), &stor_wasm).unwrap();
+
+    #[cfg(feature = "pulley")]
+    let engine = build_engine(true).unwrap();
+    #[cfg(not(feature = "pulley"))]
+    let engine = build_engine(false).unwrap();
+
+    let metrics = Arc::new(MetricStore::new());
+    let mgr = PluginManager::with_engine_and_metrics(
+        root.path().to_path_buf(),
+        engine,
+        metrics.clone(),
+    )
+    .unwrap();
+
+    let snap_proc = mgr
+        .mount_dev_dir(proc_dev.path().to_path_buf(), "en", true)
+        .unwrap();
+    let snap_stor = mgr
+        .mount_dev_dir(stor_dev.path().to_path_buf(), "en", true)
+        .unwrap();
+    assert!(snap_proc.has_probes, "lk.process should export probes");
+    assert!(snap_stor.has_probes, "lk.storage should export probes");
+    assert!(mgr.has_any_probe_plugins());
+
+    // Tick 1 (t=10_000, focused): all 3 probes across both plugins batched into ONE plan
+    // ordered by priority DESC: proc-loadavg (200), diskstats (140), mdstat (120).
+    let plan1 = mgr.plan_probes("srv-pve", "linux", true, 10_000).await;
+    assert_eq!(plan1.items.len(), 3);
+    assert_eq!(plan1.items[0].priority, 200);
+    assert_eq!(plan1.items[1].priority, 140);
+    assert_eq!(plan1.items[2].priority, 120);
+
+    // Compile the single-RTT SSH batch script and verify nonce framing roundtrip.
+    let compiled = compile_ssh_batch(&plan1).unwrap();
+    let mut fake_stdout = Vec::new();
+    let sample_files = [
+        ("p0", "0.75 0.60 0.45 4/380 42111\n"),
+        (
+            "p1",
+            "   8       0 sda 100 0 200 10 50 0 100 5 3 15 15\n\
+             259       0 nvme0n1 300 0 600 20 80 0 160 8 5 28 28\n\
+             259       1 nvme0n1p1 300 0 600 20 80 0 160 8 5 28 28\n",
+        ),
+        (
+            "p2",
+            "Personalities : [raid1]\n\
+             md0 : active raid1 sda1[0] sdb1[1](F)\n\
+                   1048576 blocks [2/1] [U_]\n",
+        ),
+    ];
+    for (slot, body) in sample_files {
+        fake_stdout.extend_from_slice(
+            format!("__SBM_P_{}_{slot}_F0_S__\n", compiled.nonce).as_bytes(),
+        );
+        fake_stdout.extend_from_slice(body.as_bytes());
+        fake_stdout.extend_from_slice(
+            format!("\n__SBM_P_{}_{slot}_F0_E_0__\n", compiled.nonce).as_bytes(),
+        );
+    }
+
+    let slot_payloads = parse_ssh_batch_output(&compiled, &fake_stdout);
+    let grouped = plan1.fan_out(&slot_payloads);
+    assert_eq!(grouped.len(), 2);
+
+    for ((plugin_id, reg_id, generation), results) in grouped {
+        let host: Arc<dyn AppHost> = Arc::new(ProbeTestHost {
+            plugin_id: plugin_id.clone(),
+            target_id: "srv-pve".into(),
+            metrics: metrics.clone(),
+        });
+        mgr.invoke_probe_parse(&plugin_id, Some((reg_id, generation)), &results, host, None)
+            .await
+            .unwrap();
+    }
+
+    // Verify published metrics in MetricStore for `srv-pve`.
+    let proc_metrics: HashMap<String, MetricValue> = metrics
+        .host_query_latest("srv-pve", "plugin.lk.process.")
+        .into_iter()
+        .map(|s| (s.key, s.value))
+        .collect();
+    assert_eq!(
+        proc_metrics.get("plugin.lk.process.load_1m"),
+        Some(&MetricValue::Gauge(0.75))
+    );
+    assert_eq!(
+        proc_metrics.get("plugin.lk.process.tasks_running"),
+        Some(&MetricValue::Gauge(4.0))
+    );
+    assert_eq!(
+        proc_metrics.get("plugin.lk.process.tasks_total"),
+        Some(&MetricValue::Gauge(380.0))
+    );
+
+    let stor_metrics: HashMap<String, MetricValue> = metrics
+        .host_query_latest("srv-pve", "plugin.lk.storage.")
+        .into_iter()
+        .map(|s| (s.key, s.value))
+        .collect();
+    assert_eq!(
+        stor_metrics.get("plugin.lk.storage.block_devices"),
+        Some(&MetricValue::Gauge(2.0))
+    );
+    assert_eq!(
+        stor_metrics.get("plugin.lk.storage.inflight_io"),
+        Some(&MetricValue::Gauge(8.0))
+    );
+    assert_eq!(
+        stor_metrics.get("plugin.lk.storage.raid_arrays"),
+        Some(&MetricValue::Gauge(1.0))
+    );
+    assert_eq!(
+        stor_metrics.get("plugin.lk.storage.raid_degraded"),
+        Some(&MetricValue::Gauge(1.0))
+    );
+
+    // Frequency bucketing checks:
+    // t=12_000 (focused, +2s): nothing due
+    assert!(mgr.plan_probes("srv-pve", "linux", true, 12_000).await.is_empty());
+    // t=13_000 (background, +3s < 10s): throttled
+    assert!(mgr.plan_probes("srv-pve", "linux", false, 13_000).await.is_empty());
+    // t=13_000 (focused, +3s): only Fast (`lk.process`) is due
+    let plan_fast = mgr.plan_probes("srv-pve", "linux", true, 13_000).await;
+    assert_eq!(plan_fast.items.len(), 1);
+    assert_eq!(plan_fast.items[0].subscribers[0].plugin_id, "lk.process");
+
+    // t=25_000 (focused, +15s from start, +12s from fast): Fast + Medium (`diskstats`) due
+    let plan_med = mgr.plan_probes("srv-pve", "linux", true, 25_000).await;
+    assert_eq!(plan_med.items.len(), 2);
+
+    // Stale generation guard: reload `lk.process` (gen 1 -> gen 2), then reject old identity.
+    let stale_reg_id = plan1.items[0].subscribers[0].reg_id;
+    let reloaded = mgr.reload("lk.process", "en").unwrap();
+    assert_eq!(reloaded.generation, 2);
+    let stale_host: Arc<dyn AppHost> = Arc::new(ProbeTestHost {
+        plugin_id: "lk.process".into(),
+        target_id: "srv-pve".into(),
+        metrics: metrics.clone(),
+    });
+    let stale_res = mgr
+        .invoke_probe_parse(
+            "lk.process",
+            Some((stale_reg_id, 1)),
+            &[ProbeResult {
+                probe_id: "proc-loadavg".into(),
+                payload: ProbePayload::Files(vec![FileBlob {
+                    path: "/proc/loadavg".into(),
+                    content: Some(b"9.99 9.99 9.99 1/1 1\n".to_vec()),
+                    error: None,
+                }]),
+            }],
+            stale_host,
+            None,
+        )
+        .await;
+    assert!(matches!(
+        stale_res,
+        Err(InvokeFailure::Manager(ManagerError::Superseded(_)))
+    ));
+
+    // Reinstall guard: removing and reinstalling resets generation to 1 with a new reg_id;
+    // payloads tagged with the old `(stale_reg_id, 1)` must still be rejected.
+    mgr.remove("lk.process").unwrap();
+    let reinstalled = mgr
+        .mount_dev_dir(proc_dev.path().to_path_buf(), "en", true)
+        .unwrap();
+    assert_eq!(reinstalled.generation, 1);
+    let reinstall_host: Arc<dyn AppHost> = Arc::new(ProbeTestHost {
+        plugin_id: "lk.process".into(),
+        target_id: "srv-pve".into(),
+        metrics: metrics.clone(),
+    });
+    let reinstall_res = mgr
+        .invoke_probe_parse(
+            "lk.process",
+            Some((stale_reg_id, 1)),
+            &[ProbeResult {
+                probe_id: "proc-loadavg".into(),
+                payload: ProbePayload::Files(vec![FileBlob {
+                    path: "/proc/loadavg".into(),
+                    content: Some(b"8.88 8.88 8.88 1/1 1\n".to_vec()),
+                    error: None,
+                }]),
+            }],
+            reinstall_host,
+            None,
+        )
+        .await;
+    assert!(matches!(
+        reinstall_res,
+        Err(InvokeFailure::Manager(ManagerError::Superseded(_)))
+    ));
+}
