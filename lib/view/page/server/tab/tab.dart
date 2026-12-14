@@ -515,7 +515,8 @@ class _ServerPageState extends ConsumerState<ServerPage>
             !focus.samples.any((v) => v != null && v.isFinite)) {
           return null;
         }
-        final stale = serverCardStaleSince(srv) != null;
+        final staleAt = serverCardStaleSince(srv);
+        final stale = staleAt != null;
         final isCrisp = StatusLayoutPref.current == StatusLayoutStyle.crisp;
         final outerWidth =
             _heightCache.lastViewport?.width ?? MediaQuery.sizeOf(context).width;
@@ -545,6 +546,7 @@ class _ServerPageState extends ConsumerState<ServerPage>
             ServerCardFocus.chartSpec(
               focus,
               stale: stale,
+              staleAt: staleAt,
               height: ServerCardSizes.chart,
               axis: 0,
               areaFill: !isCrisp,
@@ -555,6 +557,7 @@ class _ServerPageState extends ConsumerState<ServerPage>
             ServerCardFocus.chartSpec(
               focus,
               stale: stale,
+              staleAt: staleAt,
               height: detailChartH,
               axis: 1,
               areaFill: !isCrisp,

@@ -32,7 +32,6 @@ import 'package:server_box/data/model/server/capabilities.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
 import 'package:server_box/data/model/server/private_key_info.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart' show SshCredential;
 import 'package:server_box/data/model/server/tailscale_account.dart';
 import 'package:server_box/data/provider/server/monitor_http_source.dart';
 import 'package:server_box/data/store/stores.dart';
@@ -1541,7 +1540,7 @@ void main() {
       final stored = Stores.server.fetchOne('srv-xfer-pwd-primary')!;
 
       final creds = SshTransferCreds.forServer(stored);
-      final fallbackRef = SshCredential.keyRefForId('k-fallback');
+      final fallbackRef = route.SshCredential.keyRefForId('k-fallback');
       expect(creds.privateKeysByKeyId?.containsKey(fallbackRef), isTrue);
 
       // Must NOT prompt interactively (no Navigator in unit test, so an
@@ -1801,7 +1800,7 @@ void main() {
             keyIds: ['k'],
           ),
         },
-        privateKeysByKeyId: {SshCredential.keyRefForId('k'): lockedPem},
+        privateKeysByKeyId: {route.SshCredential.keyRefForId('k'): lockedPem},
         knownHostFingerprints: {'b::ssh-ed25519': 'SHA256:abc'},
       );
       expect(ctx.sshHopRequiresInteraction(bastion), isTrue);

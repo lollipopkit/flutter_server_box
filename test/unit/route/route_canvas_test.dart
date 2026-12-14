@@ -346,6 +346,301 @@ void main() {
         expect(v.canRewireVia, isTrue);
       }
     });
+
+    test('converges identical pure destinations into one card with distributed incoming ports (#2156)', () {
+      const bastion = SshNode(
+        id: 'hop-bastion',
+        name: 'Bastion',
+        host: '198.51.100.10',
+        port: 22,
+        credentialId: 'c-bastion',
+      );
+      const httpProxy = ProxyNode(
+        id: 'hop-http',
+        name: 'test-http',
+        type: ProxyType.http,
+        host: '127.0.0.1',
+        port: 18081,
+      );
+      const tsNode = TailscaleNode(
+        id: 'hop-ts',
+        name: 'test-a',
+        accountId: 'acc-a',
+      );
+      const tsJump = SshNode(
+        id: 'hop-ts-jump',
+        ownerServerId: 'peer-a',
+        host: '100.64.0.2',
+        port: 22,
+        credentialId: 'c-peer-a',
+        via: 'hop-ts',
+      );
+
+      // Four routes all targeting the same SSH endpoint + credential via
+      // different hop chains.
+      const d1 = SshNode(
+        id: 'd-direct',
+        ownerServerId: 'srv-priv',
+        host: '172.31.20.10',
+        port: 22,
+        credentialId: 'c-priv',
+      );
+      const d2 = SshNode(
+        id: 'd-bastion',
+        ownerServerId: 'srv-priv',
+        host: '172.31.20.10',
+        port: 22,
+        credentialId: 'c-priv',
+        via: 'hop-bastion',
+      );
+      const d3 = SshNode(
+        id: 'd-proxy',
+        ownerServerId: 'srv-priv',
+        host: '172.31.20.10',
+        port: 22,
+        credentialId: 'c-priv',
+        via: 'hop-http',
+      );
+      const d4 = SshNode(
+        id: 'd-ts-jump',
+        ownerServerId: 'srv-priv',
+        host: '172.31.20.10',
+        port: 22,
+        credentialId: 'c-priv',
+        via: 'hop-ts-jump',
+      );
+      // Distinct credential on the same host must NOT merge.
+      const dOtherCred = SshNode(
+        id: 'd-other-cred',
+        ownerServerId: 'srv-priv',
+        host: '172.31.20.10',
+        port: 22,
+        credentialId: 'c-other',
+      );
+
+      final layout = RouteCanvasLayout.compute(
+        serverId: 'srv-priv',
+        routes: const [
+          ServerRoute(nodeId: 'd-direct', enabled: true),
+          ServerRoute(nodeId: 'd-bastion', enabled: true),
+          ServerRoute(nodeId: 'd-proxy', enabled: false),
+          ServerRoute(nodeId: 'd-ts-jump', enabled: true),
+          ServerRoute(nodeId: 'd-other-cred', enabled: true),
+        ],
+        nodesById: const {
+          'hop-bastion': bastion,
+          'hop-http': httpProxy,
+          'hop-ts': tsNode,
+          'hop-ts-jump': tsJump,
+          'd-direct': d1,
+          'd-bastion': d2,
+          'd-proxy': d3,
+          'd-ts-jump': d4,
+          'd-other-cred': dOtherCred,
+        },
+      );
+
+      final destVertices = layout.vertices.where((v) => v.isDestination).toList();
+      expect(destVertices, hasLength(2));
+
+      final converged = layout.vertexOf('d-direct')!;
+      expect(converged.isConverged, isTrue);
+      expect(
+        converged.memberNodeIds,
+        ['d-direct', 'd-bastion', 'd-proxy', 'd-ts-jump'],
+      );
+      expect(converged.routeIndicesAtDestination, [0, 1, 2, 3]);
+      expect(converged.canSpawnDownstreamRoute, isFalse);
+      // Lookup by any converged member node ID resolves to the converged card.
+      for (final memberId in converged.memberNodeIds) {
+        expect(layout.vertexOf(memberId)?.id, converged.id);
+      }
+
+      // Separate credential stays on its own card.
+      final other = layout.vertexOf('d-other-cred')!;
+      expect(other.id, isNot(converged.id));
+      expect(other.isConverged, isFalse);
+
+      // Shared node and Monitor URLs with distinct queries must never converge.
+      const sharedSameAddr = SshNode(
+        id: 'shared-priv',
+        name: 'Shared Priv',
+        host: '172.31.20.10',
+        port: 22,
+        credentialId: 'c-priv',
+      );
+      final monQ1 = MonitorNode(
+        id: 'mon-q1',
+        ownerServerId: 'srv-priv',
+        url: Uri.parse('https://172.31.20.10:3770?a=1'),
+        credentialId: 'c-mon',
+      );
+      final monQ2 = MonitorNode(
+        id: 'mon-q2',
+        ownerServerId: 'srv-priv',
+        url: Uri.parse('https://172.31.20.10:3770?a=2'),
+        credentialId: 'c-mon',
+      );
+      final guardLayout = RouteCanvasLayout.compute(
+        serverId: 'srv-priv',
+        routes: const [
+          ServerRoute(nodeId: 'd-direct'),
+          ServerRoute(nodeId: 'shared-priv'),
+          ServerRoute(nodeId: 'mon-q1'),
+          ServerRoute(nodeId: 'mon-q2'),
+        ],
+        nodesById: {
+          'd-direct': d1,
+          'shared-priv': sharedSameAddr,
+          'mon-q1': monQ1,
+          'mon-q2': monQ2,
+        },
+      );
+      expect(guardLayout.vertices.where((v) => v.isDestination), hasLength(4));
+
+      // Four distinct incoming edges arrive at spread Y ports on the left edge.
+      final incoming = layout.edges
+          .where((e) => e.toId == converged.id)
+          .toList()
+        ..sort((a, b) => a.end.dy.compareTo(b.end.dy));
+      expect(incoming, hasLength(4));
+      for (var i = 0; i < incoming.length; i++) {
+        expect(incoming[i].end.dx, closeTo(converged.rect.left, 0.01));
+        expect(incoming[i].end.dy, greaterThan(converged.rect.top));
+        expect(incoming[i].end.dy, lessThan(converged.rect.bottom));
+        if (i > 0) {
+          expect(incoming[i].end.dy, greaterThan(incoming[i - 1].end.dy));
+        }
+      }
+      // Disabled route #3 keeps enabled == false on its incoming edge while the
+      // converged card stays enabled because routes #1/#2/#4 are enabled.
+      final proxyEdge = incoming.singleWhere((e) => e.fromId == 'hop-http');
+      expect(proxyEdge.enabled, isFalse);
+      expect(proxyEdge.routeIndices, [2]);
+      expect(converged.enabled, isTrue);
+    });
+
+    test('routes cross-column edges through dedicated bypass lanes without intersecting intermediate cards (#2155)', () {
+      const bastion = SshNode(
+        id: 'hop-bastion',
+        name: 'Bastion',
+        host: '198.51.100.10',
+        port: 22,
+        credentialId: 'c-bastion',
+      );
+      const httpProxy = ProxyNode(
+        id: 'hop-http',
+        name: 'test-http',
+        type: ProxyType.http,
+        host: '127.0.0.1',
+        port: 18081,
+      );
+      const tsNode = TailscaleNode(
+        id: 'hop-ts',
+        name: 'test-a',
+        accountId: 'acc-a',
+      );
+      const tsJump = SshNode(
+        id: 'hop-ts-jump',
+        ownerServerId: 'peer-a',
+        host: '100.64.0.2',
+        port: 22,
+        credentialId: 'c-peer-a',
+        via: 'hop-ts',
+      );
+      const d1 = SshNode(
+        id: 'd-direct',
+        ownerServerId: 'srv-priv',
+        host: '172.31.20.10',
+        port: 22,
+        credentialId: 'c-priv',
+      );
+      const d2 = SshNode(
+        id: 'd-bastion',
+        ownerServerId: 'srv-priv',
+        host: '172.31.20.10',
+        port: 22,
+        credentialId: 'c-priv',
+        via: 'hop-bastion',
+      );
+      const d3 = SshNode(
+        id: 'd-proxy',
+        ownerServerId: 'srv-priv',
+        host: '172.31.20.10',
+        port: 22,
+        credentialId: 'c-priv',
+        via: 'hop-http',
+      );
+      const d4 = SshNode(
+        id: 'd-ts-jump',
+        ownerServerId: 'srv-priv',
+        host: '172.31.20.10',
+        port: 22,
+        credentialId: 'c-priv',
+        via: 'hop-ts-jump',
+      );
+
+      final layout = RouteCanvasLayout.compute(
+        serverId: 'srv-priv',
+        routes: const [
+          ServerRoute(nodeId: 'd-direct'),
+          ServerRoute(nodeId: 'd-bastion'),
+          ServerRoute(nodeId: 'd-proxy'),
+          ServerRoute(nodeId: 'd-ts-jump'),
+        ],
+        nodesById: const {
+          'hop-bastion': bastion,
+          'hop-http': httpProxy,
+          'hop-ts': tsNode,
+          'hop-ts-jump': tsJump,
+          'd-direct': d1,
+          'd-bastion': d2,
+          'd-proxy': d3,
+          'd-ts-jump': d4,
+        },
+      );
+
+      final dest = layout.vertexOf('d-direct')!;
+      expect(dest.column, 3);
+
+      // Direct edge skips columns 1 and 2 -> 2 pairs (4 waypoints).
+      final directEdge = layout.edges.singleWhere(
+        (e) => e.fromId == RouteCanvasLayout.deviceNodeId && e.toId == dest.id,
+      );
+      expect(directEdge.waypoints, hasLength(4));
+
+      // Bastion & proxy edges skip column 2 -> 1 pair (2 waypoints) each.
+      final bastionEdge = layout.edges.singleWhere(
+        (e) => e.fromId == 'hop-bastion' && e.toId == dest.id,
+      );
+      expect(bastionEdge.waypoints, hasLength(2));
+
+      // Dense path sampling: NO point along ANY edge may enter any
+      // intermediate vertex card's bounding rect, and all points stay in bounds.
+      for (final edge in layout.edges) {
+        final path = RouteCanvasLayout.buildEdgePath(edge);
+        final otherCards = [
+          for (final v in layout.vertices)
+            if (v.id != edge.fromId && v.id != edge.toId) v,
+        ];
+        for (final metric in path.computeMetrics()) {
+          for (var d = 0.0; d <= metric.length; d += 4.0) {
+            final pt = metric.getTangentForOffset(d)!.position;
+            expect(pt.dx, inInclusiveRange(0.0, layout.size.width));
+            expect(pt.dy, inInclusiveRange(0.0, layout.size.height));
+            for (final card in otherCards) {
+              expect(
+                card.rect.contains(pt),
+                isFalse,
+                reason:
+                    'edge ${edge.fromId}->${edge.toId} crossed card ${card.id} '
+                    '(${card.rect}) at $pt',
+              );
+            }
+          }
+        }
+      }
+    });
   });
 
   group('buildRouteBatchPlans (Scenario S3)', () {
@@ -950,6 +1245,106 @@ void main() {
               .user,
           'deploy',
         );
+      },
+    );
+
+    test(
+      'cloning source-owned intermediate SSH hop preserves explicit alias or sourceServerName (#2145)',
+      () {
+        const hopWithAliasCred = rc.SshCredential(
+          id: 'c-hop-alias',
+          ownerServerId: 'src',
+          user: 'ops',
+        );
+        const hopWithoutAliasCred = rc.SshCredential(
+          id: 'c-hop-plain',
+          ownerServerId: 'src',
+          user: 'ops',
+        );
+        const destCred = rc.SshCredential(
+          id: 'c-dest',
+          ownerServerId: 'src',
+          user: 'root',
+        );
+        const dstCred = rc.SshCredential(
+          id: 'c-dst',
+          ownerServerId: 'dst',
+          user: 'root',
+        );
+        const hopWithAlias = SshNode(
+          id: 'n-hop-alias',
+          ownerServerId: 'src',
+          host: '10.0.0.20',
+          port: 2200,
+          credentialId: 'c-hop-alias',
+          alias: 'bastion-explicit',
+        );
+        const hopWithoutAlias = SshNode(
+          id: 'n-hop-plain',
+          ownerServerId: 'src',
+          host: '10.0.0.21',
+          port: 22,
+          credentialId: 'c-hop-plain',
+          via: 'n-hop-alias',
+        );
+        const srcDest = SshNode(
+          id: 'n-src-dest',
+          ownerServerId: 'src',
+          host: '10.0.0.30',
+          port: 22,
+          credentialId: 'c-dest',
+          via: 'n-hop-plain',
+        );
+        const dstDest = SshNode(
+          id: 'n-dst-dest',
+          ownerServerId: 'dst',
+          host: '10.0.0.31',
+          port: 22,
+          credentialId: 'c-dst',
+          alias: 'dst-alias',
+        );
+        const dst = Spi(
+          id: 'dst',
+          name: 'target-app',
+          routes: [ServerRoute(nodeId: 'n-dst-dest')],
+        );
+        const draft = RouteDraftState(
+          routes: [ServerRoute(nodeId: 'n-src-dest')],
+          ownedNodes: {
+            'n-hop-alias': hopWithAlias,
+            'n-hop-plain': hopWithoutAlias,
+            'n-src-dest': srcDest,
+          },
+          ownedCredentials: {
+            'c-hop-alias': hopWithAliasCred,
+            'c-hop-plain': hopWithoutAliasCred,
+            'c-dest': destCred,
+          },
+        );
+        var seq = 0;
+        final plan = buildRouteBatchPlans(
+          sourceServerId: 'src',
+          sourceServerName: 'source-template',
+          sourceDraft: draft,
+          targetServers: const [dst],
+          storeNodes: {dstDest.id: dstDest},
+          storeCreds: {dstCred.id: dstCred},
+          basePlanner: RoutePlanner(
+            nodesById: {dstDest.id: dstDest},
+            credentialsById: {dstCred.id: dstCred},
+            tailscaleAccountsById: const {},
+          ),
+          idGenerator: () => 'cl-${++seq}',
+        ).single;
+
+        expect(plan.canApply, isTrue);
+        final nodesById = {for (final n in plan.ownedNodes) n.id: n};
+        final clonedDest = nodesById[plan.nextSpi!.routes.single.nodeId]! as SshNode;
+        final clonedHopPlain = nodesById[clonedDest.via!]! as SshNode;
+        final clonedHopAlias = nodesById[clonedHopPlain.via!]! as SshNode;
+        expect(clonedDest.alias, 'dst-alias');
+        expect(clonedHopAlias.alias, 'bastion-explicit');
+        expect(clonedHopPlain.alias, 'source-template');
       },
     );
   });

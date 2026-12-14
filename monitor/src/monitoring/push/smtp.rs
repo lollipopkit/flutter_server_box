@@ -81,7 +81,7 @@ fn is_loopback(host: &str) -> bool {
             .trim_start_matches('[')
             .trim_end_matches(']')
             .parse::<IpAddr>()
-            .is_ok_and(|ip| ip.is_loopback())
+            .is_ok_and(crate::core::trusted_proxies::is_loopback_ip)
 }
 
 pub(super) fn validate(push: &PushConfig) -> std::result::Result<(), String> {

@@ -82,7 +82,12 @@ abstract final class MethodChans {
 
   static Future<void> updateHomeWidget() => _invokeVoid(
     'updateHomeWidget',
-    supported: (isIOS || isAndroid) && Stores.setting.autoUpdateHomeWidget.fetch(),
+    // The Mac has no switch for it — `autoUpdateHomeWidget` is on the iOS
+    // settings page and defaults to off elsewhere — and asking WidgetKit to
+    // reload on launch costs nothing a widget the user placed would not want.
+    supported:
+        isMacOS ||
+        ((isIOS || isAndroid) && Stores.setting.autoUpdateHomeWidget.fetch()),
     label: 'Failed to update home widget',
   );
 
@@ -90,12 +95,12 @@ abstract final class MethodChans {
   /// read-only credential for each.
   ///
   /// The native side splits the payload: the list goes to a container the
-  /// widget process reads directly (the iOS App Group, Android's shared
-  /// preferences), and every `token` is moved into the platform credential
+  /// widget process reads directly (the iOS and macOS App Group, Android's
+  /// shared preferences), and every `token` is moved into the platform credential
   /// store instead — see `WidgetSync` for why. It is a full replacement, so a
   /// server absent from [payload] has its stored token dropped as well.
   static Future<bool> publishWidgetServers(String payload) async {
-    if (!isIOS && !isAndroid) return false;
+    if (!isIOS && !isMacOS && !isAndroid) return false;
     final ack = await _channel.invokeMethod<bool>(
       'publishWidgetServers',
       payload,
@@ -116,7 +121,7 @@ abstract final class MethodChans {
   /// decision made from the latter would skip every server whose credential no
   /// longer exists.
   static Future<String?> widgetTokenState() async {
-    if (!isIOS && !isAndroid) return null;
+    if (!isIOS && !isMacOS && !isAndroid) return null;
     return await _channel.invokeMethod<String>('widgetTokenState');
   }
 

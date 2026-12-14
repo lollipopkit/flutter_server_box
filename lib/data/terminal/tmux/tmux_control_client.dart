@@ -450,7 +450,7 @@ final class TmuxControlClient {
       runRequired(
         "list-panes -F '#{pane_id}\t#{pane_index}"
         '\t#{pane_active}\t#{q:pane_title}\t#{q:pane_current_command}'
-        "\t#{cursor_x}\t#{cursor_y}\t#{pane_height}'",
+        "\t#{cursor_x}\t#{cursor_y}\t#{pane_height}\t#{q:pane_current_path}'",
       ),
       runRequired("list-panes -s -F '#{pane_id}\t#{window_id}'"),
       // Read before state is published or a capture is replayed. The screen
@@ -716,11 +716,13 @@ final class TmuxControlClient {
     final height = fields.length > 7
         ? int.tryParse(unescapeTmuxField(fields[7])) ?? 24
         : 24;
+    final currentPath = fields.length > 8 ? unescapeTmuxField(fields[8]) : '';
     return TmuxControlPane(
       id: id,
       index: index,
       title: unescapeTmuxField(fields[3]),
       currentCommand: unescapeTmuxField(fields[4]),
+      currentPath: currentPath,
       active: active > 0,
       cursorX: cursorX < 0 ? 0 : cursorX,
       cursorY: cursorY < 0 ? 0 : cursorY,

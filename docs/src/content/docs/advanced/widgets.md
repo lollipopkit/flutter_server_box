@@ -39,6 +39,29 @@ Medium widgets show charts for several metrics.
 - iOS chooses when widgets refresh; it does not guarantee a fixed interval.
 - Add multiple widgets to show different servers.
 
+## macOS widgets
+
+macOS 14 (Sonoma) or later is required. The app itself still runs on macOS 13;
+on 13 the widgets are not offered.
+
+### Setup
+
+1. Right-click the desktop or open Notification Center, then choose **Edit Widgets**.
+2. Search for “Server Box”.
+3. Choose the **Small** or **Medium** widget.
+4. After the widget appears, right-click it and choose **Edit Widget**.
+5. Select the server to display.
+
+The same two widgets as on iOS, with the same server and leading-metric choice.
+The Lock Screen widgets and Live Activities are iOS only.
+
+### Notes
+
+- A widget refreshes while Server Box is closed. It reads the Monitor itself, with the token the App stored the last time it ran.
+- It calls only `/api/v1/metrics` and `/api/v1/metrics/history`, so a tunnel or proxy that exposes just `/api/v1` is enough.
+- Open Server Box once after adding or editing a server so the list the widget offers is up to date.
+- macOS chooses when widgets refresh; it does not guarantee a fixed interval.
+
 ## Android widgets
 
 ### Setup
@@ -77,7 +100,7 @@ a server there; it has no separate setting in Server Box.
 
 - Make sure the Monitor is running and reachable at the configured address.
 - Check the Monitor password, certificate, and `allowInsecure` setting in the App.
-- iOS controls the refresh schedule. Wait for another refresh, or remove and add the widget again.
+- iOS and macOS control the refresh schedule. Wait for another refresh, or remove and add the widget again.
 - Tap an Android widget to refresh it. Open its configuration to confirm the selected server and metric.
 - Pair the Watch with an iPhone. After changing server settings, open Server Box on the iPhone and wait for sync.
 

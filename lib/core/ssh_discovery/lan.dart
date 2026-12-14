@@ -8,9 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/ssh_discovery/parse.dart';
 import 'package:server_box/core/ssh_discovery/ssh_discovery.dart';
-import 'package:server_box/data/model/route/legacy_spi.dart';
-import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
+import 'package:server_box/core/ssh_discovery/ssh_host_draft.dart';
 
 /// Hosts on this device's local networks that answer on port 22: the ARP and
 /// NDP neighbours, every address of a /24 to /30 subnet, and mDNS `_ssh._tcp`.
@@ -81,9 +79,10 @@ final class LanSshDiscovery implements SshDiscovery {
       for (final r in results)
         DiscoveredSshHost(
           key: r.addr.address,
-          server: LegacySpiData(
-            base: Spi(name: r.addr.address, id: ShortId.generate()),
-            ssh: SshCredential(ip: r.addr.address, port: _sshPort),
+          server: SshHostDraft(
+            name: r.addr.address,
+            host: r.addr.address,
+            port: _sshPort,
           ),
           detail: r.banner?.trim(),
         ),

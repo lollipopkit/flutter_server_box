@@ -6,8 +6,8 @@ library;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/data/model/route/credential.dart' as route;
-import 'package:server_box/data/model/route/legacy_spi.dart';
 import 'package:server_box/data/model/route/node.dart';
+import 'package:server_box/data/model/route/route_ids.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 
 void main() {

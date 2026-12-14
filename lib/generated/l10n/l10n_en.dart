@@ -2015,8 +2015,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sshAdvanced => 'SSH advanced';
 
   @override
-  String get sshAdvancedTip =>
-      'ProxyCommand, jump server, file transport, remote path';
+  String get sshAdvancedTip => 'File transport, Mosh, remote path, system type';
 
   @override
   String get sshLegacyAlgorithms => 'Legacy algorithms';
@@ -6990,4 +6989,52 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get pluginGrant => 'Grant';
+
+  @override
+  String get resolved => 'Resolved';
+
+  @override
+  String get termTitleFormat => 'Terminal title format';
+
+  @override
+  String get termTitleFormatVars => 'Variables';
+
+  @override
+  String get termTitleFormatPresets => 'Presets';
+
+  @override
+  String get termTitleVarDir => 'Short dir';
+
+  @override
+  String get termTitleVarFullDir => 'Full dir';
+
+  @override
+  String get termTitleVarBin => 'Binary';
+
+  @override
+  String get termTitleVarOsc => 'OSC title';
+
+  @override
+  String get termTitleVarServer => 'Server';
+
+  @override
+  String get termTitleVarProto => 'Protocol';
+
+  @override
+  String get termTitleModeBlocks => 'Blocks';
+
+  @override
+  String get termTitleModeTemplate => 'Template';
+
+  @override
+  String get termTitleOrder => 'Order';
+
+  @override
+  String get termTitleSeparator => 'Separator';
+
+  @override
+  String get termTitleSepSpace => 'Space';
+
+  @override
+  String get termTitleEmptyTrack => 'Tap fields below to add';
 }

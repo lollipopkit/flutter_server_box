@@ -627,6 +627,7 @@ class ServerNotifier extends _$ServerNotifier
       temps: Temperatures.copy(source.temps),
       system: system ?? source.system,
       diskIO: DiskIO.copy(source.diskIO),
+      lastSampleAt: source.lastSampleAt,
       err: setErr ? err : source.err,
       // Shared, unlike the rolling values above. It is append-only, so a
       // reader never sees it torn, and copying three hundred samples across

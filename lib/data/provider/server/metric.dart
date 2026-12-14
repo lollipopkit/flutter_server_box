@@ -307,11 +307,34 @@ Duration get serverStaleAfter {
 /// reading is still the most recent thing known about the machine — and says
 /// how old they are. Falling back to the connecting state instead would throw
 /// away numbers that are still worth something.
-DateTime? serverStaleSince(ServerState srv) {
-  final times = srv.status.history.time;
-  if (times.isEmpty) return null;
-  final at = DateTime.fromMillisecondsSinceEpoch(times.last);
-  return DateTime.now().difference(at) > serverStaleAfter ? at : null;
+DateTime? serverStaleSince(ServerState srv, {DateTime? now}) {
+  final history = srv.status.history;
+  final at =
+      srv.status.lastSampleAt ??
+      (history.hasLive && history.time.isNotEmpty
+          ? DateTime.fromMillisecondsSinceEpoch(history.time.last)
+          : null);
+  if (at == null) return null;
+  return (now ?? DateTime.now()).difference(at) > serverStaleAfter ? at : null;
+}
+
+/// Formats a stale sample's age without collapsing durations between
+/// [serverStaleAfter] (30s) and 1 minute into "Just now".
+String serverStaleAgo(DateTime at, {DateTime? now}) =>
+    at.toAgoStr(now: now, justNowBelow: const Duration(seconds: 1));
+
+/// Projects a stale outage starting at [staleAt] (local clock) into the clock
+/// domain of [lastMs], or null when [staleAt] is null.
+///
+/// Monitor history timestamps come from the remote agent's clock while
+/// [serverStaleSince] measures elapsed silence on this device's clock. Adding
+/// `now - staleAt` onto [lastMs] keeps the chart's trailing gap accurate even
+/// when the two clocks differ.
+int? serverStaleChartUntil(int lastMs, DateTime? staleAt, {DateTime? now}) {
+  if (staleAt == null) return null;
+  final current = now ?? DateTime.now();
+  final gapMs = current.difference(staleAt).inMilliseconds;
+  return gapMs > 0 ? lastMs + gapMs : null;
 }
 
 /// When the card in the list says the numbers stopped, or null when it says

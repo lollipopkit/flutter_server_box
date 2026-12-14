@@ -21,7 +21,7 @@ Future<void> showTerminalStatusSheet(
 }) {
   return showRowsSheet<void>(
     context,
-    rows: (_) => [
+    rows: (sheetCtx) => [
       ListenableBuilder(
         listenable: status,
         builder: (context, _) => Column(
@@ -38,6 +38,22 @@ Future<void> showTerminalStatusSheet(
                 status.pane(pane)!,
                 heading: paneLabel?.call(pane) ?? pane.value,
                 onDismiss: (id) => status.dismiss(id, pane: pane),
+              ),
+            if (status.persistentReportCount >= 2)
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 2, 12, 4),
+                  child: TextButton(
+                    onPressed: () {
+                      status.dismissAllPersistent();
+                      if (!status.hasReports && sheetCtx.mounted) {
+                        Navigator.of(sheetCtx).pop();
+                      }
+                    },
+                    child: Text(libL10n.clear),
+                  ),
+                ),
               ),
           ],
         ),

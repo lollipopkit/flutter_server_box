@@ -74,7 +74,11 @@ mixin _MonitorStatus on _ScriptStatus {
         lease.release();
         return current;
       }
-      final src = MonitorHttpDataSource.fromRouteLease(lease, spi: spi);
+      final src = MonitorHttpDataSource.fromRouteLease(
+        lease,
+        spi: spi,
+        clock: _clock,
+      );
       _monitorSource = src;
       _lastCapabilitiesAt = null;
       _monitorRecheckAt = null;

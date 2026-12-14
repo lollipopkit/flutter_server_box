@@ -52,7 +52,8 @@ object WidgetApi {
      * up to ninety days. Dropping it makes `widgetTokenState` stop reporting
      * one, so the app mints a replacement on its next publish.
      */
-    class RejectedTokenException : IOException("Credential rejected")
+    class RejectedTokenException(val rejectedToken: String = "") :
+        IOException("Credential rejected")
 
     /** One reading, reduced to what a widget shows. */
     data class Reading(
@@ -94,11 +95,18 @@ object WidgetApi {
         context: Context,
         server: WidgetStore.WidgetServer,
     ): Pair<Reading, List<HistoryPoint>> = withContext(Dispatchers.IO) {
-        val token = WidgetStore.token(context, server.id) ?: throw MissingTokenException()
+        val tokenProvider: (String) -> String = { base ->
+            WidgetStore.tokenForRequest(
+                context = context,
+                id = server.id,
+                requestBase = base,
+                primaryAddr = server.addr,
+            ) ?: throw MissingTokenException()
+        }
         val reading = try {
-            parseMetrics(server, get(server, "/api/v1/metrics", token))
+            parseMetrics(server, get(server, "/api/v1/metrics", tokenProvider))
         } catch (e: RejectedTokenException) {
-            WidgetStore.setToken(context, server.id, null)
+            WidgetStore.invalidateToken(context, server.id, e.rejectedToken)
             throw e
         }
         // History failing is not fatal: an agent that has just started has
@@ -109,9 +117,12 @@ object WidgetApi {
                     server,
                     "/api/v1/metrics/history?minutes=180" +
                         "&max_points=$MAX_HISTORY_POINTS",
-                    token,
+                    tokenProvider,
                 ),
             )
+        } catch (e: RejectedTokenException) {
+            WidgetStore.invalidateToken(context, server.id, e.rejectedToken)
+            emptyList()
         } catch (_: Exception) {
             emptyList()
         }
@@ -153,6 +164,12 @@ object WidgetApi {
         server: WidgetStore.WidgetServer,
         path: String,
         token: String,
+    ): String = get(server, path) { token }
+
+    private fun get(
+        server: WidgetStore.WidgetServer,
+        path: String,
+        tokenForBase: (String) -> String,
     ): String {
         val addrs = listOfNotNull(server.addr, server.fallbackAddr)
             .map { it.trimEnd('/') }
@@ -164,7 +181,7 @@ object WidgetApi {
         var unreachable: IOException? = null
         for (base in ordered) {
             try {
-                return getAt(server, base, path, token).also {
+                return getAt(server, base, path, tokenForBase(base)).also {
                     lastGood[server.id] = base
                 }
             } catch (e: UnreachableException) {
@@ -215,7 +232,7 @@ object WidgetApi {
                 throw UnreachableException(e)
             }
             val code = connection.responseCode
-            if (code == 401 || code == 403) throw RejectedTokenException()
+            if (code == 401 || code == 403) throw RejectedTokenException(token)
             if (code !in 200..299) throw IOException("HTTP $code")
             return connection.inputStream.bufferedReader().use { it.readText() }
         } finally {

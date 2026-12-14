@@ -50,7 +50,7 @@ https://raw.githubusercontent.com/lollipopkit/flutter_server_box/main/monitor/in
 请注意：
 
 - Monitor 不设按功能细分的权限开关，登录者拥有 Monitor 运行账户的全部系统权限。请勿为了开启某项功能而直接改用 root 运行；如果当前账户权限不足，请先告知具体缺少哪项权限。
-- 除读取监控指标外，所有操作均要求使用 TLS 或由本机回环地址发起请求（包括同机反向代理）。如果 Monitor 监听在 127.0.0.1，或由同机反向代理终结 TLS，则无需额外配置。仅当跨机器直接通过明文 HTTP 访问时，才需考虑设置 `[remote_access] allow_insecure = true`，操作前请先向我说明风险。
+- 除读取监控指标外，所有操作均要求使用 TLS、由本机回环地址发起请求（同机反向代理转发到 127.0.0.1 / [::1]），或来自 `[server] trusted_proxies` 白名单且携带 `X-Forwarded-Proto: https` / `Forwarded: proto=https` 的反向代理。如果 Monitor 监听在 127.0.0.1，或由同机反向代理经回环地址终结 TLS，则无需额外配置；若反代在 Docker 网桥或独立网关，可将其 IP/CIDR 加入 `[server] trusted_proxies`。仅当跨机器直接通过明文 HTTP 访问时，才需考虑设置 `[remote_access] allow_insecure = true`，操作前请先向我说明风险。
 
 修改 config.toml 后请重启 Monitor，并告知所做的改动。
 ```
@@ -87,7 +87,7 @@ Monitor 仅在启动时加载规则和渠道配置，修改后请重启服务，
 ```text
 ServerBox App 中未显示 <host> 上 Monitor 的 <功能>。请先排查原因并告知结论，暂勿直接修改配置：
 
-- App 根据 Monitor 上报的 capabilities 展示功能。登录后请求 `GET /api/v1/capabilities`，检查 `access.ok` 及 `access.why`（若为 `insecure_transport`，说明需要启用 TLS、走同机反向代理，或配置 `[remote_access] allow_insecure`），并查看 `features` 列表。
+- App 根据 Monitor 上报的 capabilities 展示功能。登录后请求 `GET /api/v1/capabilities`，检查 `access.ok` 及 `access.why`（若为 `insecure_transport`，说明需要启用 TLS、走本机回环反代、将反代 IP/CIDR 加入 `[server] trusted_proxies`，或配置 `[remote_access] allow_insecure`），并查看 `features` 列表。
 - 登录后可执行的操作受限于 Monitor 运行所用的系统账户；该账户无权访问的命令、文件或端口均会执行失败。
 - 文件的浏览和传输通过 Monitor 的文件 API 完成，不需要 SSH，与终端一样要求 HTTPS 或本机回环访问。
 - 旧版 Monitor 若未包含 relay 或监听端点，则不支持端口转发和远程桌面，需升级 Monitor。
@@ -272,7 +272,9 @@ Monitor 保存的外部凭据（BMC 与 Proxmox VE 密码、Agent 模式的模�
 
 ### 明文 HTTP
 
-除读取监控指标外，所有管理与交互功能均要求使用 HTTPS，或由本机回环地址发起请求（包括部署在同一台主机上的反向代理）。若在已加密的私有网络（如 Tailscale）中使用明文 HTTP，需在配置文件中设置 `[remote_access] allow_insecure = true`，并在 App 中为该服务器开启**允许 HTTP**（两项均需开启）。旧版配置中的 `[remote_access.terminal] allow_insecure` 和 `[remote_access.fs] allow_insecure` 仍作为兼容别名生效。
+除读取监控指标外，所有管理与交互功能均要求满足以下条件之一：Monitor 自身启用 HTTPS、由本机回环地址发起请求（同机反向代理转发到 `127.0.0.1` / `[::1]`），或反向代理来源 IP 命中 `[server] trusted_proxies`（环境变量 `SBM_TRUSTED_PROXIES`，例如反代或 Monitor 运行在 Docker 网桥时配置 `["172.17.0.0/16"]`）且携带 `X-Forwarded-Proto: https` 或 `Forwarded: proto=https`。未列入 `trusted_proxies` 的来源发送的 `X-Forwarded-Proto` 和 `Forwarded` 会被忽略。
+
+若在已加密的私有网络（如 Tailscale）中直接通过明文 HTTP 访问，需在配置文件中设置 `[remote_access] allow_insecure = true`，并在 App 中为该服务器开启**允许 HTTP**（两项均需开启）。旧版配置中的 `[remote_access.terminal] allow_insecure` 和 `[remote_access.fs] allow_insecure` 仍作为兼容别名生效。
 
 路径校验、接口行为与错误码说明详见[Monitor API 与访问模型](/docs/zh/development/monitor-agent/)。
 

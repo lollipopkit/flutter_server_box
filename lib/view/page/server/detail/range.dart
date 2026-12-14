@@ -70,12 +70,11 @@ extension on _ServerDetailPageState {
       // What this app has watched. Up to now only once the readings have
       // stopped, which is when the distance to the last of them is worth
       // seeing — see [watchedWindow] for what it was before that.
-      final now = DateTime.now().millisecondsSinceEpoch;
-      final stopped = now - last > serverStaleAfter.inMilliseconds;
+      final until = serverStaleChartUntil(last, serverStaleSince(srv));
       return (
-        window: watchedWindow(times, m.series, until: stopped ? now : null),
-        bands: stopped
-            ? [(from: last, to: now, label: l10n.noData)]
+        window: watchedWindow(times, m.series, until: until),
+        bands: until != null
+            ? [(from: last, to: until, label: l10n.noData)]
             : const [],
       );
     }
@@ -133,7 +132,9 @@ extension on _ServerDetailPageState {
   String? _historyNote(ServerState srv, {bool wide = true}) {
     // A page whose newest sample is minutes old is the one fact the reader
     // needs, and the only one worth a line of its own.
-    if (serverStaleSince(srv) case final at?) return l10n.lastSampleFmt(at.toAgoStr());
+    if (serverStaleSince(srv) case final at?) {
+      return l10n.lastSampleFmt(serverStaleAgo(at));
+    }
     // Narrow, the header's chip holds only the window's length, so this line
     // is where its two ends fit.
     if (!wide && _custom != null) return _rangeLabel(wide: true);

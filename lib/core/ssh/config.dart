@@ -4,9 +4,8 @@ import 'dart:io';
 import 'package:crypto/crypto.dart' show sha1;
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
-import 'package:server_box/data/model/route/legacy_spi.dart';
-import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
+import 'package:server_box/core/ssh_discovery/ssh_host_draft.dart';
+import 'package:server_box/data/model/route/credential.dart' as route;
 
 /// Utility class to parse SSH config files under `~/.ssh/config`
 abstract final class SSHConfig {
@@ -22,6 +21,8 @@ abstract final class SSHConfig {
     return homePath;
   }
 
+  static final _identityFileToken = RegExp(r'%([%duhnpr])');
+
   static String expandIdentityFile(
     String path, {
     required String hostname,
@@ -32,16 +33,19 @@ abstract final class SSHConfig {
     final home = _homePath ?? '';
     final localUser =
         Platform.environment['USER'] ?? Platform.environment['USERNAME'] ?? '';
-    const escapedPercent = '\u0000SSH_PERCENT\u0000';
-    final expanded = path
-        .replaceAll('%%', escapedPercent)
-        .replaceAll('%d', home)
-        .replaceAll('%u', localUser)
-        .replaceAll('%h', hostname)
-        .replaceAll('%n', originalHost ?? hostname)
-        .replaceAll('%p', '$port')
-        .replaceAll('%r', remoteUser)
-        .replaceAll(escapedPercent, '%');
+    final tokens = {
+      '%': '%',
+      'd': home,
+      'u': localUser,
+      'h': hostname,
+      'n': originalHost ?? hostname,
+      'p': '$port',
+      'r': remoteUser,
+    };
+    final expanded = path.replaceAllMapped(
+      _identityFileToken,
+      (m) => tokens[m[1]!]!,
+    );
     return _expandTilde(expanded);
   }
 
@@ -58,7 +62,7 @@ abstract final class SSHConfig {
     @visibleForTesting Map<String, String>? environment,
   }) {
     final env = environment ?? Platform.environment;
-    if (value == SshCredential.authSock) return _variable(env, value);
+    if (value == route.SshCredential.authSock) return _variable(env, value);
     if (_envVariable.firstMatch(value) case final m?) {
       return _variable(env, m[1]!);
     }
@@ -217,7 +221,7 @@ abstract final class SSHConfig {
   }
 
   /// Parses an SSH config file into server definitions.
-  static Future<List<LegacySpiData>> parseConfig([String? configPath]) async {
+  static Future<List<SshHostDraft>> parseConfig([String? configPath]) async {
     final (file, exists) = await configExistsAsync(configPath);
     if (!exists || file == null) {
       Loggers.app.info(
@@ -245,15 +249,15 @@ abstract final class SSHConfig {
   /// Parsed in four steps, each with one input and one output: the `Host`
   /// blocks, the concrete aliases they name, a server per alias, and the
   /// `ProxyJump` chains resolved against those servers.
-  static List<LegacySpiData> _parseSSHConfig(String content) {
+  static List<SshHostDraft> _parseSSHConfig(String content) {
     final blocks = _blocksOf(content);
-    final servers = <LegacySpiData>[];
+    final servers = <SshHostDraft>[];
     final jumpSpecs = <String, List<String>>{};
     for (final alias in _aliasesOf(blocks)) {
       final found = _serverFor(alias, blocks);
       if (found == null) continue;
       servers.add(found.data);
-      if (found.jumps.isNotEmpty) jumpSpecs[found.data.base.id] = found.jumps;
+      if (found.jumps.isNotEmpty) jumpSpecs[found.data.id] = found.jumps;
     }
     return _resolveJumps(servers, jumpSpecs);
   }
@@ -302,7 +306,7 @@ abstract final class SSHConfig {
       case 'yes':
         return true;
     }
-    final own = identityAgent ?? SshCredential.authSock;
+    final own = identityAgent ?? route.SshCredential.authSock;
     if (value == own || value == '\$$own') return true;
     String? resolve(String name) => expandIdentityAgent(
       name,
@@ -335,7 +339,7 @@ abstract final class SSHConfig {
 
   /// The server [alias] makes, with its `ProxyJump` hops still unresolved;
   /// null for one without a host name, or one that does not validate.
-  static ({LegacySpiData data, List<String> jumps})? _serverFor(
+  static ({SshHostDraft data, List<String> jumps})? _serverFor(
     String alias,
     List<_SSHConfigBlock> blocks,
   ) {
@@ -410,34 +414,33 @@ abstract final class SSHConfig {
       return null;
     }
 
-    final data = LegacySpiData(
-      base: Spi(id: ShortId.generate(), name: alias),
-      ssh: SshCredential(
-        ip: hostname,
+    final data = SshHostDraft(
+      name: alias,
+      host: hostname,
+      port: port ?? 22,
+      user: user ?? 'root',
+      alias: alias,
+      identityFiles: identityFiles,
+      // OpenSSH asks `$SSH_AUTH_SOCK`'s agent unless told otherwise.
+      identityAgent: switch (identityAgent) {
+        null => route.SshCredential.authSock,
+        final v when v.isEmpty || v.toLowerCase() == 'none' => null,
+        final v => v,
+      },
+      forwardAgent: _forwardsIdentityAgent(
+        alias,
+        forwardAgent,
+        identityAgent,
+        hostname: hostname,
+        remoteUser: user ?? 'root',
         port: port ?? 22,
-        user: user ?? 'root',
-        identityFiles: identityFiles.isEmpty ? null : identityFiles,
-        // OpenSSH asks `$SSH_AUTH_SOCK`'s agent unless told otherwise.
-        identityAgent: switch (identityAgent) {
-          null => SshCredential.authSock,
-          final v when v.isEmpty || v.toLowerCase() == 'none' => null,
-          final v => v,
-        },
-        forwardAgent: _forwardsIdentityAgent(
-          alias,
-          forwardAgent,
-          identityAgent,
-          hostname: hostname,
-          remoteUser: user ?? 'root',
-          port: port ?? 22,
-        ),
-        controlPath: switch (controlPath) {
-          null => null,
-          final v when v.isEmpty || v.toLowerCase() == 'none' => null,
-          final v => v,
-        },
-        proxyCommand: resolvedProxy,
       ),
+      controlPath: switch (controlPath) {
+        null => null,
+        final v when v.isEmpty || v.toLowerCase() == 'none' => null,
+        final v => v,
+      },
+      proxyCommand: resolvedProxy,
     );
     return (data: data, jumps: jumps);
   }
@@ -445,20 +448,22 @@ abstract final class SSHConfig {
   /// [servers] with each one's `ProxyJump` hops pointed at servers: one of
   /// [servers] by name or host, a derived copy for a different user or port,
   /// or a new direct server for a host the file does not define.
-  static List<LegacySpiData> _resolveJumps(
-    List<LegacySpiData> servers,
+  static List<SshHostDraft> _resolveJumps(
+    List<SshHostDraft> servers,
     Map<String, List<String>> jumpSpecs,
   ) {
-    final byName = {for (final server in servers) server.base.name: server};
-    final byHostname = <String, LegacySpiData>{};
-    for (final server in servers) {
-      final ip = server.ssh?.ip;
-      if (ip != null && ip.isNotEmpty) byHostname[ip] = server;
-    }
-    final derived = <String, LegacySpiData>{};
+    final byName = {for (final server in servers) server.name: server};
+    final byHostname = <String, SshHostDraft>{
+      for (final server in servers)
+        if (server.host.isNotEmpty) server.host: server,
+    };
+    final derived = <String, SshHostDraft>{};
+    // A copy of a server for another user or port goes through the jumps
+    // that server ends up with, known only once every server's are resolved.
+    final overrideBases = <String, String>{};
     final invalidJumpOwners = <String>{};
     for (var i = 0; i < servers.length; i++) {
-      final specs = jumpSpecs[servers[i].base.id];
+      final specs = jumpSpecs[servers[i].id];
       if (specs == null) continue;
       final jumpIds = <String>[];
       for (final raw in specs) {
@@ -466,7 +471,7 @@ abstract final class SSHConfig {
         var base = byName[spec.host] ?? byHostname[spec.host];
         var createdDirect = false;
         if (base == null) {
-          if (spec.host.isEmpty || spec.host == servers[i].base.name) {
+          if (spec.host.isEmpty || spec.host == servers[i].name) {
             Loggers.app.warning(
               'SSH config ProxyJump "$raw" has no usable host',
             );
@@ -480,18 +485,17 @@ abstract final class SSHConfig {
           ].join('\u0000');
           base = derived.putIfAbsent(
             cacheKey,
-            () => LegacySpiData(
-              base: Spi(id: ShortId.generate(), name: raw),
-              ssh: SshCredential(
-                ip: spec.host,
-                user: spec.user ?? 'root',
-                port: spec.port ?? 22,
-              ),
+            () => SshHostDraft(
+              name: raw,
+              host: spec.host,
+              user: spec.user ?? 'root',
+              port: spec.port ?? 22,
+              alias: spec.host,
             ),
           );
           createdDirect = true;
         }
-        if (base.base.id == servers[i].base.id) {
+        if (base.id == servers[i].id) {
           Loggers.app.warning(
             'SSH config ProxyJump "$raw" points back to its own Host',
           );
@@ -499,51 +503,62 @@ abstract final class SSHConfig {
         }
         final resolvedBase = base;
         if (createdDirect || (spec.user == null && spec.port == null)) {
-          jumpIds.add(resolvedBase.base.id);
+          jumpIds.add(resolvedBase.id);
           continue;
         }
         final cacheKey =
-            '${resolvedBase.base.id}\u0000${spec.user ?? ''}\u0000${spec.port ?? ''}';
+            '${resolvedBase.id}\u0000${spec.user ?? ''}\u0000${spec.port ?? ''}';
         final override = derived.putIfAbsent(cacheKey, () {
-          final baseSsh = resolvedBase.ssh!;
-          return resolvedBase.copyWith(
-            base: resolvedBase.base.copyWith(
-              id: ShortId.generate(),
-              name:
-                  '${resolvedBase.base.name} (${spec.user ?? baseSsh.user}@${spec.port ?? baseSsh.port})',
-            ),
-            ssh: () => baseSsh.copyWith(
-              user: spec.user ?? baseSsh.user,
-              port: spec.port ?? baseSsh.port,
-            ),
-          );
+          final user = spec.user ?? resolvedBase.user;
+          final port = spec.port ?? resolvedBase.port;
+          return resolvedBase
+              .withSpi(
+                resolvedBase.spi.copyWith(
+                  id: ShortId.generate(),
+                  name: '${resolvedBase.name} ($user@$port)',
+                ),
+              )
+              .withUser(user)
+              .withPort(port);
         });
-        jumpIds.add(override.base.id);
+        overrideBases[override.id] = resolvedBase.id;
+        jumpIds.add(override.id);
       }
       if (jumpIds.isNotEmpty) {
-        final old = servers[i];
-        servers[i] = old.copyWith(
-          ssh: () => old.ssh!.copyWith(jumpIds: () => jumpIds),
-        );
+        servers[i] = servers[i].withJumps(jumpIds);
       } else {
-        invalidJumpOwners.add(servers[i].base.id);
+        invalidJumpOwners.add(servers[i].id);
       }
     }
-    servers.removeWhere(
-      (server) => invalidJumpOwners.contains(server.base.id),
-    );
-    servers.addAll(derived.values);
-    final validIds = servers.map((server) => server.base.id).toSet();
-    for (var i = 0; i < servers.length; i++) {
-      final ssh = servers[i].ssh;
-      if (ssh == null || ssh.resolvedJumpIds.isEmpty) continue;
-      final filtered = ssh.resolvedJumpIds.where(validIds.contains).toList();
-      if (filtered.length == ssh.resolvedJumpIds.length) continue;
-      servers[i] = servers[i].copyWith(
-        ssh: () => ssh.copyWith(
-          jumpIds: () => filtered.isEmpty ? null : filtered,
-        ),
-      );
+    servers.removeWhere((server) => invalidJumpOwners.contains(server.id));
+    final jumpsOf = {for (final server in servers) server.id: server.jumpServerIds};
+    servers.addAll([
+      for (final d in derived.values)
+        switch (overrideBases[d.id]) {
+          // A copy of a host that was dropped goes with it.
+          final baseId? when !jumpsOf.containsKey(baseId) => null,
+          final baseId? => d.withJumps(jumpsOf[baseId]!),
+          null => d,
+        },
+    ].nonNulls);
+    // A host left with none of the jumps it named is dropped, not dialed
+    // directly, and so is one going only through it, until none is.
+    while (true) {
+      final validIds = servers.map((server) => server.id).toSet();
+      var dropped = false;
+      for (var i = servers.length - 1; i >= 0; i--) {
+        final jumps = servers[i].jumpServerIds;
+        if (jumps.isEmpty) continue;
+        final filtered = jumps.where(validIds.contains).toList();
+        if (filtered.length == jumps.length) continue;
+        if (filtered.isEmpty) {
+          servers.removeAt(i);
+          dropped = true;
+        } else {
+          servers[i] = servers[i].withJumps(filtered);
+        }
+      }
+      if (!dropped) break;
     }
     return servers;
   }

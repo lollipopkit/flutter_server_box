@@ -44,6 +44,7 @@ class ConnectionStatsStore {
   int _recentCacheSqliteGen = -1;
   int _recentCacheExtGen = -1;
   List<ConnectionStat>? _recentCache;
+  Map<String, DateTime?>? _latestSuccessCache;
   static const _recentCacheCap = 20;
 
   bool _isRecentCacheValid(Database db) =>
@@ -52,11 +53,18 @@ class ConnectionStatsStore {
       _recentCacheExtGen == _externalGeneration &&
       _recentCache != null;
 
+  bool _isLatestSuccessCacheValid(Database db) =>
+      identical(_recentCacheDb, db) &&
+      _recentCacheSqliteGen == SqliteStore.cacheGeneration &&
+      _recentCacheExtGen == _externalGeneration &&
+      _latestSuccessCache != null;
+
   void _invalidateRecentCache() {
     _recentCacheDb = null;
     _recentCacheSqliteGen = -1;
     _recentCacheExtGen = -1;
     _recentCache = null;
+    _latestSuccessCache = null;
   }
 
   /// The table is created with the rest of the schema, so this is only the
@@ -103,6 +111,13 @@ class ConnectionStatsStore {
         list.removeRange(_recentCacheCap, list.length);
       }
       _recentCache = list;
+      if (stat.result == ConnectionResult.success &&
+          _latestSuccessCache != null) {
+        final prev = _latestSuccessCache![stat.serverId];
+        if (prev == null || stat.timestamp.isAfter(prev)) {
+          _latestSuccessCache![stat.serverId] = stat.timestamp;
+        }
+      }
     } else {
       _invalidateRecentCache();
     }
@@ -212,6 +227,47 @@ class ConnectionStatsStore {
       [cutoffMs, limit],
     );
     return [for (final row in rows) _fromRow(row)];
+  }
+
+  /// Latest successful connection timestamp per server for [serverIds].
+  ///
+  /// Backed by the same generation-checked in-memory cache as [recent] so
+  /// frequent overview rebuilds avoid synchronous SQLite reads.
+  Map<String, DateTime> latestSuccessTimes(Iterable<String> serverIds) {
+    final ids = serverIds.toSet();
+    if (ids.isEmpty) return const {};
+    final db = _db;
+    if (!_isLatestSuccessCacheValid(db)) {
+      _recentCacheDb = db;
+      _recentCacheSqliteGen = SqliteStore.cacheGeneration;
+      _recentCacheExtGen = _externalGeneration;
+      _latestSuccessCache = <String, DateTime?>{};
+    }
+    final cache = _latestSuccessCache!;
+    final missing = [
+      for (final id in ids)
+        if (!cache.containsKey(id)) id,
+    ];
+    if (missing.isNotEmpty) {
+      for (final id in missing) {
+        cache[id] = null;
+      }
+      final placeholders = List.filled(missing.length, '?').join(', ');
+      final rows = db.select(
+        'SELECT server_id, MAX(timestamp) AS last_ok '
+        'FROM conn_stat '
+        "WHERE result = '${ConnectionResult.success.name}' "
+        'AND server_id IN ($placeholders) '
+        'GROUP BY server_id;',
+        missing,
+      );
+      for (final row in rows) {
+        cache[row['server_id'] as String] = _timeOf(row['last_ok']);
+      }
+    }
+    return {
+      for (final id in ids) id: ?cache[id],
+    };
   }
 
   static DateTime? _timeOf(Object? millis) =>

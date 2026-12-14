@@ -1,12 +1,14 @@
+import 'dart:async';
+import 'dart:ui' show FlutterView;
+
 import 'package:fl_lib/fl_lib.dart';
 import 'package:fl_tty/fl_tty.dart';
+import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/inset.dart';
 import 'package:server_box/core/extension/context/locale.dart';
-import 'package:server_box/core/monitor/terminal.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
-import 'package:server_box/core/ssh/mosh.dart';
 import 'package:server_box/data/model/app/feature.dart';
 import 'package:server_box/data/model/app/tab.dart';
 import 'package:server_box/data/model/app/tag_entry.dart';
@@ -21,13 +23,16 @@ import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/terminal/session_manager.dart';
 import 'package:server_box/data/terminal/terminal_session.dart';
 import 'package:server_box/data/terminal/terminal_source.dart';
+import 'package:server_box/data/terminal/terminal_title.dart';
 import 'package:server_box/view/agent/screen.dart';
 import 'package:server_box/view/page/server/edit/edit.dart';
 import 'package:server_box/view/page/setting/app_page.dart';
 import 'package:server_box/view/page/ssh/page/page.dart';
 import 'package:server_box/view/page/ssh/present_server.dart';
+import 'package:server_box/view/page/ssh/widget/session_dock_scope.dart';
+import 'package:server_box/view/page/ssh/widget/terminal_header.dart';
 import 'package:server_box/view/page/ssh/widget/terminal_status_dot.dart';
-import 'package:server_box/view/page/ssh/widget/terminal_status_sheet.dart';
+import 'package:server_box/view/page/ssh/widget/terminal_title_format_sheet.dart';
 import 'package:server_box/view/widget/dist_icon.dart';
 import 'package:server_box/view/widget/group_title.dart';
 import 'package:server_box/view/widget/marked_title.dart';
@@ -124,22 +129,27 @@ class _SshSession {
 
   /// Whether this tab's initial shell is bound, startup input has finished, and
   /// the session can be safely handed off to a workspace.
-  bool get isReadyForHandOff => pageKey.currentState?.isReadyForHandOff ?? false;
+  bool get isReadyForHandOff =>
+      pageKey.currentState?.isReadyForHandOff ?? false;
 
   /// Short transport/mode badge for headers, rail rows, and session cards.
-  String get protocolLabel {
-    final s = held;
-    if (s?.tmux.client != null) return 'tmux';
-    final backend = s?.backend;
-    if (backend is MoshShellBackend) return 'Mosh';
-    if (backend is MonitorShellBackend) return 'Monitor';
-    if (backend is LocalShellBackend ||
-        source is LocalSource ||
-        (spi != null && SpiRouteQuery.isLocalServer(spi!))) {
-      return 'Local';
-    }
-    return 'SSH';
-  }
+  String get protocolLabel =>
+      resolveTerminalProtocolLabel(session: held, source: source, spi: spi);
+
+  /// Local shell executable path used as a fallback `{bin}` value for local
+  /// non-rootfs terminals when no foreground command is reported.
+  String? get fallbackShellPath => resolveTerminalFallbackShellPath(source);
+
+  /// Configured SSH username fallback for `~` shortening before the session
+  /// reports a connected SSH user.
+  String? get fallbackUser => resolveTerminalFallbackUser(spi);
+
+  /// Live signals used for formatting the AppBar title and preview sheet.
+  TerminalTitleSignals get titleSignals => resolveTerminalTitleSignals(
+    held,
+    fallbackUser: fallbackUser,
+    fallbackShellPath: fallbackShellPath,
+  );
 
   /// Accent color for [protocolLabel], or null for neutral chip styling.
   Color? protocolColor(ColorScheme scheme) =>
@@ -260,7 +270,7 @@ extension on SessionTabsController<_SshSession> {
 }
 
 class _SSHTabPageState extends ConsumerState<SSHTabPage>
-    with AutomaticKeepAliveClientMixin {
+    with AutomaticKeepAliveClientMixin, WidgetsBindingObserver {
   // Named for what the page is, a list to pick from: "Add" with a plus read
   // as a button that did nothing (#1808).
   late final _sessions = SessionTabsController<_SshSession>(
@@ -280,6 +290,21 @@ class _SSHTabPageState extends ConsumerState<SSHTabPage>
   /// Cached listenable for the server pickers so rebuilds do not churn
   /// listener subscriptions in `didUpdateWidget`.
   late final _pickerVersion = Listenable.merge([_sortVersion, _search]);
+
+  /// Cached listenable for the narrow launchpad [SessionTabBar].
+  late final _tabBarVersion = Listenable.merge([_sessions, _sortVersion]);
+
+  /// Whether the platform software keyboard is currently open, tracked via
+  /// [WidgetsBindingObserver.didChangeMetrics] so it stays reactive even when
+  /// an ancestor [Scaffold] consumes `MediaQuery.viewInsets.bottom`.
+  final _platformKeyboardOpen = ValueNotifier<bool>(false);
+  FlutterView? _view;
+
+  double _headerDragDelta = 0;
+
+  /// Horizontal scroll offset shared across active narrow session docks so
+  /// hiding/showing a page or switching tabs preserves the dock viewport.
+  double _dockScrollOffset = 0;
 
   /// Active server tag filter shared between the wide rail and the launchpad.
   final _tag = ValueNotifier<String>(TagSwitcher.kDefaultTag);
@@ -302,12 +327,30 @@ class _SSHTabPageState extends ConsumerState<SSHTabPage>
     );
     // Here and not lazily: [dispose] touches it, and `ref` is gone by then.
     _floating = ValueNotifier(ref.read(terminalShellProvider)?.session);
+    WidgetsBinding.instance.addObserver(this);
     Rootfs.removed.addListener(_onRootfsRemoved);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _drainCloseAll();
       _drainRequests();
     });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _view = View.maybeOf(context);
+    _syncPlatformKeyboardInset();
+  }
+
+  @override
+  void didChangeMetrics() {
+    _syncPlatformKeyboardInset();
+  }
+
+  void _syncPlatformKeyboardInset() {
+    final bottom = _view?.viewInsets.bottom ?? 0;
+    _platformKeyboardOpen.value = bottom > 0;
   }
 
   @override
@@ -324,6 +367,7 @@ class _SSHTabPageState extends ConsumerState<SSHTabPage>
         s.disposeNotifiers();
       }
     });
+    WidgetsBinding.instance.removeObserver(this);
     Rootfs.removed.removeListener(_onRootfsRemoved);
     _hideFromAgent();
     _sessions.dispose();
@@ -331,6 +375,7 @@ class _SSHTabPageState extends ConsumerState<SSHTabPage>
     _search.dispose();
     _tag.dispose();
     _floating.dispose();
+    _platformKeyboardOpen.dispose();
     super.dispose();
   }
 
@@ -428,35 +473,53 @@ class _SSHTabPageState extends ConsumerState<SSHTabPage>
           builder: (_, tab) => tab.data.page,
         );
 
+        final showSessionBar = split || _sessions.index > 0;
+        final showDock = !split && _sessions.tabs.isNotEmpty;
+        // Read viewInsets above the inner Scaffold (which consumes them for
+        // `body`), combined with [_platformKeyboardOpen] for ancestor Scaffolds.
+        final mediaKeyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
         return Scaffold(
-          appBar: split
-              ? _sessionBar
-              : (wide && _sessions.index == 0)
+          appBar: showSessionBar
+              ? _buildSessionAppBar(wide: split)
+              : wide
               ? _launchpadBar
               : _tabBar,
-          // Keep the same Column tree across split/narrow transitions so
+          // Keep the same wrapper tree across split/narrow transitions so
           // SessionTabsView (and its PageView keep-alive shells) is never
           // unmounted when resizing across the breakpoint.
-          body: Column(
-            children: [
-              if (!split && _sessions.index > 0)
-                _QuickSessionStrip(
-                  sessions: _sessions,
-                  onSelect: _sessions.select,
-                  onOpenLaunchpad: () => _sessions.select(0),
-                ),
-              Expanded(child: tabsView),
-            ],
+          body: ValueListenableBuilder<bool>(
+            valueListenable: _platformKeyboardOpen,
+            builder: (_, platformOpen, child) => TerminalSessionDockScope(
+              dockBuilder: showDock && !(mediaKeyboardOpen || platformOpen)
+                  ? _buildSessionDock
+                  : null,
+              child: child!,
+            ),
+            child: tabsView,
           ),
         );
       },
     );
   }
 
+  Widget _buildSessionDock(
+    BuildContext context, {
+    required bool safeBottom,
+    required bool active,
+  }) => _BottomSessionDock(
+    sessions: _sessions,
+    safeBottom: safeBottom,
+    active: active,
+    initialScrollOffset: _dockScrollOffset,
+    onScrollOffsetChanged: (offset) => _dockScrollOffset = offset,
+    onSelect: _sessions.select,
+    onCloseId: _confirmCloseById,
+    onOpenLaunchpad: () => _sessions.select(0),
+  );
+
   PreferredSizeWidget get _tabBar {
-    final reader = MediaQuery.accessibleNavigationOf(context);
     return PreferredSizeListenBuilder(
-      listenable: Listenable.merge([_sessions, _sortVersion]),
+      listenable: _tabBarVersion,
       preferSize: const Size.fromHeight(SessionTabBar.height),
       builder: () => SessionTabBar(
         names: _sessions.names,
@@ -466,14 +529,7 @@ class _SSHTabPageState extends ConsumerState<SSHTabPage>
         onClose: _confirmClose,
         detailOf: _sessionAddr,
         leadingOf: _sessions.statusOf,
-        sessionActions: _serverActions(textView: reader, onBar: true),
-        sessionMenu: reader
-            ? null
-            : () => [
-                if (_sessions.current case final cur?)
-                  _textViewMenuItemFor(cur),
-              ],
-        sessionMenuActions: _serverActions(textView: reader, onBar: false),
+        sessionActions: const [],
         leadingActions: [_sortAction, _searchAction, _settingsAction],
         search: _search,
       ),
@@ -523,297 +579,608 @@ class _SSHTabPageState extends ConsumerState<SSHTabPage>
     );
   }
 
-  PreferredSizeWidget get _sessionBar {
+  PreferredSizeWidget _buildSessionAppBar({required bool wide}) {
     final reader = MediaQuery.accessibleNavigationOf(context);
     return PreferredSizeListenBuilder(
       listenable: _sessions,
       preferSize: const Size.fromHeight(
-        CustomAppBar.appBarHeight + Hairline.thickness,
+        CustomAppBar.appBarHeight + TerminalHeaderProgressHairline.height,
       ),
       builder: () {
         final current = _sessions.current;
-        final hairline = Hairline.color(context);
-        final divider = PreferredSize(
-          preferredSize: const Size.fromHeight(Hairline.thickness),
-          child: Divider(
-            height: Hairline.thickness,
-            thickness: Hairline.thickness,
-            color: hairline,
-          ),
-        );
         if (current == null) {
+          final hairline = Hairline.color(context);
           return CustomAppBar(
             title: Text(
               libL10n.terminal,
               style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
             ),
             actions: [_settingsAction.button(), const SizedBox(width: 7)],
-            bottom: divider,
+            bottom: PreferredSize(
+              preferredSize: const Size.fromHeight(
+                TerminalHeaderProgressHairline.height,
+              ),
+              child: Align(
+                alignment: Alignment.bottomCenter,
+                child: Divider(
+                  height: Hairline.thickness,
+                  thickness: Hairline.thickness,
+                  color: hairline,
+                ),
+              ),
+            ),
           );
         }
 
-        final primary = _wideBarActions(textView: reader);
-        return CustomAppBar(
-          title: _WideSessionTitle(tab: current),
+        final primary = _sessionBarActions(
+          current,
+          wide: wide,
+          textView: reader,
+        );
+        final bar = CustomAppBar(
+          title: TerminalHeaderTitle(
+            session: current.data.session,
+            lifecycle: current.data.lifecycle,
+            serverName: current.name,
+            protocolLabel: () => current.data.protocolLabel,
+            fallbackUser: () => current.data.fallbackUser,
+            fallbackShellPath: current.data.fallbackShellPath,
+            trailingBadge: wide
+                ? (scheme) => _ProtoPill(
+                    label: current.data.protocolLabel,
+                    color: current.data.protocolColor(scheme),
+                  )
+                : null,
+            onTapTitle: wide ? null : _showSessionSwitcherSheet,
+            paneLabel: (pane) =>
+                current.data.pageKey.currentState?.tmuxPaneLabel(pane),
+          ),
           actions: [
             for (final action in primary) action.button(),
             ContextMenuButton(
               tooltip: libL10n.more,
-              actions: () =>
-                  _wideOverflowMenu(current, includeTextView: !reader),
+              actions: () => _sessionOverflowMenu(
+                current,
+                wide: wide,
+                includeTextView: !reader,
+              ),
             ),
             const SizedBox(width: 7),
           ],
-          bottom: divider,
+          bottom: TerminalHeaderProgressHairline(session: current.data.session),
+        );
+        if (wide) return bar;
+        // Narrow uses CustomAppBar (46+2px) instead of SwitcherBar (40px) to
+        // accommodate the two-line OSC 7501 status row and progress hairline;
+        // explicitly wrap in WindowControlsInset to clear iPadOS window chrome.
+        return WindowControlsInset(
+          child: GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onHorizontalDragStart: (_) => _headerDragDelta = 0,
+            onHorizontalDragUpdate: (d) => _headerDragDelta += d.delta.dx,
+            onHorizontalDragEnd: _onSessionHeaderSwipe,
+            onHorizontalDragCancel: () => _headerDragDelta = 0,
+            child: bar,
+          ),
         );
       },
     );
   }
-}
 
-/// Active session title for the wide desktop header: shows a second line at
-/// rest for program status, local shells, and Linux userland; hides private
-/// remote server addresses until hovered.
-final class _WideSessionTitle extends StatelessWidget {
-  const _WideSessionTitle({required this.tab});
+  void _onSessionHeaderSwipe(DragEndDetails details) {
+    final delta = _headerDragDelta;
+    _headerDragDelta = 0;
+    if (_sessions.tabs.length <= 1) return;
+    final velocity = details.primaryVelocity ?? 0;
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    final dir = rtl ? -1 : 1;
+    final signedVelocity = velocity * dir;
+    final signedDelta = delta * dir;
+    final goNext = signedVelocity < -250 || signedDelta <= -48;
+    final goPrev = signedVelocity > 250 || signedDelta >= 48;
+    final idx = _sessions.index;
+    if (goNext && idx < _sessions.tabs.length) {
+      _sessions.select(idx + 1);
+    } else if (goPrev && idx > 1) {
+      _sessions.select(idx - 1);
+    }
+  }
 
-  final SessionTab<_SshSession> tab;
-
-  @override
-  Widget build(BuildContext context) {
-    return ListenBuilder(
-      listenable: Listenable.merge([tab.data.session, tab.data.lifecycle]),
-      builder: () {
-        final session = tab.data.session.value;
-        Widget buildContent() {
-          final scheme = Theme.of(context).colorScheme;
-          final dark = scheme.brightness == Brightness.dark;
-          final liveColor = tab.data.isLive
-              ? (dark ? const Color(0xFF34D399) : const Color(0xFF15803D))
-              : scheme.error;
-          final proto = tab.data.protocolLabel;
-          final protoColor = tab.data.protocolColor(scheme);
-          final sub = tab.data.subtitleOf(scheme);
-          final scale = MediaQuery.textScalerOf(context).scale(1);
-          final canShowSub = sub != null && scale <= 1.35;
-          final duration = context.motion(Durations.short3);
-
-          return Hover(
-            builder: (hovered) {
-              final showSub = canShowSub && (!sub.isPrivate || hovered);
-              return Row(
-                children: [
-                  TerminalStatusDot(
-                    tab.data.session,
-                    idle: SideMarkDot(color: liveColor, ringed: false),
-                  ),
-                  const SizedBox(width: 9),
-                  Expanded(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Flexible(
-                              child: Text(
-                                tab.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w600,
-                                  height: 1.2,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            _ProtoPill(label: proto, color: protoColor),
-                          ],
-                        ),
-                        AnimatedSize(
-                          duration: duration,
-                          curve: Curves.easeOutCubic,
-                          alignment: AlignmentDirectional.topStart,
-                          child: showSub
-                              ? Text(
-                                  sub.text,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: UIs.text11Grey.copyWith(
-                                    color: sub.color,
-                                    fontFamily: sub.mono ? 'monospace' : null,
-                                    fontWeight: sub.color != null
-                                        ? FontWeight.w500
-                                        : null,
-                                    height: 1.15,
-                                  ),
-                                )
-                              : const SizedBox.shrink(),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              );
-            },
-          );
-        }
-
-        if (session == null) return buildContent();
-        return ListenBuilder(
-          listenable: Listenable.merge([session.status, session.tmux]),
-          builder: buildContent,
-        );
-      },
+  Future<void> _showSessionSwitcherSheet() async {
+    final tabs = List<SessionTab<_SshSession>>.of(_sessions.tabs);
+    if (tabs.isEmpty) return;
+    final result = await showRowsSheet<({String? id, bool close})>(
+      context,
+      title: libL10n.terminal,
+      rows: (ctx) => [
+        for (var i = 0; i < tabs.length; i++)
+          () {
+            final tab = tabs[i];
+            final selected = _sessions.current?.id == tab.id;
+            final signals = tab.data.titleSignals;
+            final formatted = TerminalTitleFormat.format(
+              template: Stores.setting.termTitleFormat.fetch(),
+              serverName: tab.name,
+              protocol: tab.data.protocolLabel,
+              workingDir: signals.workingDir,
+              userName: signals.userName,
+              binaryName: signals.binaryName,
+              oscTitle: signals.oscTitle,
+            );
+            final sub =
+                tab.data.publicDetail ??
+                (formatted != tab.name ? formatted : null);
+            return SheetChoiceTile(
+              leading: _sessions.statusOf(i + 1),
+              title: tab.name,
+              subtitle: sub,
+              selected: selected,
+              action: IconButton(
+                icon: const Icon(Icons.close, size: 18),
+                tooltip: libL10n.close,
+                onPressed: () =>
+                    Navigator.of(ctx).pop((id: tab.id, close: true)),
+              ),
+              onTap: () => Navigator.of(ctx).pop((id: tab.id, close: false)),
+            );
+          }(),
+        SheetChoiceTile(
+          icon: Icons.add,
+          title: libL10n.select,
+          selected: false,
+          onTap: () => Navigator.of(ctx).pop((id: null, close: false)),
+        ),
+      ],
     );
+    if (result == null || !mounted) return;
+    if (result.id == null) {
+      _sessions.select(0);
+    } else if (result.close) {
+      await _confirmCloseById(result.id!);
+    } else {
+      _reveal(result.id!);
+    }
   }
 }
 
-/// Compact 1-tap horizontal session switcher shown below the narrow `SessionTabBar`
-/// while a terminal is active so switching between live sessions stays one tap away
-/// and the launchpad trigger remains pinned at the trailing edge.
-final class _QuickSessionStrip extends StatelessWidget {
-  const _QuickSessionStrip({
+/// Thumb-zone horizontal session switcher anchored directly above virtual keys
+/// (or at the bottom edge when virtual keys are hidden) in the narrow terminal
+/// view, collapsing while the software keyboard is open.
+final class _BottomSessionDock extends StatefulWidget {
+  const _BottomSessionDock({
     required this.sessions,
+    required this.safeBottom,
+    required this.active,
+    required this.initialScrollOffset,
+    required this.onScrollOffsetChanged,
     required this.onSelect,
+    required this.onCloseId,
     required this.onOpenLaunchpad,
   });
 
   final SessionTabsController<_SshSession> sessions;
+  final bool safeBottom;
+  final bool active;
+  final double initialScrollOffset;
+  final ValueChanged<double> onScrollOffsetChanged;
   final ValueChanged<int> onSelect;
+  final ValueChanged<String> onCloseId;
   final VoidCallback onOpenLaunchpad;
+
+  @override
+  State<_BottomSessionDock> createState() => _BottomSessionDockState();
+}
+
+final class _BottomSessionDockState extends State<_BottomSessionDock> {
+  static const _listPadH = 10.0;
+  static const _listPadV = 5.0;
+
+  ScrollController? _scrollCtrl;
+  final _pillKeys = <String, GlobalKey>{};
+  String? _lastRevealedId;
+  bool _revealScheduled = false;
+  bool _revealAnimate = false;
+  double? _lastViewportWidth;
+  double? _lastTextScale;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.sessions.addListener(_onSessionsChanged);
+    if (widget.active) {
+      _attachScrollController();
+      _scheduleReveal(animate: false);
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _BottomSessionDock oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.sessions != widget.sessions) {
+      oldWidget.sessions.removeListener(_onSessionsChanged);
+      widget.sessions.addListener(_onSessionsChanged);
+    }
+    if (!oldWidget.active && widget.active) {
+      _attachScrollController();
+      _scheduleReveal(animate: false);
+    } else if (oldWidget.active && !widget.active) {
+      _detachScrollController();
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.sessions.removeListener(_onSessionsChanged);
+    _detachScrollController();
+    super.dispose();
+  }
+
+  void _attachScrollController() {
+    _detachScrollController();
+    final ctrl = ScrollController(
+      initialScrollOffset: widget.initialScrollOffset,
+    );
+    ctrl.addListener(_onScroll);
+    _scrollCtrl = ctrl;
+  }
+
+  void _detachScrollController() {
+    final ctrl = _scrollCtrl;
+    if (ctrl == null) return;
+    if (ctrl.hasClients) {
+      widget.onScrollOffsetChanged(ctrl.offset);
+    }
+    ctrl
+      ..removeListener(_onScroll)
+      ..dispose();
+    _scrollCtrl = null;
+    _lastRevealedId = null;
+    _lastViewportWidth = null;
+    _lastTextScale = null;
+  }
+
+  void _onScroll() {
+    final ctrl = _scrollCtrl;
+    if (ctrl != null && ctrl.hasClients) {
+      widget.onScrollOffsetChanged(ctrl.offset);
+    }
+  }
+
+  void _onSessionsChanged() {
+    final liveIds = {for (final t in widget.sessions.tabs) t.id};
+    _pillKeys.removeWhere((id, _) => !liveIds.contains(id));
+    if (!widget.active) return;
+    final currentId = widget.sessions.current?.id;
+    if (currentId != null && currentId != _lastRevealedId) {
+      _scheduleReveal(animate: true);
+    }
+  }
+
+  void _scheduleReveal({required bool animate}) {
+    if (_revealScheduled) {
+      if (!animate) _revealAnimate = false;
+      return;
+    }
+    _revealScheduled = true;
+    _revealAnimate = animate;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _revealScheduled = false;
+      final shouldAnimate = _revealAnimate;
+      if (!mounted || !widget.active) return;
+      _revealSelected(animate: shouldAnimate);
+    });
+  }
+
+  void _revealSelected({required bool animate}) {
+    final ctrl = _scrollCtrl;
+    final currentId = widget.sessions.current?.id;
+    if (ctrl == null || !ctrl.hasClients || currentId == null) return;
+    final ctx = _pillKeys[currentId]?.currentContext;
+    if (ctx == null) return;
+    final renderObject = ctx.findRenderObject();
+    if (renderObject == null || !renderObject.attached) return;
+    final viewport = RenderAbstractViewport.maybeOf(renderObject);
+    if (viewport == null) return;
+
+    _lastRevealedId = currentId;
+    final pos = ctrl.position;
+    final leading = viewport.getOffsetToReveal(renderObject, 0.0).offset;
+    final trailing = viewport.getOffsetToReveal(renderObject, 1.0).offset;
+    final double? target;
+    if (pos.pixels < trailing) {
+      target = (trailing + _listPadH).clamp(
+        pos.minScrollExtent,
+        pos.maxScrollExtent,
+      );
+    } else if (trailing <= leading && pos.pixels > leading) {
+      target = (leading - _listPadH).clamp(
+        pos.minScrollExtent,
+        pos.maxScrollExtent,
+      );
+    } else {
+      target = null;
+    }
+    if (target == null || (target - pos.pixels).abs() < 0.5) return;
+    if (animate) {
+      unawaited(
+        ctrl.animateTo(
+          target,
+          duration: Durations.short3,
+          curve: Curves.easeOutCubic,
+        ),
+      );
+    } else {
+      ctrl.jumpTo(target);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final hairline = Hairline.color(context);
-    final textHeight = MediaQuery.textScalerOf(context).scale(16);
-    final barHeight = (textHeight + 24).clamp(40.0, 56.0);
-    return sessions.listenSessions(() {
-      final tabs = sessions.tabs;
-      if (tabs.isEmpty) return const SizedBox.shrink();
+    final clampedScaler = MediaQuery.textScalerOf(context)
+        .clamp(maxScaleFactor: 2.0);
+    final textHeight = clampedScaler.scale(16);
+    final barHeight = (textHeight + 20).clamp(36.0, 56.0);
+    final pillHeight = barHeight - _listPadV * 2;
+    final decoration = BoxDecoration(
+      color: scheme.surfaceContainerLow,
+      border: Border(
+        top: BorderSide(color: hairline, width: Hairline.thickness),
+        bottom: widget.safeBottom
+            ? BorderSide.none
+            : BorderSide(color: hairline, width: Hairline.thickness),
+      ),
+    );
+    if (!widget.active) {
+      final placeholder = SizedBox(height: barHeight);
       return DecoratedBox(
-        decoration: BoxDecoration(
-          color: scheme.surfaceContainerLow,
-          border: Border(
-            bottom: BorderSide(color: hairline, width: Hairline.thickness),
-          ),
-        ),
-        child: SizedBox(
-          height: barHeight,
-          child: Row(
-            children: [
-              Expanded(
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 6,
+        decoration: decoration,
+        child: widget.safeBottom
+            ? SafeArea(
+                top: false,
+                left: false,
+                right: false,
+                child: placeholder,
+              )
+            : placeholder,
+      );
+    }
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: 2.0,
+      child: ListenBuilder(
+        listenable: widget.sessions,
+        builder: () {
+          final tabs = widget.sessions.tabs;
+          if (tabs.isEmpty) return const SizedBox.shrink();
+          final dark = scheme.brightness == Brightness.dark;
+          final row = SizedBox(
+            height: barHeight,
+            child: Row(
+              children: [
+                Expanded(
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final width = constraints.maxWidth;
+                      final scale = clampedScaler.scale(1.0);
+                      final viewportChanged =
+                          _lastViewportWidth != null &&
+                          (_lastViewportWidth! - width).abs() >= 0.5;
+                      final scaleChanged =
+                          _lastTextScale != null &&
+                          (_lastTextScale! - scale).abs() >= 0.01;
+                      _lastViewportWidth = width;
+                      _lastTextScale = scale;
+                      if (viewportChanged || scaleChanged) {
+                        _scheduleReveal(animate: false);
+                      }
+                      return SingleChildScrollView(
+                        controller: _scrollCtrl,
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: _listPadH,
+                          vertical: _listPadV,
+                        ),
+                        child: Row(
+                          children: [
+                            for (var i = 0; i < tabs.length; i++) ...[
+                              if (i > 0) const SizedBox(width: 6),
+                              () {
+                                final tab = tabs[i];
+                                final selected = widget.sessions.index == i + 1;
+                                final pillKey = _pillKeys.putIfAbsent(
+                                  tab.id,
+                                  () => GlobalKey(debugLabel: 'dock-${tab.id}'),
+                                );
+                                final labelRow = Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    ValueListenableBuilder<
+                                      TermSessionLifecycle
+                                    >(
+                                      valueListenable: tab.data.lifecycle,
+                                      builder: (_, lifecycle, _) {
+                                        final live =
+                                            lifecycle.status !=
+                                            TermSessionStatus.disconnected;
+                                        final liveColor = live
+                                            ? (dark
+                                                  ? const Color(0xFF34D399)
+                                                  : const Color(0xFF15803D))
+                                            : scheme.error;
+                                        return TerminalStatusDot(
+                                          tab.data.session,
+                                          idle: SideMarkDot(
+                                            color: liveColor,
+                                            ringed: false,
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                    const SizedBox(width: 6),
+                                    ConstrainedBox(
+                                      constraints: const BoxConstraints(
+                                        maxWidth: 132,
+                                      ),
+                                      child: Text(
+                                        tab.name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: UIs.text12.copyWith(
+                                          color: selected
+                                              ? scheme.onPrimaryContainer
+                                              : scheme.onSurfaceVariant,
+                                          fontWeight: selected
+                                              ? FontWeight.w600
+                                              : FontWeight.w500,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                );
+                                final pill = SizedBox(
+                                  key: pillKey,
+                                  height: pillHeight,
+                                  child: Material(
+                                    key: ValueKey('strip-${tab.id}'),
+                                    color: selected
+                                        ? scheme.primaryContainer
+                                        : Theme.of(context).cardColor,
+                                    shape: StadiumBorder(
+                                      side: selected
+                                          ? BorderSide.none
+                                          : BorderSide(
+                                              color: hairline,
+                                              width: Hairline.thickness,
+                                            ),
+                                    ),
+                                    clipBehavior: Clip.antiAlias,
+                                    child: selected
+                                        ? Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.stretch,
+                                            children: [
+                                              Semantics(
+                                                selected: true,
+                                                container: true,
+                                                child: Padding(
+                                                  padding:
+                                                      const EdgeInsets.only(
+                                                        left: 10,
+                                                        right: 4,
+                                                      ),
+                                                  child: Center(
+                                                    child: labelRow,
+                                                  ),
+                                                ),
+                                              ),
+                                              Tooltip(
+                                                message:
+                                                    '${libL10n.close} ${tab.name}',
+                                                child: Semantics(
+                                                  button: true,
+                                                  container: true,
+                                                  child: InkWell(
+                                                    key: ValueKey(
+                                                      'strip-close-${tab.id}',
+                                                    ),
+                                                    onTap: () => widget
+                                                        .onCloseId(tab.id),
+                                                    child: ConstrainedBox(
+                                                      constraints:
+                                                          const BoxConstraints(
+                                                            minWidth: 28,
+                                                          ),
+                                                      child: Center(
+                                                        child: Padding(
+                                                          padding:
+                                                              const EdgeInsets.fromLTRB(
+                                                                4,
+                                                                0,
+                                                                8,
+                                                                0,
+                                                              ),
+                                                          child: Icon(
+                                                            Icons.close,
+                                                            size: 14,
+                                                            color: scheme
+                                                                .onPrimaryContainer
+                                                                .withValues(
+                                                                  alpha: 0.78,
+                                                                ),
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          )
+                                        : InkWell(
+                                            onTap: () => widget.onSelect(i + 1),
+                                            child: Padding(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 10,
+                                                  ),
+                                              child: labelRow,
+                                            ),
+                                          ),
+                                  ),
+                                );
+                                return selected
+                                    ? pill
+                                    : Semantics(
+                                        button: true,
+                                        selected: false,
+                                        child: pill,
+                                      );
+                              }(),
+                            ],
+                          ],
+                        ),
+                      );
+                    },
                   ),
-                  itemCount: tabs.length,
-                  separatorBuilder: (_, _) => const SizedBox(width: 6),
-                  itemBuilder: (context, i) {
-                    final tab = tabs[i];
-                    final selected = sessions.index == i + 1;
-                    final dark = scheme.brightness == Brightness.dark;
-                    final liveColor = tab.data.isLive
-                        ? (dark
-                              ? const Color(0xFF34D399)
-                              : const Color(0xFF15803D))
-                        : scheme.error;
-                    return Semantics(
+                ),
+                VerticalDivider(
+                  width: Hairline.thickness,
+                  thickness: Hairline.thickness,
+                  indent: 7,
+                  endIndent: 7,
+                  color: hairline,
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  child: Tooltip(
+                    message: libL10n.select,
+                    child: Semantics(
                       button: true,
-                      selected: selected,
+                      container: true,
                       child: Material(
-                        key: ValueKey('strip-${tab.id}'),
-                        color: selected
-                            ? scheme.primaryContainer
-                            : Theme.of(context).cardColor,
+                        color: Colors.transparent,
                         shape: StadiumBorder(
-                          side: selected
-                              ? BorderSide.none
-                              : BorderSide(
-                                  color: hairline,
-                                  width: Hairline.thickness,
-                                ),
+                          side: BorderSide(
+                            color: hairline,
+                            width: Hairline.thickness,
+                          ),
                         ),
                         clipBehavior: Clip.antiAlias,
                         child: InkWell(
-                          onTap: () => onSelect(i + 1),
+                          onTap: widget.onOpenLaunchpad,
                           child: Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 10),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                TerminalStatusDot(
-                                  tab.data.session,
-                                  idle: SideMarkDot(
-                                    color: liveColor,
-                                    ringed: false,
-                                  ),
-                                ),
-                                const SizedBox(width: 6),
-                                ConstrainedBox(
-                                  constraints: const BoxConstraints(
-                                    maxWidth: 132,
-                                  ),
-                                  child: Text(
-                                    tab.name,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: UIs.text12.copyWith(
-                                      color: selected
-                                          ? scheme.onPrimaryContainer
-                                          : scheme.onSurfaceVariant,
-                                      fontWeight: selected
-                                          ? FontWeight.w600
-                                          : FontWeight.w500,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-              VerticalDivider(
-                width: Hairline.thickness,
-                thickness: Hairline.thickness,
-                indent: 8,
-                endIndent: 8,
-                color: hairline,
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-                child: Tooltip(
-                  message: libL10n.select,
-                  child: Semantics(
-                    button: true,
-                    label: libL10n.select,
-                    child: Material(
-                      color: Colors.transparent,
-                      shape: StadiumBorder(
-                        side: BorderSide(
-                          color: hairline,
-                          width: Hairline.thickness,
-                        ),
-                      ),
-                      clipBehavior: Clip.antiAlias,
-                      child: InkWell(
-                        onTap: onOpenLaunchpad,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
-                          child: Center(
-                            child: Icon(
-                              Icons.add,
-                              size: 16,
-                              color: scheme.onSurfaceVariant,
+                            child: Center(
+                              child: Icon(
+                                Icons.add,
+                                size: 16,
+                                color: scheme.onSurfaceVariant,
+                              ),
                             ),
                           ),
                         ),
@@ -821,12 +1188,19 @@ final class _QuickSessionStrip extends StatelessWidget {
                     ),
                   ),
                 ),
-              ),
-            ],
-          ),
-        ),
-      );
-    });
+              ],
+            ),
+          );
+          return DecoratedBox(
+            key: const ValueKey('bottom-session-dock'),
+            decoration: decoration,
+            child: widget.safeBottom
+                ? SafeArea(top: false, left: false, right: false, child: row)
+                : row,
+          );
+        },
+      ),
+    );
   }
 }
 
@@ -956,9 +1330,13 @@ extension _Sessions on _SSHTabPageState {
   void _closeTab(String id) {
     final tab = _sessions.byId(id);
     if (tab == null) return;
-    tab.data.held?.close();
+    final held = tab.data.held;
     _sessions.remove(id);
+    // Defer session disposal until after the frame unmounts the tab's page and
+    // header listeners so ChangeNotifiers (tmux/status/titleMeta) are never
+    // disposed while still observed by departing widgets.
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      held?.close();
       tab.data.disposeNotifiers();
     });
   }
@@ -978,55 +1356,25 @@ extension _Actions on _SSHTabPageState {
     }
   }
 
-  List<BarAction> _serverActions({required bool textView, bool? onBar}) {
-    final current = _sessions.current;
-    if (current == null) return const [];
-    final args = current.data.page.args;
-    final onServer = args.spi != null;
-    final status = terminalStatusAction(
-      session: current.data.session,
-      paneLabel: (pane) =>
-          current.data.pageKey.currentState?.tmuxPaneLabel(pane),
-    );
-    final all = <(BarAction, bool)>[
-      (status, true),
-      if (args.canReconnect) (_reconnectAction, false),
-      if (onServer) (_agentAction, true),
-      (_snippetAction, false),
-      if (textView) (_textViewAction, true),
-      if (onServer) (_duplicateAction, false),
-      (_settingsAction, false),
-      if (onServer) (_moveActionFor(current), false),
-      (_floatAction, true),
-    ];
-    return [
-      for (final (action, bar) in all)
-        if (onBar == null || onBar == bar) action,
-    ];
-  }
-
-  /// Primary actions placed directly on the wide session header.
-  List<BarAction> _wideBarActions({required bool textView}) {
-    final current = _sessions.current;
-    if (current == null) return const [];
+  /// Primary actions placed directly on the unified session AppBar.
+  List<BarAction> _sessionBarActions(
+    SessionTab<_SshSession> current, {
+    required bool wide,
+    required bool textView,
+  }) {
     final onServer = current.data.spi != null;
-    final status = terminalStatusAction(
-      session: current.data.session,
-      paneLabel: (pane) =>
-          current.data.pageKey.currentState?.tmuxPaneLabel(pane),
-    );
     return [
-      status,
       if (onServer) _agentAction,
-      _snippetAction,
+      if (wide) _snippetAction,
       if (textView) _textViewAction,
       _floatAction,
     ];
   }
 
-  /// Secondary actions grouped behind `⋮` on the wide session header.
-  List<ContextMenuAction> _wideOverflowMenu(
+  /// Secondary actions grouped behind `⋮` on the unified session AppBar.
+  List<ContextMenuAction> _sessionOverflowMenu(
     SessionTab<_SshSession> tab, {
+    required bool wide,
     required bool includeTextView,
   }) {
     final args = tab.data.page.args;
@@ -1039,6 +1387,12 @@ extension _Actions on _SSHTabPageState {
           text: l10n.reconnect,
           onTap: () => tab.data.pageKey.currentState?.reconnect(),
         ),
+      if (!wide)
+        ContextMenuAction(
+          icon: Icons.code,
+          text: libL10n.snippet,
+          onTap: () => tab.data.pageKey.currentState?.pickSnippet(),
+        ),
       if (spi != null)
         ContextMenuAction(
           icon: Icons.add,
@@ -1046,6 +1400,22 @@ extension _Actions on _SSHTabPageState {
           onTap: () => _openServer(spi, skipAutoTmux: true),
         ),
       if (includeTextView) _textViewMenuItemFor(tab),
+      ContextMenuAction(
+        icon: Icons.title,
+        text: l10n.termTitleFormat,
+        onTap: () {
+          final signals = tab.data.titleSignals;
+          showTerminalTitleFormatSheet(
+            context,
+            sampleServer: tab.name,
+            sampleProto: tab.data.protocolLabel,
+            sampleDir: signals.workingDir,
+            sampleUser: signals.userName,
+            sampleBin: signals.binaryName,
+            sampleOscTitle: signals.oscTitle,
+          );
+        },
+      ),
       if (spi != null)
         ContextMenuAction(
           icon: Icons.space_dashboard_outlined,
@@ -1115,24 +1485,6 @@ extension _Actions on _SSHTabPageState {
     onTap: () => _sessions.current?.data.pageKey.currentState?.openAgent(),
   );
 
-  BarAction get _duplicateAction => BarAction(
-    icon: Icons.add,
-    label: l10n.termNewShellHere,
-    onTap: () {
-      final spi = _sessions.current?.data.spi;
-      if (spi != null) _openServer(spi, skipAutoTmux: true);
-    },
-  );
-
-  BarAction _moveActionFor(SessionTab<_SshSession> tab) => BarAction.listen(
-    listenable: tab.data.lifecycle,
-    build: (_) => BarAction(
-      icon: Icons.space_dashboard_outlined,
-      label: l10n.workspaceMoveTo,
-      onTap: tab.data.isReadyForHandOff ? () => _moveTabToWorkspace(tab) : null,
-    ),
-  );
-
   Future<void> _moveTabToWorkspace(SessionTab<_SshSession> tab) async {
     final state = tab.data.pageKey.currentState;
     final spi = tab.data.spi;
@@ -1178,12 +1530,6 @@ extension _Actions on _SSHTabPageState {
       l10n.workspaceMoved(spi.name, ref.read(workspacesProvider).current.name),
     );
   }
-
-  BarAction get _reconnectAction => BarAction(
-    icon: Icons.refresh,
-    label: l10n.reconnect,
-    onTap: () => _sessions.current?.data.pageKey.currentState?.reconnect(),
-  );
 
   BarAction get _snippetAction => BarAction(
     icon: Icons.code,

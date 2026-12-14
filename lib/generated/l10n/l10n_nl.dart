@@ -2025,7 +2025,7 @@ class AppLocalizationsNl extends AppLocalizations {
 
   @override
   String get sshAdvancedTip =>
-      'ProxyCommand, springserver, bestandstransport, extern pad';
+      'Bestandstransport, Mosh, extern pad, systeemtype';
 
   @override
   String get sshLegacyAlgorithms => 'Verouderde algoritmen';
@@ -7038,4 +7038,52 @@ class AppLocalizationsNl extends AppLocalizations {
 
   @override
   String get pluginGrant => 'Toestaan';
+
+  @override
+  String get resolved => 'Opgelost';
+
+  @override
+  String get termTitleFormat => 'Terminaltitel-opmaak';
+
+  @override
+  String get termTitleFormatVars => 'Variabelen';
+
+  @override
+  String get termTitleFormatPresets => 'Voorinstellingen';
+
+  @override
+  String get termTitleVarDir => 'Korte map';
+
+  @override
+  String get termTitleVarFullDir => 'Volledig pad';
+
+  @override
+  String get termTitleVarBin => 'Programma';
+
+  @override
+  String get termTitleVarOsc => 'OSC-titel';
+
+  @override
+  String get termTitleVarServer => 'Server';
+
+  @override
+  String get termTitleVarProto => 'Protocol';
+
+  @override
+  String get termTitleModeBlocks => 'Blokken';
+
+  @override
+  String get termTitleModeTemplate => 'Sjabloon';
+
+  @override
+  String get termTitleOrder => 'Volgorde';
+
+  @override
+  String get termTitleSeparator => 'Scheiding';
+
+  @override
+  String get termTitleSepSpace => 'Spatie';
+
+  @override
+  String get termTitleEmptyTrack => 'Tik op velden hieronder om toe te voegen';
 }

@@ -44,7 +44,9 @@ class ScriptDataSource implements ServerDataSource {
     );
     // Receipt time is the only timestamp available: the shell output carries
     // counters, not a sampling instant
-    status.recordSample(timeMs: DateTime.now().millisecondsSinceEpoch);
+    final now = DateTime.now();
+    status.lastSampleAt = now;
+    status.recordSample(timeMs: now.millisecondsSinceEpoch);
     return status;
   }
 

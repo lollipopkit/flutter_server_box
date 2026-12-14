@@ -408,6 +408,40 @@ pub fn build_runtime_command_for_os(
     format!("{exports} && {command}")
 }
 
+/// Prepared interactive terminal command for running a container command in a
+/// PTY, paired with whether the terminal will prompt for sudo (#2168).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InteractiveRuntimeCommand {
+    pub command: String,
+    pub need_sudo: bool,
+}
+
+/// Interactive variant of [`build_runtime_command_for_os`]: when `sudo` is
+/// needed on Unix, uses plain `sudo env ...` (never `sudo -S -p ''`, which
+/// hides the prompt in a PTY) so the terminal prompt remains visible.
+pub fn build_interactive_runtime_command_for_os(
+    command: &str,
+    ty: ContainerType,
+    container_host: Option<&str>,
+    sudo: bool,
+    is_windows: bool,
+) -> InteractiveRuntimeCommand {
+    if !sudo || is_windows {
+        return InteractiveRuntimeCommand {
+            command: build_runtime_command_for_os(command, ty, container_host, false, is_windows),
+            need_sudo: false,
+        };
+    }
+    let mut environment = vec!["LANG=en_US.UTF-8".to_string()];
+    if let Some(host) = container_host.filter(|host| !host.is_empty()) {
+        environment.push(format!("{}={}", ty.host_var(), single_quote(host)));
+    }
+    InteractiveRuntimeCommand {
+        command: format!("sudo env {} {command}", environment.join(" ")),
+        need_sudo: true,
+    }
+}
+
 /// `docker run`, with every user-typed part quoted.
 pub fn build_run_cmd(image: &str, name: &str, extra_args: &[String]) -> String {
     build_run_cmd_for_os(image, name, extra_args, false)
@@ -2243,6 +2277,41 @@ mod tests {
             "sudo -S -p '' env LANG=en_US.UTF-8 DOCKER_HOST='ssh://docker.example/run.sock' docker ps"
         ));
         assert!(!command.contains("export DOCKER_HOST"));
+    }
+
+    #[test]
+    fn interactive_runtime_command_uses_visible_sudo_and_quotes_host() {
+        let with_sudo = build_interactive_runtime_command_for_os(
+            "docker logs web",
+            ContainerType::Docker,
+            Some("ssh://host's/run.sock"),
+            true,
+            false,
+        );
+        assert!(with_sudo.need_sudo);
+        assert_eq!(
+            with_sudo.command,
+            "sudo env LANG=en_US.UTF-8 DOCKER_HOST='ssh://host'\\''s/run.sock' docker logs web"
+        );
+
+        let without_sudo = build_interactive_runtime_command_for_os(
+            "docker logs web",
+            ContainerType::Docker,
+            None,
+            false,
+            false,
+        );
+        assert!(!without_sudo.need_sudo);
+        assert_eq!(without_sudo.command, "export LANG=en_US.UTF-8 && docker logs web");
+
+        let on_windows = build_interactive_runtime_command_for_os(
+            "docker logs web",
+            ContainerType::Docker,
+            None,
+            true,
+            true,
+        );
+        assert!(!on_windows.need_sudo);
     }
 
     #[test]

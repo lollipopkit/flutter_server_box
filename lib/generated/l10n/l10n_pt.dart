@@ -2022,7 +2022,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get sshAdvancedTip =>
-      'ProxyCommand, servidor de salto, transporte de arquivos, caminho remoto';
+      'Transporte de arquivos, Mosh, caminho remoto, tipo de sistema';
 
   @override
   String get sshLegacyAlgorithms => 'Algoritmos obsoletos';
@@ -7041,4 +7041,52 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get pluginGrant => 'Conceder';
+
+  @override
+  String get resolved => 'Resolvido';
+
+  @override
+  String get termTitleFormat => 'Formato do título do terminal';
+
+  @override
+  String get termTitleFormatVars => 'Variáveis';
+
+  @override
+  String get termTitleFormatPresets => 'Predefinições';
+
+  @override
+  String get termTitleVarDir => 'Dir. curto';
+
+  @override
+  String get termTitleVarFullDir => 'Dir. completo';
+
+  @override
+  String get termTitleVarBin => 'Binário';
+
+  @override
+  String get termTitleVarOsc => 'Título OSC';
+
+  @override
+  String get termTitleVarServer => 'Servidor';
+
+  @override
+  String get termTitleVarProto => 'Protocolo';
+
+  @override
+  String get termTitleModeBlocks => 'Blocos';
+
+  @override
+  String get termTitleModeTemplate => 'Modelo';
+
+  @override
+  String get termTitleOrder => 'Ordem';
+
+  @override
+  String get termTitleSeparator => 'Separador';
+
+  @override
+  String get termTitleSepSpace => 'Espaço';
+
+  @override
+  String get termTitleEmptyTrack => 'Toque nos campos abaixo para adicionar';
 }

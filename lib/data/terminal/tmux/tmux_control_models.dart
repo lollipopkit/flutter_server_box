@@ -51,6 +51,7 @@ final class TmuxControlPane {
   final int index;
   final String title;
   final String currentCommand;
+  final String currentPath;
   final bool active;
   final int cursorX;
   final int cursorY;
@@ -61,6 +62,7 @@ final class TmuxControlPane {
     required this.index,
     required this.title,
     required this.currentCommand,
+    this.currentPath = '',
     required this.active,
     this.cursorX = 0,
     this.cursorY = 0,
@@ -104,6 +106,15 @@ final class TmuxControlSnapshot {
   TmuxControlWindow? get activeWindow {
     for (final window in windows) {
       if (window.id == activeWindowId) return window;
+    }
+    return null;
+  }
+
+  TmuxControlPane? get activePane {
+    final window = activeWindow;
+    if (window == null) return null;
+    for (final pane in window.panes) {
+      if (pane.id == activePaneId) return pane;
     }
     return null;
   }

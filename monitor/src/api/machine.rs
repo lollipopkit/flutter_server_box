@@ -127,6 +127,7 @@ pub async fn gate_as(kind: Kind, req: &HttpRequest, state: &AppState, what: &str
     let caller = authz::jwt_caller(req, state).await?;
     let remote_ip = peer_ip(req);
     if let Err(why) = caller.check(state, authz::is_secure(req, state)) {
+        authz::log_insecure_transport(req, state);
         Event::new(kind, Action::Denied, Outcome::Denied)
             .remote_ip(remote_ip)
             .detail(format!("{what}: {}", why.as_str()))
@@ -381,7 +382,7 @@ mod tests {
         assert_eq!(env[ROOT_SCRIPT_VAR], "kill -s TERM 42");
 
         let (cmd, stdin, env) = root_invocation("kill -s TERM 42", None);
-        assert!(cmd.starts_with("sudo -n "), "{cmd}");
+        assert_eq!(cmd, SudoEntry::SudoNoPassword.wrap(&format!(r#"sh -c "${ROOT_SCRIPT_VAR}""#)));
         assert_eq!(stdin, None);
         assert_eq!(env[ROOT_SCRIPT_VAR], "kill -s TERM 42");
     }

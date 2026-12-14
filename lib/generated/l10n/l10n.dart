@@ -3531,7 +3531,7 @@ abstract class AppLocalizations {
   /// Help text for the SSH advanced setting or action.
   ///
   /// In en, this message translates to:
-  /// **'ProxyCommand, jump server, file transport, remote path'**
+  /// **'File transport, Mosh, remote path, system type'**
   String get sshAdvancedTip;
 
   /// User-facing label or message for SSH legacy algorithms.
@@ -11932,6 +11932,102 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Grant'**
   String get pluginGrant;
+
+  /// Status badge indicating a past connection error has been resolved.
+  ///
+  /// In en, this message translates to:
+  /// **'Resolved'**
+  String get resolved;
+
+  /// Title of the terminal title format setting and sheet.
+  ///
+  /// In en, this message translates to:
+  /// **'Terminal title format'**
+  String get termTitleFormat;
+
+  /// Section label for insertable terminal title template variables.
+  ///
+  /// In en, this message translates to:
+  /// **'Variables'**
+  String get termTitleFormatVars;
+
+  /// Section label for preset terminal title templates.
+  ///
+  /// In en, this message translates to:
+  /// **'Presets'**
+  String get termTitleFormatPresets;
+
+  /// Short label for the {dir} terminal title template variable.
+  ///
+  /// In en, this message translates to:
+  /// **'Short dir'**
+  String get termTitleVarDir;
+
+  /// Short label for the {full_dir} terminal title template variable.
+  ///
+  /// In en, this message translates to:
+  /// **'Full dir'**
+  String get termTitleVarFullDir;
+
+  /// Short label for the {bin} terminal title template variable.
+  ///
+  /// In en, this message translates to:
+  /// **'Binary'**
+  String get termTitleVarBin;
+
+  /// Short label for the {title} terminal title template variable.
+  ///
+  /// In en, this message translates to:
+  /// **'OSC title'**
+  String get termTitleVarOsc;
+
+  /// Short label for the {server} terminal title template variable.
+  ///
+  /// In en, this message translates to:
+  /// **'Server'**
+  String get termTitleVarServer;
+
+  /// Short label for the {proto} terminal title template variable.
+  ///
+  /// In en, this message translates to:
+  /// **'Protocol'**
+  String get termTitleVarProto;
+
+  /// Segmented mode label for visual block-based title editing.
+  ///
+  /// In en, this message translates to:
+  /// **'Blocks'**
+  String get termTitleModeBlocks;
+
+  /// Segmented mode label for raw template string title editing.
+  ///
+  /// In en, this message translates to:
+  /// **'Template'**
+  String get termTitleModeTemplate;
+
+  /// Section label for the ordered list of active title fields.
+  ///
+  /// In en, this message translates to:
+  /// **'Order'**
+  String get termTitleOrder;
+
+  /// Section label for choosing the separator between title fields.
+  ///
+  /// In en, this message translates to:
+  /// **'Separator'**
+  String get termTitleSeparator;
+
+  /// Label for the space character separator option.
+  ///
+  /// In en, this message translates to:
+  /// **'Space'**
+  String get termTitleSepSpace;
+
+  /// Placeholder shown when no visual title blocks are selected.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap fields below to add'**
+  String get termTitleEmptyTrack;
 }
 
 class _AppLocalizationsDelegate

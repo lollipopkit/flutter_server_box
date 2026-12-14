@@ -4,8 +4,9 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:server_box/core/monitor/monitor_login_devices.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/data/model/route/credential.dart';
-import 'package:server_box/data/model/route/legacy_spi.dart' show RouteIds;
+
 import 'package:server_box/data/model/route/node.dart';
+import 'package:server_box/data/model/route/route_ids.dart';
 import 'package:server_box/data/model/server/monitor/agent_endpoint.dart';
 import 'package:server_box/data/store/credential.dart';
 import 'package:server_box/data/store/entity_store.dart';
@@ -45,7 +46,8 @@ class NodeStore extends EntityStore<Node> {
         'n.credential_id, n.credential_kind, n.account_id, '
         'n.host, n.port, n.legacy_algorithms, n.control_path, '
         'n.url, n.cert_sha256, n.allow_insecure, '
-        'n.proxy_type, n.tailcat_address, n.tailcat_derp_map_url, n.command '
+        'n.proxy_type, n.tailcat_address, n.tailcat_derp_map_url, n.command, '
+        'n.alias '
         'FROM node n '
         'LEFT JOIN server s ON s.id = n.owner_server_id '
         'WHERE n.held = 0 '
@@ -65,7 +67,7 @@ class NodeStore extends EntityStore<Node> {
       'SELECT n.id, n.kind, n.name, n.owner_server_id, n.via, n.credential_id, '
       'n.account_id, n.host, n.port, n.legacy_algorithms, n.control_path, '
       'n.url, n.cert_sha256, n.allow_insecure, n.proxy_type, '
-      'n.tailcat_address, n.tailcat_derp_map_url, n.command '
+      'n.tailcat_address, n.tailcat_derp_map_url, n.command, n.alias '
       'FROM node n '
       'LEFT JOIN server s ON s.id = n.owner_server_id '
       'WHERE n.id IN ($placeholders) AND n.held = 0 '
@@ -103,6 +105,7 @@ class NodeStore extends EntityStore<Node> {
         via: row['via'] as String?,
         legacyAlgorithms: (row['legacy_algorithms'] as int? ?? 0) == 1,
         controlPath: row['control_path'] as String?,
+        alias: SshNode.normalizeAlias(row['alias'] as String?),
       ),
       NodeKind.monitor => MonitorNode(
         id: id,
@@ -158,6 +161,7 @@ class NodeStore extends EntityStore<Node> {
     int? port;
     var legacyAlgorithms = false;
     String? controlPath;
+    String? alias;
     String? url;
     String? certSha256;
     var allowInsecure = false;
@@ -172,6 +176,7 @@ class NodeStore extends EntityStore<Node> {
         port = item.port;
         legacyAlgorithms = item.legacyAlgorithms;
         controlPath = item.controlPath;
+        alias = item.normalizedAlias;
       case MonitorNode():
         url = item.url.toString();
         certSha256 = item.certSha256;
@@ -231,6 +236,7 @@ class NodeStore extends EntityStore<Node> {
         'tailcat_address',
         'tailcat_derp_map_url',
         'command',
+        'alias',
       ],
       [
         item.id,
@@ -254,6 +260,7 @@ class NodeStore extends EntityStore<Node> {
         tailcatAddress,
         tailcatDerpMapUrl,
         command,
+        alias,
       ],
     );
     if (prevMonitorUrl != null &&

@@ -612,7 +612,10 @@ async fn get_capabilities(req: HttpRequest, app_state: Arc<AppState>) -> Result<
         Reader::Account(caller) => Some(caller),
         Reader::Watch => None,
     };
-    let secure = ws::is_secure_transport(&req, app_state.tls_active);
+    let secure = authz::is_secure(&req, &app_state);
+    if caller.is_some() && !app_state.remote_access.transport_ok(secure) {
+        authz::log_insecure_transport(&req, &app_state);
+    }
     let body = capabilities_view(&app_state, caller, secure).await;
     Ok(HttpResponse::Ok().json(&body))
 }
@@ -682,8 +685,11 @@ async fn issue_ws_ticket(
 
     let remote_ip = audit::peer_ip(&req);
     let purpose = payload.into_inner().purpose;
-    let secure = ws::is_secure_transport(&req, app_state.tls_active);
+    let secure = authz::is_secure(&req, &app_state);
     let ok = caller.check(&app_state, secure).is_ok();
+    if !ok {
+        authz::log_insecure_transport(&req, &app_state);
+    }
     let (available, detail) = match purpose {
         Purpose::Terminal => (ok, "terminal not available"),
         Purpose::Stream => (ok, "stream not available"),

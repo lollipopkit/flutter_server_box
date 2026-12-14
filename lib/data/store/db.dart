@@ -287,6 +287,7 @@ class Nodes extends Table with SyncMeta {
   TextColumn get tailcatAddress => text().nullable()();
   TextColumn get tailcatDerpMapUrl => text().nullable()();
   TextColumn get command => text().nullable()();
+  TextColumn get alias => text().nullable()();
 
   @override
   Set<Column> get primaryKey => {id};

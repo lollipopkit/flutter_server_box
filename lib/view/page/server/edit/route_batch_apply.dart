@@ -7,7 +7,6 @@ import 'package:server_box/data/model/route/credential.dart' as rc;
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/route/route_graph.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart' as legacy;
 import 'package:server_box/data/provider/route/topology.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/tailscale_account.dart';
@@ -61,6 +60,7 @@ final class RouteBatchTargetPlan {
 /// URL/pin/credential while sharing the template's hop topology.
 List<RouteBatchTargetPlan> buildRouteBatchPlans({
   required String sourceServerId,
+  String? sourceServerName,
   required RouteDraftState sourceDraft,
   required List<Spi> targetServers,
   required Map<String, Node> storeNodes,
@@ -92,7 +92,7 @@ List<RouteBatchTargetPlan> buildRouteBatchPlans({
       if (sourcePrimarySsh == null &&
           n is SshNode &&
           n.ownerServerId == sourceServerId &&
-          n.host != legacy.SshCredential.tailcatDisplayHost &&
+          n.host != TailcatNode.displayHost &&
           sourceMerged.nodesById[n.via] is! TailcatNode) {
         sourcePrimarySsh = n;
       }
@@ -109,6 +109,7 @@ List<RouteBatchTargetPlan> buildRouteBatchPlans({
       if (target.id != sourceServerId)
         _planOneTarget(
           sourceServerId: sourceServerId,
+          sourceServerName: sourceServerName,
           rekeyedSource: rekeyedSource,
           sourceMerged: sourceMerged,
           sourcePrimarySsh: sourcePrimarySsh,
@@ -126,6 +127,7 @@ List<RouteBatchTargetPlan> buildRouteBatchPlans({
 
 RouteBatchTargetPlan _planOneTarget({
   required String sourceServerId,
+  required String? sourceServerName,
   required RouteDraftState rekeyedSource,
   required ({Map<String, Node> nodesById, Map<String, rc.Credential> credsById})
   sourceMerged,
@@ -157,7 +159,7 @@ RouteBatchTargetPlan _planOneTarget({
       final n = storeNodes[r.nodeId];
       if (targetPrimarySsh == null &&
           n is SshNode &&
-          n.host != legacy.SshCredential.tailcatDisplayHost &&
+          n.host != TailcatNode.displayHost &&
           storeNodes[n.via] is! TailcatNode) {
         targetPrimarySsh = n;
       }
@@ -328,6 +330,7 @@ RouteBatchTargetPlan _planOneTarget({
             via: clonedVia,
             legacyAlgorithms: n.legacyAlgorithms,
             controlPath: clonedVia == null ? n.controlPath : null,
+            alias: n.normalizedAlias ?? SshNode.normalizeAlias(sourceServerName),
           );
         }(),
         MonitorNode n => () {
@@ -467,6 +470,9 @@ RouteBatchTargetPlan _planOneTarget({
               : (matchesSourcePrimary
                     ? targetPrimarySsh!.controlPath
                     : n.controlPath),
+          alias: matchesSourcePrimary
+              ? targetPrimarySsh!.normalizedAlias
+              : n.normalizedAlias,
         );
         appliedRoutes.add(ServerRoute(nodeId: nextId, enabled: r.enabled));
 
@@ -757,6 +763,7 @@ class _RouteBatchApplySheetBodyState
     final basePlanner = Stores.server.routePlanner();
     final plans = buildRouteBatchPlans(
       sourceServerId: widget.sourceServerId,
+      sourceServerName: serversById[widget.sourceServerId]?.name,
       sourceDraft: widget.sourceDraft,
       targetServers: liveCandidates,
       storeNodes: storeNodes,

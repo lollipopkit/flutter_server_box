@@ -10,6 +10,7 @@ use crate::{
     },
     core::config::Config,
     core::remote_access::RemoteAccess,
+    core::trusted_proxies::TrustedProxies,
     monitoring::{LiveSettings, SystemMetrics},
     monitoring::velocity::VelocityManager,
     utils::error::{MonitorError, Result},
@@ -111,6 +112,11 @@ pub struct AppState {
     /// from the same config `start_server` binds with, so handlers don't have
     /// to re-derive it.
     pub tls_active: bool,
+    /// Parsed reverse-proxy IPs/CIDRs from `[server] trusted_proxies`.
+    pub trusted_proxies: Arc<TrustedProxies>,
+    /// Tracks canonical peers for which an actionable `insecure_transport`
+    /// hint has already been logged in this process (bounded to avoid log spam).
+    pub(crate) insecure_hint_peers: Arc<std::sync::Mutex<std::collections::HashSet<Option<std::net::IpAddr>>>>,
     pub tickets: Arc<TicketStore>,
     /// Terminal sessions, which outlive the WebSockets driving them so a
     /// reconnect can rejoin the same shell — see `api::ws::session`.
@@ -238,7 +244,15 @@ impl AppState {
     pub fn new(config: Arc<Config>, db: SqlitePool) -> Arc<Self> {
         let velocity_manager = Arc::new(RwLock::new(VelocityManager::new()));
         let live_settings = Arc::new(RwLock::new(LiveSettings::from_config(&config.get_monitoring())));
-        let tls_active = config.get_server().tls.is_some();
+        let server_config = config.get_server();
+        let tls_active = server_config.tls.is_some();
+        let trusted_proxies = Arc::new(TrustedProxies::parse_lossy(&server_config.trusted_proxies));
+        if !trusted_proxies.is_empty() {
+            tracing::info!(
+                "Trusted reverse proxies: {}",
+                server_config.trusted_proxies.join(", ")
+            );
+        }
         let remote_access_config = config.get_remote_access();
         let retired = remote_access_config.retired_keys();
         if !retired.is_empty() {
@@ -265,6 +279,8 @@ impl AppState {
         Arc::new(Self {
             remote_access: Arc::new(remote_access),
             tls_active,
+            trusted_proxies,
+            insecure_hint_peers: Arc::new(std::sync::Mutex::new(std::collections::HashSet::new())),
             tickets: Arc::new(TicketStore::new()),
             sessions,
             pending: Arc::new(PendingStore::default()),

@@ -1,8 +1,8 @@
 /// [SshCredential] as a value: two that compare equal must hash alike.
 ///
 /// The two are not derived from the same fields, which is how they came apart.
-/// A jump server is stored as `jumpId` by old records and by `~/.ssh/config`
-/// import, and as `jumpIds` by everything written since; `==` compares the
+/// A jump server is stored as `jumpId` by old records and as `jumpIds` by
+/// everything written since; `==` compares the
 /// normalised [SshCredential.resolvedJumpIds] while `hashCode` hashed the two
 /// raw fields. So the same single jump server had two spellings that were equal
 /// and hashed differently — and a `Set` or `Map` keyed on one could not find
@@ -58,13 +58,9 @@ void main() {
     );
     expect(scp, isNot(current));
     expect(scp.hashCode, isNot(current.hashCode));
-    expect(scp.isSameAs(current), isTrue);
   });
 
   test('and so is the legacy-algorithms switch', () {
-    // A reconnect is required, not merely a different value: the set is chosen
-    // once, in a handshake that is already over. So it belongs in `isSameAs`,
-    // unlike the file transport above.
     const permissive = SshCredential(
       ip: '10.0.0.1',
       user: 'me',
@@ -73,7 +69,6 @@ void main() {
     );
     expect(permissive, isNot(current));
     expect(permissive.hashCode, isNot(current.hashCode));
-    expect(permissive.isSameAs(current), isFalse);
   });
 
   test('no jump server at all hashes as no jump server', () {

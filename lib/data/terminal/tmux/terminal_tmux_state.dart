@@ -20,11 +20,25 @@ final class TerminalTmuxState extends ChangeNotifier {
   int? _currentWindowIndex;
   String? _restorableSessionName;
   int? _restorableWindowIndex;
+  (TmuxPaneId?, String?, String?, String?) _activePaneSignature = (
+    null,
+    null,
+    null,
+    null,
+  );
+
+  /// Fires only when the active tmux pane's header metadata (pane id, path,
+  /// current command, or title) changes, avoiding full-page or rail rebuilds.
+  Listenable get activePaneMeta => _activePaneMeta;
+  final _activePaneMeta = _TmuxPaneMetaNotifier();
 
   /// Called by the currently attached page when the live client closes.
   void Function(TmuxControlClient client, bool cleanExit)? onClientClosed;
 
   TmuxControlClient? get client => _client;
+  TmuxControlSnapshot? get snapshot => _client?.snapshot;
+  TmuxControlPane? get activePane => _client?.snapshot?.activePane;
+  TmuxPaneId? get activePaneId => _client?.snapshot?.activePaneId;
   String? get currentSessionName => _currentSessionName;
   int? get currentWindowIndex => _currentWindowIndex;
   String? get restorableSessionName => _restorableSessionName;
@@ -61,6 +75,7 @@ final class TerminalTmuxState extends ChangeNotifier {
       _recordSnapshot(snapshot);
     }
     _snapshotSubscription = client.snapshots.listen(_handleSnapshot);
+    _activePaneMeta.bump();
     notifyListeners();
   }
 
@@ -77,6 +92,8 @@ final class TerminalTmuxState extends ChangeNotifier {
     _client?.onClosed = null;
     _cancelSnapshotSubscription();
     _client = null;
+    _activePaneSignature = (null, null, null, null);
+    _activePaneMeta.bump();
     notifyListeners();
   }
 
@@ -96,7 +113,11 @@ final class TerminalTmuxState extends ChangeNotifier {
     _currentWindowIndex = null;
     _restorableSessionName = null;
     _restorableWindowIndex = null;
-    if (hadState) notifyListeners();
+    _activePaneSignature = (null, null, null, null);
+    if (hadState) {
+      _activePaneMeta.bump();
+      notifyListeners();
+    }
   }
 
   /// Saves the latest session/window state for restoration after reconnect.
@@ -145,6 +166,7 @@ final class TerminalTmuxState extends ChangeNotifier {
     final client = _client;
     _client = null;
     client?.onClosed = null;
+    _activePaneMeta.dispose();
     super.dispose();
     _disposeFuture = () async {
       await sub?.cancel();
@@ -160,7 +182,9 @@ final class TerminalTmuxState extends ChangeNotifier {
 
   void _handleSnapshot(TmuxControlSnapshot snapshot) {
     if (_disposed) return;
+    final prev = _activePaneSignature;
     _recordSnapshot(snapshot);
+    if (_activePaneSignature != prev) _activePaneMeta.bump();
   }
 
   void _recordSnapshot(TmuxControlSnapshot snapshot) {
@@ -168,5 +192,16 @@ final class TerminalTmuxState extends ChangeNotifier {
     _currentWindowIndex = snapshot.activeWindow?.index;
     _restorableSessionName = snapshot.session.name;
     _restorableWindowIndex = snapshot.activeWindow?.index;
+    final pane = snapshot.activePane;
+    _activePaneSignature = (
+      pane?.id,
+      pane?.currentPath,
+      pane?.currentCommand,
+      pane?.title,
+    );
   }
+}
+
+final class _TmuxPaneMetaNotifier extends ChangeNotifier {
+  void bump() => notifyListeners();
 }

@@ -30,6 +30,8 @@ import 'package:server_box/src/rust/api/virt_libvirt.dart' as vl;
 import '../../helpers/rust_lib_helper.dart';
 
 const _dir = 'crates/sbm_virt/tests/fixtures/libvirt';
+const _sudoNoPwd = 'env LC_ALL= LC_MESSAGES=C LANGUAGE= sudo -n sh';
+const _sudoWithPwd = "env LC_ALL= LC_MESSAGES=C LANGUAGE= sudo -S -p '' sh";
 
 String _fixture(String name) => File('$_dir/$name').readAsStringSync();
 
@@ -145,8 +147,8 @@ void main() {
         () async {
       final exec = _Exec((call) {
         if (call.entry == 'sh') return _ok(_refused());
-        if (call.entry == 'sudo -n sh' && call.script == 'true') return _ok('');
-        if (call.entry == 'sudo -n sh') return _ok(_overview());
+        if (call.entry == _sudoNoPwd && call.script == 'true') return _ok('');
+        if (call.entry == _sudoNoPwd) return _ok(_overview());
         return _fail('unexpected $call');
       });
       final virt = LibvirtBackend(serverId: 's', exec: () async => exec);
@@ -155,17 +157,17 @@ void main() {
       // pool types (read once), after sudo's check as every call.
       expect(exec.calls.map((c) => c.entry), [
         'sh',
-        'sudo -n sh',
-        'sudo -n sh',
-        'sudo -n sh',
-        'sudo -n sh',
+        _sudoNoPwd,
+        _sudoNoPwd,
+        _sudoNoPwd,
+        _sudoNoPwd,
       ]);
       expect(exec.calls.last.script, contains('pool-capabilities'));
       expect(virt.needsSudo, isTrue);
 
       exec.calls.clear();
       await virt.load();
-      expect(exec.calls.map((c) => c.entry), ['sudo -n sh', 'sudo -n sh']);
+      expect(exec.calls.map((c) => c.entry), [_sudoNoPwd, _sudoNoPwd]);
 
       final console = await virt.console(
         (await virt.load()).guests.first,
@@ -179,10 +181,10 @@ void main() {
       const password = 'hunter2';
       final exec = _Exec((call) {
         if (call.entry == 'sh') return _ok(_refused());
-        if (call.entry == 'sudo -n sh') {
+        if (call.entry == _sudoNoPwd) {
           return _fail('sudo: a password is required\n');
         }
-        if (call.entry == "sudo -S -p '' sh") {
+        if (call.entry == _sudoWithPwd) {
           if (call.stdin != '$password\n') return _fail('Sorry, try again.\n');
           return _ok(_overview());
         }
@@ -219,10 +221,10 @@ void main() {
       const password = 'hunter2';
       final exec = _Exec((call) {
         if (call.entry == 'sh') return _ok(_refused());
-        if (call.entry == 'sudo -n sh') {
+        if (call.entry == _sudoNoPwd) {
           return _fail('sudo: a password is required\n');
         }
-        if (call.entry == "sudo -S -p '' sh") {
+        if (call.entry == _sudoWithPwd) {
           if (call.stdin != '$password\n') {
             return _fail('Sorry, try again.\n');
           }
@@ -278,7 +280,7 @@ void main() {
         if (call.entry == 'sh') {
           return directAllowed ? _ok(_overview()) : _ok(_refused());
         }
-        if (call.entry == 'sudo -n sh') {
+        if (call.entry == _sudoNoPwd) {
           return _fail('sudo: a password is required\n');
         }
         return _fail('unexpected $call');
@@ -305,10 +307,10 @@ void main() {
       const password = 'hunter2';
       final exec = _Exec((call) {
         if (call.entry == 'sh') return _ok(_refused());
-        if (call.entry == 'sudo -n sh') {
+        if (call.entry == _sudoNoPwd) {
           return _fail('sudo: a password is required\n');
         }
-        if (call.entry == "sudo -S -p '' sh") {
+        if (call.entry == _sudoWithPwd) {
           if (call.stdin != '$password\n') return _fail('Sorry, try again.\n');
           return _ok(_overview());
         }
@@ -331,7 +333,7 @@ void main() {
       // Retried direct access first, then fell back to sudo with the preserved password.
       expect(exec.calls.first.entry, 'sh');
       expect(
-        exec.calls.where((c) => c.entry == "sudo -S -p '' sh"),
+        exec.calls.where((c) => c.entry == _sudoWithPwd),
         isNotEmpty,
       );
     });

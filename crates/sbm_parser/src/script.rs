@@ -12,6 +12,7 @@
 
 use crate::SystemType;
 use crate::commands::{self, CommandSpec, SEPARATOR};
+use crate::sudo::SudoEntry;
 use std::collections::HashMap;
 
 /// The number in the remote script's filename.
@@ -20,7 +21,7 @@ use std::collections::HashMap;
 /// changes: the name is what decides whether a server reuses the copy it
 /// already has. Two builds writing different scripts under one name is the
 /// failure this exists to prevent.
-pub const SCRIPT_VERSION: u32 = 96;
+pub const SCRIPT_VERSION: u32 = 97;
 
 pub const SCRIPT_DIR_TMP_UNIX: &str = "/tmp/server_box";
 pub const SCRIPT_DIR_HOME_UNIX: &str = "~/.config/server_box";
@@ -687,10 +688,12 @@ pub fn exec_command(system: SystemType, script_path: &str, func: ShellFunc) -> S
 ///
 /// The app reads it through `sbm_ffi::api::script::sudo_password_rejected`.
 pub fn sudo_password_rejected(stderr: &str) -> bool {
-    const REJECTED: [&str; 7] = [
+    const REJECTED: [&str; 8] = [
         "Sorry, try again.",
         "incorrect password attempt",
         "a password is required",
+        // Todd Miller's sudo with `-S` when stdin closes without a password (EOF).
+        "no password was provided",
         // sudo-rs.
         "Authentication failed, try again.",
         "Authentication required but not attempted",
@@ -899,15 +902,13 @@ fn unix_header(build_number: &str) -> String {
 export LC_ALL=en_US.UTF-8
 
 # If macSign & bsdSign are both empty, then it's linux
-macSign=$(uname -a 2>&1 | grep \"Darwin\")
-bsdSign=$(uname -a 2>&1 | grep \"BSD\")
+macSign=$(uname -a 2>/dev/null | grep \"Darwin\")
+bsdSign=$(uname -a 2>/dev/null | grep \"BSD\")
 
 # Link /bin/sh to busybox?
-isBusybox=$(ls -l /bin/sh | grep \"busybox\")
+isBusybox=$(ls -l /bin/sh 2>/dev/null | grep \"busybox\")
 
-userId=$(id -u)
-
-exec 2>/dev/null
+userId=$(id -u 2>/dev/null)
 
 "
     )
@@ -925,14 +926,18 @@ fn build_unix_script(opts: &ScriptOptions) -> String {
             .collect::<Vec<_>>()
             .join("\n");
         let custom = unix_custom_cmds(func);
-        // Trailing no-op: without it the function's exit status is whatever the
-        // last probe returned, so a `grep` that matched nothing (`model name` is
-        // absent from /proc/cpuinfo on arm64) makes a healthy run look failed.
-        // Reaching the end is the signal callers actually want.
-        out.push_str(&format!(
-            "{}() {{\n{tabbed}\n{custom}\n\t:\n}}\n\n",
-            func.name()
-        ));
+        // Power actions must preserve their real exit status (and stderr) so
+        // callers can detect sudo rejection or command failure instead of
+        // silently treating exit 0 as success (#2168). Probe functions keep a
+        // trailing no-op so an empty grep never looks like a failed status run.
+        if matches!(func, ShellFunc::Shutdown | ShellFunc::Reboot | ShellFunc::Suspend) {
+            out.push_str(&format!("{}() {{\n{tabbed}\n}}\n\n", func.name()));
+        } else {
+            out.push_str(&format!(
+                "{}() {{\n{tabbed}\n{custom}\n\t:\n}}\n\n",
+                func.name()
+            ));
+        }
     }
 
     out.push_str("case $1 in\n");
@@ -1005,21 +1010,33 @@ fn unix_command(func: ShellFunc, opts: &ScriptOptions) -> String {
             let divider = |key: &str| format!("\necho {}\n\t", cmd_marker(key));
             let linux = or_noop(segment_list(commands::LINUX, "Linux", opts, extended, divider));
             let bsd = or_noop(segment_list(commands::BSD, "BSD", opts, extended, divider));
+            // What a command says when it cannot run is the reason a reading is
+            // missing, and the only place that reason exists. Status functions
+            // merge stderr into stdout so each command's complaint lands inside
+            // that command's own segment — attribution by construction, with no
+            // second channel to interleave and nothing to guess from the text.
+            //
+            // Only these two functions. Power functions keep stderr intact so
+            // sudo rejection and failures surface.
+            //
+            // A command whose failure is routine keeps its own `2>/dev/null` in
+            // the manifest and is unaffected — see the thermal zones.
             format!(
                 "exec 2>&1\nif [ \"$macSign\" = \"\" ] && [ \"$bsdSign\" = \"\" ]; then\n\t{linux}\nelse\n\t{bsd}\nfi"
             )
         }
-        ShellFunc::Shutdown => {
-            "if [ \"$userId\" = \"0\" ]; then\n\tshutdown -h now\nelse\n\tsudo -S shutdown -h now\nfi"
-                .to_string()
-        }
-        ShellFunc::Reboot => {
-            "if [ \"$userId\" = \"0\" ]; then\n\treboot\nelse\n\tsudo -S reboot\nfi".to_string()
-        }
-        ShellFunc::Suspend => {
-            "if [ \"$userId\" = \"0\" ]; then\n\tsystemctl suspend\nelse\n\tsudo -S systemctl suspend\nfi"
-                .to_string()
-        }
+        ShellFunc::Shutdown => format!(
+            "PATH=\"$PATH:/usr/sbin:/sbin\"\nif [ \"$userId\" = \"0\" ]; then\n\tshutdown -h now\nelse\n\t{}\nfi",
+            SudoEntry::SudoPassword.wrap("shutdown -h now"),
+        ),
+        ShellFunc::Reboot => format!(
+            "PATH=\"$PATH:/usr/sbin:/sbin\"\nif [ \"$userId\" = \"0\" ]; then\n\treboot\nelse\n\t{}\nfi",
+            SudoEntry::SudoPassword.wrap("reboot"),
+        ),
+        ShellFunc::Suspend => format!(
+            "PATH=\"$PATH:/usr/sbin:/sbin\"\nif [ \"$userId\" = \"0\" ]; then\n\tsystemctl suspend\nelse\n\t{}\nfi",
+            SudoEntry::SudoPassword.wrap("systemctl suspend"),
+        ),
     }
 }
 

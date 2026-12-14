@@ -162,6 +162,7 @@ final class SshNode extends Node {
     this.via,
     this.legacyAlgorithms = false,
     this.controlPath,
+    this.alias,
   });
 
   final String host;
@@ -172,6 +173,30 @@ final class SshNode extends Node {
   final String? via;
   final bool legacyAlgorithms;
   final String? controlPath;
+
+  /// Original OpenSSH `Host` alias as written in `~/.ssh/config` (kept apart
+  /// from display names like `bastion (ops@2200)` so `%n` expands to the
+  /// alias, matching OpenSSH) (#2145).
+  final String? alias;
+
+  /// Trims [raw] and returns null when unset or whitespace-only.
+  static String? normalizeAlias(String? raw) {
+    final trimmed = raw?.trim();
+    return (trimmed == null || trimmed.isEmpty) ? null : trimmed;
+  }
+
+  /// Trimmed [alias], or null when unset or whitespace-only.
+  String? get normalizedAlias => normalizeAlias(alias);
+
+  /// What `%h` expands to in this node's `IdentityFile` and `IdentityAgent`
+  /// when it goes through [hop] (its [via], resolved): [host], or nothing
+  /// behind a [TailcatNode], whose peer address is secret and [host] only a
+  /// label, as before routes.
+  String tokenHostThrough(Node? hop) => hop is TailcatNode ? '' : host;
+
+  /// What `%n` expands to for this node: its OpenSSH [alias] when set,
+  /// otherwise [fallback] (typically the owning server's name or node name).
+  String tokenOriginalHost(String fallback) => normalizedAlias ?? fallback;
 
   @override
   NodeKind get kind => NodeKind.ssh;
@@ -197,6 +222,7 @@ final class SshNode extends Node {
     String? Function()? via,
     bool? legacyAlgorithms,
     String? Function()? controlPath,
+    String? Function()? alias,
   }) => SshNode(
     id: id ?? this.id,
     name: name != null ? name() : this.name,
@@ -207,6 +233,7 @@ final class SshNode extends Node {
     via: via != null ? via() : this.via,
     legacyAlgorithms: legacyAlgorithms ?? this.legacyAlgorithms,
     controlPath: controlPath != null ? controlPath() : this.controlPath,
+    alias: alias != null ? alias() : this.alias,
   );
 
   @override
@@ -228,6 +255,7 @@ final class SshNode extends Node {
     via: json['via'] as String?,
     legacyAlgorithms: (json['legacyAlgorithms'] as bool?) ?? false,
     controlPath: json['controlPath'] as String?,
+    alias: normalizeAlias(json['alias'] as String?),
   );
 
   @override
@@ -242,6 +270,7 @@ final class SshNode extends Node {
     if (via != null) 'via': via,
     if (legacyAlgorithms) 'legacyAlgorithms': legacyAlgorithms,
     if (controlPath != null) 'controlPath': controlPath,
+    'alias': ?normalizedAlias,
   };
 
   @override
@@ -255,7 +284,8 @@ final class SshNode extends Node {
       other.credentialId == credentialId &&
       other.via == via &&
       other.legacyAlgorithms == legacyAlgorithms &&
-      other.controlPath == controlPath;
+      other.controlPath == controlPath &&
+      other.alias == alias;
 
   @override
   int get hashCode => Object.hash(
@@ -268,6 +298,7 @@ final class SshNode extends Node {
     via,
     legacyAlgorithms,
     controlPath,
+    alias,
   );
 
   @override

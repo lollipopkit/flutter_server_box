@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/ssh/config.dart';
 import 'package:server_box/core/ssh_discovery/ssh_discovery.dart';
-import 'package:server_box/data/model/route/legacy_spi.dart';
+import 'package:server_box/core/ssh_discovery/ssh_host_draft.dart';
 
 /// The `Host` entries of `~/.ssh/config`, with the `ProxyJump` hops each one
 /// needs.
@@ -42,7 +42,7 @@ final class SshConfigDiscovery implements SshDiscovery {
 
   @override
   Future<SshDiscoveryRun> discover({String? input}) async {
-    final List<LegacySpiData> servers;
+    final List<SshHostDraft> servers;
     try {
       servers = await SSHConfig.parseConfig(input);
     } on FileSystemException catch (e) {
@@ -74,10 +74,10 @@ final class SshConfigDiscovery implements SshDiscovery {
 
   /// One host per server, each carrying the servers its jumps name.
   @visibleForTesting
-  static List<DiscoveredSshHost> hostsOf(List<LegacySpiData> servers) {
-    final byId = {for (final s in servers) s.base.id: s};
-    List<LegacySpiData> via(LegacySpiData data, Set<String> seen) => [
-      for (final id in data.ssh?.resolvedJumpIds ?? const <String>[])
+  static List<DiscoveredSshHost> hostsOf(List<SshHostDraft> servers) {
+    final byId = {for (final s in servers) s.id: s};
+    List<SshHostDraft> via(SshHostDraft data, Set<String> seen) => [
+      for (final id in data.jumpServerIds)
         if (byId[id] case final jump? when seen.add(id)) ...[
           ...via(jump, seen),
           jump,
@@ -86,14 +86,14 @@ final class SshConfigDiscovery implements SshDiscovery {
     return [
       for (final s in servers)
         DiscoveredSshHost(
-          key: s.base.name,
+          key: s.name,
           server: s,
           detail: [
-            if (s.ssh?.resolvedJumpIds.isNotEmpty ?? false)
-              'ProxyJump ${s.ssh!.resolvedJumpIds.map((id) => byId[id]?.base.name ?? id).join(',')}',
-            if (s.ssh?.proxyCommand case final cmd?) 'ProxyCommand $cmd',
+            if (s.jumpServerIds.isNotEmpty)
+              'ProxyJump ${s.jumpServerIds.map((id) => byId[id]?.name ?? id).join(',')}',
+            if (s.proxyCommand case final cmd?) 'ProxyCommand $cmd',
           ].join(' · ').selfNotEmptyOrNull,
-          via: via(s, {s.base.id}),
+          via: via(s, {s.id}),
           userKnown: true,
         ),
     ];

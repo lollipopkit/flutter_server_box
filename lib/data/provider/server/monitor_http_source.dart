@@ -20,10 +20,13 @@ class MonitorHttpDataSource implements ServerDataSource {
   MonitorHttpDataSource.fromRouteLease(
     this._routeLease, {
     required this.spi,
-  });
+    DateTime Function()? clock,
+  }) : _clock = clock ?? DateTime.now;
 
   final Spi spi;
   final RouteMonitorLease _routeLease;
+  final DateTime Function() _clock;
+  int? _lastMetricsTimeMs;
   MonitorHttpClient get _client => _routeLease.client;
 
   /// Route connection metadata for the active pooled lease.
@@ -93,6 +96,20 @@ class MonitorHttpDataSource implements ServerDataSource {
     request.stop();
     _lastRequestMs = request.elapsedMilliseconds;
     final status = applyMonitorMetrics(into, metrics);
+    final now = _clock();
+    final sampleMs = _epochMs(metrics.timestamp);
+    // Advance [lastSampleAt] whenever the agent produced a new reading (even on
+    // poll #1 while counter deltas are still pending and history is only seeded
+    // with older buckets, or when the remote clock lags this device). Repeating
+    // the exact same parsed agent timestamp leaves [lastSampleAt] unchanged so
+    // a frozen collector still turns stale after [serverStaleAfter]; unparseable
+    // or absent timestamps fall back to receipt time, matching `recordSample`.
+    if (sampleMs == null ||
+        sampleMs != _lastMetricsTimeMs ||
+        status.lastSampleAt == null) {
+      if (sampleMs != null) _lastMetricsTimeMs = sampleMs;
+      status.lastSampleAt = now;
+    }
     // Cumulative-counter rates (`netSpeed`, `diskIO`) have no delta on the
     // first poll of a fresh status; recording that baseline-only poll into
     // `history` leaves an artificial 1-sample null break right after seeded
@@ -107,8 +124,7 @@ class MonitorHttpDataSource implements ServerDataSource {
         // The agent's own sampling instant, not now(): it refreshes its metrics
         // once per collection cycle and the app polls faster than that, so
         // stamping receipt time would turn repeats into distinct points
-        timeMs:
-            _epochMs(metrics.timestamp) ?? DateTime.now().millisecondsSinceEpoch,
+        timeMs: sampleMs ?? now.millisecondsSinceEpoch,
       );
     }
     return status;

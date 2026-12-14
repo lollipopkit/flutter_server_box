@@ -1916,7 +1916,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get sshAdvanced => 'SSH 詳細';
 
   @override
-  String get sshAdvancedTip => 'ProxyCommand、踏み台、ファイル転送、リモートのパス';
+  String get sshAdvancedTip => 'ファイル転送、Mosh、リモートのパス、システム種別';
 
   @override
   String get sshLegacyAlgorithms => '古いアルゴリズム';
@@ -6732,4 +6732,52 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get pluginGrant => '許可';
+
+  @override
+  String get resolved => '解決済み';
+
+  @override
+  String get termTitleFormat => 'ターミナルタイトル形式';
+
+  @override
+  String get termTitleFormatVars => '変数';
+
+  @override
+  String get termTitleFormatPresets => 'プリセット';
+
+  @override
+  String get termTitleVarDir => '短縮ディレクトリ';
+
+  @override
+  String get termTitleVarFullDir => 'フルパス';
+
+  @override
+  String get termTitleVarBin => '実行ファイル';
+
+  @override
+  String get termTitleVarOsc => 'OSC タイトル';
+
+  @override
+  String get termTitleVarServer => 'サーバー';
+
+  @override
+  String get termTitleVarProto => 'プロトコル';
+
+  @override
+  String get termTitleModeBlocks => 'ブロック';
+
+  @override
+  String get termTitleModeTemplate => 'テンプレート';
+
+  @override
+  String get termTitleOrder => '順序';
+
+  @override
+  String get termTitleSeparator => '区切り';
+
+  @override
+  String get termTitleSepSpace => 'スペース';
+
+  @override
+  String get termTitleEmptyTrack => '下の項目をタップして追加';
 }

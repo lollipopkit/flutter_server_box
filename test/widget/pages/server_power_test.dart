@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart' as app_locale;
+import 'package:server_box/core/utils/sudo_password.dart';
 import 'package:server_box/data/model/app/scripts/shell_func.dart';
 import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/server_exec.dart';
@@ -17,7 +18,11 @@ import '../../helpers/rust_lib_helper.dart';
 import '../../helpers/test_db.dart';
 
 class _FakeExec implements CommandExec {
+  _FakeExec({this.onRun});
+
+  final ExecResult Function(String script, String? stdin)? onRun;
   final List<String> commands = [];
+  final List<String?> stdins = [];
 
   @override
   Future<ExecResult> run(
@@ -30,7 +35,9 @@ class _FakeExec implements CommandExec {
     Future<void>? cancel,
   }) async {
     commands.add(script);
-    return const ExecResult(exitCode: 0, stdout: '', stderr: '');
+    stdins.add(stdin);
+    return onRun?.call(script, stdin) ??
+        const ExecResult(exitCode: 0, stdout: '', stderr: '');
   }
 
   @override
@@ -264,4 +271,66 @@ void main() {
     await future;
     expect(notifier.ensureCalls, 1);
   });
+
+  testWidgets(
+    'confirmAndRun retries reboot with saved sudo password after EOF rejection (#2168)',
+    (tester) async {
+      final spi = seedSshServer(
+        id: 'p-sudo',
+        name: 'SudoHost',
+        host: '10.0.0.5',
+        user: 'ops',
+      );
+      SudoPassword.save(spi.id, 'saved-pw');
+      addTearDown(SudoPassword.forgetAll);
+
+      final exec = _FakeExec(
+        onRun: (script, stdin) {
+          if (stdin == null) {
+            return const ExecResult(
+              exitCode: 1,
+              stdout: '',
+              stderr: 'sudo: no password was provided\n',
+            );
+          }
+          if (stdin == 'saved-pw\n') {
+            return const ExecResult(exitCode: 0, stdout: '', stderr: '');
+          }
+          return const ExecResult(
+            exitCode: 1,
+            stdout: '',
+            stderr: 'Sorry, try again.\n',
+          );
+        },
+      );
+      final notifier = _FakeServerNotifier(
+        ServerState(
+          spi: spi,
+          conn: ServerConn.finished,
+          status: InitStatus.status,
+        ),
+        exec,
+      );
+      final (ctx, ref) = await pumpHost(
+        tester,
+        notifier: notifier,
+        serverId: spi.id,
+      );
+
+      final future = ServerPower.confirmAndRun(
+        ctx,
+        ref,
+        spi,
+        ShellFunc.reboot,
+      );
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.tap(find.text(libL10n.ok));
+      await tester.pumpAndSettle();
+      await future;
+
+      expect(exec.commands, hasLength(2));
+      expect(exec.stdins, [null, 'saved-pw\n']);
+    },
+  );
 }

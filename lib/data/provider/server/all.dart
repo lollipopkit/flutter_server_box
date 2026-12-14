@@ -540,37 +540,9 @@ class ServersNotifier extends _$ServersNotifier {
     final mapped = remap[via];
     if (mapped == null) return node;
     return switch (node) {
-      SshNode n => SshNode(
-        id: n.id,
-        name: n.name,
-        ownerServerId: n.ownerServerId,
-        host: n.host,
-        port: n.port,
-        credentialId: n.credentialId,
-        via: mapped,
-        legacyAlgorithms: n.legacyAlgorithms,
-        controlPath: n.controlPath,
-      ),
-      MonitorNode n => MonitorNode(
-        id: n.id,
-        name: n.name,
-        ownerServerId: n.ownerServerId,
-        url: n.url,
-        credentialId: n.credentialId,
-        certSha256: n.certSha256,
-        allowInsecure: n.allowInsecure,
-        via: mapped,
-      ),
-      ProxyNode n => ProxyNode(
-        id: n.id,
-        name: n.name,
-        ownerServerId: n.ownerServerId,
-        type: n.type,
-        host: n.host,
-        port: n.port,
-        credentialId: n.credentialId,
-        via: mapped,
-      ),
+      SshNode n => n.copyWith(via: () => mapped),
+      MonitorNode n => n.copyWith(via: () => mapped),
+      ProxyNode n => n.copyWith(via: () => mapped),
       TailscaleNode() || TailcatNode() || CommandNode() || LocalNode() => node,
     };
   }
@@ -978,6 +950,7 @@ class ServersNotifier extends _$ServersNotifier {
       );
       WatchSync.instance.revokeServer(deleting);
       watchRevoked = true;
+      WidgetSync.instance.revokeServer(deleting);
       // Once the DB delete commits, post-commit cleanup steps are best-effort
       // so a throwing hook or write can never leave the deleted server in UI
       // state or skip affected-server refreshes.

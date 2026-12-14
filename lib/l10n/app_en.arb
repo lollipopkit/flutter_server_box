@@ -2617,7 +2617,7 @@
   "@sshAdvanced": {
     "description": "User-facing label or message for SSH advanced."
   },
-  "sshAdvancedTip": "ProxyCommand, jump server, file transport, remote path",
+  "sshAdvancedTip": "File transport, Mosh, remote path, system type",
   "@sshAdvancedTip": {
     "description": "Help text for the SSH advanced setting or action."
   },
@@ -8389,5 +8389,69 @@
   "pluginReload": "Reload",
   "pluginPermissions": "Permissions",
   "pluginPermissionsPending": "Permissions required",
-  "pluginGrant": "Grant"
+  "pluginGrant": "Grant",
+  "resolved": "Resolved",
+  "@resolved": {
+    "description": "Status badge indicating a past connection error has been resolved."
+  },
+  "termTitleFormat": "Terminal title format",
+  "@termTitleFormat": {
+    "description": "Title of the terminal title format setting and sheet."
+  },
+  "termTitleFormatVars": "Variables",
+  "@termTitleFormatVars": {
+    "description": "Section label for insertable terminal title template variables."
+  },
+  "termTitleFormatPresets": "Presets",
+  "@termTitleFormatPresets": {
+    "description": "Section label for preset terminal title templates."
+  },
+  "termTitleVarDir": "Short dir",
+  "@termTitleVarDir": {
+    "description": "Short label for the {dir} terminal title template variable."
+  },
+  "termTitleVarFullDir": "Full dir",
+  "@termTitleVarFullDir": {
+    "description": "Short label for the {full_dir} terminal title template variable."
+  },
+  "termTitleVarBin": "Binary",
+  "@termTitleVarBin": {
+    "description": "Short label for the {bin} terminal title template variable."
+  },
+  "termTitleVarOsc": "OSC title",
+  "@termTitleVarOsc": {
+    "description": "Short label for the {title} terminal title template variable."
+  },
+  "termTitleVarServer": "Server",
+  "@termTitleVarServer": {
+    "description": "Short label for the {server} terminal title template variable."
+  },
+  "termTitleVarProto": "Protocol",
+  "@termTitleVarProto": {
+    "description": "Short label for the {proto} terminal title template variable."
+  },
+  "termTitleModeBlocks": "Blocks",
+  "@termTitleModeBlocks": {
+    "description": "Segmented mode label for visual block-based title editing."
+  },
+  "termTitleModeTemplate": "Template",
+  "@termTitleModeTemplate": {
+    "description": "Segmented mode label for raw template string title editing."
+  },
+  "termTitleOrder": "Order",
+  "@termTitleOrder": {
+    "description": "Section label for the ordered list of active title fields."
+  },
+  "termTitleSeparator": "Separator",
+  "@termTitleSeparator": {
+    "description": "Section label for choosing the separator between title fields."
+  },
+  "termTitleSepSpace": "Space",
+  "@termTitleSepSpace": {
+    "description": "Label for the space character separator option."
+  },
+  "termTitleEmptyTrack": "Tap fields below to add",
+  "@termTitleEmptyTrack": {
+    "description": "Placeholder shown when no visual title blocks are selected."
+  }
 }

@@ -1,7 +1,17 @@
 import 'dart:io';
-import 'package:flutter_test/flutter_test.dart';
 
+import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/route/dial_cancel.dart';
+import 'package:server_box/core/route/hop_pool.dart';
+import 'package:server_box/core/route/node_dialers.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
+import 'package:server_box/core/ssh/agent.dart';
 import 'package:server_box/core/ssh/config.dart';
+import 'package:server_box/core/ssh/identities.dart';
+import 'package:server_box/data/model/app/error.dart';
+import 'package:server_box/data/model/route/credential.dart' as route;
+import 'package:server_box/data/model/route/node.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 
 void main() {
   group('SSHConfig Tests', () {
@@ -59,10 +69,10 @@ Host myserver
       expect(servers, hasLength(1));
 
       final server = servers.first;
-      expect(server.base.name, 'myserver');
-      expect(server.ssh?.ip, '192.168.1.100');
-      expect(server.ssh?.user, 'admin');
-      expect(server.ssh?.port, 2222);
+      expect(server.name, 'myserver');
+      expect(server.host, '192.168.1.100');
+      expect(server.user, 'admin');
+      expect(server.port, 2222);
     });
 
     test('parseConfig handles missing HostName', () async {
@@ -86,10 +96,10 @@ Host simple
       expect(servers, hasLength(1));
 
       final server = servers.first;
-      expect(server.base.name, 'simple');
-      expect(server.ssh?.ip, 'example.com');
-      expect(server.ssh?.user, 'root'); // default user
-      expect(server.ssh?.port, 22); // default port
+      expect(server.name, 'simple');
+      expect(server.host, 'example.com');
+      expect(server.user, 'root'); // default user
+      expect(server.port, 22); // default port
     });
 
     test('parseConfig handles multiple hosts', () async {
@@ -112,20 +122,20 @@ Host server3
       final servers = await SSHConfig.parseConfig(configFile.path);
       expect(servers, hasLength(3));
 
-      expect(servers[0].base.name, 'server1');
-      expect(servers[0].ssh?.ip, '192.168.1.100');
-      expect(servers[0].ssh?.user, 'alice');
-      expect(servers[0].ssh?.port, 22);
+      expect(servers[0].name, 'server1');
+      expect(servers[0].host, '192.168.1.100');
+      expect(servers[0].user, 'alice');
+      expect(servers[0].port, 22);
 
-      expect(servers[1].base.name, 'server2');
-      expect(servers[1].ssh?.ip, '192.168.1.200');
-      expect(servers[1].ssh?.user, 'bob');
-      expect(servers[1].ssh?.port, 2222);
+      expect(servers[1].name, 'server2');
+      expect(servers[1].host, '192.168.1.200');
+      expect(servers[1].user, 'bob');
+      expect(servers[1].port, 2222);
 
-      expect(servers[2].base.name, 'server3');
-      expect(servers[2].ssh?.ip, 'example.com');
-      expect(servers[2].ssh?.user, 'charlie');
-      expect(servers[2].ssh?.port, 22);
+      expect(servers[2].name, 'server3');
+      expect(servers[2].host, 'example.com');
+      expect(servers[2].user, 'charlie');
+      expect(servers[2].port, 22);
     });
 
     test('parseConfig handles case insensitive keywords', () async {
@@ -140,10 +150,10 @@ host myserver
       expect(servers, hasLength(1));
 
       final server = servers.first;
-      expect(server.base.name, 'myserver');
-      expect(server.ssh?.ip, '192.168.1.100');
-      expect(server.ssh?.user, 'admin');
-      expect(server.ssh?.port, 2222);
+      expect(server.name, 'myserver');
+      expect(server.host, '192.168.1.100');
+      expect(server.user, 'admin');
+      expect(server.port, 2222);
     });
 
     test('parseConfig handles comments and empty lines', () async {
@@ -168,13 +178,13 @@ Host prodserver
       final servers = await SSHConfig.parseConfig(configFile.path);
       expect(servers, hasLength(2));
 
-      expect(servers[0].base.name, 'devserver');
-      expect(servers[0].ssh?.ip, '192.168.1.50');
-      expect(servers[0].ssh?.user, 'developer');
+      expect(servers[0].name, 'devserver');
+      expect(servers[0].host, '192.168.1.50');
+      expect(servers[0].user, 'developer');
 
-      expect(servers[1].base.name, 'prodserver');
-      expect(servers[1].ssh?.ip, '10.0.0.100');
-      expect(servers[1].ssh?.user, 'production');
+      expect(servers[1].name, 'prodserver');
+      expect(servers[1].host, '10.0.0.100');
+      expect(servers[1].user, 'production');
     });
 
     test('parseConfig handles wildcard hosts', () async {
@@ -192,10 +202,10 @@ Host myserver
       expect(servers, hasLength(1)); // Only named hosts, not wildcards
 
       final server = servers.first;
-      expect(server.base.name, 'myserver');
-      expect(server.ssh?.ip, '192.168.1.100');
-      expect(server.ssh?.user, 'defaultuser');
-      expect(server.ssh?.port, 2222);
+      expect(server.name, 'myserver');
+      expect(server.host, '192.168.1.100');
+      expect(server.user, 'defaultuser');
+      expect(server.port, 2222);
     });
 
     test('parseConfig handles IdentityFile', () async {
@@ -212,8 +222,8 @@ Host keyserver
       final server = servers.first;
       // A path, never a key-store id — asserting `keyId` here is what let the
       // bug ship: every reader looks that field up in `Stores.key`.
-      expect(server.ssh?.resolvedIdentityFiles.firstOrNull, '~/.ssh/special_key');
-      expect(server.ssh?.keyId, isNull);
+      expect(server.credential.identityFiles.firstOrNull, '~/.ssh/special_key');
+      expect(server.credential.keyIds, isEmpty);
     });
 
     test('IdentityAgent is the first one that applies, SSH_AUTH_SOCK unless '
@@ -233,9 +243,9 @@ Host env
 ''');
 
       final servers = await SSHConfig.parseConfig(configFile.path);
-      final agents = {for (final s in servers) s.base.name: s.ssh?.identityAgent};
+      final agents = {for (final s in servers) s.name: s.credential.identityAgent};
       // None of them asks for it.
-      expect(servers.where((s) => s.ssh!.forwardAgent), isEmpty);
+      expect(servers.where((s) => s.credential.forwardAgent), isEmpty);
 
       expect(agents, {
         'op': '~/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock',
@@ -262,7 +272,7 @@ Host *
 ''');
 
       final servers = await SSHConfig.parseConfig(configFile.path);
-      final paths = {for (final s in servers) s.base.name: s.ssh?.controlPath};
+      final paths = {for (final s in servers) s.name: s.node.controlPath};
 
       expect(paths, {'jump': '~/.ssh/cm-%C', 'off': null, 'plain': null});
     });
@@ -300,7 +310,7 @@ Host *
 ''');
 
       final servers = await SSHConfig.parseConfig(configFile.path);
-      final forwards = {for (final s in servers) s.base.name: s.ssh?.forwardAgent};
+      final forwards = {for (final s in servers) s.name: s.credential.forwardAgent};
 
       expect(forwards, {
         'fwd': true,
@@ -332,7 +342,7 @@ Host escaped
 ''');
 
       final servers = await SSHConfig.parseConfig(configFile.path);
-      final paths = {for (final s in servers) s.base.name: s.ssh?.resolvedIdentityFiles.firstOrNull};
+      final paths = {for (final s in servers) s.name: s.credential.identityFiles.firstOrNull};
 
       expect(paths['win'], r'C:\Users\me\.ssh\id_ed25519');
       expect(paths['quoted'], r'C:\Program Files\keys\a b');
@@ -365,8 +375,8 @@ Host keyserver
 ''');
 
       final server = (await SSHConfig.parseConfig(configFile.path)).single;
-      expect(server.ssh?.resolvedIdentityFiles.firstOrNull, '~/.ssh/key with spaces');
-      expect(server.ssh?.identityFiles, [
+      expect(server.credential.identityFiles.firstOrNull, '~/.ssh/key with spaces');
+      expect(server.credential.identityFiles, [
         '~/.ssh/key with spaces',
         '~/.ssh/fallback',
       ]);
@@ -384,11 +394,11 @@ Host "server with spaces"
       expect(servers, hasLength(1));
 
       final server = servers.first;
-      expect(server.base.name, 'server with spaces');
-      expect(server.ssh?.ip, '192.168.1.100');
-      expect(server.ssh?.user, 'admin user');
-      expect(server.ssh?.resolvedIdentityFiles.firstOrNull, '~/.ssh/key with spaces');
-      expect(server.ssh?.keyId, isNull);
+      expect(server.name, 'server with spaces');
+      expect(server.host, '192.168.1.100');
+      expect(server.user, 'admin user');
+      expect(server.credential.identityFiles.firstOrNull, '~/.ssh/key with spaces');
+      expect(server.credential.keyIds, isEmpty);
     });
 
     test('parseConfig handles invalid port values', () async {
@@ -414,14 +424,14 @@ Host high
       expect(servers, hasLength(4));
 
       // First server should use default port due to invalid port
-      expect(servers[0].base.name, 'badport');
-      expect(servers[0].ssh?.port, 22); // default port
+      expect(servers[0].name, 'badport');
+      expect(servers[0].port, 22); // default port
 
       // Second server should use specified port
-      expect(servers[1].base.name, 'goodserver');
-      expect(servers[1].ssh?.port, 2222);
-      expect(servers[2].ssh?.port, 22);
-      expect(servers[3].ssh?.port, 22);
+      expect(servers[1].name, 'goodserver');
+      expect(servers[1].port, 2222);
+      expect(servers[2].port, 22);
+      expect(servers[3].port, 22);
     });
 
     test('parseConfig imports each concrete host pattern', () async {
@@ -434,7 +444,7 @@ Host singleserver
 ''');
 
       final servers = await SSHConfig.parseConfig(configFile.path);
-      expect(servers.map((e) => e.base.name), [
+      expect(servers.map((e) => e.name), [
         'server1',
         'server2',
         'singleserver',
@@ -455,12 +465,12 @@ Host jumpserver
       final servers = await SSHConfig.parseConfig(configFile.path);
       expect(servers, hasLength(2));
 
-      final server = servers.firstWhere((e) => e.base.name == 'jumpserver');
-      final bastion = servers.firstWhere((e) => e.base.name == 'bastion');
-      expect(server.base.name, 'jumpserver');
-      expect(server.ssh?.ip, '192.168.1.100');
-      expect(server.ssh?.user, 'admin');
-      expect(server.ssh?.resolvedJumpIds, [bastion.base.id]);
+      final server = servers.firstWhere((e) => e.name == 'jumpserver');
+      final bastion = servers.firstWhere((e) => e.name == 'bastion');
+      expect(server.name, 'jumpserver');
+      expect(server.host, '192.168.1.100');
+      expect(server.user, 'admin');
+      expect(server.jumpServerIds, [bastion.id]);
     });
 
     test('preserves ProxyJump lists and user/port overrides', () async {
@@ -479,14 +489,61 @@ Host target
 ''');
 
       final servers = await SSHConfig.parseConfig(configFile.path);
-      final target = servers.firstWhere((e) => e.base.name == 'target');
-      final second = servers.firstWhere((e) => e.base.name == 'second');
+      final target = servers.firstWhere((e) => e.name == 'target');
+      final second = servers.firstWhere((e) => e.name == 'second');
       final override = servers.firstWhere(
-        (e) => e.base.id == target.ssh!.resolvedJumpIds.first,
+        (e) => e.id == target.jumpServerIds.first,
       );
-      expect(target.ssh?.resolvedJumpIds, [override.base.id, second.base.id]);
-      expect(override.ssh?.user, 'jumpuser');
-      expect(override.ssh?.port, 2200);
+      expect(target.jumpServerIds, [override.id, second.id]);
+      expect(override.user, 'jumpuser');
+      expect(override.port, 2200);
+    });
+
+    test('a user or port override of a jump keeps that jump\'s own jumps', () async {
+      await configFile.writeAsString('''
+Host edge
+  HostName edge.example.com
+
+Host bastion
+  HostName bastion.internal
+  ProxyJump edge
+
+Host target
+  HostName target.internal
+  ProxyJump ops@bastion:2200
+''');
+
+      final servers = await SSHConfig.parseConfig(configFile.path);
+      final target = servers.firstWhere((e) => e.name == 'target');
+      final edge = servers.firstWhere((e) => e.name == 'edge');
+      final override = servers.firstWhere(
+        (e) => e.id == target.jumpServerIds.single,
+      );
+      expect((override.host, override.user, override.port), (
+        'bastion.internal',
+        'ops',
+        2200,
+      ));
+      expect(override.jumpServerIds, [edge.id]);
+    });
+
+    test('a host whose only jump is dropped is dropped, not dialed directly', () async {
+      await configFile.writeAsString('''
+Host bad
+  HostName bad.internal
+  ProxyJump bad
+
+Host leaf
+  HostName leaf.internal
+  ProxyJump admin@bad:2200
+
+Host beyond
+  HostName beyond.internal
+  ProxyJump leaf
+''');
+
+      final servers = await SSHConfig.parseConfig(configFile.path);
+      expect(servers, isEmpty);
     });
 
     test('imports a direct ProxyJump host specification', () async {
@@ -497,15 +554,15 @@ Host target
 ''');
 
       final servers = await SSHConfig.parseConfig(configFile.path);
-      final target = servers.firstWhere((e) => e.base.name == 'target');
+      final target = servers.firstWhere((e) => e.name == 'target');
       final jump = servers.firstWhere(
-        (e) => e.base.id == target.ssh!.resolvedJumpIds.single,
+        (e) => e.id == target.jumpServerIds.single,
       );
-      expect(jump.ssh?.ip, 'bastion.example.com');
-      expect(jump.ssh?.user, 'deploy');
-      expect(jump.ssh?.port, 2200);
+      expect(jump.host, 'bastion.example.com');
+      expect(jump.user, 'deploy');
+      expect(jump.port, 2200);
       expect(
-        servers.where((e) => e.ssh?.ip == 'bastion.example.com'),
+        servers.where((e) => e.host == 'bastion.example.com'),
         hasLength(1),
       );
     });
@@ -522,12 +579,12 @@ Host target
 ''');
 
       final servers = await SSHConfig.parseConfig(configFile.path);
-      expect(servers.where((e) => e.base.name == 'broken'), isEmpty);
-      final target = servers.firstWhere((e) => e.base.name == 'target');
-      final jumps = target.ssh!.resolvedJumpIds;
+      expect(servers.where((e) => e.name == 'broken'), isEmpty);
+      final target = servers.firstWhere((e) => e.name == 'target');
+      final jumps = target.jumpServerIds;
       expect(jumps, hasLength(1));
       expect(
-        servers.firstWhere((e) => e.base.id == jumps.single).ssh?.ip,
+        servers.firstWhere((e) => e.id == jumps.single).host,
         'direct.example.com',
       );
     });
@@ -580,24 +637,24 @@ Host internal-server
       expect(servers, hasLength(5));
 
       // Check specific servers
-      final prodWeb = servers.firstWhere((s) => s.base.name == 'prod-web-01');
-      expect(prodWeb.ssh?.ip, '10.0.1.100');
-      expect(prodWeb.ssh?.user, 'deploy');
-      expect(prodWeb.ssh?.port, 22);
-      expect(prodWeb.ssh?.resolvedIdentityFiles.firstOrNull, '~/.ssh/production.pem');
-      expect(prodWeb.ssh?.keyId, isNull);
+      final prodWeb = servers.firstWhere((s) => s.name == 'prod-web-01');
+      expect(prodWeb.host, '10.0.1.100');
+      expect(prodWeb.user, 'deploy');
+      expect(prodWeb.port, 22);
+      expect(prodWeb.credential.identityFiles.firstOrNull, '~/.ssh/production.pem');
+      expect(prodWeb.credential.keyIds, isEmpty);
 
-      final prodDb = servers.firstWhere((s) => s.base.name == 'prod-db-01');
-      expect(prodDb.ssh?.ip, '10.0.1.200');
-      expect(prodDb.ssh?.user, 'ubuntu');
-      expect(prodDb.ssh?.port, 2222);
+      final prodDb = servers.firstWhere((s) => s.name == 'prod-db-01');
+      expect(prodDb.host, '10.0.1.200');
+      expect(prodDb.user, 'ubuntu');
+      expect(prodDb.port, 2222);
 
-      final dev = servers.firstWhere((s) => s.base.name == 'dev');
-      expect(dev.ssh?.ip, 'dev.example.com');
-      expect(dev.ssh?.user, 'developer');
-      expect(dev.ssh?.port, 22);
-      expect(dev.ssh?.resolvedIdentityFiles.firstOrNull, isNull);
-      expect(dev.ssh?.keyId, isNull);
+      final dev = servers.firstWhere((s) => s.name == 'dev');
+      expect(dev.host, 'dev.example.com');
+      expect(dev.user, 'developer');
+      expect(dev.port, 22);
+      expect(dev.credential.identityFiles.firstOrNull, isNull);
+      expect(dev.credential.keyIds, isEmpty);
     });
 
     group('_stripInlineComment', () {
@@ -635,6 +692,345 @@ Host internal-server
           r'''ProxyCommand sh -c "echo \# '#'"''',
         );
       });
+    });
+
+    group('ProxyJump alias preservation and %n expansion (#2145)', () {
+      test(
+        'ProxyJump user/port copy keeps original alias for %n across IdentityFile, IdentityAgent, and ProxyCommand',
+        () async {
+          final aliasTempDir = await Directory.systemTemp.createTemp(
+            'ssh_config_alias_test_',
+          );
+          addTearDown(() async {
+            if (await aliasTempDir.exists()) {
+              await aliasTempDir.delete(recursive: true);
+            }
+          });
+
+          // Create key file named after the OpenSSH alias (`bastion`), NOT the
+          // copy's display name (`bastion (ops@2200)`).
+          final expectedKey = File('${aliasTempDir.path}/bastion-ops-2200');
+          await expectedKey.writeAsString('FAKE-OPENSSH-KEY');
+
+          final aliasConfigFile = File('${aliasTempDir.path}/config');
+          await aliasConfigFile.writeAsString('''
+Host bastion
+  HostName 10.0.0.10
+  User admin
+  Port 22
+  IdentityFile ${aliasTempDir.path}/%n-%r-%p
+  IdentityAgent ${aliasTempDir.path}/agent-%n
+  ControlPath ${aliasTempDir.path}/cm-%n-%r-%p
+
+Host app
+  HostName 10.0.1.20
+  User deploy
+  ProxyJump ops@bastion:2200
+
+Host via-raw
+  HostName 10.0.2.30
+  User deploy
+  ProxyJump ops@192.0.2.9:2222
+''');
+
+          final drafts = await SSHConfig.parseConfig(aliasConfigFile.path);
+          final jumpCopy = drafts.singleWhere(
+            (d) => d.name == 'bastion (ops@2200)',
+          );
+          final directRaw = drafts.singleWhere(
+            (d) => d.name == 'ops@192.0.2.9:2222',
+          );
+          expect(jumpCopy.node.alias, 'bastion');
+          expect(directRaw.node.alias, '192.0.2.9');
+
+          // Persisted SshNode retains `alias` through `toServer`.
+          final saved = jumpCopy.toServer(
+            jumpNodeIds: (_) => const [],
+            tailscaleAccountName: (_) => null,
+          );
+          final sshNode = saved.nodes.whereType<SshNode>().single;
+          final sshCred = saved.credentials
+              .whereType<route.SshCredential>()
+              .single;
+          expect(sshNode.alias, 'bastion');
+
+          // IdentityFile expands `%n` to `bastion`, locating `bastion-ops-2200`.
+          final resolvedKeys = resolvePrivateKeys(
+            sshNode,
+            sshCred,
+            via: null,
+            originalHost: saved.spi.name,
+          );
+          expect(resolvedKeys.values, contains('FAKE-OPENSSH-KEY'));
+          final resolvedKeysAsync = await resolvePrivateKeysAsync(
+            sshNode,
+            sshCred,
+            via: null,
+            originalHost: saved.spi.name,
+          );
+          expect(resolvedKeysAsync.values, contains('FAKE-OPENSSH-KEY'));
+
+          // DialTarget, RouteDialContext.resolveChainIdentityFiles,
+          // ControlPath, and ProxyCommand expand `%n` to `bastion`.
+          final dialCtx = RouteDialContext(
+            spi: saved.spi,
+            serverNamesById: {saved.spi.id: saved.spi.name},
+            nodesById: {sshNode.id: sshNode},
+            credentialsById: {sshCred.id: sshCred},
+            tailscaleAccountsById: const {},
+          );
+          final chainKeys = await dialCtx.resolveChainIdentityFiles(
+            sshNode,
+            cancel: DialCancel(),
+          );
+          expect(chainKeys.values, contains('FAKE-OPENSSH-KEY'));
+          expect(
+            SSHConfig.expandControlPath(
+              sshNode.controlPath!,
+              hostname: sshNode.host,
+              remoteUser: sshCred.user,
+              originalHost: sshNode.tokenOriginalHost(saved.spi.name),
+              port: sshNode.port,
+            ),
+            '${aliasTempDir.path}/cm-bastion-ops-2200',
+          );
+
+          final target = DialTarget.forNode(sshNode, context: dialCtx);
+          expect(target.originalHost, 'bastion');
+          expect(
+            CommandNodeDialer.expandCommand(
+              const CommandNode(
+                id: 'cmd',
+                ownerServerId: 's',
+                command: 'nc -X connect %n %p',
+              ),
+              next: target,
+              context: dialCtx,
+            ),
+            'nc -X connect bastion 2200',
+          );
+
+          // IdentityAgent expands `%n` to `bastion` (not display name) across
+          // all platforms.
+          expect(
+            SSHConfig.expandIdentityAgent(
+              sshCred.identityAgent!,
+              hostname: sshNode.host,
+              remoteUser: sshCred.user,
+              originalHost: sshNode.tokenOriginalHost(saved.spi.name),
+              port: sshNode.port,
+            ),
+            '${aliasTempDir.path}/agent-bastion',
+          );
+
+          // Live agent dial assertions use a Unix socket path on POSIX and a
+          // named pipe fixture on Windows, where non-pipe paths are rejected.
+          if (sshAgentSupported && !Platform.isWindows) {
+            await expectLater(
+              openSshAgent(
+                sshNode,
+                sshCred,
+                via: null,
+                hasOtherAuth: false,
+                originalHost: saved.spi.name,
+              ),
+              throwsA(
+                predicate<Object>(
+                  (e) =>
+                      e.toString().contains(
+                        '${aliasTempDir.path}/agent-bastion',
+                      ) &&
+                      !e.toString().contains('bastion (ops@2200)'),
+                ),
+              ),
+            );
+            final connector = sshAgentConnector(
+              sshNode,
+              sshCred,
+              via: null,
+              originalHost: saved.spi.name,
+            );
+            expect(connector, isNotNull);
+            await expectLater(
+              connector!(),
+              throwsA(
+                predicate<Object>(
+                  (e) =>
+                      e.toString().contains(
+                        '${aliasTempDir.path}/agent-bastion',
+                      ) &&
+                      !e.toString().contains('bastion (ops@2200)'),
+                ),
+              ),
+            );
+          } else if (sshAgentSupported && Platform.isWindows) {
+            final pipeCred = sshCred.copyWith(
+              identityAgent: () => '//./pipe/sb-test-agent-%n',
+            );
+            await expectLater(
+              openSshAgent(
+                sshNode,
+                pipeCred,
+                via: null,
+                hasOtherAuth: false,
+                originalHost: saved.spi.name,
+              ),
+              throwsA(
+                predicate<Object>(
+                  (e) =>
+                      e.toString().contains('//./pipe/sb-test-agent-bastion') &&
+                      !e.toString().contains('bastion (ops@2200)'),
+                ),
+              ),
+            );
+            final connector = sshAgentConnector(
+              sshNode,
+              pipeCred,
+              via: null,
+              originalHost: saved.spi.name,
+            );
+            expect(connector, isNotNull);
+            await expectLater(
+              connector!(),
+              throwsA(
+                predicate<Object>(
+                  (e) =>
+                      e.toString().contains('//./pipe/sb-test-agent-bastion') &&
+                      !e.toString().contains('bastion (ops@2200)'),
+                ),
+              ),
+            );
+          }
+
+          // HopPoolKey and SpiRouteQuery.routeSignatureOf track alias changes
+          // and treat whitespace-only aliases identically to null.
+          final withoutAlias = sshNode.copyWith(alias: () => null);
+          final blankAlias = sshNode.copyWith(alias: () => '   ');
+          final poolWithAlias = HopPoolKey.forNode(
+            sshNode,
+            nodesById: {sshNode.id: sshNode},
+            credentialsById: {sshCred.id: sshCred},
+            tailscaleAccountsById: const {},
+          );
+          final poolWithoutAlias = HopPoolKey.forNode(
+            withoutAlias,
+            nodesById: {withoutAlias.id: withoutAlias},
+            credentialsById: {sshCred.id: sshCred},
+            tailscaleAccountsById: const {},
+          );
+          final poolBlankAlias = HopPoolKey.forNode(
+            blankAlias,
+            nodesById: {blankAlias.id: blankAlias},
+            credentialsById: {sshCred.id: sshCred},
+            tailscaleAccountsById: const {},
+          );
+          expect(
+            poolWithAlias.configDigest,
+            isNot(poolWithoutAlias.configDigest),
+          );
+          expect(poolBlankAlias.configDigest, poolWithoutAlias.configDigest);
+
+          final sigWithAlias = SpiRouteQuery.routeSignatureOf(
+            saved.spi,
+            nodesById: {sshNode.id: sshNode},
+            credentialsById: {sshCred.id: sshCred},
+          );
+          final sigWithoutAlias = SpiRouteQuery.routeSignatureOf(
+            saved.spi,
+            nodesById: {withoutAlias.id: withoutAlias},
+            credentialsById: {sshCred.id: sshCred},
+          );
+          final sigBlankAlias = SpiRouteQuery.routeSignatureOf(
+            saved.spi,
+            nodesById: {blankAlias.id: blankAlias},
+            credentialsById: {sshCred.id: sshCred},
+          );
+          expect(sigWithAlias, isNot(sigWithoutAlias));
+          expect(sigBlankAlias, sigWithoutAlias);
+
+          // Without an alias (or with whitespace-only alias), `%n` falls back
+          // to the owning server's name.
+          final fallbackTarget = DialTarget.forNode(
+            withoutAlias,
+            context: RouteDialContext(
+              spi: saved.spi,
+              serverNamesById: {saved.spi.id: saved.spi.name},
+              nodesById: {withoutAlias.id: withoutAlias},
+              credentialsById: {sshCred.id: sshCred},
+              tailscaleAccountsById: const {},
+            ),
+          );
+          expect(fallbackTarget.originalHost, 'bastion (ops@2200)');
+          expect(
+            DialTarget.forNode(
+              blankAlias,
+              context: RouteDialContext(
+                spi: saved.spi,
+                serverNamesById: {saved.spi.id: saved.spi.name},
+                nodesById: {blankAlias.id: blankAlias},
+                credentialsById: {sshCred.id: sshCred},
+                tailscaleAccountsById: const {},
+              ),
+            ).originalHost,
+            'bastion (ops@2200)',
+          );
+        },
+      );
+
+      test(
+        'expandIdentityFile expands tokens in a single pass without double-expanding %n',
+        () {
+          expect(
+            SSHConfig.expandIdentityFile(
+              '/tmp/%n-%p-%r-%%p',
+              hostname: '10.0.0.10',
+              remoteUser: 'ops',
+              originalHost: 'box-%p-%r',
+              port: 2200,
+            ),
+            '/tmp/box-%p-%r-2200-ops-%p',
+          );
+        },
+      );
+
+      test(
+        'ProxyCommand rejects unsafe characters in SshNode.alias when substituting %n',
+        () {
+          const cred = route.SshCredential(
+            id: 'c-bad',
+            ownerServerId: 's-bad',
+            user: 'ops',
+          );
+          const unsafeAliasNode = SshNode(
+            id: 'n-bad',
+            ownerServerId: 's-bad',
+            host: '10.0.0.10',
+            port: 22,
+            credentialId: 'c-bad',
+            alias: 'bastion;id',
+          );
+          final ctx = RouteDialContext(
+            spi: const Spi(id: 's-bad', name: 'bastion'),
+            serverNamesById: const {'s-bad': 'bastion'},
+            nodesById: const {'n-bad': unsafeAliasNode},
+            credentialsById: const {'c-bad': cred},
+            tailscaleAccountsById: const {},
+          );
+          final target = DialTarget.forNode(unsafeAliasNode, context: ctx);
+          expect(
+            () => CommandNodeDialer.expandCommand(
+              const CommandNode(
+                id: 'cmd',
+                ownerServerId: 's-bad',
+                command: 'nc %n %p',
+              ),
+              next: target,
+              context: ctx,
+            ),
+            throwsA(isA<SSHErr>()),
+          );
+        },
+      );
     });
   });
 }

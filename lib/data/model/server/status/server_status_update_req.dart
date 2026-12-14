@@ -201,6 +201,7 @@ ServerStatus _createWorkingStatus(ServerStatus source, SystemType system) {
     temps: Temperatures(),
     system: system,
     diskIO: DiskIO.copy(source.diskIO),
+    lastSampleAt: source.lastSampleAt,
     err: source.err,
   )
   // Carried, not reset. `_applyMore` only writes these when the response has

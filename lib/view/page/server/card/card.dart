@@ -446,6 +446,7 @@ class ServerCard extends StatelessWidget {
                                   ServerCardFocus.chartSpec(
                                     focus,
                                     stale: stale != null,
+                                    staleAt: stale,
                                     height: ServerCardSizes.chart,
                                     areaFill: false,
                                     showEndDot: true,
@@ -696,6 +697,7 @@ class ServerCard extends StatelessWidget {
             readings,
             focus: focus,
             stale: stale != null,
+            staleAt: stale,
             twoColumns: twoColumns,
             layoutStyle: layoutStyle,
             arrival: arrival,
@@ -726,6 +728,7 @@ class ServerCard extends StatelessWidget {
     ServerCardReadings readings, {
     required ServerMetric? focus,
     required bool stale,
+    DateTime? staleAt,
     required bool twoColumns,
     required StatusLayoutStyle layoutStyle,
     required Animation<double> arrival,
@@ -773,6 +776,7 @@ class ServerCard extends StatelessWidget {
                   name: srv.spi.name,
                   openness: t,
                   stale: stale,
+                  staleAt: staleAt,
                   twoColumns: twoColumns,
                   selected: selected,
                   onTap: onTap,

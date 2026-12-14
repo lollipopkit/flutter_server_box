@@ -197,7 +197,7 @@ jobs:
           emit winget '^\.github/(workflows/(analysis|build)\.yml$|winget/)|^scripts/release/winget\.sh$'
           emit linux_packaging '^\.github/workflows/(analysis|build)\.yml$|^linux/packaging/|^scripts/release/(install-nfpm|package-linux-native|flathub)\.sh$'
           emit docker '^\.github/workflows/analysis\.yml$|^monitor/(src/stacks/|src/container_backups\.rs$|src/api/(stacks|container_backups)\.rs$|tests/stacks_docker\.rs$|tests/apps/)|^crates/sbm_parser/src/(stack|container_backup)\.rs$'
-          emit dual_transport_e2e "$shared|^lib/(core/(route/|ssh/|monitor/|tailscale/|utils/(transport_failover|server_tcp)\.dart)|data/(model/(route/|file/file_ref\.dart|server/(capabilities|server_private_info|ssh_credential)\.dart|server/monitor/|terminal/shell_backend\.dart)|store/(server|node|credential|pending_ref)\.dart|provider/(server/|port_forward\.dart)|terminal/terminal_session\.dart|file/(transfer|transfer_status|transfer_worker)\.dart|file/backend/)|view/page/file/(server_file|sftp|send_to)\.dart)|^test/(e2e/dual_transport_failover_e2e_test|helpers/route_fixture)\.dart$|^monitor/src/(api/|cli/|core/|db/|pty\.rs)"
+          emit dual_transport_e2e "$shared|^lib/(core/(route/|ssh/|monitor/|tailscale/|utils/(transport_failover|server_tcp)\.dart)|data/(model/(route/|file/file_ref\.dart|server/(capabilities|host_cert_authority|server_private_info|ssh_credential)\.dart|server/monitor/|terminal/shell_backend\.dart)|store/(server|node|credential|pending_ref)\.dart|provider/(server/|port_forward\.dart)|terminal/terminal_session\.dart|file/(transfer|transfer_status|transfer_worker)\.dart|file/backend/)|view/page/file/(server_file|sftp|send_to)\.dart)|^test/(flutter_test_config|e2e/(dual_transport_failover_e2e_test|routes_local_e2e_test)|helpers/(route_fixture|route_e2e_harness|test_db|rust_lib_helper))\.dart$|^monitor/src/(api/|cli/|core/|db/|pty\.rs)"
 
       # Which Dart tests run, and on how many runners
       # (`scripts/ci/plan_tests.py`): on a pull request, the ones whose own
@@ -428,7 +428,7 @@ jobs:
       # process per test costs more there than running side by side saves
       # (225 s against cargo test's 209 s for the same tests).
       - if: matrix.os == 'ubuntu-latest' && matrix.part != 'clippy' && steps.plan.outputs.skip != 'true'
-        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
         with:
           tool: cargo-nextest
 
@@ -538,11 +538,11 @@ jobs:
           CARGO_PROFILE_DEV_DEBUG: line-tables-only
         run: cargo build -p server_box_monitor
 
-      - name: Run dual-transport failover e2e
+      - name: Run dual-transport failover and Tier 1 routes e2e
         env:
           SBM_E2E_REQUIRED: "1"
           SBM_E2E_MONITOR_BIN: target/debug/server_box_monitor
-        run: env -u RUSTUP_TOOLCHAIN flutter test --timeout 60s test/e2e/dual_transport_failover_e2e_test.dart
+        run: env -u RUSTUP_TOOLCHAIN flutter test --timeout 60s test/e2e/dual_transport_failover_e2e_test.dart test/e2e/routes_local_e2e_test.dart
 
   monitorFrontend:
     name: Monitor frontend
@@ -556,7 +556,7 @@ jobs:
           lfs: true
           persist-credentials: false
           submodules: recursive
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
           cache: npm
@@ -605,7 +605,7 @@ jobs:
         with:
           lfs: true
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
           cache: npm
@@ -741,7 +741,7 @@ jobs:
           lfs: true
           persist-credentials: false
           submodules: recursive
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
           cache: npm
@@ -893,6 +893,18 @@ jobs:
             <key>com.apple.security.network.client</key>
             <true/>
             <key>com.apple.security.network.server</key>
+            <true/>
+          </dict>
+          </plist>
+          EOF
+          cat > macos/StatusWidget/StatusWidget.entitlements <<'EOF'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>com.apple.security.app-sandbox</key>
+            <true/>
+            <key>com.apple.security.network.client</key>
             <true/>
           </dict>
           </plist>

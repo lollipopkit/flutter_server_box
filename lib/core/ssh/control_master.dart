@@ -56,7 +56,7 @@ Future<SSHSocket?> openThroughMasterNode(
     template: template,
     hostname: jump.host,
     remoteUser: user,
-    originalHost: originalHost,
+    originalHost: jump.tokenOriginalHost(originalHost),
     jumpPort: jump.port,
     host: host,
     port: port,

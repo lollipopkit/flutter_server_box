@@ -5,7 +5,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/system.dart';
+import 'package:server_box/data/provider/server/metric.dart';
 import 'package:server_box/data/provider/server/monitor_http_source.dart';
+import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/res/status.dart';
 
 import '../../helpers/fake_agent_health.dart';
@@ -137,10 +139,17 @@ void main() {
     pwd: pwd,
   );
 
-  Future<MonitorHttpDataSource> openSource({String pwd = 'pw'}) async {
+  Future<MonitorHttpDataSource> openSource({
+    String pwd = 'pw',
+    DateTime Function()? clock,
+  }) async {
     final spi = makeSpi(pwd: pwd);
     final lease = await RouteDialService.acquireMonitor(spi);
-    return MonitorHttpDataSource.fromRouteLease(lease, spi: spi);
+    return MonitorHttpDataSource.fromRouteLease(
+      lease,
+      spi: spi,
+      clock: clock,
+    );
   }
 
   test('matches compares underlying Monitor route config digest', () async {
@@ -235,4 +244,74 @@ void main() {
     expect(caps.version, '1.2.3');
     expect(source.exec, isNotNull);
   });
+
+  test(
+    'lastSampleAt prevents false staleness after baseline poll + seeded history and detects frozen agent timestamps',
+    () async {
+      var now = DateTime.utc(2026, 6, 1, 12, 1, 0);
+      final source = await openSource(clock: () => now);
+      addTearDown(source.close);
+
+      // Poll #1 has a skewed remote timestamp and awaits counter baseline.
+      final first = await source.fetchStatus(InitStatus.status);
+      expect(first.history.isEmpty, isTrue);
+      expect(first.lastSampleAt, now);
+
+      // Seed older agent history (from 6 minutes earlier).
+      final seeded = await source.fetchHistory(minutes: 30, maxPoints: 50);
+      first.history.seed([seeded.first]);
+      expect(
+        serverStaleSince(ServerState(spi: source.spi, status: first), now: now),
+        isNull,
+      );
+
+      // Polling again while the agent returns the exact same instant (even
+      // formatted differently as +00:00 instead of Z) does not advance
+      // lastSampleAt, so a frozen collector turns stale after 30s.
+      metricsBody = {
+        ...metricsBody,
+        'timestamp': '2026-06-01T12:00:00+00:00',
+      };
+      now = now.add(const Duration(seconds: 35));
+      final frozen = await source.fetchStatus(first);
+      expect(frozen.lastSampleAt, DateTime.utc(2026, 6, 1, 12, 1, 0));
+      expect(
+        serverStaleSince(
+          ServerState(spi: source.spi, status: frozen),
+          now: now,
+        ),
+        DateTime.utc(2026, 6, 1, 12, 1, 0),
+      );
+
+      // Once the agent advances its timestamp (even still behind local clock),
+      // lastSampleAt advances and staleness clears.
+      metricsBody = {
+        ...metricsBody,
+        'timestamp': '2026-06-01T12:00:05Z',
+        'network': {'rx_bytes': 6024, 'tx_bytes': 3012},
+      };
+      final recovered = await source.fetchStatus(frozen);
+      expect(recovered.lastSampleAt, now);
+      expect(
+        serverStaleSince(
+          ServerState(spi: source.spi, status: recovered),
+          now: now,
+        ),
+        isNull,
+      );
+
+      // Non-empty unparseable timestamps fall back to receipt time instead of
+      // being mistaken for a frozen collector.
+      now = now.add(const Duration(seconds: 40));
+      metricsBody = {
+        ...metricsBody,
+        'timestamp': 'not-a-timestamp',
+      };
+      final unparseable1 = await source.fetchStatus(recovered);
+      expect(unparseable1.lastSampleAt, now);
+      now = now.add(const Duration(seconds: 40));
+      final unparseable2 = await source.fetchStatus(unparseable1);
+      expect(unparseable2.lastSampleAt, now);
+    },
+  );
 }

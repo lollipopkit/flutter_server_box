@@ -12,12 +12,17 @@ library;
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/ssh/algorithms.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
+import 'package:server_box/data/model/route/node.dart';
 
 void main() {
   const modern = SSHAlgorithms();
-  const plain = SshCredential(ip: '10.0.0.1');
-  const optedIn = SshCredential(ip: '10.0.0.1', allowLegacyAlgorithms: true);
+  const plain = SshNode(id: 'n', host: '10.0.0.1', credentialId: 'c');
+  const optedIn = SshNode(
+    id: 'n',
+    host: '10.0.0.1',
+    credentialId: 'c',
+    legacyAlgorithms: true,
+  );
 
   List<String> names(Iterable<Object?> algorithms) =>
       [for (final a in algorithms) (a as dynamic).name as String];
@@ -56,10 +61,10 @@ void main() {
           expect(
             names(offered.hostkey).where(mlDsa),
             isEmpty,
-            reason: 'legacy: ${ssh.allowLegacyAlgorithms}, ca: $ca, '
+            reason: 'legacy: ${ssh.legacyAlgorithms}, ca: $ca, '
                 'pinned: $pinned',
           );
-          final base = ssh.allowLegacyAlgorithms
+          final base = ssh.legacyAlgorithms
               ? SshAlgorithms.legacy
               : modern;
           expect(names(offered.kex), names(base.kex));

@@ -127,9 +127,12 @@ object WidgetStore {
         /** When the stored token lapses, seconds since epoch. Zero means there
          *  is none — the app could not reach the agent when it last published. */
         val tokenExpiresAt: Long,
-        /** Monitor route node ID whose endpoint-scoped token (`widget2:...`) is
+        /** Monitor route node ID whose endpoint-scoped token (`widget2:` / `widget3:`) is
          *  stored in Keystore, or null for legacy `widget:<serverId>`. */
         val nodeId: String? = null,
+        /** Non-secret agent `client_id` (`widget3:<hash>`, etc.) that issued
+         *  the stored token, or null when written by an older publisher. */
+        val tokenClientId: String? = null,
     ) {
         fun toJson(): JSONObject = JSONObject()
             .put("id", id)
@@ -141,6 +144,7 @@ object WidgetStore {
             .apply { certSha256?.let { put("certSha256", it) } }
             .apply { fallbackAddr?.let { put("fallbackAddr", it) } }
             .apply { nodeId?.let { put("nodeId", it) } }
+            .apply { tokenClientId?.let { put("clientId", it) } }
 
         companion object {
             fun fromJson(o: JSONObject): WidgetServer? {
@@ -150,6 +154,11 @@ object WidgetStore {
                 val endpointNodeId = directNodeId ?: o.optJSONArray("endpoints")
                     ?.optJSONObject(0)
                     ?.optString("nodeId")
+                    ?.takeIf { it.isNotEmpty() }
+                val directClientId = o.optString("clientId").takeIf { it.isNotEmpty() }
+                val endpointClientId = directClientId ?: o.optJSONArray("endpoints")
+                    ?.optJSONObject(0)
+                    ?.optString("clientId")
                     ?.takeIf { it.isNotEmpty() }
                 return WidgetServer(
                     id = id,
@@ -162,6 +171,7 @@ object WidgetStore {
                     allowInsecure = o.optBoolean("allowInsecure", false),
                     tokenExpiresAt = o.optLong("tokenExpiresAt", 0L),
                     nodeId = endpointNodeId,
+                    tokenClientId = endpointClientId,
                 )
             }
         }
@@ -248,8 +258,35 @@ object WidgetStore {
 
     // MARK: - Tokens
 
-    fun token(context: Context, id: String, expectedAddr: String? = null): String? {
-        val addr = expectedAddr ?: server(context, id)?.addr
+    private data class DecodedToken(
+        val token: String,
+        val primaryAddr: String?,
+        val fallbackAddr: String?,
+    )
+
+    private fun decodeTokenPlaintext(plaintext: String): DecodedToken? {
+        if (plaintext.isEmpty()) return null
+        if (plaintext.startsWith("{")) {
+            val obj = runCatching { JSONObject(plaintext) }.getOrNull()
+            if (obj != null && obj.optInt("__v", 0) == 1) {
+                val tok = obj.optString("t")
+                val boundAddr = obj.optString("a")
+                val boundFallback = obj.optString("f")
+                    .takeIf { it.isNotEmpty() }
+                    ?.let { normalizeAddr(it) }
+                    ?.takeIf { it.isNotEmpty() }
+                if (tok.isEmpty()) return null
+                return DecodedToken(
+                    token = tok,
+                    primaryAddr = boundAddr.takeIf { it.isNotEmpty() }?.let { normalizeAddr(it) },
+                    fallbackAddr = boundFallback,
+                )
+            }
+        }
+        return DecodedToken(token = plaintext, primaryAddr = null, fallbackAddr = null)
+    }
+
+    private fun decryptToken(context: Context, id: String): DecodedToken? {
         val stored = committedTokenMap(context)[id] ?: return null
         return try {
             val blob = Base64.decode(stored, Base64.NO_WRAP)
@@ -261,20 +298,7 @@ object WidgetStore {
                 GCMParameterSpec(TAG_BITS, blob, 0, IV_BYTES),
             )
             val plaintext = String(cipher.doFinal(blob, IV_BYTES, blob.size - IV_BYTES), Charsets.UTF_8)
-            if (plaintext.startsWith("{")) {
-                val obj = runCatching { JSONObject(plaintext) }.getOrNull()
-                if (obj != null && obj.optInt("__v", 0) == 1) {
-                    val tok = obj.optString("t")
-                    val boundAddr = obj.optString("a")
-                    if (tok.isEmpty()) return null
-                    if (boundAddr.isNotEmpty()) {
-                        val expected = addr?.let { normalizeAddr(it) } ?: return null
-                        if (normalizeAddr(boundAddr) != expected) return null
-                    }
-                    return tok
-                }
-            }
-            plaintext
+            decodeTokenPlaintext(plaintext)
         } catch (e: Exception) {
             // A key the Keystore no longer has — a restore onto another device,
             // or a lock-screen change that invalidated it. The ciphertext is
@@ -286,8 +310,64 @@ object WidgetStore {
         }
     }
 
+    fun token(context: Context, id: String, expectedAddr: String? = null): String? {
+        val expected = (expectedAddr ?: server(context, id)?.addr)
+            ?.let { normalizeAddr(it) }
+            ?.takeIf { it.isNotEmpty() }
+            ?: return null
+        val decoded = decryptToken(context, id) ?: return null
+        val boundAddr = decoded.primaryAddr
+        if (boundAddr != null) {
+            return if (boundAddr == expected) decoded.token else null
+        }
+        // Legacy pre-envelope token: require the current persisted server row
+        // to still point at [expected].
+        val current = server(context, id) ?: return null
+        return if (normalizeAddr(current.addr) == expected) decoded.token else null
+    }
+
+    /**
+     * Returns the stored token for [id] only when it belongs to [primaryAddr]
+     * and permits sending to [requestBase] (either the bound primary address
+     * or its bound fallback address).
+     */
+    fun tokenForRequest(
+        context: Context,
+        id: String,
+        requestBase: String,
+        primaryAddr: String,
+    ): String? {
+        val expectedPrimary = normalizeAddr(primaryAddr)
+        val targetBase = normalizeAddr(requestBase)
+        if (expectedPrimary.isEmpty() || targetBase.isEmpty()) return null
+        val decoded = decryptToken(context, id) ?: return null
+        val boundPrimary = decoded.primaryAddr
+        if (boundPrimary != null) {
+            if (boundPrimary != expectedPrimary) return null
+            if (targetBase == boundPrimary) return decoded.token
+            val boundFallback = decoded.fallbackAddr
+            if (boundFallback != null && targetBase == boundFallback) return decoded.token
+            return null
+        }
+        val current = server(context, id) ?: return null
+        val currentPrimary = normalizeAddr(current.addr)
+        if (currentPrimary != expectedPrimary) return null
+        if (targetBase == currentPrimary) return decoded.token
+        val currentFallback = current.fallbackAddr?.let { normalizeAddr(it) }
+        if (!currentFallback.isNullOrEmpty() && targetBase == currentFallback) {
+            return decoded.token
+        }
+        return null
+    }
+
     @Synchronized
-    fun setToken(context: Context, id: String, token: String?, boundAddr: String? = null): Boolean {
+    fun setToken(
+        context: Context,
+        id: String,
+        token: String?,
+        boundAddr: String? = null,
+        boundFallbackAddr: String? = null,
+    ): Boolean {
         val prefs = context.getSharedPreferences(TOKEN_PREFS, Context.MODE_PRIVATE)
         val priorTokens = committedTokenMap(context)
         val nextTokens = HashMap(priorTokens)
@@ -295,11 +375,14 @@ object WidgetStore {
             nextTokens.remove(id)
         } else {
             val encodedBlob = try {
-                val payload = if (!boundAddr.isNullOrBlank()) {
+                val normPrimary = boundAddr?.let { normalizeAddr(it) }?.takeIf { it.isNotEmpty() }
+                val normFallback = boundFallbackAddr?.let { normalizeAddr(it) }?.takeIf { it.isNotEmpty() }
+                val payload = if (normPrimary != null) {
                     JSONObject()
                         .put("__v", 1)
                         .put("t", token)
-                        .put("a", normalizeAddr(boundAddr))
+                        .put("a", normPrimary)
+                        .apply { normFallback?.let { put("f", it) } }
                         .toString()
                 } else {
                     token
@@ -340,6 +423,20 @@ object WidgetStore {
             hasUncommittedTokenFailure = true
         }
         return committed
+    }
+
+    /**
+     * Removes the stored credential for [id] only if it still matches
+     * [rejected], preventing a delayed 401/403 from deleting a replacement
+     * token written concurrently by [publish].
+     */
+    @Synchronized
+    fun invalidateToken(context: Context, id: String, rejected: String): Boolean {
+        if (rejected.isEmpty()) return true
+        if (!committedTokenMap(context).containsKey(id)) return true
+        val decoded = decryptToken(context, id) ?: return true
+        if (decoded.token != rejected) return true
+        return setToken(context, id, null)
     }
 
     /**
@@ -389,13 +486,22 @@ object WidgetStore {
     // MARK: - The channel payload
 
     /**
-     * Ensures any existing stored credential for [id] is bound to [addr] in a
-     * v1 envelope so a subsequent address change cannot inherit an unbound
-     * pre-envelope token if deferred clearing fails. Returns true if no token
-     * exists, the token is already bound, or binding succeeded.
+     * Ensures any existing stored credential for [id] is bound to [addr] (and
+     * [fallbackAddr]) in a v1 envelope so a legacy unbound token or removed
+     * fallback address cannot outlive a publish. If the stored token is already
+     * bound to a different primary address (e.g. a prior deferred clear failed),
+     * deletes the mismatched ciphertext so retries converge cleanly.
      */
     @Synchronized
-    private fun ensureBoundToAddress(context: Context, id: String, addr: String): Boolean {
+    private fun ensureBoundToAddress(
+        context: Context,
+        id: String,
+        addr: String,
+        fallbackAddr: String? = null,
+        clearIfPrimaryMismatch: Boolean = false,
+    ): Boolean {
+        val normPrimary = normalizeAddr(addr)
+        val normFallback = fallbackAddr?.let { normalizeAddr(it) }?.takeIf { it.isNotEmpty() }
         val stored = committedTokenMap(context)[id] ?: return true
         val rawPlaintext = try {
             val blob = Base64.decode(stored, Base64.NO_WRAP)
@@ -411,14 +517,26 @@ object WidgetStore {
             Log.w(TAG, "Could not inspect widget token for address binding: ${e.message}")
             return false
         }
-        if (rawPlaintext.startsWith("{")) {
-            val obj = runCatching { JSONObject(rawPlaintext) }.getOrNull()
-            if (obj != null && obj.optInt("__v", 0) == 1 && obj.optString("a").isNotEmpty()) {
+        val decoded = decodeTokenPlaintext(rawPlaintext) ?: return true
+        if (decoded.primaryAddr != null) {
+            if (decoded.primaryAddr != normPrimary) {
+                return if (clearIfPrimaryMismatch) {
+                    setToken(context, id, null)
+                } else {
+                    false
+                }
+            }
+            if (decoded.fallbackAddr == normFallback) {
                 return true
             }
         }
-        if (rawPlaintext.isEmpty()) return true
-        return setToken(context, id, rawPlaintext, boundAddr = addr)
+        return setToken(
+            context,
+            id,
+            decoded.token,
+            boundAddr = normPrimary,
+            boundFallbackAddr = normFallback,
+        )
     }
 
     /**
@@ -455,7 +573,8 @@ object WidgetStore {
                 // beside it reports a working credential, so nothing ever asks
                 // for a real one. Matches `AppDelegate.swift`'s `sameEndpoint`.
                 val stored = server(context, parsed.id)
-                val sameEndpoint = stored?.addr == parsed.addr
+                val sameEndpoint = stored != null &&
+                    normalizeAddr(stored.addr) == normalizeAddr(parsed.addr)
 
                 val token = entry.optString("token")
                 var tokenPersisted = true
@@ -465,6 +584,7 @@ object WidgetStore {
                         parsed.id,
                         token,
                         boundAddr = parsed.addr,
+                        boundFallbackAddr = parsed.fallbackAddr,
                     )
                     if (!tokenPersisted) {
                         allPersisted = false
@@ -475,7 +595,13 @@ object WidgetStore {
                         // address can never read it even if clearing later fails.
                         if (!sameEndpoint) {
                             if (stored != null) {
-                                if (ensureBoundToAddress(context, parsed.id, stored.addr)) {
+                                if (ensureBoundToAddress(
+                                        context,
+                                        parsed.id,
+                                        stored.addr,
+                                        stored.fallbackAddr,
+                                    )
+                                ) {
                                     deferredClearIds.add(parsed.id)
                                 } else if (!setToken(context, parsed.id, null)) {
                                     servers.add(stored)
@@ -490,7 +616,13 @@ object WidgetStore {
                     }
                 } else if (!sameEndpoint) {
                     if (stored != null) {
-                        if (ensureBoundToAddress(context, parsed.id, stored.addr)) {
+                        if (ensureBoundToAddress(
+                                context,
+                                parsed.id,
+                                stored.addr,
+                                stored.fallbackAddr,
+                            )
+                        ) {
                             deferredClearIds.add(parsed.id)
                         } else if (!setToken(context, parsed.id, null)) {
                             allPersisted = false
@@ -503,6 +635,15 @@ object WidgetStore {
                             continue
                         }
                     }
+                } else if (!ensureBoundToAddress(
+                        context,
+                        parsed.id,
+                        parsed.addr,
+                        parsed.fallbackAddr,
+                        clearIfPrimaryMismatch = true,
+                    )
+                ) {
+                    allPersisted = false
                 }
 
                 val expiresAt = entry.optLong("expiresAt", 0L)
@@ -513,9 +654,16 @@ object WidgetStore {
                 } else {
                     null
                 }
+                val persistedClientId = if (token.isNotEmpty() && tokenPersisted) {
+                    parsed.tokenClientId
+                } else if (sameEndpoint) {
+                    stored?.tokenClientId
+                } else {
+                    null
+                }
                 servers.add(
                     parsed.copy(
-                        tokenExpiresAt = if (tokenPersisted && expiresAt > 0) {
+                        tokenExpiresAt = if (token.isNotEmpty() && tokenPersisted && expiresAt > 0) {
                             expiresAt
                         } else if (sameEndpoint) {
                             stored?.tokenExpiresAt ?: 0L
@@ -523,6 +671,7 @@ object WidgetStore {
                             0L
                         },
                         nodeId = persistedNodeId,
+                        tokenClientId = persistedClientId,
                     )
                 )
             }
@@ -564,6 +713,7 @@ object WidgetStore {
                     .put("endpoint", server.addr)
                     .put("expiresAt", server.tokenExpiresAt)
                     .apply { server.nodeId?.let { put("nodeId", it) } }
+                    .apply { server.tokenClientId?.let { put("clientId", it) } }
             )
         }
         return arr.toString()

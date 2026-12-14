@@ -2001,8 +2001,7 @@ class AppLocalizationsTr extends AppLocalizations {
   String get sshAdvanced => 'SSH gelişmiş';
 
   @override
-  String get sshAdvancedTip =>
-      'ProxyCommand, atlama sunucusu, dosya aktarımı, uzak yol';
+  String get sshAdvancedTip => 'Dosya aktarımı, Mosh, uzak yol, sistem türü';
 
   @override
   String get sshLegacyAlgorithms => 'Eski algoritmalar';
@@ -6975,4 +6974,52 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get pluginGrant => 'İzin ver';
+
+  @override
+  String get resolved => 'Çözüldü';
+
+  @override
+  String get termTitleFormat => 'Terminal başlık biçimi';
+
+  @override
+  String get termTitleFormatVars => 'Değişkenler';
+
+  @override
+  String get termTitleFormatPresets => 'Ön ayarlar';
+
+  @override
+  String get termTitleVarDir => 'Kısa dizin';
+
+  @override
+  String get termTitleVarFullDir => 'Tam dizin';
+
+  @override
+  String get termTitleVarBin => 'Program';
+
+  @override
+  String get termTitleVarOsc => 'OSC başlığı';
+
+  @override
+  String get termTitleVarServer => 'Sunucu';
+
+  @override
+  String get termTitleVarProto => 'Protokol';
+
+  @override
+  String get termTitleModeBlocks => 'Bloklar';
+
+  @override
+  String get termTitleModeTemplate => 'Şablon';
+
+  @override
+  String get termTitleOrder => 'Sıra';
+
+  @override
+  String get termTitleSeparator => 'Ayırıcı';
+
+  @override
+  String get termTitleSepSpace => 'Boşluk';
+
+  @override
+  String get termTitleEmptyTrack => 'Eklemek için aşağıdaki alanlara dokunun';
 }

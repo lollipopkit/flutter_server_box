@@ -940,7 +940,7 @@ void main() {
     ].join();
     final exec = _Exec((call) {
       if (call.entry == 'sh') return _ok(refused);
-      if (call.entry == 'sudo -n sh') {
+      if (call.entry?.contains('sudo -n sh') == true) {
         return _fail('sudo: a password is required\n');
       }
       return _ok(_overview());

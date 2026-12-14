@@ -11,6 +11,7 @@ import 'package:server_box/data/model/app/bak/backup2.dart';
 import 'package:server_box/data/model/app/share/server_share.dart';
 import 'package:server_box/data/model/route/credential.dart' as route;
 import 'package:server_box/data/model/route/legacy_spi.dart';
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/private_key_info.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
@@ -48,16 +49,12 @@ void main() {
       'pubKeyId': 'k1',
     });
     expect(legacy.resolvedKeyIds, ['k1']);
-    expect(legacy.firstKeyId, 'k1');
-    expect(legacy.keyRefs, ['id:k1']);
 
     const multi = SshCredential(
       ip: '10.0.0.1',
       keyIds: ['k2', 'k1', 'k2', ''],
     );
     expect(multi.resolvedKeyIds, ['k2', 'k1']);
-    expect(multi.firstKeyId, 'k2');
-    expect(multi.keyRefs, ['id:k2', 'id:k1']);
 
     final json = multi.toJson();
     expect(json['pubKeyId'], 'k2');
@@ -68,9 +65,9 @@ void main() {
     expect(decoded, multi);
     expect(decoded.hashCode, multi.hashCode);
 
-    // Order matters for equality & reconnect check.
+    // Order matters: the keys are tried in it.
     const reordered = SshCredential(ip: '10.0.0.1', keyIds: ['k1', 'k2']);
-    expect(multi.isSameAs(reordered), isFalse);
+    expect(multi, isNot(reordered));
 
     // Legacy copyWith(keyId: ...) and copyWith(keyIds: ...) normalize cleanly.
     final singleReplaced = multi.copyWith(keyId: () => 'k3');
@@ -96,16 +93,18 @@ void main() {
     Stores.key.put(const PrivateKeyInfo(id: 'k1', name: 'one', key: 'PEM-1'));
     Stores.key.put(const PrivateKeyInfo(id: 'k2', name: 'two', key: 'PEM-2'));
 
-    const ssh = SshCredential(
-      ip: '10.0.0.1',
+    const node = SshNode(id: 'n', host: '10.0.0.1', credentialId: 'c');
+    const cred = route.SshCredential(
+      id: 'c',
+      user: 'root',
       keyIds: ['k2', 'missing', 'k1'],
     );
 
-    final syncResolved = resolvePrivateKeys(ssh);
+    final syncResolved = resolvePrivateKeys(node, cred, via: null);
     expect(syncResolved.keys.toList(), ['id:k2', 'id:k1']);
     expect(syncResolved.values.toList(), ['PEM-2', 'PEM-1']);
 
-    final asyncResolved = await resolvePrivateKeysAsync(ssh);
+    final asyncResolved = await resolvePrivateKeysAsync(node, cred, via: null);
     expect(asyncResolved.keys.toList(), ['id:k2', 'id:k1']);
     expect(asyncResolved.values.toList(), ['PEM-2', 'PEM-1']);
   });

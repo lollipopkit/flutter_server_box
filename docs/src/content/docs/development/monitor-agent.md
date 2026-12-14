@@ -34,9 +34,9 @@ The App calls `GET /api/v1/capabilities` to learn which features a Monitor
 supports and whether the signed-in caller may use them. The response includes:
 
 - `access`: `ok`, and when it is false, `why`. `insecure_transport` means
-  the request needs TLS, a loopback caller, or
-  `[remote_access] allow_insecure`. For a watch token `access` is
-  `{"ok": false}`.
+  the request needs TLS, a loopback caller, a `[server] trusted_proxies`
+  proxy forwarding HTTPS, or `[remote_access] allow_insecure`. For a watch
+  token `access` is `{"ok": false}`.
 - `features`: the machine-management endpoints the Monitor serves, such as
   `power`. A client offers a page when its name is listed and `access.ok`.
   `container_exec`, `iperf`, and `tmux` are terminal targets rather than
@@ -270,8 +270,10 @@ the Monitor restarts.
 
 ### Transport
 
-Everything beyond reading needs TLS or a loopback caller, which includes a
-reverse proxy on the same host, unless `[remote_access] allow_insecure = true`.
+Everything beyond reading needs TLS, a loopback caller (including IPv4-mapped
+IPv6 `::ffff:127.0.0.0/104` on dual-stack listeners), or a peer matching
+`[server] trusted_proxies` forwarding `X-Forwarded-Proto: https` /
+`Forwarded: proto=https`, unless `[remote_access] allow_insecure = true`.
 For backward compatibility, `[remote_access.terminal] allow_insecure` and
 `[remote_access.fs] allow_insecure` are also accepted as aliases. A plaintext connection from
 the App also needs **Allow insecure HTTP** for that server. Without either,

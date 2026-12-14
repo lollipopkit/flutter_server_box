@@ -47,7 +47,8 @@ import 'package:server_box/data/store/migrations/m049_rd_nullable_server_id.dart
 import 'package:server_box/data/store/migrations/m050_tailscale_account.dart';
 import 'package:server_box/data/store/migrations/m051_ssh_tailcat.dart';
 import 'package:server_box/data/store/migrations/m052_server_routes.dart';
-import 'package:server_box/data/store/migrations/m053_drop_benchmark_run.dart';
+import 'package:server_box/data/store/migrations/m053_node_alias.dart';
+import 'package:server_box/data/store/migrations/m054_drop_benchmark_run.dart';
 import 'package:server_box/data/store/schema.dart';
 
 /// Every migration, ordered, in the one place that names them.
@@ -117,6 +118,7 @@ const kSchemaMigrations = <SchemaMigration>[
   TailscaleAccountMigration(),
   SshTailcatMigration(),
   ServerRoutesMigration(),
+  NodeAliasMigration(),
   DropBenchmarkRunMigration(),
 ];
 

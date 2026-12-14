@@ -11,6 +11,7 @@ import 'package:server_box/data/model/route/credential.dart' as route;
 import 'package:server_box/data/model/route/legacy_spi.dart';
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/route/route_graph.dart';
+import 'package:server_box/data/model/route/route_ids.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart' as legacy;
@@ -351,7 +352,7 @@ void main() {
       );
 
       final bak = await BackupArchive.loadFromStore();
-      expect(bak.version, 53);
+      expect(bak.version, BackupV2.formatVer);
       expect(bak.credentials.containsKey('c1'), isTrue);
       expect(bak.nodes.containsKey('n1'), isTrue);
       expect(bak.sshProxies, isEmpty);

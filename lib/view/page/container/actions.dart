@@ -416,24 +416,26 @@ extension on _ContainerPageState {
         );
         break;
       case ContainerMenu.logs:
-        final initCmd = await _containerNotifier.prepareInteractiveCommand(
+        final prepared = await _containerNotifier.prepareInteractiveCommand(
           _containerNotifier.logsCommand(id),
         );
-        if (!mounted || initCmd == null) return;
+        if (!mounted || prepared == null) return;
         final args = SshPageArgs(
           source: ServerSource(widget.args.spi),
-          initCmd: initCmd,
+          initCmd: prepared.command,
+          initCmdSudo: prepared.needSudo,
         );
         unawaited(SSHPage.route.go(context, args));
         break;
       case ContainerMenu.terminal:
-        final initCmd = await _containerNotifier.prepareInteractiveCommand(
+        final prepared = await _containerNotifier.prepareInteractiveCommand(
           _containerNotifier.shellCommand(id),
         );
-        if (!mounted || initCmd == null) return;
+        if (!mounted || prepared == null) return;
         final args = SshPageArgs(
           source: ServerSource(widget.args.spi),
-          initCmd: initCmd,
+          initCmd: prepared.command,
+          initCmdSudo: prepared.needSudo,
         );
         unawaited(SSHPage.route.go(context, args));
         break;
