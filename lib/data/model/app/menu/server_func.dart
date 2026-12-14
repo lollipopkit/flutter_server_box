@@ -18,14 +18,10 @@ enum ServerFuncBtn {
   /// agent's file API and never sees SFTP at all.
   files(),
   container(),
-  process(),
   snippet(),
-  iperf(),
   portForward(1340),
   power(1491),
-  remoteDesktop(1617),
-  storage(1719),
-  shares(1719);
+  remoteDesktop(1617);
 
   /// The last released build that did not contain this entry.
   ///
@@ -69,13 +65,10 @@ enum ServerFuncBtn {
     terminal,
     files,
     container,
-    process,
     snippet,
     portForward,
     power,
     remoteDesktop,
-    storage,
-    shares,
   ].map((e) => e.name).toList();
 
   /// The entry a stored row names.
@@ -104,9 +97,9 @@ enum ServerFuncBtn {
     'terminal',
     'files',
     'container',
-    'process',
+    null, // process (migrated to lk.process plugin)
     'snippet',
-    'iperf',
+    null, // iperf (migrated to lk.iperf plugin)
     null, // systemd (migrated to lk.services plugin)
     'portForward',
     'power',
@@ -114,8 +107,8 @@ enum ServerFuncBtn {
     null, // scheduledTasks (migrated to lk.cron plugin)
     'remoteDesktop',
     null, // firewall (migrated to lk.firewall plugin)
-    'storage',
-    'shares',
+    null, // storage (migrated to lk.storage plugin)
+    null, // shares (migrated to lk.shares plugin)
   ];
 
   static const _storedLayoutKey = 'layout';
@@ -218,14 +211,10 @@ enum ServerFuncBtn {
     files => Icons.folder_open,
     snippet => Icons.code,
     container => FontAwesome.docker_brand,
-    process => Icons.list_alt_outlined,
     terminal => Icons.terminal,
-    iperf => Icons.speed,
     portForward => Icons.compare_arrows,
     power => Icons.power_settings_new,
     remoteDesktop => Icons.desktop_windows_outlined,
-    storage => Icons.storage,
-    shares => Icons.folder_shared,
   };
 
   /// Whether a connection with [caps] can actually do what this entry opens.
@@ -234,14 +223,9 @@ enum ServerFuncBtn {
   /// entry rather than once for all of them: these three needs are genuinely
   /// different, and a server reached over its monitor agent meets two of them.
   bool availableWith(ServerCapabilities caps) => switch (this) {
-    // All three end in the terminal — snippets and iperf hand it a command to
-    // start with, and nothing else.
-    terminal || snippet || iperf => caps.terminal,
-    container ||
-    process ||
-    power ||
-    storage ||
-    shares => caps.shell,
+    // Both end in the terminal — snippets hand it a command to start with.
+    terminal || snippet => caps.terminal,
+    container || power => caps.shell,
     // Browsing files is its own question: a transport could grow a file API
     // without growing a stream this app can point anywhere.
     files => caps.files,
@@ -296,13 +280,9 @@ enum ServerFuncBtn {
     files => libL10n.file,
     snippet => libL10n.snippet,
     container => libL10n.container,
-    process => libL10n.process,
     terminal => libL10n.terminal,
-    iperf => 'iperf',
     portForward => libL10n.portForward,
     power => l10n.power,
     remoteDesktop => l10n.remoteDesktop,
-    storage => l10n.storageTitle,
-    shares => l10n.sharingTitle,
   };
 }

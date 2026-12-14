@@ -36,10 +36,6 @@ pub enum JobKind {
     /// A container backup (`container_backups`).
     Backup,
     Restore,
-    /// A change to the machine's disks (`api::storage`).
-    Storage,
-    /// Samba or the NFS server installed (`api::shares`).
-    Shares,
     /// A kernel installed, removed or booted (`api::kernel`).
     Kernel,
     /// Ubuntu Pro attached, detached or a service changed (`api::ubuntu_pro`).

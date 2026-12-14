@@ -1981,7 +1981,6 @@ class ServerStore extends EntityStore<Spi> {
           'remote_desktop_profile',
           'conn_stat',
           'server_dist',
-          'benchmark_run',
         ]) {
           db.execute('UPDATE $table SET server_id = ? WHERE server_id = ?;', [
             replacement.id,

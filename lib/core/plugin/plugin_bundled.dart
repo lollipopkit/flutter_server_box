@@ -25,10 +25,11 @@ final class BundledPluginDef {
 /// building release/profile binaries (missing bundles are skipped cleanly on
 /// fresh checkouts).
 ///
-/// Installed on first launch without silently granting permissions (the user
-/// reviews permissions before execution), never overwriting a locally mounted
-/// dev directory, and respecting explicit user removal via
-/// [BundledPluginTracker].
+/// Installed on first launch with their declared first-party permissions
+/// granted once (root operations still require sudo/confirmation), never
+/// overwriting a locally mounted dev directory, respecting explicit user
+/// removal via [BundledPluginTracker], and never re-granting permissions after
+/// the user explicitly revokes them.
 // TODO: invoke `python3 scripts/plugin-dev.py build-bundled` in release CI workflows
 // and switch bundled pilot plugins (`lk.cron`) to Ed25519-signed `serverbox.*`
 // packages once first-party release signing covers bundled App `.fsba` assets.
@@ -53,6 +54,31 @@ const kBundledPlugins = <BundledPluginDef>[
     version: '0.1.0',
     assetPath: 'assets/plugins/lk.firewall.fsba',
   ),
+  BundledPluginDef(
+    id: 'lk.storage',
+    version: '0.1.0',
+    assetPath: 'assets/plugins/lk.storage.fsba',
+  ),
+  BundledPluginDef(
+    id: 'lk.shares',
+    version: '0.1.0',
+    assetPath: 'assets/plugins/lk.shares.fsba',
+  ),
+  BundledPluginDef(
+    id: 'lk.iperf',
+    version: '0.1.0',
+    assetPath: 'assets/plugins/lk.iperf.fsba',
+  ),
+  BundledPluginDef(
+    id: 'lk.process',
+    version: '0.1.0',
+    assetPath: 'assets/plugins/lk.process.fsba',
+  ),
+  BundledPluginDef(
+    id: 'lk.benchmark',
+    version: '0.1.0',
+    assetPath: 'assets/plugins/lk.benchmark.fsba',
+  ),
 ];
 
 /// Asset loader hook overridable in unit tests.
@@ -67,15 +93,21 @@ Future<Uint8List?> defaultBundledAssetLoader(String assetPath) async {
   }
 }
 
-/// Persists the set of bundled plugin IDs the user explicitly uninstalled so
-/// subsequent app launches do not reinstall them automatically.
+/// Persists the set of bundled plugin IDs the user explicitly uninstalled
+/// (so subsequent app launches do not reinstall them automatically) and the
+/// set whose initial first-party permissions were auto-granted (so explicit
+/// user revocations are never overwritten on later launches).
 final class BundledPluginTracker {
   final File _file;
+  final File _autoGrantedFile;
   Future<void> _serial = Future<void>.value();
   static int _tmpSeq = 0;
 
   BundledPluginTracker(String pluginRootDir)
-    : _file = File(p.join(pluginRootDir, 'bundled_dismissed.json'));
+    : _file = File(p.join(pluginRootDir, 'bundled_dismissed.json')),
+      _autoGrantedFile = File(
+        p.join(pluginRootDir, 'bundled_auto_granted.json'),
+      );
 
   Future<T> _serialized<T>(Future<T> Function() fn) {
     final next = _serial.then((_) => fn());
@@ -83,11 +115,15 @@ final class BundledPluginTracker {
     return next;
   }
 
-  Future<Set<String>> loadDismissed() => _serialized(_loadDismissedUnlocked);
+  Future<Set<String>> loadDismissed() =>
+      _serialized(() => _loadSetUnlocked(_file));
 
-  Future<Set<String>> _loadDismissedUnlocked() async {
+  Future<Set<String>> loadAutoGranted() =>
+      _serialized(() => _loadSetUnlocked(_autoGrantedFile));
+
+  Future<Set<String>> _loadSetUnlocked(File target) async {
     try {
-      final raw = await _file.readAsString();
+      final raw = await target.readAsString();
       final decoded = jsonDecode(raw);
       if (decoded is List) {
         return {for (final e in decoded) if (e is String) e};
@@ -100,24 +136,31 @@ final class BundledPluginTracker {
     }
   }
 
-  Future<void> markDismissed(String pluginId) => _serialized(() async {
-    final set = await _loadDismissedUnlocked();
-    if (!set.add(pluginId)) return;
-    await _saveUnlocked(set);
+  Future<bool> markDismissed(String pluginId) => _serialized(() async {
+    final set = await _loadSetUnlocked(_file);
+    if (!set.add(pluginId)) return false;
+    await _saveSetUnlocked(_file, set);
+    return true;
   });
 
   Future<void> clearDismissed(String pluginId) => _serialized(() async {
-    final set = await _loadDismissedUnlocked();
+    final set = await _loadSetUnlocked(_file);
     if (!set.remove(pluginId)) return;
-    await _saveUnlocked(set);
+    await _saveSetUnlocked(_file, set);
   });
 
-  Future<void> _saveUnlocked(Set<String> set) async {
-    await _file.parent.create(recursive: true);
-    final tmp = File('${_file.path}.tmp.$pid.${++_tmpSeq}');
+  Future<void> markAutoGranted(String pluginId) => _serialized(() async {
+    final set = await _loadSetUnlocked(_autoGrantedFile);
+    if (!set.add(pluginId)) return;
+    await _saveSetUnlocked(_autoGrantedFile, set);
+  });
+
+  Future<void> _saveSetUnlocked(File target, Set<String> set) async {
+    await target.parent.create(recursive: true);
+    final tmp = File('${target.path}.tmp.$pid.${++_tmpSeq}');
     final sorted = set.toList()..sort();
     await tmp.writeAsString(jsonEncode(sorted));
-    await tmp.rename(_file.path);
+    await tmp.rename(target.path);
   }
 
   /// Returns whether a bundled [def] should be installed/upgraded over

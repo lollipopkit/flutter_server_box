@@ -10,7 +10,6 @@ import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_proxy.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
-import 'package:server_box/data/store/benchmark.dart';
 import 'package:server_box/data/store/entity_store.dart';
 import 'package:server_box/data/store/pending_ref.dart';
 import 'package:server_box/data/store/picked_files.dart';
@@ -44,11 +43,9 @@ abstract final class ServerSyncRecords {
         ),
         PickedFiles.c: const SyncKind(read: PickedFiles.read, stamp: PickedFiles.stamp, install: PickedFiles.install),
         SyncSkills.c: const SyncKind(read: SyncSkills.read, stamp: SyncSkills.stamp, install: SyncSkills.install),
-        BenchmarkStore.c: SyncKind(read: (id) => Stores.benchmark.read(id), install: (ops) => Stores.benchmark.install(ops)),
       });
     SyncRecords.afterRead = (carries) async {
       // Read past: what could not be written then is tried again.
-      if (carries(BenchmarkStore.c)) Stores.benchmark.retry();
       if (carries(SyncThemes.c)) await SyncThemes.retry();
     };
     SyncRecords.announce = _announce;

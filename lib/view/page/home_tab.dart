@@ -35,7 +35,6 @@ extension AppTabViewX on AppTab {
       AppTab.snippet => libL10n.snippet,
       AppTab.file => libL10n.file,
       AppTab.agent => 'Agent',
-      AppTab.benchmark => l10n.benchmark,
       AppTab.remoteDesktop => l10n.remoteDesktop,
       AppTab.virt => l10n.virtualization,
       AppTab.workspace => l10n.workspace,
@@ -47,7 +46,6 @@ extension AppTabViewX on AppTab {
   Feature? get feature => switch (this) {
     AppTab.remoteDesktop => Feature.remoteDesktop,
     AppTab.agent => Feature.agent,
-    AppTab.benchmark => Feature.benchmark,
     AppTab.virt => Feature.virt,
     AppTab.workspace => Feature.workspace,
     AppTab.monitor => Feature.monitor,
@@ -136,8 +134,6 @@ class _AppTabIcon extends StatelessWidget {
                   selected ? MingCute.code_fill : MingCute.code_line,
                 AppTab.agent =>
                   selected ? MingCute.magic_2_fill : MingCute.magic_2_line,
-                AppTab.benchmark =>
-                  selected ? MingCute.dashboard_fill : MingCute.dashboard_line,
                 AppTab.remoteDesktop =>
                   selected ? MingCute.computer_fill : MingCute.computer_line,
                 AppTab.virt =>
@@ -156,8 +152,6 @@ class _AppTabIcon extends StatelessWidget {
                 AppTab.snippet => selected ? Icons.code : Icons.code_outlined,
                 AppTab.agent =>
                   selected ? Icons.auto_awesome : Icons.auto_awesome_outlined,
-                AppTab.benchmark =>
-                  selected ? Icons.speed : Icons.speed_outlined,
                 AppTab.remoteDesktop =>
                   selected
                       ? Icons.desktop_windows

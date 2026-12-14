@@ -13,7 +13,6 @@
 
 pub mod agents;
 pub mod arm;
-pub mod bench;
 pub mod bsd;
 pub mod cleanup;
 pub mod capabilities;
@@ -26,20 +25,16 @@ pub mod exec_session;
 pub mod files;
 pub mod gpu;
 pub mod inference;
-pub mod iperf;
 pub mod kernel;
 pub mod linux;
 pub mod monitor_agent;
 pub mod output;
-pub mod proc;
 pub mod proxy;
 pub mod protocol;
 pub mod script;
-pub mod shares;
 pub mod smart;
 pub mod snippet;
 pub mod stack;
-pub mod storage;
 pub mod sudo;
 pub mod system;
 pub mod tailscale;

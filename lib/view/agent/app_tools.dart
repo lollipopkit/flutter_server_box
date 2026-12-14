@@ -3,37 +3,30 @@ import 'dart:convert';
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:fl_pi_llm_ui/fl_pi_llm_ui.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
-import 'package:server_box/data/model/ai/agent_command.dart';
 import 'package:server_box/data/model/app/tab.dart';
-import 'package:server_box/data/model/server/benchmark/benchmark_run.dart';
-import 'package:server_box/data/model/server/benchmark/yabs_options.dart';
 import 'package:server_box/data/model/server/remote_desktop.dart';
 import 'package:server_box/data/model/server/snippet.dart';
 import 'package:server_box/data/model/virt/virt.dart';
 import 'package:server_box/data/provider/app/session_requests.dart';
 import 'package:server_box/data/provider/app_container.dart';
-import 'package:server_box/data/provider/benchmark.dart';
 import 'package:server_box/data/provider/remote_desktop.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/provider/snippet.dart';
 import 'package:server_box/data/provider/virt/virt.dart';
 import 'package:server_box/data/store/stores.dart';
-import 'package:server_box/view/page/benchmark/estimate.dart';
 
 /// Tools over the app's own features, each its own switch: the snippets, the
-/// virtualization hosts it has loaded, the benchmark, remote desktop. See [AgentTools] for the ones
+/// virtualization hosts it has loaded, remote desktop. See [AgentTools] for the ones
 /// that reach a server.
 abstract final class AppDataTools {
   static const snippets = 'snippets';
   static const virt = 'virt';
-  static const benchmark = 'benchmark';
   static const remoteDesktop = 'remote_desktop';
 
-  static const all = <ToolFunc>[SnippetTool(), VirtReadTool(), BenchmarkTool(), RemoteDesktopTool()];
+  static const all = <ToolFunc>[SnippetTool(), VirtReadTool(), RemoteDesktopTool()];
 }
 
 String? _str(Map<String, Object?> a, String k) => switch (a[k]) {
@@ -279,169 +272,6 @@ final class VirtReadTool extends ToolFunc {
             if (s.netOut != null) 'out ${s.netOut!.toInt().bytes2Str}/s',
           ].join(', ');
     return '- ${g.name} [${g.id}]: ${parts.join(', ')}${usage == null || usage.isEmpty ? '' : ' — $usage'}';
-  }
-}
-
-/// The yabs benchmark: runs read without asking, one started or stopped with
-/// the user's approval, every time.
-///
-/// A run takes ten to twenty minutes, far past one tool call, so [run] starts
-/// it and returns; a listener stays on the run until it ends — what keeps it
-/// polled and its result written — and then tells the chat that started it
-/// ([Chats.notify]), so the model can read it and answer. Only while the app
-/// runs: a run outlasting it is read when the benchmark is next opened.
-final class BenchmarkTool extends ToolFunc {
-  const BenchmarkTool()
-    : super(
-        name: 'benchmark',
-        parametersSchema: const {
-          'type': 'object',
-          'properties': {
-            'action': {
-              'type': 'string',
-              'enum': ['list', 'read', 'run', 'cancel'],
-            },
-            'server_id': {'type': 'string'},
-            'run_id': {'type': 'string', 'description': 'For read: a run from list. Default: the latest.'},
-            'disk': {'type': 'boolean', 'description': 'run: the fio disk test. Default true.'},
-            'network': {'type': 'boolean', 'description': 'run: the iperf3 network test. Default true.'},
-            'cpu': {
-              'type': 'boolean',
-              'description': 'run: Geekbench, which publishes the machine\'s results online. Default false; '
-                  'only when the user asked for it.',
-            },
-          },
-          'required': ['action', 'server_id'],
-        },
-      );
-
-  static final _listening = <String, ProviderSubscription<BenchmarkState>>{};
-
-  @override
-  String get description =>
-      'The yabs benchmark of a server: `list` its runs, `read` one (the latest by default) — disk, network and '
-      'CPU results, or the output of one still running — `run` a new one (10 to 20 minutes; returns at once, and '
-      'an app notice tells this chat when it ends) or `cancel` the running one. A run needs a shell on the server.';
-
-  @override
-  String get l10nName => l10n.benchmark;
-
-  @override
-  String get group => AppDataTools.benchmark;
-
-  @override
-  String get groupLabel => l10n.benchmark;
-
-  @override
-  String? get l10nTip => l10n.agentBenchmarkToolsTip;
-
-  @override
-  IconData get groupIcon => Icons.speed;
-
-  @override
-  IconData get icon => Icons.speed;
-
-  /// Each run costs time, traffic and load on the server: never a blanket yes.
-  @override
-  bool get allowAlways => false;
-
-  @override
-  String summary(Map<String, Object?> args) => [args['action'], ?_str(args, 'server_id'), ?_str(args, 'run_id')].join(' · ');
-
-  @override
-  LlmEffect effect(Map<String, Object?> args) =>
-      const {'list', 'read'}.contains(args['action']) ? LlmEffect.read : LlmEffect.change;
-
-  static String _server(Map<String, Object?> a) {
-    final id = _str(a, 'server_id') ?? (throw const LlmException('server_id is required'));
-    if (AppContainer.container.read(serversProvider).servers[id] == null) {
-      throw LlmException('No server $id. List them with the serverbox tool.');
-    }
-    return id;
-  }
-
-  static Map<String, Object?> _brief(BenchmarkRun r) => {
-    'id': r.id,
-    'status': r.status.name,
-    'started': r.startedAt.toIso8601String(),
-    'elapsed': fmtDuration(r.elapsed),
-    'tests': [if (r.options.disk) 'disk', if (r.options.network) 'network', if (r.options.cpu) 'cpu'],
-  };
-
-  @override
-  Future<LlmToolResult> run(Map<String, Object?> args, ToolCtx ctx) async {
-    final c = AppContainer.container;
-    final id = _server(args);
-    final store = Stores.benchmark;
-    switch (args['action']) {
-      case 'list':
-        final runs = store.forServer(id);
-        return LlmToolResult.text(runs.isEmpty ? 'No benchmark runs.' : jsonEncode([for (final r in runs) _brief(r)]));
-      case 'read':
-        final runId = _str(args, 'run_id');
-        final r = runId == null ? store.forServer(id).firstOrNull : store.get(runId);
-        if (r == null || r.serverId != id) throw LlmException(runId == null ? 'No benchmark runs.' : 'No run $runId.');
-        final result = r.result;
-        final log = r.log.length > 4000 ? r.log.substring(r.log.length - 4000) : r.log;
-        return LlmToolResult.text(jsonEncode({
-          ..._brief(r),
-          if (r.exitCode != null) 'exit_code': r.exitCode,
-          if (r.error.isNotEmpty) 'error': r.error,
-          // The public address and its owner stay out of the reply.
-          if (result != null) 'result': result.toJson()..remove('ip_info')..remove('ipInfo'),
-          if (result == null) 'output_tail': log,
-        }));
-      case 'run':
-        if (!c.read(serverProvider(id)).capabilities.shell) {
-          throw const LlmException('This server offers no shell, which the benchmark needs.');
-        }
-        final provider = benchmarkProvider(id);
-        // Kept until the run ends: what polls it, and writes its result.
-        final chatId = ctx.chatId;
-        _listening[id] ??= c.listen(provider, (prev, next) {
-          if (next.active != null || next.isBusy) return;
-          _listening.remove(id)?.close();
-          final ended = prev?.active;
-          if (ended == null) return;
-          final r = Stores.benchmark.get(ended.id);
-          final server = c.read(serversProvider).servers[id]?.name ?? id;
-          unawaited(Chats.notify(
-            chatId,
-            'The benchmark run ${ended.id} on $server ($id) ended: ${r?.status.name ?? 'unknown'}. '
-            'Read it with the benchmark tool.',
-          ).catchError((Object e, StackTrace s) => Loggers.app.warning('Benchmark notice', e, s)));
-        });
-        final options = YabsOptions(
-          disk: AgentCommand.lenientBool(args['disk']) ?? true,
-          network: AgentCommand.lenientBool(args['network']) ?? true,
-          cpu: AgentCommand.lenientBool(args['cpu']) ?? false,
-        );
-        await c.read(provider.notifier).start(options);
-        final st = c.read(provider);
-        final active = st.active;
-        if (active == null) {
-          _listening.remove(id)?.close();
-          throw LlmException(st.error ?? 'The benchmark did not start.');
-        }
-        return LlmToolResult.text(
-          'Started run ${active.id}; about ${BenchmarkEstimate(options).minutes} minutes. '
-          'Read it later with action read.',
-        );
-      case 'cancel':
-        final provider = benchmarkProvider(id);
-        if (c.read(provider).active == null && store.activeFor(id) == null) {
-          return LlmToolResult.text('No run in progress.');
-        }
-        // Kept until the run ends, as for one started here: what polls it to
-        // its end. One already kept — this chat's run — is left as it is.
-        _listening[id] ??= c.listen(provider, (_, next) {
-          if (next.active == null && !next.isBusy) _listening.remove(id)?.close();
-        });
-        await c.read(provider.notifier).cancel();
-        return LlmToolResult.text('Cancelling.');
-      default:
-        throw const LlmException('action is one of list, read, run, cancel');
-    }
   }
 }
 

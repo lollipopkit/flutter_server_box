@@ -46,7 +46,6 @@ vi.mock('../desk/sys/window.svelte', async (importOriginal) => ({
     menus.provide = provide
   },
 }))
-const menuLabels = () => (menus.provide?.() ?? []).flatMap((m) => m.items.map((i) => i.label ?? ''))
 const ll = get(LL)
 
 const mocked = vi.mocked(api)
@@ -173,31 +172,6 @@ describe('Dashboard custom commands', () => {
     expect(dialog).toHaveTextContent('<b>bold</b>')
     // Untrusted text, drawn as text: no element was built from it.
     expect(document.querySelector('b')).toBeNull()
-  })
-})
-
-describe('Dashboard iperf action', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
-    servers.list = [{ id: 'local', url: '', token: 't' }]
-    servers.currentId = 'local'
-    mocked.getMetrics.mockResolvedValue(metrics())
-    mocked.getHistory.mockResolvedValue([])
-    mocked.getCardOrder.mockResolvedValue({ card_order: [] })
-  })
-
-  it('is hidden when the agent does not list iperf', async () => {
-    capabilitiesStore.byServer['local'] = caps([])
-    render(Dashboard)
-    await rendered()
-    expect(menuLabels().some((l) => l.startsWith(ll.iperf()))).toBe(false)
-  })
-
-  it('is offered when the agent lists iperf and the account holds shell', async () => {
-    capabilitiesStore.byServer['local'] = caps(['iperf'])
-    render(Dashboard)
-    await rendered()
-    expect(menuLabels().some((l) => l.startsWith(ll.iperf()))).toBe(true)
   })
 })
 

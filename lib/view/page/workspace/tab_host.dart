@@ -20,7 +20,6 @@ import 'package:server_box/view/page/agent/view.dart';
 import 'package:server_box/view/page/container/container.dart';
 import 'package:server_box/view/page/file/server_file.dart';
 import 'package:server_box/view/page/plugin/run.dart';
-import 'package:server_box/view/page/process/process.dart';
 import 'package:server_box/view/page/server/detail/view.dart';
 import 'package:server_box/view/page/ssh/page/page.dart';
 import 'package:server_box/view/page/ssh/snippet_run.dart';
@@ -208,8 +207,8 @@ class WsTabHost extends ConsumerWidget {
         args: args,
         actionsSink: runtime.actions,
       ),
-      WorkspaceView.proc => ProcessPage(
-        args: args,
+      WorkspaceView.proc => PluginRunPage(
+        args: PluginRunArgs('lk.process', initialServerId: spi.id),
         actionsSink: runtime.actions,
       ),
       WorkspaceView.systemd => PluginRunPage(

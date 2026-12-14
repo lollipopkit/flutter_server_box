@@ -61,7 +61,6 @@ export type Credential = { kind: 'local' }
 /// would open a host shell instead.
 export type TerminalTarget =
   | { kind: 'container'; id: string }
-  | { kind: 'iperf'; host: string; port: number }
   /// A tmux session, by its `$` id, attached with tmux's own UI — the app's
   /// control-mode client is not what a browser can render.
   | { kind: 'tmux'; session: string }

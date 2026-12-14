@@ -71,7 +71,10 @@ struct Reply {
 }
 
 async fn call(srv: &TestServer, signed: bool, method: Method, path: &str, body: Option<(Vec<u8>, &str)>) -> Reply {
-    let mut req = srv.request(method, srv.url(path)).timeout(std::time::Duration::from_secs(30));
+    let mut req = srv
+        .request(method, srv.url(path))
+        .header(sbm_parser::protocol::HEADER, sbm_parser::protocol::PROTOCOL.to_string())
+        .timeout(std::time::Duration::from_secs(30));
     if signed {
         req = req.header("Authorization", format!("Bearer {}", generate_token(SECRET).unwrap()));
     }

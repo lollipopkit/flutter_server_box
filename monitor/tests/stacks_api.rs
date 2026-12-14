@@ -112,6 +112,7 @@ async fn setup_with(local_apps: Option<&str>, repos: HashMap<String, Vec<u8>>) -
 async fn call(srv: &TestServer, method: Method, path: &str, body: Option<serde_json::Value>) -> (u16, serde_json::Value) {
     let req = srv
         .request(method, srv.url(path))
+        .header(sbm_parser::protocol::HEADER, sbm_parser::protocol::PROTOCOL.to_string())
         .header("Authorization", format!("Bearer {}", generate_token(SECRET).unwrap()))
         .timeout(std::time::Duration::from_secs(30));
     let resp = match body {
@@ -432,6 +433,7 @@ async fn apps_taken_by_host_each_have_their_own() {
     // Asked from the panel's page: the window's address is the app's host.
     let req = srv
         .request(Method::POST, srv.url("/api/v1/stacks/futo.immich/enter"))
+        .header(sbm_parser::protocol::HEADER, sbm_parser::protocol::PROTOCOL.to_string())
         .header("Authorization", format!("Bearer {}", generate_token(SECRET).unwrap()))
         .header("Origin", format!("http://{}", srv.addr()));
     let resp = req.send().await.unwrap();

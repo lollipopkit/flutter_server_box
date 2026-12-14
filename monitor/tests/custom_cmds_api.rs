@@ -70,7 +70,12 @@ fn token() -> String {
 #[ntex::test]
 async fn listing_needs_a_token() {
     let srv = test_server(app_state().await).await;
-    let resp = srv.get("/api/v1/custom-cmds").send().await.unwrap();
+    let resp = srv
+        .get("/api/v1/custom-cmds")
+        .header(sbm_parser::protocol::HEADER, sbm_parser::protocol::PROTOCOL.to_string())
+        .send()
+        .await
+        .unwrap();
     assert_eq!(resp.status().as_u16(), 401);
 }
 
@@ -79,6 +84,7 @@ async fn writing_needs_a_token() {
     let srv = test_server(app_state().await).await;
     let resp = srv
         .put("/api/v1/custom-cmds")
+        .header(sbm_parser::protocol::HEADER, sbm_parser::protocol::PROTOCOL.to_string())
         .send_json(&json!({"commands": [{"name": "x", "cmd": "echo x"}]}))
         .await
         .unwrap();
@@ -93,7 +99,12 @@ async fn writing_needs_a_token() {
 async fn a_body_past_ntex_default_reaches_the_handler() {
     let srv = test_server(app_state().await).await;
     let body = json!({"commands": [{"name": "x", "cmd": "x".repeat(64 * 1024)}]});
-    let resp = srv.put("/api/v1/custom-cmds").send_json(&body).await.unwrap();
+    let resp = srv
+        .put("/api/v1/custom-cmds")
+        .header(sbm_parser::protocol::HEADER, sbm_parser::protocol::PROTOCOL.to_string())
+        .send_json(&body)
+        .await
+        .unwrap();
     assert_eq!(resp.status().as_u16(), 401);
 }
 
@@ -104,6 +115,7 @@ async fn listing_says_whether_it_is_editable() {
     let srv = test_server(app_state().await).await;
     let resp = srv
         .get("/api/v1/custom-cmds")
+        .header(sbm_parser::protocol::HEADER, sbm_parser::protocol::PROTOCOL.to_string())
         .header("Authorization", format!("Bearer {}", token()))
         .send()
         .await

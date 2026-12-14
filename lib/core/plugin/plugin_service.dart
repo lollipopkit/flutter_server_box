@@ -485,6 +485,11 @@ final class PluginService {
       reviewedPermissions: reviewedPermissions,
     );
     await _bundledTracker?.clearDismissed(info.id);
+    if (_bundledDefs.any((d) => d.id == info.id)) {
+      // Mark manual/dev-server installs so bundled migration logic never
+      // silently grants permissions on a non-bundled package.
+      await _bundledTracker?.markAutoGranted(info.id);
+    }
     return info;
   }
 
@@ -521,12 +526,13 @@ final class PluginService {
       if (cur == null && await _ffi.hasKnownId(def.id)) {
         continue;
       }
-      if (!BundledPluginTracker.shouldSeed(
+      final needsSeed = BundledPluginTracker.shouldSeed(
         def: def,
         dismissed: dismissed,
         installedVersion: cur?.version,
         installedIsDev: cur?.isDev ?? false,
-      )) {
+      );
+      if (!needsSeed) {
         continue;
       }
       final bytes = await _bundledLoader(def.assetPath);
@@ -537,6 +543,7 @@ final class PluginService {
       // Re-check after async asset load to prevent TOCTOU clobbering a concurrent
       // user removal or dev mount.
       final latestDismissed = await tracker.loadDismissed();
+      final latestAutoGranted = await tracker.loadAutoGranted();
       final latestList = await _ffi.list(locale);
       final latestCur = {for (final p in latestList) p.id: p}[def.id];
       if (latestCur == null && await _ffi.hasKnownId(def.id)) {
@@ -551,11 +558,21 @@ final class PluginService {
         continue;
       }
       try {
+        // Only auto-approve on fresh bundled installations (`latestCur == null`).
+        // Existing installations (including upgrades from pre-ledger builds or
+        // unrecorded sideloads) keep `approvePermissions: false` so Rust
+        // preserves `prev_approved ∩ declared` without overwriting prior user
+        // revocations or approving non-bundled packages.
+        final shouldAutoApprove =
+            latestCur == null && !latestAutoGranted.contains(def.id);
         await _ffi.installFsba(
           bytes,
           locale,
-          approvePermissions: false,
+          approvePermissions: shouldAutoApprove,
         );
+        if (shouldAutoApprove) {
+          await tracker.markAutoGranted(def.id);
+        }
       } catch (e) {
         hadTransientFailure = true;
         _log.warning('Failed to seed bundled plugin ${def.id}: $e');
@@ -597,15 +614,16 @@ final class PluginService {
   Future<void> remove(String id) async {
     await init();
     final isBundled = _bundledDefs.any((d) => d.id == id);
+    var newlyDismissed = false;
     if (isBundled) {
       // Mark dismissed before FFI removal so a concurrent bundled-plugin seed
       // cannot observe the plugin missing and immediately reinstall it.
-      await _bundledTracker?.markDismissed(id);
+      newlyDismissed = await _bundledTracker?.markDismissed(id) ?? false;
     }
     try {
       await _ffi.remove(id);
     } catch (_) {
-      if (isBundled) {
+      if (newlyDismissed) {
         await _bundledTracker?.clearDismissed(id);
       }
       rethrow;
@@ -966,7 +984,7 @@ final class PluginService {
 
       case ffi.PluginHostCall_KvGet(:final key):
         try {
-          final val = await kv.get(pluginId, key);
+          final val = await kv.get(pluginId, key, scope: serverId);
           return ffi.PluginHostReply.optionalText(value: val);
         } catch (e) {
           return ffi.PluginHostReply.internal(detail: e.toString());
@@ -974,7 +992,7 @@ final class PluginService {
 
       case ffi.PluginHostCall_KvSet(:final key, :final value):
         try {
-          await kv.set(pluginId, key, value);
+          await kv.set(pluginId, key, value, scope: serverId);
           return const ffi.PluginHostReply.unit();
         } on PluginStorageFullException {
           return const ffi.PluginHostReply.unavailable(detail: 'storageFull');
@@ -988,7 +1006,7 @@ final class PluginService {
 
       case ffi.PluginHostCall_KvRemove(:final key):
         try {
-          await kv.remove(pluginId, key);
+          await kv.remove(pluginId, key, scope: serverId);
           return const ffi.PluginHostReply.unit();
         } catch (e) {
           return ffi.PluginHostReply.internal(detail: e.toString());

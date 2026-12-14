@@ -19,9 +19,11 @@ extension WorkspaceViewX on WorkspaceView {
     WorkspaceView.term => ServerFuncBtn.terminal,
     WorkspaceView.files => ServerFuncBtn.files,
     WorkspaceView.docker => ServerFuncBtn.container,
-    WorkspaceView.proc => ServerFuncBtn.process,
     WorkspaceView.snippet => ServerFuncBtn.snippet,
-    WorkspaceView.status || WorkspaceView.agent || WorkspaceView.systemd => null,
+    WorkspaceView.status ||
+    WorkspaceView.agent ||
+    WorkspaceView.proc ||
+    WorkspaceView.systemd => null,
   };
 
   IconData get icon => switch (this) {
@@ -30,6 +32,7 @@ extension WorkspaceViewX on WorkspaceView {
     // Not the function row's: that one is a brand mark, and a strip of tabs
     // reads better in one family of glyphs.
     WorkspaceView.docker => Icons.view_in_ar_outlined,
+    WorkspaceView.proc => Icons.list_alt_outlined,
     WorkspaceView.systemd => Icons.settings_applications_outlined,
     _ => func!.icon,
   };
@@ -37,13 +40,14 @@ extension WorkspaceViewX on WorkspaceView {
   String get label => switch (this) {
     WorkspaceView.status => l10n.status,
     WorkspaceView.agent => 'Agent',
+    WorkspaceView.proc => libL10n.process,
     WorkspaceView.systemd => l10n.services,
     _ => func!.toStr,
   };
 
   /// Null when [spi] can show this; otherwise why not.
   String? unavailableOn(Spi spi, MonitorAccess? granted) {
-    if (this == WorkspaceView.systemd) {
+    if (this == WorkspaceView.systemd || this == WorkspaceView.proc) {
       if (ServerCapabilities.ofSpi(spi, granted: granted).shell) return null;
       final agentOnly = !SpiRouteQuery.hasEnabledKind(spi, NodeKind.ssh);
       if (agentOnly &&

@@ -90,7 +90,7 @@
   /// The server menu: its main apps, its settings, the session.
   function serverItems(): MenuItem[] {
     const items: MenuItem[] = []
-    for (const id of ['serverbox.status', 'serverbox.process', 'lk.services']) {
+    for (const id of ['serverbox.status', 'lk.process', 'lk.services']) {
       const spec = app(id)
       if (spec && openable(id)) items.push({ label: spec.title($LL), icon: spec.glyph, action: () => desk.open(id) })
     }
@@ -185,7 +185,7 @@
     ]
     if (m.uptime) items.push({ label: m.uptime, disabled: true, action: () => {} })
     items.push({ separator: true })
-    if (openable('serverbox.process')) items.push({ label: app('serverbox.process')!.title($LL), icon: 'memory', action: () => desk.open('serverbox.process') })
+    if (openable('lk.process')) items.push({ label: app('lk.process')!.title($LL), icon: 'memory', action: () => desk.open('lk.process') })
     if (openable('serverbox.status')) items.push({ label: $LL.deskOpenStatus(), icon: 'monitoring', action: () => desk.open('serverbox.status') })
     return items
   }

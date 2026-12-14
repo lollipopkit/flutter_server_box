@@ -11,7 +11,6 @@ import 'package:material_ui/material_ui.dart';
 enum Feature {
   remoteDesktop,
   agent,
-  benchmark,
   virt,
   workspace,
   monitor,
@@ -28,7 +27,7 @@ enum Feature {
     wakeOnLan ||
     portForward ||
     linux => true,
-    agent || benchmark || workspace || monitor => false,
+    agent || workspace || monitor => false,
   };
 
   /// The `BetaTag` for this feature, or null once it is out of beta.

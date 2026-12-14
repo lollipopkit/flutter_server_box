@@ -2,7 +2,6 @@
 
 use std::collections::HashSet;
 
-use crate::storage;
 use crate::types::*;
 
 /// cpu lines of /proc/stat (Dart `SingleCpuCore.parse`):
@@ -182,6 +181,29 @@ fn lsblk_json(raw: &str) -> Option<serde_json::Value> {
     serde_json::from_str(lsblk).ok()
 }
 
+/// A filesystem signature that makes a device part of a stacked container
+/// (LVM, md RAID, LUKS, ZFS, Ceph, bcache, drbd) rather than a directly
+/// mountable filesystem.
+fn is_member_fs(fs_type: &str) -> bool {
+    matches!(
+        fs_type,
+        "LVM2_member"
+            | "linux_raid_member"
+            | "crypto_LUKS"
+            | "zfs_member"
+            | "ceph_bluestore"
+            | "bcache"
+            | "drbd"
+    )
+}
+
+fn lsblk_str(v: &serde_json::Value) -> Option<String> {
+    match v {
+        serde_json::Value::String(s) if !s.trim().is_empty() => Some(s.trim().to_string()),
+        _ => None,
+    }
+}
+
 /// Every block device in [`parse_disk`]'s input, as `lsblk` nests them —
 /// those nothing is mounted from and those with no filesystem included (#1829).
 ///
@@ -192,34 +214,43 @@ fn lsblk_json(raw: &str) -> Option<serde_json::Value> {
 /// `_tdata`, an md array on each member) is listed by `lsblk` under each of
 /// them; here only under the first, so every device appears once.
 pub fn parse_block_devices(raw: &str) -> Vec<BlockDevice> {
-    fn device(d: &storage::BlockDevice, top: bool, seen: &mut HashSet<String>) -> Option<BlockDevice> {
-        if d.kind.is_empty() || matches!(d.kind.as_str(), "loop" | "ram") || !seen.insert(d.path.clone()) {
+    fn device(v: &serde_json::Value, top: bool, seen: &mut HashSet<String>) -> Option<BlockDevice> {
+        let name = lsblk_str(&v["name"])?;
+        let kind = lsblk_str(&v["type"]).unwrap_or_default();
+        let path = lsblk_str(&v["path"]).unwrap_or_else(|| format!("/dev/{name}"));
+        if kind.is_empty() || matches!(kind.as_str(), "loop" | "ram") || !seen.insert(path.clone()) {
             return None;
         }
-        let mount = d.mountpoints.first().cloned();
+        let mount = match &v["mountpoints"] {
+            serde_json::Value::Array(items) => items.iter().find_map(lsblk_str),
+            _ => lsblk_str(&v["mountpoint"]),
+        };
+        let fs_type = lsblk_str(&v["fstype"]);
+        let raw_children = v["children"].as_array().map(Vec::as_slice).unwrap_or(&[]);
         // `lsblk`'s own children, a repeat dropped below included.
-        let in_use = !d.children.is_empty()
+        let in_use = !raw_children.is_empty()
             || mount.is_some()
-            || d.fstype.as_deref().is_some_and(storage::is_member_fs);
+            || fs_type.as_deref().is_some_and(is_member_fs);
         Some(BlockDevice {
-            name: d.name.clone(),
-            path: d.path.clone(),
-            kind: d.kind.clone(),
-            model: d.model.clone(),
-            size: d.size,
+            name,
+            path,
+            kind,
+            model: lsblk_str(&v["model"]),
+            size: lsblk_u64(v, "size"),
             // Newer `lsblk` repeats the disk's on each partition.
-            tran: d.transport.clone().filter(|_| top),
-            fs_type: d.fstype.clone(),
+            tran: lsblk_str(&v["tran"]).filter(|_| top),
+            fs_type,
             mount,
             in_use,
-            children: list(&d.children, false, seen),
+            children: list(raw_children, false, seen),
         })
     }
-    fn list(devices: &[storage::BlockDevice], top: bool, seen: &mut HashSet<String>) -> Vec<BlockDevice> {
+    fn list(devices: &[serde_json::Value], top: bool, seen: &mut HashSet<String>) -> Vec<BlockDevice> {
         devices.iter().filter_map(|d| device(d, top, seen)).collect()
     }
     lsblk_json(raw).map_or_else(Vec::new, |json| {
-        list(&storage::block_devices(&json), true, &mut HashSet::new())
+        let top = json["blockdevices"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+        list(top, true, &mut HashSet::new())
     })
 }
 

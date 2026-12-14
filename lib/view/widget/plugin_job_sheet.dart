@@ -8,6 +8,7 @@ import 'package:server_box/core/plugin/plugin_service.dart';
 import 'package:server_box/data/provider/plugin/plugins.dart';
 import 'package:server_box/src/rust/api/plugin.dart' as ffi;
 import 'package:server_box/view/page/plugin/error.dart';
+import 'package:server_box/view/widget/progress_line.dart';
 
 /// Launches a plugin's streaming `jobs.<method>` inside a native bottom sheet
 /// with live monospace log output and cooperative cancellation.
@@ -173,7 +174,7 @@ class _PluginJobSheetBodyState extends ConsumerState<_PluginJobSheetBody> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 10,
         children: [
-          if (running) const LinearProgressIndicator(minHeight: 2),
+          if (running) const ProgressLine(height: 2),
           Flexible(
             child: Container(
               width: double.infinity,

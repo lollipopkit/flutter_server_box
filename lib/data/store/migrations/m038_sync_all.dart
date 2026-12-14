@@ -1,5 +1,4 @@
 import 'package:fl_lib/fl_lib.dart';
-import 'package:server_box/data/store/benchmark.dart';
 import 'package:server_box/data/store/schema.dart';
 import 'package:server_box/data/store/sync_recorder.dart';
 
@@ -27,7 +26,6 @@ class SyncAllMigration extends SchemaMigration {
       'PRIMARY KEY (e, c, id)) WITHOUT ROWID;',
     );
     SyncedStores.seed();
-    SyncRecorder.seedRecords(BenchmarkStore.c, BenchmarkStore.finished());
     // As the engines' forget: read again, everything sent. The account and
     // the store they are bound to stay, and this device's segment numbering:
     // a segment written again under a number the others read past is never

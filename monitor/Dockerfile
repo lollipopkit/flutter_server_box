@@ -46,10 +46,6 @@ COPY monitor/wit/ ./wit/
 
 # Copy source code
 COPY monitor/src/ ./src/
-# `api::benchmark` embeds yabs with `include_str!("../../../assets/yabs.b64")`,
-# relative to `src/api/`: in the repository that is the root's `assets/`, and
-# with `src/` at `/app/src` here it is `/assets`.
-COPY assets/yabs.b64 /assets/yabs.b64
 # The theme store's catalog, embedded the same way (`api/desk_themes.rs`).
 COPY assets/catalog/repos.toml /assets/catalog/repos.toml
 # The built-in web apps (`stacks::builtin`), embedded the same way: from

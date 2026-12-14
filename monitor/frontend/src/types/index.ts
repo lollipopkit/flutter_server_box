@@ -45,6 +45,15 @@ export interface SystemMetrics {
   /// Output of the user's custom commands, in the order they run in.
   /// Refreshed on the extended cycle, like the fields above it.
   custom_cmds?: CustomCmdOutput[];
+  /// Top CPU-consuming processes sampled with metrics.
+  top_procs?: TopProcess[];
+}
+
+export interface TopProcess {
+  pid: number;
+  command: string;
+  cpu_percent: number;
+  mem_percent: number;
 }
 
 export interface TempReading {
@@ -182,20 +191,13 @@ export interface AgentUpdateRun {
 /// it (`tmux` also covers the `/tmux` listing).
 export type MachineFeature =
   | 'power'
-  | 'process'
   | 'containers'
   | 'container_exec'
   /// Backups of containers' volumes and folders (`/container-backups`).
   | 'container_backups'
   /// Backups of the monitor's own settings to WebDAV (`/monitor-backup`).
   | 'monitor_backup'
-  /// Disks, RAID arrays and ZFS pools (`/storage`).
-  | 'storage'
-  /// SMB and NFS shares (`/shares`).
-  | 'shares'
-  | 'iperf'
   | 'tmux'
-  | 'benchmark'
   | 'snippets'
   | 'desktop'
   | 'bmc'
@@ -562,132 +564,6 @@ export interface FsRootsResponse {
   roots: string[];
 }
 
-/// How the process table may be ordered. The set the agent answers — `sorts` in
-/// the response — is a property of the columns the machine printed, so a mode
-/// absent there is one this table cannot answer.
-export type ProcessSortMode = 'cpu' | 'mem' | 'rss' | 'read' | 'write' | 'pid' | 'user' | 'name'
-
-/// What may be sent to a process. Windows has the one stop there is, BSD none
-/// at all — `signals` in the response is the list, and empty means no stop is
-/// offered.
-export type ProcessSignal = 'term' | 'kill'
-
-/// What happened to a signal.
-///
-/// Told apart from the exit status because the caller's next move differs for
-/// each: `denied` is a process this account does not own, which is what the
-/// retry as root is for; `target_changed` is a table that has moved on.
-export type ProcessKillOutcome = 'succeeded' | 'target_changed' | 'denied' | 'failed'
-
-/// Which of the machine's columns carried a value, which is what the page
-/// draws and what decides which orders are available.
-export interface ProcessColumns {
-  user: boolean
-  cpu: boolean
-  mem: boolean
-  rss: boolean
-  read: boolean
-  write: boolean
-  read_speed: boolean
-  write_speed: boolean
-}
-
-/// One process, as the agent read it from the machine.
-export interface ProcRow {
-  user: string | null
-  pid: number
-  ppid: number | null
-  cpu: number | null
-  mem: number | null
-  vsz: string | null
-  rss: string | null
-  tty: string | null
-  stat: string | null
-  nice: number | null
-  threads: number | null
-  start: string | null
-  /// The identity a stop is checked against: a PID the kernel has since handed
-  /// to something else is refused rather than signalled.
-  start_id: string | null
-  time: string | null
-  elapsed_seconds: number | null
-  read_bytes: number | null
-  write_bytes: number | null
-  /// Bytes a second since the previous reading. `null` where there is nothing
-  /// to difference against, which is every first reading.
-  read_speed: number | null
-  write_speed: number | null
-  /// The whole command line as printed.
-  command: string
-  process_name: string | null
-  /// What to call this process where the command line does not fit. Sent by the
-  /// agent rather than derived here: it is a rule, and a second implementation
-  /// of it would drift.
-  name: string
-  /// `RSS` in KiB as a number — the column itself is a string because the two
-  /// `ps` dialects print different things into it, and `-` is not zero.
-  rss_kb: number | null
-  /// Whether this row is `kthreadd` or one of its children. Hidden by default:
-  /// they are not something a user acts on, and there are dozens.
-  is_kernel_thread: boolean
-  /// Whether this row may be signalled at all — a PID whose start identity the
-  /// machine did not report cannot be checked before the signal.
-  killable: boolean
-}
-
-/// Why the machine gave no table.
-export type ProcessReason = 'did_not_finish' | 'too_large' | 'empty'
-
-/// One reading of the process table.
-export interface ProcessView {
-  /// Whether the machine gave a table at all. `false` is a state of the
-  /// machine, not a failure of the caller.
-  available: boolean
-  reason_kind: ProcessReason | null
-  /// What the machine said, verbatim. Never translated: it is the only thing
-  /// that distinguishes one failure from another.
-  reason: string | null
-  procs: ProcRow[]
-  /// Rows the agent's parser had to drop. The rest of the table is still here.
-  issue: { failure: string; diagnostics: string } | null
-  load: { one: number; five: number; fifteen: number } | null
-  /// The instant this reading was taken, in Unix milliseconds. Older than the
-  /// request when the agent answered with the reading it already had.
-  sampled_at_millis: number
-  columns: ProcessColumns
-  /// The orders this table can answer, in the order the page draws them.
-  sorts: ProcessSortMode[]
-  /// What this answer is ordered by, after the agent's fallbacks.
-  sort: ProcessSortMode | null
-  ascending: boolean | null
-  signals: ProcessSignal[]
-}
-
-/// One signal to one process.
-///
-/// The password travels as its own field rather than inside a command, for the
-/// reason `/power`'s does: a password in a command line lands in the machine's
-/// process list and in the agent's audit row. Omitted unless the first attempt
-/// came back `denied`.
-export interface ProcessSignalRequest {
-  pid: number
-  /// The identity the listing gave this PID. Without it the agent refuses
-  /// rather than signalling whatever holds the number now.
-  start_id: string | null
-  signal: ProcessSignal
-  password?: string
-}
-
-export interface ProcessSignalResult {
-  outcome: ProcessKillOutcome
-  exit_code: number | null
-  stdout: string
-  stderr: string
-  /// `sudo` refused the password that was sent. The one outcome the caller can
-  /// act on, which is why it is a field rather than a status code.
-  sudo_rejected: boolean
-}
-
 /// A normalised container state, from either runtime's own words.
 export type ContainerStatus =
   | 'running'
@@ -902,140 +778,6 @@ export interface ContainerActionResult extends ContainerView {
 
 /// One yabs run's options.
 ///
-/// Every phase is a choice, and the defaults here are the agent's — which are
-/// not yabs' own: Geekbench is off because it downloads a proprietary binary and
-/// **publishes the machine's specs** to a public `browser.geekbench.com` page,
-/// reduced iperf is on because seven locations both ways is tens of gigabytes of
-/// egress, and the IP lookup is off because it is plaintext HTTP to a third
-/// party. See `BenchOptions` in `sbm_parser::bench`.
-export interface BenchOptions {
-  /// fio: four block sizes, ~30s each. Writes a 2 GB test file (512 MB on ARM)
-  /// into the working directory, and needs that much free or yabs skips it.
-  disk: boolean
-  network: boolean
-  /// Three iperf locations instead of seven.
-  reduced_network: boolean
-  /// Geekbench. Off by default — see this type's note.
-  cpu: boolean
-  /// `'v4' | 'v5' | 'v6' | 'v7'` — the digit is yabs' flag.
-  geekbench_version: string
-  ip_info: boolean
-  /// Use the binaries yabs ships rather than the host's own fio and iperf3,
-  /// which means fetching them from raw.githubusercontent.com.
-  prefer_precompiled_binaries: boolean
-  /// Empty means the invoking account's home directory.
-  work_dir: string
-}
-
-/// What a set of options is going to cost, as the agent computes it.
-///
-/// Shown before the run starts because all three are invisible at the moment the
-/// decision is made: a disk test that takes three minutes is a surprise on a
-/// page with a spinner, and an iperf run is tens of gigabytes on a plan paid for
-/// by the gigabyte.
-export interface BenchEstimate {
-  /// Whole minutes, rounded up, and deliberately labelled "about".
-  minutes: number
-  traffic_bytes: number
-  /// Free space the disk phase needs, or `null` when it is not running.
-  required_free_bytes: number | null
-  /// Whether the options ask for anything at all — everything off still
-  /// collects the system information header.
-  system_info_only: boolean
-}
-
-/// One run in the history.
-export interface BenchRun {
-  id: string
-  started_at: string
-  finished_at: string | null
-  /// `'running' | 'completed' | 'failed' | 'cancelled'`.
-  status: string
-  /// What produced this result, as the options were recorded.
-  options: Partial<BenchOptions>
-  /// Where the run happens on the machine, stored rather than re-derived.
-  run_dir: string
-  exit_code: number | null
-  /// Why a run that ended badly ended badly, as a stable code this page
-  /// phrases. Empty when the run is going, and for every run that ended well.
-  error: BenchRunErrorCode | ''
-  /// Whether a result and a log are stored on this row, so opening it is worth
-  /// a second request.
-  has_result: boolean
-}
-
-/// The live state of the run that is going, as of the request that carried it.
-///
-/// Polled rather than pushed: the agent's own resident poller is what carries a
-/// run to a terminal state, and this is the same state read for a page.
-export interface BenchLive {
-  id: string
-  /// Whether this is an answer at all. **False means ask again** — an agent that
-  /// hit its own timeout answers an empty body, and reading that as "the run is
-  /// gone" fails a benchmark that is running perfectly well.
-  answered: boolean
-  /// The answer was too large to read in one piece, so the log below is not the
-  /// whole of it.
-  truncated: boolean
-  /// Whether the launcher's process is still there. Needed beside `exit_code`:
-  /// a run killed by the OOM killer leaves neither an exit file nor a process,
-  /// and only the pair tells that apart from a run in its first second.
-  alive: boolean
-  dir_exists: boolean
-  exit_code: number | null
-  /// The end of the log — what the run has printed, which on a page is progress.
-  log: string
-  /// The run's process group, one process per line. Empty when the machine has
-  /// no `ps` that took the flags.
-  processes: string
-  result_json: string | null
-}
-
-export interface BenchView {
-  runs: BenchRun[]
-  /// The run that is going, or absent when there is none.
-  live?: BenchLive
-  /// Whether a benchmark can run on this machine at all.
-  supported: boolean
-}
-
-/// One run in full: the row, plus the two large columns.
-export interface BenchDetail extends BenchRun {
-  /// yabs' `-w` output, verbatim **as a string**.
-  ///
-  /// Not parsed here on purpose: yabs assembles it with `+=` on a shell string,
-  /// so a field it could not collect arrives as an empty slot and a distro name
-  /// containing a quote produces a document no parser accepts. A result that
-  /// will not parse is drawn as the text it is rather than as nothing.
-  result_json: string | null
-  log: string
-}
-
-/// Why a benchmark request was refused, as a stable code the page phrases.
-///
-/// One list, all of them about the request or about this machine rather than
-/// about the run: a platform yabs does not run on, a working directory too long
-/// to be a path, a run already going.
-export type BenchRefusalCode =
-  | 'already_running'
-  | 'unsupported_platform'
-  | 'work_dir_too_long'
-  | 'no_home_directory'
-  | 'asset_unreadable'
-  | 'no_entropy'
-  | 'script_not_writable'
-  | 'start_failed'
-  | 'history_unavailable'
-  | 'no_such_run'
-  | 'run_in_progress'
-
-/// Why a run that ended badly ended badly, as a stable code the page phrases.
-///
-/// A second list rather than more [`BenchRefusalCode`]s: these describe a run
-/// that is in the history rather than a request this page just made, and every
-/// one of them is drawn beside a row rather than as an error over the page.
-export type BenchRunErrorCode = 'launcher_failed' | 'nonzero_exit' | 'no_exit_code'
-
 /// A snippet saved on the agent (`/snippets`, migration 013). The library is
 /// the agent's rather than this browser's: `localStorage` is lost with the
 /// browser profile and invisible from a second one.
@@ -2279,7 +2021,7 @@ export interface StackRow {
   last_error?: string | null
 }
 
-export type StackJobKind = 'install' | 'update' | 'reconfigure' | 'start' | 'stop' | 'restart' | 'remove' | 'backup' | 'restore' | 'storage' | 'shares' | 'kernel' | 'ubuntuPro' | 'scan' | 'cleanup' | 'tailscale'
+export type StackJobKind = 'install' | 'update' | 'reconfigure' | 'start' | 'stop' | 'restart' | 'remove' | 'backup' | 'restore' | 'kernel' | 'ubuntuPro' | 'scan' | 'cleanup' | 'tailscale'
 
 /// A deploy, update, start, stop or removal (`stacks::job::JobView`).
 export interface StackJob {
@@ -2384,251 +2126,6 @@ export interface ContainerBackup {
   archives: { file: string; container: string; mount: ContainerMount; bytes: number }[]
   /// Left out: a system folder of the host, or a bound file.
   skipped: { container: string; mount: ContainerMount; why: 'system' | 'notFolder' | 'shared' }[]
-}
-
-/// A block device (`sbm_parser::storage::BlockDevice`), sizes in bytes.
-export interface BlockDevice {
-  name: string
-  path: string
-  /// `disk`, `part`, `raid1`…, `lvm`, `crypt`, `loop`, `rom`.
-  kind: string
-  size: number
-  model: string | null
-  serial: string | null
-  rotational: boolean
-  transport: string | null
-  removable: boolean
-  read_only: boolean
-  part_type?: string | null
-  fstype: string | null
-  label: string | null
-  uuid: string | null
-  /// `[SWAP]` for swap.
-  mountpoints: string[]
-  /// A filesystem on it is mounted (swap is not).
-  mounted: boolean
-  /// A filesystem nothing mounts, and not a member of an array, pool or volume group.
-  mountable: boolean
-  /// A mounted filesystem the device grew under, which can grow to fill it.
-  expandable: boolean
-  /// The filesystem's size, mounted only; absent from older agents.
-  fs_size?: number | null
-  available: number | null
-  used: number | null
-  children: BlockDevice[]
-}
-
-export interface MdArray {
-  name: string
-  state: string
-  level: string | null
-  members: { name: string; faulty: boolean; spare: boolean }[]
-  raid_disks: number | null
-  working_disks: number | null
-  sync: { action: string; permille: number; finish: string | null } | null
-  /// Grows by one more working member (RAID 1, 5, 6).
-  growable: boolean
-}
-
-export interface ZPool {
-  name: string
-  size: number
-  allocated: number
-  free: number
-  health: string
-  scan: string | null
-  /// A scrub or resilver is running now; absent from older agents.
-  scanning?: boolean
-  /// `section`: outside the data vdevs (`spares`, `logs`, `cache`…); absent
-  /// from older agents.
-  vdevs: {
-    name: string
-    state: string
-    depth: number
-    errors: number
-    section?: string | null
-    /// What may be asked of the device, by where it sits.
-    actions: { replace: boolean; attach: boolean; remove: boolean; online: boolean }
-  }[]
-}
-
-/// Why a device may not be partitioned, formatted or built on.
-export type DeviceBusy = 'mounted' | 'swap' | 'raidMember' | 'poolMember' | 'lvmMember' | 'holdsVolume' | 'readOnly' | 'systemPartition' | 'notFound'
-
-/// `GET /storage`.
-export interface StorageView {
-  disks: BlockDevice[]
-  busy: Record<string, DeviceBusy>
-  /// Devices mounted where the system lives: never unmounted. Absent from
-  /// older agents.
-  system?: string[]
-  /// What may be given to a new array or pool, or formatted, in the tree's order.
-  free: string[]
-  /// For each free device, the free devices it is or holds: never picked together.
-  overlaps: Record<string, string[]>
-  /// Each disk's last partition with room after it.
-  growable_partitions: string[]
-  /// The first `md` name no array has.
-  next_md: string
-  raid_levels: { value: number; minimum: number }[]
-  pool_layouts: { value: string; minimum: number }[]
-  arrays: MdArray[]
-  pools: ZPool[]
-  /// mdadm, zpool, smartctl, mkfs.ext4, mkfs.xfs, mkfs.btrfs, sfdisk, wipefs.
-  tools: string[]
-  job: StackJob | null
-  /// The last SMART reading (`POST /storage/health`); null until one is
-  /// made, absent from older agents.
-  health?: HealthReading | null
-  /// The maintenance schedule, one per task that is on; absent from older
-  /// agents.
-  maintenance?: MaintenanceTask[]
-  /// The agent's account, which a sudoers rule for the schedule names.
-  account?: string | null
-}
-
-export type MaintenanceKind = 'scrub' | 'smartShort' | 'smartLong'
-
-/// `storage_watch::Task`.
-export interface MaintenanceTask {
-  task: MaintenanceKind
-  every: 'weekly' | 'monthly'
-  /// `HH:MM`, the machine's time.
-  at: string
-  /// Weekly: 0 Monday … 6 Sunday. Monthly: 1 … 28.
-  day: number
-  last_run: string | null
-  /// `sudoNeedsPassword`, or what failed.
-  last_error: string | null
-}
-
-/// `api::storage::HealthReading`.
-export interface HealthReading {
-  /// Unix seconds.
-  at: number
-  disks: DiskHealth[]
-}
-
-/// `sbm_parser::storage::DiskHealth`.
-/// What a disk's SMART reading says.
-export type HealthVerdict = 'healthy' | 'wearing' | 'failing' | 'unsupported' | 'asleep'
-
-export interface DiskHealth {
-  device: string
-  /// The disk answers SMART; false for a virtual disk or a USB bridge.
-  supported: boolean
-  asleep: boolean
-  passed: boolean | null
-  temperature: number | null
-  power_on_hours: number | null
-  /// Remapped, pending or unreadable sectors (NVMe: media errors).
-  bad_sectors: number | null
-  /// Percent left of a self-test running now.
-  testing: number | null
-  last_test: SelfTestResult | null
-  /// What the reading says, for the disk's badge.
-  verdict: HealthVerdict
-  /// Every attribute the disk reports (ATA) or its NVMe health log fields;
-  /// absent from older agents.
-  attributes?: SmartAttribute[]
-  /// Self-tests that ended, newest first.
-  tests?: SelfTestResult[]
-}
-
-export interface SelfTestResult {
-  long: boolean
-  outcome: 'passed' | 'failed' | 'aborted'
-  hours: number | null
-}
-
-/// `sbm_parser::storage::SmartAttribute`.
-export interface SmartAttribute {
-  id: number | null
-  name: string
-  value: number | null
-  worst: number | null
-  thresh: number | null
-  raw: string
-  failing: boolean
-}
-
-/// `sbm_parser::storage::StorageAction`.
-export type StorageAction =
-  | { action: 'partition'; device: string }
-  | { action: 'format'; device: string; fstype: 'ext4' | 'xfs' | 'btrfs'; label?: string | null; encrypt?: boolean }
-  | { action: 'mount'; device: string; mountpoint: string; persist: boolean; own: boolean }
-  | { action: 'unmount'; mountpoint: string }
-  | { action: 'createRaid'; name: string; level: number; devices: string[] }
-  | { action: 'addToRaid'; array: string; device: string }
-  | { action: 'removeFromRaid'; array: string; device: string }
-  | { action: 'deleteRaid'; array: string }
-  | { action: 'createPool'; name: string; layout: 'stripe' | 'mirror' | 'raidz1' | 'raidz2' | 'raidz3'; devices: string[] }
-  | { action: 'scrubPool'; name: string }
-  | { action: 'destroyPool'; name: string }
-  | { action: 'smartTest'; device: string; long: boolean }
-  | { action: 'growRaid'; array: string; device: string }
-  | { action: 'expandFilesystem'; device: string }
-  | { action: 'addToPool'; name: string; layout: 'stripe' | 'mirror' | 'raidz1' | 'raidz2' | 'raidz3'; devices: string[] }
-  | { action: 'replaceInPool'; name: string; old: string; new: string }
-  | { action: 'attachToPool'; name: string; existing: string; new: string }
-  | { action: 'addSpare'; name: string; devices: string[] }
-  | { action: 'removeFromPool'; name: string; device: string }
-  | { action: 'onlineInPool'; name: string; device: string }
-  | { action: 'growPartition'; device: string }
-  | { action: 'unlock'; device: string }
-  | { action: 'lock'; device: string }
-
-/// `sbm_parser::shares::SmbShare`.
-export interface SmbShare {
-  name: string
-  path: string
-  comment: string | null
-  read_only: boolean
-  /// Anyone on the network, without an account.
-  guest: boolean
-  /// Accounts allowed in; none is every account with an SMB password.
-  users: string[]
-  /// A Mac backs up here with Time Machine (`fruit` module).
-  time_machine: boolean
-  /// Deleted files go to `.recycle` in the share first (`recycle` module).
-  recycle: boolean
-  /// ServerBox's (in its own file); the others are shown, not changed.
-  managed: boolean
-}
-
-/// `sbm_parser::shares::NfsClient`.
-export interface NfsClient {
-  /// `*`, a host, an address or a network.
-  host: string
-  read_only: boolean
-  squash: 'root' | 'all' | 'none'
-  options: string[]
-}
-
-/// `sbm_parser::shares::NfsExport`.
-export interface NfsExport {
-  path: string
-  clients: NfsClient[]
-  managed: boolean
-}
-
-/// `POST /shares/connections`.
-export interface ShareConnections {
-  smb: { share: string; user: string | null; machine: string; since: string | null }[]
-  nfs: string[]
-}
-
-/// `GET /shares`.
-export interface SharesView {
-  /// smbd, testparm, smbpasswd, exportfs.
-  tools: string[]
-  smb_active: boolean
-  nfs_active: boolean
-  smb: SmbShare[]
-  nfs: NfsExport[]
-  job: StackJob | null
-  /// Regular non-root Linux accounts for SMB password/user selection.
-  accounts?: string[]
 }
 
 /// Where container backups go, and how many are kept (`container_backups::Settings`).

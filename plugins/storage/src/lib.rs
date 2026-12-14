@@ -1,0 +1,3444 @@
+//! Standalone `lk.storage` plugin for ServerBox App & Monitor.
+//!
+//! Zero host crate dependencies (`sbm_parser` is NOT imported) and zero `regex`
+//! dependency: Linux block device probing (`lsblk`), `/proc/mdstat`, ZFS pools
+//! (`zpool`), SMART health (`smartctl`), safety validation, root script
+//! generation, and reactive UI live entirely inside this `wasm32-wasip2` plugin.
+
+pub mod model;
+
+use std::collections::{HashMap, HashSet};
+
+#[cfg(any(target_arch = "wasm32", test))]
+use model::ProbeOutcome;
+use model::{
+    BlockDevice, DiskHealth, HealthProbe, HealthVerdict, MdArray, Pool, StorageAction,
+    StorageView, busy_reason_label, format_bytes, is_physical_disk, suggest_mountpoint,
+};
+use sbm_plugin_sdk::{
+    UiActionResult, UiActionSpec, UiConfirmSpec, UiDataColumn, UiDerived, UiDerivedOp, UiEffect,
+    UiHeaderAction, UiItemMenuAction, UiNode, UiOption, UiSheetSpec, UiSpec, UiTone,
+};
+use serde_json::{Value, json};
+
+const MAX_ITEMS_IN_UI: usize = 2000;
+
+fn patch_from(obj: Value) -> UiActionResult {
+    let mut res = UiActionResult::new();
+    if let Value::Object(map) = obj {
+        for (k, v) in map {
+            res.patch.insert(k, v);
+        }
+    }
+    res
+}
+
+/// Truncates a string to at most `max_bytes` UTF-8 bytes with an ellipsis so
+/// host validation caps (Toast <= 1024 B) are never exceeded.
+pub fn truncate_utf8(s: &str, max_bytes: usize) -> String {
+    if s.len() <= max_bytes {
+        return s.to_string();
+    }
+    let ellipsis = "…";
+    let budget = max_bytes.saturating_sub(ellipsis.len());
+    let mut end = budget.min(s.len());
+    while end > 0 && !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    let mut out = String::with_capacity(end + ellipsis.len());
+    out.push_str(&s[..end]);
+    out.push_str(ellipsis);
+    out
+}
+
+pub fn build_spec() -> UiSpec {
+    let disks_tab = UiNode::column(
+        10.0,
+        vec![
+            UiNode::SearchBar {
+                id: "storage_search".into(),
+                bind: "query".into(),
+                placeholder: Some("Filter disks and volumes by name, model, mount, fstype...".into()),
+            },
+            UiNode::ChipGroup {
+                id: "volume_filter".into(),
+                selected: vec!["all".into()],
+                bind: Some("volumeFilter".into()),
+                multi: false,
+                options: vec![
+                    UiOption::new("all", "All"),
+                    UiOption::new("mounted", "Mounted"),
+                    UiOption::new("free", "Free"),
+                    UiOption::new("luks", "LUKS"),
+                    UiOption::new("growable", "Growable"),
+                ],
+                action: None,
+            },
+            UiNode::SectionHeader {
+                label: "Physical Disks".into(),
+                count_key: Some("filteredDiskCount".into()),
+            },
+            UiNode::ItemList {
+                id: "disks_list".into(),
+                items_key: "filteredDisks".into(),
+                item_key: "path".into(),
+                title_field: "title".into(),
+                subtitle_field: Some("subtitle".into()),
+                subtitle_prefix: None,
+                subtitle_monospace: true,
+                badge_field: Some("healthBadge".into()),
+                tag_field: Some("tag".into()),
+                meta_field: Some("meta".into()),
+                enabled_field: None,
+                toggle_action: None,
+                row_action: Some(
+                    UiActionSpec::remote("open_disk")
+                        .with_from_row("path", "path")
+                        .with_send_keys(["viewJson", "healthJson"]),
+                ),
+                menu_actions: vec![
+                    UiItemMenuAction {
+                        label: "Inspect & SMART".into(),
+                        icon: Some("visibility".into()),
+                        destructive: false,
+                        action: UiActionSpec::remote("open_disk")
+                            .with_from_row("path", "path")
+                            .with_send_keys(["viewJson", "healthJson"]),
+                    },
+                    UiItemMenuAction {
+                        label: "Short SMART test".into(),
+                        icon: Some("play_arrow".into()),
+                        destructive: false,
+                        action: UiActionSpec::remote("smart_test")
+                            .with_arg("long", false)
+                            .with_from_row("device", "path"),
+                    },
+                ],
+                empty_text: Some("No physical disks found".into()),
+                empty_icon: Some("storage".into()),
+            },
+            UiNode::SectionHeader {
+                label: "Volumes & Partitions".into(),
+                count_key: Some("filteredVolumeCount".into()),
+            },
+            UiNode::ItemList {
+                id: "volumes_list".into(),
+                items_key: "filteredVolumes".into(),
+                item_key: "path".into(),
+                title_field: "title".into(),
+                subtitle_field: Some("subtitle".into()),
+                subtitle_prefix: None,
+                subtitle_monospace: true,
+                badge_field: Some("badge".into()),
+                tag_field: Some("tag".into()),
+                meta_field: Some("meta".into()),
+                enabled_field: None,
+                toggle_action: None,
+                row_action: Some(
+                    UiActionSpec::remote("open_volume")
+                        .with_from_row("path", "path")
+                        .with_send_keys(["viewJson"]),
+                ),
+                menu_actions: vec![UiItemMenuAction {
+                    label: "Manage".into(),
+                    icon: Some("tune".into()),
+                    destructive: false,
+                    action: UiActionSpec::remote("open_volume")
+                        .with_from_row("path", "path")
+                        .with_send_keys(["viewJson"]),
+                }],
+                empty_text: Some("No matching volumes".into()),
+                empty_icon: Some("storage".into()),
+            },
+        ],
+    );
+
+    let raid_tab = UiNode::column(
+        10.0,
+        vec![
+            UiNode::Cond {
+                key: "hasMdadm".into(),
+                equals: None,
+                truthy: Some(true),
+                then: vec![UiNode::row(
+                    8.0,
+                    vec![UiNode::Button {
+                        id: "create_raid_btn".into(),
+                        label: "Create RAID array".into(),
+                        icon: Some("add".into()),
+                        primary: true,
+                        destructive: false,
+                        disabled: false,
+                        disabled_key: Some("cannotCreateRaid".into()),
+                        action: Some(
+                            UiActionSpec::remote("open_create_raid")
+                                .with_send_keys(["viewJson"]),
+                        ),
+                    }],
+                )],
+                otherwise: vec![UiNode::Banner {
+                    icon: Some("info".into()),
+                    label: "MDADM".into(),
+                    title: "mdadm is not installed on this host".into(),
+                    title_key: None,
+                    trailing: None,
+                    trailing_key: None,
+                    monospace: false,
+                    tone: Some(UiTone::Neutral),
+                    action: None,
+                }],
+            },
+            UiNode::SectionHeader {
+                label: "Software RAID Arrays".into(),
+                count_key: Some("raidCount".into()),
+            },
+            UiNode::ItemList {
+                id: "raid_list".into(),
+                items_key: "raidArrays".into(),
+                item_key: "name".into(),
+                title_field: "title".into(),
+                subtitle_field: Some("subtitle".into()),
+                subtitle_prefix: None,
+                subtitle_monospace: true,
+                badge_field: Some("badge".into()),
+                tag_field: Some("level".into()),
+                meta_field: Some("meta".into()),
+                enabled_field: None,
+                toggle_action: None,
+                row_action: Some(
+                    UiActionSpec::remote("open_raid")
+                        .with_from_row("name", "name")
+                        .with_send_keys(["viewJson"]),
+                ),
+                menu_actions: vec![UiItemMenuAction {
+                    label: "Manage".into(),
+                    icon: Some("tune".into()),
+                    destructive: false,
+                    action: UiActionSpec::remote("open_raid")
+                        .with_from_row("name", "name")
+                        .with_send_keys(["viewJson"]),
+                }],
+                empty_text: Some("No software RAID arrays".into()),
+                empty_icon: Some("layers".into()),
+            },
+        ],
+    );
+
+    let zfs_tab = UiNode::column(
+        10.0,
+        vec![
+            UiNode::Cond {
+                key: "hasZpool".into(),
+                equals: None,
+                truthy: Some(true),
+                then: vec![UiNode::row(
+                    8.0,
+                    vec![UiNode::Button {
+                        id: "create_pool_btn".into(),
+                        label: "Create ZFS pool".into(),
+                        icon: Some("add".into()),
+                        primary: true,
+                        destructive: false,
+                        disabled: false,
+                        disabled_key: Some("noFreeDevices".into()),
+                        action: Some(
+                            UiActionSpec::remote("open_pool_form")
+                                .with_arg("mode", "create")
+                                .with_send_keys(["viewJson"]),
+                        ),
+                    }],
+                )],
+                otherwise: vec![UiNode::Banner {
+                    icon: Some("info".into()),
+                    label: "ZFS".into(),
+                    title: "zpool is not installed on this host".into(),
+                    title_key: None,
+                    trailing: None,
+                    trailing_key: None,
+                    monospace: false,
+                    tone: Some(UiTone::Neutral),
+                    action: None,
+                }],
+            },
+            UiNode::SectionHeader {
+                label: "ZFS Pools".into(),
+                count_key: Some("poolCount".into()),
+            },
+            UiNode::ItemList {
+                id: "pool_list".into(),
+                items_key: "zfsPools".into(),
+                item_key: "name".into(),
+                title_field: "title".into(),
+                subtitle_field: Some("subtitle".into()),
+                subtitle_prefix: None,
+                subtitle_monospace: true,
+                badge_field: Some("badge".into()),
+                tag_field: Some("tag".into()),
+                meta_field: Some("meta".into()),
+                enabled_field: None,
+                toggle_action: None,
+                row_action: Some(
+                    UiActionSpec::remote("open_pool")
+                        .with_from_row("name", "name")
+                        .with_send_keys(["viewJson"]),
+                ),
+                menu_actions: vec![
+                    UiItemMenuAction {
+                        label: "Manage".into(),
+                        icon: Some("tune".into()),
+                        destructive: false,
+                        action: UiActionSpec::remote("open_pool")
+                            .with_from_row("name", "name")
+                            .with_send_keys(["viewJson"]),
+                    },
+                    UiItemMenuAction {
+                        label: "Scrub".into(),
+                        icon: Some("play_arrow".into()),
+                        destructive: false,
+                        action: UiActionSpec::remote("scrub_pool").with_from_row("name", "name"),
+                    },
+                ],
+                empty_text: Some("No ZFS pools".into()),
+                empty_icon: Some("layers".into()),
+            },
+        ],
+    );
+
+    let root = UiNode::column(
+        12.0,
+        vec![
+            UiNode::Grid {
+                columns: 3,
+                spacing: Some(8.0),
+                children: vec![
+                    UiNode::Stat {
+                        label: "Disks".into(),
+                        value: String::new(),
+                        value_key: Some("diskCountText".into()),
+                        delta: None,
+                        delta_key: Some("totalCapacityText".into()),
+                        tone: None,
+                    },
+                    UiNode::Stat {
+                        label: "Mounted".into(),
+                        value: String::new(),
+                        value_key: Some("mountedCountText".into()),
+                        delta: None,
+                        delta_key: Some("freeCountText".into()),
+                        tone: None,
+                    },
+                    UiNode::Stat {
+                        label: "RAID / ZFS".into(),
+                        value: String::new(),
+                        value_key: Some("arraysPoolsText".into()),
+                        delta: None,
+                        delta_key: Some("healthDeltaText".into()),
+                        tone: None,
+                    },
+                ],
+            },
+            UiNode::Cond {
+                key: "smartLocked".into(),
+                equals: None,
+                truthy: Some(true),
+                then: vec![UiNode::Banner {
+                    icon: Some("lock".into()),
+                    label: "SMART".into(),
+                    title: "Root privileges required to read SMART disk health".into(),
+                    title_key: None,
+                    trailing: Some("Read SMART".into()),
+                    trailing_key: None,
+                    monospace: false,
+                    tone: Some(UiTone::Warning),
+                    action: Some(
+                        UiActionSpec::remote("load_health").with_send_keys(["viewJson"]),
+                    ),
+                }],
+                otherwise: vec![],
+            },
+            UiNode::Cond {
+                key: "activityNotice".into(),
+                equals: None,
+                truthy: Some(true),
+                then: vec![UiNode::Banner {
+                    icon: Some("info".into()),
+                    label: "ACTIVE".into(),
+                    title: String::new(),
+                    title_key: Some("activityNotice".into()),
+                    trailing: Some("Refresh".into()),
+                    trailing_key: None,
+                    monospace: false,
+                    tone: Some(UiTone::Info),
+                    action: Some(UiActionSpec::remote("load")),
+                }],
+                otherwise: vec![],
+            },
+            UiNode::Cond {
+                key: "unsupportedText".into(),
+                equals: None,
+                truthy: Some(true),
+                then: vec![UiNode::Banner {
+                    icon: Some("info".into()),
+                    label: "UNAVAILABLE".into(),
+                    title: String::new(),
+                    title_key: Some("unsupportedText".into()),
+                    trailing: None,
+                    trailing_key: None,
+                    monospace: false,
+                    tone: Some(UiTone::Warning),
+                    action: None,
+                }],
+                otherwise: vec![
+                    UiNode::Tabs {
+                        id: "storage_tabs".into(),
+                        selected: "disks".into(),
+                        bind: Some("tab".into()),
+                        options: vec![
+                            UiOption::new("disks", "Disks"),
+                            UiOption::new("raid", "RAID"),
+                            UiOption::new("zfs", "ZFS"),
+                        ],
+                        action: None,
+                    },
+                    UiNode::Cond {
+                        key: "tab".into(),
+                        equals: Some(json!("disks")),
+                        truthy: None,
+                        then: vec![disks_tab],
+                        otherwise: vec![],
+                    },
+                    UiNode::Cond {
+                        key: "tab".into(),
+                        equals: Some(json!("raid")),
+                        truthy: None,
+                        then: vec![raid_tab],
+                        otherwise: vec![],
+                    },
+                    UiNode::Cond {
+                        key: "tab".into(),
+                        equals: Some(json!("zfs")),
+                        truthy: None,
+                        then: vec![zfs_tab],
+                        otherwise: vec![],
+                    },
+                ],
+            },
+        ],
+    );
+
+    // -------------------------------------------------------------------------
+    // Sheets
+    // -------------------------------------------------------------------------
+
+    let disk_detail_sheet = UiSheetSpec {
+        title: "Disk · {{detailTitle}}".into(),
+        body: UiNode::column(
+            10.0,
+            vec![
+                UiNode::Text {
+                    text: String::new(),
+                    text_key: Some("detailSummary".into()),
+                    style: Some("body".into()),
+                    monospace: true,
+                    tone: None,
+                },
+                UiNode::row(
+                    8.0,
+                    vec![
+                        UiNode::Cond {
+                            key: "detailCanSmart".into(),
+                            equals: None,
+                            truthy: Some(true),
+                            then: vec![
+                                UiNode::Button {
+                                    id: "disk_smart_short".into(),
+                                    label: "Short SMART".into(),
+                                    icon: Some("play_arrow".into()),
+                                    primary: false,
+                                    destructive: false,
+                                    disabled: false,
+                                    disabled_key: None,
+                                    action: Some(
+                                        UiActionSpec::remote("smart_test")
+                                            .with_arg("long", false)
+                                            .with_arg("fromSheet", true)
+                                            .with_send_keys(["activeDevice"]),
+                                    ),
+                                },
+                                UiNode::Button {
+                                    id: "disk_smart_long".into(),
+                                    label: "Long SMART".into(),
+                                    icon: Some("schedule".into()),
+                                    primary: false,
+                                    destructive: false,
+                                    disabled: false,
+                                    disabled_key: None,
+                                    action: Some(
+                                        UiActionSpec::remote("smart_test")
+                                            .with_arg("long", true)
+                                            .with_arg("fromSheet", true)
+                                            .with_send_keys(["activeDevice"]),
+                                    ),
+                                },
+                            ],
+                            otherwise: vec![],
+                        },
+                        UiNode::Cond {
+                            key: "detailCanPartition".into(),
+                            equals: None,
+                            truthy: Some(true),
+                            then: vec![UiNode::Button {
+                                id: "disk_init_gpt".into(),
+                                label: "Initialize GPT".into(),
+                                icon: Some("storage".into()),
+                                primary: false,
+                                destructive: true,
+                                disabled: false,
+                                disabled_key: None,
+                                action: Some(
+                                    UiActionSpec::remote("prepare_confirm")
+                                        .with_arg("op", "partition")
+                                        .with_send_keys(["activeDevice"]),
+                                ),
+                            }],
+                            otherwise: vec![],
+                        },
+                        UiNode::Cond {
+                            key: "detailCanFormat".into(),
+                            equals: None,
+                            truthy: Some(true),
+                            then: vec![UiNode::Button {
+                                id: "disk_format_btn".into(),
+                                label: "Format".into(),
+                                icon: Some("delete".into()),
+                                primary: false,
+                                destructive: true,
+                                disabled: false,
+                                disabled_key: None,
+                                action: Some(
+                                    UiActionSpec::remote("open_format")
+                                        .with_send_keys(["activeDevice", "viewJson"]),
+                                ),
+                            }],
+                            otherwise: vec![],
+                        },
+                    ],
+                ),
+                UiNode::Cond {
+                    key: "hasSmartAttrs".into(),
+                    equals: None,
+                    truthy: Some(true),
+                    then: vec![
+                        UiNode::SectionHeader {
+                            label: "SMART Attributes".into(),
+                            count_key: None,
+                        },
+                        UiNode::DataTable {
+                            id: "smart_attrs_table".into(),
+                            items_key: "smartAttrs".into(),
+                            item_key: "key".into(),
+                            columns: vec![
+                                UiDataColumn::new("name", "Attribute").flex(3),
+                                UiDataColumn::new("value", "Val").numeric().hide_on_narrow(),
+                                UiDataColumn::new("thresh", "Thr").numeric().hide_on_narrow(),
+                                UiDataColumn::new("raw", "Raw").flex(2).monospace(),
+                                UiDataColumn::new("status", "Status").badge(),
+                            ],
+                            sort_key_bind: None,
+                            sort_desc_bind: None,
+                            row_action: None,
+                            empty_text: Some("No SMART attributes".into()),
+                            dense: true,
+                        },
+                    ],
+                    otherwise: vec![],
+                },
+                UiNode::Cond {
+                    key: "hasSmartTests".into(),
+                    equals: None,
+                    truthy: Some(true),
+                    then: vec![
+                        UiNode::SectionHeader {
+                            label: "Self-test History".into(),
+                            count_key: None,
+                        },
+                        UiNode::LogView {
+                            lines: vec![],
+                            lines_key: Some("smartTests".into()),
+                        },
+                    ],
+                    otherwise: vec![],
+                },
+            ],
+        ),
+        submit_label: None,
+        submit_action: None,
+        destructive: false,
+    };
+
+    let volume_detail_sheet = UiSheetSpec {
+        title: "Volume · {{detailTitle}}".into(),
+        body: UiNode::column(
+            10.0,
+            vec![
+                UiNode::Text {
+                    text: String::new(),
+                    text_key: Some("detailSummary".into()),
+                    style: Some("body".into()),
+                    monospace: true,
+                    tone: None,
+                },
+                UiNode::Cond {
+                    key: "volCanMount".into(),
+                    equals: None,
+                    truthy: Some(true),
+                    then: vec![UiNode::Button {
+                        id: "vol_mount_btn".into(),
+                        label: "Mount filesystem".into(),
+                        icon: Some("folder".into()),
+                        primary: true,
+                        destructive: false,
+                        disabled: false,
+                        disabled_key: None,
+                        action: Some(
+                            UiActionSpec::remote("open_mount")
+                                .with_send_keys(["activeDevice", "viewJson"]),
+                        ),
+                    }],
+                    otherwise: vec![],
+                },
+                UiNode::Cond {
+                    key: "volCanUnmount".into(),
+                    equals: None,
+                    truthy: Some(true),
+                    then: vec![UiNode::Button {
+                        id: "vol_unmount_btn".into(),
+                        label: "Unmount".into(),
+                        icon: Some("stop".into()),
+                        primary: false,
+                        destructive: true,
+                        disabled: false,
+                        disabled_key: None,
+                        action: Some(
+                            UiActionSpec::remote("exec_direct")
+                                .with_arg("op", "unmount")
+                                .with_send_keys(["activeDevice", "mountPoint"])
+                                .with_confirm(UiConfirmSpec {
+                                    title: "Unmount filesystem?".into(),
+                                    message: "Unmounts this volume and removes its matching /etc/fstab entry.".into(),
+                                    confirm_label: Some("Unmount".into()),
+                                    destructive: true,
+                                }),
+                        ),
+                    }],
+                    otherwise: vec![],
+                },
+                UiNode::Cond {
+                    key: "volCanUnlock".into(),
+                    equals: None,
+                    truthy: Some(true),
+                    then: vec![UiNode::Button {
+                        id: "vol_unlock_btn".into(),
+                        label: "Unlock LUKS".into(),
+                        icon: Some("key".into()),
+                        primary: true,
+                        destructive: false,
+                        disabled: false,
+                        disabled_key: None,
+                        action: Some(
+                            UiActionSpec::remote("open_unlock").with_send_keys(["activeDevice"]),
+                        ),
+                    }],
+                    otherwise: vec![],
+                },
+                UiNode::Cond {
+                    key: "volCanLock".into(),
+                    equals: None,
+                    truthy: Some(true),
+                    then: vec![UiNode::Button {
+                        id: "vol_lock_btn".into(),
+                        label: "Lock LUKS".into(),
+                        icon: Some("lock".into()),
+                        primary: false,
+                        destructive: false,
+                        disabled: false,
+                        disabled_key: None,
+                        action: Some(
+                            UiActionSpec::remote("exec_direct")
+                                .with_arg("op", "lock")
+                                .with_send_keys(["activeDevice"])
+                                .with_confirm(UiConfirmSpec {
+                                    title: "Lock LUKS container?".into(),
+                                    message: "Closes the unlocked dm-crypt mapping for this device.".into(),
+                                    confirm_label: Some("Lock".into()),
+                                    destructive: true,
+                                }),
+                        ),
+                    }],
+                    otherwise: vec![],
+                },
+                UiNode::Cond {
+                    key: "volCanGrowPart".into(),
+                    equals: None,
+                    truthy: Some(true),
+                    then: vec![UiNode::Button {
+                        id: "vol_grow_part_btn".into(),
+                        label: "Grow partition to fill disk".into(),
+                        icon: Some("add".into()),
+                        primary: false,
+                        destructive: false,
+                        disabled: false,
+                        disabled_key: None,
+                        action: Some(
+                            UiActionSpec::remote("exec_direct")
+                                .with_arg("op", "grow_partition")
+                                .with_send_keys(["activeDevice"])
+                                .with_confirm(UiConfirmSpec {
+                                    title: "Grow partition?".into(),
+                                    message: "Modifies the partition table using sfdisk to extend this partition to fill free space.".into(),
+                                    confirm_label: Some("Grow".into()),
+                                    destructive: true,
+                                }),
+                        ),
+                    }],
+                    otherwise: vec![],
+                },
+                UiNode::Cond {
+                    key: "volCanExpandFs".into(),
+                    equals: None,
+                    truthy: Some(true),
+                    then: vec![UiNode::Button {
+                        id: "vol_expand_fs_btn".into(),
+                        label: "Expand filesystem online".into(),
+                        icon: Some("add".into()),
+                        primary: false,
+                        destructive: false,
+                        disabled: false,
+                        disabled_key: None,
+                        action: Some(
+                            UiActionSpec::remote("exec_direct")
+                                .with_arg("op", "expand_fs")
+                                .with_send_keys(["activeDevice"]),
+                        ),
+                    }],
+                    otherwise: vec![],
+                },
+                UiNode::Cond {
+                    key: "detailCanFormat".into(),
+                    equals: None,
+                    truthy: Some(true),
+                    then: vec![UiNode::Button {
+                        id: "vol_format_btn".into(),
+                        label: "Format volume".into(),
+                        icon: Some("delete".into()),
+                        primary: false,
+                        destructive: true,
+                        disabled: false,
+                        disabled_key: None,
+                        action: Some(
+                            UiActionSpec::remote("open_format")
+                                .with_send_keys(["activeDevice", "viewJson"]),
+                        ),
+                    }],
+                    otherwise: vec![],
+                },
+            ],
+        ),
+        submit_label: None,
+        submit_action: None,
+        destructive: false,
+    };
+
+    let mount_sheet = UiSheetSpec {
+        title: "Mount {{activeDevice}}".into(),
+        body: UiNode::column(
+            10.0,
+            vec![
+                UiNode::KvRow {
+                    label: "Device".into(),
+                    value: String::new(),
+                    value_key: Some("activeDevice".into()),
+                    monospace: true,
+                },
+                UiNode::Input {
+                    id: "mount_path_input".into(),
+                    label: Some("Mountpoint".into()),
+                    placeholder: Some("/mnt/data".into()),
+                    value: String::new(),
+                    bind: Some("mountPoint".into()),
+                    obscure: false,
+                },
+                UiNode::Switch {
+                    id: "mount_persist_switch".into(),
+                    label: "Mount on boot (/etc/fstab)".into(),
+                    subtitle: Some("Uses UUID with defaults,nofail".into()),
+                    value: true,
+                    bind: Some("mountPersist".into()),
+                    action: None,
+                },
+                UiNode::Switch {
+                    id: "mount_own_switch".into(),
+                    label: "Assign ownership to current user".into(),
+                    subtitle: Some("Runs chown to sudo caller on mountpoint".into()),
+                    value: false,
+                    bind: Some("mountOwn".into()),
+                    action: None,
+                },
+            ],
+        ),
+        submit_label: Some("Mount".into()),
+        submit_action: Some(
+            UiActionSpec::remote("exec_direct")
+                .with_arg("op", "mount")
+                .with_send_keys(["activeDevice", "mountPoint", "mountPersist", "mountOwn"]),
+        ),
+        destructive: false,
+    };
+
+    let format_sheet = UiSheetSpec {
+        title: "Format {{activeDevice}}".into(),
+        body: UiNode::column(
+            10.0,
+            vec![
+                UiNode::Banner {
+                    icon: Some("warning".into()),
+                    label: "DESTRUCTIVE".into(),
+                    title: "Formatting erases all existing data on this device".into(),
+                    title_key: None,
+                    trailing: None,
+                    trailing_key: None,
+                    monospace: false,
+                    tone: Some(UiTone::Danger),
+                    action: None,
+                },
+                UiNode::Select {
+                    id: "format_fs_select".into(),
+                    label: Some("Filesystem".into()),
+                    value: "ext4".into(),
+                    bind: Some("formatFs".into()),
+                    options: vec![
+                        UiOption::new("ext4", "ext4"),
+                        UiOption::new("xfs", "xfs"),
+                        UiOption::new("btrfs", "btrfs"),
+                    ],
+                    action: None,
+                },
+                UiNode::Input {
+                    id: "format_label_input".into(),
+                    label: Some("Label (optional)".into()),
+                    placeholder: Some("1-16 chars: letters, digits, _ -".into()),
+                    value: String::new(),
+                    bind: Some("formatLabel".into()),
+                    obscure: false,
+                },
+                UiNode::Cond {
+                    key: "hasCryptsetup".into(),
+                    equals: None,
+                    truthy: Some(true),
+                    then: vec![UiNode::Switch {
+                        id: "format_encrypt_switch".into(),
+                        label: "Encrypt with LUKS2".into(),
+                        subtitle: Some("Creates a LUKS2 container before formatting".into()),
+                        value: false,
+                        bind: Some("formatEncrypt".into()),
+                        action: None,
+                    }],
+                    otherwise: vec![],
+                },
+                UiNode::Cond {
+                    key: "formatEncrypt".into(),
+                    equals: None,
+                    truthy: Some(true),
+                    then: vec![
+                        UiNode::Input {
+                            id: "format_pass_input".into(),
+                            label: Some("LUKS passphrase (8–512 chars)".into()),
+                            placeholder: Some("Enter passphrase".into()),
+                            value: String::new(),
+                            bind: Some("secretPass".into()),
+                            obscure: true,
+                        },
+                        UiNode::Input {
+                            id: "format_pass_confirm_input".into(),
+                            label: Some("Confirm passphrase".into()),
+                            placeholder: Some("Re-enter passphrase".into()),
+                            value: String::new(),
+                            bind: Some("secretPassConfirm".into()),
+                            obscure: true,
+                        },
+                    ],
+                    otherwise: vec![],
+                },
+            ],
+        ),
+        submit_label: Some("Continue".into()),
+        submit_action: Some(
+            UiActionSpec::remote("prepare_confirm")
+                .with_arg("op", "format")
+                .with_send_keys([
+                    "activeDevice",
+                    "formatFs",
+                    "formatLabel",
+                    "formatEncrypt",
+                    "secretPass",
+                    "secretPassConfirm",
+                ]),
+        ),
+        destructive: true,
+    };
+
+    let unlock_sheet = UiSheetSpec {
+        title: "Unlock {{activeDevice}}".into(),
+        body: UiNode::column(
+            10.0,
+            vec![
+                UiNode::KvRow {
+                    label: "LUKS container".into(),
+                    value: String::new(),
+                    value_key: Some("activeDevice".into()),
+                    monospace: true,
+                },
+                UiNode::Input {
+                    id: "unlock_pass_input".into(),
+                    label: Some("Passphrase".into()),
+                    placeholder: Some("Enter LUKS passphrase".into()),
+                    value: String::new(),
+                    bind: Some("secretPass".into()),
+                    obscure: true,
+                },
+            ],
+        ),
+        submit_label: Some("Unlock".into()),
+        submit_action: Some(
+            UiActionSpec::remote("exec_direct")
+                .with_arg("op", "unlock")
+                .with_send_keys(["activeDevice", "secretPass"]),
+        ),
+        destructive: false,
+    };
+
+    let raid_detail_sheet = UiSheetSpec {
+        title: "RAID · /dev/{{activeArray}}".into(),
+        body: UiNode::column(
+            10.0,
+            vec![
+                UiNode::Text {
+                    text: String::new(),
+                    text_key: Some("detailSummary".into()),
+                    style: Some("body".into()),
+                    monospace: true,
+                    tone: None,
+                },
+                UiNode::row(
+                    8.0,
+                    vec![
+                        UiNode::Button {
+                            id: "raid_add_btn".into(),
+                            label: "Add device".into(),
+                            icon: Some("add".into()),
+                            primary: false,
+                            destructive: false,
+                            disabled: false,
+                            disabled_key: Some("noFreeDevices".into()),
+                            action: Some(
+                                UiActionSpec::remote("open_pick_device")
+                                    .with_arg("mode", "add_to_raid")
+                                    .with_send_keys(["activeArray", "viewJson"]),
+                            ),
+                        },
+                UiNode::Cond {
+                    key: "detailCanSmart".into(),
+                    equals: None,
+                    truthy: Some(true),
+                    then: vec![UiNode::Button {
+                        id: "raid_grow_btn".into(),
+                        label: "Grow RAID".into(),
+                        icon: Some("add".into()),
+                        primary: false,
+                        destructive: false,
+                        disabled: false,
+                        disabled_key: Some("noFreeDevices".into()),
+                        action: Some(
+                            UiActionSpec::remote("open_pick_device")
+                                .with_arg("mode", "grow_raid")
+                                .with_send_keys(["activeArray", "viewJson"]),
+                        ),
+                    }],
+                    otherwise: vec![],
+                },
+                        UiNode::Button {
+                            id: "raid_delete_btn".into(),
+                            label: "Delete RAID".into(),
+                            icon: Some("delete".into()),
+                            primary: false,
+                            destructive: true,
+                            disabled: false,
+                            disabled_key: None,
+                            action: Some(
+                                UiActionSpec::remote("prepare_confirm")
+                                    .with_arg("op", "delete_raid")
+                                    .with_send_keys(["activeArray"]),
+                            ),
+                        },
+                    ],
+                ),
+                UiNode::SectionHeader {
+                    label: "Members (tap to remove)".into(),
+                    count_key: None,
+                },
+                UiNode::ItemList {
+                    id: "raid_members_list".into(),
+                    items_key: "detailRows".into(),
+                    item_key: "name".into(),
+                    title_field: "title".into(),
+                    subtitle_field: Some("subtitle".into()),
+                    subtitle_prefix: None,
+                    subtitle_monospace: true,
+                    badge_field: Some("badge".into()),
+                    tag_field: None,
+                    meta_field: None,
+                    enabled_field: None,
+                    toggle_action: None,
+                    row_action: Some(
+                        UiActionSpec::remote("prepare_confirm")
+                            .with_arg("op", "remove_from_raid")
+                            .with_from_row("device", "path")
+                            .with_send_keys(["activeArray"]),
+                    ),
+                    menu_actions: vec![],
+                    empty_text: Some("No members".into()),
+                    empty_icon: Some("storage".into()),
+                },
+            ],
+        ),
+        submit_label: None,
+        submit_action: None,
+        destructive: false,
+    };
+
+    let create_raid_sheet = UiSheetSpec {
+        title: "Create Software RAID".into(),
+        body: UiNode::column(
+            10.0,
+            vec![
+                UiNode::Input {
+                    id: "raid_name_input".into(),
+                    label: Some("Array name (e.g. md0)".into()),
+                    placeholder: Some("md0".into()),
+                    value: String::new(),
+                    bind: Some("formName".into()),
+                    obscure: false,
+                },
+                UiNode::Select {
+                    id: "raid_level_select".into(),
+                    label: Some("RAID level".into()),
+                    value: "1".into(),
+                    bind: Some("formLayout".into()),
+                    options: vec![
+                        UiOption::new("0", "RAID 0 — Stripe (min 2 disks)"),
+                        UiOption::new("1", "RAID 1 — Mirror (min 2 disks)"),
+                        UiOption::new("5", "RAID 5 — Single parity (min 3 disks)"),
+                        UiOption::new("6", "RAID 6 — Double parity (min 4 disks)"),
+                        UiOption::new("10", "RAID 10 — Striped mirrors (min 4 disks)"),
+                    ],
+                    action: None,
+                },
+                UiNode::KvRow {
+                    label: "Selected devices".into(),
+                    value: String::new(),
+                    value_key: Some("selectedSummary".into()),
+                    monospace: true,
+                },
+                UiNode::ItemList {
+                    id: "raid_free_devices".into(),
+                    items_key: "pickerRows".into(),
+                    item_key: "path".into(),
+                    title_field: "title".into(),
+                    subtitle_field: Some("subtitle".into()),
+                    subtitle_prefix: None,
+                    subtitle_monospace: true,
+                    badge_field: Some("badge".into()),
+                    tag_field: None,
+                    meta_field: Some("meta".into()),
+                    enabled_field: Some("selected".into()),
+                    toggle_action: Some(
+                        UiActionSpec::remote("toggle_device")
+                            .with_from_row("path", "path")
+                            .with_send_keys(["selectedDevices", "viewJson"]),
+                    ),
+                    row_action: None,
+                    menu_actions: vec![],
+                    empty_text: Some("No free devices available".into()),
+                    empty_icon: Some("storage".into()),
+                },
+            ],
+        ),
+        submit_label: Some("Continue".into()),
+        submit_action: Some(
+            UiActionSpec::remote("prepare_confirm")
+                .with_arg("op", "create_raid")
+                .with_send_keys(["formName", "formLayout", "selectedDevices"]),
+        ),
+        destructive: true,
+    };
+
+    let pool_detail_sheet = UiSheetSpec {
+        title: "ZFS Pool · {{activePool}}".into(),
+        body: UiNode::column(
+            10.0,
+            vec![
+                UiNode::Text {
+                    text: String::new(),
+                    text_key: Some("detailSummary".into()),
+                    style: Some("body".into()),
+                    monospace: true,
+                    tone: None,
+                },
+                UiNode::row(
+                    8.0,
+                    vec![
+                        UiNode::Button {
+                            id: "pool_scrub_btn".into(),
+                            label: "Scrub".into(),
+                            icon: Some("play_arrow".into()),
+                            primary: false,
+                            destructive: false,
+                            disabled: false,
+                            disabled_key: None,
+                            action: Some(
+                                UiActionSpec::remote("scrub_pool")
+                                    .with_arg("fromSheet", true)
+                                    .with_send_keys(["activePool"]),
+                            ),
+                        },
+                        UiNode::Button {
+                            id: "pool_add_vdev_btn".into(),
+                            label: "Add vdev".into(),
+                            icon: Some("add".into()),
+                            primary: false,
+                            destructive: false,
+                            disabled: false,
+                            disabled_key: Some("noFreeDevices".into()),
+                            action: Some(
+                                UiActionSpec::remote("open_pool_form")
+                                    .with_arg("mode", "add_vdev")
+                                    .with_arg("fromSheet", true)
+                                    .with_send_keys(["activePool", "viewJson"]),
+                            ),
+                        },
+                        UiNode::Button {
+                            id: "pool_add_spare_btn".into(),
+                            label: "Add spare".into(),
+                            icon: Some("add".into()),
+                            primary: false,
+                            destructive: false,
+                            disabled: false,
+                            disabled_key: Some("noFreeDevices".into()),
+                            action: Some(
+                                UiActionSpec::remote("open_pick_device")
+                                    .with_arg("mode", "add_spare")
+                                    .with_send_keys(["activePool", "viewJson"]),
+                            ),
+                        },
+                        UiNode::Button {
+                            id: "pool_destroy_btn".into(),
+                            label: "Destroy".into(),
+                            icon: Some("delete".into()),
+                            primary: false,
+                            destructive: true,
+                            disabled: false,
+                            disabled_key: None,
+                            action: Some(
+                                UiActionSpec::remote("prepare_confirm")
+                                    .with_arg("op", "destroy_pool")
+                                    .with_send_keys(["activePool"]),
+                            ),
+                        },
+                    ],
+                ),
+                UiNode::SectionHeader {
+                    label: "Vdevs & Devices (tap device for actions)".into(),
+                    count_key: None,
+                },
+                UiNode::ItemList {
+                    id: "pool_vdevs_list".into(),
+                    items_key: "detailRows".into(),
+                    item_key: "key".into(),
+                    title_field: "title".into(),
+                    subtitle_field: Some("subtitle".into()),
+                    subtitle_prefix: None,
+                    subtitle_monospace: true,
+                    badge_field: Some("badge".into()),
+                    tag_field: Some("tag".into()),
+                    meta_field: Some("meta".into()),
+                    enabled_field: None,
+                    toggle_action: None,
+                    row_action: Some(
+                        UiActionSpec::remote("open_vdev")
+                            .with_from_row("vdev", "name")
+                            .with_from_row("canReplace", "canReplace")
+                            .with_from_row("canAttach", "canAttach")
+                            .with_from_row("canRemove", "canRemove")
+                            .with_from_row("canOnline", "canOnline")
+                            .with_from_row("summary", "summary")
+                            .with_send_keys(["activePool"]),
+                    ),
+                    menu_actions: vec![],
+                    empty_text: Some("No vdevs reported".into()),
+                    empty_icon: Some("layers".into()),
+                },
+            ],
+        ),
+        submit_label: None,
+        submit_action: None,
+        destructive: false,
+    };
+
+    let vdev_detail_sheet = UiSheetSpec {
+        title: "Device · {{activeVdev}}".into(),
+        body: UiNode::column(
+            10.0,
+            vec![
+                UiNode::Text {
+                    text: String::new(),
+                    text_key: Some("detailSummary".into()),
+                    style: Some("body".into()),
+                    monospace: true,
+                    tone: None,
+                },
+                UiNode::Cond {
+                    key: "volCanMount".into(),
+                    equals: None,
+                    truthy: Some(true),
+                    then: vec![UiNode::Button {
+                        id: "vdev_replace_btn".into(),
+                        label: "Replace with free device".into(),
+                        icon: Some("refresh".into()),
+                        primary: false,
+                        destructive: true,
+                        disabled: false,
+                        disabled_key: Some("noFreeDevices".into()),
+                        action: Some(
+                            UiActionSpec::remote("open_pick_device")
+                                .with_arg("mode", "replace_in_pool")
+                                .with_send_keys(["activePool", "activeVdev", "viewJson"]),
+                        ),
+                    }],
+                    otherwise: vec![],
+                },
+                UiNode::Cond {
+                    key: "volCanUnmount".into(),
+                    equals: None,
+                    truthy: Some(true),
+                    then: vec![UiNode::Button {
+                        id: "vdev_attach_btn".into(),
+                        label: "Attach mirror device".into(),
+                        icon: Some("add".into()),
+                        primary: false,
+                        destructive: true,
+                        disabled: false,
+                        disabled_key: Some("noFreeDevices".into()),
+                        action: Some(
+                            UiActionSpec::remote("open_pick_device")
+                                .with_arg("mode", "attach_to_pool")
+                                .with_send_keys(["activePool", "activeVdev", "viewJson"]),
+                        ),
+                    }],
+                    otherwise: vec![],
+                },
+                UiNode::Cond {
+                    key: "volCanUnlock".into(),
+                    equals: None,
+                    truthy: Some(true),
+                    then: vec![UiNode::Button {
+                        id: "vdev_online_btn".into(),
+                        label: "Bring online (-e)".into(),
+                        icon: Some("play_arrow".into()),
+                        primary: true,
+                        destructive: false,
+                        disabled: false,
+                        disabled_key: None,
+                        action: Some(
+                            UiActionSpec::remote("exec_direct")
+                                .with_arg("op", "online_in_pool")
+                                .with_send_keys(["activePool", "activeVdev"]),
+                        ),
+                    }],
+                    otherwise: vec![],
+                },
+                UiNode::Cond {
+                    key: "volCanLock".into(),
+                    equals: None,
+                    truthy: Some(true),
+                    then: vec![UiNode::Button {
+                        id: "vdev_remove_btn".into(),
+                        label: "Remove from pool".into(),
+                        icon: Some("delete".into()),
+                        primary: false,
+                        destructive: true,
+                        disabled: false,
+                        disabled_key: None,
+                        action: Some(
+                            UiActionSpec::remote("exec_direct")
+                                .with_arg("op", "remove_from_pool")
+                                .with_send_keys(["activePool", "activeVdev"])
+                                .with_confirm(UiConfirmSpec {
+                                    title: "Remove device from ZFS pool?".into(),
+                                    message: "Removes this vdev from the ZFS pool. This operation cannot be undone.".into(),
+                                    confirm_label: Some("Remove".into()),
+                                    destructive: true,
+                                }),
+                        ),
+                    }],
+                    otherwise: vec![],
+                },
+            ],
+        ),
+        submit_label: None,
+        submit_action: None,
+        destructive: false,
+    };
+
+    let pool_vdev_sheet = UiSheetSpec {
+        title: "{{pickTitle}}".into(),
+        body: UiNode::column(
+            10.0,
+            vec![
+                UiNode::Cond {
+                    key: "pickMode".into(),
+                    equals: Some(json!("create")),
+                    truthy: None,
+                    then: vec![UiNode::Input {
+                        id: "pool_name_input".into(),
+                        label: Some("Pool name".into()),
+                        placeholder: Some("tank".into()),
+                        value: String::new(),
+                        bind: Some("formName".into()),
+                        obscure: false,
+                    }],
+                    otherwise: vec![UiNode::KvRow {
+                        label: "Pool".into(),
+                        value: String::new(),
+                        value_key: Some("activePool".into()),
+                        monospace: true,
+                    }],
+                },
+                UiNode::Select {
+                    id: "pool_layout_select".into(),
+                    label: Some("Vdev layout".into()),
+                    value: "mirror".into(),
+                    bind: Some("formLayout".into()),
+                    options: vec![
+                        UiOption::new("stripe", "Stripe (min 1 disk)"),
+                        UiOption::new("mirror", "Mirror (min 2 disks)"),
+                        UiOption::new("raidz1", "RAIDZ1 (min 3 disks)"),
+                        UiOption::new("raidz2", "RAIDZ2 (min 4 disks)"),
+                        UiOption::new("raidz3", "RAIDZ3 (min 5 disks)"),
+                    ],
+                    action: None,
+                },
+                UiNode::KvRow {
+                    label: "Selected devices".into(),
+                    value: String::new(),
+                    value_key: Some("selectedSummary".into()),
+                    monospace: true,
+                },
+                UiNode::ItemList {
+                    id: "pool_free_devices".into(),
+                    items_key: "pickerRows".into(),
+                    item_key: "path".into(),
+                    title_field: "title".into(),
+                    subtitle_field: Some("subtitle".into()),
+                    subtitle_prefix: None,
+                    subtitle_monospace: true,
+                    badge_field: Some("badge".into()),
+                    tag_field: None,
+                    meta_field: Some("meta".into()),
+                    enabled_field: Some("selected".into()),
+                    toggle_action: Some(
+                        UiActionSpec::remote("toggle_device")
+                            .with_from_row("path", "path")
+                            .with_send_keys(["selectedDevices", "viewJson"]),
+                    ),
+                    row_action: None,
+                    menu_actions: vec![],
+                    empty_text: Some("No free devices available".into()),
+                    empty_icon: Some("storage".into()),
+                },
+            ],
+        ),
+        submit_label: Some("Continue".into()),
+        submit_action: Some(
+            UiActionSpec::remote("prepare_confirm")
+                .with_arg("op", "pool_vdev")
+                .with_send_keys([
+                    "pickMode",
+                    "activePool",
+                    "formName",
+                    "formLayout",
+                    "selectedDevices",
+                ]),
+        ),
+        destructive: true,
+    };
+
+    let pick_device_sheet = UiSheetSpec {
+        title: "{{pickTitle}}".into(),
+        body: UiNode::column(
+            10.0,
+            vec![UiNode::ItemList {
+                id: "pick_single_device".into(),
+                items_key: "pickerRows".into(),
+                item_key: "path".into(),
+                title_field: "title".into(),
+                subtitle_field: Some("subtitle".into()),
+                subtitle_prefix: None,
+                subtitle_monospace: true,
+                badge_field: Some("badge".into()),
+                tag_field: None,
+                meta_field: Some("meta".into()),
+                enabled_field: None,
+                toggle_action: None,
+                row_action: Some(
+                    UiActionSpec::remote("prepare_confirm")
+                        .with_arg("op", "picked_device")
+                        .with_from_row("device", "path")
+                        .with_send_keys(["pickMode", "activeArray", "activePool", "activeVdev"]),
+                ),
+                menu_actions: vec![],
+                empty_text: Some("No free devices available".into()),
+                empty_icon: Some("storage".into()),
+            }],
+        ),
+        submit_label: None,
+        submit_action: None,
+        destructive: false,
+    };
+
+    let confirm_action_sheet = UiSheetSpec {
+        title: "Confirm storage change".into(),
+        body: UiNode::column(
+            10.0,
+            vec![
+                UiNode::Banner {
+                    icon: Some("warning".into()),
+                    label: "DESTRUCTIVE".into(),
+                    title: String::new(),
+                    title_key: Some("confirmTitle".into()),
+                    trailing: None,
+                    trailing_key: None,
+                    monospace: false,
+                    tone: Some(UiTone::Danger),
+                    action: None,
+                },
+                UiNode::Text {
+                    text: String::new(),
+                    text_key: Some("confirmDetail".into()),
+                    style: Some("body".into()),
+                    monospace: true,
+                    tone: None,
+                },
+                UiNode::KvRow {
+                    label: "Type to confirm".into(),
+                    value: String::new(),
+                    value_key: Some("confirmExpected".into()),
+                    monospace: true,
+                },
+                UiNode::Input {
+                    id: "confirm_word_input".into(),
+                    label: Some("Confirmation".into()),
+                    placeholder: Some("Type exact target shown above".into()),
+                    value: String::new(),
+                    bind: Some("confirmInput".into()),
+                    obscure: false,
+                },
+            ],
+        ),
+        submit_label: Some("Execute".into()),
+        submit_action: Some(
+            UiActionSpec::remote("execute_confirmed").with_send_keys([
+                "confirmActionJson",
+                "confirmExpected",
+                "confirmInput",
+                "secretPass",
+            ]),
+        ),
+        destructive: true,
+    };
+
+    UiSpec::new(root)
+        .state("tab", json!("disks"))
+        .state("query", json!(""))
+        .state("volumeFilter", json!("all"))
+        .state("unsupportedText", json!(""))
+        .state("smartLocked", json!(false))
+        .state("activityNotice", json!(""))
+        .state("diskCountText", json!("0"))
+        .state("totalCapacityText", json!(""))
+        .state("mountedCountText", json!("0"))
+        .state("freeCountText", json!(""))
+        .state("arraysPoolsText", json!("0"))
+        .state("healthDeltaText", json!(""))
+        .state("hasMdadm", json!(false))
+        .state("hasZpool", json!(false))
+        .state("hasCryptsetup", json!(false))
+        .state("noFreeDevices", json!(true))
+        .state("cannotCreateRaid", json!(true))
+        .state("viewJson", json!(""))
+        .state("healthJson", json!(""))
+        .state("disks", json!([]))
+        .state("volumes", json!([]))
+        .state("raidArrays", json!([]))
+        .state("zfsPools", json!([]))
+        // Sheet context (shared across mutually exclusive sheets, keeping total keys <= 64)
+        .state("activeDevice", json!(""))
+        .state("activeArray", json!(""))
+        .state("activePool", json!(""))
+        .state("activeVdev", json!(""))
+        .state("detailTitle", json!(""))
+        .state("detailSummary", json!(""))
+        .state("detailRows", json!([]))
+        .state("detailCanSmart", json!(false))
+        .state("detailCanPartition", json!(false))
+        .state("detailCanFormat", json!(false))
+        .state("hasSmartAttrs", json!(false))
+        .state("smartAttrs", json!([]))
+        .state("hasSmartTests", json!(false))
+        .state("smartTests", json!([]))
+        .state("volCanMount", json!(false))
+        .state("volCanUnmount", json!(false))
+        .state("volCanUnlock", json!(false))
+        .state("volCanLock", json!(false))
+        .state("volCanGrowPart", json!(false))
+        .state("volCanExpandFs", json!(false))
+        .state("mountPoint", json!(""))
+        .state("mountPersist", json!(true))
+        .state("mountOwn", json!(false))
+        .state("formatFs", json!("ext4"))
+        .state("formatLabel", json!(""))
+        .state("formatEncrypt", json!(false))
+        .state("secretPass", json!(""))
+        .state("secretPassConfirm", json!(""))
+        .state("pickMode", json!(""))
+        .state("pickTitle", json!(""))
+        .state("formName", json!(""))
+        .state("formLayout", json!("1"))
+        .state("selectedDevices", json!([]))
+        .state("selectedSummary", json!("0 selected"))
+        .state("pickerRows", json!([]))
+        .state("confirmTitle", json!(""))
+        .state("confirmDetail", json!(""))
+        .state("confirmExpected", json!(""))
+        .state("confirmInput", json!(""))
+        .state("confirmActionJson", json!(""))
+        .derived(UiDerived {
+            id: "filteredDisks".into(),
+            source: "disks".into(),
+            ops: vec![UiDerivedOp::Search {
+                query_key: "query".into(),
+                fields: vec![
+                    "title".into(),
+                    "subtitle".into(),
+                    "path".into(),
+                    "healthBadge".into(),
+                ],
+            }],
+        })
+        .derived(UiDerived {
+            id: "filteredDiskCount".into(),
+            source: "filteredDisks".into(),
+            ops: vec![UiDerivedOp::Count],
+        })
+        .derived(UiDerived {
+            id: "filteredVolumes".into(),
+            source: "volumes".into(),
+            ops: vec![
+                UiDerivedOp::FilterEq {
+                    field: "filterGroup".into(),
+                    value: None,
+                    value_key: Some("volumeFilter".into()),
+                    ignore_values: vec!["all".into()],
+                },
+                UiDerivedOp::Search {
+                    query_key: "query".into(),
+                    fields: vec![
+                        "title".into(),
+                        "subtitle".into(),
+                        "path".into(),
+                        "badge".into(),
+                    ],
+                },
+            ],
+        })
+        .derived(UiDerived {
+            id: "filteredVolumeCount".into(),
+            source: "filteredVolumes".into(),
+            ops: vec![UiDerivedOp::Count],
+        })
+        .derived(UiDerived {
+            id: "raidCount".into(),
+            source: "raidArrays".into(),
+            ops: vec![UiDerivedOp::Count],
+        })
+        .derived(UiDerived {
+            id: "poolCount".into(),
+            source: "zfsPools".into(),
+            ops: vec![UiDerivedOp::Count],
+        })
+        .sheet("disk_detail", disk_detail_sheet)
+        .sheet("volume_detail", volume_detail_sheet)
+        .sheet("mount_sheet", mount_sheet)
+        .sheet("format_sheet", format_sheet)
+        .sheet("unlock_sheet", unlock_sheet)
+        .sheet("raid_detail", raid_detail_sheet)
+        .sheet("create_raid_sheet", create_raid_sheet)
+        .sheet("pool_detail", pool_detail_sheet)
+        .sheet("vdev_detail", vdev_detail_sheet)
+        .sheet("pool_vdev_sheet", pool_vdev_sheet)
+        .sheet("pick_device_sheet", pick_device_sheet)
+        .sheet("confirm_action", confirm_action_sheet)
+        .header_action(UiHeaderAction {
+            id: "refresh".into(),
+            label: "Refresh".into(),
+            icon: "refresh".into(),
+            action: UiActionSpec::remote("load"),
+        })
+        .init_action("load")
+        .refresh_action("load")
+}
+
+// -----------------------------------------------------------------------------
+// Pure state-building & row projection helpers (fully unit-tested)
+// -----------------------------------------------------------------------------
+
+fn smart_badge(h: Option<&DiskHealth>) -> String {
+    match h {
+        None => String::new(),
+        Some(h) => match h.verdict {
+            HealthVerdict::Healthy => match h.temperature {
+                Some(t) => format!("Healthy · {:.0}°C", t),
+                None => "Healthy".into(),
+            },
+            HealthVerdict::Wearing => format!("Wearing ({} bad)", h.bad_sectors.unwrap_or(0)),
+            HealthVerdict::Failing => "Failing".into(),
+            HealthVerdict::Asleep => "Standby".into(),
+            HealthVerdict::Unsupported => "No SMART".into(),
+        },
+    }
+}
+
+fn disk_rows(view: &StorageView, health_map: &HashMap<&str, &DiskHealth>) -> Vec<Value> {
+    let mut rows = Vec::new();
+    for disk in view.disks.iter().filter(|d| is_physical_disk(d)) {
+        if rows.len() >= MAX_ITEMS_IN_UI {
+            break;
+        }
+        let h = health_map.get(disk.path.as_str()).copied();
+        let title = match &disk.model {
+            Some(m) => format!("{} · {}", disk.name, m),
+            None => disk.name.clone(),
+        };
+        let mut sub_parts = vec![disk.path.clone(), format_bytes(disk.size)];
+        if let Some(tran) = &disk.transport {
+            sub_parts.push(tran.to_ascii_uppercase());
+        }
+        sub_parts.push(if disk.rotational { "HDD" } else { "SSD" }.into());
+        if disk.removable {
+            sub_parts.push("Removable".into());
+        }
+        let tag = if let Some(why) = view.busy.get(&disk.path) {
+            busy_reason_label(why).to_string()
+        } else {
+            "Free".into()
+        };
+        let meta = match h {
+            Some(h) if h.testing.is_some() => {
+                format!("SMART test {}% left", h.testing.unwrap_or(0))
+            }
+            Some(h) if h.power_on_hours.is_some() => {
+                format!("{}h", h.power_on_hours.unwrap_or(0))
+            }
+            _ => format!("{} parts", disk.children.len()),
+        };
+        rows.push(json!({
+            "path": disk.path,
+            "title": title,
+            "subtitle": sub_parts.join(" · "),
+            "healthBadge": smart_badge(h),
+            "tag": tag,
+            "meta": meta,
+        }));
+    }
+    rows
+}
+
+fn volume_rows(view: &StorageView) -> Vec<Value> {
+    let mut rows = Vec::new();
+    let mut seen = HashSet::new();
+    let growable_parts: HashSet<&str> = view
+        .growable_partitions
+        .iter()
+        .map(String::as_str)
+        .collect();
+    let system_set: HashSet<&str> = view.system.iter().map(String::as_str).collect();
+    let free_set: HashSet<&str> = view.free.iter().map(String::as_str).collect();
+
+    for disk in view.disks.iter().filter(|d| is_physical_disk(d)) {
+        for dev in disk.walk() {
+            if rows.len() >= MAX_ITEMS_IN_UI {
+                break;
+            }
+            // Show all non-disk volumes plus standalone formatted/mounted/LUKS disks.
+            let is_top_disk = dev.kind == "disk";
+            if is_top_disk && !dev.children.is_empty() && dev.fstype.is_none() && !dev.mounted {
+                continue;
+            }
+            if !seen.insert(dev.path.clone()) {
+                continue;
+            }
+            let title = match &dev.label {
+                Some(label) => format!("{} ({})", dev.name, label),
+                None => dev.name.clone(),
+            };
+            let mut sub = vec![dev.path.clone(), format_bytes(dev.size)];
+            if let Some(fs) = &dev.fstype {
+                sub.push(fs.clone());
+            }
+            if let Some(mp) = dev.primary_mountpoint() {
+                sub.push(mp.to_string());
+            } else if dev.mountpoints.iter().any(|m| m == "[SWAP]") {
+                sub.push("SWAP".into());
+            }
+            let is_grow = dev.expandable || growable_parts.contains(dev.path.as_str());
+            let badge = if system_set.contains(dev.path.as_str()) {
+                "System"
+            } else if dev.is_luks() {
+                if dev.is_luks_open() {
+                    "LUKS Open"
+                } else {
+                    "LUKS Locked"
+                }
+            } else if is_grow {
+                "Growable"
+            } else if dev.mounted {
+                "Mounted"
+            } else if dev.mountable {
+                "Mountable"
+            } else if free_set.contains(dev.path.as_str()) {
+                "Free"
+            } else if let Some(why) = view.busy.get(&dev.path) {
+                busy_reason_label(why)
+            } else {
+                ""
+            };
+            let filter_group = if dev.is_luks() {
+                "luks"
+            } else if is_grow {
+                "growable"
+            } else if dev.mounted {
+                "mounted"
+            } else if free_set.contains(dev.path.as_str()) {
+                "free"
+            } else {
+                "other"
+            };
+            let meta = match (dev.used, dev.available) {
+                (Some(used), Some(avail)) => {
+                    format!("{} used · {} free", format_bytes(used), format_bytes(avail))
+                }
+                _ => dev.kind.clone(),
+            };
+            rows.push(json!({
+                "path": dev.path,
+                "title": title,
+                "subtitle": sub.join(" · "),
+                "badge": badge,
+                "tag": dev.kind,
+                "meta": meta,
+                "filterGroup": filter_group,
+            }));
+        }
+    }
+    rows
+}
+
+fn raid_rows(arrays: &[MdArray]) -> Vec<Value> {
+    arrays
+        .iter()
+        .take(MAX_ITEMS_IN_UI)
+        .map(|a| {
+            let counts = match (a.working_disks, a.raid_disks) {
+                (Some(w), Some(n)) => format!("{w}/{n} working"),
+                _ => format!("{} members", a.members.len()),
+            };
+            let sync = a.sync.as_ref().map(|s| {
+                let pct = format!("{:.1}%", s.permille as f64 / 10.0);
+                match &s.finish {
+                    Some(eta) => format!("{} {pct} (ETA {eta})", s.action),
+                    None => format!("{} {pct}", s.action),
+                }
+            });
+            let subtitle = match sync {
+                Some(ref s) => format!("/dev/{} · {counts} · {s}", a.name),
+                None => format!("/dev/{} · {counts}", a.name),
+            };
+            let badge = if a.degraded() {
+                "Degraded".into()
+            } else {
+                a.state.clone()
+            };
+            let meta = if a.growable { "Growable" } else { "" };
+            json!({
+                "name": a.name,
+                "title": format!("/dev/{}", a.name),
+                "subtitle": subtitle,
+                "badge": badge,
+                "level": a.level.clone().unwrap_or_else(|| "inactive".into()),
+                "meta": meta,
+            })
+        })
+        .collect()
+}
+
+fn pool_rows(pools: &[Pool]) -> Vec<Value> {
+    pools
+        .iter()
+        .take(MAX_ITEMS_IN_UI)
+        .map(|p| {
+            let subtitle = format!(
+                "{} / {} ({} free)",
+                format_bytes(p.allocated),
+                format_bytes(p.size),
+                format_bytes(p.free)
+            );
+            let meta = if p.scanning {
+                "Scanning...".into()
+            } else {
+                format!("{} vdevs", p.vdevs.len())
+            };
+            let tag = p
+                .scan
+                .as_deref()
+                .map(|s| truncate_utf8(s, 48))
+                .unwrap_or_default();
+            json!({
+                "name": p.name,
+                "title": p.name,
+                "subtitle": subtitle,
+                "badge": p.health,
+                "tag": tag,
+                "meta": meta,
+            })
+        })
+        .collect()
+}
+
+pub fn build_view_patch(
+    view: &StorageView,
+    health: &HealthProbe,
+    _user: Option<&str>,
+) -> UiActionResult {
+    let health_map: HashMap<&str, &DiskHealth> = health
+        .disks
+        .iter()
+        .map(|h| (h.device.as_str(), h))
+        .collect();
+    let phys_disks: Vec<&BlockDevice> = view.disks.iter().filter(|d| is_physical_disk(d)).collect();
+    let total_cap: u64 = phys_disks.iter().map(|d| d.size).sum();
+    let mounted_count = view
+        .disks
+        .iter()
+        .flat_map(BlockDevice::walk)
+        .filter(|d| d.mounted)
+        .count();
+    let degraded_raids = view.arrays.iter().filter(|a| a.degraded()).count();
+    let degraded_pools = view
+        .pools
+        .iter()
+        .filter(|p| !p.health.eq_ignore_ascii_case("ONLINE"))
+        .count();
+    let smart_issues = health
+        .disks
+        .iter()
+        .filter(|h| matches!(h.verdict, HealthVerdict::Failing | HealthVerdict::Wearing))
+        .count();
+    let health_delta = if degraded_raids + degraded_pools > 0 {
+        format!("{} degraded", degraded_raids + degraded_pools)
+    } else if smart_issues > 0 {
+        format!("{smart_issues} SMART warn")
+    } else {
+        "Healthy".into()
+    };
+
+    let mut activities = Vec::new();
+    for a in &view.arrays {
+        if let Some(s) = &a.sync {
+            activities.push(format!(
+                "/dev/{} {} {:.1}%",
+                a.name,
+                s.action,
+                s.permille as f64 / 10.0
+            ));
+        }
+    }
+    for p in &view.pools {
+        if p.scanning {
+            activities.push(format!("zpool {} scanning", p.name));
+        }
+    }
+    for h in &health.disks {
+        if let Some(left) = h.testing {
+            activities.push(format!("{} SMART test {left}% left", h.device));
+        }
+    }
+
+    let view_json = serde_json::to_string(view).unwrap_or_default();
+    let health_json = serde_json::to_string(&health.disks).unwrap_or_default();
+
+    patch_from(json!({
+        "unsupportedText": "",
+        "smartLocked": health.locked,
+        "activityNotice": activities.join(" · "),
+        "diskCountText": phys_disks.len().to_string(),
+        "totalCapacityText": format_bytes(total_cap),
+        "mountedCountText": mounted_count.to_string(),
+        "freeCountText": format!("{} free", view.free.len()),
+        "arraysPoolsText": (view.arrays.len() + view.pools.len()).to_string(),
+        "healthDeltaText": health_delta,
+        "hasMdadm": view.has_tool("mdadm"),
+        "hasZpool": view.has_tool("zpool"),
+        "hasCryptsetup": view.has_tool("cryptsetup"),
+        "noFreeDevices": view.free.is_empty(),
+        "cannotCreateRaid": view.free.len() < 2,
+        "viewJson": view_json,
+        "healthJson": health_json,
+        "disks": disk_rows(view, &health_map),
+        "volumes": volume_rows(view),
+        "raidArrays": raid_rows(&view.arrays),
+        "zfsPools": pool_rows(&view.pools),
+    }))
+}
+
+pub fn free_picker_rows(view: &StorageView, selected: &[String]) -> Vec<Value> {
+    let selected_set: HashSet<&str> = selected.iter().map(String::as_str).collect();
+    let mut blocked: HashSet<&str> = HashSet::new();
+    for s in selected {
+        if let Some(ov) = view.overlaps.get(s) {
+            for b in ov {
+                blocked.insert(b.as_str());
+            }
+        }
+    }
+    view.free
+        .iter()
+        .filter_map(|path| {
+            let dev = model::find(&view.disks, path)?;
+            let is_sel = selected_set.contains(path.as_str());
+            let is_blocked = !is_sel && blocked.contains(path.as_str());
+            let mut sub = vec![path.clone(), format_bytes(dev.size)];
+            if let Some(model) = &dev.model {
+                sub.push(model.clone());
+            }
+            if let Some(fs) = &dev.fstype {
+                sub.push(format!("existing {fs}"));
+            }
+            let badge = if is_blocked {
+                "Overlaps selection"
+            } else if is_sel {
+                "Selected"
+            } else {
+                "Free"
+            };
+            Some(json!({
+                "path": path,
+                "title": dev.name,
+                "subtitle": sub.join(" · "),
+                "badge": badge,
+                "meta": dev.kind,
+                "selected": is_sel,
+            }))
+        })
+        .collect()
+}
+
+fn str_field<'a>(payload: &'a Value, key: &str) -> &'a str {
+    payload.get(key).and_then(Value::as_str).unwrap_or("")
+}
+
+fn bool_field(payload: &Value, key: &str) -> bool {
+    payload.get(key).and_then(Value::as_bool).unwrap_or(false)
+}
+
+fn str_vec_field(payload: &Value, key: &str) -> Vec<String> {
+    payload
+        .get(key)
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(Value::as_str)
+                .map(String::from)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn parse_cached_view(payload: &Value) -> Option<StorageView> {
+    serde_json::from_str::<StorageView>(str_field(payload, "viewJson")).ok()
+}
+
+fn parse_cached_health(payload: &Value) -> Vec<DiskHealth> {
+    serde_json::from_str::<Vec<DiskHealth>>(str_field(payload, "healthJson")).unwrap_or_default()
+}
+
+pub fn handle_open_disk(payload: &Value) -> UiActionResult {
+    let path = str_field(payload, "path");
+    let Some(view) = parse_cached_view(payload) else {
+        return UiActionResult::new().toast(UiTone::Warning, "Refresh storage state first");
+    };
+    let Some(disk) = model::find(&view.disks, path) else {
+        return UiActionResult::new().toast(UiTone::Warning, format!("Disk {path} not found"));
+    };
+    let health_list = parse_cached_health(payload);
+    let h = health_list.iter().find(|d| d.device == path);
+
+    let mut lines = vec![
+        format!("Path: {}", disk.path),
+        format!("Size: {}", format_bytes(disk.size)),
+    ];
+    if let Some(m) = &disk.model {
+        lines.push(format!("Model: {m}"));
+    }
+    if let Some(s) = &disk.serial {
+        lines.push(format!("Serial: {s}"));
+    }
+    if let Some(t) = &disk.transport {
+        lines.push(format!(
+            "Interface: {} ({})",
+            t.to_ascii_uppercase(),
+            if disk.rotational { "HDD" } else { "SSD" }
+        ));
+    }
+    if let Some(why) = view.busy.get(&disk.path) {
+        lines.push(format!("Status: {}", busy_reason_label(why)));
+    } else {
+        lines.push("Status: Free".into());
+    }
+    if let Some(h) = h {
+        lines.push(format!("SMART: {}", smart_badge(Some(h))));
+        if let Some(hrs) = h.power_on_hours {
+            lines.push(format!("Power-on hours: {hrs}h"));
+        }
+        if let Some(bad) = h.bad_sectors {
+            lines.push(format!("Bad sectors / media errors: {bad}"));
+        }
+        if let Some(left) = h.testing {
+            lines.push(format!("Self-test running: {left}% remaining"));
+        }
+    }
+
+    let smart_attrs: Vec<Value> = h
+        .map(|h| {
+            h.attributes
+                .iter()
+                .take(200)
+                .enumerate()
+                .map(|(idx, a)| {
+                    json!({
+                        "key": format!("{idx}-{}", a.name),
+                        "name": match a.id {
+                            Some(id) => format!("{id} {}", a.name),
+                            None => a.name.clone(),
+                        },
+                        "value": a.value.map(|v| v.to_string()).unwrap_or_else(|| "-".into()),
+                        "thresh": a.thresh.map(|v| v.to_string()).unwrap_or_else(|| "-".into()),
+                        "raw": a.raw,
+                        "status": if a.failing { "FAIL" } else { "OK" },
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let smart_tests: Vec<String> = h
+        .map(|h| {
+            h.tests
+                .iter()
+                .map(|t| {
+                    let kind = if t.long { "Long" } else { "Short" };
+                    match t.hours {
+                        Some(hrs) => format!("{kind}: {} @ {hrs}h", t.outcome),
+                        None => format!("{kind}: {}", t.outcome),
+                    }
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let is_free = !view.busy.contains_key(&disk.path);
+    let can_smart = view.has_tool("smartctl") && h.is_none_or(|d| d.supported);
+    let can_partition = is_free && view.has_tool("sfdisk") && view.has_tool("wipefs");
+    let can_format = is_free
+        && view.has_tool("wipefs")
+        && (view.has_tool("mkfs.ext4")
+            || view.has_tool("mkfs.xfs")
+            || view.has_tool("mkfs.btrfs"));
+
+    patch_from(json!({
+        "activeDevice": disk.path,
+        "detailTitle": disk.name,
+        "detailSummary": lines.join("\n"),
+        "detailCanSmart": can_smart,
+        "detailCanPartition": can_partition,
+        "detailCanFormat": can_format,
+        "hasSmartAttrs": !smart_attrs.is_empty(),
+        "smartAttrs": smart_attrs,
+        "hasSmartTests": !smart_tests.is_empty(),
+        "smartTests": smart_tests,
+    }))
+    .effect(UiEffect::OpenSheet {
+        sheet: "disk_detail".into(),
+    })
+}
+
+pub fn handle_open_volume(payload: &Value) -> UiActionResult {
+    let path = str_field(payload, "path");
+    let Some(view) = parse_cached_view(payload) else {
+        return UiActionResult::new().toast(UiTone::Warning, "Refresh storage state first");
+    };
+    let Some(dev) = model::find(&view.disks, path) else {
+        return UiActionResult::new().toast(UiTone::Warning, format!("Volume {path} not found"));
+    };
+
+    let mut lines = vec![
+        format!("Path: {}", dev.path),
+        format!("Type: {} · Size: {}", dev.kind, format_bytes(dev.size)),
+    ];
+    if let Some(fs) = &dev.fstype {
+        lines.push(format!("Filesystem: {fs}"));
+    }
+    if let Some(label) = &dev.label {
+        lines.push(format!("Label: {label}"));
+    }
+    if let Some(uuid) = &dev.uuid {
+        lines.push(format!("UUID: {uuid}"));
+    }
+    if !dev.mountpoints.is_empty() {
+        lines.push(format!("Mountpoints: {}", dev.mountpoints.join(", ")));
+    }
+    if let (Some(used), Some(avail)) = (dev.used, dev.available) {
+        lines.push(format!(
+            "Usage: {} used / {} free",
+            format_bytes(used),
+            format_bytes(avail)
+        ));
+    }
+    if let Some(why) = view.busy.get(&dev.path) {
+        lines.push(format!("State: {}", busy_reason_label(why)));
+    }
+
+    let is_system = view.system.iter().any(|s| s == &dev.path);
+    let can_mount = dev.mountable;
+    let can_unmount = dev.mounted && !is_system;
+    let can_unlock = dev.is_luks() && !dev.is_luks_open() && view.has_tool("cryptsetup");
+    let can_lock = dev.is_luks_open()
+        && view.has_tool("cryptsetup")
+        && dev.walk().iter().all(|c| c.mountpoints.is_empty());
+    let can_grow_part =
+        view.growable_partitions.iter().any(|p| p == &dev.path) && view.has_tool("sfdisk");
+    let can_expand_fs = dev.expandable;
+    let is_free = !view.busy.contains_key(&dev.path);
+    let can_format = is_free
+        && view.has_tool("wipefs")
+        && (view.has_tool("mkfs.ext4")
+            || view.has_tool("mkfs.xfs")
+            || view.has_tool("mkfs.btrfs"));
+
+    patch_from(json!({
+        "activeDevice": dev.path,
+        "detailTitle": dev.name,
+        "detailSummary": lines.join("\n"),
+        "mountPoint": dev.primary_mountpoint().unwrap_or(""),
+        "volCanMount": can_mount,
+        "volCanUnmount": can_unmount,
+        "volCanUnlock": can_unlock,
+        "volCanLock": can_lock,
+        "volCanGrowPart": can_grow_part,
+        "volCanExpandFs": can_expand_fs,
+        "detailCanFormat": can_format,
+    }))
+    .effect(UiEffect::OpenSheet {
+        sheet: "volume_detail".into(),
+    })
+}
+
+pub fn handle_open_mount(payload: &Value) -> UiActionResult {
+    let device = str_field(payload, "activeDevice");
+    let suggested = parse_cached_view(payload)
+        .and_then(|v| model::find(&v.disks, device).map(suggest_mountpoint))
+        .unwrap_or_else(|| "/mnt/data".into());
+    patch_from(json!({
+        "activeDevice": device,
+        "mountPoint": suggested,
+        "mountPersist": true,
+        "mountOwn": false,
+    }))
+    .effect(UiEffect::CloseSheet)
+    .effect(UiEffect::OpenSheet {
+        sheet: "mount_sheet".into(),
+    })
+}
+
+pub fn handle_open_format(payload: &Value) -> UiActionResult {
+    let device = str_field(payload, "activeDevice");
+    let default_fs = parse_cached_view(payload)
+        .map(|v| {
+            if v.has_tool("mkfs.ext4") {
+                "ext4"
+            } else if v.has_tool("mkfs.xfs") {
+                "xfs"
+            } else {
+                "btrfs"
+            }
+        })
+        .unwrap_or("ext4");
+    patch_from(json!({
+        "activeDevice": device,
+        "formatFs": default_fs,
+        "formatLabel": "",
+        "formatEncrypt": false,
+        "secretPass": "",
+        "secretPassConfirm": "",
+    }))
+    .effect(UiEffect::CloseSheet)
+    .effect(UiEffect::OpenSheet {
+        sheet: "format_sheet".into(),
+    })
+}
+
+pub fn handle_open_unlock(payload: &Value) -> UiActionResult {
+    let device = str_field(payload, "activeDevice");
+    patch_from(json!({
+        "activeDevice": device,
+        "secretPass": "",
+    }))
+    .effect(UiEffect::CloseSheet)
+    .effect(UiEffect::OpenSheet {
+        sheet: "unlock_sheet".into(),
+    })
+}
+
+pub fn handle_open_raid(payload: &Value) -> UiActionResult {
+    let name = str_field(payload, "name");
+    let Some(view) = parse_cached_view(payload) else {
+        return UiActionResult::new().toast(UiTone::Warning, "Refresh storage state first");
+    };
+    let Some(array) = view.arrays.iter().find(|a| a.name == name) else {
+        return UiActionResult::new().toast(UiTone::Warning, format!("Array /dev/{name} not found"));
+    };
+
+    let mut lines = vec![
+        format!("Array: /dev/{}", array.name),
+        format!(
+            "Level: {} · State: {}",
+            array.level.as_deref().unwrap_or("inactive"),
+            array.state
+        ),
+    ];
+    if let (Some(w), Some(n)) = (array.working_disks, array.raid_disks) {
+        lines.push(format!("Disks: {w}/{n} working"));
+    }
+    if let Some(s) = &array.sync {
+        let pct = format!("{:.1}%", s.permille as f64 / 10.0);
+        lines.push(match &s.finish {
+            Some(eta) => format!("Sync: {} {pct} (ETA {eta})", s.action),
+            None => format!("Sync: {} {pct}", s.action),
+        });
+    }
+    if let Some(dev) = model::find(&view.disks, &format!("/dev/{}", array.name)) {
+        lines.push(format!("Size: {}", format_bytes(dev.size)));
+        if let Some(fs) = &dev.fstype {
+            lines.push(format!("Filesystem: {fs}"));
+        }
+        if let Some(mp) = dev.primary_mountpoint() {
+            lines.push(format!("Mounted at: {mp}"));
+        }
+    }
+
+    let member_rows: Vec<Value> = array
+        .members
+        .iter()
+        .map(|m| {
+            let path = format!("/dev/{}", m.name);
+            let badge = if m.faulty {
+                "Faulty"
+            } else if m.spare {
+                "Spare"
+            } else {
+                "Working"
+            };
+            json!({
+                "name": m.name,
+                "path": path,
+                "title": m.name,
+                "subtitle": path,
+                "badge": badge,
+            })
+        })
+        .collect();
+
+    patch_from(json!({
+        "activeArray": array.name,
+        "detailSummary": lines.join("\n"),
+        "detailRows": member_rows,
+        "detailCanSmart": array.growable,
+    }))
+    .effect(UiEffect::OpenSheet {
+        sheet: "raid_detail".into(),
+    })
+}
+
+pub fn handle_open_create_raid(payload: &Value) -> UiActionResult {
+    let Some(view) = parse_cached_view(payload) else {
+        return UiActionResult::new().toast(UiTone::Warning, "Refresh storage state first");
+    };
+    let rows = free_picker_rows(&view, &[]);
+    patch_from(json!({
+        "formName": view.next_md,
+        "formLayout": "1",
+        "selectedDevices": [],
+        "selectedSummary": "0 selected",
+        "pickerRows": rows,
+    }))
+    .effect(UiEffect::OpenSheet {
+        sheet: "create_raid_sheet".into(),
+    })
+}
+
+pub fn handle_open_pool(payload: &Value) -> UiActionResult {
+    let name = str_field(payload, "name");
+    let Some(view) = parse_cached_view(payload) else {
+        return UiActionResult::new().toast(UiTone::Warning, "Refresh storage state first");
+    };
+    let Some(pool) = view.pools.iter().find(|p| p.name == name) else {
+        return UiActionResult::new().toast(UiTone::Warning, format!("Pool {name} not found"));
+    };
+
+    let mut lines = vec![
+        format!("Pool: {} ({})", pool.name, pool.health),
+        format!(
+            "Capacity: {} used / {} total ({} free)",
+            format_bytes(pool.allocated),
+            format_bytes(pool.size),
+            format_bytes(pool.free)
+        ),
+    ];
+    if let Some(scan) = &pool.scan {
+        lines.push(format!("Scan: {scan}"));
+    }
+
+    let vdev_rows: Vec<Value> = pool
+        .vdevs
+        .iter()
+        .enumerate()
+        .map(|(i, v)| {
+            let indent = "  ".repeat(v.depth as usize);
+            let title = format!("{indent}{}", v.name);
+            let mut sub_parts = Vec::new();
+            if let Some(sec) = &v.section {
+                sub_parts.push(sec.clone());
+            }
+            if v.errors > 0 {
+                sub_parts.push(format!("{} errors", v.errors));
+            }
+            let act_hint = [
+                v.actions.replace.then_some("replace"),
+                v.actions.attach.then_some("attach"),
+                v.actions.remove.then_some("remove"),
+                v.actions.online.then_some("online"),
+            ]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(", ");
+            let summary = format!(
+                "Pool: {}\nVdev: {}\nState: {}\nErrors: {}{}",
+                pool.name,
+                v.name,
+                v.state,
+                v.errors,
+                v.section
+                    .as_deref()
+                    .map(|s| format!("\nSection: {s}"))
+                    .unwrap_or_default()
+            );
+            json!({
+                "key": format!("{i}-{}", v.name),
+                "name": v.name,
+                "title": title,
+                "subtitle": sub_parts.join(" · "),
+                "badge": v.state,
+                "tag": v.section.clone().unwrap_or_default(),
+                "meta": act_hint,
+                "canReplace": v.actions.replace,
+                "canAttach": v.actions.attach,
+                "canRemove": v.actions.remove,
+                "canOnline": v.actions.online,
+                "summary": summary,
+            })
+        })
+        .collect();
+
+    patch_from(json!({
+        "activePool": pool.name,
+        "detailSummary": lines.join("\n"),
+        "detailRows": vdev_rows,
+    }))
+    .effect(UiEffect::OpenSheet {
+        sheet: "pool_detail".into(),
+    })
+}
+
+pub fn handle_open_vdev(payload: &Value) -> UiActionResult {
+    let vdev = str_field(payload, "vdev");
+    let can_replace = bool_field(payload, "canReplace");
+    let can_attach = bool_field(payload, "canAttach");
+    let can_remove = bool_field(payload, "canRemove");
+    let can_online = bool_field(payload, "canOnline");
+    if !(can_replace || can_attach || can_remove || can_online) {
+        return UiActionResult::new().toast(
+            UiTone::Neutral,
+            format!("No direct device actions for {vdev}"),
+        );
+    }
+    patch_from(json!({
+        "activePool": str_field(payload, "activePool"),
+        "activeVdev": vdev,
+        "detailSummary": str_field(payload, "summary"),
+        "volCanMount": can_replace,
+        "volCanUnmount": can_attach,
+        "volCanLock": can_remove,
+        "volCanUnlock": can_online,
+    }))
+    .effect(UiEffect::CloseSheet)
+    .effect(UiEffect::OpenSheet {
+        sheet: "vdev_detail".into(),
+    })
+}
+
+pub fn handle_open_pool_form(payload: &Value) -> UiActionResult {
+    let mode = str_field(payload, "mode");
+    let from_sheet = bool_field(payload, "fromSheet");
+    let Some(view) = parse_cached_view(payload) else {
+        return UiActionResult::new().toast(UiTone::Warning, "Refresh storage state first");
+    };
+    let title = if mode == "add_vdev" {
+        format!("Add vdev to {}", str_field(payload, "activePool"))
+    } else {
+        "Create ZFS Pool".into()
+    };
+    let rows = free_picker_rows(&view, &[]);
+    let mut res = patch_from(json!({
+        "pickMode": mode,
+        "pickTitle": title,
+        "formName": "",
+        "formLayout": "mirror",
+        "selectedDevices": [],
+        "selectedSummary": "0 selected",
+        "pickerRows": rows,
+    }));
+    if from_sheet {
+        res = res.effect(UiEffect::CloseSheet);
+    }
+    res.effect(UiEffect::OpenSheet {
+        sheet: "pool_vdev_sheet".into(),
+    })
+}
+
+pub fn handle_open_pick_device(payload: &Value) -> UiActionResult {
+    let mode = str_field(payload, "mode");
+    let Some(view) = parse_cached_view(payload) else {
+        return UiActionResult::new().toast(UiTone::Warning, "Refresh storage state first");
+    };
+    let title = match mode {
+        "add_to_raid" => format!("Add device to /dev/{}", str_field(payload, "activeArray")),
+        "grow_raid" => format!("Grow /dev/{}", str_field(payload, "activeArray")),
+        "add_spare" => format!("Add spare to {}", str_field(payload, "activePool")),
+        "replace_in_pool" => format!(
+            "Replace {} in {}",
+            str_field(payload, "activeVdev"),
+            str_field(payload, "activePool")
+        ),
+        "attach_to_pool" => format!(
+            "Attach mirror to {} in {}",
+            str_field(payload, "activeVdev"),
+            str_field(payload, "activePool")
+        ),
+        _ => "Select device".into(),
+    };
+    let rows = free_picker_rows(&view, &[]);
+    patch_from(json!({
+        "pickMode": mode,
+        "pickTitle": title,
+        "pickerRows": rows,
+    }))
+    .effect(UiEffect::CloseSheet)
+    .effect(UiEffect::OpenSheet {
+        sheet: "pick_device_sheet".into(),
+    })
+}
+
+pub fn handle_toggle_device(payload: &Value) -> UiActionResult {
+    let path = str_field(payload, "path").to_string();
+    let mut selected = str_vec_field(payload, "selectedDevices");
+    let Some(view) = parse_cached_view(payload) else {
+        return UiActionResult::new();
+    };
+    let checked = payload
+        .get("__value")
+        .and_then(Value::as_bool)
+        .unwrap_or_else(|| !selected.contains(&path));
+
+    if checked {
+        if let Some(ov) = view.overlaps.get(&path) {
+            if selected.iter().any(|s| ov.contains(s)) {
+                return patch_from(json!({
+                    "pickerRows": free_picker_rows(&view, &selected),
+                }))
+                .toast(
+                    UiTone::Warning,
+                    format!("{path} overlaps an already selected device"),
+                );
+            }
+        }
+        if !selected.contains(&path) {
+            selected.push(path);
+        }
+    } else {
+        selected.retain(|s| s != &path);
+    }
+
+    let summary = if selected.is_empty() {
+        "0 selected".into()
+    } else {
+        format!("{} selected: {}", selected.len(), selected.join(", "))
+    };
+    let rows = free_picker_rows(&view, &selected);
+    patch_from(json!({
+        "selectedDevices": selected,
+        "selectedSummary": summary,
+        "pickerRows": rows,
+    }))
+}
+
+pub fn handle_prepare_confirm(payload: &Value) -> UiActionResult {
+    let op = str_field(payload, "op");
+    let (action, title, detail, expected, keep_pass): (
+        StorageAction,
+        String,
+        String,
+        String,
+        bool,
+    ) = match op {
+        "partition" => {
+            let device = str_field(payload, "activeDevice").to_string();
+            (
+                StorageAction::Partition {
+                    device: device.clone(),
+                },
+                format!("Initialize {device} with a new GPT partition"),
+                format!("All partitions and data on {device} will be wiped."),
+                device,
+                false,
+            )
+        }
+        "format" => {
+            let device = str_field(payload, "activeDevice").to_string();
+            let fstype = str_field(payload, "formatFs").to_string();
+            let raw_label = str_field(payload, "formatLabel").trim().to_string();
+            let label = (!raw_label.is_empty()).then_some(raw_label);
+            let encrypt = bool_field(payload, "formatEncrypt");
+            if encrypt {
+                let p1 = str_field(payload, "secretPass");
+                let p2 = str_field(payload, "secretPassConfirm");
+                if !model::passphrase_ok(p1) {
+                    return UiActionResult::new()
+                        .toast(UiTone::Danger, model::StorageError::InvalidPassphrase.message());
+                }
+                if p1 != p2 {
+                    return UiActionResult::new()
+                        .toast(UiTone::Danger, "LUKS passphrases do not match");
+                }
+            }
+            let detail = format!(
+                "Device: {device}\nFilesystem: {fstype}{}{}",
+                label
+                    .as_deref()
+                    .map(|l| format!("\nLabel: {l}"))
+                    .unwrap_or_default(),
+                if encrypt { "\nEncryption: LUKS2" } else { "" }
+            );
+            (
+                StorageAction::Format {
+                    device: device.clone(),
+                    fstype,
+                    label,
+                    encrypt,
+                },
+                format!("Format {device} (erases all data)"),
+                detail,
+                device,
+                encrypt,
+            )
+        }
+        "create_raid" => {
+            let name = str_field(payload, "formName").trim().to_string();
+            let level: u8 = str_field(payload, "formLayout").parse().unwrap_or(1);
+            let devices = str_vec_field(payload, "selectedDevices");
+            let detail = format!(
+                "Array: /dev/{name}\nLevel: RAID {level}\nDevices ({}): {}",
+                devices.len(),
+                devices.join(", ")
+            );
+            (
+                StorageAction::CreateRaid {
+                    name: name.clone(),
+                    level,
+                    devices,
+                },
+                format!("Create RAID {level} array /dev/{name}"),
+                detail,
+                name,
+                false,
+            )
+        }
+        "delete_raid" => {
+            let array = str_field(payload, "activeArray").to_string();
+            (
+                StorageAction::DeleteRaid {
+                    array: array.clone(),
+                },
+                format!("Stop and delete RAID array /dev/{array}"),
+                format!(
+                    "Stops /dev/{array}, zeroes member superblocks, and removes it from mdadm.conf."
+                ),
+                array,
+                false,
+            )
+        }
+        "remove_from_raid" => {
+            let array = str_field(payload, "activeArray").to_string();
+            let device = str_field(payload, "device").to_string();
+            let expected = device.rsplit('/').next().unwrap_or(&device).to_string();
+            (
+                StorageAction::RemoveFromRaid {
+                    array: array.clone(),
+                    device: device.clone(),
+                },
+                format!("Fail and remove {device} from /dev/{array}"),
+                format!("Marks {device} faulty and removes it from /dev/{array}."),
+                expected,
+                false,
+            )
+        }
+        "destroy_pool" => {
+            let name = str_field(payload, "activePool").to_string();
+            (
+                StorageAction::DestroyPool { name: name.clone() },
+                format!("Destroy ZFS pool {name}"),
+                format!("Permanently destroys ZFS pool {name} and all datasets in it."),
+                name,
+                false,
+            )
+        }
+        "pool_vdev" => {
+            let mode = str_field(payload, "pickMode");
+            let layout = str_field(payload, "formLayout").to_string();
+            let devices = str_vec_field(payload, "selectedDevices");
+            if mode == "add_vdev" {
+                let name = str_field(payload, "activePool").to_string();
+                let detail = format!(
+                    "Pool: {name}\nNew vdev layout: {layout}\nDevices ({}): {}",
+                    devices.len(),
+                    devices.join(", ")
+                );
+                (
+                    StorageAction::AddToPool {
+                        name: name.clone(),
+                        layout,
+                        devices,
+                    },
+                    format!("Add vdev to ZFS pool {name}"),
+                    detail,
+                    name,
+                    false,
+                )
+            } else {
+                let name = str_field(payload, "formName").trim().to_string();
+                let detail = format!(
+                    "Pool: {name}\nLayout: {layout}\nDevices ({}): {}",
+                    devices.len(),
+                    devices.join(", ")
+                );
+                (
+                    StorageAction::CreatePool {
+                        name: name.clone(),
+                        layout,
+                        devices,
+                    },
+                    format!("Create ZFS pool {name}"),
+                    detail,
+                    name,
+                    false,
+                )
+            }
+        }
+        "picked_device" => {
+            let mode = str_field(payload, "pickMode");
+            let device = str_field(payload, "device").to_string();
+            match mode {
+                "add_to_raid" => {
+                    let array = str_field(payload, "activeArray").to_string();
+                    (
+                        StorageAction::AddToRaid {
+                            array: array.clone(),
+                            device: device.clone(),
+                        },
+                        format!("Add {device} to /dev/{array}"),
+                        format!("Zeroes any stale superblock on {device} and adds it to /dev/{array}."),
+                        device,
+                        false,
+                    )
+                }
+                "grow_raid" => {
+                    let array = str_field(payload, "activeArray").to_string();
+                    (
+                        StorageAction::GrowRaid {
+                            array: array.clone(),
+                            device: device.clone(),
+                        },
+                        format!("Grow /dev/{array} with {device}"),
+                        format!("Adds {device} and increments --raid-devices on /dev/{array}."),
+                        device,
+                        false,
+                    )
+                }
+                "add_spare" => {
+                    let name = str_field(payload, "activePool").to_string();
+                    (
+                        StorageAction::AddSpare {
+                            name: name.clone(),
+                            devices: vec![device.clone()],
+                        },
+                        format!("Add spare {device} to ZFS pool {name}"),
+                        format!("Wipes {device} and adds it as a hot spare to pool {name}."),
+                        device,
+                        false,
+                    )
+                }
+                "replace_in_pool" => {
+                    let name = str_field(payload, "activePool").to_string();
+                    let old = str_field(payload, "activeVdev").to_string();
+                    (
+                        StorageAction::ReplaceInPool {
+                            name: name.clone(),
+                            old: old.clone(),
+                            new: device.clone(),
+                        },
+                        format!("Replace {old} with {device} in {name}"),
+                        format!("Wipes {device}, enables autoexpand, and replaces {old} in pool {name}."),
+                        device,
+                        false,
+                    )
+                }
+                "attach_to_pool" => {
+                    let name = str_field(payload, "activePool").to_string();
+                    let existing = str_field(payload, "activeVdev").to_string();
+                    (
+                        StorageAction::AttachToPool {
+                            name: name.clone(),
+                            existing: existing.clone(),
+                            new: device.clone(),
+                        },
+                        format!("Attach {device} to {existing} in {name}"),
+                        format!("Wipes {device} and attaches it as a mirror side to {existing} in {name}."),
+                        device,
+                        false,
+                    )
+                }
+                _ => return UiActionResult::new().toast(UiTone::Danger, "Unknown operation"),
+            }
+        }
+        _ => return UiActionResult::new().toast(UiTone::Danger, "Unknown operation"),
+    };
+
+    if let Err(err) = action.validate() {
+        return UiActionResult::new().toast(UiTone::Danger, err.message());
+    }
+    let Ok(action_json) = serde_json::to_string(&action) else {
+        return UiActionResult::new().toast(UiTone::Danger, "Failed to encode action");
+    };
+
+    let mut patch = json!({
+        "confirmTitle": title,
+        "confirmDetail": detail,
+        "confirmExpected": expected,
+        "confirmInput": "",
+        "confirmActionJson": action_json,
+        "secretPassConfirm": "",
+    });
+    if !keep_pass {
+        patch["secretPass"] = json!("");
+    }
+    patch_from(patch)
+        .effect(UiEffect::CloseSheet)
+        .effect(UiEffect::OpenSheet {
+            sheet: "confirm_action".into(),
+        })
+}
+
+pub fn expected_confirm_for_action(action: &StorageAction) -> Option<String> {
+    match action {
+        StorageAction::Partition { device } | StorageAction::Format { device, .. } => {
+            Some(device.clone())
+        }
+        StorageAction::CreateRaid { name, .. } => Some(name.clone()),
+        StorageAction::DeleteRaid { array } => Some(array.clone()),
+        StorageAction::RemoveFromRaid { device, .. } => {
+            Some(device.rsplit('/').next().unwrap_or(device).to_string())
+        }
+        StorageAction::DestroyPool { name }
+        | StorageAction::CreatePool { name, .. }
+        | StorageAction::AddToPool { name, .. } => Some(name.clone()),
+        StorageAction::AddToRaid { device, .. } | StorageAction::GrowRaid { device, .. } => {
+            Some(device.clone())
+        }
+        StorageAction::AddSpare { devices, .. } => devices.first().cloned(),
+        StorageAction::ReplaceInPool { new, .. } | StorageAction::AttachToPool { new, .. } => {
+            Some(new.clone())
+        }
+        _ => None,
+    }
+}
+
+pub fn action_success_message(action: &StorageAction) -> String {
+    match action {
+        StorageAction::Partition { device } => format!("Initialized GPT partition on {device}"),
+        StorageAction::Format { device, fstype, .. } => format!("Formatted {device} as {fstype}"),
+        StorageAction::Mount {
+            device, mountpoint, ..
+        } => format!("Mounted {device} at {mountpoint}"),
+        StorageAction::Unmount { mountpoint } => format!("Unmounted {mountpoint}"),
+        StorageAction::CreateRaid { name, .. } => format!("Created RAID array /dev/{name}"),
+        StorageAction::AddToRaid { array, device } => format!("Added {device} to /dev/{array}"),
+        StorageAction::RemoveFromRaid { array, device } => {
+            format!("Removed {device} from /dev/{array}")
+        }
+        StorageAction::DeleteRaid { array } => format!("Deleted RAID array /dev/{array}"),
+        StorageAction::CreatePool { name, .. } => format!("Created ZFS pool {name}"),
+        StorageAction::ScrubPool { name } => format!("Started scrub on pool {name}"),
+        StorageAction::DestroyPool { name } => format!("Destroyed ZFS pool {name}"),
+        StorageAction::SmartTest { device, long } => format!(
+            "Started {} SMART self-test on {device}",
+            if *long { "long" } else { "short" }
+        ),
+        StorageAction::GrowRaid { array, device } => {
+            format!("Started growing /dev/{array} with {device}")
+        }
+        StorageAction::ExpandFilesystem { device } => format!("Expanded filesystem on {device}"),
+        StorageAction::AddToPool { name, .. } => format!("Added vdev to ZFS pool {name}"),
+        StorageAction::ReplaceInPool { name, old, new } => {
+            format!("Started replacing {old} with {new} in {name}")
+        }
+        StorageAction::AttachToPool {
+            name,
+            existing,
+            new,
+        } => format!("Attached {new} to {existing} in {name}"),
+        StorageAction::AddSpare { name, .. } => format!("Added spare to ZFS pool {name}"),
+        StorageAction::RemoveFromPool { name, device } => {
+            format!("Removed {device} from ZFS pool {name}")
+        }
+        StorageAction::OnlineInPool { name, device } => {
+            format!("Brought {device} online in ZFS pool {name}")
+        }
+        StorageAction::GrowPartition { device } => format!("Grew partition {device}"),
+        StorageAction::Unlock { device } => format!("Unlocked LUKS container {device}"),
+        StorageAction::Lock { device } => format!("Locked LUKS container {device}"),
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+mod wasm_entry {
+    use super::*;
+
+    wit_bindgen::generate!({
+        world: "lk:storage/storage@0.1.0",
+        path: ["../../crates/sbm_app_runtime/wit", "wit"],
+        generate_all,
+    });
+
+    use exports::lk::storage::{api, ui};
+    use sbm::app::host;
+    use sbm::app::types::Error;
+
+    struct StoragePlugin;
+
+    struct CmdOut {
+        stdout: String,
+        stderr: String,
+        code: i32,
+    }
+
+    fn exec_shell(cmd: &str) -> Result<CmdOut, Error> {
+        let out = host::exec(cmd, None)?;
+        Ok(CmdOut {
+            stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
+            stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+            code: out.status,
+        })
+    }
+
+    fn exec_root_shell(cmd: &str) -> Result<CmdOut, Error> {
+        let out = host::exec_root(cmd)?;
+        Ok(CmdOut {
+            stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
+            stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+            code: out.status,
+        })
+    }
+
+    fn is_monitor_sudo_error(err: &Error) -> bool {
+        matches!(err, Error::PermissionDenied(m) if m == "sudo" || m == "root")
+    }
+
+    fn probe_live() -> Result<ProbeOutcome, Error> {
+        let out = exec_shell(&model::probe_script())?;
+        Ok(model::parse_probe(&out.stdout))
+    }
+
+    fn probe_health_non_root(view: &StorageView) -> HealthProbe {
+        if !view.has_tool("smartctl") {
+            return HealthProbe {
+                disks: Vec::new(),
+                locked: false,
+            };
+        }
+        match exec_shell(model::HEALTH_COMMAND) {
+            Ok(out) => model::parse_health_probe(&out.stdout),
+            Err(_) => HealthProbe {
+                disks: Vec::new(),
+                locked: true,
+            },
+        }
+    }
+
+    fn load_full_ui() -> Result<UiActionResult, Error> {
+        match probe_live()? {
+            ProbeOutcome::UnsupportedOs(os) => Ok(patch_from(json!({
+                "unsupportedText": format!("Storage management is only supported on Linux (detected: {os})."),
+                "smartLocked": false,
+                "activityNotice": "",
+                "disks": [],
+                "volumes": [],
+                "raidArrays": [],
+                "zfsPools": [],
+            }))),
+            ProbeOutcome::MissingLsblk => Ok(patch_from(json!({
+                "unsupportedText": "lsblk is unavailable or returned invalid JSON. Storage management requires util-linux on Linux.",
+                "smartLocked": false,
+                "activityNotice": "",
+                "disks": [],
+                "volumes": [],
+                "raidArrays": [],
+                "zfsPools": [],
+            }))),
+            ProbeOutcome::Ready { view, user } => {
+                let health = probe_health_non_root(&view);
+                Ok(build_view_patch(&view, &health, user.as_deref()))
+            }
+        }
+    }
+
+    fn run_checked_action(
+        action: &StorageAction,
+        passphrase: Option<&str>,
+        close_sheet: bool,
+    ) -> Result<UiActionResult, Error> {
+        // Always re-probe fresh state right before executing any root mutation.
+        let ProbeOutcome::Ready { view, .. } = probe_live()? else {
+            let mut res = patch_from(json!({
+                "secretPass": "",
+                "secretPassConfirm": "",
+                "confirmInput": "",
+            }))
+            .toast(UiTone::Danger, "Failed to read latest storage state");
+            if close_sheet {
+                res = res.effect(UiEffect::CloseSheet);
+            }
+            return Ok(res);
+        };
+        if let Err(err) = model::check(&view, action) {
+            return Ok(patch_from(json!({
+                "secretPass": "",
+                "secretPassConfirm": "",
+            }))
+            .toast(UiTone::Danger, truncate_utf8(&err.message(), 512)));
+        }
+
+        let script = if action.needs_key() {
+            let Some(pw) = passphrase else {
+                return Ok(patch_from(json!({
+                    "secretPass": "",
+                    "secretPassConfirm": "",
+                }))
+                .toast(UiTone::Danger, model::StorageError::KeyRequired.message()));
+            };
+            match action.script_with_passphrase(pw) {
+                Ok(s) => s,
+                Err(e) => {
+                    return Ok(patch_from(json!({
+                        "secretPass": "",
+                        "secretPassConfirm": "",
+                    }))
+                    .toast(UiTone::Danger, e.message()));
+                }
+            }
+        } else {
+            match action.script() {
+                Ok(s) => s,
+                Err(e) => return Ok(UiActionResult::new().toast(UiTone::Danger, e.message())),
+            }
+        };
+
+        let out = match exec_root_shell(&script) {
+            Ok(out) => out,
+            Err(err) if is_monitor_sudo_error(&err) => return Err(err),
+            Err(err) => {
+                return Ok(patch_from(json!({
+                    "secretPass": "",
+                    "secretPassConfirm": "",
+                }))
+                .toast(
+                    UiTone::Danger,
+                    truncate_utf8(&format!("Action failed: {err:?}"), 512),
+                ));
+            }
+        };
+
+        if out.code != 0 {
+            let msg = if !out.stderr.trim().is_empty() {
+                out.stderr.trim().to_string()
+            } else if !out.stdout.trim().is_empty() {
+                out.stdout.trim().to_string()
+            } else {
+                format!("Command exited with code {}", out.code)
+            };
+            return Ok(patch_from(json!({
+                "secretPass": "",
+                "secretPassConfirm": "",
+            }))
+            .toast(UiTone::Danger, truncate_utf8(&msg, 512)));
+        }
+
+        let mut res = load_full_ui()?;
+        res.patch.insert("secretPass".into(), json!(""));
+        res.patch.insert("secretPassConfirm".into(), json!(""));
+        res.patch.insert("confirmInput".into(), json!(""));
+        res.patch.insert("confirmActionJson".into(), json!(""));
+        if close_sheet {
+            res = res.effect(UiEffect::CloseSheet);
+        }
+        Ok(res.toast(
+            UiTone::Success,
+            truncate_utf8(&action_success_message(action), 512),
+        ))
+    }
+
+    impl api::Guest for StoragePlugin {
+        fn get_view() -> Result<String, Error> {
+            match probe_live()? {
+                ProbeOutcome::Ready { view, .. } => {
+                    serde_json::to_string(&view).map_err(|e| Error::Internal(e.to_string()))
+                }
+                ProbeOutcome::UnsupportedOs(os) => Err(Error::Unavailable(format!(
+                    "storage requires Linux (detected: {os})"
+                ))),
+                ProbeOutcome::MissingLsblk => {
+                    Err(Error::Unavailable("lsblk is unavailable".into()))
+                }
+            }
+        }
+
+        fn get_health() -> Result<String, Error> {
+            let out = exec_shell(model::HEALTH_COMMAND)?;
+            let probe = model::parse_health_probe(&out.stdout);
+            if probe.locked {
+                let root_out = exec_root_shell(model::HEALTH_ROOT_COMMAND)?;
+                let disks = model::parse_health(&root_out.stdout);
+                return serde_json::to_string(&disks).map_err(|e| Error::Internal(e.to_string()));
+            }
+            serde_json::to_string(&probe.disks).map_err(|e| Error::Internal(e.to_string()))
+        }
+    }
+
+    impl ui::Guest for StoragePlugin {
+        fn spec() -> Result<String, Error> {
+            build_spec()
+                .to_json()
+                .map_err(|e| Error::Internal(e.to_string()))
+        }
+
+        fn action(action_id: String, payload_json: String) -> Result<String, Error> {
+            let payload: Value =
+                serde_json::from_str(&payload_json).unwrap_or(Value::Object(Default::default()));
+            let result = match action_id.as_str() {
+                "load" => load_full_ui()?,
+                "load_health" => {
+                    let root_out = match exec_root_shell(model::HEALTH_ROOT_COMMAND) {
+                        Ok(o) => o,
+                        Err(err) if is_monitor_sudo_error(&err) => return Err(err),
+                        Err(err) => {
+                            return UiActionResult::new()
+                                .toast(
+                                    UiTone::Warning,
+                                    truncate_utf8(&format!("SMART read skipped: {err:?}"), 512),
+                                )
+                                .to_json()
+                                .map_err(|e| Error::Internal(e.to_string()));
+                        }
+                    };
+                    let health = HealthProbe {
+                        disks: model::parse_health(&root_out.stdout),
+                        locked: false,
+                    };
+                    match probe_live()? {
+                        ProbeOutcome::Ready { view, user } => {
+                            build_view_patch(&view, &health, user.as_deref())
+                                .toast(UiTone::Success, "SMART disk health updated")
+                        }
+                        _ => load_full_ui()?,
+                    }
+                }
+                "open_disk" => handle_open_disk(&payload),
+                "open_volume" => handle_open_volume(&payload),
+                "open_mount" => handle_open_mount(&payload),
+                "open_format" => handle_open_format(&payload),
+                "open_unlock" => handle_open_unlock(&payload),
+                "open_raid" => handle_open_raid(&payload),
+                "open_create_raid" => handle_open_create_raid(&payload),
+                "open_pool" => handle_open_pool(&payload),
+                "open_vdev" => handle_open_vdev(&payload),
+                "open_pool_form" => handle_open_pool_form(&payload),
+                "open_pick_device" => handle_open_pick_device(&payload),
+                "toggle_device" => handle_toggle_device(&payload),
+                "prepare_confirm" => handle_prepare_confirm(&payload),
+                "smart_test" => {
+                    let device = {
+                        let d = str_field(&payload, "device");
+                        if !d.is_empty() {
+                            d.to_string()
+                        } else {
+                            str_field(&payload, "activeDevice").to_string()
+                        }
+                    };
+                    let long = bool_field(&payload, "long");
+                    let from_sheet = bool_field(&payload, "fromSheet");
+                    run_checked_action(
+                        &StorageAction::SmartTest { device, long },
+                        None,
+                        from_sheet,
+                    )?
+                }
+                "scrub_pool" => {
+                    let name = {
+                        let n = str_field(&payload, "name");
+                        if !n.is_empty() {
+                            n.to_string()
+                        } else {
+                            str_field(&payload, "activePool").to_string()
+                        }
+                    };
+                    let from_sheet = bool_field(&payload, "fromSheet");
+                    run_checked_action(&StorageAction::ScrubPool { name }, None, from_sheet)?
+                }
+                "exec_direct" => {
+                    let op = str_field(&payload, "op");
+                    let (action, pw): (StorageAction, Option<&str>) = match op {
+                        "mount" => (
+                            StorageAction::Mount {
+                                device: str_field(&payload, "activeDevice").to_string(),
+                                mountpoint: str_field(&payload, "mountPoint").trim().to_string(),
+                                persist: bool_field(&payload, "mountPersist"),
+                                own: bool_field(&payload, "mountOwn"),
+                            },
+                            None,
+                        ),
+                        "unmount" => (
+                            StorageAction::Unmount {
+                                mountpoint: str_field(&payload, "mountPoint").trim().to_string(),
+                            },
+                            None,
+                        ),
+                        "unlock" => (
+                            StorageAction::Unlock {
+                                device: str_field(&payload, "activeDevice").to_string(),
+                            },
+                            Some(str_field(&payload, "secretPass")),
+                        ),
+                        "lock" => (
+                            StorageAction::Lock {
+                                device: str_field(&payload, "activeDevice").to_string(),
+                            },
+                            None,
+                        ),
+                        "grow_partition" => (
+                            StorageAction::GrowPartition {
+                                device: str_field(&payload, "activeDevice").to_string(),
+                            },
+                            None,
+                        ),
+                        "expand_fs" => (
+                            StorageAction::ExpandFilesystem {
+                                device: str_field(&payload, "activeDevice").to_string(),
+                            },
+                            None,
+                        ),
+                        "online_in_pool" => (
+                            StorageAction::OnlineInPool {
+                                name: str_field(&payload, "activePool").to_string(),
+                                device: str_field(&payload, "activeVdev").to_string(),
+                            },
+                            None,
+                        ),
+                        "remove_from_pool" => (
+                            StorageAction::RemoveFromPool {
+                                name: str_field(&payload, "activePool").to_string(),
+                                device: str_field(&payload, "activeVdev").to_string(),
+                            },
+                            None,
+                        ),
+                        _ => {
+                            return UiActionResult::new()
+                                .toast(UiTone::Danger, "Unknown storage operation")
+                                .to_json()
+                                .map_err(|e| Error::Internal(e.to_string()));
+                        }
+                    };
+                    run_checked_action(&action, pw, true)?
+                }
+                "execute_confirmed" => {
+                    let Ok(action) = serde_json::from_str::<StorageAction>(str_field(
+                        &payload,
+                        "confirmActionJson",
+                    )) else {
+                        return patch_from(json!({
+                            "secretPass": "",
+                            "secretPassConfirm": "",
+                            "confirmInput": "",
+                        }))
+                        .effect(UiEffect::CloseSheet)
+                        .toast(UiTone::Danger, "Invalid pending storage action")
+                        .to_json()
+                        .map_err(|e| Error::Internal(e.to_string()));
+                    };
+                    let Some(expected) = expected_confirm_for_action(&action) else {
+                        return patch_from(json!({
+                            "secretPass": "",
+                            "secretPassConfirm": "",
+                            "confirmInput": "",
+                        }))
+                        .effect(UiEffect::CloseSheet)
+                        .toast(UiTone::Danger, "Action does not support confirmation")
+                        .to_json()
+                        .map_err(|e| Error::Internal(e.to_string()));
+                    };
+                    let typed = str_field(&payload, "confirmInput").trim();
+                    if expected.is_empty() || typed != expected {
+                        return UiActionResult::new()
+                            .toast(
+                                UiTone::Warning,
+                                format!("Type '{expected}' exactly to confirm"),
+                            )
+                            .to_json()
+                            .map_err(|e| Error::Internal(e.to_string()));
+                    }
+                    let pw = action
+                        .needs_key()
+                        .then(|| str_field(&payload, "secretPass"));
+                    let mut res = run_checked_action(&action, pw, true)?;
+                    res.patch.insert("secretPass".into(), json!(""));
+                    res.patch.insert("secretPassConfirm".into(), json!(""));
+                    res.patch.insert("confirmInput".into(), json!(""));
+                    res
+                }
+                _ => UiActionResult::new()
+                    .toast(UiTone::Warning, format!("Unknown action: {action_id}")),
+            };
+            result
+                .to_json()
+                .map_err(|e| Error::Internal(e.to_string()))
+        }
+
+        fn card() -> Result<String, Error> {
+            // Strictly non-root probe only.
+            let node = match probe_live()? {
+                ProbeOutcome::Ready { view, .. } => {
+                    let phys: Vec<&BlockDevice> =
+                        view.disks.iter().filter(|d| is_physical_disk(d)).collect();
+                    let total: u64 = phys.iter().map(|d| d.size).sum();
+                    let mounted = view
+                        .disks
+                        .iter()
+                        .flat_map(BlockDevice::walk)
+                        .filter(|d| d.mounted)
+                        .count();
+                    let degraded = view.arrays.iter().filter(|a| a.degraded()).count()
+                        + view
+                            .pools
+                            .iter()
+                            .filter(|p| !p.health.eq_ignore_ascii_case("ONLINE"))
+                            .count();
+                    let mut children = vec![UiNode::row(
+                        8.0,
+                        vec![
+                            UiNode::Badge {
+                                text: format!("{} disks · {}", phys.len(), format_bytes(total)),
+                                text_key: None,
+                                icon: Some("storage".into()),
+                                tone: Some(if degraded > 0 {
+                                    UiTone::Danger
+                                } else {
+                                    UiTone::Success
+                                }),
+                            },
+                            UiNode::Text {
+                                text: format!("{mounted} mounted · {} free", view.free.len()),
+                                text_key: None,
+                                style: Some("caption".into()),
+                                monospace: false,
+                                tone: None,
+                            },
+                        ],
+                    )];
+                    if degraded > 0 {
+                        children.push(UiNode::Banner {
+                            icon: Some("warning".into()),
+                            label: "DEGRADED".into(),
+                            title: format!("{degraded} RAID/ZFS volume(s) degraded"),
+                            title_key: None,
+                            trailing: None,
+                            trailing_key: None,
+                            monospace: false,
+                            tone: Some(UiTone::Danger),
+                            action: None,
+                        });
+                    }
+                    UiNode::column(8.0, children)
+                }
+                ProbeOutcome::UnsupportedOs(os) => UiNode::Text {
+                    text: format!("Linux only ({os})"),
+                    text_key: None,
+                    style: Some("caption".into()),
+                    monospace: false,
+                    tone: None,
+                },
+                ProbeOutcome::MissingLsblk => UiNode::Text {
+                    text: "lsblk unavailable".into(),
+                    text_key: None,
+                    style: Some("caption".into()),
+                    monospace: false,
+                    tone: None,
+                },
+            };
+            serde_json::to_string(&node).map_err(|e| Error::Internal(e.to_string()))
+        }
+    }
+
+    export!(StoragePlugin);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn spec_stays_within_host_limits() {
+        let spec = build_spec();
+        assert!(
+            spec.initial_state.len() <= 64,
+            "too many initial_state keys: {}",
+            spec.initial_state.len()
+        );
+        assert!(
+            spec.derived.len() <= 32,
+            "too many derived nodes: {}",
+            spec.derived.len()
+        );
+        assert!(
+            spec.sheets.len() <= 16,
+            "too many sheets: {}",
+            spec.sheets.len()
+        );
+        let encoded = spec.to_json().expect("serialize spec");
+        let roundtrip: UiSpec = serde_json::from_str(&encoded).expect("deserialize spec");
+        assert_eq!(roundtrip, spec);
+    }
+
+    #[test]
+    fn view_patch_and_device_overlap_picker_work() {
+        let raw = r###"### os
+Linux
+### user
+lk
+### lsblk
+{"blockdevices":[
+  {"name":"sda","path":"/dev/sda","type":"disk","size":500107862016,"model":"Samsung SSD","rota":false,"tran":"sata","rm":false,"ro":false,"mountpoints":[null],
+   "children":[{"name":"sda1","path":"/dev/sda1","type":"part","size":499570991104,"fstype":"ext4","mountpoints":["/"],"fsavail":"400000000000","fsused":"60000000000"}]},
+  {"name":"sdb","path":"/dev/sdb","type":"disk","size":10737418240,"model":"Test Disk","rota":true,"tran":"sata","rm":false,"ro":false,"mountpoints":[null],
+   "children":[{"name":"sdb1","path":"/dev/sdb1","type":"part","size":5368709120,"mountpoints":[null]}]}
+]}
+### mdstat
+### zpool
+### zstatus
+### tools
+mdadm
+zpool
+smartctl
+mkfs.ext4
+sfdisk
+wipefs
+cryptsetup
+"###;
+        let ProbeOutcome::Ready { view, user } = model::parse_probe(raw) else {
+            panic!("expected ready probe");
+        };
+        let health = HealthProbe {
+            disks: Vec::new(),
+            locked: true,
+        };
+        let patch = build_view_patch(&view, &health, user.as_deref());
+        assert_eq!(patch.patch["diskCountText"], json!("2"));
+        assert_eq!(patch.patch["mountedCountText"], json!("1"));
+        assert_eq!(patch.patch["smartLocked"], json!(true));
+        assert_eq!(patch.patch["hasCryptsetup"], json!(true));
+
+        // Selecting /dev/sdb then trying to select its child /dev/sdb1 must be refused.
+        let view_json = serde_json::to_string(&view).unwrap();
+        let r1 = handle_toggle_device(&json!({
+            "path": "/dev/sdb",
+            "__value": true,
+            "selectedDevices": [],
+            "viewJson": view_json,
+        }));
+        assert_eq!(r1.patch["selectedDevices"], json!(["/dev/sdb"]));
+
+        let r2 = handle_toggle_device(&json!({
+            "path": "/dev/sdb1",
+            "__value": true,
+            "selectedDevices": ["/dev/sdb"],
+            "viewJson": view_json,
+        }));
+        assert!(r2.patch.get("selectedDevices").is_none());
+        assert!(!r2.effects.is_empty());
+    }
+}

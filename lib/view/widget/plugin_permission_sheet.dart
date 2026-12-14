@@ -138,7 +138,16 @@ Future<bool> showPluginPermissionSheet(
     ),
     actions: readOnly
         ? Btnx.oks
-        : (high.isNotEmpty ? Btnx.cancelRedOk : Btnx.cancelOk),
+        : [
+            Btn.cancel(),
+            Btn.text(
+              text: l10n.pluginGrant,
+              textStyle: high.isNotEmpty
+                  ? TextStyle(color: scheme.error)
+                  : null,
+              onTap: () => context.popSheet(true),
+            ),
+          ],
   );
   return !readOnly && ok == true;
 }

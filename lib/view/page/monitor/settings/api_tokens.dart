@@ -367,7 +367,6 @@ String monitorScopeLabel(String scope) => switch (scope) {
   MonitorApiToken.scopeFsRead => l10n.monitorMcpScopeFsRead,
   MonitorApiToken.scopeFsWrite => l10n.monitorMcpScopeFsWrite,
   MonitorApiToken.scopeExec => l10n.monitorMcpScopeExec,
-  MonitorApiToken.scopeProcess => l10n.monitorMcpScopeProcess,
   MonitorApiToken.scopeContainer => l10n.monitorMcpScopeContainer,
   MonitorApiToken.scopeVirt => l10n.monitorMcpScopeVirt,
   MonitorApiToken.scopeStacks => l10n.monitorMcpScopeStacks,

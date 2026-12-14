@@ -1102,3 +1102,576 @@ async fn bundled_lk_firewall_plugin_runs_end_to_end_in_wasmtime() {
     assert_eq!(locked_res.patch["statusBadge"], json!("ufw · Active"));
     assert_eq!(locked_res.patch["hasBoth"], json!(false));
 }
+
+#[tokio::test]
+async fn bundled_lk_storage_plugin_runs_end_to_end_in_wasmtime() {
+    let repo_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap();
+    let fsba_path = repo_root.join("assets/plugins/lk.storage.fsba");
+    if !fsba_path.exists() {
+        eprintln!(
+            "skipping lk.storage e2e: {} not built (run `python3 scripts/plugin-dev.py build-bundled`)",
+            fsba_path.display()
+        );
+        return;
+    }
+
+    struct MockStorageHost {
+        root_calls: std::sync::atomic::AtomicUsize,
+        root_scripts: std::sync::Mutex<Vec<String>>,
+    }
+
+    #[async_trait]
+    impl AppHost for MockStorageHost {
+        async fn exec(&self, cmd: String, _stdin: Option<Vec<u8>>) -> Result<ExecOutput, AppError> {
+            if cmd.contains("### lsblk") {
+                return Ok(ExecOutput {
+                    status: 0,
+                    stdout: concat!(
+                        "### os\nLinux\n",
+                        "### user\nlk\n",
+                        "### lsblk\n",
+                        r#"{"blockdevices":[{"name":"sda","path":"/dev/sda","type":"disk","size":500107862016,"model":"Samsung SSD","rota":false,"tran":"sata","rm":false,"ro":false,"mountpoints":[null],"children":[{"name":"sda1","path":"/dev/sda1","type":"part","size":499570991104,"fstype":"ext4","mountpoints":["/"],"fsavail":"400000000000","fsused":"60000000000"}]},{"name":"sdb","path":"/dev/sdb","type":"disk","size":10737418240,"model":"Data Disk","rota":true,"tran":"sata","rm":false,"ro":false,"mountpoints":[null]}]}"#,
+                        "\n### mdstat\n",
+                        "### zpool\n",
+                        "### zstatus\n",
+                        "### tools\nmdadm\nzpool\nsmartctl\nmkfs.ext4\nsfdisk\nwipefs\ncryptsetup\n",
+                    )
+                    .as_bytes()
+                    .to_vec(),
+                    stderr: Vec::new(),
+                });
+            }
+            if cmd.contains("smartctl") {
+                return Ok(ExecOutput {
+                    status: 0,
+                    stdout: b"### /dev/sda\n{\"sbm_locked\":true}\n".to_vec(),
+                    stderr: Vec::new(),
+                });
+            }
+            Ok(ExecOutput { status: 0, stdout: Vec::new(), stderr: Vec::new() })
+        }
+
+        async fn exec_root(&self, cmd: String) -> Result<ExecOutput, AppError> {
+            self.root_calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            self.root_scripts.lock().unwrap().push(cmd);
+            Ok(ExecOutput { status: 0, stdout: Vec::new(), stderr: Vec::new() })
+        }
+    }
+
+    let td = tempfile::tempdir().unwrap();
+    let mgr = PluginManager::new(td.path().to_path_buf()).unwrap();
+    let bytes = std::fs::read(&fsba_path).unwrap();
+    let snap = mgr.install_fsba(&bytes, "en", true).unwrap();
+    assert_eq!(snap.id, "lk.storage");
+    assert!(snap.has_reactive_ui);
+
+    let host = Arc::new(MockStorageHost {
+        root_calls: std::sync::atomic::AtomicUsize::new(0),
+        root_scripts: std::sync::Mutex::new(Vec::new()),
+    });
+
+    // 1. Validate reactive UI spec against host bounds
+    let spec_val = mgr.invoke("lk.storage", ExportKind::Ui, "spec", &json!({}), host.clone()).await.unwrap();
+    let spec = sbm_app_runtime::ui::parse_ui_spec_str(spec_val.as_str().unwrap()).unwrap();
+    assert_eq!(spec.init_action.as_deref(), Some("load"));
+
+    // 2. Card must be strictly non-root (zero exec_root calls)
+    let card_val = mgr.invoke("lk.storage", ExportKind::Ui, "card", &json!({}), host.clone()).await.unwrap();
+    sbm_app_runtime::ui::parse_ui_tree_str(card_val.as_str().unwrap()).unwrap();
+    assert_eq!(host.root_calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+
+    // 3. Load non-root view + locked SMART banner
+    let load_val = mgr
+        .invoke("lk.storage", ExportKind::Ui, "action", &json!({"actionId": "load", "payload": "{}"}), host.clone())
+        .await
+        .unwrap();
+    let load_res = sbm_app_runtime::ui::parse_ui_action_result_str(load_val.as_str().unwrap()).unwrap();
+    assert_eq!(load_res.patch["diskCountText"], json!("2"));
+    assert_eq!(load_res.patch["mountedCountText"], json!("1"));
+    assert_eq!(load_res.patch["smartLocked"], json!(true));
+    assert_eq!(host.root_calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+
+    // 4. Execute confirmed format on free /dev/sdb runs wipefs + mkfs.ext4 via exec_root
+    let prep = mgr
+        .invoke(
+            "lk.storage",
+            ExportKind::Ui,
+            "action",
+            &json!({"actionId": "prepare_confirm", "payload": json!({"op": "format", "activeDevice": "/dev/sdb", "formatFs": "ext4", "formatLabel": "backup", "formatEncrypt": false}).to_string()}),
+            host.clone(),
+        )
+        .await
+        .unwrap();
+    let prep_res = sbm_app_runtime::ui::parse_ui_action_result_str(prep.as_str().unwrap()).unwrap();
+    let act_json = prep_res.patch["confirmActionJson"].as_str().unwrap();
+
+    // Wrong confirmation word must not execute
+    mgr.invoke(
+        "lk.storage",
+        ExportKind::Ui,
+        "action",
+        &json!({"actionId": "execute_confirmed", "payload": json!({"confirmActionJson": act_json, "confirmExpected": "/dev/sdb", "confirmInput": "wrong"}).to_string()}),
+        host.clone(),
+    )
+    .await
+    .unwrap();
+    assert!(host.root_scripts.lock().unwrap().is_empty());
+
+    // Exact confirmation word executes checked root script
+    mgr.invoke(
+        "lk.storage",
+        ExportKind::Ui,
+        "action",
+        &json!({"actionId": "execute_confirmed", "payload": json!({"confirmActionJson": act_json, "confirmExpected": "/dev/sdb", "confirmInput": "/dev/sdb"}).to_string()}),
+        host.clone(),
+    )
+    .await
+    .unwrap();
+    let scripts = host.root_scripts.lock().unwrap();
+    assert_eq!(scripts.len(), 1);
+    assert!(scripts[0].contains("mkfs.ext4 -F -L 'backup' '/dev/sdb'"));
+
+    // 5. API export
+    let api_val = mgr.invoke("lk.storage", ExportKind::Api, "getView", &json!({}), host.clone()).await.unwrap();
+    let api_json: serde_json::Value = serde_json::from_str(api_val.as_str().unwrap()).unwrap();
+    assert_eq!(api_json["free"], json!(["/dev/sdb"]));
+}
+
+#[tokio::test]
+async fn bundled_lk_shares_plugin_runs_end_to_end_in_wasmtime() {
+    let repo_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap();
+    let fsba_path = repo_root.join("assets/plugins/lk.shares.fsba");
+    if !fsba_path.exists() {
+        return;
+    }
+
+    struct MockSharesHost {
+        root_calls: std::sync::atomic::AtomicUsize,
+        root_scripts: std::sync::Mutex<Vec<String>>,
+    }
+
+    #[async_trait]
+    impl AppHost for MockSharesHost {
+        async fn exec(&self, cmd: String, _stdin: Option<Vec<u8>>) -> Result<ExecOutput, AppError> {
+            if cmd.contains("### os") {
+                return Ok(ExecOutput {
+                    status: 0,
+                    stdout: concat!(
+                        "### os\nLinux\n",
+                        "### tools\nsmbd\ntestparm\nsmbpasswd\nexportfs\n",
+                        "### active\nsmbd\nnfs-server\n",
+                        "### smb\n[media]\n\tpath = /srv/media\n\tread only = No\n",
+                        "### smbManaged\n[media]\n\tpath = /srv/media\n\tread only = no\n",
+                        "### nfs\n",
+                        "### nfsManaged\n/srv/backup 192.168.1.0/24(rw,sync,no_subtree_check)\n",
+                        "### uidMin\n1000\n",
+                        "### passwd\nlk:x:1000:1000:lk:/home/lk:/bin/bash\n",
+                        "### mounts\n{\"blockdevices\":[{\"mountpoints\":[\"/srv/media\",\"/srv/backup\"]}]}\n",
+                    )
+                    .as_bytes()
+                    .to_vec(),
+                    stderr: Vec::new(),
+                });
+            }
+            Ok(ExecOutput { status: 0, stdout: Vec::new(), stderr: Vec::new() })
+        }
+
+        async fn exec_root(&self, cmd: String) -> Result<ExecOutput, AppError> {
+            self.root_calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            self.root_scripts.lock().unwrap().push(cmd);
+            Ok(ExecOutput { status: 0, stdout: Vec::new(), stderr: Vec::new() })
+        }
+    }
+
+    let td = tempfile::tempdir().unwrap();
+    let mgr = PluginManager::new(td.path().to_path_buf()).unwrap();
+    let snap = mgr.install_fsba(&std::fs::read(&fsba_path).unwrap(), "en", true).unwrap();
+    assert_eq!(snap.id, "lk.shares");
+    assert!(snap.has_reactive_ui);
+
+    let host = Arc::new(MockSharesHost {
+        root_calls: std::sync::atomic::AtomicUsize::new(0),
+        root_scripts: std::sync::Mutex::new(Vec::new()),
+    });
+
+    let spec_val = mgr.invoke("lk.shares", ExportKind::Ui, "spec", &json!({}), host.clone()).await.unwrap();
+    sbm_app_runtime::ui::parse_ui_spec_str(spec_val.as_str().unwrap()).unwrap();
+
+    // Card must be strictly non-root
+    let card_val = mgr.invoke("lk.shares", ExportKind::Ui, "card", &json!({}), host.clone()).await.unwrap();
+    sbm_app_runtime::ui::parse_ui_tree_str(card_val.as_str().unwrap()).unwrap();
+    assert_eq!(host.root_calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+
+    let load_val = mgr
+        .invoke("lk.shares", ExportKind::Ui, "action", &json!({"actionId": "load", "payload": "{}"}), host.clone())
+        .await
+        .unwrap();
+    let load_res = sbm_app_runtime::ui::parse_ui_action_result_str(load_val.as_str().unwrap()).unwrap();
+    assert_eq!(load_res.patch["smbCountText"], json!("1"));
+    assert_eq!(load_res.patch["nfsCountText"], json!("1"));
+    assert_eq!(host.root_calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn bundled_lk_iperf_plugin_runs_end_to_end_in_wasmtime() {
+    let repo_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap();
+    let fsba_path = repo_root.join("assets/plugins/lk.iperf.fsba");
+    if !fsba_path.exists() {
+        return;
+    }
+
+    struct MockIperfHost {
+        root_calls: std::sync::atomic::AtomicUsize,
+        job_cmds: std::sync::Mutex<Vec<String>>,
+    }
+
+    #[async_trait]
+    impl AppHost for MockIperfHost {
+        async fn exec(&self, cmd: String, _stdin: Option<Vec<u8>>) -> Result<ExecOutput, AppError> {
+            if cmd.contains("iperf3") {
+                return Ok(ExecOutput {
+                    status: 0,
+                    stdout: b"### bin\n/usr/bin/iperf3\n### version\niperf 3.16 (cJSON 1.7.15)\n".to_vec(),
+                    stderr: Vec::new(),
+                });
+            }
+            Ok(ExecOutput { status: 0, stdout: Vec::new(), stderr: Vec::new() })
+        }
+
+        async fn exec_root(&self, _cmd: String) -> Result<ExecOutput, AppError> {
+            self.root_calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(ExecOutput { status: 0, stdout: Vec::new(), stderr: Vec::new() })
+        }
+
+        async fn job_run(&self, command: String) -> Result<i32, AppError> {
+            self.job_cmds.lock().unwrap().push(command);
+            Ok(0)
+        }
+    }
+
+    let td = tempfile::tempdir().unwrap();
+    let mgr = PluginManager::new(td.path().to_path_buf()).unwrap();
+    let snap = mgr.install_fsba(&std::fs::read(&fsba_path).unwrap(), "en", true).unwrap();
+    assert_eq!(snap.id, "lk.iperf");
+    assert!(snap.has_reactive_ui);
+
+    let host = Arc::new(MockIperfHost {
+        root_calls: std::sync::atomic::AtomicUsize::new(0),
+        job_cmds: std::sync::Mutex::new(Vec::new()),
+    });
+
+    let spec_val = mgr.invoke("lk.iperf", ExportKind::Ui, "spec", &json!({}), host.clone()).await.unwrap();
+    sbm_app_runtime::ui::parse_ui_spec_str(spec_val.as_str().unwrap()).unwrap();
+
+    let card_val = mgr.invoke("lk.iperf", ExportKind::Ui, "card", &json!({}), host.clone()).await.unwrap();
+    sbm_app_runtime::ui::parse_ui_tree_str(card_val.as_str().unwrap()).unwrap();
+    assert_eq!(host.root_calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+
+    let load_val = mgr
+        .invoke("lk.iperf", ExportKind::Ui, "action", &json!({"actionId": "load", "payload": "{}"}), host.clone())
+        .await
+        .unwrap();
+    let load_res = sbm_app_runtime::ui::parse_ui_action_result_str(load_val.as_str().unwrap()).unwrap();
+    assert_eq!(load_res.patch["unavailable"], json!(false));
+
+    let probe_api = mgr.invoke("lk.iperf", ExportKind::Api, "probe", &json!({}), host.clone()).await.unwrap();
+    assert!(probe_api.as_str().unwrap().contains("iperf3"));
+
+    let run_val = mgr
+        .invoke(
+            "lk.iperf",
+            ExportKind::Ui,
+            "action",
+            &json!({"actionId": "start_client", "payload": json!({"host": "10.0.0.1", "port": "5201", "protocol": "tcp", "duration": "10", "streams": "4"}).to_string()}),
+            host.clone(),
+        )
+        .await
+        .unwrap();
+    let run_res = sbm_app_runtime::ui::parse_ui_action_result_str(run_val.as_str().unwrap()).unwrap();
+    assert!(run_res.effects.iter().any(|e| matches!(e, sbm_app_runtime::ui::UiEffect::RunJob { method, .. } if method == "runClient")));
+
+    let code = mgr
+        .invoke(
+            "lk.iperf",
+            ExportKind::Job,
+            "runClient",
+            &json!({"host": "10.0.0.1", "port": 5201, "protocol": "tcp", "duration": 10, "streams": 4, "reverse": false, "bitrate": ""}),
+            host.clone(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(code, json!(0));
+    let srv_code = mgr
+        .invoke(
+            "lk.iperf",
+            ExportKind::Job,
+            "runServer",
+            &json!({"port": 5201, "bindAddr": "", "oneOff": true}),
+            host.clone(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(srv_code, json!(0));
+    assert_eq!(host.job_cmds.lock().unwrap().len(), 2);
+    assert!(host.job_cmds.lock().unwrap()[0].contains("iperf3"));
+    assert!(host.job_cmds.lock().unwrap()[1].contains("iperf3 -s"));
+    assert_eq!(host.root_calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn bundled_lk_process_plugin_runs_end_to_end_in_wasmtime() {
+    let repo_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap();
+    let fsba_path = repo_root.join("assets/plugins/lk.process.fsba");
+    if !fsba_path.exists() {
+        return;
+    }
+
+    struct MockProcHost {
+        root_calls: std::sync::atomic::AtomicUsize,
+        kv: std::sync::Mutex<std::collections::HashMap<String, String>>,
+    }
+
+    #[async_trait]
+    impl AppHost for MockProcHost {
+        async fn exec(&self, cmd: String, _stdin: Option<Vec<u8>>) -> Result<ExecOutput, AppError> {
+            if cmd.contains("SrvBoxProc.Os") {
+                return Ok(ExecOutput {
+                    status: 0,
+                    stdout: concat!(
+                        "SrvBoxProc.Os Linux\n",
+                        "SrvBoxProc.Now 1700000000\n",
+                        "SrvBoxProc.Load 0.42 0.35 0.28\n",
+                        "PID PPID USER %CPU %MEM VSZ RSS TTY STAT NI NLWP TIME ELAPSED START_ID READ_BYTES WRITE_BYTES COMMAND\n",
+                        "123 1 root 12.5 1.2 102400 20480 ? S 0 2 00:01:00 01:00:00 100 4096 8192 nginx: worker process\n",
+                        "456 1 lk 3.0 0.5 51200 10240 ? R 0 1 00:00:10 00:10:00 200 1024 2048 /usr/bin/python3 app.py\n",
+                    )
+                    .as_bytes()
+                    .to_vec(),
+                    stderr: Vec::new(),
+                });
+            }
+            if cmd.contains("SrvBoxProc.Kill") {
+                return Ok(ExecOutput {
+                    status: 0,
+                    stdout: b"SrvBoxProc.Kill.Ok\n".to_vec(),
+                    stderr: Vec::new(),
+                });
+            }
+            Ok(ExecOutput { status: 0, stdout: Vec::new(), stderr: Vec::new() })
+        }
+
+        async fn exec_root(&self, _cmd: String) -> Result<ExecOutput, AppError> {
+            self.root_calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(ExecOutput { status: 0, stdout: Vec::new(), stderr: Vec::new() })
+        }
+
+        async fn kv_get(&self, key: String) -> Option<String> {
+            self.kv.lock().unwrap().get(&key).cloned()
+        }
+
+        async fn kv_set(&self, key: String, value: String) -> Result<(), AppError> {
+            self.kv.lock().unwrap().insert(key, value);
+            Ok(())
+        }
+    }
+
+    let td = tempfile::tempdir().unwrap();
+    let mgr = PluginManager::new(td.path().to_path_buf()).unwrap();
+    let snap = mgr.install_fsba(&std::fs::read(&fsba_path).unwrap(), "en", true).unwrap();
+    assert_eq!(snap.id, "lk.process");
+    assert!(snap.has_reactive_ui);
+
+    let host = Arc::new(MockProcHost {
+        root_calls: std::sync::atomic::AtomicUsize::new(0),
+        kv: std::sync::Mutex::new(std::collections::HashMap::new()),
+    });
+
+    let spec_val = mgr.invoke("lk.process", ExportKind::Ui, "spec", &json!({}), host.clone()).await.unwrap();
+    sbm_app_runtime::ui::parse_ui_spec_str(spec_val.as_str().unwrap()).unwrap();
+
+    let card_val = mgr.invoke("lk.process", ExportKind::Ui, "card", &json!({}), host.clone()).await.unwrap();
+    sbm_app_runtime::ui::parse_ui_tree_str(card_val.as_str().unwrap()).unwrap();
+    assert_eq!(host.root_calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+
+    let load_val = mgr
+        .invoke("lk.process", ExportKind::Ui, "action", &json!({"actionId": "load", "payload": "{}"}), host.clone())
+        .await
+        .unwrap();
+    let load_res = sbm_app_runtime::ui::parse_ui_action_result_str(load_val.as_str().unwrap()).unwrap();
+    assert_eq!(load_res.patch["totalCountText"], json!("2"));
+    let api_list = mgr.invoke("lk.process", ExportKind::Api, "listProcesses", &json!({}), host.clone()).await.unwrap();
+    assert!(api_list.as_str().unwrap().contains("nginx"));
+    let sig_val = mgr
+        .invoke(
+            "lk.process",
+            ExportKind::Ui,
+            "action",
+            &json!({"actionId": "signal", "payload": json!({"sig": "term", "pid": 456, "startId": "200", "os": "Linux"}).to_string()}),
+            host.clone(),
+        )
+        .await
+        .unwrap();
+    let sig_res = sbm_app_runtime::ui::parse_ui_action_result_str(sig_val.as_str().unwrap()).unwrap();
+    assert!(!sig_res.effects.is_empty());
+    assert_eq!(host.root_calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn bundled_lk_benchmark_plugin_runs_end_to_end_in_wasmtime() {
+    let repo_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap();
+    let fsba_path = repo_root.join("assets/plugins/lk.benchmark.fsba");
+    if !fsba_path.exists() {
+        return;
+    }
+
+    struct MockBenchHost {
+        root_calls: std::sync::atomic::AtomicUsize,
+        kv: std::sync::Mutex<std::collections::HashMap<String, String>>,
+        installed: std::sync::atomic::AtomicBool,
+    }
+
+    #[async_trait]
+    impl AppHost for MockBenchHost {
+        async fn exec(&self, cmd: String, stdin: Option<Vec<u8>>) -> Result<ExecOutput, AppError> {
+            if cmd.contains("SBM_BENCH_SCRIPT_OK") {
+                return Ok(ExecOutput {
+                    status: 0,
+                    stdout: b"Linux\nSBM_BENCH_SCRIPT_MISSING\n".to_vec(),
+                    stderr: Vec::new(),
+                });
+            }
+            if cmd.contains("SBM_BENCH_SCRIPT_INSTALLED") {
+                let bytes = stdin.unwrap_or_default();
+                assert!(String::from_utf8_lossy(&bytes).starts_with("#!/bin/bash"));
+                self.installed.store(true, std::sync::atomic::Ordering::SeqCst);
+                return Ok(ExecOutput {
+                    status: 0,
+                    stdout: b"SBM_BENCH_SCRIPT_INSTALLED\n".to_vec(),
+                    stderr: Vec::new(),
+                });
+            }
+            if cmd.contains("SBM_BENCH_STARTED") {
+                return Ok(ExecOutput {
+                    status: 0,
+                    stdout: b"SBM_BENCH_STARTED\n".to_vec(),
+                    stderr: Vec::new(),
+                });
+            }
+            if cmd.contains("SBM_BENCH_STATE") {
+                return Ok(ExecOutput {
+                    status: 0,
+                    stdout: concat!(
+                        "SBM_BENCH_STATE exit=0 alive=0 started=1 pid=1\n",
+                        "SBM_BENCH_JSON\n",
+                        r#"{"version":"v2026-07-24","cpu":{"model":"AMD EPYC","cores":4},"fio":[{"bs":"4k","speed_rw":200000,"speed_units":"KBps"}]}"#,
+                        "\nSBM_BENCH_PS\nSBM_BENCH_LOG\ndone\n",
+                    )
+                    .as_bytes()
+                    .to_vec(),
+                    stderr: Vec::new(),
+                });
+            }
+            if cmd.contains("date -u") {
+                return Ok(ExecOutput {
+                    status: 0,
+                    stdout: b"2026-12-14T01:00:00Z\n".to_vec(),
+                    stderr: Vec::new(),
+                });
+            }
+            Ok(ExecOutput { status: 0, stdout: Vec::new(), stderr: Vec::new() })
+        }
+
+        async fn exec_root(&self, _cmd: String) -> Result<ExecOutput, AppError> {
+            self.root_calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(ExecOutput { status: 0, stdout: Vec::new(), stderr: Vec::new() })
+        }
+
+        async fn kv_get(&self, key: String) -> Option<String> {
+            self.kv.lock().unwrap().get(&key).cloned()
+        }
+
+        async fn kv_set(&self, key: String, value: String) -> Result<(), AppError> {
+            self.kv.lock().unwrap().insert(key, value);
+            Ok(())
+        }
+    }
+
+    let td = tempfile::tempdir().unwrap();
+    let mgr = PluginManager::new(td.path().to_path_buf()).unwrap();
+    let snap = mgr.install_fsba(&std::fs::read(&fsba_path).unwrap(), "en", true).unwrap();
+    assert_eq!(snap.id, "lk.benchmark");
+    assert!(snap.has_reactive_ui);
+
+    let host = Arc::new(MockBenchHost {
+        root_calls: std::sync::atomic::AtomicUsize::new(0),
+        kv: std::sync::Mutex::new(std::collections::HashMap::new()),
+        installed: std::sync::atomic::AtomicBool::new(false),
+    });
+
+    let spec_val = mgr.invoke("lk.benchmark", ExportKind::Ui, "spec", &json!({}), host.clone()).await.unwrap();
+    sbm_app_runtime::ui::parse_ui_spec_str(spec_val.as_str().unwrap()).unwrap();
+
+    let card_val = mgr.invoke("lk.benchmark", ExportKind::Ui, "card", &json!({}), host.clone()).await.unwrap();
+    sbm_app_runtime::ui::parse_ui_tree_str(card_val.as_str().unwrap()).unwrap();
+    assert_eq!(host.root_calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+
+    // Start installs vendored YABS via stdin and starts detached launcher
+    let start_val = mgr
+        .invoke(
+            "lk.benchmark",
+            ExportKind::Ui,
+            "action",
+            &json!({"actionId": "start", "payload": json!({"optDisk": true, "optNetwork": false, "optCpu": false}).to_string()}),
+            host.clone(),
+        )
+        .await
+        .unwrap();
+    let start_res = sbm_app_runtime::ui::parse_ui_action_result_str(start_val.as_str().unwrap()).unwrap();
+    assert!(host.installed.load(std::sync::atomic::Ordering::SeqCst));
+    assert_eq!(start_res.patch["isRunning"], json!(true));
+
+    // Poll reconciles completed run and stores parsed metrics
+    let poll_val = mgr
+        .invoke("lk.benchmark", ExportKind::Ui, "action", &json!({"actionId": "poll", "payload": "{}"}), host.clone())
+        .await
+        .unwrap();
+    let poll_res = sbm_app_runtime::ui::parse_ui_action_result_str(poll_val.as_str().unwrap()).unwrap();
+    assert_eq!(poll_res.patch["isRunning"], json!(false));
+    assert_eq!(poll_res.patch["completedDeltaText"], json!("1 completed"));
+
+    let run_id = poll_res.patch["runs"][0]["id"].as_str().unwrap().to_string();
+    let cmp_val = mgr
+        .invoke("lk.benchmark", ExportKind::Ui, "action", &json!({"actionId": "open_compare", "payload": "{}"}), host.clone())
+        .await
+        .unwrap();
+    let cmp_res = sbm_app_runtime::ui::parse_ui_action_result_str(cmp_val.as_str().unwrap()).unwrap();
+    assert!(!cmp_res.effects.is_empty());
+
+    let del_val = mgr
+        .invoke("lk.benchmark", ExportKind::Ui, "action", &json!({"actionId": "delete_run", "payload": json!({"id": run_id}).to_string()}), host.clone())
+        .await
+        .unwrap();
+    let del_res = sbm_app_runtime::ui::parse_ui_action_result_str(del_val.as_str().unwrap()).unwrap();
+    assert_eq!(del_res.patch["runsCountText"], json!("0"));
+    assert_eq!(host.root_calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+}

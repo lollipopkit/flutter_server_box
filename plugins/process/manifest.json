@@ -1,0 +1,19 @@
+{
+  "publisher": "lk",
+  "name": "process",
+  "version": "0.1.0",
+  "api": 2,
+  "kind": "wasm",
+  "title": {
+    "en": "Processes",
+    "zh": "进程"
+  },
+  "description": {
+    "en": "Inspect running processes, CPU/memory/I/O usage, load average, and send PID-reuse-safe signals.",
+    "zh": "查看运行中的进程、CPU/内存/I/O 占用与系统负载，并发送防 PID 复用误杀的安全信号。"
+  },
+  "glyph": "memory",
+  "tone": "purple",
+  "permissions": ["process", "root"],
+  "keywords": ["process", "processes", "ps", "top", "kill", "signal", "pid", "cpu", "memory"]
+}

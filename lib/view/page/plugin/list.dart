@@ -249,43 +249,33 @@ class _PluginsPageState extends ConsumerState<PluginsPage> {
   }
 
   Future<void> _showAddSheet(BuildContext context) async {
-    final choice = await context.showSheet<String>(
+    final choice = await showRowsSheet<String>(
+      context,
       title: l10n.pluginInstallPackage,
-      child: Builder(
-        builder: (sheetCtx) => SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.storefront_outlined),
-                title: Text('${l10n.plugins} (Catalog)'),
-                onTap: () => sheetCtx.popSheet('catalog'),
-              ),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.file_upload_outlined),
-                title: Text(l10n.pluginInstallPackage),
-                onTap: () => sheetCtx.popSheet('file'),
-              ),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.link),
-                title: Text('${l10n.pluginInstallPackage} (URL)'),
-                onTap: () => sheetCtx.popSheet('url'),
-              ),
-              if (isDesktop)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.folder_open_outlined),
-                  title: Text(l10n.pluginMountDevDir),
-                  onTap: () => sheetCtx.popSheet('dir'),
-                ),
-            ],
-          ),
+      rows: (sheetCtx) => [
+        ListTile(
+          leading: const Icon(Icons.storefront_outlined),
+          title: Text('${l10n.plugins} (Catalog)'),
+          onTap: () => sheetCtx.popSheet('catalog'),
         ),
-      ),
-      actions: [Btn.cancel()],
+        ListTile(
+          leading: const Icon(Icons.file_upload_outlined),
+          title: Text(l10n.pluginInstallPackage),
+          onTap: () => sheetCtx.popSheet('file'),
+        ),
+        ListTile(
+          leading: const Icon(Icons.link),
+          title: Text('${l10n.pluginInstallPackage} (URL)'),
+          onTap: () => sheetCtx.popSheet('url'),
+        ),
+        if (isDesktop)
+          ListTile(
+            leading: const Icon(Icons.folder_open_outlined),
+            title: Text(l10n.pluginMountDevDir),
+            onTap: () => sheetCtx.popSheet('dir'),
+          ),
+      ],
+      actions: (_) => [Btn.cancel()],
     );
     if (!context.mounted || choice == null) return;
     switch (choice) {
@@ -314,9 +304,8 @@ class _PluginsPageState extends ConsumerState<PluginsPage> {
 
     await context.showSheet<void>(
       title: l10n.pluginReload,
-      child: ValueListenableBuilder<bool>(
-        valueListenable: server.runningListenable,
-        builder: (_, running, _) => StatefulBuilder(
+      child: server.runningListenable.listenVal(
+        (running) => StatefulBuilder(
           builder: (ctx, setSheetState) {
             final endpoints = server.endpoints;
             if (endpoints.isNotEmpty &&
@@ -395,21 +384,23 @@ class _PluginsPageState extends ConsumerState<PluginsPage> {
                             setSheetState(() => selectedHost = next),
                       )
                     else
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: [
-                          for (final ep in endpoints)
-                            ChoiceChip(
-                              label: Text('${ep.label} · ${ep.host}'),
-                              selected: ep.host == activeHost,
-                              onSelected: (on) {
-                                if (on) {
-                                  setSheetState(() => selectedHost = ep.host);
-                                }
-                              },
-                            ),
-                        ],
+                      ChoiceWidget<String>(
+                        multi: false,
+                        clearable: false,
+                        items: [for (final ep in endpoints) ep.host],
+                        selected: activeHost != null ? [activeHost] : const [],
+                        display: (host) {
+                          final ep = endpoints.firstWhere(
+                            (e) => e.host == host,
+                            orElse: () => endpoints.first,
+                          );
+                          return '${ep.label} · ${ep.host}';
+                        },
+                        onChanged: (next) {
+                          if (next.isNotEmpty) {
+                            setSheetState(() => selectedHost = next.first);
+                          }
+                        },
                       ),
                   if (cliCmd != null) ...[
                     Container(
@@ -447,10 +438,8 @@ class _PluginsPageState extends ConsumerState<PluginsPage> {
                           ),
                       ],
                     ),
-                    ValueListenableBuilder<int>(
-                      valueListenable: server.logRevisionListenable,
-                      builder: (_, _, _) {
-                        final logs = server.recentLogs;
+                    server.logRevisionListenable.listenVal((_) {
+                      final logs = server.recentLogs;
                         if (logs.isEmpty) return const SizedBox.shrink();
                         return Container(
                           constraints: const BoxConstraints(maxHeight: 120),
@@ -506,20 +495,21 @@ class _PluginsPageState extends ConsumerState<PluginsPage> {
           padding: EdgeInsets.symmetric(horizontal: 8),
           child: SizedLoading.small,
         ),
-      ValueListenableBuilder<bool>(
-        valueListenable: devServer.runningListenable,
-        builder: (ctx, devRunning, _) => Btn.icon(
-          icon: Badge(
-            isLabelVisible: devRunning,
-            smallSize: 7,
-            backgroundColor: PluginGlyphBadge.resolveTone(ctx, 'ok'),
-            child: Icon(
-              Icons.wifi_tethering_outlined,
-              color: devRunning ? Theme.of(ctx).colorScheme.primary : null,
+      devServer.runningListenable.listenVal(
+        (devRunning) => Builder(
+          builder: (ctx) => Btn.icon(
+            icon: Badge(
+              isLabelVisible: devRunning,
+              smallSize: 7,
+              backgroundColor: PluginGlyphBadge.resolveTone(ctx, 'ok'),
+              child: Icon(
+                Icons.wifi_tethering_outlined,
+                color: devRunning ? Theme.of(ctx).colorScheme.primary : null,
+              ),
             ),
+            text: l10n.pluginReload,
+            onTap: () => _showDevServerSheet(ctx),
           ),
-          text: l10n.pluginReload,
-          onTap: () => _showDevServerSheet(ctx),
         ),
       ),
       Btn.icon(
@@ -621,12 +611,7 @@ class _PluginsPageState extends ConsumerState<PluginsPage> {
             mainAxisSize: MainAxisSize.min,
             spacing: 14,
             children: [
-              Icon(
-                Icons.extension_outlined,
-                size: 40,
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
-              Text(libL10n.empty, style: UIs.text13Grey),
+              EmptyMark(icon: Icons.extension_outlined, label: libL10n.empty),
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
@@ -665,28 +650,21 @@ class _PluginsPageState extends ConsumerState<PluginsPage> {
       return [
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 44, horizontal: 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            spacing: 12,
-            children: [
-              Icon(
-                Icons.storefront_outlined,
-                size: 40,
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
-              FilledButton.icon(
-                onPressed: _loadingCatalog ? null : () => _loadCatalog(context),
-                icon: const Icon(Icons.link, size: 18),
-                label: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 240),
-                  child: Text(
-                    _catalogUrl ?? 'Catalog URL',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+          child: EmptyMark(
+            icon: Icons.storefront_outlined,
+            label: libL10n.empty,
+            action: FilledButton.icon(
+              onPressed: _loadingCatalog ? null : () => _loadCatalog(context),
+              icon: const Icon(Icons.link, size: 18),
+              label: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 240),
+                child: Text(
+                  _catalogUrl ?? 'Catalog URL',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
-            ],
+            ),
           ),
         ),
       ];
@@ -861,13 +839,29 @@ class _PluginsPageState extends ConsumerState<PluginsPage> {
                 children: [
                   Icon(Icons.gpp_maybe_outlined, size: 16, color: warnColor),
                   Expanded(
-                    child: Text(
-                      '${l10n.pluginPermissions} (${plugin.pendingPermissions.length})',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: warnColor,
-                      ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          l10n.pluginPermissionsPending,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: warnColor,
+                          ),
+                        ),
+                        Text(
+                          plugin.pendingPermissions.join(', '),
+                          style: TextStyle(
+                            fontFamily: 'monospace',
+                            fontSize: 11,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
                     ),
                   ),
                   FilledButton.tonal(
@@ -877,7 +871,7 @@ class _PluginsPageState extends ConsumerState<PluginsPage> {
                       backgroundColor: warnColor,
                       foregroundColor: dark ? Colors.black : Colors.white,
                     ),
-                    child: Text(libL10n.ok),
+                    child: Text(l10n.pluginGrant),
                   ),
                 ],
               ),

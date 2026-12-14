@@ -119,14 +119,14 @@ void main() {
 
     test('writes a current layout marker for synchronized rows', () {
       store.serverFuncBtns.put([
-        ServerFuncBtn.storage.name,
+        ServerFuncBtn.power.name,
         ServerFuncBtn.remoteDesktop.name,
       ]);
 
       expect(store.get<Object>(EnumNamesMigration.btnsKey), {
         'layout': 'current',
         'values': [
-          ServerFuncBtn.storage.name,
+          ServerFuncBtn.power.name,
           ServerFuncBtn.remoteDesktop.name,
         ],
       });
@@ -171,20 +171,23 @@ void main() {
           'layout': 'preM021',
           'values': [5, 6, 7, 8],
         }),
-        ['iperf', 'portForward', 'power'],
+        ['portForward', 'power'],
       );
       expect(
         ServerFuncBtn.namesFromStored({
           'layout': 'current',
           'values': [5, 6, 7, 8],
         }),
-        ['iperf', 'portForward', 'power'],
+        ['portForward', 'power'],
       );
       expect(ServerFuncBtn.byStored('nothing-of-the-sort'), isNull);
+      expect(ServerFuncBtn.byStored(3), isNull); // removed process slot
+      expect(ServerFuncBtn.byStored(5), isNull); // removed iperf slot
       expect(ServerFuncBtn.byStored(6), isNull); // removed systemd slot
       expect(ServerFuncBtn.byStored(9), isNull); // removed users slot
       expect(ServerFuncBtn.byStored(10), isNull); // removed scheduledTasks slot
-      expect(ServerFuncBtn.byStored(14), ServerFuncBtn.shares);
+      expect(ServerFuncBtn.byStored(13), isNull); // removed storage slot
+      expect(ServerFuncBtn.byStored(14), isNull); // removed shares slot
       expect(ServerFuncBtn.byStored(99), isNull);
       expect(ServerFuncBtn.byStored(-1), isNull);
     });

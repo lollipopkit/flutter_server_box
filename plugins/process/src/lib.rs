@@ -1,0 +1,755 @@
+//! Standalone `lk.process` plugin for ServerBox App & Monitor.
+//!
+//! Zero host crate dependencies (`sbm_parser` is NOT imported) and zero `regex`
+//! dependency: Linux (procps/BusyBox) and macOS/BSD process probing, I/O rate
+//! diffing via `host::kv_*`, PID-reuse-safe signaling (`pidfd_send_signal` +
+//! POSIX fallback), and reactive UI live entirely inside this `wasm32-wasip2`
+//! plugin.
+
+pub mod model;
+
+use model::{Proc, ProcessTable, format_bytes, format_kib, stat_description};
+#[cfg(target_arch = "wasm32")]
+use sbm_plugin_sdk::{UiEffect, UiTone};
+use sbm_plugin_sdk::{
+    UiActionResult, UiActionSpec, UiConfirmSpec, UiDerived, UiDerivedOp, UiHeaderAction,
+    UiItemMenuAction, UiNode, UiOption, UiSheetSpec, UiSpec,
+};
+use serde_json::{Value, json};
+
+const MAX_ITEMS_IN_UI: usize = 500;
+const MAX_CMD_BYTES: usize = 512;
+
+fn truncate_str(s: &str, max_bytes: usize) -> String {
+    if s.len() <= max_bytes {
+        return s.to_string();
+    }
+    let mut end = max_bytes.saturating_sub(3);
+    while end > 0 && !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}...", &s[..end])
+}
+
+fn patch_from(obj: Value) -> UiActionResult {
+    let mut res = UiActionResult::new();
+    if let Value::Object(map) = obj {
+        for (k, v) in map {
+            res.patch.insert(k, v);
+        }
+    }
+    res
+}
+
+pub fn build_spec() -> UiSpec {
+    let root = UiNode::column(
+        10.0,
+        vec![
+            UiNode::Grid {
+                columns: 3,
+                spacing: Some(8.0),
+                children: vec![
+                    UiNode::Stat {
+                        label: "Processes".into(),
+                        value: String::new(),
+                        value_key: Some("totalCountText".into()),
+                        delta: None,
+                        delta_key: Some("runningDeltaText".into()),
+                        tone: None,
+                    },
+                    UiNode::Stat {
+                        label: "Load".into(),
+                        value: String::new(),
+                        value_key: Some("loadText".into()),
+                        delta: None,
+                        delta_key: Some("loadDeltaText".into()),
+                        tone: None,
+                    },
+                    UiNode::Stat {
+                        label: "Top CPU".into(),
+                        value: String::new(),
+                        value_key: Some("topCpuText".into()),
+                        delta: None,
+                        delta_key: Some("topCpuName".into()),
+                        tone: None,
+                    },
+                ],
+            },
+            UiNode::SearchBar {
+                id: "proc_search".into(),
+                bind: "query".into(),
+                placeholder: Some("Filter by name, command, user, or PID...".into()),
+            },
+            UiNode::ChipGroup {
+                id: "proc_filter".into(),
+                selected: vec!["user".into()],
+                bind: Some("kindFilter".into()),
+                multi: false,
+                options: vec![
+                    UiOption::new("user", "User"),
+                    UiOption::new("all", "All (+kernel)"),
+                ],
+                action: None,
+            },
+            UiNode::row(
+                8.0,
+                vec![
+                    UiNode::Select {
+                        id: "proc_sort".into(),
+                        label: Some("Sort by".into()),
+                        value: "cpu".into(),
+                        bind: Some("sortField".into()),
+                        options: vec![
+                            UiOption::new("cpu", "CPU %"),
+                            UiOption::new("mem", "Memory %"),
+                            UiOption::new("rss", "RSS"),
+                            UiOption::new("readSpeed", "Disk Read/s"),
+                            UiOption::new("writeSpeed", "Disk Write/s"),
+                            UiOption::new("pid", "PID"),
+                            UiOption::new("user", "User"),
+                            UiOption::new("name", "Name"),
+                        ],
+                        action: None,
+                    },
+                    UiNode::Switch {
+                        id: "proc_sort_desc".into(),
+                        label: "Descending".into(),
+                        subtitle: None,
+                        value: true,
+                        bind: Some("sortDesc".into()),
+                        action: None,
+                    },
+                ],
+            ),
+            UiNode::SectionHeader {
+                label: "Processes".into(),
+                count_key: Some("filteredCount".into()),
+            },
+            UiNode::ItemList {
+                id: "proc_list".into(),
+                items_key: "filteredProcs".into(),
+                item_key: "key".into(),
+                title_field: "title".into(),
+                subtitle_field: Some("command".into()),
+                subtitle_prefix: None,
+                subtitle_monospace: true,
+                badge_field: Some("cpuBadge".into()),
+                tag_field: Some("memTag".into()),
+                meta_field: Some("meta".into()),
+                enabled_field: None,
+                toggle_action: None,
+                row_action: Some(
+                    UiActionSpec::open_sheet("proc_detail")
+                        .with_from_row("selPid", "pid")
+                        .with_from_row("selStartId", "startId")
+                        .with_from_row("selTitle", "title")
+                        .with_from_row("selCommand", "command")
+                        .with_from_row("selDetail", "detail"),
+                ),
+                menu_actions: vec![
+                    UiItemMenuAction {
+                        label: "Inspect".into(),
+                        icon: Some("visibility".into()),
+                        destructive: false,
+                        action: UiActionSpec::open_sheet("proc_detail")
+                            .with_from_row("selPid", "pid")
+                            .with_from_row("selStartId", "startId")
+                            .with_from_row("selTitle", "title")
+                            .with_from_row("selCommand", "command")
+                            .with_from_row("selDetail", "detail"),
+                    },
+                    UiItemMenuAction {
+                        label: "Stop (SIGTERM)".into(),
+                        icon: Some("stop".into()),
+                        destructive: true,
+                        action: UiActionSpec::remote("signal")
+                            .with_arg("sig", "term")
+                            .with_from_row("pid", "pid")
+                            .with_from_row("startId", "startId")
+                            .with_send_keys(["os"])
+                            .with_confirm(UiConfirmSpec {
+                                title: "Stop process (SIGTERM)?".into(),
+                                message: "Sends SIGTERM to request this process to exit cleanly. Elevated privileges may be used if owned by another user.".into(),
+                                confirm_label: Some("Stop".into()),
+                                destructive: true,
+                            }),
+                    },
+                    UiItemMenuAction {
+                        label: "Force kill (SIGKILL)".into(),
+                        icon: Some("delete".into()),
+                        destructive: true,
+                        action: UiActionSpec::remote("signal")
+                            .with_arg("sig", "kill")
+                            .with_from_row("pid", "pid")
+                            .with_from_row("startId", "startId")
+                            .with_send_keys(["os"])
+                            .with_confirm(UiConfirmSpec {
+                                title: "Force kill process (SIGKILL)?".into(),
+                                message: "Immediately terminates this process without cleanup. Unsaved data may be lost.".into(),
+                                confirm_label: Some("Force kill".into()),
+                                destructive: true,
+                            }),
+                    },
+                ],
+                empty_text: Some("No matching processes".into()),
+                empty_icon: Some("memory".into()),
+            },
+        ],
+    );
+
+    let detail_sheet = UiSheetSpec {
+        title: "{{selTitle}}".into(),
+        body: UiNode::column(
+            10.0,
+            vec![
+                UiNode::Text {
+                    text: String::new(),
+                    text_key: Some("selDetail".into()),
+                    style: Some("body".into()),
+                    monospace: true,
+                    tone: None,
+                },
+                UiNode::SectionHeader {
+                    label: "Command".into(),
+                    count_key: None,
+                },
+                UiNode::Text {
+                    text: String::new(),
+                    text_key: Some("selCommand".into()),
+                    style: Some("caption".into()),
+                    monospace: true,
+                    tone: None,
+                },
+                UiNode::Button {
+                    id: "copy_cmd_btn".into(),
+                    label: "Copy command".into(),
+                    icon: Some("copy".into()),
+                    primary: false,
+                    destructive: false,
+                    disabled: false,
+                    disabled_key: None,
+                    action: Some(UiActionSpec::Copy {
+                        text: "{{selCommand}}".into(),
+                    }),
+                },
+                UiNode::row(
+                    8.0,
+                    vec![
+                        UiNode::Button {
+                            id: "sig_term_btn".into(),
+                            label: "Stop (TERM)".into(),
+                            icon: Some("stop".into()),
+                            primary: false,
+                            destructive: true,
+                            disabled: false,
+                            disabled_key: None,
+                            action: Some(
+                                UiActionSpec::remote("signal")
+                                    .with_arg("sig", "term")
+                                    .with_arg("fromSheet", true)
+                                    .with_send_keys(["os", "selPid", "selStartId"])
+                                    .with_confirm(UiConfirmSpec {
+                                        title: "Stop process (SIGTERM)?".into(),
+                                        message: "Sends SIGTERM to request this process to exit cleanly.".into(),
+                                        confirm_label: Some("Stop".into()),
+                                        destructive: true,
+                                    }),
+                            ),
+                        },
+                        UiNode::Button {
+                            id: "sig_kill_btn".into(),
+                            label: "Kill (KILL)".into(),
+                            icon: Some("delete".into()),
+                            primary: false,
+                            destructive: true,
+                            disabled: false,
+                            disabled_key: None,
+                            action: Some(
+                                UiActionSpec::remote("signal")
+                                    .with_arg("sig", "kill")
+                                    .with_arg("fromSheet", true)
+                                    .with_send_keys(["os", "selPid", "selStartId"])
+                                    .with_confirm(UiConfirmSpec {
+                                        title: "Force kill process (SIGKILL)?".into(),
+                                        message: "Immediately terminates this process without cleanup.".into(),
+                                        confirm_label: Some("Force kill".into()),
+                                        destructive: true,
+                                    }),
+                            ),
+                        },
+                    ],
+                ),
+                UiNode::row(
+                    8.0,
+                    vec![
+                        UiNode::Button {
+                            id: "sig_hup_btn".into(),
+                            label: "Reload (HUP)".into(),
+                            icon: Some("refresh".into()),
+                            primary: false,
+                            destructive: false,
+                            disabled: false,
+                            disabled_key: None,
+                            action: Some(
+                                UiActionSpec::remote("signal")
+                                    .with_arg("sig", "hup")
+                                    .with_arg("fromSheet", true)
+                                    .with_send_keys(["os", "selPid", "selStartId"]),
+                            ),
+                        },
+                        UiNode::Button {
+                            id: "sig_stop_btn".into(),
+                            label: "Pause".into(),
+                            icon: Some("pause".into()),
+                            primary: false,
+                            destructive: false,
+                            disabled: false,
+                            disabled_key: None,
+                            action: Some(
+                                UiActionSpec::remote("signal")
+                                    .with_arg("sig", "stop")
+                                    .with_arg("fromSheet", true)
+                                    .with_send_keys(["os", "selPid", "selStartId"]),
+                            ),
+                        },
+                        UiNode::Button {
+                            id: "sig_cont_btn".into(),
+                            label: "Resume".into(),
+                            icon: Some("play_arrow".into()),
+                            primary: false,
+                            destructive: false,
+                            disabled: false,
+                            disabled_key: None,
+                            action: Some(
+                                UiActionSpec::remote("signal")
+                                    .with_arg("sig", "cont")
+                                    .with_arg("fromSheet", true)
+                                    .with_send_keys(["os", "selPid", "selStartId"]),
+                            ),
+                        },
+                    ],
+                ),
+            ],
+        ),
+        submit_label: None,
+        submit_action: None,
+        destructive: false,
+    };
+
+    UiSpec::new(root)
+        .state("os", json!("Linux"))
+        .state("query", json!(""))
+        .state("kindFilter", json!("user"))
+        .state("sortField", json!("cpu"))
+        .state("sortDesc", json!(true))
+        .state("totalCountText", json!("0"))
+        .state("runningDeltaText", json!(""))
+        .state("loadText", json!("—"))
+        .state("loadDeltaText", json!(""))
+        .state("topCpuText", json!("—"))
+        .state("topCpuName", json!(""))
+        .state("procs", json!([]))
+        .state("selPid", json!(0))
+        .state("selStartId", json!(""))
+        .state("selTitle", json!(""))
+        .state("selCommand", json!(""))
+        .state("selDetail", json!(""))
+        .derived(UiDerived {
+            id: "filteredProcs".into(),
+            source: "procs".into(),
+            ops: vec![
+                UiDerivedOp::FilterEq {
+                    field: "filterBucket".into(),
+                    value: None,
+                    value_key: Some("kindFilter".into()),
+                    ignore_values: vec!["all".into()],
+                },
+                UiDerivedOp::Search {
+                    query_key: "query".into(),
+                    fields: vec![
+                        "title".into(),
+                        "command".into(),
+                        "user".into(),
+                        "pidText".into(),
+                    ],
+                },
+                UiDerivedOp::Sort {
+                    field: None,
+                    field_key: Some("sortField".into()),
+                    desc: None,
+                    desc_key: Some("sortDesc".into()),
+                    numeric: true,
+                },
+            ],
+        })
+        .derived(UiDerived {
+            id: "filteredCount".into(),
+            source: "filteredProcs".into(),
+            ops: vec![UiDerivedOp::Count],
+        })
+        .sheet("proc_detail", detail_sheet)
+        .header_action(UiHeaderAction {
+            id: "refresh".into(),
+            label: "Refresh".into(),
+            icon: "refresh".into(),
+            action: UiActionSpec::remote("load"),
+        })
+        .init_action("load")
+        .refresh_action("load")
+        .poll(5_000, "load")
+}
+
+fn proc_row(p: &Proc) -> Value {
+    let title = format!("{} ({})", p.name, p.pid);
+    let cpu_badge = p
+        .cpu
+        .map(|c| format!("{c:.1}% CPU"))
+        .unwrap_or_default();
+    let mem_tag = match (p.mem, p.rss_kb) {
+        (Some(m), Some(rss)) => format!("{m:.1}% · {}", format_kib(rss)),
+        (Some(m), None) => format!("{m:.1}% MEM"),
+        (None, Some(rss)) => format_kib(rss),
+        (None, None) => String::new(),
+    };
+    let mut meta_parts = Vec::new();
+    if let Some(u) = &p.user {
+        meta_parts.push(u.clone());
+    }
+    if let Some(rs) = p.read_speed.filter(|v| *v >= 1024.0) {
+        meta_parts.push(format!("R {}/s", format_bytes(rs as u64)));
+    }
+    if let Some(ws) = p.write_speed.filter(|v| *v >= 1024.0) {
+        meta_parts.push(format!("W {}/s", format_bytes(ws as u64)));
+    }
+
+    let filter_bucket = if p.is_kernel_thread {
+        "kernel"
+    } else {
+        "user"
+    };
+
+    let mut detail = vec![
+        format!("PID: {}  PPID: {}", p.pid, p.ppid.map(|v| v.to_string()).unwrap_or_else(|| "-".into())),
+        format!("User: {}", p.user.as_deref().unwrap_or("-")),
+        format!("State: {}", stat_description(p.stat.as_deref())),
+        format!(
+            "CPU: {}  MEM: {}",
+            p.cpu.map(|v| format!("{v:.1}%")).unwrap_or_else(|| "-".into()),
+            p.mem.map(|v| format!("{v:.1}%")).unwrap_or_else(|| "-".into())
+        ),
+        format!(
+            "RSS: {}  VSZ: {}",
+            p.rss_kb.map(format_kib).unwrap_or_else(|| "-".into()),
+            p.vsz_kb.map(format_kib).unwrap_or_else(|| "-".into())
+        ),
+    ];
+    if let Some(t) = p.threads {
+        detail.push(format!("Threads: {t}  Nice: {}", p.nice.map(|v| v.to_string()).unwrap_or_else(|| "-".into())));
+    }
+    if let Some(e) = &p.elapsed {
+        detail.push(format!("Elapsed: {e}  CPU Time: {}", p.time.as_deref().unwrap_or("-")));
+    }
+    if let Some(tty) = &p.tty {
+        detail.push(format!("TTY: {tty}"));
+    }
+    if p.read_bytes.is_some() || p.write_bytes.is_some() {
+        detail.push(format!(
+            "Disk I/O: R {} / W {}",
+            p.read_bytes.map(|b| format_bytes(b.max(0) as u64)).unwrap_or_else(|| "-".into()),
+            p.write_bytes.map(|b| format_bytes(b.max(0) as u64)).unwrap_or_else(|| "-".into())
+        ));
+    }
+    let cmd = truncate_str(&p.command, MAX_CMD_BYTES);
+
+    json!({
+        "key": format!("{}-{}", p.pid, p.start_id.as_deref().unwrap_or("")),
+        "pid": p.pid,
+        "pidText": p.pid.to_string(),
+        "startId": p.start_id.clone().unwrap_or_default(),
+        "title": title,
+        "name": p.name,
+        "user": p.user.clone().unwrap_or_default(),
+        "command": cmd,
+        "cpu": p.cpu.unwrap_or(-1.0),
+        "mem": p.mem.unwrap_or(-1.0),
+        "rss": p.rss_kb.unwrap_or(-1),
+        "readSpeed": p.read_speed.unwrap_or(-1.0),
+        "writeSpeed": p.write_speed.unwrap_or(-1.0),
+        "cpuBadge": cpu_badge,
+        "memTag": mem_tag,
+        "meta": meta_parts.join(" · "),
+        "filterBucket": filter_bucket,
+        "detail": detail.join("\n"),
+    })
+}
+
+pub fn build_table_patch(table: &ProcessTable) -> UiActionResult {
+    let running = table
+        .procs
+        .iter()
+        .filter(|p| p.stat.as_deref().is_some_and(|s| s.starts_with('R')))
+        .count();
+    let kernel = table.procs.iter().filter(|p| p.is_kernel_thread).count();
+    let (load_text, load_delta) = match &table.load {
+        Some(l) => (format!("{:.2}", l.one), format!("{:.2} · {:.2}", l.five, l.fifteen)),
+        None => ("—".into(), String::new()),
+    };
+    let (top_cpu, top_name) = match table.procs.first() {
+        Some(p) => (
+            p.cpu.map(|c| format!("{c:.1}%")).unwrap_or_else(|| "—".into()),
+            p.name.clone(),
+        ),
+        None => ("—".into(), String::new()),
+    };
+
+    let rows: Vec<Value> = table
+        .procs
+        .iter()
+        .take(MAX_ITEMS_IN_UI)
+        .map(proc_row)
+        .collect();
+
+    patch_from(json!({
+        "os": table.os,
+        "totalCountText": table.procs.len().to_string(),
+        "runningDeltaText": format!("{running} running · {kernel} kernel"),
+        "loadText": load_text,
+        "loadDeltaText": load_delta,
+        "topCpuText": top_cpu,
+        "topCpuName": top_name,
+        "procs": rows,
+    }))
+}
+
+#[cfg(target_arch = "wasm32")]
+mod wasm_entry {
+    use super::*;
+
+    wit_bindgen::generate!({
+        world: "lk:process/process@0.1.0",
+        path: ["../../crates/sbm_app_runtime/wit", "wit"],
+        generate_all,
+    });
+
+    use exports::lk::process::{api, ui};
+    use sbm::app::{host, types::Error};
+
+    struct ProcessPlugin;
+
+    const KV_PREV_IO: &str = "prev_io";
+
+    fn is_monitor_sudo_error(err: &Error) -> bool {
+        matches!(err, Error::PermissionDenied(m) if m == "sudo" || m == "root")
+    }
+
+    fn probe_live() -> Result<ProcessTable, Error> {
+        let prev = host::kv_get(KV_PREV_IO)
+            .and_then(|s| serde_json::from_str::<model::IoSnapshot>(&s).ok());
+        let out = host::exec(model::PROBE_SCRIPT, None)?;
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let table = model::parse_probe(&stdout, prev.as_ref());
+        let next_io = model::build_io_snapshot(&table);
+        if let Ok(encoded) = serde_json::to_string(&next_io) {
+            let _ = host::kv_set(KV_PREV_IO, &encoded);
+        }
+        Ok(table)
+    }
+
+    fn str_field<'a>(payload: &'a Value, key: &str) -> &'a str {
+        payload.get(key).and_then(Value::as_str).unwrap_or("")
+    }
+
+    fn i64_field(payload: &Value, key: &str) -> i64 {
+        payload
+            .get(key)
+            .and_then(|v| v.as_i64().or_else(|| v.as_str().and_then(|s| s.parse().ok())))
+            .unwrap_or(0)
+    }
+
+    fn bool_field(payload: &Value, key: &str) -> bool {
+        payload.get(key).and_then(Value::as_bool).unwrap_or(false)
+    }
+
+    impl api::Guest for ProcessPlugin {
+        fn list_processes(sort: Option<String>, ascending: Option<bool>) -> Result<String, Error> {
+            let mut table = probe_live()?;
+            if let Some(s) = sort.as_deref() {
+                let asc = ascending.unwrap_or(false);
+                table.procs.sort_by(|a, b| {
+                    let ord = match s {
+                        "mem" => a.mem.unwrap_or(-1.0).total_cmp(&b.mem.unwrap_or(-1.0)),
+                        "rss" => a.rss_kb.unwrap_or(-1).cmp(&b.rss_kb.unwrap_or(-1)),
+                        "pid" => a.pid.cmp(&b.pid),
+                        "name" => a.command.to_lowercase().cmp(&b.command.to_lowercase()),
+                        _ => a.cpu.unwrap_or(-1.0).total_cmp(&b.cpu.unwrap_or(-1.0)),
+                    };
+                    if asc { ord } else { ord.reverse() }
+                });
+            }
+            serde_json::to_string(&table).map_err(|e| Error::Internal(e.to_string()))
+        }
+    }
+
+    impl ui::Guest for ProcessPlugin {
+        fn spec() -> Result<String, Error> {
+            build_spec()
+                .to_json()
+                .map_err(|e| Error::Internal(e.to_string()))
+        }
+
+        fn action(action_id: String, payload_json: String) -> Result<String, Error> {
+            let payload: Value =
+                serde_json::from_str(&payload_json).unwrap_or(Value::Object(Default::default()));
+            let result = match action_id.as_str() {
+                "load" => {
+                    let table = probe_live()?;
+                    build_table_patch(&table)
+                }
+                "signal" => {
+                    let os = str_field(&payload, "os");
+                    let pid = {
+                        let p = i64_field(&payload, "pid");
+                        if p > 0 { p } else { i64_field(&payload, "selPid") }
+                    };
+                    let start_id = {
+                        let s = str_field(&payload, "startId");
+                        if !s.is_empty() { s } else { str_field(&payload, "selStartId") }
+                    };
+                    let Some(sig) = model::ProcSignal::parse(str_field(&payload, "sig")) else {
+                        return UiActionResult::new()
+                            .toast(UiTone::Danger, "Unknown signal")
+                            .to_json()
+                            .map_err(|e| Error::Internal(e.to_string()));
+                    };
+                    let from_sheet = bool_field(&payload, "fromSheet");
+                    let Some(cmd) = model::signal_command(os, pid, start_id, sig) else {
+                        return UiActionResult::new()
+                            .toast(
+                                UiTone::Warning,
+                                "Cannot safely signal process without start_id",
+                            )
+                            .to_json()
+                            .map_err(|e| Error::Internal(e.to_string()));
+                    };
+
+                    let first_out = host::exec(&cmd, None)?;
+                    let mut outcome =
+                        model::parse_kill_outcome(&String::from_utf8_lossy(&first_out.stdout));
+                    if outcome == model::KillOutcome::Denied {
+                        match host::exec_root(&cmd) {
+                            Ok(root_out) => {
+                                outcome = model::parse_kill_outcome(
+                                    &String::from_utf8_lossy(&root_out.stdout),
+                                );
+                            }
+                            Err(err) if is_monitor_sudo_error(&err) => return Err(err),
+                            Err(_) => {}
+                        }
+                    }
+
+                    let table = probe_live()?;
+                    let mut res = build_table_patch(&table);
+                    if from_sheet {
+                        res = res.effect(UiEffect::CloseSheet);
+                    }
+                    match outcome {
+                        model::KillOutcome::Succeeded => res.toast(
+                            UiTone::Success,
+                            format!("Sent SIG{} to PID {pid}", sig.name()),
+                        ),
+                        model::KillOutcome::TargetChanged => res.toast(
+                            UiTone::Warning,
+                            format!("PID {pid} exited or changed before signal; list refreshed"),
+                        ),
+                        model::KillOutcome::Denied => res.toast(
+                            UiTone::Danger,
+                            format!("Permission denied signaling PID {pid}"),
+                        ),
+                        model::KillOutcome::Failed => res.toast(
+                            UiTone::Danger,
+                            format!("Failed to signal PID {pid}"),
+                        ),
+                    }
+                }
+                _ => UiActionResult::new()
+                    .toast(UiTone::Warning, format!("Unknown action: {action_id}")),
+            };
+            result
+                .to_json()
+                .map_err(|e| Error::Internal(e.to_string()))
+        }
+
+        fn card() -> Result<String, Error> {
+            let table = probe_live()?;
+            let top: Vec<String> = table
+                .procs
+                .iter()
+                .take(3)
+                .map(|p| format!("{} ({:.1}%)", p.name, p.cpu.unwrap_or(0.0)))
+                .collect();
+            let node = UiNode::column(
+                6.0,
+                vec![
+                    UiNode::row(
+                        8.0,
+                        vec![
+                            UiNode::Badge {
+                                text: format!("{} processes", table.procs.len()),
+                                text_key: None,
+                                icon: Some("memory".into()),
+                                tone: Some(UiTone::Info),
+                            },
+                            UiNode::Text {
+                                text: table
+                                    .load
+                                    .as_ref()
+                                    .map(|l| format!("load {:.2} {:.2} {:.2}", l.one, l.five, l.fifteen))
+                                    .unwrap_or_default(),
+                                text_key: None,
+                                style: Some("caption".into()),
+                                monospace: true,
+                                tone: None,
+                            },
+                        ],
+                    ),
+                    if !top.is_empty() {
+                        UiNode::Text {
+                            text: format!("Top: {}", top.join(" · ")),
+                            text_key: None,
+                            style: Some("caption".into()),
+                            monospace: false,
+                            tone: None,
+                        }
+                    } else {
+                        UiNode::Text {
+                            text: String::new(),
+                            text_key: None,
+                            style: Some("caption".into()),
+                            monospace: false,
+                            tone: None,
+                        }
+                    },
+                ],
+            );
+            serde_json::to_string(&node).map_err(|e| Error::Internal(e.to_string()))
+        }
+    }
+
+    export!(ProcessPlugin);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn spec_stays_within_host_limits() {
+        let spec = build_spec();
+        assert!(spec.initial_state.len() <= 64);
+        assert!(spec.derived.len() <= 32);
+        assert!(spec.sheets.len() <= 16);
+        let json = spec.to_json().expect("serialize");
+        let rt: UiSpec = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(rt, spec);
+    }
+}

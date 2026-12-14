@@ -30,30 +30,39 @@ class ProgressLine extends StatefulWidget {
 
 class _ProgressLineState extends State<ProgressLine>
     with SingleTickerProviderStateMixin {
-  late final _controller = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 900),
-  );
+  AnimationController? _controller;
+  Animation<double>? _length;
 
-  /// Never quite empty. A bar that reaches zero looks like it stopped.
-  late final _length = Tween<double>(begin: 0.12, end: 1).animate(
-    CurvedAnimation(parent: _controller, curve: Curves.easeInOut),
-  );
+  double? get _finiteValue => switch (widget.value) {
+    final v? when v.isFinite => v.clamp(0.0, 1.0),
+    _ => null,
+  };
+
+  AnimationController _ensureController() {
+    final existing = _controller;
+    if (existing != null) return existing;
+    final ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 900),
+    );
+    _controller = ctrl;
+    _length = Tween<double>(begin: 0.12, end: 1).animate(
+      CurvedAnimation(parent: ctrl, curve: Curves.easeInOut),
+    );
+    return ctrl;
+  }
 
   /// Whether the unmeasured length is moving, which it is only while there is
   /// no measure and the device has not asked for less movement.
   ///
   /// Here rather than in `initState`: the second half needs a context.
   void _syncLoop() {
-    final loop = widget.value == null && !context.reduceMotion;
-    if (loop == _controller.isAnimating) return;
-    // Stopped rather than left running behind a measured length: it would keep
-    // a frame scheduled for the life of the row, and `pumpAndSettle` in any
-    // test that reaches this page would never return.
+    final loop = _finiteValue == null && !context.reduceMotion;
     if (loop) {
-      _controller.repeat(reverse: true);
+      final ctrl = _ensureController();
+      if (!ctrl.isAnimating) ctrl.repeat(reverse: true);
     } else {
-      _controller.stop();
+      _controller?.stop();
     }
   }
 
@@ -71,7 +80,7 @@ class _ProgressLineState extends State<ProgressLine>
 
   @override
   void dispose() {
-    _controller.dispose();
+    _controller?.dispose();
     super.dispose();
   }
 
@@ -79,37 +88,44 @@ class _ProgressLineState extends State<ProgressLine>
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final radius = BorderRadius.circular(widget.height);
+    final value = _finiteValue;
 
-    return ClipRRect(
-      borderRadius: radius,
-      child: SizedBox(
-        height: widget.height,
-        child: ColoredBox(
-          color: scheme.surfaceContainerHighest,
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: switch (widget.value) {
-              // Measured: animated to the new length rather than jumped, so a
-              // download reporting in chunks reads as one movement.
-              final value? => TweenAnimationBuilder<double>(
-                tween: Tween(end: value.clamp(0.0, 1.0)),
-                duration: Durations.short4,
-                curve: Curves.easeOut,
-                builder: (context, length, _) =>
-                    _Bar(length: length, color: scheme.primary),
-              ),
-              // With less movement asked for, the whole track in a fainter
-              // colour: any shorter length held still would read as a measure.
-              null when context.reduceMotion => _Bar(
-                length: 1,
-                color: scheme.primary.withValues(alpha: 0.4),
-              ),
-              null => AnimatedBuilder(
-                animation: _length,
-                builder: (context, _) =>
-                    _Bar(length: _length.value, color: scheme.primary),
-              ),
-            },
+    return Semantics(
+      value: value == null ? null : '${(value * 100).round()}%',
+      child: ClipRRect(
+        borderRadius: radius,
+        child: SizedBox(
+          height: widget.height,
+          child: ColoredBox(
+            color: scheme.surfaceContainerHighest,
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: switch (value) {
+                // Measured: animated to the new length rather than jumped, so a
+                // download reporting in chunks reads as one movement.
+                final v? => TweenAnimationBuilder<double>(
+                  tween: Tween(end: v),
+                  duration: Durations.short4,
+                  curve: Curves.easeOut,
+                  builder: (context, length, _) =>
+                      _Bar(length: length, color: scheme.primary),
+                ),
+                // With less movement asked for, the whole track in a fainter
+                // colour: any shorter length held still would read as a measure.
+                null when context.reduceMotion => _Bar(
+                  length: 1,
+                  color: scheme.primary.withValues(alpha: 0.4),
+                ),
+                null => AnimatedBuilder(
+                  animation: () {
+                    _ensureController();
+                    return _length!;
+                  }(),
+                  builder: (context, _) =>
+                      _Bar(length: _length!.value, color: scheme.primary),
+                ),
+              },
+            ),
           ),
         ),
       ),

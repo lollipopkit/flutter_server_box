@@ -226,10 +226,10 @@ async fn backups_are_made_kept_and_restored() {
     monitor_backup::check(&state, false).await;
     assert_eq!(backups(&store).len(), 1, "unchanged");
     // A run is not a change.
-    sqlx::query("INSERT INTO storage_maintenance (task, every, at, day, updated_at) VALUES ('scrub', 'weekly', '03:00', 1, 'x')").execute(&state.db).await.unwrap();
+    sqlx::query("INSERT INTO container_backup_schedule (id, label, containers, every, at, created_at) VALUES ('s1', 'b', '[\"c\"]', 'daily', '03:00', '2026-01-01T00:00:00Z')").execute(&state.db).await.unwrap();
     monitor_backup::check(&state, false).await;
     assert_eq!(backups(&store).len(), 2);
-    sqlx::query("UPDATE storage_maintenance SET last_run = 'now'").execute(&state.db).await.unwrap();
+    sqlx::query("UPDATE container_backup_schedule SET last_run = 'now'").execute(&state.db).await.unwrap();
     monitor_backup::check(&state, false).await;
     assert_eq!(backups(&store).len(), 2, "only what changes on its own changed, within the day");
 

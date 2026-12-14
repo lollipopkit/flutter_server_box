@@ -4,8 +4,6 @@ import 'package:fl_pi_llm_ui/fl_pi_llm_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/data/model/app/error.dart';
-import 'package:server_box/data/model/server/benchmark/benchmark_run.dart';
-import 'package:server_box/data/model/server/benchmark/yabs_options.dart';
 import 'package:server_box/data/model/server/remote_desktop.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/virt/virt.dart';
@@ -104,13 +102,11 @@ void main() {
     expect(AppDataTools.all.map((t) => t.name).toList(), [
       'snippet',
       'virt_read',
-      'benchmark',
       'remote_desktop',
     ]);
     expect(AppDataTools.all.map((t) => t.group).toList(), [
       AppDataTools.snippets,
       AppDataTools.virt,
-      AppDataTools.benchmark,
       AppDataTools.remoteDesktop,
     ]);
   });
@@ -294,93 +290,6 @@ void main() {
       expect(text, contains('version 8.2, Proxmox VE'));
       expect(text, contains('- web-01 [qemu/100]: qemu, running, vmid 100, node pve1, 4 vCPU'));
       expect(text, contains('cpu 12.5%'));
-    });
-  });
-
-  group('BenchmarkTool', () {
-    const tool = BenchmarkTool();
-
-    test('metadata, effect, summary, and server validation', () async {
-      bindContainer();
-      expect(tool.allowAlways, isFalse);
-      expect(tool.effect({'action': 'list'}), LlmEffect.read);
-      expect(tool.effect({'action': 'read'}), LlmEffect.read);
-      expect(tool.effect({'action': 'run'}), LlmEffect.change);
-      expect(tool.effect({'action': 'cancel'}), LlmEffect.change);
-      expect(tool.summary({'action': 'read', 'server_id': 's1', 'run_id': 'r1'}), 'read · s1 · r1');
-
-      await expectLater(
-        tool.run({'action': 'list'}, _ctx()),
-        throwsA(isA<LlmException>()),
-      );
-      await expectLater(
-        tool.run({'action': 'list', 'server_id': 'unknown'}, _ctx()),
-        throwsA(isA<LlmException>()),
-      );
-    });
-
-    test('list, read (with tail truncation), run without shell, cancel idle', () async {
-      final spi = _monitorOnlySpi(id: 's1', name: 'Alpha');
-      bindContainer(
-        servers: {'s1': spi},
-        serverStates: {
-          's1': ServerState(
-            spi: spi,
-            status: InitStatus.status,
-          ),
-        },
-      );
-      final ctx = _ctx();
-
-      // Empty list & read
-      expect(_text(await tool.run({'action': 'list', 'server_id': 's1'}, ctx)), 'No benchmark runs.');
-      await expectLater(
-        tool.run({'action': 'read', 'server_id': 's1'}, ctx),
-        throwsA(isA<LlmException>()),
-      );
-
-      // Put a run with >4000 char log and no parsed result
-      final longLog = '${'A' * 4500}TAIL_END';
-      final run1 = BenchmarkRun(
-        id: 'r1',
-        serverId: 's1',
-        startedAt: DateTime.utc(2026, 5, 1, 10, 0),
-        finishedAt: DateTime.utc(2026, 5, 1, 10, 5),
-        status: BenchmarkStatus.failed,
-        options: const YabsOptions(disk: true, network: false, cpu: false),
-        runDir: '/tmp/r1',
-        log: longLog,
-        exitCode: 1,
-        error: 'disk full',
-      );
-      Stores.benchmark.put(run1);
-
-      final listed = jsonDecode(_text(await tool.run({'action': 'list', 'server_id': 's1'}, ctx))) as List;
-      expect(listed.length, 1);
-      expect((listed.single as Map)['id'], 'r1');
-      expect((listed.single as Map)['tests'], ['disk']);
-
-      final read1 = jsonDecode(_text(await tool.run({'action': 'read', 'server_id': 's1', 'run_id': 'r1'}, ctx)))
-          as Map<String, dynamic>;
-      expect(read1['exit_code'], 1);
-      expect(read1['error'], 'disk full');
-      expect((read1['output_tail'] as String).length, 4000);
-      expect((read1['output_tail'] as String).endsWith('TAIL_END'), isTrue);
-
-      // Run on a server without shell capability throws
-      await expectLater(
-        tool.run({'action': 'run', 'server_id': 's1'}, ctx),
-        throwsA(isA<LlmException>()),
-      );
-
-      // Cancel when no run is active
-      expect(_text(await tool.run({'action': 'cancel', 'server_id': 's1'}, ctx)), 'No run in progress.');
-
-      // Unknown action
-      await expectLater(
-        tool.run({'action': 'invalid', 'server_id': 's1'}, ctx),
-        throwsA(isA<LlmException>()),
-      );
     });
   });
 

@@ -43,18 +43,6 @@ pub fn shell(scope: Scope) -> Vec<Tool> {
     match scope {
         Scope::Read => vec![
             tool(
-                "processes",
-                "Process table: PID, start_id, parent, user, state, CPU, memory and command line.",
-                json!({
-                    "type": "object",
-                    "properties": {
-                        "sort": { "type": "string", "enum": ["cpu", "mem", "rss", "read", "write", "pid", "user", "name"] },
-                        "ascending": { "type": "boolean" }
-                    },
-                    "additionalProperties": false
-                }),
-            ),
-            tool(
                 "containers",
                 "Docker or Podman containers, images, disk usage, or bounded tail logs of one container.",
                 json!({
@@ -80,20 +68,6 @@ pub fn shell(scope: Scope) -> Vec<Tool> {
                     }
                 },
                 "required": ["command"],
-                "additionalProperties": false
-            }),
-        )],
-        Scope::Process => vec![tool(
-            "kill_process",
-            "Sends TERM or KILL to one process, verified against its `start_id` from `processes`.",
-            json!({
-                "type": "object",
-                "properties": {
-                    "pid": { "type": "integer", "description": "PID from `processes`." },
-                    "start_id": { "type": "string", "description": "Matching `start_id` from `processes`." },
-                    "signal": { "type": "string", "enum": ["term", "kill"], "description": "Defaults to term; required on Windows, which takes kill alone." }
-                },
-                "required": ["pid", "start_id"],
                 "additionalProperties": false
             }),
         )],
@@ -161,7 +135,6 @@ pub fn monitor(scope: Scope) -> Vec<Tool> {
     tools.extend(shell(scope));
     tools.extend(match scope {
         Scope::Read => vec![
-            no_args("storage", "Block devices, filesystems, mounts, RAID arrays, ZFS pools and disk health."),
             no_args("virt", "Virtualization host (Proxmox VE or libvirt) and its virtual machines and containers."),
             no_args("stacks", "Catalog and deployed web app stacks managed by this Monitor."),
         ],
@@ -306,7 +279,7 @@ pub fn monitor(scope: Scope) -> Vec<Tool> {
                 "additionalProperties": false
             }),
         )],
-        Scope::Exec | Scope::Process | Scope::Container | Scope::Settings => Vec::new(),
+        Scope::Exec | Scope::Container | Scope::Settings => Vec::new(),
     });
     tools
 }
@@ -317,10 +290,9 @@ mod tests {
 
     #[test]
     fn a_host_is_required_first_and_the_rest_is_kept() {
-        let kill = with_host(shell(Scope::Process).remove(0));
-        assert_eq!(kill.input_schema["required"], json!(["host", "pid", "start_id"]));
-        assert_eq!(kill.input_schema["properties"]["host"]["type"], "string");
-        assert_eq!(kill.input_schema["properties"]["pid"]["type"], "integer");
+        let act = with_host(shell(Scope::Container).remove(0));
+        assert_eq!(act.input_schema["required"], json!(["host", "action"]));
+        assert_eq!(act.input_schema["properties"]["host"]["type"], "string");
         let tmux = with_host(shell(Scope::Read).pop().unwrap());
         assert_eq!(tmux.input_schema["required"], json!(["host"]));
         assert_eq!(tmux.input_schema["additionalProperties"], false);

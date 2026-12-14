@@ -94,6 +94,7 @@ async fn server(state: Arc<AppState>) -> TestServer {
 async fn call(srv: &TestServer, method: Method, path: &str, body: Option<Vec<u8>>) -> (u16, Value, Vec<u8>) {
     let req = srv
         .request(method, srv.url(path))
+        .header(sbm_parser::protocol::HEADER, sbm_parser::protocol::PROTOCOL.to_string())
         .timeout(std::time::Duration::from_secs(30))
         .header("Authorization", format!("Bearer {}", generate_token(SECRET).unwrap()));
     let json = body.as_ref().is_some_and(|b| b.first() == Some(&b'{'));

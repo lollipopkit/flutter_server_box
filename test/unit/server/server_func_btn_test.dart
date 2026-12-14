@@ -94,8 +94,6 @@ void main() {
       (1340, ServerFuncBtn.portForward),
       (1491, ServerFuncBtn.power),
       (1617, ServerFuncBtn.remoteDesktop),
-      (1719, ServerFuncBtn.storage),
-      (1719, ServerFuncBtn.shares),
     ];
 
     for (final (boundary, button) in boundaries) {
@@ -126,18 +124,6 @@ void main() {
     expect(row(), [
       ServerFuncBtn.terminal.name,
       ServerFuncBtn.remoteDesktop.name,
-    ]);
-  });
-
-  test('adds storage and shares after the last build without them', () async {
-    setting.serverFuncBtns.put([ServerFuncBtn.terminal.name]);
-
-    addNewServerFuncs(1719, 1720);
-
-    expect(row(), [
-      ServerFuncBtn.terminal.name,
-      ServerFuncBtn.storage.name,
-      ServerFuncBtn.shares.name,
     ]);
   });
 

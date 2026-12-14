@@ -25,7 +25,7 @@ void main() {
       expect(WorkspaceView.term.func, ServerFuncBtn.terminal);
       expect(WorkspaceView.files.func, ServerFuncBtn.files);
       expect(WorkspaceView.docker.func, ServerFuncBtn.container);
-      expect(WorkspaceView.proc.func, ServerFuncBtn.process);
+      expect(WorkspaceView.proc.func, isNull);
       expect(WorkspaceView.systemd.func, isNull);
       expect(WorkspaceView.snippet.func, ServerFuncBtn.snippet);
       expect(WorkspaceView.status.func, isNull);

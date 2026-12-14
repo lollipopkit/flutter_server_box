@@ -182,7 +182,6 @@ class _McpEndpoints extends StatelessWidget {
 String _mcpScopeName(String scope) => switch (scope) {
   MonitorApiToken.scopeRead => l10n.monitorMcpScopeRead,
   MonitorApiToken.scopeExec => l10n.monitorMcpScopeExec,
-  MonitorApiToken.scopeProcess => l10n.monitorMcpScopeProcess,
   MonitorApiToken.scopeContainer => l10n.monitorMcpScopeContainer,
   appMcpScopeSettings => libL10n.setting,
   _ => scope,

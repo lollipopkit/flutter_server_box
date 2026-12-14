@@ -1,0 +1,19 @@
+{
+  "publisher": "lk",
+  "name": "iperf",
+  "version": "0.1.0",
+  "api": 2,
+  "kind": "wasm",
+  "title": {
+    "en": "iPerf",
+    "zh": "网络测速 (iPerf)"
+  },
+  "description": {
+    "en": "Run streaming iPerf3 client and server bandwidth tests with TCP/UDP, parallel streams, and reverse mode.",
+    "zh": "运行流式 iPerf3 客户端与服务端带宽测试，支持 TCP/UDP、多并发流与反向测速。"
+  },
+  "glyph": "network",
+  "tone": "cyan",
+  "permissions": ["process"],
+  "keywords": ["iperf", "iperf3", "bandwidth", "network", "speed", "throughput", "udp", "tcp"]
+}

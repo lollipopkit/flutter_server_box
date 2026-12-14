@@ -109,7 +109,7 @@ describe('what the account may do over this link', () => {
   it('offers a machine page the agent serves, over a link the account may act on', () => {
     expect(machineAccess(secure, 'power')).toBe(true)
     expect(machineAccess(plaintext, 'power')).toBe(false)
-    expect(machineAccess(secure, 'process')).toBe(false)
+    expect(machineAccess(secure, 'containers')).toBe(false)
     expect(machineAccess(undefined, 'power')).toBe(false)
   })
 

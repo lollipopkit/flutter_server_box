@@ -129,12 +129,6 @@ enum ClientMsg {
 enum TerminalTarget {
     /// A shell inside a container, by the id its listing gave it.
     Container { id: String },
-    /// An iperf client run on this machine, against `host:port`.
-    ///
-    /// The port is a `u32` rather than the `u16` the command takes, so a value
-    /// out of range is refused by `sbm_parser::iperf` — with a code the panel
-    /// phrases — instead of failing to deserialize into a generic bad request.
-    Iperf { host: String, port: u32 },
     /// A tmux session, by its `$` id, attached with tmux's own UI.
     ///
     /// The panel's xterm.js cannot decode control mode, so this is the plain
@@ -452,7 +446,6 @@ async fn open_local(
     let detail = match &target {
         None => "shell".to_owned(),
         Some(TerminalTarget::Container { id }) => format!("container {id}"),
-        Some(TerminalTarget::Iperf { host, port }) => format!("iperf {host}:{port}"),
         Some(TerminalTarget::Tmux { session }) => format!("tmux {session}"),
         Some(TerminalTarget::TmuxNew { name }) => format!("tmux new {name}"),
     };
@@ -486,31 +479,6 @@ async fn open_local(
                     return Some(error_frame(
                         "no_container_runtime",
                         "This machine has no container runtime to run a shell in",
-                    ));
-                }
-            }
-        }
-        Some(TerminalTarget::Iperf { host, port }) => {
-            // The port first, then the host: `client_command` takes the `u16`
-            // `valid_port` answers with, and validates the host again itself.
-            let command = sbm_parser::iperf::valid_port(&port.to_string())
-                .ok_or(sbm_parser::iperf::IperfError::InvalidPort)
-                .and_then(|port| sbm_parser::iperf::client_command(&host, port));
-            match command {
-                Ok(command) => LocalShell::spawn_command(&term, cols, rows, &command),
-                Err(issue) => {
-                    Event::new(Kind::Terminal, Action::Denied, Outcome::Denied)
-                        .remote_ip(ctx.remote_ip.clone())
-                        .detail(format!("iperf: {}", issue.code()))
-                        .record(&ctx.state.db)
-                        .await;
-                    reset_opening(phase);
-                    // The panel phrases the issue itself; `invalid_input` is
-                    // the code that tells it to.
-                    return Some(error_frame_issue(
-                        "invalid_input",
-                        &issue.to_string(),
-                        issue.code(),
                     ));
                 }
             }
@@ -1083,31 +1051,6 @@ mod tests {
         // And a target carries no command: an extra field is refused too.
         assert!(serde_json::from_str::<ClientMsg>(
             r#"{"type":"open","user":"","auth":{"kind":"local"},"target":{"kind":"container","id":"abc","cmd":"rm -rf /"}}"#
-        )
-        .is_err());
-    }
-
-    #[test]
-    fn an_open_target_can_name_an_iperf_host() {
-        let ClientMsg::Open { target, .. } = parse(
-            r#"{"type":"open","user":"","auth":{"kind":"local"},"target":{"kind":"iperf","host":"example.com","port":5201}}"#,
-        ) else {
-            panic!("expected open");
-        };
-        assert!(matches!(
-            target,
-            Some(TerminalTarget::Iperf { host, port }) if host == "example.com" && port == 5201
-        ));
-
-        // The same rule as the container variant: no free-form command.
-        assert!(serde_json::from_str::<ClientMsg>(
-            r#"{"type":"open","user":"","auth":{"kind":"local"},"target":{"kind":"iperf","host":"example.com","port":5201,"cmd":"rm -rf /"}}"#
-        )
-        .is_err());
-        // A port the `u32` cannot hold fails to parse rather than reaching the
-        // command builder.
-        assert!(serde_json::from_str::<ClientMsg>(
-            r#"{"type":"open","user":"","auth":{"kind":"local"},"target":{"kind":"iperf","host":"example.com","port":-1}}"#
         )
         .is_err());
     }

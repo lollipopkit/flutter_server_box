@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/data/model/app/tab.dart';
 import 'package:server_box/view/page/agent/agent.dart';
-import 'package:server_box/view/page/benchmark/tab.dart';
 import 'package:server_box/view/page/file/tab.dart';
 import 'package:server_box/view/page/monitor/tab.dart';
 import 'package:server_box/view/page/remote_desktop/tab.dart';
@@ -22,7 +21,6 @@ extension AppTabPage on AppTab {
       AppTab.file => const FileTabPage(),
       AppTab.snippet => const SnippetListPage(),
       AppTab.agent => const AgentPage(),
-      AppTab.benchmark => const BenchmarkTabPage(),
       AppTab.remoteDesktop => const RemoteDesktopTabPage(),
       AppTab.virt => const VirtTabPage(),
       AppTab.workspace => const WorkspaceTabPage(),

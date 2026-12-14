@@ -1,0 +1,50 @@
+package lk:iperf@0.1.0;
+
+interface api {
+    use sbm:app/types@0.1.0.{error};
+
+    /// Probes `iperf3` (and fallback `iperf`) availability and version as JSON.
+    probe: func() -> result<string, error>;
+}
+
+interface jobs {
+    use sbm:app/types@0.1.0.{error};
+
+    /// Runs a streaming `iperf3` client bandwidth test.
+    run-client: func(
+        host: string,
+        port: u32,
+        protocol: string,
+        duration: u32,
+        streams: u32,
+        reverse: bool,
+        bitrate: string,
+    ) -> result<s32, error>;
+
+    /// Runs a streaming `iperf3` server listener until stopped or one-off completes.
+    run-server: func(
+        port: u32,
+        bind-addr: string,
+        one-off: bool,
+    ) -> result<s32, error>;
+}
+
+interface ui {
+    use sbm:app/types@0.1.0.{error};
+
+    /// Reactive declarative UI specification (`sbm_plugin_sdk::UiSpec` JSON).
+    spec: func() -> result<string, error>;
+
+    /// Async state-mutation handler returning `UiActionResult` JSON.
+    action: func(action-id: string, payload: string) -> result<string, error>;
+
+    /// Compact server-detail card (`UiNode` JSON).
+    card: func() -> result<string, error>;
+}
+
+world iperf {
+    include sbm:app/imports@0.1.0;
+    export api;
+    export jobs;
+    export ui;
+}

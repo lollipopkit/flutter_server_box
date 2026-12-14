@@ -9,7 +9,10 @@
 //! Not checked: `/health`, which is where a client learns the numbers before
 //! anything else; `/mcp`, whose caller speaks MCP and knows nothing of this
 //! header (its credential is an API token, and the MCP protocol version is
-//! negotiated inside the body); preflights, which carry no custom header; and
+//! negotiated inside the body); browser navigations that cannot carry custom
+//! headers (`GET /api/v1/agent/mcp/oauth/callback` and iframe web-app assets
+//! under `GET /api/v1/apps/{id}/ui/{ticket}/...`, whose flows start at
+//! protocol-checked endpoints); preflights, which carry no custom header; and
 //! WebSocket upgrades, which a browser cannot add a header to — the
 //! `/ws-ticket` POST before each one is checked instead.
 
@@ -20,8 +23,7 @@ use sbm_parser::protocol;
 
 pub struct Protocol;
 
-/// The protocol the client named, kept on the request for the handlers that
-/// answer an older one in its shape (`api::compat_v1`).
+/// The protocol the client named, kept on the request for handlers that inspect it.
 #[derive(Clone, Copy)]
 struct ClientProtocol(u32);
 
@@ -60,6 +62,8 @@ where
             // Exactly this route: `/agent/mcp` is the panel's own, and a
             // ServerBox client is told its protocol there like anywhere else.
             || req.path() == "/api/v1/mcp"
+            || (req.method() == Method::GET && req.path() == "/api/v1/agent/mcp/oauth/callback")
+            || is_app_ui_asset(req.method(), req.path())
             || is_ws_upgrade(&req);
         if !exempt {
             let named = req.headers().get(protocol::HEADER).map(|v| v.to_str().unwrap_or(""));
@@ -84,6 +88,22 @@ where
         }
         ctx.call(&self.service, req).await
     }
+}
+
+/// Browser iframe asset loads under `GET /api/v1/apps/{id}/ui/{ticket}/...`.
+/// The ticket is minted by `/apps/{id}/launch`, which is protocol-checked.
+fn is_app_ui_asset(method: &Method, path: &str) -> bool {
+    if *method != Method::GET {
+        return false;
+    }
+    let Some(rest) = path.strip_prefix("/api/v1/apps/") else {
+        return false;
+    };
+    let mut parts = rest.splitn(4, '/');
+    matches!(
+        (parts.next(), parts.next(), parts.next()),
+        (Some(id), Some("ui"), Some(ticket)) if !id.is_empty() && !ticket.is_empty()
+    )
 }
 
 /// A WebSocket upgrade to one of the `/…/ws` routes. An `Upgrade` header on

@@ -7,7 +7,7 @@
 export type RefreshSeconds = 1 | 2 | 5
 export type Density = 'compact' | 'comfortable'
 export type TextSize = 's' | 'm' | 'l'
-export type StartApp = 'serverbox.status' | 'serverbox.process' | 'serverbox.files' | 'none'
+export type StartApp = 'serverbox.status' | 'lk.process' | 'serverbox.files' | 'none'
 
 export interface SystemPrefsValue {
   autoRefresh: boolean
@@ -47,7 +47,12 @@ function load(): SystemPrefsValue {
       textSize: pick(raw.textSize, ['s', 'm', 'l'] as const, DEFAULTS.textSize),
       reduceMotion: raw.reduceMotion === true,
       banners: raw.banners !== false,
-      openOnStart: pick(raw.openOnStart, ['serverbox.status', 'serverbox.process', 'serverbox.files', 'none'] as const, DEFAULTS.openOnStart),
+      // TODO(migration): drop once no stored desk prefs hold legacy 'serverbox.process'.
+      openOnStart: pick(
+        raw.openOnStart === 'serverbox.process' ? 'lk.process' : raw.openOnStart,
+        ['serverbox.status', 'lk.process', 'serverbox.files', 'none'] as const,
+        DEFAULTS.openOnStart,
+      ),
       restoreWindows: raw.restoreWindows !== false,
     }
   } catch {

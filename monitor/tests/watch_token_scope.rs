@@ -105,6 +105,7 @@ fn jwt() -> String {
 async fn issue_watch_token(srv: &TestServer) -> String {
     let resp = srv
         .post("/api/v1/watch-token")
+        .header(sbm_parser::protocol::HEADER, sbm_parser::protocol::PROTOCOL.to_string())
         .header("Authorization", format!("Bearer {}", jwt()))
         .send_json(&json!({ "client_id": "widget:test" }))
         .await
@@ -127,6 +128,7 @@ async fn status_with(
     // running) that outlasted the client's 5 s default.
     let req = srv
         .request(method, srv.url(path))
+        .header(sbm_parser::protocol::HEADER, sbm_parser::protocol::PROTOCOL.to_string())
         .timeout(std::time::Duration::from_secs(30))
         .header("Authorization", format!("Bearer {token}"));
     let resp = match body {
@@ -262,12 +264,6 @@ fn forbidden_routes() -> Vec<(Method, &'static str, Option<serde_json::Value>)> 
         // for the same reason — every body it accepts takes the machine down
         // under the panel login, and one it does not accept is a 400 from the
         // extractor before the token is looked at.
-        (Method::GET, "/api/v1/process", None),
-        (
-            Method::POST,
-            "/api/v1/process",
-            Some(json!({ "pid": 4_000_000_000i64, "start_id": "1", "signal": "kill" })),
-        ),
         (Method::GET, "/api/v1/containers", None),
         (
             Method::POST,
@@ -275,13 +271,6 @@ fn forbidden_routes() -> Vec<(Method, &'static str, Option<serde_json::Value>)> 
             Some(json!({ "action": "stop", "id": "sbm-scope-test-nonexistent" })),
         ),
         (Method::GET, "/api/v1/tmux", None),
-        (Method::GET, "/api/v1/benchmark", None),
-        (
-            Method::POST,
-            "/api/v1/benchmark",
-            Some(json!({ "action": "estimate" })),
-        ),
-        (Method::DELETE, "/api/v1/benchmark?run=bench_scope_test", None),
         (Method::GET, "/api/v1/snippets", None),
         (Method::PUT, "/api/v1/snippets", Some(json!({ "snippets": [] }))),
         (Method::POST, "/api/v1/snippets/plan", Some(json!({ "script": "ls" }))),
@@ -430,6 +419,7 @@ async fn a_revoked_token_stops_reading() {
 
     let resp = srv
         .delete("/api/v1/watch-token")
+        .header(sbm_parser::protocol::HEADER, sbm_parser::protocol::PROTOCOL.to_string())
         .header("Authorization", format!("Bearer {}", jwt()))
         .send_json(&json!({ "client_id": "widget:test" }))
         .await
@@ -451,6 +441,7 @@ async fn a_watch_tokens_capabilities_grant_nothing() {
     let token = issue_watch_token(&srv).await;
     let resp = srv
         .get("/api/v1/capabilities")
+        .header(sbm_parser::protocol::HEADER, sbm_parser::protocol::PROTOCOL.to_string())
         .header("Authorization", format!("Bearer {token}"))
         .send()
         .await
@@ -468,6 +459,7 @@ async fn minting_and_revoking_a_watch_token_are_audited() {
     let token = issue_watch_token(&srv).await;
     let resp = srv
         .delete("/api/v1/watch-token")
+        .header(sbm_parser::protocol::HEADER, sbm_parser::protocol::PROTOCOL.to_string())
         .header("Authorization", format!("Bearer {}", jwt()))
         .send_json(&json!({ "client_id": "widget:test" }))
         .await

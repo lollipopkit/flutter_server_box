@@ -109,6 +109,7 @@ impl From<Vec<u8>> for Body {
 async fn panel(srv: &TestServer, method: Method, path: &str, body: Option<Value>) -> (u16, Value) {
     let req = srv
         .request(method, srv.url(path))
+        .header(sbm_parser::protocol::HEADER, sbm_parser::protocol::PROTOCOL.to_string())
         .timeout(std::time::Duration::from_secs(30))
         .header("Authorization", format!("Bearer {}", jwt()));
     let resp = match body {
@@ -194,15 +195,12 @@ async fn a_default_token_gets_full_control_and_runs_commands_out_of_the_box() {
     let names = tool_names(&body);
     for expected in [
         "machine_status",
-        "processes",
-        "storage",
         "virt",
         "stacks",
         "fs_roots",
         "fs_read",
         "fs_write",
         "run_command",
-        "kill_process",
         "container_action",
         "virt_power",
         "stack_action",
@@ -285,7 +283,7 @@ async fn global_policy_and_token_permissions_intersect_live() {
     let (_, body) = mcp.post(rpc(4, "tools/list", json!({}))).await;
     let names = tool_names(&body);
     assert!(!names.contains(&"fs_read"));
-    assert!(!names.contains(&"kill_process"));
+    assert!(!names.contains(&"container_action"));
     assert!(names.contains(&"run_command"));
 
     let (_, ok_cmd) = mcp
@@ -423,7 +421,7 @@ async fn filesystem_tools_manage_files_and_protect_agent_state() {
 #[ntex::test]
 async fn a_machine_tool_refuses_before_it_acts() {
     let (srv, _) = server().await;
-    let (_, token) = mint(&srv, "t", &["read", "process", "container"]).await;
+    let (_, token) = mint(&srv, "t", &["read", "container"]).await;
     let mcp = Mcp::new(&srv, Some(token));
     for bad in [
         json!({ "part": "logs" }),
@@ -434,15 +432,6 @@ async fn a_machine_tool_refuses_before_it_acts() {
             .post(rpc(9, "tools/call", json!({ "name": "containers", "arguments": bad })))
             .await;
         assert_eq!(body["result"]["isError"], true, "{bad}: {body}");
-    }
-    for arguments in [
-        json!({ "pid": 1 }),
-        json!({ "pid": "one", "start_id": "x" }),
-    ] {
-        let (_, body) = mcp
-            .post(rpc(1, "tools/call", json!({ "name": "kill_process", "arguments": arguments })))
-            .await;
-        assert_eq!(body["result"]["isError"], true, "{arguments}: {body}");
     }
     let (_, body) = mcp
         .post(rpc(

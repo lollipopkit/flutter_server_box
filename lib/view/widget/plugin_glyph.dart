@@ -20,8 +20,10 @@ class PluginGlyphBadge extends StatelessWidget {
     'terminal' || 'code' => Icons.terminal_rounded,
     'shield' || 'security' => Icons.shield_outlined,
     'storage' || 'dns' => Icons.dns_outlined,
+    'folder' || 'folder_shared' || 'shares' => Icons.folder_shared_outlined,
     'cleaning_services' || 'delete_sweep' => Icons.cleaning_services_outlined,
-    'network_check' || 'lan' => Icons.lan_outlined,
+    'network_check' || 'network' || 'lan' || 'iperf' => Icons.lan_outlined,
+    'speed' || 'benchmark' => Icons.speed_rounded,
     'memory' || 'process' || 'activity' => Icons.memory_rounded,
     'people' || 'group' || 'users' => Icons.group_outlined,
     'settings_applications' || 'services' =>
@@ -35,7 +37,7 @@ class PluginGlyphBadge extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
     return switch (tone) {
-      'teal' => dark ? const Color(0xFF2DD4BF) : const Color(0xFF0F766E),
+      'teal' || 'cyan' => dark ? const Color(0xFF2DD4BF) : const Color(0xFF0F766E),
       'blue' || 'sky' || 'info' => dark ? const Color(0xFF38BDF8) : const Color(0xFF0369A1),
       'amber' || 'orange' || 'warn' =>
         dark ? const Color(0xFFF59E0B) : const Color(0xFFB45309),
