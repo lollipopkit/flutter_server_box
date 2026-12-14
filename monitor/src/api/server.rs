@@ -326,6 +326,8 @@ pub fn configure_api(cfg: &mut web::ServiceConfig<Agent>) {
                     .route(web::post().to(crate::api::apps::install)),
             )
             .service(web::resource("/apps/sudo").route(web::get().to(crate::api::app_backend::sudo)))
+            .service(web::resource("/apps/metrics").route(web::get().to(crate::api::app_backend::metrics_latest)))
+            .service(web::resource("/apps/metrics/series").route(web::get().to(crate::api::app_backend::metrics_series)))
             .service(web::resource("/apps/catalog").route(web::get().to(crate::api::apps::catalog)))
             .service(web::resource("/apps/catalog/{id}/install").route(web::post().to(crate::api::apps::install_offered)))
             .service(web::resource("/apps/{id}").route(web::delete().to(crate::api::apps::remove)))

@@ -155,6 +155,7 @@ mixin _MonitorStatus on _ScriptStatus {
           final ms? => (ms: ms, transport: ServerTransport.monitorHttp),
           null => null,
         },
+        publishMetrics: true,
       );
       // Alongside the status rather than once at connect: what the agent
       // allows is its own config, which can change under a running app, so we

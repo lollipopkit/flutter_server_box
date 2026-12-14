@@ -33,6 +33,9 @@ interface api {
   count-lines: func(url: string) -> result<u32, error>;
   save: func(url: string, sha256: string, name: string) -> result<string, error>;
   own-dir: func() -> result<string, error>;
+  publish-metric: func(key: string, label-key: option<string>, label-val: option<string>, value: f64, unit: option<string>) -> result<_, error>;
+  query-metrics: func(prefix: string) -> result<list<tuple<string, f64>>, error>;
+  query-metric-series: func(key: string, label-key: option<string>, label-val: option<string>, window-secs: u32) -> result<list<tuple<u64, f64>>, error>;
 }
 
 interface jobs {

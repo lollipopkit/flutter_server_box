@@ -44,6 +44,8 @@ async fn server_and_state(db: sqlx::SqlitePool) -> (TestServer, Arc<AppState>) {
                             .route(web::post().to(apps::install)),
                     )
                     .service(web::resource("/apps/catalog").route(web::get().to(apps::catalog)))
+                    .service(web::resource("/apps/metrics").route(web::get().to(app_backend::metrics_latest)))
+                    .service(web::resource("/apps/metrics/series").route(web::get().to(app_backend::metrics_series)))
                     // What a backend's HTTP reaches in `http` tests.
                     .service(web::resource("/plain").route(web::get().to(|| async { web::HttpResponse::Ok().body(PLAIN) })))
                     .service(web::resource("/moved").route(web::get().to(|| async { web::HttpResponse::Found().header("location", "/api/v1/plain").build() })))
@@ -828,4 +830,106 @@ async fn native_ui_wasm_app_installs_without_web_ui_and_serves_validated_tree() 
     .await;
     assert_eq!(card.status, 200, "{}", card.json);
     assert_eq!(card.json["node"]["type"], "row");
+}
+
+#[ntex::test]
+async fn metrics_bus_http_api_and_wasm_plugin_lifecycle() {
+    let (srv, state) = server_and_state(common::database().await).await;
+
+    // Unauthenticated requests are rejected.
+    let unauth = call(&srv, false, Method::GET, "/api/v1/apps/metrics", None).await;
+    assert_eq!(unauth.status, 401);
+
+    // Core metrics published by Monitor are readable over HTTP with label filtering.
+    state
+        .apps
+        .metrics
+        .publish_core(
+            "local",
+            vec![
+                sbm_app_runtime::metrics::MetricSample {
+                    key: "core.cpu.total".into(),
+                    labels: vec![],
+                    value: sbm_app_runtime::metrics::MetricValue::Gauge(24.5),
+                    ts_ms: 0,
+                    unit: Some("%".into()),
+                },
+                sbm_app_runtime::metrics::MetricSample {
+                    key: "core.disk.usage".into(),
+                    labels: vec![("mount".into(), "/".into())],
+                    value: sbm_app_runtime::metrics::MetricValue::Ratio(0.62),
+                    ts_ms: 0,
+                    unit: None,
+                },
+            ],
+        )
+        .unwrap();
+
+    let latest = call(&srv, true, Method::GET, "/api/v1/apps/metrics?prefix=core.", None).await;
+    assert_eq!(latest.status, 200, "{}", latest.json);
+    assert!(latest.json["revision"].as_u64().unwrap() >= 1);
+    assert_eq!(latest.json["samples"].as_array().unwrap().len(), 2);
+
+    let series_kv = call(
+        &srv,
+        true,
+        Method::GET,
+        "/api/v1/apps/metrics/series?key=core.disk.usage&labels=mount=/",
+        None,
+    )
+    .await;
+    assert_eq!(series_kv.status, 200, "{}", series_kv.json);
+    assert_eq!(series_kv.json["points"].as_array().unwrap().len(), 1);
+    assert!((series_kv.json["points"][0]["value"].as_f64().unwrap() - 0.62).abs() < 1e-6);
+
+    let bad_labels = call(
+        &srv,
+        true,
+        Method::GET,
+        "/api/v1/apps/metrics/series?key=core.disk.usage&labels=malformed",
+        None,
+    )
+    .await;
+    assert_eq!(bad_labels.status, 400);
+
+    // Install & approve probe app (`acme.notes`) with `metrics` + `status`,
+    // publish a plugin metric, verify HTTP visibility, then remove the app
+    // and verify cleanup.
+    installed_backend(&srv, &["metrics", "status"]).await;
+
+    let pub_resp = call_fn(
+        &srv,
+        "publishMetric",
+        json!({
+            "key": "plugin.acme.notes.iops",
+            "labelKey": "dev",
+            "labelVal": "sda",
+            "value": 1280.0,
+            "unit": "iops"
+        }),
+    )
+    .await;
+    assert_eq!(pub_resp.status, 200, "{}", pub_resp.json);
+
+    let plugin_latest = call(&srv, true, Method::GET, "/api/v1/apps/metrics?prefix=plugin.acme.notes.", None).await;
+    assert_eq!(plugin_latest.status, 200, "{}", plugin_latest.json);
+    assert_eq!(plugin_latest.json["samples"].as_array().unwrap().len(), 1);
+    assert_eq!(plugin_latest.json["samples"][0]["key"], "plugin.acme.notes.iops");
+
+    // Removing the app clears its published metrics while keeping `core.*`.
+    let del = call(
+        &srv,
+        true,
+        Method::DELETE,
+        "/api/v1/apps/acme.notes",
+        Some((json!({ "current_password": common::PASSWORD }).to_string().into_bytes(), "application/json")),
+    )
+    .await;
+    assert_eq!(del.status, 204, "{}", del.json);
+
+    let after_del = call(&srv, true, Method::GET, "/api/v1/apps/metrics?prefix=plugin.acme.notes.", None).await;
+    assert_eq!(after_del.status, 200);
+    assert!(after_del.json["samples"].as_array().unwrap().is_empty());
+    let core_still = call(&srv, true, Method::GET, "/api/v1/apps/metrics?prefix=core.", None).await;
+    assert_eq!(core_still.json["samples"].as_array().unwrap().len(), 2);
 }

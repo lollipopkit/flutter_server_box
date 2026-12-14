@@ -143,8 +143,9 @@ final class _FakeFfiAdapter implements PluginFfiAdapter {
     String hookName,
     String argsJson,
     FutureOr<ffi.PluginHostReply> Function(String pluginId, ffi.PluginHostCall)
-    hostCall,
-  ) async {
+    hostCall, {
+    String? targetId,
+  }) async {
     dispatchedHooks.add(hookName);
     lastHookName = hookName;
     lastHookArgsJson = argsJson;

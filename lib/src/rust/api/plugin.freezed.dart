@@ -3679,6 +3679,529 @@ as String,
 }
 
 /// @nodoc
+mixin _$PluginMetricValue {
+
+ Object get value;
+
+
+
+@override
+bool operator ==(Object other) {
+  final _this = this as PluginMetricValue;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is PluginMetricValue&&const DeepCollectionEquality().equals(other.value, _this.value));
+}
+
+
+@override
+int get hashCode {
+  final _this = this as PluginMetricValue;
+  return Object.hash(runtimeType,const DeepCollectionEquality().hash(_this.value));
+}
+
+@override
+String toString() {
+  final _this = this as PluginMetricValue;
+  return 'PluginMetricValue(value: ${_this.value})';
+}
+
+
+}
+
+/// @nodoc
+class $PluginMetricValueCopyWith<$Res>  {
+$PluginMetricValueCopyWith(PluginMetricValue _, $Res Function(PluginMetricValue) __);
+}
+
+
+/// Adds pattern-matching-related methods to [PluginMetricValue].
+extension PluginMetricValuePatterns on PluginMetricValue {
+/// A variant of `map` that fallback to returning `orElse`.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case _:
+///     return orElse();
+/// }
+/// ```
+
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( PluginMetricValue_Gauge value)?  gauge,TResult Function( PluginMetricValue_Counter value)?  counter,TResult Function( PluginMetricValue_Ratio value)?  ratio,TResult Function( PluginMetricValue_Text value)?  text,TResult Function( PluginMetricValue_State value)?  state,required TResult orElse(),}){
+final _that = this;
+switch (_that) {
+case PluginMetricValue_Gauge() when gauge != null:
+return gauge(_that);case PluginMetricValue_Counter() when counter != null:
+return counter(_that);case PluginMetricValue_Ratio() when ratio != null:
+return ratio(_that);case PluginMetricValue_Text() when text != null:
+return text(_that);case PluginMetricValue_State() when state != null:
+return state(_that);case _:
+  return orElse();
+
+}
+}
+/// A `switch`-like method, using callbacks.
+///
+/// Callbacks receives the raw object, upcasted.
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case final Subclass2 value:
+///     return ...;
+/// }
+/// ```
+
+@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( PluginMetricValue_Gauge value)  gauge,required TResult Function( PluginMetricValue_Counter value)  counter,required TResult Function( PluginMetricValue_Ratio value)  ratio,required TResult Function( PluginMetricValue_Text value)  text,required TResult Function( PluginMetricValue_State value)  state,}){
+final _that = this;
+switch (_that) {
+case PluginMetricValue_Gauge():
+return gauge(_that);case PluginMetricValue_Counter():
+return counter(_that);case PluginMetricValue_Ratio():
+return ratio(_that);case PluginMetricValue_Text():
+return text(_that);case PluginMetricValue_State():
+return state(_that);}
+}
+/// A variant of `map` that fallback to returning `null`.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case _:
+///     return null;
+/// }
+/// ```
+
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( PluginMetricValue_Gauge value)?  gauge,TResult? Function( PluginMetricValue_Counter value)?  counter,TResult? Function( PluginMetricValue_Ratio value)?  ratio,TResult? Function( PluginMetricValue_Text value)?  text,TResult? Function( PluginMetricValue_State value)?  state,}){
+final _that = this;
+switch (_that) {
+case PluginMetricValue_Gauge() when gauge != null:
+return gauge(_that);case PluginMetricValue_Counter() when counter != null:
+return counter(_that);case PluginMetricValue_Ratio() when ratio != null:
+return ratio(_that);case PluginMetricValue_Text() when text != null:
+return text(_that);case PluginMetricValue_State() when state != null:
+return state(_that);case _:
+  return null;
+
+}
+}
+/// A variant of `when` that fallback to an `orElse` callback.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case _:
+///     return orElse();
+/// }
+/// ```
+
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( double value)?  gauge,TResult Function( BigInt value)?  counter,TResult Function( double value)?  ratio,TResult Function( String value)?  text,TResult Function( String value)?  state,required TResult orElse(),}) {final _that = this;
+switch (_that) {
+case PluginMetricValue_Gauge() when gauge != null:
+return gauge(_that.value);case PluginMetricValue_Counter() when counter != null:
+return counter(_that.value);case PluginMetricValue_Ratio() when ratio != null:
+return ratio(_that.value);case PluginMetricValue_Text() when text != null:
+return text(_that.value);case PluginMetricValue_State() when state != null:
+return state(_that.value);case _:
+  return orElse();
+
+}
+}
+/// A `switch`-like method, using callbacks.
+///
+/// As opposed to `map`, this offers destructuring.
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case Subclass2(:final field2):
+///     return ...;
+/// }
+/// ```
+
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( double value)  gauge,required TResult Function( BigInt value)  counter,required TResult Function( double value)  ratio,required TResult Function( String value)  text,required TResult Function( String value)  state,}) {final _that = this;
+switch (_that) {
+case PluginMetricValue_Gauge():
+return gauge(_that.value);case PluginMetricValue_Counter():
+return counter(_that.value);case PluginMetricValue_Ratio():
+return ratio(_that.value);case PluginMetricValue_Text():
+return text(_that.value);case PluginMetricValue_State():
+return state(_that.value);}
+}
+/// A variant of `when` that fallback to returning `null`
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case _:
+///     return null;
+/// }
+/// ```
+
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( double value)?  gauge,TResult? Function( BigInt value)?  counter,TResult? Function( double value)?  ratio,TResult? Function( String value)?  text,TResult? Function( String value)?  state,}) {final _that = this;
+switch (_that) {
+case PluginMetricValue_Gauge() when gauge != null:
+return gauge(_that.value);case PluginMetricValue_Counter() when counter != null:
+return counter(_that.value);case PluginMetricValue_Ratio() when ratio != null:
+return ratio(_that.value);case PluginMetricValue_Text() when text != null:
+return text(_that.value);case PluginMetricValue_State() when state != null:
+return state(_that.value);case _:
+  return null;
+
+}
+}
+
+}
+
+/// @nodoc
+
+
+class PluginMetricValue_Gauge extends PluginMetricValue {
+  const PluginMetricValue_Gauge({required this.value}): super._();
+  
+
+@override final  double value;
+
+/// Create a copy of PluginMetricValue
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$PluginMetricValue_GaugeCopyWith<PluginMetricValue_Gauge> get copyWith => _$PluginMetricValue_GaugeCopyWithImpl<PluginMetricValue_Gauge>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is PluginMetricValue_Gauge&&(identical(other.value, value) || other.value == value));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,value);
+}
+
+@override
+String toString() {
+    return 'PluginMetricValue.gauge(value: $value)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $PluginMetricValue_GaugeCopyWith<$Res> implements $PluginMetricValueCopyWith<$Res> {
+  factory $PluginMetricValue_GaugeCopyWith(PluginMetricValue_Gauge value, $Res Function(PluginMetricValue_Gauge) _then) = _$PluginMetricValue_GaugeCopyWithImpl;
+@useResult
+$Res call({
+ double value
+});
+
+
+
+
+}
+/// @nodoc
+class _$PluginMetricValue_GaugeCopyWithImpl<$Res>
+    implements $PluginMetricValue_GaugeCopyWith<$Res> {
+  _$PluginMetricValue_GaugeCopyWithImpl(this._self, this._then);
+
+  final PluginMetricValue_Gauge _self;
+  final $Res Function(PluginMetricValue_Gauge) _then;
+
+/// Create a copy of PluginMetricValue
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? value = null,}) {
+  return _then(PluginMetricValue_Gauge(
+value: null == value ? _self.value : value // ignore: cast_nullable_to_non_nullable
+as double,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class PluginMetricValue_Counter extends PluginMetricValue {
+  const PluginMetricValue_Counter({required this.value}): super._();
+  
+
+@override final  BigInt value;
+
+/// Create a copy of PluginMetricValue
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$PluginMetricValue_CounterCopyWith<PluginMetricValue_Counter> get copyWith => _$PluginMetricValue_CounterCopyWithImpl<PluginMetricValue_Counter>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is PluginMetricValue_Counter&&(identical(other.value, value) || other.value == value));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,value);
+}
+
+@override
+String toString() {
+    return 'PluginMetricValue.counter(value: $value)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $PluginMetricValue_CounterCopyWith<$Res> implements $PluginMetricValueCopyWith<$Res> {
+  factory $PluginMetricValue_CounterCopyWith(PluginMetricValue_Counter value, $Res Function(PluginMetricValue_Counter) _then) = _$PluginMetricValue_CounterCopyWithImpl;
+@useResult
+$Res call({
+ BigInt value
+});
+
+
+
+
+}
+/// @nodoc
+class _$PluginMetricValue_CounterCopyWithImpl<$Res>
+    implements $PluginMetricValue_CounterCopyWith<$Res> {
+  _$PluginMetricValue_CounterCopyWithImpl(this._self, this._then);
+
+  final PluginMetricValue_Counter _self;
+  final $Res Function(PluginMetricValue_Counter) _then;
+
+/// Create a copy of PluginMetricValue
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? value = null,}) {
+  return _then(PluginMetricValue_Counter(
+value: null == value ? _self.value : value // ignore: cast_nullable_to_non_nullable
+as BigInt,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class PluginMetricValue_Ratio extends PluginMetricValue {
+  const PluginMetricValue_Ratio({required this.value}): super._();
+  
+
+@override final  double value;
+
+/// Create a copy of PluginMetricValue
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$PluginMetricValue_RatioCopyWith<PluginMetricValue_Ratio> get copyWith => _$PluginMetricValue_RatioCopyWithImpl<PluginMetricValue_Ratio>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is PluginMetricValue_Ratio&&(identical(other.value, value) || other.value == value));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,value);
+}
+
+@override
+String toString() {
+    return 'PluginMetricValue.ratio(value: $value)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $PluginMetricValue_RatioCopyWith<$Res> implements $PluginMetricValueCopyWith<$Res> {
+  factory $PluginMetricValue_RatioCopyWith(PluginMetricValue_Ratio value, $Res Function(PluginMetricValue_Ratio) _then) = _$PluginMetricValue_RatioCopyWithImpl;
+@useResult
+$Res call({
+ double value
+});
+
+
+
+
+}
+/// @nodoc
+class _$PluginMetricValue_RatioCopyWithImpl<$Res>
+    implements $PluginMetricValue_RatioCopyWith<$Res> {
+  _$PluginMetricValue_RatioCopyWithImpl(this._self, this._then);
+
+  final PluginMetricValue_Ratio _self;
+  final $Res Function(PluginMetricValue_Ratio) _then;
+
+/// Create a copy of PluginMetricValue
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? value = null,}) {
+  return _then(PluginMetricValue_Ratio(
+value: null == value ? _self.value : value // ignore: cast_nullable_to_non_nullable
+as double,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class PluginMetricValue_Text extends PluginMetricValue {
+  const PluginMetricValue_Text({required this.value}): super._();
+  
+
+@override final  String value;
+
+/// Create a copy of PluginMetricValue
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$PluginMetricValue_TextCopyWith<PluginMetricValue_Text> get copyWith => _$PluginMetricValue_TextCopyWithImpl<PluginMetricValue_Text>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is PluginMetricValue_Text&&(identical(other.value, value) || other.value == value));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,value);
+}
+
+@override
+String toString() {
+    return 'PluginMetricValue.text(value: $value)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $PluginMetricValue_TextCopyWith<$Res> implements $PluginMetricValueCopyWith<$Res> {
+  factory $PluginMetricValue_TextCopyWith(PluginMetricValue_Text value, $Res Function(PluginMetricValue_Text) _then) = _$PluginMetricValue_TextCopyWithImpl;
+@useResult
+$Res call({
+ String value
+});
+
+
+
+
+}
+/// @nodoc
+class _$PluginMetricValue_TextCopyWithImpl<$Res>
+    implements $PluginMetricValue_TextCopyWith<$Res> {
+  _$PluginMetricValue_TextCopyWithImpl(this._self, this._then);
+
+  final PluginMetricValue_Text _self;
+  final $Res Function(PluginMetricValue_Text) _then;
+
+/// Create a copy of PluginMetricValue
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? value = null,}) {
+  return _then(PluginMetricValue_Text(
+value: null == value ? _self.value : value // ignore: cast_nullable_to_non_nullable
+as String,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class PluginMetricValue_State extends PluginMetricValue {
+  const PluginMetricValue_State({required this.value}): super._();
+  
+
+@override final  String value;
+
+/// Create a copy of PluginMetricValue
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$PluginMetricValue_StateCopyWith<PluginMetricValue_State> get copyWith => _$PluginMetricValue_StateCopyWithImpl<PluginMetricValue_State>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is PluginMetricValue_State&&(identical(other.value, value) || other.value == value));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,value);
+}
+
+@override
+String toString() {
+    return 'PluginMetricValue.state(value: $value)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $PluginMetricValue_StateCopyWith<$Res> implements $PluginMetricValueCopyWith<$Res> {
+  factory $PluginMetricValue_StateCopyWith(PluginMetricValue_State value, $Res Function(PluginMetricValue_State) _then) = _$PluginMetricValue_StateCopyWithImpl;
+@useResult
+$Res call({
+ String value
+});
+
+
+
+
+}
+/// @nodoc
+class _$PluginMetricValue_StateCopyWithImpl<$Res>
+    implements $PluginMetricValue_StateCopyWith<$Res> {
+  _$PluginMetricValue_StateCopyWithImpl(this._self, this._then);
+
+  final PluginMetricValue_State _self;
+  final $Res Function(PluginMetricValue_State) _then;
+
+/// Create a copy of PluginMetricValue
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? value = null,}) {
+  return _then(PluginMetricValue_State(
+value: null == value ? _self.value : value // ignore: cast_nullable_to_non_nullable
+as String,
+  ));
+}
+
+
+}
+
+/// @nodoc
 mixin _$PluginWatchEvent {
 
  String get id;

@@ -69,7 +69,7 @@ const WASM_API: u32 = 2;
 /// password the desk asks for each time), Agent mode's providers and keys,
 /// HTTP from the agent.
 const WEB_PERMISSIONS: &[&str] = &["notifications", "background"];
-const WASM_PERMISSIONS: &[&str] = &["notifications", "background", "status", "process", "root", "providers", "network"];
+const WASM_PERMISSIONS: &[&str] = &["notifications", "background", "status", "process", "root", "providers", "network", "metrics"];
 const TONES: &[&str] = &["berry", "soft", "ink", "sky", "teal", "violet", "amber", "leaf", "pale", "bright", "mist"];
 
 // -----------------------------------------------------------------------------
@@ -656,6 +656,9 @@ async fn put(state: &AppState, package: &Package, how: Install) -> Result<Option
             if let Some(sha) = before.filter(|sha| backend_sha_of(package).as_deref() != Some(sha)) {
                 state.apps.forget(&sha);
             }
+            if !app.approved_permissions.as_deref().is_some_and(|p| p.iter().any(|x| x == "metrics")) {
+                state.apps.remove_plugin_metrics(&app.id);
+            }
             Ok(Some(app))
         }
         Ok(None) => {
@@ -928,7 +931,8 @@ pub async fn remove(
             if let Some(sha) = backend {
                 state.apps.forget(&sha);
             }
-            // Its job ends before its folder goes: a script may be writing there.
+            // Its job ends before its folder and published metrics go so a
+            // finishing job cannot repopulate orphaned metric series.
             if let Some(job) = state.apps.end_jobs(&id) {
                 for _ in 0..50 {
                     if !job.job.running() {
@@ -937,6 +941,7 @@ pub async fn remove(
                     tokio::time::sleep(std::time::Duration::from_millis(100)).await;
                 }
             }
+            state.apps.remove_plugin_metrics(&id);
             let (apps, app) = (state.apps.clone(), id.to_string());
             let _ = tokio::task::spawn_blocking(move || apps.forget_data(&app)).await;
             audit(&req, &state, Action::Write, format!("app remove {}", id.as_str())).await;

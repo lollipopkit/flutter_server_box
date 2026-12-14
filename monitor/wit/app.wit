@@ -198,6 +198,54 @@ interface job {
   private-file: func(contents: list<u8>) -> result<string, error>;
 }
 
+/// Standard metric data plane shared across the host and plugins.
+interface metrics {
+  use types.{error};
+
+  variant metric-value {
+    gauge(f64),
+    counter(u64),
+    /// Normalized fraction in `0.0..=1.0`.
+    ratio(f64),
+    text(string),
+    state(string),
+  }
+
+  record metric-sample {
+    /// Namespaced key: host core metrics use `core.*`; plugins publish under
+    /// `plugin.<publisher>.<name>.*`.
+    key: string,
+    /// Optional key-value labels (e.g. `dev=nvme0n1`, `core=0`).
+    labels: list<tuple<string, string>>,
+    value: metric-value,
+    /// Unix epoch timestamp in milliseconds; `0` uses host current time.
+    ts-ms: u64,
+    unit: option<string>,
+  }
+
+  record series-point {
+    ts-ms: u64,
+    value: f64,
+  }
+
+  /// Publishes a batch of samples into the host metric store for the current
+  /// target server. Every key must fall under `plugin.<self-id>.*`.
+  publish: func(samples: list<metric-sample>) -> result<_, error>;
+
+  /// Queries latest samples matching [prefix]. Own `plugin.<self-id>.*`
+  /// metrics are always readable; reading `core.*` or other namespaces
+  /// requires the `status` permission.
+  query-latest: func(prefix: string) -> result<list<metric-sample>, error>;
+
+  /// Queries time-series points for numeric metric [key] within the last
+  /// [window-secs] seconds (`0` returns all retained points).
+  query-series: func(
+    key: string,
+    label-filter: list<tuple<string, string>>,
+    window-secs: u32,
+  ) -> result<list<series-point>, error>;
+}
+
 /// What every app imports; an app's world includes it and exports `api`
 /// and, when it has jobs, `jobs`.
 world imports {
@@ -205,4 +253,5 @@ world imports {
   import agent;
   import http;
   import job;
+  import metrics;
 }

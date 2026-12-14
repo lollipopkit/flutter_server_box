@@ -4,6 +4,7 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/foundation.dart' show listEquals, mapEquals, setEquals;
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+import 'package:server_box/core/plugin/plugin_metrics.dart';
 import 'package:server_box/core/route/route_planner.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/service/scoped_token.dart';
@@ -795,6 +796,13 @@ class ServersNotifier extends _$ServersNotifier {
         old.id != newSpi.id ||
         old.dialMode != newSpi.dialMode ||
         !listEquals(old.routes, newSpi.routes)) {
+      try {
+        ref
+            .read(pluginMetricsRevisionsProvider.notifier)
+            .removeTarget(old.id);
+      } catch (e, s) {
+        Loggers.app.warning('Clear plugin metrics for server ${old.id}', e, s);
+      }
       TryLimiter.reset(newSpi.id);
       if (!newManualDisconnected.contains(newSpi.id)) {
         unawaited(
@@ -981,6 +989,11 @@ class ServersNotifier extends _$ServersNotifier {
         await _clearServerData(id);
       } catch (e, s) {
         Loggers.app.warning('Clear auxiliary data for server $id', e, s);
+      }
+      try {
+        ref.read(pluginMetricsRevisionsProvider.notifier).removeTarget(id);
+      } catch (e, s) {
+        Loggers.app.warning('Clear plugin metrics for server $id', e, s);
       }
       try {
         Stores.setting.serverOrder.put(newOrder);

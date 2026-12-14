@@ -13,6 +13,7 @@ import 'package:server_box/core/local/device.dart';
 import 'package:server_box/core/local/server.dart';
 import 'package:server_box/core/plugin/plugin_bundled.dart';
 import 'package:server_box/core/plugin/plugin_kv.dart';
+import 'package:server_box/core/plugin/plugin_metrics.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/ssh/noninteractive.dart';
 import 'package:server_box/core/utils/privileged_exec.dart';
@@ -216,8 +217,9 @@ abstract interface class PluginFfiAdapter {
     String hookName,
     String argsJson,
     FutureOr<ffi.PluginHostReply> Function(String pluginId, ffi.PluginHostCall)
-    hostCall,
-  );
+    hostCall, {
+    String? targetId,
+  });
   Future<int> trimIdleInstances(Duration maxAge);
   String validateUiJson(String jsonStr);
 }
@@ -330,10 +332,12 @@ final class _RealPluginFfiAdapter implements PluginFfiAdapter {
     String hookName,
     String argsJson,
     FutureOr<ffi.PluginHostReply> Function(String pluginId, ffi.PluginHostCall)
-    hostCall,
-  ) => ffi.pluginDispatchHook(
+    hostCall, {
+    String? targetId,
+  }) => ffi.pluginDispatchHook(
     hookName: hookName,
     argsJson: argsJson,
+    targetId: targetId,
     hostCall: hostCall,
   );
 
@@ -661,6 +665,7 @@ final class PluginService {
       method: method,
       argsJson: jsonEncode(args),
       scope: _residentScopeFor(container, serverId),
+      targetId: serverId,
     );
     try {
       return await _ffi.invoke(
@@ -676,6 +681,22 @@ final class PluginService {
     } catch (e) {
       _emitDevLog(pluginId, 'error', '${kind.name}.$method failed: $e');
       rethrow;
+    } finally {
+      _syncMetricRevision(container, serverId);
+    }
+  }
+
+  static void _syncMetricRevision(
+    ProviderContainer container,
+    String? serverId,
+  ) {
+    if (serverId == null || serverId.isEmpty) return;
+    try {
+      container
+          .read(pluginMetricsRevisionsProvider.notifier)
+          .syncFromBackend(serverId);
+    } catch (_) {
+      // Container may already be disposed or uninitialized in bare tests.
     }
   }
 
@@ -730,16 +751,23 @@ final class PluginService {
     required String hookName,
     Map<String, Object?> args = const {},
     String? serverId,
-  }) => _ffi.dispatchHook(
-    hookName,
-    jsonEncode(args),
-    (pluginId, call) => handleHostCall(
-      container: container,
-      pluginId: pluginId,
-      serverId: serverId,
-      call: call,
-    ),
-  );
+  }) async {
+    try {
+      return await _ffi.dispatchHook(
+        hookName,
+        jsonEncode(args),
+        (pluginId, call) => handleHostCall(
+          container: container,
+          pluginId: pluginId,
+          serverId: serverId,
+          call: call,
+        ),
+        targetId: serverId,
+      );
+    } finally {
+      _syncMetricRevision(container, serverId);
+    }
+  }
 
   /// Downloads a `.fsba` archive from an HTTP(S) URL using bounded streaming
   /// (at most [maxPackageBytes]), enforcing a single total deadline and
@@ -995,6 +1023,7 @@ final class PluginService {
             kind: ffi.PluginExportKind.job,
             method: method,
             argsJson: jsonEncode(args),
+            targetId: serverId,
           ),
           cancel,
           (call) => handleHostCall(
@@ -1010,6 +1039,8 @@ final class PluginService {
       } on ffi.PluginBridgeError catch (e) {
         _emitDevLog(pluginId, 'error', 'job.$method: $e');
         rethrow;
+      } finally {
+        _syncMetricRevision(container, serverId);
       }
     }();
     return (cancel: cancel, result: future);

@@ -340,3 +340,92 @@ pub async fn sudo(req: HttpRequest, state: Arc<AppState>) -> Result<HttpResponse
     };
     Ok(HttpResponse::Ok().json(&json!({ "remembered": state.agent.sudo_password(caller.id).is_some() })))
 }
+
+#[derive(Deserialize)]
+pub struct MetricsLatestQuery {
+    #[serde(default)]
+    prefix: String,
+}
+
+#[derive(Deserialize)]
+pub struct MetricsSeriesQuery {
+    key: String,
+    #[serde(default)]
+    window_secs: u32,
+    #[serde(default)]
+    labels: Option<String>,
+}
+
+fn parse_label_query(raw: Option<&str>) -> Result<Vec<(String, String)>, String> {
+    let Some(raw) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(Vec::new());
+    };
+    if raw.starts_with('[') {
+        return serde_json::from_str::<Vec<(String, String)>>(raw)
+            .map_err(|e| format!("invalid labels json array: {e}"));
+    }
+    if raw.starts_with('{') {
+        let map = serde_json::from_str::<std::collections::BTreeMap<String, String>>(raw)
+            .map_err(|e| format!("invalid labels json object: {e}"))?;
+        return Ok(map.into_iter().collect());
+    }
+    let mut out = Vec::new();
+    for part in raw.split(',') {
+        let Some((k, v)) = part.split_once('=') else {
+            return Err(format!("expected key=value label pair, got `{part}`"));
+        };
+        out.push((k.trim().to_string(), v.trim().to_string()));
+    }
+    Ok(out)
+}
+
+/// `GET /api/v1/apps/metrics?prefix=` — returns latest metric samples from the
+/// shared plugin + core `MetricStore`.
+pub async fn metrics_latest(
+    req: HttpRequest,
+    query: web::types::Query<MetricsLatestQuery>,
+    state: Arc<AppState>,
+) -> Result<HttpResponse, WebError> {
+    require!(authz::jwt_caller(&req, &state).await);
+    let (revision, samples) = state
+        .apps
+        .metrics
+        .host_query_latest_with_revision("local", &query.prefix);
+    Ok(HttpResponse::Ok().json(&json!({
+        "revision": revision,
+        "samples": samples,
+    })))
+}
+
+/// `GET /api/v1/apps/metrics/series?key=&window_secs=&labels=` — returns
+/// ring-buffer time-series points for one exact `(key, labels)` series.
+pub async fn metrics_series(
+    req: HttpRequest,
+    query: web::types::Query<MetricsSeriesQuery>,
+    state: Arc<AppState>,
+) -> Result<HttpResponse, WebError> {
+    require!(authz::jwt_caller(&req, &state).await);
+    if query.key.trim().is_empty() {
+        return Ok(refusal(400, "invalidArgument", "key"));
+    }
+    let labels = match parse_label_query(query.labels.as_deref()) {
+        Ok(l) => l,
+        Err(msg) => return Ok(refusal(400, "invalidArgument", msg)),
+    };
+    let (revision, points) = match state.apps.metrics.host_query_series_with_revision(
+        "local",
+        &query.key,
+        labels,
+        query.window_secs,
+    ) {
+        Ok(res) => res,
+        Err(err) => {
+            let (code, message) = error_code(&err);
+            return Ok(refusal(400, code, message));
+        }
+    };
+    Ok(HttpResponse::Ok().json(&json!({
+        "revision": revision,
+        "points": points,
+    })))
+}
