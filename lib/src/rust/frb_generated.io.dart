@@ -1138,6 +1138,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<PluginMethodInfo> dco_decode_list_plugin_method_info(dynamic raw);
 
   @protected
+  List<PluginMetricSample> dco_decode_list_plugin_metric_sample(dynamic raw);
+
+  @protected
+  List<PluginSeriesPoint> dco_decode_list_plugin_series_point(dynamic raw);
+
+  @protected
   List<PowerAction> dco_decode_list_power_action(dynamic raw);
 
   @protected
@@ -1615,7 +1621,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PluginMethodInfo dco_decode_plugin_method_info(dynamic raw);
 
   @protected
+  PluginMetricSample dco_decode_plugin_metric_sample(dynamic raw);
+
+  @protected
+  PluginMetricValue dco_decode_plugin_metric_value(dynamic raw);
+
+  @protected
   PluginPreview dco_decode_plugin_preview(dynamic raw);
+
+  @protected
+  PluginSeriesPoint dco_decode_plugin_series_point(dynamic raw);
 
   @protected
   PluginWatchEvent dco_decode_plugin_watch_event(dynamic raw);
@@ -3179,6 +3194,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<PluginMetricSample> sse_decode_list_plugin_metric_sample(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<PluginSeriesPoint> sse_decode_list_plugin_series_point(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<PowerAction> sse_decode_list_power_action(SseDeserializer deserializer);
 
   @protected
@@ -3800,7 +3825,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PluginMethodInfo sse_decode_plugin_method_info(SseDeserializer deserializer);
 
   @protected
+  PluginMetricSample sse_decode_plugin_metric_sample(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PluginMetricValue sse_decode_plugin_metric_value(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   PluginPreview sse_decode_plugin_preview(SseDeserializer deserializer);
+
+  @protected
+  PluginSeriesPoint sse_decode_plugin_series_point(
+    SseDeserializer deserializer,
+  );
 
   @protected
   PluginWatchEvent sse_decode_plugin_watch_event(SseDeserializer deserializer);
@@ -5693,6 +5733,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_plugin_metric_sample(
+    List<PluginMetricSample> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_plugin_series_point(
+    List<PluginSeriesPoint> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_power_action(
     List<PowerAction> self,
     SseSerializer serializer,
@@ -6506,7 +6558,25 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_plugin_metric_sample(
+    PluginMetricSample self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_plugin_metric_value(
+    PluginMetricValue self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_plugin_preview(PluginPreview self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_plugin_series_point(
+    PluginSeriesPoint self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_plugin_watch_event(

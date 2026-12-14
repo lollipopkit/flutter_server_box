@@ -3,7 +3,7 @@ wit_bindgen::generate!({ path: ["../../../wit", "wit"], world: "test:probe/probe
 use exports::test::probe::api::{self, Echoed, Shade, Shape};
 use exports::test::probe::jobs;
 use sbm::app::types::Error;
-use sbm::app::{agent, host, http, job};
+use sbm::app::{agent, host, http, job, metrics};
 
 struct Probe;
 
@@ -87,6 +87,55 @@ impl api::Guest for Probe {
 
     fn own_dir() -> Result<String, Error> {
         host::data_dir()
+    }
+
+    fn publish_metric(
+        key: String,
+        label_key: Option<String>,
+        label_val: Option<String>,
+        value: f64,
+        unit: Option<String>,
+    ) -> Result<(), Error> {
+        let labels = match (label_key, label_val) {
+            (Some(k), Some(v)) => vec![(k, v)],
+            _ => vec![],
+        };
+        metrics::publish(&[metrics::MetricSample {
+            key,
+            labels,
+            value: metrics::MetricValue::Gauge(value),
+            ts_ms: 0,
+            unit,
+        }])
+    }
+
+    fn query_metrics(prefix: String) -> Result<Vec<(String, f64)>, Error> {
+        let samples = metrics::query_latest(&prefix)?;
+        Ok(samples
+            .into_iter()
+            .filter_map(|s| {
+                let v = match s.value {
+                    metrics::MetricValue::Gauge(v) | metrics::MetricValue::Ratio(v) => v,
+                    metrics::MetricValue::Counter(v) => v as f64,
+                    metrics::MetricValue::Text(_) | metrics::MetricValue::State(_) => return None,
+                };
+                Some((s.key, v))
+            })
+            .collect())
+    }
+
+    fn query_metric_series(
+        key: String,
+        label_key: Option<String>,
+        label_val: Option<String>,
+        window_secs: u32,
+    ) -> Result<Vec<(u64, f64)>, Error> {
+        let labels = match (label_key, label_val) {
+            (Some(k), Some(v)) => vec![(k, v)],
+            _ => vec![],
+        };
+        let pts = metrics::query_series(&key, &labels, window_secs)?;
+        Ok(pts.into_iter().map(|p| (p.ts_ms, p.value)).collect())
     }
 }
 

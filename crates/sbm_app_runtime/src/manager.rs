@@ -15,6 +15,7 @@ use tokio::sync::{broadcast, watch};
 use wasmtime::Engine;
 
 use crate::engine::{atomic_write_unique, remove_cached_component, shared_engine};
+use crate::metrics::MetricStore;
 use crate::package::{LoadedPackage, Manifest, PackageError, load_dev_dir, load_fsba};
 use crate::runtime::{AppHost, ComponentBackend, ExportKind, ExportedMethod, InvokeError};
 
@@ -248,6 +249,7 @@ pub struct PluginManager {
     /// newer registry snapshots.
     commit_lock: Mutex<()>,
     events: broadcast::Sender<PluginEvent>,
+    metrics: Arc<MetricStore>,
 }
 
 impl PluginManager {
@@ -256,6 +258,14 @@ impl PluginManager {
     }
 
     pub fn with_engine(root: PathBuf, engine: Engine) -> Result<Self, ManagerError> {
+        Self::with_engine_and_metrics(root, engine, Arc::new(MetricStore::new()))
+    }
+
+    pub fn with_engine_and_metrics(
+        root: PathBuf,
+        engine: Engine,
+        metrics: Arc<MetricStore>,
+    ) -> Result<Self, ManagerError> {
         std::fs::create_dir_all(root.join("packages"))?;
         std::fs::create_dir_all(root.join("cache"))?;
         let (events, _) = broadcast::channel(64);
@@ -265,9 +275,15 @@ impl PluginManager {
             state: Mutex::new(RegistryState::new()),
             commit_lock: Mutex::new(()),
             events,
+            metrics,
         };
         mgr.restore_from_disk();
         Ok(mgr)
+    }
+
+    /// Returns the shared host [`MetricStore`] backing `sbm:app/metrics`.
+    pub fn metrics(&self) -> Arc<MetricStore> {
+        self.metrics.clone()
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<PluginEvent> {
@@ -753,6 +769,9 @@ impl PluginManager {
         if let Some(old_be) = old_backend {
             old_be.trim_idle(std::time::Duration::ZERO);
         }
+        if !snapshot.enabled || !snapshot.approved_permissions.iter().any(|p| p == "metrics") {
+            self.metrics.remove_plugin(&snapshot.id);
+        }
         if let Some(old) = evict_digest {
             remove_cached_component(&old, &self.cache_dir());
         }
@@ -851,6 +870,9 @@ impl PluginManager {
 
         let _ = old_cancel.send(true);
         old_backend.trim_idle(std::time::Duration::ZERO);
+        if !snapshot.enabled || !snapshot.approved_permissions.iter().any(|p| p == "metrics") {
+            self.metrics.remove_plugin(&snapshot.id);
+        }
         if let Some(old) = evict_digest {
             remove_cached_component(&old, &self.cache_dir());
         }
@@ -893,6 +915,7 @@ impl PluginManager {
         if let Some((tx, backend)) = disabled_cleanup {
             let _ = tx.send(true);
             backend.trim_idle(std::time::Duration::ZERO);
+            self.metrics.remove_plugin(id);
         }
         let _ = self.events.send(PluginEvent::Toggled {
             id: id.to_string(),
@@ -940,6 +963,7 @@ impl PluginManager {
         };
         let _ = removed.scope_cancel.send(true);
         removed.backend.trim_idle(std::time::Duration::ZERO);
+        self.metrics.remove_plugin(id);
         if let Some(digest) = evict_digest {
             remove_cached_component(&digest, &self.cache_dir());
         }

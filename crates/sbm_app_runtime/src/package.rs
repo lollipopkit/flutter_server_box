@@ -28,6 +28,7 @@ pub const KNOWN_PERMISSIONS: &[&str] = &[
     "root",
     "providers",
     "network",
+    "metrics",
 ];
 
 /// Supported package manifest compatible with Monitor's `.fsba` format.

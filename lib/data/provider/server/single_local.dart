@@ -102,6 +102,7 @@ mixin _LocalStatus on _ScriptStatus {
       updateStatus(
         status,
         latency: (ms: latencyMs, transport: ServerTransport.local),
+        publishMetrics: true,
       );
     } catch (e, s) {
       Loggers.app.warning('Local status', e, s);

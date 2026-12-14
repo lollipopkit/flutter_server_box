@@ -94,6 +94,8 @@ pub struct Apps {
     jobs: Mutex<HashMap<String, Slot>>,
     pub calls: Arc<tokio::sync::Semaphore>,
     pub job_slots: Arc<tokio::sync::Semaphore>,
+    /// Shared per-host metric data plane (`sbm:app/metrics`).
+    pub metrics: Arc<sbm_app_runtime::metrics::MetricStore>,
     /// One pass over the shipped apps at a time (`api::apps::keep_first_party`).
     pub first_party: tokio::sync::Mutex<()>,
 }
@@ -108,7 +110,16 @@ impl Apps {
             Some(f) => std::path::absolute(Self::dir_beside(f)).unwrap_or_else(|_| Self::dir_beside(f)),
             None => std::env::temp_dir().join(format!("sbm-apps-{}", std::process::id())),
         };
-        Self { cache: dir.join("cache"), data: dir.join("data"), backends: Mutex::default(), jobs: Mutex::default(), calls: Arc::new(tokio::sync::Semaphore::new(MAX_CALLS)), job_slots: Arc::new(tokio::sync::Semaphore::new(MAX_JOBS)), first_party: tokio::sync::Mutex::const_new(()) }
+        Self {
+            cache: dir.join("cache"),
+            data: dir.join("data"),
+            backends: Mutex::default(),
+            jobs: Mutex::default(),
+            calls: Arc::new(tokio::sync::Semaphore::new(MAX_CALLS)),
+            job_slots: Arc::new(tokio::sync::Semaphore::new(MAX_JOBS)),
+            metrics: Arc::new(sbm_app_runtime::metrics::MetricStore::new()),
+            first_party: tokio::sync::Mutex::const_new(()),
+        }
     }
 
     /// The backend whose component's digest is [sha256], compiled from
@@ -143,6 +154,11 @@ impl Apps {
     pub fn trim_idle_instances(&self, max_age: std::time::Duration) -> usize {
         let backends: Vec<Arc<Backend>> = self.backends.locked().values().cloned().collect();
         backends.iter().map(|b| b.trim_idle(max_age)).sum()
+    }
+
+    /// Removes all metric series published by [app_id].
+    pub fn remove_plugin_metrics(&self, app_id: &str) {
+        self.metrics.remove_plugin(app_id);
     }
 
     /// [app]'s own folder, made (0700) when it is not there.

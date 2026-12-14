@@ -4,6 +4,7 @@
 pub mod clock;
 pub mod engine;
 pub mod manager;
+pub mod metrics;
 pub mod package;
 pub mod runtime;
 pub mod sign;

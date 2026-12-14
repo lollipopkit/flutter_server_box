@@ -424,6 +424,18 @@ impl AppHost for Ctx {
         }
     }
 
+    fn plugin_id(&self) -> Option<&str> {
+        Some(&self.grant.app)
+    }
+
+    fn metric_target(&self) -> Option<String> {
+        Some("local".to_string())
+    }
+
+    fn metric_store(&self) -> Option<Arc<sbm_app_runtime::metrics::MetricStore>> {
+        Some(self.grant.state.apps.metrics.clone())
+    }
+
     fn check_permission(&self, _perm: &str) -> Result<(), AppError> {
         self.grant.reach.clone().map_err(AppError::PermissionDenied)
     }

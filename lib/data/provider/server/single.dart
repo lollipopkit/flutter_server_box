@@ -9,6 +9,7 @@ import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:server_box/core/local/server.dart';
 import 'package:server_box/core/monitor/exec.dart';
+import 'package:server_box/core/plugin/plugin_metrics.dart';
 import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/ssh/auth.dart';
@@ -219,7 +220,11 @@ mixin _ServerCore on _$ServerNotifier {
   bool _isRefreshCurrent(int operation, Spi spi);
   bool _beginRefresh(Spi spi);
   void updateConnection(ServerConn conn);
-  void updateStatus(ServerStatus status, {StatusLatency? latency});
+  void updateStatus(
+    ServerStatus status, {
+    StatusLatency? latency,
+    bool publishMetrics = false,
+  });
   ServerStatus _copyStatus(
     ServerStatus source, {
     Err? err,
@@ -534,7 +539,11 @@ class ServerNotifier extends _$ServerNotifier
   /// the session up, so nothing else was going to, and the last good figure
   /// sat in the About card beside the error that replaced it.
   @override
-  void updateStatus(ServerStatus status, {StatusLatency? latency}) {
+  void updateStatus(
+    ServerStatus status, {
+    StatusLatency? latency,
+    bool publishMetrics = false,
+  }) {
     final sample = status.err != null ? null : latency;
     final transport = sample?.transport ?? state.activeTransport;
     final same = transport == state.activeTransport;
@@ -552,6 +561,9 @@ class ServerNotifier extends _$ServerNotifier
           : (same && state.activeRouteHasVia),
     );
     _rememberDist(status);
+    if (publishMetrics) {
+      publishCoreServerMetrics(ref, state.spi.id, status);
+    }
   }
 
   /// Files what this poll said the machine is running.

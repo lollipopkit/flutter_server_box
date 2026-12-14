@@ -20,6 +20,7 @@ use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 
 use crate::clock::{Clock, Timed};
 use crate::engine::{load_component_cached, shared_engine};
+use crate::metrics::{MetricSample, MetricStore, MetricValue, SeriesPoint};
 use crate::value;
 
 pub mod wit {
@@ -270,6 +271,22 @@ pub trait AppHost: Send + Sync + 'static {
         None
     }
 
+    /// Optional plugin identifier (`<publisher>.<name>`) used to enforce metric
+    /// namespace ownership (`plugin.<id>.*`).
+    fn plugin_id(&self) -> Option<&str> {
+        None
+    }
+
+    /// Optional logical target server ID scoping `sbm:app/metrics` reads/writes.
+    fn metric_target(&self) -> Option<String> {
+        None
+    }
+
+    /// Optional shared host [`MetricStore`] backing `sbm:app/metrics`.
+    fn metric_store(&self) -> Option<Arc<MetricStore>> {
+        None
+    }
+
     /// Additional host-side authorization check layered on top of manifest
     /// permissions (e.g. Monitor's transport/caller reach check).
     fn check_permission(&self, _perm: &str) -> Result<(), AppError> {
@@ -399,6 +416,7 @@ struct StoreState {
     clock: Arc<Mutex<Clock>>,
     open_http_lines: usize,
     cpu_timed_out: Arc<AtomicBool>,
+    metric_epochs: Option<(u64, u64)>,
 }
 
 impl StoreState {
@@ -408,6 +426,7 @@ impl StoreState {
         permissions: Vec<String>,
         clock: Arc<Mutex<Clock>>,
         cpu_timed_out: Arc<AtomicBool>,
+        metric_epochs: Option<(u64, u64)>,
     ) {
         self.host = host;
         self.permissions = permissions;
@@ -415,6 +434,7 @@ impl StoreState {
         self.used_root = false;
         self.clock = clock;
         self.cpu_timed_out = cpu_timed_out;
+        self.metric_epochs = metric_epochs;
     }
 
     fn detach(&mut self) {
@@ -422,6 +442,7 @@ impl StoreState {
         self.permissions.clear();
         self.clock = Arc::new(Mutex::new(Clock::default()));
         self.cpu_timed_out = Arc::new(AtomicBool::new(false));
+        self.metric_epochs = None;
     }
 
     fn require(&self, perm: &str) -> Result<(), AppError> {
@@ -596,6 +617,144 @@ impl wit::sbm::app::job::Host for StoreState {
             self.require("root")?;
         }
         self.host.job_private_file(contents).await
+    }
+}
+
+fn from_wit_metric_value(v: wit::sbm::app::metrics::MetricValue) -> MetricValue {
+    use wit::sbm::app::metrics::MetricValue as WitVal;
+    match v {
+        WitVal::Gauge(x) => MetricValue::Gauge(x),
+        WitVal::Counter(x) => MetricValue::Counter(x),
+        WitVal::Ratio(x) => MetricValue::Ratio(x),
+        WitVal::Text(x) => MetricValue::Text(x),
+        WitVal::State(x) => MetricValue::State(x),
+    }
+}
+
+fn to_wit_metric_value(v: MetricValue) -> wit::sbm::app::metrics::MetricValue {
+    use wit::sbm::app::metrics::MetricValue as WitVal;
+    match v {
+        MetricValue::Gauge(x) => WitVal::Gauge(x),
+        MetricValue::Counter(x) => WitVal::Counter(x),
+        MetricValue::Ratio(x) => WitVal::Ratio(x),
+        MetricValue::Text(x) => WitVal::Text(x),
+        MetricValue::State(x) => WitVal::State(x),
+    }
+}
+
+fn from_wit_sample(s: wit::sbm::app::metrics::MetricSample) -> MetricSample {
+    MetricSample {
+        key: s.key,
+        labels: s.labels,
+        value: from_wit_metric_value(s.value),
+        ts_ms: s.ts_ms,
+        unit: s.unit,
+    }
+}
+
+fn to_wit_sample(s: MetricSample) -> wit::sbm::app::metrics::MetricSample {
+    wit::sbm::app::metrics::MetricSample {
+        key: s.key,
+        labels: s.labels,
+        value: to_wit_metric_value(s.value),
+        ts_ms: s.ts_ms,
+        unit: s.unit,
+    }
+}
+
+fn to_wit_series_point(p: SeriesPoint) -> wit::sbm::app::metrics::SeriesPoint {
+    wit::sbm::app::metrics::SeriesPoint {
+        ts_ms: p.ts_ms,
+        value: p.value,
+    }
+}
+
+impl wit::sbm::app::metrics::Host for StoreState {
+    async fn publish(
+        &mut self,
+        samples: Vec<wit::sbm::app::metrics::MetricSample>,
+    ) -> Result<(), AppError> {
+        self.require("metrics")?;
+        let store = self
+            .host
+            .metric_store()
+            .ok_or_else(|| AppError::Unavailable("metricsUnavailable".into()))?;
+        let target = self
+            .host
+            .metric_target()
+            .filter(|t| !t.is_empty())
+            .ok_or_else(|| AppError::FailedPrecondition("noTarget".into()))?;
+        let plugin_id = self
+            .host
+            .plugin_id()
+            .filter(|id| !id.is_empty())
+            .ok_or_else(|| AppError::PermissionDenied("unknownPlugin".into()))?;
+        let converted: Vec<MetricSample> = samples.into_iter().map(from_wit_sample).collect();
+        match self.metric_epochs {
+            Some((exp_target, exp_plugin)) => store
+                .publish_plugin_checked(&target, plugin_id, exp_target, exp_plugin, converted)
+                .map(|_| ()),
+            None => store.publish_plugin(&target, plugin_id, converted).map(|_| ()),
+        }
+    }
+
+    async fn query_latest(
+        &mut self,
+        prefix: String,
+    ) -> Result<Vec<wit::sbm::app::metrics::MetricSample>, AppError> {
+        let store = self
+            .host
+            .metric_store()
+            .ok_or_else(|| AppError::Unavailable("metricsUnavailable".into()))?;
+        let Some(target) = self.host.metric_target().filter(|t| !t.is_empty()) else {
+            return Ok(Vec::new());
+        };
+        let plugin_id = self.host.plugin_id().unwrap_or("");
+        let own_prefix = format!("plugin.{plugin_id}.");
+        let has_status = if !prefix.starts_with(&own_prefix)
+            && self.permissions.iter().any(|p| p == "status")
+        {
+            // Preserve host-level transport errors (e.g. Monitor's `insecure_transport`)
+            // when the plugin has been granted `status` and reads outside its own namespace.
+            self.host.check_permission("status")?;
+            true
+        } else {
+            false
+        };
+        let samples = store.query_latest_for_plugin(&target, &prefix, plugin_id, has_status)?;
+        Ok(samples.into_iter().map(to_wit_sample).collect())
+    }
+
+    async fn query_series(
+        &mut self,
+        key: String,
+        label_filter: Vec<(String, String)>,
+        window_secs: u32,
+    ) -> Result<Vec<wit::sbm::app::metrics::SeriesPoint>, AppError> {
+        let store = self
+            .host
+            .metric_store()
+            .ok_or_else(|| AppError::Unavailable("metricsUnavailable".into()))?;
+        let Some(target) = self.host.metric_target().filter(|t| !t.is_empty()) else {
+            return Ok(Vec::new());
+        };
+        let plugin_id = self.host.plugin_id().unwrap_or("");
+        let own_prefix = format!("plugin.{plugin_id}.");
+        let has_status = if key.starts_with(&own_prefix) {
+            false
+        } else {
+            self.require("status")?;
+            true
+        };
+        let points = store.query_series_for_plugin(
+            &target,
+            &key,
+            label_filter,
+            window_secs,
+            plugin_id,
+            has_status,
+        )?;
+        Ok(points.into_iter().map(to_wit_series_point).collect())
     }
 }
 
@@ -1023,6 +1182,11 @@ impl ComponentBackend {
         let pool = &self.pool;
 
         let canonical_perms = canonical_permissions(&permissions);
+        let metric_epochs = host.metric_store().map(|s| {
+            let t_epoch = host.metric_target().as_deref().map_or(0, |t| s.target_epoch(t));
+            let p_epoch = host.plugin_id().map_or(0, |p| s.plugin_epoch(p));
+            (t_epoch, p_epoch)
+        });
         let run = async move {
             let map_trap = |e: wasmtime::Error| {
                 if cpu_flag.load(Ordering::Acquire) {
@@ -1040,7 +1204,7 @@ impl ComponentBackend {
             let (mut store, instance) = if let Some(mut slot) = checked_out {
                 slot.store
                     .data_mut()
-                    .rebind(host, permissions, run_clock, cpu_timed_out);
+                    .rebind(host, permissions, run_clock, cpu_timed_out, metric_epochs);
                 slot.store.set_epoch_deadline(1);
                 let store = slot.store;
                 let instance = slot.instance;
@@ -1059,6 +1223,7 @@ impl ComponentBackend {
                     clock: run_clock,
                     open_http_lines: 0,
                     cpu_timed_out,
+                    metric_epochs,
                 };
                 let mut store = Store::new(&engine, state);
                 store.limiter(|s| &mut s.limits);

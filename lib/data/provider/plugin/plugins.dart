@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/plugin/plugin_dev_server.dart';
 import 'package:server_box/core/plugin/plugin_hooks.dart';
+import 'package:server_box/core/plugin/plugin_metrics.dart';
 import 'package:server_box/core/plugin/plugin_service.dart';
 import 'package:server_box/core/plugin/plugin_web_preview.dart';
 import 'package:server_box/src/rust/api/plugin.dart' as ffi;
@@ -231,6 +232,9 @@ class PluginsNotifier extends AsyncNotifier<PluginsState> {
               ffi.PluginWatchEvent_PermissionsChanged() ||
               ffi.PluginWatchEvent_Toggled() ||
               ffi.PluginWatchEvent_Removed():
+            ref
+                .read(pluginMetricsRevisionsProvider.notifier)
+                .syncAllFromBackend();
             await _reloadList(svc, clearReloadError: true);
         }
       }
@@ -329,12 +333,16 @@ class PluginsNotifier extends AsyncNotifier<PluginsState> {
   Future<void> setEnabled(String id, {required bool enabled}) async {
     final svc = ref.read(pluginServiceProvider);
     await svc.setEnabled(id, enabled: enabled);
+    if (!enabled) {
+      ref.read(pluginMetricsRevisionsProvider.notifier).syncAllFromBackend();
+    }
     if (!_disposed) await _reloadList(svc);
   }
 
   Future<void> remove(String id) async {
     final svc = ref.read(pluginServiceProvider);
     await svc.remove(id);
+    ref.read(pluginMetricsRevisionsProvider.notifier).syncAllFromBackend();
     if (!_disposed) await _reloadList(svc);
   }
 }

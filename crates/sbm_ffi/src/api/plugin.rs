@@ -7,11 +7,15 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use flutter_rust_bridge::{frb, DartFnFuture};
+use sbm_app_runtime::engine::shared_engine;
 use sbm_app_runtime::manager::{
     InvokeFailure, ManagerError, PackagePreview, PluginEvent, PluginManager, PluginSnapshot,
 };
+use sbm_app_runtime::metrics::{MetricSample, MetricStore, MetricValue, SeriesPoint};
 use sbm_app_runtime::package::PackageError;
-use sbm_app_runtime::runtime::{wit, AppError, AppHost, ExecOutput, ExportKind, ExportedMethod, InvokeError};
+use sbm_app_runtime::runtime::{
+    wit, AppError, AppHost, ExecOutput, ExportKind, ExportedMethod, InvokeError,
+};
 use sbm_app_runtime::ui::{
     parse_ui_action_result, parse_ui_action_result_str, parse_ui_spec, parse_ui_spec_str,
     parse_ui_tree, parse_ui_tree_str,
@@ -26,9 +30,16 @@ struct RuntimeSlot {
 }
 
 static RUNTIME: OnceLock<Mutex<Option<RuntimeSlot>>> = OnceLock::new();
+static SHARED_METRICS: OnceLock<Arc<MetricStore>> = OnceLock::new();
 
 fn slot_lock() -> &'static Mutex<Option<RuntimeSlot>> {
     RUNTIME.get_or_init(|| Mutex::new(None))
+}
+
+fn shared_metrics() -> Arc<MetricStore> {
+    SHARED_METRICS
+        .get_or_init(|| Arc::new(MetricStore::new()))
+        .clone()
 }
 
 async fn get_manager() -> Result<Arc<PluginManager>, PluginBridgeError> {
@@ -399,9 +410,11 @@ pub struct PluginInvokeRequest {
     pub kind: PluginExportKind,
     pub method: String,
     pub args_json: String,
-    /// Optional isolation scope (e.g. server ID) enabling resident Wasmtime
-    /// instance reuse across calls targeting the same server.
+    /// Optional isolation scope (e.g. server ID + target fingerprint) enabling
+    /// resident Wasmtime instance reuse across calls targeting the same server.
     pub scope: Option<String>,
+    /// Optional canonical target server ID used to partition `sbm:app/metrics`.
+    pub target_id: Option<String>,
 }
 
 type HostCallback = dyn Fn(PluginHostCall) -> DartFnFuture<PluginHostReply> + Send + Sync;
@@ -409,7 +422,10 @@ type HostCallback = dyn Fn(PluginHostCall) -> DartFnFuture<PluginHostReply> + Se
 #[frb(ignore)]
 struct DartHostBridge {
     callback: Arc<HostCallback>,
+    plugin_id: String,
     scope: Option<String>,
+    target_id: Option<String>,
+    metrics: Arc<MetricStore>,
 }
 
 fn reply_err(r: PluginHostReply) -> AppError {
@@ -426,6 +442,18 @@ fn reply_err(r: PluginHostReply) -> AppError {
 impl AppHost for DartHostBridge {
     fn resident_key(&self) -> Option<String> {
         self.scope.clone()
+    }
+
+    fn plugin_id(&self) -> Option<&str> {
+        Some(self.plugin_id.as_str())
+    }
+
+    fn metric_target(&self) -> Option<String> {
+        self.target_id.clone()
+    }
+
+    fn metric_store(&self) -> Option<Arc<MetricStore>> {
+        Some(self.metrics.clone())
     }
 
     async fn log(&self, level: wit::sbm::app::host::Level, message: String) {
@@ -522,7 +550,10 @@ pub async fn plugin_init(root_dir: String) -> Result<(), PluginBridgeError> {
         return Ok(());
     }
     let root = PathBuf::from(root_dir);
-    let mgr = tokio::task::spawn_blocking(move || PluginManager::new(root))
+    let metrics = shared_metrics();
+    let mgr = tokio::task::spawn_blocking(move || {
+        PluginManager::with_engine_and_metrics(root, shared_engine().clone(), metrics)
+    })
         .await
         .map_err(|e| PluginBridgeError::Io { detail: e.to_string() })??;
     let mgr = Arc::new(mgr);
@@ -666,7 +697,10 @@ async fn invoke_inner(
     };
     let host: Arc<dyn AppHost> = Arc::new(DartHostBridge {
         callback: Arc::new(host_call),
+        plugin_id: req.plugin_id.clone(),
         scope: req.scope.clone(),
+        target_id: req.target_id.clone(),
+        metrics: mgr.metrics(),
     });
     let val = mgr
         .invoke_cancellable(&req.plugin_id, req.kind.into(), &req.method, &args, host, cancel)
@@ -735,6 +769,7 @@ pub async fn plugin_invoke_cancellable(
 pub async fn plugin_dispatch_hook(
     hook_name: String,
     args_json: String,
+    target_id: Option<String>,
     host_call: impl Fn(String, PluginHostCall) -> DartFnFuture<PluginHostReply> + Send + Sync + 'static,
 ) -> Result<Vec<String>, PluginBridgeError> {
     let mgr = get_manager().await?;
@@ -745,13 +780,18 @@ pub async fn plugin_dispatch_hook(
             .map_err(|e| PluginBridgeError::InvalidArguments { detail: e.to_string() })?
     };
     let shared_cb = Arc::new(host_call);
+    let metrics = mgr.metrics();
     let results = mgr
         .dispatch_hook(&hook_name, &args, |plugin_id| {
             let pid = plugin_id.to_string();
             let cb = shared_cb.clone();
+            let cb_pid = pid.clone();
             Arc::new(DartHostBridge {
-                callback: Arc::new(move |call| cb(pid.clone(), call)),
+                callback: Arc::new(move |call| cb(cb_pid.clone(), call)),
+                plugin_id: pid,
                 scope: None,
+                target_id: target_id.clone(),
+                metrics: metrics.clone(),
             })
         })
         .await;
@@ -772,6 +812,148 @@ pub async fn plugin_dispatch_hook(
 pub async fn plugin_trim_idle_instances(max_age_secs: u64) -> Result<u64, PluginBridgeError> {
     let mgr = get_manager().await?;
     Ok(mgr.trim_idle_instances(std::time::Duration::from_secs(max_age_secs)) as u64)
+}
+
+/// Typed metric value mirrored from `sbm:app/metrics`.
+#[derive(Debug, Clone, PartialEq)]
+pub enum PluginMetricValue {
+    Gauge { value: f64 },
+    Counter { value: u64 },
+    Ratio { value: f64 },
+    Text { value: String },
+    State { value: String },
+}
+
+impl From<PluginMetricValue> for MetricValue {
+    fn from(v: PluginMetricValue) -> Self {
+        match v {
+            PluginMetricValue::Gauge { value } => Self::Gauge(value),
+            PluginMetricValue::Counter { value } => Self::Counter(value),
+            PluginMetricValue::Ratio { value } => Self::Ratio(value),
+            PluginMetricValue::Text { value } => Self::Text(value),
+            PluginMetricValue::State { value } => Self::State(value),
+        }
+    }
+}
+
+impl From<MetricValue> for PluginMetricValue {
+    fn from(v: MetricValue) -> Self {
+        match v {
+            MetricValue::Gauge(value) => Self::Gauge { value },
+            MetricValue::Counter(value) => Self::Counter { value },
+            MetricValue::Ratio(value) => Self::Ratio { value },
+            MetricValue::Text(value) => Self::Text { value },
+            MetricValue::State(value) => Self::State { value },
+        }
+    }
+}
+
+/// Single metric sample mirrored from `sbm:app/metrics`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PluginMetricSample {
+    pub key: String,
+    pub labels: Vec<(String, String)>,
+    pub value: PluginMetricValue,
+    pub ts_ms: u64,
+    pub unit: Option<String>,
+}
+
+impl From<PluginMetricSample> for MetricSample {
+    fn from(s: PluginMetricSample) -> Self {
+        Self {
+            key: s.key,
+            labels: s.labels,
+            value: s.value.into(),
+            ts_ms: s.ts_ms,
+            unit: s.unit,
+        }
+    }
+}
+
+impl From<MetricSample> for PluginMetricSample {
+    fn from(s: MetricSample) -> Self {
+        Self {
+            key: s.key,
+            labels: s.labels,
+            value: s.value.into(),
+            ts_ms: s.ts_ms,
+            unit: s.unit,
+        }
+    }
+}
+
+/// Single point in a numeric metric's time-series ring buffer.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PluginSeriesPoint {
+    pub ts_ms: u64,
+    pub value: f64,
+}
+
+impl From<SeriesPoint> for PluginSeriesPoint {
+    fn from(p: SeriesPoint) -> Self {
+        Self { ts_ms: p.ts_ms, value: p.value }
+    }
+}
+
+/// Publishes host-owned `core.*` metric samples for [target_id] and returns the
+/// target's updated monotonic revision.
+#[frb(sync)]
+pub fn plugin_metrics_publish_core(
+    target_id: String,
+    samples: Vec<PluginMetricSample>,
+) -> Result<u64, PluginBridgeError> {
+    let store = shared_metrics();
+    let converted: Vec<MetricSample> = samples.into_iter().map(Into::into).collect();
+    store
+        .publish_core(&target_id, converted)
+        .map_err(|err| match err {
+            AppError::PermissionDenied(permission) => PluginBridgeError::PermissionDenied { permission },
+            other => {
+                let (code, message) = InvokeError::app_error_code(&other);
+                PluginBridgeError::AppError { code: code.to_string(), message }
+            }
+        })
+}
+
+/// Synchronously reads latest metric samples matching [prefix] for [target_id].
+#[frb(sync)]
+pub fn plugin_metrics_query_latest(
+    target_id: String,
+    prefix: String,
+) -> Vec<PluginMetricSample> {
+    shared_metrics()
+        .host_query_latest(&target_id, &prefix)
+        .into_iter()
+        .map(Into::into)
+        .collect()
+}
+
+/// Synchronously reads ring-buffer points for exact `(key, labels)` within
+/// [window_secs] (`0` returns all buffered points).
+#[frb(sync)]
+pub fn plugin_metrics_query_series(
+    target_id: String,
+    key: String,
+    labels: Vec<(String, String)>,
+    window_secs: u32,
+) -> Vec<PluginSeriesPoint> {
+    shared_metrics()
+        .host_query_series(&target_id, &key, labels, window_secs)
+        .into_iter()
+        .map(Into::into)
+        .collect()
+}
+
+/// Returns the monotonic metric revision counter for [target_id].
+#[frb(sync)]
+pub fn plugin_metrics_revision(target_id: String) -> u64 {
+    shared_metrics().revision(&target_id)
+}
+
+/// Releases all metric state buffered for [target_id].
+#[frb(sync)]
+pub fn plugin_metrics_remove_target(target_id: String) {
+    shared_metrics().remove_target(&target_id);
 }
 
 /// Validates a declarative native UI JSON tree against `sbm_app_runtime::ui`

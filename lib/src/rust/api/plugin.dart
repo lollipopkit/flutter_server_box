@@ -9,9 +9,9 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 part 'plugin.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `get_manager`, `invoke_inner`, `reply_err`, `slot_lock`
+// These functions are ignored because they are not marked as `pub`: `get_manager`, `invoke_inner`, `reply_err`, `shared_metrics`, `slot_lock`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `DartHostBridge`, `RuntimeSlot`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `exec_root`, `exec`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `http_fetch`, `job_line`, `job_private_file`, `job_run_root`, `job_run`, `kv_get`, `kv_remove`, `kv_set`, `log`, `resident_key`, `status`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `exec_root`, `exec`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `http_fetch`, `job_line`, `job_private_file`, `job_run_root`, `job_run`, `kv_get`, `kv_remove`, `kv_set`, `log`, `metric_store`, `metric_target`, `plugin_id`, `resident_key`, `status`
 
 /// Allocates a fresh cancellation token for [`plugin_invoke_cancellable`].
 PluginCancelToken pluginCancelToken() =>
@@ -132,10 +132,12 @@ Future<String> pluginInvokeCancellable({
 Future<List<String>> pluginDispatchHook({
   required String hookName,
   required String argsJson,
+  String? targetId,
   required FutureOr<PluginHostReply> Function(String, PluginHostCall) hostCall,
 }) => RustLib.instance.api.crateApiPluginPluginDispatchHook(
   hookName: hookName,
   argsJson: argsJson,
+  targetId: targetId,
   hostCall: hostCall,
 );
 
@@ -145,6 +147,49 @@ Future<BigInt> pluginTrimIdleInstances({required BigInt maxAgeSecs}) => RustLib
     .instance
     .api
     .crateApiPluginPluginTrimIdleInstances(maxAgeSecs: maxAgeSecs);
+
+/// Publishes host-owned `core.*` metric samples for [target_id] and returns the
+/// target's updated monotonic revision.
+BigInt pluginMetricsPublishCore({
+  required String targetId,
+  required List<PluginMetricSample> samples,
+}) => RustLib.instance.api.crateApiPluginPluginMetricsPublishCore(
+  targetId: targetId,
+  samples: samples,
+);
+
+/// Synchronously reads latest metric samples matching [prefix] for [target_id].
+List<PluginMetricSample> pluginMetricsQueryLatest({
+  required String targetId,
+  required String prefix,
+}) => RustLib.instance.api.crateApiPluginPluginMetricsQueryLatest(
+  targetId: targetId,
+  prefix: prefix,
+);
+
+/// Synchronously reads ring-buffer points for exact `(key, labels)` within
+/// [window_secs] (`0` returns all buffered points).
+List<PluginSeriesPoint> pluginMetricsQuerySeries({
+  required String targetId,
+  required String key,
+  required List<(String, String)> labels,
+  required int windowSecs,
+}) => RustLib.instance.api.crateApiPluginPluginMetricsQuerySeries(
+  targetId: targetId,
+  key: key,
+  labels: labels,
+  windowSecs: windowSecs,
+);
+
+/// Returns the monotonic metric revision counter for [target_id].
+BigInt pluginMetricsRevision({required String targetId}) => RustLib.instance.api
+    .crateApiPluginPluginMetricsRevision(targetId: targetId);
+
+/// Releases all metric state buffered for [target_id].
+void pluginMetricsRemoveTarget({required String targetId}) => RustLib
+    .instance
+    .api
+    .crateApiPluginPluginMetricsRemoveTarget(targetId: targetId);
 
 /// Validates a declarative native UI JSON tree against `sbm_app_runtime::ui`
 /// depth, node-count, and payload-size bounds, returning canonical JSON.
@@ -406,9 +451,12 @@ class PluginInvokeRequest {
   final String method;
   final String argsJson;
 
-  /// Optional isolation scope (e.g. server ID) enabling resident Wasmtime
-  /// instance reuse across calls targeting the same server.
+  /// Optional isolation scope (e.g. server ID + target fingerprint) enabling
+  /// resident Wasmtime instance reuse across calls targeting the same server.
   final String? scope;
+
+  /// Optional canonical target server ID used to partition `sbm:app/metrics`.
+  final String? targetId;
 
   const PluginInvokeRequest({
     required this.pluginId,
@@ -416,6 +464,7 @@ class PluginInvokeRequest {
     required this.method,
     required this.argsJson,
     this.scope,
+    this.targetId,
   });
 
   @override
@@ -424,7 +473,8 @@ class PluginInvokeRequest {
       kind.hashCode ^
       method.hashCode ^
       argsJson.hashCode ^
-      scope.hashCode;
+      scope.hashCode ^
+      targetId.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -435,7 +485,8 @@ class PluginInvokeRequest {
           kind == other.kind &&
           method == other.method &&
           argsJson == other.argsJson &&
-          scope == other.scope;
+          scope == other.scope &&
+          targetId == other.targetId;
 }
 
 enum PluginLogLevel { debug, info, warn, error }
@@ -462,6 +513,58 @@ class PluginMethodInfo {
           kind == other.kind &&
           name == other.name &&
           params == other.params;
+}
+
+/// Single metric sample mirrored from `sbm:app/metrics`.
+class PluginMetricSample {
+  final String key;
+  final List<(String, String)> labels;
+  final PluginMetricValue value;
+  final BigInt tsMs;
+  final String? unit;
+
+  const PluginMetricSample({
+    required this.key,
+    required this.labels,
+    required this.value,
+    required this.tsMs,
+    this.unit,
+  });
+
+  @override
+  int get hashCode =>
+      key.hashCode ^
+      labels.hashCode ^
+      value.hashCode ^
+      tsMs.hashCode ^
+      unit.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PluginMetricSample &&
+          runtimeType == other.runtimeType &&
+          key == other.key &&
+          labels == other.labels &&
+          value == other.value &&
+          tsMs == other.tsMs &&
+          unit == other.unit;
+}
+
+@freezed
+sealed class PluginMetricValue with _$PluginMetricValue {
+  const PluginMetricValue._();
+
+  const factory PluginMetricValue.gauge({required double value}) =
+      PluginMetricValue_Gauge;
+  const factory PluginMetricValue.counter({required BigInt value}) =
+      PluginMetricValue_Counter;
+  const factory PluginMetricValue.ratio({required double value}) =
+      PluginMetricValue_Ratio;
+  const factory PluginMetricValue.text({required String value}) =
+      PluginMetricValue_Text;
+  const factory PluginMetricValue.state({required String value}) =
+      PluginMetricValue_State;
 }
 
 class PluginPreview {
@@ -513,6 +616,25 @@ class PluginPreview {
           permissions == other.permissions &&
           signer == other.signer &&
           hasWebUi == other.hasWebUi;
+}
+
+/// Single point in a numeric metric's time-series ring buffer.
+class PluginSeriesPoint {
+  final BigInt tsMs;
+  final double value;
+
+  const PluginSeriesPoint({required this.tsMs, required this.value});
+
+  @override
+  int get hashCode => tsMs.hashCode ^ value.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PluginSeriesPoint &&
+          runtimeType == other.runtimeType &&
+          tsMs == other.tsMs &&
+          value == other.value;
 }
 
 @freezed
