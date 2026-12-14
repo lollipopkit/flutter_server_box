@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/data/model/route/credential.dart' as route;
@@ -19,52 +21,14 @@ Map<String, (String, bool, Object?)> _nodeColumns() => {
     ),
 };
 
-/// Replaces `node` with the exact v53 shape (before `alias` existed).
-void _replaceWithV53NodeTable() {
+/// `node` as v53 created it: the DDL that release's Drift wrote, kept in
+/// `test/fixtures/schema/node_v53.sql` and never regenerated.
+Future<void> _createV53NodeTable() async {
+  await createTables(SqliteDb.instance);
   final db = SqliteDb.instance;
   db.execute('PRAGMA foreign_keys = OFF;');
   db.execute('DROP TABLE IF EXISTS node;');
-  db.execute('''
-CREATE TABLE "node" (
-  "updated_at" INTEGER NOT NULL DEFAULT 0,
-  "rev" INTEGER NOT NULL DEFAULT 0,
-  "id" TEXT NOT NULL,
-  "kind" TEXT NOT NULL,
-  "name" TEXT NULL,
-  "owner_server_id" TEXT NULL REFERENCES server (id) ON DELETE CASCADE,
-  "held" INTEGER NOT NULL DEFAULT 0 CHECK ("held" IN (0, 1)),
-  "via" TEXT NULL,
-  "credential_id" TEXT NULL,
-  "credential_kind" TEXT NULL,
-  "account_id" TEXT NULL,
-  "host" TEXT NULL,
-  "port" INTEGER NULL,
-  "legacy_algorithms" INTEGER NOT NULL DEFAULT 0 CHECK ("legacy_algorithms" IN (0, 1)),
-  "control_path" TEXT NULL,
-  "url" TEXT NULL,
-  "cert_sha256" TEXT NULL,
-  "allow_insecure" INTEGER NOT NULL DEFAULT 0 CHECK ("allow_insecure" IN (0, 1)),
-  "proxy_type" TEXT NULL,
-  "tailcat_address" TEXT NULL,
-  "tailcat_derp_map_url" TEXT NULL,
-  "command" TEXT NULL,
-  PRIMARY KEY ("id"),
-  FOREIGN KEY (via) REFERENCES node (id) ON DELETE NO ACTION DEFERRABLE INITIALLY DEFERRED,
-  FOREIGN KEY (credential_id, credential_kind) REFERENCES credential (id, kind) ON DELETE NO ACTION DEFERRABLE INITIALLY DEFERRED,
-  FOREIGN KEY (account_id) REFERENCES tailscale_account (id) ON DELETE NO ACTION DEFERRABLE INITIALLY DEFERRED,
-  CHECK (kind IN ('ssh', 'monitor', 'proxy', 'tailscale', 'tailcat', 'command', 'local')),
-  CHECK ((name IS NULL AND owner_server_id IS NOT NULL) OR (name IS NOT NULL AND owner_server_id IS NULL)),
-  CHECK (port IS NULL OR port BETWEEN 1 AND 65535),
-  CHECK (proxy_type IS NULL OR proxy_type IN ('socks5', 'http')),
-  CHECK (kind != 'ssh' OR (host IS NOT NULL AND port BETWEEN 1 AND 65535 AND credential_id IS NOT NULL AND credential_kind = 'ssh' AND account_id IS NULL AND url IS NULL AND proxy_type IS NULL AND tailcat_address IS NULL AND command IS NULL)),
-  CHECK (kind != 'monitor' OR (url IS NOT NULL AND credential_id IS NOT NULL AND credential_kind = 'monitor' AND account_id IS NULL AND host IS NULL AND port IS NULL AND proxy_type IS NULL AND tailcat_address IS NULL AND command IS NULL)),
-  CHECK (kind != 'proxy' OR (proxy_type IN ('socks5', 'http') AND host IS NOT NULL AND port BETWEEN 1 AND 65535 AND ((credential_id IS NULL AND credential_kind IS NULL) OR (credential_id IS NOT NULL AND credential_kind = 'proxy')) AND account_id IS NULL AND url IS NULL AND tailcat_address IS NULL AND command IS NULL)),
-  CHECK (kind != 'tailscale' OR (account_id IS NOT NULL AND via IS NULL AND credential_id IS NULL AND credential_kind IS NULL AND host IS NULL AND port IS NULL AND url IS NULL AND proxy_type IS NULL AND tailcat_address IS NULL AND command IS NULL)),
-  CHECK (kind != 'tailcat' OR (tailcat_address IS NOT NULL AND via IS NULL AND credential_id IS NULL AND credential_kind IS NULL AND account_id IS NULL AND host IS NULL AND port IS NULL AND url IS NULL AND proxy_type IS NULL AND command IS NULL)),
-  CHECK (kind != 'command' OR (command IS NOT NULL AND via IS NULL AND credential_id IS NULL AND credential_kind IS NULL AND account_id IS NULL AND host IS NULL AND port IS NULL AND url IS NULL AND proxy_type IS NULL AND tailcat_address IS NULL)),
-  CHECK (kind != 'local' OR (via IS NULL AND credential_id IS NULL AND credential_kind IS NULL AND account_id IS NULL AND host IS NULL AND port IS NULL AND url IS NULL AND proxy_type IS NULL AND tailcat_address IS NULL AND command IS NULL))
-) WITHOUT ROWID;
-''');
+  db.execute(File('test/fixtures/schema/node_v53.sql').readAsStringSync());
   db.execute('PRAGMA foreign_keys = ON;');
 }
 
@@ -88,11 +52,15 @@ void main() {
     final fresh = _nodeColumns();
     expect(fresh['alias'], ('TEXT', false, null));
 
-    _replaceWithV53NodeTable();
+    await closeTables();
+    await SqliteDb.close();
+    SqliteDb.openInMemory();
+    await _createV53NodeTable();
     expect(_nodeColumns().containsKey('alias'), isFalse);
 
     await const NodeAliasMigration().apply();
     expect(_nodeColumns(), fresh);
+    expect(_nodeColumns().keys.toList(), fresh.keys.toList());
   });
 
   test('is safe to run again on an already-migrated database', () async {
@@ -103,8 +71,7 @@ void main() {
   });
 
   test('existing v53 SSH node migrates with null alias and falls back', () async {
-    await createTables(SqliteDb.instance);
-    _replaceWithV53NodeTable();
+    await _createV53NodeTable();
     final db = SqliteDb.instance;
     db.execute("INSERT INTO server (id, name) VALUES ('s1', 'bastion');");
     db.execute(

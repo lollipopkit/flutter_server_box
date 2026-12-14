@@ -810,9 +810,22 @@ Host via-raw
             'nc -X connect bastion 2200',
           );
 
-          // IdentityAgent (both openSshAgent and sshAgentConnector) expands
-          // `%n` to `bastion` (not display name).
-          if (sshAgentSupported) {
+          // IdentityAgent expands `%n` to `bastion` (not display name) across
+          // all platforms.
+          expect(
+            SSHConfig.expandIdentityAgent(
+              sshCred.identityAgent!,
+              hostname: sshNode.host,
+              remoteUser: sshCred.user,
+              originalHost: sshNode.tokenOriginalHost(saved.spi.name),
+              port: sshNode.port,
+            ),
+            '${aliasTempDir.path}/agent-bastion',
+          );
+
+          // Live agent dial assertions use a Unix socket path on POSIX and a
+          // named pipe fixture on Windows, where non-pipe paths are rejected.
+          if (sshAgentSupported && !Platform.isWindows) {
             await expectLater(
               openSshAgent(
                 sshNode,
@@ -846,6 +859,43 @@ Host via-raw
                       e.toString().contains(
                         '${aliasTempDir.path}/agent-bastion',
                       ) &&
+                      !e.toString().contains('bastion (ops@2200)'),
+                ),
+              ),
+            );
+          } else if (sshAgentSupported && Platform.isWindows) {
+            final pipeCred = sshCred.copyWith(
+              identityAgent: () => '//./pipe/sb-test-agent-%n',
+            );
+            await expectLater(
+              openSshAgent(
+                sshNode,
+                pipeCred,
+                via: null,
+                hasOtherAuth: false,
+                originalHost: saved.spi.name,
+              ),
+              throwsA(
+                predicate<Object>(
+                  (e) =>
+                      e.toString().contains('//./pipe/sb-test-agent-bastion') &&
+                      !e.toString().contains('bastion (ops@2200)'),
+                ),
+              ),
+            );
+            final connector = sshAgentConnector(
+              sshNode,
+              pipeCred,
+              via: null,
+              originalHost: saved.spi.name,
+            );
+            expect(connector, isNotNull);
+            await expectLater(
+              connector!(),
+              throwsA(
+                predicate<Object>(
+                  (e) =>
+                      e.toString().contains('//./pipe/sb-test-agent-bastion') &&
                       !e.toString().contains('bastion (ops@2200)'),
                 ),
               ),
