@@ -148,18 +148,54 @@ void main() {
     await mintStarted.future.timeout(const Duration(seconds: 2));
     final finishFirst = sync.beginServerDeletion(first);
     final finishSecond = sync.beginServerDeletion(second);
-    expect(revoked, [('a', addr), ('b', addr)]);
+    // Pre-commit guard blocks publication without revoking live credentials
+    // until database deletion actually commits.
+    expect(revoked, isEmpty);
     mint.complete(tok('issued-before-delete'));
     await push.timeout(const Duration(seconds: 2));
 
     expect(issued, ['a']);
-    expect(revoked, [('a', addr), ('b', addr), ('a', addr)]);
+    // Only the unpublished in-flight mint for `a` was rolled back; `b` was
+    // never touched before commit.
+    expect(revoked, [('a', addr)]);
     expect(entries(published.single), isEmpty);
 
     Stores.server.deleteById(first.id);
     Stores.server.deleteById(second.id);
+    sync.revokeServer(first);
+    sync.revokeServer(second);
+    expect(revoked, [('a', addr), ('a', addr), ('b', addr)]);
     finishFirst();
     finishSecond();
+  });
+
+  test('aborted server deletion leaves live widget credentials intact',
+      () async {
+    await openTestDb();
+    addTearDown(() async {
+      await getIt.reset();
+      await closeTestDb();
+    });
+    final spi = monitorSpi(id: 'srv-abort', name: 'Abort');
+    final revoked = <String>[];
+    final sync = WidgetSync.forTest(
+      installationId: 'install-mac',
+      issueEndpointToken: (_, ep, _) async => ScopedToken(
+        token: 'tok',
+        endpoint: ep.endpoint,
+        expiresAt: 1900000000,
+      ),
+      revokeEndpointToken: (_, _, clientId) async => revoked.add(clientId),
+      writePayload: (_) async {},
+    );
+    addTearDown(sync.dispose);
+
+    // Guard starts before the DB impact check; check rejects without calling
+    // `revokeServer`, and the `finally` block releases the guard.
+    final finish = sync.beginServerDeletion(spi);
+    finish();
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(revoked, isEmpty);
   });
 
   test('an edit\'s revoke at the old address lands before the new mint',
@@ -609,6 +645,16 @@ void main() {
       final longWatch = WatchSync.watchClientId('s' * 80, 'n' * 80);
       expect(longWidget.length, lessThanOrEqualTo(128));
       expect(longWatch.length, lessThanOrEqualTo(128));
+
+      // Embedded NUL bytes in crafted share IDs must never collide widget3 slots.
+      expect(
+        WidgetSync.widgetClientId('a\x00b', 'c', 'install'),
+        isNot(WidgetSync.widgetClientId('a', 'b\x00c', 'install')),
+      );
+      expect(
+        WidgetSync.widgetClientId('a', 'b', 'install\x00x'),
+        isNot(WidgetSync.widgetClientId('x\x00a', 'b', 'install')),
+      );
     });
 
     test('mints only primary direct widget token and excludes secondary & via-hop MonitorNodes (#2107)', () async {
@@ -985,7 +1031,7 @@ void main() {
       // revoke must still fire `widget:srv-pa` during server deletion.
       failLegacyDelete = false;
       revoked.clear();
-      sync.beginServerDeletion(spiA);
+      sync.revokeServer(spiA);
       await Future<void>.delayed(const Duration(milliseconds: 20));
       expect(revoked, contains('widget:srv-pa'));
     });
@@ -1160,7 +1206,7 @@ void main() {
       expect(phoneRevoked, isEmpty);
     });
 
-    test('upgrades existing widget2 slot to per-installation widget3 and revokes widget2 only after persistence', () async {
+    test('upgrades existing widget2 slot to per-installation widget3 without revoking shared widget2', () async {
       await openTestDb();
       addTearDown(() async {
         await getIt.reset();
@@ -1168,15 +1214,19 @@ void main() {
       });
       final spi = monitorSpi(id: 'srv-v2', name: 'V2');
       final nodeId = RouteIds.monitorNode('srv-v2');
-      final legacyV2Id = WidgetSync.legacyScopedWidgetClientId('srv-v2', nodeId);
+      final expectedV3Id = WidgetSync.widgetClientId(
+        'srv-v2',
+        nodeId,
+        'install-iphone',
+      );
       final futureExpiry =
           DateTime.now().add(const Duration(days: 60)).millisecondsSinceEpoch ~/
           1000;
       final newerExpiry = futureExpiry + 3600;
 
       var nativeExpiry = futureExpiry;
+      String? nativeClientId;
       var allowPersist = false;
-      var failDelete = true;
       final issued = <String>[];
       final revoked = <String>[];
 
@@ -1188,6 +1238,7 @@ void main() {
             'nodeId': nodeId,
             'endpoint': addr,
             'expiresAt': nativeExpiry,
+            'clientId': ?nativeClientId,
           },
         ]),
         issueEndpointToken: (_, ep, clientId) async {
@@ -1198,61 +1249,47 @@ void main() {
             expiresAt: newerExpiry,
           );
         },
-        revokeEndpointToken: (_, _, clientId) async {
-          revoked.add(clientId);
-          if (clientId == legacyV2Id && failDelete) {
-            throw StateError('agent offline');
-          }
-        },
-        writePayloadAck: (_) async {
+        revokeEndpointToken: (_, _, clientId) async => revoked.add(clientId),
+        writePayloadAck: (raw) async {
           if (!allowPersist) return false;
+          final decoded = jsonDecode(raw) as Map<String, dynamic>;
+          final entry = (decoded['servers'] as List).single as Map<String, dynamic>;
+          expect(entry['clientId'], expectedV3Id);
           nativeExpiry = newerExpiry;
+          nativeClientId = entry['clientId'] as String?;
           return true;
         },
       );
       addTearDown(sync.dispose);
 
-      // 1. Native persistence fails -> widget2 must NOT be revoked.
+      // 1. Native persistence fails -> shared widget2 is not revoked and
+      //    upgrade is not marked complete.
       await sync.push();
       await Future<void>.delayed(Duration.zero);
-      expect(issued, [
-        WidgetSync.widgetClientId('srv-v2', nodeId, 'install-iphone'),
-      ]);
+      expect(issued, [expectedV3Id]);
       expect(revoked, isEmpty);
 
-      // 2. Native persistence succeeds -> widget3 recorded, widget2 DELETE
-      //    attempted (and retained pending on failure).
+      // 2. Native persistence succeeds -> widget3 recorded, shared widget2 is
+      //    left to expire naturally so other synced installations stay online.
       allowPersist = true;
       await sync.push();
       await Future<void>.delayed(Duration.zero);
       expect(issued, hasLength(2));
-      expect(revoked, [legacyV2Id]);
+      expect(revoked, isEmpty);
 
-      // 3. Subsequent push reuses persisted widget3 (no re-mint) and retries
-      //    pending widget2 DELETE until it succeeds.
-      failDelete = false;
-      revoked.clear();
-      await sync.push();
-      await Future<void>.delayed(Duration.zero);
-      expect(issued, hasLength(2));
-      expect(revoked, [legacyV2Id]);
-
-      // 4. Once cleared, further pushes neither re-mint nor re-revoke widget2.
-      revoked.clear();
+      // 3. Subsequent pushes reuse persisted widget3 (no re-mint, no revoke).
       await sync.push();
       await Future<void>.delayed(Duration.zero);
       expect(issued, hasLength(2));
       expect(revoked, isEmpty);
 
-      // 5. Deleting the server revokes only the active widget3 slot now.
-      sync.beginServerDeletion(spi);
+      // 4. Deleting the server revokes only this installation's widget3 slot.
+      sync.revokeServer(spi);
       await Future<void>.delayed(const Duration(milliseconds: 20));
-      expect(revoked, [
-        WidgetSync.widgetClientId('srv-v2', nodeId, 'install-iphone'),
-      ]);
+      expect(revoked, [expectedV3Id]);
     });
 
-    test('revokeEndpoint revokes live widget2 slot when not yet upgraded', () async {
+    test('revokeEndpoint does not revoke shared widget2 slot when not yet upgraded', () async {
       await openTestDb();
       addTearDown(() async {
         await getIt.reset();
@@ -1264,8 +1301,13 @@ void main() {
         'srv-v2-edit',
         nodeId,
       );
+      final expectedV3Id = WidgetSync.widgetClientId(
+        'srv-v2-edit',
+        nodeId,
+        'install-iphone',
+      );
       final revoked = <String>[];
-      final v2Revoked = Completer<void>();
+      final v3Revoked = Completer<void>();
 
       final sync = WidgetSync.forTest(
         installationId: 'install-iphone',
@@ -1284,8 +1326,8 @@ void main() {
         ),
         revokeEndpointToken: (_, _, clientId) async {
           revoked.add(clientId);
-          if (clientId == legacyV2Id && !v2Revoked.isCompleted) {
-            v2Revoked.complete();
+          if (clientId == expectedV3Id && !v3Revoked.isCompleted) {
+            v3Revoked.complete();
           }
         },
         writePayload: (_) async {},
@@ -1293,14 +1335,10 @@ void main() {
       addTearDown(sync.dispose);
 
       sync.revokeEditedServer(spi);
-      await v2Revoked.future.timeout(const Duration(seconds: 2));
-      expect(
-        revoked,
-        containsAll([
-          WidgetSync.widgetClientId('srv-v2-edit', nodeId, 'install-iphone'),
-          legacyV2Id,
-        ]),
-      );
+      await v3Revoked.future.timeout(const Duration(seconds: 2));
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(revoked, [expectedV3Id]);
+      expect(revoked, isNot(contains(legacyV2Id)));
     });
 
     test('offline widget3 renewal preserves upgraded metadata and never revokes widget2', () async {
@@ -1382,7 +1420,7 @@ void main() {
       expect(revoked, isEmpty);
     });
 
-    test('offline upgrade of single-endpoint widget2 retains widget2 identity and revokes widget2 once online', () async {
+    test('offline upgrade of single-endpoint widget2 retains widget2 identity and never revokes v1 or shared widget2', () async {
       await openTestDb();
       addTearDown(() async {
         await getIt.reset();
@@ -1390,10 +1428,6 @@ void main() {
       });
       monitorSpi(id: 'srv-single-v2', name: 'SingleV2');
       final nodeId = RouteIds.monitorNode('srv-single-v2');
-      final legacyV2Id = WidgetSync.legacyScopedWidgetClientId(
-        'srv-single-v2',
-        nodeId,
-      );
       final farExpiry =
           DateTime.now().add(const Duration(days: 60)).millisecondsSinceEpoch ~/
           1000;
@@ -1415,6 +1449,7 @@ void main() {
       );
 
       var offline = true;
+      final issued = <String>[];
       final revoked = <String>[];
       final sync = WidgetSync.forTest(
         installationId: 'install-android',
@@ -1426,8 +1461,9 @@ void main() {
             'expiresAt': farExpiry,
           },
         ]),
-        issueEndpointToken: (_, ep, _) async {
+        issueEndpointToken: (_, ep, clientId) async {
           if (offline) throw StateError('offline');
+          issued.add(clientId);
           return ScopedToken(
             token: 'v3-tok',
             endpoint: ep.endpoint,
@@ -1445,10 +1481,15 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       expect(revoked, isEmpty);
 
+      // Online upgrade mints widget3 and leaves shared widget2 untouched
+      // (and does NOT falsely revoke v1 `widget:srv-single-v2`).
       offline = false;
       await sync.push();
       await Future<void>.delayed(Duration.zero);
-      expect(revoked, [legacyV2Id]);
+      expect(issued, [
+        WidgetSync.widgetClientId('srv-single-v2', nodeId, 'install-android'),
+      ]);
+      expect(revoked, isEmpty);
     });
 
     test('superseded widget3 installationId revokes prior widget3 instead of widget2', () async {
@@ -1520,7 +1561,132 @@ void main() {
       expect(revoked, [oldV3Id]);
     });
 
-    test('revokeEndpoint does not revoke another node\'s widget2 slot sharing the same URL', () async {
+    test('native-reported clientId recovers widget3 after crash before upgradedMeta write', () async {
+      await openTestDb();
+      addTearDown(() async {
+        await getIt.reset();
+        await closeTestDb();
+      });
+      monitorSpi(id: 'srv-crash', name: 'CrashRecovery');
+      final nodeId = RouteIds.monitorNode('srv-crash');
+      final v3Id = WidgetSync.widgetClientId(
+        'srv-crash',
+        nodeId,
+        'install-mac',
+      );
+      final farExpiry =
+          DateTime.now().add(const Duration(days: 60)).millisecondsSinceEpoch ~/
+          1000;
+
+      // Simulate app exit right after native persisted the widget3 credential
+      // and before Dart wrote `local:widget_upgraded_slots` (table is empty).
+      final issued = <String>[];
+      final revoked = <String>[];
+      final sync = WidgetSync.forTest(
+        installationId: 'install-mac',
+        readTokenState: () async => jsonEncode([
+          {
+            'id': 'srv-crash',
+            'nodeId': nodeId,
+            'clientId': v3Id,
+            'endpoint': addr,
+            'expiresAt': farExpiry,
+          },
+        ]),
+        issueEndpointToken: (_, ep, clientId) async {
+          issued.add(clientId);
+          return ScopedToken(
+            token: 'unexpected-mint',
+            endpoint: ep.endpoint,
+            expiresAt: farExpiry + 60,
+          );
+        },
+        revokeEndpointToken: (_, _, clientId) async => revoked.add(clientId),
+        writePayloadAck: (_) async => true,
+      );
+      addTearDown(sync.dispose);
+
+      await sync.push();
+      await Future<void>.delayed(Duration.zero);
+      // Native clientId proves the slot is already this installation's widget3:
+      // must reuse without re-minting (which would invalidate the live token).
+      expect(issued, isEmpty);
+      expect(revoked, isEmpty);
+    });
+
+    test('stale Keychain cleanup failure after empty-list removal still revokes remote legacy token', () async {
+      await openTestDb();
+      addTearDown(() async {
+        await getIt.reset();
+        await closeTestDb();
+      });
+      Stores.credential.put(
+        const route.MonitorCredential(id: 'mc-rm', name: 'mc-rm', pwd: 'secret'),
+      );
+      Stores.credential.put(
+        const route.SshCredential(
+          id: 'ssh-cred-rm',
+          name: 'ssh-cred-rm',
+          user: 'root',
+        ),
+      );
+      Stores.node.put(
+        const SshNode(
+          id: 'ssh-jump',
+          name: 'ssh-jump',
+          host: '10.0.0.1',
+          port: 22,
+          credentialId: 'ssh-cred-rm',
+        ),
+      );
+      Stores.node.put(
+        MonitorNode(
+          id: 'mn-rm',
+          name: 'mn-rm',
+          url: Uri.parse(addr),
+          credentialId: 'mc-rm',
+          via: 'ssh-jump',
+        ),
+      );
+      Stores.server.put(
+        const Spi(
+          id: 'srv-rm-cleanup',
+          name: 'RemovedCleanup',
+          routes: [ServerRoute(nodeId: 'mn-rm')],
+        ),
+      );
+      final farExpiry =
+          DateTime.now().add(const Duration(days: 60)).millisecondsSinceEpoch ~/
+          1000;
+      var nativeRows = <Map<String, Object?>>[
+        {
+          'id': 'srv-rm-cleanup',
+          'endpoint': addr,
+          'expiresAt': farExpiry,
+        },
+      ];
+      final revoked = <String>[];
+      final sync = WidgetSync.forTest(
+        installationId: 'install-mac',
+        readTokenState: () async => jsonEncode(nativeRows),
+        issueEndpointToken: (_, _, _) async =>
+            throw StateError('no direct routes'),
+        revokeEndpointToken: (_, _, clientId) async => revoked.add(clientId),
+        // Native saved the empty server list (readback is now `[]`) but
+        // returned `false` because local stale Keychain deletion failed.
+        writePayloadAck: (_) async {
+          nativeRows = [];
+          return false;
+        },
+      );
+      addTearDown(sync.dispose);
+
+      await sync.push();
+      await Future<void>.delayed(Duration.zero);
+      expect(revoked, ['widget:srv-rm-cleanup']);
+    });
+
+    test('revokeEndpoint does not revoke another node\'s slot sharing the same URL', () async {
       await openTestDb();
       addTearDown(() async {
         await getIt.reset();
@@ -1556,6 +1722,11 @@ void main() {
       );
       Stores.server.put(spi);
       final ep2 = SpiRouteQuery.directMonitorEndpointsOf(spi)[1];
+      final oldV3Node1 = WidgetSync.widgetClientId(
+        'srv-same-url',
+        'mn-1',
+        'install-old',
+      );
       final revoked = <String>[];
 
       final sync = WidgetSync.forTest(
@@ -1564,10 +1735,16 @@ void main() {
           {
             'id': 'srv-same-url',
             'nodeId': 'mn-1',
+            'clientId': oldV3Node1,
             'endpoint': addr,
             'expiresAt': 1900000000,
           },
         ]),
+        // Inject an issuer so widget sync is enabled on Linux runners too, and
+        // decline minting from the automatic follow-up push so it cannot touch
+        // `mn-1`'s slot.
+        issueEndpointToken: (_, _, _) async =>
+            throw StateError('decline follow-up mint'),
         revokeEndpointToken: (_, _, clientId) async => revoked.add(clientId),
         writePayload: (_) async {},
       );
@@ -1579,14 +1756,286 @@ void main() {
         revoked,
         [WidgetSync.widgetClientId('srv-same-url', 'mn-2', 'install-mac')],
       );
+      expect(revoked, isNot(contains(oldV3Node1)));
+    });
+
+    test('captures mint installationId before request even if sync_state recovers mid-flight', () async {
+      await openTestDb();
+      addTearDown(() async {
+        await getIt.reset();
+        await closeTestDb();
+      });
+      monitorSpi(id: 'srv-mid', name: 'MidRecover');
+      final nodeId = RouteIds.monitorNode('srv-mid');
+      final farExpiry =
+          DateTime.now().add(const Duration(days: 60)).millisecondsSinceEpoch ~/
+          1000;
+
+      // Simulate `sync_state` temporarily unreadable before mint starts.
+      Stores.server.db.execute('DROP TABLE sync_state;');
+
+      String? firstMintedClientId;
+      final issued = <String>[];
+      final revoked = <String>[];
+      var nativeRows = <Map<String, Object?>>[];
+
+      final sync = WidgetSync.forTest(
+        readTokenState: () async => jsonEncode(nativeRows),
+        issueEndpointToken: (_, ep, clientId) async {
+          issued.add(clientId);
+          if (firstMintedClientId == null) {
+            firstMintedClientId = clientId;
+            // Storage recovers mid-request with a different persisted ID.
+            Stores.server.db.execute(
+              'CREATE TABLE sync_state (k TEXT PRIMARY KEY, v TEXT NOT NULL);',
+            );
+            Stores.server.db.execute(
+              'INSERT INTO sync_state (k, v) VALUES (?, ?);',
+              ['local:widget_installation_id', 'persisted-later'],
+            );
+          }
+          return ScopedToken(
+            token: 'tok-${issued.length}',
+            endpoint: ep.endpoint,
+            expiresAt: farExpiry + issued.length * 60,
+          );
+        },
+        revokeEndpointToken: (_, _, clientId) async => revoked.add(clientId),
+        writePayloadAck: (raw) async {
+          final decoded = jsonDecode(raw) as Map<String, dynamic>;
+          final entry =
+              (decoded['servers'] as List).single as Map<String, dynamic>;
+          nativeRows = [
+            {
+              'id': entry['id'],
+              'nodeId': nodeId,
+              'clientId': entry['clientId'],
+              'endpoint': entry['addr'],
+              'expiresAt': entry['expiresAt'],
+            },
+          ];
+          return true;
+        },
+      );
+      addTearDown(sync.dispose);
+
+      // 1. First push records the ephemeral clientId actually minted, NOT
+      //    `persisted-later` that became readable mid-request.
+      await sync.push();
+      await Future<void>.delayed(Duration.zero);
+      final persistedClientId = WidgetSync.widgetClientId(
+        'srv-mid',
+        nodeId,
+        'persisted-later',
+      );
+      expect(firstMintedClientId, isNotNull);
+      expect(firstMintedClientId, isNot(persistedClientId));
+      expect(nativeRows.single['clientId'], firstMintedClientId);
+
+      final metaRow = Stores.server.db
+          .select('SELECT v FROM sync_state WHERE k = ? LIMIT 1;', [
+            'local:widget_upgraded_slots',
+          ])
+          .firstOrNull;
+      expect(metaRow, isNotNull);
+      final metaMap =
+          jsonDecode(metaRow!['v'] as String) as Map<String, dynamic>;
+      final recordedInstallId =
+          (metaMap['srv-mid'] as Map<String, dynamic>)['installationId']
+              as String?;
+      expect(recordedInstallId, isNotNull);
+      expect(recordedInstallId, isNot('persisted-later'));
       expect(
-        revoked,
-        isNot(
-          contains(
-            WidgetSync.legacyScopedWidgetClientId('srv-same-url', 'mn-1'),
-          ),
+        WidgetSync.widgetClientId('srv-mid', nodeId, recordedInstallId),
+        firstMintedClientId,
+      );
+
+      // 2. Next push sees the recovered `persisted-later` ID, migrates to it,
+      //    and revokes the exact superseded ephemeral `widget3:` slot.
+      await sync.push();
+      await Future<void>.delayed(Duration.zero);
+      expect(issued, [firstMintedClientId, persistedClientId]);
+      expect(revoked, [firstMintedClientId]);
+    });
+
+    test('sync_state recovery between token-state read and mint does not self-revoke replacement widget3', () async {
+      await openTestDb();
+      addTearDown(() async {
+        await getIt.reset();
+        await closeTestDb();
+      });
+      monitorSpi(id: 'srv-a', name: 'A');
+      monitorSpi(id: 'srv-b', name: 'B', addr: 'https://10.0.0.2:3770');
+      final nodeB = RouteIds.monitorNode('srv-b');
+      final persistedB = WidgetSync.widgetClientId(
+        'srv-b',
+        nodeB,
+        'persisted-id',
+      );
+      final farExpiry =
+          DateTime.now().add(const Duration(days: 60)).millisecondsSinceEpoch ~/
+          1000;
+
+      // Simulate `sync_state` unreadable during `_heldTokens()` so `srv-b`'s
+      // native `persisted-id` widget3 looks foreign; then recover during `srv-a`'s mint.
+      Stores.server.db.execute('DROP TABLE sync_state;');
+
+      final issued = <String>[];
+      final revoked = <String>[];
+      final sync = WidgetSync.forTest(
+        readTokenState: () async => jsonEncode([
+          {
+            'id': 'srv-b',
+            'nodeId': nodeB,
+            'clientId': persistedB,
+            'endpoint': 'https://10.0.0.2:3770',
+            'expiresAt': farExpiry,
+          },
+        ]),
+        issueEndpointToken: (spi, ep, clientId) async {
+          issued.add(clientId);
+          if (spi.id == 'srv-a') {
+            Stores.server.db.execute(
+              'CREATE TABLE sync_state (k TEXT PRIMARY KEY, v TEXT NOT NULL);',
+            );
+            Stores.server.db.execute(
+              'INSERT INTO sync_state (k, v) VALUES (?, ?);',
+              ['local:widget_installation_id', 'persisted-id'],
+            );
+          }
+          return ScopedToken(
+            token: 'tok-${spi.id}',
+            endpoint: ep.endpoint,
+            expiresAt: farExpiry + 60,
+          );
+        },
+        revokeEndpointToken: (_, _, clientId) async => revoked.add(clientId),
+        writePayloadAck: (_) async => true,
+      );
+      addTearDown(sync.dispose);
+
+      await sync.push();
+      await Future<void>.delayed(Duration.zero);
+      expect(issued, contains(persistedB));
+      expect(revoked, isNot(contains(persistedB)));
+    });
+
+    test('revokeServer revokes native widget3 token of a proxied/disabled node via pre-delete snapshot', () async {
+      await openTestDb();
+      addTearDown(() async {
+        await getIt.reset();
+        await closeTestDb();
+      });
+      Stores.credential.put(
+        const route.MonitorCredential(
+          id: 'mc-del-px',
+          name: 'mc-del-px',
+          pwd: 'secret',
         ),
       );
+      Stores.credential.put(
+        const route.SshCredential(
+          id: 'sc-del-px',
+          name: 'sc-del-px',
+          user: 'root',
+        ),
+      );
+      Stores.node.put(
+        const SshNode(
+          id: 'ssh-jump-del',
+          name: 'ssh-jump-del',
+          host: '10.0.0.1',
+          port: 22,
+          credentialId: 'sc-del-px',
+        ),
+      );
+      Stores.node.put(
+        MonitorNode(
+          id: 'mn-del-px',
+          name: 'mn-del-px',
+          url: Uri.parse(addr),
+          credentialId: 'mc-del-px',
+          via: 'ssh-jump-del',
+        ),
+      );
+      const spi = Spi(
+        id: 'srv-del-px',
+        name: 'DelProxied',
+        routes: [ServerRoute(nodeId: 'mn-del-px')],
+      );
+      Stores.server.put(spi);
+      final v3Id = WidgetSync.widgetClientId(
+        'srv-del-px',
+        'mn-del-px',
+        'install-mac',
+      );
+      final revoked = <String>[];
+
+      final sync = WidgetSync.forTest(
+        installationId: 'install-mac',
+        readTokenState: () async => jsonEncode([
+          {
+            'id': 'srv-del-px',
+            'nodeId': 'mn-del-px',
+            'clientId': v3Id,
+            'endpoint': addr,
+            'expiresAt': 1900000000,
+          },
+        ]),
+        issueEndpointToken: (_, _, _) async =>
+            throw StateError('unexpected mint'),
+        revokeEndpointToken: (_, _, clientId) async => revoked.add(clientId),
+        writePayload: (_) async {},
+      );
+      addTearDown(sync.dispose);
+
+      final finish = sync.beginServerDeletion(spi);
+      Stores.server.deleteById(spi.id);
+      sync.revokeServer(spi);
+      finish();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(revoked, [v3Id]);
+    });
+
+    test('aborted deletion after a guarded push re-publishes the retained server', () async {
+      await openTestDb();
+      addTearDown(() async {
+        await getIt.reset();
+        await closeTestDb();
+      });
+      final spi = monitorSpi(id: 'srv-guard-push', name: 'GuardPush');
+      final publishedIds = <List<String>>[];
+      final recovered = Completer<void>();
+
+      final sync = WidgetSync.forTest(
+        installationId: 'install-mac',
+        issueEndpointToken: (_, ep, _) async => ScopedToken(
+          token: 'tok',
+          endpoint: ep.endpoint,
+          expiresAt: 1900000000,
+        ),
+        revokeEndpointToken: (_, _, _) async {},
+        writePayload: (raw) async {
+          final decoded = jsonDecode(raw) as Map<String, dynamic>;
+          final ids = (decoded['servers'] as List)
+              .map((e) => (e as Map<String, dynamic>)['id'] as String)
+              .toList();
+          publishedIds.add(ids);
+          if (ids.contains('srv-guard-push') && !recovered.isCompleted) {
+            recovered.complete();
+          }
+        },
+      );
+      addTearDown(sync.dispose);
+
+      final finish = sync.beginServerDeletion(spi);
+      await sync.push();
+      expect(publishedIds.single, isEmpty);
+
+      // Impact check rejects deletion -> releasing guard must re-publish.
+      finish();
+      await recovered.future.timeout(const Duration(seconds: 2));
+      expect(publishedIds.last, ['srv-guard-push']);
     });
   });
 }

@@ -59,6 +59,9 @@ struct WidgetServer: Codable, Identifiable, Hashable {
     /// Monitor route node ID whose endpoint-scoped token (`widget2:` / `widget3:`)
     /// is currently stored in Keychain, or nil for legacy `widget:<serverId>`.
     let nodeId: String?
+    /// Non-secret agent `client_id` (`widget3:<hash>`, etc.) that issued the
+    /// stored token, or nil when written by an older publisher build.
+    let tokenClientId: String?
 
     var hasToken: Bool { tokenExpiresAt > 0 }
 }
@@ -184,6 +187,17 @@ enum WidgetStore {
         servers().first { $0.id == id }
     }
 
+    /// Result of replacing the persisted widget server list and pruning stale
+    /// Keychain credentials.
+    struct SetServersResult {
+        /// Whether the updated server list itself was persisted to `UserDefaults`.
+        let listSaved: Bool
+        /// Whether every stale Keychain credential for removed servers was deleted.
+        let staleCleaned: Bool
+
+        var allOk: Bool { listSaved && staleCleaned }
+    }
+
     /// Replaces the whole list, and drops anything left behind by a server
     /// that is no longer in it.
     ///
@@ -191,11 +205,13 @@ enum WidgetStore {
     /// whole set every time: a server deleted there must not keep a live
     /// credential here, and a merge has no way to notice it is gone. The
     /// updated server list stays persisted even if stale-credential cleanup
-    /// fails, while returning `false` so the publisher does not report a
-    /// fully clean persistence.
+    /// fails, while returning both statuses so callers can distinguish list
+    /// persistence from local Keychain cleanup failure.
     @discardableResult
-    static func setServers(_ servers: [WidgetServer]) -> Bool {
-        guard let data = try? JSONEncoder().encode(servers) else { return false }
+    static func setServersWithResult(_ servers: [WidgetServer]) -> SetServersResult {
+        guard let data = try? JSONEncoder().encode(servers) else {
+            return SetServersResult(listSaved: false, staleCleaned: false)
+        }
         defaults.set(data, forKey: WidgetKeys.servers)
 
         let live = Set(servers.map(\.id))
@@ -212,7 +228,12 @@ enum WidgetStore {
         } else {
             cleanupOk = false
         }
-        return cleanupOk
+        return SetServersResult(listSaved: true, staleCleaned: cleanupOk)
+    }
+
+    @discardableResult
+    static func setServers(_ servers: [WidgetServer]) -> Bool {
+        setServersWithResult(servers).allOk
     }
 
     // MARK: - Snapshots
@@ -289,6 +310,76 @@ enum WidgetStore {
         Data(SHA256.hash(data: Data(token.utf8)))
     }
 
+    static func normalizeEndpoint(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.hasSuffix("/") ? String(trimmed.dropLast()) : trimmed
+    }
+
+    /// Keychain value envelope binding a bearer token to the primary (and
+    /// optional fallback) agent address it was issued for so an in-flight
+    /// widget refresh cannot send a replacement token to an older address.
+    private struct StoredTokenEnvelope: Codable {
+        let v: Int
+        let t: String
+        let a: String
+        let f: String?
+    }
+
+    private struct DecodedToken {
+        let token: String
+        let primaryAddr: String?
+        let fallbackAddr: String?
+    }
+
+    private static func decodeStoredToken(_ data: Data) -> DecodedToken? {
+        if let first = data.first, first == UInt8(ascii: "{"),
+           let env = try? JSONDecoder().decode(StoredTokenEnvelope.self, from: data),
+           env.v == 1,
+           !env.t.isEmpty,
+           !env.a.isEmpty
+        {
+            return DecodedToken(
+                token: env.t,
+                primaryAddr: normalizeEndpoint(env.a),
+                fallbackAddr: env.f.map(normalizeEndpoint).flatMap { $0.isEmpty ? nil : $0 }
+            )
+        }
+        guard let raw = String(data: data, encoding: .utf8), !raw.isEmpty else {
+            return nil
+        }
+        return DecodedToken(token: raw, primaryAddr: nil, fallbackAddr: nil)
+    }
+
+    private static func encodeStoredToken(
+        _ token: String,
+        endpoint: String?,
+        fallbackEndpoint: String?
+    ) -> Data? {
+        let normPrimary = endpoint.map(normalizeEndpoint) ?? ""
+        if !normPrimary.isEmpty {
+            let normFallback = fallbackEndpoint.map(normalizeEndpoint).flatMap { $0.isEmpty ? nil : $0 }
+            let env = StoredTokenEnvelope(
+                v: 1,
+                t: token,
+                a: normPrimary,
+                f: normFallback
+            )
+            return try? JSONEncoder().encode(env)
+        }
+        return token.data(using: .utf8)
+    }
+
+    private static func rawDecodedToken(for id: String) -> DecodedToken? {
+        var query = baseQuery(id)
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
+              let data = item as? Data
+        else { return nil }
+        return decodeStoredToken(data)
+    }
+
     private static func baseQuery(_ id: String) -> [String: Any] {
         var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -311,20 +402,132 @@ enum WidgetStore {
 #endif
     }
 
-    static func token(for id: String) -> String? {
-        var query = baseQuery(id)
-        query[kSecReturnData as String] = true
-        query[kSecMatchLimit as String] = kSecMatchLimitOne
-        var item: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
-              let data = item as? Data
+    /// Returns the stored token for [id] only when it is bound to [primaryAddr]
+    /// (or, for legacy pre-envelope items, when the current persisted server
+    /// row still points at [primaryAddr]).
+    static func token(for id: String, matchingPrimary primaryAddr: String) -> String? {
+        let expected = normalizeEndpoint(primaryAddr)
+        guard !expected.isEmpty, let decoded = rawDecodedToken(for: id) else { return nil }
+        if let boundPrimary = decoded.primaryAddr {
+            return boundPrimary == expected ? decoded.token : nil
+        }
+        guard let current = server(id: id),
+              normalizeEndpoint(current.addr) == expected
         else { return nil }
-        return String(data: data, encoding: .utf8)
+        return decoded.token
+    }
+
+    /// Returns the stored token for [id] only when it belongs to [primaryAddr]
+    /// and permits sending to [requestBase] (either the bound primary address
+    /// or its bound fallback address). Prevents an in-flight widget refresh
+    /// that read an older `WidgetServer` snapshot from sending a replacement
+    /// token to the previous endpoint.
+    static func token(
+        for id: String,
+        forRequestBase requestBase: String,
+        primaryAddr: String
+    ) -> String? {
+        let expectedPrimary = normalizeEndpoint(primaryAddr)
+        let targetBase = normalizeEndpoint(requestBase)
+        guard !expectedPrimary.isEmpty, !targetBase.isEmpty,
+              let decoded = rawDecodedToken(for: id)
+        else { return nil }
+        if let boundPrimary = decoded.primaryAddr {
+            guard boundPrimary == expectedPrimary else { return nil }
+            if targetBase == boundPrimary { return decoded.token }
+            if let boundFallback = decoded.fallbackAddr, targetBase == boundFallback {
+                return decoded.token
+            }
+            return nil
+        }
+        // Legacy pre-envelope token: verify the current server row still
+        // matches the snapshot's primary address and request base.
+        guard let current = server(id: id) else { return nil }
+        let currentPrimary = normalizeEndpoint(current.addr)
+        guard currentPrimary == expectedPrimary else { return nil }
+        if targetBase == currentPrimary { return decoded.token }
+        if let currentFallback = current.fallbackAddr.map(normalizeEndpoint),
+           !currentFallback.isEmpty,
+           targetBase == currentFallback
+        {
+            return decoded.token
+        }
+        return nil
+    }
+
+    /// Ensures any existing stored credential for [id] is bound to [endpoint]
+    /// (and [fallbackEndpoint]) inside a v1 envelope so a legacy unbound token
+    /// or removed fallback address cannot outlive a publish.
+    @discardableResult
+    static func ensureTokenBound(
+        for id: String,
+        endpoint: String,
+        fallbackEndpoint: String?
+    ) -> Bool {
+        let normPrimary = normalizeEndpoint(endpoint)
+        let normFallback = fallbackEndpoint.map(normalizeEndpoint).flatMap { $0.isEmpty ? nil : $0 }
+        guard !normPrimary.isEmpty else { return true }
+        return withTokenLock { crossProcessLocked in
+            guard crossProcessLocked else {
+                NSLog("[WidgetStore] Could not acquire cross-process token lock for binding")
+                return false
+            }
+            var inspect = baseQuery(id)
+            inspect[kSecReturnData as String] = true
+            inspect[kSecReturnAttributes as String] = true
+            inspect[kSecMatchLimit as String] = kSecMatchLimitOne
+            var item: CFTypeRef?
+            let copyStatus = SecItemCopyMatching(inspect as CFDictionary, &item)
+            if copyStatus == errSecItemNotFound { return true }
+            guard copyStatus == errSecSuccess,
+                  let attrs = item as? [String: Any],
+                  let data = attrs[kSecValueData as String] as? Data,
+                  let decoded = decodeStoredToken(data)
+            else {
+                NSLog("[WidgetStore] Could not inspect widget token for endpoint binding: OSStatus \(copyStatus)")
+                return false
+            }
+            if let boundPrimary = decoded.primaryAddr {
+                // Never rebind a token belonging to a different endpoint.
+                guard boundPrimary == normPrimary else { return false }
+                let storedTag = attrs[kSecAttrGeneric as String] as? Data
+                if decoded.fallbackAddr == normFallback,
+                   storedTag == tokenTag(decoded.token)
+                {
+                    return true
+                }
+            }
+            guard let updatedData = encodeStoredToken(
+                decoded.token,
+                endpoint: normPrimary,
+                fallbackEndpoint: normFallback
+            ) else { return false }
+            let updateAttrs: [String: Any] = [
+                kSecValueData as String: updatedData,
+                kSecAttrGeneric as String: tokenTag(decoded.token),
+                kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock,
+            ]
+            let status = SecItemUpdate(baseQuery(id) as CFDictionary, updateAttrs as CFDictionary)
+            if status == errSecSuccess { return true }
+            NSLog("[WidgetStore] Could not bind widget token to endpoint: OSStatus \(status)")
+            return false
+        }
     }
 
     @discardableResult
-    static func setToken(_ token: String?, for id: String) -> Bool {
-        withTokenLock { _ in
+    static func setToken(
+        _ token: String?,
+        for id: String,
+        endpoint: String? = nil,
+        fallbackEndpoint: String? = nil
+    ) -> Bool {
+        withTokenLock { crossProcessLocked in
+            guard crossProcessLocked else {
+                // Refuse to report a Keychain mutation as successful without
+                // cross-process mutual exclusion against legacy invalidation.
+                NSLog("[WidgetStore] Could not acquire cross-process token lock")
+                return false
+            }
             let query = baseQuery(id)
             guard let token, !token.isEmpty else {
                 let status = SecItemDelete(query as CFDictionary)
@@ -332,7 +535,11 @@ enum WidgetStore {
                 NSLog("[WidgetStore] Could not delete a widget token: OSStatus \(status)")
                 return false
             }
-            guard let data = token.data(using: .utf8) else { return false }
+            guard let data = encodeStoredToken(
+                token,
+                endpoint: endpoint,
+                fallbackEndpoint: fallbackEndpoint
+            ) else { return false }
             let tag = tokenTag(token)
             // Update in place first so a failed write preserves the previous
             // credential rather than deleting it before adding the replacement.
@@ -407,7 +614,7 @@ enum WidgetStore {
             guard copyStatus == errSecSuccess,
                   let attrs = item as? [String: Any],
                   let data = attrs[kSecValueData as String] as? Data,
-                  let stored = String(data: data, encoding: .utf8)
+                  let decoded = decodeStoredToken(data)
             else {
                 if copyStatus != errSecSuccess {
                     NSLog("[WidgetStore] Could not inspect a widget token before invalidation: OSStatus \(copyStatus)")
@@ -416,7 +623,7 @@ enum WidgetStore {
                 return true
             }
             let storedTag = attrs[kSecAttrGeneric as String] as? Data
-            guard stored == rejected, (storedTag == nil || storedTag!.isEmpty) else {
+            guard decoded.token == rejected, (storedTag == nil || storedTag!.isEmpty) else {
                 // A newer replacement token is already stored; keep it intact.
                 return true
             }

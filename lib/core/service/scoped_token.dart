@@ -27,9 +27,16 @@ String scopedEndpointClientId(
 ]) {
   if (nodeId == null || nodeId.isEmpty) return '$prefix:$serverId';
   if (installationId != null && installationId.isNotEmpty) {
-    final digest = blake3HexDart(
-      utf8.encode('$installationId\x00$serverId\x00$nodeId'),
-    ).substring(0, 32);
+    final installBytes = utf8.encode(installationId);
+    final serverBytes = utf8.encode(serverId);
+    final nodeBytes = utf8.encode(nodeId);
+    final digest = blake3HexDart([
+      ...utf8.encode('${installBytes.length}:'),
+      ...installBytes,
+      ...utf8.encode('${serverBytes.length}:'),
+      ...serverBytes,
+      ...nodeBytes,
+    ]).substring(0, 32);
     return '${prefix}3:$digest';
   }
   final digest = blake3HexDart(
@@ -59,6 +66,7 @@ class ScopedToken {
     this.expiresAt = 0,
     this.opaque = false,
     this.legacySlot = false,
+    this.clientId,
   });
 
   /// A credential this side knows *about* but cannot read.
@@ -71,12 +79,14 @@ class ScopedToken {
     required String endpoint,
     required int expiresAt,
     bool legacySlot = false,
+    String? clientId,
   }) : this(
          token: _heldPlaceholder,
          endpoint: endpoint,
          expiresAt: expiresAt,
          opaque: true,
          legacySlot: legacySlot,
+         clientId: clientId,
        );
 
   static const _heldPlaceholder = 'held';
@@ -95,6 +105,10 @@ class ScopedToken {
   /// `widget:$serverId` payload (pre-#2107) and should be kept for the first
   /// endpoint until that endpoint mints its own per-node token, then revoked.
   final bool legacySlot;
+
+  /// Non-secret agent `client_id` under which this credential was minted, when
+  /// known (e.g. `widget3:<hash>`).
+  final String? clientId;
 
   /// The normalized agent address this was issued by — see
   /// [normalizeAgentEndpoint].
@@ -121,12 +135,13 @@ class ScopedToken {
 
   bool get isEmpty => token.isEmpty;
 
-  ScopedToken copyWith({bool? legacySlot}) => ScopedToken(
+  ScopedToken copyWith({bool? legacySlot, String? clientId}) => ScopedToken(
     token: token,
     endpoint: endpoint,
     expiresAt: expiresAt,
     opaque: opaque,
     legacySlot: legacySlot ?? this.legacySlot,
+    clientId: clientId ?? this.clientId,
   );
 
   /// Whether this can be handed over again as-is for [endpoint].
@@ -151,10 +166,12 @@ class ScopedToken {
       other.endpoint == endpoint &&
       other.expiresAt == expiresAt &&
       other.opaque == opaque &&
-      other.legacySlot == legacySlot;
+      other.legacySlot == legacySlot &&
+      other.clientId == clientId;
 
   @override
-  int get hashCode => Object.hash(token, endpoint, expiresAt, opaque, legacySlot);
+  int get hashCode =>
+      Object.hash(token, endpoint, expiresAt, opaque, legacySlot, clientId);
 
   @override
   String toString() => 'ScopedToken($endpoint, expires $expiresAt)';

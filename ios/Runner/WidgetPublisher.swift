@@ -57,13 +57,16 @@ enum WidgetPublisher {
             guard let addr = entry["addr"] as? String, !addr.isEmpty else { continue }
 
             let stored = WidgetStore.server(id: id)
+            let fallbackAddr = (entry["fallbackAddr"] as? String).flatMap { $0.isEmpty ? nil : $0 }
             // Only while the entry still names the endpoint the stored
             // credential was minted against. A token is scoped to one agent,
             // so after an address change the held one is not a credential the
             // widget can fall back on — it is a request that will be refused,
             // and an `expiresAt` inherited alongside it would report a working
             // credential and stop anything asking for a real one.
-            let sameEndpoint = stored?.addr == addr
+            let sameEndpoint = stored.map {
+                WidgetStore.normalizeEndpoint($0.addr) == WidgetStore.normalizeEndpoint(addr)
+            } ?? false
             let entryNodeId: String? = {
                 if let direct = entry["nodeId"] as? String, !direct.isEmpty {
                     return direct
@@ -76,11 +79,28 @@ enum WidgetPublisher {
                 }
                 return nil
             }()
+            let entryClientId: String? = {
+                if let direct = entry["clientId"] as? String, !direct.isEmpty {
+                    return direct
+                }
+                if let eps = entry["endpoints"] as? [[String: Any]],
+                   let first = eps.first,
+                   let cid = first["clientId"] as? String, !cid.isEmpty
+                {
+                    return cid
+                }
+                return nil
+            }()
             let token = entry["token"] as? String
             let hasNewToken = token != nil && !(token!.isEmpty)
             var tokenPersisted = true
             if let token, !token.isEmpty {
-                tokenPersisted = WidgetStore.setToken(token, for: id)
+                tokenPersisted = WidgetStore.setToken(
+                    token,
+                    for: id,
+                    endpoint: addr,
+                    fallbackEndpoint: fallbackAddr
+                )
                 if !tokenPersisted {
                     allPersisted = false
                     // When the address changed and storing the new token failed,
@@ -100,32 +120,43 @@ enum WidgetPublisher {
                     if let stored { servers.append(stored) }
                     continue
                 }
+            } else if !WidgetStore.ensureTokenBound(
+                for: id,
+                endpoint: addr,
+                fallbackEndpoint: fallbackAddr
+            ) {
+                allPersisted = false
             }
             let expiresAt = (entry["expiresAt"] as? NSNumber)?.intValue ?? 0
             let persistedNodeId: String? = (hasNewToken && tokenPersisted)
                 ? entryNodeId
                 : (sameEndpoint ? stored?.nodeId : nil)
+            let persistedClientId: String? = (hasNewToken && tokenPersisted)
+                ? entryClientId
+                : (sameEndpoint ? stored?.tokenClientId : nil)
             servers.append(
                 WidgetServer(
                     id: id,
                     name: entry["name"] as? String ?? addr,
                     addr: addr,
-                    fallbackAddr: (entry["fallbackAddr"] as? String).flatMap { $0.isEmpty ? nil : $0 },
+                    fallbackAddr: fallbackAddr,
                     certSha256: entry["certSha256"] as? String,
                     allowInsecure: entry["allowInsecure"] as? Bool ?? false,
                     // Kept from the stored entry when this push brought no
                     // token or replacement storage failed on the same endpoint,
                     // so a transient failure does not advance metadata or claim
                     // a missing key.
-                    tokenExpiresAt: (tokenPersisted && expiresAt > 0)
+                    tokenExpiresAt: (hasNewToken && tokenPersisted && expiresAt > 0)
                         ? expiresAt
                         : (sameEndpoint ? stored?.tokenExpiresAt ?? 0 : 0),
-                    nodeId: persistedNodeId
+                    nodeId: persistedNodeId,
+                    tokenClientId: persistedClientId
                 )
             )
         }
 
-        if !WidgetStore.setServers(servers) {
+        let saveResult = WidgetStore.setServersWithResult(servers)
+        if !saveResult.allOk {
             allPersisted = false
         }
         reloadTimelines()
@@ -141,7 +172,9 @@ enum WidgetPublisher {
     /// forever.
     static func tokenState() -> String {
         let held = WidgetStore.servers().compactMap { server -> [String: Any]? in
-            guard WidgetStore.token(for: server.id) != nil else { return nil }
+            guard WidgetStore.token(for: server.id, matchingPrimary: server.addr) != nil else {
+                return nil
+            }
             var item: [String: Any] = [
                 "id": server.id,
                 "endpoint": server.addr,
@@ -149,6 +182,9 @@ enum WidgetPublisher {
             ]
             if let nodeId = server.nodeId, !nodeId.isEmpty {
                 item["nodeId"] = nodeId
+            }
+            if let clientId = server.tokenClientId, !clientId.isEmpty {
+                item["clientId"] = clientId
             }
             return item
         }

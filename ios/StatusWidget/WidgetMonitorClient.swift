@@ -214,7 +214,11 @@ final class WidgetMonitorClient: NSObject {
               let host = url.host, !host.isEmpty
         else { throw WidgetError.badUrl }
         guard isSendable(url) else { throw WidgetError.insecure }
-        guard let token = WidgetStore.token(for: server.id), !token.isEmpty else {
+        guard let token = WidgetStore.token(
+            for: server.id,
+            forRequestBase: base,
+            primaryAddr: server.addr
+        ), !token.isEmpty else {
             throw WidgetError.noToken
         }
 
