@@ -17,8 +17,9 @@
 /// `remote_access`, `grants` and `me`; `/bmc` no longer says `editable`;
 /// accounts, roles and the SSH terminal are gone.
 /// 3: non-core management routes (`/process`, `/cron`, `/users`, `/services`,
-/// `/firewall`, `/storage`, `/shares`, `/iperf`, `/benchmark`) are served by
-/// standalone Wasm apps instead of dedicated HTTP endpoints.
+/// `/firewall`, `/storage`, `/shares`, `/iperf`, `/benchmark`) and extended
+/// hardware metrics (`sensors`, `disk_smart`) are served by standalone Wasm
+/// apps instead of dedicated HTTP endpoints or `/metrics` fields.
 pub const PROTOCOL: u32 = 3;
 
 /// The oldest client the agent still answers; older ones get `426`.

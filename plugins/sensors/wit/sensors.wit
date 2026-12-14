@@ -1,0 +1,28 @@
+package lk:sensors@0.1.0;
+
+interface api {
+    use sbm:app/types@0.1.0.{error};
+
+    /// Reads current lm-sensors / WMI hardware sensor chips as JSON.
+    get-chips: func() -> result<string, error>;
+}
+
+interface ui {
+    use sbm:app/types@0.1.0.{error};
+
+    /// Reactive declarative UI specification (`sbm_plugin_sdk::UiSpec` JSON).
+    spec: func() -> result<string, error>;
+
+    /// Async state-mutation handler returning `UiActionResult` JSON.
+    action: func(action-id: string, payload: string) -> result<string, error>;
+
+    /// Compact server-detail card (`UiNode` JSON); returns `hidden` when host has no sensors.
+    card: func() -> result<string, error>;
+}
+
+world sensors {
+    include sbm:app/imports@0.1.0;
+    export api;
+    export ui;
+    export sbm:app/probes@0.1.0;
+}

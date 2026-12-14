@@ -32,7 +32,6 @@ pub mod output;
 pub mod proxy;
 pub mod protocol;
 pub mod script;
-pub mod smart;
 pub mod snippet;
 pub mod stack;
 pub mod sudo;
@@ -126,11 +125,9 @@ pub struct ServerStatus {
     pub ips: Vec<String>,
     pub diskio: Vec<DiskIoPiece>,
     pub batteries: Vec<Battery>,
-    pub sensors: Vec<SensorItem>,
     pub nvidia: Vec<NvidiaSmiItem>,
     pub amd: Vec<AmdSmiItem>,
     pub gpus: Vec<GpuItem>,
-    pub disk_smart: Vec<DiskSmart>,
     /// 1m / 5m / 15m load averages.
     #[serde(default)]
     pub load_avg: Option<[f64; 3]>,
@@ -234,8 +231,6 @@ pub fn parse_status_opts(
             status.diskio = linux::parse_diskio(get(commands::DISKIO));
             // Matches the app: only lithium-polymer batteries are collected
             status.batteries = linux::parse_batteries(get(commands::BATTERY), true);
-            status.sensors = linux::parse_sensors(get(commands::SENSORS));
-            status.disk_smart = smart::parse(get(commands::DISK_SMART));
         }
         SystemType::Bsd => {
             status.cpu = bsd::parse_cpu(get(commands::CPU));
@@ -246,11 +241,6 @@ pub fn parse_status_opts(
             status.disks = bsd::parse_disk(get(commands::DISK));
             status.net = bsd::parse_net(get(commands::NET));
             status.sys = common::parse_hostname(get(commands::SYS));
-            // `smartctl -a -j` output is the same generic JSON shape on
-            // macOS as Linux; `smart::parse`'s `is_physical_disk` already
-            // accepts the `/dev/diskN` device names the Bsd DISK_SMART
-            // command produces
-            status.disk_smart = smart::parse(get(commands::DISK_SMART));
         }
         SystemType::Windows => {
             status.cpu = windows::parse_cpu(get(commands::CPU), &[]);
@@ -266,8 +256,6 @@ pub fn parse_status_opts(
                 fail: 0,
             });
             status.batteries = windows::parse_batteries(get(commands::BATTERY));
-            status.sensors = windows::parse_sensors(get(commands::SENSORS));
-            status.disk_smart = windows::parse_disk_smart(get(commands::DISK_SMART));
             // Cumulative counters, as on the other platforms: the caller derives
             // rates across polls
             status.net = windows::parse_net(get(commands::NET));

@@ -7,7 +7,6 @@ import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/status/conn.dart';
 import 'package:server_box/data/model/server/status/cpu.dart';
 import 'package:server_box/data/model/server/status/disk.dart';
-import 'package:server_box/data/model/server/status/disk_smart.dart';
 import 'package:server_box/data/model/server/status/memory.dart';
 import 'package:server_box/data/model/server/status/net_speed.dart';
 import 'package:server_box/data/model/server/status/status_history.dart';
@@ -287,20 +286,6 @@ void main() {
     expect(nvmeTemp.value, '70°C');
     expect(nvmeTemp.note, contains('nvme'));
     expect(nvmeTemp.note, contains('80°C'));
-  });
-
-  test('SMART on every disk unavailable is not a pass', () {
-    final smarts = [
-      const DiskSmart(device: 'sda', smartAttributes: {}),
-      const DiskSmart(device: 'sdb', smartAttributes: {}),
-    ];
-    expect(smarts.every((e) => e.notApplicable), isTrue);
-    final status = srv.status..diskSmart = smarts;
-    final poster = StatusPoster.of(
-      ServerState(spi: srv.spi, status: status),
-      MetricWindow.live(status.history),
-    );
-    expect(poster.sections.containsKey(PosterSection.smart), isFalse);
   });
 
   test('a machine not yet sampled has nothing to show', () {

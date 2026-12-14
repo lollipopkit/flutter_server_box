@@ -48,7 +48,6 @@ void main() {
     const expected = [
       ServerDetailCards.about,
       ServerDetailCards.gpu,
-      ServerDetailCards.smart,
       ServerDetailCards.sensor,
       ServerDetailCards.battery,
       ServerDetailCards.pve,
@@ -66,6 +65,7 @@ void main() {
     expect(find.text(ServerDetailCards.disk.toStr), findsNothing);
     expect(find.text(ServerDetailCards.net.toStr), findsNothing);
     expect(find.text(ServerDetailCards.temp.toStr), findsNothing);
+    expect(find.text(ServerDetailCards.smart.toStr), findsNothing);
   });
 
   testWidgets('reflects initially disabled cards and persists toggles', (

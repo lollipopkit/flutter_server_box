@@ -4,7 +4,6 @@ import 'dart:math' as math;
 import 'package:extended_image/extended_image.dart';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:icons_plus/icons_plus.dart';
@@ -20,13 +19,9 @@ import 'package:server_box/data/model/bmc/bmc_target.dart';
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/capabilities.dart';
 import 'package:server_box/data/model/server/server.dart';
-import 'package:server_box/data/model/server/server_private_info.dart'
-    show ServerTransport;
 import 'package:server_box/data/model/server/status/battery.dart';
 import 'package:server_box/data/model/server/status/disk.dart';
-import 'package:server_box/data/model/server/status/disk_smart.dart';
 import 'package:server_box/data/model/server/status/gpu.dart';
-import 'package:server_box/data/model/server/status/sensors.dart';
 import 'package:server_box/data/model/server/system.dart';
 import 'package:server_box/data/model/virt/virt.dart';
 import 'package:server_box/data/provider/app/session_requests.dart';
@@ -69,7 +64,6 @@ import 'package:server_box/view/page/server/trust_cert.dart';
 import 'package:server_box/view/page/server/widget/server_func_btns.dart';
 import 'package:server_box/view/page/web_apps/status.dart';
 import 'package:server_box/view/widget/built_from.dart';
-import 'package:server_box/view/widget/grant_permission_sheet.dart';
 import 'package:server_box/view/widget/plugin_server_card.dart';
 import 'package:server_box/view/widget/status/element_flight.dart';
 import 'package:server_box/view/widget/status/sizes.dart';
@@ -556,7 +550,6 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
 
   static CrispSubsystemTab _categoryOf(ServerDetailCards card) => switch (card) {
     ServerDetailCards.gpu => CrispSubsystemTab.compute,
-    ServerDetailCards.smart => CrispSubsystemTab.storage,
     ServerDetailCards.webApps => CrispSubsystemTab.network,
     _ => CrispSubsystemTab.hardware,
   };
@@ -572,8 +565,8 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
     final logo = _buildLogo(srv);
 
     // Pair cards in balanced 2-column order matching the Bento/Crisp layout:
-    // Top Processes (Bento standalone card) + GPU, Storage & S.M.A.R.T. +
-    // Network & TCP, Sensors (+ Detected Services) + Linked BMC / PVE / System.
+    // Top Processes (Bento standalone card) + GPU, Filesystems +
+    // Network & TCP, Temperature (+ Detected Services) + Linked BMC / PVE / System.
     final sensorsResult = !_cardsOff.contains(ServerDetailCards.sensor.name)
         ? _buildSensorsWithServices(
             srv,
@@ -588,7 +581,7 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
       if (!_cardsOff.contains(ServerDetailCards.gpu.name))
         if (_buildGpuView(srv) case final card?)
           (tab: CrispSubsystemTab.compute, card: RepaintBoundary(child: card)),
-      if (_buildStorageAndSmart(srv) case final card?)
+      if (_buildStorageCard(srv) case final card?)
         (tab: CrispSubsystemTab.storage, card: RepaintBoundary(child: card)),
       if (_buildNetInterfaces(srv) case final card?)
         (tab: CrispSubsystemTab.network, card: RepaintBoundary(child: card)),

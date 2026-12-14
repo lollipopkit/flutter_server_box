@@ -36,7 +36,7 @@ final class BundledPluginDef {
 const kBundledPlugins = <BundledPluginDef>[
   BundledPluginDef(
     id: 'lk.cron',
-    version: '0.2.0',
+    version: '0.1.0',
     assetPath: 'assets/plugins/lk.cron.fsba',
   ),
   BundledPluginDef(
@@ -56,8 +56,13 @@ const kBundledPlugins = <BundledPluginDef>[
   ),
   BundledPluginDef(
     id: 'lk.storage',
-    version: '0.2.0',
+    version: '0.1.0',
     assetPath: 'assets/plugins/lk.storage.fsba',
+  ),
+  BundledPluginDef(
+    id: 'lk.sensors',
+    version: '0.1.0',
+    assetPath: 'assets/plugins/lk.sensors.fsba',
   ),
   BundledPluginDef(
     id: 'lk.shares',
@@ -71,7 +76,7 @@ const kBundledPlugins = <BundledPluginDef>[
   ),
   BundledPluginDef(
     id: 'lk.process',
-    version: '0.2.0',
+    version: '0.1.0',
     assetPath: 'assets/plugins/lk.process.fsba',
   ),
   BundledPluginDef(

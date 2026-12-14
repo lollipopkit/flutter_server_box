@@ -661,50 +661,6 @@ fn parse_battery_block(lines: &[&str]) -> Option<Battery> {
     })
 }
 
-/// `sensors` output (Dart `SensorItem.parse`): blocks separated by blank lines,
-/// each block at least 3 lines [device, adapter, detail...]
-pub fn parse_sensors(raw: &str) -> Vec<SensorItem> {
-    let mut groups: Vec<Vec<&str>> = Vec::new();
-    let mut current: Vec<&str> = Vec::new();
-    for line in raw.lines() {
-        if line.is_empty() {
-            groups.push(std::mem::take(&mut current));
-        } else {
-            current.push(line);
-        }
-    }
-    if !current.is_empty() {
-        groups.push(current);
-    }
-
-    groups
-        .into_iter()
-        // A chip is its name, then `Adapter: …`, then its readings. The
-        // script carries `sensors`' stderr too, and a host without chips
-        // prints three lines there ("No sensors found!" and two hints):
-        // not a device.
-        .filter(|lines| lines.len() >= 3 && lines[1].trim_start().starts_with("Adapter:"))
-        .map(|lines| {
-            let adapter = lines[1].split(':').next_back().unwrap_or("").trim().to_string();
-            let details = lines[2..]
-                .iter()
-                .filter_map(|line| {
-                    let parts: Vec<&str> = line.split(':').collect();
-                    if parts.len() < 2 {
-                        return None;
-                    }
-                    Some((parts[0].trim().to_string(), parts[1].trim().to_string()))
-                })
-                .collect();
-            SensorItem {
-                device: lines[0].to_string(),
-                adapter,
-                details,
-            }
-        })
-        .collect()
-}
-
 /// /proc/cpuinfo, whole or the lines [commands::CPU_BRAND] keeps: core name →
 /// how many cores have it, in first-seen order.
 ///

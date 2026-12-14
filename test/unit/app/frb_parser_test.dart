@@ -132,42 +132,24 @@ void main() {
     expect(status.sys, 'Linux Mint 21.3');
   });
 
-  test('batteries/sensors/gpu/smart sections', () async {
+  test('batteries/gpu sections', () async {
     final battery = await File(
       'crates/sbm_parser/tests/fixtures/power_supply.txt',
-    ).readAsString();
-    final sensors = await File(
-      'crates/sbm_parser/tests/fixtures/sensors1.txt',
     ).readAsString();
     final nvidia = await File(
       'crates/sbm_parser/tests/fixtures/nvidia.xml',
     ).readAsString();
-    final smart = await File(
-      'crates/sbm_parser/tests/fixtures/smartctl.json',
-    ).readAsString();
 
     final status = await parseViaFfi({
       'battery': battery,
-      'sensors': sensors,
       'nvidia': nvidia,
-      'diskSmart': smart,
     });
 
     // The Linux branch collects Li-poly batteries only
     expect(status.batteries.length, 1);
     expect(status.batteries[0].percent, 73);
-    expect(status.sensors.length, 4);
-    expect(status.sensors[0].device, 'coretemp-isa-0000');
     expect(status.gpus.length, 4);
     expect(status.gpus[0].vendor, 'nvidia');
-    final smartList = status.diskSmart;
-    expect(smartList.length, 1);
-    expect(smartList[0].device, '/dev/sda');
-    expect(smartList[0].temperature, 35.0);
-    // Attributes in name order, raw values as the counts they are.
-    final names = [for (final a in smartList[0].attributes) a.name];
-    expect(names, [...names]..sort());
-    expect(smartList[0].attributes.any((a) => a.rawValue != null), isTrue);
   });
 
   test('linux DRM GPU fields preserve identity and unavailable metrics', () async {

@@ -103,14 +103,14 @@ extension ServerStateUi on ServerState {
         final cmdTemp = cardTopRight;
         final temperatureVal = () {
           final preferTempDev = spi.custom?.preferTempDev;
-          if (preferTempDev != null) {
-            final preferTemp = status.sensors
-                .firstWhereOrNull((e) => e.device == preferTempDev)
-                ?.summary
-                ?.split(' ')
-                .firstOrNull;
-            if (preferTemp != null) {
-              return double.tryParse(preferTemp.replaceFirst('°C', ''));
+          if (preferTempDev != null && preferTempDev.isNotEmpty) {
+            final exact = status.temps.get(preferTempDev);
+            if (exact != null) return exact;
+            final lower = preferTempDev.toLowerCase();
+            for (final entry in status.temps.entries) {
+              if (entry.key.toLowerCase() == lower) {
+                return entry.value;
+              }
             }
           }
           return status.temps.first;

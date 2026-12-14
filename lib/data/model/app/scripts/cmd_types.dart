@@ -64,8 +64,6 @@ enum StatusCmdType implements ShellCmdType {
   nvidia,
   gpu,
   amd,
-  sensors,
-  diskSmart,
   cpuBrand,
   ip;
 
@@ -84,7 +82,6 @@ enum BSDStatusCmdType implements ShellCmdType {
   disk,
   mem,
   host,
-  diskSmart,
   cpuBrand,
   ip;
 
@@ -109,8 +106,6 @@ enum WindowsStatusCmdType implements ShellCmdType {
   battery,
   nvidia,
   amd,
-  sensors,
-  diskSmart,
   cpuBrand,
   ip;
 
@@ -125,7 +120,6 @@ extension StatusCmdTypeX on StatusCmdType {
     StatusCmdType.host => libL10n.host,
     StatusCmdType.uptime => libL10n.uptime,
     StatusCmdType.battery => libL10n.battery,
-    StatusCmdType.sensors => libL10n.sensors,
     StatusCmdType.disk => libL10n.disk,
     final val => val.name,
   };

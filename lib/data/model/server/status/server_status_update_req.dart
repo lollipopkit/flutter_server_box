@@ -6,11 +6,9 @@ import 'package:server_box/data/model/server/status/battery.dart';
 import 'package:server_box/data/model/server/status/conn.dart';
 import 'package:server_box/data/model/server/status/cpu.dart';
 import 'package:server_box/data/model/server/status/disk.dart';
-import 'package:server_box/data/model/server/status/disk_smart.dart';
 import 'package:server_box/data/model/server/status/gpu.dart';
 import 'package:server_box/data/model/server/status/memory.dart';
 import 'package:server_box/data/model/server/status/net_speed.dart';
-import 'package:server_box/data/model/server/status/sensors.dart';
 import 'package:server_box/data/model/server/status/swap_area.dart';
 import 'package:server_box/data/model/server/status/temp.dart';
 import 'package:server_box/data/model/server/system.dart';
@@ -68,9 +66,7 @@ Future<ServerStatus> getStatus(ServerStatusUpdateReq req) async {
   _apply(ss, 'more', () => _applyMore(ss, status));
   _apply(ss, 'diskio', () => _applyDiskIO(ss, status, req.system, time));
   _apply(ss, 'battery', () => _applyBatteries(ss, status));
-  _apply(ss, 'sensors', () => _applySensors(ss, status));
   _apply(ss, 'gpus', () => _applyGpus(ss, status));
-  _apply(ss, 'smart', () => _applySmart(ss, status));
   // Taken from what the script printed, not from a list the app holds: the
   // commands live on the server now, so their names and their order are only
   // knowable from the output.
@@ -176,7 +172,6 @@ void _noteFailedSections(
     status.temps.isNotEmpty,
   );
   check(const ['battery'], const ['battery'], status.batteries.isNotEmpty);
-  check(const ['sensors'], const ['sensors'], status.sensors.isNotEmpty);
   check(const ['gpu'], const ['gpus'], status.gpus.isNotEmpty);
   final nvidiaRaw = raw['nvidia']?.trim() ?? '';
   if (!_isMissingNvidia(nvidiaRaw)) {
@@ -185,13 +180,6 @@ void _noteFailedSections(
       const ['nvidia'],
       status.gpus.any((g) => g.vendor.toLowerCase() == 'nvidia'),
     );
-  }
-  final smartRaw = raw['diskSmart']?.trim() ?? '';
-  final smartNoPerm =
-      smartRaw.isNotEmpty && ffi.diskSmartNoPerm(raw: smartRaw);
-  ss.diskSmartNoPerm = smartNoPerm;
-  if (!smartNoPerm) {
-    check(const ['diskSmart'], const ['smart'], status.diskSmart.isNotEmpty);
   }
 }
 
@@ -239,7 +227,6 @@ ServerStatus _createWorkingStatus(ServerStatus source, SystemType system) {
     temps: Temperatures(),
     system: system,
     diskIO: DiskIO.copy(source.diskIO),
-    diskSmart: const [],
     err: source.err,
   )
   // Carried, not reset. `_applyMore` only writes these when the response has
@@ -540,22 +527,6 @@ void _applyBatteries(ServerStatus ss, ffi.StatusReport status) {
     ]);
 }
 
-void _applySensors(ServerStatus ss, ffi.StatusReport status) {
-  final sensors = [
-    for (final s in status.sensors)
-      SensorItem(
-        device: s.device,
-        adapter: SensorAdaptor.parse(s.adapter),
-        details: {for (final (key, value) in s.details) key: value},
-      ),
-  ];
-  if (sensors.isNotEmpty) {
-    ss.sensors
-      ..clear()
-      ..addAll(sensors);
-  }
-}
-
 void _applyGpus(ServerStatus ss, ffi.StatusReport status) {
   ss.gpus = [
     for (final g in status.gpus)
@@ -573,44 +544,6 @@ void _applyGpus(ServerStatus ss, ffi.StatusReport status) {
           final m => GpuSmiMem(m.total, m.used, m.unit, [
             for (final p in m.processes) GpuSmiMemProcess(p.pid, p.name, p.memory),
           ]),
-        },
-      ),
-  ];
-}
-
-void _applySmart(ServerStatus ss, ffi.StatusReport status) {
-  ss.diskSmart = [
-    for (final d in status.diskSmart)
-      DiskSmart(
-        device: d.device,
-        healthy: d.healthy,
-        temperature: d.temperature,
-        model: d.model,
-        serial: d.serial,
-        powerOnHours: d.powerOnHours,
-        powerCycleCount: d.powerCycleCount,
-        smartAttributes: {
-          for (final a in d.attributes)
-            a.name: SmartAttribute(
-              id: a.id,
-              name: a.name,
-              value: a.value,
-              worst: a.worst,
-              thresh: a.thresh,
-              whenFailed: a.whenFailed,
-              rawValue: a.rawValue,
-              rawString: a.rawString,
-              flags: SmartAttributeFlags(
-                value: a.flags.value,
-                string: a.flags.string,
-                prefailure: a.flags.prefailure,
-                updatedOnline: a.flags.updatedOnline,
-                performance: a.flags.performance,
-                errorRate: a.flags.errorRate,
-                eventCount: a.flags.eventCount,
-                autoKeep: a.flags.autoKeep,
-              ),
-            ),
         },
       ),
   ];

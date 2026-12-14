@@ -121,13 +121,6 @@ pub(super) fn adapt_status(
         })
         .collect();
 
-    let disk_smart = if extended_refreshed {
-        status.disk_smart.iter().map(SmartSummary::from).collect()
-    } else {
-        prev_metrics
-            .map(|p| p.disk_smart.clone())
-            .unwrap_or_default()
-    };
     // Same cadence and the same carry-forward. Without it every cycle between
     // two extended runs would report no addresses at all, which a client
     // cannot tell from a machine that has none.
@@ -188,13 +181,6 @@ pub(super) fn adapt_status(
                 .map(|p| p.batteries.clone())
                 .unwrap_or_default()
         },
-        sensors: if extended_refreshed {
-            status.sensors
-        } else {
-            prev_metrics.map(|p| p.sensors.clone()).unwrap_or_default()
-        },
-        disk_smart,
-        disk_smart_no_perm: false,
         ips,
         load_avg: status.load_avg,
         cpu_freq_mhz: carry_forward_opt(

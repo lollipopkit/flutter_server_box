@@ -1422,46 +1422,23 @@ extension _Widgets on _ServerEditPageState {
         _buildGroupTitle(libL10n.disk),
         _disabledCmdTypes.listenVal((_) {
           final diskInfoEnabled = !_isCmdGroupDisabled(_diskInfoCmdTypes);
-          final diskHealthEnabled = !_isCmdGroupDisabled(_diskHealthCmdTypes);
-          return Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ListTile(
-                leading: const Icon(Icons.storage),
-                title: Text(libL10n.disk),
-                subtitle: Text(
-                  _diskInfoCmdTypes.map((e) => e.displayName).join(', '),
-                  style: UIs.textGrey,
-                ),
-                trailing: SwitchX(
-                  value: diskInfoEnabled,
-                  onChanged: (value) {
-                    _setCmdGroupDisabled(_diskInfoCmdTypes, !value);
-                  },
-                ),
-                onTap: () {
-                  _setCmdGroupDisabled(_diskInfoCmdTypes, diskInfoEnabled);
-                },
-              ).cardx,
-              ListTile(
-                leading: const Icon(MingCute.heartbeat_line),
-                title: Text(l10n.diskHealth),
-                subtitle: Text(
-                  _diskHealthCmdTypes.map((e) => e.displayName).join(', '),
-                  style: UIs.textGrey,
-                ),
-                trailing: SwitchX(
-                  value: diskHealthEnabled,
-                  onChanged: (value) {
-                    _setCmdGroupDisabled(_diskHealthCmdTypes, !value);
-                  },
-                ),
-                onTap: () {
-                  _setCmdGroupDisabled(_diskHealthCmdTypes, diskHealthEnabled);
-                },
-              ).cardx,
-            ],
-          );
+          return ListTile(
+            leading: const Icon(Icons.storage),
+            title: Text(libL10n.disk),
+            subtitle: Text(
+              _diskInfoCmdTypes.map((e) => e.displayName).join(', '),
+              style: UIs.textGrey,
+            ),
+            trailing: SwitchX(
+              value: diskInfoEnabled,
+              onChanged: (value) {
+                _setCmdGroupDisabled(_diskInfoCmdTypes, !value);
+              },
+            ),
+            onTap: () {
+              _setCmdGroupDisabled(_diskInfoCmdTypes, diskInfoEnabled);
+            },
+          ).cardx;
         }),
         _diskCountsNetwork.listenVal(
           (v) => ListTile(

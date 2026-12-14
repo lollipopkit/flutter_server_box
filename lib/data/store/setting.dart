@@ -129,10 +129,6 @@ class SettingStore extends SqliteStore with ThemeSettings {
   // Disabled detail cards (for persistence when toggling visibility)
   late final detailCardDisabled = listProperty<String>('detailCardDisabled');
 
-  /// Server IDs opted into `SBM_SMARTCTL_SUDO=1` (`sudo -n smartctl`) on
-  /// extended status polls (#2121).
-  late final smartctlSudoServers = listProperty<String>('smartctlSudoServers');
-
   /// Virtual keys the user has hidden, by [VirtualKey.name] — see [sshVirtKeys]
   /// for why not by index.
   late final sshVirtKeysDisabled = listProperty<String>(
@@ -1367,6 +1363,8 @@ class SettingStore extends SqliteStore with ThemeSettings {
         'sshConnectionMode',
         'desktopSshAutoCopyPassword',
         'desktopTerminal',
+        // SMART health moved to the `lk.storage` plugin.
+        'smartctlSudoServers',
       ]) {
         remove(key, updateLastUpdateTsOnRemove: false);
       }

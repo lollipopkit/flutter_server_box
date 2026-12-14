@@ -627,8 +627,6 @@ class ServerNotifier extends _$ServerNotifier
       temps: Temperatures.copy(source.temps),
       system: system ?? source.system,
       diskIO: DiskIO.copy(source.diskIO),
-      diskSmart: source.diskSmart.toList(),
-      diskSmartAt: source.diskSmartAt,
       err: setErr ? err : source.err,
       gpus: source.gpus.toList(),
       // Shared, unlike the rolling values above. It is append-only, so a
@@ -637,7 +635,6 @@ class ServerNotifier extends _$ServerNotifier
       history: source.history,
     );
     status.diskUsage = source.diskUsage;
-    status.diskSmartNoPerm = source.diskSmartNoPerm;
     status.blockDevices = source.blockDevices;
     status.swapAreas = source.swapAreas;
     status.osId = source.osId;
@@ -660,7 +657,6 @@ class ServerNotifier extends _$ServerNotifier
     // Carried like `more`: a section that failed stays failed until the pass
     // that parses it again clears it, and most passes touch only some of them.
     status.sectionErrs.addAll(source.sectionErrs);
-    status.sensors.addAll(source.sensors);
     status.customCmds.addAll(source.customCmds);
     return status;
   }

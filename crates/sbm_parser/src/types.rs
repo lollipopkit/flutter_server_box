@@ -441,21 +441,6 @@ impl Battery {
     }
 }
 
-/// One sensors output entry (Dart `SensorItem`); details keep output order
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SensorItem {
-    pub device: String,
-    pub adapter: String,
-    pub details: Vec<(String, String)>,
-}
-
-impl SensorItem {
-    /// Dart `SensorItem.summary`: value of the first detail
-    pub fn summary(&self) -> Option<&str> {
-        self.details.first().map(|(_, v)| v.as_str())
-    }
-}
-
 /// NVIDIA GPU(Dart `NvidiaSmiItem`)
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NvidiaSmiItem {
@@ -517,44 +502,6 @@ pub struct GpuMemProcess {
     pub name: String,
     /// MiB; 0 when the driver does not report it, as under WDDM and WSL.
     pub memory: i64,
-}
-
-/// SMART disk health (Dart `DiskSmart`)
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct DiskSmart {
-    pub device: String,
-    pub healthy: Option<bool>,
-    pub temperature: Option<f64>,
-    pub model: Option<String>,
-    pub serial: Option<String>,
-    pub power_on_hours: Option<i64>,
-    pub power_cycle_count: Option<i64>,
-    pub smart_attributes: BTreeMap<String, SmartAttribute>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct SmartAttribute {
-    pub id: Option<i64>,
-    pub name: String,
-    pub value: Option<i64>,
-    pub worst: Option<i64>,
-    pub thresh: Option<i64>,
-    pub when_failed: Option<String>,
-    pub raw_value: serde_json::Value,
-    pub raw_string: Option<String>,
-    pub flags: SmartAttributeFlags,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct SmartAttributeFlags {
-    pub value: Option<i64>,
-    pub string: Option<String>,
-    pub prefailure: bool,
-    pub updated_online: bool,
-    pub performance: bool,
-    pub error_rate: bool,
-    pub event_count: bool,
-    pub auto_keep: bool,
 }
 
 /// The APFS container a volume is in, with the size and free space every

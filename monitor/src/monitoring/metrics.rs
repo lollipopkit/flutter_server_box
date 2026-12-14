@@ -7,8 +7,8 @@ use crate::{
 };
 use chrono::{DateTime, Utc};
 use sbm_parser::types::{
-    AmdSmiItem, Battery, BlockDevice, Conn, DiskIoPiece, DiskSmart, GpuItem, GpuMemProcess,
-    SensorItem, SwapArea, TopProcess,
+    AmdSmiItem, Battery, BlockDevice, Conn, DiskIoPiece, GpuItem, GpuMemProcess,
+    SwapArea, TopProcess,
 };
 use serde::{Deserialize, Serialize};
 
@@ -104,15 +104,6 @@ pub struct SystemMetrics {
     pub diskio_rate: Vec<DiskIoRate>,
     #[serde(default)]
     pub batteries: Vec<Battery>,
-    #[serde(default)]
-    pub sensors: Vec<SensorItem>,
-    #[serde(default)]
-    pub disk_smart: Vec<SmartSummary>,
-    /// `true` when `smartctl` is installed on the host but the agent lacks
-    /// permission to read block devices (neither `root`, in the `disk` group,
-    /// nor opted into `SBM_SMARTCTL_SUDO=1`).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub disk_smart_no_perm: bool,
     /// The machine's own interface addresses, as `sbm_parser::common::parse_ips`
     /// read them — every address, public or not.
     ///
@@ -165,35 +156,6 @@ pub struct SystemMetrics {
 pub struct CustomCmdOutput {
     pub name: String,
     pub output: String,
-}
-
-/// `sbm_parser::types::DiskSmart` trimmed for display: drops
-/// `smart_attributes`, which would otherwise re-serialize a large SMART JSON
-/// blob on every `/api/metrics` poll even though it only changes once per
-/// extended collection cycle
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SmartSummary {
-    pub device: String,
-    pub healthy: Option<bool>,
-    pub temperature: Option<f64>,
-    pub model: Option<String>,
-    pub serial: Option<String>,
-    pub power_on_hours: Option<i64>,
-    pub power_cycle_count: Option<i64>,
-}
-
-impl From<&DiskSmart> for SmartSummary {
-    fn from(d: &DiskSmart) -> Self {
-        Self {
-            device: d.device.clone(),
-            healthy: d.healthy,
-            temperature: d.temperature,
-            model: d.model.clone(),
-            serial: d.serial.clone(),
-            power_on_hours: d.power_on_hours,
-            power_cycle_count: d.power_cycle_count,
-        }
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

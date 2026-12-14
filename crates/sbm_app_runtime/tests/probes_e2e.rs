@@ -21,7 +21,8 @@ use sbm_app_runtime::metrics::{MetricStore, MetricValue};
 use sbm_app_runtime::probes::{
     FileBlob, ProbePayload, ProbeResult, compile_ssh_batch, parse_ssh_batch_output,
 };
-use sbm_app_runtime::runtime::{AppError, AppHost, ExecOutput};
+use sbm_app_runtime::runtime::{AppError, AppHost, ExecOutput, ExportKind};
+use serde_json::json;
 
 fn build_plugin_wasm(plugin_dir: &Path) -> Vec<u8> {
     let output = Command::new("cargo")
@@ -134,13 +135,14 @@ async fn pilot_plugins_probes_schedule_batch_and_publish_metrics_e2e() {
     assert!(snap_stor.has_probes, "lk.storage should export probes");
     assert!(mgr.has_any_probe_plugins());
 
-    // Tick 1 (t=10_000, focused): all 3 probes across both plugins batched into ONE plan
-    // ordered by priority DESC: proc-loadavg (200), diskstats (140), mdstat (120).
+    // Tick 1 (t=10_000, focused): all 4 probes across both plugins batched into ONE plan
+    // ordered by priority DESC: proc-loadavg (200), diskstats (140), mdstat (120), smart-linux (80).
     let plan1 = mgr.plan_probes("srv-pve", "linux", true, 10_000).await;
-    assert_eq!(plan1.items.len(), 3);
+    assert_eq!(plan1.items.len(), 4);
     assert_eq!(plan1.items[0].priority, 200);
     assert_eq!(plan1.items[1].priority, 140);
     assert_eq!(plan1.items[2].priority, 120);
+    assert_eq!(plan1.items[3].priority, 80);
 
     // Compile the single-RTT SSH batch script and verify nonce framing roundtrip.
     let compiled = compile_ssh_batch(&plan1).unwrap();
@@ -169,6 +171,11 @@ async fn pilot_plugins_probes_schedule_batch_and_publish_metrics_e2e() {
             format!("\n__SBM_P_{}_{slot}_F0_E_0__\n", compiled.nonce).as_bytes(),
         );
     }
+    let smart_body = "### /dev/sda\n\
+        {\"smart_support\":{\"available\":true,\"enabled\":true},\"smart_status\":{\"passed\":true},\"temperature\":{\"current\":39},\"power_on_time\":{\"hours\":1200}}\n";
+    fake_stdout.extend_from_slice(format!("__SBM_P_{}_p3_S__\n", compiled.nonce).as_bytes());
+    fake_stdout.extend_from_slice(smart_body.as_bytes());
+    fake_stdout.extend_from_slice(format!("\n__SBM_P_{}_p3_E_0__\n", compiled.nonce).as_bytes());
 
     let slot_payloads = parse_ssh_batch_output(&compiled, &fake_stdout);
     let grouped = plan1.fan_out(&slot_payloads);
@@ -224,6 +231,14 @@ async fn pilot_plugins_probes_schedule_batch_and_publish_metrics_e2e() {
     assert_eq!(
         stor_metrics.get("plugin.lk.storage.raid_degraded"),
         Some(&MetricValue::Gauge(1.0))
+    );
+    assert_eq!(
+        stor_metrics.get("plugin.lk.storage.smart_healthy"),
+        Some(&MetricValue::Gauge(1.0))
+    );
+    assert_eq!(
+        stor_metrics.get("plugin.lk.storage.smart_max_temp"),
+        Some(&MetricValue::Gauge(39.0))
     );
 
     // Frequency bucketing checks:
@@ -302,4 +317,143 @@ async fn pilot_plugins_probes_schedule_batch_and_publish_metrics_e2e() {
         reinstall_res,
         Err(InvokeFailure::Manager(ManagerError::Superseded(_)))
     ));
+}
+
+struct SensorsCardTestHost {
+    plugin_id: String,
+    target_id: String,
+    metrics: Arc<MetricStore>,
+    exec_stdout: String,
+}
+
+#[async_trait]
+impl AppHost for SensorsCardTestHost {
+    fn plugin_id(&self) -> Option<&str> {
+        Some(&self.plugin_id)
+    }
+
+    fn metric_target(&self) -> Option<String> {
+        Some(self.target_id.clone())
+    }
+
+    fn metric_store(&self) -> Option<Arc<MetricStore>> {
+        Some(self.metrics.clone())
+    }
+
+    async fn exec(&self, _script: String, _stdin: Option<Vec<u8>>) -> Result<ExecOutput, AppError> {
+        Ok(ExecOutput {
+            status: 0,
+            stdout: self.exec_stdout.as_bytes().to_vec(),
+            stderr: Vec::new(),
+        })
+    }
+}
+
+#[tokio::test]
+async fn sensors_plugin_probes_and_auto_hide_card_e2e() {
+    let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap();
+    let sensors_dir = repo_root.join("plugins/sensors");
+    let sensors_wasm = build_plugin_wasm(&sensors_dir);
+
+    let root = tempdir().unwrap();
+    let dev = tempdir().unwrap();
+    std::fs::copy(sensors_dir.join("manifest.json"), dev.path().join("manifest.json")).unwrap();
+    std::fs::write(dev.path().join("backend.wasm"), &sensors_wasm).unwrap();
+
+    #[cfg(feature = "pulley")]
+    let engine = build_engine(true).unwrap();
+    #[cfg(not(feature = "pulley"))]
+    let engine = build_engine(false).unwrap();
+
+    let metrics = Arc::new(MetricStore::new());
+    let mgr = PluginManager::with_engine_and_metrics(
+        root.path().to_path_buf(),
+        engine,
+        metrics.clone(),
+    )
+    .unwrap();
+
+    let snap = mgr.mount_dev_dir(dev.path().to_path_buf(), "en", true).unwrap();
+    assert!(snap.has_probes, "lk.sensors should export probes");
+
+    // 1. Card auto-hides when host has no lm-sensors output and no cached metrics.
+    let empty_host: Arc<dyn AppHost> = Arc::new(SensorsCardTestHost {
+        plugin_id: "lk.sensors".into(),
+        target_id: "srv-vps".into(),
+        metrics: metrics.clone(),
+        exec_stdout: String::new(),
+    });
+    let hidden_card_val = mgr
+        .invoke("lk.sensors", ExportKind::Ui, "card", &json!({}), empty_host)
+        .await
+        .unwrap();
+    let hidden_card: serde_json::Value =
+        serde_json::from_str(hidden_card_val.as_str().expect("card returns json string")).unwrap();
+    assert_eq!(hidden_card["type"], "hidden");
+
+    // 2. Probe parses lm-sensors output and publishes metrics.
+    let plan = mgr.plan_probes("srv-nas", "linux", true, 20_000).await;
+    assert_eq!(plan.items.len(), 1);
+    let compiled = compile_ssh_batch(&plan).unwrap();
+    let sensors_output = "\
+coretemp-isa-0000
+Adapter: ISA adapter
+Package id 0:  +52.0°C  (high = +80.0°C, crit = +100.0°C)
+Core 0:        +48.0°C  (high = +80.0°C, crit = +100.0°C)
+
+nct6775-isa-0290
+Adapter: ISA adapter
+fan1:         1250 RPM  (min =    0 RPM)
+";
+    let mut fake_stdout = Vec::new();
+    fake_stdout.extend_from_slice(format!("__SBM_P_{}_p0_S__\n", compiled.nonce).as_bytes());
+    fake_stdout.extend_from_slice(sensors_output.as_bytes());
+    fake_stdout.extend_from_slice(format!("\n__SBM_P_{}_p0_E_0__\n", compiled.nonce).as_bytes());
+
+    let slot_payloads = parse_ssh_batch_output(&compiled, &fake_stdout);
+    let grouped = plan.fan_out(&slot_payloads);
+    assert_eq!(grouped.len(), 1);
+    for ((plugin_id, reg_id, generation), results) in grouped {
+        let host: Arc<dyn AppHost> = Arc::new(ProbeTestHost {
+            plugin_id: plugin_id.clone(),
+            target_id: "srv-nas".into(),
+            metrics: metrics.clone(),
+        });
+        mgr.invoke_probe_parse(&plugin_id, Some((reg_id, generation)), &results, host, None)
+            .await
+            .unwrap();
+    }
+
+    let sensor_metrics: HashMap<String, MetricValue> = metrics
+        .host_query_latest("srv-nas", "plugin.lk.sensors.")
+        .into_iter()
+        .map(|s| (s.key, s.value))
+        .collect();
+    assert_eq!(
+        sensor_metrics.get("plugin.lk.sensors.chip_count"),
+        Some(&MetricValue::Gauge(2.0))
+    );
+    assert_eq!(
+        sensor_metrics.get("plugin.lk.sensors.max_temp"),
+        Some(&MetricValue::Gauge(52.0))
+    );
+
+    // 3. Card renders visible summary once metrics are present (without even needing exec!).
+    let visible_host: Arc<dyn AppHost> = Arc::new(SensorsCardTestHost {
+        plugin_id: "lk.sensors".into(),
+        target_id: "srv-nas".into(),
+        metrics: metrics.clone(),
+        exec_stdout: String::new(),
+    });
+    let visible_card_val = mgr
+        .invoke("lk.sensors", ExportKind::Ui, "card", &json!({}), visible_host)
+        .await
+        .unwrap();
+    let visible_card: serde_json::Value =
+        serde_json::from_str(visible_card_val.as_str().expect("card returns json string")).unwrap();
+    assert_ne!(visible_card["type"], "hidden");
 }

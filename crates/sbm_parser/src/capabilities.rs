@@ -96,11 +96,12 @@ pub fn capabilities(system: SystemType) -> Capabilities {
         host: from_commands(system, &[commands::HOST]),
         diskio: from_commands(system, &[commands::DISKIO]),
         batteries: hw_from_commands(system, &[commands::BATTERY]),
-        sensors: hw_from_commands(system, &[commands::SENSORS]),
+        // TODO: remove once all clients migrate to `lk.sensors` and `lk.storage` plugins.
+        sensors: FieldSupport::NotImplemented,
         nvidia: hw_from_commands(system, &[commands::NVIDIA]),
         amd: hw_from_commands(system, &[commands::AMD]),
         gpu: hw_from_commands(system, &[commands::GPU, commands::NVIDIA, commands::AMD]),
-        disk_smart: hw_from_commands(system, &[commands::DISK_SMART]),
+        disk_smart: FieldSupport::NotImplemented,
     }
 }
 
@@ -125,11 +126,11 @@ mod tests {
         assert_eq!(c.host, Yes);
         assert_eq!(c.diskio, Yes);
         assert_eq!(c.batteries, Hw);
-        assert_eq!(c.sensors, Hw);
+        assert_eq!(c.sensors, No);
         assert_eq!(c.nvidia, Hw);
         assert_eq!(c.amd, Hw);
         assert_eq!(c.gpu, Hw);
-        assert_eq!(c.disk_smart, Hw);
+        assert_eq!(c.disk_smart, No);
     }
 
     #[test]
@@ -152,7 +153,7 @@ mod tests {
         assert_eq!(c.nvidia, No);
         assert_eq!(c.amd, No);
         assert_eq!(c.gpu, No);
-        assert_eq!(c.disk_smart, Hw);
+        assert_eq!(c.disk_smart, No);
     }
 
     #[test]
@@ -171,13 +172,10 @@ mod tests {
         assert_eq!(c.host, Yes);
         assert_eq!(c.diskio, Yes);
         assert_eq!(c.batteries, Hw);
-        // Command exists (Win32_TemperatureProbe / Get-StorageReliabilityCounter);
-        // whether the dispatch actually consumes it is a separate concern (see
-        // module docs) — fixed in the windows::parse_sensors/parse_disk_smart change
-        assert_eq!(c.sensors, Hw);
+        assert_eq!(c.sensors, No);
         assert_eq!(c.nvidia, Hw);
         assert_eq!(c.amd, Hw);
         assert_eq!(c.gpu, Hw);
-        assert_eq!(c.disk_smart, Hw);
+        assert_eq!(c.disk_smart, No);
     }
 }

@@ -35,12 +35,22 @@ pub const ZPOOL_STATUS_COMMAND: &str = "zpool status -P";
 pub const TOOLS_COMMAND: &str = "for t in mdadm zpool smartctl mkfs.ext4 mkfs.xfs mkfs.btrfs sfdisk wipefs cryptsetup; do command -v $t >/dev/null 2>&1 && echo $t; done; true";
 
 /// Non-root SMART probe across all non-zram physical disks. Emits
-/// `{"sbm_locked":true}` for disks that require root/sudo privileges so the UI
-/// can offer an explicit root unlock button without prompting on page load.
-pub const HEALTH_COMMAND: &str = r####"command -v smartctl >/dev/null || exit 0; for d in $(lsblk -dn -o PATH,TYPE 2>/dev/null | awk '$2 == "disk" && $1 !~ /zram/ { print $1 }'); do echo "### $d"; if [ "$(id -u)" = 0 ]; then smartctl -n standby -a -j "$d"; elif [ -r "$d" ]; then out=$(smartctl -n standby -a -j "$d"); if printf '%s' "$out" | grep -qiE 'Permission denied|Operation not permitted'; then sudo -n smartctl -n standby -a -j "$d" 2>/dev/null || echo '{"sbm_locked":true}'; else printf '%s\n' "$out"; fi; else sudo -n smartctl -n standby -a -j "$d" 2>/dev/null || echo '{"sbm_locked":true}'; fi; done; true"####;
+/// `{"sbm_locked":true}` for disks that require root privileges without
+/// invoking `sudo -n` (preventing `mail_badpass` spam on Debian/OMV hosts),
+/// so the UI can offer an explicit root unlock button.
+pub const HEALTH_COMMAND: &str = r####"SMARTCTL=$(PATH="$PATH:/usr/sbin:/sbin" command -v smartctl 2>/dev/null); [ -n "$SMARTCTL" ] || exit 0; for d in $(lsblk -dn -o PATH,TYPE 2>/dev/null | awk '$2 == "disk" && $1 !~ /zram/ { print $1 }'); do echo "### $d"; if [ "$(id -u)" = 0 ] || [ -r "$d" ]; then out=$("$SMARTCTL" -n standby -a -j "$d" 2>&1); if printf '%s' "$out" | grep -qiE 'Permission denied|Operation not permitted'; then echo '{"sbm_locked":true}'; else printf '%s\n' "$out"; fi; else echo '{"sbm_locked":true}'; fi; done; true"####;
 
 /// Root SMART probe (run via `exec_root` after explicit user confirmation).
-pub const HEALTH_ROOT_COMMAND: &str = r####"command -v smartctl >/dev/null || exit 0; for d in $(lsblk -dn -o PATH,TYPE 2>/dev/null | awk '$2 == "disk" && $1 !~ /zram/ { print $1 }'); do echo "### $d"; smartctl -n standby -a -j "$d"; done; true"####;
+pub const HEALTH_ROOT_COMMAND: &str = r####"PATH="$PATH:/usr/sbin:/sbin"; command -v smartctl >/dev/null || exit 0; for d in $(lsblk -dn -o PATH,TYPE 2>/dev/null | awk '$2 == "disk" && $1 !~ /zram/ { print $1 }'); do echo "### $d"; smartctl -n standby -a -j "$d"; done; true"####;
+
+/// Background slow SMART probe for Linux (never invokes `sudo -n` to avoid
+/// auth failure emails on Debian/OMV hosts, and uses `-n standby` so spun-down
+/// drives stay asleep).
+pub const SMART_PROBE_LINUX_COMMAND: &str = r####"SMARTCTL=$(PATH="$PATH:/usr/sbin:/sbin" command -v smartctl 2>/dev/null); [ -n "$SMARTCTL" ] || exit 0; for d in $(lsblk -dn -o PATH,TYPE 2>/dev/null | awk '$2 == "disk" && $1 !~ /zram/ { print $1 }'); do echo "### $d"; if [ "$(id -u)" = 0 ] || [ -r "$d" ]; then out=$("$SMARTCTL" -n standby -a -j "$d" 2>&1); if printf '%s' "$out" | grep -qiE 'Permission denied|Operation not permitted'; then echo '{"sbm_locked":true}'; else printf '%s\n' "$out"; fi; else echo '{"sbm_locked":true}'; fi; done; true"####;
+
+/// Background slow SMART probe for macOS (`diskutil list` physical disks;
+/// `smartctl -n standby -a -j` requires no root on macOS).
+pub const SMART_PROBE_DARWIN_COMMAND: &str = r####"SMARTCTL=$(PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:/usr/sbin:/sbin" command -v smartctl 2>/dev/null); [ -n "$SMARTCTL" ] || exit 0; for d in $(diskutil list 2>/dev/null | awk '/\(internal, physical\)|\(external, physical\)/{print $1}'); do echo "### $d"; "$SMARTCTL" -n standby -a -j "$d" 2>/dev/null; done; true"####;
 
 /// Full non-root storage probe script (`os`, `lsblk`, `mdstat`, `zpool`, `zstatus`, `tools`, `user`).
 pub fn probe_script() -> String {
@@ -692,7 +702,12 @@ pub fn parse_health_probe(stdout: &str) -> HealthProbe {
     let mut json = String::new();
     let mut flush = |device: Option<&str>, json: &mut String| {
         if let Some(device) = device {
-            let parsed = serde_json::from_str::<Value>(json).unwrap_or(Value::Null);
+            let trimmed = json.trim();
+            let slice = trimmed
+                .find('{')
+                .map(|idx| &trimmed[idx..])
+                .unwrap_or(trimmed);
+            let parsed = serde_json::from_str::<Value>(slice).unwrap_or(Value::Null);
             if parsed["sbm_locked"].as_bool() == Some(true) {
                 locked = true;
             } else {

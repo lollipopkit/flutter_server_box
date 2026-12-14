@@ -1,0 +1,482 @@
+//! Standalone `lk.sensors` plugin for ServerBox App & Monitor.
+//!
+//! Zero host crate dependencies: collects Linux `lm-sensors` and Windows WMI
+//! `Win32_TemperatureProbe` readings via host-orchestrated probes, publishes
+//! numeric temperature series (`plugin.lk.sensors.*`), auto-hides `card()` on
+//! hosts without hardware sensors, and renders a reactive sensor explorer with
+//! multi-day history charts on Monitor-backed hosts.
+
+pub mod model;
+
+use model::SensorChip;
+#[cfg(target_arch = "wasm32")]
+use model::{SensorKind, summarize};
+use sbm_plugin_sdk::{
+    UiActionResult, UiActionSpec, UiChartSeries, UiDerived, UiDerivedOp, UiHeaderAction, UiNode,
+    UiOption, UiSpec, UiTone,
+};
+use serde_json::{Value, json};
+
+#[cfg(target_arch = "wasm32")]
+const MAX_METRIC_SENSORS: usize = 32;
+
+fn patch_from(obj: Value) -> UiActionResult {
+    let mut res = UiActionResult::new();
+    if let Value::Object(map) = obj {
+        for (k, v) in map {
+            res.patch.insert(k, v);
+        }
+    }
+    res
+}
+
+pub fn build_spec() -> UiSpec {
+    let root = UiNode::column(
+        10.0,
+        vec![
+            UiNode::TimeSeriesChart {
+                title: Some("Peak Sensor Temperature".into()),
+                series: vec![UiChartSeries {
+                    label: "Peak".into(),
+                    values: Vec::new(),
+                    values_key: None,
+                    metric_key: Some("plugin.lk.sensors.max_temp".into()),
+                    labels: Vec::new(),
+                    tone: Some(UiTone::Warning),
+                }],
+                window_secs: Some(300),
+                unit: Some("°C".into()),
+                y_max: None,
+                height: Some(150.0),
+                area_fill: true,
+            },
+            UiNode::SearchBar {
+                id: "sensors_search".into(),
+                bind: "query".into(),
+                placeholder: Some("Filter chips, adapters, or sensor labels...".into()),
+            },
+            UiNode::ChipGroup {
+                id: "kind_filter".into(),
+                selected: vec!["all".into()],
+                bind: Some("kindFilter".into()),
+                multi: false,
+                options: vec![
+                    UiOption::new("all", "All"),
+                    UiOption::new("temp", "Temp"),
+                    UiOption::new("fan", "Fan"),
+                    UiOption::new("power", "Power"),
+                    UiOption::new("voltage", "Voltage"),
+                ],
+                action: None,
+            },
+            UiNode::SectionHeader {
+                label: "Readings".into(),
+                count_key: Some("filteredCount".into()),
+            },
+            UiNode::ItemList {
+                id: "sensors_list".into(),
+                items_key: "filteredRows".into(),
+                item_key: "id".into(),
+                title_field: "title".into(),
+                subtitle_field: Some("subtitle".into()),
+                subtitle_prefix: None,
+                subtitle_monospace: true,
+                badge_field: Some("badge".into()),
+                tag_field: Some("tag".into()),
+                meta_field: Some("meta".into()),
+                enabled_field: None,
+                toggle_action: None,
+                row_action: None,
+                menu_actions: Vec::new(),
+                empty_text: Some("No hardware sensors detected (install lm-sensors on Linux)".into()),
+                empty_icon: Some("thermostat".into()),
+            },
+        ],
+    );
+
+    let mut spec = UiSpec::new(root);
+    spec.init_action = Some("refresh".into());
+    spec.refresh_action = Some("refresh".into());
+    spec.header_actions = vec![UiHeaderAction {
+        id: "refresh".into(),
+        label: "Refresh".into(),
+        icon: "refresh".into(),
+        action: UiActionSpec::remote("refresh"),
+    }];
+    spec.initial_state.insert("query".into(), json!(""));
+    spec.initial_state.insert("kindFilter".into(), json!("all"));
+    spec.initial_state.insert("rows".into(), json!([]));
+    spec.initial_state.insert("filteredRows".into(), json!([]));
+    spec.initial_state.insert("filteredCount".into(), json!("0"));
+
+    spec.derived = vec![
+        UiDerived {
+            id: "filteredRows".into(),
+            source: "rows".into(),
+            ops: vec![
+                UiDerivedOp::FilterEq {
+                    field: "kind".into(),
+                    value: None,
+                    value_key: Some("kindFilter".into()),
+                    ignore_values: vec!["all".into()],
+                },
+                UiDerivedOp::Search {
+                    query_key: "query".into(),
+                    fields: vec![
+                        "title".into(),
+                        "subtitle".into(),
+                        "tag".into(),
+                        "meta".into(),
+                    ],
+                },
+            ],
+        },
+        UiDerived {
+            id: "filteredCount".into(),
+            source: "filteredRows".into(),
+            ops: vec![UiDerivedOp::Count],
+        },
+    ];
+    spec
+}
+
+const MAX_UI_ROWS: usize = 500;
+#[cfg(target_arch = "wasm32")]
+const MAX_LABEL_BYTES: usize = 64;
+
+/// Truncates a string to at most `max_bytes` UTF-8 bytes on a valid char boundary.
+pub fn truncate_utf8(s: &str, max_bytes: usize) -> String {
+    if s.len() <= max_bytes {
+        return s.to_string();
+    }
+    let mut end = max_bytes.min(s.len());
+    while end > 0 && !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    s[..end].to_string()
+}
+
+pub fn build_rows(chips: &[SensorChip]) -> Vec<Value> {
+    let mut rows = Vec::new();
+    for (ci, chip) in chips.iter().enumerate() {
+        for (ri, r) in chip.readings.iter().enumerate() {
+            if rows.len() >= MAX_UI_ROWS {
+                return rows;
+            }
+            let primary = r.raw_value.split('(').next().unwrap_or(&r.raw_value).trim();
+            let extra = r
+                .raw_value
+                .split_once('(')
+                .map(|(_, rest)| format!("({rest}"))
+                .unwrap_or_default();
+            let subtitle = if extra.is_empty() {
+                format!("{} · {}", chip.device, chip.adapter)
+            } else {
+                format!("{} · {extra}", chip.device)
+            };
+            rows.push(json!({
+                "id": format!("{ci}:{ri}"),
+                "title": truncate_utf8(&r.label, 96),
+                "subtitle": truncate_utf8(&subtitle, 160),
+                "badge": truncate_utf8(primary, 48),
+                "tag": truncate_utf8(&chip.device, 64),
+                "meta": r.kind.as_str(),
+                "kind": r.kind.as_str(),
+            }));
+        }
+    }
+    rows
+}
+
+pub fn build_refresh_patch(chips: &[SensorChip]) -> UiActionResult {
+    let rows = build_rows(chips);
+    patch_from(json!({
+        "rows": rows,
+    }))
+}
+
+pub fn temp_tone(celsius: f64) -> UiTone {
+    if celsius >= 85.0 {
+        UiTone::Danger
+    } else if celsius >= 70.0 {
+        UiTone::Warning
+    } else {
+        UiTone::Success
+    }
+}
+
+pub fn build_card_node(chip_count: usize, max_temp: Option<f64>, hottest_label: Option<&str>) -> UiNode {
+    if chip_count == 0 {
+        return UiNode::Hidden;
+    }
+    let mut row = Vec::new();
+    if let Some(t) = max_temp.filter(|v| v.is_finite()) {
+        row.push(UiNode::Badge {
+            text: format!("{t:.1}°C"),
+            text_key: None,
+            icon: Some("thermostat".into()),
+            tone: Some(temp_tone(t)),
+        });
+    }
+    let caption = match (chip_count, hottest_label) {
+        (n, Some(lbl)) if n > 0 => format!("{n} chips · {lbl}"),
+        (n, None) if n > 0 => format!("{n} sensor chips"),
+        (_, Some(lbl)) => lbl.to_string(),
+        _ => "Hardware sensors".to_string(),
+    };
+    row.push(UiNode::Text {
+        text: caption,
+        text_key: None,
+        style: Some("caption".into()),
+        monospace: false,
+        tone: None,
+    });
+    UiNode::column(
+        6.0,
+        vec![
+            UiNode::row(8.0, row),
+            UiNode::Sparkline {
+                label: Some("Peak".into()),
+                values: Vec::new(),
+                values_key: None,
+                metric_key: Some("plugin.lk.sensors.max_temp".into()),
+                labels: Vec::new(),
+                window_secs: Some(300),
+                tone: max_temp.map(temp_tone),
+                height: Some(28.0),
+            },
+        ],
+    )
+}
+
+#[cfg(target_arch = "wasm32")]
+mod guest {
+    use super::*;
+
+    wit_bindgen::generate!({
+        world: "lk:sensors/sensors@0.1.0",
+        path: ["../../crates/sbm_app_runtime/wit", "wit"],
+        generate_all,
+    });
+
+    use exports::lk::sensors::{api, ui};
+    use exports::sbm::app::probes;
+    use sbm::app::{host, metrics};
+    use sbm::app::types::Error;
+
+    struct SensorsPlugin;
+
+    fn probe_live_chips() -> Result<Vec<SensorChip>, Error> {
+        let out = host::exec(model::LIVE_SENSORS_CMD, None)?;
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let trimmed = stdout.trim();
+        if trimmed.is_empty() {
+            return Ok(Vec::new());
+        }
+        if trimmed.starts_with('{') || trimmed.starts_with('[') {
+            return Ok(model::parse_windows_probes(trimmed));
+        }
+        Ok(model::parse_lm_sensors(&stdout))
+    }
+
+    fn publish_chips(chips: &[SensorChip]) -> Result<(), Error> {
+        let (chip_count, _, max_temp, _) = summarize(chips);
+        let mut samples = Vec::new();
+        samples.push(metrics::MetricSample {
+            key: "plugin.lk.sensors.chip_count".into(),
+            labels: Vec::new(),
+            value: metrics::MetricValue::Gauge(chip_count as f64),
+            ts_ms: 0,
+            unit: None,
+        });
+        if let Some(mt) = max_temp {
+            samples.push(metrics::MetricSample {
+                key: "plugin.lk.sensors.max_temp".into(),
+                labels: Vec::new(),
+                value: metrics::MetricValue::Gauge(mt),
+                ts_ms: 0,
+                unit: Some("°C".into()),
+            });
+        }
+        let mut temp_readings: Vec<(&str, &str, f64)> = Vec::new();
+        for chip in chips {
+            for r in &chip.readings {
+                if r.kind == SensorKind::Temp
+                    && let Some(c) = r.celsius
+                {
+                    temp_readings.push((&chip.device, &r.label, c));
+                }
+            }
+        }
+        // Keep hottest sensors first so cardinality stays bounded.
+        temp_readings.sort_by(|a, b| b.2.total_cmp(&a.2));
+        for (chip, label, c) in temp_readings.into_iter().take(MAX_METRIC_SENSORS) {
+            samples.push(metrics::MetricSample {
+                key: "plugin.lk.sensors.temp".into(),
+                labels: vec![
+                    ("chip".into(), truncate_utf8(chip, MAX_LABEL_BYTES)),
+                    ("sensor".into(), truncate_utf8(label, MAX_LABEL_BYTES)),
+                ],
+                value: metrics::MetricValue::Gauge(c),
+                ts_ms: 0,
+                unit: Some("°C".into()),
+            });
+        }
+        metrics::publish(&samples)
+    }
+
+    impl api::Guest for SensorsPlugin {
+        fn get_chips() -> Result<String, Error> {
+            let chips = probe_live_chips()?;
+            let _ = publish_chips(&chips);
+            serde_json::to_string(&chips).map_err(|e| Error::Internal(e.to_string()))
+        }
+    }
+
+    impl ui::Guest for SensorsPlugin {
+        fn spec() -> Result<String, Error> {
+            build_spec()
+                .to_json()
+                .map_err(|e| Error::Internal(e.to_string()))
+        }
+
+        fn action(action_id: String, _payload: String) -> Result<String, Error> {
+            let res = match action_id.as_str() {
+                "refresh" => {
+                    let chips = probe_live_chips()?;
+                    let _ = publish_chips(&chips);
+                    build_refresh_patch(&chips)
+                }
+                _ => UiActionResult::new(),
+            };
+            res.to_json().map_err(|e| Error::Internal(e.to_string()))
+        }
+
+        fn card() -> Result<String, Error> {
+            if let Ok(samples) = metrics::query_latest("plugin.lk.sensors.") {
+                let chip_count_sample = samples.iter().find_map(|s| {
+                    if s.key == "plugin.lk.sensors.chip_count"
+                        && let metrics::MetricValue::Gauge(v) = s.value
+                    {
+                        Some((v.max(0.0).round() as usize, s.ts_ms))
+                    } else {
+                        None
+                    }
+                });
+                if let Some((chip_count, batch_ts)) = chip_count_sample {
+                    if chip_count == 0 {
+                        let node = UiNode::Hidden;
+                        return serde_json::to_string(&node)
+                            .map_err(|e| Error::Internal(e.to_string()));
+                    }
+                    let mut max_temp: Option<f64> = None;
+                    let mut hottest_label: Option<String> = None;
+                    let mut hottest_temp = f64::NEG_INFINITY;
+                    for s in &samples {
+                        if s.ts_ms < batch_ts {
+                            continue;
+                        }
+                        let val = match s.value {
+                            metrics::MetricValue::Gauge(v) => v,
+                            _ => continue,
+                        };
+                        match s.key.as_str() {
+                            "plugin.lk.sensors.max_temp" if val.is_finite() => {
+                                max_temp = Some(val);
+                            }
+                            "plugin.lk.sensors.temp" if val.is_finite() && val > hottest_temp => {
+                                hottest_temp = val;
+                                let chip = s
+                                    .labels
+                                    .iter()
+                                    .find(|(k, _)| k == "chip")
+                                    .map(|(_, v)| v.as_str())
+                                    .unwrap_or("");
+                                let sensor = s
+                                    .labels
+                                    .iter()
+                                    .find(|(k, _)| k == "sensor")
+                                    .map(|(_, v)| v.as_str())
+                                    .unwrap_or("");
+                                if !chip.is_empty() && !sensor.is_empty() {
+                                    hottest_label = Some(format!("{chip} · {sensor}"));
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                    let node = build_card_node(chip_count, max_temp, hottest_label.as_deref());
+                    return serde_json::to_string(&node)
+                        .map_err(|e| Error::Internal(e.to_string()));
+                }
+            }
+
+            let chips = probe_live_chips().unwrap_or_default();
+            let _ = publish_chips(&chips);
+            let (chip_count, _, max_temp, hottest_label) = summarize(&chips);
+            let node = build_card_node(chip_count, max_temp, hottest_label.as_deref());
+            serde_json::to_string(&node).map_err(|e| Error::Internal(e.to_string()))
+        }
+    }
+
+    impl probes::Guest for SensorsPlugin {
+        fn spec() -> Result<Vec<probes::ProbeDef>, Error> {
+            Ok(vec![
+                probes::ProbeDef {
+                    id: "lm-sensors".into(),
+                    os: vec!["linux".into()],
+                    source: probes::ProbeSource::ExecCmd(model::LINUX_SENSORS_CMD.into()),
+                    tier: probes::ProbeTier::Medium,
+                    priority: 90,
+                    dedup_key: Some("linux:lm-sensors".into()),
+                    requires_root: false,
+                    timeout_ms: 4000,
+                },
+                probes::ProbeDef {
+                    id: "win-sensors".into(),
+                    os: vec!["windows".into()],
+                    source: probes::ProbeSource::ExecCmd(model::WINDOWS_SENSORS_CMD.into()),
+                    tier: probes::ProbeTier::Medium,
+                    priority: 90,
+                    dedup_key: Some("windows:wmi-temp-probe".into()),
+                    requires_root: false,
+                    timeout_ms: 5000,
+                },
+            ])
+        }
+
+        fn parse(results: Vec<probes::ProbeResult>) -> Result<(), Error> {
+            for item in results {
+                let probes::ProbePayload::CmdOutput(out) = item.payload else {
+                    continue;
+                };
+                let stdout = String::from_utf8_lossy(&out.stdout);
+                let chips = match item.probe_id.as_str() {
+                    "lm-sensors" => model::parse_lm_sensors(&stdout),
+                    "win-sensors" => model::parse_windows_probes(&stdout),
+                    _ => continue,
+                };
+                publish_chips(&chips)?;
+            }
+            Ok(())
+        }
+    }
+
+    export!(SensorsPlugin);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn spec_roundtrips_and_card_hides_when_absent() {
+        let spec = build_spec();
+        let encoded = spec.to_json().unwrap();
+        let decoded: UiSpec = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(decoded, spec);
+
+        assert_eq!(build_card_node(0, None, None), UiNode::Hidden);
+        assert_ne!(build_card_node(2, Some(54.0), Some("coretemp · Package id 0")), UiNode::Hidden);
+    }
+}

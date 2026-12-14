@@ -20,7 +20,7 @@ use std::collections::HashMap;
 /// changes: the name is what decides whether a server reuses the copy it
 /// already has. Two builds writing different scripts under one name is the
 /// failure this exists to prevent.
-pub const SCRIPT_VERSION: u32 = 94;
+pub const SCRIPT_VERSION: u32 = 95;
 
 pub const SCRIPT_DIR_TMP_UNIX: &str = "/tmp/server_box";
 pub const SCRIPT_DIR_HOME_UNIX: &str = "~/.config/server_box";
@@ -1169,6 +1169,77 @@ pub fn replace_file_script(file: &str, content: &str, check: &str, tag: &str, re
     )
 }
 
+/// Pair of commands for granting a Linux permission: `script` runs as root via
+/// `PrivilegedExec` (`sudo -S sh`), while `display` is shown for copying or
+/// pasting into an interactive SSH terminal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GrantPermissionCommands {
+    pub display: String,
+    pub script: String,
+}
+
+fn is_safe_shell_ident(s: &str) -> bool {
+    !s.is_empty()
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+}
+
+fn format_shell_user(user: Option<&str>) -> (String, bool) {
+    let trimmed = user.unwrap_or("").trim();
+    if trimmed.is_empty() {
+        ("$USER".to_string(), true)
+    } else if is_safe_shell_ident(trimmed) {
+        (trimmed.to_string(), false)
+    } else {
+        (shell_quote_unix(trimmed), false)
+    }
+}
+
+/// Builds the privileged script and interactive display command that adds
+/// `user` to `group` (`usermod` or Alpine `addgroup`, with `/usr/sbin:/sbin`
+/// on `PATH`).
+pub fn grant_group_commands(user: Option<&str>, group: &str) -> GrantPermissionCommands {
+    let (u, is_env_var) = format_shell_user(user);
+    let g = if is_safe_shell_ident(group) {
+        group.to_string()
+    } else {
+        shell_quote_unix(group)
+    };
+    let script = if is_env_var {
+        format!(
+            "PATH=\"$PATH:/usr/sbin:/sbin\"; \
+             TARGET_USER=\"${{SUDO_USER:-}}\"; \
+             if [ -z \"$TARGET_USER\" ]; then echo \"target user required\" >&2; exit 1; fi; \
+             if command -v usermod >/dev/null 2>&1; then usermod -aG {g} \"$TARGET_USER\"; \
+             elif command -v addgroup >/dev/null 2>&1; then addgroup \"$TARGET_USER\" {g}; \
+             else echo \"usermod/addgroup not found\" >&2; exit 1; fi"
+        )
+    } else {
+        format!(
+            "PATH=\"$PATH:/usr/sbin:/sbin\"; \
+             if command -v usermod >/dev/null 2>&1; then usermod -aG {g} {u}; \
+             elif command -v addgroup >/dev/null 2>&1; then addgroup {u} {g}; \
+             else echo \"usermod/addgroup not found\" >&2; exit 1; fi"
+        )
+    };
+    let display = if is_env_var {
+        format!(
+            "TARGET_USER=\"$USER\" && sudo sh -c 'PATH=\"$PATH:/usr/sbin:/sbin\"; \
+             if command -v usermod >/dev/null 2>&1; then usermod -aG \"$2\" \"$1\"; \
+             elif command -v addgroup >/dev/null 2>&1; then addgroup \"$1\" \"$2\"; \
+             else echo \"usermod/addgroup not found\" >&2; exit 1; fi' sh \"$TARGET_USER\" {g}"
+        )
+    } else {
+        format!(
+            "sudo sh -c 'PATH=\"$PATH:/usr/sbin:/sbin\"; \
+             if command -v usermod >/dev/null 2>&1; then usermod -aG \"$2\" \"$1\"; \
+             elif command -v addgroup >/dev/null 2>&1; then addgroup \"$1\" \"$2\"; \
+             else echo \"usermod/addgroup not found\" >&2; exit 1; fi' sh {u} {g}"
+        )
+    };
+    GrantPermissionCommands { display, script }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1196,5 +1267,14 @@ mod tests {
             script_path(SystemType::Windows, r"$env:TEMP/server_box\\"),
             format!(r"$env:TEMP/server_box\srvboxm_v{SCRIPT_VERSION}.ps1")
         );
+    }
+
+    #[test]
+    fn grant_group_commands_quotes_group_and_avoids_root_fallback() {
+        let cmds = grant_group_commands(None, "DOMAIN\\ops team");
+        assert!(cmds.script.contains("SUDO_USER"));
+        assert!(!cmds.script.contains("$USER"));
+        assert!(cmds.display.contains("usermod -aG \"$2\" \"$1\""));
+        assert!(cmds.display.ends_with(" 'DOMAIN\\ops team'"));
     }
 }

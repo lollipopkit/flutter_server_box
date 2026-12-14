@@ -273,7 +273,7 @@ fn ssh_e2e_script_parse_matches_direct_commands() {
     );
     let segments_ext = script::parse_script_output(&raw_ext);
     assert!(
-        segments_ext.contains_key(commands::DISK_SMART),
+        segments_ext.contains_key(commands::IP),
         "no extended segments parsed; raw output: {raw_ext:?}"
     );
     segments.extend(segments_ext);
@@ -434,43 +434,6 @@ fn ssh_e2e_script_parse_matches_direct_commands() {
             assert!(status.amd.is_empty(), "no AMD tools yet AMD GPUs parsed");
         }
 
-        // Tool presence does not imply data (e.g. sensors on a VM/WSL finds no
-        // chips and exits 1 with empty stdout) — the contract is that the
-        // script-transported parse equals the direct parse, empty or not
-        let has_sensors =
-            has("if command -v sensors >/dev/null 2>&1; then echo yes; else echo no; fi");
-        if has_sensors {
-            let direct = sbm_parser::linux::parse_sensors(&ssh_stdout(
-                &host,
-                manifest_cmd(system, commands::SENSORS),
-            ));
-            let script_devices: Vec<_> = status.sensors.iter().map(|s| &s.device).collect();
-            let direct_devices: Vec<_> = direct.iter().map(|s| &s.device).collect();
-            assert_eq!(
-                script_devices, direct_devices,
-                "sensor devices: script vs direct"
-            );
-        } else {
-            assert!(status.sensors.is_empty());
-        }
-
-        let has_smart =
-            has("if command -v smartctl >/dev/null 2>&1; then echo yes; else echo no; fi");
-        if has_smart {
-            let direct = sbm_parser::smart::parse(&ssh_stdout(
-                &host,
-                manifest_cmd(system, commands::DISK_SMART),
-            ));
-            let script_devices: Vec<_> = status.disk_smart.iter().map(|d| &d.device).collect();
-            let direct_devices: Vec<_> = direct.iter().map(|d| &d.device).collect();
-            assert_eq!(
-                script_devices, direct_devices,
-                "SMART devices: script vs direct"
-            );
-        } else {
-            assert!(status.disk_smart.is_empty());
-        }
-
         // Batteries: the parser keeps Li-poly only, so presence of power
         // supplies does not imply non-empty output — assert only the reverse
         let has_power = has(
@@ -481,14 +444,10 @@ fn ssh_e2e_script_parse_matches_direct_commands() {
         }
 
         eprintln!(
-            "on-demand: nvidia={} ({} GPUs) amd={} sensors={} ({}) smartctl={} ({}) power_supply={}",
+            "on-demand: nvidia={} ({} GPUs) amd={} power_supply={}",
             has_nvidia,
             status.nvidia.len(),
             has_amd,
-            has_sensors,
-            status.sensors.len(),
-            has_smart,
-            status.disk_smart.len(),
             has_power
         );
     }

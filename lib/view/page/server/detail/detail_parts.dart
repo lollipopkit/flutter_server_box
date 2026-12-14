@@ -8,9 +8,7 @@ import 'package:server_box/data/model/server/block_device.dart';
 import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/status/conn.dart';
 import 'package:server_box/data/model/server/status/disk.dart';
-import 'package:server_box/data/model/server/status/disk_smart.dart';
 import 'package:server_box/data/model/server/status/gpu.dart';
-import 'package:server_box/data/model/server/status/sensors.dart';
 import 'package:server_box/data/model/server/system.dart';
 import 'package:server_box/data/model/virt/virt.dart';
 import 'package:server_box/data/provider/server/metric.dart';
@@ -1950,55 +1948,25 @@ class CrispSubsystemFilterBar extends StatelessWidget {
 }
 
 /// Compact multi-column sensor grid (3 columns on desktop, 2 on narrow phones)
-/// showcasing thermal probes and hwmon sensors cleanly in both Bento & Crisp.
+/// showcasing kernel thermal probes cleanly in both Bento & Crisp.
 class DetailSensorsGrid extends StatelessWidget {
   const DetailSensorsGrid({
     super.key,
     required this.temps,
-    required this.sensors,
     required this.style,
-    required this.onTapSensor,
   });
 
   final Map<String, double> temps;
-  final List<SensorItem> sensors;
   final StatusLayoutStyle style;
-  final ValueChanged<SensorItem> onTapSensor;
-
-  /// Thermal zone types whose `sensors` chip goes by another name.
-  static const _zoneChips = {'x86_pkg_temp': 'coretemp'};
-
-  /// The thermal zones [sensors] does not already report: a zone is the same
-  /// probe as the `sensors` chip named after it (`acpitz` / `acpitz-acpi-0`,
-  /// `cpu_thermal` / `cpu_thermal-virtual-0`) or listed in [_zoneChips].
-  static Map<String, double> unmatchedTemps(
-    Map<String, double> temps,
-    List<SensorItem> sensors,
-  ) => {
-    for (final e in temps.entries)
-      if (!sensors.any((s) {
-        final chip = _zoneChips[e.key] ?? e.key;
-        return s.device == chip || s.device.startsWith('$chip-');
-      }))
-        e.key: e.value,
-  };
 
   @override
   Widget build(BuildContext context) {
-    final items = <({String name, String value, double? temp, SensorItem? raw})>[
-      for (final s in sensors)
-        (
-          name: s.device,
-          value: s.summary ?? s.adapter.raw,
-          temp: _firstTemp(s.summary),
-          raw: s,
-        ),
-      for (final e in unmatchedTemps(temps, sensors).entries)
+    final items = <({String name, String value, double temp})>[
+      for (final e in temps.entries)
         (
           name: e.key,
           value: ReadingFmt.temp(e.value),
           temp: e.value,
-          raw: null,
         ),
     ];
     if (items.isEmpty) return UIs.placeholder;
@@ -2007,18 +1975,14 @@ class DetailSensorsGrid extends StatelessWidget {
     final isCrisp = style == StatusLayoutStyle.crisp;
     final hairline = scheme.outlineVariant.withValues(alpha: 0.48);
 
-    Color valueColor(double? t) {
-      if (t == null) return scheme.onSurface;
+    Color valueColor(double t) {
       if (t >= 82) return const Color(0xFFF87171);
       if (t >= 68) return const Color(0xFFFBBF24);
       if (t <= 38) return StatePalette.running;
       return scheme.onSurface;
     }
 
-    Widget cell(
-      ({String name, String value, double? temp, SensorItem? raw}) item,
-    ) {
-      final tappable = item.raw?.summary != null;
+    Widget cell(({String name, String value, double temp}) item) {
       final body = Padding(
         padding: EdgeInsets.symmetric(
           horizontal: isCrisp ? 10 : 12,
@@ -2058,9 +2022,7 @@ class DetailSensorsGrid extends StatelessWidget {
               bottom: BorderSide(color: hairline, width: 0.8),
             ),
           ),
-          child: tappable
-              ? InkWell(onTap: () => onTapSensor(item.raw!), child: body)
-              : body,
+          child: body,
         );
       }
 
@@ -2074,9 +2036,7 @@ class DetailSensorsGrid extends StatelessWidget {
           ),
         ),
         clipBehavior: Clip.antiAlias,
-        child: tappable
-            ? InkWell(onTap: () => onTapSensor(item.raw!), child: body)
-            : body,
+        child: body,
       );
     }
 
@@ -2140,14 +2100,6 @@ class DetailSensorsGrid extends StatelessWidget {
         );
       },
     );
-  }
-
-  static final _tempRe = RegExp(r'([+-]?\d+(?:\.\d+)?)\s*°C');
-
-  static double? _firstTemp(String? summary) {
-    if (summary == null) return null;
-    final m = _tempRe.firstMatch(summary);
-    return m == null ? null : double.tryParse(m.group(1)!);
   }
 }
 
@@ -3510,247 +3462,8 @@ class DetailHeroResourceTable extends StatelessWidget {
   }
 }
 
-/// Compact 5-column S.M.A.R.T. table rendered inside the Storage & S.M.A.R.T.
-/// card with colored health verdict pills and tap-to-inspect attribute sheets.
-class DetailSmartTable extends StatelessWidget {
-  const DetailSmartTable({
-    super.key,
-    required this.smarts,
-    required this.style,
-    required this.onTapSmart,
-  });
-
-  final List<DiskSmart> smarts;
-  final StatusLayoutStyle style;
-  final ValueChanged<DiskSmart> onTapSmart;
-
-  @override
-  Widget build(BuildContext context) {
-    if (smarts.isEmpty) return UIs.placeholder;
-    final scheme = Theme.of(context).colorScheme;
-    final isCrisp = style == StatusLayoutStyle.crisp;
-    final hairline = scheme.outlineVariant.withValues(
-      alpha: isCrisp ? 0.45 : 0.22,
-    );
-    final headStyle = TextStyle(
-      fontSize: 10,
-      fontWeight: FontWeight.w600,
-      letterSpacing: 0.5,
-      color: scheme.outline,
-    );
-
-    ({String label, Color color}) badgeOf(DiskSmart s) {
-      if (s.notApplicable) return (label: 'N/A', color: scheme.outline);
-      if (s.healthy == false) return (label: 'FAIL', color: scheme.error);
-      if (s.healthy == null || s.faults.isNotEmpty) {
-        return (label: 'WARN', color: const Color(0xFFFBBF24));
-      }
-      return (label: 'PASSED', color: StatePalette.running);
-    }
-
-    String wearOf(DiskSmart s) {
-      if (s.ssdLifeLeft case final left?) {
-        return '${(100 - left).clamp(0, 100)}%';
-      }
-      if (s.powerOnHours case final h?) return '${h}h';
-      return '--';
-    }
-
-    final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        isCrisp ? 4 : 16,
-        6,
-        isCrisp ? 4 : 16,
-        4,
-      ),
-      child: LayoutBuilder(
-        builder: (_, cons) {
-          final showModel = cons.maxWidth >= 340.0 * scale.clamp(1.0, 1.5);
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Container(
-                padding: const EdgeInsets.only(bottom: 6),
-                decoration: BoxDecoration(
-                  border: Border(bottom: BorderSide(color: hairline, width: 0.7)),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      flex: 3,
-                      child: Text(
-                        'DRIVE',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: headStyle,
-                      ),
-                    ),
-                    if (showModel) ...[
-                      const SizedBox(width: 6),
-                      Expanded(
-                        flex: 5,
-                        child: Text(
-                          'MODEL',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: headStyle,
-                        ),
-                      ),
-                    ],
-                    const SizedBox(width: 6),
-                    Expanded(
-                      flex: 2,
-                      child: Text(
-                        'TEMP',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.right,
-                        style: headStyle,
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      flex: 2,
-                      child: Text(
-                        'WEAR',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.right,
-                        style: headStyle,
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      flex: 3,
-                      child: Text(
-                        'HEALTH',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.right,
-                        style: headStyle,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              for (final (i, s) in smarts.indexed) ...[
-                if (i > 0) Divider(height: 1, thickness: 0.5, color: hairline),
-                () {
-                  final badge = badgeOf(s);
-                  final temp = s.temperature;
-                  final validTemp = temp != null && temp.isFinite;
-                  final hot = validTemp && temp >= 60;
-                  final row = Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 7),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          flex: 3,
-                          child: Text(
-                            s.device,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              fontFeatures: kTabularFigures,
-                            ),
-                          ),
-                        ),
-                        if (showModel) ...[
-                          const SizedBox(width: 6),
-                          Expanded(
-                            flex: 5,
-                            child: Text(
-                              s.model ?? '--',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: UIs.text11Grey.copyWith(
-                                color: scheme.onSurface.withValues(alpha: 0.8),
-                              ),
-                            ),
-                          ),
-                        ],
-                        const SizedBox(width: 6),
-                        Expanded(
-                          flex: 2,
-                          child: Text(
-                            validTemp ? '${temp.round()}°C' : '--',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            textAlign: TextAlign.right,
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: hot
-                                  ? FontWeight.w700
-                                  : FontWeight.w500,
-                              color: hot
-                                  ? const Color(0xFFFBBF24)
-                                  : scheme.onSurface.withValues(alpha: 0.85),
-                              fontFeatures: kTabularFigures,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          flex: 2,
-                          child: Text(
-                            wearOf(s),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            textAlign: TextAlign.right,
-                            style: UIs.text11Grey.copyWith(
-                              fontFeatures: kTabularFigures,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          flex: 3,
-                          child: Align(
-                            alignment: Alignment.centerRight,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 7,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: badge.color.withValues(alpha: 0.14),
-                                borderRadius: BorderRadius.circular(5),
-                              ),
-                              child: Text(
-                                badge.label,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w700,
-                                  color: badge.color,
-                                  fontFeatures: kTabularFigures,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                  return s.notApplicable
-                      ? row
-                      : InkWell(onTap: () => onTapSmart(s), child: row);
-                }(),
-              ],
-            ],
-          );
-        },
-      ),
-    );
-  }
-}
-
 /// Compact 4-column block devices table (`DRIVE | MODEL | SIZE | TYPE`)
-/// rendered inside the Storage card when SMART telemetry is unavailable.
+/// rendered inside the Storage card.
 class DetailBlockDevicesTable extends StatelessWidget {
   const DetailBlockDevicesTable({
     super.key,
