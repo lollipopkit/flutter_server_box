@@ -975,6 +975,98 @@ void main() {
         throwsFormatException,
       );
     });
+
+    test('parses glyph/tone/os/size, survives cross-origin 302, enforces official signing, and falls back across mirrors', () async {
+      final http = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(http.close);
+      final sha = 'a' * 64;
+      http.listen((req) async {
+        if (req.uri.path == '/primary/index.json') {
+          // Non-empty index whose entries are all invalid (or unsigned when
+          // official signature is required) must fall back to the next mirror.
+          req.response.statusCode = 200;
+          req.response.headers.contentType = ContentType.json;
+          req.response.write(jsonEncode({
+            'schema': 1,
+            'plugins': [
+              {
+                'id': 'lk.gpu',
+                'version': '9.9.9',
+                'url': 'http://[::1',
+                'sha256': sha,
+                'signedBy': 'serverbox-2026',
+              },
+              {
+                'id': 'lk.unsigned',
+                'version': '0.1.0',
+                'url': 'lk.unsigned-0.1.0.fsba',
+                'sha256': sha,
+              },
+            ],
+          }));
+          await req.response.close();
+          return;
+        }
+        if (req.uri.path == '/releases/download/plugins-latest/index.json') {
+          // Simulate GitHub Releases cross-origin 302 to presigned storage URL.
+          req.response.statusCode = 302;
+          req.response.headers.set(
+            HttpHeaders.locationHeader,
+            'http://localhost:${http.port}/github-production-release-asset/12345/uuid-index?sp=r&sig=secret',
+          );
+          await req.response.close();
+          return;
+        }
+        req.response.statusCode = 200;
+        req.response.headers.contentType = ContentType.json;
+        req.response.write(jsonEncode({
+          'schema': 1,
+          'plugins': [
+            {
+              'id': 'lk.gpu',
+              'version': '0.2.0',
+              'url': 'lk.gpu-0.2.0.fsba',
+              'sha256': sha,
+              'size': 155000,
+              'glyph': 'memory',
+              'tone': 'violet',
+              'os': ['linux', 'windows'],
+              'signedBy': 'serverbox-2026',
+              'title': {'en': 'GPU', 'zh': '显卡'},
+            },
+          ],
+        }));
+        await req.response.close();
+      });
+
+      final svc = PluginService(ffiAdapter: _FakeFfiAdapter());
+      addTearDown(svc.dispose);
+      final primary = 'http://127.0.0.1:${http.port}/primary/index.json';
+      final fallback =
+          'http://127.0.0.1:${http.port}/releases/download/plugins-latest/index.json';
+      final res = await PluginCatalog.fetchWithFallback(
+        svc,
+        [primary, fallback],
+        locale: 'zh',
+        requireOfficialSignature: true,
+      );
+      expect(res.sourceUrl, fallback);
+      expect(res.entries, hasLength(1));
+      final entry = res.entries.first;
+      expect(entry.id, 'lk.gpu');
+      expect(entry.title, '显卡');
+      expect(entry.glyph, 'memory');
+      expect(entry.tone, 'violet');
+      expect(entry.os, ['linux', 'windows']);
+      expect(entry.size, 155000);
+      expect(entry.hasTrustedFirstPartyClaim, isTrue);
+      // Relative URL must resolve against the release endpoint (not the
+      // cross-origin presigned storage redirect target).
+      expect(
+        entry.downloadUrl,
+        'http://127.0.0.1:${http.port}/releases/download/plugins-latest/lk.gpu-0.2.0.fsba',
+      );
+    });
   });
 
   group('PluginWebPreviewServer', () {

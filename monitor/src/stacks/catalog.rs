@@ -19,6 +19,7 @@ use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 
 use fl_theme::repo;
+use futures::StreamExt as _;
 use serde::Serialize;
 
 use super::builtin;
@@ -63,8 +64,23 @@ pub struct Catalog {
     /// When the store was last read, successfully or not; one read at a time.
     read: tokio::sync::Mutex<Option<Instant>>,
     source: RwLock<(String, Arc<dyn Fetch>)>,
+    /// Static `index.json` plugin catalog mirror URLs (primary CDN + fallback).
+    plugin_catalog_urls: RwLock<Vec<String>>,
     /// The same repositories' desk app packages (`desk/*.fsba`).
     pub desk: Arc<crate::apps::catalog::DeskCatalog>,
+}
+
+fn default_plugin_catalog_urls() -> Vec<String> {
+    if let Ok(custom) = std::env::var("SBM_PLUGIN_CATALOG_URL") {
+        let trimmed = custom.trim();
+        if !trimmed.is_empty() {
+            return vec![trimmed.to_string()];
+        }
+    }
+    vec![
+        crate::apps::catalog::PLUGIN_CATALOG_URL.to_string(),
+        crate::apps::catalog::PLUGIN_CATALOG_FALLBACK_URL.to_string(),
+    ]
 }
 
 impl Catalog {
@@ -85,12 +101,18 @@ impl Catalog {
             local,
             read: tokio::sync::Mutex::new(None),
             source: RwLock::new((CATALOG_URL.to_string(), Arc::new(HttpFetch::default()))),
+            plugin_catalog_urls: RwLock::new(default_plugin_catalog_urls()),
         }
     }
 
     /// Where the store is read from, and how: for tests.
     pub fn set_source(&self, catalog_url: &str, fetch: Arc<dyn Fetch>) {
         *self.source.write_locked() = (catalog_url.to_string(), fetch);
+    }
+
+    /// Overrides the static `index.json` plugin catalog mirror URLs (for tests).
+    pub fn set_plugin_catalog_urls(&self, urls: Vec<String>) {
+        *self.plugin_catalog_urls.write_locked() = urls;
     }
 
     pub fn get(&self, id: &str) -> Option<Entry> {
@@ -142,6 +164,13 @@ impl Catalog {
         let previous = self.store.read_locked().clone();
         let mut next: BTreeMap<String, Entry> = BTreeMap::new();
         let mut archives = Vec::new();
+        // Official plugin index goes FIRST so third-party repositories in
+        // `repos.toml` can never shadow or block updates for official plugins.
+        let plugin_urls = self.plugin_catalog_urls.read_locked().clone();
+        if let Some(primary_repo) = plugin_urls.first().cloned() {
+            let fetched = fetch_plugin_index_files(&plugin_urls, &primary_repo, fetch.clone(), self.desk.clone()).await;
+            archives.push((primary_repo, fetched));
+        }
         for address in &catalog.repos {
             let files = fetch
                 .get(&repo::archive_url_of(address), repo::MAX_ARCHIVE_BYTES)
@@ -178,6 +207,110 @@ impl Catalog {
         }
         true
     }
+}
+
+/// Fetches the static plugin `index.json` catalog across mirror [urls] in order
+/// (primary CDN then GitHub Releases fallback), reusing already-cached `.fsba`
+/// bytes whenever `sha256` matches, validating newly downloaded packages with
+/// `read_package` before accepting them, and bounding total retained bytes.
+async fn fetch_plugin_index_files(
+    urls: &[String],
+    primary_repo: &str,
+    fetch: Arc<dyn Fetch>,
+    desk: Arc<crate::apps::catalog::DeskCatalog>,
+) -> Result<Vec<(String, Vec<u8>)>, ()> {
+    let mut parsed_entries = None;
+    for url in urls {
+        let Ok(base) = url::Url::parse(url) else { continue };
+        match fetch.get(url, crate::apps::catalog::MAX_PLUGIN_INDEX_BYTES).await {
+            Ok(bytes) => match crate::apps::catalog::parse_plugin_index(&bytes, &base) {
+                Ok(entries) => {
+                    parsed_entries = Some(entries);
+                    break;
+                }
+                Err(e) => tracing::debug!("plugin catalog {url}: {e}"),
+            },
+            Err(e) => tracing::debug!("plugin catalog {url}: {e}"),
+        }
+    }
+    let entries = parsed_entries.ok_or(())?;
+    let primary_repo = primary_repo.to_string();
+    let results: Vec<Option<(String, Vec<u8>)>> = futures::stream::iter(entries)
+        .map(|entry| {
+            let fetch = fetch.clone();
+            let desk = desk.clone();
+            let primary_repo = primary_repo.clone();
+            async move {
+                if let Some(expected) = entry.sha256.as_deref()
+                    && let Some(cached) = desk.cached_bytes_if_sha(&entry.id, expected)
+                {
+                    return Some((format!("desk/{}.fsba", entry.id), cached));
+                }
+                let downloaded = match fetch.get(&entry.download_url, crate::apps::catalog::MAX_PLUGIN_PACKAGE_BYTES).await {
+                    Ok(bytes) => bytes,
+                    Err(e) => {
+                        tracing::warn!("plugin catalog {}: download failed ({e})", entry.id);
+                        return desk
+                            .cached_bytes_from_repo(&entry.id, &primary_repo)
+                            .map(|b| (format!("desk/{}.fsba", entry.id), b));
+                    }
+                };
+                if let Some(expected) = entry.sha256.as_deref()
+                    && !crate::apps::catalog::verify_sha256(&downloaded, expected)
+                {
+                    tracing::warn!("plugin catalog {}: sha256 mismatch from {}", entry.id, entry.download_url);
+                    return desk
+                        .cached_bytes_from_repo(&entry.id, &primary_repo)
+                        .map(|b| (format!("desk/{}.fsba", entry.id), b));
+                }
+                let expected_id = entry.id.clone();
+                let expected_signer = entry.signed_by.clone();
+                let validated = tokio::task::spawn_blocking(move || {
+                    let pkg = crate::api::apps::read_package(&downloaded).map_err(|e| e.error.to_string())?;
+                    if pkg.manifest.id() != expected_id {
+                        return Err(format!("id mismatch ({})", pkg.manifest.id()));
+                    }
+                    if pkg.manifest.publisher == "lk" && pkg.signed_by.is_none() {
+                        return Err("unsigned remote lk.* package".to_string());
+                    }
+                    if let Some(signer) = expected_signer.as_deref()
+                        && pkg.signed_by != Some(signer)
+                    {
+                        return Err(format!("signer mismatch (expected {signer})"));
+                    }
+                    Ok(downloaded)
+                })
+                .await;
+                match validated {
+                    Ok(Ok(bytes)) => Some((format!("desk/{}.fsba", entry.id), bytes)),
+                    Ok(Err(reason)) => {
+                        tracing::warn!("plugin catalog {}: invalid package ({reason})", entry.id);
+                        desk.cached_bytes_from_repo(&entry.id, &primary_repo)
+                            .map(|b| (format!("desk/{}.fsba", entry.id), b))
+                    }
+                    Err(e) => {
+                        tracing::warn!("plugin catalog {}: validation task failed ({e})", entry.id);
+                        desk.cached_bytes_from_repo(&entry.id, &primary_repo)
+                            .map(|b| (format!("desk/{}.fsba", entry.id), b))
+                    }
+                }
+            }
+        })
+        .buffered(4)
+        .collect()
+        .await;
+
+    let mut files = Vec::with_capacity(results.len());
+    let mut total_bytes: usize = 0;
+    for (path, bytes) in results.into_iter().flatten() {
+        if total_bytes.saturating_add(bytes.len()) > crate::apps::catalog::MAX_PLUGIN_CATALOG_TOTAL_BYTES {
+            tracing::warn!("plugin catalog: total package size exceeded budget; skipping {path}");
+            continue;
+        }
+        total_bytes += bytes.len();
+        files.push((path, bytes));
+    }
+    Ok(files)
 }
 
 /// The app folders of a repository's tree (`apps/<id>/<file>`), each checked
@@ -270,4 +403,124 @@ fn read_local(dir: &Path) -> BTreeMap<String, Arc<Package>> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use sha2::{Digest, Sha256};
+
+    use super::*;
+
+    struct MapFetch {
+        responses: Mutex<HashMap<String, Vec<u8>>>,
+        pkg_hits: AtomicUsize,
+    }
+
+    impl Fetch for MapFetch {
+        fn get<'a>(&'a self, url: &'a str, _max: usize) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Vec<u8>, String>> + Send + 'a>> {
+            let res = self.responses.lock().unwrap().get(url).cloned().ok_or_else(|| format!("404 {url}"));
+            if url.ends_with(".fsba") {
+                self.pkg_hits.fetch_add(1, Ordering::Relaxed);
+            }
+            Box::pin(async move { res })
+        }
+    }
+
+    #[tokio::test]
+    async fn plugin_index_sync_falls_back_caches_by_sha256_and_rejects_tampering() {
+        let tmp = tempfile::tempdir().unwrap();
+        let pkg_bytes = std::fs::read(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../store/desk/serverbox.cleanup.fsba"),
+        )
+        .unwrap();
+        let pkg_sha = hex::encode(Sha256::digest(&pkg_bytes));
+
+        let primary = "https://cdn.example/plugins/index.json";
+        let fallback = "https://fallback.example/plugins/index.json";
+        let pkg_url = "https://fallback.example/plugins/serverbox.cleanup-1.0.0.fsba";
+        let index_json = serde_json::json!({
+            "schema": 1,
+            "plugins": [{
+                "id": "serverbox.cleanup",
+                "version": "1.0.0",
+                "url": "serverbox.cleanup-1.0.0.fsba",
+                "sha256": pkg_sha,
+            }]
+        })
+        .to_string()
+        .into_bytes();
+
+        let mut map = HashMap::new();
+        map.insert("https://repos.example/repos.toml".to_string(), b"schema = 1\nname = \"test\"\n".to_vec());
+        map.insert(fallback.to_string(), index_json.clone());
+        map.insert(pkg_url.to_string(), pkg_bytes.clone());
+        let fetch = Arc::new(MapFetch { responses: Mutex::new(map), pkg_hits: AtomicUsize::new(0) });
+
+        let catalog = Catalog::new(tmp.path().join(".catalog"), None);
+        catalog.set_source("https://repos.example/repos.toml", fetch.clone());
+        catalog.set_plugin_catalog_urls(vec![primary.to_string(), fallback.to_string()]);
+
+        // First refresh: primary 404s, fallback succeeds, package downloaded once.
+        assert!(catalog.refresh(true).await);
+        assert_eq!(fetch.pkg_hits.load(Ordering::Relaxed), 1);
+        let offered = catalog.desk.get("serverbox.cleanup").unwrap();
+        assert_eq!(offered.source, crate::apps::catalog::Source::Store);
+        assert_eq!(offered.package.signed_by, Some("serverbox-2026"));
+
+        // Second refresh with same SHA-256: zero package re-downloads.
+        assert!(catalog.refresh(true).await);
+        assert_eq!(fetch.pkg_hits.load(Ordering::Relaxed), 1);
+
+        // Tampered bytes for a new SHA-256 are rejected and cached store package stays.
+        let bad_sha = "f".repeat(64);
+        let bad_index = serde_json::json!({
+            "schema": 1,
+            "plugins": [{
+                "id": "serverbox.cleanup",
+                "version": "9.9.9",
+                "url": "serverbox.cleanup-9.9.9.fsba",
+                "sha256": bad_sha,
+            }]
+        })
+        .to_string()
+        .into_bytes();
+        {
+            let mut m = fetch.responses.lock().unwrap();
+            m.insert(fallback.to_string(), bad_index);
+            m.insert("https://fallback.example/plugins/serverbox.cleanup-9.9.9.fsba".to_string(), b"tampered".to_vec());
+        }
+        assert!(catalog.refresh(true).await);
+        let kept = catalog.desk.get("serverbox.cleanup").unwrap();
+        assert_eq!(kept.source, crate::apps::catalog::Source::Store);
+        assert_eq!(kept.package.sha256, pkg_sha);
+
+        // Invalid package bytes WITH matching SHA-256 are also rejected and
+        // must retain the cached Store package instead of evicting it.
+        let corrupt = b"not a gzip archive".to_vec();
+        let corrupt_sha = hex::encode(Sha256::digest(&corrupt));
+        let corrupt_index = serde_json::json!({
+            "schema": 1,
+            "plugins": [{
+                "id": "serverbox.cleanup",
+                "version": "9.9.9",
+                "url": "serverbox.cleanup-corrupt.fsba",
+                "sha256": corrupt_sha,
+            }]
+        })
+        .to_string()
+        .into_bytes();
+        {
+            let mut m = fetch.responses.lock().unwrap();
+            m.insert(fallback.to_string(), corrupt_index);
+            m.insert("https://fallback.example/plugins/serverbox.cleanup-corrupt.fsba".to_string(), corrupt);
+        }
+        assert!(catalog.refresh(true).await);
+        let kept_after_corrupt = catalog.desk.get("serverbox.cleanup").unwrap();
+        assert_eq!(kept_after_corrupt.source, crate::apps::catalog::Source::Store);
+        assert_eq!(kept_after_corrupt.package.sha256, pkg_sha);
+    }
 }

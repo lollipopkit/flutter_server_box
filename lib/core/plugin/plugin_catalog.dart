@@ -19,6 +19,10 @@ final class PluginCatalogEntry {
   final String downloadUrl;
   final String? sha256;
   final String? signedBy;
+  final String glyph;
+  final String tone;
+  final List<String> os;
+  final int? size;
   final List<String> permissions;
 
   const PluginCatalogEntry({
@@ -29,8 +33,15 @@ final class PluginCatalogEntry {
     this.description,
     this.sha256,
     this.signedBy,
+    this.glyph = 'extension',
+    this.tone = 'sky',
+    this.os = const [],
+    this.size,
     this.permissions = const [],
   });
+
+  bool get hasTrustedFirstPartyClaim =>
+      signedBy != null && PluginCatalog.trustedFirstPartyKeys.contains(signedBy);
 
   /// Parses an entry from a static catalog JSON index, rejecting invalid IDs,
   /// malformed SHA-256 digests, and HTTPS->HTTP download URL downgrades.
@@ -66,9 +77,14 @@ final class PluginCatalogEntry {
         _localized(manifest['description'], locale);
 
     final rawUrl = raw['url'] ?? raw['downloadUrl'];
-    final resolvedUrl = rawUrl is String && rawUrl.trim().isNotEmpty
-        ? baseUri.resolve(rawUrl.trim())
-        : baseUri.resolve('$id.fsba');
+    final Uri resolvedUrl;
+    try {
+      resolvedUrl = rawUrl is String && rawUrl.trim().isNotEmpty
+          ? baseUri.resolve(rawUrl.trim())
+          : baseUri.resolve('$id.fsba');
+    } on FormatException {
+      return null;
+    }
     if ((resolvedUrl.scheme != 'http' && resolvedUrl.scheme != 'https') ||
         resolvedUrl.host.isEmpty) {
       return null;
@@ -87,6 +103,24 @@ final class PluginCatalogEntry {
         ? rawSigner.trim()
         : null;
 
+    final rawGlyph = raw['glyph'] ?? manifest['glyph'];
+    final glyph = rawGlyph is String && rawGlyph.trim().isNotEmpty
+        ? rawGlyph.trim()
+        : 'extension';
+
+    final rawTone = raw['tone'] ?? manifest['tone'];
+    final tone = rawTone is String && rawTone.trim().isNotEmpty
+        ? rawTone.trim()
+        : 'sky';
+
+    final rawOs = raw['os'] ?? manifest['os'];
+    final os = rawOs is List
+        ? [for (final o in rawOs) if (o is String && o.isNotEmpty) o]
+        : const <String>[];
+
+    final rawSize = raw['size'];
+    final size = rawSize is int && rawSize > 0 ? rawSize : null;
+
     return PluginCatalogEntry(
       id: id,
       version: version.trim(),
@@ -95,6 +129,10 @@ final class PluginCatalogEntry {
       downloadUrl: resolvedUrl.toString(),
       sha256: normalizedSha,
       signedBy: signedBy,
+      glyph: glyph,
+      tone: tone,
+      os: os,
+      size: size,
       permissions: perms,
     );
   }
@@ -179,19 +217,83 @@ final class PluginCatalog {
   static const maxCatalogBytes = 2 * 1024 * 1024;
   static const maxEntries = 200;
 
+  /// First-party Ed25519 key IDs trusted for official catalog entries (must
+  /// stay aligned with `crates/sbm_app_runtime/src/sign.rs`).
+  static const trustedFirstPartyKeys = <String>{'serverbox-2026'};
+
+  /// Chooses the base URI for resolving relative `.fsba` links in a catalog
+  /// index. Same-origin redirects (e.g. canonical directory or HTTP->HTTPS)
+  /// advance the base URI, while cross-origin redirects to signed object
+  /// storage (e.g. GitHub Releases -> `release-assets.githubusercontent.com`)
+  /// keep [initialUri] so relative filenames resolve back through the release
+  /// endpoint instead of dropping SAS query parameters.
+  static Uri resolveBaseUri(Uri initialUri, Uri finalUri) {
+    final sameHost =
+        finalUri.host.toLowerCase() == initialUri.host.toLowerCase() &&
+        finalUri.port == initialUri.port;
+    if (sameHost && !finalUri.hasQuery) {
+      return finalUri;
+    }
+    return initialUri;
+  }
+
   /// Downloads and parses a remote catalog index using [PluginService]'s
-  /// bounded streaming HTTP client, resolving relative download URLs against
-  /// the post-redirect final URI.
+  /// bounded streaming HTTP client.
   static Future<List<PluginCatalogEntry>> fetch(
     PluginService service,
     String catalogUrl, {
     String locale = 'en',
+    bool requireOfficialSignature = false,
+    Duration timeout = const Duration(seconds: 30),
   }) async {
+    final initialUri = Uri.parse(catalogUrl.trim());
     final res = await service.downloadBoundedWithUri(
       catalogUrl,
       maxBytes: maxCatalogBytes,
+      timeout: timeout,
     );
-    return parseBytes(res.bytes, res.finalUri, locale: locale);
+    final baseUri = resolveBaseUri(initialUri, res.finalUri);
+    return parseBytes(
+      res.bytes,
+      baseUri,
+      locale: locale,
+      requireOfficialSignature: requireOfficialSignature,
+    );
+  }
+
+  /// Tries each catalog URL in order (e.g. primary CDN then GitHub Release
+  /// fallback) and returns the first set of entries that parses cleanly.
+  static Future<({String sourceUrl, List<PluginCatalogEntry> entries})>
+  fetchWithFallback(
+    PluginService service,
+    List<String> catalogUrls, {
+    String locale = 'en',
+    bool requireOfficialSignature = false,
+  }) async {
+    if (catalogUrls.isEmpty) {
+      throw const FormatException('No catalog URLs provided');
+    }
+    final perMirrorTimeout = catalogUrls.length > 1
+        ? const Duration(seconds: 12)
+        : const Duration(seconds: 30);
+    Object? lastError;
+    StackTrace? lastTrace;
+    for (final url in catalogUrls) {
+      try {
+        final entries = await fetch(
+          service,
+          url,
+          locale: locale,
+          requireOfficialSignature: requireOfficialSignature,
+          timeout: perMirrorTimeout,
+        );
+        return (sourceUrl: url, entries: entries);
+      } catch (e, st) {
+        lastError = e;
+        lastTrace = st;
+      }
+    }
+    Error.throwWithStackTrace(lastError!, lastTrace!);
   }
 
   /// Downloads [entry.downloadUrl] and verifies its SHA-256 digest when
@@ -217,6 +319,7 @@ final class PluginCatalog {
     List<int> bytes,
     Uri baseUri, {
     String locale = 'en',
+    bool requireOfficialSignature = false,
   }) {
     final decoded = jsonDecode(utf8.decode(bytes));
     final rawList = switch (decoded) {
@@ -235,9 +338,17 @@ final class PluginCatalog {
         baseUri,
         locale: locale,
       );
-      if (entry != null && seen.add(entry.id)) {
+      if (entry == null) continue;
+      if (requireOfficialSignature &&
+          (entry.sha256 == null || !entry.hasTrustedFirstPartyClaim)) {
+        continue;
+      }
+      if (seen.add(entry.id)) {
         out.add(entry);
       }
+    }
+    if (rawList.isNotEmpty && out.isEmpty) {
+      throw const FormatException('Catalog contains no valid plugin entries');
     }
     return out;
   }

@@ -12,14 +12,121 @@
 //! checks and signature); installing one is uploading it, so it waits for
 //! approval like any other.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, RwLock};
 
 use serde::Serialize;
+use sha2::{Digest, Sha256};
 
 use crate::api::apps::{Package, read_package};
 use crate::utils::lock::RwLockExt;
+
+/// Primary CDN index for first-party Wasm plugins (`.fsba`), shared with the
+/// Flutter App.
+pub const PLUGIN_CATALOG_URL: &str = "https://serverbox.lollipopkit.com/plugins/index.json";
+/// Fallback GitHub Releases index when the primary CDN endpoint is unreachable.
+pub const PLUGIN_CATALOG_FALLBACK_URL: &str = "https://github.com/lollipopkit/flutter_server_box/releases/download/plugins-latest/index.json";
+pub const MAX_PLUGIN_INDEX_BYTES: usize = 2 * 1024 * 1024;
+pub const MAX_PLUGIN_PACKAGE_BYTES: usize = 8 * 1024 * 1024;
+pub const MAX_PLUGIN_CATALOG_TOTAL_BYTES: usize = 64 * 1024 * 1024;
+const MAX_PLUGIN_INDEX_ENTRIES: usize = 200;
+
+/// One validated plugin entry parsed from a static `index.json` catalog.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PluginIndexEntry {
+    pub id: String,
+    pub version: String,
+    pub download_url: String,
+    pub sha256: Option<String>,
+    pub signed_by: Option<String>,
+}
+
+/// Parses a static plugin catalog JSON index (`{"plugins": [...]}` /
+/// `{"apps": [...]}` / `[...]`), resolving relative `.fsba` URLs against
+/// [base_url] and rejecting malformed IDs, invalid SHA-256 digests, and
+/// `https -> http` download downgrades.
+///
+/// An explicitly empty array yields `Ok(vec![])`; a non-empty array whose rows
+/// all fail validation yields `Err(...)` so callers can fail over to a healthy
+/// fallback mirror instead of clearing their cache.
+pub fn parse_plugin_index(bytes: &[u8], base_url: &url::Url) -> Result<Vec<PluginIndexEntry>, String> {
+    let val: serde_json::Value = serde_json::from_slice(bytes).map_err(|e| format!("invalid catalog json: {e}"))?;
+    let items = match &val {
+        serde_json::Value::Array(arr) => arr,
+        serde_json::Value::Object(map) => map
+            .get("plugins")
+            .or_else(|| map.get("apps"))
+            .and_then(|v| v.as_array())
+            .ok_or_else(|| "catalog json missing plugins array".to_string())?,
+        _ => return Err("invalid catalog json shape".to_string()),
+    };
+    let mut out = Vec::new();
+    let mut seen = BTreeSet::new();
+    for item in items {
+        if out.len() >= MAX_PLUGIN_INDEX_ENTRIES {
+            break;
+        }
+        let Some(obj) = item.as_object() else { continue };
+        let Some(id) = obj.get("id").and_then(|v| v.as_str()).map(str::trim) else { continue };
+        if !crate::core::app_id::valid(id) {
+            continue;
+        }
+        let Some(version) = obj.get("version").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()) else {
+            continue;
+        };
+        let sha256 = match obj.get("sha256") {
+            None | Some(serde_json::Value::Null) => None,
+            Some(serde_json::Value::String(raw)) => {
+                let norm = raw.trim().to_ascii_lowercase();
+                if norm.len() != 64 || !norm.bytes().all(|b| b.is_ascii_hexdigit()) {
+                    continue;
+                }
+                Some(norm)
+            }
+            Some(_) => continue,
+        };
+        let signed_by = obj
+            .get("signedBy")
+            .and_then(|v| v.as_str())
+            .or_else(|| obj.get("signed_by").and_then(|v| v.as_str()))
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        let raw_url = obj
+            .get("url")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .or_else(|| obj.get("downloadUrl").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()));
+        let fallback_rel = format!("{id}.fsba");
+        let Ok(resolved) = base_url.join(raw_url.unwrap_or(&fallback_rel)) else { continue };
+        if !matches!(resolved.scheme(), "http" | "https") || resolved.host_str().is_none() {
+            continue;
+        }
+        if base_url.scheme() == "https" && resolved.scheme() != "https" {
+            continue;
+        }
+        if seen.insert(id.to_string()) {
+            out.push(PluginIndexEntry {
+                id: id.to_string(),
+                version: version.to_string(),
+                download_url: resolved.to_string(),
+                sha256,
+                signed_by,
+            });
+        }
+    }
+    if !items.is_empty() && out.is_empty() {
+        return Err("catalog contains no valid plugin entries".to_string());
+    }
+    Ok(out)
+}
+
+/// Returns true when [bytes]'s lowercase SHA-256 hex equals [expected].
+pub fn verify_sha256(bytes: &[u8], expected: &str) -> bool {
+    hex::encode(Sha256::digest(bytes)).eq_ignore_ascii_case(expected)
+}
 
 macro_rules! desk {
     ($($id:literal),+ $(,)?) => {
@@ -171,6 +278,26 @@ impl DeskCatalog {
         self.bundled.get(id).cloned()
     }
 
+    /// Returns cached raw `.fsba` bytes for [id] if the cached store package
+    /// already matches [expected_sha256], avoiding redundant downloads.
+    pub fn cached_bytes_if_sha(&self, id: &str, expected_sha256: &str) -> Option<Vec<u8>> {
+        let store = self.store.read_locked();
+        store
+            .get(id)
+            .filter(|o| o.package.sha256.eq_ignore_ascii_case(expected_sha256))
+            .map(|o| o.bytes.clone())
+    }
+
+    /// Returns cached raw `.fsba` bytes for [id] if present in the store cache
+    /// from [repo].
+    pub fn cached_bytes_from_repo(&self, id: &str, repo: &str) -> Option<Vec<u8>> {
+        self.store
+            .read_locked()
+            .get(id)
+            .filter(|o| o.repo.as_deref() == Some(repo))
+            .map(|o| o.bytes.clone())
+    }
+
     /// Every package on offer, by id.
     pub fn all(&self) -> Vec<Arc<Offered>> {
         let store = self.store.read_locked();
@@ -190,13 +317,30 @@ impl DeskCatalog {
             match files {
                 Ok(files) => {
                     for (id, offered) in packages_in(address, files) {
-                        // The first repository listing an id has it.
-                        next.entry(id).or_insert(offered);
+                        // First repository wins unless it was unsigned and a
+                        // later repository provides a first-party signed package.
+                        match next.get(&id) {
+                            None => {
+                                next.insert(id, offered);
+                            }
+                            Some(cur) if cur.package.signed_by.is_none() && offered.package.signed_by.is_some() => {
+                                next.insert(id, offered);
+                            }
+                            Some(_) => {}
+                        }
                     }
                 }
                 Err(()) => {
                     for (id, o) in previous.iter().filter(|(_, o)| o.repo.as_deref() == Some(address)) {
-                        next.entry(id.clone()).or_insert_with(|| o.clone());
+                        match next.get(id) {
+                            None => {
+                                next.insert(id.clone(), o.clone());
+                            }
+                            Some(cur) if cur.package.signed_by.is_none() && o.package.signed_by.is_some() => {
+                                next.insert(id.clone(), o.clone());
+                            }
+                            Some(_) => {}
+                        }
                     }
                 }
             }
@@ -242,6 +386,12 @@ fn packages_in(address: &str, files: &[(String, Vec<u8>)]) -> BTreeMap<String, A
         let Some(id) = path.strip_prefix("desk/").and_then(|n| n.strip_suffix(".fsba")).filter(|n| !n.contains('/')) else { continue };
         match read_package(bytes) {
             Ok(package) if package.manifest.id() == id => {
+                // Remote stores must never offer unsigned packages under the
+                // first-party `lk.*` namespace (prevents third-party squatting).
+                if package.manifest.publisher == "lk" && package.signed_by.is_none() {
+                    tracing::warn!("desk app catalog: refusing unsigned remote first-party package {id} from {address}");
+                    continue;
+                }
                 out.insert(id.to_string(), Arc::new(Offered { bytes: bytes.clone(), package, source: Source::Store, repo: Some(address.to_string()) }));
             }
             Ok(p) => tracing::warn!("desk app catalog: {path} names {}", p.manifest.id()),
@@ -328,6 +478,58 @@ mod tests {
 
         assert_eq!(newer(Some(&unsigned_store), Some(&bundled)).unwrap().source, Source::Bundled);
         assert_eq!(newer(Some(&signed_store), Some(&bundled)).unwrap().source, Source::Store);
+    }
+
+    #[test]
+    fn parse_plugin_index_validates_entries_and_blocks_downgrades() {
+        let base = url::Url::parse("https://serverbox.lollipopkit.com/plugins/index.json").unwrap();
+        let sha = "a".repeat(64);
+        let raw = serde_json::json!({
+            "schema": 1,
+            "plugins": [
+                {
+                    "id": "lk.gpu",
+                    "version": "0.2.0",
+                    "url": null,
+                    "downloadUrl": "lk.gpu-0.2.0.fsba",
+                    "sha256": sha,
+                    "signedBy": "serverbox-2026",
+                },
+                {
+                    "id": "../bad",
+                    "version": "1.0.0",
+                    "url": "bad.fsba",
+                },
+                {
+                    "id": "lk.downgrade",
+                    "version": "1.0.0",
+                    "url": "http://evil.example/a.fsba",
+                },
+                {
+                    "id": "lk.badsha",
+                    "version": "1.0.0",
+                    "url": "badsha.fsba",
+                    "sha256": "not-hex",
+                },
+                {
+                    "id": "lk.gpu",
+                    "version": "0.9.9",
+                    "url": "dup.fsba",
+                }
+            ]
+        });
+        let entries = parse_plugin_index(raw.to_string().as_bytes(), &base).unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].id, "lk.gpu");
+        assert_eq!(entries[0].version, "0.2.0");
+        assert_eq!(entries[0].download_url, "https://serverbox.lollipopkit.com/plugins/lk.gpu-0.2.0.fsba");
+        assert_eq!(entries[0].sha256.as_deref(), Some(sha.as_str()));
+        assert_eq!(entries[0].signed_by.as_deref(), Some("serverbox-2026"));
+
+        // Explicitly empty array is accepted, whereas a non-empty array with
+        // all invalid entries returns Err so callers fail over to a fallback.
+        assert!(parse_plugin_index(br#"{"plugins":[]}"#, &base).unwrap().is_empty());
+        assert!(parse_plugin_index(br#"{"plugins":[{"id":"../bad","version":"1.0.0"}]}"#, &base).is_err());
     }
 
     #[test]

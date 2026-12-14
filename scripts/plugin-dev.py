@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import datetime
 import gzip
 import hashlib
 import io
@@ -31,6 +32,7 @@ import struct
 import subprocess
 import sys
 import tarfile
+import tempfile
 import threading
 import time
 import urllib.error
@@ -41,6 +43,8 @@ from pathlib import Path
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 MAX_HANDSHAKE_BYTES = 16 * 1024
 MAX_WS_MESSAGE_BYTES = 1024 * 1024
+MAX_STORE_PACKAGE_BYTES = 8 * 1024 * 1024
+DEFAULT_SIGNING_KEY_ID = "serverbox-2026"
 
 
 def _rustc_sysroot(toolchain: str | None, env: dict[str, str]) -> Path | None:
@@ -93,6 +97,8 @@ def build_wasm(
     if offline:
         cmd.append("--offline")
     env = os.environ.copy()
+    # Never expose the first-party signing key to cargo build scripts or proc-macros.
+    env.pop("SBM_APP_SIGNING_KEY", None)
     if reproducible:
         repo_root = Path(__file__).resolve().parent.parent
         cargo_home = Path(env.get("CARGO_HOME", str(Path.home() / ".cargo"))).resolve()
@@ -168,32 +174,242 @@ def _normalize_tarinfo(ti: tarfile.TarInfo) -> tarfile.TarInfo:
     return ti
 
 
-def pack_fsba(plugin_dir: Path) -> bytes:
+PLUGIN_ID_RE = re.compile(r"^[a-z][a-z0-9_]{1,23}\.[a-z][a-z0-9_]{0,23}$")
+ED25519_SPKI_PREFIX = bytes.fromhex("302a300506032b6570032100")
+
+
+def _load_signing_key_der() -> bytes:
+    raw = os.environ.get("SBM_APP_SIGNING_KEY", "").strip()
+    if not raw:
+        vault = os.environ.get("OP_VAULT", "Dev")
+        try:
+            res = subprocess.run(
+                ["op", "read", "--no-newline", f"op://{vault}/sbm-app-signing/password"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+        except FileNotFoundError as exc:
+            raise RuntimeError(
+                "1Password CLI (`op`) not found; install `op` or set SBM_APP_SIGNING_KEY"
+            ) from exc
+        if res.returncode != 0:
+            raise RuntimeError(
+                f"failed to read signing key from 1Password (set SBM_APP_SIGNING_KEY in CI): {res.stderr.strip()}"
+            )
+        raw = res.stdout.strip()
+    if not raw:
+        raise RuntimeError("signing key is empty")
+    try:
+        key_der = base64.b64decode(raw, validate=True)
+    except Exception as exc:
+        raise RuntimeError(f"invalid base64 in signing key: {exc}") from exc
+    if not (0 < len(key_der) <= 4096):
+        raise RuntimeError(f"unexpected signing key DER size: {len(key_der)} bytes")
+    return key_der
+
+
+def _write_all(fd: int, data: bytes) -> None:
+    view = memoryview(data)
+    written = 0
+    while written < len(data):
+        n = os.write(fd, view[written:])
+        if n <= 0:
+            raise RuntimeError("short write to pipe")
+        written += n
+
+
+def _first_party_public_key_der(key_id: str) -> bytes | None:
+    sign_rs = (
+        Path(__file__).resolve().parent.parent
+        / "crates"
+        / "sbm_app_runtime"
+        / "src"
+        / "sign.rs"
+    )
+    if not sign_rs.is_file():
+        return None
+    src = sign_rs.read_text(encoding="utf-8")
+    m = re.search(rf'\("{re.escape(key_id)}"\s*,\s*"([^"]+)"\)', src)
+    if not m:
+        return None
+    raw_pub = base64.b64decode(m.group(1), validate=True)
+    if len(raw_pub) != 32:
+        raise RuntimeError(f"invalid Ed25519 public key length for {key_id} in sign.rs")
+    return ED25519_SPKI_PREFIX + raw_pub
+
+
+def _verify_signature_with_pubkey(digest: bytes, sig: bytes, pub_spki_der: bytes) -> None:
+    with (
+        tempfile.NamedTemporaryFile() as pub_tmp,
+        tempfile.NamedTemporaryFile() as sig_tmp,
+        tempfile.NamedTemporaryFile() as dig_tmp,
+    ):
+        pub_tmp.write(pub_spki_der)
+        pub_tmp.flush()
+        sig_tmp.write(sig)
+        sig_tmp.flush()
+        dig_tmp.write(digest)
+        dig_tmp.flush()
+        res = subprocess.run(
+            [
+                "openssl",
+                "pkeyutl",
+                "-verify",
+                "-rawin",
+                "-pubin",
+                "-keyform",
+                "DER",
+                "-inkey",
+                pub_tmp.name,
+                "-sigfile",
+                sig_tmp.name,
+                "-in",
+                dig_tmp.name,
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        if res.returncode != 0:
+            raise RuntimeError(
+                "Ed25519 signature verification against crates/sbm_app_runtime/src/sign.rs "
+                f"public key failed: {res.stderr.decode('utf-8', errors='replace').strip()}"
+            )
+
+
+def _sign_package_files(
+    files: dict[str, bytes],
+    key_der: bytes,
+    key_id: str = DEFAULT_SIGNING_KEY_ID,
+    *,
+    verify_repo_key: bool = True,
+) -> bytes:
+    """Signs the canonical sorted `<sha256>  <path>\\n` listing matching
+    `crates/sbm_app_runtime/src/sign.rs`."""
+    listing = "".join(
+        f"{hashlib.sha256(files[p]).hexdigest()}  {p}\n"
+        for p in sorted(files)
+        if p != "SIGNATURE"
+    )
+    digest = hashlib.sha256(listing.encode("utf-8")).digest()
+    r_fd, w_fd = os.pipe()
+    try:
+        _write_all(w_fd, key_der)
+        os.close(w_fd)
+        w_fd = -1
+        with tempfile.NamedTemporaryFile() as tmp:
+            tmp.write(digest)
+            tmp.flush()
+            try:
+                res = subprocess.run(
+                    [
+                        "openssl",
+                        "pkeyutl",
+                        "-sign",
+                        "-rawin",
+                        "-keyform",
+                        "DER",
+                        "-inkey",
+                        f"/dev/fd/{r_fd}",
+                        "-in",
+                        tmp.name,
+                    ],
+                    pass_fds=(r_fd,),
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                )
+            except FileNotFoundError as exc:
+                raise RuntimeError("`openssl` binary not found in PATH") from exc
+            if res.returncode != 0:
+                raise RuntimeError(
+                    f"openssl ed25519 sign failed: {res.stderr.decode('utf-8', errors='replace').strip()}"
+                )
+            sig = res.stdout
+    finally:
+        if w_fd != -1:
+            os.close(w_fd)
+        os.close(r_fd)
+    if len(sig) != 64:
+        raise RuntimeError(f"expected 64-byte Ed25519 signature, got {len(sig)} bytes")
+    if verify_repo_key:
+        pub_spki = _first_party_public_key_der(key_id)
+        if pub_spki is not None:
+            _verify_signature_with_pubkey(digest, sig, pub_spki)
+    payload = {"key": key_id, "signature": base64.b64encode(sig).decode("ascii")}
+    return (json.dumps(payload) + "\n").encode("utf-8")
+
+
+def _check_wasm_no_host_paths(
+    wasm_bytes: bytes,
+    plugin_id: str,
+    *,
+    toolchain: str | None = None,
+) -> None:
+    env = os.environ.copy()
+    repo_root = Path(__file__).resolve().parent.parent
+    home = Path.home().resolve()
+    cargo_home = Path(env.get("CARGO_HOME", str(home / ".cargo"))).resolve()
+    rustup_home = Path(env.get("RUSTUP_HOME", str(home / ".rustup"))).resolve()
+    sysroot = _rustc_sysroot(toolchain, env)
+    candidates: list[bytes] = [
+        str(repo_root).encode("utf-8"),
+        # Require a trailing separator on HOME so `/root` literals in Linux
+        # probe code do not false-positive inside root-owned build containers.
+        (str(home).rstrip("/\\") + "/").encode("utf-8"),
+        str(cargo_home).encode("utf-8"),
+        str(rustup_home).encode("utf-8"),
+        b".rustup",
+        b".cargo",
+    ]
+    if sysroot is not None:
+        candidates.append(str(sysroot).encode("utf-8"))
+    hits = sorted({c.decode("utf-8", errors="replace") for c in candidates if len(c) > 2 and c in wasm_bytes})
+    if hits:
+        raise RuntimeError(f"host path leaked into {plugin_id} backend.wasm: {hits}")
+
+
+def pack_fsba(
+    plugin_dir: Path,
+    *,
+    signing_key_der: bytes | None = None,
+    key_id: str = DEFAULT_SIGNING_KEY_ID,
+) -> bytes:
     root = plugin_dir.resolve()
     manifest = root / "manifest.json"
     if not manifest.is_file():
         raise RuntimeError(f"missing manifest.json in {root}")
 
+    files: dict[str, bytes] = {}
+    for rel in ("manifest.json", "backend.wasm", "LICENSE", "SIGNATURE"):
+        p = root / rel
+        if p.exists() or p.is_symlink():
+            _safe_regular_file(p, root)
+            if p.is_file():
+                files[rel] = p.read_bytes()
+    ui_dir = root / "ui"
+    if ui_dir.is_symlink():
+        raise RuntimeError(f"refused symlinked ui/ directory: {ui_dir}")
+    if ui_dir.is_dir():
+        for file in sorted(ui_dir.rglob("*")):
+            if file.is_symlink():
+                raise RuntimeError(f"refused symlink in ui/: {file}")
+            if file.is_file():
+                _safe_regular_file(file, root)
+                arc = file.relative_to(root).as_posix()
+                files[arc] = file.read_bytes()
+
+    if signing_key_der is not None:
+        files["SIGNATURE"] = _sign_package_files(files, signing_key_der, key_id=key_id)
+
     buf = io.BytesIO()
     with gzip.GzipFile(filename="", mode="wb", fileobj=buf, compresslevel=9, mtime=0) as gz:
         with tarfile.open(fileobj=gz, mode="w", format=tarfile.PAX_FORMAT) as tf:
-            for rel in ("manifest.json", "backend.wasm", "SIGNATURE"):
-                p = root / rel
-                if p.exists() or p.is_symlink():
-                    _safe_regular_file(p, root)
-                    if p.is_file():
-                        tf.add(p, arcname=rel, filter=_normalize_tarinfo)
-            ui_dir = root / "ui"
-            if ui_dir.is_symlink():
-                raise RuntimeError(f"refused symlinked ui/ directory: {ui_dir}")
-            if ui_dir.is_dir():
-                for file in sorted(ui_dir.rglob("*")):
-                    if file.is_symlink():
-                        raise RuntimeError(f"refused symlink in ui/: {file}")
-                    if file.is_file():
-                        _safe_regular_file(file, root)
-                        arc = file.relative_to(root).as_posix()
-                        tf.add(file, arcname=arc, filter=_normalize_tarinfo)
+            for arc in sorted(files):
+                data = files[arc]
+                ti = tarfile.TarInfo(arc)
+                ti.size = len(data)
+                _normalize_tarinfo(ti)
+                tf.addfile(ti, io.BytesIO(data))
     return buf.getvalue()
 
 
@@ -417,31 +633,48 @@ def main() -> int:
     p_pack.add_argument("dir", type=Path)
     p_pack.add_argument("-o", "--output", type=Path, required=True)
     p_pack.add_argument("--build", action="store_true", help="Run cargo build first")
+    p_pack.add_argument("--sign", action="store_true", help="Sign with first-party Ed25519 key")
+    p_pack.add_argument("--key-id", default=DEFAULT_SIGNING_KEY_ID, help="Signing key id")
 
-    p_bundled = sub.add_parser(
-        "build-bundled",
-        help="Build and pack all first-party plugins under plugins/ into assets/plugins/*.fsba",
-    )
-    p_bundled.add_argument(
-        "--plugins-dir",
-        type=Path,
-        default=Path(__file__).resolve().parent.parent / "plugins",
-    )
-    p_bundled.add_argument(
-        "--out-dir",
-        type=Path,
-        default=Path(__file__).resolve().parent.parent / "assets" / "plugins",
-    )
-    p_bundled.add_argument(
-        "--offline",
-        action="store_true",
-        help="Pass --offline to cargo build (for air-gapped / F-Droid builds)",
-    )
-    p_bundled.add_argument(
-        "--toolchain",
-        default=None,
-        help="Optional rustup toolchain to run cargo with",
-    )
+    for sub_name, sub_help, default_out in (
+        (
+            "build-bundled",
+            "Build and pack all first-party plugins under plugins/ into assets/plugins/*.fsba",
+            Path(__file__).resolve().parent.parent / "assets" / "plugins",
+        ),
+        (
+            "build-store",
+            "Build, optionally sign, and generate index.json + SHA256SUMS + <id>-<version>.fsba for online distribution",
+            Path(__file__).resolve().parent.parent / "dist" / "plugins",
+        ),
+    ):
+        sp = sub.add_parser(sub_name, help=sub_help)
+        sp.add_argument(
+            "--plugins-dir",
+            type=Path,
+            default=Path(__file__).resolve().parent.parent / "plugins",
+        )
+        sp.add_argument("--out-dir", type=Path, default=default_out)
+        sp.add_argument(
+            "--offline",
+            action="store_true",
+            help="Pass --offline to cargo build (for air-gapped / F-Droid builds)",
+        )
+        sp.add_argument(
+            "--toolchain",
+            default=None,
+            help="Optional rustup toolchain to run cargo with",
+        )
+        sp.add_argument(
+            "--sign",
+            action="store_true",
+            help="Sign packages with first-party Ed25519 key (SBM_APP_SIGNING_KEY or 1Password)",
+        )
+        sp.add_argument(
+            "--key-id",
+            default=DEFAULT_SIGNING_KEY_ID,
+            help="Signing key id written into SIGNATURE",
+        )
 
     for name in ("push", "watch"):
         sp = sub.add_parser(name, help=f"{name.title()} plugin hot reload")
@@ -454,10 +687,13 @@ def main() -> int:
 
     args = parser.parse_args()
 
-    if args.cmd == "build-bundled":
+    if args.cmd in ("build-bundled", "build-store"):
         plugins_dir: Path = args.plugins_dir.resolve()
         out_dir: Path = args.out_dir.resolve()
         out_dir.mkdir(parents=True, exist_ok=True)
+        signing_key_der = _load_signing_key_der() if args.sign else None
+        os.environ.pop("SBM_APP_SIGNING_KEY", None)
+        is_store = args.cmd == "build-store"
         bundled_dart = (
             Path(__file__).resolve().parent.parent
             / "lib"
@@ -468,6 +704,9 @@ def main() -> int:
         bundled_src = bundled_dart.read_text(encoding="utf-8") if bundled_dart.is_file() else ""
         built = 0
         expected_outputs: set[Path] = set()
+        seen_ids: set[str] = set()
+        store_entries: list[dict] = []
+        checksum_pairs: list[tuple[str, str]] = []
         for child in sorted(plugins_dir.iterdir()):
             manifest_path = child / "manifest.json"
             if not child.is_dir() or not manifest_path.is_file():
@@ -477,16 +716,24 @@ def main() -> int:
             if publisher == "example":
                 raise RuntimeError(f"refused to bundle example/demo plugin from {child}")
             plugin_id = f"{publisher}.{manifest['name']}"
-            version = str(manifest["version"])
-            m = re.search(
-                rf"id:\s*'{re.escape(plugin_id)}'\s*,\s*version:\s*'([^']+)'",
-                bundled_src,
-            )
-            if m and m.group(1) != version:
-                raise RuntimeError(
-                    f"version mismatch for {plugin_id}: manifest.json has {version} "
-                    f"but {bundled_dart.name} has {m.group(1)}"
+            if not PLUGIN_ID_RE.match(plugin_id):
+                raise RuntimeError(f"invalid plugin id {plugin_id!r} in {manifest_path}")
+            if plugin_id in seen_ids:
+                raise RuntimeError(f"duplicate plugin id {plugin_id!r} in {manifest_path}")
+            seen_ids.add(plugin_id)
+            version = str(manifest["version"]).strip()
+            if not version or "/" in version or "\\" in version or ".." in version:
+                raise RuntimeError(f"invalid plugin version {version!r} in {manifest_path}")
+            if not is_store:
+                m = re.search(
+                    rf"id:\s*'{re.escape(plugin_id)}'\s*,\s*version:\s*'([^']+)'",
+                    bundled_src,
                 )
+                if m and m.group(1) != version:
+                    raise RuntimeError(
+                        f"version mismatch for {plugin_id}: manifest.json has {version} "
+                        f"but {bundled_dart.name} has {m.group(1)}"
+                    )
             wasm_tmp = build_wasm(
                 child,
                 locked=True,
@@ -495,13 +742,48 @@ def main() -> int:
                 reproducible=True,
             )
             try:
-                data = pack_fsba(child)
+                if is_store:
+                    _check_wasm_no_host_paths(
+                        wasm_tmp.read_bytes(),
+                        plugin_id,
+                        toolchain=args.toolchain,
+                    )
+                data = pack_fsba(
+                    child,
+                    signing_key_der=signing_key_der,
+                    key_id=args.key_id,
+                )
             finally:
                 wasm_tmp.unlink(missing_ok=True)
-            out_path = out_dir / f"{plugin_id}.fsba"
+            if len(data) > MAX_STORE_PACKAGE_BYTES:
+                raise RuntimeError(
+                    f"{plugin_id} package exceeds {MAX_STORE_PACKAGE_BYTES} bytes ({len(data)})"
+                )
+            filename = f"{plugin_id}-{version}.fsba" if is_store else f"{plugin_id}.fsba"
+            out_path = out_dir / filename
             out_path.write_bytes(data)
             expected_outputs.add(out_path.resolve())
-            print(f"wrote {out_path} ({len(data)} bytes)")
+            digest_hex = hashlib.sha256(data).hexdigest()
+            print(f"wrote {out_path} ({len(data)} bytes, sha256={digest_hex[:12]})")
+            if is_store:
+                checksum_pairs.append((filename, digest_hex))
+                entry: dict = {
+                    "id": plugin_id,
+                    "version": version,
+                    "url": filename,
+                    "sha256": digest_hex,
+                    "size": len(data),
+                    "glyph": manifest.get("glyph", "extension"),
+                    "tone": manifest.get("tone", "sky"),
+                    "os": manifest.get("os", []),
+                    "title": manifest.get("title", plugin_id),
+                    "permissions": manifest.get("permissions", []),
+                }
+                if "description" in manifest:
+                    entry["description"] = manifest["description"]
+                if signing_key_der is not None:
+                    entry["signedBy"] = args.key_id
+                store_entries.append(entry)
             built += 1
         if built == 0:
             print(f"no plugins found in {plugins_dir}", file=sys.stderr)
@@ -510,6 +792,24 @@ def main() -> int:
             if stale.resolve() not in expected_outputs:
                 stale.unlink()
                 print(f"removed stale {stale}")
+        if is_store:
+            generated_at = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            index_doc = {
+                "schema": 1,
+                "generatedAt": generated_at,
+                "plugins": sorted(store_entries, key=lambda e: e["id"]),
+            }
+            index_path = out_dir / "index.json"
+            index_path.write_text(
+                json.dumps(index_doc, ensure_ascii=False, indent=2) + "\n",
+                encoding="utf-8",
+            )
+            sums_path = out_dir / "SHA256SUMS"
+            sums_path.write_text(
+                "".join(f"{digest}  {fname}\n" for fname, digest in sorted(checksum_pairs)),
+                encoding="utf-8",
+            )
+            print(f"wrote {index_path} ({len(store_entries)} plugins) and {sums_path}")
         return 0
 
     plugin_dir: Path = args.dir.resolve()
@@ -517,7 +817,8 @@ def main() -> int:
     if args.cmd == "pack":
         if args.build:
             build_wasm(plugin_dir)
-        data = pack_fsba(plugin_dir)
+        signing_key_der = _load_signing_key_der() if args.sign else None
+        data = pack_fsba(plugin_dir, signing_key_der=signing_key_der, key_id=args.key_id)
         args.output.write_bytes(data)
         print(f"wrote {args.output} ({len(data)} bytes)")
         return 0

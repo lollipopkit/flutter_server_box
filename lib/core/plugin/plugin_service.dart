@@ -1016,6 +1016,7 @@ final class PluginService {
   Future<({Uint8List bytes, Uri finalUri})> downloadBoundedWithUri(
     String url, {
     required int maxBytes,
+    Duration timeout = const Duration(seconds: 30),
   }) async {
     final initial = Uri.tryParse(url.trim());
     if (initial == null ||
@@ -1024,7 +1025,6 @@ final class PluginService {
       throw const FormatException('Invalid HTTP(S) URL');
     }
     var current = initial;
-    const timeout = Duration(seconds: 30);
     const maxRedirects = 5;
     final deadline = DateTime.now().add(timeout);
 
