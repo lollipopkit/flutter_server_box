@@ -4,6 +4,14 @@
 <dict>
 	<key>AppIdentifierPrefix</key>
 	<string>$(AppIdentifierPrefix)</string>
+	<!-- `WidgetMonitorClient` enforces HTTPS itself unless a server explicitly
+	     opted into plaintext HTTP (`allowInsecure`); ATS would otherwise block
+	     opted-in LAN/Tailscale hostnames. -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
+	</dict>
 	<key>NSExtension</key>
 	<dict>
 		<key>NSExtensionAttributes</key>

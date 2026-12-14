@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- A WidgetKit extension is sandboxed whatever the app is: the system will
+	     not run one that is not. The app itself stays unsandboxed
+	     (`macos/Runner/*.entitlements`), which is why this file is not one of
+	     the entitlements `test/platform/macos_entitlements_test.dart` holds to
+	     "no build is sandboxed". -->
+	<key>com.apple.security.app-sandbox</key>
+	<true/>
+	<!-- The agent is reached over the network, by the extension itself, while
+	     the app is not running. -->
+	<key>com.apple.security.network.client</key>
+	<true/>
+	<!-- The team-prefixed form, which a Developer ID app can be signed for
+	     without a profile registering a `group.` name. `WidgetStore` derives
+	     the same string from `TeamIdentifierPrefix` (falling back to
+	     `AppIdentifierPrefix`). -->
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>$(TeamIdentifierPrefix)com.lollipopkit.toolbox</string>
+	</array>
+	<!-- Only the shared group: the app's own (its database key) is not
+	     something the extension may read. -->
+	<key>keychain-access-groups</key>
+	<array>
+		<string>$(AppIdentifierPrefix)com.lollipopkit.toolbox.widgets</string>
+	</array>
+</dict>
+</plist>

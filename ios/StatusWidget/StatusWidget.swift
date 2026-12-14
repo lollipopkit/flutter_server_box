@@ -139,12 +139,14 @@ struct StatusWidgetEntryView: View {
     private var content: some View {
         if let snapshot = entry.snapshot {
             switch family {
+#if os(iOS)
             case .accessoryInline:
                 Text("\(snapshot.name) \(snapshot.percentText(for: entry.configuration.metric))")
             case .accessoryRectangular:
                 AccessoryRectangular(snapshot: snapshot, metric: entry.configuration.metric)
             case .accessoryCircular:
                 AccessoryCircular(snapshot: snapshot, metric: entry.configuration.metric)
+#endif
             default:
                 // The family *is* the choice: `.systemSmall` is the readings
                 // widget and `.systemMedium` the chart one, registered
@@ -403,6 +405,9 @@ private struct TrendChart: View {
 
 // MARK: - Lock screen families
 
+// iOS only: the Mac has no Lock Screen, and the Mac gallery offers the system
+// families alone.
+#if os(iOS)
 private struct AccessoryRectangular: View {
     let snapshot: WidgetSnapshot
     let metric: WidgetMetric
@@ -481,6 +486,7 @@ private struct AccessoryCircular: View {
             }
     }
 }
+#endif
 
 // MARK: - Reading a snapshot by metric
 
@@ -574,7 +580,11 @@ extension View {
     @ViewBuilder
     func widgetBackground() -> some View {
         containerBackground(for: .widget) {
+#if os(macOS)
+            Color(NSColor.windowBackgroundColor)
+#else
             Color(UIColor.systemBackground)
+#endif
         }
     }
 }
@@ -588,6 +598,15 @@ extension View {
 /// gallery. No `.systemLarge` either: it was the medium's four charts with
 /// more space around them.
 struct StatusWidgetSmall: Widget {
+    /// The Lock Screen families are iOS's; the Mac gets the small widget alone.
+    private static var families: [WidgetFamily] {
+#if os(iOS)
+        [.systemSmall, .accessoryRectangular, .accessoryInline, .accessoryCircular]
+#else
+        [.systemSmall]
+#endif
+    }
+
     var body: some WidgetConfiguration {
         AppIntentConfiguration(
             kind: "StatusWidgetSmall",
@@ -598,12 +617,7 @@ struct StatusWidgetSmall: Widget {
         }
         .configurationDisplayName("Server readings")
         .description("A server's current readings, from its monitor agent.")
-        .supportedFamilies([
-            .systemSmall,
-            .accessoryRectangular,
-            .accessoryInline,
-            .accessoryCircular,
-        ])
+        .supportedFamilies(Self.families)
     }
 }
 

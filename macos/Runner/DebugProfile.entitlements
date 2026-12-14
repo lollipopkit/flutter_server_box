@@ -24,7 +24,24 @@
 	<true/>
 	<key>com.apple.security.network.server</key>
 	<true/>
+	<!-- The widgets' group, shared with `macos/StatusWidget`. The team-prefixed
+	     form: a Developer ID build can be signed for it without a profile
+	     registering a `group.` name. -->
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>$(TeamIdentifierPrefix)com.lollipopkit.toolbox</string>
+	</array>
+	<!-- The app's OWN group first, and that is load-bearing, as in
+	     `ios/StatusWidget`: an item added without naming a group lands in the
+	     first entry, and `flutter_secure_storage` names none. The database key
+	     goes through it, so it has to stay where it was written before this
+	     list had a second entry — the application identifier, which is what an
+	     empty list defaulted to — and not move to the group the widget can
+	     read. `WidgetStore` names the second one explicitly. -->
 	<key>keychain-access-groups</key>
-	<array/>
+	<array>
+		<string>$(AppIdentifierPrefix)com.lollipopkit.toolbox</string>
+		<string>$(AppIdentifierPrefix)com.lollipopkit.toolbox.widgets</string>
+	</array>
 </dict>
 </plist>

@@ -964,6 +964,7 @@ class ServersNotifier extends _$ServersNotifier {
       );
       WatchSync.instance.revokeServer(deleting);
       watchRevoked = true;
+      WidgetSync.instance.revokeServer(deleting);
       // Once the DB delete commits, post-commit cleanup steps are best-effort
       // so a throwing hook or write can never leave the deleted server in UI
       // state or skip affected-server refreshes.
