@@ -7,7 +7,10 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/sync/backup_restore.dart';
 import 'package:server_box/core/sync/sync.dart';
+import 'package:server_box/data/model/app/bak/backup2.dart';
+import 'package:server_box/data/model/app/bak/backup_reader.dart';
 import 'package:server_box/data/model/server/private_key_info.dart';
+import 'package:server_box/data/model/server/snippet.dart';
 import 'package:server_box/data/res/misc.dart';
 import 'package:server_box/data/store/entity_store.dart';
 import 'package:server_box/data/store/setting.dart';
@@ -106,14 +109,21 @@ void main() {
 
   Future<void> expectMerged(Directory device) async {
     await become(device);
-    expect(
-      Stores.server.fetch().map((s) => s.id).toSet(),
-      {'s1', 's2'},
-      reason: '${device.path}: the phone\'s servers',
-    );
+    expect(Stores.server.fetch().map((s) => s.id).toSet(), {
+      's1',
+      's2',
+    }, reason: '${device.path}: the phone\'s servers');
     expect(Stores.key.fetch().map((k) => k.id), ['k1']);
-    expect(Stores.setting.timeout.fetch(), 30, reason: 'the desktop\'s newer setting');
-    expect(Stores.setting.maxRetryCount.fetch(), 9, reason: 'the phone\'s other setting');
+    expect(
+      Stores.setting.timeout.fetch(),
+      30,
+      reason: 'the desktop\'s newer setting',
+    );
+    expect(
+      Stores.setting.maxRetryCount.fetch(),
+      9,
+      reason: 'the phone\'s other setting',
+    );
   }
 
   test('the phone synced before the desktop signed in', () async {
@@ -247,7 +257,11 @@ void main() {
 
     await become(phone);
     await sync();
-    expect(remote.uploads, before + 1, reason: 'or the remote stays without s2');
+    expect(
+      remote.uploads,
+      before + 1,
+      reason: 'or the remote stays without s2',
+    );
     await become(desktop);
     await sync();
     expect(Stores.server.fetch().map((s) => s.id).toSet(), {'s1', 's2'});
@@ -289,45 +303,292 @@ void main() {
     }
   });
 
-  test('stamps an older build left on device-local settings stay too', () async {
-    await become(phone);
-    Stores.setting.timeout.put(17);
-    await _settle();
-    final before = Stores.lastModTime;
-    final later = before + 60000;
-    writeStamps({...?Stores.setting.lastUpdateTs, for (final k in _deviceLocal) k: later});
-    expect(Stores.lastModTime, before);
+  test(
+    'stamps an older build left on device-local settings stay too',
+    () async {
+      await become(phone);
+      Stores.setting.timeout.put(17);
+      await _settle();
+      final before = Stores.lastModTime;
+      final later = before + 60000;
+      writeStamps({
+        ...?Stores.setting.lastUpdateTs,
+        for (final k in _deviceLocal) k: later,
+      });
+      expect(Stores.lastModTime, before);
 
+      final backup = await BackupArchive.loadFromStore();
+      expect(
+        _stampsOf(backup.settings).keys,
+        isNot(anyOf([for (final key in _deviceLocal) contains(key)])),
+        reason: 'a build that does not hold them device-local deletes its own',
+      );
+
+      // An older build's backup, carrying them: this device keeps its own and
+      // its clock.
+      await become(desktop);
+      Stores.setting.set('agentShell', {'x': 1});
+      await _settle();
+      final mine = Stores.lastModTime;
+      await backup
+          .copyWith(
+            settings: {
+              ...backup.settings,
+              'agentShell': {'x': 2},
+              Stores.setting.lastUpdateTsKey: {
+                ..._stampsOf(backup.settings),
+                'agentShell': later,
+              },
+            },
+          )
+          .merge();
+      expect(Stores.setting.get<Object>('agentShell'), {'x': 1});
+      expect(Stores.setting.lastUpdateTs?.keys, isNot(contains('agentShell')));
+      expect(Stores.lastModTime, isNot(later));
+      expect(Stores.lastModTime, greaterThanOrEqualTo(mine));
+    },
+  );
+
+  test(
+    'disjoint tombstones across two devices settle without ping-pong',
+    () async {
+      await seedPhone();
+      seedSshServer(id: 's-phone-gone', name: 'old-phone', host: '10.0.1.1');
+      Stores.server.deleteById('s-phone-gone');
+      Stores.history.set('onlyPhoneHist', 'v1');
+      await _settle();
+      Stores.history.remove('onlyPhoneHist');
+      await _settle();
+      await sync();
+
+      await seedDesktop();
+      seedSshServer(id: 's-desk-gone', name: 'old-desk', host: '10.0.1.2');
+      Stores.server.deleteById('s-desk-gone');
+      Stores.history.set('onlyDeskHist', 'v2');
+      await _settle();
+      Stores.history.remove('onlyDeskHist');
+      await _settle();
+      await sync();
+
+      await become(phone);
+      await sync();
+
+      Future<int> round() async {
+        final before = remote.uploads;
+        await become(desktop);
+        await sync();
+        await become(phone);
+        await sync();
+        return remote.uploads - before;
+      }
+
+      // One convergence round at most, then strictly zero uploads forever.
+      expect(await round(), lessThanOrEqualTo(1));
+      expect(
+        await round(),
+        0,
+        reason: 'disjoint tombstones must not ping-pong',
+      );
+      expect(await round(), 0);
+    },
+  );
+
+  test('equal-timestamp live record vs tombstone does not ping-pong', () async {
+    const tiedAt = 1793608683015;
+    await seedPhone();
+    Stores.snippet.put(const Snippet(id: 'snip-a', name: 'a', script: 'aa'));
+    Stores.snippet.db.execute(
+      'UPDATE snippet SET updated_at = ? WHERE id = ?;',
+      [tiedAt, 'snip-a'],
+    );
+    Stores.snippet.db.execute(
+      'INSERT OR REPLACE INTO tombstone (tbl, row_id, deleted_at) VALUES (?, ?, ?);',
+      ['snippet', 'snip-b', tiedAt],
+    );
+    await sync();
+
+    // Desktop starts from phone's backup, then ends up with symmetric ties:
+    // snip-a tombstoned @ tiedAt and snip-b live @ tiedAt.
+    await become(desktop);
+    await sync();
+    Stores.snippet.db.execute('DELETE FROM snippet WHERE id = ?;', ['snip-a']);
+    Stores.snippet.db.execute(
+      'INSERT OR REPLACE INTO tombstone (tbl, row_id, deleted_at) VALUES (?, ?, ?);',
+      ['snippet', 'snip-a', tiedAt],
+    );
+    Stores.snippet.put(const Snippet(id: 'snip-b', name: 'b', script: 'bb'));
+    Stores.snippet.db.execute(
+      'UPDATE snippet SET updated_at = ? WHERE id = ?;',
+      [tiedAt, 'snip-b'],
+    );
+    Stores.snippet.dropCache();
+    // Force desktop to publish its conflicting snapshot to the remote even
+    // though `tiedAt` is older than `seedPhone()`'s wall-clock timestamps.
+    await BakSyncer.forgetCheckpoint();
+    final beforeDesktopPublish = remote.uploads;
+    await sync();
+    expect(remote.uploads, beforeDesktopPublish + 1);
+
+    final publishedPlain = await SyncKeyring.openAny(
+      await remote.file.readAsBytes(),
+    );
+    final published = BackupReader.fromBytes(publishedPlain).$1 as BackupV2;
+    final publishedStamps = _stampsOf(published.snippets);
+    expect(published.snippets.containsKey('snip-b'), isTrue);
+    expect(publishedStamps['snip-b'], tiedAt);
+    expect(published.snippets.containsKey('snip-a'), isFalse);
+    expect(publishedStamps['snip-a'], tiedAt);
+
+    // Phone was already uploaded (`uploaded == true`) and has no new edits;
+    // syncing against desktop's tied snapshot must not upload.
+    final beforePhoneSync = remote.uploads;
+    await become(phone);
+    await sync();
+    expect(remote.uploads, beforePhoneSync);
+
+    Future<int> round() async {
+      final before = remote.uploads;
+      await become(desktop);
+      await sync();
+      await become(phone);
+      await sync();
+      return remote.uploads - before;
+    }
+
+    expect(
+      await round(),
+      0,
+      reason: 'symmetric tied live/tombstone must produce zero uploads',
+    );
+    expect(await round(), 0);
+  });
+
+  test('newer local live record resurrects an older remote tombstone', () async {
+    await seedPhone();
+    Stores.snippet.put(
+      const Snippet(id: 'snip-revive', name: 'r', script: 'echo 1'),
+    );
+    await _settle();
+    await sync();
+
+    await become(desktop);
+    await sync();
+
+    // Delete on desktop, then capture the remote backup holding the tombstone.
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    Stores.snippet.deleteById('snip-revive');
+    await _settle();
+    await sync();
+    final tombstoneBytes = await remote.file.readAsBytes();
+
+    // Recreate on phone with a strictly newer timestamp and sync it up.
+    await become(phone);
+    await sync();
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    Stores.snippet.put(
+      const Snippet(id: 'snip-revive', name: 'r', script: 'echo 2'),
+    );
+    await _settle();
+    await sync();
+
+    // Overwrite remote with the older tombstone backup; phone (with no new
+    // edits since its last sync) must detect `localAt > remoteAt` and re-upload.
+    await remote.file.writeAsBytes(tombstoneBytes);
+    remote.uploads++;
+    final before = remote.uploads;
+
+    await sync();
+    expect(remote.uploads, before + 1);
+
+    await become(desktop);
+    await sync();
+    expect(Stores.snippet.fetch().map((s) => s.id), contains('snip-revive'));
+  });
+
+  test('backup omits lastUpdateTsKey when store stamps only hold internal/device-local keys', () async {
+    await become(phone);
+    writeStamps({Stores.setting.lastUpdateTsKey: 12345, 'windowState': 12346});
     final backup = await BackupArchive.loadFromStore();
     expect(
-      _stampsOf(backup.settings).keys,
-      isNot(anyOf([for (final key in _deviceLocal) contains(key)])),
-      reason: 'a build that does not hold them device-local deletes its own',
+      backup.settings.containsKey(Stores.setting.lastUpdateTsKey),
+      isFalse,
     );
-
-    // An older build's backup, carrying them: this device keeps its own and
-    // its clock.
-    await become(desktop);
-    Stores.setting.set('agentShell', {'x': 1});
-    await _settle();
-    final mine = Stores.lastModTime;
-    await backup
-        .copyWith(
-          settings: {
-            ...backup.settings,
-            'agentShell': {'x': 2},
-            Stores.setting.lastUpdateTsKey: {
-              ..._stampsOf(backup.settings),
-              'agentShell': later,
-            },
-          },
-        )
-        .merge();
-    expect(Stores.setting.get<Object>('agentShell'), {'x': 1});
-    expect(Stores.setting.lastUpdateTs?.keys, isNot(contains('agentShell')));
-    expect(Stores.lastModTime, isNot(later));
-    expect(Stores.lastModTime, greaterThanOrEqualTo(mine));
   });
+
+  test('newer local tombstone still uploads when remote retains stale live record', () async {
+    await seedPhone();
+    await sync();
+    await become(desktop);
+    await sync();
+
+    // Capture the backup that still holds `s2`, then delete `s2` on desktop.
+    final staleBytes = await remote.file.readAsBytes();
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    Stores.server.deleteById('s2');
+    await _settle();
+    await sync();
+
+    // Another device overwrites the remote with the older copy containing `s2`.
+    await remote.file.writeAsBytes(staleBytes);
+    remote.uploads++;
+    final before = remote.uploads;
+
+    // Desktop has no new edits since its last sync, yet must re-upload the
+    // deletion because remote still holds the stale live `s2`.
+    await sync();
+    expect(remote.uploads, before + 1);
+
+    await become(phone);
+    await sync();
+    expect(Stores.server.fetch().map((s) => s.id).toSet(), {'s1'});
+  });
+
+  test(
+    'force restore preserves higher deletion timestamps on SQLite KV stores',
+    () async {
+      await become(phone);
+      Stores.history.set('deletedKey', 'local-v1');
+      Stores.history.set('keptKey', 'local-old');
+      await _settle();
+      Stores.history.set(Stores.history.lastUpdateTsKey, {
+        'deletedKey': 4000,
+        'keptKey': 500,
+      }, updateLastUpdateTsOnSet: false);
+
+      final base = await BackupArchive.loadFromStore();
+      await base
+          .copyWith(
+            history: {
+              'keptKey': 'restored',
+              Stores.history.lastUpdateTsKey: {
+                'deletedKey': 1000,
+                'keptKey': 1000,
+              },
+            },
+          )
+          .merge(force: true);
+
+      expect(Stores.history.get<Object>('deletedKey'), isNull);
+      expect(Stores.history.get<Object>('keptKey'), 'restored');
+      expect(Stores.history.lastUpdateTs?['deletedKey'], 4000);
+      expect(Stores.history.lastUpdateTs?['keptKey'], 1000);
+
+      // A later normal backup carrying deletedKey @ 2000 must not resurrect it.
+      await base
+          .copyWith(
+            history: {
+              'deletedKey': 'stale',
+              'keptKey': 'restored',
+              Stores.history.lastUpdateTsKey: {
+                'deletedKey': 2000,
+                'keptKey': 1000,
+              },
+            },
+          )
+          .merge(force: false);
+      expect(Stores.history.get<Object>('deletedKey'), isNull);
+    },
+  );
 }
 
 const _deviceLocal = {
@@ -360,16 +621,21 @@ const _deviceLocal = {
   'rightHanded',
 };
 
-
 /// The timestamp map of a store's rows, in either shape.
 Map<String, Object?> _stampsOf(Map<String, Object?> rows) {
   final ts = rows[Stores.setting.lastUpdateTsKey];
-  return Map<String, Object?>.from(ts is String ? json.decode(ts) as Map : ts as Map);
+  return Map<String, Object?>.from(
+    ts is String ? json.decode(ts) as Map : ts as Map,
+  );
 }
 
 /// The timestamps as [map], as an older build's writes left them.
 void writeStamps(Map<String, int> map) {
-  Stores.setting.set(Stores.setting.lastUpdateTsKey, map, updateLastUpdateTsOnSet: false);
+  Stores.setting.set(
+    Stores.setting.lastUpdateTsKey,
+    map,
+    updateLastUpdateTsOnSet: false,
+  );
 }
 
 /// Lets the timestamps written behind the stores land.
