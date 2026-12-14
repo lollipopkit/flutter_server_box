@@ -395,63 +395,6 @@ fn ssh_e2e_script_parse_matches_direct_commands() {
         );
     }
 
-    // On-demand segments (GPU/sensors/SMART/battery): what the test asserts
-    // adapts to what the remote actually has — presence means the segment must
-    // parse into data, absence means graceful degradation to empty.
-    let has = |probe: &str| {
-        ssh(&host, probe, None)
-            .map(|s| s.trim() == "yes")
-            .unwrap_or(false)
-    };
-
-    if system == SystemType::Linux {
-        // A GPU the status command's own `nvidia-smi` can talk to (the one on
-        // PATH, else WSL's): one whose NVML does not initialise has nothing to
-        // report, and the segment is rightly empty.
-        let has_nvidia = has(
-            "if command -v nvidia-smi >/dev/null 2>&1; then smi=nvidia-smi; else smi=/usr/lib/wsl/lib/nvidia-smi; fi; if [ -n \"$(command -v $smi)\" ] && $smi -L >/dev/null 2>&1; then echo yes; else echo no; fi",
-        );
-        if has_nvidia {
-            assert!(
-                !status.nvidia.is_empty(),
-                "nvidia-smi available on the remote but no GPU parsed; segment: {:?}",
-                segments.get(commands::NVIDIA)
-            );
-            let direct =
-                ssh(&host, manifest_cmd(system, commands::NVIDIA), None).expect("direct nvidia");
-            let direct = sbm_parser::gpu::nvidia_from_xml(&direct);
-            let script_names: Vec<_> = status.nvidia.iter().map(|g| &g.name).collect();
-            let direct_names: Vec<_> = direct.iter().map(|g| &g.name).collect();
-            assert_eq!(script_names, direct_names, "GPU names: script vs direct");
-        } else {
-            assert!(status.nvidia.is_empty(), "no nvidia-smi yet GPUs parsed");
-        }
-
-        let has_amd = has(
-            "if command -v amd-smi >/dev/null 2>&1 || command -v rocm-smi >/dev/null 2>&1; then echo yes; else echo no; fi",
-        );
-        if !has_amd {
-            assert!(status.amd.is_empty(), "no AMD tools yet AMD GPUs parsed");
-        }
-
-        // Batteries: the parser keeps Li-poly only, so presence of power
-        // supplies does not imply non-empty output — assert only the reverse
-        let has_power = has(
-            "if [ -n \"$(ls /sys/class/power_supply/ 2>/dev/null)\" ]; then echo yes; else echo no; fi",
-        );
-        if !has_power {
-            assert!(status.batteries.is_empty());
-        }
-
-        eprintln!(
-            "on-demand: nvidia={} ({} GPUs) amd={} power_supply={}",
-            has_nvidia,
-            status.nvidia.len(),
-            has_amd,
-            has_power
-        );
-    }
-
     eprintln!(
         "ssh e2e ok: host={:?} system={system:?} cores={} mem_total={}KiB disks={}",
         status.host,
@@ -867,22 +810,13 @@ fn ssh_e2e_windows_script_parse_matches_direct_commands() {
     );
     assert_eq!(status.sys, direct_sys, "sys: script vs direct");
 
-    // GPU contract: script parse equals direct parse (either may be empty)
-    let direct_nvidia = sbm_parser::gpu::nvidia_from_xml(
-        &direct(manifest_cmd(SystemType::Windows, commands::NVIDIA)).unwrap_or_default(),
-    );
-    let script_names: Vec<_> = status.nvidia.iter().map(|g| &g.name).collect();
-    let direct_names: Vec<_> = direct_nvidia.iter().map(|g| &g.name).collect();
-    assert_eq!(script_names, direct_names, "GPU names: script vs direct");
-
     eprintln!(
-        "windows ssh e2e ok: host={:?} sys={:?} cores={} mem_total={}KiB disks={} net_ifaces={:?} gpus={}",
+        "windows ssh e2e ok: host={:?} sys={:?} cores={} mem_total={}KiB disks={} net_ifaces={:?}",
         status.host,
         status.sys,
         status.cpu.len(),
         mem.total,
         status.disks.len(),
         status.net.iter().map(|n| &n.device).collect::<Vec<_>>(),
-        status.nvidia.len()
     );
 }

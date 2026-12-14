@@ -36,12 +36,6 @@ List<TopProcess> topProcsBetween({
   mem: mem,
 );
 
-/// The live draw in watts out of a GPU's `power` reading (`24.55 W / 350.00
-/// W`, `-- / 350.00 W`, `N/AW / 350W`), never its cap; `None` when the draw
-/// is not reported.
-double? gpuPowerDrawWatts({required String power}) =>
-    RustLib.instance.api.crateApiParserGpuPowerDrawWatts(power: power);
-
 /// The probe that tells a Unix server's system (`sbm_parser::system`).
 String systemProbeUname() =>
     RustLib.instance.api.crateApiParserSystemProbeUname();
@@ -85,43 +79,6 @@ GrantPermissionCommands grantGroupCommands({
 /// Per-platform collection command manifest (the app's script generation derives from it, versioned with the parsers)
 List<CommandSpec> commandSpecs({required SystemType system}) =>
     RustLib.instance.api.crateApiParserCommandSpecs(system: system);
-
-class Battery {
-  final PlatformInt64? percent;
-  final BatteryStatus status;
-  final String? name;
-  final PlatformInt64? cycle;
-  final String? tech;
-
-  const Battery({
-    this.percent,
-    required this.status,
-    this.name,
-    this.cycle,
-    this.tech,
-  });
-
-  @override
-  int get hashCode =>
-      percent.hashCode ^
-      status.hashCode ^
-      name.hashCode ^
-      cycle.hashCode ^
-      tech.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is Battery &&
-          runtimeType == other.runtimeType &&
-          percent == other.percent &&
-          status == other.status &&
-          name == other.name &&
-          cycle == other.cycle &&
-          tech == other.tech;
-}
-
-enum BatteryStatus { charging, discharging, full, unknown }
 
 /// Collection command, single source of truth shared with the app's script generation
 class CommandSpec {
@@ -289,109 +246,6 @@ class DiskIoPiece {
           dev == other.dev &&
           sectorsRead == other.sectorsRead &&
           sectorsWrite == other.sectorsWrite;
-}
-
-class GpuItem {
-  final String id;
-  final String vendor;
-  final String name;
-  final double? utilization;
-  final PlatformInt64? temperature;
-  final String? power;
-  final GpuMem? memory;
-  final PlatformInt64? fanSpeed;
-  final PlatformInt64? clockSpeed;
-
-  const GpuItem({
-    required this.id,
-    required this.vendor,
-    required this.name,
-    this.utilization,
-    this.temperature,
-    this.power,
-    this.memory,
-    this.fanSpeed,
-    this.clockSpeed,
-  });
-
-  @override
-  int get hashCode =>
-      id.hashCode ^
-      vendor.hashCode ^
-      name.hashCode ^
-      utilization.hashCode ^
-      temperature.hashCode ^
-      power.hashCode ^
-      memory.hashCode ^
-      fanSpeed.hashCode ^
-      clockSpeed.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is GpuItem &&
-          runtimeType == other.runtimeType &&
-          id == other.id &&
-          vendor == other.vendor &&
-          name == other.name &&
-          utilization == other.utilization &&
-          temperature == other.temperature &&
-          power == other.power &&
-          memory == other.memory &&
-          fanSpeed == other.fanSpeed &&
-          clockSpeed == other.clockSpeed;
-}
-
-class GpuMem {
-  final PlatformInt64 total;
-  final PlatformInt64 used;
-  final String unit;
-  final List<GpuMemProcess> processes;
-
-  const GpuMem({
-    required this.total,
-    required this.used,
-    required this.unit,
-    required this.processes,
-  });
-
-  @override
-  int get hashCode =>
-      total.hashCode ^ used.hashCode ^ unit.hashCode ^ processes.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is GpuMem &&
-          runtimeType == other.runtimeType &&
-          total == other.total &&
-          used == other.used &&
-          unit == other.unit &&
-          processes == other.processes;
-}
-
-class GpuMemProcess {
-  final PlatformInt64 pid;
-  final String name;
-  final PlatformInt64 memory;
-
-  const GpuMemProcess({
-    required this.pid,
-    required this.name,
-    required this.memory,
-  });
-
-  @override
-  int get hashCode => pid.hashCode ^ name.hashCode ^ memory.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is GpuMemProcess &&
-          runtimeType == other.runtimeType &&
-          pid == other.pid &&
-          name == other.name &&
-          memory == other.memory;
 }
 
 /// Pair of commands for granting a Linux permission (`display` for terminal/copy,
@@ -597,8 +451,6 @@ class StatusReport {
   final String? host;
   final List<String> ips;
   final List<DiskIoPiece> diskio;
-  final List<Battery> batteries;
-  final List<GpuItem> gpus;
   final Float64List? loadAvg;
   final double? cpuFreqMhz;
   final String? kernel;
@@ -634,8 +486,6 @@ class StatusReport {
     this.host,
     required this.ips,
     required this.diskio,
-    required this.batteries,
-    required this.gpus,
     this.loadAvg,
     this.cpuFreqMhz,
     this.kernel,
@@ -668,8 +518,6 @@ class StatusReport {
       host.hashCode ^
       ips.hashCode ^
       diskio.hashCode ^
-      batteries.hashCode ^
-      gpus.hashCode ^
       loadAvg.hashCode ^
       cpuFreqMhz.hashCode ^
       kernel.hashCode ^
@@ -704,8 +552,6 @@ class StatusReport {
           host == other.host &&
           ips == other.ips &&
           diskio == other.diskio &&
-          batteries == other.batteries &&
-          gpus == other.gpus &&
           loadAvg == other.loadAvg &&
           cpuFreqMhz == other.cpuFreqMhz &&
           kernel == other.kernel &&

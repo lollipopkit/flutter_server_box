@@ -19,9 +19,7 @@ import 'package:server_box/data/model/bmc/bmc_target.dart';
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/capabilities.dart';
 import 'package:server_box/data/model/server/server.dart';
-import 'package:server_box/data/model/server/status/battery.dart';
 import 'package:server_box/data/model/server/status/disk.dart';
-import 'package:server_box/data/model/server/status/gpu.dart';
 import 'package:server_box/data/model/server/system.dart';
 import 'package:server_box/data/model/virt/virt.dart';
 import 'package:server_box/data/provider/app/session_requests.dart';
@@ -304,7 +302,6 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
   /// number, like the processes holding a GPU's memory.
   late final _cardBuildMap =
       <ServerDetailCards, Widget? Function(ServerState)>{
-        ServerDetailCards.battery: _buildBatteries,
         ServerDetailCards.webApps: _buildWebApps,
         ServerDetailCards.custom: _buildCustomCmd,
       };
@@ -549,7 +546,6 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
   bool _hasContent(ServerState state) => serverDetailHasContent(state);
 
   static CrispSubsystemTab _categoryOf(ServerDetailCards card) => switch (card) {
-    ServerDetailCards.gpu => CrispSubsystemTab.compute,
     ServerDetailCards.webApps => CrispSubsystemTab.network,
     _ => CrispSubsystemTab.hardware,
   };
@@ -578,9 +574,6 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
       if (style == StatusLayoutStyle.bento)
         if (_buildBentoTopProcsCard(srv) case final card?)
           (tab: CrispSubsystemTab.compute, card: RepaintBoundary(child: card)),
-      if (!_cardsOff.contains(ServerDetailCards.gpu.name))
-        if (_buildGpuView(srv) case final card?)
-          (tab: CrispSubsystemTab.compute, card: RepaintBoundary(child: card)),
       if (_buildStorageCard(srv) case final card?)
         (tab: CrispSubsystemTab.storage, card: RepaintBoundary(child: card)),
       if (_buildNetInterfaces(srv) case final card?)
@@ -600,7 +593,6 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
         (tab: CrispSubsystemTab.hardware, card: infoCard),
       for (final key in [
         if (!inlinedWebApps) ServerDetailCards.webApps,
-        ServerDetailCards.battery,
         ServerDetailCards.custom,
       ])
         if (!_cardsOff.contains(key.name))
@@ -935,8 +927,7 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
         srv.status.cpu.coresCount > 0 ||
         srv.status.mem.total > 0 ||
         srv.status.swap.total > 0 ||
-        srv.status.diskUsage != null ||
-        srv.status.gpus.isNotEmpty;
+        srv.status.diskUsage != null;
     final title = showAbout && hasHardware
         ? 'System & Hardware'
         : showAbout

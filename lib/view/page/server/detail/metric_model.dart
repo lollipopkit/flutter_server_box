@@ -198,18 +198,14 @@ class MetricWindow {
     this.diskWrite = const [],
     this.netRx = const [],
     this.netTx = const [],
-    this.gpu = const [],
     this.temp = const [],
-    this.battery = const [],
     this.tempsByDevice = const {},
     this.swapsByDevice = const {},
     this.diskReadsByDevice = const {},
     this.diskWritesByDevice = const {},
     this.netRxByDevice = const {},
     this.netTxByDevice = const {},
-    this.gpuUsagesByDevice = const {},
     this.mounts = const [],
-    this.gpus = const [],
   });
 
   /// What this app has seen, which is every series it can measure.
@@ -226,9 +222,7 @@ class MetricWindow {
     diskWrite: h.diskWrite.toList(growable: false),
     netRx: h.netRx.toList(growable: false),
     netTx: h.netTx.toList(growable: false),
-    gpu: h.gpu.toList(growable: false),
     temp: h.temp.toList(growable: false),
-    battery: h.battery.toList(growable: false),
     tempsByDevice: {
       for (final e in h.tempsByDevice.entries)
         e.key: e.value.toList(growable: false),
@@ -268,20 +262,11 @@ class MetricWindow {
     diskWrite: [for (final s in samples) s.diskWrite],
     netRx: [for (final s in samples) s.netRx],
     netTx: [for (final s in samples) s.netTx],
-    gpu: [for (final s in samples) s.gpu],
     temp: [for (final s in samples) s.temp],
-    battery: [for (final s in samples) s.battery],
     tempsByDevice: _deviceSeriesOf(samples, (s) => s.temps),
     netRxByDevice: _deviceSeriesOf(samples, (s) => s.netRxs),
     netTxByDevice: _deviceSeriesOf(samples, (s) => s.netTxs),
-    gpuUsagesByDevice: _deviceSeriesOf(samples, (s) => switch (s.gpus) {
-      null => null,
-      final gpus => {
-        for (final g in gpus) g.id: ?g.usagePercent,
-      },
-    }),
     mounts: _aggregateMounts(samples),
-    gpus: _aggregateGpus(samples),
   );
 
   /// When each sample was taken, index-aligned with every series.
@@ -295,20 +280,14 @@ class MetricWindow {
   final List<double?> diskWrite;
   final List<double?> netRx;
   final List<double?> netTx;
-  final List<double?> gpu;
   final List<double?> temp;
-  final List<double?> battery;
   final Map<String, List<double?>> tempsByDevice;
   final Map<String, List<double?>> swapsByDevice;
   final Map<String, List<double?>> diskReadsByDevice;
   final Map<String, List<double?>> diskWritesByDevice;
   final Map<String, List<double?>> netRxByDevice;
   final Map<String, List<double?>> netTxByDevice;
-
-  /// Each GPU's usage by id, from stored windows only.
-  final Map<String, List<double?>> gpuUsagesByDevice;
   final List<StoredMountSample> mounts;
-  final List<StoredGpuSample> gpus;
 }
 
 Map<String, List<double?>> _deviceSeriesOf(
@@ -352,59 +331,6 @@ List<StoredMountSample> _aggregateMounts(List<StatusHistorySample> samples) {
   ];
 }
 
-List<StoredGpuSample> _aggregateGpus(List<StatusHistorySample> samples) {
-  final acc =
-      <
-        String,
-        ({
-          String name,
-          double sumUsage,
-          int usageCount,
-          int sumMemUsed,
-          int memCount,
-          int? memTotal,
-        })
-      >{};
-  for (final s in samples) {
-    final gpus = s.gpus;
-    if (gpus == null) continue;
-    for (final g in gpus) {
-      final prev = acc[g.id];
-      final u = g.usagePercent;
-      final mu = g.memoryUsed;
-      if (prev == null) {
-        acc[g.id] = (
-          name: g.name,
-          sumUsage: u ?? 0.0,
-          usageCount: u == null ? 0 : 1,
-          sumMemUsed: mu ?? 0,
-          memCount: mu == null ? 0 : 1,
-          memTotal: g.memoryTotal,
-        );
-      } else {
-        acc[g.id] = (
-          name: g.name.isEmpty ? prev.name : g.name,
-          sumUsage: prev.sumUsage + (u ?? 0.0),
-          usageCount: prev.usageCount + (u == null ? 0 : 1),
-          sumMemUsed: prev.sumMemUsed + (mu ?? 0),
-          memCount: prev.memCount + (mu == null ? 0 : 1),
-          memTotal: g.memoryTotal ?? prev.memTotal,
-        );
-      }
-    }
-  }
-  return [
-    for (final MapEntry(key: id, value: v) in acc.entries)
-      (
-        id: id,
-        name: v.name,
-        usagePercent: v.usageCount == 0 ? null : v.sumUsage / v.usageCount,
-        memoryUsed: v.memCount == 0 ? null : (v.sumMemUsed / v.memCount).round(),
-        memoryTotal: v.memTotal,
-      ),
-  ];
-}
-
 /// The status sections a metric's reading comes from, by the names both
 /// mappers record failures under. A metric is broken when any of them is.
 const _kMetricSections = <ServerMetricKind, List<String>>{
@@ -415,9 +341,7 @@ const _kMetricSections = <ServerMetricKind, List<String>>{
   ServerMetricKind.diskIo: ['diskio'],
   ServerMetricKind.netSpeed: ['net'],
   ServerMetricKind.netTraffic: ['net'],
-  ServerMetricKind.gpu: ['gpu', 'gpus'],
   ServerMetricKind.temp: ['temps'],
-  ServerMetricKind.battery: ['battery'],
 };
 
 /// What went wrong reading [kind], if anything did.
@@ -687,33 +611,6 @@ List<DetailMetric> serverDetailMetrics(
     views.add(_failedMetric(ServerMetricKind.netTraffic, err));
   }
 
-  // A row rather than a card of its own, like the three above it: what a GPU
-  // is doing is one percentage with a line behind it. What it cannot be read
-  // off a line — the processes holding its memory, its clock and fans — is
-  // the card below, which is what a card is for.
-  if (base[ServerMetricKind.gpu] case final m?) {
-    final gpu = busiestGpu(ss)!;
-    final mem = gpu.memory;
-    views.add(
-      DetailMetric.fromMetric(
-        m,
-        note: ss.gpus.length > 1
-            ? _busiestNote(ss.gpus.length, gpu.name)
-            : gpu.name,
-        stats: [
-          if (mem != null)
-            (k: libL10n.memory, v: '${mem.used} / ${mem.total} ${mem.unit}'),
-          if (gpu.temperature case final t?)
-            (k: libL10n.temperature, v: ReadingFmt.temp(t.toDouble())),
-        ],
-        series: [HistorySeries(m.label, ChartPalette.accent, w.gpu)],
-      ),
-    );
-  } else if (_sectionErr(ss, ServerMetricKind.gpu) ?? ss.sectionErrs['nvidia']
-      case final err?) {
-    views.add(_failedMetric(ServerMetricKind.gpu, err));
-  }
-
   if (base[ServerMetricKind.temp] case final m?) {
     final (sensor, _) = hottestSensor(ss)!;
     final tempSamples = _hottestTempSamples(w);
@@ -727,22 +624,6 @@ List<DetailMetric> serverDetailMetrics(
         series:
             deviceSeries(ServerMetricKind.temp) ??
             [HistorySeries(m.label, ChartPalette.accent, tempSamples)],
-      ),
-    );
-  }
-
-  // The first battery, not every one: a laptop has one and a host reporting
-  // several is reporting its mouse and its keyboard, which the card below
-  // lists in full.
-  if (base[ServerMetricKind.battery] case final m?) {
-    final battery = ss.batteries.first;
-    views.add(
-      DetailMetric.fromMetric(
-        m,
-        stats: [
-          if (battery.cycle case final cycle?) (k: l10n.cycle, v: '$cycle'),
-        ],
-        series: [HistorySeries(m.label, ChartPalette.accent, w.battery)],
       ),
     );
   }

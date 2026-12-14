@@ -8,7 +8,6 @@ import 'package:server_box/data/model/server/block_device.dart';
 import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/status/conn.dart';
 import 'package:server_box/data/model/server/status/disk.dart';
-import 'package:server_box/data/model/server/status/gpu.dart';
 import 'package:server_box/data/model/server/system.dart';
 import 'package:server_box/data/model/virt/virt.dart';
 import 'package:server_box/data/provider/server/metric.dart';
@@ -16,7 +15,6 @@ import 'package:server_box/data/provider/server/reading_fmt.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/res/chart_palette.dart';
 import 'package:server_box/data/store/stores.dart';
-import 'package:server_box/src/rust/api/parser.dart' show gpuPowerDrawWatts;
 import 'package:server_box/view/page/server/card/style.dart';
 import 'package:server_box/view/page/server/chart.dart';
 import 'package:server_box/view/page/server/detail/info_card.dart';
@@ -297,9 +295,7 @@ class BentoKpiStrip extends StatelessWidget {
     final order = <ServerMetricKind>[
       ServerMetricKind.cpu,
       ServerMetricKind.mem,
-      if (byKind.containsKey(ServerMetricKind.gpu))
-        ServerMetricKind.gpu
-      else if (byKind.containsKey(ServerMetricKind.diskIo))
+      if (byKind.containsKey(ServerMetricKind.diskIo))
         ServerMetricKind.diskIo
       else
         ServerMetricKind.disk,
@@ -315,13 +311,7 @@ class BentoKpiStrip extends StatelessWidget {
     return out.take(4).toList();
   }
 
-  String _kpiLabel(DetailMetric m) {
-    final ss = status;
-    if (m.kind == ServerMetricKind.gpu && ss != null && ss.gpus.length > 1) {
-      return 'GPU ×${ss.gpus.length}';
-    }
-    return m.label.toUpperCase();
-  }
+  String _kpiLabel(DetailMetric m) => m.label.toUpperCase();
 
   String _kpiSubtitle(DetailMetric m, String? staleClock) {
     if (m.error != null) return m.note;
@@ -357,42 +347,6 @@ class BentoKpiStrip extends StatelessWidget {
               '$usedStr/$totalStr',
               if (cache > 0) 'Cache ${(cache * 1024).bytes2Str}',
             ].join(' · ');
-          }
-          break;
-        case ServerMetricKind.gpu:
-          if (ss.gpus.isNotEmpty) {
-            var vramUsed = 0;
-            var vramTotal = 0;
-            String? unit;
-            var unitConsistent = true;
-            var wattsSum = 0.0;
-            var hasWatts = false;
-            for (final g in ss.gpus) {
-              if (g.memory case final gm?
-                  when gm.used >= 0 && gm.total > 0) {
-                if (unit == null) {
-                  unit = gm.unit;
-                } else if (unit != gm.unit) {
-                  unitConsistent = false;
-                }
-                if (unitConsistent) {
-                  vramUsed += gm.used;
-                  vramTotal += gm.total;
-                }
-              }
-              if (g.power case final p?) {
-                if (gpuPowerDrawWatts(power: p) case final w?) {
-                  wattsSum += w;
-                  hasWatts = true;
-                }
-              }
-            }
-            final parts = <String>[
-              if (unitConsistent && vramTotal > 0)
-                'VRAM $vramUsed/$vramTotal${unit == null || unit.isEmpty ? '' : ' $unit'}',
-              if (hasWatts) '${wattsSum.round()}W',
-            ];
-            if (parts.isNotEmpty) return parts.join(' · ');
           }
           break;
         case ServerMetricKind.diskIo:
@@ -434,10 +388,6 @@ class BentoKpiStrip extends StatelessWidget {
     return switch (m.kind) {
       ServerMetricKind.cpu => const Color(0xFF4F46E5),
       ServerMetricKind.mem => const Color(0xFF22C55E),
-      ServerMetricKind.gpu =>
-        (m.percent != null && m.percent! * 100 >= kServerAlertPercent)
-            ? const Color(0xFFF59E0B)
-            : const Color(0xFF22C55E),
       ServerMetricKind.netSpeed ||
       ServerMetricKind.netTraffic => const Color(0xFF9333EA),
       _ => fallback ?? ChartPalette.accent,
@@ -630,9 +580,7 @@ class DetailMetricPills extends StatelessWidget {
     ServerMetricKind.diskIo => 'I/O',
     ServerMetricKind.netSpeed => 'NET',
     ServerMetricKind.netTraffic => 'TRAF',
-    ServerMetricKind.gpu => 'GPU',
     ServerMetricKind.temp => 'TEMP',
-    ServerMetricKind.battery => 'BAT',
   };
 
   @override
@@ -842,7 +790,6 @@ class DetailMatrixCharts extends StatelessWidget {
       ServerMetricKind.cpu,
       ServerMetricKind.mem,
       ServerMetricKind.netSpeed,
-      ServerMetricKind.gpu,
       ServerMetricKind.diskIo,
       ServerMetricKind.disk,
       ServerMetricKind.temp,
@@ -1440,10 +1387,7 @@ class CrispHeroTelemetryStrip extends StatelessWidget {
       ServerMetricKind.cpu,
       ServerMetricKind.mem,
       ServerMetricKind.netSpeed,
-      if (byKind.containsKey(ServerMetricKind.gpu))
-        ServerMetricKind.gpu
-      else
-        ServerMetricKind.disk,
+      ServerMetricKind.disk,
       ServerMetricKind.temp,
     ];
     final out = <DetailMetric>[
@@ -2698,220 +2642,6 @@ class DetailTcpPillBar extends StatelessWidget {
           if (tcp.fail > 0)
             pill('${libL10n.fail.toUpperCase()} ${tcp.fail}', StatePalette.warn),
         ],
-      ),
-    );
-  }
-}
-
-/// Enriched GPU card/row displaying utilization, temperature, 4-up hardware
-/// stats (VRAM / Power / Clock / Fan), VRAM progress bar, and up to two active
-/// GPU processes inline while preserving tap-to-inspect full sheet behavior.
-class DetailGpuRichRow extends StatelessWidget {
-  const DetailGpuRichRow({
-    super.key,
-    required this.item,
-    required this.style,
-    required this.onTap,
-  });
-
-  final GpuItem item;
-  final StatusLayoutStyle style;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final isCrisp = style == StatusLayoutStyle.crisp;
-    final mem = item.memory;
-    final vramRatio = mem != null && mem.total > 0
-        ? (mem.used / mem.total).clamp(0.0, 1.0)
-        : null;
-    final rightSummary = [
-      if (item.utilization case final util?) ReadingFmt.pct(util),
-      if (item.temperature case final t?) ReadingFmt.temp(t.toDouble()),
-    ].join(' · ');
-    final statBoxes = <(String, String)>[
-      if (mem != null) ('VRAM', '${mem.used}/${mem.total} ${mem.unit}'),
-      if (item.power case final p?) (l10n.power, p),
-      if (item.clockSpeed case final c?) (l10n.clockSpeed, '$c MHz'),
-      if (item.fanSpeed case final f?)
-        (l10n.fan, '$f${item.vendor == 'nvidia' ? '%' : ' RPM'}'),
-    ];
-    final procs = mem?.processes ?? const <GpuSmiMemProcess>[];
-
-    final inner = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                '${item.name} · ${item.id}',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            if (rightSummary.isNotEmpty)
-              Container(
-                padding: isCrisp
-                    ? EdgeInsets.zero
-                    : const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                decoration: isCrisp
-                    ? null
-                    : BoxDecoration(
-                        color: scheme.primary.withValues(alpha: 0.14),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                child: Text(
-                  rightSummary,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.right,
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700,
-                    color: ChartPalette.accent,
-                    fontFeatures: kTabularFigures,
-                  ),
-                ),
-              ),
-            const SizedBox(width: 2),
-            Icon(Icons.chevron_right, size: 16, color: UIs.textGrey.color),
-          ],
-        ),
-        if (statBoxes.isNotEmpty) ...[
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              for (final (i, stat) in statBoxes.indexed) ...[
-                if (i > 0) const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        stat.$1,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: UIs.text11Grey.copyWith(fontSize: 10),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        stat.$2,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
-                          fontFeatures: kTabularFigures,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ],
-        if (vramRatio != null) ...[
-          const SizedBox(height: 8),
-          MiniProgressBar(
-            value: vramRatio,
-            height: isCrisp ? 2.5 : 3.5,
-            over: vramRatio * 100 >= kServerAlertPercent,
-            color: vramRatio * 100 >= kServerAlertPercent
-                ? const Color(0xFFFBBF24)
-                : StatePalette.running,
-          ),
-        ],
-        if (procs.isNotEmpty) ...[
-          const SizedBox(height: 8),
-          Divider(
-            height: 1,
-            thickness: 0.6,
-            color: scheme.outlineVariant.withValues(alpha: 0.22),
-          ),
-          const SizedBox(height: 4),
-          for (final p in procs.take(3))
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 3),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text.rich(
-                      TextSpan(
-                        children: [
-                          TextSpan(
-                            text: '#${p.pid} ',
-                            style: UIs.text11Grey.copyWith(
-                              fontFeatures: kTabularFigures,
-                            ),
-                          ),
-                          TextSpan(
-                            text: p.name.isEmpty ? 'PID ${p.pid}' : p.name,
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              color: scheme.onSurface.withValues(alpha: 0.88),
-                            ),
-                          ),
-                        ],
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    p.memory > 0 ? '${p.memory} MiB' : '--',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w600,
-                      color: scheme.onSurface,
-                      fontFeatures: kTabularFigures,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-        ],
-      ],
-    );
-
-    if (isCrisp) {
-      return InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(4, 8, 2, 8),
-          child: inner,
-        ),
-      );
-    }
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-      child: Material(
-        color: scheme.onSurface.withValues(alpha: 0.04),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
-          side: BorderSide(
-            color: scheme.outlineVariant.withValues(alpha: 0.2),
-            width: 0.8,
-          ),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            child: inner,
-          ),
-        ),
       ),
     );
   }

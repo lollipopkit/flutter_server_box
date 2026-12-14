@@ -1,11 +1,11 @@
 <script lang="ts">
-  import { Badge, Card, Icon } from '../../lk'
+  import { Card, Icon } from '../../lk'
   import LineChart from '../../../components/LineChart.svelte'
   import { LL } from '../../../i18n/i18n-svelte'
-  import { DATE_TIME, fmtBytes, fmtBytesPerSec, fmtDate, fmtGpuPower, fmtPercent } from '../../../lib/format'
+  import { fmtBytes, fmtBytesPerSec, fmtPercent } from '../../../lib/format'
   import type { DiskDetail, DiskIoMetrics, HistoryPoint, IfaceMetrics, StatusBlockDevice, SystemMetrics } from '../../../types'
 
-  export type DetailKind = 'cpu' | 'memory' | 'disk' | 'network' | 'gpu' | 'battery'
+  export type DetailKind = 'cpu' | 'memory' | 'disk' | 'network'
 
   interface Props {
     kind: DetailKind
@@ -26,31 +26,6 @@
     'var(--hue-violet)',
     'var(--hue-green)',
   ]
-
-  const gpuSeries = $derived.by(() => {
-    const names = Object.create(null) as Record<string, string>
-    for (const g of m?.gpus ?? []) {
-      const id = g.id ?? g.name
-      if (id && !(id in names)) names[id] = g.name
-    }
-    for (const p of history) {
-      for (const g of p.gpus ?? []) {
-        if (!(g.id in names)) names[g.id] = g.name
-      }
-    }
-    const entries = Object.entries(names)
-    const nameCounts = Object.create(null) as Record<string, number>
-    for (const [, name] of entries) {
-      nameCounts[name] = (nameCounts[name] ?? 0) + 1
-    }
-    return entries
-      .map(([id, name], i) => ({
-        label: (nameCounts[name] ?? 0) > 1 ? `${name} · ${id}` : name,
-        color: chartPalette[i % chartPalette.length],
-        values: history.map((p) => p.gpus?.find((g) => g.id === id)?.usage_percent ?? null),
-      }))
-      .filter((s) => s.values.some((v) => v !== null))
-  })
 
   const tempSeries = $derived.by(() => {
     const byDevice = Object.create(null) as Record<string, number>
@@ -86,10 +61,6 @@
   // `adapt_cpu` resolves cumulative Linux ticks and one-shot BSD/Windows
   // counters into percentages. The first Linux sample has no baseline.
   const corePercents = $derived((m?.cpu_cores ?? []).map((c) => c.usage_percent))
-
-  // These pages use the slower extended collection cycle and display its
-  // freshness note below.
-  const extendedKinds = new Set<DetailKind>(['battery'])
 
   // Keep sort state per list because the disk page contains multiple tables.
   type SortDir = 1 | -1
@@ -236,17 +207,6 @@
 {/snippet}
 
 <div class="status-detail space-y-[13px]">
-  {#if extendedKinds.has(kind) && m?.extended_updated_at}
-    <!-- These fields only refresh on the agent's slower extended cycle
-         (GPU/battery queries) — carried forward unchanged in between,
-         so a plain "last updated" on the system info card would
-         misleadingly look live every poll -->
-    <p class="text-[12px] text-(--text-tertiary)">
-      {$LL.lastUpdated()}
-      {fmtDate(new Date(m.extended_updated_at), DATE_TIME)}
-    </p>
-  {/if}
-
   {#if kind === 'cpu'}
     <LineChart
       {labels}
@@ -499,85 +459,6 @@
         </div>
       </Card>
     {/if}
-  {:else if kind === 'gpu'}
-    {#if gpuSeries.length > 0}
-      <LineChart {labels} series={gpuSeries} yMax={100} format={fmtPercent} />
-    {/if}
-    {#each m?.gpus ?? [] as gpu (gpu.id ?? gpu.name)}
-      <Card>
-        <h3 class="mb-[9px] truncate text-[15px] font-semibold text-(--text-primary)">
-          {gpu.name}{gpu.id ? ` · ${gpu.id}` : ''}
-        </h3>
-        <div class="space-y-[13px]">
-          {#if gpu.usage_percent != null}
-            {@render labeledBar($LL.usage(), `${gpu.usage_percent.toFixed(0)}%`, gpu.usage_percent)}
-          {/if}
-          {#if gpu.memory_used != null && gpu.memory_total != null && gpu.memory_unit != null}
-            {@render row($LL.memory(), `${gpu.memory_used} / ${gpu.memory_total} ${gpu.memory_unit}`)}
-          {/if}
-          {#if gpu.temperature != null}
-            {@render row($LL.temperature(), `${gpu.temperature} °C`)}
-          {/if}
-          {#if gpu.power != null}
-            {@render row($LL.power(), fmtGpuPower(gpu.power))}
-          {/if}
-          {#if gpu.fan_speed != null}
-            {@render row('Fan', `${gpu.fan_speed}${gpu.vendor === 'nvidia' ? '%' : ' RPM'}`)}
-          {/if}
-          {#if gpu.clock_speed != null}
-            {@render row('Clock', `${gpu.clock_speed} MHz`)}
-          {/if}
-        </div>
-        {#if gpu.processes?.length}
-          <h4 class="mt-[13px] mb-[3px] text-[12px] font-semibold text-(--text-secondary)">{$LL.processes()}</h4>
-          {#each gpu.processes as p (p.pid)}
-            <div class="flex justify-between gap-[9px] border-t border-(--border-hairline) py-[7px] text-[13px] first-of-type:border-0">
-              <span class="min-w-0 truncate">
-                {p.name || $LL.gpuProcessUnnamed()}
-                <span class="lk-num text-(--text-tertiary)">· {p.pid}</span>
-              </span>
-              {#if p.memory > 0}<span class="lk-num shrink-0">{p.memory} MiB</span>{/if}
-            </div>
-          {/each}
-        {:else if gpu.processes && (gpu.memory_used ?? 0) > 0}
-          <!-- Memory in use and no process: the driver does not show them here. -->
-          <p class="mt-[13px] text-[12px] text-(--text-tertiary)">{$LL.gpuNoProcesses()}</p>
-        {/if}
-      </Card>
-    {/each}
-  {:else if kind === 'battery'}
-    <!-- History only tracks the first battery (matches the home page card
-         and store_metrics' single battery_percent column) — multi-battery
-         machines still get per-battery current-value cards below -->
-    <LineChart
-      {labels}
-      series={[
-        { label: $LL.battery(), color: chartOne, values: history.map((p) => p.battery_percent ?? null) },
-      ]}
-      yMax={100}
-      format={fmtPercent}
-    />
-    {#each m?.batteries ?? [] as battery, i (`${battery.name ?? 'battery'}-${i}`)}
-      <Card>
-        <div class="flex items-center justify-between gap-[7px] mb-3">
-          <h3 class="truncate text-[15px] font-semibold text-(--text-primary)">
-            {battery.name ?? $LL.battery()}
-          </h3>
-          <Badge tone={battery.status === 'charging' || battery.status === 'full' ? 'success' : 'neutral'}>
-            <span class="capitalize">{battery.status}</span>
-          </Badge>
-        </div>
-        <div class="space-y-[13px]">
-          {@render labeledBar($LL.usage(), `${battery.percent ?? '--'}%`, battery.percent ?? 0)}
-          {#if battery.tech}
-            {@render row($LL.model(), battery.tech)}
-          {/if}
-          {#if battery.cycle != null}
-            {@render row($LL.powerCycleCount(), String(battery.cycle))}
-          {/if}
-        </div>
-      </Card>
-    {/each}
   {/if}
 </div>
 

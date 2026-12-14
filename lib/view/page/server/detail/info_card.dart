@@ -4,7 +4,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/service/self_addr.dart';
 import 'package:server_box/data/model/app/scripts/cmd_types.dart';
-import 'package:server_box/data/model/server/status/gpu.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/view/page/server/card/style.dart';
 import 'package:server_box/view/widget/built_from.dart';
@@ -76,10 +75,6 @@ class ServerDetailInfoCard extends StatelessWidget {
         (k: 'Swap', v: (ss.swap.total * 1024).bytes2Str, secret: false),
       if (usage != null)
         (k: libL10n.disk, v: usage.size.kb2Str, secret: false),
-      // What the machine has, not what it is doing with it: the load is the
-      // GPU row above, and which cards are in the box belongs with the CPU
-      // and the memory.
-      if (ss.gpus.isNotEmpty) (k: 'GPU', v: _modelsOf(ss.gpus), secret: false),
     ];
   }
 
@@ -152,9 +147,6 @@ class ServerDetailInfoCard extends StatelessWidget {
     }
     if (ss.diskUsage case final usage?) {
       out.add((k: libL10n.disk, v: usage.size.kb2Str, secret: false));
-    }
-    if (ss.gpus.isNotEmpty) {
-      out.add((k: 'GPU', v: _modelsOf(ss.gpus), secret: false));
     }
     final publicIp = SelfAddr.pick(ss.ips);
     if (publicIp != null) {
@@ -320,19 +312,6 @@ class ServerDetailInfoCard extends StatelessWidget {
       ),
     );
   }
-}
-
-/// The models in a set of cards, counted rather than repeated: two of the
-/// same card is one line about a machine, and four lines of the same name is
-/// four lines of nothing.
-String _modelsOf(List<GpuItem> gpus) {
-  final counts = <String, int>{};
-  for (final gpu in gpus) {
-    counts[gpu.name] = (counts[gpu.name] ?? 0) + 1;
-  }
-  return [
-    for (final e in counts.entries) e.value > 1 ? '${e.key} ×${e.value}' : e.key,
-  ].join(', ');
 }
 
 /// A value that is on screen only once someone asks for it.

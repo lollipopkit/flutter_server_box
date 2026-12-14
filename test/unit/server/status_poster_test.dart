@@ -151,24 +151,6 @@ void main() {
     expect(swap.summary, startsWith(l10n.average));
   });
 
-  test('a stored window reads battery from its own series', () {
-    final stored = StatusPoster.of(
-      srv,
-      MetricWindow.of([
-        StatusHistorySample(timeMs: 1000, battery: 90),
-        StatusHistorySample(timeMs: 2000, battery: 80),
-      ]),
-      live: false,
-    );
-    expect(stored.sections[PosterSection.battery]!.value, '85.0%');
-
-    // No stored window carries a GPU series — nothing stores one — and the
-    // machine's present is not what the range is of.
-    final without = StatusPoster.of(srv, const MetricWindow(), live: false);
-    expect(without.sections.containsKey(PosterSection.battery), isFalse);
-    expect(without.sections.containsKey(PosterSection.gpu), isFalse);
-  });
-
   test('a stored window without detail keeps no names, and no per-device readings', () {
     final stored = StatusPoster.of(
       srv,
@@ -185,7 +167,7 @@ void main() {
     expect(stored.sections.containsKey(PosterSection.sensor), isFalse);
   });
 
-  test('a stored window with per-device detail shows mounts, GPU, sensors, and iface', () {
+  test('a stored window with per-device detail shows mounts, sensors, and iface', () {
     final stored = StatusPoster.of(
       srv,
       MetricWindow.of([
@@ -194,7 +176,6 @@ void main() {
           cpu: 20,
           mem: 50,
           disk: 50,
-          gpu: 60,
           temp: 55,
           netRx: 1000,
           netTx: 2000,
@@ -206,22 +187,12 @@ void main() {
             (mount: '/data', used: 100 << 30, total: 400 << 30),
             (mount: '/snap/core/1', used: 50 << 20, total: 50 << 20),
           ],
-          gpus: const [
-            (
-              id: 'nvidia:0',
-              name: 'RTX 4090',
-              usagePercent: 60.0,
-              memoryUsed: 4096,
-              memoryTotal: 24576,
-            ),
-          ],
         ),
         StatusHistorySample(
           timeMs: 2000,
           cpu: 30,
           mem: 50,
           disk: 50,
-          gpu: 80,
           temp: 65,
           netRx: 3000,
           netTx: 4000,
@@ -233,15 +204,6 @@ void main() {
             (mount: '/data', used: 100 << 30, total: 400 << 30),
             (mount: '/snap/core/1', used: 50 << 20, total: 50 << 20),
           ],
-          gpus: const [
-            (
-              id: 'nvidia:0',
-              name: 'RTX 4090',
-              usagePercent: 80.0,
-              memoryUsed: 8192,
-              memoryTotal: 24576,
-            ),
-          ],
         ),
       ]),
       live: false,
@@ -250,11 +212,6 @@ void main() {
     final disk = stored.sections[PosterSection.disk]!;
     expect(disk.rows.map((r) => r.name), ['/data', '/']);
     expect(disk.rows.first.value, contains('25%'));
-
-    final gpu = stored.sections[PosterSection.gpu]!;
-    expect(gpu.title, 'RTX 4090');
-    expect(gpu.value, '70.0%');
-    expect(gpu.note, contains('6144 / 24576 MiB'));
 
     final temp = stored.sections[PosterSection.temp]!;
     expect(temp.value, '55°C');

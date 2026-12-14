@@ -2,7 +2,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/data/model/app/scripts/cmd_types.dart';
 import 'package:server_box/data/model/server/dist.dart';
 import 'package:server_box/data/model/server/server.dart';
-import 'package:server_box/data/model/server/status/battery.dart';
 import 'package:server_box/data/model/server/status/cpu.dart';
 import 'package:server_box/data/model/server/status/disk.dart';
 import 'package:server_box/data/model/server/status/server_status_update_req.dart';
@@ -229,36 +228,6 @@ Filesystem     Type 1K-blocks    Used Available Use% Mounted on
       expect(result.disk.map((d) => d.mount), isNot(contains('')));
     });
 
-    test('generic GPU readings map optional fields without zero filling', () async {
-      final result = await getStatus(
-        ServerStatusUpdateReq(
-          system: SystemType.linux,
-          ss: InitStatus.status,
-          parsedOutput: {
-            StatusCmdType.gpu.name: '''
-__SBM_GPU_BEGIN__
-vendor=intel
-id=0000:00:02.0
-name=Intel Integrated Graphics
-source=intel_gpu_top
-[{"frequency":{"actual":750},"engines":{"Video/0":{"busy":68.25}}}]
-__SBM_GPU_END__
-''',
-          },
-        ),
-      );
-
-      expect(result.gpus, hasLength(1));
-      final gpu = result.gpus.single;
-      expect(gpu.id, '0000:00:02.0');
-      expect(gpu.vendor, 'intel');
-      expect(gpu.utilization, 68.25);
-      expect(gpu.clockSpeed, 750);
-      expect(gpu.temperature, isNull);
-      expect(gpu.memory, isNull);
-      expect(gpu.fanSpeed, isNull);
-    });
-
     test('status parsing copies rolling history objects', () async {
       final previous = InitStatus.status;
 
@@ -394,21 +363,6 @@ __SBM_GPU_END__
         expect(result.temps.first, 45);
       }
     });
-
-    test('Windows full batteries are retained', () async {
-      final result = await getStatus(
-        ServerStatusUpdateReq(
-          system: SystemType.windows,
-          ss: InitStatus.status,
-          parsedOutput: {
-            WindowsStatusCmdType.battery.name:
-                '{"EstimatedChargeRemaining":100,"BatteryStatus":3}',
-          },
-        ),
-      );
-
-      expect(result.batteries.single.status, BatteryStatus.full);
-    });
   });
 
   /// The wiring between the parser's JSON and the fields the marks are drawn
@@ -526,11 +480,9 @@ __SBM_GPU_END__
     test('a section that said nothing is absent, not broken', () async {
       final result = await parse({
         StatusCmdType.tempType.name: '',
-        StatusCmdType.battery.name: '',
       });
 
       expect(result.sectionErrs.keys, isNot(contains('temps')));
-      expect(result.sectionErrs.keys, isNot(contains('battery')));
     });
 
     test('a command absent from the output is not a failure', () async {
@@ -611,38 +563,6 @@ __SBM_GPU_END__
       expect(reason.split('\n'), hasLength(lessThanOrEqualTo(5)));
       expect(reason.length, lessThanOrEqualTo(501));
       expect(reason, startsWith('line 0 '));
-    });
-
-    test('missing NVIDIA driver or nvidia-smi is treated as absent', () async {
-      final winResult = await parse({
-        StatusCmdType.nvidia.name: 'NVIDIA driver not found',
-      }, system: SystemType.windows);
-      expect(winResult.sectionErrs.keys, isNot(contains('nvidia')));
-
-      final linuxResult = await parse({
-        StatusCmdType.nvidia.name: 'sh: 1: nvidia-smi: not found',
-      });
-      expect(linuxResult.sectionErrs.keys, isNot(contains('nvidia')));
-    });
-
-    test('real NVIDIA probe failure is recorded under nvidia section', () async {
-      final mismatch = await parse({
-        StatusCmdType.nvidia.name:
-            'Failed to initialize NVML: Driver/library version mismatch',
-      });
-      expect(
-        mismatch.sectionErrs['nvidia'],
-        'Failed to initialize NVML: Driver/library version mismatch',
-      );
-
-      final commErr = await parse({
-        StatusCmdType.nvidia.name:
-            "NVIDIA-SMI has failed because it couldn't communicate with the NVIDIA driver.",
-      });
-      expect(
-        commErr.sectionErrs['nvidia'],
-        "NVIDIA-SMI has failed because it couldn't communicate with the NVIDIA driver.",
-      );
     });
   });
 }

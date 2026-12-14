@@ -6,10 +6,11 @@ import 'package:server_box/data/model/app/feature.dart';
 
 /// The cards the server detail page can draw.
 ///
-/// `cpu`, `mem`, `swap`, `disk`, `net` and `smart` are no longer native detail
-/// cards (`smart` moved to the `lk.storage` plugin). The enum names stay
-/// because `detailCardDisabled` may still carry them from an older install.
-// TODO: Remove retired enum values (`smart`, etc.) once legacy `detailCardDisabled` migration is complete.
+/// `cpu`, `mem`, `swap`, `disk`, `net`, `smart`, `gpu`, and `battery` are no
+/// longer native detail cards (`smart` moved to `lk.storage`, `gpu` to
+/// `lk.gpu`, `battery` to `lk.battery`). The enum names stay because
+/// `detailCardDisabled` may still carry them from an older install.
+// TODO: Remove retired enum values (`smart`, `gpu`, `battery`, etc.) once legacy `detailCardDisabled` migration is complete.
 enum ServerDetailCards {
   about(Icons.info),
   cpu(Icons.memory),

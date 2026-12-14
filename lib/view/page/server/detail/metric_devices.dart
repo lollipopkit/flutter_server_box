@@ -203,8 +203,6 @@ class MetricDevices {
       case ServerMetricKind.cpu:
       case ServerMetricKind.mem:
       case ServerMetricKind.disk:
-      case ServerMetricKind.gpu:
-      case ServerMetricKind.battery:
         return null;
     }
   }

@@ -23,7 +23,6 @@ pub mod container_backup;
 pub mod desktop;
 pub mod exec_session;
 pub mod files;
-pub mod gpu;
 pub mod inference;
 pub mod kernel;
 pub mod linux;
@@ -124,10 +123,6 @@ pub struct ServerStatus {
     /// machine with no `ip`, `ifconfig` or `hostname` looks like.
     pub ips: Vec<String>,
     pub diskio: Vec<DiskIoPiece>,
-    pub batteries: Vec<Battery>,
-    pub nvidia: Vec<NvidiaSmiItem>,
-    pub amd: Vec<AmdSmiItem>,
-    pub gpus: Vec<GpuItem>,
     /// 1m / 5m / 15m load averages.
     #[serde(default)]
     pub load_avg: Option<[f64; 3]>,
@@ -183,11 +178,6 @@ pub fn parse_status_opts(
     opts: ParseOptions,
 ) -> ServerStatus {
     let get = |key: &str| raw.get(key).map(String::as_str).unwrap_or("");
-    let nvidia = gpu::nvidia_from_xml(get(commands::NVIDIA));
-    let amd = gpu::amd_from_json(get(commands::AMD));
-    let mut gpus = gpu::linux_drm_from_output(get(commands::GPU));
-    gpus.extend(gpu::nvidia_as_gpu(&nvidia));
-    gpus.extend(gpu::amd_as_gpu(&amd));
     let (kernel, arch) = common::parse_kernel_arch(get(commands::SYS));
     let mut status = ServerStatus {
         uptime: common::parse_uptime(get(commands::UPTIME)),
@@ -199,9 +189,6 @@ pub fn parse_status_opts(
         iface_addrs: common::parse_iface_addrs(get(commands::IP)),
         kernel,
         arch,
-        nvidia,
-        amd,
-        gpus,
         ..ServerStatus::default()
     };
 
@@ -229,8 +216,6 @@ pub fn parse_status_opts(
             status.os_id = common::parse_os_id(get(commands::SYS));
             status.os_id_like = common::parse_os_id_like(get(commands::SYS));
             status.diskio = linux::parse_diskio(get(commands::DISKIO));
-            // Matches the app: only lithium-polymer batteries are collected
-            status.batteries = linux::parse_batteries(get(commands::BATTERY), true);
         }
         SystemType::Bsd => {
             status.cpu = bsd::parse_cpu(get(commands::CPU));
@@ -255,7 +240,6 @@ pub fn parse_status_opts(
                 max_conn: count,
                 fail: 0,
             });
-            status.batteries = windows::parse_batteries(get(commands::BATTERY));
             // Cumulative counters, as on the other platforms: the caller derives
             // rates across polls
             status.net = windows::parse_net(get(commands::NET));

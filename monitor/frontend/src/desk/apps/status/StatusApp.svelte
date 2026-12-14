@@ -68,7 +68,7 @@
 
   // Home-grid card order, synced server-side (not localStorage) so every
   // client viewing this agent sees the same arrangement — see card-order.ts
-  const ALL_CARD_IDS = ['cpu', 'memory', 'disk', 'network', 'gpu', 'battery'] as const
+  const ALL_CARD_IDS = ['cpu', 'memory', 'disk', 'network'] as const
   type CardId = (typeof ALL_CARD_IDS)[number]
   let cardOrder = $state<CardId[]>([...ALL_CARD_IDS])
 
@@ -245,17 +245,6 @@
   const topProcs = $derived((m?.top_procs ?? []).slice(0, 4))
   const latest = $derived(history.at(-1))
 
-  // A card only shows once there's data AND the platform isn't documented as
-  // never collecting the field — avoids the old "empty array = hidden" logic
-  // treating "not supported here" and "no hardware detected" the same way
-  const showGpu = $derived(
-    (capabilities?.gpu != null
-      ? capabilities.gpu !== 'not_implemented'
-      : capabilities?.nvidia !== 'not_implemented' || capabilities?.amd !== 'not_implemented') &&
-      !!m?.gpus?.length,
-  )
-  const showBattery = $derived(capabilities?.batteries !== 'not_implemented' && !!m?.batteries?.length)
-
   // Always the server's own live-reported name (config.toml's `name`, or its
   // hostname fallback) — never a locally cached/editable one. Before the
   // first successful poll: "This server" for the built-in same-origin entry,
@@ -276,10 +265,6 @@
       case 'disk':
       case 'network':
         return true
-      case 'gpu':
-        return showGpu && !!m?.gpus?.length
-      case 'battery':
-        return showBattery && !!m?.batteries?.length
     }
   }
   const visibleCardOrder = $derived(cardOrder.filter(isCardVisible))
@@ -291,8 +276,6 @@
     memory: $LL.memory(),
     disk: $LL.diskUsage(),
     network: $LL.network(),
-    gpu: $LL.gpu(),
-    battery: $LL.battery(),
   })
 
   /// The interface that carried the most, loopback aside: the one the
@@ -354,30 +337,6 @@
           sub: latest ? `↑ ${fmtBytesPerSec(latest.net_tx_speed)}` : '',
           onclick: () => (detail = 'network'),
         }
-      case 'gpu':
-        return m?.gpus?.length
-          ? {
-              icon: 'developer_board',
-              color: 'var(--hue-violet)',
-              label: $LL.gpu(),
-              value: m.gpus[0].usage_percent != null ? fmtPercent(m.gpus[0].usage_percent) : '--',
-              sub: m.gpus[0].name,
-              percent: m.gpus[0].usage_percent ?? undefined,
-              onclick: () => (detail = 'gpu'),
-            }
-          : null
-      case 'battery':
-        return m?.batteries?.length
-          ? {
-              icon: 'battery_5_bar',
-              color: 'var(--hue-green)',
-              label: $LL.battery(),
-              value: m.batteries[0].percent != null ? `${m.batteries[0].percent}%` : '--',
-              sub: m.batteries[0].name ?? '',
-              percent: m.batteries[0].percent ?? undefined,
-              onclick: () => (detail = 'battery'),
-            }
-          : null
     }
   }
 

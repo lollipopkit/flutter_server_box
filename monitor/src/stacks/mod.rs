@@ -203,15 +203,42 @@ fn wsl() -> bool {
     std::fs::read_to_string("/proc/sys/kernel/osrelease").is_ok_and(|r| r.to_ascii_lowercase().contains("microsoft"))
 }
 
-/// The vendors of the GPUs the agent sees.
-pub async fn gpus_seen(state: &AppState) -> Vec<String> {
-    let mut gpus: Vec<String> = state
-        .current_metrics
-        .read()
-        .await
-        .as_ref()
-        .map(|m| m.gpus.iter().map(|g| g.vendor.to_ascii_lowercase()).collect())
-        .unwrap_or_default();
+/// The vendors of the GPUs present on this machine, detected directly via
+/// Linux DRM sysfs PCI vendor IDs and NVIDIA device/driver presence (decoupled
+/// from `current_metrics`, since GPU telemetry moved to the `lk.gpu` plugin).
+pub async fn gpus_seen(_state: &AppState) -> Vec<String> {
+    let mut gpus: Vec<String> = Vec::new();
+    if let Ok(entries) = std::fs::read_dir("/sys/class/drm") {
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let Some(name_str) = name.to_str() else {
+                continue;
+            };
+            if !name_str.starts_with("card") || name_str.contains('-') {
+                continue;
+            }
+            let Ok(vendor) = std::fs::read_to_string(entry.path().join("device/vendor")) else {
+                continue;
+            };
+            match vendor.trim().to_ascii_lowercase().as_str() {
+                "0x10de" => gpus.push("nvidia".to_string()),
+                "0x1002" => gpus.push("amd".to_string()),
+                "0x8086" => gpus.push("intel".to_string()),
+                _ => {}
+            }
+        }
+    }
+    // Headless / WSL2 NVIDIA hosts may expose `/dev/nvidiactl`,
+    // `/proc/driver/nvidia/gpus/*`, or `/usr/lib/wsl/lib/nvidia-smi` without a
+    // standard DRM card node.
+    if !gpus.iter().any(|v| v == "nvidia")
+        && (Path::new("/dev/nvidiactl").exists()
+            || std::fs::read_dir("/proc/driver/nvidia/gpus")
+                .is_ok_and(|mut d| d.next().is_some())
+            || (wsl() && Path::new("/usr/lib/wsl/lib/nvidia-smi").exists()))
+    {
+        gpus.push("nvidia".to_string());
+    }
     gpus.sort();
     gpus.dedup();
     gpus

@@ -10,7 +10,6 @@ use sbm_parser::{ServerStatus, SystemType};
 use sqlx::SqlitePool;
 use std::collections::HashMap;
 use std::sync::Arc;
-use tokio::process::Command as TokioCommand;
 use tokio::time::{Duration, sleep};
 use tracing::{error, info};
 use super::{adapt::*, metrics::*, script::*};
@@ -332,24 +331,6 @@ pub(crate) fn publish_core_metrics(
         push_gauge(&mut samples, ts_ms, "core.disk.write_bps", labels, io.write_bytes_per_sec, Some("B/s"));
     }
 
-    let mut seen_gpus = std::collections::HashSet::new();
-    for gpu in metrics.gpus.iter().filter(|g| !g.id.is_empty()) {
-        if seen_gpus.len() >= 16 {
-            break;
-        }
-        let id = truncate_label(&gpu.id);
-        if !seen_gpus.insert(id.clone()) {
-            continue;
-        }
-        let labels = vec![("gpu".into(), id)];
-        if let Some(usage) = gpu.usage_percent {
-            push_gauge(&mut samples, ts_ms, "core.gpu.usage", labels.clone(), f64::from(usage), Some("%"));
-        }
-        if let Some(temp) = gpu.temperature {
-            push_gauge(&mut samples, ts_ms, "core.gpu.temp", labels, temp as f64, Some("C"));
-        }
-    }
-
     if let Err(e) = store.publish_core("local", samples) {
         tracing::warn!("Failed to publish core metrics to plugin store: {e:?}");
     }
@@ -476,25 +457,8 @@ pub(super) async fn collect_metrics(
     // is idle by then: otherwise there is no tree until somebody opens a page.
     let mut status = native.sample(system, extended_due || first_cycle).await?;
 
-    // Not part of sbm_native: neither a pure syscall nor worth bundling into
-    // the shared script (a single targeted `nvidia-smi` call, same output
-    // shape `gpu::nvidia_from_xml` already parses either way). Runs every
-    // cycle, same cadence as before native sampling existed.
-    let (nvidia, linux_gpus) = tokio::join!(sample_nvidia(), sample_linux_gpus(system));
-    status.nvidia = nvidia;
-    status.gpus = linux_gpus;
-    status
-        .gpus
-        .extend(sbm_parser::gpu::nvidia_as_gpu(&status.nvidia));
-
-    // sensors/batteries/disk_smart and legacy Windows AMD have no native path
-    // (CLI-tool-bound — `sensors`, smartctl, platform battery queries, AMD
-    // userspace tools) and only refresh on the slower extended cycle;
-    // `adapt_status`'s carry_forward keeps the last known values on the cycles
-    // in between. Linux AMD/Intel DRM readings above refresh every cycle.
-    // Windows' `conn` also has no native implementation yet (would need
-    // `GetExtendedTcpTable` FFI) so it rides along on the same schedule;
-    // Linux/native already fills `status.conn` and this leaves it alone.
+    // Extended script runs for `ips`, custom commands, and Windows `conn`
+    // (which has no native `GetExtendedTcpTable` implementation yet).
     let script_due = extended_due || !native_status_available(system);
     let mut custom_cmds = Vec::new();
     let mut extended_refreshed = false;
@@ -524,8 +488,6 @@ pub(super) async fn collect_metrics(
         }
         let scripted = sbm_parser::parse_status(system, &raw);
         if native_status_available(system) {
-            status.amd = scripted.amd;
-            status.batteries = scripted.batteries;
             status.ips = scripted.ips;
             if status.iface_addrs.is_empty() {
                 status.iface_addrs = scripted.iface_addrs;
@@ -534,13 +496,7 @@ pub(super) async fn collect_metrics(
                 status.conn = scripted.conn;
             }
         } else {
-            let nvidia = std::mem::take(&mut status.nvidia);
             status = scripted;
-            status.nvidia = nvidia;
-            status.gpus.retain(|gpu| gpu.vendor != "nvidia");
-            status
-                .gpus
-                .extend(sbm_parser::gpu::nvidia_as_gpu(&status.nvidia));
         }
     }
 
@@ -591,66 +547,6 @@ pub(super) fn custom_cmd_outputs(segments: &[(String, String)]) -> Vec<CustomCmd
         .collect()
 }
 
-/// Direct `nvidia-smi` invocation — no script generation/`SrvBoxSep`
-/// splitting needed for a single command. Tries PATH resolution first (the
-/// common case), then the WSL-mounted Windows driver path (absent from
-/// non-interactive PATH under WSL), matching the shell command's fallback
-/// this replaces (`commands::LINUX`'s `NVIDIA` entry).
-pub(super) async fn sample_nvidia() -> Vec<sbm_parser::types::NvidiaSmiItem> {
-    let mut primary = TokioCommand::new("nvidia-smi");
-    primary.args(["-q", "-x"]);
-    let output = match command_output(primary, "nvidia-smi").await {
-        Ok(output) => output,
-        // The WSL driver is not normally on a non-interactive service's PATH.
-        // Only PATH lookup failure tries this second location; a process that
-        // did start but failed its collection remains its own failure.
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            let mut fallback = TokioCommand::new("/usr/lib/wsl/lib/nvidia-smi");
-            fallback.args(["-q", "-x"]);
-            command_output(fallback, "WSL nvidia-smi")
-                .await
-                .ok()
-                .flatten()
-        }
-        Err(error) => {
-            tracing::warn!("nvidia-smi collection failed: {error}");
-            None
-        }
-    };
-    let raw = output
-        .filter(|output| output.status.success())
-        .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
-        .unwrap_or_default();
-    sbm_parser::gpu::nvidia_from_xml(&raw)
-}
-
-/// Run the Linux DRM probe from the shared command manifest every cycle.
-/// AMD uses kernel sysfs, while Intel delegates per device to `intel_gpu_top`.
-/// Keeping the command here targeted avoids running sensors, batteries and
-/// user custom commands at the fast monitoring cadence.
-pub(super) async fn sample_linux_gpus(system: SystemType) -> Vec<sbm_parser::types::GpuItem> {
-    if system != SystemType::Linux {
-        return Vec::new();
-    }
-    let Some(spec) = sbm_parser::commands::commands(system)
-        .iter()
-        .find(|spec| spec.key == sbm_parser::commands::GPU)
-    else {
-        return Vec::new();
-    };
-    let mut command = TokioCommand::new("sh");
-    command.args(["-c", spec.cmd]);
-    let output = match command_output(command, "Linux GPU collection").await {
-        Ok(Some(output)) if output.status.success() => output,
-        Ok(_) => return Vec::new(),
-        Err(error) => {
-            tracing::warn!("Linux GPU collection failed: {error}");
-            return Vec::new();
-        }
-    };
-    sbm_parser::gpu::linux_drm_from_output(&String::from_utf8_lossy(&output.stdout))
-}
-
 /// Store the aggregate trend row used by history queries. Per-core samples
 /// stay in the current in-memory snapshot; no database consumer queried them.
 pub async fn store_metrics(
@@ -692,12 +588,9 @@ pub async fn store_metrics(
     };
     let diskio_read_bytes = diskio_bytes(true)?;
     let diskio_write_bytes = diskio_bytes(false)?;
-    // First battery only — matches the home page card's existing convention
-    let battery_percent: Option<f64> = metrics
-        .batteries
-        .first()
-        .and_then(|b| b.percent)
-        .map(|p| p as f64);
+    // TODO: drop legacy `battery_percent` column once migration cleanup removes it;
+    // battery telemetry now lives in the `lk.battery` plugin's isolated store.
+    let battery_percent: Option<f64> = None;
 
     sqlx::query!(
         r#"

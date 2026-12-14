@@ -6,10 +6,7 @@ use crate::{
     monitoring::timeseries::CpuCoreTime,
 };
 use chrono::{DateTime, Utc};
-use sbm_parser::types::{
-    AmdSmiItem, Battery, BlockDevice, Conn, DiskIoPiece, GpuItem, GpuMemProcess,
-    SwapArea, TopProcess,
-};
+use sbm_parser::types::{BlockDevice, Conn, DiskIoPiece, SwapArea, TopProcess};
 use serde::{Deserialize, Serialize};
 
 /// The subset of `MonitoringConfig` that takes effect immediately on a
@@ -40,9 +37,9 @@ impl LiveSettings {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SystemMetrics {
     pub timestamp: DateTime<Utc>,
-    /// When amd/sensors/batteries/disk_smart were last actually refreshed
-    /// (the extended script ran) — distinct from `timestamp`, which updates
-    /// every cycle even when those fields are just carried forward unchanged
+    /// When extended status fields (`ips`, `custom_cmds`) were last actually
+    /// refreshed (the extended script ran) — distinct from `timestamp`, which
+    /// updates every cycle even when those fields are carried forward unchanged.
     pub extended_updated_at: DateTime<Utc>,
     pub server_name: String,
     pub cpu_usage: f32,
@@ -82,8 +79,6 @@ pub struct SystemMetrics {
     pub cpu_brand: Option<String>,
     /// Detail lists for the panel's drill-down views (not persisted)
     #[serde(default)]
-    pub gpus: Vec<GpuMetrics>,
-    #[serde(default)]
     pub disk_details: Vec<DiskDetail>,
     /// Every block device, mounted or not (Linux `lsblk`, #1829). Sizes in
     /// bytes.
@@ -102,8 +97,6 @@ pub struct SystemMetrics {
     /// or for a device that just appeared
     #[serde(default)]
     pub diskio_rate: Vec<DiskIoRate>,
-    #[serde(default)]
-    pub batteries: Vec<Battery>,
     /// The machine's own interface addresses, as `sbm_parser::common::parse_ips`
     /// read them — every address, public or not.
     ///
@@ -144,11 +137,6 @@ pub struct SystemMetrics {
     /// extended cycle, since that is the one that runs the script.
     #[serde(default)]
     pub custom_cmds: Vec<CustomCmdOutput>,
-    /// Last legacy AMD CLI reading, kept only on platforms where it remains an
-    /// extended command. Linux DRM/sysfs GPUs are sampled every cycle instead.
-    /// Not part of the API.
-    #[serde(skip, default)]
-    pub amd_cache: Vec<AmdSmiItem>,
 }
 
 /// What one custom command printed.
@@ -192,60 +180,6 @@ pub struct DiskMetrics {
 pub struct NetworkMetrics {
     pub rx_bytes: u64,
     pub tx_bytes: u64,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct GpuMetrics {
-    pub id: String,
-    pub vendor: String,
-    pub name: String,
-    pub usage_percent: Option<f32>,
-    pub temperature: Option<i64>,
-    /// e.g. "24.55 W / 350.00 W"
-    pub power: Option<String>,
-    pub memory_used: Option<i64>,
-    pub memory_total: Option<i64>,
-    /// Unit of the memory figures as reported by the tool (MiB usually)
-    pub memory_unit: Option<String>,
-    pub fan_speed: Option<i64>,
-    pub clock_speed: Option<i64>,
-    /// What holds the card's memory: pid, name, MiB (0 where the driver does
-    /// not report it, as under WDDM). Read with the rest of this, watch tokens
-    /// included; it says which program is using a GPU, not what it runs.
-    /// Empty for drivers that list none (Intel, AMD through DRM). Absent on
-    /// older agents.
-    #[serde(default)]
-    pub processes: Vec<GpuMemProcess>,
-}
-
-impl From<GpuItem> for GpuMetrics {
-    fn from(gpu: GpuItem) -> Self {
-        let (memory_used, memory_total, memory_unit, processes) = gpu
-            .memory
-            .map(|memory| {
-                (
-                    Some(memory.used),
-                    Some(memory.total),
-                    Some(memory.unit),
-                    memory.processes,
-                )
-            })
-            .unwrap_or((None, None, None, Vec::new()));
-        Self {
-            id: gpu.id,
-            vendor: gpu.vendor,
-            name: gpu.name,
-            usage_percent: gpu.utilization.map(|value| value as f32),
-            temperature: gpu.temperature,
-            power: gpu.power,
-            memory_used,
-            memory_total,
-            memory_unit,
-            fan_speed: gpu.fan_speed,
-            clock_speed: gpu.clock_speed,
-            processes,
-        }
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

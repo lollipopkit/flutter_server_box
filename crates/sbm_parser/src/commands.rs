@@ -29,10 +29,6 @@ pub const TEMP_VAL: &str = "tempVal";
 /// Windows single-segment temperature (InstanceName + Celsius JSON)
 pub const TEMP: &str = "temp";
 pub const DISKIO: &str = "diskio";
-pub const BATTERY: &str = "battery";
-pub const NVIDIA: &str = "nvidia";
-pub const GPU: &str = "gpu";
-pub const AMD: &str = "amd";
 /// The machine's own interface addresses, so a server reached at a private
 /// address can still say where it is — see `common::parse_ips`
 pub const IP: &str = "ip";
@@ -46,21 +42,13 @@ pub struct CommandSpec {
 /// Commands excluded from the fast status function (`SbStatus`), emitted by
 /// the extended one (`SbStatusExt`) instead.
 ///
-/// Two reasons, both of which rule out the app's few-second status poll:
-/// - `smartctl` reads are free in themselves, but reaching the disk at all
-///   spins up / wakes one that is in standby. Polling it every few seconds
-///   means a disk with spin-down configured never stays spun down, and every
-///   wake costs a `Start_Stop_Count` / `Load_Cycle_Count` tick.
-/// - Windows' `amd-smi` probe forks through several tools per invocation.
-///   Linux AMD utilization uses the cheap DRM sysfs command in the fast path.
-///
-/// - `IP` answers a question whose answer changes when a machine moves or its
-///   lease does. Asking every few seconds spends a process spawn on a value
-///   that is the same as it was ten thousand samples ago.
+/// `IP` answers a question whose answer changes when a machine moves or its
+/// lease does. Asking every few seconds spends a process spawn on a value
+/// that is the same as it was ten thousand samples ago.
 ///
 /// Both callers refresh these on a slow cadence instead: the app on a timer
 /// (minutes), the monitor on its extended cycle.
-pub const EXTENDED: &[&str] = &[AMD, IP];
+pub const EXTENDED: &[&str] = &[IP];
 
 impl CommandSpec {
     /// Whether this command belongs to the extended function rather than the
@@ -162,36 +150,6 @@ pub const LINUX: &[CommandSpec] = &[
     // output with a newline the file may lack (see `script::split_marker`).
     CommandSpec { key: HOST, cmd: "grep '[^[:space:]]' /etc/hostname 2>/dev/null || uname -n" },
     CommandSpec { key: DISKIO, cmd: "cat /proc/diskstats" },
-    CommandSpec {
-        key: BATTERY,
-        // Quiet for the same reason as the thermal zones above: a server has
-        // no `/sys/class/power_supply`, and the unexpanded glob would report
-        // that as a battery this app failed to read.
-        cmd: r#"for f in /sys/class/power_supply/*/uevent; do cat "$f" 2>/dev/null; echo; done"#,
-    },
-    CommandSpec {
-        key: NVIDIA,
-        // WSL exposes the Windows driver's nvidia-smi under /usr/lib/wsl/lib,
-        // which is absent from non-interactive PATH — fall back explicitly
-        cmd: "if command -v nvidia-smi >/dev/null 2>&1; then nvidia-smi -q -x; elif [ -x /usr/lib/wsl/lib/nvidia-smi ]; then /usr/lib/wsl/lib/nvidia-smi -q -x; fi",
-    },
-    CommandSpec {
-        key: GPU,
-        // DRM exposes AMD utilization directly through sysfs, including APUs
-        // that have no ROCm userspace installed. Intel's drivers do not expose
-        // an equivalent whole-device percentage, so use intel_gpu_top when it
-        // is installed and permitted. The parser takes the last streamed
-        // sample because the first PMU reading is commonly an initialization
-        // spike.
-        cmd: r#"for card in /sys/class/drm/card[0-9]*; do card_name=${card##*/}; case "$card_name" in *-*) continue;; esac; device="$card/device"; [ -r "$device/vendor" ] || continue; vendor=$(cat "$device/vendor" 2>/dev/null); pci=$(basename "$(readlink -f "$device" 2>/dev/null)"); name=$(lspci -s "$pci" 2>/dev/null | sed 's/^[^ ]* [^:]*: //'); case "$vendor" in 0x1002) [ -n "$name" ] || name="AMD GPU"; printf '__SBM_GPU_BEGIN__\nvendor=amd\nid=%s\nname=%s\n' "$pci" "$name"; [ -r "$device/gpu_busy_percent" ] && printf 'usage=%s\n' "$(cat "$device/gpu_busy_percent" 2>/dev/null)"; for f in "$device"/hwmon/hwmon*/temp1_input; do [ -r "$f" ] && { printf 'temperature_millidegrees=%s\n' "$(cat "$f" 2>/dev/null)"; break; }; done; for f in "$device"/hwmon/hwmon*/power1_average; do [ -r "$f" ] && { printf 'power_microwatts=%s\n' "$(cat "$f" 2>/dev/null)"; break; }; done; for f in "$device"/hwmon/hwmon*/fan1_input; do [ -r "$f" ] && { printf 'fan_rpm=%s\n' "$(cat "$f" 2>/dev/null)"; break; }; done; [ -r "$device/mem_info_vram_used" ] && printf 'memory_used_bytes=%s\n' "$(cat "$device/mem_info_vram_used" 2>/dev/null)"; [ -r "$device/mem_info_vram_total" ] && printf 'memory_total_bytes=%s\n' "$(cat "$device/mem_info_vram_total" 2>/dev/null)"; printf '__SBM_GPU_END__\n';; 0x8086) command -v intel_gpu_top >/dev/null 2>&1 || continue; [ -n "$name" ] || name="Intel GPU"; printf '__SBM_GPU_BEGIN__\nvendor=intel\nid=%s\nname=%s\nsource=intel_gpu_top\n' "$pci" "$name"; timeout 3s intel_gpu_top -d "drm:/dev/dri/$card_name" -J -s 500 -o - 2>/dev/null || true; printf '\n__SBM_GPU_END__\n';; esac; done"#,
-    },
-    CommandSpec {
-        key: AMD,
-        // Linux AMD devices are sampled by the fast DRM probe above. Keep the
-        // legacy wire segment as a no-op so installed scripts and older clients
-        // retain the same command ordering.
-        cmd: ":",
-    },
     CommandSpec {
         key: CPU_BRAND,
         // `CPU implementer` and `CPU part` name an ARM core where `model name`
@@ -310,18 +268,6 @@ pub const WINDOWS: &[CommandSpec] = &[
         // Linux `/proc/diskstats`, and its `C:` keys line up with the disk
         // usage command instead of requiring a physical-to-logical mapping.
         cmd: "Get-WmiObject Win32_PerfRawData_PerfDisk_LogicalDisk | Select-Object Name, DiskReadBytesPersec, DiskWriteBytesPersec | ConvertTo-Json",
-    },
-    CommandSpec {
-        key: BATTERY,
-        cmd: "Get-WmiObject -Class Win32_Battery | Select-Object EstimatedChargeRemaining, BatteryStatus | ConvertTo-Json",
-    },
-    CommandSpec {
-        key: NVIDIA,
-        cmd: r#"if (Get-Command nvidia-smi -ErrorAction SilentlyContinue) { nvidia-smi -q -x } else { echo "NVIDIA driver not found" }"#,
-    },
-    CommandSpec {
-        key: AMD,
-        cmd: r#"if (Get-Command amd-smi -ErrorAction SilentlyContinue) { amd-smi list --json } else { echo "AMD driver not found" }"#,
     },
     CommandSpec { key: CPU_BRAND, cmd: "(Get-WmiObject -Class Win32_Processor).Name" },
     // `-ExpandProperty`, so what comes back is one address per line rather

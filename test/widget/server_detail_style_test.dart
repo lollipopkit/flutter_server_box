@@ -10,7 +10,6 @@ import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/status/conn.dart';
 import 'package:server_box/data/model/server/status/cpu.dart';
 import 'package:server_box/data/model/server/status/disk.dart';
-import 'package:server_box/data/model/server/status/gpu.dart';
 import 'package:server_box/data/model/server/status/memory.dart';
 import 'package:server_box/data/model/server/status/net_speed.dart';
 import 'package:server_box/data/model/server/status/status_history.dart';
@@ -135,19 +134,6 @@ void main() {
       'eth0': '10.24.0.12/24',
       'tailscale0': '100.88.14.9/32',
     };
-    status.gpus = const [
-      GpuItem(
-        id: '0',
-        vendor: 'nvidia',
-        name: 'NVIDIA H100',
-        utilization: 92,
-        temperature: 68,
-        power: '468 W',
-        memory: GpuSmiMem(81920, 71680, 'MiB', [
-          GpuSmiMemProcess(41822, 'vllm-worker', 66000),
-        ]),
-      ),
-    ];
     final now = DateTime.now().millisecondsSinceEpoch;
     for (var i = 0; i < 8; i++) {
       status.history.add(
@@ -157,7 +143,6 @@ void main() {
           mem: 68.0 + i * 0.5,
           netRx: 1024.0 * (i + 1),
           netTx: 512.0 * (i + 1),
-          gpu: 82.0 + i,
         ),
       );
     }
@@ -227,7 +212,6 @@ void main() {
     expect(find.text('x86_64'), findsOneWidget);
     expect(find.text('/mnt/models'), findsOneWidget);
     expect(find.text('eth0'), findsOneWidget);
-    expect(find.textContaining('vllm-worker'), findsOneWidget);
 
     // Switch to Crisp live via StatusLayoutPref.
     StatusLayoutPref.put(StatusLayoutStyle.crisp);

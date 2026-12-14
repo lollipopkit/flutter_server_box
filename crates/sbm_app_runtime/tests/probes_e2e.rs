@@ -457,3 +457,165 @@ fan1:         1250 RPM  (min =    0 RPM)
         serde_json::from_str(visible_card_val.as_str().expect("card returns json string")).unwrap();
     assert_ne!(visible_card["type"], "hidden");
 }
+
+#[tokio::test]
+async fn gpu_and_battery_plugins_probes_and_auto_hide_card_e2e() {
+    let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap();
+    let gpu_dir = repo_root.join("plugins/gpu");
+    let bat_dir = repo_root.join("plugins/battery");
+    let gpu_wasm = build_plugin_wasm(&gpu_dir);
+    let bat_wasm = build_plugin_wasm(&bat_dir);
+
+    let root = tempdir().unwrap();
+    let gpu_dev = tempdir().unwrap();
+    let bat_dev = tempdir().unwrap();
+    std::fs::copy(gpu_dir.join("manifest.json"), gpu_dev.path().join("manifest.json")).unwrap();
+    std::fs::write(gpu_dev.path().join("backend.wasm"), &gpu_wasm).unwrap();
+    std::fs::copy(bat_dir.join("manifest.json"), bat_dev.path().join("manifest.json")).unwrap();
+    std::fs::write(bat_dev.path().join("backend.wasm"), &bat_wasm).unwrap();
+
+    #[cfg(feature = "pulley")]
+    let engine = build_engine(true).unwrap();
+    #[cfg(not(feature = "pulley"))]
+    let engine = build_engine(false).unwrap();
+
+    let metrics = Arc::new(MetricStore::new());
+    let mgr = PluginManager::with_engine_and_metrics(
+        root.path().to_path_buf(),
+        engine,
+        metrics.clone(),
+    )
+    .unwrap();
+
+    let snap_gpu = mgr.mount_dev_dir(gpu_dev.path().to_path_buf(), "en", true).unwrap();
+    let snap_bat = mgr.mount_dev_dir(bat_dev.path().to_path_buf(), "en", true).unwrap();
+    assert!(snap_gpu.has_probes, "lk.gpu should export probes");
+    assert!(snap_bat.has_probes, "lk.battery should export probes");
+
+    // 1. Both cards auto-hide on a headless host with no GPUs or batteries.
+    for plugin_id in ["lk.gpu", "lk.battery"] {
+        let empty_host: Arc<dyn AppHost> = Arc::new(SensorsCardTestHost {
+            plugin_id: plugin_id.into(),
+            target_id: "srv-headless".into(),
+            metrics: metrics.clone(),
+            exec_stdout: String::new(),
+        });
+        let card_val = mgr
+            .invoke(plugin_id, ExportKind::Ui, "card", &json!({}), empty_host)
+            .await
+            .unwrap();
+        let card: serde_json::Value =
+            serde_json::from_str(card_val.as_str().expect("card returns json string")).unwrap();
+        assert_eq!(card["type"], "hidden", "{plugin_id} should auto-hide");
+    }
+
+    // 2. Plan & parse probes on a Linux workstation with NVIDIA + AMD GPUs and a battery.
+    // Order by priority DESC: nvidia-linux (95), drm-linux (90), battery-linux (75).
+    let plan = mgr.plan_probes("srv-workstation", "linux", true, 30_000).await;
+    assert_eq!(plan.items.len(), 3);
+    assert_eq!(plan.items[0].priority, 95);
+    assert_eq!(plan.items[1].priority, 90);
+    assert_eq!(plan.items[2].priority, 75);
+
+    let compiled = compile_ssh_batch(&plan).unwrap();
+    let nvidia_xml = r#"<?xml version="1.0" ?>
+<nvidia_smi_log>
+  <gpu id="00000000:01:00.0">
+    <product_name>NVIDIA GeForce RTX 4090</product_name>
+    <utilization><gpu_util>64 %</gpu_util></utilization>
+    <temperature><gpu_temp>61 C</gpu_temp></temperature>
+    <fb_memory_usage><total>24564 MiB</total><used>8192 MiB</used></fb_memory_usage>
+    <gpu_power_readings><power_draw>210.50 W</power_draw></gpu_power_readings>
+  </gpu>
+</nvidia_smi_log>"#;
+    let drm_out = "\
+__SBM_GPU_BEGIN__
+vendor=amd
+id=0000:04:00.0
+name=AMD Radeon 780M
+usage=32
+temperature_millidegrees=49000
+memory_used_bytes=1073741824
+memory_total_bytes=4294967296
+__SBM_GPU_END__
+";
+    let bat_out = "\
+POWER_SUPPLY_NAME=BAT0
+POWER_SUPPLY_TYPE=Battery
+POWER_SUPPLY_STATUS=Discharging
+POWER_SUPPLY_CAPACITY=78
+POWER_SUPPLY_CYCLE_COUNT=42
+POWER_SUPPLY_TECHNOLOGY=Li-poly
+";
+
+    let mut fake_stdout = Vec::new();
+    for (slot, body) in [("p0", nvidia_xml), ("p1", drm_out), ("p2", bat_out)] {
+        fake_stdout.extend_from_slice(
+            format!("__SBM_P_{}_{slot}_S__\n", compiled.nonce).as_bytes(),
+        );
+        fake_stdout.extend_from_slice(body.as_bytes());
+        fake_stdout.extend_from_slice(
+            format!("\n__SBM_P_{}_{slot}_E_0__\n", compiled.nonce).as_bytes(),
+        );
+    }
+
+    let slot_payloads = parse_ssh_batch_output(&compiled, &fake_stdout);
+    let grouped = plan.fan_out(&slot_payloads);
+    assert_eq!(grouped.len(), 2);
+    for ((plugin_id, reg_id, generation), results) in grouped {
+        let host: Arc<dyn AppHost> = Arc::new(ProbeTestHost {
+            plugin_id: plugin_id.clone(),
+            target_id: "srv-workstation".into(),
+            metrics: metrics.clone(),
+        });
+        mgr.invoke_probe_parse(&plugin_id, Some((reg_id, generation)), &results, host, None)
+            .await
+            .unwrap();
+    }
+
+    // Verify published GPU metrics.
+    let gpu_metrics: HashMap<String, MetricValue> = metrics
+        .host_query_latest("srv-workstation", "plugin.lk.gpu.")
+        .into_iter()
+        .filter(|s| s.labels.is_empty())
+        .map(|s| (s.key, s.value))
+        .collect();
+    assert_eq!(gpu_metrics.get("plugin.lk.gpu.count"), Some(&MetricValue::Gauge(2.0)));
+    assert_eq!(gpu_metrics.get("plugin.lk.gpu.max_util"), Some(&MetricValue::Gauge(64.0)));
+    assert_eq!(gpu_metrics.get("plugin.lk.gpu.max_temp"), Some(&MetricValue::Gauge(61.0)));
+
+    // Verify published Battery metrics.
+    let bat_metrics: HashMap<String, MetricValue> = metrics
+        .host_query_latest("srv-workstation", "plugin.lk.battery.")
+        .into_iter()
+        .filter(|s| s.labels.is_empty())
+        .map(|s| (s.key, s.value))
+        .collect();
+    assert_eq!(bat_metrics.get("plugin.lk.battery.count"), Some(&MetricValue::Gauge(1.0)));
+    assert_eq!(bat_metrics.get("plugin.lk.battery.percent"), Some(&MetricValue::Gauge(78.0)));
+    assert_eq!(
+        bat_metrics.get("plugin.lk.battery.state"),
+        Some(&MetricValue::State("Discharging".into()))
+    );
+
+    // 3. Both cards render visible summaries from cached metrics (without needing exec).
+    for plugin_id in ["lk.gpu", "lk.battery"] {
+        let visible_host: Arc<dyn AppHost> = Arc::new(SensorsCardTestHost {
+            plugin_id: plugin_id.into(),
+            target_id: "srv-workstation".into(),
+            metrics: metrics.clone(),
+            exec_stdout: String::new(),
+        });
+        let card_val = mgr
+            .invoke(plugin_id, ExportKind::Ui, "card", &json!({}), visible_host)
+            .await
+            .unwrap();
+        let card: serde_json::Value =
+            serde_json::from_str(card_val.as_str().expect("card returns json string")).unwrap();
+        assert_ne!(card["type"], "hidden", "{plugin_id} card should be visible");
+    }
+}

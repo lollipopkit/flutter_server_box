@@ -45,7 +45,6 @@ class StatusPosterCard extends StatelessWidget {
   static const _matrixOrder = [
     PosterSection.cpu,
     PosterSection.mem,
-    PosterSection.gpu,
     PosterSection.net,
     PosterSection.disk,
   ];
@@ -77,15 +76,12 @@ class StatusPosterCard extends StatelessWidget {
         : const <PosterSection>{};
 
     // Sections already fully represented in the 2×2 matrix don't need to repeat
-    // below, except disk (when mount rows are present), GPU (when model name
-    // or VRAM note is present), and memory (when paired with swap and
-    // multi-segment breakdown is available).
+    // below, except disk (when mount rows are present) and memory (when paired
+    // with swap and multi-segment breakdown is available).
     final detailBlocks = [
       for (final entry in blocks)
         if (!matrixSet.contains(entry.$1) ||
             (entry.$1 == PosterSection.disk && entry.$2.rows.isNotEmpty) ||
-            (entry.$1 == PosterSection.gpu &&
-                (entry.$2.title != null || entry.$2.note != null)) ||
             (entry.$1 == PosterSection.mem &&
                 entry.$2.segments.length > 1 &&
                 shown.contains(PosterSection.swap)))

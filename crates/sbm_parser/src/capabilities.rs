@@ -95,12 +95,12 @@ pub fn capabilities(system: SystemType) -> Capabilities {
         sys: from_commands(system, &[commands::SYS]),
         host: from_commands(system, &[commands::HOST]),
         diskio: from_commands(system, &[commands::DISKIO]),
-        batteries: hw_from_commands(system, &[commands::BATTERY]),
-        // TODO: remove once all clients migrate to `lk.sensors` and `lk.storage` plugins.
+        // TODO: remove once all clients migrate to `lk.sensors`, `lk.storage`, `lk.gpu`, and `lk.battery` plugins.
+        batteries: FieldSupport::NotImplemented,
         sensors: FieldSupport::NotImplemented,
-        nvidia: hw_from_commands(system, &[commands::NVIDIA]),
-        amd: hw_from_commands(system, &[commands::AMD]),
-        gpu: hw_from_commands(system, &[commands::GPU, commands::NVIDIA, commands::AMD]),
+        nvidia: FieldSupport::NotImplemented,
+        amd: FieldSupport::NotImplemented,
+        gpu: FieldSupport::NotImplemented,
         disk_smart: FieldSupport::NotImplemented,
     }
 }
@@ -125,11 +125,11 @@ mod tests {
         assert_eq!(c.sys, Yes);
         assert_eq!(c.host, Yes);
         assert_eq!(c.diskio, Yes);
-        assert_eq!(c.batteries, Hw);
+        assert_eq!(c.batteries, No);
         assert_eq!(c.sensors, No);
-        assert_eq!(c.nvidia, Hw);
-        assert_eq!(c.amd, Hw);
-        assert_eq!(c.gpu, Hw);
+        assert_eq!(c.nvidia, No);
+        assert_eq!(c.amd, No);
+        assert_eq!(c.gpu, No);
         assert_eq!(c.disk_smart, No);
     }
 
@@ -171,11 +171,11 @@ mod tests {
         assert_eq!(c.sys, Yes);
         assert_eq!(c.host, Yes);
         assert_eq!(c.diskio, Yes);
-        assert_eq!(c.batteries, Hw);
+        assert_eq!(c.batteries, No);
         assert_eq!(c.sensors, No);
-        assert_eq!(c.nvidia, Hw);
-        assert_eq!(c.amd, Hw);
-        assert_eq!(c.gpu, Hw);
+        assert_eq!(c.nvidia, No);
+        assert_eq!(c.amd, No);
+        assert_eq!(c.gpu, No);
         assert_eq!(c.disk_smart, No);
     }
 }

@@ -4,7 +4,6 @@
 // Build the native library first: cargo build -p sbm_ffi
 
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/data/model/app/scripts/cmd_types.dart';
@@ -130,58 +129,6 @@ void main() {
     expect(status.osId, 'linuxmint');
     expect(status.osIdLike, ['ubuntu', 'debian']);
     expect(status.sys, 'Linux Mint 21.3');
-  });
-
-  test('batteries/gpu sections', () async {
-    final battery = await File(
-      'crates/sbm_parser/tests/fixtures/power_supply.txt',
-    ).readAsString();
-    final nvidia = await File(
-      'crates/sbm_parser/tests/fixtures/nvidia.xml',
-    ).readAsString();
-
-    final status = await parseViaFfi({
-      'battery': battery,
-      'nvidia': nvidia,
-    });
-
-    // The Linux branch collects Li-poly batteries only
-    expect(status.batteries.length, 1);
-    expect(status.batteries[0].percent, 73);
-    expect(status.gpus.length, 4);
-    expect(status.gpus[0].vendor, 'nvidia');
-  });
-
-  test('linux DRM GPU fields preserve identity and unavailable metrics', () async {
-    final status = await parseViaFfi({
-      'gpu': '''
-__SBM_GPU_BEGIN__
-vendor=amd
-id=0000:04:00.0
-name=AMD Radeon 780M
-usage=37
-memory_used_bytes=1073741824
-memory_total_bytes=2147483648
-__SBM_GPU_END__
-__SBM_GPU_BEGIN__
-vendor=intel
-id=0000:00:02.0
-name=Intel Integrated Graphics
-source=intel_gpu_top
-[{"engines":{"Video/0":{"busy":68.25}}}]
-__SBM_GPU_END__
-''',
-    });
-
-    final gpus = status.gpus;
-    expect(gpus, hasLength(2));
-    expect(gpus[0].id, '0000:04:00.0');
-    expect(gpus[0].utilization, 37.0);
-    expect(gpus[0].memory?.used, 1024);
-    expect(gpus[1].id, '0000:00:02.0');
-    expect(gpus[1].utilization, 68.25);
-    expect(gpus[1].temperature, isNull);
-    expect(gpus[1].memory, isNull);
   });
 
   test('diskio section', () async {

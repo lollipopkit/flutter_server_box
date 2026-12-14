@@ -2,11 +2,9 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:server_box/data/model/app/scripts/cmd_types.dart';
 import 'package:server_box/data/model/server/monitor/monitor_metrics.dart';
 import 'package:server_box/data/model/server/server.dart';
-import 'package:server_box/data/model/server/status/battery.dart';
 import 'package:server_box/data/model/server/status/conn.dart';
 import 'package:server_box/data/model/server/status/cpu.dart';
 import 'package:server_box/data/model/server/status/disk.dart';
-import 'package:server_box/data/model/server/status/gpu.dart';
 import 'package:server_box/data/model/server/status/memory.dart';
 import 'package:server_box/data/model/server/status/net_speed.dart';
 
@@ -31,11 +29,9 @@ ServerStatus applyMonitorMetrics(ServerStatus ss, MonitorMetrics m) {
   _apply(ss, 'disk', () => _applyDisks(ss, m));
   _apply(ss, 'net', () => _applyNet(ss, m, time));
   _apply(ss, 'temps', () => _applyTemps(ss, m));
-  _apply(ss, 'gpu', () => _applyGpus(ss, m));
   _apply(ss, 'conn', () => _applyConn(ss, m));
   _apply(ss, 'more', () => _applyMore(ss, m));
   _apply(ss, 'diskio', () => _applyDiskIO(ss, m, time));
-  _apply(ss, 'battery', () => _applyBatteries(ss, m));
   _apply(ss, 'custom', () => _applyCustomCmds(ss, m));
 
   return ss;
@@ -272,38 +268,6 @@ void _applyTemps(ServerStatus ss, MonitorMetrics m) {
   ss.temps.setAll(t == null ? const {} : {'cpu_thermal': t});
 }
 
-/// The agent's vendor-neutral GPU list. Every metric remains optional so a
-/// discovered iGPU with an unreadable PMU is shown as unavailable rather than
-/// as an invented zero.
-void _applyGpus(ServerStatus ss, MonitorMetrics m) {
-  ss.gpus = [
-    for (final (index, gpu) in m.gpus.indexed)
-      GpuItem(
-        id: gpu.id ?? '${gpu.resolvedVendor}:$index',
-        vendor: gpu.resolvedVendor,
-        name: gpu.name,
-        utilization: gpu.usagePercent,
-        temperature: gpu.temperature,
-        power: gpu.power,
-        memory: gpu.memoryUsed != null &&
-                gpu.memoryTotal != null &&
-                gpu.memoryUnit != null
-            ? GpuSmiMem(
-                gpu.memoryTotal!,
-                gpu.memoryUsed!,
-                gpu.memoryUnit!,
-                [
-                  for (final p in gpu.processes)
-                    GpuSmiMemProcess(p.pid, p.name, p.memory),
-                ],
-              )
-            : null,
-        fanSpeed: gpu.fanSpeed,
-        clockSpeed: gpu.clockSpeed,
-      ),
-  ];
-}
-
 void _applyConn(ServerStatus ss, MonitorMetrics m) {
   final conn = m.conn;
   if (conn != null) {
@@ -403,23 +367,6 @@ void _applyDiskIO(ServerStatus ss, MonitorMetrics m, int time) {
       )
       .toList();
   ss.diskIO.updateForSystem(pieces, ss.system);
-}
-
-void _applyBatteries(ServerStatus ss, MonitorMetrics m) {
-  final batteries = m.batteries
-      .map(
-        (b) => Battery(
-          percent: b.percent,
-          status: BatteryStatus.values.byName(b.status),
-          name: b.name,
-          cycle: b.cycle,
-          tech: b.tech,
-        ),
-      )
-      .toList();
-  ss.batteries
-    ..clear()
-    ..addAll(batteries);
 }
 
 /// The same commands the SSH path reads out of the status script's output,
